@@ -228,6 +228,98 @@ function PageCell({ line }: { line: GeneralLine }) {
   return <LinkButton tone="action" aria-label={`page ${page}`} onClick={() => sides.open({ paperId: sides.paperId, line, page })}>{page}</LinkButton>;
 }
 
+/** A point's basis: the rule book and clause, and where the rule came from. */
+const basisOf = (p: GeneralLine) => [...new Set([bookOf(p), p.source].filter(Boolean))].join(" · ");
+/** Below this width (of the list itself, not the screen: the tab can sit in a panel) each point is a card, not a table row. */
+const CARDS_BELOW_PX = 900;
+
+/** True while the element is narrower than `px`. Unknown width (no layout, as in tests) counts as wide. */
+function useNarrow(px: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => { const w = el.clientWidth; setNarrow(w > 0 && w < px); });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [px]);
+  return [ref, narrow] as const;
+}
+
+/** The points as a list that fits the panel (owner, 17 Dec 2026: the 7-column table was cut off and one row was 745 px tall). A fact
+ *  that is the same for EVERY point of the run is said once above the list, not on each row: "no value was compared by code", or
+ *  the one basis they share. Nothing else changes: every point, its result, field, page, basis, comparison, comment and quote. */
+function ChecksList({ points, shown }: { points: GeneralLine[]; shown: GeneralLine[] }) {
+  const [ref, narrow] = useNarrow(CARDS_BELOW_PX);
+  const noneCompared = points.length > 0 && points.every((p) => !p.compared);
+  const bases = new Set(points.map(basisOf));
+  const sharedBasis = points.length > 1 && bases.size === 1 ? [...bases][0] : null;
+  const compared = (p: GeneralLine) => p.compared
+    ? <>{p.compared}{p.compare_kind ? <span className="block text-slateish-400">{p.compare_kind}</span> : null}</>
+    : <span className="text-slateish-400">nothing compared by code</span>;
+  const comment = (p: GeneralLine) => (
+    <>{p.comment}{p.quote ? <span className="mt-1 block text-slateish-200"><span className="text-slateish-400">Paper says: </span>“{p.quote}”{p.quote_unverified ? <span className="text-slateish-400"> Code could not find this quote on the page.</span> : null}</span> : null}</>
+  );
+  return (
+    <div ref={ref} className="space-y-2">
+      {(noneCompared || sharedBasis) && (
+        <div data-testid="how-checks-shared" className="space-y-0.5 text-xs text-slateish-300">
+          {noneCompared && <p>No values were compared by code in this review.</p>}
+          {sharedBasis && <p>Basis of every point: {sharedBasis}.</p>}
+        </div>
+      )}
+      {narrow ? (
+        <ul data-testid="how-checks-cards" className="space-y-2">
+          {shown.map((p) => (
+            <li key={`${p.n}-${p.item_id}`} className="space-y-1 rounded-[var(--radius-md)] border border-ink-600 bg-ink-850 p-3 text-sm">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slateish-300">
+                <span>Point {p.n}{p.page != null ? <> · page <PageCell line={p} /></> : null}</span>
+                <span className="ml-auto rounded-full border border-ink-500 px-2 py-0.5 text-slateish-200">{p.shown_label}</span>
+              </div>
+              <p className="font-semibold text-slateish-100">{p.field || p.item_id}{p.topic ? <span className="ml-2 text-xs font-normal text-slateish-400">{p.topic}</span> : null}</p>
+              {!sharedBasis && <p className="text-xs text-slateish-400">Basis: {basisOf(p)}</p>}
+              {p.compared && <p className="text-xs text-slateish-200">Compared by code: {p.compared}{p.compare_kind ? ` · ${p.compare_kind}` : ""}</p>}
+              <p className="text-slateish-200">{comment(p)}</p>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="kit-table-wrap">
+          <table className="kit-table" style={{ tableLayout: "fixed", width: "100%" }}>
+            <caption className="sr-only">The points of this review</caption>
+            <colgroup>
+              <col style={{ width: "3rem" }} /><col style={{ width: "12%" }} /><col style={{ width: "14%" }} /><col style={{ width: "4rem" }} />
+              {!sharedBasis && <col style={{ width: "14%" }} />}
+              {!noneCompared && <col style={{ width: "12%" }} />}
+              <col style={{ width: "45%" }} />
+            </colgroup>
+            <thead><tr>
+              <th scope="col">#</th><th scope="col">Result</th><th scope="col">Field</th><th scope="col">Page</th>
+              {!sharedBasis && <th scope="col">Basis</th>}
+              {!noneCompared && <th scope="col">Compared by code</th>}
+              <th scope="col">Comment and the paper&apos;s words</th>
+            </tr></thead>
+            <tbody>
+              {shown.map((p) => (
+                <tr key={`${p.n}-${p.item_id}`}>
+                  <td>{p.n}</td>
+                  <td>{p.shown_label}</td>
+                  <td style={{ overflowWrap: "anywhere" }}>{p.field || p.item_id}{p.topic ? <span className="block text-slateish-400">{p.topic}</span> : null}</td>
+                  <td><PageCell line={p} /></td>
+                  {!sharedBasis && <td style={{ overflowWrap: "anywhere" }}>{bookOf(p)}{p.source ? <span className="block text-slateish-400">{p.source}</span> : null}</td>}
+                  {!noneCompared && <td style={{ overflowWrap: "anywhere" }}>{compared(p)}</td>}
+                  <td>{comment(p)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** The points of the review, filtered by how much to trust them, by the result shown, and by a word. Folded to 20 rows at a time. */
 function Checks({ points, group, onGroup }: { points: GeneralLine[]; group: TrustGroup | null; onGroup: (g: TrustGroup | null) => void }) {
   const [text, setText] = useState("");
@@ -249,20 +341,7 @@ function Checks({ points, group, onGroup }: { points: GeneralLine[]; group: Trus
         {group && <LinkButton tone="action" onClick={() => onGroup(null)}>Show all points</LinkButton>}
       </div>
       <p data-testid="how-checks-count" className="text-xs text-slateish-300">{shown.length} of {points.length} points</p>
-      <Table caption="The points of this review"
-        columns={["#", "Result", "Field on the paper", "Page", "Rule book, clause", "What code compared", "Comment and the paper's words"]}
-        rows={shown.slice(0, limit).map((p) => ({
-          key: `${p.n}-${p.item_id}`,
-          cells: [
-            p.n,
-            p.shown_label,
-            <>{p.field || p.item_id}{p.topic ? <span className="block text-slateish-400">{p.topic}</span> : null}</>,
-            <PageCell line={p} />,
-            <>{bookOf(p)}{p.source ? <span className="block text-slateish-400">{p.source}</span> : null}</>,
-            p.compared ? <>{p.compared}{p.compare_kind ? <span className="block text-slateish-400">{p.compare_kind}</span> : null}</> : <span className="text-slateish-400">nothing compared by code</span>,
-            <>{p.comment}{p.quote ? <span className="block italic text-slateish-300">Paper: “{p.quote}”{p.quote_unverified ? " (code could not find this quote on the page)" : ""}</span> : null}</>,
-          ],
-        }))} />
+      <ChecksList points={points} shown={shown.slice(0, limit)} />
       <ShowMore testId="how-checks-more" shown={Math.min(limit, shown.length)} total={shown.length} step={CHECKS_PAGE} onMore={() => setLimit((n) => n + CHECKS_PAGE)} />
     </div>
   );

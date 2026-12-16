@@ -208,6 +208,21 @@ describe("H: How this review was made", () => {
     expect(screen.getByTestId("how-checks-count")).toHaveTextContent("1 of 3 points");
   });
 
+  it("4 says a fact shared by every point once, above the list, not on each row (owner, 17 Dec 2026)", () => {
+    const points = [line(1, "Question", { standard: "", source: "engineering knowledge" }), line(2, "AI opinion: met", { standard: "", clause: "", source: "engineering knowledge" })];
+    const pts = points.map((p) => ({ ...p, clause: "" }));
+    render(<HowReviewMade review={review({ points: pts, comments: [] })} />);
+    open(/Checked each point/);
+    const shared = screen.getByTestId("how-checks-shared");
+    expect(shared).toHaveTextContent("No values were compared by code in this review.");
+    expect(shared).toHaveTextContent("Basis of every point: engineering knowledge.");
+    const rows = dataRows("how-checks");
+    expect(rows).toHaveLength(2);
+    for (const r of rows) expect(r).not.toHaveTextContent("nothing compared by code");
+    expect(within(screen.getByTestId("how-checks")).queryByRole("columnheader", { name: "Compared by code" })).toBeNull();
+    expect(within(screen.getByTestId("how-checks")).queryByRole("columnheader", { name: "Basis" })).toBeNull();
+  });
+
   it("claims no more than the review records: a stopped review is not Done, an unrecorded first answer is not a different AI (30 Nov 2026)", () => {
     const stopped = sixSteps({ ...review(), status: "stopped" } as never).find((x) => x.key === "checks");
     expect(stopped?.chip).toBe("To check");

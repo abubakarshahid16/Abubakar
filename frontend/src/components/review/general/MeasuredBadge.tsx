@@ -1,9 +1,11 @@
 /**
  * The measured score of a paper KIND, shown on the general review's page (order 14, piece G).
  *
- * The sentence comes from the server (`aim_review_measured.for_run`) and is drawn as written. "below target" is marked visibly
- * (warning colour, a word, and an icon-free text label so it never depends on colour alone); "not measured" is shown as a plain
+ * The sentence comes from the server (`aim_review_measured.for_run`) and is drawn as written, under "Details". "below target" is marked
+ * visibly (warning colour, a word, and an icon-free text label so it never depends on colour alone); "not measured" is shown as a plain
  * note, never as a score. A null `measured` renders nothing. No number is made up here: nothing is computed on this side.
+ *
+ * Plain words (owner, 17 Dec 2026, "not world class"): a one-line headline, then the score in short sentences; the rest under Details.
  */
 
 export interface GeneralMeasured {
@@ -19,18 +21,38 @@ export interface GeneralMeasured {
   false_alarm?: { wrong: number; of: number; percent: number; target_percent: number; within_target: boolean; sentence: string } | null;
 }
 
-/** The score in plain words, from the fields themselves (never rounded up: 6.96 is said as 6.9, as the server does). */
+/** The kind's name with a capital first letter ("contract document" -> "Contract document"). */
+function kindWords(m: GeneralMeasured): string {
+  const k = (m.kind_label ?? "").trim();
+  return k ? `${k.charAt(0).toUpperCase()}${k.slice(1)}` : "This kind of paper";
+}
+
+/** The headline of the quality card: one short sentence that says where this kind of review stands. */
+export function measuredHeadline(m: GeneralMeasured): string {
+  if (m.verdict === "not measured" || m.found === null) return `${kindWords(m)}: this kind of review has not been checked on test copies yet.`;
+  return m.verdict === "below target"
+    ? `${kindWords(m)}: this kind of review is below target.`
+    : `${kindWords(m)}: this kind of review meets its target.`;
+}
+
+/** The score in plain words, from the fields themselves (never rounded up: 6.96 is said as 6.9, as the server does). Short sentences,
+ *  every count with its denominator (rule 4). Owner, 17 Dec 2026: "On test copies it found 5 of 10 planted mistakes (target 9)." */
 export function plainMeasured(m: GeneralMeasured): string {
-  if (m.verdict === "not measured" || m.found === null) return "This kind of paper has not been checked on practice copies yet.";
+  if (m.verdict === "not measured" || m.found === null) return "No score yet.";
   const found = Math.floor(Math.round(m.found * 10 * 1e6) / 1e6) / 10;
-  const wrong = m.false_alarm ? `; ${m.false_alarm.wrong} of its ${m.false_alarm.of} comments ${m.false_alarm.wrong === 1 ? "was" : "were"} wrong (limit ${m.false_alarm.target_percent}%)` : "";
-  // a sample says its size (CLAUDE.md rule 4; F's gate): the count of copies the server's own sentence names, else "test copies"
+  // a sample says its size (CLAUDE.md rule 4; F's gate): the count of copies the server's own sentence names
   const copies = m.sentence.match(/(\d+) planted test cop(?:y|ies)/);
-  // plain words (H's audit 57): "practice copy with known mistakes", not "test copy with planted mistakes"
-  const on = copies ? `Checked on ${copies[1]} practice cop${copies[1] === "1" ? "y" : "ies"} with known mistakes` : "Checked on practice copies with known mistakes";
-  // the current target decides; a score measured against an earlier target says so (never shown as meeting today's target by silence)
-  const earlier = m.measured_against != null && m.measured_against !== m.target ? `; when it was checked the target was ${m.measured_against}` : "";
-  return `${on}: this kind of paper found ${found} of 10 (target ${earlier ? "now " : ""}${m.target}${earlier})${wrong}.`;
+  const on = copies ? `On ${copies[1]} test cop${copies[1] === "1" ? "y" : "ies"}` : "On test copies";
+  const fa = m.false_alarm;
+  // the share is the server's own number, always beside its N of M (no percentage without a denominator)
+  const wrong = fa ? ` ${fa.wrong} of its ${fa.of} comments ${fa.wrong === 1 ? "was" : "were"} wrong, ${fa.percent}% (limit ${fa.target_percent}%).` : "";
+  return `${on} it found ${found} of 10 planted mistakes (target ${m.target}).${wrong}`;
+}
+
+/** Folded under "Details": the target the score was checked against, when that was an earlier one. The headline already judges against
+ *  TODAY's target, so an older score is never shown as meeting today's target by silence. */
+export function earlierTarget(m: GeneralMeasured): string | null {
+  return m.measured_against != null && m.measured_against !== m.target ? `When it was checked, the target was ${m.measured_against}. Today it is ${m.target}.` : null;
 }
 
 export function MeasuredBadge({ measured }: { measured: GeneralMeasured | null | undefined }) {
@@ -39,25 +61,28 @@ export function MeasuredBadge({ measured }: { measured: GeneralMeasured | null |
   const tone = below
     ? "border-warn-500 text-slateish-100"
     : "border-ink-500 text-slateish-200";
+  const earlier = earlierTarget(measured);
   return (
     <div
       role="note"
       data-testid="general-measured"
       data-verdict={measured.verdict}
-      className={`rounded-[var(--radius-md)] border p-3 text-sm ${tone}`}
+      className={`space-y-1 rounded-[var(--radius-md)] border p-3 text-sm ${tone}`}
     >
-      {below && (
-        <strong data-testid="general-measured-below" className="mr-2 rounded-[var(--radius-sm)] border border-warn-500 px-2 py-0.5 text-xs uppercase text-warn-500">
-          Below target
-        </strong>
-      )}
-      {measured.kind_label?.trim() ? <span className="mr-1 text-xs text-slateish-400">{measured.kind_label}:</span> : null}
-      {/* PLAIN WORDS FIRST (H's audit, 27 Nov 2026: a version code, "a strict reader judged" and a round note read as machine talk
-          on an engineer's screen): the score in a sentence of its own; the server's full sentence, with its date, version and
-          round, one click away under "How this was measured". Nothing is dropped, and this note is never part of a comment. */}
-      <span data-testid="general-measured-plain">{plainMeasured(measured)}</span>
-      <details className="mt-1 text-xs text-slateish-300"><summary className="cursor-pointer">How this was measured</summary>
-        <span data-testid="general-measured-sentence">{measured.sentence}</span>
+      <p className="flex flex-wrap items-center gap-2">
+        {below && (
+          <strong data-testid="general-measured-below" className="rounded-[var(--radius-sm)] border border-warn-500 px-2 py-0.5 text-xs uppercase text-warn-500">
+            Below target
+          </strong>
+        )}
+        <span data-testid="general-measured-headline" className="font-semibold">{measuredHeadline(measured)}</span>
+      </p>
+      {/* PLAIN WORDS FIRST: the score in short sentences; the server's full sentence, with its date, version and round, one click
+          away under "Details". Nothing is dropped, and this note is never part of a comment. */}
+      <p data-testid="general-measured-plain">{plainMeasured(measured)}</p>
+      <details className="text-xs text-slateish-300"><summary className="cursor-pointer">Details</summary>
+        {earlier && <span data-testid="general-measured-earlier" className="block">{earlier}</span>}
+        <span data-testid="general-measured-sentence" className="block">{measured.sentence}</span>
       </details>
     </div>
   );

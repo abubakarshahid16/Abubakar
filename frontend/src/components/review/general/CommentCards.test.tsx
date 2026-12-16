@@ -45,16 +45,17 @@ describe("comment cards", () => {
     expect(screen.queryByText(/First reader/)).toBeNull();
   });
 
-  it("one flat card per comment: title, severity word, then WE ASK first, paper says, rule says (owner's picture, 28 Nov 2026)", () => {
+  it("one flat card per comment: what was checked, ONE type chip, then the ask first, paper says, rule says (owner, 17 Dec 2026)", () => {
     mount(review(THREE));
     const first = screen.getAllByTestId("general-row")[0];
-    expect(within(first).getByTestId("card-title")).toHaveTextContent("Backpressure over the limit");
+    // the title is the item CHECKED, never read as the conclusion
+    expect(within(first).getByTestId("card-title").textContent).toBe("Checked: Backpressure over the limit");
     expect(within(first).getByTestId("card-severity")).toHaveTextContent("Must fix");
     const text = first.textContent ?? "";
-    expect(text.indexOf("We ask")).toBeLessThan(text.indexOf("Paper says"));
+    expect(text.indexOf("Asked:")).toBeLessThan(text.indexOf("Paper says"));
     expect(text.indexOf("Paper says")).toBeLessThan(text.indexOf("Rule says"));
     expect(first).toHaveTextContent("Comment 1");
-    expect(within(first).getByTestId("card-mark")).toHaveTextContent("AI, to be checked · compared by code");
+    expect(within(first).getByTestId("card-mark")).toHaveTextContent("AI draft, to be checked · compared by code");
   });
 
   it("a card with several places has one chip per place, each opening its page; quotes are folded", () => {
@@ -66,12 +67,12 @@ describe("comment cards", () => {
     const evidence = within(third).getByTestId("card-evidence");
     expect(evidence.tagName).toBe("DETAILS");
     expect(evidence).not.toHaveAttribute("open");
-    expect(evidence).toHaveTextContent("Show the source text (2 quotes)");
+    expect(evidence).toHaveTextContent("Details · 2 quotes");
   });
 
   it("a card never says 'AI, to be checked' twice when the card was not proven by code", () => {
     mount(review([card(2)]));
-    expect(screen.getByTestId("card-mark").textContent).toBe("AI, to be checked");
+    expect(screen.getByTestId("card-mark").textContent).toBe("AI draft, to be checked");
   });
 
   it("the summary tiles count each severity and filter the list; a second press clears it", () => {
@@ -142,7 +143,7 @@ describe("comment cards", () => {
     cleanup();
     mount(r, vi.fn(), { part: "confirmations" });
     const part = screen.getByTestId("general-confirmations");
-    expect(part).toHaveTextContent("Points to confirm, not sent (1)");
+    expect(part).toHaveTextContent("To confirm: 1 value the paper states that needs a yes from the vendor. Not sent.");
     expect(within(part).getByTestId("card-severity")).toHaveTextContent("Please confirm");
     expect(within(part).getAllByTestId("general-row")).toHaveLength(1);
   });
@@ -154,7 +155,8 @@ describe("comment cards", () => {
       rows_words: "2 rows for the contractor: 1 comment and 1 please-confirm question" };
     mount(r, vi.fn(), { part: "confirmations" });
     const part = screen.getByTestId("general-confirmations");
-    expect(part).toHaveTextContent("To confirm (1)");
+    expect(within(part).getByTestId("confirm-intro").textContent).toBe("To confirm: 1 value the paper states that needs a yes from the vendor.");
+    expect(within(part).getByTestId("confirm-counts")).toHaveTextContent("2 points checked: 2 in the file, 0 not in the file.");
     expect(part).toHaveTextContent(sentence);
     expect(part).not.toHaveTextContent("not sent");
     cleanup();
@@ -304,9 +306,8 @@ describe("card chips (planner 18 Nov 23:30-3)", () => {
 describe("paired values tag (A's 1664fa01)", () => {
   it("shows a small tag when the AI paired the values, never inside We ask", () => {
     mount(review([card(1, { we_ask: "State the value on page 2; contractor to confirm the value.", paired: true })]));
-    expect(screen.getByTestId("card-paired")).toHaveTextContent("Values paired by the AI; compared by code");
-    expect(screen.getByText("State the value on page 2; contractor to confirm the value.")).toBeInTheDocument();
-    expect(screen.getByText("State the value on page 2; contractor to confirm the value.")).not.toHaveTextContent("paired");
+    expect(screen.getByTestId("card-paired")).toHaveTextContent("Values paired by the AI. Compared by code.");
+    expect(screen.getByTestId("card-ask").textContent).toBe("Asked: State the value on page 2; contractor to confirm the value.");
   });
 
   it("shows no tag when the values were not paired", () => {
@@ -316,11 +317,28 @@ describe("paired values tag (A's 1664fa01)", () => {
 });
 
 describe("a paper the company issued, and one issue of a grouped comment (second reviewer, 2 Dec 2026)", () => {
-  it("a company paper's ask stands without 'We ask' (its own words say it is a contract gap for the company)", () => {
+  it("a company paper's ask is said as asked of your company; the stored text, head included, stays under Details (owner, 17 Dec 2026)", () => {
     mount(review([card(1, { we_ask: "Contract gap for COMPANY: COMPANY to confirm the invented warranty.", audience: "company" }), card(2, { we_ask: "Please state the invented value." })]));
     const asks = screen.getAllByTestId("card-ask");
-    expect(asks[0]).toHaveTextContent(/^Contract gap for COMPANY: COMPANY to confirm the invented warranty\.$/);
-    expect(asks[1]).toHaveTextContent(/^We ask: Please state the invented value\.$/);
+    expect(asks[0].textContent).toBe("Asked of your company: COMPANY to confirm the invented warranty.");
+    expect(asks[1].textContent).toBe("Asked: Please state the invented value.");
+    expect(screen.getByTestId("card-stored-ask").textContent).toBe("Stored text: Contract gap for COMPANY: COMPANY to confirm the invented warranty.");
+  });
+
+  it("splits the finding from the request only at the request's own sentence, word for word (owner, 17 Dec 2026)", () => {
+    const words = "The invented flange is rated 150. The invented line is rated 300. Please confirm the rating on page 4.";
+    mount(review([card(1, { we_ask: words }), card(2, { we_ask: "The invented value is blank on the sheet." })]));
+    const [one, two] = screen.getAllByTestId("card-ask");
+    expect(within(one).getByTestId("card-finding").textContent).toBe("The invented flange is rated 150. The invented line is rated 300.");
+    expect(within(one).getByTestId("card-asked").textContent).toBe("Asked: Please confirm the rating on page 4.");
+    expect(within(two).getByTestId("card-finding").textContent).toBe("The invented value is blank on the sheet.");
+    expect(within(two).queryByTestId("card-asked")).toBeNull();
+  });
+
+  it("says Basis, not Rule says, when the comment rests on no held rule book", () => {
+    mount(review([card(1, { standard: "", rule_says: "Engineering practice, invented." })]));
+    expect(screen.getByText("Basis")).toBeInTheDocument();
+    expect(screen.queryByText("Rule says")).toBeNull();
   });
 
   it("each issue of a grouped comment says which part of the group it is", () => {
@@ -349,7 +367,7 @@ describe("one chip per field (planner 19 Nov, item 3)", () => {
     mount(review([c]));
     const quotes = screen.getAllByTestId("card-quote").map((q) => q.textContent);
     expect(quotes).toEqual(["page 1page one says 10 bar", "page 3page three says 12 bar"]);
-    expect(screen.getByText(/Show the source text \(2 quotes\)/)).toBeTruthy();
+    expect(screen.getByText("Details · 2 quotes")).toBeTruthy();
   });
 });
 
@@ -358,7 +376,8 @@ describe("side-claim cut mark (A, update 6)", () => {
     const before = "The test is set to NO. The record is not named. State the test.";
     mount(review([card(1, { we_ask: "The test is set to NO. State the test.", cut: [{ page: 2, pages: [2, 5], before }] })]));
     expect(screen.getByTestId("card-cut")).toHaveTextContent(`Part answered on page 2, 5 taken out. Before: ${before}`);
-    expect(screen.getByText("The test is set to NO. State the test.")).not.toHaveTextContent("taken out");
+    expect(screen.getByTestId("card-ask")).toHaveTextContent("The test is set to NO.Asked: State the test.");
+    expect(screen.getByTestId("card-ask")).not.toHaveTextContent("taken out");
   });
 
   it("shows no mark when nothing was cut", () => {
