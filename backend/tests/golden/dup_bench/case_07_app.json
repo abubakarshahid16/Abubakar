@@ -395,12 +395,31 @@
       "yes"
      ],
      [
+      "aim_same_issue_groups",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      22,
+      "yes"
+     ],
+     [
+      "aim_same_issue_groups",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "same-issue groups applied: 1 flagged pairs asked, 0 groups of 0 lines joined; 0 refused or not offered by code"
+     ],
+     [
       "aim_crs_editor",
       "invented-host-model",
       0,
       "<masked>",
       0,
-      34,
+      40,
       "yes"
      ],
      [
@@ -742,7 +761,29 @@
     "model": "invented-host-model",
     "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
     "ok": true,
-    "output_tokens": 34,
+    "output_tokens": 22,
+    "seconds": "<masked>",
+    "step": "aim_same_issue_groups",
+    "usd": 0.0
+   },
+   {
+    "code": "same-issue groups applied: 1 flagged pairs asked, 0 groups of 0 lines joined; 0 refused or not offered by code",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_same_issue_groups",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 40,
     "seconds": "<masked>",
     "step": "aim_crs_editor",
     "usd": 0.0

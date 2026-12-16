@@ -191,11 +191,12 @@ BEFORE_JOINS = GOLDEN / "before_joins.json"
 
 @pytest.fixture
 def no_joins(monkeypatch):
-    """The issue record joins nothing (`aim_review_issue_join.plan` finds no group and no cross-page match) for the whole run, the
-    editor pass after it included: the run as the code before step 3 made it."""
+    """The issue record joins nothing (`aim_review_issue_join.plan` finds no group and no cross-page match; step 4 is asked about no
+    pair, `pairs`) for the whole run, the editor pass after it included: the run as the code before step 3 made it."""
     from app import aim_review_issue_join
 
     monkeypatch.setattr(aim_review_issue_join, "plan", lambda lines: ([], []))
+    monkeypatch.setattr(aim_review_issue_join, "pairs", lambda lines, groups: [])
 
 
 @pytest.mark.parametrize(
@@ -268,8 +269,12 @@ def test_only_the_rows_of_a_joined_or_flagged_issue_differ(
 ):
     """The pinned output (with the joins) against the same run with the joins taken away: every point and the sheet All points are
     the same; a row none of whose lines the record joined or flagged is the same, word for word; every joined row is the union of
-    the rows it replaced (nothing dropped), carries the team flag, and the first sheet says how many lines were joined."""
-    from app.aim_review_issue_join import JOINED, POSSIBLE, TWO_BOOKS
+    the rows it replaced (nothing dropped), carries the team flag (code's, or the AI's of step 4), and the first sheet says how many
+    lines were joined."""
+    from app.aim_review_issue_join import AI_JOINED, JOINED, POSSIBLE, TWO_BOOKS
+
+    def was_joined(r: dict) -> bool:
+        return bool({JOINED, AI_JOINED} & set(r.get("issue_flags") or []))
 
     marks = (POSSIBLE.split("{", 1)[0], TWO_BOOKS.split("{", 1)[0])
 
@@ -288,7 +293,7 @@ def test_only_the_rows_of_a_joined_or_flagged_issue_differ(
         n
         for (_part, lines), r in now.items()
         if any(
-            x == JOINED or x.startswith(marks)
+            x in (JOINED, AI_JOINED) or x.startswith(marks)
             for x in r.get("issue_flags") or []
         )
         for n in lines
@@ -297,20 +302,22 @@ def test_only_the_rows_of_a_joined_or_flagged_issue_differ(
         if not touched & set(key[1]):
             assert now.get(key) == row, key  # an untouched row: word for word
     for (part, lines), row in now.items():
-        if JOINED in (row.get("issue_flags") or []):
+        if was_joined(row):
             parts = [k for k in then if k[0] == part and set(k[1]) <= set(lines)]
             assert sorted(n for k in parts for n in k[1]) == list(lines), (
                 lines
             )  # the union, nothing dropped
             assert len(parts) > 1
-    n_joined = sum(
-        len(lines)
-        for (_p, lines), r in now.items()
-        if JOINED in (r.get("issue_flags") or [])
-    )
+    n_joined = sum(len(lines) for (_p, lines), r in now.items() if was_joined(r))
     if n_joined:
         assert joined["page"]["issue_joins"]["lines"] == n_joined
-        said = f"{n_joined} lines joined into"
+        n_ai = joined["page"]["issue_joins"].get("ai_lines") or 0
+        assert n_ai == sum(
+            len(lines)
+            for (_p, lines), r in now.items()
+            if AI_JOINED in (r.get("issue_flags") or [])
+        )
+        said = f"{n_ai or n_joined} lines joined into"
         cells = joined["files"]["team"]["cells"]
         assert said in json.dumps(cells["Summary"])
         # the first sheet of the points, beside "N points reviewed, N in this file"

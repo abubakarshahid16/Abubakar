@@ -510,13 +510,30 @@ JOINED = "Joined:"
 
 def joined_words(view: dict) -> str | None:
     """The client sheet's words for the issue record's joins (`aim_review_issue_join.shown_joins`): the counts only, no process words;
-    None when no row is joined (the sheet is then as before)."""
+    None when no row is joined (the sheet is then as before). When the AI judged some of them one point (step 4) the two kinds are
+    counted apart."""
     joined = view.get("issue_joins")
     if not isinstance(joined, dict) or not joined.get("lines"):
         return None
     n, m = joined["lines"], joined["issues"]
+    ai_n, ai_m = joined.get("ai_lines") or 0, joined.get("ai_issues") or 0
+    said = (
+        [
+            f"{n - ai_n} points word for word into {m - ai_m} row{'' if m - ai_m == 1 else 's'}"
+        ]
+        if m - ai_m
+        else []
+    )
+    said += (
+        [
+            f"{ai_n} points the AI judged the same point into {ai_m} row{'' if ai_m == 1 else 's'}, to be checked"
+        ]
+        if ai_m
+        else []
+    )
+    apart = f" ({'; '.join(said)})" if ai_m else ""
     return (
-        f"{n} points were the same point raised more than once and are joined into {m} row{'' if m == 1 else 's'}; "
+        f"{n} points were the same point raised more than once and are joined into {m} row{'' if m == 1 else 's'}{apart}; "
         "each such row lists every one of them"
     )
 

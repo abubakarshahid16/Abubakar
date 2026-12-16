@@ -214,6 +214,9 @@ EGRESS_SAFE: dict[str, object] = {
     # 7 Dec (#2174): the CRS editor pass sends the paper's draft client rows (the contractor's words, no page) to the connected
     # app lane only, so it needs aim_mcp_host_enabled (off here); ON in code, the way back. Its own tests play the app
     "crs_editor_pass_enabled": True,
+    # 16 Dec (duplicate step 4): the AI says which flagged lines are one point, on the connected app lane only (needs
+    # aim_mcp_host_enabled, off here); ON in code, the way back. Its own tests and the duplicate benchmark play the app
+    "aim_ai_same_issue_enabled": True,
     # 2 Dec (owner): a technical query's evidence searches every readable contract in ONE search; ON in code, local only
     "tq_contracts_one_search_enabled": True,
     # 1 Dec (package 007, owner's authorization): the shared MCP adapter for technical-query drafts and chat. ON by default in

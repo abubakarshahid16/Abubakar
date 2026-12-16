@@ -18,7 +18,8 @@ for a signed case, the contractor copy, each re-read from its xlsx bytes. Who an
 The answers come from the method's own fake (`aim_review.fake.FakeModel.fake_answer`: identify, select, checklist, coverage) with
 the fixture's scripted answers laid over it per step. Placeholders in a scripted answer are filled from the step's own prompt:
 "$RULEn" (the n-th rule id the prompt lists), "$ID:ZQ-nnn" (the comment id whose shown line holds that token), "$ROW:ZQ-nnn"
-(the CRS editor's row id whose line holds it).
+(the CRS editor's row id whose line holds it), "$LINE:ZQ-nnn#k" (the id of the k-th line of the prompt that holds that token: the
+same-issue step's lines, `aim_review_same_issue`, where two lines quote one statement).
 
 Nothing here is product code; nothing is sent; no money is spent.
 """
@@ -269,6 +270,19 @@ def _id_of(prompt: str, token: str, key: str) -> str:
     return ""
 
 
+def _nth_id(prompt: str, token: str, k: int) -> str:
+    found = [
+        ln
+        for ln in prompt.splitlines()
+        if token in ln and re.search(r'"id": "[A-Z]+\d+"', ln)
+    ]
+    return (
+        re.search(r'"id": "([A-Z]+\d+)"', found[k - 1]).group(1)
+        if len(found) >= k
+        else ""
+    )
+
+
 def _fill(obj, prompt: str):
     if isinstance(obj, dict):
         return {k: _fill(v, prompt) for k, v in obj.items()}
@@ -283,6 +297,9 @@ def _fill(obj, prompt: str):
             return _id_of(prompt, obj[4:], "id")
         if obj.startswith("$ROW:"):
             return _id_of(prompt, obj[5:], "id")
+        if obj.startswith("$LINE:"):
+            token, _, k = obj[6:].partition("#")
+            return _nth_id(prompt, token, int(k or 1))
     return obj
 
 
@@ -645,9 +662,12 @@ def _sign(client, h, paper: str, run_id: str) -> dict:
 # ------------------------------------------------------------------ the metrics (each with its denominator)
 
 
-#: The words a row carries when the AI or code says it may repeat another row (ARCHITECTURE-CONSOLIDATION 3b step 4). Not built
-#: on main: counted so the bar can allow a labelled repeat on the cases whose target says so.
+#: The words a row carries when code says it may repeat another row (step 3's team flags: "possibly the same as row with line N",
+#: and "two rule books cover this point: see row with line N", reviewer of #2289: the second is a flagged repeat too): counted so
+#: the bar can allow a labelled repeat on the cases whose target says so.
 POSSIBLE_REPEAT = "possibly the same as row"
+TWO_BOOKS_REPEAT = "two rule books cover this point"
+REPEAT_FLAGS = (POSSIBLE_REPEAT, TWO_BOOKS_REPEAT)
 
 
 def _issues_of(row: str, issue_map: dict[str, str]) -> set[str]:
@@ -666,7 +686,7 @@ def score_rows(rows: list[str], case: dict, all_points: list[str]) -> dict:
     flagged_by = Counter(
         next(iter(_issues_of(r, imap)))
         for r in rows
-        if POSSIBLE_REPEAT in r.lower() and len(_issues_of(r, imap)) == 1
+        if any(f in r.lower() for f in REPEAT_FLAGS) and len(_issues_of(r, imap)) == 1
     )
     # a repeat row that carries the team flag "possibly the same as row ..." is a FLAGGED repeat (reported apart), never a silent
     # extra row; the first row of an issue is never a repeat, so at most n - 1 of its n rows count as flagged
