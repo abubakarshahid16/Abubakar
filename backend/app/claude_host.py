@@ -432,8 +432,8 @@ def _decoded(raw, allowed: frozenset[str], fence: bool = True):
     except ValueError as exc:  # words, not one JSON value: the fence check below decides (the reason only, never the text)
         log.debug("claude_host: the answer is not a JSON value (%s)", type(exc).__name__)
     found = _FENCE_ONLY.match(raw.strip()) if fence else None
-    if found is None or "```" in found.group(1):
-        return raw
+    if found is None:  # a ``` inside it is kept only when the whole fence still decodes as ONE object (goal 6: a ```calc block
+        return raw     # written inside "text" is the answer's text; a second fence or words after one make the decode fail)
     try:
         obj = json.loads(found.group(1))
     except ValueError as exc:  # a json fence that does not decode: the reply is shown whole

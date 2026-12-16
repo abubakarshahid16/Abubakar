@@ -284,14 +284,21 @@ VISUAL_BODY = json.dumps({"v": 1, "kind": "chart", "sources": [1], "check": {"st
                           "layers": [{"mark": "bar", "encode": {"x": {"field": "Tag"}, "y": {"field": "Wall"}}}]})
 
 
+#: Goal 6: a calculation block, with an AI-written "check" (block and item) that must never survive.
+CALC_BODY = json.dumps({"items": [{"label": "Test pressure", "op": "product", "check": "agree",
+                                   "inputs": [{"name": "Design", "value": 23.5, "unit": "bar"}, {"name": "Factor", "value": 1.5, "unit": ""}],
+                                   "result": {"value": 35.25, "unit": "bar"}, "assumed": ["Factor"]}],
+                        "sources": [1], "check": {"state": "found"}})
+
+
 def _fill(text: str, block: str) -> str:
     return (text.replace("<BLOCK>", block).replace("<GANTT>", GANTT_BODY).replace("<TIMELINE>", TIMELINE_BODY)
-            .replace("<VISUAL>", VISUAL_BODY))
+            .replace("<VISUAL>", VISUAL_BODY).replace("<CALC>", CALC_BODY))
 
 
 def _kind(case: dict) -> str:
     return ("gantt" if "<GANTT>" in case["text"] else "timeline" if "<TIMELINE>" in case["text"]
-            else "visual" if "<VISUAL>" in case["text"] else "chart")
+            else "visual" if "<VISUAL>" in case["text"] else "calc" if "<CALC>" in case["text"] else "chart")
 
 
 def test_fence_cases_shared_with_the_screen():

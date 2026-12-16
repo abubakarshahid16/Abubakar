@@ -1,5 +1,5 @@
 /** The words that name a visual block: its own title when it has one, else the plain word for its kind. */
-export const KIND_WORDS: Record<string, string> = { chart: "Chart", diagram: "Diagram", gantt: "Programme chart", timeline: "Timeline", table: "Table" };
+export const KIND_WORDS: Record<string, string> = { chart: "Chart", diagram: "Diagram", gantt: "Programme chart", timeline: "Timeline", table: "Table", calc: "Calculation" };
 
 export function blockTitle(kind: string, raw: string): string {
   const fallback = KIND_WORDS[kind] ?? "Chart";

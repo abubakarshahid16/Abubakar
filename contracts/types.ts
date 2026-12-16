@@ -1440,6 +1440,27 @@ export interface VisualCheck {
    *  chart the values CODE worked out to draw (`chat_visual_calc`). The screen draws a chart only from here; its shape is checked
    *  by the screen's guard (`visual/v1/spec.ts`), never trusted as typed. */
   v1?: { kind: string; labels: { code: string; text: string }[]; drawn?: unknown };
+  /** Goal 6: a ```calc block's record (`chat_calc_check.checked_block`): every calculation worked out again by CODE. The screen
+   *  shows "Checked by code" only from here; its shape is checked by the screen's guard (`visualSpec.serverCalc`). */
+  kind?: "calc";
+  calc?: { items: CalcItemCheck[]; counts: { total: number; agree: number; differ: number; not_checked: number }; rule?: string };
+}
+
+/** One calculation of a ```calc block as code worked it out: agree, differ (code's value beside the AI's) or not checked (why). */
+export interface CalcItemCheck {
+  label: string;
+  op: string;
+  state: "agree" | "differ" | "not_checked";
+  stated: number | string | null;
+  /** the AI's result exactly as it wrote its digits ("35.0", not 35) */
+  stated_text?: string | null;
+  stated_unit: string;
+  code_value: string | null;
+  code_unit: string;
+  code_exact: boolean | null;
+  rounded: boolean;
+  assumed: string[];
+  reason: string | null;
 }
 
 /** One task's, event's or anchor's check: stated and found / stated and not found / worked out by code / owner assumption. */

@@ -38,6 +38,7 @@ NAMED_SWITCHES = frozenset(
         "aim_question_set_answers_enabled",  # a question set's questions answered (7 Dec 2026)
         "chat_continuation_enabled",  # W19: chat's intent step (continuation or new question, which form) (7 Dec 2026)
         "chat_project_facts_enabled",  # W19 F2: project facts join chat's prompt (app and local only) (8 Dec 2026)
+        "chat_calc_check_enabled",  # goal 6: the calculation instruction joins every chat lane's prompt (16 Dec 2026)
         "chat_answer_shape_enabled",  # W19 P9-2: one visual instruction, visuals as data, history lines, question-led synthesis (8 Dec 2026)
         "chat_evidence_labels_enabled",  # W19 P9-3: chat answers labelled per section, unchecked reasoning kept (8 Dec 2026)
         "aim_picture_reading_first_enabled",  # what the AI reviewer is given first on a scanned page (8 Dec 2026)
