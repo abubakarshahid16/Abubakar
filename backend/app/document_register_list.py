@@ -459,25 +459,102 @@ def kind_counts(allowed_document_ids) -> dict:
     """THE ONE COUNT BY KIND: {"documents", "by_kind": [{"kind", "label", "count"}] in the buttons' order, zeros included,
     "awaiting_type" (no type recorded and no role: nothing has decided the kind yet), "merged_files_kept", "boundary"}."""
     conn = connect()
-    allowed = set(allowed_document_ids or ())
-    ids = library_ids(allowed)
+    one = total(allowed_document_ids)  # THE one total's documents (the Documents page's own count)
+    ids = set(one["ids"])
     found = _kinds(conn, ids)
-    tally = {bid: 0 for bid in R.BUTTON_IDS}
+    per_kind = dict.fromkeys(R.BUTTON_IDS, 0)
     for kind in found.values():
-        tally[kind] += 1
+        per_kind[kind] += 1
     typed = {r["document_id"] for r in conn.execute(
         "SELECT document_id FROM document_classification WHERE register_kind IS NOT NULL OR document_role IS NOT NULL")}
     typed |= {r["document_id"] for r in conn.execute("SELECT document_id FROM document_kinds WHERE kind IS NOT NULL AND kind != ''")}
-    kept = len(allowed) - len(ids)
     return {
         "documents": len(found),
-        "by_kind": [{"kind": bid, "label": words, "count": tally[bid]} for bid, words in R.BUTTONS],
+        "by_kind": [{"kind": bid, "label": words, "count": per_kind[bid]} for bid, words in R.BUTTONS],
         "awaiting_type": sum(1 for d in ids if d not in typed),
-        "merged_files_kept": kept,
-        "boundary": boundary_words(kept),
+        "merged_files_kept": one["merged_files_kept"],
+        "boundary": one["boundary"],
     }
 
 
 def _kept_words(kept: int) -> str:
     return (f" {kept} merged file{'' if kept == 1 else 's'} kept as the original {'is' if kept == 1 else 'are'} counted apart (its "
             "parts are counted).") if kept else ""
+
+
+# ------------------------------------------------------------------ THE ONE TOTAL AND THE REGISTER'S OWN FIELDS, FOR EVERY COUNT (goal 8)
+#
+# Live check of goal 8 (16 Dec 2026): Chat's "how many documents" counted the merged files kept as the original too, and called them
+# "still being read", while the Documents page, the coverage and every count by kind left them out. Every total now reads `total`
+# (over `library_ids`, the Documents page's own definition) and says how many merged files it leaves out.
+
+#: The two register fields a count may also be split or narrowed by (the Documents page's Discipline and Status columns).
+COUNT_FIELDS = ("discipline", "status")
+NO_VALUE = {"discipline": "no discipline recorded", "status": "no status recorded"}
+NOT_APPLICABLE = "not applicable (correspondence)"
+
+
+def total(allowed_document_ids) -> dict:
+    """THE ONE TOTAL: {"documents", "merged_files_kept", "boundary", "ids"} over `library_ids` (the Documents page's own count: the
+    documents the person may open, less the merged files kept as the original, whose parts are counted)."""
+    allowed = set(allowed_document_ids or ())
+    ids = library_ids(allowed)
+    kept = len(allowed) - len(ids)
+    return {"documents": len(ids), "merged_files_kept": kept, "boundary": boundary_words(kept), "ids": frozenset(ids)}
+
+
+def kept_words(kept: int) -> str:
+    """'not counting N merged copies ...' in plain words ('' when none): every total that leaves them out says so (rule 4)."""
+    if not kept:
+        return ""
+    return (f"not counting {kept} merged {'copy' if kept == 1 else 'copies'} kept as the original, "
+            f"{'a file' if kept == 1 else 'files'} split into documents that are counted themselves")
+
+
+def recorded_fields(allowed_document_ids) -> dict[str, dict[str, str | None]]:
+    """{document id: {"discipline", "status"}} for every document of `library_ids`: the value the register RECORDED for it (the
+    Documents page's Discipline and Status columns, `document_classification.discipline` / `issue_status`), None when none is
+    recorded, `NOT_APPLICABLE` for a correspondence paper with none (a letter, a TQ, a CFC has no issue status or discipline: W32).
+    A technical query's own progress is not an issue status and is not counted here. Only documents the person may open (rule 5)."""
+    ids = library_ids(allowed_document_ids)
+    if not ids:
+        return {}
+    conn = connect()
+    kind = _kinds(conn, ids)
+    marks = ",".join("?" for _ in ids)
+    stored = {r[0]: (r[1], r[2]) for r in conn.execute(
+        f"SELECT document_id, discipline, issue_status FROM document_classification WHERE document_id IN ({marks})", sorted(ids))}
+    out: dict[str, dict[str, str | None]] = {}
+    for doc in ids:
+        discipline, status = (str(v).strip() or None if v is not None else None for v in stored.get(doc, (None, None)))
+        if kind.get(doc) == "correspondence":
+            discipline = discipline or NOT_APPLICABLE
+            status = status or NOT_APPLICABLE
+        out[doc] = {"discipline": discipline, "status": status}
+    return out
+
+
+def tally(fields: dict[str, dict[str, str | None]], field: str) -> list[dict]:
+    """[{"value", "label", "count"}] of one field over `recorded_fields`: values the same but for letter case are one value (the most
+    common spelling is shown); the largest first, "no ... recorded" and "not applicable" last. The counts add up to len(fields)."""
+    groups: dict[str, dict[str, int]] = {}
+    for values in fields.values():
+        v = values.get(field)
+        spell = groups.setdefault(v.casefold() if v else "", {})
+        spell[v or ""] = spell.get(v or "", 0) + 1
+    rows = []
+    for key, spellings in groups.items():
+        label = max(spellings.items(), key=lambda kv: (kv[1], kv[0]))[0] if key else NO_VALUE[field]
+        rows.append({"value": label if key else None, "label": label, "count": sum(spellings.values())})
+    last = {NO_VALUE[field], NOT_APPLICABLE}
+    return sorted(rows, key=lambda r: (r["label"] in last, -r["count"], r["label"].casefold()))
+
+
+def names(document_ids) -> dict[str, str]:
+    """{id: the name the Documents page shows} for these ids (the caller passes only ids the person may open)."""
+    ids = sorted(set(document_ids or ()))
+    if not ids:
+        return {}
+    marks = ",".join("?" for _ in ids)
+    return {r[0]: r[1] for r in connect().execute(
+        f"SELECT id, {document_names.shown_sql('')} FROM documents WHERE id IN ({marks})", ids)}
