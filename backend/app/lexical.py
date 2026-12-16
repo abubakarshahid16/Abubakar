@@ -361,6 +361,45 @@ _COMMONNESS_IDS: contextvars.ContextVar[frozenset[str] | None] = contextvars.Con
     "lexical_commonness_ids", default=None)
 
 
+#: The corpus facts `assess` reads for a question (its terms, their other spellings, their counts in the caller's scope) depend on
+#: the question and the scope, never on the passage judged. Inside `reuse()` each is read once and reused for every passage judged
+#: in the block: a technical-query draft judged its passages one by one, and with a long question each judgement re-read the same
+#: acronym and count facts from the database (about 10 s each; 26 to 28 minutes per draft attempt, TQ benchmark r8b, 16 Dec 2026).
+#: The answers are the same; only the repeated reads go.
+_REUSE: contextvars.ContextVar[dict | None] = contextvars.ContextVar("lexical_reuse", default=None)
+
+
+@contextlib.contextmanager
+def reuse():
+    """Within this block `assess` reads each corpus fact once (`_once`). A nested block shares the outer one's memory; it ends with
+    the outermost block, so nothing is kept between answers."""
+    if _REUSE.get() is not None:
+        yield
+        return
+    token = _REUSE.set({})
+    try:
+        yield
+    finally:
+        _REUSE.reset(token)
+
+
+def _once(fn, *args, **kwargs):
+    """`fn(*args, **kwargs)`, read once per `reuse()` block (every call outside a block reads afresh). A list is handed out as a copy,
+    so a caller that changes it never changes what the next caller reads."""
+    memo = _REUSE.get()
+    if memo is None:
+        return fn(*args, **kwargs)
+    try:
+        key = (fn, args, tuple(sorted(kwargs.items())))
+        hit = key in memo
+    except TypeError:  # an argument that cannot be a key: read afresh
+        return fn(*args, **kwargs)
+    if not hit:
+        memo[key] = fn(*args, **kwargs)
+    value = memo[key]
+    return list(value) if isinstance(value, list) else value
+
+
 @contextlib.contextmanager
 def commonness_against(document_ids: frozenset[str]):
     """Judge term commonness across `document_ids` (the caller's readable
@@ -393,8 +432,8 @@ def assess(
     documents they cannot see. Both are a presence oracle. The scope is the
     caller's, and it reaches every count below.
     """
-    terms = distinctive_terms(
-        question, document_id, allowed_document_ids=allowed_document_ids)
+    terms = _once(distinctive_terms,
+                  question, document_id, allowed_document_ids=allowed_document_ids)
     empty = {
         "ok": True,
         "reason": None,
@@ -408,14 +447,14 @@ def assess(
         # nothing distinctive to check; the semantic score decides alone
         return empty
 
-    indexed = fts_index.indexed_count(
-        document_id, allowed_document_ids=allowed_document_ids)
+    indexed = _once(fts_index.indexed_count,
+                    document_id, allowed_document_ids=allowed_document_ids)
     if not indexed:
         return empty
     common_ids = _COMMONNESS_IDS.get()
     common_indexed = indexed
     if common_ids is not None:
-        common_indexed = fts_index.indexed_count(None, allowed_document_ids=common_ids)
+        common_indexed = _once(fts_index.indexed_count, None, allowed_document_ids=common_ids)
     common_cutoff = max(1, int(common_indexed * COMMON_TERM_FRACTION))
     judge_commonness = common_indexed >= MIN_CORPUS_FOR_COMMONNESS
 
@@ -441,7 +480,7 @@ def assess(
     scope_ids = frozenset({document_id}) if document_id else allowed_document_ids
 
     for term in terms:
-        if _scope_wholly_named(term, scope_ids):
+        if _once(_scope_wholly_named, term, scope_ids):
             present.append(term)
             covered.append(term)
             distinguishing_count += 1
@@ -452,8 +491,8 @@ def assess(
         # and the reader was still asking a fair question. Bidirectional, so
         # asking for the full term also matches chunks that only write the
         # acronym. See app/acronyms.py - the map is built FROM the documents.
-        forms = [term, *acronyms.equivalents(
-            term, document_id, allowed_document_ids=allowed_document_ids)]
+        forms = [term, *_once(acronyms.equivalents,
+                              term, document_id, allowed_document_ids=allowed_document_ids)]
         # ...and the phrasings a standard prints for a lay word (app/
         # glossary.py): "humid" is covered by a passage about "relative
         # humidity". The same argument as the acronyms, from a curated list
@@ -474,8 +513,8 @@ def assess(
         # never abbreviates. The correction comes from the INDEX, never from a
         # dictionary, and identifiers are excluded from it - see
         # fts_index._correctable, where API 610 and API 611 are one edit apart.
-        corrected = fts_index.fuzzy_corpus_match(
-            term, document_id, allowed_document_ids=allowed_document_ids)
+        corrected = _once(fts_index.fuzzy_corpus_match,
+                          term, document_id, allowed_document_ids=allowed_document_ids)
         if corrected:
             forms.append(corrected)
             corrections[term] = corrected
@@ -483,8 +522,8 @@ def assess(
         occurrences = 0
         unparseable = True
         for form in forms:
-            count = fts_index.term_occurrences(
-                form, document_id, allowed_document_ids=allowed_document_ids)
+            count = _once(fts_index.term_occurrences,
+                          form, document_id, allowed_document_ids=allowed_document_ids)
             if count >= 0:
                 unparseable = False
                 occurrences = max(occurrences, count)
@@ -499,8 +538,8 @@ def assess(
             # document is indexed, permitted and exactly the one the reader
             # named. Checked by FILENAME, scoped to what this caller may
             # read, never corpus-wide (CLAUDE.md rule 5).
-            if _names_an_indexed_document(
-                    term, document_id, allowed_document_ids=allowed_document_ids):
+            if _once(_names_an_indexed_document,
+                     term, document_id, allowed_document_ids=allowed_document_ids):
                 present.append(term)
                 covered.append(term)
                 distinguishing_count += 1
@@ -515,8 +554,8 @@ def assess(
             if common_ids is not None:
                 common_occurrences = 0
                 for form in forms:
-                    count = fts_index.term_occurrences(
-                        form, None, allowed_document_ids=common_ids)
+                    count = _once(fts_index.term_occurrences,
+                                  form, None, allowed_document_ids=common_ids)
                     if count >= 0:
                         common_occurrences = max(common_occurrences, count)
             if not judge_commonness or common_occurrences <= common_cutoff:

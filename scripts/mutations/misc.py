@@ -525,8 +525,8 @@ MUTATIONS: tuple[Mutation, ...] = (
         description="a named standard already indexed and permitted is still "
                     "reported absent - the file-name check never runs",
         path=APP / "lexical.py",
-        anchor="            if _names_an_indexed_document(\n"
-               "                    term, document_id, allowed_document_ids=allowed_document_ids):\n",
+        anchor="            if _once(_names_an_indexed_document,\n"
+               "                     term, document_id, allowed_document_ids=allowed_document_ids):\n",
         replacement="            if False:\n",
         target="tests/test_lexical_named_standard.py",
         keyword="not_refused",
