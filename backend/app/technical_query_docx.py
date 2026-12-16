@@ -70,6 +70,8 @@ _STYLES = (
 
 APPROVED_STATES = {"approved", "sent", "awaiting_confirmation", "resolved"}
 DRAFT_BANNER = "DRAFT - AI, to be checked - not for issue until an engineer approves"
+#: The heading of the checks' marks in the team copy: they are never part of the reply.
+TEAM_POINTS = "Team note, not part of the reply: points to check before issue"
 
 _INLINE = re.compile(r"((?<!\w)\*\*[^*\n]+?\*\*(?!\w)|(?<!\w)__[^_\n]+?__(?!\w)|`[^`\n]+?`|(?<![\w*])\*[^*\s][^*\n]*?\*(?![\w*])|(?<![\w])_[^_\s][^_\n]*?_(?![\w]))")
 
@@ -362,9 +364,12 @@ def render(query: dict, output: Path | None = None) -> Path:
     assumptions = json.loads(draft.get("assumptions_json") or "[]")
     if assumptions:
         body += [_heading("Assumptions", 2)] + [markdown("\n".join(f"- {x}" for x in assumptions))]
-    unresolved = json.loads(draft.get("unresolved_json") or "[]")
+    # the checks' marks (a source the AI could not show, a check not run, what failed as the AI wrote it) are the team's, never the
+    # reply's: a team note in the team copy, outside the reply, and never in an approved letter (standing order: internal AI or
+    # process words only in a team-only note; #2294 review B)
+    unresolved = [] if approved else json.loads(draft.get("unresolved_json") or "[]")
     if unresolved:
-        body += [_heading("Unresolved points", 2)] + [markdown("\n".join(f"- {x}" for x in unresolved))]
+        body += [_heading(TEAM_POINTS, 2)] + [markdown("\n".join(f"- {x}" for x in unresolved))]
 
     # 4. sources as numbered tables (source, clause or page, quote), keeping the quote-check labels
     body.append(_heading("3. Sources"))

@@ -541,8 +541,14 @@ def _query_reply_sizes() -> dict | None:
     return answer.query_reply_sizes()
 
 
+def _is_app(engine) -> bool:
+    from .claude_host import HostProvider
+
+    return isinstance(engine, HostProvider)
+
+
 def generate(system: str, prompt: str, *, temperature: float, preference: str | None = None,
-             timeout: float = 180.0, engine: rp.ReasoningProvider | None = None) -> dict:
+             timeout: float = 180.0, engine: rp.ReasoningProvider | None = None, json_schema: dict | None = None) -> dict:
     """One answer, from whichever engine this chat uses.
 
     Returns the Ollama-shaped dict `answer.py` already reads (`response`,
@@ -555,6 +561,8 @@ def generate(system: str, prompt: str, *, temperature: float, preference: str | 
     (nothing was sent), `reasoning_provider.ProviderRefused` when the engine
     would not answer, and lets `model_transport.ModelHostRefused` through.
     `engine`: the engine the caller already chose (so what it checked is what answers); else chosen here.
+    `json_schema`: the answer asked as ONE JSON object of this shape, on the connected Claude app only (a query reply's fields,
+    `technical_query_reply_format`); never sent to the Claude API or the local model.
     """
     engine = engine or provider(preference)
     from . import chat_stream
@@ -565,7 +573,8 @@ def generate(system: str, prompt: str, *, temperature: float, preference: str | 
         response = engine.reason(rp.Packet(
             prompt=prompt, system=system, num_ctx=settings.num_ctx,
             num_predict=output_limits.max_tokens_for(output_limits.ROUTE_CHAT), temperature=temperature,
-            step=CHAT_STEP, prompt_version="chat-v1", timeout_s=timeout))
+            step=CHAT_STEP, prompt_version="chat-v1", timeout_s=timeout,
+            json_schema=json_schema if json_schema is not None and _is_app(engine) else None))
         return {
             "response": response.text,
             "done_reason": response.finish_reason,

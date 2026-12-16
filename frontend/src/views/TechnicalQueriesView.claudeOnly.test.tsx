@@ -106,6 +106,24 @@ describe("Claude only, and a page that reads easily", () => {
     expect(screen.queryByTestId("claude-writing")).toBeNull();
   });
 
+  it("a reply built from the app's fields opens on the page: its headings, the numbers line, the basis and the position box", async () => {
+    // the shape `technical_query_reply_format.assemble` writes (invented text)
+    const answer = [
+      "**Company evaluation**", "COMPANY does not accept the invented reduced height [S1].", "",
+      "Numbers compared: 4.5 m (invented required) against 4.2 m (invented proposed); difference 0.3 m. (difference checked by code)", "",
+      "**Resolution / instruction**", "- The contractor shall revise the invented layout.", "Next step: submit the revised invented drawing.", "",
+      "**Basis**", "- Invented specification, clause 7.1 [S1].", "",
+      "[[PROPOSED POSITION]]", "Not accepted at any cost to COMPANY.", "Basis: engineering judgement", "[[END PROPOSED POSITION]]",
+    ].join("\n");
+    await open({ drafts: [{ ...appDraft, answer }] });
+    const text = (await screen.findByTestId("reply-text")).textContent ?? "";
+    for (const words of ["Company evaluation", "Resolution / instruction", "difference checked by code", "Next step: submit", "clause 7.1"]) {
+      expect(text).toContain(words);
+    }
+    expect(text).not.toContain("[[");
+    expect(within(screen.getByTestId("reply-position-box")).getByText(/Not accepted at any cost/)).toBeTruthy();
+  });
+
   it("the proposed position shows in a labelled box, never as raw markers", () => {
     const answer = "**Company evaluation**\nInvented answer.\n[[PROPOSED POSITION]]\nCOMPANY does not accept the invented extra cost.\n[[END PROPOSED POSITION]]\n**Basis**";
     expect(replyParts(answer).map((p) => p.position)).toEqual([false, true, false]);

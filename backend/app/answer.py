@@ -39,6 +39,7 @@ from . import chat_model
 from . import claude_spend
 from . import reasoning_provider
 from . import telemetry
+from . import technical_query_reply_format
 from . import search as search_mod
 from .sentence_guard import NOT_AN_ABBREVIATION
 from .config import settings
@@ -964,12 +965,22 @@ def _call_model(prompt: str, timeout: float = 180.0) -> dict:
     # the owner's authorization names the MCP connection), even when the app dropped after the route chose it. Without it no
     # declaration is added here (an undeclared call stays undeclared: the gate refuses it).
     # The engine is chosen ONCE and handed to `generate`: the one checked is the one that answers.
-    engine = chat_model.provider(_PREFERENCE.get()) if material and _QUERY_REPLY.get() else None
-    use = isinstance(engine, HostProvider)
+    engine = chat_model.provider(_PREFERENCE.get()) if _QUERY_REPLY.get() else None
+    app = isinstance(engine, HostProvider)
+    use = app and bool(material)
+    # a query reply on the connected Claude app is ASKED as named fields and only the fields are taken: the app's words around them
+    # never reach the draft (#2294 review B; `technical_query_reply_format`)
+    from . import technical_query_reply_format as reply_format
+
     with claude_approved.carrying(carried) if use and carried else contextlib.nullcontext():
-        return chat_model.generate(system, f"{material}\n\n{prompt}" if use else prompt,  # the question stays last
-                                   temperature=settings.chat_temperature_document,
-                                   preference=_PREFERENCE.get(), timeout=timeout, engine=engine)
+        raw = chat_model.generate(system + (reply_format.INSTRUCTION if app else ""),
+                                  f"{material}\n\n{prompt}" if use else prompt,  # the question stays last
+                                  temperature=settings.chat_temperature_document,
+                                  preference=_PREFERENCE.get(), timeout=timeout, engine=engine,
+                                  json_schema=reply_format.SCHEMA if app else None)
+    if app:
+        raw = {**raw, "response": reply_format.assemble(raw.get("response") or "")}  # raises Unreadable: said, never "no evidence"
+    return raw
 
 
 def claude_lane() -> bool:
@@ -2842,6 +2853,18 @@ def _answer_from_documents(
             "answer": None,
             "reason": claude_spend.refusal_words(
                 exc, "the Claude spending cap would be exceeded, so no answer was generated"),
+            "passages": passages,
+            "evidence_removed": evidence_removed,
+            "seconds": timer.seconds(),
+        }
+    except technical_query_reply_format.Unreadable as exc:  # the app answered, but with no reply object: said so, never the evidence
+        errors.fell_back("answer: the Claude app's query reply held no reply object", exc, None)
+        return {
+            **base,
+            "answer_type": "model_unavailable",
+            "provider": reasoning_provider.CLAUDE,
+            "answer": None,
+            "reason": technical_query_reply_format.WORDS,
             "passages": passages,
             "evidence_removed": evidence_removed,
             "seconds": timer.seconds(),

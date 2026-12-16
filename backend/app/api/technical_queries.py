@@ -1408,7 +1408,10 @@ def generate_query_draft(
                 if claude_only and claude_host.state(claude_host.TECHNICAL_QUERY) != "ready":
                     app_dropped = True
                     break  # it dropped: the reply waits for the app (after this span), never another engine
-                raise _refuse(503, claude_host.DID_NOT_ANSWER, errors.MODEL_UNAVAILABLE)
+                from ..technical_query_reply_format import WORDS as UNREADABLE
+
+                said = UNREADABLE if result.get("reason") == UNREADABLE else claude_host.DID_NOT_ANSWER  # a format failure says so
+                raise _refuse(503, said, errors.MODEL_UNAVAILABLE)
             # Claude was asked and something else wrote it (the lane closed after the choice): never kept as if Claude had answered, never
             # silently replaced by the local model's reply (planner, 1 Dec 2026); nothing is saved and the page says so
             if engine == "claude" and result.get("answer") and not str(result.get("model") or "").lower().startswith("claude"):
