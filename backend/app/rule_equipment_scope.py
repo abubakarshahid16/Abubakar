@@ -252,7 +252,13 @@ def ask_local_model(
     (`_app_post`); with the way back on, local Ollama through `model_transport`. Returns a scope dict (method local_model) or None. Code verifies:
     every type must be an equipment type of the vocabulary and the quote must be a run of
     the clause's own words."""
-    from . import claude_only, local_engine_bar, model_transport
+    from . import (
+        claude_approved,
+        claude_only,
+        claude_spend,
+        local_engine_bar,
+        model_transport,
+    )
     from . import reasoning_provider as rp
     from .config import settings
 
@@ -273,17 +279,26 @@ def ask_local_model(
         'answer {"types": [], "quote": ""}.\nClause: ' + text[:1500]
     )
     send = post or model_transport.post_json
-    try:
-        reply = send(
-            "/api/generate",
-            {
-                "model": settings.ai_task_model,
-                "prompt": prompt,
-                "stream": False,
-                "format": "json",
-            },
-            timeout=120.0,
+    # The clause is text of ONE rule book: the request declares that book, so the send gate checks it (block list, approved
+    # list, contracts). A clause without its book's id is never sent to the app: nothing would name what it carries.
+    book = str(requirement.get("standard_document_id") or "")
+    if send is _app_post and not book:
+        log.info(
+            "rule_equipment_scope: not asked (no rule book id); the clause stays unknown"
         )
+        return None
+    try:
+        with claude_approved.carrying([book] if book else []):
+            reply = send(
+                "/api/generate",
+                {
+                    "model": settings.ai_task_model,
+                    "prompt": prompt,
+                    "stream": False,
+                    "format": "json",
+                },
+                timeout=120.0,
+            )
         data = json.loads(reply.get("response") or "{}")
     except (
         httpx.HTTPError,
@@ -297,7 +312,10 @@ def ask_local_model(
             type(exc).__name__,
         )
         return None
-    except rp.ProviderRefused as exc:  # the app lane refused (gate, switch off, wait ran out): the clause stays unknown
+    except (
+        rp.ProviderRefused,
+        claude_spend.DocumentNotApproved,
+    ) as exc:  # the app lane or its send gate refused (book blocked or not approved, switch off, wait ran out): stays unknown
         log.info(
             "rule_equipment_scope: not asked (%s); the clause stays unknown",
             type(exc).__name__,

@@ -30,6 +30,7 @@ from app import (
     analysis,
     chat_model,
     claude_api,
+    claude_approved,
     claude_connection,
     claude_host,
     claude_only,
@@ -63,7 +64,12 @@ def only(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "data_dir", tmp_path)
     monkeypatch.setattr(claude_only, "_LOCAL_FOR_TESTS", False)
     monkeypatch.setattr(settings, "aim_mcp_host_enabled", True)
-    monkeypatch.setattr(claude_spend, "_refuse_unapproved", lambda *a, **k: None)
+    monkeypatch.setattr(
+        claude_spend, "_refuse_unapproved", lambda *a, **k: None
+    )  # the REAL gate: test_claude_only_real_gate.py
+    monkeypatch.setattr(
+        claude_approved, "carried_hashes", lambda: {}
+    )  # no library here; the audit line is the real gate file's
     monkeypatch.setattr(claude_only, "POLL_SECONDS", 0.05)
 
     def no_socket(*_a, **_k):
@@ -364,6 +370,7 @@ def test_the_rule_equipment_scope_runs_on_the_app_and_reads_its_answer(only):
         out = rule_equipment_scope.ask_local_model(
             {
                 "requirement_text": "The invented pump casing shall be rated 9.9 bar.",
+                "standard_document_id": "inv-book",
                 "page": 3,
             },
             vocab=vocab,
@@ -391,7 +398,11 @@ def test_the_rule_equipment_scope_still_checks_the_apps_answer(only):
     vocab = types.SimpleNamespace(kind={"invented pump": "equipment"})
     try:
         out = rule_equipment_scope.ask_local_model(
-            {"requirement_text": "The invented pump shall run."}, vocab=vocab
+            {
+                "requirement_text": "The invented pump shall run.",
+                "standard_document_id": "inv-book",
+            },
+            vocab=vocab,
         )
     finally:
         stop.set()
@@ -403,7 +414,11 @@ def test_the_rule_equipment_scope_lane_off_leaves_the_clause_unknown(only, monke
     vocab = types.SimpleNamespace(kind={"invented pump": "equipment"})
     assert (
         rule_equipment_scope.ask_local_model(
-            {"requirement_text": "The invented pump shall run."}, vocab=vocab
+            {
+                "requirement_text": "The invented pump shall run.",
+                "standard_document_id": "inv-book",
+            },
+            vocab=vocab,
         )
         is None
     )

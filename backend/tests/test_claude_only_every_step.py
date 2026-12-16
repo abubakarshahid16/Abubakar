@@ -19,6 +19,7 @@ from app import (
     ai_task_runner,
     answerability,
     claude_api,
+    claude_approved,
     claude_only,
     claude_spend,
     clause_review,
@@ -87,7 +88,8 @@ def app_lane(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "answer_judge_enabled", True)
     monkeypatch.setattr(
         claude_spend, "_refuse_unapproved", lambda *a, **k: None
-    )  # the send gate has its own tests
+    )  # the send gate: its own tests, and the REAL gate for the moved steps in test_claude_only_real_gate.py
+    monkeypatch.setattr(claude_approved, "carried_hashes", lambda: {})
     monkeypatch.setattr(claude_only, "POLL_SECONDS", 0.05)
     monkeypatch.setattr(ai_task_runner, "cached_answer", lambda key: None)
     monkeypatch.setattr(ai_task_runner, "store_answer", lambda *a, **k: None)
@@ -273,7 +275,11 @@ def _rule_equipment_scope():
     vocab = types.SimpleNamespace(kind={"x": "equipment"})
     # the app's minimal answer names no type: the code then leaves the clause unknown (its checks are its own test's)
     return rule_equipment_scope.ask_local_model(
-        {"requirement_text": "The invented x shall run."}, vocab=vocab
+        {
+            "requirement_text": "The invented x shall run.",
+            "standard_document_id": "inv-book",
+        },
+        vocab=vocab,
     )
 
 
