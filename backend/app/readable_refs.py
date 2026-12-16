@@ -9,9 +9,11 @@ ONE RULE, the one `review.withhold_unreadable_standards` uses for findings: a re
 that EXISTS and is not in the caller's `allowed_document_ids` (an intersection with the grants, never a union). A pointer
 to a document that no longer exists names nothing and is left as it was. `allowed_document_ids=None` means no scoping.
 """
+
 from __future__ import annotations
 
 import copy
+import functools
 
 from .db import connect
 
@@ -20,7 +22,14 @@ BOOK_HIDDEN = "a rule book you cannot open"
 #: the key every hidden rule book of a per-standard dict is counted under (never a document id)
 HIDDEN_KEY = "not_readable"
 #: the name fields of an entry that carries `standard_document_id`
-_NAME_KEYS = ("standard_name", "standard", "label", "filename", "standard_filename", "title")
+_NAME_KEYS = (
+    "standard_name",
+    "standard",
+    "label",
+    "filename",
+    "standard_filename",
+    "title",
+)
 #: lists of an entry that quote the hidden book (its clause numbers, tables, pages, table labels)
 _EMPTIED = ("clauses", "clauses_not_found", "tables", "pages", "examples")
 
@@ -33,15 +42,22 @@ def hidden(document_ids, allowed_document_ids) -> frozenset[str]:
     """Of `document_ids`, the ones that name an existing document the caller may NOT open."""
     if allowed_document_ids is None:
         return frozenset()
-    outside = sorted({str(d) for d in (document_ids or ()) if d} - set(allowed_document_ids))
+    outside = sorted(
+        {str(d) for d in (document_ids or ()) if d} - set(allowed_document_ids)
+    )
     if not outside:
         return frozenset()
     found: set[str] = set()
     conn = connect()
     for start in range(0, len(outside), 500):
-        chunk = outside[start:start + 500]
+        chunk = outside[start : start + 500]
         marks = ",".join("?" * len(chunk))
-        found.update(r["id"] for r in conn.execute(f"SELECT id FROM documents WHERE id IN ({marks})", chunk))
+        found.update(
+            r["id"]
+            for r in conn.execute(
+                f"SELECT id FROM documents WHERE id IN ({marks})", chunk
+            )
+        )
     return frozenset(found)
 
 
@@ -79,7 +95,7 @@ def _ids_in(value, out: set[str]) -> None:
 
 def _by_standard_dicts(outcome: dict) -> list[dict]:
     """The per-standard dicts KEYED by a standard's id in a stored outcome."""
-    checks = ((outcome.get("requirement_split") or {}).get("clause_checks") or {})
+    checks = (outcome.get("requirement_split") or {}).get("clause_checks") or {}
     by = checks.get("by_standard") if isinstance(checks, dict) else None
     return [by] if isinstance(by, dict) else []
 
@@ -148,10 +164,32 @@ def outcome_for(outcome: dict | None, allowed_document_ids) -> dict | None:
             by[HIDDEN_KEY] = merged
     marks = ",".join("?" * len(hid))
     for row in connect().execute(
-            f"SELECT filename, display_name FROM documents WHERE id IN ({marks})", sorted(hid)):
+        f"SELECT filename, display_name FROM documents WHERE id IN ({marks})",
+        sorted(hid),
+    ):
         names.update(v for v in (row["filename"], row["display_name"]) if v)
     names.discard(BOOK_HIDDEN)
     # longest first, so a name that holds a shorter one is replaced whole; a name of 1-2 characters is no name
-    out = _scrub(out, sorted((n for n in names if len(n.strip()) > 2), key=len, reverse=True))
+    out = _scrub(
+        out, sorted((n for n in names if len(n.strip()) > 2), key=len, reverse=True)
+    )
     out["rule_books_not_readable"] = len(hid)
     return out
+
+
+def scoped_outcome(read):
+    """`comparison.run_outcome`'s wrapper: what it read, through `outcome_for` under the same `allowed_document_ids`."""
+
+    @functools.wraps(read)
+    def scoped(
+        review_run_id: str,
+        *,
+        allowed_document_ids: frozenset[str],
+        run: dict | None = None,
+    ) -> dict | None:
+        return outcome_for(
+            read(review_run_id, allowed_document_ids=allowed_document_ids, run=run),
+            allowed_document_ids,
+        )
+
+    return scoped

@@ -57,7 +57,7 @@ from . import (absence, claims, closing_noun, conditions, datasheets, errors, fi
 from . import equipment_scope as eqs, intake, kind_rules, page_not_read, procedure_text
 from .claude_auto_approve import notes_after
 from .match_claude import ask_claude_for_a_pair as _ask_claude_for_a_pair
-from . import job_progress, presence_check
+from . import job_progress, presence_check, readable_refs
 from .config import settings
 from .deferred_value import framing as _framing, reason as _deferred_reason
 from .impossible_sign import hold_pass as _hold_impossible_pass
@@ -4405,22 +4405,18 @@ def record_engineer_code(
     return outcome
 
 
+@readable_refs.scoped_outcome  # rule 5: a rule book the caller may not open is counted, never named
 def run_outcome(review_run_id: str, *, allowed_document_ids: frozenset[str],
                 run: dict | None = None) -> dict | None:
-    """The stored recommendation and decision for a run, under the caller's grants: a rule book the caller may not
-    open is counted, never named (`readable_refs.outcome_for`; the stored outcome itself is never changed)."""
-    if run is None or run.get("id") != review_run_id:
-        ids = allowed_document_ids  # order 109: `run` is the row the caller read
-        run = submittal_review.get_review_run(review_run_id, allowed_document_ids=ids)
+    """The stored recommendation and decision for a run, under the caller's grants."""
+    if run is None or run.get("id") != review_run_id:  # order 109: `run` is the row the caller read
+        run = submittal_review.get_review_run(review_run_id, allowed_document_ids=allowed_document_ids)
     if run is None:
         return None
     try:
-        outcome = json.loads(run.get("outcome_json") or "{}")
+        return json.loads(run.get("outcome_json") or "{}")
     except (TypeError, ValueError):
         return {}
-    from . import readable_refs
-
-    return readable_refs.outcome_for(outcome, allowed_document_ids)
 
 
 def list_findings(review_run_id: str, *,

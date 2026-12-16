@@ -237,6 +237,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `applicability_v2` | Choose the standards that apply to a submittal |
 | `assertions` | Compliance language a sentence asserts, and whether its evidence asserts it |
 | `auth` | WHO a request is. `access.py` decides WHAT it may see |
+| `readable_refs` | Rule 5 for pointers to OTHER documents in what a route returns: a `superseded_by` or a run's rule book outside the caller's grants is counted, never named (`hide_superseded`, `outcome_for` behind `comparison.run_outcome`) |
 | `auth_session` | The browser's sign-in (order 164.2): HttpOnly cookie, CSRF layers, where Secure is set, sign-out that ends the token on the server |
 | `blank_markers` | ONE HOME for "this datasheet cell says the value is not provided yet" |
 | `blank_form` | A blank form (label lines, no value): the document kind never comes from a label |
