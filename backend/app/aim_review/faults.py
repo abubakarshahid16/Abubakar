@@ -131,6 +131,8 @@ NOT_APPLIED_WORDS = {
     "aim_edit": "The editor did not run on this sheet ({why}): repeated comments are not grouped or taken off.",
     "aim_crs_editor": "The editor pass of the client comment sheet did not run ({why}): every row is as the review drafted it "
     "(rows asking the same thing are not joined).",
+    "aim_same_issue_groups": "Repeats not grouped: {why}. A point raised twice in other words stays two rows; the team file flags "
+    "the later one for the engineer.",
     "aim_check_coverage": "The checking engineer did not report every general check ({why}): those checks may not have been "
     "made on this paper; an engineer makes them.",
     "aim_check_items": "The second ask for the checklist items no one had judged did not run ({why}): each such item is on All "

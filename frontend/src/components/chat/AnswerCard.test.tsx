@@ -558,3 +558,15 @@ describe("a failed answer does not point at a quoted answer that is not there", 
     expect(screen.getByRole("alert")).toHaveTextContent(/quoted answer above still stands/i);
   });
 });
+
+describe("a generated answer says which AI wrote it, from the answer's own record", () => {
+  const generated = (over: Partial<AnswerView>): AnswerView => ({ ...extractView(), answer_type: "generated", answer: "Invented text [S1].", passage: null, passages: [P1], cited: [1], ...over });
+  it("shows the server's engine words, not the raw model string", () => {
+    render(<AnswerCard view={generated({ model: "claude (through MCP) inv-app-1", engine: { words: "Claude (inv-app-1) through the Claude app" } })} onSelectSource={() => {}} activeSource={null} />);
+    expect(screen.getByText(/Written by Claude \(inv-app-1\) through the Claude app/)).toBeInTheDocument();
+  });
+  it("an older answer with no engine record keeps the plain label", () => {
+    render(<AnswerCard view={generated({ model: null, engine: null })} onSelectSource={() => {}} activeSource={null} />);
+    expect(screen.getByText(/Written by the AI — not the document/)).toBeInTheDocument();
+  });
+});

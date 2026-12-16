@@ -136,6 +136,7 @@ def test_each_app_style_answer_form_is_read_by_the_real_reader():
         "aim_check_pages",
         "aim_resolve",
         "aim_crs_editor",
+        "aim_same_issue_groups",
         "aim_identify",
     ):
         obj = H.Script(case).answer(
@@ -241,7 +242,9 @@ def _extra(bench) -> dict:
                 s = r["score"].get(out)
                 if not s:
                     continue
-                n = s["extra_rows"]  # silent extra rows only: a flagged repeat is counted apart (`flagged_repeat`)
+                n = s[
+                    "extra_rows"
+                ]  # silent extra rows only: a flagged repeat is counted apart (`flagged_repeat`)
                 if cid in (*ZERO_EXTRA, *LABELLED_EXTRA) and n:
                     got[f"{cid}/{route}/{out}"] = n
     return got
@@ -258,9 +261,11 @@ def test_bar_no_false_merge(bench):
 
 @pytest.mark.xfail(
     strict=True,
-    reason="BASELINE step 3 round 3, 16 Dec 2026 (baseline.json): joins only word-for-word repeats (cases 1, 10); case 6's two"
-    " rule books are never joined (team flag 'two rule books cover this point'), 1 extra row on the api; other repeats are flagged"
-    " 'possibly the same as row' on the team file (counted apart) and stay extra rows on the client CRS (cases 2, 3, 6, 11, 14)",
+    reason="BASELINE step 4, 16 Dec 2026 (baseline.json): code joins word-for-word repeats (cases 1, 10); on the connected Claude"
+    " app the AI's grouping joins the reworded repeats of cases 2 and 14 (client CRS 0 extra) and one of case 3's two (the page"
+    " pass's line shares neither page nor field with the checker's, so no clique: 1 extra); on the Claude API and Local only the"
+    " step does not run ('Repeats not grouped'): client CRS 1 extra row on 6/api, 11/local, 14/api, 14/local; team rows of every"
+    " repeat are flagged (counted apart, 'two rule books' included)",
 )
 def test_bar_no_unlabelled_extra_row_on_the_target_cases(bench):
     assert _extra(bench) == {}

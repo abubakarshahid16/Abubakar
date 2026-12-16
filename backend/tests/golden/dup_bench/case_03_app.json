@@ -49,7 +49,12 @@
      [
       "Points:",
       null,
-      "4 points reviewed, 4 in this file. 4 rows for the contractor: 4 comments and 0 please-confirm questions."
+      "4 points reviewed, 4 in this file. 3 rows for the contractor: 3 comments and 0 please-confirm questions."
+     ],
+     [
+      "Joined:",
+      null,
+      "2 points were the same point raised more than once and are joined into 1 row (2 points the AI judged the same point into 1 row, to be checked); each such row lists every one of them"
      ],
      [],
      [
@@ -64,8 +69,8 @@
      [
       1,
       "doc_dupb03p.pdf",
-      "p1 · hold period",
-      "Missing information: The hold period of the pressure test (ZQ-301) is left to the supervisor. State the minimum hold period.\nBasis: engineering practice; not stated as a contract requirement",
+      "p1 · hold period\np1 · hold time",
+      "Missing information: The hold period of the pressure test (ZQ-301) is left to the supervisor. State the minimum hold period.\nAlso: No minimum hold time is defined for the pressure test step (ZQ-301). Define the hold time.\nBasis: engineering practice; not stated as a contract requirement",
       "AI, to be checked"
      ],
      [
@@ -77,13 +82,6 @@
      ],
      [
       3,
-      "doc_dupb03p.pdf",
-      "p1 · hold time",
-      "Missing information: No minimum hold time is defined for the pressure test step (ZQ-301). Define the hold time.\nBasis: engineering practice; not stated as a contract requirement",
-      "AI, to be checked"
-     ],
-     [
-      4,
       "doc_dupb03p.pdf",
       "p2 · hold period",
       "Recommendation: The summary does not state the hold period of the pressure test (ZQ-302). State the hold period.\nBasis: engineering practice; not stated as a contract requirement",
@@ -103,7 +101,8 @@
       "All points: 4"
      ],
      [
-      "4 points reviewed, 4 in this file"
+      "4 points reviewed, 4 in this file",
+      "2 lines joined into 1 issue where the AI judged them the same point (code checked the page or field, the numbers and units, and that every two lines were a pair it had flagged; to be checked); each joined row lists every line, and every line stays on All points"
      ],
      [
       "No.",
@@ -206,10 +205,10 @@
       "AI, to be checked"
      ],
      [
-      "Comments: 4 of 4 points"
+      "Comments: 3 of 4 points"
      ],
      [
-      "4 comments from 4 points reviewed; every point is on the sheet All points."
+      "3 comments from 4 points reviewed; every point is on the sheet All points."
      ],
      [
       "No.",
@@ -242,16 +241,16 @@
       "fake knowledge",
       "Step ZQ-301 hold the test pressure for the period given by the supervisor",
       "Engineering knowledge (no held rule book)",
-      "The hold period of the pressure test (ZQ-301) is left to the supervisor. State the minimum hold period.",
-      "p1 · hold period",
+      "The hold period of the pressure test (ZQ-301) is left to the supervisor. State the minimum hold period.\nAlso: No minimum hold time is defined for the pressure test step (ZQ-301). Define the hold time.",
+      "p1 · hold period\np1 · hold time",
       1,
       "AI, to be checked",
       null,
-      null,
-      "1",
-      "hold period",
+      "Flags: joined: the AI judged these the same point (to be checked).",
+      "1, 3",
+      "hold period; hold time",
       "Question",
-      "The hold period of the pressure test (ZQ-301) is left to the supervisor. State the minimum hold period.",
+      "The hold period of the pressure test (ZQ-301) is left to the supervisor. State the minimum hold period.\nThe same point at 1 more place: hold time (page 1): No minimum hold time is defined for the pressure test step (ZQ-301). Define the hold time. (quote: \"Step ZQ-301 hold the test pressure for the period given by the supervisor\")",
       "Step ZQ-301 hold the test pressure for the period given by the supervisor",
       null,
       null,
@@ -280,29 +279,6 @@
       null,
       "engineering knowledge (book not held) · AI reading, to be checked",
       "W002"
-     ],
-     [
-      3,
-      "Missing information",
-      "Question for the contractor",
-      "fake knowledge",
-      "Step ZQ-301 hold the test pressure for the period given by the supervisor",
-      "Engineering knowledge (no held rule book)",
-      "No minimum hold time is defined for the pressure test step (ZQ-301). Define the hold time.",
-      "p1 · hold time",
-      1,
-      "AI, to be checked",
-      null,
-      "Flags: possibly the same as row with line 1: engineer to confirm.",
-      "3",
-      "hold time",
-      "Question",
-      "No minimum hold time is defined for the pressure test step (ZQ-301). Define the hold time.",
-      "Step ZQ-301 hold the test pressure for the period given by the supervisor",
-      null,
-      null,
-      "not from a held standard · AI reading, to be checked",
-      "E001"
      ],
      [
       4,
@@ -539,12 +515,31 @@
       "yes"
      ],
      [
+      "aim_same_issue_groups",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      34,
+      "yes"
+     ],
+     [
+      "aim_same_issue_groups",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "same-issue groups applied: 2 flagged pairs asked, 1 groups of 2 lines joined; 0 refused or not offered by code"
+     ],
+     [
       "aim_crs_editor",
       "invented-host-model",
       0,
       "<masked>",
       0,
-      19,
+      25,
       "yes"
      ],
      [
@@ -555,7 +550,7 @@
       0,
       0,
       "yes",
-      "editor pass applied: 0 joins, 0 moves; 0 rows or proposals refused by code; rows 4 -> 4"
+      "editor pass applied: 0 joins, 0 moves; 0 rows or proposals refused by code; rows 3 -> 3"
      ]
     ],
     "Summary": [
@@ -568,11 +563,11 @@
      [],
      [
       null,
-      "4 points reviewed, 4 in this file, as 4 comments (this paper, this review)."
+      "4 points reviewed, 4 in this file, as 3 comments (this paper, this review)."
      ],
      [
       null,
-      "4 points reviewed, 4 in the contractor's file. 4 rows for the contractor: 4 comments and 0 please-confirm questions."
+      "4 points reviewed, 4 in the contractor's file. 3 rows for the contractor: 3 comments and 0 please-confirm questions."
      ],
      [
       "Status",
@@ -598,12 +593,16 @@
       "name: invented-host-model; checklist: invented-host-model; attack: invented-host-model; writer: invented-host-model; checking engineer: invented-host-model; checking engineer, pages no comment reached: invented-host-model; figures the paper derives: invented-host-model"
      ],
      [
+      "Written by",
+      "Written by Claude (invented-host-model) through the Claude app. Steps: name — Claude (invented-host-model) through the Claude app; checklist — Claude (invented-host-model) through the Claude app; attack — Claude (invented-host-model) through the Claude app; writer — Claude (invented-host-model) through the Claude app; checking engineer — Claude (invented-host-model) through the Claude app; checking engineer, pages no comment reached — Claude (invented-host-model) through the Claude app; figures the paper derives — Claude (invented-host-model) through the Claude app; numbers and quotes — code."
+     ],
+     [
       "Measured score of this kind",
       "This kind has not been measured on test copies yet."
      ],
      [
       "Comments by severity",
-      "Must fix 0 · Check a value 0 · Missing information 2 · Clarification question 0 · Recommendation 2 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
+      "Must fix 0 · Check a value 0 · Missing information 1 · Clarification question 0 · Recommendation 2 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
      ],
      [
       "Decided by code",
@@ -684,6 +683,10 @@
      [
       "Derived figures",
       "0 figures the paper derives were listed by the AI (pairing by AI): 0 checked by code and agree, 0 disagree with code's calculation (on the sheet of confirmations, for the engineer), 0 not checked. None is a Pass or a Fail."
+     ],
+     [
+      "Joined",
+      "2 lines joined into 1 issue where the AI judged them the same point (code checked the page or field, the numbers and units, and that every two lines were a pair it had flagged; to be checked); each joined row lists every line, and every line stays on All points"
      ],
      [
       "Engineering knowledge",
@@ -921,13 +924,35 @@
     "model": "invented-host-model",
     "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
     "ok": true,
-    "output_tokens": 19,
+    "output_tokens": 34,
+    "seconds": "<masked>",
+    "step": "aim_same_issue_groups",
+    "usd": 0.0
+   },
+   {
+    "code": "same-issue groups applied: 2 flagged pairs asked, 1 groups of 2 lines joined; 0 refused or not offered by code",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_same_issue_groups",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 25,
     "seconds": "<masked>",
     "step": "aim_crs_editor",
     "usd": 0.0
    },
    {
-    "code": "editor pass applied: 0 joins, 0 moves; 0 rows or proposals refused by code; rows 4 -> 4",
+    "code": "editor pass applied: 0 joins, 0 moves; 0 rows or proposals refused by code; rows 3 -> 3",
     "input_tokens": 0,
     "model": "code",
     "ok": true,
@@ -976,6 +1001,22 @@
       ],
       "tag": "",
       "value": "Step ZQ-301 hold the test pressure for the period given by the supervisor"
+     },
+     {
+      "field": "hold time",
+      "page": 1,
+      "pages": [
+       1
+      ],
+      "quote": "Step ZQ-301 hold the test pressure for the period given by the supervisor",
+      "quotes": [
+       {
+        "page": 1,
+        "quote": "Step ZQ-301 hold the test pressure for the period given by the supervisor"
+       }
+      ],
+      "tag": "",
+      "value": "Step ZQ-301 hold the test pressure for the period given by the supervisor"
      }
     ],
     "ask": "concern",
@@ -985,22 +1026,29 @@
     "basis": "Question for the contractor",
     "book_document_id": null,
     "clause": "",
-    "code_note": "severity: must fix; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
-    "comment": "The hold period of the pressure test (ZQ-301) is left to the supervisor. State the minimum hold period.",
+    "code_note": "severity: must fix; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with; severity: must fix; added by the checking engineer; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "The hold period of the pressure test (ZQ-301) is left to the supervisor. State the minimum hold period.\nThe same point at 1 more place: hold time (page 1): No minimum hold time is defined for the pressure test step (ZQ-301). Define the hold time. (quote: \"Step ZQ-301 hold the test pressure for the period given by the supervisor\")",
     "compare_kind": "",
     "compare_result": "",
     "compared": "",
     "cut": [],
     "decision": null,
     "deferred": true,
-    "field": "hold period",
-    "flags": [],
+    "field": "hold period; hold time",
+    "flags": [
+     "joined: the AI judged these the same point (to be checked)"
+    ],
     "from_reading": false,
     "has_clause": false,
+    "issue_flags": [
+     "joined: the AI judged these the same point (to be checked)"
+    ],
     "item_id": "W001",
+    "joined_lead": 1,
     "label": "Question",
     "lines": [
-     1
+     1,
+     3
     ],
     "missing": true,
     "n": 1,
@@ -1024,7 +1072,7 @@
     "standard": "",
     "title": "fake knowledge",
     "topic": "fake knowledge",
-    "we_ask": "The hold period of the pressure test (ZQ-301) is left to the supervisor. State the minimum hold period."
+    "we_ask": "The hold period of the pressure test (ZQ-301) is left to the supervisor. State the minimum hold period.\nAlso: No minimum hold time is defined for the pressure test step (ZQ-301). Define the hold time."
    },
    {
     "ai_first_output": true,
@@ -1093,79 +1141,6 @@
     "title": "fake knowledge item",
     "topic": "fake knowledge item",
     "we_ask": "The gauge calibration status is not named for the reading (ZQ-303). Name the calibration status."
-   },
-   {
-    "ai_first_output": true,
-    "applies_to": [
-     {
-      "field": "hold time",
-      "page": 1,
-      "pages": [
-       1
-      ],
-      "quote": "Step ZQ-301 hold the test pressure for the period given by the supervisor",
-      "quotes": [
-       {
-        "page": 1,
-        "quote": "Step ZQ-301 hold the test pressure for the period given by the supervisor"
-       }
-      ],
-      "tag": "",
-      "value": "Step ZQ-301 hold the test pressure for the period given by the supervisor"
-     }
-    ],
-    "ask": "concern",
-    "authority": "ai_interpretation",
-    "authority_note": "",
-    "authority_words": "AI reading, to be checked",
-    "basis": "Question for the contractor",
-    "book_document_id": null,
-    "clause": "",
-    "code_note": "severity: must fix; added by the checking engineer; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
-    "comment": "No minimum hold time is defined for the pressure test step (ZQ-301). Define the hold time.",
-    "compare_kind": "",
-    "compare_result": "",
-    "compared": "",
-    "cut": [],
-    "decision": null,
-    "deferred": true,
-    "field": "hold time",
-    "flags": [
-     "possibly the same as row with line 1: engineer to confirm"
-    ],
-    "from_reading": false,
-    "has_clause": false,
-    "issue_flags": [
-     "possibly the same as row with line 1: engineer to confirm"
-    ],
-    "item_id": "E001",
-    "label": "Question",
-    "lines": [
-     3
-    ],
-    "missing": true,
-    "n": 3,
-    "number_at_stake": false,
-    "numbers": null,
-    "page": 1,
-    "pages": [
-     1
-    ],
-    "paired": false,
-    "paper_says": "Step ZQ-301 hold the test pressure for the period given by the supervisor",
-    "proven": "AI, to be checked",
-    "quote": "Step ZQ-301 hold the test pressure for the period given by the supervisor",
-    "quote_unverified": false,
-    "readers": null,
-    "rule_says": "Engineering knowledge (no held rule book)",
-    "same_point_as": null,
-    "severity": "Missing information",
-    "shown_label": "Question",
-    "source": "not from a held standard",
-    "standard": "",
-    "title": "fake knowledge",
-    "topic": "fake knowledge",
-    "we_ask": "No minimum hold time is defined for the pressure test step (ZQ-301). Define the hold time."
    },
    {
     "ai_first_output": true,
@@ -1245,8 +1220,8 @@
   "completeness": {
    "checked_at": "<masked>",
    "cited_not_held": 0,
-   "comment_rows": 4,
-   "comments": 4,
+   "comment_rows": 3,
+   "comments": 3,
    "confirmation_rows": 0,
    "confirmation_sheet": "To confirm",
    "confirmations": 0,
@@ -1279,7 +1254,7 @@
    "by_severity": {
     "Check a value": 0,
     "Clarification question": 0,
-    "Missing information": 2,
+    "Missing information": 1,
     "Must fix": 0,
     "Please confirm": 0,
     "Recommendation": 2
@@ -1289,7 +1264,7 @@
     "Question": 2
    },
    "comment_lines": 4,
-   "comments": 4,
+   "comments": 3,
    "confirmation_lines": 0,
    "confirmations": 0,
    "decided_by_code": {
@@ -1298,15 +1273,15 @@
     "sentence": "0 of 4 points decided by code (code compared the paper's value with the rule's limit); the other 4 are AI readings, AI opinions or questions (this paper, this review)."
    },
    "issued": {
-    "comments": 4,
+    "comments": 3,
     "confirmations": 0,
     "in_file": 4,
     "not_issued": 0,
     "points": 4,
     "reasons": {},
-    "rows": 4,
-    "rows_words": "4 rows for the contractor: 4 comments and 0 please-confirm questions",
-    "sentence": "4 points reviewed, 4 in the contractor's file. 4 rows for the contractor: 4 comments and 0 please-confirm questions.",
+    "rows": 3,
+    "rows_words": "3 rows for the contractor: 3 comments and 0 please-confirm questions",
+    "sentence": "4 points reviewed, 4 in the contractor's file. 3 rows for the contractor: 3 comments and 0 please-confirm questions.",
     "waiting": 0
    },
    "not_sent": {
@@ -1364,7 +1339,40 @@
    },
    "local": false,
    "models": [],
-   "sentence": null
+   "sentence": null,
+   "written_by": {
+    "sentence": "Written by Claude (invented-host-model) through the Claude app. Steps: name — Claude (invented-host-model) through the Claude app; checklist — Claude (invented-host-model) through the Claude app; attack — Claude (invented-host-model) through the Claude app; writer — Claude (invented-host-model) through the Claude app; checking engineer — Claude (invented-host-model) through the Claude app; checking engineer, pages no comment reached — Claude (invented-host-model) through the Claude app; figures the paper derives — Claude (invented-host-model) through the Claude app; numbers and quotes — code.",
+    "steps": [
+     {
+      "step": "name",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "checklist",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "attack",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "writer",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "checking engineer",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "checking engineer, pages no comment reached",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "figures the paper derives",
+      "words": "Claude (invented-host-model) through the Claude app"
+     }
+    ]
+   }
   },
   "finished_at": "<masked>",
   "identity": {
@@ -1373,6 +1381,13 @@
    "subject": "fake subject"
   },
   "is_latest": true,
+  "issue_joins": {
+   "ai_issues": 1,
+   "ai_lines": 2,
+   "issues": 1,
+   "lines": 2,
+   "words": "2 lines joined into 1 issue where the AI judged them the same point (code checked the page or field, the numbers and units, and that every two lines were a pair it had flagged; to be checked); each joined row lists every line, and every line stays on All points"
+  },
   "mark": "AI, to be checked",
   "measured": {
    "found": null,
@@ -1592,17 +1607,12 @@
      "title": "fake knowledge item"
     },
     {
-     "n": 3,
-     "part": "comment",
-     "title": "fake knowledge"
-    },
-    {
      "n": 4,
      "part": "comment",
      "title": "fake knowledge"
     }
    ],
-   "undecided_count": 4
+   "undecided_count": 3
   },
   "status": "completed",
   "steps_not_applied": [
