@@ -299,14 +299,19 @@ def test_chat_through_the_app_only_when_its_own_switch_is_on_and_the_reader_chos
     )
 
 
-def test_a_query_draft_uses_the_connected_app_first_and_the_local_model_when_it_is_not_there(
+def test_a_query_draft_uses_the_connected_app_only_while_its_lane_is_on(
     lane, monkeypatch
 ):
     monkeypatch.setattr(claude_host, "queue_dir", lambda data_dir=None: lane)
     monkeypatch.setattr(settings, "technical_query_draft_engine", "local")
+    # CLAUDE ONLY (owner, 16 Dec 2026): not connected, the lane on -> still the app's provider (it refuses at once and the reply
+    # waits for the app), never the local model or the paid API
+    assert isinstance(chat_model.provider(chat_model.TQ_DRAFT), claude_host.HostProvider)
+    monkeypatch.setattr(settings, "technical_query_mcp_enabled", False)
     assert isinstance(
         chat_model.provider(chat_model.TQ_DRAFT), rp.OllamaProvider
-    )  # not connected: the local model
+    )  # the way back (lane off): the local model
+    monkeypatch.setattr(settings, "technical_query_mcp_enabled", True)
     host_queue.touch_alive(lane)
     engine = chat_model.provider(chat_model.TQ_DRAFT)
     assert isinstance(engine, claude_host.HostProvider) and isinstance(

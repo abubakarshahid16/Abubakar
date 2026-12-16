@@ -117,6 +117,15 @@ describe("Claude only, and a page that reads easily", () => {
     expect(box.textContent).toContain("invented extra cost");
   });
 
+  it("an older draft's label written after a marker is kept inside the box, never lost", () => {
+    const label = "(no source given for this - to be checked)";
+    const parts = replyParts(`Invented answer.\n[[PROPOSED POSITION]] ${label}\nCOMPANY does not accept the invented cost.\n[[END PROPOSED POSITION]] ${label}`);
+    expect(parts).toHaveLength(2);
+    expect(parts[1].position).toBe(true);
+    expect(parts[1].text.split("\n")).toEqual([label, "COMPANY does not accept the invented cost.", label]);
+    expect(parts.map((p) => p.text).join("\n")).not.toContain("[[");
+  });
+
   it("the Basis shows three points and folds the rest, never removing one", () => {
     const basis = Array.from({ length: 6 }, (_, i) => `- Invented clause ${i + 1} [S${i + 1}].`).join("\n");
     render(<ReplyText answer={`**Company evaluation**\nInvented answer.\n\n**Basis**\n${basis}\n\n**Next step**\nInvented next step.`} />);

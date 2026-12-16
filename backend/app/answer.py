@@ -1106,22 +1106,36 @@ _LETTERHEAD = re.compile(
     r"query(?:[ \t]++no\.?)?|title|to|from|date|project)[ \t]*+(?:\*\*)?[ \t]*+:", re.IGNORECASE)
 
 
-#: A heading that only points to where a point sits ("Reference to sub-clause 4.2", "Clause 7.1", "Request 3"): structure, its number is
-#: an address, not a figure stated.
+#: A heading that ONLY points to where a point sits, nothing after its number ("Reference to sub-clause 4.2", "Clause 7.1", "Request 3"):
+#: structure, its number is an address. Anything after the number ("Clause 7.1 requires 300 mm") is a claim and is checked (#2294 review).
 _ADDRESS_HEADING = re.compile(
-    r"^(?:reference(?:\s+to)?|ref\.?|re|sub-?clause|clause|section|item|request|query|point|paragraph|para\.?)\b", re.IGNORECASE)
+    r"^(?:reference[ \t]++(?:to[ \t]++)?)?(?:sub-?clause|clause|section|item|request|query|point|paragraph|para\.?)[ \t]*+"
+    r"[A-Za-z]?[0-9][0-9.\-]*+[A-Za-z]?$", re.IGNORECASE)
+#: Words that make a short line a claim (an obligation, a requirement, a statement of fact): such a line is checked, never exempt.
+_CLAIM_WORD = re.compile(
+    r"\b(?:shall|must|should|will|required|requires?|is|are|was|were|has|have|minimum|maximum|min|max|least|most|not|no|only|"
+    r"exceeds?|below|above|accepted|rejected|approved|complies|comply)\b", re.IGNORECASE)
+
+
+def _states_nothing(text: str) -> bool:
+    """No figure, unit or claim word: the words only name or point (a title, a subject, a reference)."""
+    return not re.search(r"\d", text) and not _CLAIM_WORD.search(text)
 
 
 def structure_line(segment: str) -> bool:
-    """True for a segment that is the reply's structure, not a claim to source: a marker line, a letter-head line, or a heading on its
-    own that states no figure ("**Company evaluation**", "**2. Flange rating**") or only points to a place ("**Reference to sub-clause
-    4.2**"). A heading that states a figure ("**3. Set pressure 16 barg ...**") is still checked."""
-    if _MARKER_LINE.match(segment) or _LETTERHEAD.match(segment):
+    """True for a segment that is the reply's structure, not a claim to source: a marker line; a letter-head line whose text after its
+    label states nothing ("Re: invented plant room"); a heading on its own that states nothing ("**Company evaluation**", "**2. Flange
+    rating**"); or a heading that only points to a place ("**Reference to sub-clause 4.2**"). Anything holding a figure, a unit or a
+    claim word ("Re: ... the free height is 3.0 m", "**Clause 7.1 requires 300 mm clearance**") is checked as a claim."""
+    if _MARKER_LINE.match(segment):
         return True
+    head = _LETTERHEAD.match(segment)
+    if head:
+        return _states_nothing(segment[head.end():].replace("*", ""))
     if not _HEADING_LINE.match(segment):
         return False
     plain = re.sub(r"^[\s>#\-•*]*+(?:\d{1,3}[.)]\s*+)?", "", segment).replace("*", "").strip().rstrip(":").strip()
-    return not re.search(r"\d", plain) or bool(_ADDRESS_HEADING.match(plain))
+    return _states_nothing(plain) or bool(_ADDRESS_HEADING.match(plain))
 
 
 def _segments(line: str) -> list[str]:

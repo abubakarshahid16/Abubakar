@@ -42,8 +42,10 @@ def _check(text: str) -> str:
     "**Basis**",
     "**2. Room height**",
     "**Reference to sub-clause 4.2.1**",
-    "**Subject:** CFC-90012 invented room height 4.2 m",
-    "Re: invented plant room ZQ-17",
+    "**Clause 7.1**",
+    "**Item 2**",
+    "**Subject:** invented room height",
+    "Re: invented plant room",
     "[[PROPOSED POSITION]]",
     "[[END PROPOSED POSITION]]",
 ])
@@ -52,9 +54,19 @@ def test_a_structure_line_carries_no_label(line):
     assert _check(line).strip() == line
 
 
-def test_a_heading_that_states_a_figure_or_a_position_is_still_checked():
-    assert NS in _check("**3. Set pressure 16 barg is used**")
-    assert NS in _check("**Not accepted**")  # a bare decision is a position, never structure
+@pytest.mark.parametrize("line", [
+    "**3. Set pressure 16 barg is used**",
+    "**Not accepted**",  # a bare decision is a position, never structure
+    "**Subject:** CFC-90012 invented room height 4.2 m",
+    "Re: invented room. The free height is 3.0 m and the contractor shall comply.",
+    "To: the contractor shall use 25 mm wall thickness.",
+    "**Clause 7.1 requires 300 mm clearance**",
+    "**Section 5: minimum clearance 300 mm**",
+    "**Item 2 - wall 25 mm**",
+])
+def test_a_line_that_states_a_figure_or_a_claim_is_still_checked(line):
+    assert NS in _check(line)
+    assert A.structure_line(line) is False
 
 
 def test_the_markers_are_split_out_after_the_check_so_none_stays_in_the_reply():
@@ -195,6 +207,34 @@ def test_a_restart_queues_the_waiting_replies_again(monkeypatch, temp_storage): 
     queued: list = []
     monkeypatch.setattr(app_draft, "enqueue", lambda q, caller: queued.append((q, caller["user_id"])))
     assert app_draft.recover() == 1 and queued == [(qid, "u1")]
+
+
+def test_the_app_dropping_after_the_first_check_queues_the_reply_never_the_api(monkeypatch, temp_storage):  # noqa: F811
+    from app import access, chat_model
+    from app import reasoning_provider as rp
+
+    qid = _query()
+    scope = access.AccessScope(user_id="u1", allowed_document_ids=frozenset(), unrestricted=True)
+    _lane(monkeypatch, on=True, state="ready")
+    monkeypatch.setattr(claude_host, "ready", lambda _f, root=None: (False, "away"))  # it dropped between the two checks
+    queued: list = []
+    monkeypatch.setattr(app_draft, "enqueue", lambda q, caller: (queued.append(q), app_draft._note(q, app_draft.WAITING_NOTE)))
+    monkeypatch.setattr(rp, "ClaudeProvider", lambda *a, **k: pytest.fail("the paid API is never taken under Claude only"))
+    item = api.generate_query_draft(qid, scope, api.GenerateDraftIn(engine="claude"))
+    assert queued == [qid] and item["ready"]["draft"] == "waiting_app"
+    # the line's own request is refused so the line waits, never queued again from inside itself
+    token = app_draft._ON_LINE.set(True)
+    try:
+        with pytest.raises(HTTPException) as refused:
+            api.generate_query_draft(qid, scope, api.GenerateDraftIn(engine="claude"))
+    finally:
+        app_draft._ON_LINE.reset(token)
+    assert refused.value.status_code == 503 and queued == [qid]
+    # the draft's provider under Claude only is the app's, also when it is away (it refuses at once), never the API
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "technical_query_draft_engine", "claude", raising=False)
+    assert isinstance(chat_model.provider(chat_model.TQ_DRAFT), claude_host.HostProvider)
 
 
 # ------------------------------------------------------------------ which model wrote each reply, from its own record (model_words)
