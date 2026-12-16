@@ -329,7 +329,13 @@ def _roles_end(run_id: str, result: dict) -> None:
 def _done(conn, job_id: str, run_id: str, result: dict, editor=None) -> str:
     """The run's end. `editor` (the run's model, whether it ran locally, the starter's scope, its Stop): the CRS editor pass runs on the stored
     rows before the completeness check (`aim_review_editor_pass`); a fault of it never changes the run's end."""
-    aim_review_store.finish_run(conn, run_id, result, _now())
+    from . import sealed_delete
+
+    try:
+        aim_review_store.finish_run(conn, run_id, result, _now())
+    except sealed_delete.WriteRefused as exc:  # its paper was deleted, or the run sealed, while it ran: nothing more is kept
+        run = aim_review_store.run(conn, run_id) or {}
+        return _fail(conn, job_id, run_id, str(run.get("paper_document_id") or ""), exc)
     _roles_end(run_id, result)
     if editor is not None:
         from . import aim_review_editor_pass, aim_review_same_issue
@@ -413,7 +419,7 @@ def local_ready(model) -> str | None:
 
     # the way back was turned on after this run was queued: no model is loaded
     if not aim_review_gate.local_on():
-        return aim_review_gate.LOCAL_SWITCHED_OFF
+        return aim_review_gate.local_off_words()
     return local_model.readiness(model.names(), model.budget.num_ctx)
 
 

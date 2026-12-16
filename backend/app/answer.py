@@ -962,7 +962,7 @@ def _call_model(prompt: str, timeout: float = 180.0) -> dict:
                                   f"{material}\n\n{prompt}" if use else prompt,  # the question stays last
                                   temperature=settings.chat_temperature_document,
                                   preference=_PREFERENCE.get(), timeout=timeout, engine=engine,
-                                  json_schema=reply_format.SCHEMA if app else None)
+                                  **({"json_schema": reply_format.SCHEMA} if app else {}))  # app only: every other call is as before
     if app:
         raw = {**raw, "response": reply_format.assemble(raw.get("response") or "")}  # raises Unreadable: said, never "no evidence"
     return raw

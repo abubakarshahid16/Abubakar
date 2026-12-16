@@ -536,10 +536,14 @@ def run_step(
     run = aim_review_store.run(conn, run_id)
     if run is None:
         raise LookupError("no such general run")
+    from . import sealed_access
+
     if (
         run.get("issue_record_version") != I.ISSUE_RECORD
         or _signed(conn, run_id) is not None
         or not on()
+        # a run sealed at its end (a rule book deleted while it ran): its lines are never sent, nothing is written
+        or sealed_access.is_sealed(conn, run_id)
     ):
         return {"status": "skipped"}
     cur = conn.execute(

@@ -286,14 +286,10 @@ def using_model_call(model_call):
 
 
 def model_call_for(engine: str | None = None, packet_shape: dict | None = None):
-    """`(model_call, None)` for the engine, or `(None, reason)`.
-
-    `engine` defaults to the configured one. NEVER RAISES: an engine that is
-    off, unknown or unavailable is a reason the caller records, and the page
-    stays with the rule readers. The callable carries `.engine`.
-    `packet_shape` is handed to the local engine only (`_ollama_call`); the
-    Claude engine states the shape in the prompt and is checked in code.
-    """
+    """`(model_call, None)` for the engine, or `(None, reason)`. `engine` defaults to the configured one. NEVER RAISES: an engine
+    that is off, unknown or unavailable is a reason the caller records; the page stays with the rule readers. The callable carries
+    `.engine`. `packet_shape` goes to the local engine (`_ollama_call`) and the Claude app; the Claude API engine states the shape in
+    the prompt, checked in code. Claude-only reasoning (16 Dec 2026): ollama and claude both read through the connected Claude app."""
     name = (engine if engine is not None else engine_setting()).strip().lower()
     if name == OFF:
         return None, "DATASHEET_AI_READER is off"
@@ -301,6 +297,10 @@ def model_call_for(engine: str | None = None, packet_shape: dict | None = None):
     if override is not None:
         return override, None
     try:
+        from . import claude_only
+
+        if name in (OLLAMA, CLAUDE) and claude_only.on():
+            return claude_only.json_call(STEP, CLAUDE, {"json_schema": _SCHEMA, "prompt_version": PROMPT_VERSION, "num_predict": OLLAMA_NUM_PREDICT, "num_ctx": OLLAMA_NUM_CTX, **(packet_shape or {})}, AnswerCutOff)  # fmt: skip
         if name == OLLAMA:
             return _ollama_call(packet_shape) if packet_shape else _ollama_call()
         if name == CLAUDE:

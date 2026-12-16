@@ -744,6 +744,9 @@ def ollama_generate(system: str, prompt: str) -> synthesis.Generation:
     Injected rather than imported by the engines, which is what let them be
     tested without a model and what lets a caller here swap in a stub.
     """
+    from . import claude_only
+
+    claude_only.refuse_local("analysis_summary")  # Claude-only reasoning (owner, 16 Dec 2026): the local model does not write it
     body = {
         "model": answer_model_choice.name(),
         "system": system,
@@ -787,6 +790,9 @@ def requested_summary_words(question: str) -> int:
 
 def collection_generate(system: str, prompt: str, *, target_words: int) -> synthesis.Generation:
     """Generate through the existing loopback-only model transport."""
+    from . import claude_only
+
+    claude_only.refuse_local("collection_summary")  # Claude-only reasoning (owner, 16 Dec 2026): the local model does not write it
     final = system.startswith(("You write an overview", "Write the requested overview"))
     retry = system in (synthesis.COLLECTION_RETRY_SYSTEM_PROMPT,
                        synthesis.COLLECTION_REDUCE_RETRY_SYSTEM_PROMPT)
@@ -1077,6 +1083,13 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
                         return generated
                 else:
                     local_note = chat_model.unavailable_words()
+    from . import claude_only
+
+    if writer is None and claude_only.on():
+        # CLAUDE-ONLY REASONING (owner, 16 Dec 2026): the summary is never written by the local model instead; said plainly
+        words = claude_only.LOCAL_OFF_WORDS + (
+            "" if explicit_document_selection else " To summarise them on Claude, pick the documents in the chat document picker.")
+        return {**refused(words, provider="claude"), "answer_type": "model_unavailable"}
     if writer is None:
         def writer(system: str, prompt: str) -> synthesis.Generation:
             generated = collection_generate(system, prompt, target_words=target_words)

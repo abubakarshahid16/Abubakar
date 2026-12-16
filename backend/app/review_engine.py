@@ -35,7 +35,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 
-from . import review_cost, review_leaving
+from . import claude_only, review_cost, review_leaving
 from .db import connect
 
 log = logging.getLogger(__name__)
@@ -124,6 +124,7 @@ class Facts:
     )
     local_ai: bool = False  # AGENT_REVIEW_LOCAL_ENGINE_ENABLED (and the AI reviewer is on): the AI review may run on the local model
     rules_for_kind: bool = False  # the reviewer asks the held rules of this paper's kind (a datasheet always; a procedure or contract only with its switch)
+    local_reasoning: bool = field(default_factory=claude_only.local_allowed)
 
 
 @dataclass
@@ -211,12 +212,14 @@ def _ai_blocker(f: Facts) -> tuple[str, str] | None:
 
 
 def _rule_check_on_claude(f: Facts) -> tuple[bool, str]:
-    """Would the rule check's own AI steps be allowed on Claude? (They follow each step's OWN engine setting.) (yes, reason when not)"""
-    if not (
+    """Would the rule check's own AI steps be allowed on Claude? (They follow each step's OWN engine setting.) (yes, reason when not)
+    Claude-only reasoning (16 Dec 2026): the connected app takes every step; the API's settings are not asked, the paper's are."""
+    app = f.mcp_host and not f.local_reasoning
+    if not app and not (
         f.provider == "claude" or (f.provider == "per_task" and f.step_engine_claude)
     ):
         return False, "no step of the rule check is set to Claude on this install"
-    if not f.lane_open:
+    if not app and not f.lane_open:
         return (
             False,
             "the connection to Claude is closed on this install (flags or key)",
@@ -229,9 +232,9 @@ def _rule_check_on_claude(f: Facts) -> tuple[bool, str]:
         return False, "this paper is not approved for Claude"
     if not f.scored_allowed:
         return False, UNKNOWN_CHOOSE if f.kind is None else unscored_choose_words()
-    if not f.caps_ok:
+    if not app and not f.caps_ok:
         return False, "the spending cap leaves no room today"
-    return True, "its AI steps use Claude where this install sets them to"
+    return True, claude_only.rule_check_words(app)
 
 
 UNKNOWN_CHOOSE = "the kind of this paper is not known, so Automatic keeps it on this computer; choose Claude to send it"
@@ -291,6 +294,8 @@ def decide(choice: str, f: Facts) -> Plan:
     rc_claude, rc_why = _rule_check_on_claude(f)
     local_ok, local_why = _local_ai(f)
 
+    if choice == LOCAL and not f.local_reasoning:  # Claude-only: Local off
+        return claude_only.local_refused(plan)
     if choice == LOCAL:
         plan.parts = [
             Part(

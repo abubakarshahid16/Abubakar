@@ -61,7 +61,6 @@ from .ai.json_reply import unfenced
 from .config import settings
 from .db import connect
 from .reasoning_provider import (
-    OllamaProvider,
     Packet,
     ProviderRefused,
     answer_model,
@@ -439,10 +438,15 @@ def model_in_use() -> str:
     return model_status()["used"]
 
 
-def make_provider(model: str | None = None) -> OllamaProvider:
-    return OllamaProvider(
-        model or model_in_use(), timeout=float(settings.ai_task_timeout_s)
-    )
+def make_provider(model: str | None = None):
+    """The task's engine: the connected Claude app under Claude-only reasoning (owner, 16 Dec 2026; `rp.local_provider`), the local
+    model only with the way back `LOCAL_REASONING_ENABLED` on."""
+    from . import claude_only
+    from . import reasoning_provider as rp
+
+    if claude_only.on():
+        return claude_only.app_provider()
+    return rp.local_provider(model or model_in_use(), timeout=float(settings.ai_task_timeout_s))
 
 
 def _failed(spec: TaskSpec, model: str, reason: str, attempts: int = 0) -> TaskResult:

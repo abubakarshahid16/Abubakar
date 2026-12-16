@@ -3825,9 +3825,9 @@ def _ask_model_once(
     `nth` says which ask of the same question this is (the stability check
     asks twice): each ask is its own stored answer, so a reused pair of
     answers is the pair the model really gave."""
-    from . import ai_task_runner, local_engine_bar, model_transport
+    from . import ai_task_runner, local_engine_bar, match_claude, model_transport
 
-    if (str(settings.match_engine or "ollama").strip().lower()) == "claude":
+    if match_claude.on_claude():  # MATCH_ENGINE=claude, or Claude-only
         prompt = build_prompt(requirement, candidates)
         answer, why = _ask_claude_for_a_pair(prompt, nth, candidates)
         if why is not None:

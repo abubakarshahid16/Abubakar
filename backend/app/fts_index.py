@@ -1265,3 +1265,25 @@ def term_occurrences(
     except sqlite3.OperationalError:
         # a term FTS cannot parse tells us nothing either way
         return -1
+
+
+def term_documents(term: str, *, allowed_document_ids: frozenset[str]) -> frozenset[str]:
+    """The documents of `allowed_document_ids` that hold `term` in at least one indexed chunk: ONE query per term.
+
+    The same answer as asking `term_occurrences(term, doc_id, allowed_document_ids=...) > 0` for every document in the scope (the
+    same MATCH expression, the same scope inside the SQL), without one FTS query per document: the coverage table asked terms x
+    documents queries, each binding and sorting the whole scope, which was most of an answer's time on a large library under load.
+    A term FTS cannot parse, or one that is only punctuation, is held by no document (`term_occurrences` gives -1, never > 0)."""
+    conn = connect()
+    ensure_schema(conn)
+    if not allowed_document_ids or not strip_edge_punctuation(term).strip():
+        return frozenset()
+    scope_sql, scope_params = _scope_predicate(allowed_document_ids)
+    try:
+        rows = conn.execute(
+            f"SELECT DISTINCT document_id FROM chunks_fts WHERE chunks_fts MATCH ?{scope_sql}",
+            [term_expression(term), *scope_params],
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return frozenset()
+    return frozenset(r[0] for r in rows)

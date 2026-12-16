@@ -729,9 +729,10 @@ def run(review_run_id: str, *, allowed_document_ids: frozenset[str], provider=No
     if kind is None:
         return {"ran": False, "reason": state}
     if provider is None:
-        # This path is local: never `get_provider`, which may return Claude.
-        provider = rp.OllamaProvider(
-            timeout=float(settings.clause_review_call_timeout_s)
+        # This path was local: never `get_provider`, which may return Claude. Under Claude-only reasoning (owner, 16 Dec 2026) the
+        # connected Claude app answers it (`rp.local_provider`); the local model only with the way back on.
+        provider = rp.local_provider(
+            timeout=float(settings.clause_review_call_timeout_s), step=STEP
         )
     model = str(getattr(provider, "requested_model", None) or "local")
     pages = page_texts(submittal)

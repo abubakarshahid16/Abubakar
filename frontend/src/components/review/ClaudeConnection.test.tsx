@@ -9,7 +9,7 @@ const get = vi.fn();
 const connect = vi.fn();
 const disconnect = vi.fn();
 vi.mock("../../api/claudeConnection", () => ({
-  claudeConnection: { get: () => get(), connect: () => connect(), disconnect: () => disconnect() },
+  claudeConnection: { get: (...a: unknown[]) => get(...a), connect: () => connect(), disconnect: () => disconnect() },
 }));
 
 const answer = (over: Record<string, unknown>) => ({
@@ -55,6 +55,26 @@ describe("ClaudeConnection: is Claude connected to this computer", () => {
     expect(await screen.findByText(words)).toBeInTheDocument();
     expect(screen.getByText("Claude not connected").className).toContain("kit-chip--check");
     expect(screen.getByRole("button", { name: "Connect Claude" })).toBeInTheDocument();
+  });
+
+  it("Claude-only reasoning: work waiting for the app is said in the server's sentence; nothing when none waits", async () => {
+    const waiting = "Waiting for the Claude app: it is not connected to this computer. Waiting now: 2 AI step(s).";
+    get.mockResolvedValue(answer({ waiting: 2, waiting_words: waiting }));
+    const { unmount } = render(<ClaudeConnection />);
+    expect(await screen.findByText(waiting)).toBeInTheDocument();
+    unmount();
+    get.mockResolvedValue(answer({ waiting: 0, waiting_words: null }));
+    render(<ClaudeConnection />);
+    expect(await screen.findByText("Claude not connected")).toBeInTheDocument();
+    expect(screen.queryByText(/Waiting for the Claude app/)).toBeNull();
+  });
+
+  it("a review's place in the Claude app's line is asked for that run and shown", async () => {
+    const place = "Claude app: 3 requests ahead of this review's next step.";
+    get.mockResolvedValue(answer({ place_words: place }));
+    render(<ClaudeConnection runId="run-invented-1" isAdmin={false} />);
+    expect(await screen.findByText(place)).toBeInTheDocument();
+    expect(get).toHaveBeenCalledWith("run-invented-1");
   });
 
   it("Connect Claude calls the server and shows its answer", async () => {

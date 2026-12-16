@@ -275,7 +275,21 @@ def provider(preference: str | None = None) -> rp.ReasoningProvider:
     Under `per_task` Claude is built only for an explicit "claude" request on a
     chat whose own engine setting says claude; it goes through the same
     `ClaudeProvider` (`reader_transport`, `claude_spend` caps, the approved and
-    block lists at call time) as under `claude`."""
+    block lists at call time) as under `claude`.
+
+    CLAUDE-ONLY REASONING (owner, 16 Dec 2026; `claude_only`): chat's answers are written by the connected Claude app only. A turn
+    that would use the local model (a person's Local choice, or a turn the app could not take) is refused in plain words
+    (`rp.LocalOffProvider`): a Local choice is never turned into a Claude request, and the local model does not answer. Every
+    other preference is chat's app lane, also while the app is away (it then says it is not connected; never a local answer).
+    A technical query's draft keeps its own lane (`TQ_DRAFT`, unchanged here)."""
+    from . import claude_only
+
+    if claude_only.on() and preference != TQ_DRAFT:
+        if (preference or "auto") == LOCAL:
+            return rp.LocalOffProvider()
+        from . import claude_host
+
+        return claude_host.HostProvider(claude_host.CHAT, step=CHAT_STEP)
     if (preference or "auto") == LOCAL:
         return rp.OllamaProvider()
     if preference == TQ_DRAFT:

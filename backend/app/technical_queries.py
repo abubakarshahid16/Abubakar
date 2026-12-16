@@ -1592,6 +1592,7 @@ def prepare_evidence(
         and (unrestricted or attachment["document_id"] in allowed_document_ids)
     }
     context: list[dict[str, Any]] = []
+    page_docs: list[str] = []
     reading: list[dict[str, Any]] = []
     with connect() as conn:
         for attachment in attachments_in:
@@ -1631,6 +1632,7 @@ def prepare_evidence(
                             "text": text,
                         }
                     )
+                    page_docs.append(document_id)  # declared to the send gate when the page is read; never stored with the page
     if held_attachments:  # counted as held out by the benchmark, never as unreadable
         reading.append(
             {
@@ -1643,7 +1645,9 @@ def prepare_evidence(
         )
     from . import technical_query_questions
 
-    proposals, proposal_note = technical_query_questions.from_pages(context, progress)
+    pages_sent = [{**c, "document_id": d} for c, d in zip(context, page_docs, strict=True)]
+    technical_query_questions.record_consent(query_id, pages_sent, actor_user_id or user_id)  # before anything goes to the Claude app
+    proposals, proposal_note = technical_query_questions.from_pages(pages_sent, progress)
     # when the mail asks nothing, the attached form's own question field: never the mail's introduction (lead-4, 26 Nov 2026)
     fallback = "" if proposals else technical_query_questions.form_question(context)
     proposal = propose_question(email_question or fallback, proposals, current.get("title_short") or current.get("subject"))

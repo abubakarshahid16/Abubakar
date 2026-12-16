@@ -254,10 +254,50 @@ def pending(root: Path, run_id: str | None = None) -> list[str]:
             )
         return priority_of(bodies[i])
 
-    ids = sorted(bodies, key=lambda i: (-rank(i), i))
+    # FAIR PER PERSON (Claude-only reasoning, 16 Dec 2026: chat's intent step and answers all go to the app): among requests of
+    # one rank, a person's n-th waiting request comes after every other person's (n-1)-th, so one person asking many questions
+    # never holds the others back. A request with no `person` (a review step, a background task) is its own: oldest first, as before.
+    turn: dict[str, int] = {}
+    seen: dict[tuple[int, str], int] = {}
+    for i in sorted(bodies):
+        person = str(bodies[i].get("person") or "")
+        if person:
+            key = (rank(i), person)
+            turn[i] = seen.get(key, 0)
+            seen[key] = turn[i] + 1
+    ids = sorted(bodies, key=lambda i: (-rank(i), turn.get(i, 0), i))
     if run_id:
         ids = [i for i in ids if bodies[i].get("run_id") == run_id]
     return ids
+
+
+def ahead_of(root: Path, rid: str) -> int | None:
+    """How many requests the app answers before this one: those before it in `pending`'s order and those already handed over and
+    not answered (being worked on). None when it is not waiting any more (answered, gone, or handed over itself)."""
+    order = pending(root)
+    if rid not in order or handed_at(root, rid) is not None:
+        return None
+    before = set(order[: order.index(rid)])
+    before |= {i for i in order if i != rid and handed_at(root, i) is not None}
+    return len(before)
+
+
+def place_of(
+    root: Path, *, run_id: str | None = None, person: str | None = None
+) -> int | None:
+    """The place in line of a review run's next waiting step (`run_id`) or of a person's first waiting question (`person`, the short
+    hash chat writes): how many requests the app answers before it (`ahead_of`). None when nothing of theirs waits."""
+    for rid in pending(root, run_id):
+        if (
+            person is not None
+            and str(_read(Path(root) / "requests" / f"{rid}.json").get("person") or "")
+            != person
+        ):
+            continue
+        place = ahead_of(root, rid)
+        if place is not None:
+            return place
+    return None
 
 
 def _read(path: Path) -> dict:

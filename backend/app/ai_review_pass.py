@@ -158,6 +158,8 @@ def _provider():
     claude = rp.claude_for_task(
         settings.ai_engineering_review_pass_engine, "labelling", step=STEP
     )
+    if claude is not None and not rp.local_fallback_allowed():
+        return claude, None  # Claude-only reasoning (owner, 16 Dec 2026): the app's send gate decides; never local instead
     if claude is not None:
         note = claude_approved.local_instead()
         if note:

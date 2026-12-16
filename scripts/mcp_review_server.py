@@ -103,15 +103,22 @@ class Server:
         return conn
 
     def _active_runs(self, conn) -> dict[str, str]:
-        """{run id: paper id} of the general reviews that are queued or running now."""
+        """{run id: paper id} of the general reviews that are queued or running now. A SEALED run (a document it rests on was
+        deleted: `sealed_access`, owner 16 Dec 2026) is never one of them: its steps are removed and its documents never read."""
         rows = conn.execute(
             "SELECT review_run_id, document_id FROM jobs WHERE stage = 'aim_review' AND state IN ('queued', 'running')"
         ).fetchall()
-        return {
+        active = {
             str(r["review_run_id"]): str(r["document_id"])
             for r in rows
             if r["review_run_id"]
         }
+        if str(REPO / "backend") not in sys.path:
+            sys.path.insert(0, str(REPO / "backend"))
+        from app import sealed_access  # no app settings are loaded: it reads this read-only connection only
+
+        sealed = sealed_access.frames(sealed_access.MACHINE, list(active), conn)
+        return {run: paper for run, paper in active.items() if run not in sealed}
 
     def _app(self):
         """The app's own modules, for the read and check tools only. Refused unless the MCP lane is switched on in the app's

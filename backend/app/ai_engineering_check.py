@@ -783,8 +783,9 @@ def run_check(review_run_id: str, *, allowed_document_ids: frozenset[str],
         if not isinstance(provider, rp.ClaudeProvider):
             # #819: own engine says claude, EVERY document approved: the full check on the cloud model.
             provider = rp.claude_for_task(opinion_engine(), step=STEP) or provider
-        if isinstance(provider, rp.ClaudeProvider):
-            # #838: not approved -> the local model, said on the run. A budget refusal stays.
+        if isinstance(provider, rp.ClaudeProvider) and rp.local_fallback_allowed():
+            # #838: not approved -> the local model, said on the run. A budget refusal stays. Under Claude-only reasoning (owner,
+            # 16 Dec 2026) the app's send gate refuses at send time and the check says so; the local model never stands in.
             local_instead = claude_approved.local_instead()
             if local_instead:
                 provider = rp.OllamaProvider()
@@ -853,7 +854,7 @@ def run_check(review_run_id: str, *, allowed_document_ids: frozenset[str],
         break
 
     if (own_provider and local_pages is None and isinstance(provider, rp.ClaudeProvider)
-            and str(reason or "").startswith(CALL_FAILED)):
+            and str(reason or "").startswith(CALL_FAILED) and rp.local_fallback_allowed()):
         # #870: THE CLOUD MODEL'S CALL FAILED (an API error, a time-out; on a
         # live review the account's credit was finished and every call came
         # back refused). The check ran with nothing although the local model

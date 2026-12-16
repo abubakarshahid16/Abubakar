@@ -1,0 +1,268 @@
+"""CLAUDE-ONLY REASONING (owner requirement, 16 Dec 2026: "Claude-only reasoning is now an explicit owner requirement across the
+entire application, not just TQ/CFC.").
+
+THE ONE HOME of the rule. Every AI REASONING step runs on Claude through the Claude app connected to this computer (MCP, the
+owner's subscription): the shared adapter `claude_host.HostProvider` (feature `claude_host.REASONING`) for every step that speaks
+through `reasoning_provider`, and the general review's own route (`aim_review.host_model`). No Claude API call is made by this
+lane (USD 0) and no new outbound path is opened: requests are files in the data folder, exactly as every other app request.
+
+THE SEND GATE IS UNCHANGED (CLAUDE.md rule 1): every request still passes `claude_spend._refuse_unapproved` ->
+`claude_approved.refusal()` inside an app request (`claude_app_lane.app_request`): access, the block list, the consent records,
+contracts, Local only. A step whose documents the gate refuses does not run and says so; it is never sent to the local model
+instead.
+
+WHEN THE APP IS AWAY the work WAITS (`wait_for_app`): the step registers itself as waiting (a small file per waiter, ids and step
+names only, never document text), the screen says so (`claude_connection.state_of` -> `waiting_words`), and the step goes on by
+itself when the app's heartbeat returns. A Stop is honoured while waiting. The local model never answers in its place.
+
+THE WAY BACK is one switch, `LOCAL_REASONING_ENABLED` (off by default): on, every step reasons exactly as before this requirement
+(the local model where its settings say so, "Local only" offered), and a local answer is labelled `LOCAL_LABEL`.
+
+The local model keeps only NON-reasoning work: text and OCR extraction, search embeddings, picture-to-text where no reasoning is
+asked. Those paths do not read this module.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import logging
+import os
+import time
+import uuid
+from pathlib import Path
+
+from .config import settings
+
+log = logging.getLogger(__name__)
+
+#: Shown when the review's "Local only" choice is asked for and the way back is off.
+LOCAL_CHOICE_OFF_WORDS = (
+    "Local only is the way back and is switched off: the owner asked that every AI step runs on Claude (the Claude app connected "
+    "to this computer). Choose Automatic or Claude."
+)
+#: Shown when any other step would need the local model to reason and the way back is off.
+LOCAL_OFF_WORDS = (
+    "Not done: the AI on this computer does not write this any more; the owner asked that every AI step runs on Claude (the "
+    "Claude app connected to this computer). Connect Claude, choose Claude, and ask again."
+)
+#: The label of an answer the local model wrote while the way back is on.
+LOCAL_LABEL = "written by the AI on this computer"
+#: Shown while work waits for the Claude app (one sentence; the count is said beside it).
+WAITING_WORDS = (
+    "Waiting for the Claude app: it is not connected to this computer. The work goes on by itself when it reconnects "
+    "(Connect Claude). The AI on this computer is not used instead."
+)
+#: A step that cannot run because the Claude connection itself is switched off on this install (nothing to wait for).
+SWITCHED_OFF_WORDS = (
+    "the Claude connection is switched off on this computer, so this AI step did not run (the AI on this computer is not used "
+    "for reasoning)"
+)
+#: The longest a step waits for the app to come back before it ends as "not run" (a Stop ends it earlier).
+WAIT_LIMIT_SECONDS = 12 * 3600.0
+POLL_SECONDS = 2.0
+
+
+def gave_up_words(seconds: float | None = None) -> str:
+    """Said when a step waited its whole limit and the app never came back (review A of #2298: never just "not connected")."""
+    s = float(WAIT_LIMIT_SECONDS if seconds is None else seconds)
+    span = f"{s / 3600:g} h" if s >= 3600 else f"{max(1, round(s / 60))} min"
+    return f"waited {span} for the Claude app; it did not connect"
+
+
+def local_allowed() -> bool:
+    """True: the way back is on (`LOCAL_REASONING_ENABLED`): the local model may reason, labelled."""
+    return bool(getattr(settings, "local_reasoning_enabled", False))
+
+
+def on() -> bool:
+    """True: Claude-only reasoning holds (the default)."""
+    return not local_allowed()
+
+
+def refuse_local(step: str | None = None) -> None:
+    """Called first by a function that asks the LOCAL model to reason directly (not through a provider): under Claude-only it raises
+    `reasoning_provider.LocalReasoningOff` (screen words `LOCAL_OFF_WORDS`) before anything is asked; with the way back on, nothing."""
+    if on():
+        from . import reasoning_provider as rp
+
+        log.info(
+            "claude_only: the local model was not asked to reason (step %s)",
+            step or "unnamed",
+        )
+        raise rp.LocalReasoningOff("local reasoning is switched off")
+
+
+def lane_on() -> bool:
+    """The Claude app lane is switched on on this install (`AIM_MCP_HOST_ENABLED`)."""
+    return bool(getattr(settings, "aim_mcp_host_enabled", False))
+
+
+def app_provider(step: str | None = None):
+    """The provider of a reasoning step under Claude-only: the connected Claude app, a background request that waits for the app
+    when it is away (`claude_host.HostProvider`, feature REASONING)."""
+    from . import claude_host
+
+    # a review step's material can be long: the lane's longest wait for an answer (a request never stays on disk longer)
+    return claude_host.HostProvider(
+        claude_host.REASONING,
+        step=step,
+        interactive=False,
+        timeout=claude_host.MAX_TIMEOUT,
+    )
+
+
+# ------------------------------------------------------------------ who is waiting (files: the server and a review's child see them)
+
+
+def _waiting_dir(root: Path | None = None) -> Path:
+    from . import claude_host
+
+    return (Path(root) if root is not None else claude_host.queue_dir()) / "waiting"
+
+
+def _pid_running(pid) -> bool:
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+@contextlib.contextmanager
+def waiting(step: str | None, feature: str, root: Path | None = None):
+    """Registers one waiter for as long as the block runs: {step, feature, since, pid}. Never document text or a name."""
+    folder = _waiting_dir(root)
+    path = folder / f"{uuid.uuid4().hex}.json"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"step": str(step or "")[:80], "feature": str(feature)[:40], "since": time.time(),
+                                    "pid": os.getpid()}), encoding="utf-8")  # fmt: skip
+    except OSError as exc:  # the notice is a display, never a reason to fail the step
+        log.info("claude_only: waiting notice not written (%s)", type(exc).__name__)
+    try:
+        yield
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def waiting_now(root: Path | None = None) -> list[dict]:
+    """The steps waiting for the Claude app now. A notice left by a process that ended is removed."""
+    folder = _waiting_dir(root)
+    out: list[dict] = []
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else ():
+        try:
+            body = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(body, dict) or not _pid_running(body.get("pid")):
+            path.unlink(missing_ok=True)
+            continue
+        out.append({"step": str(body.get("step") or ""), "feature": str(body.get("feature") or ""),
+                    "since": body.get("since")})  # fmt: skip
+    return out
+
+
+def waiting_words(root: Path | None = None) -> str | None:
+    """The plain sentence the screen shows while work waits for the app; None when nothing waits."""
+    n = len(waiting_now(root))
+    if not n:
+        return None
+    return f"{WAITING_WORDS} Waiting now: {n} AI step(s)."
+
+
+def wait_for_app(root: Path | None = None, *, step: str | None = None, feature: str = "reasoning", stop=None,
+                 limit: float | None = None, poll: float | None = None) -> bool:  # fmt: skip
+    """Wait until the connected Claude app asks for work again. True when it is back; False when the lane was switched off, the
+    caller's Stop was pressed (`stop()` true) or `limit` seconds passed. The running review's heartbeat is kept beating meanwhile
+    (it is waiting, not hung)."""
+    from . import claude_host, worker_review
+    from .aim_review import host_queue
+
+    root = Path(root) if root is not None else claude_host.queue_dir()
+    if host_queue.host_alive(root):
+        return True
+    deadline = time.time() + float(WAIT_LIMIT_SECONDS if limit is None else limit)
+    poll = float(POLL_SECONDS if poll is None else poll)
+    with waiting(step, feature, root), worker_review.keep_beating():
+        while time.time() < deadline:
+            if not (
+                claude_host.lane_on(feature)
+                if feature in claude_host._SWITCH
+                else lane_on()
+            ):
+                return False
+            if stop is not None and _stopped(stop):
+                return False
+            if host_queue.host_alive(root):
+                log.info("claude_only: the Claude app is back; step %s goes on", step)
+                return True
+            time.sleep(poll)
+    return False
+
+
+def _stopped(stop) -> bool:
+    try:
+        return bool(stop())
+    except Exception as exc:  # noqa: BLE001 - a Stop that cannot be read is not a Stop
+        log.debug("claude_only: the Stop could not be read (%s)", type(exc).__name__)
+        return False
+
+
+#: The rule check's AI steps under Claude-only reasoning (`review_engine._rule_check_on_claude`).
+RULE_CHECK_ON_APP = "its AI steps use the Claude app connected to this computer (Claude-only reasoning; no Claude API cost)"
+RULE_CHECK_ON_INSTALL = "its AI steps use Claude where this install sets them to"
+
+
+def rule_check_words(app: bool) -> str:
+    """Where the old method's rule check sends its AI steps (`review_engine.Facts.local_reasoning` is LOCAL_REASONING_ENABLED)."""
+    return RULE_CHECK_ON_APP if app else RULE_CHECK_ON_INSTALL
+
+
+def local_refused(plan):
+    """The old method's plan for a Local only choice while the way back is off: refused before the start, said plainly."""
+    from .review_engine import AI_REVIEW, NOT_RUN, RULE_CHECK, Part
+
+    plan.refused, plan.refused_code = LOCAL_CHOICE_OFF_WORDS, "LOCAL_REASONING_OFF"
+    plan.parts = [
+        Part(RULE_CHECK, NOT_RUN, "refused"),
+        Part(AI_REVIEW, NOT_RUN, LOCAL_CHOICE_OFF_WORDS),
+    ]
+    return plan
+
+
+def json_call(step: str, engine: str, shape: dict, cut_off: type[Exception]):
+    """A reader's model call on the connected Claude app: `(call, None)`, or `(None, note)` when the run bars this step. `call(prompt)`
+    sends one structured request (`shape`: json_schema, prompt_version, num_predict, num_ctx) through `app_provider` (the same
+    send gate; it waits while the app is away) and returns its text; an answer cut off raises `cut_off`. The call carries `.engine`
+    and `.model`. No stored answer is reused: an app answer is asked fresh, as on the Claude API."""
+    from . import local_engine_bar
+    from .reasoning_provider import Packet
+
+    if local_engine_bar.refuses(step):  # named here, so the CRS line names this reader
+        return None, local_engine_bar.NOTE
+    provider = app_provider(step)
+
+    def call(prompt: str) -> str:
+        response = provider.reason(
+            Packet(
+                prompt=prompt,
+                num_ctx=shape.get("num_ctx", 8192),
+                num_predict=shape["num_predict"],
+                temperature=0.0,
+                json_schema=shape["json_schema"],
+                step=step,
+                prompt_version=shape["prompt_version"],
+            )
+        )
+        if response.truncated:
+            raise cut_off(response.text)
+        return response.text
+
+    call.engine = engine
+    call.model = provider.requested_model
+    return call, None

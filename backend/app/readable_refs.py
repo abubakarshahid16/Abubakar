@@ -107,6 +107,9 @@ SOURCES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
                             "listed_papers_json")),
     ("aim_lines", "run_id", ("book_document_id", "standard", "named_books_json")),
     ("aim_issues", "run_id", ("book_document_id", "source_document_id")),
+    # CRS Round 2: the earlier revision whose comments a later run carries, and the books those comments cite
+    ("aim_round2_runs", "run_id", ("earlier_document_id",)),
+    ("aim_round2_rows", "run_id", ("books_json",)),
     ("review_shown_lists", "run_id", ("documents_json",)),
     ("review_claude_consent", "run_id", ("documents_json",)),
     ("agent_review_role_read", "run_id", ("document_id",)),
@@ -156,6 +159,7 @@ NOT_SCANNED: dict[str, str] = {
     "aim_comment_decisions": "engineer decisions, shown only through gated routes",
     "aim_signoffs": "sign-off records",
     "aim_issued_copies": "issued files, served only through gated routes",
+    "record_seals": "seal records of runs (`sealed_access`): ids and dates only, never text",
 }
 
 
@@ -289,9 +293,10 @@ def _deleted_ids(col: str, raw: str, gone: _Gone) -> set[str]:
 
 
 @_fresh_database(dict)
-def run_hidden(scope, run_ids, conn=None) -> dict[str, int]:
+def run_hidden(scope, run_ids, conn=None, *, count_deleted: bool = True) -> dict[str, int]:
     """run id -> how many documents the caller may NOT open that the run used; only runs with one or more are keys.
-    Empty for an admin or the unrestricted scope (`is_narrow`). Grouped: one query per source table for any number of runs."""
+    Empty for an admin or the unrestricted scope (`is_narrow`). Grouped: one query per source table for any number of runs.
+    `count_deleted=False` leaves deleted documents out of the count (only `sealed_access.may_read` for a run's signing engineer)."""
     run_ids = sorted({str(r) for r in (run_ids or ()) if r})
     if not run_ids or not is_narrow(scope):
         return {}
@@ -322,7 +327,8 @@ def run_hidden(scope, run_ids, conn=None) -> dict[str, int]:
                         continue
                     raw = value.decode("utf-8", "replace") if isinstance(value, (bytes, bytearray)) else str(value)
                     found = hid_ids.intersection(_PART.findall(raw))
-                    found |= _deleted_ids(col, raw, existing)
+                    if count_deleted:
+                        found |= _deleted_ids(col, raw, existing)
                     if hyphenated:
                         found |= hid_ids.intersection(_TOKEN.findall(raw))
                     if col not in _IDS_ONLY:
@@ -341,7 +347,8 @@ def run_hidden(scope, run_ids, conn=None) -> dict[str, int]:
                 "SELECT r.run_id AS rid, c.books_json FROM aim_runs r JOIN aim_checklists c"
                 f" ON c.key = r.checklist_key AND c.sha256 = r.checklist_sha256 WHERE r.run_id IN ({marks})", chunk):
                 found = hid_ids.intersection(_PART.findall(row["books_json"] or ""))
-                found |= _deleted_ids("books_json", row["books_json"] or "", existing)
+                if count_deleted:
+                    found |= _deleted_ids("books_json", row["books_json"] or "", existing)
                 if found:
                     used.setdefault(row["rid"], set()).update(found)
     return {rid: len(books) for rid, books in used.items() if books}
@@ -381,13 +388,13 @@ def paper_gate(scope, paper_id: str, conn=None) -> int:
     return max(counts.values()) if counts else 0
 
 
-def finding_gate(scope, finding_id: str, conn=None) -> int:
+def finding_gate(scope, finding_id: str, conn=None, skip: frozenset = frozenset()) -> int:
     if not finding_id or not is_narrow(scope):
         return 0
     conn = conn or connect()
     with contextlib.suppress(sqlite3.OperationalError):
         row = conn.execute("SELECT review_run_id FROM review_findings WHERE id = ?", (finding_id,)).fetchone()
-        if row and row["review_run_id"]:
+        if row and row["review_run_id"] and row["review_run_id"] not in skip:
             return run_gate(scope, row["review_run_id"], conn)
     return 0
 
@@ -576,10 +583,11 @@ def other_reviews_line(scope, paper_id: str, shown, conn=None) -> str | None:
 
 
 @_fresh_database(0)
-def request_gate(scope, path: str, query: dict, body: dict | None = None) -> int:
+def request_gate(scope, path: str, query: dict, body: dict | None = None, skip: frozenset = frozenset()) -> int:
     """The gate for one request by its path, query and JSON body (`main.unreadable_book_gate`): every route under a run or
     a finding, the runs a paper route shows (`shown_paper_runs`), and any review route asked about one run
-    (`review_run_id` / `run_id`, in the query or the body). 0 = not gated."""
+    (`review_run_id` / `run_id`, in the query or the body). 0 = not gated. Runs in `skip` are SEALED records whose access the
+    seal rule already decided (`sealed_access.may_read`): not counted here."""
     if not path.startswith("/api/reviews/") or not is_narrow(scope):
         return 0
     conn = connect()
@@ -590,23 +598,79 @@ def request_gate(scope, path: str, query: dict, body: dict | None = None) -> int
             value = source.get(key) if isinstance(source, dict) else None
             if isinstance(value, str) and value:
                 asked = asked or value
-                n = max(n, run_gate(scope, value, conn))
+                if value not in skip:
+                    n = max(n, run_gate(scope, value, conn))
     m = _RUN_PATH.match(path)
-    if m:
+    if m and m.group(1) not in skip:
         n = max(n, run_gate(scope, m.group(1), conn))
     m = _FINDING_PATH.match(path)
     if m:
-        n = max(n, finding_gate(scope, m.group(1), conn))
+        n = max(n, finding_gate(scope, m.group(1), conn, skip))
     m = _PAPER_PATH.match(path)
     if m:
         paper = m.group(1)
         if paper in (scope.allowed_document_ids or ()):
             shown = shown_paper_runs(conn, paper, m.group(2), asked)
             runs = _paper_runs(conn, paper) if shown is None else shown
-            counts = run_hidden(scope, runs, conn)
+            counts = run_hidden(scope, [r for r in runs if r not in skip], conn)
             if counts:
                 n = max(n, max(counts.values()))
     return n
+
+
+@_fresh_database(list)
+def request_runs(scope, path: str, query: dict, body: dict | None = None) -> list[str]:
+    """The review runs one request reads, by the same reading of its path, query and body as `request_gate`: a run asked by id
+    (`review_run_id` / `run_id`), the run in the path, a finding's run, and the runs a paper route shows (`shown_paper_runs`; every
+    run of the paper for a route not known there). Only runs of a paper the caller may read (else the route answers its own 404).
+    For the SEALED-record gate (`sealed_access`, `main.unreadable_book_gate`)."""
+    if not path.startswith("/api/reviews/"):
+        return []
+    conn = connect()
+    allowed = scope.allowed_document_ids or frozenset()
+    unrestricted = not is_narrow(scope)
+    runs: list[str] = []
+    asked = None
+    for source in (query, body or {}):
+        for key in ("review_run_id", "run_id"):
+            value = source.get(key) if isinstance(source, dict) else None
+            if isinstance(value, str) and value:
+                asked = asked or value
+                runs.append(value)
+    m = _RUN_PATH.match(path)
+    if m:
+        runs.append(m.group(1))
+    m = _FINDING_PATH.match(path)
+    if m:
+        with contextlib.suppress(sqlite3.OperationalError):
+            row = conn.execute("SELECT review_run_id FROM review_findings WHERE id = ?", (m.group(1),)).fetchone()
+            if row and row["review_run_id"]:
+                runs.append(row["review_run_id"])
+    m = _PAPER_PATH.match(path)
+    if m:
+        paper = m.group(1)
+        from . import sealed_access
+
+        gone = sealed_access.deleted_paper_runs(conn, paper)
+        if not gone and (unrestricted or paper in allowed):
+            shown = shown_paper_runs(conn, paper, m.group(2), asked)
+            runs += _paper_runs(conn, paper) if shown is None else shown
+        else:  # a DELETED paper: the asked sealed run, else its newest, from their own record (`sealed_access`)
+            runs += [asked] if asked in gone else gone[:1]
+    out = []
+    for run in dict.fromkeys(runs):
+        paper = _paper_of(conn, run)
+        if paper is None:
+            continue
+        exists = conn.execute("SELECT 1 FROM documents WHERE id = ?", (paper,)).fetchone() is not None
+        if exists and (unrestricted or paper in allowed):
+            out.append(run)
+        elif not exists:  # a run of a deleted paper: only a SEALED one is served (`sealed_access.may_read` decides who opens it)
+            from . import sealed_access
+
+            if sealed_access.is_sealed(conn, run):
+                out.append(run)
+    return out
 
 
 #: What a gated row keeps: its frame and counts, nothing written from the books. A count the row does not hold is null
@@ -684,6 +748,9 @@ READERS: dict[str, str] = {
     "review_shown": _WORK + " (the list shown before a start)",
     "risks": "risk register: fixed wording and counts per paper, no finding text",
     "run_record": _WORK,
+    "sealed_access": "sealed review records: a sealed run's frame (ids, counts, dates); serves no text",
+    "sealed_delete": _WORK + " (a delete's plan, erase and seal rows)",
+    "document_derived": _WORK + " (a delete erases an older review's rule quotes; it serves nothing)",
     "spec_kit": _WORK,
     "standards_compiler": _WORK,
     "structured_search": "structured search: leaves gated runs' findings out (`gated_runs`)",

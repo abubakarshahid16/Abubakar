@@ -23,6 +23,9 @@ carried, never a title or text.
 from __future__ import annotations
 
 import base64
+import contextlib
+import contextvars
+import hashlib
 import json
 import logging
 import re
@@ -43,11 +46,19 @@ TECHNICAL_QUERY = "technical_query"
 CHAT = "chat"
 #: Library pages that are mainly a drawing or sketch, read as pictures at ingestion and in idle time (`drawing_pictures`).
 LIBRARY = "library_pictures"
+#: CLAUDE-ONLY REASONING (owner requirement, 16 Dec 2026; `claude_only`): every other AI reasoning step of the app. A background
+#: request: when the app is away it WAITS for it (`claude_only.wait_for_app`) instead of failing, and never falls back to the local
+#: model. Its way back is `LOCAL_REASONING_ENABLED` (read by `claude_only`, which then does not build this provider), so its lane
+#: switch is the MCP lane itself.
+REASONING = "reasoning"
 _SWITCH = {
     TECHNICAL_QUERY: "technical_query_mcp_enabled",
     CHAT: "chat_mcp_enabled",
     LIBRARY: "library_pictures_enabled",
+    REASONING: "aim_mcp_host_enabled",
 }
+#: How many times a REASONING request is written again after the app went away before it was handed the request.
+MAX_RESENDS = 3
 MODEL_PREFIX = "claude (through MCP)"
 POLL_SECONDS = 0.5
 #: The longest a feature's request may wait for the connected app, whatever the setting says (seconds).
@@ -75,6 +86,34 @@ def queue_dir(data_dir=None) -> Path:
     return Path(data_dir if data_dir is not None else settings.data_dir) / "mcp_host"
 
 
+def _claude_only_on() -> bool:
+    from . import claude_only
+
+    return claude_only.on()
+
+
+#: The longest a person's question waits for the app to come back (a Stop, or closing the page, ends it earlier).
+INTERACTIVE_WAIT_SECONDS = 30 * 60.0
+
+
+def _stop_of(cancel):
+    """The wait's Stop: the caller's cancel, else the Stop of the chat turn being written (closing the page stops it too)."""
+    if cancel is not None:
+        return cancel.is_set
+    from . import chat_stream
+
+    turn = chat_stream.current()
+    return turn.cancel.is_set if turn is not None and getattr(turn, "cancel", None) is not None else None
+
+
+def _say_in_turn(words: str) -> None:
+    from . import chat_stream
+
+    turn = chat_stream.current()
+    if turn is not None:
+        turn.emit("step", {"label": words, "count": None, "done": False})
+
+
 def lane_on(feature: str) -> bool:
     """The MCP lane is switched on (`AIM_MCP_HOST_ENABLED`) AND this feature's own way-back switch is on."""
     if not bool(getattr(settings, "aim_mcp_host_enabled", False)):
@@ -90,6 +129,40 @@ WHY = {
 }
 #: Shown while an interactive request (a chat answer) waits for the app to finish what it is doing (`HostProvider._wait`).
 WAITING_WORDS = "Waiting for the Claude app: it is finishing a review step; your question goes next"
+
+
+def place_words(ahead: int) -> str:
+    """A waiting question's place in the app's queue, in plain words."""
+    return f"Waiting for the Claude app: {ahead} question{'s' if ahead != 1 else ''} ahead of yours"
+
+
+#: Who asks (an interactive request): written with the request so the queue is fair per person (`host_queue.pending`). A short
+#: hash of the user id only; never a name.
+_PERSON: contextvars.ContextVar[str] = contextvars.ContextVar("claude_host_person", default="")
+
+
+def _tag(user_id) -> str:
+    return hashlib.sha256(str(user_id).encode("utf-8")).hexdigest()[:12] if user_id else ""
+
+
+def _person() -> str:
+    """Who asks now: `asking_person`, else the owner of the chat turn being written (the streaming route); "" when unknown."""
+    if _PERSON.get():
+        return _PERSON.get()
+    from . import chat_stream
+
+    turn = chat_stream.current()
+    return _tag(getattr(turn, "owner", None)) if turn is not None else ""
+
+
+@contextlib.contextmanager
+def asking_person(user_id):
+    """Around one person's chat turn: their requests to the app take turns fairly with everyone else's."""
+    token = _PERSON.set(_tag(user_id))
+    try:
+        yield
+    finally:
+        _PERSON.reset(token)
 
 
 def ready(feature: str, root: Path | None = None) -> tuple[bool, str | None]:
@@ -185,6 +258,11 @@ class HostProvider(rp.ClaudeProvider):
         #: waiting review step (`host_queue.PRIORITY_INTERACTIVE`; the review waits one step), and the wait is shown. A background
         #: job (the contract sweep) passes False and queues in turn, as every other feature.
         self.interactive = (feature == CHAT) if interactive is None else bool(interactive)
+        #: A reasoning step WAITS for the app when it is away and goes on when it is back (`claude_only.wait_for_app`); every other
+        #: feature is refused at once, as before.
+        #: Chat and the Analysis Hub summary (feature CHAT) wait too under Claude-only reasoning (owner, 16 Dec 2026: "wait and say
+        #: so"); their Stop ends the wait.
+        self.waits = feature == REASONING or (feature == CHAT and _claude_only_on())
         self.root = Path(root) if root is not None else queue_dir()
         wanted = float(
             timeout or getattr(settings, "claude_host_task_timeout_seconds", 300) or 300
@@ -212,7 +290,6 @@ class HostProvider(rp.ClaudeProvider):
         return [self.reason(p) for p in packets]
 
     def reason(self, packet: rp.Packet, cancel=None) -> rp.Response:
-        from . import claude_spend
 
         step = self._step or packet.step
         t0 = time.time()
@@ -220,28 +297,18 @@ class HostProvider(rp.ClaudeProvider):
                "images": len(packet.images), "ok": False}  # fmt: skip
         if not lane_on(self.feature):
             raise HostRefused(f"claude_mcp: {WHY['switched_off']}")
-        from . import claude_app_lane, claude_approved
+        if self.feature == REASONING and (not step or step == "unassigned"):  # every reasoning step names itself (REVIEW.md)
+            raise HostRefused("claude_mcp: this AI step has no step name, so it was not sent")
+        from . import claude_approved
 
-        # the app's own send gate, BEFORE anything is written (the register, the block list, Local only, consent, contracts); asked
-        # as a request to the connected app (a query's own attachments may pass only here, never on the Claude API)
-        with send_lane(self):
-            try:
-                claude_spend._refuse_unapproved(
-                    [step], model=MODEL_PREFIX, prompt_sha256=packet.sha256, batch=False
-                )
-            except claude_spend.DocumentNotApproved as refused:
-                # the app's refusal in its own words: never "not approved for the cloud model" (corrective action 1, 2 Dec 2026)
-                refused.app_words = claude_app_lane.NOT_ALLOWED_WORDS
-                raise
-
+        self._gate(step, packet)
         # the audit line names what this request carries: document ids and file hashes, never a title (as the API lane's ledger)
         row["documents"] = claude_approved.carried_hashes()
         sweep_stale(
             self.root
         )  # a request left by a stopped app process is removed, never handed over later
-        if not host_queue.host_alive(self.root):
-            _usage({**row, "code": "not_connected"})
-            raise HostRefused(f"claude_mcp: {WHY['not_connected']}")
+        if self._app_here(row, step, cancel):
+            self._gate(step, packet)  # it waited: the gate is asked again (a block or a revoked grant meanwhile stops it here)
         talk = packet.messages is not None
         visuals_on = self._visuals_channel(packet)
         if talk:  # a tool-use conversation (chat): the transcript is the material, the pictures its tool results gave
@@ -264,32 +331,15 @@ class HostProvider(rp.ClaudeProvider):
         # the pictures this request REALLY hands over (a conversation's come from its tool results, never `packet.images`, which a
         # chat turn fills for its budget estimate only): the usage line counts these
         row["images"] = len(pictures_png)
-        with self._lock:
-            self._seq += 1
-            rid = f"{int(t0 * 1000):013d}-{self._seq:04d}-{uuid.uuid4().hex[:8]}"
-        request = self.root / "requests" / f"{rid}.json"
-        answer = self.root / "answers" / f"{rid}.json"
-        deadline = t0 + self.timeout
-        try:
-            pictures = host_queue.write_images(self.root, rid, pictures_png)
-        except (
-            ValueError
-        ) as exc:  # too many pictures or one too large: refused, nothing written
-            raise HostRefused(
-                "claude_mcp: a picture of this request is too large to hand over"
-            ) from exc
-        try:
-            _usage({**row, "code": "sent"})  # the record is written before the material is handed over
-            host_queue._write_atomic(request, {
-                "id": rid, "run_id": "", "lane": LANE, "feature": self.feature, "deadline": deadline, "step": step,
-                "instructions": system, "material": material, "question": ASK, "max_tokens": int(packet.num_predict),
-                "answer_keys": keys, "images": [p.name for p in pictures],
-                **({"priority": host_queue.PRIORITY_INTERACTIVE} if self.interactive else {}),
-            })  # fmt: skip
-            body, cancelled = self._wait(answer, deadline, cancel, rid)
-        finally:  # the request, its answer, its pictures and its handed-over marker never stay on disk after the call
-            for f in (request, answer, *pictures, self.root / "handed" / f"{rid}.json"):
-                f.unlink(missing_ok=True)
+        for attempt in range(MAX_RESENDS + 1):
+            body, cancelled, handed, rid = self._hand_over(row, step, system, material, keys, pictures_png, packet, cancel)
+            if body is not None or cancelled or handed or not self.waits or attempt == MAX_RESENDS:
+                break
+            if host_queue.host_alive(self.root):
+                break  # the app is here and did not take it in time: a timeout, as before
+            # the app went away before it took the request: wait for it, ask the gate again, then write it again
+            if self._app_here(row, step, cancel):
+                self._gate(step, packet)
         seconds = round(time.time() - t0, 2)
         if cancelled:
             _usage({**row, "seconds": seconds, "code": "cancelled"})
@@ -336,6 +386,8 @@ class HostProvider(rp.ClaudeProvider):
         text = _answer_text(body.get("text"), bool(packet.json_schema),
                             TEXT_KEYS | ({"visuals"} if visuals_on and not packet.json_schema else set()),
                             fence=self.feature != TECHNICAL_QUERY)  # fmt: skip
+        if self.feature in (REASONING, CHAT) and packet.json_schema and packet.messages is None:  # a structured step
+            text = _structured(text, keys, packet.json_schema)
         if visuals_on and not packet.json_schema:
             text, _calls = _with_visuals(body.get("text"), text, [])
         _usage(
@@ -352,6 +404,82 @@ class HostProvider(rp.ClaudeProvider):
                 "claude_mcp: the connected Claude app gave an empty answer"
             )
         return self._response(text, packet, "stop", model_tag, seconds)
+
+    def _gate(self, step: str | None, packet: rp.Packet) -> None:
+        """The app's own send gate, BEFORE anything is written (the register, the block list, Local only, consent, contracts); asked
+        as a request to the connected app (a query's own attachments may pass only here, never on the Claude API). Asked again after
+        every wait for the app, right before the request is written (review A of #2298)."""
+        from . import claude_app_lane, claude_spend
+
+        with send_lane(self):
+            try:
+                claude_spend._refuse_unapproved(
+                    [step], model=MODEL_PREFIX, prompt_sha256=packet.sha256, batch=False
+                )
+            except claude_spend.DocumentNotApproved as refused:
+                # the app's refusal in its own words: never "not approved for the cloud model" (corrective action 1, 2 Dec 2026)
+                refused.app_words = claude_app_lane.not_allowed_words()
+                raise
+
+    def _app_here(self, row: dict, step: str | None, cancel) -> bool:
+        """Returns when the connected app is here: True when it had to wait for it (the caller then asks the gate again). A reasoning
+        or chat step WAITS for it (said on the screen, a Stop honoured); any other feature, or a wait that ended without the app
+        (switched off, stopped, the limit), is refused with plain words."""
+        if host_queue.host_alive(self.root):
+            return False
+        if self.waits:
+            from . import claude_only
+
+            stop = _stop_of(cancel)
+            if self.interactive:  # a person waits on the screen: said in their chat, as every other wait
+                _say_in_turn(claude_only.WAITING_WORDS)
+            limit = INTERACTIVE_WAIT_SECONDS if self.interactive else None
+            if claude_only.wait_for_app(self.root, step=step, feature=self.feature, stop=stop, limit=limit):
+                return True
+            if not lane_on(self.feature):
+                _usage({**row, "code": "switched_off"})
+                raise HostRefused(f"claude_mcp: {WHY['switched_off']}")
+            if stop is None or not stop():  # the whole wait passed: said with its length, never just "not connected"
+                _usage({**row, "code": "gave_up_waiting"})
+                raise HostRefused(f"claude_mcp: {claude_only.gave_up_words(limit)}")
+        _usage({**row, "code": "not_connected"})
+        raise HostRefused(f"claude_mcp: {WHY['not_connected']}")
+
+    def _hand_over(self, row: dict, step, system: str, material: str, keys: list[str], pictures_png: list[bytes],
+                   packet: rp.Packet, cancel) -> tuple[dict | None, bool, bool, str]:  # fmt: skip
+        """Write the request, wait for its answer, remove every file of it. (answer body or None, cancelled, handed over, its id)."""
+        t0 = time.time()
+        with self._lock:
+            self._seq += 1
+            rid = f"{int(t0 * 1000):013d}-{self._seq:04d}-{uuid.uuid4().hex[:8]}"
+        request = self.root / "requests" / f"{rid}.json"
+        answer = self.root / "answers" / f"{rid}.json"
+        handed_marker = self.root / "handed" / f"{rid}.json"
+        deadline = t0 + self.timeout
+        try:
+            pictures = host_queue.write_images(self.root, rid, pictures_png)
+        except (
+            ValueError
+        ) as exc:  # too many pictures or one too large: refused, nothing written
+            raise HostRefused(
+                "claude_mcp: a picture of this request is too large to hand over"
+            ) from exc
+        handed = False
+        try:
+            _usage({**row, "code": "sent"})  # the record is written before the material is handed over
+            host_queue._write_atomic(request, {
+                "id": rid, "run_id": "", "lane": LANE, "feature": self.feature, "deadline": deadline, "step": step,
+                "instructions": system, "material": material, "question": ASK, "max_tokens": int(packet.num_predict),
+                "answer_keys": keys, "images": [p.name for p in pictures],
+                **({"priority": host_queue.PRIORITY_INTERACTIVE} if self.interactive else {}),
+                **({"person": person} if self.interactive and (person := _person()) else {}),
+            })  # fmt: skip
+            body, cancelled = self._wait(answer, deadline, cancel, rid)
+            handed = handed_marker.exists()
+        finally:  # the request, its answer, its pictures and its handed-over marker never stay on disk after the call
+            for f in (request, answer, *pictures, handed_marker):
+                f.unlink(missing_ok=True)
+        return body, cancelled, handed, rid
 
     def _visuals_channel(self, packet: rp.Packet) -> bool:
         """W19 P9-2: a chat request that was TOLD the visual grammar (its system prompt carries `visual_spec.PROMPT`) may carry its
@@ -390,16 +518,32 @@ class HostProvider(rp.ClaudeProvider):
             turn.emit("step", {"label": WAITING_WORDS, "count": None, "done": False})
         return True
 
+    def _place_shown(self, rid: str, last: int | None) -> int | None:
+        """A person's waiting question is told its place, "N questions ahead of yours", each time the number changes (the queue is fair
+        per person: `host_queue.pending`). Returns the place now (None once it was handed over)."""
+        now = host_queue.ahead_of(self.root, rid)
+        if now is None or now == last:
+            return now if now is not None else last
+        from . import chat_stream
+
+        turn = chat_stream.current()
+        if turn is not None and now > 0:
+            turn.emit("step", {"label": place_words(now), "count": None, "done": False})
+        return now
+
     def _wait(self, answer: Path, deadline: float, cancel, rid: str = "") -> tuple[dict | None, bool]:
         from . import worker_review
 
         told = False
+        place: int | None = None
         with (
             worker_review.keep_beating()
         ):  # a long wait beats the worker's heartbeat (it is working, not hung)
             while time.time() < deadline:
                 if not told:
                     told = self._waiting_shown(rid)
+                if told:
+                    place = self._place_shown(rid, place)
                 if cancel is not None and cancel.is_set():
                     return None, True
                 if answer.exists():
@@ -443,6 +587,20 @@ def _decoded(raw, allowed: frozenset[str], fence: bool = True):
             and (isinstance(obj.get(TEXT_KEY), str) or isinstance(obj.get("tool_calls"), list))):  # fmt: skip
         return obj
     return raw
+
+
+def _structured(text: str, keys, schema: dict | None = None) -> str:
+    """CLAUDE-ONLY REASONING: a step that asked for a JSON object gets that object, whatever words the app wrote around it (a
+    sentence, a fenced block, a closing line): `aim_review.prompts.parse_json` finds the first object holding one of the step's
+    answer keys, as for every review step (a whole JSON answer is that object). No such object: the text as written (the caller's
+    schema check then says malformed)."""
+    from .aim_review.prompts import parse_json
+
+    if (schema or {}).get("type") == "array":  # a list answer is read by the caller as written (an object inside is not it)
+        return text
+    wanted = frozenset(k for k in keys or () if k != TEXT_KEY) or None
+    found = parse_json(text, wanted)
+    return json.dumps(found, ensure_ascii=False) if found is not None else text
 
 
 def _answer_text(raw, structured: bool, allowed: frozenset[str] = TEXT_KEYS, fence: bool = True) -> str:

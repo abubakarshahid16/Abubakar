@@ -52,7 +52,9 @@ def test_each_state_not_connected_says_its_one_sentence(data, state, words):
     _state(data / "mcp_host", state)
     body = TestClient(app).get(URL).json()
     assert body == {"enabled": True, "connected": False, "state": state, "words": words,
-                    "since": "2026-12-01T08:00:00+00:00"}  # fmt: skip
+                    "since": "2026-12-01T08:00:00+00:00",
+                    # Claude-only reasoning (16 Dec 2026): the answer also says how many AI steps wait for the app (none here)
+                    "waiting": 0, "waiting_words": None, "place_words": None}  # fmt: skip
 
 
 def test_no_status_file_is_not_installed(data):
@@ -169,6 +171,43 @@ def test_a_signed_in_user_may_connect(data, monkeypatch):
     assert r.status_code == 200 and (data / "mcp_host" / "connect_requested").exists()
 
 
+def test_a_runs_place_is_given_only_to_a_caller_who_may_open_that_run(
+    data, monkeypatch
+):
+    """Review A of #2298: `?run_id=` answers 404 unless the caller may open that run (the run page's own check, by the caller's
+    readable documents); a narrow user learns nothing, not even that the run exists."""
+    from app import submittal_review
+
+    asked = []
+
+    def run_for(run_id, *, allowed_document_ids):
+        asked.append(allowed_document_ids)
+        return {"id": run_id} if "doc-invented-1" in allowed_document_ids else None
+
+    monkeypatch.setattr(submittal_review, "get_review_run", run_for)
+    monkeypatch.setattr(settings, "auth_mode", access.AUTH_REQUIRED)
+    access.set_user_resolver(
+        lambda _req: "narrow-user"
+    )  # signed in, granted no document
+    try:
+        narrow = TestClient(app).get(f"{URL}?run_id=run-invented-1")
+        monkeypatch.setattr(
+            submittal_review,
+            "get_review_run",
+            lambda run_id, *, allowed_document_ids: {"id": run_id},
+        )
+        wide = TestClient(app).get(
+            f"{URL}?run_id=run-invented-1"
+        )  # the same caller once the run is one they may open
+    finally:
+        access.set_user_resolver(None)
+    assert narrow.status_code == 404 and "place_words" not in narrow.text
+    assert asked and "doc-invented-1" not in asked[-1]
+    assert (
+        wide.status_code == 200 and wide.json()["place_words"] is None
+    )  # nothing of that run waits
+
+
 def test_an_unknown_parameter_is_refused(data):
     assert TestClient(app).get(f"{URL}?bogus=1").status_code == 422
 
@@ -241,12 +280,16 @@ def test_the_alive_mark_is_never_read_half_written(tmp_path):
     assert not list(root.glob(".alive.*"))
 
 
-def test_a_signed_in_user_who_is_not_an_administrator_may_not_disconnect(data, monkeypatch):
+def test_a_signed_in_user_who_is_not_an_administrator_may_not_disconnect(
+    data, monkeypatch
+):
     """15 Dec 2026 (review A of #2259): chat shows the status to everyone; one person must not stop the Claude app for all."""
     monkeypatch.setattr(settings, "auth_mode", access.AUTH_REQUIRED)
     access.set_user_resolver(lambda _req: "invented-user")
     try:
-        r = TestClient(app).post(f"{URL}/disconnect", headers={"X-Requested-With": "rag-ui"})
+        r = TestClient(app).post(
+            f"{URL}/disconnect", headers={"X-Requested-With": "rag-ui"}
+        )
     finally:
         access.set_user_resolver(None)
     assert r.status_code == 403

@@ -706,6 +706,14 @@ class SettingsExt(BaseModel):
     #: (`claude_approved.refusal`: the block list, the listed documents, contracts) and the same code checks apply. OFF by
     #: default: this is the way-back switch of this one lane. Env: AIM_MCP_HOST_ENABLED.
     aim_mcp_host_enabled: bool = False
+    #: CLAUDE-ONLY REASONING (owner requirement, 16 Dec 2026: "Claude-only reasoning is now an explicit owner requirement across the
+    #: entire application, not just TQ/CFC."). OFF (default): every AI REASONING step runs on Claude through the Claude app connected
+    #: to this computer (`claude_only`, `claude_host.HostProvider`, the same send gate; no Claude API call, USD 0); when the app is
+    #: away the work WAITS and says so, and goes on when it reconnects; the local model never answers in its place; "Local only" is
+    #: refused before the start. The local model keeps only non-reasoning work (text and OCR extraction, search embeddings).
+    #: ON: THE WAY BACK: the AI on this computer may reason again, exactly as before this requirement, labelled "written by the AI on
+    #: this computer". Env: LOCAL_REASONING_ENABLED.
+    local_reasoning_enabled: bool = False
     #: THE QUOTE SUPPORT READER (2 Dec 2026: a sent comment quoted the clause that states what it asked the contractor to state;
     #: code proves only that a quote stands on its page). On the connected Claude app lane only (USD 0), after the editor: each
     #: sent line's claim, quote and the quote's own sentence; "not" is noted, retried once, and held for the engineer if the
