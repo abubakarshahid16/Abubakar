@@ -23,9 +23,12 @@ const VIEW = {
     {
       name: "Comments",
       lines: [["Comments: 2 of 3 points"]],
-      headers: ["No.", "Severity", "Comment", "Lines"],
-      rows: [[1, "Major", "Invented comment one", "1"], [2, "Minor", "Invented comment two", "2"]],
-      hidden: [3],
+      headers: ["No.", "Severity", "Page", "Field", "Comment", "Standard", "Clause", "Quote", "Topic", "Lines"],
+      rows: [
+        [1, "Major", 2, "Invented field", "Invented comment one", "INV-STD-1", "4.2", "Invented value 10 bar", "Invented topic", "1"],
+        [2, "Minor", null, null, "Invented comment two", null, null, null, null, "2"],
+      ],
+      hidden: [9],
     },
     { name: "All points", lines: [], headers: ["No.", "Field"], rows: [[1, "Invented field A"], [2, "Invented field B"], [3, null]], hidden: [] },
   ],
@@ -41,7 +44,8 @@ describe("SheetViewer", () => {
   it("shows the first-sheet statement, one tab per sheet, and rows as cards", async () => {
     sheetView.mockResolvedValue({ ok: true, data: VIEW });
     render(<SheetViewer documentId="doc_inv" runId="run_inv" copy="team" title="CRS for your team" onClose={() => {}} />);
-    expect((await screen.findAllByText("3 points reviewed, 3 in this file"))[0]).toBeInTheDocument();
+    // the count is said once, in the box on top: the Summary's line repeating it is not drawn again
+    expect(await screen.findAllByText(/3 points reviewed, 3 in this file/)).toHaveLength(1);
     expect(sheetView).toHaveBeenCalledWith("doc_inv", "run_inv", "team", false);
     const tabs = screen.getAllByRole("tab");
     expect(tabs.map((t) => t.textContent)).toEqual(["Summary", "Comments (2)", "All points (3)"]);
@@ -50,7 +54,14 @@ describe("SheetViewer", () => {
     const rows = screen.getAllByTestId("sheet-row");
     expect(rows).toHaveLength(2);
     expect(within(rows[0]).getByText("Invented comment one")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("Severity")).toBeInTheDocument();
+    // a compact card: head line, comment, basis, what the paper says, the rest under More; each value the cell unchanged
+    expect(within(rows[0]).getByText("1 · Major · page 2 · Invented field")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Basis: INV-STD-1, clause 4.2")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Paper says: Invented value 10 bar")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("More (1)")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Invented topic")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("2 · Minor")).toBeInTheDocument();
+    expect(within(rows[1]).queryByText(/Basis|Paper says|More/)).toBeNull();
     // the file's hidden technical column stays hidden until asked for
     expect(within(rows[0]).queryByText("Lines")).toBeNull();
     fireEvent.click(screen.getByTestId("sheet-technical"));

@@ -5,13 +5,14 @@
  * exactly what the Excel file holds, and refuses exactly where the download refuses (the completeness 409 with its sentence, the
  * contractor copy before sign-off, a paper the reader may not open). Nothing here builds or changes a sheet.
  *
- * Layout: the first sheet's count sentence on top, then one tab per sheet. A table's rows are cards of "column: value" pairs, so a
- * seven-column sheet stays readable on a phone. The columns the file hides when it opens are hidden here too, one press away.
+ * Layout: the first sheet's count sentence on top (said once: a tab's line repeating it is not drawn again), then one tab per sheet.
+ * A table's row is a compact card ("1 · Major · page 2 · Field", the comment, Basis, Paper says, the rest under More), so a
+ * seven-column sheet stays readable on a phone. Every value is the file's cell, unchanged. The columns the file hides when it opens are hidden here too, one press away.
  */
 import { useCallback, useEffect, useState } from "react";
 import { type SheetCell, type SheetCopy, type SheetTab, type SheetView, downloadGeneralSheetWithCode, sheetView } from "../../api/generalReview";
 import { FullscreenDialog } from "../chat/FullscreenDialog";
-import { Button, LinkButton, Notice, Row, ShowMore, Small, Stack } from "../kit/Kit";
+import { Button, Fold, LinkButton, Notice, Row, ShowMore, Small, Stack } from "../kit/Kit";
 
 const STEP = 50;
 
@@ -43,14 +44,72 @@ function Line({ cells }: { cells: SheetCell[] }) {
   return <p className="whitespace-pre-wrap break-words text-sm text-slateish-200">{parts[0] ?? ""}</p>;
 }
 
-function TabBody({ tab }: { tab: SheetTab }) {
+/** The columns a compact card names by their header (the file's own words; matched by name, so any sheet's layout works). */
+const ROLES = {
+  no: /^(no\.?|item( no\.?)?|#)$/i,
+  severity: /severity|class|code/i,
+  page: /^pages?\b/i,
+  field: /field|subject|item name|section/i,
+  comment: /comment|observation|remark/i,
+  standard: /standard|rule book|reference/i,
+  clause: /clause/i,
+  quote: /quote|paper says/i,
+} as const;
+type Role = keyof typeof ROLES;
+
+function rolesOf(columns: { name: string; i: number }[]): Partial<Record<Role, number>> {
+  const out: Partial<Record<Role, number>> = {};
+  const taken = new Set<number>();
+  for (const role of Object.keys(ROLES) as Role[]) {
+    const hit = columns.find((c) => !taken.has(c.i) && ROLES[role].test(c.name.trim()));
+    if (hit) { out[role] = hit.i; taken.add(hit.i); }
+  }
+  return out;
+}
+
+/** One row as a compact card, like the review page's cards: "1 · Major · page 2 · Field", the comment, "Basis: ...", "Paper says: ...",
+ *  and every other filled column under "More". Each value is the file's cell, unchanged. */
+function RowCard({ row, columns, roles }: { row: SheetCell[]; columns: { name: string; i: number }[]; roles: Partial<Record<Role, number>> }) {
+  const cell = (role: Role) => (roles[role] === undefined ? "" : text(row[roles[role]!] ?? null).trim());
+  const page = cell("page");
+  const head = [cell("no"), cell("severity"), page && `page ${page}`, cell("field")].filter(Boolean);
+  const basis = [cell("standard"), cell("clause") && `clause ${cell("clause")}`].filter(Boolean).join(", ");
+  const used = new Set(Object.values(roles));
+  const rest = columns.filter((c) => !used.has(c.i) && filled(row[c.i] ?? null));
+  return (
+    <li data-testid="sheet-row" className="kit-card space-y-1 text-sm">
+      {head.length > 0 && <p className="font-semibold text-slateish-100">{head.join(" · ")}</p>}
+      {cell("comment") && <p className="whitespace-pre-wrap break-words text-slateish-100">{cell("comment")}</p>}
+      {basis && <p className="text-slateish-300">Basis: {basis}</p>}
+      {cell("quote") && <p className="whitespace-pre-wrap break-words text-slateish-300">Paper says: {cell("quote")}</p>}
+      {rest.length > 0 && (
+        <Fold title={`More (${rest.length})`} testId="sheet-row-more">
+          <dl className="space-y-1">
+            {rest.map((c) => (
+              <div key={c.i}>
+                <dt className="text-xs font-semibold text-slateish-300">{c.name}</dt>
+                <dd className="whitespace-pre-wrap break-words text-slateish-100">{text(row[c.i] ?? null)}</dd>
+              </div>
+            ))}
+          </dl>
+        </Fold>
+      )}
+    </li>
+  );
+}
+
+/** A line saying the count the box on top already says ("... points reviewed ...") is shown once, in the box. */
+const saysTheCount = (cells: SheetCell[]) => cells.some((c) => typeof c === "string" && /\b\d[\d,]* points? reviewed\b/.test(c));
+
+function TabBody({ tab, countOnTop = false }: { tab: SheetTab; countOnTop?: boolean }) {
   const [shown, setShown] = useState(STEP);
   const [technical, setTechnical] = useState(false);
   const hidden = new Set(technical ? [] : tab.hidden);
   const columns = tab.headers.map((h, i) => ({ name: text(h) || `Column ${i + 1}`, i })).filter((c) => !hidden.has(c.i));
+  const roles = rolesOf(columns);
   return (
     <Stack gap={3}>
-      {tab.lines.map((cells, i) => <Line key={`l${i}`} cells={cells} />)}
+      {tab.lines.map((cells, i) => (countOnTop && saysTheCount(cells) ? null : <Line key={`l${i}`} cells={cells} />))}
       {tab.headers.length > 0 && (
         <>
           <Row gap={2}>
@@ -63,18 +122,7 @@ function TabBody({ tab }: { tab: SheetTab }) {
           </Row>
           {tab.rows.length === 0 ? <Small>No rows on this sheet.</Small> : (
             <ol className="space-y-2" aria-label={`Rows of ${tab.name}`}>
-              {tab.rows.slice(0, shown).map((row, r) => (
-                <li key={r} data-testid="sheet-row" className="kit-card">
-                  <dl className="grid gap-x-3 gap-y-1 text-sm sm:grid-cols-[minmax(8rem,12rem)_minmax(0,1fr)]">
-                    {columns.filter((c) => filled(row[c.i] ?? null)).map((c) => (
-                      <div key={c.i} className="contents">
-                        <dt className="text-xs font-semibold text-slateish-300 sm:text-sm">{c.name}</dt>
-                        <dd className="whitespace-pre-wrap break-words text-slateish-100">{text(row[c.i] ?? null)}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </li>
-              ))}
+              {tab.rows.slice(0, shown).map((row, r) => <RowCard key={r} row={row} columns={columns} roles={roles} />)}
             </ol>
           )}
           <ShowMore shown={Math.min(shown, tab.rows.length)} total={tab.rows.length} step={STEP} onMore={() => setShown((n) => n + STEP)} />
@@ -146,7 +194,7 @@ export function SheetViewer({ documentId, runId, copy, title, roughDraftOk = fal
                 </Button>
               ))}
             </div>
-            {active && <div role="tabpanel" aria-label={active.name}><TabBody key={active.name} tab={active} /></div>}
+            {active && <div role="tabpanel" aria-label={active.name}><TabBody key={active.name} tab={active} countOnTop={Boolean(view.statement)} /></div>}
           </>
         )}
       </div>
