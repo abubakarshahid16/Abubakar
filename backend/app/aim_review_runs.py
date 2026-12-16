@@ -11,7 +11,10 @@ grants, never a union). Ids, counts, status words and times only. Read only: no 
 
 from __future__ import annotations
 
+import copy
 import sqlite3
+import threading
+import time
 
 from . import aim_review_store, aim_review_view, document_names
 
@@ -55,7 +58,63 @@ def _rows(conn, allowed: frozenset[str], document_id: str | None = None) -> list
     return [r for r in rows if r["paper_document_id"] in allowed]
 
 
+#: Load (goal 7, 20 users): a run's counts cost a build of its whole page (about 20 ms to 1 s per run), and the runs list asked for
+#: every readable general run's counts on EVERY request, so twenty people on the Review page piled up behind the one interpreter lock
+#: (list 38 s p50 for a 0.2 s answer alone). The counts of a run depend on its own stored rows only, so they are kept per run, under a
+#: signature of those rows, for a short time; a changed run (new status, line, decision, sign-off or issued copy) is rebuilt at once.
+COUNTS_KEPT_SECONDS = 30.0
+_counts_kept: dict[tuple, tuple[float, tuple, dict | None]] = {}
+_counts_lock = threading.Lock()
+_counts_gates: dict[tuple, threading.Lock] = {}
+_COUNTS_KEPT_MAX = 2000
+
+
+def _signature(conn, run_id: str) -> tuple | None:
+    """A cheap fingerprint of every stored row `counts_of` reads for the run (indexed lookups only), or None when it cannot be taken."""
+    try:
+        run = conn.execute(
+            f"SELECT status, finished_at, stop_reason, method_version FROM {aim_review_store.RUNS} WHERE run_id = ?", (run_id,)
+        ).fetchone()
+        if run is None:
+            return None
+        parts = [tuple(run)]
+        for table, key in (
+            (aim_review_store.LINES, "line_no"),
+            (aim_review_store.DECISIONS, "rowid"),
+            (aim_review_store.SIGNOFFS, "rowid"),
+            (aim_review_store.ISSUED, "rowid"),
+        ):
+            parts.append(tuple(conn.execute(f"SELECT COUNT(*), MAX({key}) FROM {table} WHERE run_id = ?", (run_id,)).fetchone()))
+        return tuple(parts)
+    except sqlite3.Error:
+        return None
+
+
 def counts_of(conn, run_id: str) -> dict | None:
+    """`_counts_of`, kept per run for `COUNTS_KEPT_SECONDS` while the run's stored rows are unchanged (same answer, byte for byte)."""
+    sig = _signature(conn, run_id)
+    if sig is None:
+        return _counts_of(conn, run_id)
+    path = next((r[2] for r in conn.execute("PRAGMA database_list") if r[1] == "main"), "")
+    key = (path, run_id)
+    with _counts_lock:
+        gate = _counts_gates.setdefault(key, threading.Lock())
+    with gate:  # twenty callers asking for the same run at once build it once; the others wait for that answer
+        now = time.monotonic()
+        with _counts_lock:
+            hit = _counts_kept.get(key)
+        if hit is not None and hit[1] == sig and now - hit[0] < COUNTS_KEPT_SECONDS:
+            return copy.deepcopy(hit[2])
+        value = _counts_of(conn, run_id)
+        with _counts_lock:
+            if len(_counts_kept) >= _COUNTS_KEPT_MAX:
+                _counts_kept.clear()
+                _counts_gates.clear()
+            _counts_kept[key] = (time.monotonic(), sig, copy.deepcopy(value))
+        return value
+
+
+def _counts_of(conn, run_id: str) -> dict | None:
     """What a finished general run says of itself: {points, comments, confirmations (when the run has them), stopped}; None when it
     has not ended or cannot be read. A count is a count (0 only when it is 0)."""
     run = aim_review_store.run(conn, run_id)

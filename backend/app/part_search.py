@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import threading
+import time
 
 from . import document_parts as DP
 from . import table_parts
@@ -93,6 +95,43 @@ def as_hit(
     }
 
 
+#: Load (goal 7, 20 users): every search read ALL the read parts of every document the caller may open from the database, each time
+#: (42 thousand rows, 8 MB of text), and twenty people at once made that the slowest thing in the app (the rows pass through the
+#: interpreter lock one by one: 0.3 s alone, 15 s with eight at once). The rows are the same for everyone: they are read once,
+#: kept `CORPUS_KEPT_SECONDS` while the table's own fingerprint is unchanged, and each caller's access is applied to them in memory
+#: (the same documents, the same order of the same rows; Rule 5 is unchanged: a caller only ever gets rows of documents they may read).
+CORPUS_KEPT_SECONDS = 60.0
+_corpus_kept: dict[tuple, tuple[float, tuple, list]] = {}
+_corpus_lock = threading.Lock()
+_corpus_load = threading.Lock()
+
+
+def _corpus(conn, sql_filter: str, sql_args: list) -> list[tuple]:
+    path = next((r[2] for r in conn.execute("PRAGMA database_list") if r[1] == "main"), "")
+    key = (path, sql_filter, tuple(sql_args))
+    sig = tuple(conn.execute(f"SELECT COUNT(*), MAX(rowid), MAX(at) FROM {DP.TABLE}").fetchone())
+    with _corpus_lock:
+        hit = _corpus_kept.get(key)
+    if hit is not None and hit[1] == sig and time.monotonic() - hit[0] < CORPUS_KEPT_SECONDS:
+        return hit[2]
+    with _corpus_load:  # callers who find it missing at the same moment wait for one read
+        with _corpus_lock:
+            hit = _corpus_kept.get(key)
+        if hit is not None and hit[1] == sig and time.monotonic() - hit[0] < CORPUS_KEPT_SECONDS:
+            return hit[2]
+        rows = [tuple(r) for r in conn.execute(
+            f"SELECT p.document_id, p.kind, p.part_no, p.page_no, p.method, p.model, p.state, p.reason, p.text, p.file_sha256, "
+            f"p.at, d.sha256 FROM {DP.TABLE} p JOIN documents d ON d.id = p.document_id "
+            f"WHERE p.state = ? AND p.text != ''{sql_filter} ORDER BY p.document_id, p.rowid",
+            (DP.READ, *sql_args),
+        ).fetchall()]
+        with _corpus_lock:
+            if len(_corpus_kept) > 8:
+                _corpus_kept.clear()
+            _corpus_kept[key] = (time.monotonic(), sig, rows)
+        return rows
+
+
 def search(conn, question: str, allowed_document_ids, *, limit: int = 8, origins=(AI_INTERPRETATION, AUTHOR_FILE),
            document_ids=None, exclude_kinds=(), only_kinds=(), full: bool = False) -> list[dict]:  # fmt: skip
     """The READ parts whose text holds the question's words, best first, from the documents the caller may read (and, when
@@ -106,8 +145,7 @@ def search(conn, question: str, allowed_document_ids, *, limit: int = 8, origins
         return []
     weight = {w: (2.0 if any(c.isdigit() for c in w) else 1.0) for w in words}
     total = sum(weight.values())
-    ids = sorted(allowed)
-    rows: list[tuple] = []
+    rows: list[tuple]
     # the origin and kind filters are made in SQL: a search for AI readings alone never loads the file-read parts (table rows grow)
     sql_filter, sql_args = "", []
     if AUTHOR_FILE not in origins:
@@ -123,14 +161,7 @@ def search(conn, question: str, allowed_document_ids, *, limit: int = 8, origins
         sql_filter += f" AND p.kind NOT IN ({','.join('?' for _ in exclude_kinds)})"
         sql_args += list(exclude_kinds)
     try:
-        for i in range(0, len(ids), 500):
-            chunk = ids[i : i + 500]
-            rows += conn.execute(
-                f"SELECT p.document_id, p.kind, p.part_no, p.page_no, p.method, p.model, p.state, p.reason, p.text, p.file_sha256, "
-                f"p.at, d.sha256 FROM {DP.TABLE} p JOIN documents d ON d.id = p.document_id "
-                f"WHERE p.state = ? AND p.text != '' AND p.document_id IN ({','.join('?' for _ in chunk)}){sql_filter}",
-                (DP.READ, *chunk, *sql_args),
-            ).fetchall()
+        rows = [r for r in _corpus(conn, sql_filter, sql_args) if r[0] in allowed]
     except sqlite3.Error as exc:
         if "no such table" in str(exc):
             return []

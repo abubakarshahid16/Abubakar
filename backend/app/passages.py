@@ -20,6 +20,10 @@ contains A.2's text would be a worse defect than the one this fixes.
 
 from __future__ import annotations
 
+import threading
+import time
+from collections import OrderedDict
+
 from .config import settings
 from .db import connect
 
@@ -64,8 +68,23 @@ def boundary_overlap(previous: str, following: str) -> int:
     return 0
 
 
+#: Load (goal 7, 20 users): `expand_passage` read EVERY retrievable chunk of the hit's document to find the hit's neighbours, for every
+#: hit of every question; twenty people at once queued on it. A document's chunks are kept for `ROWS_KEPT_SECONDS`; the rows handed
+#: out are copies, so no caller can change what the next one reads.
+ROWS_KEPT_SECONDS = 15.0
+_ROWS_KEPT_MAX = 64
+_rows_kept: OrderedDict = OrderedDict()
+_rows_lock = threading.Lock()
+
+
 def _rows_for(document_id: str) -> list[dict]:
-    return [
+    key = (str(settings.db_path), document_id)
+    now = time.monotonic()
+    with _rows_lock:
+        hit = _rows_kept.get(key)
+    if hit is not None and now - hit[0] < ROWS_KEPT_SECONDS:
+        return [dict(r) for r in hit[1]]
+    rows = [
         dict(r)
         for r in connect().execute(
             """SELECT id, ordinal, page_start, page_end, section, parent_id,
@@ -77,6 +96,12 @@ def _rows_for(document_id: str) -> list[dict]:
             (document_id,),
         )
     ]
+    with _rows_lock:
+        _rows_kept[key] = (time.monotonic(), rows)
+        _rows_kept.move_to_end(key)
+        while len(_rows_kept) > _ROWS_KEPT_MAX:
+            _rows_kept.popitem(last=False)
+    return [dict(r) for r in rows]
 
 
 def expand_passage(
