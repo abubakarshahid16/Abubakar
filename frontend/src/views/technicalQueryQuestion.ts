@@ -259,20 +259,21 @@ export function citedSplit(
 // ---------------------------------------------------------------------- the page read in ten seconds (owner, 26 Nov 2026 22:41)
 
 /** A mail-subject slug in words (owner, 17 Dec 2026): hyphen-joined capitalised words become spaced words, a capitalised word in lower
- *  case, an acronym kept, and a comma where a new acronym opens a second phrase ("HVAC-Room-Height-GIS-Substation" -> "HVAC room
- *  height, GIS substation"). Anything else (spaces in it, a part in lower case) is left exactly as written. */
+ *  case, an acronym kept ("HVAC-Room-Height-GIS-Substation" -> "HVAC room height GIS substation"); a code keeps its hyphens
+ *  ("Pump-P-101A-Seal" -> "Pump P-101A seal"). Anything else (spaces in it, a part in lower case, only codes) is left as written. */
 export function slugWords(topic: string): string {
   const t = topic.trim();
   if (!/^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+$/.test(t)) return topic;
   const parts = t.split("-");
   if (!parts.every((p) => /^[A-Z0-9]/.test(p))) return topic;
-  const acronym = (p: string) => /^[A-Z]{2,}$/.test(p);
-  const caps = (p: string) => /[A-Z]/.test(p) && p.toUpperCase() === p;
+  // a code part: a number, a single letter or an all-capital token (tag, standard family, query number, date). Between two code parts
+  // the hyphen stays (P-101, TQ-90012, ISO-9001, SAES-A-007, 2024-12-17); only a WORD part is joined to its neighbour by a space
+  const code = (p: string) => /\d/.test(p) || p.length === 1 || p.toUpperCase() === p;
+  if (parts.every(code)) return topic;
   return parts
     .map((p, i) => {
-      const word = i === 0 || caps(p) ? p : p.toLowerCase();
-      const comma = i > 1 && acronym(p) && !caps(parts[i - 1]) && i < parts.length - 1;
-      return `${i ? (comma ? ", " : " ") : ""}${word}`;
+      const word = i === 0 || code(p) ? p : p.toLowerCase();
+      return `${i ? (code(p) && code(parts[i - 1]) ? "-" : " ") : ""}${word}`;
     })
     .join("");
 }

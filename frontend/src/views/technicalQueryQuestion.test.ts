@@ -114,9 +114,15 @@ describe("read in ten seconds (owner, 26 Nov 2026 22:41)", () => {
     expect(queryHeadline({ contractor_name: "Invented Builders", title_short: "Invented valve" }, "What is the rating?")).toBe("Invented Builders asks one question about Invented valve.");
   });
   it("a mail-subject slug reads as words (owner, 17 Dec 2026); anything else is left as written", () => {
-    expect(queryHeadline({ subject: "XYZ-Pit-Depth-ABC-Yard" }, "What is the depth?")).toBe("The contractor asks one question about XYZ pit depth, ABC yard.");
+    expect(queryHeadline({ subject: "XYZ-Pit-Depth-ABC-Yard" }, "What is the depth?")).toBe("The contractor asks one question about XYZ pit depth ABC yard.");
+    expect(slugWords("HVAC-Room-Height-GIS-Substation")).toBe("HVAC room height GIS substation");
     expect(slugWords("Invented-Pump-Room")).toBe("Invented pump room");
     expect(slugWords("Pump-P101A-Seal")).toBe("Pump P101A seal");
+    // codes, tags, standard numbers and dates keep their hyphens (review B of #2310)
+    expect(slugWords("Pump-P-101A-Seal")).toBe("Pump P-101A seal");
+    expect(slugWords("Valve-TQ-90012-Rating")).toBe("Valve TQ-90012 rating");
+    for (const code of ["P-101", "TQ-90012", "ISO-9001", "SAES-A-007", "2024-12-17", "ABC-XYZ"]) expect(slugWords(code)).toBe(code);
+    expect(queryHeadline({ subject: "Fw: P-101" }, "What is the rating?")).toBe("The contractor asks one question about P-101.");
     expect(slugWords("Invented tie-in details")).toBe("Invented tie-in details");
     expect(slugWords("invented-pump-room")).toBe("invented-pump-room");
     expect(slugWords("Invented")).toBe("Invented");
