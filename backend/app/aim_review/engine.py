@@ -429,7 +429,14 @@ def to_line(n: int, d: dict) -> dict:
         ),  # the store's shown_label reads it: a deferred value is always a Question
         "ask": d.get("ask")
         or None,  # what a Question asks (`steps._ask`); recorded only
+        # the canonical issue record's own fields (ARCHITECTURE-CONSOLIDATION step 2), only when the step that made the line set them;
+        # stored in their own columns for a run with the marker, never read by the page, the files or the counts
+        **{k: d[k] for k in ISSUE_KEYS if d.get(k)},
     }
+
+
+#: The line keys the issue record stores (`aim_review_store.ISSUE_LINE_COLUMNS` less `subject_tag`, which code reads at store time).
+ISSUE_KEYS = ("requirement_item_id", "producer", "action")
 
 
 def _steps(
@@ -787,6 +794,9 @@ def _judge(
             own = by_id[it["id"]]
         for line in own:
             line["book_document_id"] = S.item_book(it, books)
+            # the canonical issue record (ARCHITECTURE-CONSOLIDATION step 2): the judge's line keeps its checklist item's id
+            line.setdefault("producer", "judge")
+            line.setdefault("requirement_item_id", it["id"])
             V.keep_clause_if_found(
                 line, text
             )  # a clause the book does not print is not shown

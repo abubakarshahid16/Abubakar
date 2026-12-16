@@ -20,6 +20,7 @@ import re
 
 from app import (
     ai_requirement_chunks,
+    aim_review_store,
     clause_review,
     clause_review_claude,
     document_refs,
@@ -46,6 +47,7 @@ def _full_schema() -> None:
     reading_state._ensure_table(connect())
     technical_query_pictures.ensure_table(connect())
     technical_queries._ensure_schema()  # the technical-query tables (attachments, evidence, jobs, Gmail import)
+    aim_review_store.ensure_schema()  # the general review's tables and the canonical issue record
 
 
 def _tables(conn) -> list[str]:

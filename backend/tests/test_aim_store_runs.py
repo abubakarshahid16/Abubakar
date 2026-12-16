@@ -433,7 +433,8 @@ def test_a_line_table_made_before_the_named_books_column_is_upgraded_and_still_s
     conn.commit()
     store.ensure_schema(conn)
     cols = [r[1] for r in conn.execute(f"PRAGMA table_info({store.LINES})")]
-    assert cols[-1] == "named_books_json"
+    # appended after the table's own columns (the issue record's columns, step 2, are appended after it): the insert names its columns
+    assert cols.index("named_books_json") > cols.index("deferred")
     run_id = _started("gen_old_table")
     named = [{"id": "doc_inv_book", "name": "Invented Std 1"}]
     store.finish_run(conn, run_id, _result([_line(named_books=named)]), NOW)

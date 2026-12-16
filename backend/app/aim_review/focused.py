@@ -641,6 +641,12 @@ def _item_for(c: dict, m: dict) -> tuple[dict, list[str]]:
     return base, [BASIS_NOT_FOUND]
 
 
+def producer_of(c: dict) -> str:
+    """A comment no step tagged (the observations' group Question): the writer for a W id, the checking engineer for an E id, else code."""
+    cid = str(c.get("id") or "")
+    return "writer" if cid.startswith("W") else "checker" if cid.startswith("E") else "code"
+
+
 def line_of(c: dict, m: dict, paper, text) -> dict:
     """The decided line of one comment, by `steps._decide` (the quote verified on its page, a value left open a Question, code's
     calculations as notes) and the clause checked in its book. The AI's label is only AI opinion or Question. A comment removed or
@@ -651,6 +657,7 @@ def line_of(c: dict, m: dict, paper, text) -> dict:
 
     it, notes = _item_for(c, m)
     contract = _kind_of_item(it) == "contract" if it.get("id") else False
+    requirement = str(it.get("id") or "") or None  # the checklist item's id, before the line takes the comment's id (D9)
     it = {**it, "id": c["id"], "topic": it.get("topic") or c["field"]}
     words = c["finding"] + (
         " " + c["action"] if c["action"] and c["action"] not in c["finding"] else ""
@@ -683,6 +690,8 @@ def line_of(c: dict, m: dict, paper, text) -> dict:
 
         cite(line, c["other"], m.get("listed"), c["numbers"])
     _clause(line, str(it.get("rule_quote") or ""), text)
+    # the canonical issue record's own fields (ARCHITECTURE-CONSOLIDATION step 2; stored apart, read by nothing that groups or words)
+    line["requirement_item_id"], line["action"] = requirement, c["action"]
     return line
 
 
@@ -744,13 +753,17 @@ def review(
         FB.record_coverage(
             mdl.meter, seen
         )  # every generic check reported, or a failed step
+    made_by = {c["id"]: "writer" for c in comments} | {c["id"]: "checker" for c in adds}
     FI.by_basis(
         comments + adds, m, items_seen
     )  # a comment that cites an item's rule accounts for it
     if FI.missing(m, items_seen, FI.live_of(comments + adds)) and not state.stop_reason:
         say(70, "checklist items not yet judged")
-        adds += FI.sweep(state, mdl, paper, m, parts, comments + adds, lead, len(adds), cancelled, items_seen)  # fmt: skip
+        swept = FI.sweep(state, mdl, paper, m, parts, comments + adds, lead, len(adds), cancelled, items_seen)  # fmt: skip
+        made_by |= {c["id"]: "sweep" for c in swept}
+        adds += swept
     adds += (pp := PP.run(state, mdl, paper, m, comments + adds, lead, len(adds), cancelled))[0]  # lane: pages no comment names  # fmt: skip
+    made_by |= {c["id"]: "page pass" for c in pp[0]}
     challenges = FG.dedupe(
         challenges + FB.rebase_requests(comments + adds, m)
     )  # lane: each once
@@ -762,15 +775,19 @@ def review(
     FI.by_basis(every, m, items_seen)  # again after the resolution: a re-based comment accounts for its new rule  # fmt: skip
     live = FI.live_of(every)  # a comment taken off, or re-based onto another item, no longer accounts for an item  # fmt: skip
     say(90, "verify quotes and clauses")
-    state.decided += [line_of(c, m, paper, text) for c in every]
+    state.decided += [
+        {**line_of(c, m, paper, text), "producer": made_by.get(c["id"]) or producer_of(c)}
+        for c in every
+    ]
     # every checklist item judged, or on All points as "not judged (<why>)": never a judgement that silently disappears
-    state.decided += FI.not_judged_lines(
-        m, items_seen, paper, bool(state.stop_reason), live
-    )
+    state.decided += [
+        {**ln, "producer": "code"}
+        for ln in FI.not_judged_lines(m, items_seen, paper, bool(state.stop_reason), live)
+    ]
     FI.record(mdl.meter, m, items_seen, live)
-    state.decided += PP.lines(
-        paper, pp[1], state.decided, m
-    )  # a page the pass read: its comment, "nothing to raise", or not reviewed
+    state.decided += [
+        {**ln, "producer": "code"} for ln in PP.lines(paper, pp[1], state.decided, m)
+    ]  # a page the pass read: its comment, "nothing to raise", or not reviewed
     PP.record(mdl.meter, paper, state.decided, pp[1])
     log.info("general review %s: focused review wrote %d, added %d, challenged %d, taken off %d", state.run_id, len(comments),
              len(adds), len(challenges), sum(1 for c in every if c["off"]))  # fmt: skip

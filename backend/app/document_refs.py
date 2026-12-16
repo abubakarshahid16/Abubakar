@@ -220,6 +220,22 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
     # type, discipline, originator, status, date, revision link): old and new value, who, when; it generalises the rename history
     ("document_field_history", "document_id"): (
         HOLDS_TEXT, "the history of a document's register fields; append-only by design, like the rename history"),
+    # The general review (`aim_review_store`): no foreign key and the delete route does not touch these tables, so a deleted paper's
+    # or rule book's general reviews stay with the quotes, comments and actions taken from it. Filed 16 Dec 2026 with the canonical
+    # issue record (ARCHITECTURE-CONSOLIDATION step 2); what a delete should do to them is open on R1 (deleting review records of real
+    # data is the owner's decision).
+    ("aim_runs", "paper_document_id"): (
+        HOLDS_TEXT, "the paper a general review ran on; the run keeps what the AI named of it (kind, equipment) after a delete"),
+    ("aim_lines", "book_document_id"): (
+        HOLDS_TEXT, "the rule book a review line rests on; the line keeps its quote and comment, taken from the paper"),
+    ("aim_comment_decisions", "paper_document_id"): (
+        HOLDS_TEXT, "an engineer's decision on a comment, append-only; an edited decision keeps the comment's words"),
+    ("aim_signoffs", "paper_document_id"): (
+        HOLDS_TEXT, "an engineer's sign-off of a review, append-only; its record must outlive the paper it signed"),
+    ("aim_issues", "source_document_id"): (
+        HOLDS_TEXT, "the paper an issue of the canonical issue record was found on; the issue keeps its corrective action words"),
+    ("aim_issues", "book_document_id"): (
+        HOLDS_TEXT, "the rule book an issue's requirement key names; the issue row keeps its action words and clause"),
     # #437: removed by the delete route (`field_naming.forget_document`), so a
     # quote no longer outlives its document. Its own section because it is a
     # side table with no foreign key, like the keyword rows.
