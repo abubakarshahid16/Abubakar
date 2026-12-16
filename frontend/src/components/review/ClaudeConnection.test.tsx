@@ -9,7 +9,7 @@ const get = vi.fn();
 const connect = vi.fn();
 const disconnect = vi.fn();
 vi.mock("../../api/claudeConnection", () => ({
-  claudeConnection: { get: () => get(), connect: () => connect(), disconnect: () => disconnect() },
+  claudeConnection: { get: (...a: unknown[]) => get(...a), connect: () => connect(), disconnect: () => disconnect() },
 }));
 
 const answer = (over: Record<string, unknown>) => ({
