@@ -53,7 +53,7 @@ function Entry({ e, active }: { e: LetterEvidence; active: boolean }) {
       <p className="text-xs"><span className="mr-1 font-semibold text-slateish-200">{e.n}.</span>
         {e.flag && <span className="mr-1 font-semibold text-warn-500">Check:</span>}
         <span className={e.flag ? "font-semibold text-warn-500" : "text-slateish-300"}>{e.class_words}</span>
-        {!e.in_letter && <span className="ml-1 text-slateish-500">(not in the letter)</span>}</p>
+        {!e.in_letter && <span className="ml-1 text-slateish-500">(not in the letter{e.after ? `; it stands under sentence ${e.after}` : ""})</span>}</p>
       <p className="mt-1 text-xs text-slateish-400">{e.sentence}</p>
       {e.sources.map((s, k) => (
         <p key={k} className="mt-1 text-xs text-slateish-300">

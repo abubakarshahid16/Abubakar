@@ -552,6 +552,11 @@ RECOMMENDATION_REASON = (
     "words, or change it."
 )
 MARKED_REASON = "A point is still marked to be checked."
+#: A cost or schedule position the AI wrote with no source of its own (kept in the reply, highlighted): held on its own (#2301 review A).
+COST_REASON = "A cost or schedule position in this AI reply has no source of its own: confirm it with its clause, or change it."
+#: A clause number left unchecked by the quote check ("(clause not checked)"): held on its own.
+CLAUSE_REASON = "A clause number in this reply was not checked against its source (labelled \u201cclause not checked\u201d)."
+_CLAUSE_LABEL_LOOSE = re.compile(r"\(\s*clause\s++not\s++checked\s*\)", re.IGNORECASE)
 #: Any "to be checked" left in the reply, in any case and with any punctuation round it: it holds approval (the label strings above are
 #: only the commonest forms).
 _TO_BE_CHECKED = re.compile(r"\bto\s++be\s++checked\b", re.IGNORECASE)
@@ -592,6 +597,11 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
     # any "to be checked" left, in any form: a hold, said plainly (the source-not-given label has its own hold: `approval_hold`)
     if _TO_BE_CHECKED.search(_SOURCE_LABEL_LOOSE.sub(" ", answer)):
         out.append(MARKED_REASON)
+    if _CLAUSE_LABEL_LOOSE.search(answer):
+        out.append(CLAUSE_REASON)
+    # an AI's cost / schedule position with no source of its own stays in its reply (highlighted) and holds approval by itself
+    if draft.get("model") and RC.split_unsourced_cost(answer)[1]:
+        out.append(COST_REASON)
     return out
 
 
@@ -703,6 +713,13 @@ def checked_reply(
     # each "Numbers compared:" line's difference worked out again by code and labelled in place (technical_query_numbers)
     from . import technical_query_numbers
 
+    # a sentence saying a cited clause is not in the contract keeps its boundary ("not found in the contract documents held"), else it
+    # is labelled to be checked (technical_query_clause_exists; #2301 review A)
+    from .technical_query_clause_exists import label_unbounded
+
+    bounded, unbounded = label_unbounded(result.get("answer") or "")
+    if unbounded:
+        result = {**result, "answer": bounded, "clause_boundary": unbounded}
     numbered, counts = technical_query_numbers.check(result.get("answer") or "")
     if any(counts.values()):
         result = {**result, "answer": numbered, "number_check": counts, "number_marks": technical_query_numbers.marks(counts)}

@@ -832,9 +832,10 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
   reason. Never leave it out and never put it anywhere but the reply.
 - CLAUSES THE CONTRACTOR CITES: where a code check given with the request, or
   the contract sources, show that a clause or sub-clause the contractor cites is
-  not in the contract part named, say so plainly in the reply ("Sub-clause
-  14.3.2 cited by the contractor is not in Schedule B.") and answer the point on
-  the clauses that do govern it. Where a source shows that a clause or reference
+  not in the contract part named, say so plainly in the reply, keeping the
+  boundary in your words ("Sub-clause 14.3.2 cited by the contractor is not
+  found in the contract documents held (Schedule B)."), never "does not exist"
+  alone, and answer the point on the clauses that do govern it. Where a source shows that a clause or reference
   the contractor cites is wrong, or that the submission lacks something a
   source requires, say so and cite the source.
 - EARLIER REPLIES: where a source is an earlier approved COMPANY reply on the

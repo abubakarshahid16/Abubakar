@@ -53,7 +53,10 @@ _LABEL = re.compile(
 )
 _RECOMMENDATION = re.compile(r"\bAI[ \t]++recommendation[ \t,]*+to[ \t]++be[ \t]++checked[ \t]*+:?[ \t]*+", re.IGNORECASE)
 _NUMBERS_LINE = re.compile(r"^[ \t>*_\-•]{0,8}+Numbers compared:", re.IGNORECASE)
-_MARKER_LINE = re.compile(r"^[ \t]*+\[\[[A-Z][A-Z ]{2,40}\]\][^\n]{0,200}$")
+#: A marker TOKEN ("[[END PROPOSED POSITION]]"): only the token leaves the letter; any words beside it on its line stay and are classed
+#: (#2301 review A: a sentence sharing a line with a marker was lost). A marker-ONLY line is `answer._MARKER_LINE`.
+_MARKER_TOKEN = re.compile(r"[ \t]?\[\[[A-Z][A-Z ]{2,40}\]\][ \t]?")
+_PART_COUNT = re.compile(r"(\d{1,3}) statements")
 _LIST_PREFIX = re.compile(r"^[ \t]*+(?:[-*•][ \t]++|\d{1,3}[.)][ \t]++)?")
 _WORD = re.compile(r"[^\W_]")
 _FAILED = re.compile(r"does not match|not confirmed|not found|no source|not in the source|not given to the AI|not checked",
@@ -153,6 +156,7 @@ def _cost_unsourced(segment: str) -> bool:
     return bool(raises_cost(bare) and RC._COST_POSITION.search(bare) and not RC._LABEL.search(segment))
 
 
+PART_WHY = "The part's evidence note could not be matched to its sentences: the whole part is marked."
 COST_WHY = "A cost or schedule position with no source of its own: the engineer confirms it or adds its clause."
 
 
@@ -179,31 +183,38 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
             "quote": c.get("exact_quote"), "authority": row.get("authority"), "authority_words": row.get("authority_words"),
             "document": row.get("source_name"), "source_kind": row.get("source_kind"), "locator": row.get("locator"),
         }  # fmt: skip
+    from .answer import _MARKER_LINE
+
     lines_out: list[list[dict[str, Any]]] = []
     entries: list[dict[str, Any]] = []
     raw_lines = str(draft["answer"]).replace("\r", "").split("\n")
-    # a part's evidence note stands at the END of its part: read ahead so the part's uncited sentences are classed by it
-    note_at: dict[int, str] = {}
-    start = 0
+    # a part's evidence note stands at the END of its part: read ahead so the part's sentences are tied to it
+    from .technical_query_reply_checks import _PART_START
+
+    note_at: dict[int, int] = {}
     for i, line in enumerate(raw_lines):
         if line.strip().startswith(PART_LABEL_HEAD):
-            for j in range(start, i):
-                note_at[j] = line.strip()
-            start = i + 1
+            j = i - 1  # the part: back to the line that opened it (`group_part_labels`' own part start), the note's line excluded
+            while j > 0 and not _PART_START.match(raw_lines[j]) and not raw_lines[j].strip().startswith(PART_LABEL_HEAD):
+                j -= 1
+            if raw_lines[j].strip().startswith(PART_LABEL_HEAD):
+                j += 1
+            for m in range(max(j, 0), i):
+                note_at[m] = i
     for i, line in enumerate(raw_lines):
         stripped = line.strip()
         if stripped.startswith(PART_LABEL_HEAD) or _MARKER_LINE.match(line):
-            continue  # a process line: its words are on the entries of its part (note_at), never in the letter
+            continue  # a process line (its words are on the entries of its part) or a marker-only line: never in the letter
+        line = _MARKER_TOKEN.sub(" ", line).rstrip() if "[[" in line else line  # only the marker token goes; the words stay
         if _NUMBERS_LINE.match(line):
             labels = [m.group(0).strip() for m in _LABEL.finditer(line)]
-            words = _LABEL.sub("", line).strip(" \t*_-•>")
+            words = _LABEL.sub("", line).strip(" \t*_-\u2022>")
             failed = any(_FAILED.search(lab) for lab in labels)
-            entries.append({"n": len(entries) + 1, "sentence": words, "class": "unverified" if failed else "code",
+            entries.append({"n": 0, "sentence": words, "class": "unverified" if failed else "code",
                             "class_words": CLASS_WORDS["unverified" if failed else "code"], "sources": [], "checks": labels,
-                            "flag": failed, "in_letter": False,
-                            "why": "Code works this difference out otherwise: the engineer corrects it." if failed else None})  # fmt: skip
+                            "flag": failed, "in_letter": False, "line": i,
+                            "why": "A check failed on this line: see the checks." if failed else None})  # fmt: skip
             continue
-        part_unverified = i in note_at
         pieces: list[dict[str, Any]] = []
         prefix = _LIST_PREFIX.match(line).group(0) if line.strip() else ""
         for k, segment in enumerate(_segments(line[len(prefix):]) if line.strip() else []):
@@ -217,20 +228,57 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
             if not labels and not cost and structure_line(segment):
                 pieces.append({"t": shown, "n": None, "flag": False})  # a pure heading or address line: structure
                 continue
-            cls = _class(cites, rows, labels, recommended, part_unverified)
+            cls = _class(cites, rows, labels, recommended, False)
             if cost and cls not in ("unverified", "recommendation"):
                 cls = "unverified"
             flag = cls in ("unverified", "recommendation")
-            n = len(entries) + 1
-            checks = list(labels) + ([note_at[i]] if part_unverified and not cites else [])
             why = (COST_WHY if cost else "An AI recommendation: the engineer confirms or changes it." if recommended
                    else "A check failed on this sentence: see the checks." if flag else None)  # fmt: skip
-            entries.append({"n": n, "sentence": shown.strip(), "class": cls, "class_words": CLASS_WORDS[cls],
-                            "sources": [rows.get(c["label"]) or {"label": c["label"], "quote": c.get("quote")} for c in cites],
-                            "quotes": [c["quote"] for c in cites if c.get("quote")], "checks": checks, "flag": flag,
-                            "in_letter": True, "why": why})  # fmt: skip
-            pieces.append({"t": shown, "n": n, "flag": flag})
+            entry = {"n": 0, "sentence": shown.strip(), "class": cls, "class_words": CLASS_WORDS[cls],
+                     "sources": [rows.get(c["label"]) or {"label": c["label"], "quote": c.get("quote")} for c in cites],
+                     "quotes": [c["quote"] for c in cites if c.get("quote")], "checks": list(labels), "flag": flag,
+                     "in_letter": True, "why": why, "line": i, "cited": bool(cites)}  # fmt: skip
+            entries.append(entry)
+            pieces.append({"t": shown, "n": entry, "flag": flag})
         lines_out.append(pieces)
+    # a part's evidence note: it rests on the part's statements with no source of their own; when their count matches the note's,
+    # exactly those are marked; else the whole part is, and the panel says so (#2301 review B)
+    for note_line in sorted(set(note_at.values())):
+        note = raw_lines[note_line].strip()
+        part = [e for e in entries if note_at.get(e["line"]) == note_line and e["in_letter"]]
+        uncited = [e for e in part if not e["cited"] and e["class"] not in ("recommendation",)]
+        count = _PART_COUNT.search(note)
+        mapped = bool(count) and int(count.group(1)) == len(uncited)
+        for e in uncited if mapped else part:
+            e["checks"].append(note)
+            if e["class"] not in ("unverified", "recommendation"):
+                e["class"], e["class_words"] = "unverified", CLASS_WORDS["unverified"]
+            e["flag"] = True
+            e["why"] = e["why"] or ("A statement of a part whose note says it has no source of its own." if mapped else PART_WHY)
+    # numbered in the letter's order, 1..k with no gap; the lines kept only in the panel (a numbers line) follow, each said after
+    # the sentence it stands under (#2301 review B: superscripts never skip)
+    k = 0
+    before: dict[int, dict | None] = {}
+    last_letter = None
+    for e in entries:
+        if e["in_letter"]:
+            k += 1
+            e["n"], last_letter = k, e
+        else:
+            before[id(e)] = last_letter
+    for e in entries:
+        if not e["in_letter"]:
+            k += 1
+            prior = before[id(e)]
+            e["n"], e["after"] = k, prior["n"] if prior else None
+    for pieces in lines_out:
+        for p in pieces:
+            if isinstance(p["n"], dict):
+                p["flag"] = p["n"]["flag"]
+                p["n"] = p["n"]["n"]
+    for e in entries:
+        e.pop("line", None)
+        e.pop("cited", None)
     # blank runs folded to one paragraph break
     tidy: list[list[dict[str, Any]]] = []
     for pieces in lines_out:

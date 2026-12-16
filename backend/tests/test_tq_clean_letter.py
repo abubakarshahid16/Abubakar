@@ -124,7 +124,7 @@ def test_the_new_patterns_read_once_on_50000_spaces():
 
     spaces = " " * 50_000
     started = time.perf_counter()
-    for pattern in (L._LABEL, L._RECOMMENDATION, L._NUMBERS_LINE, L._MARKER_LINE, L._LIST_PREFIX, L._lead_in(), D._HIGHLIGHT_RUN):
+    for pattern in (L._LABEL, L._RECOMMENDATION, L._NUMBERS_LINE, L._MARKER_TOKEN, L._PART_COUNT, L._LIST_PREFIX, L._lead_in(), D._HIGHLIGHT_RUN):
         pattern.search(spaces + "x")
         pattern.search("(" + spaces + "x")
     L.split(_draft(spaces + "x" + spaces), EVIDENCE)
@@ -355,3 +355,102 @@ def test_the_approved_letter_has_no_code_label_and_no_source_numbers(tmp_path, t
         word = z.read("word/document.xml").decode()
     assert "checked by code" not in word and "[S1" not in word and "Numbers compared" not in word
     assert "The clear height is 3,650 mm." in word
+
+
+# ------------------------------------------------------------------ #2301 review A and B
+
+def _words(text: str) -> list[str]:
+    import re
+
+    return re.findall(r"[A-Za-z]{3,}", text)
+
+
+#: Planted shapes: a marker and a sentence on one line, a marker at the end, two markers, a nested heading, a numbers line, a part note.
+SHAPES = [
+    "[[END PROPOSED POSITION]] The contractor shall bear the cost (no source given for this - to be checked).",
+    "**Resolution / instruction**\nThe invented room height stays as built. [[END PROPOSED POSITION]]",
+    "[[PROPOSED POSITION]] The contractor resubmits the invented layout. [[END PROPOSED POSITION]] The engineer reviews it.",
+    "**Company evaluation**\n**Basis**\n- 1. The invented duct runs above the ceiling.\n  - The invented fan sits on the roof.",
+    "[[PROPOSED POSITION]]\nThe invented damper is fire rated.\n[[END PROPOSED POSITION]]",
+    "Numbers compared: required 3650 mm, offered 3500 mm (difference worked out by code)\nThe invented room is low.",
+    ("The invented pump is rated 16 barg [S1 \"" + QUOTE + "\"]. The seal is a double seal.\n"
+     "(Evidence for this part: unverified, needs confirmation. Its quotes were found in their sources; 1 statements in it have "
+     "no source of their own - to be checked)"),
+]
+
+
+@pytest.mark.parametrize("answer", SHAPES)
+def test_no_sentence_of_the_stored_answer_is_ever_lost_from_the_letter_or_its_panel(answer):
+    import re
+
+    out = L.split(_draft(answer), EVIDENCE)
+    shown = out["text"] + " " + " ".join(e["sentence"] for e in out["evidence"] if not e["in_letter"])
+    for line in answer.split("\n"):
+        if line.strip().startswith("(Evidence for this part"):
+            continue
+        body = L._LABEL.sub(" ", re.sub(r"\[\[[A-Z ]+\]\]", " ", line))
+        body = re.sub(r"\[S\d+[^\]]*\]", " ", body)
+        for word in _words(body):
+            assert word in shown, (word, line, out["text"])
+    assert "[[" not in out["text"]
+
+
+def test_a_sentence_after_a_marker_on_its_line_is_kept_and_classed():
+    out = L.split(_draft(SHAPES[0]), EVIDENCE)
+    assert "The contractor shall bear the cost" in out["text"]
+    entry = next(e for e in out["evidence"] if "bear the cost" in e["sentence"])
+    assert entry["flag"] and entry["in_letter"]
+
+
+def test_the_letter_superscripts_never_skip_a_number():
+    answer = ("Numbers compared: required 3650 mm, offered 3500 mm (difference worked out by code)\n"
+              "The invented room is low. The invented door is wide.")
+    out = L.split(_draft(answer), EVIDENCE)
+    shown = [p["n"] for pieces in out["lines"] for p in pieces if p["n"]]
+    assert shown == list(range(1, len(shown) + 1))
+    numbers = next(e for e in out["evidence"] if not e["in_letter"])
+    assert numbers["n"] == len(shown) + 1 and numbers["after"] is None
+
+
+def test_a_part_note_marks_only_its_unsourced_sentences_when_its_count_matches_else_the_whole_part():
+    matched = L.split(_draft(SHAPES[-1]), EVIDENCE)
+    cited = next(e for e in matched["evidence"] if "16 barg" in e["sentence"])
+    assert not cited["flag"]
+    two = SHAPES[-1].replace("1 statements", "2 statements")
+    whole = L.split(_draft(two), EVIDENCE)
+    cited = next(e for e in whole["evidence"] if "16 barg" in e["sentence"])
+    assert cited["flag"] and cited["why"] == L.PART_WHY
+
+
+def test_an_unsourced_cost_position_and_an_unchecked_clause_each_hold_approval_on_their_own():
+    from app import technical_query_auto as A
+
+    cost = _draft("The invented pump is accepted. This is at no cost or schedule impact to COMPANY.")
+    assert A.COST_REASON in A.approval_reasons(cost)
+    clause = _draft("The invented pump meets clause 7.2 (clause not checked).")
+    assert A.CLAUSE_REASON in A.approval_reasons(clause)
+
+
+def test_a_not_in_the_contract_sentence_without_its_boundary_is_labelled_with_it_is_left_alone():
+    from app import technical_query_clause_exists as C
+
+    bare, n = C.label_unbounded("Sub-clause 14.3.2 cited by the contractor does not exist. The invented pump is accepted.")
+    assert n == 1 and C.BOUNDARY_LABEL in bare and "The invented pump is accepted." in bare
+    bounded, n = C.label_unbounded("Sub-clause 14.3.2 cited by the contractor is not found in the contract documents held (Schedule B).")
+    assert n == 0 and C.BOUNDARY_LABEL not in bounded
+    other, n = C.label_unbounded("The invented layout is not in accordance with clause 4.1.")
+    assert n == 0
+    out = L.split(_draft(bare), EVIDENCE)
+    assert C.BOUNDARY_LABEL not in out["text"] and next(e for e in out["evidence"] if "14.3.2" in e["sentence"])["flag"]
+    assert "keeping the boundary" in C.prompt_text([{"line": C.MARK_START + " invented"}])
+
+
+def test_the_boundary_pattern_reads_once_on_50000_spaces():
+    from app import technical_query_clause_exists as C
+
+    text = " " * 50000 + "x"
+    began = time.monotonic()
+    C._ABSENT.search(text)
+    C._BOUNDARY.search(text)
+    C.label_unbounded("clause 1 " + text + " does not exist")
+    assert time.monotonic() - began < 1.0

@@ -119,7 +119,8 @@ def prompt_text(results: list[dict[str, Any]]) -> str:
         return ""
     lines = [r["line"][len(MARK_START):].strip() for r in results]
     return ("CODE CHECK OF THE CLAUSES THE CONTRACTOR CITES (facts found by code in the held contract documents; context, not an S "
-            "source). Where a cited clause was not found, say so plainly in the reply, naming the clause and the contract part, and "
+            "source). Where a cited clause was not found, say so plainly in the reply, naming the clause and the contract part and "
+            "keeping the boundary in your words (\"not found in the contract documents held\", never \"does not exist\" alone), and "
             "answer the point on the clauses that do govern it:\n" + "\n".join(f"- {line}" for line in lines))  # fmt: skip
 
 
@@ -134,3 +135,43 @@ def safe_check(item: dict[str, Any], allowed) -> list[dict[str, Any]]:
         log.info("technical query: the cited clauses were not checked (%s)", type(exc).__name__)
         return []
 
+
+
+# ------------------------------------------------------------------ the boundary kept in the reply's own words (#2301 review A)
+
+#: The label on a reply sentence that says a cited clause is not in the contract without saying where it was looked for.
+BOUNDARY_LABEL = "(say where it was not found: in the contract documents held - to be checked)"
+#: A sentence that states a clause is absent from the contract. Bounded alternatives; "is not in accordance with" is never one.
+_ABSENT = re.compile(
+    r"\b(?:does|do)[ \t]++not[ \t]++exist\b|\bdoesn['\u2019]t[ \t]++exist\b|\bnon-?existent\b"
+    r"|\bno[ \t]++such[ \t]++(?:sub-?clause|clause|section|article)\b|\bthere[ \t]++is[ \t]++no[ \t]++(?:sub-?)?clause\b"
+    r"|\b(?:is|are)[ \t]++not[ \t]++(?:in|contained[ \t]++in|part[ \t]++of|included[ \t]++in)[ \t]++(?:the[ \t]++|this[ \t]++)?"
+    r"(?:contract|schedule|appendix|annex|attachment|exhibit|conditions|agreement)\b",
+    re.IGNORECASE,
+)
+#: Words that state the boundary ("not found in the contract documents held", "in the documents searched").
+_BOUNDARY = re.compile(r"\b(?:held|searched|not[ \t]++found)\b", re.IGNORECASE)
+
+
+def label_unbounded(answer: str) -> tuple[str, int]:
+    """The reply with each sentence that says a cited clause is not in the contract, without saying where it was looked for,
+    labelled in place (`BOUNDARY_LABEL`; it holds approval as every "to be checked" does); and how many. The AI's words stay."""
+    from .answer import _with_query_label
+    from .technical_query_cited import CLAUSE
+
+    count = 0
+    out_lines = []
+    for line in (answer or "").split("\n"):
+        if not _ABSENT.search(line):
+            out_lines.append(line)
+            continue
+        pieces = _SENTENCE.split(line)
+        for n, piece in enumerate(pieces):
+            if CLAUSE.search(piece) and _ABSENT.search(piece) and not _BOUNDARY.search(piece) and BOUNDARY_LABEL not in piece:
+                labelled = _with_query_label(piece, BOUNDARY_LABEL)
+                if labelled == piece.rstrip():  # it already carries a query label: add this one beside it, never lose the hold
+                    labelled = f"{piece.rstrip()} {BOUNDARY_LABEL}"
+                pieces[n] = labelled
+                count += 1
+        out_lines.append(" ".join(pieces))
+    return "\n".join(out_lines), count
