@@ -20,6 +20,7 @@ contains A.2's text would be a worse defect than the one this fixes.
 
 from __future__ import annotations
 
+import sqlite3
 import threading
 import time
 from collections import OrderedDict
@@ -86,7 +87,7 @@ def _fingerprint(document_id: str) -> tuple | None:
             "SELECT COUNT(*), MAX(c.rowid), SUM(c.rowid), (SELECT chunk_signature FROM documents d WHERE d.id = ?)"
             " FROM chunks c WHERE c.document_id = ? AND c.retrievable = 1", (document_id, document_id)).fetchone()
         return tuple(r)
-    except Exception:  # no fingerprint: read it fresh, keep nothing
+    except sqlite3.Error:  # no fingerprint: read it fresh, keep nothing
         return None
 
 
