@@ -34,6 +34,8 @@ MISMATCH = "(difference does not match: code gets {value} {unit} - to be checked
 NOT_CHECKED = "(difference not checked by code: {reason})"
 #: Said beside the reply when a difference does not match (the reply is held at approval by its "to be checked" label).
 MISMATCH_MARK = "A difference written in this reply does not match code's arithmetic (labelled “difference does not match”)."
+#: The sentence check's own labels (`answer.QUERY_NO_SOURCE_LABEL`, `answer.QUERY_UNCONFIRMED`; same words, no import cycle).
+_CLAIM_LABELS = ("(no source given for this - to be checked)", "(not confirmed in the sources - to be checked)")
 _LABELS = re.compile(r"\(difference (?:checked by code|does not match:[^)]*|not checked by code:[^)]*)\)")
 
 
@@ -68,12 +70,19 @@ def check(answer: str) -> tuple[str, dict[str, int]]:
 
     def one(m: re.Match) -> str:
         tail = _LABELS.sub("", m.group("tail")).rstrip()
+        # ONE label per line, the right one (#2294 review B): the sentence check's "to be checked" label is replaced by code's when
+        # code worked the difference out (agree, or does not match); kept alone when code could not
+        claim = next((w for w in _CLAIM_LABELS if w in tail), None)
         try:
             state, label = judge((m.group("a"), m.group("ua")), (m.group("b"), m.group("ub")), (m.group("d"), m.group("ud")))
         except Exception as exc:  # noqa: BLE001 - a line code cannot read keeps its words, labelled as not checked
             log.info("technical query: a compared difference was not worked out (%s)", type(exc).__name__)
             state, label = "not_checked", NOT_CHECKED.format(reason="code could not read it")
         counts[state] += 1
+        if claim and state == "not_checked":
+            return m.group(0)[: m.start("tail") - m.start(0)] + tail
+        for words in _CLAIM_LABELS:
+            tail = tail.replace(f" {words}", "").replace(words, "")
         body = m.group(0)[: m.start("tail") - m.start(0)]
         return f"{body}{tail} {label}"
 

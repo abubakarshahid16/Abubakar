@@ -42,8 +42,10 @@ def _check(text: str) -> str:
     "**Basis**",
     "**2. Room height**",
     "**Reference to sub-clause 4.2.1**",
-    "**Subject:** CFC-90012 invented room height 4.2 m",
-    "Re: invented plant room ZQ-17",
+    "**Clause 7.1**",
+    "**Item 2**",
+    "**Subject:** invented room height",
+    "Re: invented plant room",
     "[[PROPOSED POSITION]]",
     "[[END PROPOSED POSITION]]",
 ])
@@ -52,9 +54,19 @@ def test_a_structure_line_carries_no_label(line):
     assert _check(line).strip() == line
 
 
-def test_a_heading_that_states_a_figure_or_a_position_is_still_checked():
-    assert NS in _check("**3. Set pressure 16 barg is used**")
-    assert NS in _check("**Not accepted**")  # a bare decision is a position, never structure
+@pytest.mark.parametrize("line", [
+    "**3. Set pressure 16 barg is used**",
+    "**Not accepted**",  # a bare decision is a position, never structure
+    "**Subject:** CFC-90012 invented room height 4.2 m",
+    "Re: invented room. The free height is 3.0 m and the contractor shall comply.",
+    "To: the contractor shall use 25 mm wall thickness.",
+    "**Clause 7.1 requires 300 mm clearance**",
+    "**Section 5: minimum clearance 300 mm**",
+    "**Item 2 - wall 25 mm**",
+])
+def test_a_line_that_states_a_figure_or_a_claim_is_still_checked(line):
+    assert NS in _check(line)
+    assert A.structure_line(line) is False
 
 
 def test_the_markers_are_split_out_after_the_check_so_none_stays_in_the_reply():
@@ -197,6 +209,34 @@ def test_a_restart_queues_the_waiting_replies_again(monkeypatch, temp_storage): 
     assert app_draft.recover() == 1 and queued == [(qid, "u1")]
 
 
+def test_the_app_dropping_after_the_first_check_queues_the_reply_never_the_api(monkeypatch, temp_storage):  # noqa: F811
+    from app import access, chat_model
+    from app import reasoning_provider as rp
+
+    qid = _query()
+    scope = access.AccessScope(user_id="u1", allowed_document_ids=frozenset(), unrestricted=True)
+    _lane(monkeypatch, on=True, state="ready")
+    monkeypatch.setattr(claude_host, "ready", lambda _f, root=None: (False, "away"))  # it dropped between the two checks
+    queued: list = []
+    monkeypatch.setattr(app_draft, "enqueue", lambda q, caller: (queued.append(q), app_draft._note(q, app_draft.WAITING_NOTE)))
+    monkeypatch.setattr(rp, "ClaudeProvider", lambda *a, **k: pytest.fail("the paid API is never taken under Claude only"))
+    item = api.generate_query_draft(qid, scope, api.GenerateDraftIn(engine="claude"))
+    assert queued == [qid] and item["ready"]["draft"] == "waiting_app"
+    # the line's own request is refused so the line waits, never queued again from inside itself
+    token = app_draft._ON_LINE.set(True)
+    try:
+        with pytest.raises(HTTPException) as refused:
+            api.generate_query_draft(qid, scope, api.GenerateDraftIn(engine="claude"))
+    finally:
+        app_draft._ON_LINE.reset(token)
+    assert refused.value.status_code == 503 and queued == [qid]
+    # the draft's provider under Claude only is the app's, also when it is away (it refuses at once), never the API
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "technical_query_draft_engine", "claude", raising=False)
+    assert isinstance(chat_model.provider(chat_model.TQ_DRAFT), claude_host.HostProvider)
+
+
 # ------------------------------------------------------------------ which model wrote each reply, from its own record (model_words)
 
 
@@ -211,3 +251,111 @@ def test_every_draft_carries_the_model_from_its_own_record_in_the_review_wording
     drafts = {d["id"]: d["written_by"] for d in get(qid, "u1", True, True)["drafts"]}
     assert drafts["new"] == "Written by Claude (claude-invented-9) through the Claude app."
     assert drafts["old"] == "Written by Claude (model not recorded) through the Claude app."
+
+
+# ------------------------------------------------------------------ the app's reply as named fields (#2294 review B)
+
+APP_FIELDS = (
+    '{"evaluation": ["COMPANY does not accept the invented reduced height [S1].", '
+    '"Numbers compared: 4.5 m (invented required height) against 4.2 m (invented proposed height); difference 0.3 m."], '
+    '"resolution": ["The contractor shall revise the invented layout."], "next_step": "submit the revised invented drawing.", '
+    '"basis": ["Invented specification, clause 7.1 [S1]."], '
+    '"position": {"proposal": "Not accepted at any cost to COMPANY.", "basis": "engineering judgement"}}'
+)
+CHATTER = ("I have drafted the reply below.", "Let me know if you want changes.")
+
+
+def test_an_app_style_answer_gives_only_its_fields_never_the_words_around_them():
+    from app import technical_query_reply_format as fmt
+
+    text = f"{CHATTER[0]}\n\n```json\n{APP_FIELDS}\n```\n\n{CHATTER[1]}"
+    reply = fmt.assemble(text)
+    assert not any(c in reply for c in CHATTER)
+    assert reply.startswith("**Company evaluation**\nCOMPANY does not accept the invented reduced height [S1].")
+    assert "**Resolution / instruction**\n- The contractor shall revise the invented layout.\nNext step: submit" in reply
+    assert "**Basis**\n- Invented specification, clause 7.1 [S1]." in reply
+    assert "[[PROPOSED POSITION]]\nNot accepted at any cost to COMPANY.\nBasis: engineering judgement\n[[END PROPOSED POSITION]]" in reply
+    # the reply as it is checked and split: the proposal leaves the reply; the headings carry no label
+    shown, proposed = split_proposed(reply)
+    assert "Not accepted at any cost" in (proposed or "") and "[[" not in shown
+    assert NS not in _check("**Company evaluation**") and NS not in _check("**Basis**")
+
+
+@pytest.mark.parametrize("text", [
+    "COMPANY does not accept the invented reduced height. Let me know if you want changes.",  # plain words, no object
+    "Here it is:\n```json\n{\"text\": \"COMPANY does not accept it.\"}\n```",  # an object without the reply's fields
+    '```json\n{"evaluation": [], "resolution": [], "basis": []}\n```',  # the fields, all empty
+])
+def test_an_answer_without_the_reply_fields_is_a_format_failure_never_the_evidence(text):
+    from app import technical_query_reply_format as fmt
+
+    with pytest.raises(fmt.Unreadable):
+        fmt.assemble(text)
+    assert "evidence" not in fmt.WORDS and "press again" in fmt.WORDS
+
+
+def test_the_app_lane_asks_for_the_fields_and_the_draft_holds_only_them(monkeypatch):
+    from app import chat_model
+    from app import technical_query_reply_format as fmt
+
+    app = claude_host.HostProvider.__new__(claude_host.HostProvider)
+    monkeypatch.setattr(chat_model, "provider", lambda preference=None: app)
+    asked: dict = {}
+
+    def fake_generate(system, prompt, **kw):
+        asked.update(kw, system=system)
+        return {"response": f"{CHATTER[0]}\n```json\n{APP_FIELDS}\n```\n{CHATTER[1]}", "model": "claude (through MCP) invented-9"}
+
+    monkeypatch.setattr(chat_model, "generate", fake_generate)
+    with A.query_reply():
+        raw = A._call_model("invented prompt")
+    assert asked["json_schema"] is fmt.SCHEMA and asked["engine"] is app and fmt.INSTRUCTION in asked["system"]
+    assert raw["response"].startswith("**Company evaluation**") and not any(c in raw["response"] for c in CHATTER)
+    # plain words: a format failure, raised for the caller to say
+    monkeypatch.setattr(chat_model, "generate", lambda system, prompt, **kw: {"response": "I have drafted it. COMPANY accepts."})
+    with A.query_reply(), pytest.raises(fmt.Unreadable):
+        A._call_model("invented prompt")
+    # outside a query reply, or on another engine, nothing changes
+    asked.clear()
+    monkeypatch.setattr(chat_model, "generate", fake_generate)
+    A._call_model("invented prompt")
+    assert asked.get("json_schema") is None and fmt.INSTRUCTION not in asked["system"]
+
+
+def test_the_api_and_local_engines_are_never_sent_the_schema():
+    from app import chat_model
+
+    assert chat_model._is_app(object()) is False
+
+
+def test_a_number_line_carries_one_label_the_right_one():
+    from app import technical_query_numbers as numbers
+
+    line = "Numbers compared: 4.5 m (invented required) against 4.2 m (invented proposed); difference 0.3 m."
+    checked = numbers.check(_check(line))[0]
+    assert numbers.CHECKED in checked and NS not in checked
+    wrong = numbers.check(_check(line.replace("0.3 m", "0.5 m")))[0]
+    assert "does not match" in wrong and NS not in wrong
+    odd = numbers.check(_check("Numbers compared: 4.5 zq (invented) against 4.2 m (invented); difference 0.3 m."))[0]
+    assert odd.count("(") - odd.count("(invented") == 1  # code could not work it out: the sentence check's label stays, alone
+
+
+def test_the_checks_marks_are_a_team_note_never_the_contractor_letter(tmp_path, temp_storage):  # noqa: F811
+    import json
+    from zipfile import ZipFile
+
+    from app import technical_query_docx
+
+    marks = ["Source check not run: no AI answered.", "What failed, as the AI wrote it: invented."]
+    draft = {"id": "d1", "version": 1, "answer": "Invented reply.", "citations_json": "[]", "assumptions_json": "[]",
+             "unresolved_json": json.dumps(marks), "model": "claude (through MCP) invented-9"}  # fmt: skip
+    query = {"id": "q1", "subject": "CFC-90012 Invented", "status": "awaiting_review", "drafts": [draft], "evidence": []}
+
+    def text(path):
+        with ZipFile(path) as z:
+            return z.read("word/document.xml").decode()
+
+    team = text(technical_query_docx.render(query, tmp_path / "team.docx"))
+    assert technical_query_docx.TEAM_POINTS in team and "Unresolved points" not in team and "Source check not run" in team
+    letter = text(technical_query_docx.render({**query, "status": "approved"}, tmp_path / "letter.docx"))
+    assert not any(m.split(":")[0] in letter for m in marks) and technical_query_docx.TEAM_POINTS not in letter

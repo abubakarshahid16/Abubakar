@@ -40,6 +40,8 @@ from .technical_query_auto import _APP_WAITING as WAITING_NOTE  # noqa: E402 - o
 #: Said when the AI on this computer is asked while the Claude app lane is on.
 CLAUDE_ONLY_WORDS = ("Replies are written by Claude, through the Claude app connected to this computer (owner's decision of 16 Dec "
                      "2026). Press Write the reply: when the app is not connected, the reply waits and is written when it reconnects.")  # fmt: skip
+#: The line's own request when the app dropped or got busy since the line looked: the line waits and tries again.
+APP_NOT_READY = "The Claude app is not ready now (not connected, or answering a review step); the reply waits for it."
 #: The draft note of an existing query whose reply is not written by itself (never in bulk).
 NOT_AUTOMATIC = "Not written by itself: only a new query's first reply is. Press Write the reply: the Claude app writes it"
 #: The draft note when the app answered but wrote no reply; the reason follows.
@@ -170,7 +172,7 @@ def write(query_id: str, caller: dict) -> str:
         api.generate_query_draft(query_id, _scope(caller), api.GenerateDraftIn(engine="claude", document_ids=[]))
     except HTTPException as exc:  # refused or not answered: the reason is said on the query (no document text in the log)
         log.info("technical query: the Claude app wrote no reply (%s)", exc.status_code)
-        if claude_host.state(claude_host.TECHNICAL_QUERY) == "not_connected":  # it went away during the request: it waits again
+        if claude_host.state(claude_host.TECHNICAL_QUERY) != "ready" or APP_NOT_READY in str(exc.detail):  # it went away: wait again
             return "wait"
         detail = exc.detail if isinstance(exc.detail, str) else (exc.detail or {}).get("message") if isinstance(exc.detail, dict) else None
         _note(query_id, f"{NOT_WRITTEN}: {str(detail or 'no reason was given').rstrip('.')}")

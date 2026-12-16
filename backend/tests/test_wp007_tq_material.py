@@ -222,6 +222,10 @@ class _Api(rp.ClaudeProvider):
         pass
 
 
+#: An app answer in the reply's named fields (`technical_query_reply_format`): a query reply on the app is read only from them.
+APP_REPLY = '```json\n{"evaluation": ["x"], "resolution": [], "basis": []}\n```'
+
+
 def test_the_engine_is_chosen_once_so_the_material_never_follows_a_switch_to_the_api(
     app_lane, monkeypatch
 ):
@@ -236,7 +240,7 @@ def test_the_engine_is_chosen_once_so_the_material_never_follows_a_switch_to_the
 
     def generate(system, prompt, *, engine=None, **k):
         seen.append((type(engine).__name__, prompt, claude_approved.carried()))
-        return {"response": "x"}
+        return {"response": APP_REPLY}
 
     monkeypatch.setattr(chat_model, "generate", generate)
     token = answer._PREFERENCE.set(chat_model.TQ_DRAFT)
@@ -309,7 +313,7 @@ def test_the_prompt_gains_the_material_only_on_the_app_and_only_for_a_query_repl
     monkeypatch.setattr(
         chat_model,
         "generate",
-        lambda system, prompt, **k: prompts.append(prompt) or {"response": "x"},
+        lambda system, prompt, **k: prompts.append(prompt) or {"response": APP_REPLY},
     )
     token = answer._PREFERENCE.set(chat_model.TQ_DRAFT)  # what the draft route asks for
     with (

@@ -34,8 +34,8 @@ function Body({ lines }: { lines: string[] }) {
 
 /** The proposed-position markers the reply prompt asks for: never shown raw (owner's live CFC, 16 Dec 2026); what they hold is shown in
  *  a labelled box. A label written after a marker by an older check is part of the marker line. */
-const POSITION_START = /^\s*\[\[PROPOSED POSITION\]\][^\n]*$/;
-const POSITION_END = /^\s*\[\[END PROPOSED POSITION\]\][^\n]*$/;
+const POSITION_START = /^\s*\[\[PROPOSED POSITION\]\]([^\n]*)$/;
+const POSITION_END = /^\s*\[\[END PROPOSED POSITION\]\]([^\n]*)$/;
 export const POSITION_BOX_TITLE = "Company position: engineer to confirm";
 /** How many points of the Basis section show before the rest are folded (owner's live CFC, 16 Dec 2026: "too long"). */
 export const BASIS_SHOWN = 3;
@@ -46,8 +46,11 @@ export function replyParts(answer: string): Array<{ position: boolean; text: str
   let current: { position: boolean; lines: string[] } = { position: false, lines: [] };
   const close = () => { if (current.lines.join("").trim()) parts.push({ position: current.position, text: current.lines.join("\n") }); };
   for (const line of (answer ?? "").replace(/\r/g, "").split("\n")) {
-    if (POSITION_START.test(line)) { close(); current = { position: true, lines: [] }; }
-    else if (POSITION_END.test(line)) { close(); current = { position: false, lines: [] }; }
+    // a label an older check wrote after a marker ("(no source given ...)") is kept, inside the box (#2294 review A)
+    const start = POSITION_START.exec(line);
+    const end = start ? null : POSITION_END.exec(line);
+    if (start) { close(); current = { position: true, lines: start[1].trim() ? [start[1].trim()] : [] }; }
+    else if (end) { if (end[1].trim()) current.lines.push(end[1].trim()); close(); current = { position: false, lines: [] }; }
     else current.lines.push(line);
   }
   close();

@@ -282,7 +282,9 @@ def provider(preference: str | None = None) -> rp.ReasoningProvider:
         # the Claude app connected through MCP first (USD 0, the owner's subscription; package 007), then the Claude API lane
         from . import claude_host
 
-        if claude_host.ready(claude_host.TECHNICAL_QUERY)[0]:
+        # CLAUDE ONLY (owner, 16 Dec 2026): while the app lane is on, ONLY the app; when it dropped since the route's check, the request
+        # is refused at once (`HostProvider`: not connected) and the reply waits for the app, never the paid API (#2294 review A)
+        if claude_host.lane_on(claude_host.TECHNICAL_QUERY) or claude_host.ready(claude_host.TECHNICAL_QUERY)[0]:
             return claude_host.HostProvider(claude_host.TECHNICAL_QUERY, step=TQ_DRAFT)
         if rp.claude_unavailable_for_task(settings.technical_query_draft_engine)[0] is None:
             return rp.ClaudeProvider(settings.claude_reasoning_model, step=TQ_DRAFT)
@@ -539,8 +541,14 @@ def _query_reply_sizes() -> dict | None:
     return answer.query_reply_sizes()
 
 
+def _is_app(engine) -> bool:
+    from .claude_host import HostProvider
+
+    return isinstance(engine, HostProvider)
+
+
 def generate(system: str, prompt: str, *, temperature: float, preference: str | None = None,
-             timeout: float = 180.0, engine: rp.ReasoningProvider | None = None) -> dict:
+             timeout: float = 180.0, engine: rp.ReasoningProvider | None = None, json_schema: dict | None = None) -> dict:
     """One answer, from whichever engine this chat uses.
 
     Returns the Ollama-shaped dict `answer.py` already reads (`response`,
@@ -553,6 +561,8 @@ def generate(system: str, prompt: str, *, temperature: float, preference: str | 
     (nothing was sent), `reasoning_provider.ProviderRefused` when the engine
     would not answer, and lets `model_transport.ModelHostRefused` through.
     `engine`: the engine the caller already chose (so what it checked is what answers); else chosen here.
+    `json_schema`: the answer asked as ONE JSON object of this shape, on the connected Claude app only (a query reply's fields,
+    `technical_query_reply_format`); never sent to the Claude API or the local model.
     """
     engine = engine or provider(preference)
     from . import chat_stream
@@ -563,7 +573,8 @@ def generate(system: str, prompt: str, *, temperature: float, preference: str | 
         response = engine.reason(rp.Packet(
             prompt=prompt, system=system, num_ctx=settings.num_ctx,
             num_predict=output_limits.max_tokens_for(output_limits.ROUTE_CHAT), temperature=temperature,
-            step=CHAT_STEP, prompt_version="chat-v1", timeout_s=timeout))
+            step=CHAT_STEP, prompt_version="chat-v1", timeout_s=timeout,
+            json_schema=json_schema if json_schema is not None and _is_app(engine) else None))
         return {
             "response": response.text,
             "done_reason": response.finish_reason,
