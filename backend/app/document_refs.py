@@ -96,6 +96,7 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
     ("document_kinds", "document_id"): (FK_CASCADE, "the document-type router's suggestion or a person's confirmed kind"),
     ("document_role_access", "document_id"): (FK_CASCADE, "grants on a document that is gone"),
     ("document_subjects", "document_id"): (FK_CASCADE, "metadata about this document"),
+    ("library_classify_passes", "document_id"): (FK_CASCADE, "the classification backfill's pass record: ids, states and field names"),
     ("exclusions", "document_id"): (FK_CASCADE, "records of this document's dropped text"),
     ("intake_blocks", "document_id"): (
         FK_CASCADE,

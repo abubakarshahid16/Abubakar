@@ -34,6 +34,7 @@ import { CompanyStandardsSection } from "./admin/CompanyStandardsSection";
 import { DatabaseSection } from "./admin/DatabaseSection";
 import { ReviewModelSection } from "./admin/ReviewModelSection";
 import { QualitySection } from "./admin/QualitySection";
+import { LibraryHealthSection } from "./admin/LibraryHealthSection";
 import { TechnicalQueryReviewersSection } from "./admin/TechnicalQueryReviewersSection";
 import { ProjectFactsSection } from "./admin/ProjectFactsSection";
 
@@ -312,6 +313,7 @@ export function AdminScreen({
       databaseSection={<DatabaseSection client={api} />}
       reviewModelSection={<ReviewModelSection />}
       qualitySection={<QualitySection />}
+      libraryHealthSection={<LibraryHealthSection />}
       technicalQueryReviewersSection={<TechnicalQueryReviewersSection users={users} />}
       projectFactsSection={<ProjectFactsSection />}
     />
