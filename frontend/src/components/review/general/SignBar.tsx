@@ -85,7 +85,7 @@ export function SignBar({ review, signoff, onStatus, onChanged }: {
             <option value="">Choose the review code</option>
             {signoff.codes.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
-          <span id="sign-code-help" data-testid="sign-code-help" className="mt-1 block text-xs text-slateish-400">Your verdict on the whole paper. You choose it. Nothing is picked for you.</span>
+          <span id="sign-code-help" data-testid="sign-code-help" className="mt-1 block text-xs text-slateish-400">Your own verdict on the whole paper. Nothing is picked for you.</span>
         </label>
         <label className="min-w-[14rem] flex-1 text-xs text-slateish-400">Note for the record, optional
           <input value={statement} onChange={(e) => setStatement(e.target.value)} maxLength={300}

@@ -272,7 +272,7 @@ function ChecksList({ points, shown }: { points: GeneralLine[]; shown: GeneralLi
       {narrow ? (
         <ul data-testid="how-checks-cards" className="space-y-2">
           {shown.map((p) => (
-            <li key={`${p.n}-${p.item_id}`} className="space-y-1 rounded-[var(--radius-md)] border border-ink-600 bg-ink-850 p-3 text-sm">
+            <li key={`${p.n}-${p.item_id}`} className="kit-card space-y-1 text-sm">
               <div className="flex flex-wrap items-center gap-2 text-xs text-slateish-300">
                 <span>Point {p.n}{p.page != null ? <> · page <PageCell line={p} /></> : null}</span>
                 <span className="ml-auto rounded-full border border-ink-500 px-2 py-0.5 text-slateish-200">{p.shown_label}</span>
