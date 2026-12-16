@@ -75,7 +75,9 @@ def words(by) -> str | None:
     mark's own words then apply)."""
     from . import book_scope
 
-    return {REFERENCE: REFERENCE_WORDS, TO_CONFIRM: CONFIRM_WORDS}.get(str(by or "")) or book_scope.words(by)
+    return {REFERENCE: REFERENCE_WORDS, TO_CONFIRM: CONFIRM_WORDS}.get(
+        str(by or "")
+    ) or book_scope.words(by)
 
 
 def why(by, row=None) -> str | None:
