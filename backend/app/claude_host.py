@@ -290,7 +290,6 @@ class HostProvider(rp.ClaudeProvider):
         return [self.reason(p) for p in packets]
 
     def reason(self, packet: rp.Packet, cancel=None) -> rp.Response:
-        from . import claude_spend
 
         step = self._step or packet.step
         t0 = time.time()
@@ -300,26 +299,16 @@ class HostProvider(rp.ClaudeProvider):
             raise HostRefused(f"claude_mcp: {WHY['switched_off']}")
         if self.feature == REASONING and (not step or step == "unassigned"):  # every reasoning step names itself (REVIEW.md)
             raise HostRefused("claude_mcp: this AI step has no step name, so it was not sent")
-        from . import claude_app_lane, claude_approved
+        from . import claude_approved
 
-        # the app's own send gate, BEFORE anything is written (the register, the block list, Local only, consent, contracts); asked
-        # as a request to the connected app (a query's own attachments may pass only here, never on the Claude API)
-        with send_lane(self):
-            try:
-                claude_spend._refuse_unapproved(
-                    [step], model=MODEL_PREFIX, prompt_sha256=packet.sha256, batch=False
-                )
-            except claude_spend.DocumentNotApproved as refused:
-                # the app's refusal in its own words: never "not approved for the cloud model" (corrective action 1, 2 Dec 2026)
-                refused.app_words = claude_app_lane.not_allowed_words()
-                raise
-
+        self._gate(step, packet)
         # the audit line names what this request carries: document ids and file hashes, never a title (as the API lane's ledger)
         row["documents"] = claude_approved.carried_hashes()
         sweep_stale(
             self.root
         )  # a request left by a stopped app process is removed, never handed over later
-        self._app_here(row, step, cancel)
+        if self._app_here(row, step, cancel):
+            self._gate(step, packet)  # it waited: the gate is asked again (a block or a revoked grant meanwhile stops it here)
         talk = packet.messages is not None
         visuals_on = self._visuals_channel(packet)
         if talk:  # a tool-use conversation (chat): the transcript is the material, the pictures its tool results gave
@@ -348,7 +337,9 @@ class HostProvider(rp.ClaudeProvider):
                 break
             if host_queue.host_alive(self.root):
                 break  # the app is here and did not take it in time: a timeout, as before
-            self._app_here(row, step, cancel)  # the app went away before it took the request: wait for it, then write it again
+            # the app went away before it took the request: wait for it, ask the gate again, then write it again
+            if self._app_here(row, step, cancel):
+                self._gate(step, packet)
         seconds = round(time.time() - t0, 2)
         if cancelled:
             _usage({**row, "seconds": seconds, "code": "cancelled"})
@@ -414,11 +405,28 @@ class HostProvider(rp.ClaudeProvider):
             )
         return self._response(text, packet, "stop", model_tag, seconds)
 
-    def _app_here(self, row: dict, step: str | None, cancel) -> None:
-        """Returns when the connected app is here. A reasoning step WAITS for it (said on the screen, a Stop honoured); any other
-        feature, or a wait that ended without the app (switched off, stopped, the limit), is refused with plain words."""
+    def _gate(self, step: str | None, packet: rp.Packet) -> None:
+        """The app's own send gate, BEFORE anything is written (the register, the block list, Local only, consent, contracts); asked
+        as a request to the connected app (a query's own attachments may pass only here, never on the Claude API). Asked again after
+        every wait for the app, right before the request is written (review A of #2298)."""
+        from . import claude_app_lane, claude_spend
+
+        with send_lane(self):
+            try:
+                claude_spend._refuse_unapproved(
+                    [step], model=MODEL_PREFIX, prompt_sha256=packet.sha256, batch=False
+                )
+            except claude_spend.DocumentNotApproved as refused:
+                # the app's refusal in its own words: never "not approved for the cloud model" (corrective action 1, 2 Dec 2026)
+                refused.app_words = claude_app_lane.not_allowed_words()
+                raise
+
+    def _app_here(self, row: dict, step: str | None, cancel) -> bool:
+        """Returns when the connected app is here: True when it had to wait for it (the caller then asks the gate again). A reasoning
+        or chat step WAITS for it (said on the screen, a Stop honoured); any other feature, or a wait that ended without the app
+        (switched off, stopped, the limit), is refused with plain words."""
         if host_queue.host_alive(self.root):
-            return
+            return False
         if self.waits:
             from . import claude_only
 
@@ -427,7 +435,7 @@ class HostProvider(rp.ClaudeProvider):
                 _say_in_turn(claude_only.WAITING_WORDS)
             limit = INTERACTIVE_WAIT_SECONDS if self.interactive else None
             if claude_only.wait_for_app(self.root, step=step, feature=self.feature, stop=stop, limit=limit):
-                return
+                return True
             if not lane_on(self.feature):
                 _usage({**row, "code": "switched_off"})
                 raise HostRefused(f"claude_mcp: {WHY['switched_off']}")

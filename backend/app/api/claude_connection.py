@@ -36,7 +36,7 @@ class ClaudeConnectionOut(BaseModel):
 @router.get(
     "/api/reviews/claude-connection",
     response_model=ClaudeConnectionOut,
-    responses={**schemas.ERRORS_401},
+    responses={**schemas.ERRORS_401, **schemas.ERRORS_404},
 )
 def claude_connection_state(
     request: Request, scope: access.AccessScope = Depends(access.current_scope)
@@ -46,6 +46,12 @@ def claude_connection_state(
     _require_identity_to_write(scope)  # signed in: the same 401 as everywhere
     reject_unknown_params(request, {"run_id"})
     run_id = (request.query_params.get("run_id") or "").strip()[:80] or None
+    if run_id is not None:  # the same check as the run's own page: a run the caller may not open is "not found"
+        from .. import errors
+        from .. import submittal_review as submittal_review_mod
+
+        if submittal_review_mod.get_review_run(run_id, allowed_document_ids=scope.allowed_document_ids) is None:
+            raise HTTPException(status_code=404, detail=errors.safe_error(errors.NOT_FOUND, "no review run with that id"))
     return connection.state_of(run_id=run_id, user_id=scope.user_id)
 
 

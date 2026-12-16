@@ -195,8 +195,13 @@ class HostModel:
             gate_refusal(carries) is not None
         ):  # nothing was written: nothing left this computer
             self._fail(rec, step, "gate_closed", t0)
-        if not host_alive(self.root) and not self._app_back(step):
-            self._fail(rec, step, "stop host_not_connected" + self._gave_up, t0)
+        if not host_alive(self.root):
+            if not self._app_back(step):
+                self._fail(rec, step, "stop host_not_connected" + self._gave_up, t0)
+            if (
+                gate_refusal(carries) is not None
+            ):  # it waited: the gate again (a block or revoked grant meanwhile stops it)
+                self._fail(rec, step, "gate_closed", t0)
         with self._lock:
             self._seq += 1
             rid = f"{int(t0 * 1000):013d}-{self._seq:04d}-{uuid.uuid4().hex[:8]}"
