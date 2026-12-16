@@ -16,6 +16,7 @@ import pytest
 
 from app import answer_model_choice, ai_applicability, ai_task_runner, model_transport
 from app.config import settings
+from app import reasoning_provider as rp
 from app.reasoning_provider import Response
 from tests.test_141_division_scope import (  # noqa: F401 - temp_storage is a fixture
     GENERAL,
@@ -158,7 +159,7 @@ def test_the_division_gate_records_the_model_that_ran_not_the_missing_tag(
 ):
     # tiny:2b is configured but not installed; only reader:4b is
     _RAN.clear()
-    monkeypatch.setattr(ai_task_runner, "OllamaProvider", _Engine)
+    monkeypatch.setattr(rp, "OllamaProvider", _Engine)  # the local engine the runner builds (`rp.local_provider`, way back on)
     _engine(monkeypatch, ["reader:4b"])
     out = ai_applicability.division_gate(
         [dict(GENERAL), dict(TITAN)],
@@ -178,7 +179,7 @@ def test_the_division_gate_records_the_model_that_ran_not_the_missing_tag(
 
 def test_no_fallback_note_when_the_configured_model_ran(store, monkeypatch):
     _RAN.clear()
-    monkeypatch.setattr(ai_task_runner, "OllamaProvider", _Engine)
+    monkeypatch.setattr(rp, "OllamaProvider", _Engine)  # the local engine the runner builds (`rp.local_provider`, way back on)
     _engine(monkeypatch, ["tiny:2b", "reader:4b"])
     out = ai_applicability.division_gate(
         [dict(GENERAL), dict(TITAN)],
