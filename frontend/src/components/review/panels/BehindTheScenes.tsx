@@ -26,7 +26,6 @@ import { StandardOverrideControl } from "../StandardOverrideControl";
 import { groupFindingsByTopic } from "../reviewFormat";
 import { ReviewNotes } from "./ReviewNotes";
 import { RequirementSplitPanel, RequirementsNotAppliedList, TableValuesNotComparedList } from "./RunDetailLists";
-import { ItemsNotShown } from "../ItemsNotShown";
 import { RunSummary } from "./RunSummary";
 import { StandardsInScope } from "./StandardsInScope";
 import { Button, LinkButton } from "../../kit/Kit";
@@ -95,7 +94,6 @@ export function BehindTheScenes(props: BehindTheScenesProps) {
         </>
       )}
       {!known && <p className="text-sm text-slateish-400">There is no such page for this review.</p>}
-      <ItemsNotShown count={run.items_not_shown} books={run.rule_books_not_readable} />
       {panel === "findings" && <AllFindingsPage {...props} />}
       {panel === "standards" && <StandardsPage {...props} />}
       {panel === "steps" && <StepsPage {...props} />}

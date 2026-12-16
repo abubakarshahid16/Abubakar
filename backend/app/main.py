@@ -414,6 +414,26 @@ def _api_docs_served() -> bool:
 
 
 @app.middleware("http")
+async def unreadable_book_gate(request: Request, call_next):
+    """Rule 5, THE RUN GATE (`readable_refs`): every route under a review run, a finding or a paper, and any review route asked
+    about one run, answers 403 with one counted line when the run used a document this (narrow) caller cannot open. By path,
+    so a route added later under the same path is covered. Registered FIRST, so Starlette runs it LAST: after the host and
+    identity gates."""
+    from starlette.concurrency import run_in_threadpool
+
+    path = request.url.path
+    if request.method != "OPTIONS" and path.startswith("/api/reviews/"):
+        def _count() -> int:
+            return readable_refs_mod.request_gate(access.current_scope(request), path, dict(request.query_params))
+
+        n = await run_in_threadpool(_count)
+        if n:
+            return JSONResponse(status_code=403, content={"detail": errors.safe_error(
+                errors.RULE_BOOK_NOT_READABLE, readable_refs_mod.gate_line(n))})
+    return await call_next(request)
+
+
+@app.middleware("http")
 async def api_docs_gate(request: Request, call_next):
     """404 for /docs, /redoc and /openapi.json unless `_api_docs_served()`.
 
@@ -1336,6 +1356,10 @@ def export_review_report(
     """Export a document's evidence-linked review record as a PDF."""
     _require_identity_to_write(scope)
     require_document(body.document_id, scope)
+    gate = readable_refs_mod.paper_gate(scope, body.document_id)
+    if gate:  # rule 5, the run gate: the record holds findings of a run that used a book this caller cannot open
+        raise HTTPException(status_code=403, detail=errors.safe_error(
+            errors.RULE_BOOK_NOT_READABLE, readable_refs_mod.gate_line(gate)))
     try:
         path = review_mod.render_report(
             body.document_id, allowed_document_ids=scope.allowed_document_ids)
@@ -1454,7 +1478,7 @@ def _run_summary(run: dict, scope: access.AccessScope) -> dict:
     document = connect().execute(
         f"SELECT {document_names_mod.shown_sql('')} AS filename FROM documents WHERE id = ?",
         (run["submittal_document_id"],)).fetchone()
-    summary = {
+    return {
         "review_run_id": run["id"],
         "submittal_document_id": run["submittal_document_id"],
         "submittal_filename": document["filename"] if document else None,
@@ -1498,10 +1522,6 @@ def _run_summary(run: dict, scope: access.AccessScope) -> dict:
         # PF4 (#884): the clause coverage the run stored; null on an older run, never 0.
         "clause_coverage": outcome.get("clause_coverage"),
         "applicability": outcome.get("applicability"),
-        # rule 5: how many rule books this run used that the caller may not open (counted, never named; `readable_refs`)
-        "rule_books_not_readable": outcome.get("rule_books_not_readable") or 0,
-        "items_not_shown": outcome.get("items_not_shown") or 0,
-        "items_not_shown_line": outcome.get("items_not_shown_line"),
         # P3: the background job running this review - progress and cancel.
         "job": job,
         # 2e: which standards came into or left scope since the previous run.
@@ -1521,10 +1541,6 @@ def _run_summary(run: dict, scope: access.AccessScope) -> dict:
         # #845: the AI numbers, each with its denominator - stored data, no model call.
         "ai_numbers": _ai_numbers(run, scope, outcome, ai_check=ai_check),
     }
-    if outcome.get("rule_books_not_readable"):  # rule 5: run-level words written while a hidden book was in the run
-        for key in ("recommended_reason", "recommended_details", "failure_reason", "ai_check_status", "web_check_status"):
-            summary[key] = readable_refs_mod.withhold_text(summary[key], key)
-    return summary
 
 
 _UNREAD = object()
@@ -1699,6 +1715,8 @@ def review_dashboard(
     for reason, count in newest.reasons().items():
         reasons[reason] = reasons.get(reason, 0) + count
     recent = [_run_summary(item, scope) if kind == "old" else item for kind, item in newest.ordered[:5]]
+    gated = readable_refs_mod.run_hidden(scope, [r["review_run_id"] for r in recent])  # rule 5, the run gate
+    recent = [readable_refs_mod.gated_row(r, gated[r["review_run_id"]]) if r["review_run_id"] in gated else r for r in recent]
     return {
         "submittals_total": len(submittals),
         "submittals_awaiting_review": sum(
@@ -1867,7 +1885,9 @@ def list_review_findings(
     if document_id is not None:
         require_document(document_id, scope)
     where = {"document_id": document_id, "status": status, "review_run_id": review_run_id,
-             "allowed_document_ids": scope.allowed_document_ids}
+             "allowed_document_ids": scope.allowed_document_ids,
+             # rule 5, the run gate: findings of a run that used a book this caller cannot open are left out
+             "exclude_run_ids": readable_refs_mod.gated_runs(scope)}
     findings = review_mod.list_findings(**where, limit=limit, offset=offset)
     total = len(findings) if len(findings) < limit and not offset else finding_query.count_findings(**where)
     return {"findings": findings, "total": total, "limit": limit, "offset": offset}

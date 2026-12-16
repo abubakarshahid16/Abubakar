@@ -21,7 +21,6 @@
  * while any are not saved.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ItemsNotShown } from "../components/review/ItemsNotShown";
 
 import { api, reviews as reviewsApi } from "../api/client";
 import type { DocumentRecord, ReviewFinding, ReviewRunSummary, ReviewRunTierSummary } from "../types/api";
@@ -297,7 +296,6 @@ export function CrsSheetView({ runId, onBack, onOpenCards }: CrsSheetViewProps) 
         signLeft={left}
         onBack={leave}
       />
-      <ItemsNotShown count={summary?.items_not_shown} books={summary?.rule_books_not_readable} />
       {askLeave && unsavedCount > 0 && (
         <div role="alertdialog" aria-label="Leave this sheet?" data-testid="crs-leave-ask"
           className="rounded-[var(--radius-sm)] border border-warn-500/40 bg-warn-500/10 px-3 py-2 text-sm text-slateish-100">

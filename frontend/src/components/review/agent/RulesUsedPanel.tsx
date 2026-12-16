@@ -123,11 +123,6 @@ export function RulesUsedView({ data, general = false }: { data: AgentRulesUsed;
           {data.equipment_type ? <> · Equipment type: <span className="font-medium">{humanizeCode(data.equipment_type)}</span></> : null}
         </p>
         <PaperTextNotice paperText={data.paper_text} />
-        {(data.rules_not_shown ?? 0) > 0 && (
-          <p role="note" className="text-xs text-slateish-400" data-testid="rules-not-shown">
-            {data.rules_not_shown} rule{data.rules_not_shown === 1 ? "" : "s"} not shown: they rest on rule books you cannot open
-          </p>
-        )}
         {data.rule_set_changed_by != null && (
           <p data-testid="rules-changed-by" className="text-sm text-warn-500">Rule set changed by {data.rule_set_changed_by}</p>
         )}

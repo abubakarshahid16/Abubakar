@@ -187,8 +187,11 @@ def replace_deliverable_stakeholders(
 @router.get("/api/deliverables/{deliverable_id}/workspace",
             response_model=schemas.WbsWorkspace, responses=schemas.ERRORS_404)
 def deliverable_workspace(deliverable_id: str, scope: access.AccessScope = Depends(access.current_scope)):
+    from .. import readable_refs
+
     item = deliverables_mod.workspace(
-        deliverable_id, allowed_document_ids=scope.allowed_document_ids)
+        deliverable_id, allowed_document_ids=scope.allowed_document_ids,
+        exclude_run_ids=readable_refs.gated_runs(scope))  # rule 5, the run gate
     if item is None:
         raise HTTPException(status_code=404, detail=errors.safe_error(errors.NOT_FOUND, "no deliverable with that id"))
     return item

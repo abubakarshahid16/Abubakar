@@ -3166,12 +3166,11 @@ class ReviewRunSummary(BaseModel):
     #: #453: how the requirements that stayed were decided (general, matching,
     #: kept because the equipment is unknown). Null for a run that predates it.
     applicability: dict | None = None
-    #: rule 5: rule books this run used that the caller may not open. Their ids and names are left out of every field
-    #: above (each shows "a rule book you cannot open"); this counts them (0 when none; null only from an older server).
+    #: rule 5 (`readable_refs`, the run gate): how many documents this run used that the caller may not open. Set only on a
+    #: GATED row, which then carries nothing but its id, paper, status, dates and counts; null on every other row.
     rule_books_not_readable: int | None = None
-    #: rule 5: items and free-text values withheld for those books (0 when none), and the one line a screen shows
-    items_not_shown: int | None = None
-    items_not_shown_line: str | None = None
+    #: The gated row's one sentence ("This review used N rule book(s) you cannot open, ..."); null on every other row.
+    not_shown: str | None = None
     #: P3: the job running this review: its state, named progress (step N of
     #: 3) and whether cancellation was requested. Null for a run made before
     #: reviews were queued.

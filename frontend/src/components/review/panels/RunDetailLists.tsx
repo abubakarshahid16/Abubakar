@@ -55,13 +55,13 @@ export function RequirementSplitPanel({ split, pair }: { split: RequirementSplit
 export function RequirementsNotAppliedList({ lines }: { lines: RequirementsNotApplied[] }) {
   return (
     <ul className="space-y-1 text-sm" data-testid="requirements-not-applied">
-      {lines.map((item, index) => (
-        <li key={item.subject ?? `hidden-books-${index}`}>
+      {lines.map((item) => (
+        <li key={item.subject}>
           <details>
             <summary className="cursor-pointer text-slateish-300">{item.line}</summary>
             <ul className="mt-1 list-disc ps-5 text-xs text-slateish-400">
-              {item.standards.map((standard, index) => (
-                <li key={standard.standard_document_id ?? `hidden-book-${index}`}>
+              {item.standards.map((standard) => (
+                <li key={standard.standard_document_id}>
                   {standard.count} in {standard.standard_name}
                   {standard.clauses.length > 0 ? `, clauses ${standard.clauses.join(", ")}` : ""}
                 </li>
@@ -79,8 +79,8 @@ export function RequirementsNotAppliedList({ lines }: { lines: RequirementsNotAp
 export function TableValuesNotComparedList({ lines }: { lines: TableValuesNotCompared[] }) {
   return (
     <ul className="space-y-1 text-sm" data-testid="table-values-not-compared">
-      {lines.map((item, index) => (
-        <li key={item.standard_document_id ?? `hidden-books-${index}`}>
+      {lines.map((item) => (
+        <li key={item.standard_document_id}>
           <details>
             <summary className="cursor-pointer text-slateish-300">{item.line}</summary>
             <ul className="mt-1 list-disc ps-5 text-xs text-slateish-400">

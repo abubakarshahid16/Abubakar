@@ -227,10 +227,6 @@ class RunSummary(BaseModel):
     review_run_id: str
     status: str
     boundary: str
-    #: rule 5: rule books of this run the caller may not open (counted, never named), and what was withheld for them
-    rule_books_not_readable: int = 0
-    items_not_shown: int = 0
-    items_not_shown_line: str | None = None
     counts: TierCounts
     rows: list[TierRow]
     how_reviewed: HowReviewed
@@ -412,9 +408,6 @@ def review_run_summary(
         "review_run_id": review_run_id,
         "status": run.get("status") or "pending",
         "boundary": BOUNDARY,
-        "rule_books_not_readable": outcome.get("rule_books_not_readable") or 0,
-        "items_not_shown": outcome.get("items_not_shown") or 0,
-        "items_not_shown_line": outcome.get("items_not_shown_line"),
         **tiers,
         "crs_grouping": grouping is not None,
         "sheet": sheet,
@@ -488,9 +481,17 @@ def list_review_runs(
         merged = [m for m in merged if m[2].get("submittal_document_id") in found]
     page = merged[offset : offset + limit]
     from .. import main as main_mod  # main imports this module
+    from .. import readable_refs
+
+    # rule 5, the run gate: a run that used a document this caller cannot open keeps its frame and counts only
+    gated = readable_refs.run_hidden(scope, [rid for _a, rid, _row in page])
+
+    def _row(rid: str, row: dict) -> dict:
+        shown = row if "method" in row else main_mod._run_summary(row, scope)
+        return readable_refs.gated_row(shown, gated[rid]) if rid in gated else shown
 
     return {
-        "runs": [row if "method" in row else main_mod._run_summary(row, scope) for _a, _b, row in page],
+        "runs": [_row(rid, row) for _a, rid, row in page],
         "total": len(merged),
         "limit": limit,
         "offset": offset,
@@ -525,6 +526,11 @@ def review_run_detail(
     pair = coverage_pair_mod.for_screen(connect(), review_run_id)
     # a general run carries its row's own fields too (method, engine, face, newer note), so the page draws the review it opened
     general = aim_review_runs_mod.face_fields(connect(), scope.allowed_document_ids, review_run_id) or {}
+    from .. import readable_refs
+
+    n = readable_refs.run_gate(scope, review_run_id)
+    if n:  # rule 5, the run gate: the frame and counts only
+        return readable_refs.gated_row({**main_mod._run_summary(run, scope), **general}, n)
     return {**main_mod._run_summary(run, scope), **general, "coverage_pair": pair}
 
 

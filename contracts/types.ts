@@ -2780,6 +2780,8 @@ export interface ApiError {
     | "uploader_only"
     // WP011: renaming a document needs the library editor permission
     | "editor_only"
+    // rule 5: a review that used a rule book the caller cannot open; its findings are not shown
+    | "rule_book_not_readable"
     // a review asked of a paper whose reading was stopped
     | "paper_stopped"
     // processing failed for an identifiable reason
@@ -3097,8 +3099,7 @@ export interface MissingStandard {
 
 /** One grouped "not compared" line (#598): N table values of one standard. */
 export interface TableValuesNotCompared {
-  /** null: the summed line of the rule books the caller cannot open (rule 5). */
-  standard_document_id: string | null;
+  standard_document_id: string;
   standard_name: string;
   count: number;
   table_count: number;
@@ -3108,12 +3109,11 @@ export interface TableValuesNotCompared {
 
 /** One grouped "not applied" line (#453): N requirements about one subject. */
 export interface RequirementsNotApplied {
-  /** null on the summed line of the rule books the caller cannot open (rule 5). */
-  subject: string | null;
-  submittal_equipment: string | null;
+  subject: string;
+  submittal_equipment: string;
   count: number;
   line: string;
-  standards: { standard_document_id: string | null; standard_name: string; count: number; clauses: string[] }[];
+  standards: { standard_document_id: string; standard_name: string; count: number; clauses: string[] }[];
 }
 
 /** The outcome of an optional check on a run (AI engineering check, web

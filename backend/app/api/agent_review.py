@@ -42,7 +42,6 @@ from .. import (
     errors,
     firm_clause,
     paper_issuer,
-    readable_refs,
     review_points_service,
     review_jobs,
     schemas,
@@ -432,11 +431,6 @@ def agent_lines(
     page = rows[:limit]
     missing = review_points_service.missing_books(connect(), review_run_id)
     lines = [_read_line(dict(r), missing) for r in page]
-    # rule 5: a line judged against a book the caller may not open keeps its verdict; the book, clause and reason go
-    books = readable_refs.agent_line_books(review_run_id, scope.allowed_document_ids, page)
-    for row, line in zip(page, lines, strict=True):
-        if readable_refs.line_withheld(books, row["line_json"], row["rule_book"]):
-            line.rule_book, line.clause, line.reason = readable_refs.BOOK_HIDDEN, "", readable_refs.TEXT_HIDDEN
     more = len(rows) > limit
     return contract.AgentLineList(
         lines=lines, next=str(page[-1]["rid"]) if more and page else None
@@ -640,7 +634,7 @@ def agent_trace(
     _run_or_404(review_run_id, scope)
     conn = connect()
     row = conn.execute(
-        "SELECT item_id, verdict_class, word, line_json, reason, rule_book FROM agent_review_line WHERE run_id = ? AND item_id = ?",
+        "SELECT item_id, verdict_class, word, line_json, reason FROM agent_review_line WHERE run_id = ? AND item_id = ?",
         (review_run_id, item_id),
     ).fetchone()
     if row is None:
@@ -648,11 +642,6 @@ def agent_trace(
     line = _line_now(row, review_points_service.missing_books(conn, review_run_id))
     if line is None:  # json that cannot be read: as before, the reader's error
         line = agent_review_wording.read_time(json.loads(row["line_json"]))
-    books = readable_refs.agent_line_books(review_run_id, scope.allowed_document_ids, [row])
-    if readable_refs.line_withheld(books, row["line_json"], row["rule_book"]):  # rule 5: the book's words go
-        return contract.AgentTrace(
-            item_id=item_id, paper_quote="", rule_quote="", rule_book=readable_refs.BOOK_HIDDEN, clause="", model="",
-            reason=readable_refs.TEXT_HIDDEN)  # fmt: skip
     # read now (`_line_now`): the same words as the page and every CRS (LP1: a held line's reason)
     if line.get("general"):
         return _general_trace(item_id, line, str(row["reason"] or ""))
@@ -693,11 +682,6 @@ def agent_crs(
     # V2: one set of copy words on every CRS route (a missing word: 422 with the list)
     copy = crs_copy_words.agent_copy(copy or "")
     _run_or_404(review_run_id, scope)
-    # rule 5: the file was written once for the whole run; a reader who may not open one of its books never gets it
-    books = readable_refs.run_books(review_run_id, scope.allowed_document_ids)
-    if books is not None and books.hidden:
-        raise HTTPException(status_code=403, detail=errors.safe_error(
-            errors.INVALID_PARAMETER, "this file names a rule book you cannot open"))
     # a paper the COMPANY issued has no contractor file: the plain sentence (409)
     if copy == "contractor" and (said := paper_issuer.run_refusal(connect(), review_run_id)):
         raise HTTPException(status_code=409, detail=errors.safe_error(errors.CRS_NOT_FINISHED, said))
@@ -781,10 +765,6 @@ def rules_used(
         "SELECT * FROM agent_review_rule WHERE run_id = ? ORDER BY rule_book, clause, rule_key",
         (review_run_id,),
     ).fetchall()
-    # rule 5: a rule of a book the caller may not open is counted, never shown (book, clause and quote alike)
-    books = readable_refs.run_books(review_run_id, scope.allowed_document_ids)
-    shown = [r for r in rules if books is None or books.keep_line(ids=[r["standard_document_id"]], names=[r["rule_book"]])]
-    rules_not_shown, rules = len(rules) - len(shown), shown
     asked = [
         contract.AgentAskedRule(
             rule_book=r["rule_book"] or "", clause=r["clause"] or "", quote=r["quote"] or "",
@@ -816,7 +796,7 @@ def rules_used(
         equipment_state=_equipment(run).get("state"),
         equipment_notes=_equipment(run).get("notes") or [],
         book_table=_book_table(conn, review_run_id, scope),
-        stop_reason=run["stop_reason"], paper_text=_paper_text(run), rules_not_shown=rules_not_shown,
+        stop_reason=run["stop_reason"], paper_text=_paper_text(run),
         candidates_from=cand.get("source"), same_rule_repeats=cand.get("repeats") if cand else None,
         other_books=None if not other else contract.AgentOtherBooks(
             books=other["books"], ai_approved_rules=other["ai_approved_of_this_kind"], boundary=OTHER_BOOKS_BOUNDARY),
