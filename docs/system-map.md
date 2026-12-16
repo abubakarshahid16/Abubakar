@@ -250,6 +250,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `chat_model` | The chat's model lane: which engine answers, what it is told, what it costs |
 | `register_type_split` | #1087: the documents with no register type, split into awaiting (no role) and not in the register (a role is set), scoped to the caller |
 | `chat_presentation` | What an answer says about itself, in the words the Chat screen shows |
+| `model_words` | The one wording of which AI wrote a text (Claude app / Claude API / the AI on this computer / model not recorded), for chat answers and review steps |
 | `evidence_authority` | What each source IS (owner, 2 Dec 2026, corrective action 2): contract requirement, engineering standard, approved COMPANY position, contractor proposal, unapproved correspondence, AI reading or unknown, from recorded facts only (role, correspondence record, inbound query attachment, AI reading); the class words on chat sources, TQ evidence rows, model prompts and the CRS Source column; marks a sentence stating a requirement or COMPANY position that rests only on the contractor's proposal, unapproved correspondence or an AI reading; decides a conflict between two cited contract parts by the contract's order of precedence or says it is unresolved (`check_answer`); local, read-only |
 | `chat_stream` | A streamed chat turn: its events, its Stop, and the sentence gate |
 | `chat_visual_blocks` | Charts and diagrams in a chat answer: set aside while claims are checked, and the lines the Claude chat prompt carries |

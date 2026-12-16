@@ -18,11 +18,17 @@ def app_model_name(tag: str | None) -> str | None:
     """The model name inside a connected-app tag ("claude (through MCP) <name>"), or None when the tag carries none."""
     text = str(tag or "").strip()
     if _APP_MARK in text:
-        rest = text.split(")", 1)[1].strip() if text.startswith("claude (through MCP)") else ""
+        rest = (
+            text.split(")", 1)[1].strip()
+            if text.startswith("claude (through MCP)")
+            else ""
+        )
         text = rest
     elif text.lower() in ("", "unknown"):
         return None
-    return None if not text or "not reported" in text or "not recorded" in text else text
+    return (
+        None if not text or "not reported" in text or "not recorded" in text else text
+    )
 
 
 def words(kind: str, model: str | None) -> str:

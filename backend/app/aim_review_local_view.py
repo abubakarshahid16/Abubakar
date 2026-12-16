@@ -95,7 +95,9 @@ def written_by(run: dict) -> dict:
             words = "code"
         else:
             kind = model_words.kind_of_call(c)
-            name = model_words.app_model_name(model) if kind == model_words.APP else model
+            name = (
+                model_words.app_model_name(model) if kind == model_words.APP else model
+            )
             words = model_words.words(kind, name)
         if {"step": step, "words": words} not in steps:
             steps.append({"step": step, "words": words})
@@ -103,7 +105,10 @@ def written_by(run: dict) -> dict:
         return {"steps": [], "sentence": None}
     distinct = list(dict.fromkeys(s["words"] for s in steps))
     listed = "; ".join(f"{s['step']} — {s['words']}" for s in steps)
-    return {"steps": steps, "sentence": f"Written by {'; '.join(distinct)}. Steps: {listed}; numbers and quotes — code."}
+    return {
+        "steps": steps,
+        "sentence": f"Written by {'; '.join(distinct)}. Steps: {listed}; numbers and quotes — code.",
+    }
 
 
 def engine_of(conn, run: dict) -> dict:
@@ -123,7 +128,13 @@ def engine_of(conn, run: dict) -> dict:
         planned = False
     steps = by_step(run)
     if not (planned or models):
-        return {"local": False, "models": [], "sentence": None, "by_step": steps, "written_by": written_by(run)}
+        return {
+            "local": False,
+            "models": [],
+            "sentence": None,
+            "by_step": steps,
+            "written_by": written_by(run),
+        }
     named = ", ".join(models) if models else "no call was made"
     paper = f" {steps['paper']}" if steps["paper"] else ""
     return {
