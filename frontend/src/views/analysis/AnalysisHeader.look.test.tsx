@@ -8,12 +8,11 @@ import { RunPlan } from "./AnalysisRunPlan";
 import { enginesFor } from "./analysisModel";
 
 describe("the Analysis page in one kit", () => {
-  it("has the kit's page title, no subtitle line, and the market rule in the kit's notice box", () => {
+  it("has the kit's page title, no subtitle line, and no market notice at the top (it is in the market panel)", () => {
     render(<AnalysisHeader />);
     expect(screen.getByRole("heading", { level: 1, name: "Analysis Hub" }).className).toContain("kit-title");
     expect(screen.queryByText("Ask about your documents")).toBeNull();
-    const rule = screen.getByText("Market rule").closest(".kit-notice");
-    expect(rule?.className).toContain("kit-notice--warn");
+    expect(screen.queryByText("Market rule")).toBeNull();
   });
 
   it("says On and Off in the body face, not mono capitals", () => {

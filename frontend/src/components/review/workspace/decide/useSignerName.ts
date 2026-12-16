@@ -25,10 +25,10 @@ export function useSigner(): Signer {
       try {
         const r = await auth.me();
         if (!live || !r.ok) return;
-        const user = r.data.user;
+        const user = r.data?.user;
         setSigner({
           name: user ? user.display_name || user.email || null : null,
-          signInOff: r.data.required === false,
+          signInOff: r.data?.required === false,
         });
       } catch {
         /* not known: the preview says nothing about who signs */

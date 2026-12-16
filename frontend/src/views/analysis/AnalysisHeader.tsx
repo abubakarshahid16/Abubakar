@@ -17,10 +17,7 @@ export function AnalysisHeader() {
             <Notice title="Recommendation rule">Advice is kept apart from what the documents say, and an engineer checks it.</Notice>
           </div>
       </MoreText>
-      {/* An honesty label (rule 4: samples are labelled samples): always visible, never folded. */}
-      <div className="mt-3">
-        <Notice tone="warn" title="Market rule">Market prices shown here are sample data unless an approved market price service is switched on.</Notice>
-      </div>
+      {/* The market rule (samples are labelled samples) now sits in the market panel, where it applies (walk W3, 17 Dec 2026). */}
     </div>
   );
 }

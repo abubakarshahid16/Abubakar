@@ -10,7 +10,7 @@
  * while a review is still going, "Show more" that copes with reviews started while the page is open, a rough draft's files ask for the
  * reader's word first, and the contractor copy is not drawn for a reader who may not download it.
  */
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
 import { reviews as reviewsApi } from "../api/client";
 import { downloadGeneralSheetWithCode, type SheetCopy } from "../api/generalReview";
@@ -30,7 +30,14 @@ export const REFRESH_SECONDS = 30;
 
 /** Owner order, 16 Nov 2026: what this list says while the older per-review files (no count line) are switched off. */
 export const RUN_CRS_OFF_LINE =
-  "Each document's comment sheet (CRS) is one file on its review page (\"CRS for your team\"). It says how many points it holds. The older file of each review can no longer be downloaded.";
+  "Reviews made with the earlier method have no file here, because the server no longer offers it. The CRS of each document is on its review page.";
+
+/** The one line that opens the list (owner, 17 Dec 2026). */
+export const INTRO_LINE =
+  "Every finished review and its comment sheet (CRS). Download the team copy any time. The contractor copy appears once an engineer signs.";
+
+/** Under this panel width the list is drawn as cards, so the download buttons stay in view without a sideways scroll. */
+export const NARROW_PX = 900;
 
 /** The server's own sentence for a rough draft (`ROUGH_DRAFT_CONFIRM`), shown before the file of an unsigned rough draft is given. */
 export const ROUGH_DRAFT_WORDS =
@@ -47,6 +54,40 @@ const signoffOf = (run: ReviewRunSummary) => (run as { general_signoff?: string 
 /** A general review made on the local model and not yet signed: its files are a rough draft, so they ask first (the server asks too). */
 export const isRoughDraft = (run: ReviewRunSummary) =>
   isGeneral(run) && (run as { engine?: string | null }).engine === "local" && signoffOf(run) !== "signed";
+
+/** The words under a review that stopped early: the stored reason, never an invented one. */
+export function stoppedWords(run: ReviewRunSummary): string | null {
+  const counts = countsOf(run) as { stopped?: boolean; comments?: number; stop_reason?: string | null } | null;
+  if (!isGeneral(run) || !counts?.stopped) return null;
+  const why = typeof counts.stop_reason === "string" ? noStop(counts.stop_reason) : "";
+  if (!why) return "Stopped early, reason not recorded.";
+  return `${counts.comments === 0 ? "Stopped before any comment was written" : "Stopped early"}: ${why}.`;
+}
+
+/** Group runs by document, keeping the order they came in (newest first): the first run of a document is its latest. */
+export function groupByDocument(runs: ReviewRunSummary[]): Array<{ latest: ReviewRunSummary; earlier: ReviewRunSummary[] }> {
+  const groups = new Map<string, ReviewRunSummary[]>();
+  for (const run of runs) {
+    const key = run.submittal_document_id ?? run.review_run_id;
+    groups.set(key, [...(groups.get(key) ?? []), run]);
+  }
+  return [...groups.values()].map(([latest, ...earlier]) => ({ latest, earlier }));
+}
+
+/** True while the element is narrower than `limit` px. A browser without ResizeObserver is taken as wide. */
+function useNarrow(ref: RefObject<HTMLElement | null>, limit: number): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const measure = () => setNarrow(el.getBoundingClientRect().width < limit);
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    measure();
+    return () => watch.disconnect();
+  }, [ref, limit]);
+  return narrow;
+}
 
 /** The status word of a row, in the four everyday states (plus the ones a run can also be in, said as they are). */
 export function registerStatus(run: ReviewRunSummary): string {
@@ -67,7 +108,7 @@ export function registerStatus(run: ReviewRunSummary): string {
 export function filesOf(run: ReviewRunSummary, olderOffered: boolean): Array<{ copy: SheetCopy | "older"; label: string }> {
   if (run.status !== "completed" && !(isGeneral(run) && countsOf(run) !== null)) return [];
   if (isGeneral(run)) {
-    const files: Array<{ copy: SheetCopy; label: string }> = [{ copy: "team", label: "Team copy" }, { copy: "crs", label: "Client sheet" }];
+    const files: Array<{ copy: SheetCopy; label: string }> = [{ copy: "team", label: "Team copy" }, { copy: "crs", label: "Client format (team draft)" }];
     if (signoffOf(run) === "signed") files.push({ copy: "contractor", label: "Contractor copy" });
     return files;
   }
@@ -98,6 +139,8 @@ export function ReviewCrsList({ isAdmin }: {
   // a rough draft asks for the reader's word before its file is given: the row that is asking, and for which file
   const [asking, setAsking] = useState<{ id: string; copy: SheetCopy } | null>(null);
   const [query, setQuery] = useState("");
+  const box = useRef<HTMLElement | null>(null);
+  const narrow = useNarrow(box, NARROW_PX);
   const asked = useRef(query);
   asked.current = query;
   // counts the lists a refresh or a new search has put on the page, so a slower "Show more" can tell a newer list landed meanwhile
@@ -225,66 +268,119 @@ export function ReviewCrsList({ isAdmin }: {
     void download(run, copy);
   }
 
-  const rows = (runs ?? []).map((run) => {
-    const counts = countsOf(run);
-    const files = filesOf(run, olderOffered).filter((f) => f.copy !== "contractor" || isAdmin !== false);
-    const name = run.submittal_filename ?? run.submittal_document_id;
-    const points = isGeneral(run) ? counts?.points : run.findings_total;
-    return {
-      key: run.review_run_id,
-      cells: [
-        name,
-        run.created_at ? formatWhen(run.created_at) : "",
-        <StatusChip key="s" word={registerStatus(run)} />,
-        typeof counts?.comments === "number" ? counts.comments.toLocaleString("en-US") : "",
-        typeof points === "number" ? points.toLocaleString("en-US") : "",
-        <Stack key="f" gap={2}>
-          {files.length > 0 ? (
-            <Row gap={2}>
-              {files.map((f) => (
-                <Fragment key={f.copy}>
-                  <Button size="sm" disabled={busy !== null} aria-label={`${f.label} of ${name}`} onClick={() => press(run, f.copy)}>
-                    {f.label}
-                  </Button>
-                  {/* "Open": the same file, shown in the app (owner, 17 Dec 2026); the older engine's file has no viewer */}
-                  {f.copy !== "older" && (
-                    <OpenSheet documentId={run.submittal_document_id} runId={run.review_run_id} copy={f.copy} title={`${f.label}: ${name}`}
-                      ariaLabel={`Open ${f.label} of ${name}`} disabled={busy !== null} />
-                  )}
-                </Fragment>
-              ))}
-            </Row>
-          ) : <Small>{noFileWords(run, olderOffered)}</Small>}
-          {asking?.id === run.review_run_id && (
-            <Stack gap={2}>
-              <Small>{ROUGH_DRAFT_WORDS}</Small>
-              <Row gap={2}>
-                <Button size="sm" variant="primary" onClick={() => void download(run, asking.copy, true)}>Confirm and download</Button>
-                <Button size="sm" onClick={() => setAsking(null)}>Cancel</Button>
-              </Row>
-            </Stack>
-          )}
-          {refused[run.review_run_id] ? <p role="alert" className="kit-small">{refused[run.review_run_id]}</p> : null}
-        </Stack>,
-      ],
-    };
-  });
+  const nameOf = (run: ReviewRunSummary) => run.submittal_filename ?? run.submittal_document_id;
+  const pointsOf = (run: ReviewRunSummary) => (isGeneral(run) ? countsOf(run)?.points : run.findings_total);
+  const commentsOf = (run: ReviewRunSummary) => countsOf(run)?.comments;
+  const num = (n: unknown) => (typeof n === "number" ? n.toLocaleString("en-US") : "");
+  const countsLine = (run: ReviewRunSummary) => {
+    const c = commentsOf(run);
+    const p = pointsOf(run);
+    return [
+      typeof c === "number" ? `${num(c)} comment${c === 1 ? "" : "s"}` : "",
+      typeof p === "number" ? `${num(p)} point${p === 1 ? "" : "s"}` : "",
+    ].filter(Boolean).join(" · ");
+  };
 
+  /** The download buttons of one review, with the rough-draft question, the refusal sentence and the stopped-early words. */
+  const files = (run: ReviewRunSummary) => {
+    const list = filesOf(run, olderOffered).filter((f) => f.copy !== "contractor" || isAdmin !== false);
+    const name = nameOf(run);
+    const stopped = stoppedWords(run);
+    return (
+      <Stack gap={2}>
+        {list.length > 0 ? (
+          <Row gap={2}>
+            {list.map((f) => (
+              <Fragment key={f.copy}>
+                <Button size="sm" disabled={busy !== null} aria-label={`${f.label} of ${name}`} onClick={() => press(run, f.copy)}>
+                  {f.label}
+                </Button>
+                {/* "Open": the same file, shown in the app (owner, 17 Dec 2026); the older engine's file has no viewer */}
+                {f.copy !== "older" && (
+                  <OpenSheet documentId={run.submittal_document_id} runId={run.review_run_id} copy={f.copy} title={`${f.label}: ${name}`}
+                    ariaLabel={`Open ${f.label} of ${name}`} disabled={busy !== null} />
+                )}
+              </Fragment>
+            ))}
+          </Row>
+        ) : <Small>{noFileWords(run, olderOffered)}</Small>}
+        {stopped ? <span data-testid="crs-stopped" className="kit-small">{stopped}</span> : null}
+        {asking?.id === run.review_run_id && (
+          <Stack gap={2}>
+            <Small>{ROUGH_DRAFT_WORDS}</Small>
+            <Row gap={2}>
+              <Button size="sm" variant="primary" onClick={() => void download(run, asking.copy, true)}>Confirm and download</Button>
+              <Button size="sm" onClick={() => setAsking(null)}>Cancel</Button>
+            </Row>
+          </Stack>
+        )}
+        {refused[run.review_run_id] ? <p role="alert" className="kit-small">{refused[run.review_run_id]}</p> : null}
+      </Stack>
+    );
+  };
+
+  /** Earlier reviews of the same document, folded under its latest one. */
+  const earlierFold = (earlier: ReviewRunSummary[]) => earlier.length === 0 ? null : (
+    <details className="kit-fold" data-testid="crs-earlier">
+      <summary className="kit-fold__title">Earlier reviews ({earlier.length})</summary>
+      <ul className="crs-earlier">
+        {earlier.map((run) => (
+          <li key={run.review_run_id} data-testid="crs-earlier-run">
+            <Row gap={2}>
+              <span className="kit-small">{run.created_at ? formatWhen(run.created_at) : ""}</span>
+              <StatusChip word={registerStatus(run)} />
+              <span className="kit-small">{countsLine(run)}</span>
+            </Row>
+            {files(run)}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+
+  const groups = groupByDocument(runs ?? []);
   const searching = query.trim() !== "";
   return (
-    <section aria-label="Register of reviews">
+    <section aria-label="Register of reviews" ref={box}>
       <Stack gap={3}>
         <SectionTitle>Reviews and their CRS files</SectionTitle>
+        <Small>{INTRO_LINE}</Small>
         {!olderOffered && <Small>{RUN_CRS_OFF_LINE}</Small>}
         <TextField id="register-find" label="Find a review" hint="Type part of a document's name, file name or number" type="search"
           value={query} onChange={(e) => setQuery(e.target.value)} />
         {error !== null && <p role="alert" className="kit-small">{noStop(error)}. <Button size="sm" onClick={() => void load(query, shownCount)}>Try again</Button></p>}
         {runs === null && error === null && <Small>Loading your reviews…</Small>}
         {runs !== null && runs.length === 0 && <Notice tone="quiet">{searching ? "No review matches those words." : "No reviews on documents you can read yet."}</Notice>}
-        {runs !== null && runs.length > 0 && <Small>A row offers its contractor copy once an engineer has signed that review.</Small>}
-        {runs !== null && runs.length > 0 && (
-          <Table caption="Reviews, newest first, with their CRS files"
-            columns={["Document", "Date", "Status", "Comments", "Points", "CRS files"]} numeric={["Comments", "Points"]} scroll rows={rows} />
+        {runs !== null && runs.length > 0 && narrow && (
+          <ul className="crs-cards" aria-label="Reviews, newest first, with their CRS files">
+            {groups.map(({ latest, earlier }) => (
+              <li key={latest.review_run_id} className="kit-card crs-card" data-testid="crs-card">
+                <span className="crs-name" title={nameOf(latest)}>{nameOf(latest)}</span>
+                <Row gap={2}>
+                  <span className="kit-small">{latest.created_at ? formatWhen(latest.created_at) : ""}</span>
+                  <StatusChip word={registerStatus(latest)} />
+                </Row>
+                {countsLine(latest) ? <span className="kit-small">{countsLine(latest)}</span> : null}
+                {files(latest)}
+                {earlierFold(earlier)}
+              </li>
+            ))}
+          </ul>
+        )}
+        {runs !== null && runs.length > 0 && !narrow && (
+          <Table caption="Reviews, newest first, with their CRS files" scroll
+            columns={["Document", "CRS files", "Date", "Status", "Comments", "Points"]} numeric={["Comments", "Points"]}
+            rows={groups.map(({ latest, earlier }) => ({
+              key: latest.review_run_id,
+              cells: [
+                <span key="n" className="crs-name" title={nameOf(latest)}>{nameOf(latest)}</span>,
+                <Stack key="f" gap={2}>{files(latest)}{earlierFold(earlier)}</Stack>,
+                latest.created_at ? formatWhen(latest.created_at) : "",
+                <StatusChip key="s" word={registerStatus(latest)} />,
+                num(commentsOf(latest)),
+                num(pointsOf(latest)),
+              ],
+            }))} />
         )}
         {runs !== null && runs.length > 0 && total !== null && (
           <Stack gap={2}>

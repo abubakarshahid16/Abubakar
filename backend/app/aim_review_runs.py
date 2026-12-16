@@ -158,6 +158,12 @@ def _counts_of(conn, run_id: str) -> dict | None:
     }
     if counts.get("confirmations") is not None:
         out["confirmations"] = counts["confirmations"]
+    if out["stopped"]:  # the stored reason, as kept: the list says why a review stopped, and says nothing when none was kept
+        from . import aim_review_gate
+
+        said = aim_review_gate.account_words(run.get("stop_reason")) or str(run.get("stop_reason") or "").strip()
+        if said:
+            out["stop_reason"] = said[:300]
     issued = counts.get("issued")
     if issued:  # the one count of what goes to the contractor (CRS output audit A9): the rows words the page and every file say
         out["issued"] = {k: issued[k] for k in ("rows", "comments", "confirmations", "waiting", "rows_words")}

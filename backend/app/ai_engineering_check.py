@@ -996,6 +996,11 @@ def run_datasheet_opinion(review_run_id: str, *, allowed_document_ids: frozenset
     if run is None:
         return {**outcome, "reason": "no review run with that id"}
     submittal = run["submittal_document_id"]
+    from . import claude_only
+
+    if provider is None and claude_only.on():
+        # Claude-only reasoning (owner, 16 Dec 2026): the connected Claude app gives the opinion (USD 0); never the paid API
+        provider = claude_only.app_provider(STEP)
     if provider is None:
         code, why = rp.claude_unavailable_for_task(opinion_engine())
         if code is not None:

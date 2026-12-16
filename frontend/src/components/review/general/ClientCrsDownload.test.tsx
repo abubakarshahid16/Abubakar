@@ -38,6 +38,15 @@ describe("the client's comment sheet", () => {
     await waitFor(() => expect(sheet).toHaveBeenCalledWith("doc_inv", "run_inv", "crs", false));
   });
 
+  it("says team draft until the server says the review is signed (review of #2309)", () => {
+    const { unmount } = render(<GeneralResults review={review({ signoff: notSigned() })} howTab={null} onViewPage={() => undefined} />);
+    expect(screen.getByTestId("general-crs").textContent).toBe("Download client format (team draft)");
+    unmount();
+    const signed = { by: "Invented Engineer", at: "2026-12-01T10:00:00+00:00", code: "Approved", statement: null, copy_statement: "x" };
+    render(<GeneralResults review={review({ signoff: notSigned({ state: "signed", signed }) })} howTab={null} onViewPage={() => undefined} />);
+    expect(screen.getByTestId("general-crs").textContent).toBe("Download client format");
+  });
+
   it("of a rough draft asks first, then downloads the comment sheet (not the team file)", async () => {
     render(<GeneralResults review={review({ engine: { local: true }, signoff: notSigned() })} howTab={null} onViewPage={() => undefined} />);
     fireEvent.click(screen.getByTestId("general-crs"));

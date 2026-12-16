@@ -91,7 +91,7 @@ export function ReviewPageV2({ run, submittal, isAdmin, onBack, onOpenRun, sheet
       {latest && run.newer_note && (
         // the review opened is the file's face (signed, or made on Claude); a newer one is never hidden: it is named, and listed under
         // "How this review was made"
-        <p data-testid="v2-newer-note" className="text-sm text-pill-review-fg">{run.newer_note}. It is listed under &quot;How this review was made&quot;.</p>
+        <p data-testid="v2-newer-note" className="text-sm text-pill-review-fg">{run.newer_note}. It is listed under &quot;How it was made&quot;.</p>
       )}
       {latest && (
         <OpenSides.Provider value={opener}>
