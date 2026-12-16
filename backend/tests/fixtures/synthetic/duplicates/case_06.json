@@ -64,6 +64,16 @@
      "action": "Confirm the basis."
     }
    ]
+  },
+  "aim_same_issue_groups": {
+   "same_issue_groups": [
+    {
+     "lines": [
+      "$LINE:ZQ-601#1",
+      "$LINE:ZQ-601#2"
+     ]
+    }
+   ]
   }
  },
  "issues": {

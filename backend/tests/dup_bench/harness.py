@@ -18,7 +18,8 @@ for a signed case, the contractor copy, each re-read from its xlsx bytes. Who an
 The answers come from the method's own fake (`aim_review.fake.FakeModel.fake_answer`: identify, select, checklist, coverage) with
 the fixture's scripted answers laid over it per step. Placeholders in a scripted answer are filled from the step's own prompt:
 "$RULEn" (the n-th rule id the prompt lists), "$ID:ZQ-nnn" (the comment id whose shown line holds that token), "$ROW:ZQ-nnn"
-(the CRS editor's row id whose line holds it).
+(the CRS editor's row id whose line holds it), "$LINE:ZQ-nnn#k" (the id of the k-th line of the prompt that holds that token: the
+same-issue step's lines, `aim_review_same_issue`, where two lines quote one statement).
 
 Nothing here is product code; nothing is sent; no money is spent.
 """
@@ -269,6 +270,19 @@ def _id_of(prompt: str, token: str, key: str) -> str:
     return ""
 
 
+def _nth_id(prompt: str, token: str, k: int) -> str:
+    found = [
+        ln
+        for ln in prompt.splitlines()
+        if token in ln and re.search(r'"id": "[A-Z]+\d+"', ln)
+    ]
+    return (
+        re.search(r'"id": "([A-Z]+\d+)"', found[k - 1]).group(1)
+        if len(found) >= k
+        else ""
+    )
+
+
 def _fill(obj, prompt: str):
     if isinstance(obj, dict):
         return {k: _fill(v, prompt) for k, v in obj.items()}
@@ -283,6 +297,9 @@ def _fill(obj, prompt: str):
             return _id_of(prompt, obj[4:], "id")
         if obj.startswith("$ROW:"):
             return _id_of(prompt, obj[5:], "id")
+        if obj.startswith("$LINE:"):
+            token, _, k = obj[6:].partition("#")
+            return _nth_id(prompt, token, int(k or 1))
     return obj
 
 
@@ -501,8 +518,11 @@ def _parts_hash(xlsx: bytes) -> str:
     return h.hexdigest()
 
 
-def run_once(tmp: Path, case: dict, route: str, permute: bool = False) -> dict:
-    """One review of the case's paper on one route, as a user runs it; the files' rows and the counts."""
+def run_once(
+    tmp: Path, case: dict, route: str, permute: bool = False, raw: bool = False
+) -> dict:
+    """One review of the case's paper on one route, as a user runs it; the files' rows and the counts. `raw`: also the page's
+    JSON and each file's bytes (`raw_page`, `raw_files`; the pinned-output test `test_dup_bench_golden`)."""
     from fastapi.testclient import TestClient
 
     from app.main import app
@@ -538,12 +558,17 @@ def run_once(tmp: Path, case: dict, route: str, permute: bool = False) -> dict:
             out["team_all"] = sheet_rows(team.content, "All points")
         if crs.status_code == 200:
             out["crs_rows"] = sheet_rows(crs.content)
+        con = None
         if case.get("signed"):
             out["signed_after"] = _signed_files(client, h, paper, run_id)
             con = client.get(f"/api/reviews/papers/{paper}/general/sheet", params={"run_id": run_id, "copy": "contractor"},
                              headers=h)  # fmt: skip
             if con.status_code == 200:
                 out["contractor_rows"] = sheet_rows(con.content)
+        if raw:
+            out["raw_page"] = page
+            out["raw_files"] = {name: (r.status_code, r.content if r.status_code == 200 else b"")
+                                for name, r in (("team", team), ("crs", crs), ("contractor", con)) if r is not None}  # fmt: skip
     out["seconds"] = round(time.time() - t0, 2)
     return out
 
@@ -637,9 +662,12 @@ def _sign(client, h, paper: str, run_id: str) -> dict:
 # ------------------------------------------------------------------ the metrics (each with its denominator)
 
 
-#: The words a row carries when the AI or code says it may repeat another row (ARCHITECTURE-CONSOLIDATION 3b step 4). Not built
-#: on main: counted so the bar can allow a labelled repeat on the cases whose target says so.
+#: The words a row carries when code says it may repeat another row (step 3's team flags: "possibly the same as row with line N",
+#: and "two rule books cover this point: see row with line N", reviewer of #2289: the second is a flagged repeat too): counted so
+#: the bar can allow a labelled repeat on the cases whose target says so.
 POSSIBLE_REPEAT = "possibly the same as row"
+TWO_BOOKS_REPEAT = "two rule books cover this point"
+REPEAT_FLAGS = (POSSIBLE_REPEAT, TWO_BOOKS_REPEAT)
 
 
 def _issues_of(row: str, issue_map: dict[str, str]) -> set[str]:
@@ -655,12 +683,16 @@ def score_rows(rows: list[str], case: dict, all_points: list[str]) -> dict:
     named = [s for s in named if s]
     merged = [s for s in named if len(s) > 1]
     single = Counter(next(iter(s)) for s in named if len(s) == 1)
-    extra = sum(max(0, n - 1) for n in single.values())
-    labelled = sum(
-        1
+    flagged_by = Counter(
+        next(iter(_issues_of(r, imap)))
         for r in rows
-        if POSSIBLE_REPEAT in r.lower() and len(_issues_of(r, imap)) == 1
+        if any(f in r.lower() for f in REPEAT_FLAGS) and len(_issues_of(r, imap)) == 1
     )
+    # a repeat row that carries the team flag "possibly the same as row ..." is a FLAGGED repeat (reported apart), never a silent
+    # extra row; the first row of an issue is never a repeat, so at most n - 1 of its n rows count as flagged
+    flagged = sum(min(flagged_by[i], n - 1) for i, n in single.items() if n > 1)
+    extra = sum(max(0, n - 1) for n in single.values()) - flagged
+    labelled = flagged
     on_rows = set().union(*named) if named else set()
     on_all = (
         set().union(*(_issues_of(r, imap) for r in all_points)) if all_points else set()
@@ -672,7 +704,7 @@ def score_rows(rows: list[str], case: dict, all_points: list[str]) -> dict:
         if imap.get(a) in s and imap.get(b) in s
     )
     return {
-        "expected": len(expected), "rows_naming": len(named), "extra_rows": extra, "extra_labelled": min(extra, labelled), "false_merge_rows": len(merged),
+        "expected": len(expected), "rows_naming": len(named), "extra_rows": extra, "flagged_repeat": labelled, "false_merge_rows": len(merged),
         "silent_loss": sum(1 for i in expected if i not in on_rows and i not in on_all),
         "not_on_rows": sum(1 for i in expected if i not in on_rows), "apart_joined": apart_broken,
         "partition": hashlib.sha256(json.dumps(sorted(sorted(set(TOKEN.findall(r))) for r in rows if TOKEN.search(r))).encode())
@@ -726,6 +758,7 @@ def totals(results: dict[int, dict]) -> dict:
             c["cases"] += 1
             c["expected"] += t.get("expected", 0)
             c["extra_rows"] += t.get("extra_rows", 0)
+            c["flagged_repeat"] += t.get("flagged_repeat", 0)
             c["rows_naming"] += t.get("rows_naming", 0)
             c["false_merge_rows"] += t.get("false_merge_rows", 0)
             c["silent_loss"] += t.get("silent_loss", 0)
@@ -740,7 +773,7 @@ def baseline_of(results: dict) -> dict:
         "expected",
         "rows_naming",
         "extra_rows",
-        "extra_labelled",
+        "flagged_repeat",
         "false_merge_rows",
         "silent_loss",
         "not_on_rows",

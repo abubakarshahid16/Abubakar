@@ -504,6 +504,50 @@ def _field(ws, row: int, col: int, label: str, value, span: tuple[int, int]) -> 
         ws.cell(row=row, column=c).border = BOX
 
 
+#: The header label of the line that says how many points were one point raised more than once (`_joined_row`).
+JOINED = "Joined:"
+
+
+def joined_words(view: dict) -> str | None:
+    """The client sheet's words for the issue record's joins (`aim_review_issue_join.shown_joins`): the counts only, no process words;
+    None when no row is joined (the sheet is then as before). When the AI judged some of them one point (step 4) the two kinds are
+    counted apart."""
+    joined = view.get("issue_joins")
+    if not isinstance(joined, dict) or not joined.get("lines"):
+        return None
+    n, m = joined["lines"], joined["issues"]
+    ai_n, ai_m = joined.get("ai_lines") or 0, joined.get("ai_issues") or 0
+    said = (
+        [
+            f"{n - ai_n} points word for word into {m - ai_m} row{'' if m - ai_m == 1 else 's'}"
+        ]
+        if m - ai_m
+        else []
+    )
+    said += (
+        [
+            f"{ai_n} points the AI judged the same point into {ai_m} row{'' if ai_m == 1 else 's'}, to be checked"
+        ]
+        if ai_m
+        else []
+    )
+    apart = f" ({'; '.join(said)})" if ai_m else ""
+    return (
+        f"{n} points were the same point raised more than once and are joined into {m} row{'' if m == 1 else 's'}{apart}; "
+        "each such row lists every one of them"
+    )
+
+
+def _joined_row(ws, count_row: int, view: dict, last_col: int) -> int:
+    """Under the counts line, the joined points' line when the review joined any (`joined_words`); the counts line's row otherwise."""
+    words = joined_words(view)
+    if not words:
+        return count_row
+    _field(ws, count_row + 1, 1, JOINED, words, (3, last_col))
+    ws.row_dimensions[count_row + 1].height = _height([(words, sum(WIDTHS_V2[2:]))])
+    return count_row + 1
+
+
 def build_v2(view: dict, meta: dict) -> tuple[bytes, dict]:
     """The professional seven-column sheet (A6): compact header, one counts line, print setup, row heights; read back (`read_back_v2`)."""
     counts = C.counts_of(view)
@@ -534,6 +578,7 @@ def build_v2(view: dict, meta: dict) -> tuple[bytes, dict]:
     count_row = FIRST_FIELD_ROW + max(len(left), len(right))
     _field(ws, count_row, 1, POINTS, said, (3, last_col))
     ws.row_dimensions[count_row].height = _height([(said, sum(WIDTHS_V2[2:]))])
+    count_row = _joined_row(ws, count_row, view, last_col)
     top = count_row + 2
     for c, name in enumerate(HEADERS, 1):
         _write(ws, top, c, name)

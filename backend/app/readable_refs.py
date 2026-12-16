@@ -695,6 +695,8 @@ _ROUTE = "served only through a run, finding or paper route (gated by path, `mai
 _WORK = "review work or bookkeeping (writes, cost, audit or delete); serves no caller"
 READERS: dict[str, str] = {
     "aim_review_issues": _WORK,
+    "aim_review_same_issue": _WORK + "; it offers the AI only lines whose rule book the run starter may open and whose documents"
+    " pass the send check (`offer`); the joined rows it leads to are built from each viewer's masked lines",
     "agent_general_job": _WORK,
     "agent_review_book_table": _ROUTE,
     "agent_review_jobs": _WORK,

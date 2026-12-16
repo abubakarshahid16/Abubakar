@@ -1,0 +1,1185 @@
+{
+ "case": 5,
+ "files": {
+  "crs": {
+   "cells": {
+    "CRS": [
+     [],
+     [
+      "COMMENT RESOLUTION SHEET"
+     ],
+     [
+      "COMPANY Transmittal No.:",
+      null,
+      null,
+      null,
+      "Document No.:",
+      "not stated on the paper"
+     ],
+     [
+      "CONTRACTOR  Transmittal No.:",
+      null,
+      null,
+      null,
+      "Revision:",
+      "not stated on the paper"
+     ],
+     [
+      "Submittal No.:",
+      null,
+      null,
+      null,
+      "Review date:",
+      "<date>"
+     ],
+     [
+      "Document Title:",
+      null,
+      "doc_dupb05p.pdf",
+      null,
+      "Reviewed by:",
+      "AI, to be checked"
+     ],
+     [
+      "Date Issued:"
+     ],
+     [
+      "Date Responded"
+     ],
+     [
+      "Points:",
+      null,
+      "2 points reviewed, 2 in this file. 1 row for the contractor: 1 comment and 0 please-confirm questions."
+     ],
+     [],
+     [
+      "Item No",
+      "Document Name",
+      "Page No./Section",
+      "COMPANY Comments",
+      "Comment By",
+      "Contractor's Response",
+      "Final Resolution"
+     ],
+     [
+      1,
+      "doc_dupb05p.pdf",
+      "p1 · nozzle N1",
+      "Recommendation: Nozzle N1 wall thickness (ZQ-501) is below the stated minimum. Increase the wall thickness.\nAlso: Nozzle N1 flange rating (ZQ-502) is not stated. State the rating.\nBasis: doc-dupb05b1 cl. 8.1 (contract applicability to be confirmed)",
+      "AI, to be checked"
+     ]
+    ]
+   },
+   "status": 200
+  },
+  "team": {
+   "cells": {
+    "All points": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "All points: 2"
+     ],
+     [
+      "2 points reviewed, 2 in this file"
+     ],
+     [
+      "No.",
+      "Item",
+      "Field",
+      "Page",
+      "Shown label",
+      "Topic",
+      "Comment",
+      "Quote",
+      "Quote not verified by code",
+      "Code note",
+      "Standard",
+      "Clause",
+      "Source",
+      "Asks",
+      "Value left open",
+      "Numbers",
+      "Status"
+     ],
+     [
+      1,
+      "W001",
+      "nozzle N1",
+      1,
+      "AI opinion",
+      "fake 0",
+      "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum. Increase the wall thickness.",
+      "Nozzle N1 ZQ-501 wall thickness 3 mm, below the stated minimum",
+      null,
+      "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
+      "doc-dupb05b1",
+      "8.1",
+      "held standard · engineering standard",
+      null,
+      null,
+      null,
+      "AI, to be checked"
+     ],
+     [
+      2,
+      "W002",
+      "nozzle N1",
+      1,
+      "AI opinion",
+      "fake 0",
+      "Nozzle N1 flange rating (ZQ-502) is not stated. State the rating.",
+      "Nozzle N1 ZQ-502 flange rating: not stated",
+      null,
+      "severity: should fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
+      "doc-dupb05b1",
+      "8.1",
+      "held standard · engineering standard",
+      null,
+      null,
+      null,
+      "AI, to be checked"
+     ]
+    ],
+    "Comments": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "Comments: 1 of 2 points"
+     ],
+     [
+      "1 comments from 2 points reviewed; every point is on the sheet All points."
+     ],
+     [
+      "No.",
+      "Severity",
+      "Basis",
+      "Title",
+      "Paper says",
+      "Rule says",
+      "We ask",
+      "Applies to",
+      "Page",
+      "Status",
+      "Engineer decision",
+      "Team note (AI process)",
+      "Lines",
+      "Field",
+      "Shown label",
+      "Comment",
+      "Quote",
+      "Standard",
+      "Clause",
+      "Source",
+      "Item",
+      "Note"
+     ],
+     [
+      1,
+      "Recommendation",
+      "AI judgment, to be checked",
+      "fake 0",
+      "page 1: Nozzle N1 ZQ-501 wall thickness 3 mm, below the stated minimum | page 1: Nozzle N1 ZQ-502 flange rating: not stated",
+      "fake 0 (doc-dupb05b1 clause 8.1)",
+      "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum. Increase the wall thickness.\nAlso: Nozzle N1 flange rating (ZQ-502) is not stated. State the rating.",
+      "p1 · nozzle N1",
+      1,
+      "AI, to be checked",
+      null,
+      "Edited by the review's editor pass: rows covering points 1; 2 were joined into this one decision; their own words are kept, each once.",
+      "1, 2",
+      "nozzle N1",
+      "AI opinion",
+      "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum. Increase the wall thickness.\nThe same point at 1 more place: nozzle N1 (page 1) [rule: doc-dupb05b1 clause 8.1]: Nozzle N1 flange rating (ZQ-502) is not stated. State the rating. (quote: \"Nozzle N1 ZQ-502 flange rating: not stated\")",
+      "page 1: Nozzle N1 ZQ-501 wall thickness 3 mm, below the stated minimum | page 1: Nozzle N1 ZQ-502 flange rating: not stated",
+      "doc-dupb05b1",
+      "8.1",
+      "held standard · engineering standard",
+      "W001"
+     ]
+    ],
+    "How it was reviewed": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "How this review was made"
+     ],
+     [],
+     [
+      "Checklist key",
+      "datasheet__dupbench_05__mcp-material"
+     ],
+     [
+      "Checklist items",
+      2
+     ],
+     [
+      "Items every review checks besides the checklist",
+      "9 of 9 reported by the checking engineer"
+     ],
+     [
+      "Checklist built from",
+      "standards only, no paper"
+     ],
+     [
+      "Checklist",
+      "built for this review"
+     ],
+     [
+      "Part of the contract: Contract parts by subject",
+      "not looked for; Contract parts are found by the paper's own references, its equipment tag and its contract package only; parts that apply by subject are not looked for yet."
+     ],
+     [
+      "Run",
+      "<uuid>"
+     ],
+     [
+      "Started",
+      "<masked>"
+     ],
+     [
+      "Finished",
+      "<masked>"
+     ],
+     [
+      "Seconds",
+      "<masked>"
+     ],
+     [],
+     [
+      "Step",
+      "Model",
+      "USD",
+      "Seconds",
+      "Input tokens",
+      "Output tokens",
+      "Finished ok",
+      "Code"
+     ],
+     [
+      "aim_read_pages",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "pages: 1 stored_text; file not read: stored_file_missing"
+     ],
+     [
+      "aim_unread_pages",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "none"
+     ],
+     [
+      "aim_identify",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      70,
+      "yes"
+     ],
+     [
+      "aim_book_judgement",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "no",
+      "the governing judgement of the held company standards not applied: answered 0 of 1"
+     ],
+     [
+      "aim_select",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      48,
+      "yes"
+     ],
+     [
+      "aim_checklist",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      179,
+      "yes"
+     ],
+     [
+      "aim_attack",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      25,
+      "yes"
+     ],
+     [
+      "aim_write",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      186,
+      "yes"
+     ],
+     [
+      "aim_check",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      193,
+      "yes"
+     ],
+     [
+      "aim_check_coverage",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "coverage"
+     ],
+     [
+      "aim_item_coverage",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "coverage"
+     ],
+     [
+      "aim_page_coverage",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "coverage"
+     ],
+     [
+      "aim_quote_support",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      20,
+      "yes"
+     ],
+     [
+      "aim_quote_support",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "lines offered 2, flagged 0, supported 0, partly 0, not 0, no answer 2, corrected 0, held 0"
+     ],
+     [
+      "aim_derived",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      26,
+      "yes"
+     ],
+     [
+      "aim_crs_editor",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      38,
+      "yes"
+     ],
+     [
+      "aim_crs_editor",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "editor pass applied: 1 joins, 0 moves; 0 rows or proposals refused by code; rows 2 -> 1"
+     ]
+    ],
+    "Summary": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "General review: summary"
+     ],
+     [],
+     [
+      null,
+      "2 points reviewed, 2 in this file, as 1 comments (this paper, this review)."
+     ],
+     [
+      null,
+      "2 points reviewed, 2 in the contractor's file. 1 row for the contractor: 1 comment and 0 please-confirm questions."
+     ],
+     [
+      "Status",
+      "completed"
+     ],
+     [
+      "Kind of paper",
+      "datasheet"
+     ],
+     [
+      "Equipment type"
+     ],
+     [
+      "Subject",
+      "fake subject"
+     ],
+     [
+      "Method",
+      "aim-1"
+     ],
+     [
+      "Model by step",
+      "name: invented-host-model; choose: invented-host-model; checklist: invented-host-model; attack: invented-host-model; writer: invented-host-model; checking engineer: invented-host-model; figures the paper derives: invented-host-model"
+     ],
+     [
+      "Written by",
+      "Written by Claude (invented-host-model) through the Claude app. Steps: name — Claude (invented-host-model) through the Claude app; choose — Claude (invented-host-model) through the Claude app; checklist — Claude (invented-host-model) through the Claude app; attack — Claude (invented-host-model) through the Claude app; writer — Claude (invented-host-model) through the Claude app; checking engineer — Claude (invented-host-model) through the Claude app; figures the paper derives — Claude (invented-host-model) through the Claude app; numbers and quotes — code."
+     ],
+     [
+      "Measured score of this kind",
+      "This kind has not been measured on test copies yet."
+     ],
+     [
+      "Comments by severity",
+      "Must fix 0 · Check a value 0 · Missing information 0 · Clarification question 0 · Recommendation 1 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
+     ],
+     [
+      "Decided by code",
+      "0 of 2 points decided by code (code compared the paper's value with the rule's limit); the other 2 are AI readings, AI opinions or questions (this paper, this review)."
+     ],
+     [
+      "Sign-off",
+      "Not signed"
+     ],
+     [
+      "Pages not read",
+      "none: every page had text or a picture reading"
+     ],
+     [
+      "Steps that did not run",
+      "The step aim_book_judgement did not run on this sheet (answered 0 of 1)."
+     ],
+     [],
+     [
+      "Points by label"
+     ],
+     [
+      "AI opinion",
+      2
+     ],
+     [],
+     [
+      "Rule books used"
+     ],
+     [
+      "Of the 1 other document listed before the start, 1 was used; all of them gave at least one point of this review."
+     ],
+     [
+      "doc_dupb05b1.pdf",
+      "fake"
+     ],
+     [],
+     [
+      "Rule books not held"
+     ],
+     [
+      "none"
+     ],
+     [],
+     [
+      "Cost of this review (USD)",
+      0
+     ],
+     [],
+     [
+      "Derived figures",
+      "0 figures the paper derives were listed by the AI (pairing by AI): 0 checked by code and agree, 0 disagree with code's calculation (on the sheet of confirmations, for the engineer), 0 not checked. None is a Pass or a Fail."
+     ]
+    ],
+    "To confirm": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "To confirm: 0"
+     ],
+     [
+      "Questions asking the vendor to confirm a value the paper states (nothing is suspected): each is a please-confirm row of the contractor's file unless an engineer rejects it; every point is on the sheet All points."
+     ],
+     [
+      "No.",
+      "Severity",
+      "Basis",
+      "Title",
+      "Paper says",
+      "Rule says",
+      "We ask",
+      "Applies to",
+      "Page",
+      "Status",
+      "Engineer decision",
+      "Team note (AI process)",
+      "Lines",
+      "Field",
+      "Shown label",
+      "Comment",
+      "Quote",
+      "Standard",
+      "Clause",
+      "Source",
+      "Item",
+      "Note"
+     ]
+    ]
+   },
+   "status": 200
+  }
+ },
+ "page": {
+  "books": [
+   {
+    "id": "doc_dupb05b1",
+    "title": "doc_dupb05b1.pdf",
+    "why": "fake"
+   }
+  ],
+  "books_not_readable": 0,
+  "calls": [
+   {
+    "code": "pages: 1 stored_text; file not read: stored_file_missing",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_read_pages",
+    "usd": 0.0
+   },
+   {
+    "code": "none",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_unread_pages",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 70,
+    "seconds": "<masked>",
+    "step": "aim_identify",
+    "usd": 0.0
+   },
+   {
+    "code": "the governing judgement of the held company standards not applied: answered 0 of 1",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": false,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_book_judgement",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 48,
+    "seconds": "<masked>",
+    "step": "aim_select",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 179,
+    "seconds": "<masked>",
+    "step": "aim_checklist",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 25,
+    "seconds": "<masked>",
+    "step": "aim_attack",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 186,
+    "seconds": "<masked>",
+    "step": "aim_write",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 193,
+    "seconds": "<masked>",
+    "step": "aim_check",
+    "usd": 0.0
+   },
+   {
+    "code": "coverage",
+    "input_tokens": 0,
+    "model": "code",
+    "note": "K1 not applicable; K2 not applicable; K3 not applicable; K4 not applicable; K5 not applicable; K6 not applicable; K7 not applicable; K8 not applicable; K9 not applicable",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_check_coverage",
+    "usd": 0.0
+   },
+   {
+    "code": "coverage",
+    "input_tokens": 0,
+    "model": "code",
+    "note": "items 2; raised 1; no_defect 1; not_applicable 0; not_judged 0",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_item_coverage",
+    "usd": 0.0
+   },
+   {
+    "code": "coverage",
+    "input_tokens": 0,
+    "model": "code",
+    "note": "1 of 1 pages hold text; 0 without text (pictures, unread) not in this pass; pages 1; with a line 1; read, nothing to raise 0; not reviewed 0",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_page_coverage",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 20,
+    "seconds": "<masked>",
+    "step": "aim_quote_support",
+    "usd": 0.0
+   },
+   {
+    "code": "lines offered 2, flagged 0, supported 0, partly 0, not 0, no answer 2, corrected 0, held 0",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_quote_support",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 26,
+    "seconds": "<masked>",
+    "step": "aim_derived",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 38,
+    "seconds": "<masked>",
+    "step": "aim_crs_editor",
+    "usd": 0.0
+   },
+   {
+    "code": "editor pass applied: 1 joins, 0 moves; 0 rows or proposals refused by code; rows 2 -> 1",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_crs_editor",
+    "usd": 0.0
+   }
+  ],
+  "card_rules": [
+   "classes_v2",
+   "hidden_points_confirm",
+   "pages_without_points",
+   "word_pages_without_points",
+   "books_gave_points",
+   "issued_one_count_client_v2",
+   "crs_editor_pass",
+   "ai_first_output",
+   "ai_first_numbers"
+  ],
+  "checklist": {
+   "always_items": 9,
+   "always_of": 9,
+   "built_from": "standards only, no paper",
+   "items": 2,
+   "key": "datasheet__dupbench_05__mcp-material",
+   "reused": false
+  },
+  "cited_not_held": [],
+  "comments": [
+   {
+    "ai_first_output": true,
+    "applies_to": [
+     {
+      "field": "nozzle N1",
+      "page": 1,
+      "pages": [
+       1
+      ],
+      "quote": "Nozzle N1 ZQ-501 wall thickness 3 mm, below the stated minimum",
+      "quotes": [
+       {
+        "page": 1,
+        "quote": "Nozzle N1 ZQ-501 wall thickness 3 mm, below the stated minimum"
+       },
+       {
+        "page": 1,
+        "quote": "Nozzle N1 ZQ-502 flange rating: not stated"
+       }
+      ],
+      "tag": "",
+      "value": ""
+     }
+    ],
+    "ask": "",
+    "authority": "engineering_standard",
+    "authority_note": "",
+    "authority_words": "engineering standard",
+    "basis": "AI judgment, to be checked",
+    "book_document_id": "doc_dupb05b1",
+    "card_words": {
+     "title": "fake 0",
+     "we_ask": "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum. Increase the wall thickness.\nAlso: Nozzle N1 flange rating (ZQ-502) is not stated. State the rating."
+    },
+    "clause": "8.1",
+    "code_note": "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point; severity: should fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
+    "comment": "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum. Increase the wall thickness.\nThe same point at 1 more place: nozzle N1 (page 1) [rule: doc-dupb05b1 clause 8.1]: Nozzle N1 flange rating (ZQ-502) is not stated. State the rating. (quote: \"Nozzle N1 ZQ-502 flange rating: not stated\")",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "cut": [],
+    "decision": null,
+    "deferred": false,
+    "editor": {
+     "from": [
+      [
+       1
+      ],
+      [
+       2
+      ]
+     ],
+     "kind": "join"
+    },
+    "field": "nozzle N1",
+    "flags": [],
+    "from_reading": false,
+    "has_clause": true,
+    "item_id": "W001",
+    "joined_lead": 1,
+    "label": "AI opinion",
+    "lines": [
+     1,
+     2
+    ],
+    "missing": false,
+    "n": 1,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "pages": [
+     1
+    ],
+    "paired": false,
+    "paper_says": "page 1: Nozzle N1 ZQ-501 wall thickness 3 mm, below the stated minimum | page 1: Nozzle N1 ZQ-502 flange rating: not stated",
+    "proven": "AI, to be checked",
+    "quote": "page 1: Nozzle N1 ZQ-501 wall thickness 3 mm, below the stated minimum | page 1: Nozzle N1 ZQ-502 flange rating: not stated",
+    "quote_unverified": false,
+    "readers": null,
+    "rule_says": "fake 0 (doc-dupb05b1 clause 8.1)",
+    "same_point_as": null,
+    "severity": "Recommendation",
+    "shown_label": "AI opinion",
+    "source": "held standard",
+    "standard": "doc-dupb05b1",
+    "title": "fake 0",
+    "topic": "fake 0",
+    "we_ask": "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum. Increase the wall thickness.\nAlso: Nozzle N1 flange rating (ZQ-502) is not stated. State the rating."
+   }
+  ],
+  "company_issued": false,
+  "completeness": {
+   "checked_at": "<masked>",
+   "cited_not_held": 0,
+   "comment_rows": 1,
+   "comments": 1,
+   "confirmation_rows": 0,
+   "confirmation_sheet": "To confirm",
+   "confirmations": 0,
+   "cut_cells_marked": 0,
+   "database": 2,
+   "file_rows": 2,
+   "missing": [],
+   "nothing_to_compare": false,
+   "ok": true,
+   "page": 2,
+   "problems": [],
+   "rejected_before": 0,
+   "rejected_before_rows": 0,
+   "run_id": "<masked>",
+   "sentence": null
+  },
+  "confirmations": [],
+  "cost": {
+   "usd": 0.0
+  },
+  "counts": {
+   "boundary": "this paper, this review",
+   "by_label": {
+    "AI opinion": 2,
+    "Does not apply": 0,
+    "Met": 0,
+    "Not met": 0,
+    "Question": 0
+   },
+   "by_severity": {
+    "Check a value": 0,
+    "Clarification question": 0,
+    "Missing information": 0,
+    "Must fix": 0,
+    "Please confirm": 0,
+    "Recommendation": 1
+   },
+   "by_shown_label": {
+    "AI opinion": 2
+   },
+   "comment_lines": 2,
+   "comments": 1,
+   "confirmation_lines": 0,
+   "confirmations": 0,
+   "decided_by_code": {
+    "count": 0,
+    "of": 2,
+    "sentence": "0 of 2 points decided by code (code compared the paper's value with the rule's limit); the other 2 are AI readings, AI opinions or questions (this paper, this review)."
+   },
+   "issued": {
+    "comments": 1,
+    "confirmations": 0,
+    "in_file": 2,
+    "not_issued": 0,
+    "points": 2,
+    "reasons": {},
+    "rows": 1,
+    "rows_words": "1 row for the contractor: 1 comment and 0 please-confirm questions",
+    "sentence": "2 points reviewed, 2 in the contractor's file. 1 row for the contractor: 1 comment and 0 please-confirm questions.",
+    "waiting": 0
+   },
+   "not_sent": {
+    "answered": 0,
+    "edited": 0
+   },
+   "points": 2,
+   "to_confirm": {}
+  },
+  "created_at": "<masked>",
+  "derived": {
+   "counts": {
+    "beyond": 0,
+    "checked": 0,
+    "disagrees": 0,
+    "listed": 0,
+    "not_checked": 0,
+    "status": "done"
+   },
+   "figures": [],
+   "words": "0 figures the paper derives were listed by the AI (pairing by AI): 0 checked by code and agree, 0 disagree with code's calculation (on the sheet of confirmations, for the engineer), 0 not checked. None is a Pass or a Fail."
+  },
+  "documents_listed": {
+   "gave": 1,
+   "listed": 1,
+   "sentence": "Of the 1 other document listed before the start, 1 was used; all of them gave at least one point of this review.",
+   "used": 1
+  },
+  "engine": {
+   "by_step": {
+    "paper": null,
+    "sentence": "name: invented-host-model; choose: invented-host-model; checklist: invented-host-model; attack: invented-host-model; writer: invented-host-model; checking engineer: invented-host-model; figures the paper derives: invented-host-model",
+    "steps": {
+     "attack": [
+      "invented-host-model"
+     ],
+     "checking engineer": [
+      "invented-host-model"
+     ],
+     "checklist": [
+      "invented-host-model"
+     ],
+     "choose": [
+      "invented-host-model"
+     ],
+     "figures the paper derives": [
+      "invented-host-model"
+     ],
+     "name": [
+      "invented-host-model"
+     ],
+     "writer": [
+      "invented-host-model"
+     ]
+    }
+   },
+   "local": false,
+   "models": [],
+   "sentence": null,
+   "written_by": {
+    "sentence": "Written by Claude (invented-host-model) through the Claude app. Steps: name — Claude (invented-host-model) through the Claude app; choose — Claude (invented-host-model) through the Claude app; checklist — Claude (invented-host-model) through the Claude app; attack — Claude (invented-host-model) through the Claude app; writer — Claude (invented-host-model) through the Claude app; checking engineer — Claude (invented-host-model) through the Claude app; figures the paper derives — Claude (invented-host-model) through the Claude app; numbers and quotes — code.",
+    "steps": [
+     {
+      "step": "name",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "choose",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "checklist",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "attack",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "writer",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "checking engineer",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "figures the paper derives",
+      "words": "Claude (invented-host-model) through the Claude app"
+     }
+    ]
+   }
+  },
+  "finished_at": "<masked>",
+  "identity": {
+   "equipment_type": null,
+   "kind": "datasheet",
+   "subject": "fake subject"
+  },
+  "is_latest": true,
+  "mark": "AI, to be checked",
+  "measured": {
+   "found": null,
+   "kind_label": "datasheet",
+   "sentence": "This kind has not been measured on test copies yet.",
+   "target": 9.0,
+   "verdict": "not measured"
+  },
+  "method": "aim-1",
+  "not_held": [],
+  "pages_not_read": [],
+  "pages_not_read_record": "all_read",
+  "pages_without_points": null,
+  "paper_document_id": "doc_dupb05p",
+  "points": [
+   {
+    "ask": "",
+    "authority": "engineering_standard",
+    "authority_note": "",
+    "authority_words": "engineering standard",
+    "book_document_id": "doc_dupb05b1",
+    "clause": "8.1",
+    "code_note": "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
+    "comment": "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum. Increase the wall thickness.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "deferred": false,
+    "field": "nozzle N1",
+    "from_reading": false,
+    "has_clause": true,
+    "item_id": "W001",
+    "label": "AI opinion",
+    "missing": false,
+    "n": 1,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "quote": "Nozzle N1 ZQ-501 wall thickness 3 mm, below the stated minimum",
+    "quote_unverified": false,
+    "readers": null,
+    "same_point_as": null,
+    "shown_label": "AI opinion",
+    "source": "held standard",
+    "standard": "doc-dupb05b1",
+    "topic": "fake 0"
+   },
+   {
+    "ask": "",
+    "authority": "engineering_standard",
+    "authority_note": "",
+    "authority_words": "engineering standard",
+    "book_document_id": "doc_dupb05b1",
+    "clause": "8.1",
+    "code_note": "severity: should fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
+    "comment": "Nozzle N1 flange rating (ZQ-502) is not stated. State the rating.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "deferred": false,
+    "field": "nozzle N1",
+    "from_reading": false,
+    "has_clause": true,
+    "item_id": "W002",
+    "label": "AI opinion",
+    "missing": false,
+    "n": 2,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "quote": "Nozzle N1 ZQ-502 flange rating: not stated",
+    "quote_unverified": false,
+    "readers": null,
+    "same_point_as": null,
+    "shown_label": "AI opinion",
+    "source": "held standard",
+    "standard": "doc-dupb05b1",
+    "topic": "fake 0"
+   }
+  ],
+  "points_from_books_not_readable": 0,
+  "project_documents_cited": [],
+  "references": [
+   {
+    "compared": null,
+    "differs": null,
+    "pages_held": null,
+    "pages_read": null,
+    "part": "Contract parts by subject",
+    "questions": null,
+    "reason": "Contract parts are found by the paper's own references, its equipment tag and its contract package only; parts that apply by subject are not looked for yet.",
+    "settled": null,
+    "status": "not looked for",
+    "title": null
+   }
+  ],
+  "rejected_before": [],
+  "run_id": "<masked>",
+  "seconds": "<masked>",
+  "signoff": {
+   "bulk_accept": true,
+   "can_sign": false,
+   "codes": [
+    "Approved",
+    "Approved with Comments",
+    "Rejected / Revise and Resubmit",
+    "Manual Review Required"
+   ],
+   "may_sign": true,
+   "may_sign_words": null,
+   "no_contractor_copy": null,
+   "rough_draft_words": null,
+   "signed": null,
+   "state": "not_signed",
+   "undecided": [
+    {
+     "n": 1,
+     "part": "comment",
+     "title": "fake 0"
+    }
+   ],
+   "undecided_count": 1
+  },
+  "status": "completed",
+  "steps_not_applied": [
+   {
+    "count": 1,
+    "sentence": "The step aim_book_judgement did not run on this sheet (answered 0 of 1).",
+    "step": "aim_book_judgement",
+    "why": "answered 0 of 1"
+   }
+  ],
+  "stop_reason": null,
+  "stop_words": null,
+  "unlisted_books": {
+   "count": 0,
+   "sentence": null
+  }
+ },
+ "route": "app"
+}

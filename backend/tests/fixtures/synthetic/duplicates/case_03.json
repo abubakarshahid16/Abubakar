@@ -90,6 +90,16 @@
      "why": "hold period"
     }
    ]
+  },
+  "aim_same_issue_groups": {
+   "same_issue_groups": [
+    {
+     "lines": [
+      "$LINE:ZQ-301#1",
+      "$LINE:ZQ-301#2"
+     ]
+    }
+   ]
   }
  },
  "issues": {

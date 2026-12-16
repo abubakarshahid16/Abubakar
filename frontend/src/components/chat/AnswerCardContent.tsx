@@ -18,6 +18,8 @@ export interface AnswerView {
   cited: number[];
   rejected_citations: number[];
   model: string | null;
+  /** The server's words for the engine that wrote this answer, from the answer's own record (`chat_presentation.engine`). */
+  engine?: { words: string } | null;
   /** generation hit the output-token cap; see contracts/types.ts */
   truncated: boolean;
   /** sources trimmed or dropped so the evidence would fit the context window */
@@ -91,6 +93,7 @@ export function viewFromMessage(m: Message): AnswerView {
     cited: p.cited ?? [],
     rejected_citations: p.rejected_citations ?? [],
     model: p.model ?? null,
+    engine: m.engine ?? null,
     truncated: p.truncated ?? false,
     evidence_removed: p.evidence_removed ?? [],
     seconds: p.seconds ?? null,

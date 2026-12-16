@@ -1,0 +1,1701 @@
+{
+ "case": 11,
+ "files": {
+  "crs": {
+   "cells": {
+    "CRS": [
+     [],
+     [
+      "COMMENT RESOLUTION SHEET"
+     ],
+     [
+      "COMPANY Transmittal No.:",
+      null,
+      null,
+      null,
+      "Document No.:",
+      "not stated on the paper"
+     ],
+     [
+      "CONTRACTOR  Transmittal No.:",
+      null,
+      null,
+      null,
+      "Revision:",
+      "not stated on the paper"
+     ],
+     [
+      "Submittal No.:",
+      null,
+      null,
+      null,
+      "Review date:",
+      "<date>"
+     ],
+     [
+      "Document Title:",
+      null,
+      "doc_dupb11p.pdf",
+      null,
+      "Reviewed by:",
+      "AI, to be checked"
+     ],
+     [
+      "Date Issued:"
+     ],
+     [
+      "Date Responded"
+     ],
+     [
+      "Points:",
+      null,
+      "3 points reviewed, 3 in this file. 3 rows for the contractor: 3 comments and 0 please-confirm questions."
+     ],
+     [],
+     [
+      "Item No",
+      "Document Name",
+      "Page No./Section",
+      "COMPANY Comments",
+      "Comment By",
+      "Contractor's Response",
+      "Final Resolution"
+     ],
+     [
+      1,
+      "doc_dupb11p.pdf",
+      "p1 · isolation",
+      "Recommendation: The isolation step (ZQ-161) does not say how the isolation is verified. State the verification.\nBasis: engineering practice; not stated as a contract requirement",
+      "AI, to be checked"
+     ],
+     [
+      2,
+      "doc_dupb11p.pdf",
+      "p1 · permit",
+      "Recommendation: The permit step (ZQ-162) does not name the issuing authority. Name the authority.\nBasis: engineering practice; not stated as a contract requirement",
+      "AI, to be checked"
+     ],
+     [
+      3,
+      "doc_dupb11p.pdf",
+      "p1 · isolation check",
+      "Recommendation: No check of the isolation is required before work (ZQ-161). Add the check.\nBasis: engineering practice; not stated as a contract requirement",
+      "AI, to be checked"
+     ]
+    ]
+   },
+   "status": 200
+  },
+  "team": {
+   "cells": {
+    "All points": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "All points: 3"
+     ],
+     [
+      "3 points reviewed, 3 in this file"
+     ],
+     [
+      "No.",
+      "Item",
+      "Field",
+      "Page",
+      "Shown label",
+      "Topic",
+      "Comment",
+      "Quote",
+      "Quote not verified by code",
+      "Code note",
+      "Standard",
+      "Clause",
+      "Source",
+      "Asks",
+      "Value left open",
+      "Numbers",
+      "Status"
+     ],
+     [
+      1,
+      "W001",
+      "isolation",
+      1,
+      "AI opinion",
+      "fake knowledge",
+      "The isolation step (ZQ-161) does not say how the isolation is verified. State the verification.",
+      "Step ZQ-161 isolate the line before the work starts",
+      null,
+      "severity: must fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      null,
+      null,
+      "not from a held standard · AI reading, to be checked",
+      null,
+      null,
+      null,
+      "AI, to be checked"
+     ],
+     [
+      2,
+      "W002",
+      "permit",
+      1,
+      "AI opinion",
+      "fake knowledge item",
+      "The permit step (ZQ-162) does not name the issuing authority. Name the authority.",
+      "Step ZQ-162 the permit is signed by the shift lead",
+      null,
+      "severity: should fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      null,
+      null,
+      "engineering knowledge (book not held) · AI reading, to be checked",
+      null,
+      null,
+      null,
+      "AI, to be checked"
+     ],
+     [
+      3,
+      "E001",
+      "isolation check",
+      1,
+      "AI opinion",
+      "fake knowledge",
+      "No check of the isolation is required before work (ZQ-161). Add the check.",
+      "Step ZQ-161 isolate the line before the work starts",
+      null,
+      "severity: must fix; added by the checking engineer; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      null,
+      null,
+      "not from a held standard · AI reading, to be checked",
+      null,
+      null,
+      null,
+      "AI, to be checked"
+     ]
+    ],
+    "Comments": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "Comments: 3 of 3 points"
+     ],
+     [
+      "3 comments from 3 points reviewed; every point is on the sheet All points."
+     ],
+     [
+      "No.",
+      "Severity",
+      "Basis",
+      "Title",
+      "Paper says",
+      "Rule says",
+      "We ask",
+      "Applies to",
+      "Page",
+      "Status",
+      "Engineer decision",
+      "Team note (AI process)",
+      "Lines",
+      "Field",
+      "Shown label",
+      "Comment",
+      "Quote",
+      "Standard",
+      "Clause",
+      "Source",
+      "Item",
+      "Note"
+     ],
+     [
+      1,
+      "Recommendation",
+      "Engineering advice, no held rule book",
+      "fake knowledge",
+      "Step ZQ-161 isolate the line before the work starts",
+      "Engineering knowledge (no held rule book)",
+      "The isolation step (ZQ-161) does not say how the isolation is verified. State the verification.",
+      "p1 · isolation",
+      1,
+      "AI, to be checked",
+      null,
+      "Local model: rough draft, not scored as reliable.",
+      "1",
+      "isolation",
+      "AI opinion",
+      "The isolation step (ZQ-161) does not say how the isolation is verified. State the verification.",
+      "Step ZQ-161 isolate the line before the work starts",
+      null,
+      null,
+      "not from a held standard · AI reading, to be checked",
+      "W001"
+     ],
+     [
+      2,
+      "Recommendation",
+      "Engineering advice, no held rule book",
+      "fake knowledge item",
+      "Step ZQ-162 the permit is signed by the shift lead",
+      "Engineering knowledge (no held rule book)",
+      "The permit step (ZQ-162) does not name the issuing authority. Name the authority.",
+      "p1 · permit",
+      1,
+      "AI, to be checked",
+      null,
+      "Local model: rough draft, not scored as reliable.",
+      "2",
+      "permit",
+      "AI opinion",
+      "The permit step (ZQ-162) does not name the issuing authority. Name the authority.",
+      "Step ZQ-162 the permit is signed by the shift lead",
+      null,
+      null,
+      "engineering knowledge (book not held) · AI reading, to be checked",
+      "W002"
+     ],
+     [
+      3,
+      "Recommendation",
+      "Engineering advice, no held rule book",
+      "fake knowledge",
+      "Step ZQ-161 isolate the line before the work starts",
+      "Engineering knowledge (no held rule book)",
+      "No check of the isolation is required before work (ZQ-161). Add the check.",
+      "p1 · isolation check",
+      1,
+      "AI, to be checked",
+      null,
+      "Local model: rough draft, not scored as reliable. Flags: possibly the same as row with line 1: engineer to confirm.",
+      "3",
+      "isolation check",
+      "AI opinion",
+      "No check of the isolation is required before work (ZQ-161). Add the check.",
+      "Step ZQ-161 isolate the line before the work starts",
+      null,
+      null,
+      "not from a held standard · AI reading, to be checked",
+      "E001"
+     ]
+    ],
+    "How it was reviewed": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "How this review was made"
+     ],
+     [],
+     [
+      "Checklist key",
+      "procedure__dupbench_11"
+     ],
+     [
+      "Checklist items",
+      3
+     ],
+     [
+      "Items every review checks besides the checklist",
+      "9 of 9 reported by the checking engineer"
+     ],
+     [
+      "Checklist built from"
+     ],
+     [
+      "Checklist",
+      "built for this review"
+     ],
+     [
+      "Part of the contract: Contract parts by subject",
+      "not looked for; Contract parts are found by the paper's own references, its equipment tag and its contract package only; parts that apply by subject are not looked for yet."
+     ],
+     [
+      "Run",
+      "<uuid>"
+     ],
+     [
+      "Started",
+      "<masked>"
+     ],
+     [
+      "Finished",
+      "<masked>"
+     ],
+     [
+      "Seconds",
+      "<masked>"
+     ],
+     [],
+     [
+      "Step",
+      "Model",
+      "USD",
+      "Seconds",
+      "Input tokens",
+      "Output tokens",
+      "Finished ok",
+      "Code"
+     ],
+     [
+      "aim_read_pages",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "pages: 1 stored_text; file not read: stored_file_missing"
+     ],
+     [
+      "aim_unread_pages",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "none"
+     ],
+     [
+      "aim_identify",
+      "invented-local-model",
+      0,
+      "<masked>",
+      940,
+      10,
+      "yes"
+     ],
+     [
+      "aim_book_judgement",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "no",
+      "the governing judgement of the held company standards not applied: answered 0 of 1"
+     ],
+     [
+      "aim_checklist",
+      "invented-local-model",
+      0,
+      "<masked>",
+      516,
+      10,
+      "yes"
+     ],
+     [
+      "aim_checklist_knowledge",
+      "invented-local-model",
+      0,
+      "<masked>",
+      501,
+      10,
+      "yes"
+     ],
+     [
+      "aim_checklist_knowledge",
+      "invented-local-model",
+      0,
+      "<masked>",
+      505,
+      10,
+      "yes"
+     ],
+     [
+      "aim_checklist_knowledge",
+      "invented-local-model",
+      0,
+      "<masked>",
+      505,
+      10,
+      "yes"
+     ],
+     [
+      "aim_checklist_knowledge",
+      "invented-local-model",
+      0,
+      "<masked>",
+      505,
+      10,
+      "yes"
+     ],
+     [
+      "aim_checklist_knowledge",
+      "invented-local-model",
+      0,
+      "<masked>",
+      505,
+      10,
+      "yes"
+     ],
+     [
+      "aim_checklist_knowledge",
+      "invented-local-model",
+      0,
+      "<masked>",
+      505,
+      10,
+      "yes"
+     ],
+     [
+      "aim_checklist_knowledge",
+      "invented-local-model",
+      0,
+      "<masked>",
+      505,
+      10,
+      "yes"
+     ],
+     [
+      "aim_attack_knowledge",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "no",
+      "a knowledge item not applied: no held rule"
+     ],
+     [
+      "aim_attack_knowledge",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "no",
+      "a knowledge item not applied: no held rule"
+     ],
+     [
+      "aim_attack_knowledge",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "no",
+      "a knowledge item not applied: no held rule"
+     ],
+     [
+      "aim_attack_knowledge",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "no",
+      "a knowledge item not applied: no held rule"
+     ],
+     [
+      "aim_attack_knowledge",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "no",
+      "a knowledge item not applied: no held rule"
+     ],
+     [
+      "aim_attack_knowledge",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "no",
+      "a knowledge item not applied: no held rule"
+     ],
+     [
+      "aim_attack_knowledge",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "no",
+      "a knowledge item not applied: no held rule"
+     ],
+     [
+      "aim_attack_knowledge",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "no",
+      "a knowledge item not applied: no held rule"
+     ],
+     [
+      "aim_write",
+      "invented-local-model",
+      0,
+      "<masked>",
+      1207,
+      10,
+      "yes"
+     ],
+     [
+      "aim_check",
+      "invented-local-model",
+      0,
+      "<masked>",
+      1781,
+      10,
+      "yes"
+     ],
+     [
+      "aim_check_coverage",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "coverage"
+     ],
+     [
+      "aim_item_coverage",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "coverage"
+     ],
+     [
+      "aim_page_coverage",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "coverage"
+     ],
+     [
+      "aim_quote_support",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "no",
+      "quote support reader not applied: not the connected Claude app lane"
+     ],
+     [
+      "aim_derived",
+      "invented-local-model",
+      0,
+      "<masked>",
+      379,
+      10,
+      "yes"
+     ],
+     [
+      "aim_same_issue_groups",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "no",
+      "aim_same_issue_groups not applied: a Local only review sends nothing to Claude"
+     ]
+    ],
+    "Summary": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "General review: summary"
+     ],
+     [],
+     [
+      null,
+      "3 points reviewed, 3 in this file, as 3 comments (this paper, this review)."
+     ],
+     [
+      null,
+      "3 points reviewed, 3 in the contractor's file. 3 rows for the contractor: 3 comments and 0 please-confirm questions."
+     ],
+     [
+      "Status",
+      "completed"
+     ],
+     [
+      "Kind of paper",
+      "procedure"
+     ],
+     [
+      "Equipment type"
+     ],
+     [
+      "Subject",
+      "fake subject"
+     ],
+     [
+      "Method",
+      "aim-1"
+     ],
+     [
+      "Model",
+      "Local model (invented-local-model): nothing left this computer, USD 0. Rough draft, not scored as reliable."
+     ],
+     [
+      "Model by step",
+      "name: invented-local-model; checklist: invented-local-model; writer: invented-local-model; checking engineer: invented-local-model; figures the paper derives: invented-local-model"
+     ],
+     [
+      "Written by",
+      "Written by the AI on this computer (invented-local-model). Steps: name — the AI on this computer (invented-local-model); checklist — the AI on this computer (invented-local-model); writer — the AI on this computer (invented-local-model); checking engineer — the AI on this computer (invented-local-model); figures the paper derives — the AI on this computer (invented-local-model); numbers and quotes — code."
+     ],
+     [
+      "Measured score of this kind",
+      "Reviewed on the local model on this computer (invented-local-model): Rough draft, not scored as reliable. The scores of this kind were measured on Claude reviews and do not apply to it. Local model (invented-local-model): not yet scored. Model by step: name: invented-local-model; checklist: invented-local-model; writer: invented-local-model; checking engineer: invented-local-model; figures the paper derives: invented-local-model."
+     ],
+     [
+      "Comments by severity",
+      "Must fix 0 · Check a value 0 · Missing information 0 · Clarification question 0 · Recommendation 3 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
+     ],
+     [
+      "Decided by code",
+      "0 of 3 points decided by code (code compared the paper's value with the rule's limit); the other 3 are AI readings, AI opinions or questions (this paper, this review)."
+     ],
+     [
+      "Sign-off",
+      "Not signed"
+     ],
+     [
+      "Pages not read",
+      "none: every page had text or a picture reading"
+     ],
+     [
+      "Steps that did not run",
+      "The step aim_book_judgement did not run on this sheet (answered 0 of 1). 8 knowledge items were not attacked (no held rule). The check that each comment's quote shows its claim did not run on this sheet (not the connected Claude app lane): a quote only shows where the point is on the paper; an engineer checks that it supports the comment. Repeats not grouped: a Local only review sends nothing to Claude. A point raised twice in other words stays two rows; the team file flags the later one for the engineer."
+     ],
+     [],
+     [
+      "Points by label"
+     ],
+     [
+      "AI opinion",
+      3
+     ],
+     [],
+     [
+      "Rule books used"
+     ],
+     [
+      "none"
+     ],
+     [],
+     [
+      "Rule books not held"
+     ],
+     [
+      "SAEP-104",
+      "method book of this kind; not held"
+     ],
+     [
+      "SAEP-250",
+      "method book of this kind; not held"
+     ],
+     [
+      "SAEP-354",
+      "method book of this kind; not held"
+     ],
+     [
+      "IEC 61882",
+      "method book of this kind; not held"
+     ],
+     [
+      "IEC 61511-1",
+      "method book of this kind; not held"
+     ],
+     [
+      "IEC 61511-2",
+      "method book of this kind; not held"
+     ],
+     [
+      "IEC 61511-3",
+      "method book of this kind; not held"
+     ],
+     [],
+     [
+      "Cost of this review (USD)",
+      0
+     ],
+     [],
+     [
+      "Derived figures",
+      "0 figures the paper derives were listed by the AI (pairing by AI): 0 checked by code and agree, 0 disagree with code's calculation (on the sheet of confirmations, for the engineer), 0 not checked. None is a Pass or a Fail."
+     ],
+     [
+      "Engineering knowledge",
+      "1 points: Engineering knowledge, no held rule book, AI opinion"
+     ]
+    ],
+    "To confirm": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "To confirm: 0"
+     ],
+     [
+      "Questions asking the vendor to confirm a value the paper states (nothing is suspected): each is a please-confirm row of the contractor's file unless an engineer rejects it; every point is on the sheet All points."
+     ],
+     [
+      "No.",
+      "Severity",
+      "Basis",
+      "Title",
+      "Paper says",
+      "Rule says",
+      "We ask",
+      "Applies to",
+      "Page",
+      "Status",
+      "Engineer decision",
+      "Team note (AI process)",
+      "Lines",
+      "Field",
+      "Shown label",
+      "Comment",
+      "Quote",
+      "Standard",
+      "Clause",
+      "Source",
+      "Item",
+      "Note"
+     ]
+    ]
+   },
+   "status": 200
+  }
+ },
+ "page": {
+  "books": [],
+  "books_not_readable": 0,
+  "calls": [
+   {
+    "code": "pages: 1 stored_text; file not read: stored_file_missing",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_read_pages",
+    "usd": 0.0
+   },
+   {
+    "code": "none",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_unread_pages",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "local",
+    "input_tokens": 940,
+    "model": "invented-local-model",
+    "note": "window 32768 tokens",
+    "ok": true,
+    "output_tokens": 10,
+    "seconds": "<masked>",
+    "step": "aim_identify",
+    "usd": 0.0
+   },
+   {
+    "code": "the governing judgement of the held company standards not applied: answered 0 of 1",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": false,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_book_judgement",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "local",
+    "input_tokens": 516,
+    "model": "invented-local-model",
+    "note": "window 32768 tokens",
+    "ok": true,
+    "output_tokens": 10,
+    "seconds": "<masked>",
+    "step": "aim_checklist",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "local",
+    "input_tokens": 501,
+    "model": "invented-local-model",
+    "note": "window 32768 tokens",
+    "ok": true,
+    "output_tokens": 10,
+    "seconds": "<masked>",
+    "step": "aim_checklist_knowledge",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "local",
+    "input_tokens": 505,
+    "model": "invented-local-model",
+    "note": "window 32768 tokens",
+    "ok": true,
+    "output_tokens": 10,
+    "seconds": "<masked>",
+    "step": "aim_checklist_knowledge",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "local",
+    "input_tokens": 505,
+    "model": "invented-local-model",
+    "note": "window 32768 tokens",
+    "ok": true,
+    "output_tokens": 10,
+    "seconds": "<masked>",
+    "step": "aim_checklist_knowledge",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "local",
+    "input_tokens": 505,
+    "model": "invented-local-model",
+    "note": "window 32768 tokens",
+    "ok": true,
+    "output_tokens": 10,
+    "seconds": "<masked>",
+    "step": "aim_checklist_knowledge",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "local",
+    "input_tokens": 505,
+    "model": "invented-local-model",
+    "note": "window 32768 tokens",
+    "ok": true,
+    "output_tokens": 10,
+    "seconds": "<masked>",
+    "step": "aim_checklist_knowledge",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "local",
+    "input_tokens": 505,
+    "model": "invented-local-model",
+    "note": "window 32768 tokens",
+    "ok": true,
+    "output_tokens": 10,
+    "seconds": "<masked>",
+    "step": "aim_checklist_knowledge",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "local",
+    "input_tokens": 505,
+    "model": "invented-local-model",
+    "note": "window 32768 tokens",
+    "ok": true,
+    "output_tokens": 10,
+    "seconds": "<masked>",
+    "step": "aim_checklist_knowledge",
+    "usd": 0.0
+   },
+   {
+    "code": "a knowledge item not applied: no held rule",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": false,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_attack_knowledge",
+    "usd": 0.0
+   },
+   {
+    "code": "a knowledge item not applied: no held rule",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": false,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_attack_knowledge",
+    "usd": 0.0
+   },
+   {
+    "code": "a knowledge item not applied: no held rule",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": false,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_attack_knowledge",
+    "usd": 0.0
+   },
+   {
+    "code": "a knowledge item not applied: no held rule",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": false,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_attack_knowledge",
+    "usd": 0.0
+   },
+   {
+    "code": "a knowledge item not applied: no held rule",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": false,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_attack_knowledge",
+    "usd": 0.0
+   },
+   {
+    "code": "a knowledge item not applied: no held rule",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": false,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_attack_knowledge",
+    "usd": 0.0
+   },
+   {
+    "code": "a knowledge item not applied: no held rule",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": false,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_attack_knowledge",
+    "usd": 0.0
+   },
+   {
+    "code": "a knowledge item not applied: no held rule",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": false,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_attack_knowledge",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "local",
+    "input_tokens": 1207,
+    "model": "invented-local-model",
+    "note": "window 32768 tokens",
+    "ok": true,
+    "output_tokens": 10,
+    "seconds": "<masked>",
+    "step": "aim_write",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "local",
+    "input_tokens": 1781,
+    "model": "invented-local-model",
+    "note": "window 32768 tokens",
+    "ok": true,
+    "output_tokens": 10,
+    "seconds": "<masked>",
+    "step": "aim_check",
+    "usd": 0.0
+   },
+   {
+    "code": "coverage",
+    "input_tokens": 0,
+    "model": "code",
+    "note": "K1 not applicable; K2 not applicable; K3 not applicable; K4 not applicable; K5 not applicable; K6 not applicable; K7 not applicable; K8 not applicable; K9 not applicable",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_check_coverage",
+    "usd": 0.0
+   },
+   {
+    "code": "coverage",
+    "input_tokens": 0,
+    "model": "code",
+    "note": "items 8; raised 2; no_defect 6; not_applicable 0; not_judged 0",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_item_coverage",
+    "usd": 0.0
+   },
+   {
+    "code": "coverage",
+    "input_tokens": 0,
+    "model": "code",
+    "note": "1 of 1 pages hold text; 0 without text (pictures, unread) not in this pass; pages 1; with a line 1; no line 0 (the page pass runs on the connected Claude app only)",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_page_coverage",
+    "usd": 0.0
+   },
+   {
+    "code": "quote support reader not applied: not the connected Claude app lane",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": false,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_quote_support",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "local",
+    "input_tokens": 379,
+    "model": "invented-local-model",
+    "note": "window 32768 tokens",
+    "ok": true,
+    "output_tokens": 10,
+    "seconds": "<masked>",
+    "step": "aim_derived",
+    "usd": 0.0
+   },
+   {
+    "code": "aim_same_issue_groups not applied: a Local only review sends nothing to Claude",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": false,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_same_issue_groups",
+    "usd": 0.0
+   }
+  ],
+  "card_rules": [
+   "classes_v2",
+   "hidden_points_confirm",
+   "pages_without_points",
+   "word_pages_without_points",
+   "books_gave_points",
+   "issued_one_count_client_v2",
+   "crs_editor_pass",
+   "ai_first_output",
+   "ai_first_numbers"
+  ],
+  "checklist": {
+   "always_items": 9,
+   "always_of": 9,
+   "built_from": null,
+   "items": 3,
+   "key": "procedure__dupbench_11",
+   "reused": false
+  },
+  "cited_not_held": [],
+  "comments": [
+   {
+    "ai_first_output": true,
+    "applies_to": [
+     {
+      "field": "isolation",
+      "page": 1,
+      "pages": [
+       1
+      ],
+      "quote": "Step ZQ-161 isolate the line before the work starts",
+      "quotes": [
+       {
+        "page": 1,
+        "quote": "Step ZQ-161 isolate the line before the work starts"
+       }
+      ],
+      "tag": "",
+      "value": "Step ZQ-161 isolate the line before the work starts"
+     }
+    ],
+    "ask": "",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "basis": "Engineering advice, no held rule book",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: must fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "The isolation step (ZQ-161) does not say how the isolation is verified. State the verification.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "cut": [],
+    "decision": null,
+    "deferred": false,
+    "field": "isolation",
+    "flags": [],
+    "from_reading": false,
+    "has_clause": false,
+    "item_id": "W001",
+    "label": "AI opinion",
+    "lines": [
+     1
+    ],
+    "missing": false,
+    "n": 1,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "pages": [
+     1
+    ],
+    "paired": false,
+    "paper_says": "Step ZQ-161 isolate the line before the work starts",
+    "proven": "AI, to be checked",
+    "quote": "Step ZQ-161 isolate the line before the work starts",
+    "quote_unverified": false,
+    "readers": null,
+    "rule_says": "Engineering knowledge (no held rule book)",
+    "same_point_as": null,
+    "severity": "Recommendation",
+    "shown_label": "AI opinion",
+    "source": "not from a held standard",
+    "standard": "",
+    "title": "fake knowledge",
+    "topic": "fake knowledge",
+    "we_ask": "The isolation step (ZQ-161) does not say how the isolation is verified. State the verification."
+   },
+   {
+    "ai_first_output": true,
+    "applies_to": [
+     {
+      "field": "permit",
+      "page": 1,
+      "pages": [
+       1
+      ],
+      "quote": "Step ZQ-162 the permit is signed by the shift lead",
+      "quotes": [
+       {
+        "page": 1,
+        "quote": "Step ZQ-162 the permit is signed by the shift lead"
+       }
+      ],
+      "tag": "",
+      "value": "Step ZQ-162 the permit is signed by the shift lead"
+     }
+    ],
+    "ask": "",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "basis": "Engineering advice, no held rule book",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: should fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "The permit step (ZQ-162) does not name the issuing authority. Name the authority.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "cut": [],
+    "decision": null,
+    "deferred": false,
+    "field": "permit",
+    "flags": [],
+    "from_reading": false,
+    "has_clause": false,
+    "item_id": "W002",
+    "label": "AI opinion",
+    "lines": [
+     2
+    ],
+    "missing": false,
+    "n": 2,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "pages": [
+     1
+    ],
+    "paired": false,
+    "paper_says": "Step ZQ-162 the permit is signed by the shift lead",
+    "proven": "AI, to be checked",
+    "quote": "Step ZQ-162 the permit is signed by the shift lead",
+    "quote_unverified": false,
+    "readers": null,
+    "rule_says": "Engineering knowledge (no held rule book)",
+    "same_point_as": null,
+    "severity": "Recommendation",
+    "shown_label": "AI opinion",
+    "source": "engineering knowledge (book not held)",
+    "standard": "",
+    "title": "fake knowledge item",
+    "topic": "fake knowledge item",
+    "we_ask": "The permit step (ZQ-162) does not name the issuing authority. Name the authority."
+   },
+   {
+    "ai_first_output": true,
+    "applies_to": [
+     {
+      "field": "isolation check",
+      "page": 1,
+      "pages": [
+       1
+      ],
+      "quote": "Step ZQ-161 isolate the line before the work starts",
+      "quotes": [
+       {
+        "page": 1,
+        "quote": "Step ZQ-161 isolate the line before the work starts"
+       }
+      ],
+      "tag": "",
+      "value": "Step ZQ-161 isolate the line before the work starts"
+     }
+    ],
+    "ask": "",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "basis": "Engineering advice, no held rule book",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: must fix; added by the checking engineer; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "No check of the isolation is required before work (ZQ-161). Add the check.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "cut": [],
+    "decision": null,
+    "deferred": false,
+    "field": "isolation check",
+    "flags": [
+     "possibly the same as row with line 1: engineer to confirm"
+    ],
+    "from_reading": false,
+    "has_clause": false,
+    "issue_flags": [
+     "possibly the same as row with line 1: engineer to confirm"
+    ],
+    "item_id": "E001",
+    "label": "AI opinion",
+    "lines": [
+     3
+    ],
+    "missing": false,
+    "n": 3,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "pages": [
+     1
+    ],
+    "paired": false,
+    "paper_says": "Step ZQ-161 isolate the line before the work starts",
+    "proven": "AI, to be checked",
+    "quote": "Step ZQ-161 isolate the line before the work starts",
+    "quote_unverified": false,
+    "readers": null,
+    "rule_says": "Engineering knowledge (no held rule book)",
+    "same_point_as": null,
+    "severity": "Recommendation",
+    "shown_label": "AI opinion",
+    "source": "not from a held standard",
+    "standard": "",
+    "title": "fake knowledge",
+    "topic": "fake knowledge",
+    "we_ask": "No check of the isolation is required before work (ZQ-161). Add the check."
+   }
+  ],
+  "company_issued": false,
+  "completeness": {
+   "checked_at": "<masked>",
+   "cited_not_held": 0,
+   "comment_rows": 3,
+   "comments": 3,
+   "confirmation_rows": 0,
+   "confirmation_sheet": "To confirm",
+   "confirmations": 0,
+   "cut_cells_marked": 0,
+   "database": 3,
+   "file_rows": 3,
+   "missing": [],
+   "nothing_to_compare": false,
+   "ok": true,
+   "page": 3,
+   "problems": [],
+   "rejected_before": 0,
+   "rejected_before_rows": 0,
+   "run_id": "<masked>",
+   "sentence": null
+  },
+  "confirmations": [],
+  "cost": {
+   "usd": 0.0
+  },
+  "counts": {
+   "boundary": "this paper, this review",
+   "by_label": {
+    "AI opinion": 3,
+    "Does not apply": 0,
+    "Met": 0,
+    "Not met": 0,
+    "Question": 0
+   },
+   "by_severity": {
+    "Check a value": 0,
+    "Clarification question": 0,
+    "Missing information": 0,
+    "Must fix": 0,
+    "Please confirm": 0,
+    "Recommendation": 3
+   },
+   "by_shown_label": {
+    "AI opinion": 3
+   },
+   "comment_lines": 3,
+   "comments": 3,
+   "confirmation_lines": 0,
+   "confirmations": 0,
+   "decided_by_code": {
+    "count": 0,
+    "of": 3,
+    "sentence": "0 of 3 points decided by code (code compared the paper's value with the rule's limit); the other 3 are AI readings, AI opinions or questions (this paper, this review)."
+   },
+   "issued": {
+    "comments": 3,
+    "confirmations": 0,
+    "in_file": 3,
+    "not_issued": 0,
+    "points": 3,
+    "reasons": {},
+    "rows": 3,
+    "rows_words": "3 rows for the contractor: 3 comments and 0 please-confirm questions",
+    "sentence": "3 points reviewed, 3 in the contractor's file. 3 rows for the contractor: 3 comments and 0 please-confirm questions.",
+    "waiting": 0
+   },
+   "not_sent": {
+    "answered": 0,
+    "edited": 0
+   },
+   "points": 3,
+   "to_confirm": {}
+  },
+  "created_at": "<masked>",
+  "derived": {
+   "counts": {
+    "beyond": 0,
+    "checked": 0,
+    "disagrees": 0,
+    "listed": 0,
+    "not_checked": 0,
+    "status": "done"
+   },
+   "figures": [],
+   "words": "0 figures the paper derives were listed by the AI (pairing by AI): 0 checked by code and agree, 0 disagree with code's calculation (on the sheet of confirmations, for the engineer), 0 not checked. None is a Pass or a Fail."
+  },
+  "documents_listed": null,
+  "engine": {
+   "by_step": {
+    "paper": null,
+    "sentence": "name: invented-local-model; checklist: invented-local-model; writer: invented-local-model; checking engineer: invented-local-model; figures the paper derives: invented-local-model",
+    "steps": {
+     "checking engineer": [
+      "invented-local-model"
+     ],
+     "checklist": [
+      "invented-local-model"
+     ],
+     "figures the paper derives": [
+      "invented-local-model"
+     ],
+     "name": [
+      "invented-local-model"
+     ],
+     "writer": [
+      "invented-local-model"
+     ]
+    }
+   },
+   "local": true,
+   "models": [
+    "invented-local-model"
+   ],
+   "sentence": "Local model (invented-local-model): nothing left this computer, USD 0. Rough draft, not scored as reliable.",
+   "written_by": {
+    "sentence": "Written by the AI on this computer (invented-local-model). Steps: name — the AI on this computer (invented-local-model); checklist — the AI on this computer (invented-local-model); writer — the AI on this computer (invented-local-model); checking engineer — the AI on this computer (invented-local-model); figures the paper derives — the AI on this computer (invented-local-model); numbers and quotes — code.",
+    "steps": [
+     {
+      "step": "name",
+      "words": "the AI on this computer (invented-local-model)"
+     },
+     {
+      "step": "checklist",
+      "words": "the AI on this computer (invented-local-model)"
+     },
+     {
+      "step": "writer",
+      "words": "the AI on this computer (invented-local-model)"
+     },
+     {
+      "step": "checking engineer",
+      "words": "the AI on this computer (invented-local-model)"
+     },
+     {
+      "step": "figures the paper derives",
+      "words": "the AI on this computer (invented-local-model)"
+     }
+    ]
+   }
+  },
+  "finished_at": "<masked>",
+  "identity": {
+   "equipment_type": null,
+   "kind": "procedure",
+   "subject": "fake subject"
+  },
+  "is_latest": true,
+  "mark": "AI, to be checked",
+  "measured": {
+   "found": null,
+   "kind_label": "procedure",
+   "sentence": "Reviewed on the local model on this computer (invented-local-model): Rough draft, not scored as reliable. The scores of this kind were measured on Claude reviews and do not apply to it. Local model (invented-local-model): not yet scored. Model by step: name: invented-local-model; checklist: invented-local-model; writer: invented-local-model; checking engineer: invented-local-model; figures the paper derives: invented-local-model.",
+   "target": null,
+   "verdict": "not measured"
+  },
+  "method": "aim-1",
+  "not_held": [
+   {
+    "name": "SAEP-104",
+    "why": "method book of this kind; not held"
+   },
+   {
+    "name": "SAEP-250",
+    "why": "method book of this kind; not held"
+   },
+   {
+    "name": "SAEP-354",
+    "why": "method book of this kind; not held"
+   },
+   {
+    "name": "IEC 61882",
+    "why": "method book of this kind; not held"
+   },
+   {
+    "name": "IEC 61511-1",
+    "why": "method book of this kind; not held"
+   },
+   {
+    "name": "IEC 61511-2",
+    "why": "method book of this kind; not held"
+   },
+   {
+    "name": "IEC 61511-3",
+    "why": "method book of this kind; not held"
+   }
+  ],
+  "pages_not_read": [],
+  "pages_not_read_record": "all_read",
+  "pages_without_points": null,
+  "paper_document_id": "doc_dupb11p",
+  "points": [
+   {
+    "ask": "",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: must fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "The isolation step (ZQ-161) does not say how the isolation is verified. State the verification.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "deferred": false,
+    "field": "isolation",
+    "from_reading": false,
+    "has_clause": false,
+    "item_id": "W001",
+    "label": "AI opinion",
+    "missing": false,
+    "n": 1,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "quote": "Step ZQ-161 isolate the line before the work starts",
+    "quote_unverified": false,
+    "readers": null,
+    "same_point_as": null,
+    "shown_label": "AI opinion",
+    "source": "not from a held standard",
+    "standard": "",
+    "topic": "fake knowledge"
+   },
+   {
+    "ask": "",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: should fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "The permit step (ZQ-162) does not name the issuing authority. Name the authority.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "deferred": false,
+    "field": "permit",
+    "from_reading": false,
+    "has_clause": false,
+    "item_id": "W002",
+    "label": "AI opinion",
+    "missing": false,
+    "n": 2,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "quote": "Step ZQ-162 the permit is signed by the shift lead",
+    "quote_unverified": false,
+    "readers": null,
+    "same_point_as": null,
+    "shown_label": "AI opinion",
+    "source": "engineering knowledge (book not held)",
+    "standard": "",
+    "topic": "fake knowledge item"
+   },
+   {
+    "ask": "",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: must fix; added by the checking engineer; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "No check of the isolation is required before work (ZQ-161). Add the check.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "deferred": false,
+    "field": "isolation check",
+    "from_reading": false,
+    "has_clause": false,
+    "item_id": "E001",
+    "label": "AI opinion",
+    "missing": false,
+    "n": 3,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "quote": "Step ZQ-161 isolate the line before the work starts",
+    "quote_unverified": false,
+    "readers": null,
+    "same_point_as": null,
+    "shown_label": "AI opinion",
+    "source": "not from a held standard",
+    "standard": "",
+    "topic": "fake knowledge"
+   }
+  ],
+  "points_from_books_not_readable": 0,
+  "project_documents_cited": [],
+  "references": [
+   {
+    "compared": null,
+    "differs": null,
+    "pages_held": null,
+    "pages_read": null,
+    "part": "Contract parts by subject",
+    "questions": null,
+    "reason": "Contract parts are found by the paper's own references, its equipment tag and its contract package only; parts that apply by subject are not looked for yet.",
+    "settled": null,
+    "status": "not looked for",
+    "title": null
+   }
+  ],
+  "rejected_before": [],
+  "run_id": "<masked>",
+  "seconds": "<masked>",
+  "signoff": {
+   "bulk_accept": false,
+   "can_sign": false,
+   "codes": [
+    "Approved",
+    "Approved with Comments",
+    "Rejected / Revise and Resubmit",
+    "Manual Review Required"
+   ],
+   "may_sign": true,
+   "may_sign_words": null,
+   "no_contractor_copy": null,
+   "rough_draft_words": "This review is a rough draft from the local model: decide each comment one by one. There is no Accept the rest.",
+   "signed": null,
+   "state": "not_signed",
+   "undecided": [
+    {
+     "n": 1,
+     "part": "comment",
+     "title": "fake knowledge"
+    },
+    {
+     "n": 2,
+     "part": "comment",
+     "title": "fake knowledge item"
+    },
+    {
+     "n": 3,
+     "part": "comment",
+     "title": "fake knowledge"
+    }
+   ],
+   "undecided_count": 3
+  },
+  "status": "completed",
+  "steps_not_applied": [
+   {
+    "count": 1,
+    "sentence": "The step aim_book_judgement did not run on this sheet (answered 0 of 1).",
+    "step": "aim_book_judgement",
+    "why": "answered 0 of 1"
+   },
+   {
+    "count": 8,
+    "sentence": "8 knowledge items were not attacked (no held rule).",
+    "step": "aim_attack_knowledge",
+    "why": "no held rule"
+   },
+   {
+    "count": 1,
+    "sentence": "The check that each comment's quote shows its claim did not run on this sheet (not the connected Claude app lane): a quote only shows where the point is on the paper; an engineer checks that it supports the comment.",
+    "step": "aim_quote_support",
+    "why": "not the connected Claude app lane"
+   },
+   {
+    "count": 1,
+    "sentence": "Repeats not grouped: a Local only review sends nothing to Claude. A point raised twice in other words stays two rows; the team file flags the later one for the engineer.",
+    "step": "aim_same_issue_groups",
+    "why": "a Local only review sends nothing to Claude"
+   }
+  ],
+  "stop_reason": null,
+  "stop_words": null,
+  "unlisted_books": {
+   "count": 0,
+   "sentence": null
+  }
+ },
+ "route": "local"
+}

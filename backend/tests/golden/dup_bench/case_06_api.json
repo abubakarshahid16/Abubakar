@@ -1,0 +1,1423 @@
+{
+ "case": 6,
+ "files": {
+  "crs": {
+   "cells": {
+    "CRS": [
+     [],
+     [
+      "COMMENT RESOLUTION SHEET"
+     ],
+     [
+      "COMPANY Transmittal No.:",
+      null,
+      null,
+      null,
+      "Document No.:",
+      "not stated on the paper"
+     ],
+     [
+      "CONTRACTOR  Transmittal No.:",
+      null,
+      null,
+      null,
+      "Revision:",
+      "not stated on the paper"
+     ],
+     [
+      "Submittal No.:",
+      null,
+      null,
+      null,
+      "Review date:",
+      "<date>"
+     ],
+     [
+      "Document Title:",
+      null,
+      "doc_dupb06p.pdf",
+      null,
+      "Reviewed by:",
+      "AI, to be checked"
+     ],
+     [
+      "Date Issued:"
+     ],
+     [
+      "Date Responded"
+     ],
+     [
+      "Points:",
+      null,
+      "3 points reviewed, 3 in this file. 3 rows for the contractor: 2 comments and 1 please-confirm question."
+     ],
+     [],
+     [
+      "Item No",
+      "Document Name",
+      "Page No./Section",
+      "COMPANY Comments",
+      "Comment By",
+      "Contractor's Response",
+      "Final Resolution"
+     ],
+     [
+      1,
+      "doc_dupb06p.pdf",
+      "p1 · corrosion allowance",
+      "Recommendation: The shell corrosion allowance (ZQ-601) is nil. State a corrosion allowance.\nBasis: doc-dupb06b1 cl. 3.2 (contract applicability to be confirmed)",
+      "AI, to be checked"
+     ],
+     [
+      2,
+      "doc_dupb06p.pdf",
+      "p1 · corrosion allowance",
+      "Recommendation: A nil corrosion allowance for the shell (ZQ-601) is not accepted. Add a corrosion allowance.\nBasis: doc-dupb06b2 cl. 9.4 (contract applicability to be confirmed)",
+      "AI, to be checked"
+     ],
+     [
+      3,
+      "doc_dupb06p.pdf",
+      "p1 · design temperature",
+      "Please confirm: Confirm the design temperature basis (ZQ-602). Confirm the basis.\nBasis: engineering practice; not stated as a contract requirement",
+      "AI, to be checked"
+     ]
+    ]
+   },
+   "status": 200
+  },
+  "team": {
+   "cells": {
+    "All points": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "All points: 3"
+     ],
+     [
+      "3 points reviewed, 3 in this file"
+     ],
+     [
+      "No.",
+      "Item",
+      "Field",
+      "Page",
+      "Shown label",
+      "Topic",
+      "Comment",
+      "Quote",
+      "Quote not verified by code",
+      "Code note",
+      "Standard",
+      "Clause",
+      "Source",
+      "Asks",
+      "Value left open",
+      "Numbers",
+      "Status"
+     ],
+     [
+      1,
+      "W001",
+      "corrosion allowance",
+      1,
+      "AI opinion",
+      "fake 0",
+      "The shell corrosion allowance (ZQ-601) is nil. State a corrosion allowance.",
+      "Shell ZQ-601 corrosion allowance: nil",
+      null,
+      "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
+      "doc-dupb06b1",
+      "3.2",
+      "held standard · engineering standard",
+      null,
+      null,
+      null,
+      "AI, to be checked"
+     ],
+     [
+      2,
+      "W002",
+      "corrosion allowance",
+      1,
+      "AI opinion",
+      "fake 1",
+      "A nil corrosion allowance for the shell (ZQ-601) is not accepted. Add a corrosion allowance.",
+      "Shell ZQ-601 corrosion allowance: nil",
+      null,
+      "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
+      "doc-dupb06b2",
+      "9.4",
+      "held standard · engineering standard",
+      null,
+      null,
+      null,
+      "AI, to be checked"
+     ],
+     [
+      3,
+      "W003",
+      "design temperature",
+      1,
+      "Question",
+      "design temperature",
+      "Confirm the design temperature basis (ZQ-602). Confirm the basis.",
+      "Shell ZQ-602 design temperature: 120 degC",
+      null,
+      "severity: clarification; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      null,
+      null,
+      "not from a held standard · AI reading, to be checked",
+      "confirm",
+      null,
+      null,
+      "AI, to be checked"
+     ]
+    ],
+    "Comments": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "Comments: 2 of 3 points"
+     ],
+     [
+      "2 comments from 3 points reviewed; every point is on the sheet All points."
+     ],
+     [
+      "No.",
+      "Severity",
+      "Basis",
+      "Title",
+      "Paper says",
+      "Rule says",
+      "We ask",
+      "Applies to",
+      "Page",
+      "Status",
+      "Engineer decision",
+      "Team note (AI process)",
+      "Lines",
+      "Field",
+      "Shown label",
+      "Comment",
+      "Quote",
+      "Standard",
+      "Clause",
+      "Source",
+      "Item",
+      "Note"
+     ],
+     [
+      1,
+      "Recommendation",
+      "AI judgment, to be checked",
+      "fake 0",
+      "Shell ZQ-601 corrosion allowance: nil",
+      "fake 0 (doc-dupb06b1 clause 3.2)",
+      "The shell corrosion allowance (ZQ-601) is nil. State a corrosion allowance.",
+      "p1 · corrosion allowance",
+      1,
+      "AI, to be checked",
+      null,
+      null,
+      "1",
+      "corrosion allowance",
+      "AI opinion",
+      "The shell corrosion allowance (ZQ-601) is nil. State a corrosion allowance.",
+      "Shell ZQ-601 corrosion allowance: nil",
+      "doc-dupb06b1",
+      "3.2",
+      "held standard · engineering standard",
+      "W001"
+     ],
+     [
+      2,
+      "Recommendation",
+      "AI judgment, to be checked",
+      "fake 1",
+      "Shell ZQ-601 corrosion allowance: nil",
+      "fake 1 (doc-dupb06b2 clause 9.4)",
+      "A nil corrosion allowance for the shell (ZQ-601) is not accepted. Add a corrosion allowance.",
+      "p1 · corrosion allowance",
+      1,
+      "AI, to be checked",
+      null,
+      "Flags: two rule books cover this point: see row with line 1.",
+      "2",
+      "corrosion allowance",
+      "AI opinion",
+      "A nil corrosion allowance for the shell (ZQ-601) is not accepted. Add a corrosion allowance.",
+      "Shell ZQ-601 corrosion allowance: nil",
+      "doc-dupb06b2",
+      "9.4",
+      "held standard · engineering standard",
+      "W002"
+     ]
+    ],
+    "How it was reviewed": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "How this review was made"
+     ],
+     [],
+     [
+      "Checklist key",
+      "datasheet__dupbench_06"
+     ],
+     [
+      "Checklist items",
+      3
+     ],
+     [
+      "Items every review checks besides the checklist",
+      "9 of 9 reported by the checking engineer"
+     ],
+     [
+      "Checklist built from",
+      "standards only, no paper"
+     ],
+     [
+      "Checklist",
+      "built for this review"
+     ],
+     [
+      "Part of the contract: Contract parts by subject",
+      "not looked for; Contract parts are found by the paper's own references, its equipment tag and its contract package only; parts that apply by subject are not looked for yet."
+     ],
+     [
+      "Run",
+      "<uuid>"
+     ],
+     [
+      "Started",
+      "<masked>"
+     ],
+     [
+      "Finished",
+      "<masked>"
+     ],
+     [
+      "Seconds",
+      "<masked>"
+     ],
+     [],
+     [
+      "Step",
+      "Model",
+      "USD",
+      "Seconds",
+      "Input tokens",
+      "Output tokens",
+      "Finished ok",
+      "Code"
+     ],
+     [
+      "aim_read_pages",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "pages: 1 stored_text; file not read: stored_file_missing"
+     ],
+     [
+      "aim_unread_pages",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "none"
+     ],
+     [
+      "aim_identify",
+      "claude-sonnet-5-5",
+      0.00012,
+      "<masked>",
+      10,
+      10,
+      "yes"
+     ],
+     [
+      "aim_book_judgement",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "no",
+      "the governing judgement of the held company standards not applied: answered 0 of 2"
+     ],
+     [
+      "aim_select",
+      "claude-sonnet-5-5",
+      0.00012,
+      "<masked>",
+      10,
+      10,
+      "yes"
+     ],
+     [
+      "aim_checklist",
+      "claude-sonnet-5-5",
+      0.00012,
+      "<masked>",
+      10,
+      10,
+      "yes"
+     ],
+     [
+      "aim_attack",
+      "claude-opus-5-5",
+      0.00024,
+      "<masked>",
+      10,
+      10,
+      "yes"
+     ],
+     [
+      "aim_write",
+      "claude-sonnet-5-5",
+      0.00012,
+      "<masked>",
+      10,
+      10,
+      "yes"
+     ],
+     [
+      "aim_check",
+      "claude-sonnet-5-5",
+      0.00012,
+      "<masked>",
+      10,
+      10,
+      "yes"
+     ],
+     [
+      "aim_check_coverage",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "coverage"
+     ],
+     [
+      "aim_item_coverage",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "coverage"
+     ],
+     [
+      "aim_page_coverage",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "coverage"
+     ],
+     [
+      "aim_quote_support",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "no",
+      "quote support reader not applied: not the connected Claude app lane"
+     ],
+     [
+      "aim_derived",
+      "claude-sonnet-5-5",
+      0.00012,
+      "<masked>",
+      10,
+      10,
+      "yes"
+     ],
+     [
+      "aim_same_issue_groups",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "no",
+      "aim_same_issue_groups not applied: the Claude app was not connected"
+     ],
+     [
+      "aim_crs_editor",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "no",
+      "aim_crs_editor not applied: the editor pass runs only on the connected Claude app (no paid call), and this review was not answered by it"
+     ]
+    ],
+    "Summary": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "General review: summary"
+     ],
+     [],
+     [
+      null,
+      "3 points reviewed, 3 in this file, as 2 comments (this paper, this review)."
+     ],
+     [
+      null,
+      "3 points reviewed, 3 in the contractor's file. 3 rows for the contractor: 2 comments and 1 please-confirm question."
+     ],
+     [
+      "Status",
+      "completed"
+     ],
+     [
+      "Kind of paper",
+      "datasheet"
+     ],
+     [
+      "Equipment type"
+     ],
+     [
+      "Subject",
+      "fake subject"
+     ],
+     [
+      "Method",
+      "aim-1"
+     ],
+     [
+      "Model by step",
+      "name: claude-sonnet-5-5; choose: claude-sonnet-5-5; checklist: claude-sonnet-5-5; attack: claude-opus-5-5; writer: claude-sonnet-5-5; checking engineer: claude-sonnet-5-5; figures the paper derives: claude-sonnet-5-5"
+     ],
+     [
+      "Written by",
+      "Written by Claude (claude-sonnet-5-5) through the Claude API; Claude (claude-opus-5-5) through the Claude API. Steps: name — Claude (claude-sonnet-5-5) through the Claude API; choose — Claude (claude-sonnet-5-5) through the Claude API; checklist — Claude (claude-sonnet-5-5) through the Claude API; attack — Claude (claude-opus-5-5) through the Claude API; writer — Claude (claude-sonnet-5-5) through the Claude API; checking engineer — Claude (claude-sonnet-5-5) through the Claude API; figures the paper derives — Claude (claude-sonnet-5-5) through the Claude API; numbers and quotes — code."
+     ],
+     [
+      "Measured score of this kind",
+      "This kind has not been measured on test copies yet."
+     ],
+     [
+      "Comments by severity",
+      "Must fix 0 · Check a value 0 · Missing information 0 · Clarification question 0 · Recommendation 2 · Please confirm (sheet To confirm) 1 (counted over the comments of this paper, this review)"
+     ],
+     [
+      "Decided by code",
+      "0 of 3 points decided by code (code compared the paper's value with the rule's limit); the other 3 are AI readings, AI opinions or questions (this paper, this review)."
+     ],
+     [
+      "Sign-off",
+      "Not signed"
+     ],
+     [
+      "Pages not read",
+      "none: every page had text or a picture reading"
+     ],
+     [
+      "Steps that did not run",
+      "The step aim_book_judgement did not run on this sheet (answered 0 of 2). The check that each comment's quote shows its claim did not run on this sheet (not the connected Claude app lane): a quote only shows where the point is on the paper; an engineer checks that it supports the comment. Repeats not grouped: the Claude app was not connected. A point raised twice in other words stays two rows; the team file flags the later one for the engineer. The editor pass of the client comment sheet did not run (the editor pass runs only on the connected Claude app (no paid call), and this review was not answered by it): every row is as the review drafted it (rows asking the same thing are not joined)."
+     ],
+     [],
+     [
+      "Points by label"
+     ],
+     [
+      "AI opinion",
+      2
+     ],
+     [
+      "Question",
+      1
+     ],
+     [],
+     [
+      "Rule books used"
+     ],
+     [
+      "Of the 2 other documents listed before the start, 2 were used; all of them gave at least one point of this review."
+     ],
+     [
+      "doc_dupb06b1.pdf",
+      "fake"
+     ],
+     [
+      "doc_dupb06b2.pdf",
+      "fake"
+     ],
+     [],
+     [
+      "Rule books not held"
+     ],
+     [
+      "none"
+     ],
+     [],
+     [
+      "Cost of this review (USD)",
+      0.001
+     ],
+     [],
+     [
+      "Derived figures",
+      "0 figures the paper derives were listed by the AI (pairing by AI): 0 checked by code and agree, 0 disagree with code's calculation (on the sheet of confirmations, for the engineer), 0 not checked. None is a Pass or a Fail."
+     ]
+    ],
+    "To confirm": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "To confirm: 1"
+     ],
+     [
+      "Questions asking the vendor to confirm a value the paper states (nothing is suspected): each is a please-confirm row of the contractor's file unless an engineer rejects it; every point is on the sheet All points."
+     ],
+     [
+      "No.",
+      "Severity",
+      "Basis",
+      "Title",
+      "Paper says",
+      "Rule says",
+      "We ask",
+      "Applies to",
+      "Page",
+      "Status",
+      "Engineer decision",
+      "Team note (AI process)",
+      "Lines",
+      "Field",
+      "Shown label",
+      "Comment",
+      "Quote",
+      "Standard",
+      "Clause",
+      "Source",
+      "Item",
+      "Note"
+     ],
+     [
+      3,
+      "Please confirm",
+      "Question for the contractor",
+      "design temperature",
+      "Shell ZQ-602 design temperature: 120 degC",
+      "Engineering knowledge (no held rule book)",
+      "Confirm the design temperature basis (ZQ-602). Confirm the basis.",
+      "p1 · design temperature",
+      1,
+      "AI, to be checked",
+      null,
+      null,
+      "3",
+      "design temperature",
+      "Question",
+      "Confirm the design temperature basis (ZQ-602). Confirm the basis.",
+      "Shell ZQ-602 design temperature: 120 degC",
+      null,
+      null,
+      "not from a held standard · AI reading, to be checked",
+      "W003"
+     ]
+    ]
+   },
+   "status": 200
+  }
+ },
+ "page": {
+  "books": [
+   {
+    "id": "doc_dupb06b1",
+    "title": "doc_dupb06b1.pdf",
+    "why": "fake"
+   },
+   {
+    "id": "doc_dupb06b2",
+    "title": "doc_dupb06b2.pdf",
+    "why": "fake"
+   }
+  ],
+  "books_not_readable": 0,
+  "calls": [
+   {
+    "code": "pages: 1 stored_text; file not read: stored_file_missing",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_read_pages",
+    "usd": 0.0
+   },
+   {
+    "code": "none",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_unread_pages",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "input_tokens": 10,
+    "model": "claude-sonnet-5-5",
+    "ok": true,
+    "output_tokens": 10,
+    "seconds": "<masked>",
+    "step": "aim_identify",
+    "usd": 0.00012
+   },
+   {
+    "code": "the governing judgement of the held company standards not applied: answered 0 of 2",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": false,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_book_judgement",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "input_tokens": 10,
+    "model": "claude-sonnet-5-5",
+    "ok": true,
+    "output_tokens": 10,
+    "seconds": "<masked>",
+    "step": "aim_select",
+    "usd": 0.00012
+   },
+   {
+    "code": "",
+    "input_tokens": 10,
+    "model": "claude-sonnet-5-5",
+    "ok": true,
+    "output_tokens": 10,
+    "seconds": "<masked>",
+    "step": "aim_checklist",
+    "usd": 0.00012
+   },
+   {
+    "code": "",
+    "input_tokens": 10,
+    "model": "claude-opus-5-5",
+    "ok": true,
+    "output_tokens": 10,
+    "seconds": "<masked>",
+    "step": "aim_attack",
+    "usd": 0.00024
+   },
+   {
+    "code": "",
+    "input_tokens": 10,
+    "model": "claude-sonnet-5-5",
+    "ok": true,
+    "output_tokens": 10,
+    "seconds": "<masked>",
+    "step": "aim_write",
+    "usd": 0.00012
+   },
+   {
+    "code": "",
+    "input_tokens": 10,
+    "model": "claude-sonnet-5-5",
+    "ok": true,
+    "output_tokens": 10,
+    "seconds": "<masked>",
+    "step": "aim_check",
+    "usd": 0.00012
+   },
+   {
+    "code": "coverage",
+    "input_tokens": 0,
+    "model": "code",
+    "note": "K1 not applicable; K2 not applicable; K3 not applicable; K4 not applicable; K5 not applicable; K6 not applicable; K7 not applicable; K8 not applicable; K9 not applicable",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_check_coverage",
+    "usd": 0.0
+   },
+   {
+    "code": "coverage",
+    "input_tokens": 0,
+    "model": "code",
+    "note": "items 3; raised 2; no_defect 1; not_applicable 0; not_judged 0",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_item_coverage",
+    "usd": 0.0
+   },
+   {
+    "code": "coverage",
+    "input_tokens": 0,
+    "model": "code",
+    "note": "1 of 1 pages hold text; 0 without text (pictures, unread) not in this pass; pages 1; with a line 1; no line 0 (the page pass runs on the connected Claude app only)",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_page_coverage",
+    "usd": 0.0
+   },
+   {
+    "code": "quote support reader not applied: not the connected Claude app lane",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": false,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_quote_support",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "input_tokens": 10,
+    "model": "claude-sonnet-5-5",
+    "ok": true,
+    "output_tokens": 10,
+    "seconds": "<masked>",
+    "step": "aim_derived",
+    "usd": 0.00012
+   },
+   {
+    "code": "aim_same_issue_groups not applied: the Claude app was not connected",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": false,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_same_issue_groups",
+    "usd": 0.0
+   },
+   {
+    "code": "aim_crs_editor not applied: the editor pass runs only on the connected Claude app (no paid call), and this review was not answered by it",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": false,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_crs_editor",
+    "usd": 0.0
+   }
+  ],
+  "card_rules": [
+   "classes_v2",
+   "hidden_points_confirm",
+   "pages_without_points",
+   "word_pages_without_points",
+   "books_gave_points",
+   "issued_one_count_client_v2",
+   "crs_editor_pass",
+   "ai_first_output",
+   "ai_first_numbers"
+  ],
+  "checklist": {
+   "always_items": 9,
+   "always_of": 9,
+   "built_from": "standards only, no paper",
+   "items": 3,
+   "key": "datasheet__dupbench_06",
+   "reused": false
+  },
+  "cited_not_held": [],
+  "comments": [
+   {
+    "ai_first_output": true,
+    "applies_to": [
+     {
+      "field": "corrosion allowance",
+      "page": 1,
+      "pages": [
+       1
+      ],
+      "quote": "Shell ZQ-601 corrosion allowance: nil",
+      "quotes": [
+       {
+        "page": 1,
+        "quote": "Shell ZQ-601 corrosion allowance: nil"
+       }
+      ],
+      "tag": "",
+      "value": "Shell ZQ-601 corrosion allowance: nil"
+     }
+    ],
+    "ask": "",
+    "authority": "engineering_standard",
+    "authority_note": "",
+    "authority_words": "engineering standard",
+    "basis": "AI judgment, to be checked",
+    "book_document_id": "doc_dupb06b1",
+    "clause": "3.2",
+    "code_note": "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
+    "comment": "The shell corrosion allowance (ZQ-601) is nil. State a corrosion allowance.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "cut": [],
+    "decision": null,
+    "deferred": false,
+    "field": "corrosion allowance",
+    "flags": [],
+    "from_reading": false,
+    "has_clause": true,
+    "item_id": "W001",
+    "label": "AI opinion",
+    "lines": [
+     1
+    ],
+    "missing": false,
+    "n": 1,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "pages": [
+     1
+    ],
+    "paired": false,
+    "paper_says": "Shell ZQ-601 corrosion allowance: nil",
+    "proven": "AI, to be checked",
+    "quote": "Shell ZQ-601 corrosion allowance: nil",
+    "quote_unverified": false,
+    "readers": null,
+    "rule_says": "fake 0 (doc-dupb06b1 clause 3.2)",
+    "same_point_as": null,
+    "severity": "Recommendation",
+    "shown_label": "AI opinion",
+    "source": "held standard",
+    "standard": "doc-dupb06b1",
+    "title": "fake 0",
+    "topic": "fake 0",
+    "we_ask": "The shell corrosion allowance (ZQ-601) is nil. State a corrosion allowance."
+   },
+   {
+    "ai_first_output": true,
+    "applies_to": [
+     {
+      "field": "corrosion allowance",
+      "page": 1,
+      "pages": [
+       1
+      ],
+      "quote": "Shell ZQ-601 corrosion allowance: nil",
+      "quotes": [
+       {
+        "page": 1,
+        "quote": "Shell ZQ-601 corrosion allowance: nil"
+       }
+      ],
+      "tag": "",
+      "value": "Shell ZQ-601 corrosion allowance: nil"
+     }
+    ],
+    "ask": "",
+    "authority": "engineering_standard",
+    "authority_note": "",
+    "authority_words": "engineering standard",
+    "basis": "AI judgment, to be checked",
+    "book_document_id": "doc_dupb06b2",
+    "clause": "9.4",
+    "code_note": "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
+    "comment": "A nil corrosion allowance for the shell (ZQ-601) is not accepted. Add a corrosion allowance.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "cut": [],
+    "decision": null,
+    "deferred": false,
+    "field": "corrosion allowance",
+    "flags": [
+     "two rule books cover this point: see row with line 1"
+    ],
+    "from_reading": false,
+    "has_clause": true,
+    "issue_flags": [
+     "two rule books cover this point: see row with line 1"
+    ],
+    "item_id": "W002",
+    "label": "AI opinion",
+    "lines": [
+     2
+    ],
+    "missing": false,
+    "n": 2,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "pages": [
+     1
+    ],
+    "paired": false,
+    "paper_says": "Shell ZQ-601 corrosion allowance: nil",
+    "proven": "AI, to be checked",
+    "quote": "Shell ZQ-601 corrosion allowance: nil",
+    "quote_unverified": false,
+    "readers": null,
+    "rule_says": "fake 1 (doc-dupb06b2 clause 9.4)",
+    "same_point_as": null,
+    "severity": "Recommendation",
+    "shown_label": "AI opinion",
+    "source": "held standard",
+    "standard": "doc-dupb06b2",
+    "title": "fake 1",
+    "topic": "fake 1",
+    "we_ask": "A nil corrosion allowance for the shell (ZQ-601) is not accepted. Add a corrosion allowance."
+   }
+  ],
+  "company_issued": false,
+  "completeness": {
+   "checked_at": "<masked>",
+   "cited_not_held": 0,
+   "comment_rows": 2,
+   "comments": 2,
+   "confirmation_rows": 1,
+   "confirmation_sheet": "To confirm",
+   "confirmations": 1,
+   "cut_cells_marked": 0,
+   "database": 3,
+   "file_rows": 3,
+   "missing": [],
+   "nothing_to_compare": false,
+   "ok": true,
+   "page": 3,
+   "problems": [],
+   "rejected_before": 0,
+   "rejected_before_rows": 0,
+   "run_id": "<masked>",
+   "sentence": null
+  },
+  "confirmations": [
+   {
+    "ai_first_output": true,
+    "applies_to": [
+     {
+      "field": "design temperature",
+      "page": 1,
+      "pages": [
+       1
+      ],
+      "quote": "Shell ZQ-602 design temperature: 120 degC",
+      "quotes": [
+       {
+        "page": 1,
+        "quote": "Shell ZQ-602 design temperature: 120 degC"
+       }
+      ],
+      "tag": "",
+      "value": "Shell ZQ-602 design temperature: 120 degC"
+     }
+    ],
+    "ask": "confirm",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "basis": "Question for the contractor",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: clarification; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "Confirm the design temperature basis (ZQ-602). Confirm the basis.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "cut": [],
+    "decision": null,
+    "deferred": false,
+    "field": "design temperature",
+    "flags": [],
+    "from_reading": false,
+    "has_clause": false,
+    "item_id": "W003",
+    "label": "Question",
+    "lines": [
+     3
+    ],
+    "missing": false,
+    "n": 3,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "pages": [
+     1
+    ],
+    "paired": false,
+    "paper_says": "Shell ZQ-602 design temperature: 120 degC",
+    "proven": "AI, to be checked",
+    "quote": "Shell ZQ-602 design temperature: 120 degC",
+    "quote_unverified": false,
+    "readers": null,
+    "rule_says": "Engineering knowledge (no held rule book)",
+    "same_point_as": null,
+    "severity": "Please confirm",
+    "shown_label": "Question",
+    "source": "not from a held standard",
+    "standard": "",
+    "title": "design temperature",
+    "topic": "design temperature",
+    "we_ask": "Confirm the design temperature basis (ZQ-602). Confirm the basis."
+   }
+  ],
+  "cost": {
+   "usd": 0.00096
+  },
+  "counts": {
+   "boundary": "this paper, this review",
+   "by_label": {
+    "AI opinion": 2,
+    "Does not apply": 0,
+    "Met": 0,
+    "Not met": 0,
+    "Question": 1
+   },
+   "by_severity": {
+    "Check a value": 0,
+    "Clarification question": 0,
+    "Missing information": 0,
+    "Must fix": 0,
+    "Please confirm": 1,
+    "Recommendation": 2
+   },
+   "by_shown_label": {
+    "AI opinion": 2,
+    "Question": 1
+   },
+   "comment_lines": 2,
+   "comments": 2,
+   "confirmation_lines": 1,
+   "confirmations": 1,
+   "decided_by_code": {
+    "count": 0,
+    "of": 3,
+    "sentence": "0 of 3 points decided by code (code compared the paper's value with the rule's limit); the other 3 are AI readings, AI opinions or questions (this paper, this review)."
+   },
+   "issued": {
+    "comments": 2,
+    "confirmations": 1,
+    "in_file": 3,
+    "not_issued": 0,
+    "points": 3,
+    "reasons": {},
+    "rows": 3,
+    "rows_words": "3 rows for the contractor: 2 comments and 1 please-confirm question",
+    "sentence": "3 points reviewed, 3 in the contractor's file. 3 rows for the contractor: 2 comments and 1 please-confirm question.",
+    "waiting": 0
+   },
+   "not_sent": {
+    "answered": 0,
+    "edited": 0
+   },
+   "points": 3,
+   "to_confirm": {}
+  },
+  "created_at": "<masked>",
+  "derived": {
+   "counts": {
+    "beyond": 0,
+    "checked": 0,
+    "disagrees": 0,
+    "listed": 0,
+    "not_checked": 0,
+    "status": "done"
+   },
+   "figures": [],
+   "words": "0 figures the paper derives were listed by the AI (pairing by AI): 0 checked by code and agree, 0 disagree with code's calculation (on the sheet of confirmations, for the engineer), 0 not checked. None is a Pass or a Fail."
+  },
+  "documents_listed": {
+   "gave": 2,
+   "listed": 2,
+   "sentence": "Of the 2 other documents listed before the start, 2 were used; all of them gave at least one point of this review.",
+   "used": 2
+  },
+  "engine": {
+   "by_step": {
+    "paper": null,
+    "sentence": "name: claude-sonnet-5-5; choose: claude-sonnet-5-5; checklist: claude-sonnet-5-5; attack: claude-opus-5-5; writer: claude-sonnet-5-5; checking engineer: claude-sonnet-5-5; figures the paper derives: claude-sonnet-5-5",
+    "steps": {
+     "attack": [
+      "claude-opus-5-5"
+     ],
+     "checking engineer": [
+      "claude-sonnet-5-5"
+     ],
+     "checklist": [
+      "claude-sonnet-5-5"
+     ],
+     "choose": [
+      "claude-sonnet-5-5"
+     ],
+     "figures the paper derives": [
+      "claude-sonnet-5-5"
+     ],
+     "name": [
+      "claude-sonnet-5-5"
+     ],
+     "writer": [
+      "claude-sonnet-5-5"
+     ]
+    }
+   },
+   "local": false,
+   "models": [],
+   "sentence": null,
+   "written_by": {
+    "sentence": "Written by Claude (claude-sonnet-5-5) through the Claude API; Claude (claude-opus-5-5) through the Claude API. Steps: name — Claude (claude-sonnet-5-5) through the Claude API; choose — Claude (claude-sonnet-5-5) through the Claude API; checklist — Claude (claude-sonnet-5-5) through the Claude API; attack — Claude (claude-opus-5-5) through the Claude API; writer — Claude (claude-sonnet-5-5) through the Claude API; checking engineer — Claude (claude-sonnet-5-5) through the Claude API; figures the paper derives — Claude (claude-sonnet-5-5) through the Claude API; numbers and quotes — code.",
+    "steps": [
+     {
+      "step": "name",
+      "words": "Claude (claude-sonnet-5-5) through the Claude API"
+     },
+     {
+      "step": "choose",
+      "words": "Claude (claude-sonnet-5-5) through the Claude API"
+     },
+     {
+      "step": "checklist",
+      "words": "Claude (claude-sonnet-5-5) through the Claude API"
+     },
+     {
+      "step": "attack",
+      "words": "Claude (claude-opus-5-5) through the Claude API"
+     },
+     {
+      "step": "writer",
+      "words": "Claude (claude-sonnet-5-5) through the Claude API"
+     },
+     {
+      "step": "checking engineer",
+      "words": "Claude (claude-sonnet-5-5) through the Claude API"
+     },
+     {
+      "step": "figures the paper derives",
+      "words": "Claude (claude-sonnet-5-5) through the Claude API"
+     }
+    ]
+   }
+  },
+  "finished_at": "<masked>",
+  "identity": {
+   "equipment_type": null,
+   "kind": "datasheet",
+   "subject": "fake subject"
+  },
+  "is_latest": true,
+  "mark": "AI, to be checked",
+  "measured": {
+   "found": null,
+   "kind_label": "datasheet",
+   "sentence": "This kind has not been measured on test copies yet.",
+   "target": 9.0,
+   "verdict": "not measured"
+  },
+  "method": "aim-1",
+  "not_held": [],
+  "pages_not_read": [],
+  "pages_not_read_record": "all_read",
+  "pages_without_points": null,
+  "paper_document_id": "doc_dupb06p",
+  "points": [
+   {
+    "ask": "",
+    "authority": "engineering_standard",
+    "authority_note": "",
+    "authority_words": "engineering standard",
+    "book_document_id": "doc_dupb06b1",
+    "clause": "3.2",
+    "code_note": "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
+    "comment": "The shell corrosion allowance (ZQ-601) is nil. State a corrosion allowance.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "deferred": false,
+    "field": "corrosion allowance",
+    "from_reading": false,
+    "has_clause": true,
+    "item_id": "W001",
+    "label": "AI opinion",
+    "missing": false,
+    "n": 1,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "quote": "Shell ZQ-601 corrosion allowance: nil",
+    "quote_unverified": false,
+    "readers": null,
+    "same_point_as": null,
+    "shown_label": "AI opinion",
+    "source": "held standard",
+    "standard": "doc-dupb06b1",
+    "topic": "fake 0"
+   },
+   {
+    "ask": "",
+    "authority": "engineering_standard",
+    "authority_note": "",
+    "authority_words": "engineering standard",
+    "book_document_id": "doc_dupb06b2",
+    "clause": "9.4",
+    "code_note": "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
+    "comment": "A nil corrosion allowance for the shell (ZQ-601) is not accepted. Add a corrosion allowance.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "deferred": false,
+    "field": "corrosion allowance",
+    "from_reading": false,
+    "has_clause": true,
+    "item_id": "W002",
+    "label": "AI opinion",
+    "missing": false,
+    "n": 2,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "quote": "Shell ZQ-601 corrosion allowance: nil",
+    "quote_unverified": false,
+    "readers": null,
+    "same_point_as": null,
+    "shown_label": "AI opinion",
+    "source": "held standard",
+    "standard": "doc-dupb06b2",
+    "topic": "fake 1"
+   },
+   {
+    "ask": "confirm",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: clarification; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "Confirm the design temperature basis (ZQ-602). Confirm the basis.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "deferred": false,
+    "field": "design temperature",
+    "from_reading": false,
+    "has_clause": false,
+    "item_id": "W003",
+    "label": "Question",
+    "missing": false,
+    "n": 3,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "quote": "Shell ZQ-602 design temperature: 120 degC",
+    "quote_unverified": false,
+    "readers": null,
+    "same_point_as": null,
+    "shown_label": "Question",
+    "source": "not from a held standard",
+    "standard": "",
+    "topic": "design temperature"
+   }
+  ],
+  "points_from_books_not_readable": 0,
+  "project_documents_cited": [],
+  "references": [
+   {
+    "compared": null,
+    "differs": null,
+    "pages_held": null,
+    "pages_read": null,
+    "part": "Contract parts by subject",
+    "questions": null,
+    "reason": "Contract parts are found by the paper's own references, its equipment tag and its contract package only; parts that apply by subject are not looked for yet.",
+    "settled": null,
+    "status": "not looked for",
+    "title": null
+   }
+  ],
+  "rejected_before": [],
+  "run_id": "<masked>",
+  "seconds": "<masked>",
+  "signoff": {
+   "bulk_accept": true,
+   "can_sign": false,
+   "codes": [
+    "Approved",
+    "Approved with Comments",
+    "Rejected / Revise and Resubmit",
+    "Manual Review Required"
+   ],
+   "may_sign": true,
+   "may_sign_words": null,
+   "no_contractor_copy": null,
+   "rough_draft_words": null,
+   "signed": null,
+   "state": "not_signed",
+   "undecided": [
+    {
+     "n": 1,
+     "part": "comment",
+     "title": "fake 0"
+    },
+    {
+     "n": 2,
+     "part": "comment",
+     "title": "fake 1"
+    },
+    {
+     "n": 3,
+     "part": "confirmation",
+     "title": "design temperature"
+    }
+   ],
+   "undecided_count": 3
+  },
+  "status": "completed",
+  "steps_not_applied": [
+   {
+    "count": 1,
+    "sentence": "The step aim_book_judgement did not run on this sheet (answered 0 of 2).",
+    "step": "aim_book_judgement",
+    "why": "answered 0 of 2"
+   },
+   {
+    "count": 1,
+    "sentence": "The check that each comment's quote shows its claim did not run on this sheet (not the connected Claude app lane): a quote only shows where the point is on the paper; an engineer checks that it supports the comment.",
+    "step": "aim_quote_support",
+    "why": "not the connected Claude app lane"
+   },
+   {
+    "count": 1,
+    "sentence": "Repeats not grouped: the Claude app was not connected. A point raised twice in other words stays two rows; the team file flags the later one for the engineer.",
+    "step": "aim_same_issue_groups",
+    "why": "the Claude app was not connected"
+   },
+   {
+    "count": 1,
+    "sentence": "The editor pass of the client comment sheet did not run (the editor pass runs only on the connected Claude app (no paid call), and this review was not answered by it): every row is as the review drafted it (rows asking the same thing are not joined).",
+    "step": "aim_crs_editor",
+    "why": "the editor pass runs only on the connected Claude app (no paid call), and this review was not answered by it"
+   }
+  ],
+  "stop_reason": null,
+  "stop_words": null,
+  "unlisted_books": {
+   "count": 0,
+   "sentence": null
+  }
+ },
+ "route": "api"
+}

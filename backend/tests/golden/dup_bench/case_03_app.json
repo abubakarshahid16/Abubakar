@@ -1,0 +1,1634 @@
+{
+ "case": 3,
+ "files": {
+  "crs": {
+   "cells": {
+    "CRS": [
+     [],
+     [
+      "COMMENT RESOLUTION SHEET"
+     ],
+     [
+      "COMPANY Transmittal No.:",
+      null,
+      null,
+      null,
+      "Document No.:",
+      "not stated on the paper"
+     ],
+     [
+      "CONTRACTOR  Transmittal No.:",
+      null,
+      null,
+      null,
+      "Revision:",
+      "not stated on the paper"
+     ],
+     [
+      "Submittal No.:",
+      null,
+      null,
+      null,
+      "Review date:",
+      "<date>"
+     ],
+     [
+      "Document Title:",
+      null,
+      "doc_dupb03p.pdf",
+      null,
+      "Reviewed by:",
+      "AI, to be checked"
+     ],
+     [
+      "Date Issued:"
+     ],
+     [
+      "Date Responded"
+     ],
+     [
+      "Points:",
+      null,
+      "4 points reviewed, 4 in this file. 3 rows for the contractor: 3 comments and 0 please-confirm questions."
+     ],
+     [
+      "Joined:",
+      null,
+      "2 points were the same point raised more than once and are joined into 1 row (2 points the AI judged the same point into 1 row, to be checked); each such row lists every one of them"
+     ],
+     [],
+     [
+      "Item No",
+      "Document Name",
+      "Page No./Section",
+      "COMPANY Comments",
+      "Comment By",
+      "Contractor's Response",
+      "Final Resolution"
+     ],
+     [
+      1,
+      "doc_dupb03p.pdf",
+      "p1 · hold period\np1 · hold time",
+      "Missing information: The hold period of the pressure test (ZQ-301) is left to the supervisor. State the minimum hold period.\nAlso: No minimum hold time is defined for the pressure test step (ZQ-301). Define the hold time.\nBasis: engineering practice; not stated as a contract requirement",
+      "AI, to be checked"
+     ],
+     [
+      2,
+      "doc_dupb03p.pdf",
+      "p1 · gauge calibration",
+      "Recommendation: The gauge calibration status is not named for the reading (ZQ-303). Name the calibration status.\nBasis: engineering practice; not stated as a contract requirement",
+      "AI, to be checked"
+     ],
+     [
+      3,
+      "doc_dupb03p.pdf",
+      "p2 · hold period",
+      "Recommendation: The summary does not state the hold period of the pressure test (ZQ-302). State the hold period.\nBasis: engineering practice; not stated as a contract requirement",
+      "AI, to be checked"
+     ]
+    ]
+   },
+   "status": 200
+  },
+  "team": {
+   "cells": {
+    "All points": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "All points: 4"
+     ],
+     [
+      "4 points reviewed, 4 in this file",
+      "2 lines joined into 1 issue where the AI judged them the same point (code checked the page or field, the numbers and units, and that every two lines were a pair it had flagged; to be checked); each joined row lists every line, and every line stays on All points"
+     ],
+     [
+      "No.",
+      "Item",
+      "Field",
+      "Page",
+      "Shown label",
+      "Topic",
+      "Comment",
+      "Quote",
+      "Quote not verified by code",
+      "Code note",
+      "Standard",
+      "Clause",
+      "Source",
+      "Asks",
+      "Value left open",
+      "Numbers",
+      "Status"
+     ],
+     [
+      1,
+      "W001",
+      "hold period",
+      1,
+      "Question",
+      "fake knowledge",
+      "The hold period of the pressure test (ZQ-301) is left to the supervisor. State the minimum hold period.",
+      "Step ZQ-301 hold the test pressure for the period given by the supervisor",
+      null,
+      "severity: must fix; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      null,
+      null,
+      "not from a held standard · AI reading, to be checked",
+      "concern",
+      "yes",
+      null,
+      "AI, to be checked"
+     ],
+     [
+      2,
+      "W002",
+      "gauge calibration",
+      1,
+      "AI opinion",
+      "fake knowledge item",
+      "The gauge calibration status is not named for the reading (ZQ-303). Name the calibration status.",
+      "Step ZQ-303 record the gauge reading at the end of the test",
+      null,
+      "severity: should fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      null,
+      null,
+      "engineering knowledge (book not held) · AI reading, to be checked",
+      null,
+      null,
+      null,
+      "AI, to be checked"
+     ],
+     [
+      3,
+      "E001",
+      "hold time",
+      1,
+      "Question",
+      "fake knowledge",
+      "No minimum hold time is defined for the pressure test step (ZQ-301). Define the hold time.",
+      "Step ZQ-301 hold the test pressure for the period given by the supervisor",
+      null,
+      "severity: must fix; added by the checking engineer; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      null,
+      null,
+      "not from a held standard · AI reading, to be checked",
+      "concern",
+      "yes",
+      null,
+      "AI, to be checked"
+     ],
+     [
+      4,
+      "E002",
+      "hold period",
+      2,
+      "AI opinion",
+      "fake knowledge",
+      "The summary does not state the hold period of the pressure test (ZQ-302). State the hold period.",
+      "Summary ZQ-302: hold period of the pressure test not stated",
+      null,
+      "severity: must fix; added by the page pass; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      null,
+      null,
+      "not from a held standard · AI reading, to be checked",
+      null,
+      null,
+      null,
+      "AI, to be checked"
+     ]
+    ],
+    "Comments": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "Comments: 3 of 4 points"
+     ],
+     [
+      "3 comments from 4 points reviewed; every point is on the sheet All points."
+     ],
+     [
+      "No.",
+      "Severity",
+      "Basis",
+      "Title",
+      "Paper says",
+      "Rule says",
+      "We ask",
+      "Applies to",
+      "Page",
+      "Status",
+      "Engineer decision",
+      "Team note (AI process)",
+      "Lines",
+      "Field",
+      "Shown label",
+      "Comment",
+      "Quote",
+      "Standard",
+      "Clause",
+      "Source",
+      "Item",
+      "Note"
+     ],
+     [
+      1,
+      "Missing information",
+      "Question for the contractor",
+      "fake knowledge",
+      "Step ZQ-301 hold the test pressure for the period given by the supervisor",
+      "Engineering knowledge (no held rule book)",
+      "The hold period of the pressure test (ZQ-301) is left to the supervisor. State the minimum hold period.\nAlso: No minimum hold time is defined for the pressure test step (ZQ-301). Define the hold time.",
+      "p1 · hold period\np1 · hold time",
+      1,
+      "AI, to be checked",
+      null,
+      "Flags: joined: the AI judged these the same point (to be checked).",
+      "1, 3",
+      "hold period; hold time",
+      "Question",
+      "The hold period of the pressure test (ZQ-301) is left to the supervisor. State the minimum hold period.\nThe same point at 1 more place: hold time (page 1): No minimum hold time is defined for the pressure test step (ZQ-301). Define the hold time. (quote: \"Step ZQ-301 hold the test pressure for the period given by the supervisor\")",
+      "Step ZQ-301 hold the test pressure for the period given by the supervisor",
+      null,
+      null,
+      "not from a held standard · AI reading, to be checked",
+      "W001"
+     ],
+     [
+      2,
+      "Recommendation",
+      "Engineering advice, no held rule book",
+      "fake knowledge item",
+      "Step ZQ-303 record the gauge reading at the end of the test",
+      "Engineering knowledge (no held rule book)",
+      "The gauge calibration status is not named for the reading (ZQ-303). Name the calibration status.",
+      "p1 · gauge calibration",
+      1,
+      "AI, to be checked",
+      null,
+      null,
+      "2",
+      "gauge calibration",
+      "AI opinion",
+      "The gauge calibration status is not named for the reading (ZQ-303). Name the calibration status.",
+      "Step ZQ-303 record the gauge reading at the end of the test",
+      null,
+      null,
+      "engineering knowledge (book not held) · AI reading, to be checked",
+      "W002"
+     ],
+     [
+      4,
+      "Recommendation",
+      "Engineering advice, no held rule book",
+      "fake knowledge",
+      "Summary ZQ-302: hold period of the pressure test not stated",
+      "Engineering knowledge (no held rule book)",
+      "The summary does not state the hold period of the pressure test (ZQ-302). State the hold period.",
+      "p2 · hold period",
+      2,
+      "AI, to be checked",
+      null,
+      "Flags: possibly the same as row with line 1: engineer to confirm.",
+      "4",
+      "hold period",
+      "AI opinion",
+      "The summary does not state the hold period of the pressure test (ZQ-302). State the hold period.",
+      "Summary ZQ-302: hold period of the pressure test not stated",
+      null,
+      null,
+      "not from a held standard · AI reading, to be checked",
+      "E002"
+     ]
+    ],
+    "How it was reviewed": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "How this review was made"
+     ],
+     [],
+     [
+      "Checklist key",
+      "procedure__dupbench_03__mcp-material"
+     ],
+     [
+      "Checklist items",
+      2
+     ],
+     [
+      "Items every review checks besides the checklist",
+      "9 of 9 reported by the checking engineer"
+     ],
+     [
+      "Checklist built from",
+      "standards only, no paper; engineering knowledge where a book is not held"
+     ],
+     [
+      "Checklist",
+      "built for this review"
+     ],
+     [
+      "Part of the contract: Contract parts by subject",
+      "not looked for; Contract parts are found by the paper's own references, its equipment tag and its contract package only; parts that apply by subject are not looked for yet."
+     ],
+     [
+      "Run",
+      "<uuid>"
+     ],
+     [
+      "Started",
+      "<masked>"
+     ],
+     [
+      "Finished",
+      "<masked>"
+     ],
+     [
+      "Seconds",
+      "<masked>"
+     ],
+     [],
+     [
+      "Step",
+      "Model",
+      "USD",
+      "Seconds",
+      "Input tokens",
+      "Output tokens",
+      "Finished ok",
+      "Code"
+     ],
+     [
+      "aim_read_pages",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "pages: 2 stored_text; file not read: stored_file_missing"
+     ],
+     [
+      "aim_unread_pages",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "none"
+     ],
+     [
+      "aim_identify",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      71,
+      "yes"
+     ],
+     [
+      "aim_book_judgement",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "no",
+      "the governing judgement of the held company standards not applied: answered 0 of 1"
+     ],
+     [
+      "aim_checklist",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      102,
+      "yes"
+     ],
+     [
+      "aim_checklist_knowledge",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      82,
+      "yes"
+     ],
+     [
+      "aim_attack",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      25,
+      "yes"
+     ],
+     [
+      "aim_write",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      206,
+      "yes"
+     ],
+     [
+      "aim_check",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      281,
+      "yes"
+     ],
+     [
+      "aim_check_coverage",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "coverage"
+     ],
+     [
+      "aim_check_pages",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      127,
+      "yes"
+     ],
+     [
+      "aim_item_coverage",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "coverage"
+     ],
+     [
+      "aim_page_coverage",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "coverage"
+     ],
+     [
+      "aim_quote_support",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      26,
+      "yes"
+     ],
+     [
+      "aim_quote_support",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "lines offered 2, flagged 0, supported 0, partly 0, not 0, no answer 2, corrected 0, held 0"
+     ],
+     [
+      "aim_derived",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      24,
+      "yes"
+     ],
+     [
+      "aim_same_issue_groups",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      34,
+      "yes"
+     ],
+     [
+      "aim_same_issue_groups",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "same-issue groups applied: 2 flagged pairs asked, 1 groups of 2 lines joined; 0 refused or not offered by code"
+     ],
+     [
+      "aim_crs_editor",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      25,
+      "yes"
+     ],
+     [
+      "aim_crs_editor",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "editor pass applied: 0 joins, 0 moves; 0 rows or proposals refused by code; rows 3 -> 3"
+     ]
+    ],
+    "Summary": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "General review: summary"
+     ],
+     [],
+     [
+      null,
+      "4 points reviewed, 4 in this file, as 3 comments (this paper, this review)."
+     ],
+     [
+      null,
+      "4 points reviewed, 4 in the contractor's file. 3 rows for the contractor: 3 comments and 0 please-confirm questions."
+     ],
+     [
+      "Status",
+      "completed"
+     ],
+     [
+      "Kind of paper",
+      "procedure"
+     ],
+     [
+      "Equipment type"
+     ],
+     [
+      "Subject",
+      "fake subject"
+     ],
+     [
+      "Method",
+      "aim-1"
+     ],
+     [
+      "Model by step",
+      "name: invented-host-model; checklist: invented-host-model; attack: invented-host-model; writer: invented-host-model; checking engineer: invented-host-model; checking engineer, pages no comment reached: invented-host-model; figures the paper derives: invented-host-model"
+     ],
+     [
+      "Written by",
+      "Written by Claude (invented-host-model) through the Claude app. Steps: name — Claude (invented-host-model) through the Claude app; checklist — Claude (invented-host-model) through the Claude app; attack — Claude (invented-host-model) through the Claude app; writer — Claude (invented-host-model) through the Claude app; checking engineer — Claude (invented-host-model) through the Claude app; checking engineer, pages no comment reached — Claude (invented-host-model) through the Claude app; figures the paper derives — Claude (invented-host-model) through the Claude app; numbers and quotes — code."
+     ],
+     [
+      "Measured score of this kind",
+      "This kind has not been measured on test copies yet."
+     ],
+     [
+      "Comments by severity",
+      "Must fix 0 · Check a value 0 · Missing information 1 · Clarification question 0 · Recommendation 2 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
+     ],
+     [
+      "Decided by code",
+      "0 of 4 points decided by code (code compared the paper's value with the rule's limit); the other 4 are AI readings, AI opinions or questions (this paper, this review)."
+     ],
+     [
+      "Sign-off",
+      "Not signed"
+     ],
+     [
+      "Pages not read",
+      "none: every page had text or a picture reading"
+     ],
+     [
+      "Steps that did not run",
+      "The step aim_book_judgement did not run on this sheet (answered 0 of 1)."
+     ],
+     [],
+     [
+      "Points by label"
+     ],
+     [
+      "Question",
+      2
+     ],
+     [
+      "AI opinion",
+      2
+     ],
+     [],
+     [
+      "Rule books used"
+     ],
+     [
+      "Of the 1 other document listed before the start, 0 were used."
+     ],
+     [
+      "none"
+     ],
+     [],
+     [
+      "Rule books not held"
+     ],
+     [
+      "SAEP-104",
+      "method book of this kind; not held"
+     ],
+     [
+      "SAEP-250",
+      "method book of this kind; not held"
+     ],
+     [
+      "SAEP-354",
+      "method book of this kind; not held"
+     ],
+     [
+      "IEC 61882",
+      "method book of this kind; not held"
+     ],
+     [
+      "IEC 61511-1",
+      "method book of this kind; not held"
+     ],
+     [
+      "IEC 61511-2",
+      "method book of this kind; not held"
+     ],
+     [
+      "IEC 61511-3",
+      "method book of this kind; not held"
+     ],
+     [],
+     [
+      "Cost of this review (USD)",
+      0
+     ],
+     [],
+     [
+      "Derived figures",
+      "0 figures the paper derives were listed by the AI (pairing by AI): 0 checked by code and agree, 0 disagree with code's calculation (on the sheet of confirmations, for the engineer), 0 not checked. None is a Pass or a Fail."
+     ],
+     [
+      "Joined",
+      "2 lines joined into 1 issue where the AI judged them the same point (code checked the page or field, the numbers and units, and that every two lines were a pair it had flagged; to be checked); each joined row lists every line, and every line stays on All points"
+     ],
+     [
+      "Engineering knowledge",
+      "1 points: Engineering knowledge, no held rule book, AI opinion"
+     ]
+    ],
+    "To confirm": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "To confirm: 0"
+     ],
+     [
+      "Questions asking the vendor to confirm a value the paper states (nothing is suspected): each is a please-confirm row of the contractor's file unless an engineer rejects it; every point is on the sheet All points."
+     ],
+     [
+      "No.",
+      "Severity",
+      "Basis",
+      "Title",
+      "Paper says",
+      "Rule says",
+      "We ask",
+      "Applies to",
+      "Page",
+      "Status",
+      "Engineer decision",
+      "Team note (AI process)",
+      "Lines",
+      "Field",
+      "Shown label",
+      "Comment",
+      "Quote",
+      "Standard",
+      "Clause",
+      "Source",
+      "Item",
+      "Note"
+     ]
+    ]
+   },
+   "status": 200
+  }
+ },
+ "page": {
+  "books": [],
+  "books_not_readable": 0,
+  "calls": [
+   {
+    "code": "pages: 2 stored_text; file not read: stored_file_missing",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_read_pages",
+    "usd": 0.0
+   },
+   {
+    "code": "none",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_unread_pages",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 71,
+    "seconds": "<masked>",
+    "step": "aim_identify",
+    "usd": 0.0
+   },
+   {
+    "code": "the governing judgement of the held company standards not applied: answered 0 of 1",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": false,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_book_judgement",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 102,
+    "seconds": "<masked>",
+    "step": "aim_checklist",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 82,
+    "seconds": "<masked>",
+    "step": "aim_checklist_knowledge",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 25,
+    "seconds": "<masked>",
+    "step": "aim_attack",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 206,
+    "seconds": "<masked>",
+    "step": "aim_write",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 281,
+    "seconds": "<masked>",
+    "step": "aim_check",
+    "usd": 0.0
+   },
+   {
+    "code": "coverage",
+    "input_tokens": 0,
+    "model": "code",
+    "note": "K1 not applicable; K2 not applicable; K3 not applicable; K4 not applicable; K5 not applicable; K6 not applicable; K7 not applicable; K8 not applicable; K9 not applicable",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_check_coverage",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 127,
+    "seconds": "<masked>",
+    "step": "aim_check_pages",
+    "usd": 0.0
+   },
+   {
+    "code": "coverage",
+    "input_tokens": 0,
+    "model": "code",
+    "note": "items 2; raised 2; no_defect 0; not_applicable 0; not_judged 0",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_item_coverage",
+    "usd": 0.0
+   },
+   {
+    "code": "coverage",
+    "input_tokens": 0,
+    "model": "code",
+    "note": "2 of 2 pages hold text; 0 without text (pictures, unread) not in this pass; pages 2; with a line 2; read, nothing to raise 0; not reviewed 0",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_page_coverage",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 26,
+    "seconds": "<masked>",
+    "step": "aim_quote_support",
+    "usd": 0.0
+   },
+   {
+    "code": "lines offered 2, flagged 0, supported 0, partly 0, not 0, no answer 2, corrected 0, held 0",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_quote_support",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 24,
+    "seconds": "<masked>",
+    "step": "aim_derived",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 34,
+    "seconds": "<masked>",
+    "step": "aim_same_issue_groups",
+    "usd": 0.0
+   },
+   {
+    "code": "same-issue groups applied: 2 flagged pairs asked, 1 groups of 2 lines joined; 0 refused or not offered by code",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_same_issue_groups",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 25,
+    "seconds": "<masked>",
+    "step": "aim_crs_editor",
+    "usd": 0.0
+   },
+   {
+    "code": "editor pass applied: 0 joins, 0 moves; 0 rows or proposals refused by code; rows 3 -> 3",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_crs_editor",
+    "usd": 0.0
+   }
+  ],
+  "card_rules": [
+   "classes_v2",
+   "hidden_points_confirm",
+   "pages_without_points",
+   "word_pages_without_points",
+   "books_gave_points",
+   "issued_one_count_client_v2",
+   "crs_editor_pass",
+   "ai_first_output",
+   "ai_first_numbers"
+  ],
+  "checklist": {
+   "always_items": 9,
+   "always_of": 9,
+   "built_from": "standards only, no paper; engineering knowledge where a book is not held",
+   "items": 2,
+   "key": "procedure__dupbench_03__mcp-material",
+   "reused": false
+  },
+  "cited_not_held": [],
+  "comments": [
+   {
+    "ai_first_output": true,
+    "applies_to": [
+     {
+      "field": "hold period",
+      "page": 1,
+      "pages": [
+       1
+      ],
+      "quote": "Step ZQ-301 hold the test pressure for the period given by the supervisor",
+      "quotes": [
+       {
+        "page": 1,
+        "quote": "Step ZQ-301 hold the test pressure for the period given by the supervisor"
+       }
+      ],
+      "tag": "",
+      "value": "Step ZQ-301 hold the test pressure for the period given by the supervisor"
+     },
+     {
+      "field": "hold time",
+      "page": 1,
+      "pages": [
+       1
+      ],
+      "quote": "Step ZQ-301 hold the test pressure for the period given by the supervisor",
+      "quotes": [
+       {
+        "page": 1,
+        "quote": "Step ZQ-301 hold the test pressure for the period given by the supervisor"
+       }
+      ],
+      "tag": "",
+      "value": "Step ZQ-301 hold the test pressure for the period given by the supervisor"
+     }
+    ],
+    "ask": "concern",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "basis": "Question for the contractor",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: must fix; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with; severity: must fix; added by the checking engineer; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "The hold period of the pressure test (ZQ-301) is left to the supervisor. State the minimum hold period.\nThe same point at 1 more place: hold time (page 1): No minimum hold time is defined for the pressure test step (ZQ-301). Define the hold time. (quote: \"Step ZQ-301 hold the test pressure for the period given by the supervisor\")",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "cut": [],
+    "decision": null,
+    "deferred": true,
+    "field": "hold period; hold time",
+    "flags": [
+     "joined: the AI judged these the same point (to be checked)"
+    ],
+    "from_reading": false,
+    "has_clause": false,
+    "issue_flags": [
+     "joined: the AI judged these the same point (to be checked)"
+    ],
+    "item_id": "W001",
+    "joined_lead": 1,
+    "label": "Question",
+    "lines": [
+     1,
+     3
+    ],
+    "missing": true,
+    "n": 1,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "pages": [
+     1
+    ],
+    "paired": false,
+    "paper_says": "Step ZQ-301 hold the test pressure for the period given by the supervisor",
+    "proven": "AI, to be checked",
+    "quote": "Step ZQ-301 hold the test pressure for the period given by the supervisor",
+    "quote_unverified": false,
+    "readers": null,
+    "rule_says": "Engineering knowledge (no held rule book)",
+    "same_point_as": null,
+    "severity": "Missing information",
+    "shown_label": "Question",
+    "source": "not from a held standard",
+    "standard": "",
+    "title": "fake knowledge",
+    "topic": "fake knowledge",
+    "we_ask": "The hold period of the pressure test (ZQ-301) is left to the supervisor. State the minimum hold period.\nAlso: No minimum hold time is defined for the pressure test step (ZQ-301). Define the hold time."
+   },
+   {
+    "ai_first_output": true,
+    "applies_to": [
+     {
+      "field": "gauge calibration",
+      "page": 1,
+      "pages": [
+       1
+      ],
+      "quote": "Step ZQ-303 record the gauge reading at the end of the test",
+      "quotes": [
+       {
+        "page": 1,
+        "quote": "Step ZQ-303 record the gauge reading at the end of the test"
+       }
+      ],
+      "tag": "",
+      "value": "Step ZQ-303 record the gauge reading at the end of the test"
+     }
+    ],
+    "ask": "",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "basis": "Engineering advice, no held rule book",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: should fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "The gauge calibration status is not named for the reading (ZQ-303). Name the calibration status.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "cut": [],
+    "decision": null,
+    "deferred": false,
+    "field": "gauge calibration",
+    "flags": [],
+    "from_reading": false,
+    "has_clause": false,
+    "item_id": "W002",
+    "label": "AI opinion",
+    "lines": [
+     2
+    ],
+    "missing": false,
+    "n": 2,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "pages": [
+     1
+    ],
+    "paired": false,
+    "paper_says": "Step ZQ-303 record the gauge reading at the end of the test",
+    "proven": "AI, to be checked",
+    "quote": "Step ZQ-303 record the gauge reading at the end of the test",
+    "quote_unverified": false,
+    "readers": null,
+    "rule_says": "Engineering knowledge (no held rule book)",
+    "same_point_as": null,
+    "severity": "Recommendation",
+    "shown_label": "AI opinion",
+    "source": "engineering knowledge (book not held)",
+    "standard": "",
+    "title": "fake knowledge item",
+    "topic": "fake knowledge item",
+    "we_ask": "The gauge calibration status is not named for the reading (ZQ-303). Name the calibration status."
+   },
+   {
+    "ai_first_output": true,
+    "applies_to": [
+     {
+      "field": "hold period",
+      "page": 2,
+      "pages": [
+       2
+      ],
+      "quote": "Summary ZQ-302: hold period of the pressure test not stated",
+      "quotes": [
+       {
+        "page": 2,
+        "quote": "Summary ZQ-302: hold period of the pressure test not stated"
+       }
+      ],
+      "tag": "",
+      "value": "Summary ZQ-302: hold period of the pressure test not stated"
+     }
+    ],
+    "ask": "",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "basis": "Engineering advice, no held rule book",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: must fix; added by the page pass; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "The summary does not state the hold period of the pressure test (ZQ-302). State the hold period.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "cut": [],
+    "decision": null,
+    "deferred": false,
+    "field": "hold period",
+    "flags": [
+     "possibly the same as row with line 1: engineer to confirm"
+    ],
+    "from_reading": false,
+    "has_clause": false,
+    "issue_flags": [
+     "possibly the same as row with line 1: engineer to confirm"
+    ],
+    "item_id": "E002",
+    "label": "AI opinion",
+    "lines": [
+     4
+    ],
+    "missing": false,
+    "n": 4,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 2,
+    "pages": [
+     2
+    ],
+    "paired": false,
+    "paper_says": "Summary ZQ-302: hold period of the pressure test not stated",
+    "proven": "AI, to be checked",
+    "quote": "Summary ZQ-302: hold period of the pressure test not stated",
+    "quote_unverified": false,
+    "readers": null,
+    "rule_says": "Engineering knowledge (no held rule book)",
+    "same_point_as": null,
+    "severity": "Recommendation",
+    "shown_label": "AI opinion",
+    "source": "not from a held standard",
+    "standard": "",
+    "title": "fake knowledge",
+    "topic": "fake knowledge",
+    "we_ask": "The summary does not state the hold period of the pressure test (ZQ-302). State the hold period."
+   }
+  ],
+  "company_issued": false,
+  "completeness": {
+   "checked_at": "<masked>",
+   "cited_not_held": 0,
+   "comment_rows": 3,
+   "comments": 3,
+   "confirmation_rows": 0,
+   "confirmation_sheet": "To confirm",
+   "confirmations": 0,
+   "cut_cells_marked": 0,
+   "database": 4,
+   "file_rows": 4,
+   "missing": [],
+   "nothing_to_compare": false,
+   "ok": true,
+   "page": 4,
+   "problems": [],
+   "rejected_before": 0,
+   "rejected_before_rows": 0,
+   "run_id": "<masked>",
+   "sentence": null
+  },
+  "confirmations": [],
+  "cost": {
+   "usd": 0.0
+  },
+  "counts": {
+   "boundary": "this paper, this review",
+   "by_label": {
+    "AI opinion": 2,
+    "Does not apply": 0,
+    "Met": 0,
+    "Not met": 0,
+    "Question": 2
+   },
+   "by_severity": {
+    "Check a value": 0,
+    "Clarification question": 0,
+    "Missing information": 1,
+    "Must fix": 0,
+    "Please confirm": 0,
+    "Recommendation": 2
+   },
+   "by_shown_label": {
+    "AI opinion": 2,
+    "Question": 2
+   },
+   "comment_lines": 4,
+   "comments": 3,
+   "confirmation_lines": 0,
+   "confirmations": 0,
+   "decided_by_code": {
+    "count": 0,
+    "of": 4,
+    "sentence": "0 of 4 points decided by code (code compared the paper's value with the rule's limit); the other 4 are AI readings, AI opinions or questions (this paper, this review)."
+   },
+   "issued": {
+    "comments": 3,
+    "confirmations": 0,
+    "in_file": 4,
+    "not_issued": 0,
+    "points": 4,
+    "reasons": {},
+    "rows": 3,
+    "rows_words": "3 rows for the contractor: 3 comments and 0 please-confirm questions",
+    "sentence": "4 points reviewed, 4 in the contractor's file. 3 rows for the contractor: 3 comments and 0 please-confirm questions.",
+    "waiting": 0
+   },
+   "not_sent": {
+    "answered": 0,
+    "edited": 0
+   },
+   "points": 4,
+   "to_confirm": {}
+  },
+  "created_at": "<masked>",
+  "derived": {
+   "counts": {
+    "beyond": 0,
+    "checked": 0,
+    "disagrees": 0,
+    "listed": 0,
+    "not_checked": 0,
+    "status": "done"
+   },
+   "figures": [],
+   "words": "0 figures the paper derives were listed by the AI (pairing by AI): 0 checked by code and agree, 0 disagree with code's calculation (on the sheet of confirmations, for the engineer), 0 not checked. None is a Pass or a Fail."
+  },
+  "documents_listed": {
+   "listed": 1,
+   "sentence": "Of the 1 other document listed before the start, 0 were used.",
+   "used": 0
+  },
+  "engine": {
+   "by_step": {
+    "paper": null,
+    "sentence": "name: invented-host-model; checklist: invented-host-model; attack: invented-host-model; writer: invented-host-model; checking engineer: invented-host-model; checking engineer, pages no comment reached: invented-host-model; figures the paper derives: invented-host-model",
+    "steps": {
+     "attack": [
+      "invented-host-model"
+     ],
+     "checking engineer": [
+      "invented-host-model"
+     ],
+     "checking engineer, pages no comment reached": [
+      "invented-host-model"
+     ],
+     "checklist": [
+      "invented-host-model"
+     ],
+     "figures the paper derives": [
+      "invented-host-model"
+     ],
+     "name": [
+      "invented-host-model"
+     ],
+     "writer": [
+      "invented-host-model"
+     ]
+    }
+   },
+   "local": false,
+   "models": [],
+   "sentence": null,
+   "written_by": {
+    "sentence": "Written by Claude (invented-host-model) through the Claude app. Steps: name — Claude (invented-host-model) through the Claude app; checklist — Claude (invented-host-model) through the Claude app; attack — Claude (invented-host-model) through the Claude app; writer — Claude (invented-host-model) through the Claude app; checking engineer — Claude (invented-host-model) through the Claude app; checking engineer, pages no comment reached — Claude (invented-host-model) through the Claude app; figures the paper derives — Claude (invented-host-model) through the Claude app; numbers and quotes — code.",
+    "steps": [
+     {
+      "step": "name",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "checklist",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "attack",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "writer",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "checking engineer",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "checking engineer, pages no comment reached",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "figures the paper derives",
+      "words": "Claude (invented-host-model) through the Claude app"
+     }
+    ]
+   }
+  },
+  "finished_at": "<masked>",
+  "identity": {
+   "equipment_type": null,
+   "kind": "procedure",
+   "subject": "fake subject"
+  },
+  "is_latest": true,
+  "issue_joins": {
+   "ai_issues": 1,
+   "ai_lines": 2,
+   "issues": 1,
+   "lines": 2,
+   "words": "2 lines joined into 1 issue where the AI judged them the same point (code checked the page or field, the numbers and units, and that every two lines were a pair it had flagged; to be checked); each joined row lists every line, and every line stays on All points"
+  },
+  "mark": "AI, to be checked",
+  "measured": {
+   "found": null,
+   "kind_label": "procedure",
+   "sentence": "This kind has not been measured on test copies yet.",
+   "target": 9.0,
+   "verdict": "not measured"
+  },
+  "method": "aim-1",
+  "not_held": [
+   {
+    "name": "SAEP-104",
+    "why": "method book of this kind; not held"
+   },
+   {
+    "name": "SAEP-250",
+    "why": "method book of this kind; not held"
+   },
+   {
+    "name": "SAEP-354",
+    "why": "method book of this kind; not held"
+   },
+   {
+    "name": "IEC 61882",
+    "why": "method book of this kind; not held"
+   },
+   {
+    "name": "IEC 61511-1",
+    "why": "method book of this kind; not held"
+   },
+   {
+    "name": "IEC 61511-2",
+    "why": "method book of this kind; not held"
+   },
+   {
+    "name": "IEC 61511-3",
+    "why": "method book of this kind; not held"
+   }
+  ],
+  "pages_not_read": [],
+  "pages_not_read_record": "all_read",
+  "pages_without_points": null,
+  "paper_document_id": "doc_dupb03p",
+  "points": [
+   {
+    "ask": "concern",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: must fix; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "The hold period of the pressure test (ZQ-301) is left to the supervisor. State the minimum hold period.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "deferred": true,
+    "field": "hold period",
+    "from_reading": false,
+    "has_clause": false,
+    "item_id": "W001",
+    "label": "Question",
+    "missing": true,
+    "n": 1,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "quote": "Step ZQ-301 hold the test pressure for the period given by the supervisor",
+    "quote_unverified": false,
+    "readers": null,
+    "same_point_as": null,
+    "shown_label": "Question",
+    "source": "not from a held standard",
+    "standard": "",
+    "topic": "fake knowledge"
+   },
+   {
+    "ask": "",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: should fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "The gauge calibration status is not named for the reading (ZQ-303). Name the calibration status.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "deferred": false,
+    "field": "gauge calibration",
+    "from_reading": false,
+    "has_clause": false,
+    "item_id": "W002",
+    "label": "AI opinion",
+    "missing": false,
+    "n": 2,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "quote": "Step ZQ-303 record the gauge reading at the end of the test",
+    "quote_unverified": false,
+    "readers": null,
+    "same_point_as": null,
+    "shown_label": "AI opinion",
+    "source": "engineering knowledge (book not held)",
+    "standard": "",
+    "topic": "fake knowledge item"
+   },
+   {
+    "ask": "concern",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: must fix; added by the checking engineer; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "No minimum hold time is defined for the pressure test step (ZQ-301). Define the hold time.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "deferred": true,
+    "field": "hold time",
+    "from_reading": false,
+    "has_clause": false,
+    "item_id": "E001",
+    "label": "Question",
+    "missing": true,
+    "n": 3,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "quote": "Step ZQ-301 hold the test pressure for the period given by the supervisor",
+    "quote_unverified": false,
+    "readers": null,
+    "same_point_as": null,
+    "shown_label": "Question",
+    "source": "not from a held standard",
+    "standard": "",
+    "topic": "fake knowledge"
+   },
+   {
+    "ask": "",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: must fix; added by the page pass; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "The summary does not state the hold period of the pressure test (ZQ-302). State the hold period.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "deferred": false,
+    "field": "hold period",
+    "from_reading": false,
+    "has_clause": false,
+    "item_id": "E002",
+    "label": "AI opinion",
+    "missing": false,
+    "n": 4,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 2,
+    "quote": "Summary ZQ-302: hold period of the pressure test not stated",
+    "quote_unverified": false,
+    "readers": null,
+    "same_point_as": null,
+    "shown_label": "AI opinion",
+    "source": "not from a held standard",
+    "standard": "",
+    "topic": "fake knowledge"
+   }
+  ],
+  "points_from_books_not_readable": 0,
+  "project_documents_cited": [],
+  "references": [
+   {
+    "compared": null,
+    "differs": null,
+    "pages_held": null,
+    "pages_read": null,
+    "part": "Contract parts by subject",
+    "questions": null,
+    "reason": "Contract parts are found by the paper's own references, its equipment tag and its contract package only; parts that apply by subject are not looked for yet.",
+    "settled": null,
+    "status": "not looked for",
+    "title": null
+   }
+  ],
+  "rejected_before": [],
+  "run_id": "<masked>",
+  "seconds": "<masked>",
+  "signoff": {
+   "bulk_accept": true,
+   "can_sign": false,
+   "codes": [
+    "Approved",
+    "Approved with Comments",
+    "Rejected / Revise and Resubmit",
+    "Manual Review Required"
+   ],
+   "may_sign": true,
+   "may_sign_words": null,
+   "no_contractor_copy": null,
+   "rough_draft_words": null,
+   "signed": null,
+   "state": "not_signed",
+   "undecided": [
+    {
+     "n": 1,
+     "part": "comment",
+     "title": "fake knowledge"
+    },
+    {
+     "n": 2,
+     "part": "comment",
+     "title": "fake knowledge item"
+    },
+    {
+     "n": 4,
+     "part": "comment",
+     "title": "fake knowledge"
+    }
+   ],
+   "undecided_count": 3
+  },
+  "status": "completed",
+  "steps_not_applied": [
+   {
+    "count": 1,
+    "sentence": "The step aim_book_judgement did not run on this sheet (answered 0 of 1).",
+    "step": "aim_book_judgement",
+    "why": "answered 0 of 1"
+   }
+  ],
+  "stop_reason": null,
+  "stop_words": null,
+  "unlisted_books": {
+   "count": 0,
+   "sentence": null
+  }
+ },
+ "route": "app"
+}

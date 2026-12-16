@@ -501,6 +501,11 @@ def _summary(ws: Worksheet, model: dict) -> None:
             "Model by step",
             ((model.get("engine") or {}).get("by_step") or {}).get("sentence"),
         ),
+        # WHICH AI wrote each step, from the run's own calls (owner, 16 Dec 2026; team file only, never the contractor copy)
+        (
+            "Written by",
+            ((model.get("engine") or {}).get("written_by") or {}).get("sentence"),
+        ),
         # piece G: the measured score of this paper's kind; a null prints as an empty cell ("below target" / "not measured yet")
         ("Measured score of this kind", (model.get("measured") or {}).get("sentence")),
         ("Comments by severity", tile_line(model)),
@@ -709,6 +714,15 @@ def _how(ws: Worksheet, model: dict) -> None:
     ws.column_dimensions["B"].width = 50
 
 
+def _all_points_statement(ws: Worksheet, model: dict) -> None:
+    """The sheet All points' counts line ("N points reviewed, N in this file") and, beside it, how many of its lines the issue
+    record joined (`aim_review_issue_join.shown_joins`: "N lines joined into M issues"; nothing when none, as before)."""
+    _put(ws, 3, 1, team_statement(model["counts"]["points"]))
+    joined = model.get("issue_joins")
+    if isinstance(joined, dict) and joined.get("words"):
+        _put(ws, 3, 2, joined["words"])
+
+
 def build(model: dict) -> bytes:
     """The workbook of ONE general run, from the view's dict. Team copy only."""
     wb = Workbook()
@@ -766,7 +780,7 @@ def build(model: dict) -> bytes:
         _table(ws, comment_headers(model), comment_rows(model, "rejected_before"))
     ws = wb.create_sheet(ALL_POINTS)
     _head(ws, f"All points: {model['counts']['points']}")
-    _put(ws, 3, 1, team_statement(model["counts"]["points"]))
+    _all_points_statement(ws, model)
     _table(
         ws,
         POINT_HEADERS,

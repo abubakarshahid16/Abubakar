@@ -439,6 +439,11 @@ def first_sheet(view: dict, *, team: bool) -> list[tuple[str, str]]:
         reading = reading_words(view)
         if reading:
             out.append(("Page reading", reading))
+    joined = view.get("issue_joins")
+    if (
+        team and isinstance(joined, dict) and joined.get("words")
+    ):  # the issue record's joins (`aim_review_issue_join.shown_joins`)
+        out.append(("Joined", joined["words"]))
     k = knowledge_points(view)
     if (
         team and k and view.get("cited_not_held") is not None
