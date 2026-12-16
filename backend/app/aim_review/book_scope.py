@@ -5,8 +5,12 @@ structures only, and the book was used as their basis with nothing said; the ref
 THE RULE (code, labelling only): a held rule book on the run's list is marked "scope differs" when
   * the BOOK's own verified scope record (`applicability.scope_record`: the covered equipment terms, each kept only when its quote was
     found in the book) names exactly one side of a pair of mutually exclusive scope words (`PAIRS`: onshore / offshore), and
-  * the PAPER's scope as the AI named it when it identified the paper (S1's "service" and "subject"; the AI's reading, so the mark
-    says "to be confirmed") names only the OTHER side of that pair.
+  * the PAPER's side, as the AI read it when it identified the paper, is only the OTHER side of that pair. Its source (16 Dec 2026,
+    independent score of release af20da95: an onshore paper whose S1 "service" was empty and whose subject named no side got no mark
+    although 11 lines rested on an offshore-only book): S1's own "location" answer (`read_location`): onshore / offshore / both /
+    not stated, with a quote and page; code finds the quote on the paper (`verify.find_page`) and only a FOUND quote that does not
+    name the other side alone sets the side ("location_side" in the run's identity). Not stated, unverified or contradicted: no side,
+    no mark. A run recorded before this field (no "location_side" key) is read as before from S1's "service" and "subject".
 Whole words only, case folded; a book or a paper naming both sides, or neither, is never marked (no evidence, no mark). Nothing is
 removed and nothing is blocked: the mark rides the existing "see also" mark of `book_owner` (`other_owner` with `BY` = the words below):
 the writer and the checking engineer see it beside the book and its rules, a comment whose only basis is the book is flagged in its team
@@ -56,9 +60,51 @@ def book_sides(record) -> set[str]:
     return _sides([r.get("term") for r in rows] + [r.get("quote") for r in rows])
 
 
+#: The sides S1's "location" may give; anything else (and "not stated") sets no side.
+SIDES = {
+    "onshore": frozenset({"onshore"}),
+    "offshore": frozenset({"offshore"}),
+    "both": frozenset({"onshore", "offshore"}),
+}
+NOT_STATED = "not stated"
+
+
+def read_location(answer, pages: dict) -> dict:
+    """The run identity's fields from S1's "location" answer: `location_side` (onshore / offshore / both, or "not stated"), and the
+    page and quote code found it on. A side is kept only when its quote is found on the paper (the hinted page first, then any page)
+    and the quote does not name only the other side; otherwise "not stated" with no page and no quote."""
+    none = {"location_side": NOT_STATED, "location_page": None, "location_quote": ""}
+    if not isinstance(answer, dict):
+        return none
+    side = str(answer.get("side") or "").strip().lower()
+    quote = str(answer.get("quote") or "").strip()
+    if side not in SIDES or not quote:
+        return none
+    from .verify import find_page
+
+    hint = (
+        answer.get("page")
+        if isinstance(answer.get("page"), int)
+        and not isinstance(answer.get("page"), bool)
+        else None
+    )
+    try:
+        page = find_page(quote, pages or {}, hint)
+    except Exception as exc:  # noqa: BLE001 - not verified: no side
+        log.info("location quote not checked (%s)", type(exc).__name__)
+        return none
+    named = _sides([quote])
+    if page is None or (named and not (named & SIDES[side])):
+        return none
+    return {"location_side": side, "location_page": page, "location_quote": quote[:300]}
+
+
 def paper_sides(identity) -> set[str]:
-    """The scope words the paper's identity (S1's "service" and "subject") names."""
+    """The paper's side: S1's verified "location" (`read_location`) when the run recorded it; a run recorded before that field, as
+    before, from the scope words of S1's "service" and "subject"."""
     ident = identity if isinstance(identity, dict) else {}
+    if "location_side" in ident:
+        return set(SIDES.get(str(ident.get("location_side") or ""), ()))
     return _sides([ident.get("service"), ident.get("subject")])
 
 

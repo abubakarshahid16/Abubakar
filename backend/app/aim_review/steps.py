@@ -18,6 +18,7 @@ from . import (
     STATED_NOT_VERIFIED,
     calc_flags,
 )
+from . import book_scope as BS
 from . import code_numbers as CN
 from . import disciplines as D
 from . import items as I
@@ -138,6 +139,8 @@ def s1_identify(model, paper, known: list[str], lead: str) -> dict:
         "subject": str(out.get("subject") or "")[:200],
         "subject_key": key,
         "service": str(out.get("service") or "")[:400],
+        # the paper's location side (onshore / offshore / both): kept ONLY with a quote code found on the paper (`book_scope`)
+        **BS.read_location(out.get("location"), paper.pages),
         "evidence": ev,
         "evidence_verified": sum(1 for e in ev if e["verified"]),
         "cited": cited,

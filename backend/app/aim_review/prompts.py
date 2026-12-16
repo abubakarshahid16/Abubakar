@@ -30,7 +30,10 @@ S1_TASK = """TASK S1 - IDENTIFY THE PAPER. Read the paper above and say what it 
      writes it, "page": n, "quote": exact words from that page naming it}] (EVERY one the paper names ANYWHERE: its notes, tables,
      reference lists and fields, each once, including numbers you do not recognise; [] only when the paper names none),
  "scope": {"page": n, "quote": exact words where the paper states its own scope, purpose or life-cycle phase or stage (what it
-     covers and what it does not)} or null when the paper states none}
+     covers and what it does not)} or null when the paper states none,
+ "location": {"side": "onshore", "offshore", "both" or "not stated", "page": n, "quote": exact words from that page that state
+     where the paper's equipment or work is located or installed (an onshore plant, an offshore platform, a well site)} - say
+     "not stated" with "quote": "" when the paper does not say it; never guess it from the subject}
 Quotes are copied character for character from the paper (a short span, 5 to 25 words). Do not explain.
 CHECKLIST TYPES ALREADY MADE (kind__subject_key): %(known)s
 If this paper is the same TYPE of paper as one of them (same kind, same equipment or the same kind of study/contract/
