@@ -113,10 +113,12 @@ def read_file(
     relaxed: bool = False,
     only=None,
     ocr_words=None,
+    paused=None,
 ) -> tuple[str, dict, int, int]:
     """(state, {page: its graph}, next page, page count) of a PDF file from page `start`, one page under the PDF lock at a time;
     nothing is stored. `ocr_words(page)`: the recognised words of a page that holds lines but no text layer (its text drawn as
-    lines), asked outside the PDF lock; None (a review) asks nothing. `only`: read just these pages (`drawing_tags.pages_to_read`), the others are passed over unread. Stopped between pages (never before the first) by `should_stop()`, `max_pages` or `max_seconds`:
+    lines), asked outside the PDF lock; None (a review) asks nothing. `paused()` (a review job runs or waits) is asked BEFORE each
+    page is loaded: yes stops the read there (INTERRUPTED, that page next), nothing of it parsed. `only`: read just these pages (`drawing_tags.pages_to_read`), the others are passed over unread. Stopped between pages (never before the first) by `should_stop()`, `max_pages` or `max_seconds`:
     INTERRUPTED with the pages read so far and the next page. A file that cannot be opened or breaks part-way: ("failed: <class>",
     {}, start, 0), never "no connection"."""
     from . import pdf_guard
@@ -130,6 +132,8 @@ def read_file(
             for n in range(start, total + 1):
                 if only is not None and n not in only:
                     continue
+                if paused is not None and paused():  # before the page is loaded: nothing parsed under the lock
+                    return INTERRUPTED, pages, n, total
                 if pages and (
                     (should_stop is not None and should_stop())
                     or (max_pages is not None and len(pages) >= max_pages)
@@ -143,8 +147,6 @@ def read_file(
                     raw = G.raw_page(pdf.load_page(n - 1))
                 if ocr_words is not None and _text_drawn_as_lines(raw):
                     words = ocr_words(n)
-                    if words is OCR_PAUSED:  # a review runs or waits: this page is read later, from here, with its words
-                        return INTERRUPTED, pages, n, total
                     if words:
                         raw["words"], raw["words_from"] = words, G.OCR
                 pages[n] = G.graph_of(raw, relaxed)
@@ -166,10 +168,6 @@ def ocr_enabled() -> bool:
     return bool(getattr(settings, "pid_ocr_words_enabled", True))
 
 
-#: What `ocr_words` gives while a review job runs or waits: the read stops before that page and goes on from it later.
-OCR_PAUSED = object()
-
-
 def review_waiting(conn) -> bool:
     """A review job is queued, running or retrying (the review-job check `rule_second_import.review_running` uses)."""
     from .rule_second_import import review_running
@@ -180,16 +178,13 @@ def review_waiting(conn) -> bool:
         return False
 
 
-def recognised_words(stored_path: str, sha256: str, paused=None):
+def recognised_words(stored_path: str, sha256: str):
     """`ocr_words` for `read_file`: one page's recognised lines (`ocr.page_lines`: the local recogniser in a child process, one
     page, nothing sent) cut into word boxes (`drawing_sheet.line_words`); None when the recogniser could not run (said as the
-    page's own state: no tag read, never a tag absent). `paused()` (a review job runs or waits): OCR_PAUSED, nothing recognised,
-    so the recogniser never competes with a review for the machine; the idle backfill goes on from that page later."""
+    page's own state: no tag read, never a tag absent)."""
     from . import drawing_sheet, ocr
 
     def words(page_no: int):
-        if paused is not None and paused():
-            return OCR_PAUSED
         try:
             return drawing_sheet.line_words(ocr.page_lines(stored_path, sha256, page_no))
         except ocr.PageLinesUnavailable as exc:
@@ -254,7 +249,7 @@ def _state(conn, document_id: str):
 
 
 def read_document(
-    conn, document_id: str, *, should_stop=None, max_seconds=None, drawing: bool | None = None
+    conn, document_id: str, *, should_stop=None, max_seconds=None, drawing: bool | None = None, paused=None
 ) -> dict:
     """Read one document's lines and keep them, going on from where an unfinished reading of the SAME file stopped. Stopped by
     `should_stop()` or `max_seconds`: what was read is kept and the record says "reading" with its next page. A file that cannot be
@@ -291,11 +286,11 @@ def read_document(
             from .aim_review.pid_pages import _drawing_paper
 
             drawing = _drawing_paper(conn, document_id)
-        ocr_words = recognised_words(doc["stored_path"], sha, paused=lambda: review_waiting(conn)) if ocr_enabled() else None
+        ocr_words = recognised_words(doc["stored_path"], sha) if ocr_enabled() else None
         state, pages, next_page, _total = read_file(stored_paths.local(doc["stored_path"]), start=start, should_stop=should_stop,
                                                     max_seconds=max_seconds, relaxed=relaxed,
                                                     only=None if drawing else drawing_tags.pages_to_read(conn, document_id),
-                                                    ocr_words=ocr_words)  # fmt: skip
+                                                    ocr_words=ocr_words, paused=paused)  # fmt: skip
     kept = READING if state == INTERRUPTED else state
     try:
         _write(conn, document_id, sha, kept, next_page, {} if kept.startswith("failed") else pages, fresh=not resume or kept.startswith("failed"), relaxed=relaxed)  # fmt: skip
@@ -361,6 +356,10 @@ def backfill_one(conn=None) -> bool:
     from .db import connect
 
     conn = conn or connect()
+    if review_waiting(conn):
+        # a review job runs or waits: the line reader (and its recogniser) never competes with it; nothing is read or written and
+        # the worker goes to its idle wait (False), so it never loops; the reading goes on from where it stopped afterwards
+        return False
     ensure(conn)
     drawing_tags.ensure(conn)
     rows = conn.execute(
@@ -387,5 +386,6 @@ def backfill_one(conn=None) -> bool:
         pending[0],
         should_stop=lambda: drawing_tags.work_waiting(conn),
         max_seconds=BACKFILL_SECONDS,
+        paused=lambda: review_waiting(conn),
     )
     return True

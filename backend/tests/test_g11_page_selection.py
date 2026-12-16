@@ -272,24 +272,39 @@ def test_s4_a_page_past_the_measuring_cap_is_not_parsed_and_is_said_to_hold_too_
     assert DS.decide(f) == DS.SHEET  # past the cap counts as drawn
 
 
-def test_o4_the_recogniser_waits_while_a_review_job_runs_or_waits_and_the_read_goes_on_from_that_page_after(library, monkeypatch):
+def _review_job(conn, state: str) -> None:
+    conn.execute("INSERT OR IGNORE INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at) "
+                 "VALUES ('paper-r','paper-r.pdf','sha-r',1,'paper-r.pdf','ready','x')")  # fmt: skip
+    conn.execute("INSERT OR REPLACE INTO jobs(id,document_id,stage,state,started_at,updated_at,review_run_id) "
+                 "VALUES ('job-r','paper-r','review',?,'t','t','run-r')", (state,))  # fmt: skip
+    conn.commit()
+
+
+def test_o4_while_a_review_job_waits_the_line_reader_parses_and_writes_nothing_and_reads_the_page_after(library, monkeypatch):
     _sheet(library / "twin.pdf", text=True)
     words = _words_of(library / "twin.pdf")
     _sheet(library / "dwg-lines.pdf", text=False)
     from app import ocr
 
-    asked = []
+    asked, parsed = [], []
     monkeypatch.setattr(ocr, "page_lines", lambda *a: asked.append(a) or _lines_of(words))
+    real_raw = G.raw_page
+    monkeypatch.setattr(G, "raw_page", lambda page: parsed.append(1) or real_raw(page))
     monkeypatch.setattr(settings, "pid_ocr_words_enabled", True)
     with db.connect() as conn:
         conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at,page_count) "
                      "VALUES ('dwg-lines','dwg-lines.pdf','sha-l',1,?,'ready','x',1)", (str(library / "dwg-lines.pdf"),))  # fmt: skip
-        busy = {"on": True}
-        monkeypatch.setattr(S, "review_waiting", lambda _conn: busy["on"])
-        assert S.read_document(conn, "dwg-lines", drawing=True)["state"] == S.READING
-        assert asked == [] and S.current_pages(conn, "dwg-lines") is None  # nothing recognised, no reading served yet
-        busy["on"] = False  # the review ended
-        assert S.read_document(conn, "dwg-lines", drawing=True)["state"] == G.READ
+        D.read_document(conn, "dwg-lines")  # its tags read (a named drawing): the line reader's backfill now wants it
+        _review_job(conn, "queued")
+        before = conn.total_changes
+        for _ in range(5):  # five worker passes while the review waits
+            assert S.backfill_one(conn) is False  # the worker goes to its idle wait: no loop
+        assert parsed == [] and asked == [] and conn.total_changes == before  # nothing parsed, nothing written
+        # a review that starts while a read is under way: the read stops before the next page is loaded
+        state, pages, nxt, _t = S.read_file(library / "dwg-lines.pdf", paused=lambda: True)
+        assert (state, pages, nxt, parsed) == (S.INTERRUPTED, {}, 1, [])
+        _review_job(conn, "done")  # the review ended
+        assert S.backfill_one(conn) is True
         assert len(asked) == 1 and S.current_pages(conn, "dwg-lines")[1].words_from == G.OCR
 
 
