@@ -210,9 +210,15 @@ def test_without_the_joins_every_output_is_byte_identical_to_before(
     import hashlib
 
     name = f"case_{case['id']:02d}_{route}.json"
-    want = json.loads(BEFORE_JOINS.read_text(encoding="utf-8"))["files"][name]
+    pinned = json.loads(BEFORE_JOINS.read_text(encoding="utf-8"))
+    want = pinned["files"][name]
     got = _dump(snapshot(tmp_path, case, route))
-    assert hashlib.sha256(got.encode("utf-8")).hexdigest() == want, name
+    have = hashlib.sha256(got.encode("utf-8")).hexdigest()
+    if os.environ.get("DUP_GOLDEN_WRITE") == "1" and have != want:  # re-pin (list why in the PR)
+        pinned["files"][name] = have
+        BEFORE_JOINS.write_text(json.dumps(pinned, indent=1) + "\n", encoding="utf-8")
+        return
+    assert have == want, name
 
 
 def _without_joins_line(rows: list) -> list:

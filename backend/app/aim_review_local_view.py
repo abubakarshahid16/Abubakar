@@ -79,8 +79,40 @@ def by_step(run: dict) -> dict:
     return {"steps": steps, "sentence": sentence, "paper": paper}
 
 
+def written_by(run: dict) -> dict:
+    """{"steps": [{"step", "words"}], "sentence": ...}: WHICH AI wrote each step, from the run's own calls (the engine and model each
+    call recorded, never a setting; owner, 16 Dec 2026). A call whose record holds no model says "model not recorded"; a step run by code
+    says code. Team side only: the contractor copy never carries it. A run with no calls (an older record): sentence None."""
+    from . import model_words
+
+    steps: list[dict] = []
+    for c in _calls(run):
+        step = STEP_WORDS.get(str(c.get("step") or ""))
+        if not step or c.get("ok") is False:
+            continue
+        model = str(c.get("model") or "").strip()
+        if model == "code":
+            words = "code"
+        else:
+            kind = model_words.kind_of_call(c)
+            name = (
+                model_words.app_model_name(model) if kind == model_words.APP else model
+            )
+            words = model_words.words(kind, name)
+        if {"step": step, "words": words} not in steps:
+            steps.append({"step": step, "words": words})
+    if not steps:
+        return {"steps": [], "sentence": None}
+    distinct = list(dict.fromkeys(s["words"] for s in steps))
+    listed = "; ".join(f"{s['step']} — {s['words']}" for s in steps)
+    return {
+        "steps": steps,
+        "sentence": f"Written by {'; '.join(distinct)}. Steps: {listed}; numbers and quotes — code.",
+    }
+
+
 def engine_of(conn, run: dict) -> dict:
-    """{"local": bool, "models": [...], "sentence": ..., "by_step": ...} for one stored general run."""
+    """{"local": bool, "models": [...], "sentence": ..., "by_step": ..., "written_by": ...} for one stored general run."""
     from . import review_engine
 
     models = sorted(
@@ -96,7 +128,13 @@ def engine_of(conn, run: dict) -> dict:
         planned = False
     steps = by_step(run)
     if not (planned or models):
-        return {"local": False, "models": [], "sentence": None, "by_step": steps}
+        return {
+            "local": False,
+            "models": [],
+            "sentence": None,
+            "by_step": steps,
+            "written_by": written_by(run),
+        }
     named = ", ".join(models) if models else "no call was made"
     paper = f" {steps['paper']}" if steps["paper"] else ""
     return {
@@ -105,6 +143,7 @@ def engine_of(conn, run: dict) -> dict:
         # the local model's measured note is in the score line (`measured`), which the page draws (review of update 9, M6)
         "sentence": f"Local model ({named}): nothing left this computer, USD 0. {aim_review_gate.LOCAL_ROUGH_DRAFT_SENTENCE}{paper}",
         "by_step": steps,
+        "written_by": written_by(run),
     }
 
 

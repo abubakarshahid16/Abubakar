@@ -501,6 +501,11 @@ def _summary(ws: Worksheet, model: dict) -> None:
             "Model by step",
             ((model.get("engine") or {}).get("by_step") or {}).get("sentence"),
         ),
+        # WHICH AI wrote each step, from the run's own calls (owner, 16 Dec 2026; team file only, never the contractor copy)
+        (
+            "Written by",
+            ((model.get("engine") or {}).get("written_by") or {}).get("sentence"),
+        ),
         # piece G: the measured score of this paper's kind; a null prints as an empty cell ("below target" / "not measured yet")
         ("Measured score of this kind", (model.get("measured") or {}).get("sentence")),
         ("Comments by severity", tile_line(model)),
