@@ -30,7 +30,7 @@ beforeEach(() => { acceptRest.mockReset(); signOff.mockReset(); download.mockRes
 describe("SignBar", () => {
   it("says how many comments still need a decision; Sign off stays off until all are decided and a code is chosen", () => {
     mount(status({ undecided_count: 2, undecided: [{ part: "comment", n: 3, title: "T3" }, { part: "comment", n: 5, title: "T5" }], can_sign: false }));
-    expect(screen.getByTestId("sign-undecided")).toHaveTextContent("2 comments still need your decision.");
+    expect(screen.getByTestId("sign-undecided")).toHaveTextContent("2 comments need your decision.");
     expect(screen.getByTestId("sign-button")).toBeDisabled();
   });
 
@@ -40,8 +40,8 @@ describe("SignBar", () => {
       ...Array.from({ length: 7 }, (_, i) => ({ part: "confirmation" as const, n: i + 1, title: `P${i}` })),
     ];
     mount(status({ undecided_count: 18, undecided }));
-    expect(screen.getByTestId("sign-undecided")).toHaveTextContent("11 comments and 7 items to confirm still need your decision.");
-    expect(screen.getByRole("button", { name: "Accept the rest (11 comments and 7 items to confirm)" })).toBeTruthy();
+    expect(screen.getByTestId("sign-undecided")).toHaveTextContent("11 comments and 7 items to confirm need your decision.");
+    expect(screen.getByRole("button", { name: "Accept all 18" })).toHaveAttribute("title", "Accept the 11 comments and 7 items to confirm still open, as written");
   });
 
   it("a reader who is not a super user sees the sentence, no sign controls, no Accept the rest and no contractor download", () => {
@@ -49,7 +49,7 @@ describe("SignBar", () => {
     const { unmount } = render(<SignBar review={review} signoff={status({ undecided_count: 1, may_sign: false, may_sign_words: words })} onStatus={vi.fn()} onChanged={vi.fn()} />);
     expect(screen.getByTestId("sign-super-user")).toHaveTextContent(words);
     expect(screen.queryByTestId("sign-button")).toBeNull();
-    expect(screen.queryByRole("button", { name: /^Accept the rest/ })).toBeNull(); // it decides everything at once: the super user's
+    expect(screen.queryByRole("button", { name: /^Accept all/ })).toBeNull(); // it decides everything at once: the super user's
     unmount();
     mount(status({ state: "signed", signed, may_sign: false, may_sign_words: words }));
     expect(screen.queryByTestId("contractor-download")).toBeNull();
@@ -70,7 +70,7 @@ describe("SignBar", () => {
     acceptRest.mockResolvedValue({ ok: true, data: { run_id: "run1", accepted: 2 } });
     const onChanged = vi.fn();
     mount(status({ undecided_count: 2, can_sign: false }), { onChanged });
-    fireEvent.click(screen.getByRole("button", { name: /^Accept the rest/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Accept all/ }));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     expect(acceptRest).toHaveBeenCalledWith("doc1", "run1");
   });
@@ -80,7 +80,7 @@ describe("SignBar", () => {
     const onStatus = vi.fn();
     mount(status(), { onStatus });
     fireEvent.change(screen.getByLabelText("Review code"), { target: { value: "Approved with Comments" } });
-    fireEvent.change(screen.getByLabelText(/One line for the record/), { target: { value: " Checked it. " } });
+    fireEvent.change(screen.getByLabelText(/Note for the record/), { target: { value: " Checked it. " } });
     fireEvent.click(screen.getByTestId("sign-button"));
     await waitFor(() => expect(onStatus).toHaveBeenCalled());
     expect(signOff).toHaveBeenCalledWith("doc1", { run_id: "run1", review_code: "Approved with Comments", statement: "Checked it." });
@@ -126,13 +126,13 @@ describe("SignBar", () => {
   it("offers no Accept the rest on a rough draft from the local model and says why; each comment is decided one by one", () => {
     const words = "This review is a rough draft from the local model: decide each comment one by one. There is no Accept the rest.";
     mount(status({ undecided_count: 3, bulk_accept: false, rough_draft_words: words }));
-    expect(screen.queryByRole("button", { name: /Accept the rest/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Accept all/ })).toBeNull();
     expect(screen.getByTestId("sign-rough-draft")).toHaveTextContent(words);
   });
 
   it("keeps Accept the rest on a Claude review", () => {
     mount(status({ undecided_count: 3, bulk_accept: true, rough_draft_words: null }));
-    expect(screen.getByRole("button", { name: "Accept the rest (3 items)" })).toBeInTheDocument(); // kinds not listed: said as items, never as comments
+    expect(screen.getByRole("button", { name: "Accept all 3" })).toBeInTheDocument(); // kinds not listed: said as items, never as comments
     expect(screen.queryByTestId("sign-rough-draft")).toBeNull();
   });
 
@@ -144,7 +144,9 @@ describe("SignBar", () => {
   it("a paper the company issued offers no contractor copy: the server's sentence instead of the download", () => {
     const words = "No contractor copy: COMPANY issued this paper, so its comments are internal.";
     const { unmount } = render(<SignBar review={review} signoff={status({ no_contractor_copy: words })} onStatus={vi.fn()} onChanged={vi.fn()} />);
-    expect(screen.getByText(`Not signed off. ${words}`)).toBeTruthy();
+    expect(screen.getByTestId("sign-not-signed")).toHaveTextContent("Not signed yet.");
+    expect(screen.getByTestId("sign-company-paper")).toHaveTextContent("Company paper: comments stay with your team. Nothing goes to a contractor.");
+    expect(screen.getByTestId("sign-company-why")).toHaveTextContent(words); // the server's sentence, word for word, under "Why?"
     unmount();
     mount(status({ state: "signed", signed, no_contractor_copy: words }));
     expect(screen.getByTestId("sign-no-contractor-copy")).toHaveTextContent(words);

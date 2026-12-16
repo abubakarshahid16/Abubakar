@@ -121,3 +121,14 @@ def test_the_counts_route_and_the_runs_list_say_the_same_numbers_for_one_review(
     batch = client(PAPER, BOOK).get("/api/reviews/runs/counts", params={"ids": ["gen_new"]}).json()["general"]["gen_new"]
     assert batch.get("issued") == listed.get("issued")
     assert {k: batch.get(k) for k in ("points", "comments", "confirmations")} == {k: listed.get(k) for k in ("points", "comments", "confirmations")}
+
+
+def test_a_stopped_review_carries_its_stored_reason_and_a_finished_one_none(world):
+    from app import aim_review_store
+
+    with db.connect() as conn:
+        conn.execute(f"UPDATE {aim_review_store.RUNS} SET status = 'stopped', stop_reason = ? WHERE run_id = ?", ("invented time limit", "gen_old"))
+    rows = {r["review_run_id"]: r for r in _runs(PAPER, BOOK)["runs"]}
+    assert rows["gen_old"]["general_counts"]["stopped"] is True
+    assert rows["gen_old"]["general_counts"]["stop_reason"] == "invented time limit"
+    assert "stop_reason" not in rows["gen_new"]["general_counts"]

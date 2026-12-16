@@ -31,7 +31,7 @@ vi.mock("../api/generalReview", () => ({
   },
 }));
 
-import { REFRESH_SECONDS, ROUGH_DRAFT_WORDS, RUNS_PAGE, ReviewCrsList, filesOf, noStop, registerStatus } from "./ReviewCrsList";
+import { INTRO_LINE, REFRESH_SECONDS, ROUGH_DRAFT_WORDS, RUNS_PAGE, ReviewCrsList, filesOf, groupByDocument, noStop, registerStatus, stoppedWords } from "./ReviewCrsList";
 import { CrsTransmittalsForm } from "../components/review/CrsPreviewSheet";
 import type { ReviewRunSummary } from "../types/api";
 
@@ -62,14 +62,15 @@ describe("the register of reviews", () => {
     ]));
     render(<ReviewCrsList />);
     await screen.findByText("alpha.pdf");
-    expect(screen.getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Document", "Date", "Status", "Comments", "Points", "CRS files"]);
+    expect(screen.getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Document", "CRS files", "Date", "Status", "Comments", "Points"]);
     const cells = (n: string) => within(rowOf(n)).getAllByRole("cell").map((c) => c.textContent);
-    expect(cells("alpha.pdf").slice(0, 5)).toEqual(["alpha.pdf", expect.stringMatching(/2026|Oct/), "Finished", "7", "40"]);
-    expect(cells("beta.pdf")[2]).toBe("Running");
-    expect(cells("gamma.pdf")[2]).toBe("Failed");
-    expect(cells("delta.pdf")[2]).toBe("Signed");
+    const lead = (n: string) => { const c = cells(n); return [c[0], c[2], c[3], c[4], c[5]]; };
+    expect(lead("alpha.pdf")).toEqual(["alpha.pdf", expect.stringMatching(/2026|Oct/), "Finished", "7", "40"]);
+    expect(cells("beta.pdf")[3]).toBe("Running");
+    expect(cells("gamma.pdf")[3]).toBe("Failed");
+    expect(cells("delta.pdf")[3]).toBe("Signed");
     // a running review has no counts: nothing is drawn, never 0
-    expect(cells("beta.pdf").slice(3, 5)).toEqual(["", ""]);
+    expect(cells("beta.pdf").slice(4, 6)).toEqual(["", ""]);
     expect(screen.getByTestId("crs-runs-count")).toHaveTextContent("4 reviews on documents you may open");
   });
 
@@ -78,9 +79,9 @@ describe("the register of reviews", () => {
     render(<ReviewCrsList />);
     await screen.findByText("alpha.pdf");
     const buttons = (n: string) => within(rowOf(n)).queryAllByRole("button").map((b) => b.textContent);
-    expect(buttons("alpha.pdf")).toEqual(["Team copy", "Client sheet"]);
-    expect(screen.getByText("A row offers its contractor copy once an engineer has signed that review.")).toBeInTheDocument();
-    expect(buttons("delta.pdf")).toEqual(["Team copy", "Client sheet", "Contractor copy"]);
+    expect(buttons("alpha.pdf")).toEqual(["Team copy", "Client format (team draft)"]);
+    expect(screen.getByText(INTRO_LINE)).toBeInTheDocument();
+    expect(buttons("delta.pdf")).toEqual(["Team copy", "Client format (team draft)", "Contractor copy"]);
     expect(buttons("beta.pdf")).toEqual([]);
     expect(within(rowOf("beta.pdf")).getByText(/No file yet/)).toBeInTheDocument();
   });
@@ -88,7 +89,7 @@ describe("the register of reviews", () => {
   it("downloads the file asked for, from the paper and the run it belongs to", async () => {
     reviewRunsPage.mockResolvedValue(page([general("delta", { general_signoff: "signed" })]));
     render(<ReviewCrsList />);
-    await userEvent.click(await screen.findByRole("button", { name: "Client sheet of delta.pdf" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Client format (team draft) of delta.pdf" }));
     expect(downloadSheet).toHaveBeenCalledWith("d-delta", "delta", "crs", false);
     await userEvent.click(screen.getByRole("button", { name: "Contractor copy of delta.pdf" }));
     expect(downloadSheet).toHaveBeenLastCalledWith("d-delta", "delta", "contractor", false);
@@ -98,7 +99,7 @@ describe("the register of reviews", () => {
     reviewRunsPage.mockResolvedValue(page([general("alpha"), general("beta")]));
     downloadSheet.mockResolvedValue("There is no client sheet: the COMPANY issued this paper.");
     render(<ReviewCrsList />);
-    await userEvent.click(await screen.findByRole("button", { name: "Client sheet of alpha.pdf" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Client format (team draft) of alpha.pdf" }));
     expect(await within(rowOf("alpha.pdf")).findByRole("alert")).toHaveTextContent("There is no client sheet: the COMPANY issued this paper. Nothing has been saved.");
     expect(within(rowOf("beta.pdf")).queryByRole("alert")).toBeNull();
   });
@@ -108,9 +109,9 @@ describe("the register of reviews", () => {
     exportCrs.mockResolvedValue({ ok: false, error: { message: "offline" } });
     render(<ReviewCrsList />);
     await screen.findByText("old1.pdf");
-    expect(within(rowOf("old1.pdf")).getAllByRole("cell")[2]).toHaveTextContent("Signed");
-    expect(within(rowOf("old2.pdf")).getAllByRole("cell")[2]).toHaveTextContent("Finished");
-    expect(within(rowOf("old2.pdf")).getAllByRole("cell")[4]).toHaveTextContent("12");
+    expect(within(rowOf("old1.pdf")).getAllByRole("cell")[3]).toHaveTextContent("Signed");
+    expect(within(rowOf("old2.pdf")).getAllByRole("cell")[3]).toHaveTextContent("Finished");
+    expect(within(rowOf("old2.pdf")).getAllByRole("cell")[5]).toHaveTextContent("12");
     await userEvent.click(screen.getByRole("button", { name: "Team copy of old2.pdf" }));
     expect(exportCrs).toHaveBeenCalledWith("old2", "internal");
     expect(await within(rowOf("old2.pdf")).findByRole("alert")).toHaveTextContent("offline");
@@ -206,7 +207,7 @@ describe("the register, follow-up", () => {
     expect(reviewRunsPage).toHaveBeenCalledTimes(1);
     await act(async () => { await vi.advanceTimersByTimeAsync(REFRESH_SECONDS * 1000 + 100); });
     expect(await screen.findByText("fresh.pdf")).toBeInTheDocument(); // a review started meanwhile appears, and the run finished
-    expect(within(rowOf("alpha.pdf")).getAllByRole("cell")[2]).toHaveTextContent("Finished");
+    expect(within(rowOf("alpha.pdf")).getAllByRole("cell")[3]).toHaveTextContent("Finished");
     const calls = reviewRunsPage.mock.calls.length;
     await act(async () => { await vi.advanceTimersByTimeAsync(REFRESH_SECONDS * 3000); });
     expect(reviewRunsPage.mock.calls.length).toBe(calls); // nothing is running now: no more refreshes
@@ -243,7 +244,7 @@ describe("the register, follow-up", () => {
     const view = render(<ReviewCrsList isAdmin={false} />);
     await screen.findByText("delta.pdf");
     expect(screen.queryByRole("button", { name: /Contractor copy/ })).toBeNull();
-    expect(screen.getByRole("button", { name: /Client sheet/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Client format/ })).toBeInTheDocument();
     view.unmount();
     render(<ReviewCrsList isAdmin />);
     expect(await screen.findByRole("button", { name: /Contractor copy/ })).toBeInTheDocument();
@@ -334,11 +335,58 @@ describe("the register, follow-up", () => {
   it("never ends a refusal with two full stops", async () => {
     expect(noStop("It is refused.")).toBe("It is refused");
     reviewRunsPage.mockResolvedValue(page([general("alpha")]));
-    downloadSheet.mockResolvedValue("There is no client sheet.");
+    downloadSheet.mockResolvedValue("There is no client format.");
     render(<ReviewCrsList />);
-    await userEvent.click(await screen.findByRole("button", { name: "Client sheet of alpha.pdf" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Client format (team draft) of alpha.pdf" }));
     const alert = await within(rowOf("alpha.pdf")).findByRole("alert");
-    expect(alert.textContent).toBe("There is no client sheet. Nothing has been saved.");
+    expect(alert.textContent).toBe("There is no client format. Nothing has been saved.");
+  });
+});
+
+describe("the register, readable (17 Dec 2026)", () => {
+  const again = (id: string, doc: string, over: Row = {}) => general(id, { submittal_document_id: doc, submittal_filename: "same.pdf", ...over });
+
+  it("shows one row per document, the latest review with its buttons, and the earlier ones folded under it", async () => {
+    reviewRunsPage.mockResolvedValue(page([again("new", "d-same"), again("mid", "d-same", { created_at: "2026-09-02T10:00:00Z" }), again("old", "d-same")]));
+    render(<ReviewCrsList />);
+    await screen.findByText("same.pdf");
+    expect(screen.getAllByText("same.pdf")).toHaveLength(1);
+    expect(screen.getByText("Earlier reviews (2)")).toBeInTheDocument();
+    expect(screen.getAllByTestId("crs-earlier-run")).toHaveLength(2);
+    expect(screen.getByTestId("crs-runs-count")).toHaveTextContent("3 reviews on documents you may open");
+    expect(groupByDocument([again("a", "x"), again("b", "y"), again("c", "x")]).map((g) => [g.latest.review_run_id, g.earlier.length])).toEqual([["a", 1], ["b", 0]]);
+  });
+
+  it("says in plain words why a review stopped, from the stored reason, and never invents one", () => {
+    const stopped = (extra: Row) => general("s", { general_counts: { points: 0, comments: 0, stopped: true, ...extra } });
+    expect(stoppedWords(stopped({ stop_reason: "the Claude account has no credit." }))).toBe("Stopped before any comment was written: the Claude account has no credit.");
+    expect(stoppedWords(stopped({}))).toBe("Stopped early, reason not recorded.");
+    expect(stoppedWords(stopped({ comments: 4, stop_reason: "time limit" }))).toBe("Stopped early: time limit.");
+    expect(stoppedWords(general("ok"))).toBeNull();
+  });
+
+  it("draws a stopped review's words on its row", async () => {
+    reviewRunsPage.mockResolvedValue(page([general("halt", { general_counts: { points: 0, comments: 0, stopped: true, stop_reason: "time limit" } })]));
+    render(<ReviewCrsList />);
+    expect(await screen.findByTestId("crs-stopped")).toHaveTextContent("Stopped before any comment was written: time limit.");
+  });
+
+  it("draws cards, with the buttons in view, when the panel is narrow", async () => {
+    const original = window.ResizeObserver;
+    window.ResizeObserver = class { cb: () => void; constructor(cb: () => void) { this.cb = cb; } observe() { this.cb(); } disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
+    const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ width: 527 } as DOMRect);
+    try {
+      reviewRunsPage.mockResolvedValue(page([general("alpha")]));
+      render(<ReviewCrsList />);
+      const card = await screen.findByTestId("crs-card");
+      expect(screen.queryByRole("table")).toBeNull();
+      expect(within(card).getByTitle("alpha.pdf")).toBeInTheDocument();
+      expect(within(card).getByText("7 comments · 40 points")).toBeInTheDocument();
+      expect(within(card).getAllByRole("button").map((b) => b.textContent)).toEqual(["Team copy", "Client format (team draft)"]);
+    } finally {
+      spy.mockRestore();
+      window.ResizeObserver = original;
+    }
   });
 });
 

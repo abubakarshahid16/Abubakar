@@ -949,7 +949,7 @@ describe("12 the general review's results page (order 14)", () => {
     // the workspace's old-method tab: the run record, Rules used and the behind-the-scenes panels ("Findings: 0", "not recorded")
     mount({ howTab: <div data-testid="old-method-panels">Findings: 0 · Recommended code: not recorded</div> });
     await screen.findByTestId("general-results");
-    fireEvent.click(screen.getByRole("tab", { name: "How this review was made" }));
+    fireEvent.click(screen.getByRole("tab", { name: "How it was made" }));
     expect(screen.getByTestId("general-counts")).toBeInTheDocument(); // its own facts: points, comments, how decided
     expect(screen.queryByTestId("old-method-panels")).toBeNull();
     expect(screen.queryByText(/Findings: 0|Recommended code: not recorded/)).toBeNull();
@@ -960,12 +960,12 @@ describe("12 the general review's results page (order 14)", () => {
     api.general.mockResolvedValue(ok({ ...g, counts: { ...g.counts, comments: 1, confirmations: 1 }, comments: [g.points[0]], confirmations: [g.points[2]] }));
     mount();
     const results = await screen.findByTestId("general-results");
-    fireEvent.click(screen.getByRole("tab", { name: "How this review was made" })); // E5: the counts are folded (answer first)
+    fireEvent.click(screen.getByRole("tab", { name: "How it was made" })); // E5: the counts are folded (answer first)
     expect(screen.getByTestId("general-counts")).toHaveTextContent("3 points were checked against");
     expect(screen.getByTestId("how-numbers")).toHaveTextContent(/To confirm 1 (covering \d+ points?; )?issued only if you accept/);
     fireEvent.click(screen.getByRole("tab", { name: "To confirm (1)" }));
     const part = screen.getByTestId("general-confirmations");
-    expect(within(part).getByText(/Points to confirm, not sent \(1\)/)).toBeInTheDocument();
+    expect(within(part).getByText(/To confirm: 1 value the paper states that needs a yes from the vendor\. Not sent\./)).toBeInTheDocument();
     const rows = within(results).getAllByTestId("general-row");
     expect(rows.filter((r) => !part.contains(r))).toHaveLength(1); // the comments for the contractor: the confirmation is not among them
     expect(within(part).getAllByTestId("general-row")).toHaveLength(1);
@@ -980,7 +980,7 @@ describe("12 the general review's results page (order 14)", () => {
     api.general.mockResolvedValue(ok({ ...g, comments, counts: { ...g.counts, by_severity: { "Must fix": 1, "Missing information": 1 } } } as never));
     mount();
     await screen.findByTestId("general-results");
-    expect(screen.getAllByTestId("card-title").map((t) => t.textContent)).toEqual(["Invented problem one", "Invented problem two"]);
+    expect(screen.getAllByTestId("card-title").map((t) => t.textContent)).toEqual(["Checked: Invented problem one", "Checked: Invented problem two"]);
     expect(screen.getByTestId("severity-tiles")).toHaveTextContent("Must fix");
   });
 
@@ -989,7 +989,7 @@ describe("12 the general review's results page (order 14)", () => {
     mount();
     const results = await screen.findByTestId("general-results");
     expect(screen.getByTestId("general-mark")).toHaveTextContent(MARK);
-    fireEvent.click(screen.getByRole("tab", { name: "How this review was made" })); // E5: the counts are folded (answer first)
+    fireEvent.click(screen.getByRole("tab", { name: "How it was made" })); // E5: the counts are folded (answer first)
     expect(screen.getByTestId("general-counts")).toHaveTextContent("3 points were checked against");
     expect(screen.getByTestId("general-counts")).toHaveTextContent("this paper, this review");
     expect(screen.queryByRole("tab", { name: /^To confirm/ })).toBeNull(); // no count from the server: no such tab, never "(0)"
@@ -997,7 +997,7 @@ describe("12 the general review's results page (order 14)", () => {
     expect(screen.queryByTestId("general-confirmations")).toBeNull(); // an answer with no confirmations shows no such part
     const rows = within(results).getAllByTestId("general-row");
     expect(rows).toHaveLength(2); // the comments only; every point is on the "All points" tab
-    rows.forEach((r) => expect(r).toHaveTextContent(MARK)); // the mark is on every row
+    rows.forEach((r) => expect(r).toHaveTextContent("AI draft, to be checked")); // the mark is on every row, said as a draft (owner, 17 Dec 2026)
     expect(rows[0]).toHaveTextContent("Fail, compared by code");
     expect(within(rows[0]).getByRole("button", { name: "page 4" })).toBeInTheDocument();
     expect(within(rows[1]).queryByRole("button", { name: /page/ })).toBeNull(); // a null page renders as nothing
@@ -1066,7 +1066,7 @@ describe("12 the general review's results page (order 14)", () => {
     expect(screen.queryByTestId("v2-bottom")).toBeNull();
     expect(screen.queryByText(/Sign and issue/)).toBeNull();
     // master plan 6 Dec 2026 (priority 1 item 3): the client's seven-column comment sheet is its own file beside the team file
-    expect(screen.getAllByRole("button", { name: /Download/ }).map((b) => b.textContent)).toEqual(["Download the file (team copy)", "Download the client comment sheet"]);
+    expect(screen.getAllByRole("button", { name: /Download/ }).map((b) => b.textContent)).toEqual(["Download team copy", "Download client format (team draft)"]);
     fireEvent.click(screen.getByTestId("general-download"));
     await waitFor(() => expect(api.downloadGeneral).toHaveBeenCalledWith("doc1", "g1", "team", false));
     expect(api.downloadPaperCrs).not.toHaveBeenCalled();
@@ -1098,7 +1098,7 @@ describe("12 the general review's results page (order 14)", () => {
       { run_id: "old1", version: "earlier version", part: "AI review", status: "completed", started_at: "t", finished_at: "2026-11-01T10:00:00Z", points: 9, files: [] },
     ] }));
     mount(); await screen.findByTestId("general-results");
-    fireEvent.click(screen.getByRole("tab", { name: "How this review was made" }));
+    fireEvent.click(screen.getByRole("tab", { name: "How it was made" }));
     fireEvent.click(screen.getByRole("button", { name: /Picked the rule books/ }));
     expect(screen.getByTestId("general-how")).toHaveTextContent("invented-book.pdf");
     expect(screen.getByTestId("general-how")).toHaveTextContent("and 1 you may not open");

@@ -13,7 +13,8 @@ import { type ReactNode, useEffect, useState } from "react";
 
 import { type GeneralLine, type GeneralReview, downloadGeneralSheet, generalReview } from "../../../api/generalReview";
 import { joinsSentence } from "./joined";
-import { CommentCards } from "./CommentCards";
+import { AskText, CommentCards } from "./CommentCards";
+import { draftMark } from "./plainCard";
 import { SignBar } from "./SignBar";
 import { HowReviewMade } from "./HowReviewMade";
 import { MeasuredBadge } from "./MeasuredBadge";
@@ -38,25 +39,61 @@ function PageLink({ page, onViewPage }: { page: number | null; onViewPage: (page
 
 function Row({ line, mark, onViewPage }: { line: GeneralLine; mark: string; onViewPage: (page: number) => void }) {
   const view = useViewLine(onViewPage); // the side-by-side view where the page owns one
+  // the same plain layout as a comment card (owner, 17 Dec 2026): a small header with the page and ONE type chip, what was checked,
+  // the AI's words cut only at their own request sentence (never reworded), the paper's words, ONE mark, the rule under Details
   return (
-    <li data-testid="general-row" className="space-y-1 rounded-[var(--radius-md)] border border-ink-600 bg-ink-850 p-3 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold text-slateish-100">{line.field || line.item_id}</span>
-        <span className="rounded-[var(--radius-sm)] border border-ink-500 px-2 py-0.5 text-xs text-slateish-200">{line.shown_label}</span>
-        <span className="text-xs text-slateish-400">{mark}</span>
-        <span className="ml-auto text-xs"><PageLink page={line.page} onViewPage={(page) => view(line, page)} /></span>
+    <li data-testid="general-row" className="space-y-2 rounded-[var(--radius-md)] border border-ink-600 bg-ink-850 p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-slateish-300">
+        <span>Point {line.n}{line.page != null ? <> · <PageLink page={line.page} onViewPage={(page) => view(line, page)} /></> : null}</span>
+        <span data-testid="row-type" className="ml-auto rounded-full border border-ink-500 px-2 py-0.5 text-slateish-200">{line.shown_label}</span>
       </div>
-      {line.comment && <p className="text-slateish-200">{line.comment}</p>}
+      <p data-testid="row-checked" className="text-slateish-300"><span className="text-slateish-400">Checked: </span><span className="font-semibold text-slateish-100">{line.field || line.item_id}</span></p>
+      {line.comment && <AskText text={line.comment} testId="row-comment" />}
       {line.quote && (
-        <blockquote className="border-l-2 border-ink-500 pl-3 text-xs text-slateish-300">
-          {line.quote}
-          {line.quote_unverified && <span className="ml-2 text-slateish-400">(code could not find this quote on the page)</span>}
-        </blockquote>
+        <p data-testid="row-paper-says" className="text-slateish-200">
+          <span className="text-slateish-400">Paper says: </span>“{line.quote}”
+          {line.quote_unverified && <span className="text-xs text-slateish-400"> Code could not find this quote on the page.</span>}
+        </p>
       )}
-      {(line.standard || line.clause) && (
-        <p className="text-xs text-slateish-400">{[line.standard, line.clause].filter(Boolean).join(", clause ")}</p>
-      )}
+      <div className="flex flex-wrap items-center gap-2 text-xs text-slateish-400">
+        <span data-testid="row-mark" className="rounded-[var(--radius-sm)] border border-dashed border-ink-500 px-2 py-0.5">{draftMark(mark)}</span>
+      </div>
+      <details className="text-xs text-slateish-300"><summary className="cursor-pointer">Details</summary>
+        <p data-testid="row-basis">{line.standard || line.clause ? `Rule: ${[line.standard, line.clause].filter(Boolean).join(", clause ")}` : "Basis: engineering knowledge, no held rule book."}</p>
+      </details>
     </li>
+  );
+}
+
+/** "Written by Claude (claude-opus-5-5)." in one line; the server's full sentence (each step and its AI, numbers and quotes by code)
+ *  one click away under Details (owner, 17 Dec 2026). The names come from the run's own calls, never from a setting. */
+type WrittenByAnswer = { sentence?: string | null; steps?: { step: string; words: string }[] | null } | null | undefined;
+export function writtenByShort(w: WrittenByAnswer): string | null {
+  if (!w?.sentence) return null;
+  const names = [...new Set((w.steps ?? []).map((s) => s.words).filter((x) => x && x !== "code"))]
+    .map((x) => x.replace(/ through the Claude (app|API)$/, ""));
+  if (names.length > 0) return `Written by ${names.join(" and ")}.`;
+  // an answer without the step list: the server sentence's own head ("Written by X.")
+  const head = w.sentence.match(/^Written by .*?\.(?= Steps:|$)/);
+  return head ? head[0] : null;
+}
+
+function WrittenBy({ engine }: { engine: GeneralReview["engine"] }) {
+  const w: WrittenByAnswer = engine?.written_by;
+  if (!w?.sentence) return null;
+  const short = writtenByShort(w);
+  return (
+    <div data-testid="general-written-by" className="text-sm text-slateish-300">
+      {short ? <p data-testid="general-written-by-short">{short}</p> : null}
+      <details className="text-xs"><summary className="cursor-pointer">{short ? "Steps and the AI for each" : "Which AI wrote this"}</summary>
+        {(w.steps ?? []).length > 0 ? (
+          <ul data-testid="general-written-by-steps" className="mt-1 list-disc pl-5">
+            {(w.steps ?? []).map((s) => <li key={`${s.step}-${s.words}`}>{s.step}: {s.words}</li>)}
+            <li>numbers and quotes: code</li>
+          </ul>
+        ) : <span data-testid="general-written-by-sentence" className="mt-1 block">{w.sentence}</span>}
+      </details>
+    </div>
   );
 }
 
@@ -67,7 +104,7 @@ function Row({ line, mark, onViewPage }: { line: GeneralLine; mark: string; onVi
 export function stopSentence(reason: string): string {
   if (/too_long|window/i.test(reason)) return "The AI on this computer could not read this long document in one go. Run the review with Claude, or split the file.";
   // a reason already in words ("the spend limit was reached") is said as it is; only a code ("run_cap: ...") points to the details
-  if (/\b[a-z]+_[a-z_]+\b/.test(reason)) return "The reason is under \u201cHow this review was made\u201d.";
+  if (/\b[a-z]+_[a-z_]+\b/.test(reason)) return "The reason is under \u201cHow it was made\u201d.";
   const words = reason.trim().replace(/\.$/, "");
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
 }
@@ -77,9 +114,9 @@ export function verdict(review: GeneralReview, signoff: GeneralReview["signoff"]
   if (signoff?.state === "signed") return `${n} comment${n === 1 ? "" : "s"} decided.`; // "Signed off" is the box's own label just above
   // R1 (H's one-real-file pass, 27 Nov 2026): a review that stopped early, or that has no points, is never "ready to sign off"
   // (the server refuses its sign-off too: `aim_review_signoff.sign`)
-  if (review.status === "stopped") return "This review stopped before it finished: there is nothing to sign off.";
-  if (review.counts.points === 0) return "No points were reviewed: there is nothing to sign off.";
-  if (signoff?.state === "changed") return signoff.no_contractor_copy ? "Changed since sign-off: sign it off again." : "Changed since sign-off: sign it off again before the contractor copy.";
+  if (review.status === "stopped") return "This review stopped early. There is nothing to sign off.";
+  if (review.counts.points === 0) return "No points were reviewed. There is nothing to sign off.";
+  if (signoff?.state === "changed") return signoff.no_contractor_copy ? "Changed after sign-off. Sign it again." : "Changed after sign-off. Sign it again to get the contractor copy.";
   if (signoff) {
     const todo = signoff.undecided_count;
     // EVERY COUNT SAYS WHAT IT COUNTS (rule 4; found on a practice copy, 30 Nov 2026: the line counted points to confirm as
@@ -88,12 +125,12 @@ export function verdict(review: GeneralReview, signoff: GeneralReview["signoff"]
     const comments = (signoff.undecided ?? []).filter((u) => u.part === "comment").length;
     if (todo > 0 && confirm > 0 && comments + confirm === todo) {
       const c = comments ? `${comments} comment${comments === 1 ? "" : "s"} and ` : "";
-      return `${c}${confirm} item${confirm === 1 ? "" : "s"} to confirm need${todo === 1 ? "s" : ""} your decision.`; // items: one can cover several points
+      return `Draft ready: ${c}${confirm} item${confirm === 1 ? "" : "s"} to confirm need${todo === 1 ? "s" : ""} your decision.`; // items: one can cover several points
     }
-    if (todo > 0) return `${todo} comment${todo === 1 ? "" : "s"} need${todo === 1 ? "s" : ""} your decision.`;
-    return "All comments are decided: ready to sign off.";
+    if (todo > 0) return `Draft ready: ${todo} comment${todo === 1 ? "" : "s"} need${todo === 1 ? "s" : ""} your decision.`;
+    return "All comments are decided. Ready to sign off.";
   }
-  return `${n} comment${n === 1 ? "" : "s"} to check (${review.counts.points} points reviewed).`;
+  return `${n} comment${n === 1 ? "" : "s"} to check. ${review.counts.points} points reviewed.`;
 }
 
 /** True when this review can never be signed off as it is: it stopped early, or it has no points (R1). A review already signed keeps
@@ -166,7 +203,7 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
     { key: "comments", label: `Comments (${chips.comments})` },
     ...(review.counts.confirmations != null && chips.toConfirm != null ? [{ key: "confirm" as const, label: `To confirm (${chips.toConfirm})` }] : []),
     { key: "all", label: `All points (${review.counts.points})` },
-    { key: "how", label: "How this review was made" },
+    { key: "how", label: "How it was made" },
   ];
   const plainRow = (l: GeneralLine) => <Row key={`p-${l.n}-${l.item_id}`} line={l} mark={mark} onViewPage={onViewPage} />;
 
@@ -196,9 +233,9 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
           button then carries only the short mark (*). */}
       {signed && (
         <div data-testid="general-signed-warning">
-          <Notice tone="warn" title="This review is signed off. A click on Accept, Edit or Reject changes a signed sheet.">
-            {internal ? "The sign-off is undone at once, and you sign again. The buttons marked * do this."
-              : "The sign-off is undone at once, the contractor copy is held back, and you sign again. The buttons marked * do this."}
+          <Notice tone="warn" title="This review is signed off. Changing a decision undoes the sign-off.">
+            {internal ? "You then sign again. The buttons marked * do this."
+              : "The contractor copy is held back and you sign again. The buttons marked * do this."}
             <span data-testid="general-decision-words" className="mt-1 block">{internal
               ? "Accept: the comment stands as written. Edit: it stands with your wording. Reject: it is left out, and you give a one-line reason."
               : "Accept: the comment goes to the contractor as written. Edit: it goes with your wording. Reject: it is left out, and you give a one-line reason."}</span>
@@ -213,28 +250,32 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
             <StatusChip word={signed ? "Signed off" : mark} />
             <p data-testid="general-verdict" className="text-lg font-semibold text-slateish-100">{verdict(review, signoff)}</p>
             <p className="text-sm text-slateish-300">
-              {internal ? (signed ? "This page is the team's full list. This paper has no contractor copy."
-                : "This is the AI's opinion, for the team: nothing here is signed off yet.")
-                : signed ? "The contractor copy is in the sign-off box. This page is still the team's full list."
-                : "This is the AI's opinion, for the team: nothing here is signed off or ready for the contractor."}
+              {internal ? (signed ? "This page is your team's full list. This paper has no contractor copy."
+                : "AI draft for your team. Nothing is signed yet.")
+                : signed ? "The contractor copy is in the sign-off box. This page is still your team's full list."
+                : "AI draft for your team. Nothing is signed or sent to the contractor yet."}
             </p>
             {review.status_line && <p data-testid="general-status-line" className="text-sm text-slateish-300">{review.status_line}</p>}
-            {/* what goes to the contractor: the one count the team file and the client sheet state, in the same words (CRS output audit A9) */}
-            {!internal && review.counts.issued && <p data-testid="general-issued" className="text-sm text-slateish-300">{review.counts.issued.sentence}</p>}
-            {review.engine?.written_by?.sentence && (
-              <p data-testid="general-written-by" className="text-sm text-slateish-300">{review.engine.written_by.sentence}</p>
+            {/* what goes to the contractor: the one count the team file and the client sheet state (CRS output audit A9). Said short;
+                the server's full sentence, every reason with its count, one click away under Details */}
+            {!internal && review.counts.issued && (
+              <div data-testid="general-issued" className="text-sm text-slateish-300">
+                <p>{review.counts.issued.points} points reviewed. {review.counts.issued.rows} row{review.counts.issued.rows === 1 ? " is" : "s are"} ready for the contractor copy, after sign-off.</p>
+                <details className="text-xs"><summary className="cursor-pointer">Details of the counts</summary>{review.counts.issued.sentence}</details>
+              </div>
             )}
+            <WrittenBy engine={review.engine} />
             {review.issue_joins && review.issue_joins.lines > 0 && <p data-testid="general-joins" className="text-sm text-slateish-300">{joinsSentence(review.issue_joins)}</p>}
             {stepsOff > 0 && (
               <p data-testid="general-steps-pointer" className="text-sm text-pill-review-fg">
-                {stepsOff} checking step{stepsOff === 1 ? "" : "s"} did not run:{" "}
-                <LinkButton tone="inherit" onClick={() => setTab("how")}>see How this review was made</LinkButton>.
+                {stepsOff} step{stepsOff === 1 ? "" : "s"} of the review did not run.{" "}
+                <LinkButton tone="inherit" onClick={() => setTab("how")}>See why</LinkButton>
               </p>
             )}
             {partsOff > 0 && (
               <p data-testid="general-pages-pointer" className="text-sm text-pill-review-fg">
-                {partsOff} part{partsOff === 1 ? "" : "s"} of this paper {partsOff === 1 ? "was" : "were"} not read:{" "}
-                <LinkButton tone="inherit" onClick={() => setTab("how")}>see How this review was made</LinkButton>.
+                {partsOff} part{partsOff === 1 ? "" : "s"} of this paper {partsOff === 1 ? "was" : "were"} not read.{" "}
+                <LinkButton tone="inherit" onClick={() => setTab("how")}>See which</LinkButton>
               </p>
             )}
             {review.pages_without_points && (
@@ -246,12 +287,13 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
             {!review.completeness?.nothing_to_compare && (
               <div className="flex flex-wrap items-center gap-3">
                 <Button variant="secondary" size="sm" onClick={() => void download()} data-testid="general-download">
-                  Download the file (team copy)
+                  Download team copy
                 </Button>
                 {/* the client's seven-column comment sheet; a paper the company issued has the team file only */}
                 {!internal && (
                   <Button variant="secondary" size="sm" onClick={() => void download("crs")} data-testid="general-crs">
-                    Download the client comment sheet
+                    {/* "team draft" until the server says the review is signed (its sign-off state), never by this page alone */}
+                    {signed ? "Download client format" : "Download client format (team draft)"}
                   </Button>
                 )}
                 {!signed && !internal && <span className="text-xs text-slateish-300">The contractor copy comes after sign-off.</span>}
@@ -260,9 +302,9 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
             {askRough && (
               <div data-testid="general-rough-confirm">
                 <Notice tone="warn">
-                  This review is a rough draft by the AI on this computer, not scored as reliable. Check every comment before you use the file.
+                  This is a rough draft by the AI on this computer. It is not scored as reliable. Check every comment before you use the file.
                   <div className="mt-2 flex flex-wrap gap-2">
-                    <Button variant="secondary" size="sm" onClick={() => void download(askRough, true)} data-testid="general-rough-ok">I will check every comment: download</Button>
+                    <Button variant="secondary" size="sm" onClick={() => void download(askRough, true)} data-testid="general-rough-ok">I will check every comment. Download</Button>
                     <LinkButton tone="action" onClick={() => setAskRough(null)}>Cancel</LinkButton>
                   </div>
                 </Notice>
@@ -296,7 +338,8 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
         </div>
       ))}
 
-      <div role="tablist" aria-label="Review" className="flex gap-1 overflow-x-auto border-b border-ink-600">
+      {/* the tabs wrap on a narrow screen instead of cutting the last one off (owner, 17 Dec 2026, at 527 px) */}
+      <div role="tablist" aria-label="Review" className="flex flex-wrap gap-1 border-b border-ink-600">
         {tabs.map(({ key, label }) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
             className={`whitespace-nowrap px-4 py-2 text-sm ${tab === key ? "border-b-2 border-signal-400 text-slateish-100" : "text-slateish-300 hover:text-slateish-100"}`}>
