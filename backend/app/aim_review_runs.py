@@ -69,30 +69,48 @@ _counts_gates: dict[tuple, threading.Lock] = {}
 _COUNTS_KEPT_MAX = 2000
 
 
-def _signature(conn, run_id: str) -> tuple | None:
-    """A cheap fingerprint of every stored row `counts_of` reads for the run (indexed lookups only), or None when it cannot be taken."""
+_TABLE_KEYS = (
+    (aim_review_store.LINES, "line_no"),
+    (aim_review_store.DECISIONS, "rowid"),
+    (aim_review_store.SIGNOFFS, "rowid"),
+    (aim_review_store.ISSUED, "rowid"),
+)
+
+
+def _signatures(conn, run_ids: list[str]) -> dict[str, tuple]:
+    """{run id: fingerprint} of every stored row `counts_of` reads for each run, for ALL the runs in five grouped queries (not five per
+    run: 300 runs at 20 users was most of the time). A run it cannot fingerprint is left out (and is then built, never kept)."""
+    out: dict[str, list] = {}
     try:
-        run = conn.execute(
-            f"SELECT status, finished_at, stop_reason, method_version FROM {aim_review_store.RUNS} WHERE run_id = ?", (run_id,)
-        ).fetchone()
-        if run is None:
-            return None
-        parts = [tuple(run)]
-        for table, key in (
-            (aim_review_store.LINES, "line_no"),
-            (aim_review_store.DECISIONS, "rowid"),
-            (aim_review_store.SIGNOFFS, "rowid"),
-            (aim_review_store.ISSUED, "rowid"),
-        ):
-            parts.append(tuple(conn.execute(f"SELECT COUNT(*), MAX({key}) FROM {table} WHERE run_id = ?", (run_id,)).fetchone()))
-        return tuple(parts)
+        for i in range(0, len(run_ids), 500):
+            chunk = run_ids[i : i + 500]
+            marks = ",".join("?" * len(chunk))
+            for r in conn.execute(
+                f"SELECT run_id, status, finished_at, stop_reason, method_version FROM {aim_review_store.RUNS} WHERE run_id IN ({marks})", chunk
+            ):
+                out[str(r[0])] = [tuple(r)[1:]]
+            for table, key in _TABLE_KEYS:
+                seen = {}
+                for r in conn.execute(
+                    f"SELECT run_id, COUNT(*), MAX({key}) FROM {table} WHERE run_id IN ({marks}) GROUP BY run_id", chunk
+                ):
+                    seen[str(r[0])] = (r[1], r[2])
+                for rid in chunk:
+                    if rid in out:
+                        out[rid].append(seen.get(rid, (0, None)))
     except sqlite3.Error:
-        return None
+        return {}
+    return {k: tuple(v) for k, v in out.items()}
 
 
-def counts_of(conn, run_id: str) -> dict | None:
-    """`_counts_of`, kept per run for `COUNTS_KEPT_SECONDS` while the run's stored rows are unchanged (same answer, byte for byte)."""
-    sig = _signature(conn, run_id)
+_UNSET = object()
+
+
+def counts_of(conn, run_id: str, sig=_UNSET) -> dict | None:
+    """`_counts_of`, kept per run for `COUNTS_KEPT_SECONDS` while the run's stored rows are unchanged (same answer, byte for byte).
+    `sig` is the run's fingerprint when the caller took many at once (`_signatures`); None: build, keep nothing."""
+    if sig is _UNSET:
+        sig = _signatures(conn, [run_id]).get(run_id)
     if sig is None:
         return _counts_of(conn, run_id)
     path = next((r[2] for r in conn.execute("PRAGMA database_list") if r[1] == "main"), "")
@@ -185,6 +203,7 @@ def entries(
     meta = _meta(conn, rows)
     faces = aim_review_face.face_ids(list(meta.values()))
     out = []
+    sigs = _signatures(conn, [str(r["run_id"]) for r in rows if str(r["status"]) in ENDED_WITH_LINES])
     for r in rows:
         if newest_only and str(r["run_id"]) not in faces:
             continue
@@ -213,7 +232,7 @@ def entries(
                 "waiting_reason": _waiting(conn, status, r["paper_document_id"]),
                 "method": GENERAL,
                 "equipment_tags": _equipment(r),
-                "general_counts": counts_of(conn, run_id)
+                "general_counts": counts_of(conn, run_id, sigs.get(run_id))
                 if status in ENDED_WITH_LINES
                 else None,
                 "failure_reason": _account_stop(r)
