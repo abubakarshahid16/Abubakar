@@ -1170,8 +1170,9 @@ def stale_system_drafts(conn) -> list[str]:
 
 def queue_backlog() -> int:
     """At server start: every query in the backlog is queued with its owner's read scope (the mailbox owner for an imported query), one at
-    a time on the evidence job's one thread, so nobody has to press "Prepare evidence for all". A query with no owner is left for the
-    button. Returns how many were queued."""
+    a time on the evidence job's one thread, so nobody has to press "Prepare evidence for all". A query with no owner (one the library
+    opened) is queued with the admin button's own scope (`technical_query_jobs.prepare_unowned`), never one awaiting review or decided;
+    with no administrator its history says why. Returns how many were queued."""
     from . import access, technical_query_jobs
 
     with connect() as conn:
@@ -1180,6 +1181,10 @@ def queue_backlog() -> int:
     queued = 0
     for query_id, owner in rows:
         if not owner:
+            try:
+                queued += technical_query_jobs.prepare_unowned(query_id) == "queued"
+            except Exception as exc:  # noqa: BLE001 - logged by class; the button still works
+                log.info("technical query: not queued at start (%s)", type(exc).__name__)
             continue
         try:
             scope = access.scope_for_user(owner)

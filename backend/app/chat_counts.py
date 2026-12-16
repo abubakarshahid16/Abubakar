@@ -55,6 +55,7 @@ SUBJECTS: dict[str, str] = {
     "studies": "kind:study", "study": "kind:study",
     "technical queries": "queries", "technical query": "queries", "queries": "queries", "query": "queries",
     "tqs": "queries:TQ", "tq": "queries:TQ", "cfcs": "queries:CFC", "cfc": "queries:CFC",
+    "iqs": "queries:IQ", "iq": "queries:IQ",
     "signed reviews": "reviews:signed", "reviews": "reviews", "review": "reviews",
 }  # fmt: skip
 _SUBJECT = re.compile(
@@ -218,7 +219,7 @@ def _by_kind(conn, allowed, kind: str) -> str:
 
 
 def _queries(conn, user_id: str | None, is_admin: bool, only: str | None) -> str:
-    from . import technical_queries
+    from . import technical_queries, technical_query_subject
 
     if not technical_queries.enabled():
         return "Technical queries are switched off in this app, so none are recorded to count."
@@ -232,15 +233,15 @@ def _queries(conn, user_id: str | None, is_admin: bool, only: str | None) -> str
     ):  # the feature never ran here: no table, nothing recorded
         rows = []
     kinds = [str(r[0] or "").upper() for r in rows]
-    tq, cfc = kinds.count("TQ"), kinds.count("CFC")
-    other = len(kinds) - tq - cfc
+    counts = {kind: kinds.count(kind) for kind in technical_query_subject.TYPES}  # TQ, CFC, IQ
+    other = len(kinds) - sum(counts.values())
     boundary = "you may see (your own or assigned to you; an administrator sees all)"
-    if only == "TQ":
-        return f"{_plural(tq, 'TQ', 'TQs')} {boundary}, of {_plural(len(kinds), 'technical query', 'technical queries')}."
-    if only == "CFC":
-        return f"{_plural(cfc, 'CFC', 'CFCs')} {boundary}, of {_plural(len(kinds), 'technical query', 'technical queries')}."
-    line = f"{_plural(len(kinds), 'technical query', 'technical queries')} {boundary}: {tq} TQ{'' if tq == 1 else 's'}, {cfc} CFC{'' if cfc == 1 else 's'}"
-    return line + (f" and {other} not marked TQ or CFC." if other else ".")
+    if only in counts:
+        return f"{_plural(counts[only], only, only + 's')} {boundary}, of {_plural(len(kinds), 'technical query', 'technical queries')}."
+    shown = ", ".join(f"{n} {kind}{'' if n == 1 else 's'}" for kind, n in counts.items())
+    line = f"{_plural(len(kinds), 'technical query', 'technical queries')} {boundary}: {shown}"
+    names = list(counts)
+    return line + (f" and {other} not marked {', '.join(names[:-1])} or {names[-1]}." if other else ".")
 
 
 def _reviews(conn, allowed, signed_only: bool) -> str:

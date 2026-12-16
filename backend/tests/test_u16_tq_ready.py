@@ -310,7 +310,7 @@ def test_the_queries_not_ready_are_queued_at_start_with_their_owners_scope(
     assert auto.queue_backlog() == 1
     assert (
         seen == [(item["id"], "u1", False)]
-    )  # one at a time on the app's one thread; a query with no owner waits for the button
+    )  # one at a time on the app's one thread; with no administrator, a query with no owner waits for the button
     with db.connect() as conn:
         assert set(auto.backlog(conn)) == {item["id"], ownerless["id"]}
 

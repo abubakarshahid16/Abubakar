@@ -1,7 +1,8 @@
 """Who is this query? Read from the SUBJECT of its email by code (owner, 26 Nov 2026, 02:40).
 
 A query email's subject carries a document number with a type code: `<project>-<contractor>-<company>-<TYPE>-<running number> - <DISCIPLINE>_..._<title>`
-(TYPE is TQ = technical query, or CFC = conflict finding clarification). The reference is the query's identity: a forward or a reply with the same
+(TYPE is TQ = technical query, CFC = conflict finding clarification, or IQ; an IQ number may carry one letter after its type, "IQ-A-<n>", as
+the library's own correspondence reader reads it). The reference is the query's identity: a forward or a reply with the same
 reference joins the SAME query. A subject with no reference is not dropped: it is flagged "needs a person". Shapes only here; no real number is in
 this file or in its tests (invented ones).
 """
@@ -10,11 +11,11 @@ from __future__ import annotations
 
 import re
 
-TYPES = ("TQ", "CFC")
-TYPE_WORDS = {"TQ": "Technical query", "CFC": "Conflict finding clarification"}
+TYPES = ("TQ", "CFC", "IQ")
+TYPE_WORDS = {"TQ": "Technical query", "CFC": "Conflict finding clarification", "IQ": "IQ query"}
 _REPLY = re.compile(r"^\s*(?:(?:re|fw|fwd|aw|wg)\s*:\s*)+", re.IGNORECASE)
 REF = re.compile(
-    r"(?<![A-Za-z0-9])(?P<pre>(?:[A-Za-z0-9._]+-){0,5})(?P<type>TQ|CFC)-(?P<num>\d{1,9})(?!\d)",
+    r"(?<![A-Za-z0-9])(?P<pre>(?:[A-Za-z0-9._]+-){0,5})(?P<type>TQ|CFC|IQ)(?:(?<=[Ii][Qq])-[A-Za-z])?-(?P<num>\d{1,9})(?!\d)",
     re.IGNORECASE,
 )
 _REF = REF  # the older private name, still imported elsewhere
@@ -28,7 +29,7 @@ def parts_code(prefix: str) -> str | None:
 
 
 def parse(subject: str | None) -> dict | None:
-    """`{"reference", "type", "number", "discipline", "contractor_code", "title"}` from a subject, or None when it carries no TQ/CFC reference.
+    """`{"reference", "type", "number", "discipline", "contractor_code", "title"}` from a subject, or None when it carries no TQ, CFC or IQ reference.
 
     `prefixed` is False for a bare number ("TQ-12"): two senders or projects can send the same bare number, so it never joins a query.
     `reference` is the identity: the part before the type (project, contractor, company), the type and the running number, upper case, with the

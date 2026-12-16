@@ -1,6 +1,6 @@
 """Technical queries by COUNTS ONLY (lead-4 and the planner, 26 Nov 2026: the planner may read the queries by counts and shape only).
 
-Per mailbox (by its id, never its address): messages stored, ours apart; queries, TQ / CFC / needs a person; attachments read, not read
+Per mailbox (by its id, never its address): messages stored, ours apart; queries, TQ / CFC / IQ / needs a person; attachments read, not read
 by reason, signature pictures apart; queries with evidence prepared. Every number names its boundary (this mailbox's stored rows). No
 subject, name, address, file name or body text is read out. Reads only.
 """
@@ -63,7 +63,7 @@ def counts(conn) -> dict[str, Any]:
             (box,),
         ).fetchone()
         q = conn.execute(
-            "SELECT SUM(ref_type='TQ'), SUM(ref_type='CFC'), SUM(needs_person=1) FROM technical_queries WHERE id IN "
+            "SELECT SUM(ref_type='TQ'), SUM(ref_type='CFC'), SUM(ref_type='IQ'), SUM(needs_person=1) FROM technical_queries WHERE id IN "
             "(SELECT query_id FROM query_messages WHERE COALESCE(mailbox_id,'')=?)",
             (box,),
         ).fetchone()
@@ -90,7 +90,7 @@ def counts(conn) -> dict[str, Any]:
                 not_read[_kind(a["filename"], a["media_type"])] += 1
         out.append({
             "mailbox": box or "(by hand)", "messages": m[0] or 0, "messages_sent_by_us": m[1] or 0, "queries": m[2] or 0,
-            "tq": q[0] or 0, "cfc": q[1] or 0, "needs_a_person": q[2] or 0, "queries_with_evidence_prepared": prepared,
+            "tq": q[0] or 0, "cfc": q[1] or 0, "iq": q[2] or 0, "needs_a_person": q[3] or 0, "queries_with_evidence_prepared": prepared,
             "attachments_read": read, "attachments_not_read": dict(sorted(not_read.items())), "signature_pictures": pictures,
         })  # fmt: skip
     return {
