@@ -8,6 +8,8 @@ export interface TechnicalQuery {
   /** Read from the subject by code: TQ (technical query), CFC (conflict finding clarification) or IQ, the running number, the discipline code, the short title. */
   ref_type?: string | null;
   ref_number?: string | null;
+  /** The query's number as the contractor wrote it (zeros and an IQ letter kept): the one the Word letter prints too. */
+  ref_display?: string | null;
   discipline_code?: string | null;
   /** The contractor code inside the subject's number, read by the same code (shown beside an empty Contractor field). */
   contractor_code?: string | null;

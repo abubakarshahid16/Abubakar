@@ -175,6 +175,8 @@ def doing(name: str, inp: dict) -> str:
         return f"Reading page {page}" if page else "Reading a page"
     if name == LOOK_AT_PAGE:
         return f"Looking at page {page} (picture)" if page else "Looking at a page (picture)"
+    if name == "library_counts":
+        return "Counting the library's documents"
     return "Using a tool"
 
 

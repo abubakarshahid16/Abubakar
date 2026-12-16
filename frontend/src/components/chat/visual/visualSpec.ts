@@ -129,7 +129,8 @@ export function serverCheck(body: string, checks: readonly VisualCheck[] | undef
   const key = blockHash(body);
   const c = checks.find((x) => x && x.hash === key);
   if (!c || !CHECK_STATES.includes(c.state)) return null;
-  return { state: c.state, checked: c.checked ?? [], missing: c.missing ?? [], ignored: c.ignored ?? 0 };
+  const boundary = c.state === "counted" && typeof c.boundary === "string" ? c.boundary : undefined;
+  return { state: c.state, checked: c.checked ?? [], missing: c.missing ?? [], ignored: c.ignored ?? 0, ...(boundary ? { boundary } : {}) };
 }
 
 function num(v: unknown): number | null {
@@ -387,8 +388,8 @@ export function missingNumbers(wanted: number[], passages: readonly string[]): n
 }
 
 
-export type CheckState = "found" | "missing" | "no_source" | "small_only" | "no_numbers";
-export const CHECK_STATES: readonly CheckState[] = ["found", "missing", "no_source", "small_only", "no_numbers"];
+export type CheckState = "found" | "missing" | "no_source" | "small_only" | "no_numbers" | "counted";
+export const CHECK_STATES: readonly CheckState[] = ["found", "missing", "no_source", "small_only", "no_numbers", "counted"];
 
 /** A number check: the numbers found (only those that count), those not found, and how many small numbers were not counted. */
 export interface NumberCheck {
@@ -396,6 +397,8 @@ export interface NumberCheck {
   checked: number[];
   missing: number[];
   ignored: number;
+  /** "counted" only: the server's words for what the counts cover */
+  boundary?: string;
 }
 
 /** Numbers that prove nothing when found: 0 to 10 (whole) and 100 are printed on almost every page. */

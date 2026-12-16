@@ -38,7 +38,7 @@ from . import answer as answer_mod
 from . import analysis as analysis_mod
 from . import chat_answers, chat_original_pages, chat_reference
 from . import chat_db_tools, chat_records
-from . import chat_agentic, chat_comparison, chat_continuation, chat_counts, chat_documents_compare
+from . import chat_agentic, chat_comparison, chat_continuation, chat_counts, chat_documents_compare, chat_library_counts
 from . import chat_project_facts
 from . import family_search
 from . import chat_model
@@ -739,6 +739,8 @@ _PAYLOAD_KEYS = (
     "weak_match",
     # which engine wrote the answer (`chat_presentation.engine`): a reopened turn says it too
     "engine",
+    # goal 8: the answer used the library's counts (`chat_library_counts`): never sent to a model as history (`chat_model.history`)
+    "library_counted",
 )
 
 #: Payload keys lifted to the top of a message, so the Chat screen reads one
@@ -928,7 +930,7 @@ def ask(
             "WHERE t.id = ? AND t.conversation_id = ? AND u.role = 'user' AND u.ordinal < t.ordinal",
             (explain_of, conversation_id)).fetchone()[0] if explain_of is not None else None  # fmt: skip
         sent_turns = chat_model.history(conversation_id, allowed_document_ids=history_allowed, before_ordinal=asked_at,
-                                        token_budget=settings.chat_history_token_budget, ids_out=sent_ids)
+                                        token_budget=settings.chat_history_token_budget, ids_out=sent_ids, app_lane=True)
         app_turn.transcript, app_turn.turns = chat_model.transcript(sent_turns), len(sent_turns)
         app_turn.declare(sent_ids)
         if app_turn.hidden:
@@ -1196,6 +1198,9 @@ def ask(
         if continuation is None and explain_of is None and not document_ids and document_id is None
         else None
     )
+    if counted is None and continuation is None and explain_of is None and not document_ids and document_id is None:
+        # goal 8: "documents by kind / by role" (a chart of it, a breakdown) is counted by code, on every engine, with its chart
+        counted = chat_library_counts.answer(original, allowed_document_ids=allowed_document_ids)
     collection_result = continuation_result if continuation_result is not None else counted
     # the investigation's turn (decided below for a document question; for a whole-library summary here): its notices go with the answer
     agentic = chat_agentic.Turn()
@@ -1212,7 +1217,8 @@ def ask(
             agentic = chat_agentic.for_turn(
                 original, allowed_document_ids=allowed_document_ids & app_turn.readable, selected=frozenset(),
                 retrieval_allowed=retrieval_allowed & app_turn.readable, history=lambda: memory(always=True),
-                key=user_message["id"], document_question=True, earlier=earlier_questions, history_ids=app_turn.ids)  # fmt: skip
+                key=user_message["id"], document_question=True, earlier=earlier_questions, history_ids=app_turn.ids,
+                counts_scope=allowed_document_ids)  # fmt: skip
             collection_result = agentic.result
         elif model == chat_model.CLAUDE and not document_ids and not selected_document and chat_agentic._app_away():
             # the app is chat's Claude route but is away (B of #2259): said, a reconnection asked; the local summary below says how
@@ -1302,6 +1308,8 @@ def ask(
             earlier=earlier_questions,
             # the documents the history carries (W19, the app lane): declared and consented with every request of the loop
             history_ids=app_turn.ids if app_turn is not None else frozenset(),
+            # the library's counts by kind and role (`chat_library_counts`): over the caller's own grants, the coverage's set
+            counts_scope=allowed_document_ids,
         )
         collection_result = agentic.result
         route_kind = intent_mod.DOCUMENT if collection_result is not None else route_kind
@@ -1433,7 +1441,9 @@ def ask(
             web_enabled=web, preference=claude_preference, on_fallback_cost=fallback_spent.append,
             on_fallback_reason=fallback_why.append, on_unverified=claude_unverified.append,
             # the owner's database lane (#1584, 25 Nov 2026): the caller's OWN read set, never wider; off: not offered
-            database_scope=allowed_document_ids if model == chat_model.CLAUDE else None)
+            database_scope=allowed_document_ids if model == chat_model.CLAUDE else None,
+            # the library's counts by kind and role, by code, numbers only (`chat_library_counts`): the caller's own grants, any engine
+            counts_scope=allowed_document_ids)
 
     if collection_result is not None:
         result = collection_result
@@ -1520,12 +1530,12 @@ def ask(
                                  *checked.notices]  # fmt: skip
     elif route_kind == intent_mod.REWRITE:
         result = chat_answers.rewrite(previous, styles=routed["styles"], history=memory(always=True),
-                                      preference=model, question=original,
+                                      preference=model, question=original, app_lane=app_turn is not None,
                                       extra=chat_continuation.rewrite_extra(continuation) if continuation is not None else "")
     elif route_kind == intent_mod.ACTION:
         result = chat_answers.rewrite(
             previous, styles=routed["styles"], history=memory(always=True), preference=model,
-            question=original, kind="action",
+            question=original, kind="action", app_lane=app_turn is not None,
             extra=("as a short, polite review comment to the contractor: what is missing or "
                    "unclear, and what they should provide"))
     elif route_kind == intent_mod.WEB:
