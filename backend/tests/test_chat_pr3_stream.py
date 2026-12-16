@@ -363,3 +363,7 @@ def test_the_claude_stream_keeps_the_transports_gates(monkeypatch):
     with pytest.raises(reader_api.ReaderRefused):
         next(reader_transport.stream("https://evil.example.com/v1/messages",
                                      headers={}, body={"model": "m"}, timeout=5))
+
+
+# Claude-only reasoning (16 Dec 2026): these tests drive the paid API's own wire handling; the refusal is lifted for them only.
+pytestmark = pytest.mark.usefixtures("paid_api_wire")

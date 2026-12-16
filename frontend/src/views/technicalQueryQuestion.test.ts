@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { draftAuthor, draftEngine, querySteps } from "./technicalQueryEngine";
 
 import { decisionFor as decisionOf, pageHeaderSplit, problemChips, readyLine as readyOf, staleSources as staleOf } from "./technicalQueryQuestion";
-import { LIST_FOUND, QUESTION_KEY_WORDS_MAX, boldSplit, plainMark, citedSplit, plainStatus, queryHeadline, sharedSource, honestMarks, notInText, readableLines, readyLine, staleSources, startingText, withRequest } from "./technicalQueryQuestion";
+import { LIST_FOUND, QUESTION_KEY_WORDS_MAX, boldSplit, plainMark, citedSplit, plainStatus, queryHeadline, sharedSource, slugWords, honestMarks, notInText, readableLines, readyLine, staleSources, startingText, withRequest } from "./technicalQueryQuestion";
 
 const found = (n: number) => Array.from({ length: n }, (_, i) => ({ question: `Invented request ${i + 1}`, filename: "Invented form.pdf", page: 1 }));
 
@@ -112,6 +112,20 @@ describe("read in ten seconds (owner, 26 Nov 2026 22:41)", () => {
     const ask = "About X, the contractor asks for the following:\n1. a\n2. b\n3. c";
     expect(queryHeadline({ subject: "Fw: Invented tie-in details-Clarification" }, ask)).toBe("The contractor asks for 3 items about Invented tie-in details.");
     expect(queryHeadline({ contractor_name: "Invented Builders", title_short: "Invented valve" }, "What is the rating?")).toBe("Invented Builders asks one question about Invented valve.");
+  });
+  it("a mail-subject slug reads as words (owner, 17 Dec 2026); anything else is left as written", () => {
+    expect(queryHeadline({ subject: "XYZ-Pit-Depth-ABC-Yard" }, "What is the depth?")).toBe("The contractor asks one question about XYZ pit depth ABC yard.");
+    expect(slugWords("HVAC-Room-Height-GIS-Substation")).toBe("HVAC room height GIS substation");
+    expect(slugWords("Invented-Pump-Room")).toBe("Invented pump room");
+    expect(slugWords("Pump-P101A-Seal")).toBe("Pump P101A seal");
+    // codes, tags, standard numbers and dates keep their hyphens (review B of #2310)
+    expect(slugWords("Pump-P-101A-Seal")).toBe("Pump P-101A seal");
+    expect(slugWords("Valve-TQ-90012-Rating")).toBe("Valve TQ-90012 rating");
+    for (const code of ["P-101", "TQ-90012", "ISO-9001", "SAES-A-007", "2024-12-17", "ABC-XYZ"]) expect(slugWords(code)).toBe(code);
+    expect(queryHeadline({ subject: "Fw: P-101" }, "What is the rating?")).toBe("The contractor asks one question about P-101.");
+    expect(slugWords("Invented tie-in details")).toBe("Invented tie-in details");
+    expect(slugWords("invented-pump-room")).toBe("invented-pump-room");
+    expect(slugWords("Invented")).toBe("Invented");
   });
   it("the status in everyday words; a priority only when it is not normal", () => {
     expect(plainStatus("drafting", "normal")).toBe("In progress");

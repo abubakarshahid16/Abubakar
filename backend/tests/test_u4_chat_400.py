@@ -232,3 +232,7 @@ def test_the_rejection_patterns_read_ascii_digits_only_and_the_report_must_end_t
         rp.ProviderRefused("claude: HTTPStatusError: 400 from api.anthropic.com (invalid_request_error)")
     )
     assert ok == "the answer model would not answer (400, invalid_request_error)"
+
+
+# Claude-only reasoning (16 Dec 2026): these tests drive the paid API's own wire handling; the refusal is lifted for them only.
+pytestmark = pytest.mark.usefixtures("paid_api_wire")

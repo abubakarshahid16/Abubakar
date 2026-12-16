@@ -84,3 +84,7 @@ def test_the_datasheet_reader_also_needs_provider_claude(monkeypatch):
     monkeypatch.setattr(settings, "reasoning_provider", "claude")
     call, reason = datasheet_ai.model_call_for("claude")
     assert call is not None, reason
+
+
+# Claude-only reasoning (16 Dec 2026): these tests drive the paid API's own wire handling; the refusal is lifted for them only.
+pytestmark = pytest.mark.usefixtures("paid_api_wire")

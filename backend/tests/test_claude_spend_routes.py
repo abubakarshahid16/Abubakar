@@ -297,3 +297,7 @@ def test_with_no_unbilled_rule_every_failure_is_charged():
         metered("u", headers={}, body={"model": "claude-sonnet-4-5", "max_tokens": 10,
                                        "messages": []}, timeout=1)
     assert [e["estimated"] for e in claude_spend.entries()] == [True]
+
+
+# Claude-only reasoning (16 Dec 2026): these tests drive the paid API's own wire handling; the refusal is lifted for them only.
+pytestmark = pytest.mark.usefixtures("paid_api_wire")

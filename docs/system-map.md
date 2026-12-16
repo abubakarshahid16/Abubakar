@@ -433,7 +433,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `answer_correction` | One bounded correction of a Claude query reply whose quotes all failed the page check: the model is told which quotes were not found; the same unchanged check decides |
 | `technical_query_material` | A technical query's own e-mail and attachments (text, and what was read from their pictures) given to its Claude draft as context through the connected Claude app only: never a source, never another query's attachment, never one the caller may not read |
 | `claude_host` | The shared Claude MCP adapter: any feature's request (a technical-query draft, a chat round with its tools) answered by the Claude app connected through MCP, through the app's own send gate; no socket, no API call |
-| `claude_only` | Claude-only reasoning (owner, 16 Dec 2026): whether the local model may reason (the way back LOCAL_REASONING_ENABLED), the reasoning step's Claude-app provider, the wait for the app when it is away and the waiting notice the screen reads; opens nothing |
+| `claude_only` | Claude-only reasoning (owner, 16 Dec 2026): the local model never reasons (LOCAL_REASONING_ENABLED retired, ignored), the reasoning step's Claude-app provider, the wait for the app when it is away and the waiting notice the screen reads; opens nothing |
 | `embedder` | Step 4 - local ONNX int8 e5-small embeddings |
 | `engineer_feedback` | Engineers' accept / edit / reject decisions as precision per standard and rule |
 | `errors` | Error codes and safe error reporting |

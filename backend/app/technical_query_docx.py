@@ -316,6 +316,9 @@ def letter_xml(letter: dict, team: bool) -> str:
         lead = str((pieces[0].get("t") if pieces else "") or "")
         if not pieces or _RULE.match(lead):
             flush()
+        elif len(pieces) == 1 and pieces[0].get("head"):  # an item's heading sentence: a bold line of its own (`technical_query_letter`)
+            flush()
+            out.append(_para(runs_of(pieces, f"**{lead.strip().strip('*').strip()}**")))
         elif m := _HEADING.match(lead):
             flush()
             out.append(_para(runs_of(pieces, m.group(2)), "Heading3"))
