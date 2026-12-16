@@ -429,14 +429,15 @@ def _decoded(raw, allowed: frozenset[str], fence: bool = True):
         return raw
     try:
         return json.loads(raw)
-    except ValueError:
-        pass
+    except ValueError as exc:  # words, not one JSON value: the fence check below decides (the reason only, never the text)
+        log.debug("claude_host: the answer is not a JSON value (%s)", type(exc).__name__)
     found = _FENCE_ONLY.match(raw.strip()) if fence else None
     if found is None or "```" in found.group(1):
         return raw
     try:
         obj = json.loads(found.group(1))
-    except ValueError:
+    except ValueError as exc:  # a json fence that does not decode: the reply is shown whole
+        log.info("claude_host: a json fence in the answer did not decode (%s); shown as written", type(exc).__name__)
         return raw
     if (isinstance(obj, dict) and obj and set(obj) <= allowed
             and (isinstance(obj.get(TEXT_KEY), str) or isinstance(obj.get("tool_calls"), list))):  # fmt: skip
