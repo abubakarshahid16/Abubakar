@@ -256,6 +256,16 @@ def test_the_subject_is_never_a_file_name():
     assert D.letter_subject({"id": "q-internal-9", "subject": "SCAN_0012.pdf"}) == "Technical query (no number)"
 
 
+def test_with_no_query_number_the_internal_id_never_reaches_the_letter(tmp_path, monkeypatch):
+    monkeypatch.setattr(D, "_document_names", lambda ids: {})
+    for status in ("approved", "awaiting_review"):
+        q = _query(id="q-internal-77", status=status, ref_key=None, subject="SCAN_0012.pdf")
+        z, root = _read(D.render(q, tmp_path / f"{status}.docx"))
+        text = _text(root) + z.read("word/header1.xml").decode() + z.read("word/footer1.xml").decode()
+        assert "q-internal-77" not in text, status
+        assert "Query number\n(no number)" in text and "With reference to your query, " in text
+
+
 def test_an_answer_that_hands_the_request_back_is_labelled_in_the_file_never_rewritten(tmp_path, monkeypatch):
     monkeypatch.setattr(D, "_document_names", lambda ids: {})
     back = "The Contractor shall confirm the flange rating of the inlet line [S1]."
@@ -273,6 +283,13 @@ def test_with_no_question_in_the_email_the_question_read_from_the_attachment_is_
     _z, root = _read(D.render(q, tmp_path / "p.docx"))
     text = _text(root)
     assert "not yet confirmed by an engineer" in text and "Which coating system applies to the pipe supports?" in text
+
+
+def test_the_team_file_says_how_many_found_sources_the_draft_was_not_given(tmp_path, monkeypatch):
+    monkeypatch.setattr(D, "_document_names", lambda ids: {})
+    mark = "2 of the 5 found sources you can see were not given to the draft (not on the question's subject, by a word check)."
+    assert mark in _text(_read(D.render(_query(off_subject_mark=mark), tmp_path / "o.docx"))[1])
+    assert mark not in _text(_read(D.render(_query(off_subject_mark=mark, status="approved"), tmp_path / "o2.docx"))[1])
 
 
 def test_an_approved_letter_never_carries_the_hand_back_check(tmp_path, monkeypatch):

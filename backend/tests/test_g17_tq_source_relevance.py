@@ -151,10 +151,38 @@ def test_a_tag_the_question_names_is_enough_and_a_cited_standard_by_its_document
 def test_the_passages_not_given_to_the_draft_are_counted_and_said():
     question, subject, rows = FIXTURES[0]
     item = _item(question, subject, rows)
-    left_out = auto.off_subject(item)
-    assert {e["id"] for e in left_out} == {"e4", "e5", "e6", "e7"}
-    assert auto.off_subject_mark(item).startswith("4 found passages were not given to the draft (not on the question's subject")
-    item["evidence"] = item["evidence"][:4]
-    assert auto.off_subject_mark(item).startswith("1 found passage was not given to the draft")
-    item["evidence"] = item["evidence"][:3]
-    assert auto.off_subject_mark(item) is None
+    left_out, judged = auto.off_subject(item, frozenset(), set(), unrestricted=True)
+    assert {e["id"] for e in left_out} == {"e4", "e5", "e6", "e7"} and judged == 7  # the cited clause counts among the found
+    shown = auto.annotate_off_subject(item, frozenset(), set(), unrestricted=True)
+    assert shown["off_subject_mark"].startswith("4 of the 7 found sources you can see were not given to the draft")
+    assert [e["id"] for e in shown["evidence"] if e["not_given_to_draft"]] == ["e4", "e5", "e6", "e7"]
+    assert shown["off_subject_mark"] in shown["ready"]["marks"]
+
+
+def _ab(question: str) -> dict:
+    # A: on the subject; B and C: not. Each its own document.
+    rows = [("Pipe supports shall be hot-dip galvanized.", 1.0, None, ON),
+            ("Payment shall be made within 45 days.", 0.5, None, OFF),
+            ("The monthly report is due on day five.", 0.2, None, OFF)]
+    return _item(question, "", rows)
+
+
+def test_a_passage_the_draft_is_given_by_the_fallback_is_never_marked_not_given():
+    # the reviewer's A/B case: the only on-topic passage (A) is one this person may not read (or a query's own attachment), so the
+    # draft falls back to the reranker's choice and IS given B; B must not be marked "not given"
+    q = "Is galvanizing acceptable for the pipe supports?"
+    item = _ab(q)
+    for allowed, attachments in ((frozenset({"doc-2"}), set()), (frozenset({"doc-1", "doc-2"}), {"doc-1"})):
+        given = {e["id"] for e in auto.draft_passages(item, allowed, attachments)}
+        shown = auto.annotate_off_subject(item, allowed, attachments)
+        assert "e2" in given and shown["off_subject_mark"] is None
+        assert not any(e["not_given_to_draft"] for e in shown["evidence"])
+
+
+def test_the_count_is_over_what_this_person_can_see():
+    q = "Is galvanizing acceptable for the pipe supports?"
+    item = _ab(q)
+    restricted = auto.annotate_off_subject(item, frozenset({"doc-1", "doc-2"}), set())
+    assert restricted["off_subject_mark"].startswith("1 of the 2 found sources you can see was not given to the draft")
+    everyone = auto.annotate_off_subject(item, frozenset(), set(), unrestricted=True)
+    assert everyone["off_subject_mark"].startswith("2 of the 3 found sources you can see were not given to the draft")

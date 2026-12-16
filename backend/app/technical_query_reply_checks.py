@@ -496,6 +496,12 @@ _ASK_BACK = re.compile(
     r"|^(?:kindly|please)\s+(?:provide|confirm|submit|clarify|advise|specify|state|send|furnish|indicate|share|resubmit|explain)\b",
     re.IGNORECASE,
 )
+#: A sentence that OPENS with a verdict is COMPANY's position, whatever it asks after it.
+_VERDICT = re.compile(
+    r"(?:not\s+|partly\s+|partially\s+)?(?:accepted|acceptable|rejected|approved|agreed|confirmed|noted)\b"
+    r"|(?:no\s+objection|not\s+agreed|disagreed|refused)\b",
+    re.IGNORECASE,
+)
 _NOT_FOUND_SENTENCE = re.compile(r"\bnot\s+found\s+in\s+the\s+documents\b|\bno\s+source\b", re.IGNORECASE)
 _MARKUP = re.compile(r"\[S\d{1,4}[^\]\n]{0,80}\]|[*_#`]")
 _ASK_SENTENCE_MAX = 600
@@ -528,6 +534,8 @@ def turned_back(answer: str) -> list[str]:
         for raw in _SENTENCE.split(_QUOTED.sub(" ", part)):
             sentence = " ".join(_MARKUP.sub(" ", raw).split())
             sentence = _LINE_MARKER.sub("", sentence).strip(" :-")
+            if _VERDICT.match(sentence):  # "Not accepted.", "Rejected:", "Accepted, provided that ...": a COMPANY position
+                break
             if len(sentence.split()) < 3:  # a heading, a number, a lone label: says nothing
                 continue
             says += 1

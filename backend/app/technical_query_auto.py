@@ -98,12 +98,7 @@ def draft_passages(
     sources the draft cites, reject the others") leaves exactly the kept set. A contractor's own attachment is never one; nor is a
     superseded source."""
     question, _source = working(item)
-    held = _held_out(item)  # held-out numbers and the query's own answer (benchmarks): never in a draft, even unrestricted
-    readable = [
-        e for e in item.get("evidence", [])
-        if e["document_id"] not in attachment_documents and e["document_id"] not in held
-        and (unrestricted or e["document_id"] in allowed)
-    ]  # fmt: skip
+    readable = _readable(item, allowed, attachment_documents, unrestricted)
     kept = [
         e
         for e in readable
@@ -154,28 +149,51 @@ def _given(item: dict[str, Any], question: str, rows: list[dict[str, Any]]) -> t
     return given, [e for e in found if id(e) not in taken]
 
 
-#: Said on the query and in its Word file when found passages were not given to the draft (`off_subject`).
+def _readable(item: dict[str, Any], allowed, attachment_documents, unrestricted: bool) -> list[dict[str, Any]]:
+    """The query's evidence rows a draft for this caller may rest on: never a query's own attachment, never a held-out one (benchmarks:
+    the query's own answer, even unrestricted), and only documents the caller may read. ONE home for the draft and its disclosure."""
+    held = _held_out(item)
+    return [
+        e for e in item.get("evidence", [])
+        if e["document_id"] not in attachment_documents and e["document_id"] not in held
+        and (unrestricted or e["document_id"] in allowed)
+    ]  # fmt: skip
+
+
+#: Said on the query and in its team Word file when found passages were not given to the draft (`annotate_off_subject`). Its count is
+#: over the found sources THIS person can see (the boundary is in the sentence).
 OFF_SUBJECT_MARK = (
-    "{n} found passage{s} {were} not given to the draft (not on the question's subject, by a word check). "
+    "{n} of the {m} found sources you can see {were} not given to the draft (not on the question's subject, by a word check). "
     "{They} {are} still listed under the sources, marked \u201cnot given to the draft\u201d; keep one by hand to use it."
 )
 
 
-def off_subject(item: dict[str, Any]) -> list[dict[str, Any]]:
-    """The found passages for the current wording that the draft is not given because they do not bear on the question."""
+def off_subject(item: dict[str, Any], allowed, attachment_documents, *, unrestricted: bool = False) -> tuple[list[dict[str, Any]], int]:
+    """(the found passages for the current wording that `draft_passages` leaves out because they do not bear on the question, how many
+    found passages for the current wording it judged). The same function and inputs as the draft: `_readable`, then `_given`."""
     question, _source = working(item)
     if not question:
-        return []
-    return _given(item, question, list(item.get("evidence") or []))[1]
+        return [], 0
+    given, left = _given(item, question, _readable(item, allowed, attachment_documents, unrestricted))
+    return left, len(given) + len(left)
 
 
-def off_subject_mark(item: dict[str, Any]) -> str | None:
-    n = len(off_subject(item))
-    if not n:
-        return None
-    one = n == 1
-    return OFF_SUBJECT_MARK.format(n=n, s="" if one else "s", were="was" if one else "were", They="It" if one else "They",
-                                   are="is" if one else "are")
+def annotate_off_subject(item: dict[str, Any], allowed, attachment_documents, *, unrestricted: bool = False) -> dict[str, Any]:
+    """The item with each evidence row marked `not_given_to_draft` (True only for a row the draft is not given for its words) and, when
+    any is, the count sentence among its `ready` marks and as `off_subject_mark` (the Word file prints it). Call it on the item AFTER
+    the rows this person may not see were taken out."""
+    left, judged = off_subject(item, allowed, attachment_documents, unrestricted=unrestricted)
+    ids = {e["id"] for e in left}
+    evidence = [{**e, "not_given_to_draft": e["id"] in ids} for e in item.get("evidence") or []]
+    out = {**item, "evidence": evidence, "off_subject_mark": None}
+    if ids:
+        one = len(ids) == 1
+        mark = OFF_SUBJECT_MARK.format(n=len(ids), m=judged, were="was" if one else "were", They="It" if one else "They",
+                                       are="is" if one else "are")
+        ready = dict(item.get("ready") or {})
+        ready["marks"] = [*(ready.get("marks") or []), mark]
+        out.update(off_subject_mark=mark, ready=ready)
+    return out
 
 
 def app_passages(
@@ -1049,9 +1067,6 @@ def ready(item: dict[str, Any]) -> dict[str, Any]:
     hold = approval_hold(latest)  # worked out fresh too: a pasted-back label in an engineer's own reply
     if latest and RC.bare_answer(latest.get("answer") or ""):  # shown on any reply; held only on an AI draft (`approval_hold`)
         found_marks.append(BARE_MARK)
-    left_out = off_subject_mark(item)
-    if left_out:  # found passages not given to the draft: counted, and each marked in the sources list
-        found_marks.append(left_out)
     handed_back = RC.turned_back_mark(latest.get("answer") or "") if latest else None
     if handed_back:  # an answer that only asks the contractor for what the query asks: said, never rewritten, never held
         found_marks.append(handed_back)

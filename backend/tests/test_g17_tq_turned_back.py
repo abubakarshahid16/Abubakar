@@ -42,3 +42,10 @@ def test_the_label_says_it_is_a_word_check_guess_and_the_reply_is_not_rewritten(
                            "add COMPANY's position or next step if missing: ")
     assert "gives no COMPANY position" not in mark
     assert reply == "The Contractor shall confirm the design pressure of the inlet line [S1]."  # a label only: the text is untouched
+
+
+def test_a_verdict_before_the_ask_is_a_company_position_and_is_not_labelled():
+    for reply in ("Not accepted. The Contractor shall resubmit the calculation with the corrected load case.",
+                  "Rejected: the Contractor shall provide the hydrotest records for the spool.",
+                  "Accepted, provided that the Contractor shall confirm the bolt material in the next revision."):
+        assert RC.turned_back(reply) == [] and RC.turned_back_mark(reply) is None, reply

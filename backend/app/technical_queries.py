@@ -1009,9 +1009,6 @@ def get(
         now_key = _auto.key(_auto.working(result)[0])
         for row in result["evidence"]:  # found for the wording the system works from now (an older wording's finds fold away)
             row["for_current_question"] = now_key is not None and row.get("found_for") == now_key  # no wording: nothing is "for" it
-        off = {id(e) for e in _auto.off_subject(result)}
-        for row in result["evidence"]:  # found, but not given to the draft: not on the question's subject by a word check (shown)
-            row["not_given_to_draft"] = id(row) in off
         for draft in result["drafts"]:
             draft["system"] = bool(draft.get("model"))  # written by a model, not typed by an engineer
         _mark_draft_currency(result["drafts"], _auto.working(result)[0])

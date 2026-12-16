@@ -192,12 +192,16 @@ def _project(query: dict) -> str:
     return parts[0] if len(parts) >= 4 else "Not stated"
 
 
+NO_NUMBER = "(no number)"
+
+
 def _query_number(query: dict) -> str:
+    """The query's own number, or NO_NUMBER: the internal id never reaches the letter (it means nothing to a contractor)."""
     if query.get("ref_key"):
         return str(query["ref_key"])
     if query.get("ref_type") and query.get("ref_number"):
         return f"{query['ref_type']}-{query['ref_number']}"
-    return str(query.get("id") or "")
+    return NO_NUMBER
 
 
 #: A name that ends like a file ("....pdf", "....docx"): never shown as a letter's subject as it stands.
@@ -237,8 +241,7 @@ def letter_subject(query: dict) -> str:
         if text and (n == 2 or len(_SUBJECT_WORD.findall(text)) >= 2):
             return text
     kind = TYPE_WORDS.get(str(query.get("ref_type") or parsed.get("type") or "").upper(), "Technical query")
-    has_number = query.get("ref_key") or (query.get("ref_type") and query.get("ref_number"))
-    return f"{kind} {_query_number(query)}" if has_number else f"{kind} (no number)"  # never the internal id
+    return f"{kind} {_query_number(query)}"
 
 
 def _addressee(query: dict) -> list[tuple[str, str]]:
@@ -304,7 +307,9 @@ def render(query: dict, output: Path | None = None) -> Path:
     # a letter: whom it is to, and an opening line (no position is stated in it: the answer below is the engineer's to approve)
     body.append(_table([[_p(k, bold=True), v] for k, v in _addressee(query)], [2200, 7160]))
     body.append(_p("Dear Sir or Madam,"))
-    body.append(_p(f"With reference to your query {number}, {'our response' if approved else 'the proposed response'} is given below."))
+    response = "our response" if approved else "the proposed response"
+    body.append(_p(f"With reference to your query {number}, {response} is given below." if number != NO_NUMBER
+                   else f"With reference to your query, {response} is given below."))
     if not approved:
         body.append(_para(_run(DRAFT_BANNER), "Banner"))
         # Until a reviewer approves, the words are an AI's: say so in the file (one home for the label: aim_review_gate.AI_MARK)
@@ -366,9 +371,7 @@ def render(query: dict, output: Path | None = None) -> Path:
     if coverage.get("top_rerank_score") is not None:
         body.append(_p(f"Best passage's relevance score (the search reranker's own score, a number and not a verdict): {coverage['top_rerank_score']}."))
     if not approved:  # found passages the draft was not given (not on the question's subject by a word check): counted, team copy
-        from .technical_query_auto import off_subject_mark
-
-        left_out = off_subject_mark(query)
+        left_out = query.get("off_subject_mark")  # set by the route for the person exporting (technical_query_auto.annotate_off_subject)
         if left_out:
             body.append(_p(left_out))
     listed = [e for e in query.get("evidence") or [] if e.get("evidence_state", "verified") == "verified"]
