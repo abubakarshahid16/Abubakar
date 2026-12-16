@@ -26,6 +26,8 @@ paths = [
   '''(^|/)package-lock\.json$''',
   '''(^|/)uv\.lock$''',
   '''(^|/)tests/fixtures/synthetic/''',
+  # sha256 digests of the duplicate benchmark's invented golden files (no value, no key): hex that reads as a key to the scanner
+  '''(^|/)tests/golden/dup_bench/before_joins\.json$''',
 ]
 
 regexes = [
@@ -36,6 +38,8 @@ regexes = [
   '''CHANGE_ME''',
   # Made-up datasheet benchmark file names (ds01_name.pdf ...). Shape only: never add a real value here.
   '''^ds[0-9]{2}_[a-z0-9_]+\.(pdf|xlsx|docx)$''',
+  # The duplicate benchmark's invented checklist keys in its golden files (kind__dupbench_NN__lane). Shape only.
+  '''^[a-z]+__dupbench_[0-9]{2}__[a-z-]+$''',
 ]
 
 # The documented EMPTY placeholders in backend/.env.example, and only those:
