@@ -63,6 +63,8 @@ ROLE_OF_STEP = {
     "aim_write": 4,  # the focused review's writer, checking engineer and resolution (`focused`)
     "aim_check": 6,
     "aim_check_items": 6,  # the checking engineer's sweep of the items not yet judged (`focused_items`)
+    "aim_check_observations": 6,  # its answers to the writer's observations (`focused_groups`)
+    "aim_check_pages": 6,  # its page pass (`page_pass`)
     "aim_resolve": 6,
     "aim_checklist": 5,
     "aim_checklist_knowledge": 5,

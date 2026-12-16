@@ -26,6 +26,8 @@ from __future__ import annotations
 from .mcp_sizes import on
 
 #: The most characters of one request (the paper part, the rules of the group, the books, the comments and the task).
+#: The observation step's own step name: its answer is {"observations": [...]}, not the checker's (`prompts.ANSWER_KEYS`).
+STEP_OBSERVE = "aim_check_observations"
 REQUEST_CHARS = 200_000
 #: The most checklist items in one request: the checking engineer writes a status row for each (about 25 tokens a row) inside
 #: its 16,000-token answer, with its comments.
@@ -214,12 +216,12 @@ def observations(
             "comments": "\n".join(F._dumps(F._shown_comment(c)) for c in batch), "ask": ask,
         }  # fmt: skip
         try:
-            out = F._ask(mdl, F.STEP_CHECK, lead, F._cached(paper, parts, k) + F._listed_in(m), prompt, m["carries"], F.CHECK_MAX_TOKENS)  # fmt: skip
+            out = F._ask(mdl, STEP_OBSERVE, lead, F._cached(paper, parts, k) + F._listed_in(m), prompt, m["carries"], F.CHECK_MAX_TOKENS)  # fmt: skip
         except StepFailed as exc:
             if exc.stops_run:
                 state.stop(str(exc))
             faults.record(
-                F.STEP_CHECK,
+                STEP_OBSERVE,
                 "the writer's observations",
                 f"{len(batch)} observations not answered: {F._code(exc)}",
             )
@@ -231,7 +233,7 @@ def observations(
         CB.failed(
             [c for c in batch if "obs_answer" not in c]
         )  # left unanswered: stays held, listed
-    F._unread(F.STEP_CHECK, "checking engineer (observations)", bad)
+    F._unread(STEP_OBSERVE, "checking engineer (observations)", bad)
 
 
 def dedupe(challenges: list[dict]) -> list[dict]:

@@ -6,6 +6,7 @@ paid call."""
 from __future__ import annotations
 
 import dataclasses
+import json
 import re
 from contextlib import nullcontext
 
@@ -20,6 +21,7 @@ from app.aim_review.paper import Paper
 from app.config import settings
 from tests.test_aim_method_helpers import PAPER as PAPER_ID
 from tests.test_aim_method_helpers import open_aim_db
+from tests.test_o14_focused_groups import app_answer
 
 PAGES = {p: f"Invented page {p} of a long invented procedure. Step {p}: the invented operator records the reading.\n" * 30
          for p in range(1, 11)}  # fmt: skip
@@ -43,7 +45,14 @@ class _Model:
         self.asked, self.fail, self.meter = [], set(fail), Meter(5.0)
         self.rows = rows
 
-    def ask(self, *, step, model, system, cached, prompt, carries, max_tokens, **_kw):
+    def ask(self, **kw):
+        return app_answer(
+            kw["step"], self._answer(**kw)
+        )  # read back as the app lane reads it
+
+    def _answer(
+        self, *, step, model, system, cached, prompt, carries, max_tokens, **_kw
+    ):
         self.asked.append({"step": step, "cached": cached or "", "prompt": prompt})
         if len(self.asked) in self.fail:
             raise StepFailed(f"{step}: no_json invented failure")
@@ -111,7 +120,7 @@ def test_a_failed_request_leaves_its_pages_not_reviewed_and_said():
     assert (
         not adds and len(lines) == 8 and all(PP.FAILED in ln["comment"] for ln in lines)
     )
-    assert any(c.step == FOC.STEP_CHECK and "the page pass" in c.code for c in calls)
+    assert any(c.step == PP.STEP and "the page pass" in c.code for c in calls)
 
 
 def test_pages_are_asked_in_batches_of_whole_pages_within_the_size(monkeypatch):
@@ -255,3 +264,43 @@ def test_a_comment_with_no_page_and_a_quote_moved_to_an_earlier_page():
     assert 6 not in read and PP.MOVED in by_page[6]["comment"]
     assert 3 not in by_page and None not in by_page
     assert set(by_page) == set(PAGES) - {1, 3} and len(lines) == len(by_page)
+
+
+# ------------------------------------------------------------------ the app's answers to the two lane-only steps are read
+
+
+def _forms(obj) -> list[str]:
+    body = json.dumps(obj, indent=2)
+    return [
+        body,  # bare
+        f"```json\n{body}\n```",  # fenced
+        f"I read every page. Notes on {{page 3}} below.\n```json\n{body}\n```\nAll pages above are reported.",  # words, braces, fence
+        f'Answer (schema {{"pages": [...]}} as asked):\n{body}\nEnd of answer.',  # words with a foreign example, no fence
+    ]
+
+
+@pytest.mark.parametrize("step,obj", [
+    (PP.STEP, {"comments": [], "pages": [{"page": p, "status": "nothing to raise", "why": "invented " * 40} for p in range(1, 400)]}),
+    (PP.STEP, {"comments": [{"severity": "clarification", "finding": "invented", "page": 2, "quote": "q"}], "pages": []}),
+    ("aim_check_observations", {"observations": [{"id": f"W{n:03d}", "answer": "keep", "reason": "invented"} for n in range(1, 31)]}),
+])  # fmt: skip
+def test_the_app_lane_reads_each_answer_form_of_the_two_new_steps(step, obj):
+    from app.aim_review.prompts import ANSWER_KEYS, parse_json
+
+    for text in _forms(obj):
+        assert parse_json(text, ANSWER_KEYS.get(step)) == obj, text[:80]
+
+
+def test_every_step_the_focused_review_asks_names_the_keys_its_answer_is_read_by():
+    """The lane's reader takes the first object holding one of the STEP's answer keys: a step asked under another step's name
+    never finds its own answer (16 Dec 2026: both new steps were asked as "aim_check" and every answer was "no json")."""
+    from app.aim_review import focused_groups as FG
+    from app.aim_review import focused_items as FI
+    from app.aim_review import roles
+    from app.aim_review.prompts import ANSWER_KEYS
+
+    asked = {FOC.STEP_WRITE: "comments", FOC.STEP_CHECK: "add", FI.STEP_SWEEP: "items", FOC.STEP_RESOLVE: "decisions",
+             FG.STEP_OBSERVE: "observations", PP.STEP: "pages"}  # fmt: skip
+    assert len(set(asked)) == len(asked)
+    for step, key in asked.items():
+        assert key in ANSWER_KEYS[step] and step in roles.ROLE_OF_STEP, step

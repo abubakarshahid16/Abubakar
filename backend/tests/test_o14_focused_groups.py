@@ -5,6 +5,7 @@ Off the lane one request holds every item, as before. Invented words only; no so
 
 from __future__ import annotations
 
+import json
 import re
 from contextlib import nullcontext
 
@@ -67,7 +68,14 @@ class _Model:
 
     fail_obs: set[int] = frozenset()  # observation requests (1-based) that fail
 
-    def ask(self, *, step, model, system, cached, prompt, carries, max_tokens, **_kw):
+    def ask(self, **kw):
+        """Every answer goes the connected Claude app's way: as text with words around a fenced block, read back by the lane's
+        own reader with the step's answer keys (`host_model`: `parse_json(text, ANSWER_KEYS.get(step))`); none: no_json."""
+        return app_answer(kw["step"], self._answer(**kw))
+
+    def _answer(
+        self, *, step, model, system, cached, prompt, carries, max_tokens, **_kw
+    ):
         self.asked.append({"step": step, "cached": cached or "", "prompt": prompt})
         if OBS_MARK in prompt and len(_obs_requests(self)) in self.fail_obs:
             raise StepFailed(f"{step}: no_json invented failure")
@@ -89,6 +97,14 @@ class _Model:
             else []
         )
         obs = _obs_ids(prompt)
+        if (
+            OBS_MARK in prompt
+        ):  # the observation step answers with its own key only, as its prompt asks
+            return {
+                "observations": [
+                    {"id": c, "answer": "keep", "reason": "invented"} for c in obs
+                ]
+            }
         return {
             "add": [],
             "observations": [
@@ -97,6 +113,17 @@ class _Model:
             "challenge": challenge,
             "items": [{"item": i, "status": "no defect found"} for i in ids],
         }
+
+
+def app_answer(step: str, obj):
+    """`obj` as the Claude app writes it (a sentence, a fenced block, a closing line), read back as the app lane reads it."""
+    from app.aim_review.prompts import ANSWER_KEYS, parse_json
+
+    text = f"Here is my answer.\n```json\n{json.dumps(obj, indent=1)}\n```\nThat covers every item shown."
+    out = parse_json(text, ANSWER_KEYS.get(step))
+    if out is None:
+        raise StepFailed(f"{step}: no_json")
+    return out
 
 
 def _comment_ids(prompt: str) -> list[str]:

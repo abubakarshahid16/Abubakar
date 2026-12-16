@@ -36,9 +36,7 @@ def _focused(step: str, prompt: str, pages) -> dict | None:
         rule = (re.findall(r'"rule": "([A-Z]+\d+)"', prompt) or [""])[0]
         return {"comments": [{"severity": "should fix", "finding": "fake finding", "field": "fake field", "page": int(n),
                               "quote": q, "basis": {"type": "held rule", "rule": rule}, "action": "Revise it."}]}  # fmt: skip
-    if (
-        step == "aim_check" and "Then report EVERY page above once" in prompt
-    ):  # the page pass (`page_pass`): nothing to raise
+    if step == "aim_check_pages":  # the page pass (`page_pass`): nothing to raise
         return {
             "comments": [],
             "pages": [

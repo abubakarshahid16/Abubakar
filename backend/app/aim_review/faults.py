@@ -135,6 +135,10 @@ NOT_APPLIED_WORDS = {
     "made on this paper; an engineer makes them.",
     "aim_check_items": "The second ask for the checklist items no one had judged did not run ({why}): each such item is on All "
     "points as not judged, for an engineer to check.",
+    "aim_check_observations": "The checking engineer did not answer the writer's observations ({why}): each one stays held on "
+    "All points with its reason, for an engineer to check.",
+    "aim_check_pages": "The page pass did not run on some pages ({why}): each such page is on All points as not reviewed, for an "
+    "engineer to check.",
     "aim_item_coverage": "Not every checklist item was judged ({why}): each one is on All points as not judged, for an engineer "
     "to check.",
     "aim_quote_support": "The check that each comment's quote shows its claim did not run on this sheet ({why}): a quote only "

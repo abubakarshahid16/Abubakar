@@ -28,6 +28,8 @@ from .mcp_sizes import on
 
 #: The page text of one request (characters); a page longer than this goes alone.
 PAGE_CHARS = 120_000
+#: The page pass's own step name: its answer is {"comments": [...], "pages": [...]}, not the checker's (`prompts.ANSWER_KEYS`).
+STEP = "aim_check_pages"
 COVERAGE_STEP = "aim_page_coverage"  # code's row in the run record: the counts
 RAISED, NOTHING, CANNOT = "raised", "nothing to raise", "cannot read"
 STATUSES = (RAISED, NOTHING, CANNOT)
@@ -126,7 +128,7 @@ def run(state, mdl, paper, m: dict, comments: list[dict], lead: str, start: int,
         try:
             out = F._ask(
                 mdl,
-                F.STEP_CHECK,
+                STEP,
                 lead,
                 cached,
                 prompt,
@@ -137,7 +139,7 @@ def run(state, mdl, paper, m: dict, comments: list[dict], lead: str, start: int,
             if exc.stops_run:
                 state.stop(str(exc))
             faults.record(
-                F.STEP_CHECK,
+                STEP,
                 "the page pass",
                 f"{len(batch)} pages not reviewed: {F._code(exc)}",
             )
@@ -150,7 +152,7 @@ def run(state, mdl, paper, m: dict, comments: list[dict], lead: str, start: int,
         bad += n + _pages(out, batch, status, F.safe)
         for p in batch:  # a page the answer did not report: said, never silent
             status.setdefault(p, (CANNOT, NOT_REPORTED))
-    F._unread(F.STEP_CHECK, "page pass", bad)
+    F._unread(STEP, "page pass", bad)
     return adds, status
 
 

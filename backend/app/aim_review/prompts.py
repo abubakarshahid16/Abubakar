@@ -342,6 +342,10 @@ ANSWER_KEYS: dict[str, frozenset[str]] = {
     "aim_check_items": frozenset(
         {"add", "items"}
     ),  # its sweep of the checklist items not yet judged (`focused_items`)
+    "aim_check_observations": frozenset(
+        {"observations"}
+    ),  # its answers to the writer's observations (`focused_groups`)
+    "aim_check_pages": frozenset({"pages", "comments"}),  # its page pass (`page_pass`)
     "aim_resolve": frozenset({"decisions"}),  # its resolution
     "aim_question_list": frozenset({"question_set", "questions"}),  # `question_set`
     "aim_question_answers": frozenset({"answers"}),  # `question_set`
