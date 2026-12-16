@@ -1165,6 +1165,12 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
                      f"requested {target_words}-word target."
                      if actual_words < target_words * 0.6 else "")
     unread_notice = unread_pages_notice(boundary["documents"])
+    # a page too long for one summary even in pieces: its first parts were read, and the answer says which (never silently)
+    partly_notices = [
+        f"{r.get('filename') or 'a document'}, page {r.get('page_start')}: read parts 1 to {r['parts_read']} of about "
+        f"{r['parts_total']}; the page is too long for one summary and the rest of it was not read."
+        for r in summary.evidence_removed if r.get("action") == synthesis.PARTLY_READ
+    ]
     citation_notice = (" Unsupported draft sentences were removed by the source checks."
                        if summary.dropped_sentences else "")
     return {"question": question, "answer_type": "generated",
@@ -1180,7 +1186,7 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
                         f"{excluded_pages} intentionally excluded {excluded_label} "
                         f"{excluded_verb} not used."
                         f"{coverage_notice}{length_notice}{citation_notice}"]
-                       + ([unread_notice] if unread_notice else []),
+                       + ([unread_notice] if unread_notice else []) + partly_notices,
             "seconds": time.monotonic() - started,
             **({"provider_note": local_note} if local_note else {})}
 

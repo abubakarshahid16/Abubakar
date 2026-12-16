@@ -1,7 +1,7 @@
 """A chat question while a review runs on the connected Claude app (live acceptance of 16 Dec 2026: every chat loss came from
 answers that never reached the app). Invented values only; no network, no model: a thread plays the connected app through the
-queue functions the MCP server uses, and answers the way the app does (a sentence, a ```json fence, a closing line), read by the
-lane's real reader.
+queue functions the MCP server uses; its answers go through the lane's real reader (an answer that is one ```json fence and nothing
+else is read as the object; words around a fence are shown whole, never mined for an object).
 
   W1 a chat request is handed to the app before a review step that waits (the review waits one step); a background task is not;
   W2 an app working on a long step is "busy", never "not connected"; Disconnect and a step given up are still told as away;
@@ -33,7 +33,7 @@ from app import reasoning_provider as rp
 from app.aim_review import host_queue
 from app.config import settings
 
-APP_STYLE = "Here is my answer.\n```json\n{json}\n```\nThat is all."
+APP_STYLE = "```json\n{json}\n```"
 
 
 @pytest.fixture
@@ -46,6 +46,9 @@ def lane(monkeypatch, tmp_path):
     root = tmp_path / "mcp_host"
     monkeypatch.setattr(claude_host, "queue_dir", lambda data_dir=None: root)
     host_queue.touch_alive(root)
+    host_queue.touch_heartbeat(root)  # the MCP server's process runs
+    # the invented ids below begin with tiny moments (1970): never "waited YIELD_SECONDS" unless a test says so
+    monkeypatch.setattr(host_queue, "YIELD_SECONDS", 10**12)
     return root
 
 
@@ -144,6 +147,17 @@ def test_w2_busy_is_never_reported_as_not_connected(lane):
         lane
     )  # Disconnect pressed: away, whatever it was handed
     (lane / "disconnect").unlink()
+    # the app dies mid-step: its MCP server ends with it and the heartbeat stops; "not connected" within ALIVE_SECONDS, never busy
+    crash = time.time() + host_queue.ALIVE_SECONDS + 1
+    assert (
+        not host_queue.host_alive(lane, now=crash)
+        and host_queue.working(lane, now=crash) is None
+    )
+    (lane / "heartbeat").write_text(
+        str(time.time() - host_queue.ALIVE_SECONDS - 1), encoding="utf-8"
+    )
+    assert claude_host.state(claude_host.CHAT) == "not_connected"
+    host_queue.touch_heartbeat(lane)
     (lane / "requests" / f"{rid}.json").unlink()
     assert (
         host_queue.working(lane) is None
@@ -207,7 +221,31 @@ def test_w3_a_review_step_waiting_no_longer_sends_the_question_to_the_normal_sea
     ) in steps  # the wait was shown
 
 
-def test_w3b_an_app_style_tool_round_is_read_by_the_first_match_reader():
+PROSE_AND_EXAMPLE = 'Here is the payload you asked for:\n```json\n{"text": "hello", "id": 1}\n```\nUse it with the form.'
+TWO_FENCES = (
+    'Run this:\n```python\nprint("x")\n```\nThen:\n```json\n{"text": "hi"}\n```'
+)
+
+
+def test_w3b_only_a_reply_that_is_one_json_fence_is_read_as_the_object_anything_else_is_shown_whole():
+    for reply in (PROSE_AND_EXAMPLE, TWO_FENCES, 'Words.\n```json\n{"text": "inner"}\n```',
+                  '```json\n{"text": "a"}\n```\n```json\n{"text": "b"}\n```'):  # fmt: skip
+        assert (
+            claude_host._answer_text(reply, False) == reply.strip()
+        )  # the full reply, as before #2281
+        assert claude_host.tool_answer(reply, [{"name": "search_library"}]) == (
+            reply.strip(),
+            [],
+        )
+    assert (
+        claude_host._answer_text('```json\n{"text": "hi", "id": 1}\n```', False) != "hi"
+    )  # a key the lane does not ask for
+    assert (
+        claude_host._answer_text(
+            '```json\n{"text": "The seal is double [S1]."}\n```', False
+        )
+        == "The seal is double [S1]."
+    )
     raw = APP_STYLE.replace(
         "{json}",
         json.dumps(
@@ -217,17 +255,36 @@ def test_w3b_an_app_style_tool_round_is_read_by_the_first_match_reader():
             }
         ),
     )
-    text, calls = claude_host.tool_answer(raw, [{"name": "search_library"}])
-    assert text == "" and calls == [
-        {"name": "search_library", "input": {"query": "seal"}}
-    ]
+    assert claude_host.tool_answer(raw, [{"name": "search_library"}]) == (
+        "",
+        [{"name": "search_library", "input": {"query": "seal"}}],
+    )
     assert claude_host.tool_answer("A plain answer in words.", ()) == (
         "A plain answer in words.",
         [],
-    )  # taken as it is
+    )
     assert claude_host._answer_text('"a bare string"', False) == "a bare string"
-    example = 'Words.\n```visual\n{"text": "not the answer"}\n```\nmore'  # only a json fence is read: never a guess elsewhere
-    assert claude_host._answer_text(example, False) == example.strip()
+
+
+@pytest.mark.parametrize("reply,shown", [
+    (PROSE_AND_EXAMPLE, PROSE_AND_EXAMPLE), (TWO_FENCES, TWO_FENCES),
+    # a technical query's draft is never decoded from a fence, even a whole-reply one (#2275: read as the raw text it is)
+    ('```json\n{"text": "Clause 9.9 applies [S1]."}\n```', '```json\n{"text": "Clause 9.9 applies [S1]."}\n```'),
+])  # fmt: skip
+def test_w3c_a_technical_query_draft_through_the_app_is_never_decoded(
+    lane, reply, shown
+):
+    stop, handed = threading.Event(), []
+    _app(lane, lambda req: reply, stop, handed)
+    try:
+        out = claude_host.HostProvider(
+            claude_host.TECHNICAL_QUERY, root=lane, timeout=5
+        ).reason(_packet())
+    finally:
+        stop.set()
+    assert (
+        out.text == shown.strip() and handed[0].get("priority") is None
+    )  # a query draft keeps its turn
 
 
 def test_w4_past_its_bound_the_chat_falls_back_and_says_the_app_did_not_write_it(lane):
@@ -367,25 +424,176 @@ def test_w5b_batches_that_fit_are_left_as_they_were():
     ) == synthesis._collection_batches(items, batch_size=4)
 
 
-def test_w6_a_review_step_waiting_behind_a_chat_question_does_not_lose_its_time(lane):
-    from app.aim_review.host_model import HostModel
+def _waiting(model, answer, t0, rid, out):
+    t = threading.Thread(
+        target=lambda: out.update(r=model._wait(answer, t0, rid), t=time.time() - t0),
+        daemon=True,
+    )
+    t.start()
+    return t
 
-    model = HostModel(root=lane, timeout=0.6)
-    chat_rid, step_rid = "0000000000009-0001-eeeeeeee", "0000000000001-0001-ffffffff"
-    host_queue._write_atomic(lane / "requests" / f"{chat_rid}.json", {"id": chat_rid, "lane": "task", "deadline": time.time() + 9,
-                                                                       "priority": host_queue.PRIORITY_INTERACTIVE})  # fmt: skip
-    host_queue.mark_handed(lane, chat_rid)  # the app answers the chat question first
-    answer = lane / "answers" / f"{step_rid}.json"
-    threading.Timer(
-        0.9, lambda: host_queue._write_atomic(answer, {"text": "{}", "host_model": ""})
-    ).start()
-    assert model._wait(answer, time.time(), step_rid) == {
-        "text": "{}",
-        "host_model": "",
-    }  # past its 0.6 s, still answered
-    answer.unlink()
-    (lane / "requests" / f"{chat_rid}.json").unlink()
+
+@pytest.fixture
+def quick(monkeypatch):
+    from app.aim_review import host_model
+
+    monkeypatch.setattr(host_model, "POLL_SECONDS", 0.02)
+    return host_model.HostModel
+
+
+def _chat(root, rid, handed=True):
+    host_queue._write_atomic(root / "requests" / f"{rid}.json", {"id": rid, "lane": "task", "deadline": time.time() + 60,
+                                                                 "priority": host_queue.PRIORITY_INTERACTIVE})  # fmt: skip
+    if handed:
+        host_queue.mark_handed(root, rid)
+
+
+def test_w6a_a_step_past_its_limit_behind_a_chat_keeps_waiting_while_the_app_is_between_requests(
+    lane, quick
+):
+    model, step = quick(root=lane, timeout=0.5), "0000000000001-0001-ffffffff"
+    _review_step(lane, step)
+    _chat(lane, "0000000000009-0001-eeeeeeee")  # the app works on a chat question
+    answer, out = lane / "answers" / f"{step}.json", {}
+    t0 = time.time()
+    worker = _waiting(model, answer, t0, step, out)
+    time.sleep(0.7)  # past T, behind the chat
+    (
+        lane / "requests" / "0000000000009-0001-eeeeeeee.json"
+    ).unlink()  # the chat is answered: the app is between requests
+    time.sleep(0.1)
+    assert (
+        worker.is_alive()
+    )  # the extension is kept: it does not give up now that it is next
+    host_queue.mark_handed(lane, step)
+    host_queue._write_atomic(answer, {"text": "{}", "host_model": ""})
+    worker.join(2)
+    assert out["r"] == {"text": "{}", "host_model": ""}
+
+
+def test_w6b_a_step_handed_over_late_has_its_full_limit_from_then(lane, quick):
+    model, step = quick(root=lane, timeout=0.5), "0000000000001-0001-ffffffff"
+    _review_step(lane, step)
+    _chat(lane, "0000000000009-0001-eeeeeeee")
+    answer, out = lane / "answers" / f"{step}.json", {}
+    t0 = time.time()
+    worker = _waiting(model, answer, t0, step, out)
+    time.sleep(0.75)  # handed over at 1.5 T
+    host_queue.mark_handed(lane, step)
+    time.sleep(0.4)  # 2.3 T in all: past 2 T, inside T from the hand-over
+    assert worker.is_alive()
+    host_queue._write_atomic(answer, {"text": "{}", "host_model": ""})
+    worker.join(2)
+    assert out["r"] == {"text": "{}", "host_model": ""}
+    out.clear()
+    started = time.time()
+    (lane / "answers" / f"{step}.json").unlink()
+    host_queue.mark_handed(lane, step)
+    assert (
+        model._wait(answer, started, step) is None and time.time() - started < 0.9
+    )  # never more than T after hand-over
+    (lane / "handed" / f"{step}.json").unlink()
+    for name in list((lane / "requests").glob("0000000000009-*.json")):
+        name.unlink()
     started = time.time()
     assert (
-        model._wait(answer, started, step_rid) is None and time.time() - started < 1.1
-    )  # nothing ahead: its limit, as before
+        model._wait(answer, started, step) is None and time.time() - started < 0.9
+    )  # nothing ahead, never handed: T, as before
+
+
+def test_w6c_a_steady_run_of_chats_cannot_hold_a_review_step_back(lane, monkeypatch):
+    step = _review_step(lane)
+    order = []
+    for n in range(
+        6
+    ):  # a new chat question is always waiting when the app asks for work
+        _chat(lane, f"00000000001{n:02d}-0001-eeeeeeee", handed=False)
+        got = host_queue.next_request(lane)
+        order.append("step" if got["id"] == step else "chat")
+        if got["id"] != step:
+            (lane / "requests" / f"{got['id']}.json").unlink()
+        else:
+            break
+    assert order == ["chat"] * host_queue.MAX_CHAT_STREAK + ["step"]
+    # a step that has waited YIELD_SECONDS ranks with the chats (oldest first among them)
+    monkeypatch.setattr(host_queue, "YIELD_SECONDS", 0)
+    assert host_queue.pending(lane)[0] == step
+
+
+def test_w6d_the_mcp_server_beats_while_it_runs(lane):
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location(
+        "mcp_srv_w6d",
+        Path(__file__).resolve().parents[2] / "scripts" / "mcp_review_server.py",
+    )
+    srv = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(srv)
+    (lane / "heartbeat").unlink()
+    srv.start_heartbeat(lane)
+    deadline = time.time() + 2
+    while not (lane / "heartbeat").exists() and time.time() < deadline:
+        time.sleep(0.02)
+    assert host_queue.heartbeat_fresh(lane)
+
+
+def test_w5c_a_source_too_long_even_in_pieces_is_read_in_its_first_parts_quickly_and_says_so():
+    text = (
+        "Line of invented text about pump P-101 rated 12 bar.\n" * 100_000
+    )  # about 5 MB
+    item = {
+        "evidence_id": "E1",
+        "document_id": "d",
+        "filename": "f.pdf",
+        "page_start": 7,
+        "text": text,
+    }
+    started = time.time()
+    pieces, parts = synthesis._split_source(item, 2000)
+    assert (
+        time.time() - started < 2
+    )  # the count comes before the cutting, and the cutting stops at MAX_SOURCE_PIECES
+    assert len(pieces) == synthesis.MAX_SOURCE_PIECES and parts > len(pieces)
+    read = "".join(p["text"] + "\n" for p in pieces)
+    assert text.startswith(
+        read
+    )  # consecutive pieces of the source's own text, nothing skipped between them
+    partly = []
+    synthesis._fitting_batches([item, {**item, "evidence_id": "E2", "text": "Short."}], batch_size=4, question="q",
+                               systems=("s",), token_cap=2500, partly=partly)  # fmt: skip
+    assert (
+        partly
+        and partly[0]["action"] == synthesis.PARTLY_READ
+        and partly[0]["page_start"] == 7
+    )
+    assert partly[0]["parts_read"] < partly[0]["parts_total"]
+
+
+def test_w5d_the_summary_says_which_parts_of_a_too_long_page_it_read(
+    library, monkeypatch
+):
+    monkeypatch.setattr(synthesis, "MAX_SOURCE_PIECES", 3)
+    sentence = (
+        "Inspection is scheduled with the hold point witnessed by the inspector. "
+    )
+    _put(
+        "pa",
+        [
+            sentence * (analysis.CLAUDE_COLLECTION_PROMPT_TOKENS // 2),
+            "Inspection is scheduled monthly.",
+        ],
+    )
+    _put("pb", ["Inspection is scheduled monthly.", "Inspection is scheduled yearly."])
+    ids = frozenset({"pa", "pb"})
+    monkeypatch.setattr(chat_model, "provider", lambda preference=None: _FakeClaude())
+    monkeypatch.setattr(
+        analysis,
+        "collection_claude_generate",
+        lambda system, prompt, **_kw: _cite_all(system, prompt),
+    )
+    result = analysis.collection_summary("Summarize these two documents in one page", ids, allowed_document_ids=ids,
+                                         model="claude", explicit_document_selection=True)  # fmt: skip
+    assert result["answer_type"] == "generated", result["reason"]
+    said = [n for n in result["notices"] if "read parts 1 to 3 of about" in n]
+    assert said and said[0].startswith("pa.pdf, page 1:") and "was not read" in said[0]

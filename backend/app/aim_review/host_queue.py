@@ -32,6 +32,26 @@ def touch_alive(root: Path) -> None:
 #: A request handed to the app and not yet answered within this many seconds: the app is working on it (busy), not away. The
 #: longest a review step may take (`aim_mcp_host_timeout_seconds`' default) - a step older than that has been given up.
 WORKING_SECONDS = 1200
+#: The MCP server's own heartbeat (`touch_heartbeat`), every this many seconds while its process runs. The server is the connected
+#: app's child: when the app ends, the server ends and the heartbeat stops. A handed request counts as "the app is working on it"
+#: only while the heartbeat is younger than ALIVE_SECONDS (review A of #2281: a dead app left the chat "busy" for 20 minutes).
+HEARTBEAT_SECONDS = 30
+
+
+def touch_heartbeat(root: Path) -> None:
+    root = Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    tmp = root / f".heartbeat.{uuid.uuid4().hex}.tmp"
+    tmp.write_text(str(time.time()), encoding="utf-8")
+    tmp.replace(root / "heartbeat")
+
+
+def heartbeat_fresh(root: Path, now: float | None = None) -> bool:
+    try:
+        beat = float((Path(root) / "heartbeat").read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return False
+    return (now if now is not None else time.time()) - beat <= ALIVE_SECONDS
 
 
 def host_alive(root: Path, now: float | None = None) -> bool:
@@ -72,13 +92,16 @@ def handed_at(root: Path, rid: str) -> float | None:
 
 
 def working(root: Path, now: float | None = None) -> dict | None:
-    """The request the app is working on now: handed within WORKING_SECONDS and not yet answered. {"id", "lane", "at"} (no text),
-    or None. A marker whose request is gone is removed here."""
+    """The request the app is working on now: handed within WORKING_SECONDS, not yet answered, and the MCP server still running
+    (`heartbeat_fresh`: an app that died mid-step is "not connected" within ALIVE_SECONDS, never "busy"). {"id", "lane", "at"}
+    (no text), or None. A marker whose request is gone is removed here."""
     root = Path(root)
     folder = root / "handed"
     if not folder.is_dir():
         return None
     moment = now if now is not None else time.time()
+    if not heartbeat_fresh(root, moment):
+        return None
     newest = None
     for path in folder.glob("*.json"):
         request = root / "requests" / path.name
@@ -190,6 +213,17 @@ def task_waiting(body: dict, now: float | None = None) -> bool:
 #: A request's `priority`: a person waiting on the screen (a chat answer) is handed over before every review step and background
 #: task that is waiting; a review waits one step for it. Within one priority, oldest first.
 PRIORITY_INTERACTIVE = 1
+#: Chat priority yields (review A of #2281: a steady run of chats must not hold a review step back): a waiting request older than
+#: YIELD_SECONDS ranks with the chats (oldest first among them), and after MAX_CHAT_STREAK chats handed over in a row while another
+#: request waited, the oldest other request is handed over next.
+YIELD_SECONDS = 300
+MAX_CHAT_STREAK = 3
+
+
+def _written_at(rid: str) -> float | None:
+    """When a request was written, from its id (`<milliseconds>-<seq>-<hex>`, both lanes); None when the id has no such head."""
+    head = str(rid).split("-", 1)[0]
+    return int(head) / 1000.0 if head.isdigit() and len(head) == 13 else None
 
 
 def priority_of(body: dict) -> int:
@@ -210,7 +244,17 @@ def pending(root: Path, run_id: str | None = None) -> list[str]:
         for p in folder.glob("*.json")
         if not (Path(root) / "answers" / p.name).exists()
     }
-    ids = sorted(bodies, key=lambda i: (-priority_of(bodies[i]), i))
+    moment = time.time()
+
+    def rank(i: str) -> int:
+        written = _written_at(i)
+        if written is not None and moment - written >= YIELD_SECONDS:
+            return (
+                PRIORITY_INTERACTIVE  # waited long enough: no longer passed by a chat
+            )
+        return priority_of(bodies[i])
+
+    ids = sorted(bodies, key=lambda i: (-rank(i), i))
     if run_id:
         ids = [i for i in ids if bodies[i].get("run_id") == run_id]
     return ids
@@ -225,14 +269,36 @@ def _read(path: Path) -> dict:
 
 
 def next_request(root: Path, run_id: str | None = None) -> dict | None:
-    """The oldest waiting step, for the connected Claude app; marks the app as connected. None: nothing is waiting."""
-    touch_alive(Path(root))
-    for rid in pending(Path(root), run_id):
-        body = _read(Path(root) / "requests" / f"{rid}.json")
-        if body:
-            mark_handed(Path(root), rid)
-            return body
-    return None
+    """The next waiting step for the connected Claude app (`pending`'s order; after MAX_CHAT_STREAK chats in a row while another
+    request waited, the oldest other one); marks the app as connected and the request as handed over. None: nothing is waiting."""
+    root = Path(root)
+    touch_alive(root)
+    bodies = [
+        (rid, _read(root / "requests" / f"{rid}.json")) for rid in pending(root, run_id)
+    ]
+    bodies = [(rid, body) for rid, body in bodies if body]
+    if not bodies:
+        return None
+    others = [
+        (rid, body) for rid, body in bodies if priority_of(body) < PRIORITY_INTERACTIVE
+    ]
+    streak = int(_read(root / "streak.json").get("chats") or 0)
+    rid, body = bodies[0]
+    if (
+        others
+        and priority_of(body) >= PRIORITY_INTERACTIVE
+        and streak >= MAX_CHAT_STREAK
+    ):
+        rid, body = min(others, key=lambda pair: pair[0])
+    if (
+        handed_at(root, rid) is None
+    ):  # a request handed again (the app asked twice) does not count twice
+        chat = priority_of(body) >= PRIORITY_INTERACTIVE
+        _write_atomic(
+            root / "streak.json", {"chats": streak + 1 if chat and others else 0}
+        )
+        mark_handed(root, rid)
+    return body
 
 
 def submit_answer(root: Path, request_id: str, text, host_model: str = "") -> bool:

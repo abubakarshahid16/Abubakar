@@ -25,6 +25,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import re
 import threading
 import time
 import uuid
@@ -286,8 +287,8 @@ class HostProvider(rp.ClaudeProvider):
                 **({"priority": host_queue.PRIORITY_INTERACTIVE} if self.interactive else {}),
             })  # fmt: skip
             body, cancelled = self._wait(answer, deadline, cancel, rid)
-        finally:  # the request, its answer and its pictures never stay on disk after the call
-            for f in (request, answer, *pictures):
+        finally:  # the request, its answer, its pictures and its handed-over marker never stay on disk after the call
+            for f in (request, answer, *pictures, self.root / "handed" / f"{rid}.json"):
                 f.unlink(missing_ok=True)
         seconds = round(time.time() - t0, 2)
         if cancelled:
@@ -304,6 +305,7 @@ class HostProvider(rp.ClaudeProvider):
             text, calls = tool_answer(
                 body.get("text"),
                 packet.tools if packet.tool_choice != {"type": "none"} else (),
+                ROUND_KEYS | ({"visuals"} if visuals_on else set()),
             )
             if visuals_on:  # W19 P9-2: visuals carried as data beside the text become ```visual blocks (code only serialises)
                 text, calls = _with_visuals(body.get("text"), text, calls)
@@ -330,7 +332,10 @@ class HostProvider(rp.ClaudeProvider):
                 seconds,
                 tuple(blocks),
             )
-        text = _answer_text(body.get("text"), bool(packet.json_schema))
+        # a technical query's free-text draft is never decoded from a fence (#2275: its draft is read as the raw text it is)
+        text = _answer_text(body.get("text"), bool(packet.json_schema),
+                            TEXT_KEYS | ({"visuals"} if visuals_on and not packet.json_schema else set()),
+                            fence=self.feature != TECHNICAL_QUERY)  # fmt: skip
         if visuals_on and not packet.json_schema:
             text, _calls = _with_visuals(body.get("text"), text, [])
         _usage(
@@ -408,38 +413,45 @@ class HostProvider(rp.ClaudeProvider):
         return None, False
 
 
-#: The keys of a chat or free-text answer object.
-_ANSWER_OBJECT_KEYS = frozenset({TEXT_KEY, "tool_calls"})
+#: The keys a free-text answer object may hold, and a conversation round's (`visuals` only when the visual channel was told).
+TEXT_KEYS = frozenset({TEXT_KEY})
+ROUND_KEYS = frozenset({TEXT_KEY, "tool_calls"})
+#: The whole reply is ONE ```json fence and nothing else (no words before or after it).
+_FENCE_ONLY = re.compile(r"\A```json[ \t]*\r?\n(.*?)\r?\n?[ \t]*```\Z", re.S)
 
 
-def _decoded(raw):
-    """The app's answer as an object: the whole string when it is JSON; else, when the app wrapped its object in words (a sentence,
-    a ```json fence, a closing line: how the Claude app often answers), the FIRST object inside the json fence that holds "text"
-    or "tool_calls" (`aim_review.prompts.parse_json`, the review lane's first-match reader; never a guess among several objects).
-    The string itself when neither (an answer in plain words, taken as it is)."""
+def _decoded(raw, allowed: frozenset[str], fence: bool = True):
+    """The app's answer as an object: the whole string when it is JSON, or when the WHOLE trimmed reply is exactly one ```json fence
+    holding an object whose keys are all among the lane's answer keys (`allowed`) with "text" or "tool_calls" in it. Anything else
+    (words around a fence, another fence, an example object the person asked for) is the reply in words and is shown whole, as
+    before: structure is never read out of prose (review A of #2281)."""
     if not isinstance(raw, str):
         return raw
     try:
         return json.loads(raw)
     except ValueError:
         pass
-    if "```json" in raw:
-        from .aim_review.prompts import parse_json
-
-        found = parse_json(raw, _ANSWER_OBJECT_KEYS)
-        if isinstance(found, dict) and (isinstance(found.get(TEXT_KEY), str) or isinstance(found.get("tool_calls"), list)):
-            return found
+    found = _FENCE_ONLY.match(raw.strip()) if fence else None
+    if found is None or "```" in found.group(1):
+        return raw
+    try:
+        obj = json.loads(found.group(1))
+    except ValueError:
+        return raw
+    if (isinstance(obj, dict) and obj and set(obj) <= allowed
+            and (isinstance(obj.get(TEXT_KEY), str) or isinstance(obj.get("tool_calls"), list))):  # fmt: skip
+        return obj
     return raw
 
 
-def _answer_text(raw, structured: bool) -> str:
+def _answer_text(raw, structured: bool, allowed: frozenset[str] = TEXT_KEYS, fence: bool = True) -> str:
     """The answer's text. A structured request keeps the JSON object as text (the caller's schema check reads it); a free-text
     request unwraps {"text": ...} (an answer sent as a bare string is taken as it is)."""
     if raw is None:
         return ""
     if structured:
         return raw if isinstance(raw, str) else json.dumps(raw, ensure_ascii=False)
-    value = _decoded(raw)
+    value = _decoded(raw, allowed, fence)
     if isinstance(value, str):
         return value.strip()
     if isinstance(value, dict):
@@ -529,10 +541,10 @@ def tools_format(tools, tool_choice) -> str:
     )
 
 
-def tool_answer(raw, tools) -> tuple[str, list[dict]]:
+def tool_answer(raw, tools, allowed: frozenset[str] = ROUND_KEYS) -> tuple[str, list[dict]]:
     """(text, tool calls) from the app's answer to a conversation round. A call of a tool that was not offered, or whose input
     is not an object, is dropped (the round then ends with the text alone)."""
-    value = _decoded(raw)
+    value = _decoded(raw, allowed)
     if isinstance(value, str) and value is raw:
         return raw.strip(), []
     if not isinstance(value, dict):
@@ -556,7 +568,7 @@ def tool_answer(raw, tools) -> tuple[str, list[dict]]:
 def _with_visuals(raw, text: str, calls: list[dict]) -> tuple[str, list[dict]]:
     """W19 P9-2: the reply's "visuals" (objects, beside "text"): written into the text as ```visual blocks when the reply ends the turn;
     given to a `finish` call that carries none of its own when it calls tools. Nothing else of the reply changes."""
-    value = _decoded(raw)
+    value = _decoded(raw, ROUND_KEYS | {"visuals"})
     visuals = value.get("visuals") if isinstance(value, dict) else None
     if not isinstance(visuals, list) or not visuals:
         return text, calls
