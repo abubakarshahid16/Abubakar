@@ -15,7 +15,7 @@ _CITATION = re.compile(r"\[S(\d+)\]")
 #: token budget ran out inside it: "[", "[S", "[S1" with no closing bracket,
 #: at the very end of the text. Anchored to the end on purpose - a bare "["
 #: mid-sentence is ordinary prose and must survive.
-_HALF_CITATION = re.compile(r"\s*\[S?\d*$")
+_HALF_CITATION = re.compile(r"(?<!\s)\s*+\[S?\d*$")  # starts only where a space run starts (REVIEW.md)
 
 
 def strip_half_citation(text: str) -> str:

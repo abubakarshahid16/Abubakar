@@ -28,7 +28,7 @@ from typing import Any
 
 #: A paragraph that opens with first-person advice: "What I'd do:", "**What I would do**", "My recommendation:", "- My advice ...".
 _ADVICE_HEAD = re.compile(
-    r"^\s*(?:[-*•]\s*)?(?:\*\*)?\s*(?:what\s+i(?:['’]d|\s+would)\s+do|my\s+(?:advice|recommendation|suggestion))\b",
+    r"^\s*+(?:[-*•]\s*+)?(?:\*\*)?\s*+(?:what\s+i(?:['’]d|\s+would)\s+do|my\s+(?:advice|recommendation|suggestion))\b",
     re.IGNORECASE,
 )
 #: First person in a sentence (outside quotation marks). "I" alone is not matched: it is also a part or class numeral ("Schedule I").
@@ -44,10 +44,11 @@ _NUMERAL_BEFORE = re.compile(
 )
 _QUOTED = re.compile(r'["“][^"“”\n]*["”]')
 _LABEL = re.compile(r"\[S(\d+)")
-_ITEM_START = re.compile(r"^\s*(?:[-*•]\s*)?(?:\*\*)?\s*(?:\d{1,2}[.)]|(?:items?|requests?)\s+\d)", re.IGNORECASE)
-_BULLET = re.compile(r"^\s*[-*•]\s+")
-#: The stand-in the query-reply prompt used to ask for; the page now offers COMPANY's usual sentence instead.
-_COST_STANDIN = re.compile(r"\s*\**COMPANY to confirm the cost and schedule position\.?\**", re.IGNORECASE)
+_ITEM_START = re.compile(r"^\s*+(?:[-*•]\s*+)?(?:\*\*)?\s*+(?:\d{1,2}[.)]|(?:items?|requests?)\s+\d)", re.IGNORECASE)
+_BULLET = re.compile(r"^\s*+[-*•]\s++")
+#: The stand-in the query-reply prompt used to ask for; the page now offers COMPANY's usual sentence instead. Read once on any run
+#: (REVIEW.md): it starts only where a run of spaces or of stars starts, so 50,000 spaces or stars are not rescanned from each one.
+_COST_STANDIN = re.compile(r"(?:(?<!\s)\s++|)(?:(?<!\*)\*++|)COMPANY to confirm the cost and schedule position\.?\**", re.IGNORECASE)
 #: A sentence that states COMPANY's position (not "COMPANY to confirm ...", which leaves it open).
 _POSITION = re.compile(
     r"\bCOMPANY\s+(?:hereby\s+)?(?:confirms|accepts|agrees|approves|requires|rejects|finds|considers|has\s+no\s+objection|"
@@ -57,10 +58,10 @@ _POSITION = re.compile(
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|(?<=[.!?]\*\*)\s+")
 #: A bold heading that OPENS a line's text ("Turning radius** " after the marker "**2. "): never bold inside a sentence.
 _OPENING_HEADING = re.compile(r"^([^*\n]{1,120}?\*\*)\s+(?=\S)")
-_LINE_MARKER = re.compile(r"^\s*(?:[-*\u2022]\s+)?(?:\*\*)?\s*(?:\d{1,2}[.)]\s+)?")
+_LINE_MARKER = re.compile(r"^\s*+(?:[-*\u2022]\s++)?(?:\*\*)?\s*+(?:\d{1,2}[.)]\s++)?")
 
 #: A request's answer that is only "Yes." / "No." / "Partly." (the prompt forbids a bare one: it hides what was found, N3).
-_BARE = re.compile(r"^\s*(?:[-*\u2022]\s*)?(?:\*\*)?\s*(?:\d{1,2}[.)]\s*)?(?:\*\*)?\s*(?:yes|no|partly)\s*[.!]?\s*(?:\*\*)?\s*$", re.IGNORECASE)
+_BARE = re.compile(r"^\s*+(?:[-*\u2022]\s*+)?(?:\*\*)?\s*+(?:\d{1,2}[.)]\s*+)?(?:\*\*)?\s*+(?:yes|no|partly)\s*+[.!]?\s*+(?:\*\*)?\s*+$", re.IGNORECASE)
 #: A sentence that states a cost or schedule POSITION (not only a money or time word): only with a source may it stand in the reply.
 _COST_POSITION = re.compile(
     r"\b(?:impacts?|change\s+orders?|variation\s+orders?|entitle\w*|compensat\w*|no\s+(?:basis|grounds)|extensions?\s+of\s+time|"
@@ -83,7 +84,7 @@ _REPORTED = re.compile(
     re.IGNORECASE,
 )
 #: A paragraph that opens with a source label ("[S1] ...", "See [S1].", "Source: [S2]"): it belongs to the point before it.
-_SOURCE_LEAD = re.compile(r"^\s*(?:\(?\s*(?:see|source|sources|ref(?:erence)?)\s*:?\s*)?\[S\d+", re.IGNORECASE)
+_SOURCE_LEAD = re.compile(r"^\s*+(?:\(?\s*+(?:see|source|sources|ref(?:erence)?)\s*+:?\s*+)?\[S\d+", re.IGNORECASE)
 #: At most this many unsourced conclusions are written into their mark; the rest are counted ("and N more").
 CONCLUSIONS_SHOWN = 3
 #: Words that leave a point open or say nothing was found: such a sentence is a disclosure, never a conclusion.
@@ -310,7 +311,7 @@ def cut_off(result: dict[str, Any]) -> bool:
 
 #: A line that opens "Yes." / "No." and then only says nothing was found: the "No." means "not found" (builder H, N3).
 _BARE_THEN_NOT_FOUND = re.compile(
-    r"^\s*(?:[-*\u2022]\s*)?(?:\*\*)?\s*(?:\d{1,2}[.)]\s*)?(?:\*\*)?\s*(?:yes|no)\s*[.!]\s*(?:\*\*)?\s*.{0,40}?"
+    r"^\s*+(?:[-*\u2022]\s*+)?(?:\*\*)?\s*+(?:\d{1,2}[.)]\s*+)?(?:\*\*)?\s*+(?:yes|no)\s*+[.!]\s*+(?:\*\*)?\s*+.{0,40}?"
     r"\b(?:do(?:es)?\s+not\s+(?:contain|state|mention|include|specify)|not\s+found|no\s+information|not\s+(?:stated|mentioned))\b",
     re.IGNORECASE,
 )
