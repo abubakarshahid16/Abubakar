@@ -26,20 +26,33 @@ class ClaudeConnectionOut(BaseModel):
     state: str
     words: str
     since: str | None = None
+    #: Claude-only reasoning (owner, 16 Dec 2026): how many AI steps wait for the Claude app now, and the sentence the screen shows
+    waiting: int = 0
+    waiting_words: str | None = None
+    #: The place in the app's line of the review asked about (`run_id`) or of the caller's own waiting question; None: not waiting
+    place_words: str | None = None
 
 
 @router.get(
     "/api/reviews/claude-connection",
     response_model=ClaudeConnectionOut,
-    responses={**schemas.ERRORS_401},
+    responses={**schemas.ERRORS_401, **schemas.ERRORS_404},
 )
 def claude_connection_state(
     request: Request, scope: access.AccessScope = Depends(access.current_scope)
 ):
-    """Whether Claude is connected to this computer, in one plain sentence."""
+    """Whether Claude is connected to this computer, in one plain sentence; with `run_id`, that review's place in the app's line
+    (a count only), else the caller's own waiting question's place."""
     _require_identity_to_write(scope)  # signed in: the same 401 as everywhere
-    reject_unknown_params(request, set())
-    return connection.state_of()
+    reject_unknown_params(request, {"run_id"})
+    run_id = (request.query_params.get("run_id") or "").strip()[:80] or None
+    if run_id is not None:  # the same check as the run's own page: a run the caller may not open is "not found"
+        from .. import errors
+        from .. import submittal_review as submittal_review_mod
+
+        if submittal_review_mod.get_review_run(run_id, allowed_document_ids=scope.allowed_document_ids) is None:
+            raise HTTPException(status_code=404, detail=errors.safe_error(errors.NOT_FOUND, "no review run with that id"))
+    return connection.state_of(run_id=run_id, user_id=scope.user_id)
 
 
 @router.post(

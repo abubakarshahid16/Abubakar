@@ -17,6 +17,7 @@ import { NavLink } from "../../NavLink";
 import { progressLine, runStatusLabel } from "../reviewFormat";
 import { ReviewJobControl } from "../panels/ReviewJobControl";
 import { ReviewProgressBlock } from "../progress/ReviewProgressBlock";
+import { ClaudeConnection } from "../ClaudeConnection";
 import { watchRun } from "../workspace/reviewWatch";
 import { LiveFindings } from "./LiveFindings";
 import { LiveSources } from "./LiveSources";
@@ -79,6 +80,8 @@ export function LiveReviewCentre({ run, active, onChanged, retry }: {
           </p>
         ) : null}
         {active ? <ReviewProgressBlock job={run.job} /> : null}
+        {/* Claude-only reasoning (16 Dec 2026): this review's place in the Claude app's line, and work waiting for the app */}
+        {active ? <ClaudeConnection runId={runId} isAdmin={false} /> : null}
         {active && <p className="text-xs text-slateish-300" data-testid="live-remaining">Time left: {NOT_YET} (no reliable estimate is stored).</p>}
       </div>
 

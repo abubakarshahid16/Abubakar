@@ -39,6 +39,6 @@ def review_method() -> ReviewMethodOut:
         local_available=aim_review_gate.local_on(),
         local_words=aim_review_gate.LOCAL_PLAN_WORDS
         if aim_review_gate.local_on()
-        else aim_review_gate.LOCAL_SWITCHED_OFF,
+        else aim_review_gate.local_off_words(),
         mark=aim_review_gate.AI_MARK,
     )

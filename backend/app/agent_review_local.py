@@ -160,11 +160,12 @@ def models_from_settings() -> tuple[str, str]:
 
 def switch_on() -> bool:
     """True when the local AI reviewer is switched on (`agent_review_local_engine_enabled`) and the AI reviewer itself is."""
-    from . import agent_review_gate
+    from . import agent_review_gate, claude_only
     from .config import settings
 
+    # Claude-only reasoning (owner, 16 Dec 2026): the local AI reviewer runs only with the way back LOCAL_REASONING_ENABLED on
     return (
-        bool(settings.agent_review_local_engine_enabled) and agent_review_gate.enabled()
+        bool(settings.agent_review_local_engine_enabled) and agent_review_gate.enabled() and claude_only.local_allowed()
     )
 
 

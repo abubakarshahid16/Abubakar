@@ -196,7 +196,10 @@ class HostModel:
         ):  # nothing was written: nothing left this computer
             self._fail(rec, step, "gate_closed", t0)
         if not host_alive(self.root):
-            self._fail(rec, step, "stop host_not_connected", t0)
+            if not self._app_back(step):
+                self._fail(rec, step, "stop host_not_connected" + self._gave_up, t0)
+            if gate_refusal(carries) is not None:  # asked again after the wait
+                self._fail(rec, step, "gate_closed", t0)
         with self._lock:
             self._seq += 1
             rid = f"{int(t0 * 1000):013d}-{self._seq:04d}-{uuid.uuid4().hex[:8]}"
@@ -247,6 +250,32 @@ class HostModel:
         self.meter.charge(rec)
         return out
 
+    def _app_back(self, step: str) -> bool:
+        """CLAUDE-ONLY REASONING (owner, 16 Dec 2026): the app is away when a step is due. The step WAITS for it (said on the screen
+        through `claude_only.waiting_words`; the run's Stop honoured; the step's own clock stopped) and the review goes on when the
+        app is back. True when it is back. With the way back LOCAL_REASONING_ENABLED on, the run stops at once, as before."""
+        from app import aim_review_child, claude_only
+
+        if not claude_only.on():
+            return False
+        self._gave_up = ""
+
+        # the caller's Stop, or Cancel pressed on this run's job (read only)
+        def stop() -> bool:
+            return self._stopped() or _run_cancelled(self.run_id)
+
+        # the step's time limit does not count this wait (it has its own)
+        with aim_review_child.waiting_on_app():
+            back = claude_only.wait_for_app(
+                self.root, step=step, feature="review", stop=stop
+            )
+        if not back and claude_only.lane_on() and not stop():
+            self._gave_up = f" ({claude_only.gave_up_words()})"
+        return back
+
+    #: Said after "stop host_not_connected" when the step waited its whole limit for the app (`_app_back`)
+    _gave_up = ""
+
     def _stopped(self) -> bool:
         try:
             return bool(self.stop is not None and self.stop())
@@ -292,6 +321,24 @@ class HostModel:
                     break
             time.sleep(POLL_SECONDS)
         return None
+
+
+def _run_cancelled(run_id: str) -> bool:
+    """Cancel was pressed on a job of this review run (read only; any fault reading it is not a Cancel)."""
+    if not run_id:
+        return False
+    try:
+        from app.db import connect
+
+        with connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM jobs WHERE review_run_id = ? AND cancel_requested = 1 LIMIT 1",
+                (run_id,),
+            ).fetchone()
+        return row is not None
+    except (sqlite3.Error, OSError) as exc:
+        log.debug("the run's Cancel could not be read (%s)", type(exc).__name__)
+        return False
 
 
 def _ahead_of(root: Path, rid: str) -> bool:

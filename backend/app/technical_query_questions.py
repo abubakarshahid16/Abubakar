@@ -9,6 +9,7 @@ it never makes up questions.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import re
@@ -69,7 +70,7 @@ def _squash(text: str | None) -> str:
 
 
 def _ask(page_text: str) -> list[str]:
-    """The model's list for one page. Raises when the local model cannot answer."""
+    """The model's list for one page. Raises when the model cannot answer."""
     from . import reasoning_provider as rp
 
     packet = rp.Packet(
@@ -82,9 +83,39 @@ def _ask(page_text: str) -> list[str]:
         prompt_version=PROMPT_VERSION,
         timeout_s=240.0,
     )
-    response = rp.OllamaProvider(timeout=240.0).reason(packet)
+    # Claude-only reasoning (owner, 16 Dec 2026): the connected Claude app proposes them (its send gate decides what goes); the local
+    # model only with the way back LOCAL_REASONING_ENABLED
+    response = rp.local_provider(timeout=240.0, step=STEP).reason(packet)
     data = json.loads(response.text or "{}")
     return [str(q).strip() for q in (data.get("questions") or []) if str(q).strip()]
+
+
+def record_consent(query_id: str, context: list[dict[str, Any]], user_id: str | None) -> None:
+    """Claude-only reasoning: the attachments whose pages go to the connected Claude app to propose the questions are recorded in the
+    query's consent record (`technical_query_claude.record`) BEFORE anything is handed over, as for the query's pictures. A blocked
+    attachment is not recorded (the gate refuses it). With the way back on (the local model proposes), nothing is recorded."""
+    from . import claude_only, technical_query_claude, technical_query_material
+    from .db import connect
+
+    if not claude_only.on():
+        return
+    with connect() as conn:
+        own = {str(c["document_id"]) for c in context if c.get("document_id")}
+        own = {d for d in own if not technical_query_material._blocked(conn, d)}
+        if own:
+            technical_query_claude.record(conn, query_id, frozenset(own), user_id)
+
+
+@contextlib.contextmanager
+def _declared(document_id):
+    """The page's own attachment, declared to the send gate as this query's own attachment (the same lane as the query's pictures,
+    `technical_query_pictures`): it may go only to the connected Claude app, and the block list, access and Local only still decide.
+    A page with no attachment id declares nothing (the gate then refuses it: nothing is sent)."""
+    from . import claude_approved
+
+    docs = frozenset({str(document_id)}) if document_id else frozenset()
+    with claude_approved.carrying(docs), claude_approved.technical_query_lane(docs, own_attachments=docs):
+        yield
 
 
 def from_pages(
@@ -104,7 +135,8 @@ def from_pages(
         if not page_text.strip():
             continue
         try:
-            found = _ask(page_text)
+            with _declared(part.get("document_id")):
+                found = _ask(page_text)
         except Exception as exc:  # noqa: BLE001 - logged and said on the query: the engineer writes the questions, nothing is invented
             log.warning(
                 "technical query: questions not proposed (%s)", type(exc).__name__

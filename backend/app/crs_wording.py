@@ -228,7 +228,7 @@ def _provider_for_this_review():
         # #819: the wording's own engine says claude and every document of
         # the review is approved for the cloud model; else it stays local.
         provider = rp.claude_for_task(settings.crs_ai_wording_engine, "labelling", step=STEP) or provider
-    if isinstance(provider, rp.ClaudeProvider):
+    if isinstance(provider, rp.ClaudeProvider) and rp.local_fallback_allowed():  # Claude-only (16 Dec 2026): never local instead
         note = claude_approved.local_instead()
         if note:
             return rp.OllamaProvider(timeout=float(settings.crs_ai_wording_timeout_s)), note
@@ -251,7 +251,7 @@ def _local_after_a_failed_cloud_call(provider, exc: BaseException):
     from . import reasoning_provider as rp
     if not isinstance(provider, rp.ClaudeProvider) or isinstance(exc, claude_spend.StopRun):
         return None
-    if local_engine_bar.refuses(STEP):
+    if local_engine_bar.refuses(STEP) or not rp.local_fallback_allowed():  # Claude-only (16 Dec 2026): the failure is shown
         return None
     return rp.OllamaProvider(timeout=float(settings.crs_ai_wording_timeout_s)), rp.CLOUD_CALL_FAILED
 

@@ -311,5 +311,11 @@ def judge_provider():
     """The configured reasoning provider when the judge is on, else None."""
     if not settings.answer_judge_enabled:
         return None
+    from . import claude_only
+
+    if claude_only.on():  # Claude-only reasoning (16 Dec 2026): chat's own app lane (it waits for the app, stoppable)
+        from . import claude_host
+
+        return claude_host.HostProvider(claude_host.CHAT, step=JUDGE_STEP)
     from .reasoning_provider import get_provider
     return get_provider("labelling", step=JUDGE_STEP)

@@ -88,7 +88,7 @@ MUTATIONS: tuple[Mutation, ...] = (
         phase=794,
         description="the matcher asks Claude although MATCH_ENGINE is ollama",
         path=_C,
-        anchor='    if (str(settings.match_engine or "ollama").strip().lower()) == "claude":\n',
+        anchor="    if match_claude.on_claude():  # MATCH_ENGINE=claude, or Claude-only\n",
         replacement="    if True:\n",
         target=_T,
         keyword="labelled_medium or refusal_rule_refuses",
