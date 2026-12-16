@@ -14,6 +14,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any
 
+from . import technical_query_direction as _direction
 from .db import connect
 
 #: A query in one of these needs nothing more from the team: never waiting, never late (answered and confirmed, or set aside).
@@ -304,6 +305,8 @@ def _ensure_schema() -> None:
             conn.execute("ALTER TABLE query_drafts ADD COLUMN question TEXT")
         if "earlier_rulings_json" not in draft_columns:  # what the draft rests on besides its sources: earlier query and document ids
             conn.execute("ALTER TABLE query_drafts ADD COLUMN earlier_rulings_json TEXT NOT NULL DEFAULT '{}'")
+        if "direction_json" not in draft_columns:  # who asks whom, fixed words only (`technical_query_direction`)
+            conn.execute("ALTER TABLE query_drafts ADD COLUMN direction_json TEXT NOT NULL DEFAULT '{}'")
         mailbox_columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(gmail_mailboxes)")
         }
@@ -1068,6 +1071,8 @@ def get(
                 except (TypeError, ValueError):
                     marks = []
                 letter["checks"] = technical_query_letter.checks(marks)
+                # who asks whom, the frame the reply was written in, for the draft's header (`technical_query_direction`)
+                letter["direction"] = _direction.words(_direction.stored(draft.get("direction_json")))
             draft["letter"] = letter
         _mark_draft_currency(result["drafts"], _auto.working(result)[0])
         result["decisions"] = [
@@ -1889,9 +1894,11 @@ def add_draft(
     prompt_version: str | None = None,
     question: str | None = None,
     earlier_rulings: dict[str, list[str]] | None = None,
+    direction: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """`earlier_rulings`: what the draft rests on besides its sources, ids only (`technical_query_rulings.refs_of`): the earlier query
-    records and the documents their replies cite; a viewer who may not see each is not shown the draft (`api._safe_item`)."""
+    records and the documents their replies cite; a viewer who may not see each is not shown the draft (`api._safe_item`).
+    `direction`: who asks whom, the frame the draft was written in (`technical_query_direction`; fixed words only)."""
     current = get(query_id, user_id, is_admin, unrestricted)
     if current is None:
         return None
@@ -1913,7 +1920,7 @@ def add_draft(
         ).fetchone()["v"]
         did = str(uuid.uuid4())
         conn.execute(
-            "INSERT INTO query_drafts(id,query_id,version,answer,assumptions_json,unresolved_json,citations_json,model,prompt_version,created_by,created_at,question,earlier_rulings_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO query_drafts(id,query_id,version,answer,assumptions_json,unresolved_json,citations_json,model,prompt_version,created_by,created_at,question,earlier_rulings_json,direction_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 did,
                 query_id,
@@ -1928,6 +1935,7 @@ def add_draft(
                 now(),
                 question,
                 json.dumps(earlier_rulings or {}),
+                _direction.dumps(direction),
             ),
         )
         conn.execute(

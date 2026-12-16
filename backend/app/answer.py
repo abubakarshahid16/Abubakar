@@ -775,6 +775,20 @@ def _build_prompt(question: str, passages: list[dict], history: str = "") -> str
 _CHAT_LEAD = """- Lead with a short direct answer ("Yes.", "No.", "Partly."), then bullet
   points, then "What I'd do:" with the practical next step when there is one.
   Use markdown (**bold**, bullets). Never a dense wall of text."""
+#: THE DEFAULT STANCE ON A PROPOSAL, in EVERY query frame (IQ benchmark diagnosis, 16 Dec 2026: a clause saying a change "goes to
+#: COMPANY for approval" was read as "accepted on a condition"). A proposal is accepted only when a held document allows it AND the
+#: information to judge its impact is in hand; otherwise it is not (yet) accepted, the information needed is listed and the decision
+#: deferred. Never an invented clause.
+_PROPOSAL_RULE = """- PROPOSALS, DEVIATIONS AND RELOCATIONS: a proposal, deviation, relocation or
+  change put forward by the asking party is NOT accepted or confirmed by
+  default. Accept or confirm it only when BOTH hold: a held source allows it
+  (cite that clause), AND the information needed to judge its impact on our
+  design is in hand. A clause that only says such a change needs approval is
+  not that approval. Otherwise write "not accepted" (no basis in the sources)
+  or "not yet confirmed until the information listed is received", list
+  exactly what the asking party must give as the information required
+  (requests and questions, never verdicts), and defer the final decision until it is
+  received. Never invent a clause, a reference or a value to justify either."""
 _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's technical query or
   clarification request, written as a senior engineer of COMPANY writes it:
   a short, clear letter the engineer can sign. Write as COMPANY: formal,
@@ -818,7 +832,8 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
 - Where the sources bear on a request but do not decide it outright, still give
   the position you recommend from them, with their citations, beginning with the
   words AI recommendation, to be checked: and never leave the request without
-  one. For any point that stays open, say who resolves it and how (the
+  one ("not accepted until the information below is received" IS a position).
+  For any point that stays open, say who resolves it and how (the
   contractor, by submitting or confirming what is missing; COMPANY's engineer of
   the discipline concerned; or another party a source names). Only where nothing
   bears on the request at all, say what is missing in plain words, never guess
@@ -831,6 +846,7 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
   resting it on the contract clause that decides it, with its citation. Where no
   clause decides it, give it as AI recommendation, to be checked: with the
   reason. Never leave it out and never put it anywhere but the reply.
+""" + _PROPOSAL_RULE + """
 - CLAUSES THE CONTRACTOR CITES: where a code check given with the request, or
   the contract sources, show that a clause or sub-clause the contractor cites is
   not in the contract part named, say so plainly in the reply, keeping the
@@ -858,21 +874,87 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
   Where a source points to another reference for the answer, name that
   reference instead of repeating its content.
 - Never ask the contractor for the information the contractor's own query asks
-  COMPANY for: where the sources give it, answer it. Cite a source only for a
+  COMPANY for: where the sources give it, answer it. That rule is for a
+  question put to COMPANY; it does not apply to a proposal, deviation or
+  relocation the contractor makes (PROPOSALS above): there, list what the
+  contractor must give before it can be judged. Cite a source only for a
   sentence it bears on. A source about another subject, equipment or item is not
   cited as support, even when it shares words with the question.
   Use markdown (**bold**, bullets). Never a dense wall of text."""
+
+#: THE INTERFACE FRAME (`technical_query_direction`, 16 Dec 2026): another party (another project, its contractor, another contractor)
+#: sends an interface query or proposal and asks the receiving side to confirm. The reply is the receiving side's interface reply:
+#: confirmed / not yet confirmed / information required; never COMPANY ruling on its own contractor's request, never an instruction to
+#: our own contractor as if the other party's proposal had been ruled on, and no forced cost sentence. `{party}`: who asks, in general
+#: words (`technical_query_direction.party_words`).
+_INTERFACE_REPLY_LEAD = """- This is the draft of the receiving side's reply to an INTERFACE QUERY from
+  {party}: a party that is NOT our own contractor, writing about a shared
+  interface (tie-ins, battery limits, an interface agreement or register) and
+  asking us to confirm something. It is not COMPANY ruling on its own
+  contractor's request. Write it as a senior interface engineer of the
+  receiving side writes it: formal, declarative, third person, a short letter
+  the engineer can sign. Never write "I" and never "What I'd do".
+- Never write process words in the reply: no "AI", "to be checked",
+  "evidence", "source", "passage", "the documents searched", "verified",
+  "confidence" or notes on how the reply was made. Code keeps every citation and
+  check beside the letter for the engineer.
+- For each item the other party asks us to confirm, in its order and numbered
+  as it numbered them, state ONE of: confirmed; confirmed with a condition
+  (name it); or not yet confirmed, with the reason. Then the reason, naming the
+  contract, interface agreement or standard clause in words with its [Sn]
+  citation where one bears on it. Where no held source decides the item, begin
+  the position with the words AI recommendation, to be checked: and give the
+  reason. An administrative item (a numbering, a register entry, a point of
+  contact) may be confirmed when nothing held stands against it.
+""" + _PROPOSAL_RULE + """
+- IMPACT ON OUR SIDE: for a proposal that moves, removes or changes something at
+  the interface, think as the receiving side's engineer: what changes for our
+  design (process and design conditions at the interface, reuse or change of
+  equipment, hydraulics for a new location or added length, routing, space on
+  racks or in plot, the other party's design stage and schedule). Use what the
+  query's own drawings and attachments show and your general engineering
+  knowledge to ask for exactly what is needed (latest layouts, P&IDs, routing
+  and equipment documents, conditions, calculations, a joint site survey).
+  These are QUESTIONS and requests to {party}, never findings or verdicts.
+- NO FORCED COST SENTENCE: never write COMPANY's cost or schedule position to
+  our own contractor here. State a cost, schedule or responsibility position
+  only where a held clause of the interface agreement or contract decides it,
+  with its citation.
+- Never write instructions to our own contractor as if the other party's
+  proposal had been ruled on ("the contractor shall relocate ..."). Next steps
+  are between the two parties: what they send, what we review, when final
+  confirmation follows.
+- Every sentence that states a fact from a document carries its [Sn] citation.
+  Put words in quotation marks only when they are copied exactly from the
+  source you cite. Never invent a clause, a reference or a quote. Cite a source
+  only for a sentence it bears on.
+  Use markdown (**bold**, bullets). Never a dense wall of text."""
 _QUERY_REPLY: contextvars.ContextVar[bool] = contextvars.ContextVar("answer_query_reply", default=False)
+#: The query's direction (`technical_query_direction`) inside `query_reply()`; None: the contractor frame, as before.
+_QUERY_DIRECTION: contextvars.ContextVar[dict | None] = contextvars.ContextVar("answer_query_direction", default=None)
 
 
 @contextlib.contextmanager
-def query_reply():
-    """Write the answers inside this block as a technical query's draft reply (`_QUERY_REPLY_LEAD`). Used by the query draft only."""
+def query_reply(direction: dict | None = None):
+    """Write the answers inside this block as a technical query's draft reply, in the frame of the query's `direction`
+    (`technical_query_direction`): `_QUERY_REPLY_LEAD` for a contractor's query to COMPANY (and with no direction), the interface
+    frame (`_INTERFACE_REPLY_LEAD`) for another party's interface query. Used by the query draft only."""
     token = _QUERY_REPLY.set(True)
+    frame = _QUERY_DIRECTION.set(direction)
     try:
         yield
     finally:
+        _QUERY_DIRECTION.reset(frame)
         _QUERY_REPLY.reset(token)
+
+
+def query_lead(direction: dict | None = None) -> str:
+    """The reply rules of the query's frame (the swap `_fit` makes for a query draft)."""
+    from . import technical_query_direction as D
+
+    if D.is_interface(direction):
+        return _INTERFACE_REPLY_LEAD.replace("{party}", D.party_words(direction))
+    return _QUERY_REPLY_LEAD
 
 
 #: How a query draft is packed on the LOCAL lane (lead-4's blind test, 27 Nov 2026): Chat's local packing (3 passages, a 4,096-token
@@ -924,7 +1006,7 @@ def query_reply_sizes() -> dict | None:
 
 
 def _fit(system: str) -> str:
-    return system.replace(_CHAT_LEAD, _QUERY_REPLY_LEAD) if _QUERY_REPLY.get() else system
+    return system.replace(_CHAT_LEAD, query_lead(_QUERY_DIRECTION.get())) if _QUERY_REPLY.get() else system
 
 
 def _call_model(prompt: str, timeout: float = 180.0) -> dict:
@@ -965,7 +1047,7 @@ def _call_model(prompt: str, timeout: float = 180.0) -> dict:
                                   preference=_PREFERENCE.get(), timeout=timeout, engine=engine,
                                   **({"json_schema": reply_format.SCHEMA} if app else {}))  # app only: every other call is as before
     if app:
-        raw = {**raw, "response": reply_format.assemble(raw.get("response") or "")}  # raises Unreadable: said, never "no evidence"
+        raw = {**raw, "response": reply_format.assemble(raw.get("response") or "", _QUERY_DIRECTION.get())}  # raises Unreadable: said, never "no evidence"
     return raw
 
 
@@ -1168,7 +1250,12 @@ def _ends_in_lead_in(plain: str) -> bool:
 QUERY_QUOTE_LABEL = "(quote not confirmed in its source - to be checked)"
 QUERY_NO_SOURCE_LABEL = "(no source given for this - to be checked)"
 QUERY_UNCONFIRMED = "(not confirmed in the sources - to be checked)"
-QUERY_LABELS = (QUERY_QUOTE_LABEL, QUERY_NO_SOURCE_LABEL, QUERY_UNCONFIRMED)
+#: A sentence that ACCEPTS or CONFIRMS a proposal, relocation, deviation or change and cites nothing (`accepts_proposal`; any subject,
+#: active or passive): held, never rewritten (#2306 review A: "The relocation ... is confirmed." came back unlabelled).
+#: Its words hold "no source" so the clean letter flags and highlights it like every failed sentence (`technical_query_letter._FAILED`).
+QUERY_POSITION_LABEL = "(position with no source cited for it - to be checked)"
+POSITION_WHY = "accepts a proposal with no cited basis"
+QUERY_LABELS = (QUERY_QUOTE_LABEL, QUERY_NO_SOURCE_LABEL, QUERY_UNCONFIRMED, QUERY_POSITION_LABEL)
 #: The reasons whose label is QUERY_QUOTE_LABEL / QUERY_NO_SOURCE_LABEL (every other reason: QUERY_UNCONFIRMED).
 _QUOTE_REASONS = frozenset({"quoted words not found on the cited page", "quote from a page image not found"})
 _NO_SOURCE_REASONS = frozenset({"states a figure, code or abbreviation with no quoted source", "states COMPANY's position with no source"})
@@ -1196,10 +1283,63 @@ def _states_position(segment: str) -> bool:
     return bool(_POSITION.search(plain) or _BARE_POSITION.match(segment))
 
 
+#: An acceptance word: "confirm(s/ed)", "accept(s/ed)", "acceptable", "approve(s/d)", "agree(s/d)", "no objection". Word-bounded, no
+#: nested quantifier; looked for in at most `_ACCEPT_CAP` characters of a sentence.
+_ACCEPT_WORD = re.compile(r"\b(?:confirm(?:s|ed)?|accept(?:s|ed|able)?|approv(?:e|es|ed)|agree(?:s|d)?|no[ \t]{1,5}objections?)\b",
+                          re.IGNORECASE)
+#: What the sentence accepts is a proposal or a change: a proposal, relocation, deviation, change, modification, alternative,
+#: substitution, concession, waiver, move or re-routing (any subject; the noun anywhere in the sentence).
+_CHANGE_WORD = re.compile(r"\b(?:propos\w{0,6}|relocat\w{0,6}|deviat\w{0,6}|chang\w{0,3}|modif\w{0,9}|alternativ\w{0,2}|substitut\w{0,6}"
+                          r"|concession\w?|waiver\w?|mov(?:e|es|ed|ing)|re-?rout\w{0,5}|shift\w{0,3}|tie-?in\s{1,3}point\w?)\b",
+                          re.IGNORECASE)
+#: A negation just before the acceptance word, within its clause ("is not confirmed", "not yet confirmed", "cannot be accepted",
+#: "is not acceptable", "does not agree", "has not been approved", "no longer accepted"). Read on the ≤40 characters before it only.
+_NEGATED = re.compile(r"\b(?:not|never|cannot|can't|won't|isn't|aren't|wasn't|doesn't|don't|no[ \t]{1,3}longer|nor|neither)\b[^.;:,]{0,30}$",
+                      re.IGNORECASE)
+#: A deferral, not an acceptance: "will be confirmed once / after / when / until ..." (a future acceptance tied to what is still owed).
+_FUTURE_BEFORE = re.compile(r"\b(?:will|shall|would|can|could|may|might)[ \t]{1,3}(?:only[ \t]{1,3})?be[ \t]{1,3}$", re.IGNORECASE)
+_DEFER_AFTER = re.compile(r"^[^.;]{0,60}?\b(?:once|after|until|when|upon|following)\b", re.IGNORECASE)
+#: A request to the other side, not an acceptance (#2306 review B): "shall / please / must / kindly / to confirm ...", or "... whether
+#: the alternative is acceptable". And "accepts no ..." is a refusal.
+_REQUEST_BEFORE = re.compile(r"\b(?:shall|please|must|kindly|to)[ \t]{1,3}(?:also[ \t]{1,3})?$|\bwhether\b[^.;:,]{0,30}$", re.IGNORECASE)
+_NO_AFTER = re.compile(r"^[ \t]{1,3}no\b", re.IGNORECASE)
+#: Leave to go ahead: "may / can / could proceed", "is / are free to proceed", "proceed as proposed / requested". Not a bare
+#: "shall proceed with ..." (an instruction to our own contractor in a TQ / CFC reply).
+_PROCEED = re.compile(
+    r"\b(?:(?:may|can|could)[ \t]{1,3}(?:now[ \t]{1,3})?|(?:is|are)[ \t]{1,3}free[ \t]{1,3}to[ \t]{1,3})proceed\b"
+    r"|\bproceed(?:s|ed|ing)?[ \t]{1,3}as[ \t]{1,3}(?:proposed|requested|submitted)\b",
+    re.IGNORECASE,
+)
+_ACCEPT_CAP = 2000
+
+
+def accepts_proposal(segment: str) -> bool:
+    """The sentence ACCEPTS, CONFIRMS, APPROVES or AGREES TO a proposal, relocation, deviation or change, in any wording and with any
+    subject ("The relocation ... is confirmed.", "We confirm the proposed relocation.", "... has no objection to the change."): an
+    acceptance word that is not negated just before it ("is not confirmed", "not yet confirmed") and not a deferral ("will be confirmed
+    once ..."), in a sentence that names a proposal or change. Code reads only; it never rewrites the sentence."""
+    text = segment[:_ACCEPT_CAP].replace("*", "")
+    for m in _PROCEED.finditer(text):  # leave to go ahead: an acceptance whatever it names (#2306 review A, round 3)
+        if not _NEGATED.search(text[max(0, m.start() - 40): m.start()]):
+            return True
+    if not _CHANGE_WORD.search(text):
+        return False
+    for m in _ACCEPT_WORD.finditer(text):
+        before = text[max(0, m.start() - 40): m.start()]
+        if _NEGATED.search(before) or _REQUEST_BEFORE.search(before) or _NO_AFTER.match(text[m.end(): m.end() + 8]):
+            continue
+        if _FUTURE_BEFORE.search(before) and _DEFER_AFTER.search(text[m.end(): m.end() + 80]):
+            continue
+        return True
+    return False
+
+
 def query_label_for(why: str) -> str:
     """The one label a kept sentence of a query reply carries for the reason it failed."""
     if why in _QUOTE_REASONS:
         return QUERY_QUOTE_LABEL
+    if why == POSITION_WHY:
+        return QUERY_POSITION_LABEL
     return QUERY_NO_SOURCE_LABEL if why in _NO_SOURCE_REASONS else QUERY_UNCONFIRMED
 
 
@@ -1436,6 +1576,14 @@ def verify_claims(text: str, passages: list[dict], *,
                     kept_segments.append([segment, "plain", []])
                     lost_tail = False
                     continue
+                if query_labels and not _states_position(segment) and accepts_proposal(segment):
+                    # an acceptance of a proposal or change with no cited basis, whatever its subject or voice: kept, labelled, held
+                    total += 1
+                    kept = query_keep(segment, POSITION_WHY)
+                    if kept is not None:
+                        kept_segments.append([kept, "plain", []])
+                        lost_tail = False
+                        continue
                 if query_labels and not _states_position(segment) and structure_line(segment):
                     kept_segments.append([segment, "plain", []])  # a heading, a marker or a letter-head line: structure, no label
                     lost_tail = False

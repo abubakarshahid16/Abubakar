@@ -29,6 +29,15 @@ describe("LetterWithEvidence", () => {
     expect(text).toContain("Resolution");
   });
 
+  it("shows who asks whom under the header when the draft says it, and nothing for an older draft", () => {
+    const words = "Interface query from another project's contractor (read by the AI, to be checked)";
+    const { unmount } = render(<LetterWithEvidence letter={{ ...LETTER, direction: words }} />);
+    expect(screen.getByTestId("letter-direction").textContent).toBe(words);
+    unmount();
+    render(<LetterWithEvidence letter={LETTER} />);
+    expect(screen.queryByTestId("letter-direction")).toBeNull();
+  });
+
   it("highlights a failed sentence in the letter and marks it in the evidence panel; nothing is dropped", () => {
     render(<LetterWithEvidence letter={LETTER} />);
     expect(screen.getByTestId("letter-flagged").textContent).toContain("The drawing shows 3,200 mm.");

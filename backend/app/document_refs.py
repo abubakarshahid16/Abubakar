@@ -154,6 +154,9 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
     ("query_drafts", "earlier_rulings_json"): (
         KEPT, "ids only (earlier query ids and the document ids their replies cite), never text: what a technical-query "
               "draft rested on; a viewer who may not read a listed document (a deleted one included) is not shown the draft"),
+    ("query_drafts", "direction_json"): (
+        KEPT, "fixed words only (who asks whom: direction, query type, asking party in general words, how it was decided; "
+              "`technical_query_direction.stored` keeps only the known words), never a document id or text"),
     ("review_findings", "standard_document_id"): (
         KEPT, "id of the standard a finding cited; the finding is the CRS record"),
     ("chat_filed_comments", "document_id"): (
