@@ -190,7 +190,11 @@ def wait_for_app(root: Path | None = None, *, step: str | None = None, feature: 
     poll = float(POLL_SECONDS if poll is None else poll)
     with waiting(step, feature, root), worker_review.keep_beating():
         while time.time() < deadline:
-            if not (claude_host.lane_on(feature) if feature in claude_host._SWITCH else lane_on()):
+            if not (
+                claude_host.lane_on(feature)
+                if feature in claude_host._SWITCH
+                else lane_on()
+            ):
                 return False
             if stop is not None and _stopped(stop):
                 return False

@@ -24,14 +24,14 @@ from app import (
     clause_review,
     clause_review_claude,
     comparison,
-    crs_wording,
     cross_doc_meaning,
+    crs_wording,
     datasheet_ai,
     match_claude,
 )
 from app import reasoning_provider as rp
-from app.aim_review import host_queue
 from app.ai_requirements import TASK as REQUIREMENTS_TASK
+from app.aim_review import host_queue
 from app.config import settings
 
 _SCHEMA_HEAD = "matching this schema:\n"
@@ -85,7 +85,9 @@ def app_lane(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "aim_mcp_host_enabled", True)
     monkeypatch.setattr(settings, "chat_mcp_enabled", True)
     monkeypatch.setattr(settings, "answer_judge_enabled", True)
-    monkeypatch.setattr(claude_spend, "_refuse_unapproved", lambda *a, **k: None)  # the send gate has its own tests
+    monkeypatch.setattr(
+        claude_spend, "_refuse_unapproved", lambda *a, **k: None
+    )  # the send gate has its own tests
     monkeypatch.setattr(claude_only, "POLL_SECONDS", 0.05)
     monkeypatch.setattr(ai_task_runner, "cached_answer", lambda key: None)
     monkeypatch.setattr(ai_task_runner, "store_answer", lambda *a, **k: None)
@@ -105,7 +107,9 @@ def app_lane(monkeypatch, tmp_path):
                 time.sleep(0.02)
                 continue
             seen.append(req)
-            host_queue.submit_answer(root, req["id"], _app_answer(req), "invented-host-model")
+            host_queue.submit_answer(
+                root, req["id"], _app_answer(req), "invented-host-model"
+            )
 
     host_queue.touch_alive(root)
     threading.Thread(target=loop, daemon=True).start()
@@ -113,13 +117,21 @@ def app_lane(monkeypatch, tmp_path):
     stop.set()
 
 
-REQ = {"id": "req-1", "requirement_text": "The invented casing shall be rated 9.9 bar.", "clause": "9.9", "standard": "INV-STD-1"}
+REQ = {
+    "id": "req-1",
+    "requirement_text": "The invented casing shall be rated 9.9 bar.",
+    "clause": "9.9",
+    "standard": "INV-STD-1",
+}
 PASSAGES = [{"id": "p1", "page": 1, "text": "Invented casing rating 9.9 bar.", "quote": "9.9 bar", "chunk_id": "c1",
              "document_id": "d1", "filename": "invented.pdf"}]  # fmt: skip
 
 
 def _matcher():
-    requirement = {"text": "Design pressure shall be stated.", "field": "design pressure"}
+    requirement = {
+        "text": "Design pressure shall be stated.",
+        "field": "design pressure",
+    }
     candidates = [{"field_name": "design pressure", "value": "9.9", "unit": "bar"}]
     out, why = comparison._ask_model_once(requirement, candidates)
     assert why is None, why
@@ -127,14 +139,22 @@ def _matcher():
 
 
 def _datasheet():
-    out = datasheet_ai.read_page_text_with_ai("Design pressure 9.9 bar\nDesign temperature 99 C", 1, "claude")
+    out = datasheet_ai.read_page_text_with_ai(
+        "Design pressure 9.9 bar\nDesign temperature 99 C", 1, "claude"
+    )
     assert not out.get("error"), out.get("error")
     return out
 
 
 def _crs_wording():
-    row = {"standard_reference": "INV-STD-1 9.9", "page_section": "page 1", "comment": "State the design pressure."}
-    text, why, _model = crs_wording._ask(rp.get_provider("labelling", step=crs_wording.STEP), row)
+    row = {
+        "standard_reference": "INV-STD-1 9.9",
+        "page_section": "page 1",
+        "comment": "State the design pressure.",
+    }
+    text, why, _model = crs_wording._ask(
+        rp.get_provider("labelling", step=crs_wording.STEP), row
+    )
     assert why != crs_wording.MALFORMED and isinstance(text, str), why
     return text
 
@@ -149,7 +169,9 @@ def _review_pass():
 
 def _engineering_check():
     provider = rp.get_provider("reasoning", step=ai_engineering_check.STEP)
-    packet = ai_engineering_check._opinion_packet([], {1: "Invented page text 9.9 bar."}, [])
+    packet = ai_engineering_check._opinion_packet(
+        [], {1: "Invented page text 9.9 bar."}, []
+    )
     items = ai_engineering_check.parse(provider.reason(packet).text)
     assert items is not None
     return items
@@ -164,7 +186,9 @@ def _clause_review_local_path():
 
 
 def _clause_review_claude_path():
-    provider = rp.claude_for_task(clause_review_claude._engine(), step=clause_review_claude.STEP)
+    provider = rp.claude_for_task(
+        clause_review_claude._engine(), step=clause_review_claude.STEP
+    )
     packet = clause_review_claude.packet_for("procedure", REQ, PASSAGES)
     answer = clause_review._parse(provider.reason(packet).text)
     assert answer is not None
@@ -177,8 +201,14 @@ def _cross_doc():
 
 
 def _ai_task():
-    result = ai_task_runner.run_task(REQUIREMENTS_TASK, "The invented casing shall be rated 9.9 bar.", use_cache=False)
-    assert "JSON" not in str(result.reason or "") and "shape" not in str(result.reason or ""), result.reason
+    result = ai_task_runner.run_task(
+        REQUIREMENTS_TASK,
+        "The invented casing shall be rated 9.9 bar.",
+        use_cache=False,
+    )
+    assert "JSON" not in str(result.reason or "") and "shape" not in str(
+        result.reason or ""
+    ), result.reason
     return result
 
 
@@ -190,17 +220,27 @@ def _recheck():
 
 def _judge():
     provider = answerability.judge_provider()
-    response = provider.reason(answerability._judge_packet("Is it rated 9.9 bar?", PASSAGES))
-    assert not rp.schema_errors(response.text, answerability.JUDGE_SCHEMA) and json.loads(response.text)
+    response = provider.reason(
+        answerability._judge_packet("Is it rated 9.9 bar?", PASSAGES)
+    )
+    assert not rp.schema_errors(
+        response.text, answerability.JUDGE_SCHEMA
+    ) and json.loads(response.text)
     return response
 
 
 def _applicability():
     from app import applicability, applicability_reasoning
 
-    record = {"covered_equipment": [{"term": "invented pump", "quote": "applies to invented pumps", "page": 1}]}
+    record = {
+        "covered_equipment": [
+            {"term": "invented pump", "quote": "applies to invented pumps", "page": 1}
+        ]
+    }
     step = applicability.SCOPE_REASONING_STEP
-    out = applicability_reasoning.decide_by_reasoning(record, "invented pump", rp.get_provider("reasoning", step=step), step=step)
+    out = applicability_reasoning.decide_by_reasoning(
+        record, "invented pump", rp.get_provider("reasoning", step=step), step=step
+    )
     assert "invalid or unavailable" not in str(out), out
     return out
 
@@ -208,7 +248,11 @@ def _applicability():
 def _chat_intent():
     from app import chat_continuation
 
-    decision = chat_continuation.decide("And the invented pump?", "user: What is the invented valve rating?", model="claude")
+    decision = chat_continuation.decide(
+        "And the invented pump?",
+        "user: What is the invented valve rating?",
+        model="claude",
+    )
     assert decision is not None
     return decision
 
@@ -216,7 +260,9 @@ def _chat_intent():
 def _tq_questions():
     from app import technical_query_questions
 
-    return technical_query_questions._ask("Invented attachment page: Q1. Confirm the invented pump rating.")
+    return technical_query_questions._ask(
+        "Invented attachment page: Q1. Confirm the invented pump rating."
+    )
 
 
 #: (the step, what runs it end to end, the step name the app must be handed)
@@ -227,7 +273,11 @@ STEPS = [
     ("engineering review pass", _review_pass, ai_review_pass.STEP),
     ("AI engineering check", _engineering_check, ai_engineering_check.STEP),
     ("clause review (local path)", _clause_review_local_path, clause_review.STEP),
-    ("clause review (Claude path)", _clause_review_claude_path, clause_review_claude.STEP),
+    (
+        "clause review (Claude path)",
+        _clause_review_claude_path,
+        clause_review_claude.STEP,
+    ),
     ("cross-paper meaning", _cross_doc, cross_doc_meaning.STEP),
     ("AI task (requirements)", _ai_task, f"ai_task:{REQUIREMENTS_TASK.name}"),
     ("finding re-check", _recheck, claude_api.STEP_RECHECK),
@@ -239,13 +289,19 @@ STEPS = [
 
 
 @pytest.mark.parametrize("name,run,step", STEPS, ids=[s[0] for s in STEPS])
-def test_every_moved_step_reaches_the_app_under_its_own_name_and_reads_the_apps_answer(app_lane, name, run, step):
+def test_every_moved_step_reaches_the_app_under_its_own_name_and_reads_the_apps_answer(
+    app_lane, name, run, step
+):
     run()
     assert app_lane, f"{name}: the connected app was never handed the request"
-    assert {r["step"] for r in app_lane} == {step}, f"{name}: asked under {sorted({r['step'] for r in app_lane})}"
+    assert {r["step"] for r in app_lane} == {step}, (
+        f"{name}: asked under {sorted({r['step'] for r in app_lane})}"
+    )
 
 
 def test_a_reasoning_request_without_a_step_name_is_not_sent(app_lane):
     with pytest.raises(rp.ProviderRefused):
-        claude_only.app_provider().reason(rp.Packet(prompt="Invented.", num_ctx=1, num_predict=10))
+        claude_only.app_provider().reason(
+            rp.Packet(prompt="Invented.", num_ctx=1, num_predict=10)
+        )
     assert not app_lane

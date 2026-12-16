@@ -55,9 +55,17 @@ def _sheet_rows(blob: bytes) -> dict[str, list[list]]:
     book = load_workbook(io.BytesIO(blob), read_only=True, data_only=True)
     out = {}
     for sheet in book.worksheets:
-        rows = [[_scrub(str(c)) if c is not None else None for c in row] for row in sheet.iter_rows(values_only=True)]
-        if sheet.title == "How it was reviewed":  # its seconds columns are wall-clock times: marked, never compared
-            rows = [[_SECONDS.sub("<s>", c) if isinstance(c, str) else c for c in row] for row in rows]
+        rows = [
+            [_scrub(str(c)) if c is not None else None for c in row]
+            for row in sheet.iter_rows(values_only=True)
+        ]
+        if (
+            sheet.title == "How it was reviewed"
+        ):  # its seconds columns are wall-clock times: marked, never compared
+            rows = [
+                [_SECONDS.sub("<s>", c) if isinstance(c, str) else c for c in row]
+                for row in rows
+            ]
         out[sheet.title] = rows
     return out
 
@@ -98,8 +106,12 @@ def _review(world, kind: str) -> dict:
             if req is None:
                 time.sleep(0.02)
                 continue
-            body = json.dumps(fake.fake_answer(req["step"], req["material"], req["question"]))
-            text = f"Here is my answer for this step.\n```json\n{body}\n```\nThat is all."
+            body = json.dumps(
+                fake.fake_answer(req["step"], req["material"], req["question"])
+            )
+            text = (
+                f"Here is my answer for this step.\n```json\n{body}\n```\nThat is all."
+            )
             host_model.submit_answer(root, req["id"], text, "invented-host-model")
 
     threading.Thread(target=loop, daemon=True).start()
@@ -110,22 +122,32 @@ def _review(world, kind: str) -> dict:
         assert aim_review_jobs.run(job_id, worker) == job_queue.DONE
     finally:
         stop.set()
-    page = client.get(f"/api/reviews/papers/{paper}/general", headers=world["headers"]).json()
-    sheet = client.get(f"/api/reviews/papers/{paper}/general/sheet", headers=world["headers"])
+    page = client.get(
+        f"/api/reviews/papers/{paper}/general", headers=world["headers"]
+    ).json()
+    sheet = client.get(
+        f"/api/reviews/papers/{paper}/general/sheet", headers=world["headers"]
+    )
     assert sheet.status_code == 200, sheet.text
     return {"status": page.get("status"), "counts": _scrub(page.get("counts")), "points": _scrub(page.get("points")),
             "sheet": _sheet_rows(sheet.content)}  # fmt: skip
 
 
 @pytest.mark.parametrize("kind", KINDS)
-def test_a_review_through_the_app_is_unchanged_with_the_same_recorded_answers(world, kind):
+def test_a_review_through_the_app_is_unchanged_with_the_same_recorded_answers(
+    world, kind
+):
     got = _review(world, kind)
     assert got["status"] != "stopped" and got["points"], got["status"]
     if os.environ.get("RECORD_APP_REVIEW_GOLDEN") == "1":
         GOLDEN.parent.mkdir(parents=True, exist_ok=True)
-        stored = json.loads(GOLDEN.read_text(encoding="utf-8")) if GOLDEN.exists() else {}
+        stored = (
+            json.loads(GOLDEN.read_text(encoding="utf-8")) if GOLDEN.exists() else {}
+        )
         stored[kind] = got
-        GOLDEN.write_text(json.dumps(stored, indent=1, sort_keys=True), encoding="utf-8")
+        GOLDEN.write_text(
+            json.dumps(stored, indent=1, sort_keys=True), encoding="utf-8"
+        )
         return
     want = json.loads(GOLDEN.read_text(encoding="utf-8"))[kind]
     assert got["counts"] == want["counts"]
