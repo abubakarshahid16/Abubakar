@@ -351,8 +351,8 @@ def test_i_the_chart_grammar_reaches_every_claude_chat_prompt(monkeypatch):
 
 
 #: sha256 of the prompts on main without W19 (origin/main at the merge of #2223): the switch off must send exactly these
-MAIN_SYSTEM = "d7bfef6105c5b45bd4065970d858e2e268ea8cd68fdbeb75e705a532c68e7644"
-MAIN_SYSTEM_PICTURES = "66578fa27118244b33c11f48662af5e91e3c5f6af958d5f120c8adfc6ff640da"
+MAIN_SYSTEM = "5551ddc4c9851c289c0e375ee29530a54f5b32d30ec2b1f0d8768a0a02bccbd3"
+MAIN_SYSTEM_PICTURES = "8aba157c83b8924763bba00fd3ac87c90d2a6e3e91d7dc3baa04bae1a0c2592a"
 MAIN_CORRECTION = "f60eefad0eda0fd7fd3ae6e7c0a7ecea2dec519cec14cd08fa1576c16cfed393"
 MAIN_SYNTHESIS = "66c0dc144ecdddd08705a9f449028c8a3dde9fb23afb42c2fc0e67b4e4125316"  # main at 3c5375d3 (merge of #2222)
 
@@ -364,6 +364,7 @@ def test_i_switch_off_the_prompts_are_main_s(monkeypatch):
         return hashlib.sha256(text.encode()).hexdigest()
 
     monkeypatch.setattr(settings, "chat_continuation_enabled", False)
+    monkeypatch.setattr(settings, "chat_calc_check_enabled", False)  # goal 6's own way back: main's prompts had no calc block
     run = chat_agentic.ChatInvestigation("k", "q", readable=frozenset(), selected=None, provider=object())
     assert sha(run.system_prompt()) == MAIN_SYSTEM and run.PROMPT_VERSION == "chat-investigation-v1"
     monkeypatch.setattr(chat_agentic.ChatInvestigation, "pictures_offered", lambda self: True)

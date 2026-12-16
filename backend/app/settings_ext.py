@@ -800,6 +800,12 @@ class SettingsExt(BaseModel):
     #: step of its own and nothing new leaves the machine (the chat prompt only names the block). The way-back switch: off, such a
     #: block is not drawn and the prompt does not offer it. Env: CHAT_GANTT_ENABLED.
     chat_gantt_enabled: bool = True
+    #: Goal 6, 16 Dec 2026: arithmetic in a chat answer checked by code (a ```calc block of JSON, `chat_calc_check`): every chat lane
+    #: (the connected Claude app, the Claude API, the local model) is told the same instruction; code works every item out again
+    #: exactly and records agree / differ / not checked keyed by the block's hash. The AI's words are never changed. Local code only,
+    #: no AI step of its own; nothing new leaves the machine. The way-back switch: off, no lane is told and a ```calc fence stays the
+    #: characters it was. Env: CHAT_CALC_CHECK_ENABLED.
+    chat_calc_check_enabled: bool = True
     #: W19 P9-1: ONE declarative visual grammar for chat answers (a ```visual block of JSON, `visual_spec`, schema in
     #: contracts/visual_spec_v1.json): the AI writes data, code validates it, works out every sum, bin, stack and share
     #: (`chat_visual_calc`), checks the stated numbers against the cited passages and the screen draws it as SVG; a block that
@@ -867,6 +873,10 @@ class SettingsExt(BaseModel):
     #: page's summary to the reviewer as a labelled reading and names a drawing's pages with no lines "not read for connections".
     #: Local only, sends nothing. The way-back switch. Env: PID_GRAPH_ENABLED.
     pid_graph_enabled: bool = True
+    #: A drawing sheet whose text is drawn as lines (no text layer) is read for its lines with the words the LOCAL recogniser reads
+    #: from its picture (goal 11 step 2, 16 Dec 2026; `pid_graph_store.recognised_words`, the summary says so). The idle line
+    #: reader only, never a review. Local only, sends nothing. The way-back switch. Env: PID_OCR_WORDS_ENABLED.
+    pid_ocr_words_enabled: bool = True
     #: A P&ID page read as STRUCTURED ITEMS with where each stands (owner acceptance item 1, 7 Dec 2026; `pid_reading`): equipment,
     #: valves, instruments, line numbers and connections, each with its page and a box, read by code from the text layer and lines
     #: and, through the connected Claude app only (the library picture lane and its send gate, USD 0, never the Claude API), from the

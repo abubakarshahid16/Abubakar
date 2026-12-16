@@ -24,6 +24,7 @@ Text handling only, on this computer; nothing is sent anywhere. Nothing here dec
 from __future__ import annotations
 
 import re
+from itertools import pairwise
 from typing import Any
 
 #: A paragraph that opens with first-person advice: "What I'd do:", "**What I would do**", "My recommendation:", "- My advice ...".
@@ -155,7 +156,8 @@ def unconfirmed_mark(points: list[dict]) -> str | None:
     listed = " ".join(f"{i}) {p.get('why') or 'not confirmed'}: {' '.join(str(p['text']).split())}" for i, p in enumerate(rows, 1))
     return (
         f"{UNCONFIRMED_MARK}{n} sentence{'' if n == 1 else 's'} of the AI's reply could not be confirmed in the cited source and "
-        f"{'is' if n == 1 else 'are'} kept, each with one label saying why, ending in \u201cto be checked\u201d; the quotation marks of a "
+        f"{'is' if n == 1 else 'are'} kept, each with one label saying why (or, in a part whose quotes were all found, one line for the "
+        "part), ending in \u201cto be checked\u201d; the quotation marks of a "
         "quote that was not confirmed are taken off. Each is an AI reading, to be checked: check it against its source, then correct "
         f"or delete it and remove its label; the reply cannot be approved while one stands. What failed, as the AI wrote it: {listed}"
     )
@@ -163,6 +165,57 @@ def unconfirmed_mark(points: list[dict]) -> str | None:
 
 #: The mark on an engineering conclusion that cites no source, with its own words (for the engineer only).
 CONCLUSION_MARK = "No source for this conclusion. Add a source or remove it, then approve: "
+
+
+# ------------------------------------------------------------------ one evidence line per part (goal 22, 16 Dec 2026)
+#
+# The quote check (`answer.verify_claims`, label_failed) labels every uncited sentence that states a figure, code or position
+# "(no source given for this - to be checked)"; a benchmark reply carried 17 to 22 such labels and read as not ready. In a PART of
+# the reply (a numbered request or a heading opens one) whose cited sentences all kept their citations (each quote found on its
+# page) and that holds no failed quote or unconfirmed sentence, those labels are replaced by ONE line for the part, in the rule-4
+# class words ("unverified, needs confirmation"), saying how many statements have no source of their own. A sentence that FAILED
+# (a quote not found, a figure not on the cited page) keeps its own label in place, and so does every no-source sentence of a part
+# where anything failed or nothing was cited. The team's list of every kept sentence and why (`unconfirmed_mark`) is unchanged, and
+# the reply is held from approval while the line stands (`technical_query_auto.approval_reasons`). Plain string work.
+
+PART_LABEL_HEAD = "(Evidence for this part: unverified, needs confirmation."
+PART_LABEL = (PART_LABEL_HEAD + " Its quotes were found in their sources; {n} statements in it have no source of their own"
+              " - to be checked)")
+#: A line that opens a new part: a numbered request, a markdown heading, or a bold heading line.
+_PART_START = re.compile(r"^[ \t]{0,8}+(?:#{1,6}[ \t]|(?:[-*\u2022][ \t]{1,4}+)?(?:\*\*)?[ \t]{0,4}+\(?\d{1,2}[.)][ \t*]|\*\*[^*\n]{1,120}+\*\*[ \t:]*+$)")
+_CITED = re.compile(r"\[S\d{1,3}\b")
+#: Any label of a sentence that FAILED its check (a quote not found; a sentence not confirmed; a source number the AI was not given,
+#: `technical_query_auto.SOURCE_LABEL`), in any form a person may retype.
+_FAILED_LABEL = re.compile(r"\(\s*(?:quote\s+not\s+(?:in\s+the\s+source|confirmed\s+in\s+its\s+source|found\s+in\s+the\s+source)"
+                           r"|not\s+confirmed\s+in\s+the\s+sources|source\s+not\s+given\s+to\s+the\s+ai)\b", re.IGNORECASE)
+
+
+def group_part_labels(answer: str) -> tuple[str, int]:
+    """`answer` with the no-source labels of each fully-quoted part replaced by one line for the part (see above), and how many
+    sentence labels were so grouped. A part with fewer than two such labels is left as it is (one label is already one line)."""
+    from .answer import QUERY_NO_SOURCE_LABEL
+
+    lines = (answer or "").split("\n")
+    parts: list[list[str]] = [[]]
+    for line in lines:
+        if _PART_START.match(line) and parts[-1]:
+            parts.append([])
+        parts[-1].append(line)
+    out: list[str] = []
+    grouped = 0
+    for part in parts:
+        text = "\n".join(part)
+        n = text.count(QUERY_NO_SOURCE_LABEL)
+        if n < 2 or not _CITED.search(text) or _FAILED_LABEL.search(text) or PART_LABEL_HEAD in text:
+            out.extend(part)
+            continue
+        part = [ln.replace(" " + QUERY_NO_SOURCE_LABEL, "").replace(QUERY_NO_SOURCE_LABEL, "") for ln in part]
+        end = len(part)
+        while end and not part[end - 1].strip():
+            end -= 1
+        out.extend([*part[:end], PART_LABEL.format(n=n), *part[end:]])
+        grouped += n
+    return "\n".join(out), grouped
 
 
 def split_advice(answer: str) -> tuple[str, str | None]:
@@ -428,3 +481,81 @@ def states_cost(answer: str) -> bool:
     if POSITION_LINE in text:
         return True
     return any(raises_cost(b) and _COST_POSITION.search(b) for b in (_QUOTED.sub(" ", p) for p in _SENTENCE.split(text)))
+
+
+# ------------------------------------------------------------------ an answer that hands the request back (goal 17, live read 16 Dec 2026)
+
+#: A sentence that asks the contractor (vendor, supplier, ...) to do what the query asks: provide, confirm, submit, clarify ... ("may"
+#: is no ask: "You may submit the curve later" grants something, a COMPANY position). Words
+#: joined by single runs of spaces only, and judged on a capped sentence (REVIEW.md: no overlapping runs on document text).
+_ASK_BACK = re.compile(
+    r"\b(?:contractor|vendor|supplier|manufacturer|bidder|subcontractor|you)(?:'s)?\s+(?:is\s+|are\s+)?"
+    r"(?:shall|should|must|to|requested\s+to|asked\s+to|required\s+to|needs?\s+to|kindly|please)\s+"
+    r"(?:kindly\s+|please\s+|also\s+)?(?:provide|confirm|submit|clarify|advise|specify|state|propose|send|furnish|indicate|"
+    r"demonstrate|justify|share|resubmit|re-submit|forward|explain)\b"
+    r"|^(?:kindly|please)\s+(?:provide|confirm|submit|clarify|advise|specify|state|send|furnish|indicate|share|resubmit|explain)\b",
+    re.IGNORECASE,
+)
+#: A sentence that OPENS with a verdict is COMPANY's position, whatever it asks after it.
+_VERDICT = re.compile(
+    r"(?:not\s+|partly\s+|partially\s+)?(?:accepted|acceptable|rejected|approved|agreed|confirmed|noted)\b"
+    r"|(?:no\s+objection|not\s+agreed|disagreed|refused)\b",
+    re.IGNORECASE,
+)
+_NOT_FOUND_SENTENCE = re.compile(r"\bnot\s+found\s+in\s+the\s+documents\b|\bno\s+source\b", re.IGNORECASE)
+_MARKUP = re.compile(r"\[S\d{1,4}[^\]\n]{0,80}\]|[*_#`]")
+_ASK_SENTENCE_MAX = 600
+#: At most this many handed-back answers are written into the mark; the rest are counted.
+TURNED_BACK_SHOWN = 2
+TURNED_BACK_MARK = (
+    "Word check, to be checked: this answer may only ask the contractor to provide or confirm something; add COMPANY's position or "
+    "next step if missing: "
+)
+
+
+def _answer_parts(answer: str) -> list[str]:
+    """The reply's answers: one per numbered request when it has two or more, else the whole reply as one."""
+    lines = (answer or "").replace("\r", "").split("\n")
+    starts = [n for n, line in enumerate(lines) if _ITEM_START.match(line)]
+    if len(starts) < 2:
+        return ["\n".join(lines)]
+    bounds = [*starts, len(lines)]
+    head = "\n".join(lines[: starts[0]])
+    return ([head] if head.strip() else []) + ["\n".join(lines[a:b]) for a, b in pairwise(bounds)]
+
+
+def turned_back(answer: str) -> list[str]:
+    """The answers of the reply that MAY only hand the request back to the contractor, by a word check: every sentence of it that says
+    something asks the contractor to provide, confirm, submit ... (or says nothing was found), and at least one does. Their opening
+    words, for the mark. A guess, labelled as one, for the engineer; never a rewrite: code never writes COMPANY's position."""
+    out: list[str] = []
+    for part in _answer_parts(answer):
+        asks = says = 0
+        for raw in _SENTENCE.split(_QUOTED.sub(" ", part)):
+            sentence = " ".join(_MARKUP.sub(" ", raw).split())
+            sentence = _LINE_MARKER.sub("", sentence).strip(" :-")
+            if _VERDICT.match(sentence):  # "Not accepted.", "Rejected:", "Accepted, provided that ...": a COMPANY position
+                break
+            if len(sentence.split()) < 3:  # a heading, a number, a lone label: says nothing
+                continue
+            says += 1
+            if _NOT_FOUND_SENTENCE.search(sentence[:_ASK_SENTENCE_MAX]):
+                continue
+            if _ASK_BACK.search(sentence[:_ASK_SENTENCE_MAX]):
+                asks += 1
+            else:
+                break
+        else:
+            if asks:
+                words = " ".join(_MARKUP.sub(" ", part).split())
+                out.append(words[:160] + ("..." if len(words) > 160 else ""))
+    return out
+
+
+def turned_back_mark(answer: str) -> str | None:
+    """The mark for answers that hand the request back (`turned_back`), or None."""
+    found = turned_back(answer)
+    if not found:
+        return None
+    more = len(found) - TURNED_BACK_SHOWN
+    return TURNED_BACK_MARK + " / ".join(found[:TURNED_BACK_SHOWN]) + (f" (and {more} more)" if more > 0 else "")

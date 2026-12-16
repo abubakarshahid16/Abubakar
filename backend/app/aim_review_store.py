@@ -181,6 +181,10 @@ def _create(conn) -> None:
     add_column_if_missing(conn, RUNS, "derived_json", "TEXT")
     # the other papers on the list shown and what became of each (`aim_review.listed_papers`); null: an older run or the switch off
     add_column_if_missing(conn, RUNS, "listed_papers_json", "TEXT")
+    # the canonical issue record (ARCHITECTURE-CONSOLIDATION step 2): additive, all nullable
+    from . import aim_review_issues
+
+    aim_review_issues.create(conn)
 
 
 def has_tables(conn) -> bool:
@@ -213,12 +217,14 @@ def start_run(conn, run_id: str, paper_id: str, now: str) -> None:
     """The run's row, WITHOUT committing (it joins the transaction that makes the `review_runs` row and the job), with the grouping it
     is made for (`aim_review_merge.PER_ISSUE`: the same-issue grouping, one accept/reject line per issue and the company's wording on a
     company-issued paper): its comments are grouped and worded by that marker, never by a date."""
+    from .aim_review_issues import ISSUE_RECORD
     from .aim_review_merge import PER_ISSUE
 
     _create(conn)
     conn.execute(
-        f"INSERT INTO {RUNS} (run_id, paper_document_id, status, created_at, grouping_version) VALUES (?,?,?,?,?)",
-        (run_id, paper_id, "queued", now, PER_ISSUE),
+        f"INSERT INTO {RUNS} (run_id, paper_document_id, status, created_at, grouping_version, issue_record_version)"
+        " VALUES (?,?,?,?,?,?)",
+        (run_id, paper_id, "queued", now, PER_ISSUE, ISSUE_RECORD),
     )
 
 
@@ -410,6 +416,10 @@ def finish_run(conn, run_id: str, result: dict, now: str) -> None:
         )
         if cur.rowcount != 1:
             raise LookupError("no such general run")
+        # a run with the marker: its issue record (never stops the store)
+        from . import aim_review_issues
+
+        aim_review_issues.keep(conn, run_id, result.get("lines") or [], now)
         if result.get(
             "listed_papers"
         ):  # none (the switch off, an older run): the column stays null, the row as before
@@ -504,11 +514,16 @@ def lines(conn, run_id: str) -> list[dict]:
     """Every line of the run, in order, as stored; `numbers` and `code_compare` are also given read back (None when absent)."""
     if not has_tables(conn):
         return []
+    # the issue record's line columns: read by `aim_review_issues.issue_fields`, never by the page or the files
+    from .aim_review_issues import ISSUE_LINE_COLUMNS
+
     out = []
     for r in conn.execute(
         f"SELECT * FROM {LINES} WHERE run_id = ? ORDER BY line_no", (run_id,)
     ):
         d = dict(r)
+        for column in ISSUE_LINE_COLUMNS:
+            d.pop(column, None)
         d["numbers"] = _json_of(d.get("numbers_json"))
         d["code_compare"] = _json_of(d.get("code_compare_json"))
         named = _json_of(d.get("named_books_json"))

@@ -425,6 +425,7 @@ def delete_document(document_id: str, request: Request, confirm: bool = Query(Fa
             conn, document_id, doc["filename"], actor=actor))
         removed["canonical_field_names"] = document_refs.forget_quotes(conn, document_id)  # #437, before the chunk cascade
         removed["contract_reading_notes"] = document_refs.forget_reading_notes(conn, document_id)  # W19 section reader
+        removed["drawing_rows"] = document_refs.forget_drawing_rows(conn, document_id)  # goal 11: tags, sheets, line readings
         keyword_mod.delete_document_rows(conn, document_id)  # every keyword table, the labelled one too
         for table in ("chunk_vectors", "exclusions", "chunks", "pages", "jobs"):
             cur = conn.execute(f"DELETE FROM {table} WHERE document_id = ?", (document_id,))

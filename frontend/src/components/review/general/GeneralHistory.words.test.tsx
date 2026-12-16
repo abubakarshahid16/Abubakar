@@ -15,13 +15,24 @@ vi.mock("../../../api/generalReview", () => ({
 import { GeneralHistory } from "./GeneralHistory";
 
 describe("the history in words (R6)", () => {
-  it("names the newest review, says each state and date in words, and never the internal part name", async () => {
+  it("names the newest FINISHED review the latest (a newer stopped one is not; live walk d17e373a), says each state and date in words, and never the internal part name", async () => {
     render(<GeneralHistory documentId="d1" />);
     const items = (await screen.findAllByRole("listitem")).map((li) => li.textContent);
     expect(items).toEqual([
-      "Latest review of 26 Nov 2026 (stopped early, 0 points)",
-      "Review of 18 Nov 2026 (complete, 39 points)",
+      "Review of 26 Nov 2026 (stopped early, 0 points)",
+      "Latest review of 18 Nov 2026 (complete, 39 points)",
       "Older kind of review of 17 Nov 2026 (rule check, complete)",
     ]);
+  });
+});
+
+describe("latestRunId: the server's mark first", () => {
+  it("follows the server's mark, and falls back to the newest finished run for an older server", async () => {
+    const { latestRunId } = await import("./GeneralHistory");
+    const run = (run_id: string, status: string, latest?: boolean) =>
+      ({ run_id, version: "general" as const, part: "general review", status, started_at: null, finished_at: null, points: 1, files: [], ...(latest === undefined ? {} : { latest }) });
+    expect(latestRunId([run("a", "running", false), run("b", "done", false), run("c", "done", true)])).toBe("c");
+    expect(latestRunId([run("a", "running"), run("b", "failed"), run("c", "done"), run("d", "done")])).toBe("c");
+    expect(latestRunId([run("a", "running", false)])).toBeUndefined();
   });
 });

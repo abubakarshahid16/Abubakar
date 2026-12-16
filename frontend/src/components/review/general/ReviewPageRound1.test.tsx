@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import type { GeneralLine, GeneralReview } from "../../../api/generalReview";
 import { GeneralResults } from "./GeneralResults";
+import { reviewChips } from "../../../format/reviewChips";
 
 const card = (n: number, over: Partial<GeneralLine> = {}): GeneralLine => ({
   n, field: `Field ${n}`, page: n, label: "Question", shown_label: "Question", comment: `invented comment ${n}`, quote: "", item_id: `C${n}`,
@@ -32,6 +33,18 @@ const signoff = (state: "not_signed" | "signed" | "changed") => ({
 }) as unknown as GeneralReview["signoff"];
 const mount = (r: GeneralReview) => render(<GeneralResults review={r} howTab={null} onViewPage={() => undefined} />);
 const tab = (name: string | RegExp) => fireEvent.click(screen.getByRole("tab", { name }));
+
+describe("the page's tabs and the list card say one number (live walk of release d17e373a: card 63, page 64)", () => {
+  it("a review whose file holds one point to confirm fewer (one waits for an engineer) shows the same count on both", () => {
+    const counts = { points: 5, comments: 2, confirmations: 1, by_label: {}, boundary: "this paper, this review",
+      issued: { rows: 2, comments: 2, confirmations: 0, waiting: 1, rows_words: "2 rows", sentence: "invented" } };
+    mount(review({ counts } as unknown as Partial<GeneralReview>));
+    const card = reviewChips(counts);
+    expect(card.text).toBe("2 comments · 1 to confirm");
+    expect(screen.getByRole("tab", { name: `To confirm (${card.toConfirm})` })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: `Comments (${card.comments})` })).toBeInTheDocument();
+  });
+});
 
 describe("the review page, round 1", () => {
   it("has four tabs, each with its count, and opens on the comments", () => {

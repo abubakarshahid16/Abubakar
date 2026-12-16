@@ -1,20 +1,23 @@
 """Revision-aware EPC deliverable and WBS records."""
 from __future__ import annotations
 
-import uuid
 import json
-from datetime import datetime, timezone
+import logging
+import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pymupdf
 
-from .db import add_column_if_missing, connect, schema_once
-from .config import settings
 from . import notifications, pdf_guard
+from .config import settings
+from .db import add_column_if_missing, connect, schema_once
+
+log = logging.getLogger(__name__)
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 @schema_once
@@ -457,7 +460,7 @@ def history(item_id: str) -> list[dict]:
 
 def alerts(*, allowed_document_ids: frozenset[str] | None = None) -> list[dict]:
     """Return deterministic reminder/escalation facts; sending is separate."""
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(UTC).date()
     rows = list_items(allowed_document_ids=allowed_document_ids)
     result: list[dict] = []
     for row in rows:
@@ -539,9 +542,175 @@ def acknowledge_reminder(reminder_id: str) -> dict | None:
     return dict(row) if row else None
 
 
+def _figure_lines(figures: dict | None) -> list[tuple[str, str]]:
+    """(label, value) rows of the dashboard's own figures; a figure that could not be read says so and is never a 0."""
+    if not figures:
+        return []
+    boundary = figures.get("boundary", "of the documents you may read")
+    unknown = "could not be read"
+    rows: list[tuple[str, str]] = []
+    r = figures.get("reviews")
+    rows += [("Document reviews", "")]
+    if r is None:
+        rows += [("  waiting / done", unknown)]
+    else:
+        rows += [
+            ("  waiting (running or awaiting a decision)", f"{r['waiting']}  ({r['running']} running, {r['awaiting_decision']} awaiting a decision)"),
+            ("  done (signed by an engineer)", str(r["done"])),
+            ("  papers with a review", f"{r['papers_with_a_review']}  (newest review of each, general or rule-check)"),
+        ]
+    q = figures.get("queries")
+    rows += [("Technical queries and CFCs", "")]
+    if q is None:
+        rows += [("  waiting / drafted / answered", unknown)]
+    else:
+        rows += [
+            ("  waiting for a person", str(q["waiting"])),
+            ("  drafted (a reply exists)", str(q["drafted"])),
+            ("  answered (resolved)", str(q["answered"])),
+            ("  all queries", str(q["total"])),
+        ]
+    f = figures.get("findings")
+    rows += [("Review findings", "")]
+    if f is None:
+        rows += [("  open", unknown)]
+    else:
+        rows += [
+            ("  open", str(f["by_status"].get("open", 0))),
+            ("  all findings", str(f["total"])),
+            ("  counted over", str(f["boundary"])),
+        ]
+    rows += [("Every figure above counts " + boundary + ".", "")]
+    return rows
+
+
+#: The report's figures (charts): one hue, one series each, so the title names it and no legend is needed; counts written at each bar.
+CHART_W, CHART_H = 240.0, 150.0
+NO_DATA = "No figure: no data"
+
+
+#: A status chart shows at most this many bars, the largest; it says how many statuses there are in all.
+TOP_BARS = 6
+
+
+def _top(counts: dict, top: int = TOP_BARS) -> tuple[list[tuple[str, int]], str]:
+    """The largest `top` (label, count) of a status count, and the sentence saying the rest are not shown ("" when all are)."""
+    bars = sorted(((str(k).replace("_", " ").capitalize(), int(v)) for k, v in counts.items()), key=lambda kv: -kv[1])
+    return bars[:top], (f"Top {top} of {len(bars)} statuses; others not shown." if len(bars) > top else "")
+
+
+def chart_series(figures: dict | None, items: list[dict], stamp: str = "") -> list[dict]:
+    """One entry per chart: {"title", "bars" (None when there is nothing to draw), "why" (the reason, for the box), "note" (whose items
+    it counts, as of when, and any bars not shown)}. A figure the report could not read is NOT charted (its lines already say so: no
+    new box); a figure that was read but cannot be charted, or whose every count is 0, gets a box with its reason."""
+    figures = figures or {}
+    when = f" As of {stamp} (UTC)." if stamp else ""
+    boundary = str(figures.get("boundary") or "of the documents you may read")
+    out: list[dict] = []
+
+    def add(title: str, make, note: str) -> None:
+        try:
+            bars, extra = make()
+        except (KeyError, TypeError, ValueError, AttributeError):
+            out.append({"title": title, "bars": None, "why": "its figures could not be charted", "note": note + when})
+            return
+        full = " ".join(x for x in (note + when, extra) if x)
+        if not any(v for _, v in bars):
+            out.append({"title": title, "bars": None, "why": "every count is 0", "note": full})
+        else:
+            out.append({"title": title, "bars": bars, "why": "", "note": full})
+
+    if (r := figures.get("reviews")) is not None:
+        add("Document reviews", lambda: ([("Running", int(r["running"])), ("Awaiting decision", int(r["awaiting_decision"])),
+                                          ("Signed", int(r["done"]))], ""),
+            (f"Newest review (general or rule-check) of each of {r['papers_with_a_review']} paper{'' if r['papers_with_a_review'] == 1 else 's'} with a review; counts {boundary}."
+             if r.get("papers_with_a_review") is not None else f"Newest review of each paper; counts {boundary}."))
+    if (q := figures.get("queries")) is not None:
+        add("Technical queries and CFCs", lambda: ([("Waiting", int(q["waiting"])), ("Drafted", int(q["drafted"])),
+                                                    ("Answered", int(q["answered"]))], ""),
+            "Queries you may see.")
+    if (f := figures.get("findings")) is not None:
+        add("Review findings by status", lambda: _top(f["by_status"]), f"Counted over {f.get('boundary') or boundary}.")
+    by_status: dict[str, int] = {}
+    for item in items:
+        by_status[item["status"]] = by_status.get(item["status"], 0) + 1
+    add("Deliverables by status", lambda: _top(by_status), f"Deliverables; counts {boundary}.")
+    return out
+
+
+@pdf_guard.guarded  # re-entrant: the report that calls it holds the same lock
+def chart_png(title: str, bars: list[tuple[str, int]]) -> bytes:
+    """One bar chart as a PNG picture, drawn with the PDF library itself (no other chart library on the Mac): thin bars from a zero
+    baseline, the count above each bar, its label below, a recessive baseline, the title naming the one series."""
+    doc = pymupdf.open()
+    try:
+        page = doc.new_page(width=CHART_W, height=CHART_H)
+        ink, muted, bar = (0.12, 0.16, 0.2), (0.4, 0.43, 0.47), (0.07, 0.23, 0.32)
+        page.insert_text((6, 14), title, fontsize=9, fontname="hebo", color=ink)
+        top, base, left, right = 34.0, CHART_H - 30, 10.0, CHART_W - 10
+        page.draw_line((left, base), (right, base), color=(0.75, 0.77, 0.8), width=0.6)
+        most = max(v for _, v in bars) or 1
+        slot = (right - left) / len(bars)
+        width = min(34.0, slot * 0.55)
+        for n, (label, value) in enumerate(bars):
+            x = left + slot * n + (slot - width) / 2
+            h = (base - top) * value / most
+            if h > 0:
+                page.draw_rect(pymupdf.Rect(x, base - h, x + width, base), color=None, fill=bar, radius=0.08 if h > 6 else None)
+            count = str(value)
+            page.insert_text((x + width / 2 - pymupdf.get_text_length(count, fontname="hebo", fontsize=8) / 2, base - h - 3), count,
+                             fontsize=8, fontname="hebo", color=ink)
+            page.insert_textbox(pymupdf.Rect(left + slot * n, base + 3, left + slot * (n + 1), base + 27), label, fontsize=7, fontname="helv",
+                                color=muted, align=1)
+        return page.get_pixmap(matrix=pymupdf.Matrix(3, 3)).tobytes("png")
+    finally:
+        doc.close()
+
+
 @pdf_guard.guarded
-def render_management_report(*, allowed_document_ids: frozenset[str] | None = None) -> Path:
-    """Export current WBS, overdue, and reminder controls as a PDF."""
+def _box_text(page, rect, text: str, *, fontsize: float, fontname: str, color, align: int = 0) -> None:
+    """Text in a box, never silently cut: `insert_textbox` answers a negative number when the text did not fit, so the size is reduced
+    step by step; at the smallest size the text is written as wrapped lines below the box instead of being dropped."""
+    size = fontsize
+    while size >= 5:
+        if page.insert_textbox(rect, text, fontsize=size, fontname=fontname, color=color, align=align) >= 0:
+            return
+        size -= 1
+    for k, part in enumerate(_wrap(text, rect.width, 5, fontname)):
+        page.insert_text((rect.x0, rect.y0 + 6 + 6 * k), part, fontsize=5, fontname=fontname, color=color)
+
+
+@pdf_guard.guarded
+def _wrap(text: str, width: float, fontsize: float = 10, fontname: str = "helv") -> list[str]:
+    """`text` as lines no wider than `width` points (a word longer than a line is cut at the width)."""
+    if pymupdf.get_text_length(str(text), fontname=fontname, fontsize=fontsize) <= width:
+        return [str(text)]  # fits: kept exactly as written
+    lines: list[str] = []
+    cur = ""
+    for word in str(text).split():
+        while pymupdf.get_text_length(word, fontname=fontname, fontsize=fontsize) > width:
+            cut = len(word)
+            while cut > 1 and pymupdf.get_text_length(word[:cut], fontname=fontname, fontsize=fontsize) > width:
+                cut -= 1
+            if cur:
+                lines.append(cur)
+                cur = ""
+            lines.append(word[:cut])
+            word = word[cut:]
+        trial = f"{cur} {word}".strip()
+        if cur and pymupdf.get_text_length(trial, fontname=fontname, fontsize=fontsize) > width:
+            lines.append(cur)
+            cur = word
+        else:
+            cur = trial
+    return lines + [cur] if cur else lines or [""]
+
+
+@pdf_guard.guarded
+def render_management_report(*, allowed_document_ids: frozenset[str] | None = None, figures: dict | None = None) -> Path:
+    """Export the dashboard figures, current WBS, overdue, and reminder controls as a PDF with page numbers.
+
+    `figures` come from `management_figures.collect` (the dashboard's own functions); the report only prints them."""
     items = list_items(allowed_document_ids=allowed_document_ids)
     alerts_now = alerts(allowed_document_ids=allowed_document_ids)
     reminders = reminder_events(allowed_document_ids=allowed_document_ids)
@@ -549,12 +718,73 @@ def render_management_report(*, allowed_document_ids: frozenset[str] | None = No
     report_dir.mkdir(parents=True, exist_ok=True)
     path = report_dir / f"management-report-{uuid.uuid4()}.pdf"
     pdf = pymupdf.open()
+    stamp = _now()
     page = pdf.new_page()
     page.insert_text((48, 52), "EPC MANAGEMENT REPORT", fontsize=18, fontname="hebo", color=(0.07, 0.23, 0.32))
-    page.insert_text((48, 74), f"Generated: {_now()}", fontsize=9, fontname="helv", color=(0.3, 0.35, 0.4))
+    page.insert_text((48, 74), f"Generated: {stamp} (UTC)", fontsize=9, fontname="helv", color=(0.3, 0.35, 0.4))
+    page.insert_text((48, 88), "Team copy: AI, to be checked. Not for the contractor.", fontsize=9, fontname="helv", color=(0.3, 0.35, 0.4))
+    y = 118
+
+    def room(need: float) -> None:
+        nonlocal page, y
+        if y + need > 770:
+            page = pdf.new_page()
+            y = 56
+
+    for label, value in _figure_lines(figures):
+        room(16)
+        heading = not value and not label.startswith("  ") and not label.startswith("Every")
+        if heading:
+            y += 6
+            page.insert_text((48, y), label, fontsize=11, fontname="hebo")
+        elif not value:
+            for k, part in enumerate(_wrap(label, 500, 8.5, "heit")):
+                if k:
+                    y += 11
+                    room(11)
+                page.insert_text((48, y), part, fontsize=8.5, fontname="heit", color=(0.3, 0.35, 0.4))
+        else:
+            page.insert_text((48, y), label, fontsize=10, fontname="helv")
+            wrapped = _wrap(value, 548 - 330)  # a long value is wrapped inside the page width, never run off its edge
+            for k, part in enumerate(wrapped):
+                if k:
+                    y += 12
+                    room(12)
+                page.insert_text((330, y), part, fontsize=10, fontname="helv")
+        y += 16
+    # the figures: a picture per chart, two to a row; a chart with nothing to draw says so in its place
+    y += 6
+    charts = chart_series(figures, items, stamp)
+    note_lines = [_wrap(c["note"], CHART_W, 7, "heit") for c in charts]  # the boundary line under a picture, every word kept
+    row_h = CHART_H + 8
+    for n, chart in enumerate(charts):
+        if n % 2 == 0:
+            row_h = CHART_H + 8 + 9 * max(len(note_lines[m]) for m in range(n, min(n + 2, len(charts))))
+            room(row_h)
+        x = 48 if n % 2 == 0 else 48 + CHART_W + 20
+        box = pymupdf.Rect(x, y, x + CHART_W, y + CHART_H)
+        why = chart["why"]
+        if chart["bars"]:
+            try:
+                page.insert_image(box, stream=chart_png(chart["title"], chart["bars"]))
+            except (RuntimeError, ValueError) as exc:  # pymupdf's own errors: the box with the reason, never a silent gap
+                log.warning("management report: a chart could not be drawn (%s)", type(exc).__name__)
+                why = "the chart could not be drawn"
+        if why:
+            page.draw_rect(box, color=(0.8, 0.82, 0.85), width=0.6)
+            page.insert_text((x + 6, y + 14), chart["title"], fontsize=9, fontname="hebo")
+            _box_text(page, pymupdf.Rect(x + 6, y + 60, x + CHART_W - 6, y + 100), f"{NO_DATA} ({why}).", fontsize=9, fontname="heit",
+                      color=(0.3, 0.35, 0.4), align=1)
+        for k, part in enumerate(note_lines[n]):
+            page.insert_text((x, y + CHART_H + 10 + 9 * k), part, fontsize=7, fontname="heit", color=(0.3, 0.35, 0.4))
+        if n % 2 == 1:
+            y += row_h
+    if len(charts) % 2 == 1:
+        y += row_h
     by_status: dict[str, int] = {}
     for item in items:
         by_status[item["status"]] = by_status.get(item["status"], 0) + 1
+    y += 10
     lines = [
         f"Deliverables: {len(items)}",
         "Deliverable status: " + (", ".join(f"{k}={v}" for k, v in sorted(by_status.items())) or "none"),
@@ -563,15 +793,23 @@ def render_management_report(*, allowed_document_ids: frozenset[str] | None = No
         "",
         "Management control summary. Engineering findings remain evidence-linked in the submittal review report.",
     ]
-    page.insert_textbox(pymupdf.Rect(48, 105, 548, 220), "\n".join(lines), fontsize=11, fontname="helv", lineheight=1.45)
-    y = 250
+    for line in lines:  # every line wrapped to the page width; a new page when the page is full, nothing dropped
+        for part in _wrap(line, 500, 11) if line else [""]:
+            room(18)
+            y += 16
+            page.insert_text((48, y), part, fontsize=11, fontname="helv")
+    y += 12
     for alert in alerts_now:
-        if y > 760:
-            page = pdf.new_page(); y = 48
-        page.insert_textbox(pymupdf.Rect(48, y, 548, y + 32),
-                            f"{alert['wbs_code']} · {alert['title']} · {alert['days_overdue']} days overdue · escalation {alert['escalation_level']}",
-                            fontsize=9, fontname="helv", color=(0.55, 0.18, 0.02))
-        y += 38
+        text = f"{alert['wbs_code']} · {alert['title']} · {alert['days_overdue']} days overdue · escalation {alert['escalation_level']}"
+        for part in _wrap(text, 500, 9):
+            room(14)
+            page.insert_text((48, y), part, fontsize=9, fontname="helv", color=(0.55, 0.18, 0.02))
+            y += 12
+        y += 6
+    total = len(pdf)
+    for n, pg in enumerate(pdf, start=1):
+        pg.insert_text((48, 818), f"RAG Intelligence System · management report · {stamp}", fontsize=8, fontname="helv", color=(0.4, 0.4, 0.4))
+        pg.insert_text((500, 818), f"Page {n} of {total}", fontsize=8, fontname="helv", color=(0.4, 0.4, 0.4))
     pdf.save(str(path))
     pdf.close()
     return path

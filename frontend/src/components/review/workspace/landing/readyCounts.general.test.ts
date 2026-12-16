@@ -37,10 +37,10 @@ describe("what a general review's line says", () => {
       "Review: 1 point reviewed · 1 comment · 1 to confirm; stopped early");
   });
 
-  it("a review under the one count of what goes to the contractor says the rows of its files, the same on every page (CRS output audit A9)", () => {
+  it("a review under the one count of what goes to the contractor says its own counts, the numbers its tabs show (live walk d17e373a)", () => {
     const issued = { rows: 48, comments: 27, confirmations: 21, waiting: 35, rows_words: "48 rows for the contractor: 27 comments and 21 please-confirm questions" };
     expect(generalLine({ points: 139, comments: 27, confirmations: 56, issued })).toBe(
-      "Review: 139 points reviewed · 27 comments · 21 to confirm");
+      "Review: 139 points reviewed · 27 comments · 56 to confirm");
   });
 
   it("a count that is not known renders as nothing", () => {

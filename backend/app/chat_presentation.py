@@ -217,6 +217,29 @@ def _engine(result: dict) -> str:
     return "Claude" if result.get("provider") == "claude" else "The AI on this computer"
 
 
+#: WHICH ENGINE WROTE AN ANSWER, on every answer (live walk of release d17e373a, 16 Dec 2026: the answer did not say it; only the
+#: choice box above the chat did, and that is what was ASKED for, not what answered). From the answer's own record (`model`, the
+#: model the server called; `provider`), never from the choice box: an answer no model wrote (a count, a quotation, nothing found)
+#: says so.
+ENGINE_CODE, ENGINE_LOCAL, ENGINE_CLAUDE_APP, ENGINE_CLAUDE_API = "code", "local", "claude_app", "claude_api"
+ENGINE_CODE_WORDS = "code, from your library's records (no AI)"
+_APP_MARK = "(through MCP)"  # `claude_host.MODEL_PREFIX`: the Claude app connected to this computer, USD 0
+
+
+def engine(result: dict) -> dict:
+    """{kind, model, words}: the engine that wrote this answer, from the server's own record of the call."""
+    model = str(result.get("model") or "").strip()
+    if not model:
+        return {"kind": ENGINE_CODE, "model": None, "words": ENGINE_CODE_WORDS}
+    if _APP_MARK in model:
+        rest = model.split(_APP_MARK, 1)[1].strip()
+        return {"kind": ENGINE_CLAUDE_APP, "model": model,
+                "words": "Claude, through the Claude app on this computer" + (f" ({rest})" if rest else "")}
+    if result.get("provider") == "claude" or model.lower().startswith("claude"):
+        return {"kind": ENGINE_CLAUDE_API, "model": model, "words": f"Claude, through the Claude API ({model})"}
+    return {"kind": ENGINE_LOCAL, "model": model, "words": f"the AI on this computer ({model})"}
+
+
 def _comparison_line(result: dict) -> str | None:
     """What a compare REALLY searched, from its own per-side results: every
     named side that had a search run, and how many of those found text. The
@@ -402,6 +425,7 @@ def present(result: dict) -> dict:
         "draft": draft(result),
         "notices": notices,
         "cost_usd": result.get("cost_usd"),
+        "engine": engine(result),
         "unverified_points": [] if result.get("unverified_hidden") else unverified_points(result),
         "unverified_more": 0 if result.get("unverified_hidden") else unverified_more(result),
     }

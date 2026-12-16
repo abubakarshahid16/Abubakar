@@ -38,7 +38,7 @@ from . import answer as answer_mod
 from . import analysis as analysis_mod
 from . import chat_answers, chat_original_pages, chat_reference
 from . import chat_db_tools, chat_records
-from . import chat_agentic, chat_comparison, chat_continuation, chat_counts, chat_documents_compare
+from . import chat_agentic, chat_comparison, chat_continuation, chat_counts, chat_documents_compare, chat_library_counts
 from . import chat_project_facts
 from . import family_search
 from . import chat_model
@@ -737,6 +737,10 @@ _PAYLOAD_KEYS = (
     "project_facts",
     # a weak fit read by the model and labelled (`answer.WEAK_MATCH_NOTICE`): the label survives a reload
     "weak_match",
+    # which engine wrote the answer (`chat_presentation.engine`): a reopened turn says it too
+    "engine",
+    # goal 8: the answer used the library's counts (`chat_library_counts`): never sent to a model as history (`chat_model.history`)
+    "library_counted",
 )
 
 #: Payload keys lifted to the top of a message, so the Chat screen reads one
@@ -745,7 +749,7 @@ _LIFTED = ("answer_kind", "used_line", "sources", "verification", "steps",
            "suggestions", "draft", "notices", "model", "provider", "seconds", "cost_usd",
            "requested_provider", "provider_note", "paper_coverage", "review_offer", "document_comparison", "picked") + (
     "visual_checks", "unverified_points", "unverified_more", "page_pictures", "reference", "contract_coverage", "contract_job",
-    "weak_match")  # the server's number check of each chart/diagram block (chat_visual_blocks)
+    "weak_match", "engine")  # the server's number check of each chart/diagram block (chat_visual_blocks)
 
 
 def picked_papers(conn, document_ids, allowed_document_ids: frozenset[str]) -> list[dict]:
@@ -893,6 +897,13 @@ def ask(
     claude_document_selection = (frozenset(document_ids) if document_ids else
                                  frozenset({selected_document}) if selected_document else
                                  frozenset())
+    # the documents the reader PICKED for this turn (the picker's list, else the one document sent with the turn): a whole-document
+    # question about one picked document reads all of it (`intent.is_collection_summary`) on the local model; on Claude one picked
+    # document (and a request with no engine or "auto", which may be Claude-first) keeps its own route exactly as before (its
+    # investigation reads the paper; a count of 0 and 1 were the same there)
+    picked_count = len(claude_document_selection)
+    if model != chat_model.LOCAL and picked_count == 1:
+        picked_count = 0
     history_allowed = allowed_document_ids
     # W19: on the connected Claude app with nothing picked, the person's current read access less blocked files
     # (`chat_continuation.app_readable`, set by `_declaring_the_conversation` with the documents declared); else the old rule
@@ -919,7 +930,7 @@ def ask(
             "WHERE t.id = ? AND t.conversation_id = ? AND u.role = 'user' AND u.ordinal < t.ordinal",
             (explain_of, conversation_id)).fetchone()[0] if explain_of is not None else None  # fmt: skip
         sent_turns = chat_model.history(conversation_id, allowed_document_ids=history_allowed, before_ordinal=asked_at,
-                                        token_budget=settings.chat_history_token_budget, ids_out=sent_ids)
+                                        token_budget=settings.chat_history_token_budget, ids_out=sent_ids, app_lane=True)
         app_turn.transcript, app_turn.turns = chat_model.transcript(sent_turns), len(sent_turns)
         app_turn.declare(sent_ids)
         if app_turn.hidden:
@@ -1075,7 +1086,7 @@ def ask(
         carried: list[str] = []
         resolved = question
         collection_request = intent_mod.is_collection_summary(
-            question, selected_document_count=len(document_ids or ()))
+            question, selected_document_count=picked_count)
         if collection_request:
             route_kind = intent_mod.DOCUMENT
         if route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER) and not collection_request:
@@ -1187,6 +1198,9 @@ def ask(
         if continuation is None and explain_of is None and not document_ids and document_id is None
         else None
     )
+    if counted is None and continuation is None and explain_of is None and not document_ids and document_id is None:
+        # goal 8: "documents by kind / by role" (a chart of it, a breakdown) is counted by code, on every engine, with its chart
+        counted = chat_library_counts.answer(original, allowed_document_ids=allowed_document_ids)
     collection_result = continuation_result if continuation_result is not None else counted
     # the investigation's turn (decided below for a document question; for a whole-library summary here): its notices go with the answer
     agentic = chat_agentic.Turn()
@@ -1196,21 +1210,22 @@ def ask(
     elif collection_result is not None:
         route_kind = intent_mod.GENERAL
     elif continuation is None and explain_of is None and intent_mod.is_collection_summary(
-            original, selected_document_count=len(document_ids or ())):
+            original, selected_document_count=picked_count):
         if app_turn is not None and not document_ids and not selected_document:
             # owner, 15 Dec 2026: with nothing picked the connected Claude app itself finds, reads and compares the documents the
             # person may open (USD 0); the local summary below runs only when the app did not give the answer, and says why
             agentic = chat_agentic.for_turn(
                 original, allowed_document_ids=allowed_document_ids & app_turn.readable, selected=frozenset(),
                 retrieval_allowed=retrieval_allowed & app_turn.readable, history=lambda: memory(always=True),
-                key=user_message["id"], document_question=True, earlier=earlier_questions, history_ids=app_turn.ids)  # fmt: skip
+                key=user_message["id"], document_question=True, earlier=earlier_questions, history_ids=app_turn.ids,
+                counts_scope=allowed_document_ids)  # fmt: skip
             collection_result = agentic.result
         elif model == chat_model.CLAUDE and not document_ids and not selected_document and chat_agentic._app_away():
             # the app is chat's Claude route but is away (B of #2259): said, a reconnection asked; the local summary below says how
             # much it can cover, never asking for a pick
             agentic, summary_app_away = chat_agentic.Turn(notices=[chat_agentic.not_connected_words()]), True
     if collection_result is None and continuation_result is None and counted is None and continuation is None and (
-            explain_of is None and intent_mod.is_collection_summary(original, selected_document_count=len(document_ids or ()))):
+            explain_of is None and intent_mod.is_collection_summary(original, selected_document_count=picked_count)):
         # Pass the reader's actual selection to the collection gate. Passing
         # only the permission intersection would silently drop a revoked
         # document and present the remaining subset as a complete summary.
@@ -1293,6 +1308,8 @@ def ask(
             earlier=earlier_questions,
             # the documents the history carries (W19, the app lane): declared and consented with every request of the loop
             history_ids=app_turn.ids if app_turn is not None else frozenset(),
+            # the library's counts by kind and role (`chat_library_counts`): over the caller's own grants, the coverage's set
+            counts_scope=allowed_document_ids,
         )
         collection_result = agentic.result
         route_kind = intent_mod.DOCUMENT if collection_result is not None else route_kind
@@ -1424,7 +1441,9 @@ def ask(
             web_enabled=web, preference=claude_preference, on_fallback_cost=fallback_spent.append,
             on_fallback_reason=fallback_why.append, on_unverified=claude_unverified.append,
             # the owner's database lane (#1584, 25 Nov 2026): the caller's OWN read set, never wider; off: not offered
-            database_scope=allowed_document_ids if model == chat_model.CLAUDE else None)
+            database_scope=allowed_document_ids if model == chat_model.CLAUDE else None,
+            # the library's counts by kind and role, by code, numbers only (`chat_library_counts`): the caller's own grants, any engine
+            counts_scope=allowed_document_ids)
 
     if collection_result is not None:
         result = collection_result
@@ -1511,12 +1530,12 @@ def ask(
                                  *checked.notices]  # fmt: skip
     elif route_kind == intent_mod.REWRITE:
         result = chat_answers.rewrite(previous, styles=routed["styles"], history=memory(always=True),
-                                      preference=model, question=original,
+                                      preference=model, question=original, app_lane=app_turn is not None,
                                       extra=chat_continuation.rewrite_extra(continuation) if continuation is not None else "")
     elif route_kind == intent_mod.ACTION:
         result = chat_answers.rewrite(
             previous, styles=routed["styles"], history=memory(always=True), preference=model,
-            question=original, kind="action",
+            question=original, kind="action", app_lane=app_turn is not None,
             extra=("as a short, polite review comment to the contractor: what is missing or "
                    "unclear, and what they should provide"))
     elif route_kind == intent_mod.WEB:
@@ -1785,18 +1804,19 @@ def _document_answer(conversation_id: str, resolved: str, understood: dict | Non
         elif understood.get("scope_ids"):
             scoped_allowed = allowed_document_ids & frozenset(understood["scope_ids"])
 
-    result = answer_mod.answer(
-        resolved, tier=tier, document_id=document_id, limit=limit,
-        allowed_document_ids=scoped_allowed,
-        progress_id=progress_id,
-        history=history,
-        model=model,
-        # Carried with the understanding, so an Explain of this answer
-        # (which reuses the stored understanding) keeps them soft too.
-        soft_identifiers=tuple((understood or {}).get("soft_identifiers") or ()),
-        # goals first (owner, 6 Dec 2026): a weak fit is read by the model and labelled, never refused unread (way back: the switch)
-        label_weak_matches=bool(getattr(settings, "chat_weak_match_answer_enabled", True)),
-    )
+    with answer_mod.chat_calc():  # goal 6: the calculation instruction, and ```calc blocks kept whole for the final step
+        result = answer_mod.answer(
+            resolved, tier=tier, document_id=document_id, limit=limit,
+            allowed_document_ids=scoped_allowed,
+            progress_id=progress_id,
+            history=history,
+            model=model,
+            # Carried with the understanding, so an Explain of this answer
+            # (which reuses the stored understanding) keeps them soft too.
+            soft_identifiers=tuple((understood or {}).get("soft_identifiers") or ()),
+            # goals first (owner, 6 Dec 2026): a weak fit is read by the model and labelled, never refused unread (way back: the switch)
+            label_weak_matches=bool(getattr(settings, "chat_weak_match_answer_enabled", True)),
+        )
     if understood is not None:
         result["understanding"] = understood
     # B6C: the same text in several documents makes "which document" an

@@ -3840,6 +3840,9 @@ class ChatPresentation(BaseModel):
     visual_checks: list[dict] = Field(
         [], description="the server's number check of each chart/diagram block in the answer, keyed by the SHA-256 of the "
         "block's body (`chat_visual_blocks`); the screen shows a check only from here, never from the block text")
+    engine: dict | None = Field(
+        None, description="which engine wrote the answer, from the server's record of the call (`chat_presentation.engine`): "
+        "{kind: code | local | claude_app | claude_api, model, words}; absent on a turn stored before it")
     unverified_more: int = Field(0, description="how many unverified statements are not listed (past the first 20)")
     unverified_points: list[dict] = Field(
         [], description="statements the evidence check did not show, {text, reason}: kept so the person can open them, labelled "

@@ -12,6 +12,7 @@
 import type { ReactNode } from "react";
 
 import { Notice } from "../../kit/Kit";
+import { CalcBlock } from "./CalcBlock";
 import { ChartBlock } from "./ChartBlock";
 import { DiagramBlock } from "./DiagramBlock";
 import { GanttBlock } from "./GanttBlock";
@@ -19,14 +20,14 @@ import { parseGantt, parseTimeline, serverSchedule } from "./ganttSpec";
 import { TimelineBlock } from "./TimelineBlock";
 import { SortableTable } from "./SortableTable";
 import {
-  cellNumber, checkNumbers, citedIn, parseChart, parseDiagram, parseTable, serverAgreement, serverCheck,
+  cellNumber, checkNumbers, citedIn, parseCalc, parseChart, parseDiagram, parseTable, serverAgreement, serverCalc, serverCheck,
   type NumberCheck,
 } from "./visualSpec";
 import type { ScheduleCheck, VisualCheck } from "../../../types/api";
 import { KIND_LABEL, V1Body, v1Sources, v1Title } from "./v1/RenderV1";
 import { parseVisual, recordFor } from "./v1/spec";
 
-export type VisualKind = "chart" | "diagram" | "table" | "gantt" | "timeline" | "visual";
+export type VisualKind = "chart" | "diagram" | "table" | "gantt" | "timeline" | "visual" | "calc";
 
 type Agreement = NonNullable<VisualCheck["agreement"]>;
 
@@ -64,7 +65,11 @@ function Frame({ label, title, sources, check, agreement, onCite, children }: {
     <figure className="kit-card" data-testid="visual-block" data-kind={label}>
       <figcaption className="mb-2 flex flex-wrap items-baseline gap-x-2 text-xs text-slateish-400">
         <span className="font-semibold text-slateish-200">{title || label}</span>
-        <span>{title ? `${label}, made by the AI` : "made by the AI"}</span>
+        <span>{(() => {
+          // the server's record alone says a chart is the library's own count (never the block's text)
+          const how = check && check !== "unchecked" && check.state === "counted" ? "counted by code" : "made by the AI";
+          return title ? `${label}, ${how}` : how;
+        })()}</span>
       </figcaption>
       {children}
       <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-slateish-400">
@@ -78,7 +83,7 @@ function Frame({ label, title, sources, check, agreement, onCite, children }: {
               ) : <span key={n} className="font-mono">{n}</span>
             ))}
           </>
-        ) : <span>No source named.</span>}
+        ) : check && check !== "unchecked" && check.state === "counted" ? null : <span>No source named.</span>}
         {check && <NumberNote check={check} />}
         {agreement && <AgreementNote agreement={agreement} />}
       </div>
@@ -99,6 +104,13 @@ function NumberNote({ check }: { check: NumberCheck | "unchecked" }) {
     );
   }
   if (check.state === "no_numbers") return null;
+  if (check.state === "counted") {
+    return (
+      <span data-testid="numbers-counted">
+        Counted by code: every value ({list(check.checked)}) equals the app's own count of the library{check.boundary ? ` (${check.boundary})` : ""}.
+      </span>
+    );
+  }
   if (check.state === "found") {
     return (
       <span data-testid="numbers-found">
@@ -167,17 +179,24 @@ function Fallback({ raw, what }: { raw: string; what: string }) {
 
 /** A ```visual block the screen cannot draw: it is data, not words, so it is not shown as the AI's words; its text stays in a
  * closed box (plain text, cut with a visible mark). */
-function DataFallback({ raw }: { raw: string }) {
+function DataFallback({ raw, what = "visual" }: { raw: string; what?: string }) {
   const MAX = 4000;
   return (
     <figure className="kit-card" data-testid="visual-fallback">
-      <figcaption className="mb-1 text-xs text-slateish-400">This visual could not be drawn on this screen: AI-made, to be checked.</figcaption>
+      <figcaption className="mb-1 text-xs text-slateish-400">This {what} could not be drawn on this screen: AI-made, to be checked.</figcaption>
       <details className="text-xs text-slateish-400">
         <summary className="cursor-pointer">Show the data as the AI wrote it</summary>
         <pre className="whitespace-pre-wrap break-words text-xs text-slateish-300">{raw.length > MAX ? `${raw.slice(0, MAX)}… (cut: ${raw.length - MAX} more characters)` : raw}</pre>
       </details>
     </figure>
   );
+}
+
+/** A calc block's items are checked by arithmetic (CalcBlock); the frame adds only the search of its inputs in the named sources
+ *  when there was one (found / missing), never the charts' "no source to check" note; no record: "AI-made, not checked". */
+function calcInputsNote(check: NumberCheck | null): NumberCheck | "unchecked" | null {
+  if (!check) return "unchecked";
+  return check.state === "found" || check.state === "missing" ? check : null;
 }
 
 export function VisualBlock({ kind, raw, passages, checks, onCite }: {
@@ -200,6 +219,16 @@ export function VisualBlock({ kind, raw, passages, checks, onCite }: {
         check={schedule ? (serverSchedule(raw, checks) ? null : "unchecked") : (serverCheck(raw, checks) ?? "unchecked")}>
         <V1Body spec={spec} raw={raw} record={record} checks={checks} onCite={onCite} />
         {schedule && serverSchedule(raw, checks) && <ScheduleNote schedule={serverSchedule(raw, checks)!} />}
+      </Frame>
+    );
+  }
+  if (kind === "calc") {
+    // goal 6: every mark from the server's record of this block (by hash); none: "AI calculation, not checked"
+    const spec = parseCalc(raw);
+    if (!spec) return <DataFallback raw={raw} what="calculation" />;
+    return (
+      <Frame label="Calculation" sources={spec.sources} onCite={onCite} check={calcInputsNote(serverCheck(raw, checks))}>
+        <CalcBlock spec={spec} record={serverCalc(raw, checks)} />
       </Frame>
     );
   }

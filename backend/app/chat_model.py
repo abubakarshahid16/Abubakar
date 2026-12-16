@@ -363,7 +363,11 @@ def fallback_words(exc: BaseException | None) -> str | None:
         return "the Claude spending cap would be exceeded"
     from .claude_host import HostRefused
 
-    if isinstance(exc, HostRefused):
+    if isinstance(exc, HostRefused):  # busy and away told apart (live test of 16 Dec 2026: a busy app was called "not connected")
+        if "not connected" in str(exc):
+            return "the Claude app is not connected to this computer"
+        if "in time" in str(exc):
+            return "the Claude app was busy and did not answer in time; ask again when it is free"
         return "the Claude app connected to this computer did not answer (closed or busy)"
     return "the Claude call failed"
 
@@ -406,16 +410,44 @@ def downgrade_fields(preference: str | None, result: dict, cause: str | None = N
 
 # ----------------------------------------------------------------- history
 
+#: Answers that are code's words about the library: a records answer (`chat_records`) and a library count (`chat_counts`, `corpus`,
+#: `chat_library_counts`, input_kind corpus_question).
+CODE_ONLY_KINDS = ("records_question",)
+COUNTED_KINDS = ("corpus_question",)
+
+
+def counted_answer(message: dict | None) -> bool:
+    """The answer is the library's counts, or used them (payload `library_counted`: the app called library_counts)."""
+    payload = (message or {}).get("payload") or {}
+    return payload.get("input_kind") in COUNTED_KINDS or bool(payload.get("library_counted"))
+
+
+def previous_text(message: dict | None, *, app_lane: bool = False) -> str | None:
+    """THE ONLY way code reads an earlier turn's text for a model (history, a rework, an action on the answer): None when no model
+    may read it. Withheld answers (a document the caller may no longer open) and records answers never go; the library's counts (and
+    an answer that used them) go only to the connected Claude app (`app_lane`), never to the Claude API or another lane.
+    `tests/test_o14_chat_library_counts.py` fails on a new reader of an earlier answer's text that does not come through here."""
+    if not message:
+        return None
+    payload = message.get("payload") or {}
+    if payload.get("withheld") or payload.get("input_kind") in CODE_ONLY_KINDS:
+        return None
+    if counted_answer(message) and not app_lane:
+        return None
+    return message.get("text") or ""
+
 def history(conversation_id: str, *, allowed_document_ids: frozenset[str],
             before_ordinal: int | None = None, from_ordinal: int | None = None,
-            max_turns: int | None = None, token_budget: int | None = None, ids_out: set[str] | None = None) -> list[dict]:
+            max_turns: int | None = None, token_budget: int | None = None, ids_out: set[str] | None = None,
+            app_lane: bool = False) -> list[dict]:
     """The recent turns the model may see, oldest first, as {role, text}.
 
     Read through `chat.get_messages` - permissions applied there, withheld
     turns dropped here. Newest turns are kept first when the budget runs out,
     because the nearest turn is the one "that" points at. `before_ordinal`
     excludes the turn being answered and anything after it. `ids_out`: filled with the documents the KEPT turns refer to (what the
-    returned history really carries), for the send gate's declaration.
+    returned history really carries), for the send gate's declaration. Each earlier answer passes `previous_text` (`app_lane`: the
+    turn is bound to the connected Claude app).
     """
     from . import chat
 
@@ -431,10 +463,8 @@ def history(conversation_id: str, *, allowed_document_ids: frozenset[str],
             continue
         if from_ordinal is not None and message["ordinal"] < from_ordinal:
             continue  # the turns before the one a follow-up works on are not read
-        if (message.get("payload") or {}).get("withheld"):
+        if previous_text(message, app_lane=app_lane) is None:
             continue
-        if (message.get("payload") or {}).get("input_kind") == "records_question":
-            continue  # a records answer (`chat_records`, code's words) never reaches a model, not even as history
         text = _turn_text(message, turn_limit)
         if text:
             turns.append({"role": message["role"], "text": text, "_payload": message.get("payload")})

@@ -19,6 +19,7 @@ import { MeasuredBadge } from "./MeasuredBadge";
 import { useViewLine } from "../sides";
 import { Button, LinkButton, Notice, ShowMore, StatusChip } from "../../kit/Kit";
 import { formatDay } from "../../../format/when";
+import { reviewChips } from "../../../format/reviewChips";
 
 const MARK_FALLBACK = "AI, to be checked";
 /** Points drawn at first on the "All points" tab, and added per press of "Show more". */
@@ -158,9 +159,11 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
   const internal = !!signoff?.no_contractor_copy;
   const stepsOff = (review.steps_not_applied ?? []).length;
   const partsOff = (review.pages_not_read ?? []).length;
+  // the tab numbers come from the SAME function as every list card of this review (`reviewChips`): the card and the page say one number
+  const chips = reviewChips(review.counts);
   const tabs: { key: Tab; label: string }[] = [
-    { key: "comments", label: `Comments (${review.counts.comments})` },
-    ...(review.counts.confirmations != null ? [{ key: "confirm" as const, label: `To confirm (${review.counts.confirmations})` }] : []),
+    { key: "comments", label: `Comments (${chips.comments})` },
+    ...(review.counts.confirmations != null && chips.toConfirm != null ? [{ key: "confirm" as const, label: `To confirm (${chips.toConfirm})` }] : []),
     { key: "all", label: `All points (${review.counts.points})` },
     { key: "how", label: "How this review was made" },
   ];

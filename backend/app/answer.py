@@ -814,11 +814,39 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
 - Where a source points to another reference for the answer (another
   clarification or technical query number, a question-and-answer serial number,
   another document), name that reference instead of repeating its content.
-- State a position on cost or schedule impact only when a source supports it,
-  with its citation: look among the sources for the clause that decides it
-  (for example a contract clause on deviations, design development or the
-  verification of the earlier design) and use it when it is there. Otherwise
-  write nothing about cost or schedule: the engineer adds COMPANY's position.
+- Never ask the contractor for the information the contractor's own query asks
+  COMPANY for: where the sources give it, answer it; where they do not, say so
+  and give the next step as below.
+- Cite a source only for a sentence it bears on. A source about another subject,
+  equipment or item is not cited as support, even when it shares words with the
+  question.
+- Where a value or document the request needs is missing from the sources and
+  the contractor's submission, do not stop at saying it is missing. Add a line
+  that begins with the words Next step: and says exactly what the contractor
+  must submit or confirm, and in which document (for example a revised
+  datasheet, a calculation, a certificate, a drawing), with the citation of the
+  requirement that asks for it when a source states one. Where the rest of the
+  request can be judged, you may instead give a line that begins with the words
+  Conditional answer: (for example "acceptable provided ..."), naming the
+  condition and its source.
+- State a position on cost or schedule impact in the reply only when a source
+  supports it, with its citation: look among the sources for the clause that
+  decides it (for example a contract clause on deviations, design development
+  or the verification of the earlier design) and use it when it is there.
+  Otherwise write nothing about cost or schedule in the reply: the engineer adds
+  COMPANY's position.
+- When the contractor asks for a concession, a deviation, a waiver, extra cost
+  or time, or a change to the scope or the design, propose COMPANY's position on
+  it for COMPANY's engineer, and put that proposal ONLY between two lines that
+  read exactly [[PROPOSED POSITION]] and [[END PROPOSED POSITION]], each on a
+  line of its own: one or two sentences proposing the position (for example
+  accepted at no cost or schedule impact to COMPANY, accepted at the
+  contractor's cost, or not accepted), then a line that begins with Basis:
+  giving the contract clause it rests on, with its citation and exact quote, or
+  the words engineering judgement where no source decides it. Text between the
+  two lines is shown beside the reply as a proposal and never sent as part of
+  it, so the reply outside them must read complete without it. Leave both lines
+  out when the contractor asks for none of these.
   Use markdown (**bold**, bullets). Never a dense wall of text."""
 _QUERY_REPLY: contextvars.ContextVar[bool] = contextvars.ContextVar("answer_query_reply", default=False)
 
@@ -858,6 +886,22 @@ def query_material(text: str, document_ids):
         _QUERY_MATERIAL.reset(token)
 
 
+#: Goal 6: a CHAT document answer (`chat_calc`, set by chat's document pipeline only, never a technical-query draft): the model is
+#: told the calculation instruction (`chat_calc_check.prompt`, the same words as every chat lane) and its ```calc blocks are data,
+#: set aside from the sentence checks and put back for chat's final step, which works them out again.
+_CHAT_CALC: contextvars.ContextVar[bool] = contextvars.ContextVar("answer_chat_calc", default=False)
+
+
+@contextlib.contextmanager
+def chat_calc():
+    """Inside this block `answer()` writes a chat answer: the calculation instruction is told and ```calc blocks are kept whole."""
+    token = _CHAT_CALC.set(True)
+    try:
+        yield
+    finally:
+        _CHAT_CALC.reset(token)
+
+
 def query_reply_sizes() -> dict | None:
     """The local lane's window and output cap for a query draft, or None outside `query_reply()` (Chat's settings then)."""
     if not _QUERY_REPLY.get():
@@ -881,6 +925,10 @@ def _call_model(prompt: str, timeout: float = 180.0) -> dict:
     the system.
     """
     system = _fit(answer_prompts.pick(claude_lane(), SYSTEM_PROMPT, SYSTEM_PROMPT_VERIFIED))
+    if _CHAT_CALC.get():
+        from . import chat_calc_check
+
+        system += chat_calc_check.prompt()
     material, carried = _QUERY_MATERIAL.get()
     from . import claude_approved
     from .claude_host import HostProvider
@@ -2286,8 +2334,14 @@ def _answer(
     corpus_q = corpus_mod.classify(question) if document_id is None else None
     corpus_fact = None
     if corpus_q is not None:
-        corpus_fact = corpus_mod.statement(
+        # A CONTENT question naming SEVERAL kinds gets no library count beside it (live walk of release d17e373a: "how many standards
+        # and contract documents do we hold? Answer in one sentence." was answered with the standards' count alone, the first kind
+        # named). Code does not guess which kind such a question means: the documents answer it, as any content question
+        # (builder decision on #2287). A pure count, or a content question about one kind, is unchanged.
+        several = corpus_q.qualified and len(corpus_mod.named_roles(question)) > 1
+        corpus_fact = None if several else corpus_mod.statement(
             corpus_q, allowed_document_ids=allowed_document_ids)
+    if corpus_fact is not None:
         if not corpus_q.qualified:
             return {
                 "question": question,
@@ -2726,6 +2780,11 @@ def _answer_from_documents(
                         "timings": {**base["timings"], "generation_ms": generation_ms}},
                        raw, timer)
     text = (raw.get("response") or "").strip()
+    calc_blocks = None
+    if _CHAT_CALC.get():  # goal 6: a chat answer's ```calc blocks are data, never checked as sentences; put back below
+        from . import chat_visual_blocks
+
+        text, calc_blocks = chat_visual_blocks.stash(text, passages, kinds=("calc",))
     # Ollama reports why generation stopped. "length" means the cap ended it,
     # not the model - the difference between an answer that finished and one
     # that was cut off, which the reader currently cannot see at all.
@@ -2877,6 +2936,10 @@ def _answer_from_documents(
     # passages - and must say so. It once said "there are 12 distinct
     # standards" of a library holding 272. See corpus.bound_counts.
     text, counts_bounded = corpus_mod.bound_counts(text, len(passages))
+    if calc_blocks:
+        from . import chat_visual_blocks
+
+        text = chat_visual_blocks.restore(text, calc_blocks)
 
     # A passage the model actually cited counts as answered; one supplied to
     # it and left uncited is supporting evidence the reader can still see.

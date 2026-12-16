@@ -1,0 +1,83 @@
+{
+ "id": 10,
+ "title": "a COMPANY-issued specification; the writer and the checking engineer repeat one point",
+ "kind": "specification",
+ "role": "SPECIFICATION",
+ "route": "app",
+ "pages": {
+  "1": "INVENTED COATING SPECIFICATION\nRequirement ZQ-151 the coating thickness shall be agreed later\nRequirement ZQ-152 the surface preparation grade is not given\n"
+ },
+ "books": [
+  {
+   "rules": [
+    [
+     "12.1",
+     "A coating specification shall state the dry film thickness."
+    ],
+    [
+     "12.2",
+     "A coating specification shall state the surface preparation grade."
+    ]
+   ]
+  }
+ ],
+ "answers": {
+  "aim_write": {
+   "comments": [
+    {
+     "severity": "should fix",
+     "finding": "The coating thickness (ZQ-151) is left to later agreement.",
+     "field": "coating thickness",
+     "page": 1,
+     "quote": "Requirement ZQ-151 the coating thickness shall be agreed later",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "State the thickness."
+    },
+    {
+     "severity": "should fix",
+     "finding": "The surface preparation grade (ZQ-152) is not given.",
+     "field": "surface preparation",
+     "page": 1,
+     "quote": "Requirement ZQ-152 the surface preparation grade is not given",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE2"
+     },
+     "action": "State the grade."
+    }
+   ]
+  },
+  "aim_check": {
+   "add": [
+    {
+     "severity": "should fix",
+     "finding": "The coating thickness (ZQ-151) is left to later agreement.",
+     "field": "coating thickness",
+     "page": 1,
+     "quote": "Requirement ZQ-151 the coating thickness shall be agreed later",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "State the thickness."
+    }
+   ],
+   "challenge": []
+  }
+ },
+ "issues": {
+  "ZQ-151": "I1",
+  "ZQ-152": "I2"
+ },
+ "apart": [
+  [
+   "ZQ-151",
+   "ZQ-152"
+  ]
+ ],
+ "target": "0 extra rows",
+ "signed": false
+}

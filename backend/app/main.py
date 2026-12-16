@@ -1654,6 +1654,11 @@ def review_dashboard(
     Python made the page unusable.
     """
     reject_unknown_params(request, set())
+    return review_dashboard_figures(scope)
+
+
+def review_dashboard_figures(scope: access.AccessScope) -> dict:
+    """The dashboard's figures: the ONE home, read by the route above and by the management report (no second calculation)."""
     allowed = scope.allowed_document_ids
     where, args = _document_scope(allowed)
 

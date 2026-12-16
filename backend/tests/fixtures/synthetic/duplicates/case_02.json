@@ -1,0 +1,83 @@
+{
+ "id": 2,
+ "title": "same issue reworded by the checking engineer under another field name",
+ "kind": "specification",
+ "role": "CONTRACTOR_SUBMITTAL",
+ "route": "app",
+ "pages": {
+  "1": "INVENTED TEST SPECIFICATION FOR A TEST LOOP\nItem ZQ-201 test fluid temperature range: not stated in this section\nItem ZQ-202 acceptance criteria for the leak test: by agreement\n"
+ },
+ "books": [
+  {
+   "rules": [
+    [
+     "5.1",
+     "The specification shall state the test fluid temperature range."
+    ],
+    [
+     "5.2",
+     "The specification shall state the acceptance criteria of each test."
+    ]
+   ]
+  }
+ ],
+ "answers": {
+  "aim_write": {
+   "comments": [
+    {
+     "severity": "should fix",
+     "finding": "The test fluid temperature range (ZQ-201) is not stated.",
+     "field": "test fluid temperature",
+     "page": 1,
+     "quote": "Item ZQ-201 test fluid temperature range: not stated in this section",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "State the range."
+    },
+    {
+     "severity": "should fix",
+     "finding": "The leak test acceptance criteria (ZQ-202) are left to agreement.",
+     "field": "leak test acceptance",
+     "page": 1,
+     "quote": "Item ZQ-202 acceptance criteria for the leak test: by agreement",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE2"
+     },
+     "action": "State the criteria."
+    }
+   ]
+  },
+  "aim_check": {
+   "add": [
+    {
+     "severity": "should fix",
+     "finding": "No temperature limits are given for the fluid used in the test (ZQ-201).",
+     "field": "fluid temperature limits",
+     "page": 1,
+     "quote": "Item ZQ-201 test fluid temperature range: not stated in this section",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "Give the minimum and maximum temperature."
+    }
+   ],
+   "challenge": []
+  }
+ },
+ "issues": {
+  "ZQ-201": "I1",
+  "ZQ-202": "I2"
+ },
+ "apart": [
+  [
+   "ZQ-201",
+   "ZQ-202"
+  ]
+ ],
+ "target": "possible repeat labelled",
+ "signed": false
+}

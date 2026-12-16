@@ -49,7 +49,7 @@ import time
 from dataclasses import dataclass, field
 from typing import ClassVar
 
-from . import agentic_rag, page_pictures, picture_sources
+from . import agentic_rag, chat_library_counts, page_pictures, picture_sources
 from .db import connect
 
 log = logging.getLogger(__name__)
@@ -130,7 +130,9 @@ FINISH = {
                                    "properties": {"point": {"type": "string"}, "sources": {"type": "array", "items": {"type": "integer"}},
                                                   "answered": {"type": "boolean"}}}}}},
 }  # fmt: skip
-TOOLS = (SEARCH, CLAUSE, OPEN, PAGE, LOOK, FINISH)
+#: The library's counts by kind and role, by code (`chat_library_counts`): numbers only, no document is carried or cited.
+LIBRARY_COUNTS = chat_library_counts.TOOL
+TOOLS = (SEARCH, CLAUSE, OPEN, PAGE, LOOK, LIBRARY_COUNTS, FINISH)
 #: W19 P9-2 (CHAT_ANSWER_SHAPE_ENABLED on, with the visual grammar): `finish` also carries the answer's visuals AS DATA, an array of
 #: objects of the grammar, never JSON escaped inside the answer string (a likely cause of broken blocks); code writes them in as
 #: ```visual blocks before every check (`chat_visual_blocks.place_visuals`).
@@ -154,6 +156,8 @@ careful senior engineer would. The question needs more than one document.
    continues, or is qualified, in the next clause); when a passage or the question names another document by its number, open it;
    read a whole page when a summary or a table needs it. When the evidence is thin, search again with other words.
 3. Call finish with your answer when every part has its text or nothing more can be found.
+4. For how many documents the library holds by kind or by role (or a chart of that), call library_counts: code counts them;
+   never count from search results.
 
 CITATION RULE, NON-NEGOTIABLE: every fact you state from a document carries [Sn "the exact words on that source"], copied word for
 word from the source numbered S that a tool gave you; never paraphrase inside the quotation marks. Code checks every quote against the
@@ -209,17 +213,21 @@ DROPPED_NOTICE = (
     "on the pages. This answer comes from the normal search instead."
 )
 #: Said when the investigation could not give the answer and the normal search writes it (`on_fallback`).
-TIMED_OUT = "The Claude app did not answer in time, so this answer comes from the normal search."
-NOT_REACHED = (
-    "The Claude app could not be reached, so this answer comes from the normal search."
-)
-BUSY = "The Claude app is busy with other questions now, so this answer comes from the normal search."
-REVIEW_WAITING = "The Claude app is answering a review step now, so this answer comes from the normal search."
+#: Ends every notice of an answer the Claude app did not write although the person chose it (live test of 16 Dec 2026: answers of
+#: the local model were not told apart from the app's): never presented as the app's answer.
+WITHOUT_APP = "Answered without the Claude app: this answer is weaker; ask again when the app is free."
+TIMED_OUT = ("The Claude app did not answer in time (it was busy), so this answer comes from the normal search. " + WITHOUT_APP)
+NOT_REACHED = ("The Claude app could not be reached, so this answer comes from the normal search. " + WITHOUT_APP)
+BUSY = ("The Claude app is busy with other questions now, so this answer comes from the normal search. " + WITHOUT_APP)
+#: Kept for the background contract sweep (it queues behind a review step; a chat question goes ahead of one, `claude_host`).
+REVIEW_WAITING = ("The Claude app is answering a review step now, so this answer comes from the normal search. " + WITHOUT_APP)
+#: How long a chat question waits for one of the CONCURRENT investigation slots before the normal search answers (seconds).
+SLOT_WAIT_SECONDS = 60.0
 NOT_READ = "The documents could not be read for the Claude app's search, so this answer comes from the normal search."
 #: Said when a question that would be investigated finds the Claude app not connected (the lane is switched on, the app is away):
 #: the skip is shown, never silent (live fault of 8 Dec 2026: three standards questions answered by the normal search unsaid).
 NOT_CONNECTED = ("The Claude app is not connected to this computer now, so the Claude app's investigation did not run and this "
-                 "answer comes from the normal search.")
+                 "answer comes from the normal search. " + WITHOUT_APP)
 #: At most this many passages of the held standards join one search of the investigation (`ChatInvestigation._search`).
 STANDARD_HITS = 4
 #: Said when the answer takes points from a page picture the app looked at in this turn (rule 4: never the document's own words).
@@ -387,7 +395,8 @@ class ChatInvestigation(agentic_rag.Loop):
     LOCK = threading.Lock()
 
     def __init__(self, key: str, question: str, *, readable, selected: frozenset[str] | None, history: str = "", provider=None,
-                 minutes: float = MINUTES, clock=time.monotonic, history_ids: frozenset[str] = frozenset()) -> None:  # fmt: skip
+                 minutes: float = MINUTES, clock=time.monotonic, history_ids: frozenset[str] = frozenset(),
+                 counts_scope: frozenset[str] | None = None) -> None:  # fmt: skip
         super().__init__(
             key,
             question,
@@ -398,6 +407,9 @@ class ChatInvestigation(agentic_rag.Loop):
             clock=clock,
         )
         self.selected = frozenset(selected or ())
+        #: the person's own read set the library counts are taken over (their grants: the coverage's set); else what they may read here
+        self.counts_scope = frozenset(counts_scope) if counts_scope is not None else frozenset(readable)
+        self.library_counts: list[dict] = []
         self.history = history
         if _charts_on():  # the request names the prompt it really carries (W19)
             self.PROMPT_VERSION = self.PROMPT_VERSION_CHARTS
@@ -453,13 +465,15 @@ class ChatInvestigation(agentic_rag.Loop):
             from . import chat_visual_blocks
 
             return _labelled_system(self.SYSTEM) + chat_visual_blocks.visual_instructions() + FINISH_VISUALS_LINE.rstrip("\n") + pictures
-        if not _charts_on():
-            return _labelled_system(self.SYSTEM) + pictures  # the switch off: exactly the prompt before W19
+        from . import chat_calc_check
+
+        if not _charts_on():  # the switch off: the prompt before W19, with goal 6's calculation instruction (its own switch)
+            return _labelled_system(self.SYSTEM) + chat_calc_check.prompt() + pictures
         from . import chat_visual_blocks
 
         # chat's chart grammar, read at call time (the drawing line only while its switch is on: `prompt_for_now`)
         charts = chat_visual_blocks.prompt_for_now(VISUAL_RULES + chat_visual_blocks.INSTRUCTIONS)
-        return _labelled_system(self.SYSTEM) + charts + pictures
+        return _labelled_system(self.SYSTEM) + charts + chat_calc_check.prompt() + pictures
 
     def label(self, conn, document_id: str) -> str:
         from . import technical_query_contracts as C
@@ -538,8 +552,20 @@ class ChatInvestigation(agentic_rag.Loop):
         stack.enter_context(claude_app_lane.chat_documents(carried))
         return stack
 
+    def handlers(self) -> dict:
+        return {**super().handlers(), chat_library_counts.NAME: self.tool_library_counts}
+
+    def tool_library_counts(self, conn, inp: dict) -> str:
+        """The library's counts by kind and role over the person's own read set (`counts_scope`): numbers and fixed words only, so
+        nothing is declared as carried and nothing becomes a source. Kept for the final chart check (`library_counts`)."""
+        got = chat_library_counts.counts(self.counts_scope)
+        self.library_counts.append(got)
+        return chat_library_counts.tool_text(got)
+
     def offered_tools(self) -> tuple[dict, ...]:
         tools = super().offered_tools()
+        if not agentic_rag.app_lane(self.provider):  # the library's counts go only to the connected Claude app (MCP), never the API
+            tools = tuple(t for t in tools if t is not LIBRARY_COUNTS)
         return tuple(FINISH_VISUALS if t is FINISH else t for t in tools) if _shape_on() else tools
 
     def on_finish(self, inp: dict) -> None:
@@ -659,7 +685,8 @@ def _check(
 
 def answer(question: str, *, allowed_document_ids: frozenset[str], selected: frozenset[str] | None = None, history: str = "",
            key: str = "", provider=None, cancel=None, on_unverified=None, on_fallback=None,
-           earlier: list[str] | None = None, history_ids: frozenset[str] = frozenset()) -> dict | None:  # fmt: skip
+           earlier: list[str] | None = None, history_ids: frozenset[str] = frozenset(),
+           counts_scope: frozenset[str] | None = None) -> dict | None:  # fmt: skip
     """The investigated answer, or None to leave the turn to the existing chat path (switch off, app not ready, nothing readable, the
     app gave no answer, or every point was removed by the quote check: `on_unverified(removed points)` is told). When the app could not
     be asked or did not answer, `on_fallback(words, skip_app)` says why; `skip_app` True: the turn must not wait on the app again."""
@@ -676,14 +703,16 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], selected: fro
         if provider is not None
         else claude_host.queue_dir()
     )
+    # a review running on the app no longer sends the question to the normal search: the chat's requests are handed to the app
+    # before the review's next step (`HostProvider.interactive`) and the wait is shown on the screen; only a wait past the request's
+    # own bound falls back, labelled (TIMED_OUT). Live fault of 16 Dec 2026: 7 re-asked questions answered by the normal search.
     if root is not None and claude_host.busy_with_review(root):
-        tell(
-            REVIEW_WAITING, True
-        )  # a review step waits for the app: this turn would queue behind it
-        return None
+        _say(claude_host.WAITING_WORDS)
     if not SLOTS.acquire(blocking=False):
-        tell(BUSY, True)
-        return None
+        _say("Waiting for the Claude app: it is answering other questions; yours goes next")
+        if not SLOTS.acquire(timeout=SLOT_WAIT_SECONDS):
+            tell(BUSY, True)
+            return None
     try:
         return _investigate(
             question,
@@ -697,9 +726,19 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], selected: fro
             tell,
             earlier or [],
             history_ids,
+            counts_scope,
         )
     finally:
         SLOTS.release()
+
+
+def _say(words: str) -> None:
+    """A step on the chat screen (the person sees what the turn waits for); nothing when no chat turn is streaming."""
+    from . import chat_stream
+
+    turn = chat_stream.current()
+    if turn is not None:
+        turn.emit("step", {"label": words, "count": None, "done": False})
 
 
 @dataclass
@@ -714,7 +753,7 @@ class Turn:
 
 def for_turn(question: str, *, allowed_document_ids: frozenset[str], selected: frozenset[str], retrieval_allowed: frozenset[str],
              history, key: str, document_question: bool = False, earlier: list[str] | None = None,
-             history_ids: frozenset[str] = frozenset()) -> Turn:  # fmt: skip
+             history_ids: frozenset[str] = frozenset(), counts_scope: frozenset[str] | None = None) -> Turn:  # fmt: skip
     """`chat.ask`'s one call (Claude chosen, a document question): the switch and the app lane, a question that needs several
     documents, and never a comparison of two standards the question NAMES (that one keeps its own code-checked path,
     `chat_comparison`). `history` is called only when the loop runs.
@@ -740,7 +779,7 @@ def for_turn(question: str, *, allowed_document_ids: frozenset[str], selected: f
 
     turn.result = answer(question, allowed_document_ids=allowed_document_ids, selected=selected or None, history=history(), key=key,
                          earlier=earlier, on_unverified=lambda _dropped: turn.notices.append(DROPPED_NOTICE), on_fallback=fallback,
-                         history_ids=history_ids)  # fmt: skip
+                         history_ids=history_ids, counts_scope=counts_scope)  # fmt: skip
     return turn
 
 
@@ -813,6 +852,7 @@ def _investigate(
     tell,
     earlier=(),
     history_ids=frozenset(),
+    counts_scope=None,
 ) -> dict | None:
     from . import claude_host
 
@@ -834,7 +874,8 @@ def _investigate(
             cancel = turn.cancel if turn is not None else None
         started = time.time()
         run = ChatInvestigation(key or f"chat-{started}", question, readable=readable, selected=selected, history=history,
-                                provider=provider, history_ids=frozenset(history_ids or ()))  # fmt: skip
+                                provider=provider, history_ids=frozenset(history_ids or ()),
+                                counts_scope=frozenset(allowed_document_ids if counts_scope is None else counts_scope))  # fmt: skip
         # the person's own earlier questions (never an answer): what a follow-up refers to
         run.earlier = [q for q in (str(e).strip() for e in earlier) if q and q != question.strip()][-3:]
     except Exception as exc:  # noqa: BLE001 - a fault reading the library never becomes a chat error: the normal search answers
@@ -912,6 +953,8 @@ def _investigate(
         "seconds": round(time.time() - started, 3), "candidates_considered": len(passages), "truncated": False,
         "rejected_citations": [], "notices": notices,
     }  # fmt: skip
+    if run.library_counts:  # the counts code gave this turn: the final step marks a chart equal to them "counted by code"
+        out["library_counts"] = list(run.library_counts)
     # every document whose text or title the app was given, beyond the cited ones: a revoked grant withholds the stored answer
     context_ids = sorted({c["document_id"] for c in run.context} | set(run.named) | set(run.history_ids))
     if context_ids:

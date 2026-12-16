@@ -48,10 +48,14 @@ def normalise(text: str) -> str:
     return _SPACES.sub(" ", _NEWLINES.sub("\n", text or ""))
 
 
+#: The kinds of fenced block the server checks and the screen draws: THE SAME LIST as the screen's (`visualSpec.ts` BLOCK_KINDS; a
+#: parity test reads both). "calc": a calculation code works out again (`chat_calc_check`, goal 6).
+BLOCK_KINDS = ("chart", "diagram", "gantt", "timeline", "visual", "calc")
+_KINDS = "|".join(BLOCK_KINDS)
 #: The fenced blocks that may be drawn (on normalised text).
-_BLOCK = re.compile(r"^ *``` *(chart|diagram|gantt|timeline|visual) *\n(.*?)^ *``` *$", re.DOTALL | re.MULTILINE | re.IGNORECASE)
-_OPENING = re.compile(r"^\s*```\s*(chart|diagram|gantt|timeline|visual)\s*$", re.IGNORECASE)
-_OPENING_LINE = re.compile(r"^ *``` *(chart|diagram|gantt|timeline|visual) *$\n?", re.MULTILINE | re.IGNORECASE)
+_BLOCK = re.compile(rf"^ *``` *({_KINDS}) *\n(.*?)^ *``` *$", re.DOTALL | re.MULTILINE | re.IGNORECASE)
+_OPENING = re.compile(rf"^\s*```\s*({_KINDS})\s*$", re.IGNORECASE)
+_OPENING_LINE = re.compile(rf"^ *``` *({_KINDS}) *$\n?", re.MULTILINE | re.IGNORECASE)
 
 LABEL_MAX = 40
 LABEL_WORDS = 6
@@ -318,23 +322,33 @@ def block_hash(body: str) -> str:
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
-def checked_block(kind: str, body: str, passages: list[dict], owner_dates: frozenset[str] = frozenset()) -> tuple[str, dict] | None:
+def checked_block(kind: str, body: str, passages: list[dict], owner_dates: frozenset[str] = frozenset(),
+                  counts: list[dict] | None = None) -> tuple[str, dict] | None:
     """The block rebuilt from its validated fields (no "check" key: an AI-written one is ignored) and the server's number check
     with the block's hash; None when it is not a valid block (it is then ordinary text). The check is NEVER written into the
-    block: it goes to the message's `visual_checks`, which the screen matches by hash."""
+    block: it goes to the message's `visual_checks`, which the screen matches by hash. `counts`: the library counts code gave this
+    turn (`chat_library_counts`, server-side): a chart whose every value equals them is "counted" (`chat_library_counts.counted_check`)."""
     if kind in ("gantt", "timeline"):
         return _schedule_block(kind, body, passages, owner_dates)
+    if kind == "calc":
+        from . import chat_calc_check
+
+        return chat_calc_check.checked_block(body, passages) if chat_calc_check.enabled() else None
     from . import visual_spec
 
     if kind == "visual":
         if not visual_spec.enabled():
             return None
-        block, record = visual_spec.block(body, passages)
+        block, record = visual_spec.block(body, passages, counts)
         return (block, record) if record is not None else None
     spec = parse_chart(body) if kind == "chart" else parse_diagram(body)
     if spec is None:  # W19 P9-1, label, never drop: a block refused only for its words is carried into the grammar
-        return visual_spec.carry_over(kind, body, passages)
+        return visual_spec.carry_over(kind, body, passages, counts)
     check = check_numbers(block_numbers(kind, spec), spec["sources"], passages)
+    if kind == "chart" and counts:
+        from . import chat_library_counts
+
+        check = chat_library_counts.counted_check(visual_spec.from_legacy(kind, spec), counts) or check
     canonical = json.dumps(spec, ensure_ascii=False)
     stored = {"hash": block_hash(canonical), **check,
               "checked": [_clean(x) for x in check["checked"]], "missing": [_clean(x) for x in check["missing"]]}
@@ -618,26 +632,33 @@ def reconcile(text: str, charts: list[tuple[dict, dict]]) -> list[dict]:
 LEFT_OUT = "(A chart or diagram the AI wrote could not be drawn, so it was left out. AI-made, to be checked.)"
 
 
-def finalize(text: str, passages: list[dict], owner_dates: frozenset[str] = frozenset()) -> tuple[str, dict, list[dict]]:
+def finalize(text: str, passages: list[dict], owner_dates: frozenset[str] = frozenset(),
+             counts: list[dict] | None = None) -> tuple[str, dict, list[dict]]:
     """THE ONE FINAL STEP OF EVERY CHAT ANSWER (`chat.ask` and the web turn, before the answer is stored or sent as done),
     whatever path wrote it - no tools, the local lane, the investigation, the document path. Every chart/diagram block is
     rebuilt by `checked_block` (any "check" the AI wrote is dropped and the server's is written; a block whose sources name no
     passage is "no_source": AI-made, to be checked); a block that is not valid loses its fences and is ordinary text (its
     figures checked against the passages when there are any, `answer.ground_numbers`), except raw JSON, which is left out
     with a plain note (`LEFT_OUT`). Returns the text, the counts and the server's checks keyed by block hash."""
-    counts = {"blocks": 0, "numbers_found": 0, "to_be_checked": 0}
+    tally = {"blocks": 0, "numbers_found": 0, "to_be_checked": 0}
     checks: list[dict] = []
     if not text:
-        return text, counts, checks
+        return text, tally, checks
     if "```" not in text:  # no block, but a table's total row is still added up by code
         checks.extend(reconcile(normalise(text), []))
-        return text, counts, checks
+        return text, tally, checks
     text = normalise(text)
 
     def take(m: re.Match) -> str:
-        got = checked_block(m.group(1).lower(), m.group(2), passages, owner_dates)
+        if _calc_off(m):  # CHAT_CALC_CHECK_ENABLED off: a ```calc fence stays exactly the characters it was
+            return m.group(0)
+        got = checked_block(m.group(1).lower(), m.group(2), passages, owner_dates, counts)
         if got is None and m.group(1).lower() == "visual":
             return _visual_left_out(m.group(2))
+        if got is None and m.group(1).lower() == "calc":
+            from . import chat_calc_check
+
+            return chat_calc_check.LEFT_OUT
         if got is None:
             body = m.group(2).rstrip("\n")
             if body.lstrip().startswith(("{", "[")):  # data the AI wrote, not sentences for a reader: never shown raw, unchecked
@@ -648,11 +669,11 @@ def finalize(text: str, passages: list[dict], owner_dates: frozenset[str] = froz
                 body, _removed = answer_mod.ground_numbers(body, passages)
             return body
         block, check = got
-        counts["blocks"] += 1
-        if check["state"] == "found":
-            counts["numbers_found"] += 1
+        tally["blocks"] += 1
+        if check["state"] in ("found", "counted"):
+            tally["numbers_found"] += 1
         elif check["state"] != "no_numbers":
-            counts["to_be_checked"] += 1
+            tally["to_be_checked"] += 1
         kept.append(block)
         checks.append(check)
         if block.startswith("```chart"):
@@ -667,20 +688,26 @@ def finalize(text: str, passages: list[dict], owner_dates: frozenset[str] = froz
 
     kept = Stash()
     charts: list[tuple[dict, dict]] = []
-    out = _OPENING_LINE.sub("", _BLOCK.sub(take, text))  # an opening line never closed is not a block
+    out = _unopened(_BLOCK.sub(take, text))  # an opening line never closed is not a block
     final = restore(re.sub(r"\n{3,}", "\n\n", out).strip(), kept)
     checks.extend(reconcile(final, charts))  # chart against table, and totals that add up: by code, only ever a label
-    return final, counts, checks
+    return final, tally, checks
 
 
 def finalize_result(result: dict, passages: list[dict], owner_dates: frozenset[str] = frozenset()) -> dict:
     """`finalize` on a chat result's answer. The server's checks go to `visual_checks` (stored with the message, returned by the
     API, matched by the screen by hash; always written, so nothing earlier survives) and the counts to its verification.
-    `owner_dates`: the turn's project-fact dates and the dates code calculated from them (`chat_gantt.date_status`)."""
+    `owner_dates`: the turn's project-fact dates and the dates code calculated from them (`chat_gantt.date_status`).
+    `result["library_counts"]`: what the library-count tool gave this turn (server-side, `chat_library_counts`); taken out here
+    (never stored or shown) and used only to mark a chart whose values equal them "counted"."""
     answer_text = result.get("answer")
+    library = result.pop("library_counts", None)
+    library = [c for c in library if isinstance(c, dict)] if isinstance(library, list) else None
+    if library:
+        result["library_counted"] = True  # stored: the turn never goes to a model as history (`chat_model.history`)
     checks: list[dict] = []
     if isinstance(answer_text, str):
-        result["answer"], counts, checks = finalize(answer_text, passages, owner_dates)
+        result["answer"], counts, checks = finalize(answer_text, passages, owner_dates, library)
         if counts["blocks"] and isinstance(result.get("verification"), dict):
             result["verification"] = {**result["verification"], "visual_blocks": counts}
     result["visual_checks"] = checks
@@ -711,16 +738,22 @@ class Stash(list):
         self.counts = {"blocks": 0, "numbers_found": 0, "to_be_checked": 0}
 
 
-def stash(text: str, passages: list[dict] | None = None) -> tuple[str, Stash]:
+def stash(text: str, passages: list[dict] | None = None, kinds: tuple[str, ...] = BLOCK_KINDS) -> tuple[str, Stash]:
     """The text with each VALID chart/diagram block replaced by a marker line (its number check stored in it); an invalid one
-    loses its fence lines and stays as ordinary text for the claim check."""
+    loses its fence lines and stays as ordinary text for the claim check. `kinds`: the kinds set aside (chat's document answer on
+    the local pipeline sets aside its ```calc blocks only, `answer.chat_calc`); a block of another kind is left as it is."""
     blocks = Stash()
     text = normalise(text)
 
     def take(m: re.Match) -> str:
+        if m.group(1).lower() not in kinds or _calc_off(m):
+            return m.group(0)
         got = checked_block(m.group(1).lower(), m.group(2), passages or [])
         if got is None and m.group(1).lower() == "visual":
             blocks.append(_visual_left_out(m.group(2)))  # set aside too: data, never checked as sentences (not counted)
+            return _marker(blocks.nonce, len(blocks) - 1)
+        if got is None and m.group(1).lower() == "calc":  # data, never checked as sentences; the final step leaves it out
+            blocks.append(m.group(0).rstrip("\n"))
             return _marker(blocks.nonce, len(blocks) - 1)
         if got is None:
             return m.group(2).rstrip("\n")
@@ -734,7 +767,20 @@ def stash(text: str, passages: list[dict] | None = None) -> tuple[str, Stash]:
         return _marker(blocks.nonce, len(blocks) - 1)
 
     out = _BLOCK.sub(take, text)
-    return _OPENING_LINE.sub("", out), blocks  # an opening line never closed is not a block either
+    if tuple(kinds) != BLOCK_KINDS:
+        return out, blocks
+    return _unopened(out), blocks  # an opening line never closed is not a block either
+
+
+def _calc_off(m: re.Match) -> bool:
+    from . import chat_calc_check
+
+    return m.group(1).lower() == "calc" and not chat_calc_check.enabled()
+
+
+def _unopened(text: str) -> str:
+    """The text without an opening fence line left over (never closed); a ```calc line stays while CHAT_CALC_CHECK_ENABLED is off."""
+    return _OPENING_LINE.sub(lambda m: m.group(0) if _calc_off(m) else "", text)
 
 
 def restore(text: str, blocks: Stash) -> str:
@@ -844,14 +890,14 @@ def visual_instructions(legacy: str | None = None) -> str:
     """THE ONE VISUAL INSTRUCTION of every chat route that writes an answer (W19 P9-2): the grammar (`visual_spec.PROMPT`) told
     once, with chat's few lines beside it. Off (`grammar_on` false): `legacy` (each route's text before P9-2, default the chart
     rules `INSTRUCTIONS`) exactly as before, through `prompt_for_now`."""
-    from . import visual_spec
+    from . import chat_calc_check, visual_spec
     from .config import settings
 
-    if not grammar_on():
-        return prompt_for_now(INSTRUCTIONS if legacy is None else legacy)
+    if not grammar_on():  # goal 6: the calculation instruction (`chat_calc_check.prompt`) follows either way, word for word
+        return prompt_for_now(INSTRUCTIONS if legacy is None else legacy) + chat_calc_check.prompt()
     schedule = SCHEDULE_LINES if bool(getattr(settings, "chat_gantt_enabled", True)) else ""
     drawing = DRAWING_LINE.replace("```diagram block", "graph") if bool(getattr(settings, "chat_original_pages_enabled", True)) else ""
-    return "\n\n" + visual_spec.PROMPT + "\n" + several_visuals_line() + schedule + SHAPE_LINES + drawing
+    return "\n\n" + visual_spec.PROMPT + "\n" + several_visuals_line() + schedule + SHAPE_LINES + drawing + chat_calc_check.prompt()
 
 
 #: How a visual travels when the answer itself is a JSON value (the investigation's `finish`, the connected app's reply): as an
@@ -863,12 +909,32 @@ VISUALS_MAX = 8
 _VISUAL_REF = re.compile(r"^[ \t]*\[visual (\d{1,2})\][ \t]*$", re.MULTILINE | re.IGNORECASE)
 
 
+_ITEM_FENCE = re.compile(r"\A```[ \t]*(?:visual|json)?[ \t]*\n(.*)\n[ \t]*```\Z", re.DOTALL | re.IGNORECASE)
+
+
+def _one_object(item):
+    """A visual the AI wrote as TEXT (the JSON of one object, or that object inside one ```visual or ```json fence) instead of as an
+    object: that one object. The item itself is the visual, so nothing is guessed among several; anything else stays as it was and
+    is left out with its reason (16 Dec 2026: a second Gantt chart of a chat answer was left out as "could not be read")."""
+    if not isinstance(item, str):
+        return item
+    body = item.strip()
+    fenced = _ITEM_FENCE.match(normalise(body))
+    if fenced:
+        body = fenced.group(1).strip()
+    try:
+        value = json.loads(body)
+    except ValueError:
+        return item
+    return value if isinstance(value, dict) else item
+
+
 def place_visuals(text: str, visuals) -> str:
     """`text` with each visual object (`visuals`, as the answer carried them as data) written in as a ```visual block: at its own
     [visual N] line, else after the text. Code only serialises; `finalize` checks, cleans and labels every block as for a fence
     (an item that is not an object becomes a block whose JSON is not a visual, so it is left out WITH its reason, never silently).
     A [visual N] line with no visual N is removed."""
-    items = list(visuals)[:VISUALS_MAX] if isinstance(visuals, list) else []
+    items = [_one_object(v) for v in list(visuals)[:VISUALS_MAX]] if isinstance(visuals, list) else []
     text = text or ""
     if not items:
         return _VISUAL_REF.sub("", text).strip() if _VISUAL_REF.search(text) else text

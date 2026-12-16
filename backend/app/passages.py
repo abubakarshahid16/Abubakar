@@ -20,6 +20,11 @@ contains A.2's text would be a worse defect than the one this fixes.
 
 from __future__ import annotations
 
+import sqlite3
+import threading
+import time
+from collections import OrderedDict
+
 from .config import settings
 from .db import connect
 
@@ -64,8 +69,37 @@ def boundary_overlap(previous: str, following: str) -> int:
     return 0
 
 
+#: Load (goal 7, 20 users): `expand_passage` read EVERY retrievable chunk of the hit's document to find the hit's neighbours, for every
+#: hit of every question; twenty people at once queued on it. A document's chunks are kept for `ROWS_KEPT_SECONDS`; the rows handed
+#: out are copies, so no caller can change what the next one reads.
+ROWS_KEPT_SECONDS = 15.0
+_ROWS_KEPT_MAX = 64
+_rows_kept: OrderedDict = OrderedDict()
+_rows_lock = threading.Lock()
+
+
+def _fingerprint(document_id: str) -> tuple | None:
+    """One indexed query: how many retrievable chunks the document has, which row ids, and the document's own chunk signature. A
+    re-chunk, an added or removed chunk and a chunk excluded or restored all change it, so a kept copy is never served after one
+    (the same fingerprint `acronyms._signatures` uses), whichever worker made the change."""
+    try:
+        r = connect().execute(
+            "SELECT COUNT(*), MAX(c.rowid), SUM(c.rowid), (SELECT chunk_signature FROM documents d WHERE d.id = ?)"
+            " FROM chunks c WHERE c.document_id = ? AND c.retrievable = 1", (document_id, document_id)).fetchone()
+        return tuple(r)
+    except sqlite3.Error:  # no fingerprint: read it fresh, keep nothing
+        return None
+
+
 def _rows_for(document_id: str) -> list[dict]:
-    return [
+    key = (str(settings.db_path), document_id)
+    sig = _fingerprint(document_id)
+    now = time.monotonic()
+    with _rows_lock:
+        hit = _rows_kept.get(key)
+    if sig is not None and hit is not None and hit[2] == sig and now - hit[0] < ROWS_KEPT_SECONDS:
+        return [dict(r) for r in hit[1]]
+    rows = [
         dict(r)
         for r in connect().execute(
             """SELECT id, ordinal, page_start, page_end, section, parent_id,
@@ -77,6 +111,14 @@ def _rows_for(document_id: str) -> list[dict]:
             (document_id,),
         )
     ]
+    if sig is None:
+        return rows
+    with _rows_lock:
+        _rows_kept[key] = (time.monotonic(), rows, sig)
+        _rows_kept.move_to_end(key)
+        while len(_rows_kept) > _ROWS_KEPT_MAX:
+            _rows_kept.popitem(last=False)
+    return [dict(r) for r in rows]
 
 
 def expand_passage(

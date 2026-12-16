@@ -38,6 +38,14 @@ Rules:
 - Follow any style the user asks for (points, one paragraph, simpler, more detail, for an engineer).
 - Use markdown: **bold**, bullet lists, short tables when they help. No preamble."""
 
+def _general_system() -> str:
+    """The general-knowledge prompt with goal 6's calculation instruction (`chat_calc_check.prompt`, the same words on every lane;
+    nothing while CHAT_CALC_CHECK_ENABLED is off)."""
+    from . import chat_calc_check
+
+    return GENERAL_SYSTEM + chat_calc_check.prompt()
+
+
 #: What each rewrite style asks the model for.
 STYLE_WORDS = {
     "points": "as short bullet points",
@@ -126,7 +134,7 @@ def general(question: str, *, styles: list[str], history: str, preference: str |
     style = instruction(styles)
     prompt = f"{history}Question: {question}" + (f"\n\nAnswer {style}." if style else "")
     try:
-        raw = _generate(GENERAL_SYSTEM, prompt, settings.chat_temperature_general, preference)
+        raw = _generate(_general_system(), prompt, settings.chat_temperature_general, preference)
     except Exception as exc:  # noqa: BLE001 - reported as unavailable, never a crash
         log.info("chat_answers: model call failed (%s)", type(exc).__name__)
         return _failed(base, exc, timer, preference)
@@ -175,15 +183,24 @@ def derived_document_ids(previous: dict | None) -> list[str]:
 
 
 def rewrite(previous: dict | None, *, styles: list[str], history: str, preference: str | None,
-            question: str, extra: str = "", kind: str = "rewrite") -> dict:
+            question: str, extra: str = "", kind: str = "rewrite", app_lane: bool = False) -> dict:
     """Re-render the previous answer. A document answer keeps its sources and
-    its rewritten claims are checked against them exactly as a fresh answer's."""
+    its rewritten claims are checked against them exactly as a fresh answer's.
+    Its text is read for the model only through `chat_model.previous_text` (`app_lane`: the turn is bound to the connected Claude
+    app): the library's counts are reworked by no model on another lane; the person is told so plainly."""
     timer = Timer()
     base = _base(question, kind)
     if previous is None or not (previous.get("text") or "").strip():
         return {**base, "answer_type": "guidance", "reason": None,
                 "answer": "There is no earlier answer in this conversation to rework yet - ask a question first.",
                 "seconds": timer.seconds()}
+    text = chat_model.previous_text(previous, app_lane=app_lane)
+    if text is None:
+        return {**base, "answer_type": "guidance", "reason": None, "rewrite_of": previous["id"],
+                "answer": (COUNTS_NOT_REWORKED if chat_model.counted_answer(previous) else
+                           "That answer cannot be reworked here; ask the question again."),
+                "seconds": timer.seconds()}
+    previous = {**previous, "text": text}
     how = " and ".join(p for p in (instruction(styles, _shaped(preference)), extra) if p) or "more clearly"
     previous, cut = _within_budget(previous)
     passages = _previous_passages(previous)
@@ -204,7 +221,7 @@ def rewrite(previous: dict | None, *, styles: list[str], history: str, preferenc
         prompt = (f"{history}Previous answer:\n{previous['text']}\n\n"
                   f"Rewrite the previous answer {how}. Keep its meaning; add nothing it did not say.")
         try:
-            raw = _generate(GENERAL_SYSTEM, prompt, settings.chat_temperature_general, preference)
+            raw = _generate(_general_system(), prompt, settings.chat_temperature_general, preference)
         except Exception as exc:  # noqa: BLE001
             log.info("chat_answers: model call failed (%s)", type(exc).__name__)
             return _failed(base, exc, timer, preference)
@@ -240,6 +257,12 @@ def rewrite(previous: dict | None, *, styles: list[str], history: str, preferenc
     if cut:
         result["notices"] = [*(result.get("notices") or []), cut]
     return result
+
+
+#: A rework of the library's counts outside the connected Claude app: no model reads them there (CLAUDE.md rule 1).
+COUNTS_NOT_REWORKED = ("That answer is the library's counts, worked out by code. It is not given to an AI model to rework here. "
+                       "Ask for the counts again in the form you want, for example \"documents by kind\" or \"a chart of the "
+                       "documents by role\".")
 
 
 #: W19: the most characters of the previous answer a rework sends as its object (its sources go whole, as before).

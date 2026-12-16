@@ -250,8 +250,8 @@ def management_summary(scope: access.AccessScope = Depends(access.current_scope)
     by_status = {status: sum(1 for item in items if item["status"] == status)
                  for status in {item["status"] for item in items}}
     return {"deliverables_total": len(items), "deliverables_by_status": by_status,
-            "findings_boundary": (f"the latest review of each of {len(latest):,} paper{'' if len(latest) == 1 else 's'}, "
-                                  "and findings that belong to no run; earlier runs are not counted"),
+            "findings_boundary": (f"the latest rule-check review of each of {len(latest):,} paper{'' if len(latest) == 1 else 's'}, "
+                                  "the papers with a rule-check review (points of general reviews are not counted here), and findings that belong to no run; earlier runs are not counted"),
             "review_findings_total": counts["total"], "findings_by_severity": counts["by_severity"],
             "findings_by_status": counts["by_status"], "escalated_findings": counts["escalated"],
             "overdue_alerts": len(alerts), "alerts": alerts}
@@ -301,7 +301,10 @@ def list_escalation_rules(
 @router.get("/api/management/report", response_class=FileResponse,
             responses={200: {"content": {"application/pdf": {}}, "description": "Management PDF"}})
 def management_report(scope: access.AccessScope = Depends(access.current_scope)):
-    path = deliverables_mod.render_management_report(allowed_document_ids=scope.allowed_document_ids)
+    from .. import management_figures
+
+    path = deliverables_mod.render_management_report(
+        allowed_document_ids=scope.allowed_document_ids, figures=management_figures.collect(scope))
     return FileResponse(path, media_type="application/pdf", filename="epc-management-report.pdf",
                         headers={"Cache-Control": "private, no-store"})
 

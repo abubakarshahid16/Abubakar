@@ -131,7 +131,7 @@ def test_a_general_question_is_answered_labelled_and_never_searched(monkeypatch)
     assert body["answer_type"] == "general" and body["answer_kind"] == "general"
     assert body["used_line"].startswith("General knowledge, not from your documents · The AI on this computer")  # everyday words (owner, 26 Nov 2026)
     assert body["sources"] == [] and body["passages"] == [] and body["verification"] is None
-    assert seen[0]["system"] == chat_answers.GENERAL_SYSTEM
+    assert seen[0]["system"] == chat_answers._general_system()  # goal 6: with the calculation instruction
     assert seen[0]["options"]["temperature"] == settings.chat_temperature_general == 0.5
     # the styles the reader asked for reach the model
     assert "one short paragraph" in seen[0]["prompt"] and "not an engineer" in seen[0]["prompt"]
@@ -165,7 +165,7 @@ def test_an_unmarked_question_the_documents_miss_falls_back_to_labelled_general(
     assert body["answer_type"] == "general"
     assert body["used_line"].startswith("General knowledge, not from your documents")
     assert body["notices"] == ["Your documents don't cover this, so this answer is general knowledge."]
-    assert seen and seen[-1]["system"] == chat_answers.GENERAL_SYSTEM
+    assert seen and seen[-1]["system"] == chat_answers._general_system()  # goal 6: with the calculation instruction
 
 
 def test_a_question_about_the_readers_documents_is_never_answered_from_general_knowledge(monkeypatch):

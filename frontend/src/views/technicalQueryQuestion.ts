@@ -411,7 +411,10 @@ export function historyWords(decisions: Array<{ decision: string; comment?: stri
 
 /** The short tag a query is known by ("CFC-7"), from the number read in its subject, exactly as written there (review of #1938: leading
  *  zeros are kept, so CFC-7 and CFC-007 never look like one query); null when the subject carries none. */
-export function queryTag(q: { ref_type?: string | null; ref_number?: string | null }): string | null {
+export function queryTag(q: { ref_type?: string | null; ref_number?: string | null; ref_display?: string | null }): string | null {
+  // the server's one number (`ref_display`, the same the Word letter prints) cut to its type and running number; only without it the stored parts
+  const shown = /(?:TQ|CFC|IQ)(?:-[A-Za-z])?-\d+$/i.exec(q.ref_display ?? "");
+  if (shown) return shown[0].toUpperCase();
   if (!q.ref_type || !q.ref_number) return null;
   return `${q.ref_type}-${q.ref_number}`;
 }

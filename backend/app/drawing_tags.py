@@ -14,7 +14,13 @@ words) with each word's rectangle, and keeps the tags it finds, per page, with t
 The kind is read from the letters (a guess, said as one: "TK-101" a tank, "TT-101" a transmitter); a tag's text is always printed
 as it stands on the page (a joined one as its two words joined by a hyphen, and said).
 
-Stored per document and file (`drawing_tags`, `drawing_tag_reads`): a new file of the document is read again, an old reading is never
+DRAWING SHEETS PER PAGE (goal 11 step 1, 16 Dec 2026): while a document is read, each page is judged a drawing sheet or not by its
+own features (`drawing_sheet`: size and orientation, drawn lines, picture share, no text layer, tags and P&ID or title-block words in
+the text layer OR the recognised text); the sheets are kept (`drawing_sheet_pages`, reason codes only) and the line reader reads them
+(`pages_to_read`). A document is a drawing when it is named one, passes the tag test, or holds a sheet; a document that is none of
+these keeps no tag ("not a drawing"); one that is a drawing only by its sheets keeps the tags of its sheets only.
+
+Stored per document and file (`drawing_tags`, `drawing_tag_reads`, `drawing_sheet_pages`): a new file of the document is read again, an old reading is never
 served. A page with no text layer (a scan) is counted "no text layer: not read here", never "no tag". READ AT INGESTION ONLY (review
 A of 29539505): after a document is ready, on the ingestion worker's line, one document at a time, and only a document that looks like
 a drawing (`on_indexed`); or one document on request. A search looks up STORED tags only and counts the drawings not read yet; it
@@ -34,9 +40,11 @@ import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from . import drawing_sheet
+
 log = logging.getLogger(__name__)
 
-READ_VERSION = "drawing-tags-2"
+READ_VERSION = "drawing-tags-3"  # 3: drawing sheets chosen per page from the page's features (`drawing_sheet`)
 FROM_TEXT = "read from the drawing's text layer by code"
 JOINED = "joined by code from the instrument circle's letters and number"
 SIDE_BY_SIDE = "joined by code from letters and a number side by side"
@@ -55,12 +63,7 @@ _TRIM = ".,;:()[]{}?!'\""
 #: Words that LOOK like a tag and are not one (review A of 29539505, rule 4): a standard (API-610, IS-2062), a material or grade
 #: (SS316), a rating or size (PN16, DN50, CL150), a drawing's own header words (DWG-, SH-, QTY-, REV, ITEM, NO ...): a word led by
 #: one of these letters is never a tag, and never joined to a number.
-_NOT_TAG_LETTERS = frozenset("""
-API ASME ASTM ISO EN IS DIN BS JIS NACE SAES SAEP SAMSS IEC NFPA MSS AWS ANSI IEEE UL NEMA AISC ABS DNV GB GOST SANS
-SS CS DSS SDSS UNS GR GRD WCB WCC LCB CF CA SA SB
-PN DN CL NB NPS SCH NPT BSP ANSI
-DWG DRG SH SHT QTY REV ITEM NO NOS FIG TAB TBL PAGE DOC SEC CL CLS ZONE AREA STD SPEC TYPE SIZE PO NOTE HOLD MOD
-""".split())
+_NOT_TAG_LETTERS = frozenset(["API", "ASME", "ASTM", "ISO", "EN", "IS", "DIN", "BS", "JIS", "NACE", "SAES", "SAEP", "SAMSS", "IEC", "NFPA", "MSS", "AWS", "ANSI", "IEEE", "UL", "NEMA", "AISC", "ABS", "DNV", "GB", "GOST", "SANS", "SS", "CS", "DSS", "SDSS", "UNS", "GR", "GRD", "WCB", "WCC", "LCB", "CF", "CA", "SA", "SB", "PN", "DN", "CL", "NB", "NPS", "SCH", "NPT", "BSP", "ANSI", "DWG", "DRG", "SH", "SHT", "QTY", "REV", "ITEM", "NO", "NOS", "FIG", "TAB", "TBL", "PAGE", "DOC", "SEC", "CL", "CLS", "ZONE", "AREA", "STD", "SPEC", "TYPE", "SIZE", "PO", "NOTE", "HOLD", "MOD"])
 #: A resistance thermometer's type (PT100, PT-1000, NI100, CU50): a sensor, never a loop number.
 _SENSOR_TYPE = re.compile(r"^(?:PT|NI|CU)-?(?:50|100|500|1000)$")
 
@@ -190,6 +193,9 @@ CREATE TABLE IF NOT EXISTS drawing_tag_reads (
     document_id TEXT PRIMARY KEY, file_sha256 TEXT NOT NULL, version TEXT NOT NULL, pages_read INTEGER NOT NULL,
     pages_no_text INTEGER NOT NULL, tags INTEGER NOT NULL, state TEXT NOT NULL, read_at TEXT NOT NULL,
     drawing INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS drawing_sheet_pages (
+    document_id TEXT NOT NULL, file_sha256 TEXT NOT NULL, page_no INTEGER NOT NULL, why TEXT NOT NULL,
+    PRIMARY KEY (document_id, page_no));
 """
 
 
@@ -285,16 +291,35 @@ def looks_like_drawing(conn, document_id: str) -> bool:
     return named_drawing(conn, document_id) or tag_test_says_drawing(conn, document_id)
 
 
+def sheet_pages(conn, document_id: str) -> dict[int, str]:
+    """{page: why} of the pages of the document's CURRENT file judged drawing sheets by their own features (`drawing_sheet`), as the
+    last whole look at it by this version kept them; {} when it was not looked at yet."""
+    try:
+        rows = conn.execute(
+            "SELECT s.page_no, s.why FROM drawing_sheet_pages s JOIN documents d ON d.id = s.document_id "
+            "JOIN drawing_tag_reads r ON r.document_id = s.document_id "
+            "WHERE s.document_id = ? AND s.file_sha256 = COALESCE(d.sha256, '') AND r.file_sha256 = s.file_sha256 AND r.version = ?",
+            (document_id, READ_VERSION),
+        ).fetchall()  # fmt: skip
+    except sqlite3.OperationalError as exc:  # a database never looked at (a review never writes): no sheet known
+        if "no such table" in str(exc):
+            return {}
+        raise
+    return {int(r[0]): str(r[1]) for r in rows}
+
+
 def pages_to_read(conn, document_id: str) -> frozenset[int] | None:
-    """The pages whose LINES are read (`pid_graph_store`): only the pages that pass the drawing test when they all stand past the
-    first LOOK_PAGES pages of a document not named a drawing; else None, every page (a drawing set, a document named a drawing, or
-    one a caller chose to read with no page passing the test)."""
+    """The pages whose LINES are read (`pid_graph_store`): the pages that pass the tag test together with the pages judged drawing
+    sheets by their own features (`sheet_pages`), when the tag test's pages do not begin within the first LOOK_PAGES pages of a
+    document not named a drawing; else None, every page (a drawing set, a document named a drawing, or one a caller chose to read
+    with no page selected)."""
     if named_drawing(conn, document_id):
         return None
     pages = drawing_text_pages(conn, document_id)
-    if not pages or pages[0] <= LOOK_PAGES:
+    if pages and pages[0] <= LOOK_PAGES:
         return None
-    return frozenset(pages)
+    chosen = set(pages) | set(sheet_pages(conn, document_id))
+    return frozenset(chosen) if chosen else None
 
 
 #: The state kept for a document the idle backfill looked at and found no drawing (asked again only for a new file). The older state
@@ -331,8 +356,9 @@ def work_waiting(conn) -> bool:
 
 def backfill_one(conn=None) -> bool:
     """ONE step of the idle-time backfill (the ingestion worker calls it only when no document waits, at the lowest priority, and
-    checks for real work again after each step): the oldest ready PDF not looked at yet is read when it looks like a drawing, else
-    recorded as no drawing (so it is not looked at again until its file changes). False: nothing left, or switched off."""
+    checks for real work again after each step): the oldest ready PDF not looked at yet is looked at page by page (`read_document`:
+    each page judged a drawing sheet or not by its own features, `drawing_sheet`); one with no drawing page is recorded as no
+    drawing (so it is not looked at again until its file changes). False: nothing left, or switched off."""
     if not enabled():
         return False
     from .db import connect
@@ -341,13 +367,9 @@ def backfill_one(conn=None) -> bool:
     pending = _pending(conn, limit=1)
     if not pending:
         return False
-    doc = pending[0]
-    if looks_like_drawing(conn, doc):
-        read_document(conn, doc, should_stop=lambda: work_waiting(conn))  # gives way between slices when real work arrives
-        return True
-    row = _document(conn, doc)
-    with conn:  # every page was looked at
-        _state_row(conn, doc, str(row["sha256"] or "") if row else "", 0, 0, 0, NOT_A_DRAWING, 0)
+    # every page is looked at for its own features (a drawing sheet deep inside a contract, or a sheet whose text is drawn as lines,
+    # is found); a document with no drawing page is recorded as no drawing; gives way between slices when real work arrives
+    read_document(conn, pending[0], should_stop=lambda: work_waiting(conn), by_pages=True)
     return True
 
 
@@ -400,9 +422,13 @@ _BACK_OFF: dict[str, float] = {}
 BACK_OFF_SECONDS = 3600.0
 
 
-def _write(conn, document_id: str, sha: str, found: list, pages_read: int, pages_no_text: int, state: str, drawing: int) -> None:
+def _write(conn, document_id: str, sha: str, found: list, pages_read: int, pages_no_text: int, state: str, drawing: int,
+           sheets: dict | None = None) -> None:
     with conn:
         conn.execute("DELETE FROM drawing_tags WHERE document_id = ?", (document_id,))
+        conn.execute("DELETE FROM drawing_sheet_pages WHERE document_id = ?", (document_id,))
+        conn.executemany("INSERT INTO drawing_sheet_pages(document_id,file_sha256,page_no,why) VALUES (?,?,?,?)",
+                         [(document_id, sha, n, why) for n, why in sorted((sheets or {}).items())])  # fmt: skip
         conn.executemany(
             "INSERT INTO drawing_tags(document_id,file_sha256,page_no,tag,norm,kind,x0,y0,x1,y1,how) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             [(document_id, sha, page, t.tag, norm(t.tag), t.kind, *t.rect, t.how) for page, t in found],
@@ -418,12 +444,15 @@ def _state_row(conn, document_id: str, sha: str, pages_read: int, pages_no_text:
     )
 
 
-def read_document(conn, document_id: str, *, should_stop=None) -> dict:
+def read_document(conn, document_id: str, *, should_stop=None, by_pages: bool = False) -> dict:
     """Read one document's tags from its text layer and keep them (replacing an older reading), SLICE_PAGES pages at a time with the
     PDF lock released between slices. `should_stop()` (the idle backfill: real work is waiting) is asked between slices: when it says
     yes, nothing is kept and {"state": "interrupted"} comes back (the document is read again from its start later). A document that
     is no PDF, or whose file cannot be opened, is recorded with its state, never as "no tag"; when even the record cannot be written,
-    a "failed" record is tried, else the document is set aside for an hour, so it never heads the queue forever."""
+    a "failed" record is tried, else the document is set aside for an hour, so it never heads the queue forever. Each page is judged a
+    drawing sheet or not (`drawing_sheet`) and the sheets are kept. `by_pages` (the idle backfill, nobody asked for this document):
+    a document neither named a drawing nor passing the tag test keeps the tags of its sheets only, and with no sheet it is recorded
+    as no drawing with no tag kept."""
     from . import pdf_guard, stored_paths
 
     ensure(conn)
@@ -431,12 +460,13 @@ def read_document(conn, document_id: str, *, should_stop=None) -> dict:
     if doc is None:
         return {"state": "missing"}
     sha = str(doc["sha256"] or "")
-    state, pages_read, pages_no_text, found = "read", 0, 0, []
+    state, pages_read, pages_no_text, found, sheets = "read", 0, 0, [], {}
     if not str(doc["filename"] or "").lower().endswith(".pdf") or (dict(doc).get("pagination") == "flow"):
         state = "not a PDF drawing"
     else:
         opened, page_at = False, 0
         try:
+            recognised = _recognised_texts(conn, document_id)
             with pdf_guard.opened(stored_paths.local(doc["stored_path"])) as pdf:
                 opened = True
                 with pdf_guard.held():
@@ -446,10 +476,15 @@ def read_document(conn, document_id: str, *, should_stop=None) -> dict:
                     if start and should_stop is not None and should_stop():
                         return {"state": INTERRUPTED, "pages_read": pages_read}
                     slice_words = []
-                    with pdf_guard.held():  # one slice under the lock, never the whole file
-                        for n in range(start, min(total, start + SLICE_PAGES)):
-                            page_at = n + 1
-                            slice_words.append((n + 1, pdf.load_page(n).get_text("words")))
+                    for n in range(start, min(total, start + SLICE_PAGES)):
+                        page_at = n + 1
+                        with pdf_guard.held():  # one page under the lock at a time (counting a sheet's lines takes a moment)
+                            page = pdf.load_page(n)
+                            words = page.get_text("words")
+                            why = drawing_sheet.decide(drawing_sheet.measure(page, words, recognised.get(n + 1, "")))
+                        slice_words.append((n + 1, words))
+                        if why:
+                            sheets[n + 1] = why
                     for page_no, words in slice_words:
                         if not words:
                             pages_no_text += 1  # a scan, or a blank page: not read here, never "no tag"
@@ -461,10 +496,16 @@ def read_document(conn, document_id: str, *, should_stop=None) -> dict:
             # review of f8ca4745 (rule 4): the tags of the slices before the fault are NOT kept, or the pages after it would read as
             # holding no tag; the record says where the read stopped
             state = f"stopped at page {page_at} ({type(exc).__name__})" if opened else "could not be opened"
-            found, pages_read = [], 0
+            found, pages_read, sheets = [], 0, {}
     try:
-        drawing = 1 if named_drawing(conn, document_id) or looks_like_drawing(conn, document_id) else 0
-        _write(conn, document_id, sha, found, pages_read, pages_no_text, state, drawing)
+        by_name_or_tags = named_drawing(conn, document_id) or looks_like_drawing(conn, document_id)
+        drawing = 1 if by_name_or_tags or sheets else 0
+        if by_pages and state == "read" and not drawing:
+            state = NOT_A_DRAWING  # every page was looked at: no drawing page, no tag kept
+            found = []
+        elif by_pages and not by_name_or_tags:
+            found = [(n, t) for n, t in found if n in sheets]  # a contract's drawing sheets: only their tags are kept
+        _write(conn, document_id, sha, found, pages_read, pages_no_text, state, drawing, sheets)
     except Exception as exc:  # noqa: BLE001 - the record could not be written: a failed record, else an hour's back-off
         log.warning("drawing tags: the reading could not be kept (%s)", type(exc).__name__)
         try:
@@ -475,6 +516,15 @@ def read_document(conn, document_id: str, *, should_stop=None) -> dict:
             _BACK_OFF[document_id] = time.monotonic() + BACK_OFF_SECONDS
         return {"state": "failed", "pages_read": pages_read, "pages_no_text": pages_no_text, "tags": 0}
     return {"state": state, "pages_read": pages_read, "pages_no_text": pages_no_text, "tags": len(found)}
+
+
+def _recognised_texts(conn, document_id: str) -> dict[int, str]:
+    """{page: its recognised (OCR) text}, kept locally by the recogniser (`page_ocr`); {} when none."""
+    try:
+        return {int(r[0]): str(r[1] or "") for r in conn.execute(
+            "SELECT page_no, text FROM page_ocr WHERE document_id = ?", (document_id,))}  # fmt: skip
+    except sqlite3.OperationalError:
+        return {}
 
 
 def _current(conn, document_id: str) -> bool:

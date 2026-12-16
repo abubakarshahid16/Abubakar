@@ -17,7 +17,7 @@ describe("InfoTip: a note behind an info icon", () => {
 describe("ReviewCountChips: the same words on every page", () => {
   it("shows comments and to-confirm as one chip, with the points behind the icon", () => {
     render(<ReviewCountChips counts={{ points: 112, comments: 50, confirmations: 39, issued: { comments: 50, confirmations: 35, waiting: 4 } }} />);
-    expect(screen.getByText("50 comments · 35 to confirm")).toBeInTheDocument();
+    expect(screen.getByText("50 comments · 39 to confirm")).toBeInTheDocument(); // the review's own count, as its tab (walk d17e373a)
     fireEvent.click(screen.getByRole("button", { name: "What these numbers count" }));
     expect(screen.getByRole("note")).toHaveTextContent("112 points reviewed.");
   });

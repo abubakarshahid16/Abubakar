@@ -220,6 +220,22 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
     # type, discipline, originator, status, date, revision link): old and new value, who, when; it generalises the rename history
     ("document_field_history", "document_id"): (
         HOLDS_TEXT, "the history of a document's register fields; append-only by design, like the rename history"),
+    # The general review (`aim_review_store`): no foreign key and the delete route does not touch these tables, so a deleted paper's
+    # or rule book's general reviews stay with the quotes, comments and actions taken from it. Filed 16 Dec 2026 with the canonical
+    # issue record (ARCHITECTURE-CONSOLIDATION step 2); what a delete should do to them is open on R1 (deleting review records of real
+    # data is the owner's decision).
+    ("aim_runs", "paper_document_id"): (
+        HOLDS_TEXT, "the paper a general review ran on; the run keeps what the AI named of it (kind, equipment) after a delete"),
+    ("aim_lines", "book_document_id"): (
+        HOLDS_TEXT, "the rule book a review line rests on; the line keeps its quote and comment, taken from the paper"),
+    ("aim_comment_decisions", "paper_document_id"): (
+        HOLDS_TEXT, "an engineer's decision on a comment, append-only; an edited decision keeps the comment's words"),
+    ("aim_signoffs", "paper_document_id"): (
+        HOLDS_TEXT, "an engineer's sign-off of a review, append-only; its record must outlive the paper it signed"),
+    ("aim_issues", "source_document_id"): (
+        HOLDS_TEXT, "the paper an issue of the canonical issue record was found on; the issue keeps its corrective action words"),
+    ("aim_issues", "book_document_id"): (
+        HOLDS_TEXT, "the rule book an issue's requirement key names; the issue row keeps its action words and clause"),
     # #437: removed by the delete route (`field_naming.forget_document`), so a
     # quote no longer outlives its document. Its own section because it is a
     # side table with no foreign key, like the keyword rows.
@@ -233,6 +249,19 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
         FK_CASCADE,
         "what was read of the document, in counts and places (`reading_state`)",
     ),
+    # Goal 11 (16 Dec 2026): a drawing's tags, its sheet pages and its line readings are derived index rows of ONE document (no
+    # row is shared by documents, none holds a sign-off or an audit record); no foreign key, so the delete route removes them
+    # (`forget_drawing_rows`). The tags and nodes hold tag text read from the document.
+    ("drawing_tags", "document_id"): (DELETED_BY_ROUTE, "the tags read from the document's drawing pages (`forget_drawing_rows`)"),
+    ("drawing_tag_reads", "document_id"): (DELETED_BY_ROUTE, "counts and state of the document's tag reading (`forget_drawing_rows`)"),
+    ("drawing_sheet_pages", "document_id"): (
+        DELETED_BY_ROUTE, "page numbers and reason codes of the document's drawing sheets (`forget_drawing_rows`)"),
+    ("pid_graph_reads", "document_id"): (DELETED_BY_ROUTE, "state of the document's line reading (`forget_drawing_rows`)"),
+    ("pid_graph_pages", "document_id"): (DELETED_BY_ROUTE, "per-page state of the document's line reading (`forget_drawing_rows`)"),
+    ("pid_graph_pages", "words_from"): (
+        DELETED_BY_ROUTE, "a code word (text layer or OCR), no document text; goes with its page row (`forget_drawing_rows`)"),
+    ("pid_graph_nodes", "document_id"): (DELETED_BY_ROUTE, "symbols with tag text read from the document (`forget_drawing_rows`)"),
+    ("pid_graph_links", "document_id"): (DELETED_BY_ROUTE, "connections with line numbers read from the document (`forget_drawing_rows`)"),
     # OCR text of a Word file's pictures, keyed by file hash with no foreign key.
     ("word_picture_readings", "text"): (
         DELETED_BY_ROUTE,
@@ -437,6 +466,19 @@ def forget_quotes(conn: sqlite3.Connection, document_id: str) -> int:
     claude_answer_cache.forget_documents([document_id])
     clause_review_claude.forget_documents(conn, [document_id])
     return forget_document(conn, document_id)
+
+
+#: The drawing tables `forget_drawing_rows` clears (each made lazily by `drawing_tags` / `pid_graph_store`).
+DRAWING_TABLES = ("drawing_tags", "drawing_tag_reads", "drawing_sheet_pages", "pid_graph_links", "pid_graph_nodes",
+                  "pid_graph_pages", "pid_graph_reads")
+
+
+def forget_drawing_rows(conn: sqlite3.Connection, document_id: str) -> int:
+    """Goal 11: the document's drawing tags, sheet pages and line readings go with it (no foreign key; inside the delete's
+    transaction). A table not made yet is passed over. Returns the rows removed."""
+    have = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    return sum(max(conn.execute(f"DELETE FROM {t} WHERE document_id = ?", (document_id,)).rowcount, 0)
+               for t in DRAWING_TABLES if t in have)
 
 
 def forget_reading_notes(conn: sqlite3.Connection, document_id: str) -> int:

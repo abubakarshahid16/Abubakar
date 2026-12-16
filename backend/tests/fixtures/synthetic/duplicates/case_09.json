@@ -1,0 +1,63 @@
+{
+ "id": 9,
+ "title": "one comment lists three blank fields; the checking engineer asks one of them again",
+ "kind": "datasheet",
+ "role": "CONTRACTOR_SUBMITTAL",
+ "route": "app",
+ "pages": {
+  "1": "INVENTED MOTOR DATA SHEET\nField ZQ-901 rated speed: blank\nField ZQ-902 rated power: blank\nField ZQ-903 rated current: blank\n"
+ },
+ "books": [
+  {
+   "rules": [
+    [
+     "11.1",
+     "Every rated value of a motor shall be filled in."
+    ]
+   ]
+  }
+ ],
+ "answers": {
+  "aim_write": {
+   "comments": [
+    {
+     "severity": "clarification",
+     "finding": "Rated speed (ZQ-901), rated power (ZQ-902) and rated current (ZQ-903) are blank.",
+     "field": "rated values",
+     "page": 1,
+     "quote": "Field ZQ-901 rated speed: blank",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "Fill in the blank values."
+    }
+   ]
+  },
+  "aim_check": {
+   "add": [
+    {
+     "severity": "clarification",
+     "finding": "The rated power (ZQ-902) is blank.",
+     "field": "rated power",
+     "page": 1,
+     "quote": "Field ZQ-902 rated power: blank",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "State the rated power."
+    }
+   ],
+   "challenge": []
+  }
+ },
+ "issues": {
+  "ZQ-901": "I1",
+  "ZQ-902": "I2",
+  "ZQ-903": "I3"
+ },
+ "apart": [],
+ "target": "per-field rows; the list row counts as holding 3 issues",
+ "signed": false
+}

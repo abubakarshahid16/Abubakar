@@ -28,6 +28,28 @@ def parts_code(prefix: str) -> str | None:
     return parts[-2] if len(parts) >= 3 else None
 
 
+def display_number(query: dict) -> str | None:
+    """THE one way a query's number is written, for the screen's API and the Word letter: the reference as the contractor wrote it in the
+    subject (leading zeros kept, "...-TQ-00078"), else the stored key, else "<type>-<number>"; None when the query has no number."""
+    found = REF.search(re.sub(_REPLY, "", str(query.get("subject") or "")))
+    if found:
+        kind, running = found.group("type").upper(), int(found.group("num"))
+        stored = str(query.get("ref_key") or "").upper()
+        if stored:  # the subject's wording only when it is exactly the stored reference (the parser's own form: prefix, type, number)
+            same = stored == f"{found.group('pre').upper()}{kind}-{running}"
+        elif query.get("ref_type") or query.get("ref_number"):  # a list row carries no key: its type and number must be the same
+            same = str(query.get("ref_type") or "").upper() == kind and str(query.get("ref_number") or "").lstrip("0") == str(running)
+        else:
+            same = True  # nothing stored: the number as written is all there is
+        if same:  # a subject may name another query's number first: then the stored one stands. Zeros and an IQ letter are kept as written
+            return found.group(0).upper()
+    if query.get("ref_key"):
+        return str(query["ref_key"])
+    if query.get("ref_type") and query.get("ref_number"):
+        return f"{query['ref_type']}-{query['ref_number']}"
+    return None
+
+
 def parse(subject: str | None) -> dict | None:
     """`{"reference", "type", "number", "discipline", "contractor_code", "title"}` from a subject, or None when it carries no TQ, CFC or IQ reference.
 

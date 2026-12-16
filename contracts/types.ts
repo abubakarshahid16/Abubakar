@@ -1424,11 +1424,14 @@ export interface DocumentComparison {
 /** ADDITIVE: every field optional, so a turn stored before them still renders. */
 export interface VisualCheck {
   hash: string;
-  state: "found" | "missing" | "no_source" | "small_only" | "no_numbers";
+  /** "counted": every value of the chart equals the library's counts code gave this turn (`chat_library_counts.counted_check`) */
+  state: "found" | "missing" | "no_source" | "small_only" | "no_numbers" | "counted";
   checked: number[];
   missing: number[];
   ignored: number;
   sources?: number[];
+  /** "counted" only: what the counts cover, in the server's fixed words ("documents you can open: N") */
+  boundary?: string;
   /** Chart against a table of the same answer, or a table's total row, compared by code (`chat_visual_blocks.reconcile`). A
    *  difference is only ever labelled ("figures do not agree"), never hidden. */
   agreement?: { state: "agree" | "differ" | "not_compared"; differences: string[]; more?: number; chart_rows: number; table_rows: number; compared: number; against?: string };
@@ -1441,6 +1444,27 @@ export interface VisualCheck {
    *  chart the values CODE worked out to draw (`chat_visual_calc`). The screen draws a chart only from here; its shape is checked
    *  by the screen's guard (`visual/v1/spec.ts`), never trusted as typed. */
   v1?: { kind: string; labels: { code: string; text: string }[]; drawn?: unknown };
+  /** Goal 6: a ```calc block's record (`chat_calc_check.checked_block`): every calculation worked out again by CODE. The screen
+   *  shows "Checked by code" only from here; its shape is checked by the screen's guard (`visualSpec.serverCalc`). */
+  kind?: "calc";
+  calc?: { items: CalcItemCheck[]; counts: { total: number; agree: number; differ: number; not_checked: number }; rule?: string };
+}
+
+/** One calculation of a ```calc block as code worked it out: agree, differ (code's value beside the AI's) or not checked (why). */
+export interface CalcItemCheck {
+  label: string;
+  op: string;
+  state: "agree" | "differ" | "not_checked";
+  stated: number | string | null;
+  /** the AI's result exactly as it wrote its digits ("35.0", not 35) */
+  stated_text?: string | null;
+  stated_unit: string;
+  code_value: string | null;
+  code_unit: string;
+  code_exact: boolean | null;
+  rounded: boolean;
+  assumed: string[];
+  reason: string | null;
 }
 
 /** One task's, event's or anchor's check: stated and found / stated and not found / worked out by code / owner assumption. */
@@ -1491,6 +1515,8 @@ export interface ChatPresentation {
   unverified_points?: { text: string; reason: string; cut?: boolean }[];
   /** How many unverified statements are not listed (past the first 20). */
   unverified_more?: number;
+  /** Which engine wrote the answer, from the server's record of the call (`chat_presentation.engine`); absent on an older turn. */
+  engine?: { kind: "code" | "local" | "claude_app" | "claude_api"; model: string | null; words: string } | null;
   /** The ORIGINAL pages an answer to "show me the drawing" shows (`chat_original_pages`): the document, the page, why it was chosen. */
   page_pictures?: { document_id: string; page: number; name: string; why?: string }[];
   /** A whole-contract investigation running in the background (`chat_contract_jobs`): the screen follows it by `job_id`. */

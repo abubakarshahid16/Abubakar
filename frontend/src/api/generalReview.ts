@@ -238,6 +238,8 @@ export interface HistoryRun {
   started_at: string | null;
   finished_at: string | null;
   points: number | null;
+  /** The newest run that FINISHED (server's own mark, at most one): a newer running, stopped or failed run is never "the latest". */
+  latest?: boolean;
   files: { label: string; url: string }[];
   /** rule 5: this review used a rule book this person cannot open; only its frame is shown. */
   not_shown?: string;
