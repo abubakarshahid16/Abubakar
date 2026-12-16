@@ -34,7 +34,7 @@ export function TechnicalQueryReviewersSection({ users }: { users: AdminUser[] |
     else setFailure(r.error.message);
   }, []);
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => { void request<AuthStatus>("/auth/me").then((r) => { if (r.ok) setMeId(r.data.user?.id ?? null); }); }, []);
+  useEffect(() => { void request<AuthStatus>("/auth/me").then((r) => { if (r.ok) setMeId(r.data?.user?.id ?? null); }); }, []);
 
   async function change(userId: string, grant: boolean) {
     setBusy(userId); setFailure(null);

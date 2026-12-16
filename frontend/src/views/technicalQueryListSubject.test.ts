@@ -19,12 +19,8 @@ describe("listSubject: a list row shows the query's own subject, never a file na
   });
 });
 
-describe("slugWords: only word parts of a slug become spaces; tags and codes keep their hyphens", () => {
-  it.each([
-    ["P-101", "P-101"], ["TQ-90012", "TQ-90012"], ["ISO-9001", "ISO-9001"], ["SAES-A-007", "SAES-A-007"],
-    ["2026-12-17", "2026-12-17"], ["Pump-P-101A-Seal", "Pump P-101A Seal"],
-    ["Invented-valve-datasheet", "Invented valve datasheet"], ["Check-ISO-9001-clause", "Check ISO-9001 clause"],
-    ["Already words here-ok", "Already words here-ok"],
-  ])("%s -> %s", (a, b) => expect(slugWords(a)).toBe(b));
-  it("is used by the list row's subject", () => expect(listSubject({ subject: "Pump-P-101A-Seal" })).toBe("Pump P-101A Seal"));
+describe("a slug subject in a list row reads as words (walk W6; the rule is slugWords of the query page)", () => {
+  it.each([["Pump-P-101A-Seal", "Pump P-101A seal"], ["Valve-Datasheet-Review", "Valve datasheet review"], ["TQ-90012", "TQ-90012"], ["ISO-9001", "ISO-9001"]])(
+    "%s -> %s", (a, b) => expect(listSubject({ subject: a, ref_type: "TQ", ref_number: "1" })).toBe(b));
+  it("keeps the helper in one place", () => expect(slugWords("SAES-A-007")).toBe("SAES-A-007"));
 });

@@ -149,11 +149,9 @@ export function ReviewModelSection({ api = reviewModelApi }: { api?: typeof revi
       {failure && <p role="alert" className="text-xs text-warn-500">The review model setting could not be loaded: {failure}</p>}
       {options && (
         <>
-          {NEW_LOOK && (
-            <p data-testid="review-model-plain" className="text-sm text-slateish-200">
-              Every review is written by Claude through the Claude app. Local only runs no AI review.
-            </p>
-          )}
+          <p data-testid="review-model-plain" className="text-sm text-slateish-200">
+            Every review is written by Claude through the Claude app. Local only runs no AI review.
+          </p>
           {(() => {
             const usedBy = <p className="text-xs text-slateish-300">{options.used_by}</p>;
             const fellBack = options.answer_model_why && (
