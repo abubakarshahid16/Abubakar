@@ -198,9 +198,7 @@ class HostModel:
         if not host_alive(self.root):
             if not self._app_back(step):
                 self._fail(rec, step, "stop host_not_connected" + self._gave_up, t0)
-            if (
-                gate_refusal(carries) is not None
-            ):  # it waited: the gate again (a block or revoked grant meanwhile stops it)
+            if gate_refusal(carries) is not None:  # asked again after the wait
                 self._fail(rec, step, "gate_closed", t0)
         with self._lock:
             self._seq += 1
