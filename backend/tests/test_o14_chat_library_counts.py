@@ -17,6 +17,7 @@ Acceptance points, written before the code:
 
 from __future__ import annotations
 
+import inspect
 import json
 
 import pytest
@@ -486,44 +487,139 @@ def test_h_a_chat_counts_answer_is_not_history_either(monkeypatch):
     assert str(len(DOCS)) not in _api_turn_history(monkeypatch, conv["id"], allowed)
 
 
-# ------------------------------------------------------------------------------------------------ F a follow-up naming one kind
+# ------------------------------------------------------------------------------------------------ R a rework of a counts answer
 
 
-def test_f_only_one_kind_after_a_counts_answer_is_counted_by_code(monkeypatch):
-    from app import chat
+def _no_model_sees(monkeypatch) -> list[str]:
+    seen: list[str] = []
 
-    def no_model(*_a, **_k):
-        raise AssertionError("no model is asked for a count")
+    def record(*args, **kwargs):
+        seen.append(" ".join(str(a) for a in args) + " " + " ".join(str(v) for v in kwargs.values()))
+        raise AssertionError("no model is asked to rework the library's counts")
 
-    monkeypatch.setattr("app.answer.answer", no_model)
-    allowed = scope("u-narrow").allowed_document_ids
+    monkeypatch.setattr("app.chat_answers._generate", record)
+    monkeypatch.setattr("app.answer.generate_from_passages", record)
+    _capture_claude_first(monkeypatch)
+    return seen
+
+
+@pytest.mark.parametrize("rework", ["make that shorter", "summarise that in one line"])
+def test_r_a_local_counts_turn_then_a_rework_on_the_claude_api_sends_nothing(monkeypatch, rework):
+    from app import chat, chat_answers
+
+    allowed = scope("u-admin").allowed_document_ids
     conv = chat.create_conversation("counts")
     chat.ask(conv["id"], "Draw a bar chart of the documents by kind", allowed_document_ids=allowed, model="local")
-    out = chat.ask(conv["id"], "only contracts", allowed_document_ids=allowed, model="local")
-    assert out["answer_type"] == "metadata" and "documents you can open: 10" in out["answer"]
-    assert "3 recorded as contract by kind" in out["answer"] and "3 with the role contract document" not in out["answer"]
-    again = chat.ask(conv["id"], "just the company standards", allowed_document_ids=allowed, model="local")
-    assert "5 with the role company standard" in again["answer"]
-
-
-@pytest.mark.parametrize("question", ["only contracts that mention hydrotest", "only pumps", "only contracts uploaded today"])
-def test_f_anything_more_than_a_kind_is_left_to_the_normal_answer(question):
-    assert LC.follow_up(question, allowed_document_ids=scope("u-admin").allowed_document_ids) is None
-
-
-def test_f_without_a_counts_answer_before_it_nothing_changes(monkeypatch):
-    from app import chat
-
-    seen = []
-    monkeypatch.setattr(chat_library_counts_mod(), "follow_up", lambda *a, **k: seen.append(1))
-    allowed = scope("u-narrow").allowed_document_ids
-    conv = chat.create_conversation("plain")
-    try:
-        chat.ask(conv["id"], "only contracts", allowed_document_ids=allowed, model="local")
-    except Exception:  # noqa: BLE001 - whatever the normal answer does here, the follow-up rule was not asked
-        pass
+    seen = _no_model_sees(monkeypatch)
+    out = chat.ask(conv["id"], rework, allowed_document_ids=allowed, model="claude")
+    assert out["answer"] == chat_answers.COUNTS_NOT_REWORKED
     assert seen == []
 
 
-def chat_library_counts_mod():
-    return LC
+def test_r_an_app_answer_that_used_the_counts_is_not_reworked_off_the_app_either(monkeypatch):
+    from app import chat_answers
+
+    previous = {"id": "m1", "role": "assistant", "text": "12 contracts, 23 standards",
+                "payload": {"library_counted": True, "input_kind": "general"}}
+    seen = _no_model_sees(monkeypatch)
+    for kind in ("rewrite", "action"):
+        out = chat_answers.rewrite(previous, styles=["shorter"], history="", preference="claude", question="shorter", kind=kind)
+        assert out["answer"] == chat_answers.COUNTS_NOT_REWORKED
+    assert seen == []
+
+
+def test_r_on_the_connected_claude_app_the_counts_may_be_reworked(monkeypatch):
+    from app import chat_answers, chat_model
+
+    previous = {"id": "m1", "role": "assistant", "text": "12 contracts, 23 standards", "payload": {"input_kind": "corpus_question"}}
+    assert chat_model.previous_text(previous) is None
+    assert chat_model.previous_text(previous, app_lane=True) == previous["text"]
+    prompts: list[str] = []
+    monkeypatch.setattr("app.chat_answers._generate", lambda _s, prompt, *_a, **_k: prompts.append(prompt) or {"response": "short"})
+    out = chat_answers.rewrite(previous, styles=["shorter"], history="", preference="claude", question="shorter", app_lane=True)
+    assert out["answer"] == "short" and "23 standards" in prompts[0]
+
+
+def test_r_records_and_withheld_answers_reach_no_model_on_any_lane():
+    from app import chat_model
+
+    for payload in ({"input_kind": "records_question"}, {"withheld": True}):
+        message = {"id": "m", "role": "assistant", "text": "x", "payload": payload}
+        assert chat_model.previous_text(message) is None and chat_model.previous_text(message, app_lane=True) is None
+
+
+# ------------------------------------------------------------------------------------------------ R guard: every reader goes through one function
+
+#: The functions that read earlier chat turns (`get_messages`, `last_answer`, `last_document_answer`), with why each is safe. A new
+#: reader fails this test until it reads an earlier answer's text for a model only through `chat_model.previous_text`.
+_READERS = {
+    ("chat.py", "last_answer"): "returns the turn; its text reaches a model only through chat_answers.rewrite (previous_text)",
+    ("chat.py", "last_document_answer"): "the same",
+    ("chat.py", "ask"): "routing, ids and pages only; the text goes to rewrite (previous_text) or history (previous_text)",
+    ("chat_model.py", "history"): "every turn through previous_text",
+    ("main.py", "get_conversation"): "the screen, to the person; no model",
+}
+
+
+def _calls(tree, names):
+    import ast
+
+    for fn in ast.walk(tree):
+        if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for n in ast.walk(fn):
+                if isinstance(n, ast.Call):
+                    f = n.func
+                    name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", None)
+                    if name in names:
+                        yield fn, n
+
+
+def test_r_guard_every_reader_of_earlier_turns_is_listed():
+    import ast
+    import pathlib
+
+    app = pathlib.Path(__file__).resolve().parents[1] / "app"
+    found = set()
+    for path in sorted(app.rglob("*.py")):
+        tree = ast.parse(path.read_text())
+        for fn, _call in _calls(tree, {"get_messages", "last_answer", "last_document_answer"}):
+            found.add((str(path.relative_to(app)), fn.name))
+    assert found == set(_READERS), f"a new reader of earlier chat turns: {sorted(found - set(_READERS))}"
+
+
+def test_r_guard_an_earlier_answers_text_is_read_only_after_previous_text():
+    import ast
+    import pathlib
+
+    app = pathlib.Path(__file__).resolve().parents[1] / "app"
+    names = {"previous", "anchor", "earlier", "prior", "target", "last"}
+    allowed = {("chat_answers.py", "rewrite"), ("chat_answers.py", "_within_budget"), ("chat_model.py", "previous_text")}
+    reads = set()
+    for path in sorted(app.glob("chat*.py")):
+        tree = ast.parse(path.read_text())
+        for fn in ast.walk(tree):
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for n in ast.walk(fn):
+                key = None
+                if isinstance(n, ast.Subscript) and isinstance(n.slice, ast.Constant) and n.slice.value == "text":
+                    key = n.value
+                elif (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "get" and n.args
+                      and isinstance(n.args[0], ast.Constant) and n.args[0].value == "text"):
+                    key = n.func.value
+                if isinstance(key, ast.Name) and key.id in names:
+                    reads.add((path.name, fn.name))
+    assert reads <= allowed, f"an earlier answer's text read outside chat_model.previous_text: {sorted(reads - allowed)}"
+    from app import chat_answers
+
+    source = inspect.getsource(chat_answers.rewrite)
+    gate = source.index("chat_model.previous_text(")
+    assert all(i > gate for i in _all(source, "previous['text']")), "rewrite reads the text before previous_text"
+    assert inspect.getsource(chat_answers._within_budget) and "_within_budget(previous)" in source[gate:]
+
+
+def _all(text, needle):
+    i = text.find(needle)
+    while i >= 0:
+        yield i
+        i = text.find(needle, i + 1)

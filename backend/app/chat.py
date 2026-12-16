@@ -921,7 +921,7 @@ def ask(
             "WHERE t.id = ? AND t.conversation_id = ? AND u.role = 'user' AND u.ordinal < t.ordinal",
             (explain_of, conversation_id)).fetchone()[0] if explain_of is not None else None  # fmt: skip
         sent_turns = chat_model.history(conversation_id, allowed_document_ids=history_allowed, before_ordinal=asked_at,
-                                        token_budget=settings.chat_history_token_budget, ids_out=sent_ids)
+                                        token_budget=settings.chat_history_token_budget, ids_out=sent_ids, app_lane=True)
         app_turn.transcript, app_turn.turns = chat_model.transcript(sent_turns), len(sent_turns)
         app_turn.declare(sent_ids)
         if app_turn.hidden:
@@ -1192,9 +1192,6 @@ def ask(
     if counted is None and continuation is None and explain_of is None and not document_ids and document_id is None:
         # goal 8: "documents by kind / by role" (a chart of it, a breakdown) is counted by code, on every engine, with its chart
         counted = chat_library_counts.answer(original, allowed_document_ids=allowed_document_ids)
-        if counted is None and _after_library_counts(conversation_id, user_message):
-            # "only specifications" after a counts answer: that kind's or role's count, by code (None: the normal answer)
-            counted = chat_library_counts.follow_up(original, allowed_document_ids=allowed_document_ids)
     collection_result = continuation_result if continuation_result is not None else counted
     # the investigation's turn (decided below for a document question; for a whole-library summary here): its notices go with the answer
     agentic = chat_agentic.Turn()
@@ -1524,12 +1521,12 @@ def ask(
                                  *checked.notices]  # fmt: skip
     elif route_kind == intent_mod.REWRITE:
         result = chat_answers.rewrite(previous, styles=routed["styles"], history=memory(always=True),
-                                      preference=model, question=original,
+                                      preference=model, question=original, app_lane=app_turn is not None,
                                       extra=chat_continuation.rewrite_extra(continuation) if continuation is not None else "")
     elif route_kind == intent_mod.ACTION:
         result = chat_answers.rewrite(
             previous, styles=routed["styles"], history=memory(always=True), preference=model,
-            question=original, kind="action",
+            question=original, kind="action", app_lane=app_turn is not None,
             extra=("as a short, polite review comment to the contractor: what is missing or "
                    "unclear, and what they should provide"))
     elif route_kind == intent_mod.WEB:
@@ -1737,16 +1734,6 @@ def claude_scope(retrieval_allowed: frozenset[str], *, document_id: str | None,
     if not document_id:
         return retrieval_allowed
     return retrieval_allowed & frozenset({document_id})
-
-
-def _after_library_counts(conversation_id: str, user_message: dict) -> bool:
-    """The answer just before this question was the library's counts (`chat_library_counts`: payload `library_counted`)."""
-    row = connect().execute("SELECT payload FROM messages WHERE conversation_id = ? AND role = 'assistant' AND ordinal < ? "
-                            "ORDER BY ordinal DESC LIMIT 1", (conversation_id, user_message.get("ordinal") or 1 << 62)).fetchone()
-    try:
-        return bool(row and (json.loads(row["payload"] or "{}") or {}).get("library_counted"))
-    except (TypeError, ValueError):
-        return False
 
 
 def last_answer(conversation_id: str, *, allowed_document_ids: frozenset[str]) -> dict | None:
