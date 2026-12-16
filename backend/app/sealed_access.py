@@ -53,10 +53,14 @@ SEALED_LINE = "This review record is sealed: a document it rests on was deleted 
 REREVIEW_LINE = "A rule book this review used was deleted on {day}: re-review needed."
 SOURCE_DELETED = "source deleted on {day}"
 #: The delete confirmation's sentence (owner, 16 Dec 2026, risk 2 of the design).
-CONFIRM_LINE = "{cleared} unsigned review(s) will be cleared, {sealed} signed review(s) sealed"
+CONFIRM_LINE = (
+    "{cleared} unsigned review(s) will be cleared, {sealed} signed review(s) sealed"
+)
 CONFIRM_BOOK = ", {n} review(s) that used it as a rule book sealed (re-review needed)"
-PURGE_REFUSED = ("A purge of sealed review records needs the owner's approved list, a verified backup and one audit row. "
-                 "It is not built: nothing was removed.")
+PURGE_REFUSED = (
+    "A purge of sealed review records needs the owner's approved list, a verified backup and one audit row. "
+    "It is not built: nothing was removed."
+)
 AUDIT_ACTION = "sealed.read"
 
 
@@ -89,7 +93,12 @@ def _now() -> str:
 
 
 def _has(conn, table: str) -> bool:
-    return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone() is not None
+    return (
+        conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
+        ).fetchone()
+        is not None
+    )
 
 
 # ------------------------------------------------------------------------------------------------------------------ reading seals
@@ -100,13 +109,21 @@ def sealed_ids(conn=None, run_ids=None) -> frozenset[str]:
     conn = conn or connect()
     try:
         if run_ids is None:
-            return frozenset(r[0] for r in conn.execute("SELECT DISTINCT run_id FROM record_seals"))
+            return frozenset(
+                r[0] for r in conn.execute("SELECT DISTINCT run_id FROM record_seals")
+            )
         ids = sorted({str(r) for r in run_ids if r})
         out: set[str] = set()
         for start in range(0, len(ids), 500):
             chunk = ids[start : start + 500]
             marks = ",".join("?" * len(chunk))
-            out.update(r[0] for r in conn.execute(f"SELECT DISTINCT run_id FROM record_seals WHERE run_id IN ({marks})", chunk))
+            out.update(
+                r[0]
+                for r in conn.execute(
+                    f"SELECT DISTINCT run_id FROM record_seals WHERE run_id IN ({marks})",
+                    chunk,
+                )
+            )
         return frozenset(out)
     except sqlite3.OperationalError as exc:
         if "no such table" in str(exc):
@@ -116,7 +133,11 @@ def sealed_ids(conn=None, run_ids=None) -> frozenset[str]:
 
 def exclude(conn, alias: str = "r") -> str:
     """` AND <alias>.id NOT IN (the sealed runs)` for a reader's WHERE over `review_runs`; "" on a database with no seal table."""
-    return f" AND {alias}.id NOT IN (SELECT run_id FROM record_seals)" if _has(conn, "record_seals") else ""
+    return (
+        f" AND {alias}.id NOT IN (SELECT run_id FROM record_seals)"
+        if _has(conn, "record_seals")
+        else ""
+    )
 
 
 def is_sealed(conn, run_id: str) -> bool:
@@ -125,9 +146,14 @@ def is_sealed(conn, run_id: str) -> bool:
 
 def seals_of(conn, run_id: str) -> list[dict]:
     try:
-        return [dict(r) for r in conn.execute(
-            "SELECT id, run_id, cause_document_id, cause, sealed_at, delete_audit_id, purged_at FROM record_seals"
-            " WHERE run_id = ? ORDER BY id", (run_id,))]
+        return [
+            dict(r)
+            for r in conn.execute(
+                "SELECT id, run_id, cause_document_id, cause, sealed_at, delete_audit_id, purged_at FROM record_seals"
+                " WHERE run_id = ? ORDER BY id",
+                (run_id,),
+            )
+        ]
     except sqlite3.OperationalError:
         return []
 
@@ -135,13 +161,20 @@ def seals_of(conn, run_id: str) -> list[dict]:
 def _signers(conn, run_id: str) -> set[str]:
     if not _has(conn, "aim_signoffs"):
         return set()
-    return {str(r[0]) for r in conn.execute("SELECT signed_by FROM aim_signoffs WHERE run_id = ?", (run_id,))}
+    return {
+        str(r[0])
+        for r in conn.execute(
+            "SELECT signed_by FROM aim_signoffs WHERE run_id = ?", (run_id,)
+        )
+    }
 
 
 def _paper(conn, run_id: str) -> str | None:
     if not _has(conn, "aim_runs"):
         return None
-    row = conn.execute("SELECT paper_document_id FROM aim_runs WHERE run_id = ?", (run_id,)).fetchone()
+    row = conn.execute(
+        "SELECT paper_document_id FROM aim_runs WHERE run_id = ?", (run_id,)
+    ).fetchone()
     return row[0] if row else None
 
 
@@ -170,8 +203,18 @@ def may_read(scope, run_id: str, conn=None, *, audit: bool = True) -> str:
     elif user and str(user) in _signers(conn, run_id):
         paper = _paper(conn, run_id)
         allowed = getattr(scope, "allowed_document_ids", None) or frozenset()
-        exists = paper is not None and conn.execute("SELECT 1 FROM documents WHERE id = ?", (paper,)).fetchone() is not None
-        ok = exists and paper in allowed and not readable_refs.run_hidden(scope, [run_id], conn)
+        exists = (
+            paper is not None
+            and conn.execute(
+                "SELECT 1 FROM documents WHERE id = ?", (paper,)
+            ).fetchone()
+            is not None
+        )
+        ok = (
+            exists
+            and paper in allowed
+            and not readable_refs.run_hidden(scope, [run_id], conn)
+        )
     else:
         ok = False
     if not ok:
@@ -201,7 +244,14 @@ def _audit_full_read(conn, scope, run_id: str) -> None:
         conn.execute(
             """INSERT INTO audit_events (at, actor_user_id, actor_username, action, resource_type, resource_id, outcome, detail)
                VALUES (?, ?, ?, ?, 'review_run', ?, 'ok', ?)""",
-            (_now(), user, str(user or "unauthenticated")[:200], AUDIT_ACTION, run_id, detail),
+            (
+                _now(),
+                user,
+                str(user or "unauthenticated")[:200],
+                AUDIT_ACTION,
+                run_id,
+                detail,
+            ),
         )
 
 
@@ -232,6 +282,63 @@ def closed(conn, run_id: str) -> bool:
     return run_id not in (_GRANTED.get() or frozenset())
 
 
+def open_run(conn, run_id: str) -> str:
+    """`run_id` when its text may be read here; raises `aim_review_unbuilt.Sealed` (a NotFinished) for a sealed run this
+    request was not granted in full. The page builder and the signed groups ask it before they read a line."""
+    from .aim_review_unbuilt import Sealed
+
+    if closed(conn, run_id):
+        raise Sealed(frame(conn, run_id)["note"])
+    return run_id
+
+
+#: What a request of a sealed run, or one carrying a deleted document, is refused with (ids only).
+SEALED_RUN_WORDS = "review run {run} is a sealed record (a document it rests on was deleted), so nothing of it is sent"
+DELETED_WORDS = "{n} of {of} document(s) in this prompt were deleted (ids: {ids}), so nothing is sent"
+
+
+def claude_stop(run_id: str | None = None, carried_ids=None) -> tuple[str, str] | None:
+    """`claude_approved.refusal`'s question (API and the connected Claude app): a request of a SEALED review run, or one
+    carrying a document the app's delete recorded, is refused whatever any list says: sealed text never goes to Claude.
+    Without arguments it reads the request's own run and carried ids. (code, words) or None."""
+    from . import claude_approved
+    from .claude_approved import NOT_APPROVED
+
+    run_id = run_id if run_id is not None else claude_approved.review_run()
+    carried_ids = carried_ids if carried_ids is not None else claude_approved.carried()
+    try:
+        conn = connect()
+        if run_id and may_read(MACHINE, run_id, conn) == FRAME:
+            return NOT_APPROVED, SEALED_RUN_WORDS.format(run=run_id)
+        ids = sorted({str(d) for d in carried_ids or () if d})
+        if not ids:
+            return None
+        marks = ",".join("?" * len(ids))
+        gone = {
+            r[0]
+            for r in conn.execute(
+                "SELECT DISTINCT resource_id FROM audit_events WHERE action = 'document.deleted' "
+                f"AND resource_id IN ({marks})",
+                ids,
+            )
+        }
+        gone -= {
+            r[0]
+            for r in conn.execute(
+                f"SELECT id FROM documents WHERE id IN ({marks})", ids
+            )
+        }
+    except sqlite3.OperationalError as exc:
+        if "no such table" in str(exc):
+            return None  # a bare database: no seal and no recorded delete exist
+        raise
+    if gone:
+        return NOT_APPROVED, DELETED_WORDS.format(
+            n=len(gone), of=len(ids), ids=", ".join(sorted(gone))
+        )
+    return None
+
+
 # ---------------------------------------------------------------------------------------------------------------------- the frame
 
 
@@ -241,7 +348,9 @@ def _deleted_on(conn, document_ids) -> str | None:
         return None
     marks = ",".join("?" * len(ids))
     row = conn.execute(
-        f"SELECT MIN(at) FROM audit_events WHERE action = 'document.deleted' AND resource_id IN ({marks})", ids).fetchone()
+        f"SELECT MIN(at) FROM audit_events WHERE action = 'document.deleted' AND resource_id IN ({marks})",
+        ids,
+    ).fetchone()
     return str(row[0])[:10] if row and row[0] else None
 
 
@@ -249,29 +358,52 @@ def frame(conn, run_id: str) -> dict:
     """What anyone who may see the run at all is shown of a sealed run: ids, counts, dates, the review code, the checksums and the
     line. Never a word of its text."""
     seals = seals_of(conn, run_id)
-    out: dict = {"run_id": run_id, "sealed": True, "paper_document_id": _paper(conn, run_id)}
+    out: dict = {
+        "run_id": run_id,
+        "sealed": True,
+        "paper_document_id": _paper(conn, run_id),
+    }
     if _has(conn, "aim_runs"):
-        row = conn.execute("SELECT status, created_at, finished_at FROM aim_runs WHERE run_id = ?", (run_id,)).fetchone()
+        row = conn.execute(
+            "SELECT status, created_at, finished_at FROM aim_runs WHERE run_id = ?",
+            (run_id,),
+        ).fetchone()
         if row:
-            out |= {"status": row["status"], "created_at": row["created_at"], "finished_at": row["finished_at"]}
+            out |= {
+                "status": row["status"],
+                "created_at": row["created_at"],
+                "finished_at": row["finished_at"],
+            }
     if _has(conn, "aim_lines"):
-        out["points"] = conn.execute("SELECT COUNT(*) FROM aim_lines WHERE run_id = ?", (run_id,)).fetchone()[0]
+        out["points"] = conn.execute(
+            "SELECT COUNT(*) FROM aim_lines WHERE run_id = ?", (run_id,)
+        ).fetchone()[0]
     if _has(conn, "aim_signoffs"):
         sign = conn.execute(
             "SELECT signed_at, review_code, team_sha256 FROM aim_signoffs WHERE run_id = ? ORDER BY signed_at DESC, rowid DESC LIMIT 1",
-            (run_id,)).fetchone()
+            (run_id,),
+        ).fetchone()
         out["signed_at"] = sign["signed_at"] if sign else None
         out["review_code"] = sign["review_code"] if sign else None
         out["team_sha256"] = sign["team_sha256"] if sign else None
     if _has(conn, "aim_issued_copies"):
-        out["issued_sha256"] = [r[0] for r in conn.execute(
-            "SELECT sha256 FROM aim_issued_copies WHERE run_id = ? ORDER BY issued_at, rowid", (run_id,))]
-    day = _deleted_on(conn, [s["cause_document_id"] for s in seals]) or (min(s["sealed_at"] for s in seals)[:10] if seals else "")
+        out["issued_sha256"] = [
+            r[0]
+            for r in conn.execute(
+                "SELECT sha256 FROM aim_issued_copies WHERE run_id = ? ORDER BY issued_at, rowid",
+                (run_id,),
+            )
+        ]
+    day = _deleted_on(conn, [s["cause_document_id"] for s in seals]) or (
+        min(s["sealed_at"] for s in seals)[:10] if seals else ""
+    )
     out["sealed_at"] = min((s["sealed_at"] for s in seals), default=None)
     out["source_deleted_at"] = day or None
     out["causes"] = sorted({s["cause"] for s in seals})
     out["re_review_needed"] = BOOK in out["causes"]
-    out["note"] = SEALED_LINE.format(day=day) + (" " + REREVIEW_LINE.format(day=day) if out["re_review_needed"] else "")
+    out["note"] = SEALED_LINE.format(day=day) + (
+        " " + REREVIEW_LINE.format(day=day) if out["re_review_needed"] else ""
+    )
     return out
 
 
@@ -282,7 +414,10 @@ _WORD = r"(?<![A-Za-z0-9_-]){}(?![A-Za-z0-9_-])"
 
 
 def _names(text, document_id: str) -> bool:
-    return bool(text) and re.search(_WORD.format(re.escape(document_id)), str(text)) is not None
+    return (
+        bool(text)
+        and re.search(_WORD.format(re.escape(document_id)), str(text)) is not None
+    )
 
 
 def _signed_or_issued(conn, run_ids) -> set[str]:
@@ -294,7 +429,13 @@ def _signed_or_issued(conn, run_ids) -> set[str]:
         for start in range(0, len(ids), 500):
             chunk = ids[start : start + 500]
             marks = ",".join("?" * len(chunk))
-            out.update(r[0] for r in conn.execute(f"SELECT DISTINCT run_id FROM {table} WHERE run_id IN ({marks})", chunk))
+            out.update(
+                r[0]
+                for r in conn.execute(
+                    f"SELECT DISTINCT run_id FROM {table} WHERE run_id IN ({marks})",
+                    chunk,
+                )
+            )
     return out
 
 
@@ -304,31 +445,61 @@ def plan(conn, document_id: str) -> dict:
     empty = {"clear": [], "seal_paper": [], "seal_book": [], "checklists": []}
     if not _has(conn, "aim_runs"):
         return empty
-    papers = [r[0] for r in conn.execute("SELECT run_id FROM aim_runs WHERE paper_document_id = ? ORDER BY run_id", (document_id,))]
+    papers = [
+        r[0]
+        for r in conn.execute(
+            "SELECT run_id FROM aim_runs WHERE paper_document_id = ? ORDER BY run_id",
+            (document_id,),
+        )
+    ]
     signed = _signed_or_issued(conn, papers)
     like = f"%{document_id}%"
     book: set[str] = set()
     for row in conn.execute(
-            "SELECT run_id, books_json, not_held_json, unlisted_json, references_json, listed_papers_json FROM aim_runs"
-            " WHERE paper_document_id != ? AND (books_json LIKE ? OR not_held_json LIKE ? OR unlisted_json LIKE ?"
-            " OR references_json LIKE ? OR listed_papers_json LIKE ?)", (document_id, like, like, like, like, like)):
+        "SELECT run_id, books_json, not_held_json, unlisted_json, references_json, listed_papers_json FROM aim_runs"
+        " WHERE paper_document_id != ? AND (books_json LIKE ? OR not_held_json LIKE ? OR unlisted_json LIKE ?"
+        " OR references_json LIKE ? OR listed_papers_json LIKE ?)",
+        (document_id, like, like, like, like, like),
+    ):
         if any(_names(row[c], document_id) for c in range(1, 6)):
             book.add(row[0])
     if _has(conn, "aim_lines"):
-        for row in conn.execute("SELECT DISTINCT run_id, book_document_id, named_books_json FROM aim_lines"
-                                " WHERE book_document_id = ? OR named_books_json LIKE ?", (document_id, like)):
+        for row in conn.execute(
+            "SELECT DISTINCT run_id, book_document_id, named_books_json FROM aim_lines"
+            " WHERE book_document_id = ? OR named_books_json LIKE ?",
+            (document_id, like),
+        ):
             if row[1] == document_id or _names(row[2], document_id):
                 book.add(row[0])
     if _has(conn, "aim_issues"):
-        book.update(r[0] for r in conn.execute("SELECT DISTINCT run_id FROM aim_issues WHERE book_document_id = ?", (document_id,)))
+        book.update(
+            r[0]
+            for r in conn.execute(
+                "SELECT DISTINCT run_id FROM aim_issues WHERE book_document_id = ?",
+                (document_id,),
+            )
+        )
     checklists: list[tuple[str, str]] = []
     if _has(conn, "aim_checklists"):
-        for row in conn.execute("SELECT key, sha256, books_json FROM aim_checklists WHERE books_json LIKE ?", (like,)):
+        for row in conn.execute(
+            "SELECT key, sha256, books_json FROM aim_checklists WHERE books_json LIKE ?",
+            (like,),
+        ):
             if _names(row[2], document_id):
                 checklists.append((row[0], row[1]))
-        for key, sha in checklists:  # a run that reused a checklist written from the book rests on it too
-            book.update(r[0] for r in conn.execute(
-                "SELECT run_id FROM aim_runs WHERE checklist_key = ? AND checklist_sha256 = ?", (key, sha)))
+        for (
+            key,
+            sha,
+        ) in (
+            checklists
+        ):  # a run that reused a checklist written from the book rests on it too
+            book.update(
+                r[0]
+                for r in conn.execute(
+                    "SELECT run_id FROM aim_runs WHERE checklist_key = ? AND checklist_sha256 = ?",
+                    (key, sha),
+                )
+            )
     book -= set(papers)
     return {
         "clear": sorted(set(papers) - signed),
@@ -341,9 +512,14 @@ def plan(conn, document_id: str) -> dict:
 def confirm_words(conn, document_id: str) -> tuple[str, dict]:
     """The delete confirmation's sentence and its counts: "N unsigned review(s) will be cleared, M signed review(s) sealed"."""
     p = plan(conn, document_id)
-    counts = {"reviews_cleared": len(p["clear"]), "reviews_sealed": len(p["seal_paper"]),
-              "reviews_sealed_rule_book": len(p["seal_book"])}
-    words = CONFIRM_LINE.format(cleared=counts["reviews_cleared"], sealed=counts["reviews_sealed"])
+    counts = {
+        "reviews_cleared": len(p["clear"]),
+        "reviews_sealed": len(p["seal_paper"]),
+        "reviews_sealed_rule_book": len(p["seal_book"]),
+    }
+    words = CONFIRM_LINE.format(
+        cleared=counts["reviews_cleared"], sealed=counts["reviews_sealed"]
+    )
     if counts["reviews_sealed_rule_book"]:
         words += CONFIRM_BOOK.format(n=counts["reviews_sealed_rule_book"])
     return words + ".", counts
@@ -379,7 +555,10 @@ def clear_unsigned(conn, run_ids) -> int:
             cols = [c for c in aim_erased_columns(table) if c in have]
             if not cols:
                 continue
-            for row in conn.execute(f"SELECT rowid, {', '.join(cols)} FROM {table} WHERE run_id = ?", (run_id,)).fetchall():
+            for row in conn.execute(
+                f"SELECT rowid, {', '.join(cols)} FROM {table} WHERE run_id = ?",
+                (run_id,),
+            ).fetchall():
                 sets = {}
                 for c in cols:
                     value = row[c]
@@ -387,8 +566,10 @@ def clear_unsigned(conn, run_ids) -> int:
                         continue
                     sets[c] = _erased_json(value) if c.endswith("_json") else ERASED
                 if sets:
-                    conn.execute(f"UPDATE {table} SET {', '.join(f'{c} = ?' for c in sets)} WHERE rowid = ?",
-                                 (*sets.values(), row["rowid"]))
+                    conn.execute(
+                        f"UPDATE {table} SET {', '.join(f'{c} = ?' for c in sets)} WHERE rowid = ?",
+                        (*sets.values(), row["rowid"]),
+                    )
                     changed += 1
     return changed
 
@@ -398,8 +579,14 @@ def retire_checklists(conn, checklists) -> int:
     now = _now()
     n = 0
     for key, sha in checklists:
-        n += max(conn.execute("UPDATE aim_checklists SET current = 0, retired_at = COALESCE(retired_at, ?)"
-                              " WHERE key = ? AND sha256 = ?", (now, key, sha)).rowcount, 0)
+        n += max(
+            conn.execute(
+                "UPDATE aim_checklists SET current = 0, retired_at = COALESCE(retired_at, ?)"
+                " WHERE key = ? AND sha256 = ?",
+                (now, key, sha),
+            ).rowcount,
+            0,
+        )
     return n
 
 
@@ -409,8 +596,10 @@ def seal(conn, document_id: str, p: dict, delete_audit_id: int | None) -> int:
     now = _now()
     rows = [(r, PAPER) for r in p["seal_paper"]] + [(r, BOOK) for r in p["seal_book"]]
     for run_id, cause in rows:
-        conn.execute("INSERT INTO record_seals (run_id, cause_document_id, cause, sealed_at, delete_audit_id) VALUES (?,?,?,?,?)",
-                     (run_id, document_id, cause, now, delete_audit_id))
+        conn.execute(
+            "INSERT INTO record_seals (run_id, cause_document_id, cause, sealed_at, delete_audit_id) VALUES (?,?,?,?,?)",
+            (run_id, document_id, cause, now, delete_audit_id),
+        )
     return len(rows)
 
 
@@ -434,7 +623,8 @@ READERS: dict[str, str] = {
     "aim_review/__init__": _WORK,
     "aim_review/book_names": _WORK,
     "aim_review/book_owner": _BUILD,
-    "aim_review/checklist": _WORK + " (builds checklists; a retired one is never current)",
+    "aim_review/checklist": _WORK
+    + " (builds checklists; a retired one is never current)",
     "aim_review/editor": _WORK,
     "aim_review/engine": _WORK,
     "aim_review/not_compared": _BUILD,
@@ -446,7 +636,8 @@ READERS: dict[str, str] = {
     "aim_review_card": _BUILD,
     "aim_review_completeness": _BUILD,
     "aim_review_contractor": _BUILD,
-    "aim_review_decisions": _PATH + "; a decision on a sealed run is refused by the gate (read only)",
+    "aim_review_decisions": _PATH
+    + "; a decision on a sealed run is refused by the gate (read only)",
     "aim_review_editor_pass": _BUILD,
     "aim_review_held_quality": _BUILD,
     "aim_review_history": "paper history: counts through `aim_review_runs.counts_of` (null for a sealed run)",
@@ -459,7 +650,8 @@ READERS: dict[str, str] = {
     "aim_review_pages": _PATH,
     "aim_review_runs": "CALLS sealed_access: a sealed run is listed as its frame (no equipment, no counts built)",
     "aim_review_signed_groups": "CALLS sealed_access: refuses a sealed run outside a request granted in full",
-    "aim_review_signoff": _PATH + "; a sign-off on a sealed run is refused by the gate (read only)",
+    "aim_review_signoff": _PATH
+    + "; a sign-off on a sealed run is refused by the gate (read only)",
     "aim_review_store": "storage; its readers are listed here",
     "aim_review_to_confirm": _BUILD,
     "aim_review_view": "CALLS sealed_access: `build` refuses a sealed run outside a request granted in full",
