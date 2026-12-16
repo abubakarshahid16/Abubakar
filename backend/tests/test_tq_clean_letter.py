@@ -311,3 +311,40 @@ def test_an_app_style_answer_becomes_a_clean_letter_with_the_position_in_it():
     assert "(difference checked by code)" in code["checks"] and not code["flag"]
     cost = next(e for e in out["evidence"] if "no cost or schedule impact" in e["sentence"])
     assert cost["flag"] and cost["why"] == L.COST_WHY  # no source of its own in its sentence: highlighted for the engineer
+
+
+# ------------------------------------------------------------------ #2294 review B: numbers lines and the approved letter
+
+
+COMBINED = "(difference worked out by code; the figures themselves have no source given - to be checked)"
+
+
+def test_a_numbers_line_whose_figures_have_no_source_is_flagged_in_the_evidence_and_still_holds_approval():
+    from app import technical_query_auto as auto
+
+    stored = f"The free height is short [S1].\nNumbers compared: 3200 mm (a) against 3650 mm (b); difference 450 mm. {COMBINED}"
+    out = L.split(_draft(stored), EVIDENCE)
+    line = next(e for e in out["evidence"] if e["sentence"].startswith("Numbers compared"))
+    assert line["flag"] and line["class"] == "unverified" and COMBINED in line["checks"] and not line["in_letter"]
+    assert "worked out by code" not in out["text"] and "Numbers compared" not in out["text"]
+    assert auto.approval_reasons({"answer": stored, "model": "invented"})  # the stored label still holds approval
+
+
+def test_the_kept_note_for_a_numbers_line_says_its_input_figures_are_to_be_checked():
+    from app import technical_query_reply_checks as RC
+
+    mark = RC.unconfirmed_mark([{"text": "Numbers compared: 3200 mm (a) against 3650 mm (b); difference 450 mm.",
+                                 "why": "states a figure, code or abbreviation with no quoted source"}])  # fmt: skip
+    assert RC.NUMBERS_WHY in mark and "states a figure" not in mark
+
+
+def test_the_approved_letter_has_no_code_label_and_no_source_numbers(tmp_path, temp_storage):  # noqa: F811
+    from app import technical_query_docx
+
+    stored = (f'The clear height is 3,650 mm [S1 "{QUOTE}"].\nNumbers compared: 3200 mm (a) against 3650 mm (b); difference 450 mm. '
+              "(difference checked by code)")  # fmt: skip
+    query = {"id": "q1", "subject": "CFC-0042 Invented", "status": "approved", "drafts": [_draft(stored)], "evidence": EVIDENCE}
+    with ZipFile(technical_query_docx.render(query, tmp_path / "a.docx")) as z:
+        word = z.read("word/document.xml").decode()
+    assert "checked by code" not in word and "[S1" not in word and "Numbers compared" not in word
+    assert "The clear height is 3,650 mm." in word

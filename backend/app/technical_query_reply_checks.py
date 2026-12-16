@@ -147,6 +147,18 @@ REMOVED_MARK = "Sentences were removed: their quote is not on the cited page. Nu
 UNCONFIRMED_MARK = "Kept, to be checked: "
 
 
+#: What is to be checked on a kept "Numbers compared:" line: its INPUT figures (code works the difference out itself).
+NUMBERS_WHY = "the input figures have no source given (code works out the difference itself): check each figure against its document"
+_NUMBERS_LINE = re.compile(r"^[ \t>*_\-\u2022]{0,8}+Numbers compared:", re.IGNORECASE)
+
+
+def _why_kept(point: dict) -> str:
+    """Why a kept sentence is to be checked, in words that say WHAT to check (a numbers line: its input figures, #2294 review B)."""
+    if _NUMBERS_LINE.match(str(point.get("text") or "")):
+        return NUMBERS_WHY
+    return str(point.get("why") or "not confirmed")
+
+
 def unconfirmed_mark(points: list[dict]) -> str | None:
     """The team-only mark for the sentences kept with a label (`answer.QUERY_LABELS`): how many, what the label means, that the reply is not
     approved while one stands, and each one as the AI wrote it (with its unconfirmed quote) and why it failed. None when there are none.
@@ -155,7 +167,7 @@ def unconfirmed_mark(points: list[dict]) -> str | None:
     if not rows:
         return None
     n = len(rows)
-    listed = " ".join(f"{i}) {p.get('why') or 'not confirmed'}: {' '.join(str(p['text']).split())}" for i, p in enumerate(rows, 1))
+    listed = " ".join(f"{i}) {_why_kept(p)}: {' '.join(str(p['text']).split())}" for i, p in enumerate(rows, 1))
     return (
         f"{UNCONFIRMED_MARK}{n} sentence{'' if n == 1 else 's'} of the AI's reply could not be confirmed in the cited source and "
         f"{'is' if n == 1 else 'are'} kept, each with one label saying why (or, in a part whose quotes were all found, one line for the "

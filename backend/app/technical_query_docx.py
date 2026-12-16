@@ -457,7 +457,8 @@ def render(query: dict, output: Path | None = None) -> Path:
         body += [_heading("Cited passages", 2), _table(
             [head] + [
                 _source_row(
-                    n, f"[{c['label']}] {names.get(c['document_id'], c['document_id'])}", c.get("pages") or by_id.get(c.get("evidence_id"), {}).get("pages_label") or f"page {c['page']}",
+                    # the source number is the team's key to the evidence panel: never in the approved letter (#2294 review B)
+                    n, (f"[{c['label']}] " if not approved else "") + names.get(c["document_id"], c["document_id"]), c.get("pages") or by_id.get(c.get("evidence_id"), {}).get("pages_label") or f"page {c['page']}",
                     c["exact_quote"], "AI reading of the picture, to be checked" if c.get("evidence_kind") else "",
                 )
                 for n, c in enumerate(citations, 1)
