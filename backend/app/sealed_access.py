@@ -496,6 +496,7 @@ READERS: dict[str, str] = {
     "aim_review_local_view": _BUILD,
     "aim_review_merge": _BUILD,
     "aim_review_pages": _PATH,
+    "aim_review_audit": _BUILD + "; served only under a run route (the path gate, `main.unreadable_book_gate`)",
     "aim_review_runs": "CALLS sealed_access: a sealed run is listed as its frame (no equipment, no counts built)",
     "aim_review_signed_groups": "CALLS sealed_access: refuses a sealed run outside a request granted in full",
     "aim_review_signoff": _PATH
@@ -525,6 +526,7 @@ READERS: dict[str, str] = {
     "scripts/aim_numeric_replay": _SCRIPT,
     "scripts/crs_classes_replay": _SCRIPT,
     "scripts/crs_count_check": _SCRIPT,
+    "scripts/review_audit": _SCRIPT,
     "scripts/ds_compare_replay": _SCRIPT,
     "scripts/mcp_review_server": "CALLS sealed_access: a sealed run's steps and documents are never handed to the Claude app",
     "scripts/nine_record_check": _SCRIPT,
