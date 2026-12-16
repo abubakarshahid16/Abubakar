@@ -222,7 +222,7 @@ def test_the_writer_is_asked_in_the_same_groups_on_the_lane_and_once_off_it():
 def test_off_the_lane_one_group_is_the_material_itself():
     m = _m(20)
     assert FG.groups(m, 10**9) == [m["items"]] and FG.view(m, m["items"]) is m
-    assert list(FG.requests(m, lambda: 0)) == [(0, m["items"], "")]
+    assert list(FG.ask_groups(m, lambda: 0)) == [(0, m["items"], "")]
     assert (
         FG.dedupe([{"id": "W001", "action": "remove"}] * 2)
         == [{"id": "W001", "action": "remove"}] * 2

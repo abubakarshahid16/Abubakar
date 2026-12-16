@@ -373,7 +373,7 @@ def write(state, mdl, paper, m: dict, parts, lead: str, cancelled=None) -> list[
         def earlier() -> str:
             return FP.EARLIER % {"found": "\n".join(_dumps({"id": c["id"], "page": c["page"], "finding": c["finding"]}) for c in found)} if found else ""  # noqa: B023 - late binding wanted: what earlier requests added  # fmt: skip
 
-        for g, items, line in FG.requests(m, lambda: FG.fixed_chars(paper, parts, k, m, earlier())):  # noqa: B023 - late binding wanted: what earlier requests added  # fmt: skip
+        for g, items, line in FG.ask_groups(m, lambda: FG.fixed_chars(paper, parts, k, m, earlier())):  # noqa: B023 - late binding wanted: what earlier requests added  # fmt: skip
             if _stopped(state, cancelled):
                 break
             prompt = FP.write_task() % {
@@ -432,7 +432,7 @@ def check(
         def said() -> str:
             return "\n".join(_dumps(_shown_comment(c)) for c in comments + adds) or "(none)"  # fmt: skip
 
-        for g, items, line in FG.requests(m, lambda: FG.fixed_chars(paper, parts, k, m, said())):  # noqa: B023 - late binding wanted: what earlier requests added  # fmt: skip
+        for g, items, line in FG.ask_groups(m, lambda: FG.fixed_chars(paper, parts, k, m, said())):  # noqa: B023 - late binding wanted: what earlier requests added  # fmt: skip
             if _stopped(state, cancelled):
                 _not_checked(comments + adds, "the review was stopped")
                 done = True

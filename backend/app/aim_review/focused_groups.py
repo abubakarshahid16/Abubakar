@@ -69,7 +69,7 @@ def _take(m: dict, left: list[str], fixed: int) -> dict:
     return cur
 
 
-def requests(m: dict, fixed):
+def ask_groups(m: dict, fixed):
     """(group number, items, line) for each request, the group's room measured just before it is asked (`fixed()`: the paper
     part, the listed papers, the comments and the earlier findings AS THEY ARE NOW, so what earlier requests added counts). Off
     the lane ONE request with the material's own item dict and no line (as before). The groups asked are checked to be the items,
@@ -89,7 +89,7 @@ def requests(m: dict, fixed):
 
 def groups(m: dict, fixed_chars: int) -> list[dict]:
     """Every group at once, for a fixed room (the measure in the tests)."""
-    return [items for _g, items, _l in requests(m, lambda: fixed_chars)]
+    return [items for _g, items, _l in ask_groups(m, lambda: fixed_chars)]
 
 
 def asked(items: dict, parts: list[dict]) -> None:

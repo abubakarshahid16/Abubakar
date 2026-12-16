@@ -188,7 +188,7 @@ def sweep(state, mdl, paper, m: dict, parts, known: list[dict], lead: str, start
 
         stop = False
         sub = {**m, "items": {i: m["items"][i] for i in left}}
-        for _g, items, line in FG.requests(sub, lambda: FG.fixed_chars(paper, parts, k, m, said())):  # lane: groups  # noqa: B023 - late binding wanted: what earlier requests added  # fmt: skip
+        for _g, items, line in FG.ask_groups(sub, lambda: FG.fixed_chars(paper, parts, k, m, said())):  # lane: groups  # noqa: B023 - late binding wanted: what earlier requests added  # fmt: skip
             if F._stopped(state, cancelled):
                 stop = True
                 break
