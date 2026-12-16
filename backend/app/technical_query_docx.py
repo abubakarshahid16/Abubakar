@@ -292,6 +292,7 @@ def render(query: dict, output: Path | None = None) -> Path:
     )
     target.parent.mkdir(parents=True, exist_ok=True)
     citations = json.loads(draft.get("citations_json") or "[]")
+    by_id = {e.get("id"): e for e in query.get("evidence") or []}  # a draft written before pages were spanned: its source row says
     names = _document_names(
         {e["document_id"] for e in query.get("evidence", [])}
         | {c["document_id"] for c in citations}
@@ -367,7 +368,7 @@ def render(query: dict, output: Path | None = None) -> Path:
         body += [_heading("Cited passages", 2), _table(
             [head] + [
                 _source_row(
-                    n, f"[{c['label']}] {names.get(c['document_id'], c['document_id'])}", f"page {c['page']}",
+                    n, f"[{c['label']}] {names.get(c['document_id'], c['document_id'])}", c.get("pages") or by_id.get(c.get("evidence_id"), {}).get("pages_label") or f"page {c['page']}",
                     c["exact_quote"], "AI reading of the picture, to be checked" if c.get("evidence_kind") else "",
                 )
                 for n, c in enumerate(citations, 1)
@@ -390,7 +391,7 @@ def render(query: dict, output: Path | None = None) -> Path:
             [head] + [
                 _source_row(
                     n, names.get(e["document_id"], e["document_id"]),
-                    (f"{e['locator']}, " if e.get("locator") else "") + f"p{e.get('page_start') or '?'}"
+                    (f"{e['locator']}, " if e.get("locator") else "") + (e.get("pages_label") or f"page {e.get('page_start') or '?'}")
                     + (f" ({e['match_count']} of {e['match_terms']} key terms)" if e.get("match_terms") else ""),
                     e["exact_quote"],
                     f"{e.get('evidence_state', 'unknown')}; {e.get('supersession_state', 'unknown')}"

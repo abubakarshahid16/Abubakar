@@ -140,7 +140,7 @@ export function blocksOf(text: string, evidenceSections?: readonly ChatEvidenceS
 // inline itself ("listed as “Class 300 RF” [S3]"); a raw quoted token keeps
 // its words inline only when the answer's own checked claims name it
 // (`verified`, `quotedValue`; 2 Dec 2026): an unchecked quote is never shown as the document's words.
-const TOKEN = /(\$\$[^$\n]+\$\$|\$(?!\s)(?:[^$\n]*[^\s$])?\$|\*\*[^*\n]+\*\*|`[^`\n]+`|\[S\d+(?:\s*,\s*S?\d+)*(?:\s+"[^"\n]*")?\]|(?<![\w*])\*[^*\s][^*\n]*\*(?!\w)|(?<!\w)_[^_\s][^_\n]*_(?!\w))/g;
+const TOKEN = /(\$\$[^$\n]+\$\$|\$(?!\s)(?:[^$\n]*[^\s$])?\$|\*\*[^*\n]+\*\*|`[^`\n]+`|\[S\d+(?:\s*,\s*S?\d+)*(?:\s*[:,]?\s*["“][^"”\n\]]*["”]\s*)?\]|(?<![\w*])\*[^*\s][^*\n]*\*(?!\w)|(?<!\w)_[^_\s][^_\n]*_(?!\w))/g;
 
 const TEX_WORDS: Record<string, string> = {
   times: "×", cdot: "·", approx: "≈", leq: "≤", le: "≤", geq: "≥", ge: "≥", neq: "≠", pm: "±", Delta: "Δ", delta: "δ",
@@ -165,13 +165,28 @@ export function texToPlain(span: string): string | null {
 
 /** The words of a quoted citation token to keep inline: the quote when it holds a figure the text just before it does not say
  *  (the citation's number must never stand where a value belongs). Null: the sentence already says it, or there is no quote. */
+/** The source numbers and the quoted words of one citation token, in every form the server's quote check reads
+ *  (`answer._QUOTED_CITATION`: `[S1 "q"]`, `[S1: "q"]`, `[S1, "q"]`, curly quotes, a space before the `]`;
+ *  `backend/tests/fixtures/quote_citation_forms.json` pins both sides). */
+export function parseCitation(token: string): { numbers: number[]; quote: string | null } {
+  const quote = token.match(/["“]([^"”\n\]]*)["”]/)?.[1]?.trim() || null;
+  const numbers = Array.from(token.replace(/["“][^"”\n\]]*["”]/, "").matchAll(/\d+/g), (m) => Number(m[0]));
+  return { numbers, quote };
+}
+
 export function quotedValue(token: string, before: string, verified: readonly Claim[] = []): string | null {
-  const quote = token.match(/"([^"\n]*)"/)?.[1]?.trim();
-  const n = Number(token.match(/^\[S(\d+)/)?.[1]);
+  const { quote, numbers } = parseCitation(token);
+  const n = numbers[0];
   if (!quote || !verified.some((c) => c.n === n && (c.quote ?? "").trim() === quote)) return null;
+  // a citation that stands alone (nothing said before it on its line) is the quote itself: its words are the sentence
+  if (!/[\p{L}\p{N}]/u.test(before)) return quote;
   const said = new Set(before.toLowerCase().match(/[a-z0-9]+(?:[.,][0-9]+)*/g) ?? []);
-  const figures = (quote.toLowerCase().match(/[a-z0-9]+(?:[.,][0-9]+)*/g) ?? []).filter((w) => /\d/.test(w));
-  return figures.some((f) => !said.has(f)) ? quote : null;
+  const all = quote.toLowerCase().match(/[a-z0-9]+(?:[.,][0-9]+)*/g) ?? [];
+  const figures = all.filter((w) => /\d/.test(w));
+  if (figures.length) return figures.some((f) => !said.has(f)) ? quote : null;
+  // no figure: the same rule as the server (`answer._shown_citation`): kept when most of its words are not in the sentence
+  const words = all.filter((w) => w.length > 2);
+  return words.length && words.filter((w) => !said.has(w)).length * 2 > words.length ? quote : null;
 }
 
 /** A claim the server checked on its page: its source number and the exact words quoted. */
@@ -204,7 +219,7 @@ function Inline({
     } else if (token.startsWith("`")) {
       out.push(<code key={key++} className="rounded bg-ink-800 px-1 font-mono text-[0.92em]">{token.slice(1, -1)}</code>);
     } else if (token.startsWith("[S")) {
-      const numbers = Array.from(token.replace(/"[^"]*"/, "").matchAll(/\d+/g), (m) => Number(m[0]));
+      const { numbers } = parseCitation(token);
       const value = quotedValue(token, text.slice(Math.max(0, text.lastIndexOf("\n", at) + 1), at), verified);
       if (value) out.push(`“${value}”`);
       if (!onCite) {
