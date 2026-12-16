@@ -115,5 +115,8 @@ def offer(question: str, reply: str | None = None, proposed: str | None = None) 
 
     speaks = states_cost(reply or "")
     held = bool(proposed) and " ".join(proposed.split()) in " ".join((reply or "").split())
-    return {"line": POSITION_LINE, "hint": HINT if raises_cost(question) and not speaks else None, "reply_speaks": speaks,
-            "proposed": None if held or not proposed else proposed, "proposed_label": PROPOSED_LABEL}
+    out: dict[str, str | bool | None] = {"line": POSITION_LINE, "hint": HINT if raises_cost(question) and not speaks else None,
+                                         "reply_speaks": speaks}
+    if proposed and not held:  # only when there is one to offer: the offer's shape is otherwise as before
+        out |= {"proposed": proposed, "proposed_label": PROPOSED_LABEL}
+    return out

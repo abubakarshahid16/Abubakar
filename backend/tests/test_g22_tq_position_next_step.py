@@ -87,7 +87,7 @@ def test_checked_reply_offers_the_position_beside_the_reply_never_in_it():
     assert all(not m.startswith(P.PROPOSED_MARK) for m in auto.stored_reply_marks(draft))
     offer = P.offer("Accept the invented change?", out["answer"], out["proposed_position"])
     assert offer["proposed"] == out["proposed_position"] and offer["proposed_label"] == "Proposed position, engineer to confirm"
-    assert P.offer("q", out["answer"] + "\n\n" + out["proposed_position"], out["proposed_position"])["proposed"] is None
+    assert "proposed" not in P.offer("q", out["answer"] + "\n\n" + out["proposed_position"], out["proposed_position"])
     assert auto._proposed_of({**draft, "model": None}) is None  # an engineer's own reply carries no AI proposal
 
 
