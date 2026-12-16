@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass, field
 
 from . import book_owner as BO
-from . import budget
+from . import book_scope, budget
 from .prompts import (
     ANSWER_KEYS,
     _text_of,
@@ -310,7 +310,7 @@ def run(
         not_held=state.not_held,
         unlisted_books=sorted(state.unlisted),
         unlisted_count=len(state.unlisted),
-        lines=state.lines(),
+        lines=book_scope.team_notes(state.lines(), state.identity),
         calls=calls,
         usd=ledger_usd,
         seconds=round(time.time() - t0, 2),

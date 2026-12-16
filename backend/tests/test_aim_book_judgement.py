@@ -381,6 +381,9 @@ def test_the_ai_marks_a_book_the_code_did_not_and_never_a_cited_or_public_one(ai
 def test_switch_off_is_main(aim_db, zq_paper, monkeypatch):
     """Way back: S1's request byte for byte as main's, no judgement recorded, no AI mark (even from a judgement already recorded)."""
     monkeypatch.setattr(settings, "aim_ai_governing_judgement_enabled", False)
+    monkeypatch.setattr(
+        settings, "aim_book_scope_mark_enabled", False
+    )  # S1's location ask (#2280): its own way back
     m = _model([_judge(False)])
     r = _run(aim_db, m)
     s1 = _s1(m)

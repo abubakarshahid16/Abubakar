@@ -1,7 +1,9 @@
 """The paper's side for the scope mark has a real source (16 Dec 2026, independent score of release af20da95: an onshore paper whose
 S1 "service" was empty and whose subject named no side got no "scope differs" mark although 11 lines rested on an offshore-only book).
-S1 now answers "location" (onshore / offshore / both / not stated) with a quote and page; code finds the quote on the paper and only a
-found quote sets the side. Every value here is invented."""
+S1 now answers "location" (onshore / offshore / both / not stated) with a quote and page; code only proves the quote is on the paper
+(two review rounds showed code cannot judge a quote's meaning by word lists). A line resting on a book whose verified scope names only
+the other side gets a labelled AI reading in its TEAM note, the quote shown; never a book mark, a label, a verdict or a contractor or
+client file. Every value here is invented."""
 
 from __future__ import annotations
 
@@ -20,6 +22,8 @@ PAGES = {
     1: "Invented job specification STD-A-001 for the invented gas plant.\nGeneral requirements of the invented works.\n",
     2: "The invented compressor station shall be installed at an onshore desert site near the invented town.\n",
     3: "Welding of invented piping shall follow the listed rule books.\n",
+    8: "Some intro. Never to be installed offshore. More text.\n",
+    9: "The invented unit is unsuitable for offshore installation; gas received from the offshore wells.\n",
     4: "This invented specification is not applicable to offshore installations.\n",
     5: "It applies to onshore plants and offshore platforms alike.\n",
     6: "Equipment located at Site Alpha gas plant.\n",
@@ -68,51 +72,107 @@ def _named(location) -> dict:
     return E._identity_record(S.s1_identify(_Model(out), PAPER, [], "claude-test"))
 
 
-def test_the_prompt_asks_for_the_location_with_a_quote():
+def _line(book: str | None = "B1", note: str | None = "severity: should fix") -> dict:
+    return {"line_no": 1, "label": "AI opinion", "comment": "Invented comment.", "standard": "STD-A-001", "book_document_id": book,
+            "code_note": note}  # fmt: skip
+
+
+class _Asked(_Model):
+    def ask(self, **kw):
+        self.prompt = kw["prompt"]
+        return self.answer
+
+
+def test_s1_asks_for_the_location_only_with_the_switch_on(monkeypatch):
+    from app.config import settings
+
     assert (
         '"location": {"side": "onshore", "offshore", "both" or "not stated"'
-        in P.S1_TASK
+        in P.S1_LOCATION
     )
-    assert P.S1_TASK % {
-        "kinds": "[]",
-        "types": "",
-        "known": "[]",
-    }  # the template still formats
+    assert '"location":' not in P.S1_TASK  # S1's own task is main's
+    on = _Asked({"kind": "specification"})
+    S.s1_identify(on, PAPER, [], "claude-test")
+    assert on.prompt.endswith(P.S1_LOCATION)
+    monkeypatch.setattr(settings, "aim_book_scope_mark_enabled", False)
+    off = _Asked(
+        {
+            "kind": "specification",
+            "location": {"side": "onshore", "page": 2, "quote": ONSHORE_QUOTE},
+        }
+    )
+    got = S.s1_identify(off, PAPER, [], "claude-test")
+    assert (
+        P.S1_LOCATION not in off.prompt and "location_side" not in got
+    )  # off: asked and recorded as before
 
 
-def test_an_onshore_paper_and_an_offshore_only_book_is_marked():
+def test_an_onshore_reading_beside_an_offshore_only_book_is_a_labelled_team_note_with_the_quote():
     ident = _named({"side": "onshore", "page": 2, "quote": ONSHORE_QUOTE})
-    assert ident["location_side"] == "onshore" and ident["location_page"] == 2
-    assert ident["location_quote"] == ONSHORE_QUOTE
-    assert BS.marks(ident, ["B1", "B2"], RECORDS.get) == {
-        "B1": "scope differs: offshore book, onshore paper"
-    }
-
-
-def test_the_quote_found_on_another_page_sets_the_side_on_the_page_it_stands():
-    ident = _named({"side": "onshore", "page": 3, "quote": ONSHORE_QUOTE})
-    assert ident["location_side"] == "onshore" and ident["location_page"] == 2
-
-
-def test_an_offshore_paper_is_not_marked_for_an_offshore_book():
-    paper = Paper(
-        paper_id="doc_off",
-        pages={
-            1: "The invented module shall be installed on the offshore invented platform.\n"
-        },
+    assert (
+        ident["location_side"],
+        ident["location_page"],
+        ident["location_quote"],
+    ) == ("onshore", 2, ONSHORE_QUOTE)
+    lines = BS.team_notes(
+        [_line("B1"), _line("B2"), _line(None), _line("B9")], ident, RECORDS.get
     )
-    out = parse_json(_app_text(None), P.ANSWER_KEYS.get("aim_identify"))
-    out["location"] = {
-        "side": "offshore",
-        "page": 1,
-        "quote": "installed on the offshore invented platform",
-    }
-    ident = E._identity_record(S.s1_identify(_Model(out), paper, [], "claude-test"))
-    assert ident["location_side"] == "offshore"
-    assert BS.marks(ident, ["B1"], RECORDS.get) == {}
-    assert BS.marks(ident, ["B2"], RECORDS.get) == {
-        "B2": "scope differs: onshore book, offshore paper"
-    }
+    want = (
+        f'{BS.AI_READING}: this paper\'s scope reads onshore (page 2: "{ONSHORE_QUOTE}"), rule book STD-A-001 applies to offshore. '
+        "Use as basis, to be confirmed."
+    )
+    assert lines[0]["code_note"] == "severity: should fix; " + want
+    assert [ln["code_note"] for ln in lines[1:]] == [
+        "severity: should fix"
+    ] * 3  # same side, no book, no record
+    assert all(
+        ln["label"] == "AI opinion" and ln["comment"] == "Invented comment."
+        for ln in lines
+    )  # never the verdict or text
+    assert (
+        BS.marks(ident, ["B1"], RECORDS.get) == {}
+    )  # never a book mark (plan, writer, basis line, client file)
+
+
+@pytest.mark.parametrize(
+    ("side", "page", "quote"),
+    [
+        ("offshore", 4, "not applicable to offshore installations"),
+        ("offshore", 8, "Never to be installed offshore."),
+        ("offshore", 9, "unsuitable for offshore installation"),
+        ("offshore", 9, "gas received from the offshore wells"),
+        ("onshore", 6, "located at Site Alpha gas plant"),
+    ],
+)
+def test_code_judges_no_meaning_the_ai_reading_is_shown_with_its_quote_for_the_engineer(
+    side, page, quote
+):
+    ident = _named({"side": side, "page": page, "quote": quote})
+    assert ident["location_side"] == side and ident["location_page"] == page
+    book = "B2" if side == "offshore" else "B1"  # the book of the other side
+    note = BS.team_notes([_line(book, None)], ident, RECORDS.get)[0]["code_note"]
+    assert (
+        note.startswith(BS.AI_READING + ": ")
+        and f'(page {page}: "{quote.replace(";", ",")}")' in note
+    )
+
+
+def test_the_quote_is_found_on_another_page_and_shown_with_the_page_it_stands_on():
+    ident = _named({"side": "onshore", "page": 3, "quote": ONSHORE_QUOTE})
+    assert ident["location_page"] == 2
+
+
+def test_an_offshore_reading_and_an_offshore_book_get_nothing():
+    ident = _named(
+        {
+            "side": "offshore",
+            "page": 4,
+            "quote": "not applicable to offshore installations",
+        }
+    )
+    assert (
+        BS.team_notes([_line("B1", None)], ident, RECORDS.get)[0]["code_note"] is None
+    )
 
 
 @pytest.mark.parametrize(
@@ -121,6 +181,7 @@ def test_an_offshore_paper_is_not_marked_for_an_offshore_book():
         {"side": "not stated", "page": None, "quote": ""},
         None,  # the field not answered (a local model may leave it out)
         "onshore",  # not an object
+        [{"side": "onshore"}],
         {"side": "onshore", "page": 2, "quote": ""},  # no quote
         {
             "side": "onshore",
@@ -129,37 +190,17 @@ def test_an_offshore_paper_is_not_marked_for_an_offshore_book():
         },  # not on the paper
         {"side": "inland", "page": 2, "quote": ONSHORE_QUOTE},  # not a side
         {
-            "side": "offshore",
-            "page": 2,
-            "quote": ONSHORE_QUOTE,
-        },  # the quote names only the other side
-        {
             "side": "both",
-            "page": 2,
-            "quote": ONSHORE_QUOTE,
-        },  # "both" with a one-side quote
-        # a negation or exclusion: the quote may say where the paper is NOT
-        {
-            "side": "onshore",
-            "page": 4,
-            "quote": "not applicable to offshore installations",
-        },
-        {
-            "side": "offshore",
-            "page": 4,
-            "quote": "not applicable to offshore installations",
-        },
-        {"side": "onshore", "page": 7, "quote": "serves a non-offshore duty"},
-        {"side": "offshore", "page": 7, "quote": "it isn't for offshore use"},
-        {"side": "onshore", "page": 7, "quote": "except onshore terminals"},
-        # no side word at all (a site name): the AI's guess, not the paper's words
-        {"side": "onshore", "page": 6, "quote": "located at Site Alpha gas plant"},
-        {"side": "offshore", "page": 6, "quote": "located at Site Alpha gas plant"},
+            "page": 5,
+            "quote": "onshore plants and offshore platforms alike",
+        },  # both: no one side
     ],
 )
-def test_no_side_no_mark(location):
+def test_no_one_verified_side_no_note(location):
     ident = _named(location)
     assert "location_side" in ident
+    lines = BS.team_notes([_line("B1", None), _line("B2", None)], ident, RECORDS.get)
+    assert [ln["code_note"] for ln in lines] == [None, None]
     assert BS.marks(ident, ["B1", "B2"], RECORDS.get) == {}
 
 
@@ -178,14 +219,22 @@ def test_an_unverified_location_is_recorded_as_not_stated_with_nothing_of_the_pa
     ) == (BS.NOT_STATED, None, "")
 
 
-def test_with_the_field_recorded_only_the_verified_location_sets_the_side():
-    # S1's free "service" text names onshore, but no verified location: no side (only a found quote sets it)
-    ident = {
-        "service": "Onshore invented gas plant",
-        "subject": "x",
-        "location_side": BS.NOT_STATED,
+def test_a_book_naming_both_sides_gets_no_note_and_a_semicolon_never_splits_the_note():
+    both = {
+        "X": {
+            "covered_equipment": [
+                {"term": "onshore and offshore invented plant", "quote": ""}
+            ]
+        }
     }
-    assert BS.marks(ident, ["B1"], RECORDS.get) == {}
+    ident = {
+        "location_side": "onshore",
+        "location_page": 2,
+        "location_quote": "an onshore site; phase two",
+    }
+    assert BS.team_notes([_line("X", None)], ident, both.get)[0]["code_note"] is None
+    note = BS.team_notes([_line("B1", None)], ident, RECORDS.get)[0]["code_note"]
+    assert ";" not in note and "an onshore site, phase two" in note
 
 
 def test_an_identity_recorded_before_the_field_is_read_as_before():
@@ -204,53 +253,35 @@ def test_an_identity_recorded_before_the_field_is_read_as_before():
         )
         == {}
     )
-    # the run record of an identity without the field adds no key, so it stays an "old" identity
+    assert (
+        BS.team_notes([_line("B1", None)], old, RECORDS.get)[0]["code_note"] is None
+    )  # no note for an old run
     rec = E._identity_record(
         {"kind": "specification", "service": "Onshore invented gas plant"}
     )
     assert "location_side" not in rec and BS.marks(rec, ["B1"], RECORDS.get)
 
 
-def test_the_way_back_switch_still_turns_the_mark_off(monkeypatch):
+def test_the_way_back_switch_turns_the_note_off(monkeypatch):
     from app.config import settings
 
     monkeypatch.setattr(settings, "aim_book_scope_mark_enabled", False)
     ident = _named({"side": "onshore", "page": 2, "quote": ONSHORE_QUOTE})
-    assert BS.marks(ident, ["B1"], RECORDS.get) == {}
-
-
-@pytest.mark.parametrize("side", ["onshore", "offshore", "both"])
-def test_a_quote_naming_both_sides_is_both_never_one_side(side):
-    ident = _named(
-        {
-            "side": side,
-            "page": 5,
-            "quote": "onshore plants and offshore platforms alike",
-        }
-    )
-    assert ident["location_side"] == "both" and ident["location_page"] == 5
-    assert BS.marks(ident, ["B1", "B2"], RECORDS.get) == {}
-
-
-@pytest.mark.parametrize(
-    "quote",
-    [
-        "not applicable to offshore installations",
-        "serves a non-offshore duty",
-        "Not for nonoffshore use",
-        "isn\u2019t for offshore use",
-        "without offshore works",
-        "other than offshore sites",
-        "exclusive of offshore sites",
-        "excluding offshore sites",
-        "neither offshore",
-    ],
-)
-def test_every_negation_or_exclusion_sets_no_side(quote):
-    pages = {1: f"Invented clause: {quote}.\n"}
     assert (
-        BS.read_location({"side": "offshore", "page": 1, "quote": quote}, pages)[
-            "location_side"
-        ]
-        == BS.NOT_STATED
+        BS.team_notes([_line("B1", None)], ident, RECORDS.get)[0]["code_note"] is None
+    )
+
+
+def test_a_fault_reading_a_book_changes_nothing():
+    def broken(_bid):
+        raise RuntimeError("invented")
+
+    ident = {
+        "location_side": "onshore",
+        "location_page": 2,
+        "location_quote": ONSHORE_QUOTE,
+    }
+    assert (
+        BS.team_notes([_line("B1")], ident, broken)[0]["code_note"]
+        == "severity: should fix"
     )
