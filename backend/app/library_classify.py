@@ -372,8 +372,10 @@ def _code_steps(conn, document_id: str) -> tuple[str | None, list[str]]:
     return role, filled
 
 
-#: A client standard number inside a FILE NAME: family word, one letter, up to four digits (bounded, no overlapping runs).
+#: A client standard number in a FILE NAME: family word, one letter, up to four digits (bounded, no overlapping runs).
 _NAME_NUMBER = re.compile(r"SAES[-\s_]{0,3}([A-Z])[-\s_]{0,3}(\d{1,4})(?!\d)", re.I)
+#: The same number at the very START of a file name: nothing but punctuation or spaces before it.
+_NAME_STARTS = re.compile(r"[\W_]{0,8}SAES[-\s_]{0,3}([A-Z])[-\s_]{0,3}(\d{1,4})(?!\d)", re.I)
 
 
 def _number_keys(text: str) -> set[tuple[str, int]]:
@@ -381,23 +383,30 @@ def _number_keys(text: str) -> set[tuple[str, int]]:
 
 
 def own_cover_number(conn, document_id: str) -> bool:
-    """True only when the number the cover reader would store (`standards_inventory.extract_cover_metadata`: the FIRST such number
-    on the cover pages) is the paper's OWN identifier: the same number stands in its file name. A cover that only CITES another
-    standard ("supplements SAES-...") would otherwise give the book a number and family that are not its own, and the family decides
-    which Claude lane may carry it (`standards_lane.family_of`). Not proven = left empty (counted as a gap on Library health)."""
-    from . import standards_inventory
+    """True only when storing the cover reader's number and family CANNOT change what the Claude standards lane decides for this
+    book (review A of #2304, two rounds: by construction, not by a better matcher):
+      * the file name STARTS with a standard number (nothing but punctuation before it) and holds exactly ONE;
+      * the cover reader's number (`standards_inventory.extract_cover_metadata`, the first one on the cover) is that number;
+      * its family equals the family the lane already gives from the file name alone (`standards_lane.family_by_name`), so
+        `standards_lane.family_of` answers the same before and after the write.
+    Anything else: number and family stay empty (counted as a gap on Library health)."""
+    from . import standards_inventory, standards_lane
 
-    doc = conn.execute("SELECT filename, display_name FROM documents WHERE id = ?", (document_id,)).fetchone()
+    doc = conn.execute("SELECT filename FROM documents WHERE id = ?", (document_id,)).fetchone()
     if doc is None:
+        return False
+    filename = str(doc["filename"] or "")[:400]
+    at_start = _NAME_STARTS.match(filename)
+    names = _number_keys(filename)
+    if at_start is None or len(names) != 1:
         return False
     pages = [dict(r) for r in conn.execute(
         "SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no", (document_id,))]
     number = standards_inventory.extract_cover_metadata(pages).document_number
-    if number is None:
+    if number is None or _number_keys(number.value) != names:
         return False
-    cover = _number_keys(number.value)
-    names = _number_keys(doc["filename"]) | _number_keys(doc["display_name"] or "")
-    return len(cover) == 1 and cover <= names
+    family = standards_inventory.family_from_identifier(number.value)
+    return family == standards_lane.family_by_name(filename)
 
 
 def _needs_ai(conn, document_id: str, role: str | None) -> bool:

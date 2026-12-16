@@ -401,36 +401,65 @@ def _number_family(doc_id: str) -> tuple:
     return row["document_number"], row["standard_family"]
 
 
-@pytest.mark.parametrize(
-    ("filename", "cover", "lane_family"),
-    [
-        # the reviewer's probe: a non-family book whose cover only cites a family number
-        ("99-SAMSS-999.pdf", "99-SAMSS-999 Invented Valve Specification\nThis specification supplements SAES-Z-999 and "
-                             "SAES-Y-111.\nRevision 2\n", "OTHER"),
-        # sneaky: the book's own number is absent from the cover; two cited numbers of its own family
-        ("SAES-A-101.pdf", "Invented Piping Practice\nRead with SAES-B-202 and SAES-C-303.\n", "SAES"),
-        # sneaky: the cited number is of a different family than the book's own
-        ("API-RP-999.pdf", "API RP 999 Invented Practice\nThis practice supplements SAES-Z-999.\n", "API"),
-    ],
-)
-def test_a_number_the_cover_only_cites_is_never_stored_as_the_books_own(world, gate, filename, cover, lane_family):
-    from app import standards_lane
+#: Every input review A of #2304 tried (two rounds), plus spelling variants. `stored` = the book's own number may be recorded.
+_LANE_PROBES = [
+    # round 1: a non-family book whose cover only cites family numbers
+    ("99-SAMSS-999.pdf", "COMPANY_STANDARD",
+     "99-SAMSS-999 Invented Valve Specification\nThis specification supplements SAES-Z-999 and SAES-Y-111.\n", False),
+    # round 1: own number absent from the cover, two cited numbers of its own family
+    ("SAES-A-101.pdf", "COMPANY_STANDARD", "Invented Piping Practice\nRead with SAES-B-202 and SAES-C-303.\n", False),
+    # round 1: the cited number is of another family than the book's own
+    ("API-RP-999.pdf", "COMPANY_STANDARD", "API RP 999 Invented Practice\nThis practice supplements SAES-Z-999.\n", False),
+    # round 2: the number stands in the file name, but not at its start
+    ("review of SAES-A-101 comments.pdf", "COMPANY_STANDARD", "Comments on SAES-A-101 Invented\n", False),
+    ("99-SAMSS-999 supplement to SAES-Z-999.pdf", "COMPANY_STANDARD",
+     "99-SAMSS-999 Invented\nThis supplements SAES-Z-999.\n", False),
+    ("Notes on SAES-A-101.pdf", "COMPANY_STANDARD", "SAES-A-101 notes invented\n", False),
+    # round 2: two numbers in the file name
+    ("SAES-A-101 and SAES-B-202.pdf", "COMPANY_STANDARD", "Read with SAES-B-202.\n", False),
+    ("SAES-A-101 and SAES-B-202.pdf", "COMPANY_STANDARD", "SAES-A-101 Invented\nRead with SAES-B-202.\n", False),
+    # the file name starts with the number but the cover's first number is another one
+    ("SAES-A-101.pdf", "COMPANY_STANDARD", "Supplements SAES-B-202\nSAES-A-101 Invented\n", False),
+    # a contract is never given a number by this step
+    ("SAES-A-101 contract.pdf", "CONTRACT_DOCUMENT", "SAES-A-101 Invented contract\n", False),
+    # the book's own number at the start of the file name, as its cover's first number
+    ("SAES-A-101.pdf", "COMPANY_STANDARD", "SAES-A-101\nInvented Piping Practice\nRevision 2\n", True),
+    ("saes a 101.pdf", "COMPANY_STANDARD", "SAES-A-101 Invented\n", True),
+    ("SAES_a__0101.pdf", "COMPANY_STANDARD", "SAES-A-101\n", True),
+    ("(SAES-A-101) Invented Practice.pdf", "COMPANY_STANDARD", "SAES-A-101 Invented\n", True),
+]
 
-    _standard("doc_inv_std", filename, cover)
+
+@pytest.mark.parametrize(("filename", "role", "cover", "stored"), _LANE_PROBES)
+def test_the_backfill_never_changes_what_the_claude_standards_lane_decides(world, gate, filename, role, cover, stored):
+    """Monotonic by construction (review A of #2304): for every input the lane's family and refusal are the same before and
+    after the backfill; a number is recorded only when the file name starts with it and holds exactly one."""
+    from app import standards_inventory, standards_lane
+
+    standards_inventory.ensure_schema()
+    _doc("doc_inv_std", role=role, pages=(cover, "Invented body text.\n"))
+    conn = connect()
+    with conn:
+        conn.execute("UPDATE documents SET filename = ? WHERE id = ?", (filename, "doc_inv_std"))
+    family_before = standards_lane.family_of(conn, "doc_inv_std", filename)
+    refused_before = bool(standards_lane.not_standards(conn, {"doc_inv_std"}))
     _run(world, app_style(ANSWER), lambda: library_classify.classify_one("doc_inv_std"))
-    assert _number_family("doc_inv_std") == (None, None), "a cited number was stored as the book's own"
-    assert standards_lane.family_of(connect(), "doc_inv_std", filename) == lane_family  # from the file name alone
-    assert library_health.counts()["no_standard_family"] == 1  # left empty and counted as a gap
-
-
-def test_the_books_own_cover_number_is_stored_with_its_family(world, gate):
-    _standard("doc_inv_own", "SAES-A-101.pdf", "SAES-A-101\nInvented Piping Practice\nRevision 2\n")
-    _run(world, app_style(ANSWER), lambda: library_classify.classify_one("doc_inv_own"))
-    assert _number_family("doc_inv_own") == ("SAES-A-101", "SAES")
+    after = connect()
+    assert standards_lane.family_of(after, "doc_inv_std", filename) == family_before
+    assert bool(standards_lane.not_standards(after, {"doc_inv_std"})) == refused_before
+    number, family = _number_family("doc_inv_std")
+    if stored:
+        assert number is not None and family == "SAES"
+    else:
+        assert (number, family) == (None, None), "a number that is not provably the book's own was stored"
+        if role == "COMPANY_STANDARD":
+            assert library_health.counts()["no_standard_family"] == 1  # left empty and counted as a gap
 
 
 def test_the_file_name_number_reader_is_linear_on_50000_spaces():
     started = time.perf_counter()
     assert library_classify._number_keys("SAES" + " " * 50_000 + "x") == set()
     assert library_classify._number_keys(" " * 50_000 + "x") == set()
+    assert library_classify._NAME_STARTS.match(" " * 50_000 + "x") is None
+    assert library_classify._NAME_STARTS.match("SAES" + " " * 50_000 + "x") is None
     assert time.perf_counter() - started < 1.0

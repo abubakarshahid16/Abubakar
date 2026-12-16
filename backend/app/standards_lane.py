@@ -33,7 +33,7 @@ def family_of(conn, document_id: str, filename: str) -> str:
     """The family of the standard's OWN identifier: the family recorded for it (`standard_family`), else the one its recorded
     standard number names, else the family word the file name STARTS with. A family word later in a name is not the book's
     own id ("Notes on API pumps.pdf" names no family), so it never counts."""
-    from .standards_inventory import FAMILY_OTHER, family_from_identifier
+    from .standards_inventory import family_from_identifier
 
     try:
         row = conn.execute(
@@ -45,6 +45,14 @@ def family_of(conn, document_id: str, filename: str) -> str:
         return str(row[0]).upper()
     if row is not None and row[1]:
         return family_from_identifier(str(row[1]))
+    return family_by_name(filename)
+
+
+def family_by_name(filename: str) -> str:
+    """The family word the file name STARTS with, else OTHER: `family_of`'s rule when nothing is recorded (and what the library
+    classification backfill must agree with before it records a family, `library_classify.own_cover_number`)."""
+    from .standards_inventory import FAMILY_OTHER, family_from_identifier
+
     start = _START.match(filename or "")
     return family_from_identifier(start.group(1)) if start else FAMILY_OTHER
 
