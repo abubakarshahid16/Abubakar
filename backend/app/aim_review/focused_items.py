@@ -174,31 +174,52 @@ def sweep(state, mdl, paper, m: dict, parts, known: list[dict], lead: str, start
     seen = seen if seen is not None else {}
     adds: list[dict] = []
     bad = 0
+    from . import (
+        focused_groups as FG,
+    )  # on the app's lane the items are asked in groups (off: one request, as before)
+
     for k in range(len(parts)):
         left = missing(m, seen, live_of(known + adds))
         if not left or F._stopped(state, cancelled):
             break
-        prompt = FP.SWEEP_TASK % {
-            "part": F._part_line(paper, parts, k), "identity": F._identity(state), "books": F._books_text(m),
-            "rules": F._rules_text({**m, "items": {i: m["items"][i] for i in left}}), "basis_rule": FP.BASIS_RULE,
-            "bar": _bar(), "item_row": FP.ITEM_ROW, "shape": FP.shape(),
-            "comments": "\n".join(_dumps({"id": c["id"], "page": c["page"], "finding": c["finding"]}) for c in known + adds) or "(none)",
-        }  # fmt: skip
-        try:
-            out = F._ask(mdl, STEP_SWEEP, lead, F._cached(paper, parts, k) + F._listed_in(m), prompt, m["carries"], SWEEP_MAX_TOKENS)  # fmt: skip
-        except StepFailed as exc:
-            if exc.stops_run:
-                state.stop(str(exc))
-            faults.record(STEP_SWEEP, "item sweep", F._code(exc))
-            for i in missing(m, seen, live_of(known + adds)):
-                _put(seen, i, CANNOT, "", SWEEP_FAILED)
+
+        def said() -> str:
+            return "\n".join(_dumps({"id": c["id"], "page": c["page"], "finding": c["finding"]}) for c in known + adds) or "(none)"  # noqa: B023 - late binding wanted: what earlier requests added  # fmt: skip
+
+        stop = False
+        sub = {**m, "items": {i: m["items"][i] for i in left}}
+        for _g, items, line in FG.ask_groups(sub, lambda: FG.fixed_chars(paper, parts, k, m, said())):  # lane: groups  # noqa: B023 - late binding wanted: what earlier requests added  # fmt: skip
+            if F._stopped(state, cancelled):
+                stop = True
+                break
+            prompt = FP.SWEEP_TASK % {
+                "part": F._part_line(paper, parts, k) + line, "identity": F._identity(state), "books": F._books_text(m),
+                "rules": F._rules_text({**m, "items": items}), "basis_rule": FP.BASIS_RULE,
+                "bar": _bar(), "item_row": FP.ITEM_ROW, "shape": FP.shape(), "comments": said(),
+            }  # fmt: skip
+            try:
+                out = F._ask(mdl, STEP_SWEEP, lead, F._cached(paper, parts, k) + F._listed_in(m), prompt, m["carries"], SWEEP_MAX_TOKENS)  # fmt: skip
+            except StepFailed as exc:
+                if exc.stops_run:
+                    state.stop(str(exc))
+                faults.record(STEP_SWEEP, "item sweep", F._code(exc))
+                still = set(missing(m, seen, live_of(known + adds)))
+                for i in (
+                    [i for i in items if i in still] if line else still
+                ):  # one group of several: its own items
+                    _put(seen, i, CANNOT, "", SWEEP_FAILED)
+                if line and not exc.stops_run:
+                    continue
+                stop = True
+                break
+            new, n = F._comments(out, "E", start + len(adds), "add")
+            for c in new:
+                c["notes"].append(F.ADDED)
+            adds += new
+            by_basis(new, m, seen)
+            bad += n + items_of(out, m, seen)
+        if stop:
             break
-        new, n = F._comments(out, "E", start + len(adds), "add")
-        for c in new:
-            c["notes"].append(F.ADDED)
-        adds += new
-        by_basis(new, m, seen)
-        bad += n + items_of(out, m, seen)
     F._unread(STEP_SWEEP, "item sweep", bad)
     return adds
 

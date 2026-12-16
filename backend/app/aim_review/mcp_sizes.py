@@ -16,6 +16,7 @@ WHAT CHANGES on the lane, and why each stays under the app's own step time (`aim
   * every picture page of the paper is read (`figure_pages`, at most `PICTURE_PAGES` as a guard), with a time note;
   * every place an item fails is listed in its one comment (`places`), and the judge is asked for every place;
   * more knowledge items where a book is not held (`checklist.s3_knowledge`).
+  * every chosen rule book offers every subject to the checklist, not S2's short subject list (`checklist.all_subjects`).
 Every cut that remains is stated in the run ("N of M read", `say_read_in_part`).
 """
 
@@ -66,6 +67,29 @@ def size(value: int, name: str, lane: bool | None = None) -> int:
     """`value` (the method's constant) off the lane; the lane's own size on it. `lane` given: that lane (the plan, which runs
     before the run and knows its lane from the plan's own AI review part), else the run's own (`on`)."""
     return _SIZES[name] if (on() if lane is None else lane) else value
+
+
+def all_subjects() -> bool:
+    """True on the lane: every chosen book offers EVERY subject to the checklist (`checklist._chosen`), as on the local model. S2's
+    subject list was a cut of paid characters; the catalog shows a book's six most common subjects only, and the library's
+    subjects are nearly one per rule (233 subjects for 297 rules of one governing book), so a list of five subjects offered five
+    rules of a book the paper must meet. The Claude API keeps S2's list (its prompts are main's, byte for byte)."""
+    return on()
+
+
+#: The mark of a checklist built on the lane with every subject (`checklist.build`): never reused off the lane.
+ALL_SUBJECTS = "all_subjects"
+
+
+def narrowed(saved) -> bool:
+    """True when a saved checklist is NOT reused by this run (`engine._saved_current`): on the lane, one a book of which was read
+    by S2's subject list (the next lane review builds it once with every subject; one read whole is reused); off the lane, one
+    the lane built with every subject (the Claude API and the local model keep their own, asked in one request)."""
+    if not isinstance(saved, dict):
+        return False
+    if not all_subjects():
+        return bool(saved.get(ALL_SUBJECTS))
+    return any(isinstance(b, dict) and b.get("chosen_subjects", "all") != "all" for b in saved.get("books") or [])  # fmt: skip
 
 
 def knowledge(most: int, per_book: int) -> tuple[int, int]:

@@ -25,6 +25,7 @@ from . import book_names as BN
 from . import citing as CI
 from . import faults
 from . import library as L
+from . import mcp_sizes as MS
 from . import prompts as P
 from . import retry as RT
 from . import scope_books as SB
@@ -361,10 +362,16 @@ def _chosen(out: dict, cat: list[dict], required: dict[str, str]) -> list[dict]:
             continue
         subj = row.get("subjects")
         # on the local model every subject of a chosen book (26 Nov 2026: the 14B's narrow subject lists offered 40k of the
-        # material's characters against Claude's 150k, on the same 20 books); its smaller calls read it all (`_batches`)
+        # material's characters against Claude's 150k, on the same 20 books); its smaller calls read it all (`_batches`).
+        # On the connected Claude app's lane too (`mcp_sizes.all_subjects`): the subject cut only saved paid characters, and it starved
+        # the checklist of the GOVERNING books (16 Dec 2026, release f030e9b9: the governing books S2 narrowed offered 29 of
+        # their 4,325 rules).
         subj = (
             "all"
-            if subj == "all" or not isinstance(subj, list) or is_local()
+            if subj == "all"
+            or not isinstance(subj, list)
+            or is_local()
+            or MS.all_subjects()
             else [s for s in subj if s in c["subjects"]] or "all"
         )
         chosen[c["book"]] = {
@@ -771,5 +778,8 @@ def build(
             "pool_rules": sel["pool_rules"],
             "catalog_size": sel["catalog_size"],
         }
+        | (
+            {MS.ALL_SUBJECTS: True} if MS.all_subjects() else {}
+        )  # the lane's: never reused off it
     )
     return cl, {"unlisted": sel["unlisted"], "not_held": sel["not_held"]}

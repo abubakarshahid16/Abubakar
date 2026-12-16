@@ -579,15 +579,14 @@ def _known_keys(store) -> list[str]:
 
 def _saved_current(store, state: _RunState) -> dict | None:
     """The saved checklist of the run's key when it was built by THIS checklist method (`checklist.CHECKLIST_METHOD`); one from
-    another method is not reused (the run builds it again once; the old one stays in the store as history)."""
+    another method, or on the app's lane one read by S2's subject list (`mcp_sizes.narrowed`), is not reused (the run builds it
+    again once; the old one stays in the store as history)."""
     from . import checklist as CL
+    from .mcp_sizes import narrowed
 
     saved = store.get(state.key) if store is not None else None
-    if isinstance(saved, dict) and saved.get("method") != CL.checklist_method():
-        log.info(
-            "general review %s: the saved checklist is from another checklist method: built again",
-            state.run_id,
-        )
+    if isinstance(saved, dict) and (saved.get("method") != CL.checklist_method() or narrowed(saved)):  # fmt: skip
+        log.info("general review %s: the saved checklist is from another method or read in part: built again", state.run_id)  # fmt: skip
         return None
     return saved
 

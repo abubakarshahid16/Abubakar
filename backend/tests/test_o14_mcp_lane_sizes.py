@@ -856,3 +856,101 @@ def test_the_role_record_finds_a_whole_clause_over_two_pages_in_its_books_pages(
         and rows[0]["pages"] == [3, 4]
         and rows[0]["chars"] == len(a) + len(b)
     )
+
+
+# ------------------------------------------------------------------ every subject of a chosen book on the lane (16 Dec 2026)
+
+
+def _one_subject_a_rule(n: int, book: str) -> list[dict]:
+    """An invented governing book whose library subjects are nearly one per rule (as held books are: 233 for 297 rules)."""
+    pool = _pool(n, book=book)
+    for k, r in enumerate(pool):
+        r["subject"] = f"invented subject {k}"
+    return pool
+
+
+def test_on_the_lane_a_chosen_book_offers_every_subject_and_the_api_keeps_s2s_list():
+    """The root cause of "not asked" measured on the six papers of release f030e9b9: S2's subject list (from a catalog of six
+    subjects a book) offered 29 of 4,325 rules of the GOVERNING books. On the lane every rule is offered; off it, as before."""
+    gov, other = _one_subject_a_rule(297, "gov"), _one_subject_a_rule(40, "other")
+    cat = [
+        {"alias": "B01", "book": "gov", "identifier": "Invented Governing Code", "committee": "", "rules": 297, "tagged": 0,
+         "subjects": [r["subject"] for r in gov[:6]], "required": True},
+        {"alias": "B02", "book": "other", "identifier": "Invented Other Code", "committee": "", "rules": 40, "tagged": 0,
+         "subjects": [r["subject"] for r in other[:6]], "required": False},
+    ]  # fmt: skip
+    out = {"books": [{"alias": "B01", "subjects": [r["subject"] for r in gov[:5]]},
+                     {"alias": "B02", "subjects": [r["subject"] for r in other[:2]]}]}  # fmt: skip
+
+    def offered(host: bool) -> dict[str, tuple[int, int]]:
+        with host_model.host_run() if host else nullcontext():
+            books = CL._chosen(out, cat, {"gov": "governs"})
+            _rows, stats = MT.material({"_pool": gov + other, "books": books}, None)
+        return {s["identifier"]: (s["rules_offered"], s["rules_total"]) for s in stats}
+
+    assert offered(False) == {
+        "Invented Governing Code": (5, 5),
+        "Invented Other Code": (2, 2),
+    }
+    assert offered(True) == {
+        "Invented Governing Code": (297, 297),
+        "Invented Other Code": (40, 40),
+    }
+
+
+def _lane_checklist_steps(conn, store, run_id: str, host: bool = True) -> int:
+    model = E.FakeModel(kind="datasheet", subject_key="test_item")
+    with host_model.host_run() if host else nullcontext():
+        aim_review.run(conn, run_id=run_id, paper_id=PAPER, allowed_books=LISTED, store=store, max_usd=5.0, model=model)  # fmt: skip
+    return sum(a["step"] == "aim_checklist" for a in model.asked)
+
+
+def _narrow_saved(store, key: str) -> None:
+    """The saved checklist as one built from S2's subject list: its first book read two subjects only."""
+    (sha, saved), *_ = store.saved[key][-1:]
+    books = [dict(b) for b in saved["books"]]
+    books[0]["chosen_subjects"] = ["subject 1", "subject 2"]
+    store.saved[key].append((sha + "n", {**saved, "books": books}))
+
+
+def test_on_the_lane_a_narrowed_saved_checklist_is_built_again_once_and_one_read_whole_is_reused(
+    big_db,
+):
+    r, _m, store = _run(big_db, host=True)
+    assert all(
+        b["chosen_subjects"] == "all" for b in store.get(r.checklist_key)["books"]
+    )
+    assert _lane_checklist_steps(big_db, store, "run_lane_2") == 0  # read whole: reused
+    _narrow_saved(store, r.checklist_key)
+    assert (
+        _lane_checklist_steps(big_db, store, "run_lane_3") > 0
+    )  # narrowed: built again
+    assert all(
+        b["chosen_subjects"] == "all" for b in store.get(r.checklist_key)["books"]
+    )
+    assert _lane_checklist_steps(big_db, store, "run_lane_4") == 0  # then reused
+
+
+def test_off_the_lane_a_narrowed_saved_checklist_is_reused_as_before(big_db):
+    r, _m, store = _run(big_db)
+    _narrow_saved(store, r.checklist_key)
+    assert _lane_checklist_steps(big_db, store, "run_api_2", host=False) == 0
+    assert not MS.narrowed(store.get(r.checklist_key))
+
+
+def test_a_checklist_the_lane_built_with_every_subject_is_never_reused_off_the_lane(
+    big_db,
+):
+    r, _m, store = _run(big_db, host=True)
+    lane = store.get(r.checklist_key)
+    assert lane[MS.ALL_SUBJECTS] is True
+    with host_model.host_run():
+        assert not MS.narrowed(lane)  # read whole on the lane: reused there
+    assert MS.narrowed(
+        lane
+    )  # off the lane: never reused (the Claude API and the local model keep their own)
+    api, _m2, api_store = _run(big_db)
+    assert MS.ALL_SUBJECTS not in api_store.get(
+        api.checklist_key
+    )  # the API's own checklist: unchanged shape
+    assert not MS.narrowed(api_store.get(api.checklist_key))
