@@ -126,19 +126,48 @@ _ELLIPSIS = re.compile(r"\s*(?:\.{3,}|\u2026)\s*")
 MIN_ELLIPSIS_FRAGMENT_WORDS = 2
 
 
+#: A word that denies what follows it ("not permitted", "no welding", "cannot", "non-"). A quote that starts right after one
+#: on the page, or whose "..." skips one, drops the page's denial: it can say the opposite of the page (goal 2, 16 Dec 2026:
+#: "permitted for carbon steel" was confirmed from "not permitted for carbon steel"). "No." / "no:" followed by a number is
+#: a number label, not a denial.
+_DENIAL = re.compile(r"\b(?:not|never|nor|cannot|no(?![.:]?\s*\d))\b|n't\b|\bnon-", re.IGNORECASE)
+_DENIAL_BEFORE = re.compile(r"(?:\b(?:not|never|nor|cannot|no)\s+|n't\s+|\bnon-\s*)$", re.IGNORECASE)
+#: How many places on the page each fragment may be tried at (a common short phrase repeats; bounded, linear in practice).
+_MAX_PLACES = 50
+
+
+def _pattern(frag: str) -> re.Pattern:
+    return re.compile((r"(?<!\w)" if re.match(r"\w", frag) else "") + re.escape(frag)
+                      + (r"(?!\w)" if re.search(r"\w$", frag) else ""))
+
+
 def _fragments_in_order(fragments: list[str], page: str) -> bool:
-    """Every fragment found on the page, whole-word, each AFTER the one before.
-    A quote with no ellipsis is one fragment: the exact rule above."""
-    pos = 0
-    for frag in fragments:
-        pattern = re.compile(
-            (r"(?<!\w)" if re.match(r"\w", frag) else "") + re.escape(frag)
-            + (r"(?!\w)" if re.search(r"\w$", frag) else ""))
-        m = pattern.search(page, pos)
-        if not m:
-            return False
-        pos = m.end()
-    return True
+    """Every fragment found on the page, whole-word, each AFTER the one before, at a place that keeps the page's denials:
+    the first fragment does not start right after a denial word ("not", "no", "never", "cannot", "n't", "non-") unless the
+    quote itself carries one, and no stretch that a "..." skips holds a denial. Another place on the page that keeps them
+    still confirms the quote. A quote with no ellipsis is one fragment: the exact rule above plus the denial check."""
+    patterns = [_pattern(f) for f in fragments]
+    quote_denies = any(_DENIAL.search(f) for f in fragments)
+
+    def rest(i: int, pos: int) -> bool:
+        if i == len(patterns):
+            return True
+        for n, m in enumerate(patterns[i].finditer(page, pos)):
+            if n >= _MAX_PLACES:
+                return False
+            before = _DENIAL_BEFORE.search(page[max(0, m.start() - 12):m.start()])
+            if i == 0 and not quote_denies and before and not (
+                    before.group(0).strip().lower() == "no" and page[m.start():m.start() + 1].isdigit()):
+                continue  # the page denies what the quote states ("No 3 pump" is a number label, not a denial)
+            if i > 0 and _DENIAL.search(page[pos:m.start()]):
+                continue  # the "..." skips a denial
+            if rest(i + 1, m.end()):
+                return True
+            if i > 0:
+                return False  # a later place of this fragment only widens the skipped stretch
+        return False
+
+    return rest(0, 0)
 
 
 

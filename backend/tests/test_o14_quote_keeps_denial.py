@@ -1,0 +1,56 @@
+"""Goal 2 (16 Dec 2026): a quote is confirmed only where the page does not deny what the quote states. Invented text only."""
+import time
+
+from app.model_evidence import claim_quote_verified as ok
+
+PAGE = "Clause 7.2: Welding of the support frame is not permitted for carbon steel parts. Painting is permitted on site."
+
+
+def test_quote_after_not_is_refused():
+    assert not ok("permitted for carbon steel parts", PAGE)
+
+
+def test_quote_with_its_own_not_is_confirmed():
+    assert ok("is not permitted for carbon steel parts", PAGE)
+
+
+def test_ellipsis_skipping_not_is_refused():
+    assert not ok("Welding of the support frame is ... permitted for carbon steel", PAGE)
+
+
+def test_ellipsis_not_skipping_a_denial_is_confirmed():
+    assert ok("Clause 7.2: Welding ... support frame is not permitted", PAGE)
+
+
+def test_same_words_elsewhere_without_denial_confirm():
+    page = "Item A: hot work is not allowed in zone 1 areas. Item B: hot work is allowed in zone 1 areas after a permit."
+    assert ok("allowed in zone 1 areas", page)
+
+
+def test_other_denials():
+    cases = [("Field joints shall never be coated before test pressure is held.", "be coated before test pressure", "never be coated before test"),
+             ("The vendor cannot be released from the hold point without inspection.", "be released from the hold point", "cannot be released from the hold"),
+             ("Use a non-return valve on each pump discharge line.", "return valve on each pump", "non-return valve on each pump"),
+             ("No welding is permitted on the pressure boundary after stress relief.", "welding is permitted on the pressure", "No welding is permitted on the")]
+    for page, without, with_denial in cases:
+        assert not ok(without, page), page
+        assert ok(with_denial, page), page  # the same place IS confirmed when the quote keeps the denial
+
+
+def test_number_label_no_is_not_a_denial():
+    assert ok("3 pump shall have a mechanical seal", "Pump No 3 pump shall have a mechanical seal fitted.")
+    assert ok("5 shall be stainless steel", "Item No. 5 shall be stainless steel throughout.")
+
+
+def test_plain_quote_unchanged():
+    assert ok("Painting is permitted on site", PAGE)
+    assert not ok("Painting is forbidden on site", PAGE)
+
+
+def test_speed_repeated_phrase_and_spaces():
+    page = ("is permitted here. " * 20000) + " x"
+    t = min((lambda s: (ok("is permitted here ... missing words", page), time.perf_counter() - s)[1])(time.perf_counter())
+            for _ in range(3))
+    assert t < 0.5
+    t = min((lambda s: (ok("abc def ghi", " " * 50000 + "x"), time.perf_counter() - s)[1])(time.perf_counter()) for _ in range(3))
+    assert t < 0.5
