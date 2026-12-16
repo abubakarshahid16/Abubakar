@@ -352,12 +352,14 @@ ANSWER_KEYS: dict[str, frozenset[str]] = {
 }
 
 
-def parse_json(text: str, keys: frozenset[str] | None = None):
+def parse_json(text: str, keys: frozenset[str] | None = None, robust: bool = False):
     """The JSON answer in a model's reply: inside a fenced block when there is one, else the FIRST object, from any opening brace,
     that decodes and (with `keys`, the step's `ANSWER_KEYS`) holds one of the step's answer keys; without `keys`, the first object,
     else the first list. Every opener is tried in order, at most `PARSE_TRIES` (18 Nov 2026: a second reader's answer opening with
     words that held a brace was read as no JSON; trying every opener alone could take a foreign example object, hence the keys).
     The prompts ask for the answer only, so the first matching object is it. None: no such object (the step's "no_json")."""
+    if robust and keys:
+        return _parse_best_object(text or "", keys)
     s = (text or "").strip()
     fence = re.search(r"```(?:json)?\s*(.*?)```", s, re.S)
     if fence:
@@ -377,6 +379,36 @@ def parse_json(text: str, keys: frozenset[str] | None = None):
             if isinstance(obj, kind) and (not keys or keys & set(obj)):
                 return obj
     return None
+
+
+def _parse_best_object(text: str, keys: frozenset[str]):
+    """The Claude-app lane's reader (`robust`): every top-level object in the reply, fenced or not, that decodes and holds one of
+    the step's keys is a candidate; the one with most content wins (most step keys that are not empty, then the longest text),
+    a tie going to the LAST. An echoed empty shape before the real answer, or a quoted rule in the first fence, no longer wins.
+    Linear: one decode per opener, at most `PARSE_TRIES` openers, and the scan jumps past a decoded object."""
+    decoder = json.JSONDecoder()
+    best, best_score, pos, tries = None, None, 0, 0
+    while tries < PARSE_TRIES:
+        i = text.find("{", pos)
+        if i < 0:
+            break
+        tries += 1
+        try:
+            obj, end = decoder.raw_decode(text, i)
+        except ValueError:
+            pos = i + 1
+            continue
+        pos = end
+        if not isinstance(obj, dict) or not keys & set(obj):
+            pos = i + 1  # an object without the step's keys may hold the answer inside
+            continue
+        score = (
+            sum(1 for k in keys if obj.get(k) not in (None, "", [], {})),
+            len(json.dumps(obj, default=str)),
+        )
+        if best_score is None or score >= best_score:
+            best, best_score = obj, score
+    return best
 
 
 def _text_of(answer: dict) -> str:
