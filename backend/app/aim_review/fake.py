@@ -37,6 +37,16 @@ def _focused(step: str, prompt: str, pages) -> dict | None:
         return {"comments": [{"severity": "should fix", "finding": "fake finding", "field": "fake field", "page": int(n),
                               "quote": q, "basis": {"type": "held rule", "rule": rule}, "action": "Revise it."}]}  # fmt: skip
     if (
+        step == "aim_check" and "Then report EVERY page above once" in prompt
+    ):  # the page pass (`page_pass`): nothing to raise
+        return {
+            "comments": [],
+            "pages": [
+                {"page": int(n), "status": "nothing to raise", "why": "fake"}
+                for n, _t in pages
+            ],
+        }
+    if (
         step == "aim_check_items"
     ):  # the sweep of the items not yet judged: each one reported
         shown = prompt.split("THE ITEMS NOT YET JUDGED")[-1].split(

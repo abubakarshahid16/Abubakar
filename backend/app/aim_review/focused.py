@@ -43,6 +43,7 @@ from . import focused_basis as FB
 from . import focused_groups as FG
 from . import focused_items as FI
 from . import focused_prompts as FP
+from . import page_pass as PP
 from .engine import StepFailed
 
 log = logging.getLogger(__name__)
@@ -749,22 +750,17 @@ def review(
     if FI.missing(m, items_seen, FI.live_of(comments + adds)) and not state.stop_reason:
         say(70, "checklist items not yet judged")
         adds += FI.sweep(state, mdl, paper, m, parts, comments + adds, lead, len(adds), cancelled, items_seen)  # fmt: skip
+    adds += (pp := PP.run(state, mdl, paper, m, comments + adds, lead, len(adds), cancelled))[0]  # lane: pages no comment names  # fmt: skip
     challenges = FG.dedupe(
         challenges + FB.rebase_requests(comments + adds, m)
     )  # lane: each once
-    if challenges or CB.held_of(
-        comments + adds, "E"
-    ):  # the checker's own observations too
+    if challenges or CB.held_of(comments + adds, "E"):  # the checker's own observations too  # fmt: skip
         say(80, "resolve the challenges")
         decisions = FG.resolve(resolve, state, mdl, paper, m, comments + adds, challenges, lead, cancelled)  # fmt: skip
     every = apply(comments + adds, challenges, decisions, m)
     every += CB.route_all(every)  # observations routed before any line is decided
-    FI.by_basis(
-        every, m, items_seen
-    )  # again after the resolution: a re-based comment accounts for its new rule
-    live = FI.live_of(
-        every
-    )  # a comment taken off, or re-based onto another item, no longer accounts for an item
+    FI.by_basis(every, m, items_seen)  # again after the resolution: a re-based comment accounts for its new rule  # fmt: skip
+    live = FI.live_of(every)  # a comment taken off, or re-based onto another item, no longer accounts for an item  # fmt: skip
     say(90, "verify quotes and clauses")
     state.decided += [line_of(c, m, paper, text) for c in every]
     # every checklist item judged, or on All points as "not judged (<why>)": never a judgement that silently disappears
@@ -772,6 +768,10 @@ def review(
         m, items_seen, paper, bool(state.stop_reason), live
     )
     FI.record(mdl.meter, m, items_seen, live)
+    state.decided += PP.lines(
+        paper, pp[1], every, m
+    )  # a page the pass read: its comment, "nothing to raise", or not reviewed
+    PP.record(mdl.meter, paper, every, pp[1])
     log.info("general review %s: focused review wrote %d, added %d, challenged %d, taken off %d", state.run_id, len(comments),
              len(adds), len(challenges), sum(1 for c in every if c["off"]))  # fmt: skip
     if not state.stop_reason:  # as after the judge: only a run that was not stopped
