@@ -216,6 +216,9 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
             </p>
             {/* what goes to the contractor: the one count the team file and the client sheet state, in the same words (CRS output audit A9) */}
             {!internal && review.counts.issued && <p data-testid="general-issued" className="text-sm text-slateish-300">{review.counts.issued.sentence}</p>}
+            {review.engine?.written_by?.sentence && (
+              <p data-testid="general-written-by" className="text-sm text-slateish-300">{review.engine.written_by.sentence}</p>
+            )}
             {stepsOff > 0 && (
               <p data-testid="general-steps-pointer" className="text-sm text-pill-review-fg">
                 {stepsOff} checking step{stepsOff === 1 ? "" : "s"} did not run:{" "}
