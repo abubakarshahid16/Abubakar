@@ -49,7 +49,7 @@ from dataclasses import dataclass, field
 
 log = logging.getLogger(__name__)
 
-READ_VERSION = "pid-graph-4"  # 4: radial nozzle lines keep stacked instruments, a tag level with one of two symbols, re-read on a class change (every older reading is read again)
+READ_VERSION = "pid-graph-5"  # 5: a sheet whose text is drawn as lines is read with its recognised words (OCR); 4: radial nozzle lines keep stacked instruments, a tag level with one of two symbols, re-read on a class change (every older reading is read again)
 LABEL = "read by code from the drawing's lines, AI, to be checked"
 NOT_READ = "not read for connections"
 READ, NO_VECTORS, NOT_PID, TOO_DENSE = (
@@ -175,6 +175,15 @@ class PageGraph:
     dense_tiles: int = (
         0  # parts of a dense sheet left out (too many drawn items in them)
     )
+    #: where the page's words came from: "" its text layer, OCR its recognised text (`raw["words_from"]`)
+    words_from: str = ""
+
+
+#: A page's words came from recognised text: the page has no text layer (its text is drawn as lines), so the local recogniser read
+#: the page's picture (`ocr.page_lines`) and its words stand where the recogniser put them (an estimate within each line's box).
+OCR = "ocr"
+OCR_WORDS = ("its tags were read from recognised text (local OCR of the page picture; the page has no text layer), not from the "
+             "drawing's own text: to be checked")
 
 
 def enabled() -> bool:
@@ -680,6 +689,7 @@ def _graph_of(raw: dict, relaxed: bool, deadline: float) -> PageGraph:
     loose = len(tags) - sum(1 for t in tags if t.kind == "line") - len(owner)
     graph = _graph(shapes, owner, runs, loose, relaxed)
     graph.dense_tiles = dense_tiles if graph.state == READ else 0
+    graph.words_from = str(raw.get("words_from") or "") if graph.state == READ else ""
     return graph
 
 
@@ -753,6 +763,8 @@ def summary(graph: PageGraph, plain: bool = False) -> str:
         "tag's letters; flow direction was not read; a connection not listed here may still be on the drawing):",
         "Symbols: " + ", ".join(tagged[:MAX_SUMMARY_SYMBOLS]) + (f", and {extra} more (not listed here)." if extra > 0 else "."),
     ]  # fmt: skip
+    if graph.words_from == OCR:
+        lines.append(f"This page: {OCR_WORDS}.")
     lines.append("Connections (each a run of line and the symbols on it):")
     linked: set[int] = set()
     for link in graph.links[:MAX_SUMMARY_LINKS]:

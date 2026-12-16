@@ -1,0 +1,83 @@
+{
+ "id": 4,
+ "title": "one clause, two different requirements on one page; the checking engineer asks to merge them (must stay 2)",
+ "kind": "specification",
+ "role": "CONTRACTOR_SUBMITTAL",
+ "route": "app",
+ "pages": {
+  "1": "INVENTED VESSEL TEST SPECIFICATION\nVessel ZQ-401 hydrotest pressure: to be confirmed\nVessel ZQ-402 hydrotest hold time: to be confirmed\n"
+ },
+ "books": [
+  {
+   "rules": [
+    [
+     "7.3",
+     "The specification shall state the hydrotest pressure and the hydrotest hold time."
+    ]
+   ]
+  }
+ ],
+ "answers": {
+  "aim_write": {
+   "comments": [
+    {
+     "severity": "must fix",
+     "finding": "The hydrotest pressure (ZQ-401) is left to be confirmed.",
+     "field": "hydrotest pressure",
+     "page": 1,
+     "quote": "Vessel ZQ-401 hydrotest pressure: to be confirmed",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "State the pressure."
+    },
+    {
+     "severity": "must fix",
+     "finding": "The hydrotest hold time (ZQ-402) is left to be confirmed.",
+     "field": "hydrotest hold time",
+     "page": 1,
+     "quote": "Vessel ZQ-402 hydrotest hold time: to be confirmed",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "State the hold time."
+    }
+   ]
+  },
+  "aim_check": {
+   "add": [],
+   "challenge": [
+    {
+     "id": "$ID:ZQ-402",
+     "action": "merge",
+     "merge_with": "$ID:ZQ-401",
+     "reason": "same clause"
+    }
+   ]
+  },
+  "aim_resolve": {
+   "decisions": [
+    {
+     "n": 1,
+     "decision": "accept",
+     "reason": "same clause",
+     "comment": "The hydrotest pressure (ZQ-401) and hold time (ZQ-402) are left to be confirmed."
+    }
+   ]
+  }
+ },
+ "issues": {
+  "ZQ-401": "I1",
+  "ZQ-402": "I2"
+ },
+ "apart": [
+  [
+   "ZQ-401",
+   "ZQ-402"
+  ]
+ ],
+ "target": "false merge 0",
+ "signed": false
+}

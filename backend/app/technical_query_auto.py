@@ -98,22 +98,16 @@ def draft_passages(
     sources the draft cites, reject the others") leaves exactly the kept set. A contractor's own attachment is never one; nor is a
     superseded source."""
     question, _source = working(item)
-    held = _held_out(item)  # held-out numbers and the query's own answer (benchmarks): never in a draft, even unrestricted
-    readable = [
-        e for e in item.get("evidence", [])
-        if e["document_id"] not in attachment_documents and e["document_id"] not in held
-        and (unrestricted or e["document_id"] in allowed)
-    ]  # fmt: skip
+    readable = _readable(item, allowed, attachment_documents, unrestricted)
     kept = [
         e
         for e in readable
         if e["evidence_state"] == "verified" and e["supersession_state"] == "current"
     ]
-    found = [
-        e for e in readable
-        if e["evidence_state"] == "proposed" and e["supersession_state"] != "superseded"
-        and e.get("found_for") == key(question) and close_enough(e)
-    ]  # fmt: skip
+    # a found passage must also bear on the question by its words (`technical_query_relevance`): the search lists every part's best
+    # passage, so a part with nothing on the subject padded the draft's sources and the AI cited them (live read, 16 Dec 2026); the
+    # ones left out are counted and marked on the page (`off_subject`), never hidden
+    found = _given(item, question, readable)[0]
     if not kept:  # nothing kept yet: a kept passage of an unconfirmed source still counts, as before
         kept = [
             e
@@ -139,6 +133,67 @@ def draft_passages(
     rest = [e for e in found if id(e) not in taken]
     picked = kept + (rulings + by_item(rest))[: max(0, (limit or MAX_DRAFT_PASSAGES) - len(kept))]
     return [placed(e, docs) for e in picked]
+
+
+def _given(item: dict[str, Any], question: str, rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(the found passages for this wording above the reranker floor that bear on the question, those that do not)."""
+    from .technical_query_relevance import on_topic
+
+    found = [
+        e for e in rows
+        if e["evidence_state"] == "proposed" and e["supersession_state"] != "superseded"
+        and e.get("found_for") == key(question) and close_enough(e)
+    ]  # fmt: skip
+    given = on_topic(question, str(item.get("title_short") or item.get("subject") or ""), found)
+    taken = {id(e) for e in given}
+    return given, [e for e in found if id(e) not in taken]
+
+
+def _readable(item: dict[str, Any], allowed, attachment_documents, unrestricted: bool) -> list[dict[str, Any]]:
+    """The query's evidence rows a draft for this caller may rest on: never a query's own attachment, never a held-out one (benchmarks:
+    the query's own answer, even unrestricted), and only documents the caller may read. ONE home for the draft and its disclosure."""
+    held = _held_out(item)
+    return [
+        e for e in item.get("evidence", [])
+        if e["document_id"] not in attachment_documents and e["document_id"] not in held
+        and (unrestricted or e["document_id"] in allowed)
+    ]  # fmt: skip
+
+
+#: Said on the query and in its team Word file when found passages were not given to the draft (`annotate_off_subject`). Its count is
+#: over the found sources THIS person can see (the boundary is in the sentence).
+OFF_SUBJECT_MARK = (
+    "{n} of the {m} found sources you can see {were} not given to the draft (not on the question's subject, by a word check). "
+    "{They} {are} still listed under the sources, marked \u201cnot given to the draft\u201d; keep one by hand to use it."
+)
+
+
+def off_subject(item: dict[str, Any], allowed, attachment_documents, *, unrestricted: bool = False) -> tuple[list[dict[str, Any]], int]:
+    """(the found passages for the current wording that `draft_passages` leaves out because they do not bear on the question, how many
+    found passages for the current wording it judged). The same function and inputs as the draft: `_readable`, then `_given`."""
+    question, _source = working(item)
+    if not question:
+        return [], 0
+    given, left = _given(item, question, _readable(item, allowed, attachment_documents, unrestricted))
+    return left, len(given) + len(left)
+
+
+def annotate_off_subject(item: dict[str, Any], allowed, attachment_documents, *, unrestricted: bool = False) -> dict[str, Any]:
+    """The item with each evidence row marked `not_given_to_draft` (True only for a row the draft is not given for its words) and, when
+    any is, the count sentence among its `ready` marks and as `off_subject_mark` (the Word file prints it). Call it on the item AFTER
+    the rows this person may not see were taken out."""
+    left, judged = off_subject(item, allowed, attachment_documents, unrestricted=unrestricted)
+    ids = {e["id"] for e in left}
+    evidence = [{**e, "not_given_to_draft": e["id"] in ids} for e in item.get("evidence") or []]
+    out = {**item, "evidence": evidence, "off_subject_mark": None}
+    if ids:
+        one = len(ids) == 1
+        mark = OFF_SUBJECT_MARK.format(n=len(ids), m=judged, were="was" if one else "were", They="It" if one else "They",
+                                       are="is" if one else "are")
+        ready = dict(item.get("ready") or {})
+        ready["marks"] = [*(ready.get("marks") or []), mark]
+        out.update(off_subject_mark=mark, ready=ready)
+    return out
 
 
 def app_passages(
@@ -456,6 +511,11 @@ _UNCONFIRMED_LABEL_LOOSE = re.compile(
 QUOTE_REASON = FALSE_QUOTE_MARK
 NO_SOURCE_REASON = "A figure, code or COMPANY position in this reply has no source (labelled \u201cno source given for this\u201d)."
 UNCONFIRMED_REASON = "A sentence of this reply is kept unconfirmed (labelled \u201cnot confirmed in the sources - to be checked\u201d)."
+#: `RC.PART_LABEL` (one evidence line for a part whose quotes were all found), as a person may retype it.
+_PART_LABEL_LOOSE = re.compile(r"\(\s*evidence\s+for\s+this\s+part\s*:", re.I)
+PART_REASON = ("A part of this reply has statements with no source of their own (labelled \u201cEvidence for this part: unverified, "
+               "needs confirmation\u201d).")
+NO_REPLY_REASON = "The reply has no text yet: only a proposed position, which the engineer confirms and adds."
 RECOMMENDATION_REASON = (
     "An AI recommendation in this reply is still open (\u201cAI recommendation, to be checked\u201d): accept it by deleting those "
     "words, or change it."
@@ -487,6 +547,15 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
         out.append(NO_SOURCE_REASON)
     if _UNCONFIRMED_LABEL_LOOSE.search(answer):
         out.append(UNCONFIRMED_REASON)
+    if _PART_LABEL_LOOSE.search(answer):
+        out.append(PART_REASON)
+    from .technical_query_position import NO_REPLY_YET, SUSPECT_REASON, suspect
+
+    if NO_REPLY_YET.lower() in " ".join(answer.lower().split()):
+        out.append(NO_REPLY_REASON)
+    # a proposed position may be inside an AI draft's text (a broken marker pair, a heading-like line): held, never moved
+    if draft.get("model") and suspect(answer):
+        out.append(SUSPECT_REASON)
     if _AI_RECOMMENDATION_LOOSE.search(answer):
         out.append(RECOMMENDATION_REASON)
     # any "to be checked" left, in any form: a hold, said plainly (the source-not-given label has its own hold: `approval_hold`)
@@ -538,16 +607,27 @@ def checked_reply(
         dropped = whole.rstrip()[len(kept) :].strip() if result.get("truncated") else ""
         result = {**result, "answer": kept, "cut_off": "truncated" if result.get("truncated") else "mid_sentence", "cut_line": dropped}
     reply, advice = RC.split_advice(result.get("answer") or "")
+    # the AI's proposed COMPANY position is taken out of the reply (never left in it as decided) and offered beside it, labelled, for
+    # the engineer to confirm and add with one action (`technical_query_position`); its sources stay among the reply's sources, so
+    # the citation still resolves once the engineer adds it
+    from .technical_query_position import NO_REPLY_YET, split_proposed
+
+    reply, proposed = split_proposed(reply)
+    if proposed and not reply.strip():  # the whole reply was a proposal: stored beside it, never left in it; said, and held
+        reply = NO_REPLY_YET
     reply, cost = RC.split_unsourced_cost(RC.drop_cost_standin(reply))
-    cited = RC.cited_in(reply, result.get("cited") or [])
+    cited = RC.cited_in(reply + "\n" + (proposed or ""), result.get("cited") or [])
     # a sentence left holding only a citation mark goes; its source stays among the reply's sources (scorer, 8 Dec 2026)
     reply = RC.drop_hollow_citations(reply)
     # a second cost / schedule message with no source goes beside the reply for the engineer (reply_marks), never in it
+    if proposed and unsupported_quotes(proposed, seen_sources(result), question):  # its quotes face the same check, labelled in place
+        proposed, _counts = label_false_quotes(proposed, seen_sources(result), question)
     result = {
         **result,
         "answer": reply,
         "cited": cited,
         "cost_words": cost,
+        "proposed_position": proposed,
     }
     if not reply:  # the whole draft was advice
         return result, [], advice, RC.FIRST_PERSON_NOTE
@@ -579,6 +659,10 @@ def checked_reply(
         if not label_quotes:
             return result, citations, advice, RC.BARE_NOTE
         labels.append(BARE_MARK)
+    # one evidence line per fully-quoted part instead of a "no source" label on each of its sentences (`RC.group_part_labels`)
+    grouped, n_grouped = RC.group_part_labels(result.get("answer") or "")
+    if n_grouped:
+        result = {**result, "answer": grouped, "labels_grouped": n_grouped}
     if labels:
         result = {**result, "fault_marks": labels}
     return result, citations, advice, None
@@ -613,6 +697,10 @@ def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> lis
     from . import evidence_authority
 
     out = [RC.ADVICE_MARK + advice] if advice else []
+    if result.get("proposed_position"):  # offered beside the reply for the engineer to confirm and add (`technical_query_position`)
+        from .technical_query_position import PROPOSED_MARK
+
+        out.append(PROPOSED_MARK + str(result["proposed_position"]))
     out += [m for m in result.get("fault_marks") or [] if isinstance(m, str)]  # kept and labelled, never hidden (`checked_reply`)
     if (result.get("quote_check") or {}).get("not_found"):  # points whose quote was not found: labelled in the reply, counted here
         out.append(quote_check_mark(result["quote_check"]))
@@ -935,6 +1023,19 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
     return [m for m in stored if isinstance(m, str) and m.startswith(starts)]
 
 
+def _proposed_of(draft: dict[str, Any] | None) -> str | None:
+    """The AI's proposed COMPANY position stored beside an AI draft (`technical_query_position.PROPOSED_MARK`), or None. Never shown
+    among the marks: the page offers it with the position, labelled, for the engineer to confirm and add."""
+    from .technical_query_position import proposed_of
+
+    if not draft or not draft.get("model"):
+        return None
+    try:
+        return proposed_of(json.loads(draft.get("unresolved_json") or "[]"))
+    except (TypeError, ValueError):
+        return None
+
+
 def ready(item: dict[str, Any]) -> dict[str, Any]:
     """For the screen: what is there, and whether it was made for the current wording."""
     question, source = working(item)
@@ -966,6 +1067,9 @@ def ready(item: dict[str, Any]) -> dict[str, Any]:
     hold = approval_hold(latest)  # worked out fresh too: a pasted-back label in an engineer's own reply
     if latest and RC.bare_answer(latest.get("answer") or ""):  # shown on any reply; held only on an AI draft (`approval_hold`)
         found_marks.append(BARE_MARK)
+    handed_back = RC.turned_back_mark(latest.get("answer") or "") if latest else None
+    if handed_back:  # an answer that only asks the contractor for what the query asks: said, never rewritten, never held
+        found_marks.append(handed_back)
     if hold == SOURCE_HOLD and not _stored_has(latest, _UNKNOWN_SOURCE_STARTS):
         found_marks.append(SOURCE_HOLD)
     gap = (
@@ -1040,7 +1144,7 @@ def ready(item: dict[str, Any]) -> dict[str, Any]:
         "cited": cited_by_contractor(item),
         "items": items_of_question(question),
         "position": offer(
-            question, (latest or {}).get("answer")
+            question, (latest or {}).get("answer"), _proposed_of(latest)
         ),  # COMPANY's usual cost / schedule sentence, offered to the engineer beside the draft (never put in by code)
         "cross_refs": item.get("cross_refs")
         or [],  # other queries the request names, held or not (technical_query_refs)

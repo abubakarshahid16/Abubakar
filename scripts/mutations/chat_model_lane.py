@@ -9,8 +9,8 @@ _T = "tests/test_chat_pr1_model_lane.py"
 MUTATIONS: tuple[Mutation, ...] = (
     Mutation(id="M912", phase=80, description="chat: a withheld turn's placeholder reaches the model",
              path=APP / "chat_model.py",
-             anchor="        if (message.get(\"payload\") or {}).get(\"withheld\"):\n            continue\n",
-             replacement="",
+             anchor="    if payload.get(\"withheld\") or payload.get(\"input_kind\") in CODE_ONLY_KINDS:\n",
+             replacement="    if payload.get(\"input_kind\") in CODE_ONLY_KINDS:\n",
              target=_T, keyword="withheld_turn_never_reaches", tags=("privacy", "critical")),
     Mutation(id="M913", phase=80, description="chat: history is read without the caller's permissions",
              path=APP / "chat_model.py",

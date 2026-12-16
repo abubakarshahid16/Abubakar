@@ -10,7 +10,7 @@ through files in the data folder (`app/aim_review/host_queue.py`), the Claude ap
 quote, clause, number and unit and writes the comment sheet. Nothing here decides a verdict.
 
 THE TOOLS
-  review_next_step        the oldest step waiting for an answer (its instructions, its material, its question), or "nothing waiting"
+  review_next_step        the next step waiting for an answer (a person's chat request first, then the oldest) (its instructions, its material, its question), or "nothing waiting"
   review_submit_answer    the answer to one step, as the JSON object its instructions ask for
   review_status           a run's state, counts and where to open it in the app (counts and ids only)
   review_documents        the documents on the stored list of a review that is running now (ids, kind, pages; no file names)
@@ -40,6 +40,7 @@ import json
 import os
 import sqlite3
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -552,12 +553,28 @@ def handle(server: Server, msg: dict) -> dict | None:
     }
 
 
+def start_heartbeat(root: Path) -> threading.Thread:
+    """This process's heartbeat (`host_queue.touch_heartbeat`) while it runs: the connected app is working on a step it was handed
+    only while it beats (the process ends with the app). Nothing but the moment is written."""
+
+    def beat() -> None:
+        while True:
+            with contextlib.suppress(OSError):  # a beat not written: the app is then told "not connected", the safe side
+                QUEUE.touch_heartbeat(root)
+            time.sleep(QUEUE.HEARTBEAT_SECONDS)
+
+    t = threading.Thread(target=beat, name="mcp-heartbeat", daemon=True)
+    t.start()
+    return t
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     data_dir = Path(os.environ.get("RAG_DATA_DIR") or REPO / "backend" / "data")
     if "--data-dir" in args:
         data_dir = Path(args[args.index("--data-dir") + 1])
     server = Server(data_dir)
+    start_heartbeat(server.root)
     for line in sys.stdin:
         line = line.strip()
         if not line:

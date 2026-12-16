@@ -224,6 +224,15 @@ describe("dashboard navigation", () => {
 
 // ----------------------------------------------- the boundary on the counts
 
+describe("the management report", () => {
+  it("offers a visible Download report (PDF) link to the report route", async () => {
+    mockApi();
+    await openDashboard();
+    const link = await screen.findByRole("link", { name: "Download report (PDF)" });
+    expect(link).toHaveAttribute("href", "/api/management/report");
+  });
+});
+
 describe("which corpus these counts describe", () => {
   /** This screen once reported 12 documents to a reader whose Documents screen
    *  correctly said "No documents yet", because /api/metrics resolved an

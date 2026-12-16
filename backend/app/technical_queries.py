@@ -924,6 +924,9 @@ def get(
         if not row:
             return None
         result = dict(row)
+        from .technical_query_subject import display_number
+
+        result["ref_display"] = display_number(result)  # the number as the screen and the letter both write it
         try:
             result["attachment_context"] = json.loads(
                 result.get("attachment_context") or "[]"

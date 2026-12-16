@@ -54,6 +54,8 @@ def test_a_claude_route_review_sends_and_decides_exactly_as_main(
     monkeypatch.setattr(settings, "aim_discipline_reviewers_enabled", False)
     # A10/A4/A5 (7 Dec 2026) only ADD notes and engineer questions; test_a10_numeric_checks proves every main line keeps its label
     monkeypatch.setattr(settings, "aim_numeric_checks_enabled", False)
+    # the location ask of S1 (#2280) rides the scope mark's own way back: off, S1's request is main's byte for byte
+    monkeypatch.setattr(settings, "aim_book_scope_mark_enabled", False)
     conn = next(open_aim_db(tmp_path, monkeypatch))
     # an entry may name its own kind and subject: `other_with_a_group_word` is a paper the AI calls "other" whose subject names a
     # document group (update 12, review B1: the family routing must not change a Claude review while its switch is off)

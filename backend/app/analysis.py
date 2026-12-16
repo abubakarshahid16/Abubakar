@@ -1015,8 +1015,10 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
     # Owner rule (6 Dec 2026): a rule labels a result, it does not block it. Pages without
     # searchable text are never treated as content; the summary goes on with the pages that
     # were read and the notice below names what was not (counted, never claimed as covered).
-    if len(selected) < 2:
-        return refused("Select at least two documents for a collection summary.")
+    # ONE document is a summary too (live walk of release d17e373a, 16 Dec 2026: "what is this document about" with one paper picked
+    # was refused here, then searched as passages and said "nothing found"); the same reading, the same coverage line
+    if not selected:
+        return refused("No readable documents were selected for this summary.")
 
     chunks = connect().execute(
         f"""SELECT id, document_id, filename, ordinal, page_start, page_end,
@@ -1165,6 +1167,12 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
                      f"requested {target_words}-word target."
                      if actual_words < target_words * 0.6 else "")
     unread_notice = unread_pages_notice(boundary["documents"])
+    # a page too long for one summary even in pieces: its first parts were read, and the answer says which (never silently)
+    partly_notices = [
+        f"{r.get('filename') or 'a document'}, page {r.get('page_start')}: read parts 1 to {r['parts_read']} of about "
+        f"{r['parts_total']}; the page is too long for one summary and the rest of it was not read."
+        for r in summary.evidence_removed if r.get("action") == synthesis.PARTLY_READ
+    ]
     citation_notice = (" Unsupported draft sentences were removed by the source checks."
                        if summary.dropped_sentences else "")
     return {"question": question, "answer_type": "generated",
@@ -1180,7 +1188,7 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
                         f"{excluded_pages} intentionally excluded {excluded_label} "
                         f"{excluded_verb} not used."
                         f"{coverage_notice}{length_notice}{citation_notice}"]
-                       + ([unread_notice] if unread_notice else []),
+                       + ([unread_notice] if unread_notice else []) + partly_notices,
             "seconds": time.monotonic() - started,
             **({"provider_note": local_note} if local_note else {})}
 

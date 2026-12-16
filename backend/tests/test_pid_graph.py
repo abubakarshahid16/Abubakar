@@ -1133,8 +1133,8 @@ def test_a1_in_a_tight_rack_each_tag_goes_to_the_valve_it_stands_level_with():
 
 def test_a5_a_change_of_class_reads_the_drawing_again(aim_db, tmp_path):
     assert (
-        G.READ_VERSION == "pid-graph-4"
-    )  # readings of the earlier rules are read again
+        G.READ_VERSION == "pid-graph-5"
+    )  # readings of the earlier rules are read again (5: sheets with their text drawn as lines read with recognised words)
     doc = _paper(aim_db, tmp_path, [bubbles_only], doc="doc_class_change")
     S.read_document(aim_db, doc)
     assert S.current_pages(aim_db, doc)[1].state == G.NOT_PID  # bubbles alone: no P&ID

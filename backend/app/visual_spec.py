@@ -570,7 +570,8 @@ def canonical(obj: dict) -> tuple[dict, dict]:
     """The canonical block (allow-listed, cleaned, possibly turned into a table) and what code made of it:
     {kind, labels, drawn?, schedule_spec?}. Never raises for a readable object."""
     c = _Clean()
-    kind = obj.get("kind") if obj.get("kind") in ENUMS_KINDS() else None
+    named = obj.get("kind").strip().lower() if isinstance(obj.get("kind"), str) else obj.get("kind")  # "Gantt" is the gantt kind
+    kind = named if named in ENUMS_KINDS() else None
     extra: dict = {"labels": []}
     try:
         if obj.get("v") not in (1, None):
@@ -688,9 +689,10 @@ def _remember(key: str, labels: list[dict]) -> None:
         _OWN.popitem(last=False)
 
 
-def checked(obj: dict, passages: list[dict]) -> tuple[str, dict]:
+def checked(obj: dict, passages: list[dict], counts: list[dict] | None = None) -> tuple[str, dict]:
     """The ```visual block as the server writes it and its record (number check, labels, drawn chart), keyed by the body's hash.
-    `Unreadable` when nothing can be shown."""
+    `Unreadable` when nothing can be shown. `counts`: the library counts code gave this turn (server-side): a chart whose every
+    stated value equals them is "counted" (`chat_library_counts.counted_check`), else the number check decides as before."""
     from . import chat_gantt
     from .chat_visual_blocks import _clean, block_hash, check_numbers, table_totals
 
@@ -707,6 +709,10 @@ def checked(obj: dict, passages: list[dict]) -> tuple[str, dict]:
         for rs in spec.get("row_sources") or []:
             sources += [n for n in rs if n not in sources]
         check = check_numbers(_numbers(spec), sources, passages)
+        if counts and spec["kind"] == "chart":
+            from . import chat_library_counts
+
+            check = chat_library_counts.counted_check(spec, counts) or check
     record = {"hash": key, **check,
               "checked": [_clean(x) for x in check["checked"]], "missing": [_clean(x) for x in check["missing"]]}
     v1: dict = {"kind": spec["kind"], "labels": [dict(lab) for lab in labels]}
@@ -726,10 +732,10 @@ def left_out(reason: str) -> str:
     return LEFT_OUT.format(reason=reason)
 
 
-def block(body: str, passages: list[dict]) -> tuple[str, dict | None]:
+def block(body: str, passages: list[dict], counts: list[dict] | None = None) -> tuple[str, dict | None]:
     """A ```visual body: (block, record), or (the left-out sentence with its reason, None)."""
     try:
-        return checked(read(body), passages)
+        return checked(read(body), passages, counts)
     except Unreadable as e:
         return left_out(str(e)), None
 
@@ -773,7 +779,7 @@ def from_legacy(kind: str, old: dict) -> dict:
     return {**head, "kind": "chart", "data": {"fields": fields, "rows": rows}, "layers": [layer]}
 
 
-def carry_over(kind: str, body: str, passages: list[dict]) -> tuple[str, dict] | None:
+def carry_over(kind: str, body: str, passages: list[dict], counts: list[dict] | None = None) -> tuple[str, dict] | None:
     """LABEL, NEVER DROP: an old ```chart or ```diagram that the short-label rule refuses (a word such as "below" or "not", a
     verdict, a long title) is carried into the grammar, drawn and labelled; one wrong in any other way stays as before (None)."""
     from .chat_visual_blocks import _loose_label, parse_chart, parse_diagram
@@ -781,7 +787,7 @@ def carry_over(kind: str, body: str, passages: list[dict]) -> tuple[str, dict] |
     if not enabled():
         return None
     loose = (parse_chart if kind == "chart" else parse_diagram)(body, _loose_label)
-    return None if loose is None else checked(from_legacy(kind, loose), passages)
+    return None if loose is None else checked(from_legacy(kind, loose), passages, counts)
 
 
 def legacy_view(record: dict) -> dict | None:

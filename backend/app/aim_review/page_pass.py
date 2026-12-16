@@ -232,6 +232,7 @@ def lines(paper, status: dict, decided: list[dict], m: dict) -> list[dict]:
                 it, None, paper, m["books"], f"page {p} not reviewed - {why}"
             )
         line.update(page=p, book_document_id=None, finding_no=1)
+        line["producer"] = "page pass" if st == NOTHING else "code"  # the issue record
         out.append(line)
     return out
 

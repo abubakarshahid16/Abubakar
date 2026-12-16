@@ -131,7 +131,6 @@ _NEUTRAL = frozenset("""
     unique separate individual readable accessible and plus also
 """.split())  # noqa: SIM905
 
-
 #: WORDS THAT NARROW A COUNT (review of #2093, 2 Dec 2026): a count that silently drops one of them is the wrong number. "how many
 #: documents were uploaded TODAY", "how many CONTRACTOR documents", "how many documents are in THIS contract", "how many OPEN
 #: queries": none of them is the library's total. The ONE list both library counts read (`narrowed`: `corpus` and `chat_counts`).
@@ -251,8 +250,13 @@ def named_roles(question: str) -> list[str | None]:
     "standards" and "specifications" name the same one once."""
     text = _normalise(question)
     roles: list[str | None] = []
+    before = ""
     for word in text.split():
         key = word.strip("'-")
+        after_role = _NOUN_ROLE.get(before) is not None
+        before = key
+        if key in _NOUN_ROLE and _NOUN_ROLE[key] is None and after_role:
+            continue  # "contract documents", "standard files": the documents of the role just named, not every document
         if key in _NOUN_ROLE:
             role = _NOUN_ROLE[key]
             if role not in roles:

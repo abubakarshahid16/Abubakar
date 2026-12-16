@@ -196,6 +196,11 @@ export function DashboardView({
           tile cannot appear here without editing the rule first. */}
       {/* AT A GLANCE (owner's E5, 26 Nov 2026): in, waiting, late, done for each kind of work, in plain numbers, before the rest */}
       <AtAGlance />
+      {/* THE MANAGEMENT REPORT (goal 17): the same figures as above, with their boundary, a time stamp and page numbers, as a PDF for the team */}
+      <p className="mt-2 text-xs">
+        <a className="font-medium text-signal-400 hover:underline" href="/api/management/report" download="epc-management-report.pdf" data-testid="download-management-report">Download report (PDF)</a>
+        <span className="ml-2 text-slateish-500">Team copy, AI, to be checked. Counts the documents you may read.</span>
+      </p>
 
       {onOpenReview && onOpenDocuments && (
         <ReviewDashboardPanel

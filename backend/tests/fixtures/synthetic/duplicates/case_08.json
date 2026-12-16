@@ -1,0 +1,62 @@
+{
+ "id": 8,
+ "title": "sign-opposite fields \"+Fx\" and \"-Fx\" with their own values (must stay 2)",
+ "kind": "datasheet",
+ "role": "CONTRACTOR_SUBMITTAL",
+ "route": "local",
+ "pages": {
+  "1": "INVENTED NOZZLE LOAD TABLE\nLoad case +Fx ZQ-801 nozzle force 12 kN: above the allowable\nLoad case -Fx ZQ-802 nozzle force 15 kN: above the allowable\n"
+ },
+ "books": [
+  {
+   "rules": [
+    [
+     "10.2",
+     "Nozzle loads in each direction shall not exceed the allowable loads."
+    ]
+   ]
+  }
+ ],
+ "answers": {
+  "aim_write": {
+   "comments": [
+    {
+     "severity": "must fix",
+     "finding": "The nozzle force in +Fx (ZQ-801) is above the allowable.",
+     "field": "+Fx",
+     "page": 1,
+     "quote": "Load case +Fx ZQ-801 nozzle force 12 kN: above the allowable",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "Reduce the load in +Fx."
+    },
+    {
+     "severity": "must fix",
+     "finding": "The nozzle force in -Fx (ZQ-802) is above the allowable.",
+     "field": "-Fx",
+     "page": 1,
+     "quote": "Load case -Fx ZQ-802 nozzle force 15 kN: above the allowable",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "Reduce the load in -Fx."
+    }
+   ]
+  }
+ },
+ "issues": {
+  "ZQ-801": "I1",
+  "ZQ-802": "I2"
+ },
+ "apart": [
+  [
+   "ZQ-801",
+   "ZQ-802"
+  ]
+ ],
+ "target": "false merge 0",
+ "signed": false
+}

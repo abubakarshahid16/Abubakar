@@ -35,6 +35,8 @@ class HistoryRun(BaseModel):
     started_at: str | None = None
     finished_at: str | None = None
     points: int | None = None
+    #: The newest run that finished (`aim_review_history.FINISHED`): at most one run of the list says so.
+    latest: bool = False
     files: list[HistoryFile]
 
 

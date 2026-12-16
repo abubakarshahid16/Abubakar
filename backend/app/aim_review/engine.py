@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass, field
 
 from . import book_owner as BO
-from . import budget
+from . import book_scope, budget
 from .prompts import (
     ANSWER_KEYS,
     _text_of,
@@ -310,7 +310,7 @@ def run(
         not_held=state.not_held,
         unlisted_books=sorted(state.unlisted),
         unlisted_count=len(state.unlisted),
-        lines=state.lines(),
+        lines=book_scope.team_notes(state.lines(), state.identity),
         calls=calls,
         usd=ledger_usd,
         seconds=round(time.time() - t0, 2),
@@ -396,6 +396,7 @@ class _RunState:
 def to_line(n: int, d: dict) -> dict:
     """One decided item as section D's `aim_lines` columns (`shown_label` is D's: one home). A contract item's line says
     "contract requirement" (`contract_reqs.source_of`)."""
+    from ..aim_review_issues import line_keys
     from .contract_reqs import source_of
 
     return {
@@ -424,11 +425,10 @@ def to_line(n: int, d: dict) -> dict:
         "code_compare_json": json.dumps(d["code_compare"], ensure_ascii=False)
         if d.get("code_compare")
         else None,
-        "deferred": bool(
-            d.get("deferred")
-        ),  # the store's shown_label reads it: a deferred value is always a Question
-        "ask": d.get("ask")
-        or None,  # what a Question asks (`steps._ask`); recorded only
+        # deferred: always a Question (shown_label); ask: recorded only; the issue record
+        "deferred": bool(d.get("deferred")),
+        "ask": d.get("ask") or None,
+        **line_keys(d),
     }
 
 
@@ -609,7 +609,7 @@ def _lost_knowledge(checklist: dict, sel: dict, run_id: str) -> bool:
 
 
 def _identity_record(ident: dict) -> dict:
-    """What the run record keeps of S1's answer: kind, type, subject, service, verified scope, and the standards read by name and page only."""
+    """What the run record keeps of S1's answer: kind, type, subject, service, verified scope and location side, and the standards read by name and page only."""
     return {
         # the standards S1 read on the paper, names and pages only (the run record shows what it found; no quote)
         "cited": [
@@ -628,7 +628,7 @@ def _identity_record(ident: dict) -> dict:
             "scope_quote",
             "scope_page",
         )
-    }
+    } | {k: ident[k] for k in ("location_side", "location_page", "location_quote") if k in ident}  # the verified location side (`book_scope.read_location`); absent before it  # fmt: skip
 
 
 def _checklist(
@@ -787,6 +787,7 @@ def _judge(
             own = by_id[it["id"]]
         for line in own:
             line["book_document_id"] = S.item_book(it, books)
+            line.update(producer="judge", requirement_item_id=it["id"])  # issue record
             V.keep_clause_if_found(
                 line, text
             )  # a clause the book does not print is not shown

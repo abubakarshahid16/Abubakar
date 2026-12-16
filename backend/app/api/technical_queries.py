@@ -266,7 +266,7 @@ LIST_COLUMNS = (
     "id", "subject", "status", "priority", "contractor_name", "department", "assignee_user_id",
     "received_at", "due_at", "routing_source", "confirmed_question_at",
     "ref_type", "ref_number", "discipline_code", "title_short", "needs_person", "contractor_code",
-    "waiting_on_person",
+    "waiting_on_person", "ref_display",
 )  # fmt: skip
 
 
@@ -448,6 +448,21 @@ def _drafts_hidden(item: dict) -> dict:
 
 
 def _safe_item(item: dict, scope: access.AccessScope) -> dict:
+    """Hide source material retained after a document grant is revoked; then mark the found sources this person can see that a draft
+    is not given (`technical_query_auto.annotate_off_subject`, counted over what they see)."""
+    return _off_subject(_safe_item_rows(item, scope), scope)
+
+
+def _off_subject(item: dict, scope: access.AccessScope) -> dict:
+    """The not-given-to-the-draft marks, judged by the draft's own selection over exactly the rows this person is shown."""
+    if not item.get("evidence") or not technical_query_auto.working(item)[0]:  # nothing found, or no wording: nothing to judge
+        return {**item, "off_subject_mark": None}
+    with connect() as conn:
+        attachments = technical_queries.query_attachment_document_ids(conn)
+    return technical_query_auto.annotate_off_subject(item, scope.allowed_document_ids, attachments, unrestricted=scope.unrestricted)
+
+
+def _safe_item_rows(item: dict, scope: access.AccessScope) -> dict:
     """Hide source material retained after a document grant is revoked."""
     item = {
         **item,
@@ -515,7 +530,12 @@ def list_technical_queries(
         needs_person=needs_person,
     )
     # The queue shows a fixed set of columns: stored attachment text and the questions found in it are in the detail, behind the grant check.
-    return {"items": [{key: row.get(key) for key in LIST_COLUMNS if key in row} for row in rows], "can_review": _reviewer(scope)}
+    from ..technical_query_subject import display_number
+
+    items = [{key: row.get(key) for key in LIST_COLUMNS if key in row} for row in rows]
+    for item, row in zip(items, rows, strict=True):
+        item["ref_display"] = display_number(row)  # the same number the Word letter prints
+    return {"items": items, "can_review": _reviewer(scope)}
 
 
 @router.get("/api/technical-queries/metrics", response_model=MetricsOut)
@@ -1732,7 +1752,7 @@ def query_response_docx(
             detail="the response quotes an attachment you may not read",
         )
     try:
-        path = technical_query_docx.render(item)
+        path = technical_query_docx.render(_off_subject(item, scope))
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return FileResponse(

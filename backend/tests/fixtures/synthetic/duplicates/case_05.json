@@ -1,0 +1,73 @@
+{
+ "id": 5,
+ "title": "one field, two different deviations; the CRS editor proposes to join them (must stay 2)",
+ "kind": "datasheet",
+ "role": "CONTRACTOR_SUBMITTAL",
+ "route": "app",
+ "pages": {
+  "1": "INVENTED NOZZLE DATA SHEET\nNozzle N1 ZQ-501 wall thickness 3 mm, below the stated minimum\nNozzle N1 ZQ-502 flange rating: not stated\n"
+ },
+ "books": [
+  {
+   "rules": [
+    [
+     "8.1",
+     "Each nozzle shall state its wall thickness and flange rating."
+    ]
+   ]
+  }
+ ],
+ "answers": {
+  "aim_write": {
+   "comments": [
+    {
+     "severity": "must fix",
+     "finding": "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum.",
+     "field": "nozzle N1",
+     "page": 1,
+     "quote": "Nozzle N1 ZQ-501 wall thickness 3 mm, below the stated minimum",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "Increase the wall thickness."
+    },
+    {
+     "severity": "should fix",
+     "finding": "Nozzle N1 flange rating (ZQ-502) is not stated.",
+     "field": "nozzle N1",
+     "page": 1,
+     "quote": "Nozzle N1 ZQ-502 flange rating: not stated",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "State the rating."
+    }
+   ]
+  },
+  "aim_crs_editor": {
+   "joins": [
+    {
+     "rows": [
+      "$ROW:ZQ-501",
+      "$ROW:ZQ-502"
+     ]
+    }
+   ],
+   "moves": []
+  }
+ },
+ "issues": {
+  "ZQ-501": "I1",
+  "ZQ-502": "I2"
+ },
+ "apart": [
+  [
+   "ZQ-501",
+   "ZQ-502"
+  ]
+ ],
+ "target": "false merge 0",
+ "signed": false
+}

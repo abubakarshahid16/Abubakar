@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import re
+from datetime import UTC, datetime
 from pathlib import Path
 from xml.sax.saxutils import escape
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -16,28 +19,238 @@ _CONTENT = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
 <Default Extension="xml" ContentType="application/xml"/>
 <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>
+<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>
 </Types>"""
 _RELS = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
 <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
 </Relationships>"""
 _DOC_RELS = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>"""
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>
+<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>
+</Relationships>"""
+_NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 
+
+def _style(sid: str, name: str, *, based: str | None = "Normal", ppr: str = "", rpr: str = "", kind: str = "paragraph", nxt: str | None = None) -> str:
+    return (
+        f'<w:style w:type="{kind}" w:styleId="{sid}"><w:name w:val="{name}"/>'
+        + (f'<w:basedOn w:val="{based}"/>' if based else "")
+        + (f'<w:next w:val="{nxt}"/>' if nxt else "")
+        + "<w:qFormat/>"
+        + (f"<w:pPr>{ppr}</w:pPr>" if ppr else "")
+        + (f"<w:rPr>{rpr}</w:rPr>" if rpr else "")
+        + "</w:style>"
+    )
+
+
+_STYLES = (
+    f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles {_NS}>'
+    '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="21"/></w:rPr></w:rPrDefault>'
+    '<w:pPrDefault><w:pPr><w:spacing w:after="100" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>'
+    '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>'
+    + _style("Title", "Title", ppr='<w:spacing w:before="0" w:after="160"/>', rpr='<w:b/><w:color w:val="12384F"/><w:sz w:val="36"/>', nxt="Normal")
+    + _style("Heading1", "heading 1", ppr='<w:keepNext/><w:spacing w:before="280" w:after="100"/><w:outlineLvl w:val="0"/>', rpr='<w:b/><w:color w:val="12384F"/><w:sz w:val="28"/>', nxt="Normal")
+    + _style("Heading2", "heading 2", ppr='<w:keepNext/><w:spacing w:before="200" w:after="80"/><w:outlineLvl w:val="1"/>', rpr='<w:b/><w:color w:val="12384F"/><w:sz w:val="24"/>', nxt="Normal")
+    + _style("Heading3", "heading 3", ppr='<w:keepNext/><w:spacing w:before="160" w:after="60"/><w:outlineLvl w:val="2"/>', rpr='<w:b/><w:sz w:val="22"/>', nxt="Normal")
+    + _style("ListBullet", "List Bullet", ppr='<w:ind w:left="540" w:hanging="270"/><w:spacing w:after="40"/>')
+    + _style("ListNumber", "List Number", ppr='<w:ind w:left="540" w:hanging="360"/><w:spacing w:after="40"/>')
+    + _style("Header", "header", ppr='<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="1" w:color="999999"/></w:pBdr>', rpr='<w:sz w:val="17"/><w:color w:val="555555"/>')
+    + _style("Footer", "footer", ppr='<w:jc w:val="center"/>', rpr='<w:sz w:val="17"/><w:color w:val="555555"/>')
+    + _style("Banner", "Banner", ppr='<w:pBdr><w:top w:val="single" w:sz="6" w:space="2" w:color="B45309"/><w:bottom w:val="single" w:sz="6" w:space="2" w:color="B45309"/></w:pBdr>', rpr='<w:b/><w:color w:val="92400E"/>')
+    + '<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:tblPr><w:tblBorders>'
+    + "".join(f'<w:{b} w:val="single" w:sz="4" w:space="0" w:color="9CA3AF"/>' for b in ("top", "left", "bottom", "right", "insideH", "insideV"))
+    + '</w:tblBorders><w:tblCellMar><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>'
+    "</w:styles>"
+)
 
 APPROVED_STATES = {"approved", "sent", "awaiting_confirmation", "resolved"}
+DRAFT_BANNER = "DRAFT - AI, to be checked - not for issue until an engineer approves"
+
+_INLINE = re.compile(r"((?<!\w)\*\*[^*\n]+?\*\*(?!\w)|(?<!\w)__[^_\n]+?__(?!\w)|`[^`\n]+?`|(?<![\w*])\*[^*\s][^*\n]*?\*(?![\w*])|(?<![\w])_[^_\s][^_\n]*?_(?![\w]))")
 
 
-def _p(text: str, bold: bool = False) -> str:
-    # Word shows a newline inside one text run as a space, so each line is its own
-    # run with an explicit break between them.
-    props = "<w:rPr><w:b/></w:rPr>" if bold else ""
+def _run(text: str, *, bold: bool = False, italic: bool = False, mono: bool = False) -> str:
+    props = ("<w:b/>" if bold else "") + ("<w:i/>" if italic else "") + ('<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>' if mono else "")
+    props = f"<w:rPr>{props}</w:rPr>" if props else ""
+    return f'<w:r>{props}<w:t xml:space="preserve">{escape(text)}</w:t></w:r>'
+
+
+def _inline(text: str, bold: bool = False) -> str:
+    """Markdown emphasis to Word runs: **bold**, *italic*, `code`; the marks themselves never reach the page."""
+    out, pos = [], 0
+    for m in _INLINE.finditer(text):
+        if m.start() > pos:
+            out.append(_run(text[pos : m.start()], bold=bold))
+        tok = m.group(0)
+        if tok.startswith(("**", "__")):
+            out.append(_run(tok[2:-2], bold=True))
+        elif tok.startswith("`"):
+            out.append(_run(tok[1:-1], bold=bold, mono=True))
+        else:
+            out.append(_run(tok[1:-1], bold=bold, italic=True))
+        pos = m.end()
+    if pos < len(text):
+        out.append(_run(text[pos:], bold=bold))
+    return "".join(out)
+
+
+def _para(runs: str, style: str | None = None, extra: str = "") -> str:
+    ppr = (f'<w:pStyle w:val="{style}"/>' if style else "") + extra
+    return f"<w:p>{f'<w:pPr>{ppr}</w:pPr>' if ppr else ''}{runs}</w:p>"
+
+
+def _p(text: str, bold: bool = False, style: str | None = None, md: bool = False) -> str:
+    """PLAIN by default (quotes, appendix text, labels, ids stay character for character); md=True only for the AI's own prose."""
+    # Word shows a newline inside one text run as a space, so each line is its own run with an explicit break between them.
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    runs = "<w:r><w:br/></w:r>".join(
-        f'<w:r>{props}<w:t xml:space="preserve">{escape(line)}</w:t></w:r>'
-        for line in lines
+    one = _inline if md else (lambda line, b: _run(line, bold=b))
+    return _para("<w:r><w:br/></w:r>".join(one(line, bold) for line in lines), style)
+
+
+_BULLET = re.compile(r"^\s*[-*+\u2022]\s+(.*\S)\s*$")
+_NUMBERED = re.compile(r"^\s*(\d{1,3})[.)]\s+(.*\S)\s*$")
+_HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
+_RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
+
+
+def markdown(text: str) -> str:
+    """The draft's markdown as Word paragraphs: headings (Heading 3), bullets, numbered lines, bold and italic. No literal * or #."""
+    out: list[str] = []
+    plain: list[str] = []
+
+    def flush() -> None:
+        if plain:
+            out.append(_p("\n".join(plain), md=True))
+            plain.clear()
+
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        if not line.strip() or _RULE.match(line):
+            flush()
+        elif m := _HEADING.match(line):
+            flush()
+            out.append(_para(_inline(m.group(2)), "Heading3"))
+        elif m := _BULLET.match(line):
+            flush()
+            out.append(_para(_run("\u2022\t") + _inline(m.group(1)), "ListBullet", '<w:tabs><w:tab w:val="left" w:pos="540"/></w:tabs>'))
+        elif m := _NUMBERED.match(line):
+            flush()
+            out.append(_para(_run(f"{m.group(1)}.\t") + _inline(m.group(2)), "ListNumber", '<w:tabs><w:tab w:val="left" w:pos="540"/></w:tabs>'))
+        else:
+            plain.append(line.strip())
+    flush()
+    return "".join(out) or _p("")
+
+
+def _cell(content: str, width: int, shade: str | None = None) -> str:
+    fill = f'<w:shd w:val="clear" w:color="auto" w:fill="{shade}"/>' if shade else ""
+    return f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>{fill}</w:tcPr>{content or _p("")}</w:tc>'
+
+
+def _table(rows: list[list[str]], widths: list[int], header: bool = False, min_height: int = 0) -> str:
+    """rows hold ready paragraphs XML (or plain text, wrapped here)."""
+    out = [f'<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="{sum(widths)}" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>']
+    out.append("".join(f'<w:gridCol w:w="{w}"/>' for w in widths) + "</w:tblGrid>")
+    for n, row in enumerate(rows):
+        head = header and n == 0
+        trpr = ("<w:trPr><w:cantSplit/>" + ("<w:tblHeader/>" if head else "") + (f'<w:trHeight w:val="{min_height}" w:hRule="atLeast"/>' if min_height and not head else "") + "</w:trPr>")
+        cells = "".join(
+            _cell(c if c.startswith("<w:p") else _p(c, bold=head), w, "E5EDF2" if head else None) for c, w in zip(row, widths, strict=True)
+        )
+        out.append(f"<w:tr>{trpr}{cells}</w:tr>")
+    out.append("</w:tbl>")
+    return "".join(out) + _p("")
+
+
+def _heading(text: str, level: int = 1) -> str:
+    return _para(_run(text), f"Heading{level}")
+
+
+def _field(instr: str) -> str:
+    return (
+        f'<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> {instr} </w:instrText></w:r>'
+        '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>'
     )
-    return f"<w:p>{runs}</w:p>"
+
+
+def _header_xml(left: str) -> str:
+    return f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr {_NS}>{_para(_run(left), "Header")}</w:hdr>'
+
+
+def _footer_xml(label: str) -> str:
+    runs = _run(f"{label}  |  Page ") + _field("PAGE") + _run(" of ") + _field("NUMPAGES")
+    return f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr {_NS}>{_para(runs, "Footer")}</w:ftr>'
+
+
+def _project(query: dict) -> str:
+    """The project code printed in front of the reference number ("<project>-<contractor>-<company>-<TYPE>-<n>"), else not stated."""
+    parts = [p for p in str(query.get("ref_key") or "").split("-") if p]
+    return parts[0] if len(parts) >= 4 else "Not stated"
+
+
+NO_NUMBER = "(no number)"
+
+
+def _query_number(query: dict) -> str:
+    """The query's own number, or NO_NUMBER: the internal id never reaches the letter (it means nothing to a contractor)."""
+    from .technical_query_subject import display_number
+
+    return query.get("ref_display") or display_number(query) or NO_NUMBER
+
+
+#: A name that ends like a file ("....pdf", "....docx"): never shown as a letter's subject as it stands.
+_FILE_END = re.compile(r"\.(?:pdf|docx?|xlsx?|xlsm|msg|eml|zip|txt|csv|dwg|dxf|png|jpe?g|tiff?|pptx?)$", re.IGNORECASE)
+_SUBJECT_WORD = re.compile(r"[^\W\d_]{3,}")
+#: Placeholders the engineer completes: bracketed and named, so they cannot pass for real values.
+TO_PLACEHOLDER = "[originator: name and organisation - engineer to complete]"
+ATTENTION_PLACEHOLDER = "[name and role of the originator - engineer to complete]"
+SIGNATURE_LINES = ("[Name - engineer to complete]", "[Position - engineer to complete]", "for and on behalf of COMPANY")
+
+
+def _subject_text(raw: str | None) -> str | None:
+    """A subject candidate made readable: Re:/Fwd: and the query number taken off, a file ending dropped, underscores as spaces. None when
+    nothing readable is left, or when it was a file name with fewer than two words (a scan or a running number is no subject)."""
+    from .technical_query_subject import _REPLY, REF
+
+    text = _REPLY.sub("", str(raw or "")).strip()
+    file_like = bool(_FILE_END.search(text))
+    text = _FILE_END.sub("", text)
+    text = REF.sub(" ", text).replace("_", " ")
+    text = " ".join(text.split()).strip(" -\u2013\u2014:.")
+    if not text or (file_like and len(_SUBJECT_WORD.findall(text)) < 2):
+        return None
+    return text[:200]
+
+
+def letter_subject(query: dict) -> str:
+    """The reply's subject: the query's own title (read from its email subject), else its subject made readable, else the query type and
+    number. Never a file name as it stands (live read, 16 Dec 2026: the subject line was a raw file name)."""
+    from .technical_query_subject import TYPE_WORDS, parse
+
+    parsed = parse(query.get("subject")) or {}
+    for n, raw in enumerate((query.get("title_short"), parsed.get("title"), query.get("subject"))):
+        text = _subject_text(raw)
+        # a title read from the subject is used when it holds two words or more (a lone word is often the tail of a title the reader
+        # split after a word it took for a discipline code); else the whole subject, made readable
+        if text and (n == 2 or len(_SUBJECT_WORD.findall(text)) >= 2):
+            return text
+    kind = TYPE_WORDS.get(str(query.get("ref_type") or parsed.get("type") or "").upper(), "Technical query")
+    return f"{kind} {_query_number(query)}"
+
+
+def _addressee(query: dict) -> list[tuple[str, str]]:
+    """To / Attention lines: the originator's organisation when the query stores it, else a placeholder the engineer completes."""
+    from .technical_query_subject import parse
+
+    org = str(query.get("contractor_name") or "").strip()
+    if not org:  # else the contractor's code in the query number, said as a code for the engineer to complete
+        code = next((c for raw in (query.get("subject"), query.get("ref_key")) if (c := (parse(raw) or {}).get("contractor_code"))), None)
+        org = f"{code} [contractor code from the query number: full name - engineer to complete]" if code else ""
+    return [("To", org or TO_PLACEHOLDER), ("Attention", ATTENTION_PLACEHOLDER)]
 
 
 def _document_names(ids: set[str]) -> dict[str, str]:
@@ -54,6 +267,20 @@ def _document_names(ids: set[str]) -> dict[str, str]:
     return {row["id"]: row["filename"] for row in rows}
 
 
+def no_evidence_line(citations: list) -> str:
+    """The Evidence line when the verified-source table is empty. It states what the draft cites: sources cited but none marked verified by
+    an engineer (the evidence state the table above lists) are said so; with nothing cited it says nothing is recorded. When some source IS
+    marked verified the table is printed instead, so no count of verified ones is needed here."""
+    n = sum(1 for c in citations if isinstance(c, dict))
+    if not n:
+        return "No verified source evidence is recorded. The engineer must resolve this before issue."
+    return f"{n} {'source' if n == 1 else 'sources'} cited; none marked verified by an engineer. The engineer must resolve this before issue."
+
+
+def _source_row(n: int, source: str, where: str, quote: str, check: str) -> list[str]:
+    return [str(n), source, where, _p(quote) if not check else _para(_run(quote) + _run(f"  [{check}]", italic=True))]
+
+
 def render(query: dict, output: Path | None = None) -> Path:
     draft = query.get("drafts", [])[-1] if query.get("drafts") else None
     if draft is None:
@@ -64,92 +291,145 @@ def render(query: dict, output: Path | None = None) -> Path:
         / f"{query['id']}-v{draft['version']}.docx"
     )
     target.parent.mkdir(parents=True, exist_ok=True)
-    citations = __import__("json").loads(draft.get("citations_json") or "[]")
+    citations = json.loads(draft.get("citations_json") or "[]")
     names = _document_names(
         {e["document_id"] for e in query.get("evidence", [])}
         | {c["document_id"] for c in citations}
     )
-    paragraphs = [
-        _p(
-            "Technical Query Response"
-            if query["status"] in APPROVED_STATES
-            else "DRAFT Technical Query Response — engineer review required",
-            True,
-        ),
-        _p(f"Subject: {query['subject']}"),
-        # Until a reviewer approves, the words are an AI's: say so in the file (one home for the label: aim_review_gate.AI_MARK)
-        *([_p(f"{AI_MARK}: not yet approved by an engineer.", True)] if query["status"] not in APPROVED_STATES else []),
-        # a reply written before its search had finished says so at the top of the file too (owner, 2 Dec 2026)
-        *[_p(line, True) for line in unfinished(draft)],
-        _p("Original question (from the email)", True),
-        _p(
-            query.get("extracted_question_main")
-            or query.get("email_question_note")
-            or "Not stated in the email text."
-        ),
+    approved = query["status"] in APPROVED_STATES
+    today = datetime.now(UTC).strftime("%d %B %Y")
+    number = _query_number(query)
+    title = "Technical Query Response" if approved else "DRAFT Technical Query Response — engineer review required"
+    body: list[str] = [_para(_run(title), "Title")]
+    # 1. the header block
+    info = [
+        ("Project", _project(query)),
+        ("Query number", number),
+        ("Subject", letter_subject(query)),
+        ("Date", today),
+        ("Revision", f"Draft {draft['version']}"),
     ]
-    for part in query.get("attachment_context") or []:
-        paragraphs += [
-            _p(f"Attachment text: {part['filename']}, page {part['page']}", True),
-            _p(part["text"]),
-        ]
+    if query.get("received_at"):
+        info.insert(4, ("Query received", str(query["received_at"])[:10]))
+    body.append(_table([[_p(k, bold=True), v] for k, v in info], [2200, 7160]))
+    # a letter: whom it is to, and an opening line (no position is stated in it: the answer below is the engineer's to approve)
+    body.append(_table([[_p(k, bold=True), v] for k, v in _addressee(query)], [2200, 7160]))
+    body.append(_p("Dear Sir or Madam,"))
+    response = "our response" if approved else "the proposed response"
+    body.append(_p(f"With reference to your query {number}, {response} is given below." if number != NO_NUMBER
+                   else f"With reference to your query, {response} is given below."))
+    if not approved:
+        body.append(_para(_run(DRAFT_BANNER), "Banner"))
+        # Until a reviewer approves, the words are an AI's: say so in the file (one home for the label: aim_review_gate.AI_MARK)
+        body.append(_p(f"{AI_MARK}: not yet approved by an engineer.", True))
+    # a reply written before its search had finished says so at the top of the file too (owner, 2 Dec 2026)
+    body += [_p(line, True) for line in unfinished(draft)]
+
+    # 2. the question: the extracted question the query page shows, never the raw attachment text
+    body.append(_heading("1. Question"))
+    asked = (query.get("extracted_question_main") or "").strip()
+    if asked:
+        body += [_p("Original question (from the email)", True), markdown(asked)]
+    else:
+        body.append(_p(
+            "No question could be extracted from the email text; the query text as received is in Appendix A. "
+            + (query.get("email_question_note") or "").strip()
+        ))
+        # the question read from the attachment (or an engineer's own wording) when nobody has confirmed one (live read, 16 Dec 2026)
+        read = next((str(query.get(c) or "").strip() for c in ("edited_question", "proposed_question") if str(query.get(c) or "").strip()), "")
+        if read and not (query.get("confirmed_question") or "").strip():
+            body += [_p("Question as read from the query and its attachment (not yet confirmed by an engineer)", True), markdown(read)]
     confirmed = (query.get("confirmed_question") or "").strip()
     if confirmed:
-        paragraphs += [_p("Question answered (confirmed by the engineer)", True), _p(confirmed)]
-    paragraphs += [
-        _p("Proposed answer", True),
-        _p(draft["answer"]),
-        *([_p("This reply cites an AI's reading of a picture (AI reading of the picture, to be checked); see the cited passages.", True)]
-          if any(c.get("evidence_kind") for c in citations) else []),
-    ]
-    assumptions = __import__("json").loads(draft.get("assumptions_json") or "[]")
+        body += [_p("Question answered (confirmed by the engineer)", True), markdown(confirmed)]
+
+    # 3. the proposed answer, markdown rendered
+    body += [_heading("2. Proposed answer"), markdown(draft["answer"])]
+    from .technical_query_reply_checks import turned_back_mark
+
+    handed_back = None if approved else turned_back_mark(draft["answer"] or "")
+    if handed_back:  # the team's draft only, never an approved letter; labelled for the engineer, never rewritten
+        body.append(_p("Check before issue: " + handed_back, True))
+    if any(c.get("evidence_kind") for c in citations):
+        body.append(_p("This reply cites an AI's reading of a picture (AI reading of the picture, to be checked); see the cited passages.", True))
+    assumptions = json.loads(draft.get("assumptions_json") or "[]")
     if assumptions:
-        paragraphs += [_p("Assumptions", True)] + [_p(f"- {x}") for x in assumptions]
-    unresolved = __import__("json").loads(draft.get("unresolved_json") or "[]")
+        body += [_heading("Assumptions", 2)] + [markdown("\n".join(f"- {x}" for x in assumptions))]
+    unresolved = json.loads(draft.get("unresolved_json") or "[]")
     if unresolved:
-        paragraphs += [_p("Unresolved points", True)] + [_p(f"- {x}") for x in unresolved]
+        body += [_heading("Unresolved points", 2)] + [markdown("\n".join(f"- {x}" for x in unresolved))]
+
+    # 4. sources as numbered tables (source, clause or page, quote), keeping the quote-check labels
+    body.append(_heading("3. Sources"))
+    sw = [500, 2600, 1700, 4560]
+    head = ["No.", "Source", "Clause / page", "Quote and check"]
     if citations:
-        paragraphs += [_p("Cited passages", True)] + [
-            _p(
-                f"[{c['label']}] {names.get(c['document_id'], c['document_id'])} page {c['page']}"
-                + (" (AI reading of the picture, to be checked)" if c.get("evidence_kind") else "")
-                + f": {c['exact_quote']}"
-            )
-            for c in citations
-        ]
-    paragraphs += [_p("Evidence", True)]
+        body += [_heading("Cited passages", 2), _table(
+            [head] + [
+                _source_row(
+                    n, f"[{c['label']}] {names.get(c['document_id'], c['document_id'])}", f"page {c['page']}",
+                    c["exact_quote"], "AI reading of the picture, to be checked" if c.get("evidence_kind") else "",
+                )
+                for n, c in enumerate(citations, 1)
+            ], sw, header=True)]
+    body.append(_heading("Evidence", 2))
     coverage = query.get("evidence_coverage") or {}
     if coverage.get("line"):
-        paragraphs.append(_p(str(coverage["line"])))
+        body.append(_p(str(coverage["line"])))
     if coverage.get("top_rerank_score") is not None:
-        paragraphs.append(_p(f"Best passage's relevance score (the search reranker's own score, a number and not a verdict): {coverage['top_rerank_score']}."))
+        body.append(_p(f"Best passage's relevance score (the search reranker's own score, a number and not a verdict): {coverage['top_rerank_score']}."))
+    if not approved:  # found passages the draft was not given (not on the question's subject by a word check): counted, team copy
+        left_out = query.get("off_subject_mark")  # set by the route for the person exporting (technical_query_auto.annotate_off_subject)
+        if left_out:
+            body.append(_p(left_out))
     listed = [e for e in query.get("evidence") or [] if e.get("evidence_state", "verified") == "verified"]
     if not listed:
-        paragraphs.append(
-            _p(
-                "No verified source evidence is recorded. The engineer must resolve this before issue."
-            )
-        )
+        body.append(_p(no_evidence_line(citations)))
     else:
-        paragraphs += [
-            _p(
-                f"{names.get(e['document_id'], e['document_id'])}"
-                + (f", {e['locator']}" if e.get("locator") else "")
-                + f", p{e.get('page_start') or '?'} "
-                + (f"({e['match_count']} of {e['match_terms']} key terms) " if e.get("match_terms") else "")
-                + f"[{e.get('evidence_state', 'unknown')}; {e.get('supersession_state', 'unknown')}"
-                + ("; AI reading of the picture, to be checked" if e.get("evidence_kind") else "")
-                + "]: "
-                f"{e['exact_quote']}"
-            )
-            for e in listed
-        ]
-    body = "".join(paragraphs)
-    document = f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>{body}<w:sectPr/></w:body></w:document>"""
+        body.append(_table(
+            [head] + [
+                _source_row(
+                    n, names.get(e["document_id"], e["document_id"]),
+                    (f"{e['locator']}, " if e.get("locator") else "") + f"p{e.get('page_start') or '?'}"
+                    + (f" ({e['match_count']} of {e['match_terms']} key terms)" if e.get("match_terms") else ""),
+                    e["exact_quote"],
+                    f"{e.get('evidence_state', 'unknown')}; {e.get('supersession_state', 'unknown')}"
+                    + ("; AI reading of the picture, to be checked" if e.get("evidence_kind") else ""),
+                )
+                for n, e in enumerate(listed, 1)
+            ], sw, header=True))
+
+    # the letter's closing and signature, left for the engineer
+    body += [_p("Yours faithfully,"), _p("\n".join(SIGNATURE_LINES))]
+
+    # 5. approval block, left blank for the engineer
+    body += [_heading("4. Approval"), _p("Left blank: the engineer completes it. Nothing is issued before this block is signed.")]
+    body.append(_table(
+        [["Role", "Name", "Signature", "Date"]] + [[_p(r, bold=True), "", "", ""] for r in ("Prepared", "Checked", "Approved")],
+        [1800, 2800, 2800, 1960], header=True, min_height=520))
+
+    # 6. the raw text as received, in an appendix
+    attachments = query.get("attachment_context") or []
+    if attachments:
+        body.append(_heading("Appendix A. Original query text (as received)"))
+        for part in attachments:
+            body += [_p(f"Attachment text: {part['filename']}, page {part['page']}", True), _p(part["text"])]
+
+    sect = (
+        '<w:sectPr><w:headerReference w:type="default" r:id="rId2"/><w:footerReference w:type="default" r:id="rId3"/>'
+        '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1300" w:right="1273" w:bottom="1200" w:left="1273" w:header="560" w:footer="560" w:gutter="0"/></w:sectPr>'
+    )
+    document = (
+        f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {_NS} '
+        f'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>{"".join(body)}{sect}</w:body></w:document>'
+    )
+    header_left = f"{_query_number(query)}  |  {letter_subject(query)}"[:140] + ("" if approved else "  |  DRAFT - AI, to be checked")
     with ZipFile(target, "w", ZIP_DEFLATED) as package:
         package.writestr("[Content_Types].xml", _CONTENT)
         package.writestr("_rels/.rels", _RELS)
         package.writestr("word/_rels/document.xml.rels", _DOC_RELS)
+        package.writestr("word/styles.xml", _STYLES)
+        package.writestr("word/header1.xml", _header_xml(header_left))
+        package.writestr("word/footer1.xml", _footer_xml("RAG Intelligence System" + ("" if approved else " - team copy, AI, to be checked")))
         package.writestr("word/document.xml", document)
     return target

@@ -671,7 +671,7 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
         if not p["total"]:
             return None  # no contract document the person may read: the ordinary path says what it finds
         if provider is None:
-            provider = claude_host.HostProvider(claude_host.CHAT, step=chat_agentic.STEP)
+            provider = claude_host.HostProvider(claude_host.CHAT, step=chat_agentic.STEP, interactive=False)  # a background job
         turn = chat_stream.current()
         cancel = cancel if cancel is not None else (turn.cancel if turn is not None else None)
         step = tell_step or (lambda words: turn.emit("step", {"label": words, "count": None, "done": False}) if turn is not None else None)

@@ -317,3 +317,77 @@ def test_r_a_whole_library_count_phrased_with_of_still_counts(question, subject)
 
     assert not corpus.narrowed(question)
     assert chat_counts.asked(question).subjects == (subject,)
+
+
+# ------------------------------------------------------------------ live walk of release d17e373a: code never guesses the kind meant
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "how many documents with one figure",  # review of #2287: words beside the noun are content, never stripped
+        "how many drawings with two figures",
+        "how many contract documents with 2 lines",
+        "how many standards with one line",
+        "how many standards and contracts do we hold? answer in one sentence",
+    ],
+)
+def test_w_a_count_with_more_words_is_no_whole_library_count(question):
+    """The count trigger stays strict: a question with words beyond the count is answered normally, never as a library total."""
+    from app import corpus
+
+    assert chat_counts.asked(question) is None and corpus.inventory_question(question) is None
+
+
+def test_w_a_content_question_naming_several_kinds_gets_no_count_of_the_first_kind(library, monkeypatch):
+    """Live walk: 'how many standards and contract documents do we hold? Answer in one sentence.' was answered with the standards'
+    count alone, the first kind named. Such a question now goes to the normal answer with no code count beside it."""
+    from app import answer as answer_mod
+
+    asked = []
+    monkeypatch.setattr(answer_mod, "_answer_from_documents",
+                        lambda *a, **k: asked.append(a[0]) or {"answer_type": "generated", "answer": "invented"})  # fmt: skip
+    q = "how many standards and contracts do we hold? answer in one sentence"
+    out = answer_mod.answer(q, allowed_document_ids=library)
+    assert asked == [q] and "corpus" not in out
+    # one kind with content keeps its count beside the documents' answer, as before
+    out = answer_mod.answer("how many standards cover hydrotesting", allowed_document_ids=library)
+    assert out["corpus"]["role"] == "COMPANY_STANDARD" and out["corpus"]["qualified"] is True
+
+
+def test_w_every_answer_names_its_engine_from_the_servers_record_and_a_reopened_turn_keeps_it(library):
+    """Live walk of release d17e373a: no answer said which engine wrote it. A count is written by code (no AI model), and a
+    reopened conversation says the same."""
+    app.dependency_overrides[access.current_scope] = lambda: access.AccessScope(user_id=None, allowed_document_ids=library,
+                                                                                unrestricted=True)  # fmt: skip
+    client = TestClient(app)
+    conversation = client.post("/api/conversations", json={}).json()["id"]
+    body = client.post(f"/api/conversations/{conversation}/ask", json={"question": "total documents", "model": "local"}).json()
+    assert body["engine"]["kind"] == "code" and body["engine"]["model"] is None
+    reopened = client.get(f"/api/conversations/{conversation}").json()
+    assert [m["engine"]["kind"] for m in reopened["messages"] if m["role"] == "assistant"] == ["code"]
+
+
+@pytest.mark.parametrize(
+    "record,kind,words",
+    [
+        ({"model": "inv-local:9b", "provider": "ollama"}, "local", "the AI on this computer (inv-local:9b)"),
+        ({"model": "claude (through MCP) inv-model", "provider": "claude"}, "claude_app",
+         "Claude, through the Claude app on this computer (inv-model)"),
+        ({"model": "claude (through MCP)", "provider": "claude"}, "claude_app", "Claude, through the Claude app on this computer"),
+        ({"model": "claude-inv-1", "provider": "claude"}, "claude_api", "Claude, through the Claude API (claude-inv-1)"),
+        ({"provider": "ollama"}, "code", "code, from your library's records (no AI)"),
+    ],
+)
+def test_w_the_engine_is_the_model_the_server_called_never_the_choice_box(record, kind, words):
+    from app import chat_presentation
+
+    got = chat_presentation.engine(record)
+    assert (got["kind"], got["words"]) == (kind, words)
+
+
+def test_w_contract_documents_is_one_kind_not_every_document():
+    from app import corpus
+
+    assert corpus.named_roles("how many standards and contract documents") == ["COMPANY_STANDARD", "CONTRACT_DOCUMENT"]
+    assert corpus.named_roles("how many documents and standards") == [None, "COMPANY_STANDARD"]

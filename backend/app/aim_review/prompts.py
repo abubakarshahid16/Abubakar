@@ -38,6 +38,14 @@ specification), use exactly that subject_key; otherwise make a new one.
 THE EQUIPMENT LIST (id: name):
 %(types)s"""
 
+#: Added to S1 only on the connected Claude app's lane with the scope mark on (`book_scope.asks_location`; way back
+#: AIM_BOOK_SCOPE_MARK_ENABLED). The Claude API and the local model send S1 exactly as before.
+S1_LOCATION = """
+ALSO add to your JSON object the paper's location, as the paper itself states it:
+ "location": {"side": "onshore", "offshore", "both" or "not stated", "page": n, "quote": "exact words copied from that page that
+   state where the paper's equipment or work is located or installed (5 to 25 words)"}
+Say "not stated" with "quote": "" when the paper does not say it; never guess it from the subject."""
+
 #: Added to S1 only when held company standards are on the run's list (`book_judgement`; way back AIM_AI_GOVERNING_JUDGEMENT_ENABLED).
 S1_BOOKS = """
 HELD COMPANY STANDARDS on this review's list (one line each: alias, number, title). A company standard is one owner's own rule
