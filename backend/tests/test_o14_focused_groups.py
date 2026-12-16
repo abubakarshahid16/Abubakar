@@ -325,3 +325,32 @@ def test_the_room_counts_what_earlier_requests_added(monkeypatch):
         _shown_ids(writes[0]["prompt"])
     )  # later groups smaller: findings grew
     assert [i for a in writes for i in _shown_ids(a["prompt"])] == list(m["items"])
+
+
+def test_the_comments_of_a_failed_checker_group_say_they_were_not_checked():
+    m = _m()
+    comments = [
+        FOC.comment_of(_cmt(1, "C001"), "W001"),
+        FOC.comment_of(_cmt(2, "C560"), "W002"),
+    ]
+    model, state = _Model(fail={FOC.STEP_CHECK: {1}}), _State()
+    with host_model.host_run():
+        FOC.check(
+            state,
+            model,
+            PAPER,
+            m,
+            [sorted(PAPER.pages)],
+            comments,
+            "lead",
+            None,
+            {},
+            {},
+        )
+    assert any(
+        FOC.NOT_CHECKED in n for n in comments[0]["notes"]
+    )  # its group failed: said on the sheet
+    assert (
+        not any(FOC.NOT_CHECKED in n for n in comments[1]["notes"])
+        and not state.stop_reason
+    )  # checked by its own group

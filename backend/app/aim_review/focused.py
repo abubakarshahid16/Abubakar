@@ -449,8 +449,9 @@ def check(
             except StepFailed as exc:
                 if exc.stops_run:
                     state.stop(str(exc))
-                elif line:  # one group of several on the app's lane: said, its items left for the sweep
+                elif line:  # one group of several on the app's lane: said, its items left for the sweep, its comments noted
                     FG.failed(g, items, _code(exc), STEP_CHECK)
+                    _not_checked(shown, _code(exc))
                     continue
                 _not_checked(comments + adds, _code(exc))
                 done = True
