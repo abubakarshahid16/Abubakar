@@ -226,6 +226,8 @@ export interface GeneralReview {
   signoff?: SignoffStatus;
   /** False when an earlier-engine review of the paper is newer: the page then draws the older sections. */
   is_latest?: boolean;
+  /** rule 5: how many other reviews of this paper used rule books this person cannot open (absent when none). */
+  other_reviews_not_shown?: string;
 }
 
 export interface HistoryRun {
@@ -239,6 +241,8 @@ export interface HistoryRun {
   /** The newest run that FINISHED (server's own mark, at most one): a newer running, stopped or failed run is never "the latest". */
   latest?: boolean;
   files: { label: string; url: string }[];
+  /** rule 5: this review used a rule book this person cannot open; only its frame is shown. */
+  not_shown?: string;
 }
 export interface PaperHistory { paper_document_id: string; boundary: string; runs: HistoryRun[] }
 

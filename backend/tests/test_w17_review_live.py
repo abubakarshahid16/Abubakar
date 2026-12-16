@@ -134,13 +134,12 @@ def test_the_list_shown_before_the_start_names_only_what_the_caller_may_read(wor
             conn, RUN, [PAPER, BOOK, HIDDEN_BOOK], "2026-12-07T10:00:00Z"
         )
         conn.commit()
-    got = _live(allowed=(PAPER, BOOK)).json()
-    shown = got["sources"]["shown"]
-    assert shown["recorded"] is True and shown["not_readable"] == 1
-    assert {d["id"] for d in shown["documents"]} == {PAPER, BOOK}
-    assert HIDDEN_BOOK not in json.dumps(got)
-    assert "invented-secret" not in json.dumps(got)  # the unreadable book's name is hidden too
-    assert "invented-secret" not in json.dumps(shown)
+    gated = _live(allowed=(PAPER, BOOK))  # the hidden book was on the list shown: the run is gated whole (#2277)
+    assert gated.status_code == 403 and "1 rule book(s) you cannot open" in gated.text
+    assert HIDDEN_BOOK not in gated.text and "invented-secret" not in gated.text
+    shown = _live(allowed=(PAPER, BOOK, HIDDEN_BOOK)).json()["sources"]["shown"]
+    assert shown["recorded"] is True and shown["not_readable"] == 0
+    assert {d["id"] for d in shown["documents"]} == {PAPER, BOOK, HIDDEN_BOOK}
 
 
 def test_a_paper_the_caller_may_not_read_or_an_unknown_run_is_404(world):  # noqa: F811

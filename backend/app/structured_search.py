@@ -57,7 +57,7 @@ _KINDS = ("deliverable", "finding", "risk", "stakeholder")
 
 
 def search(query: str, *, allowed_document_ids: frozenset[str],
-           include_unowned: bool, kind: str | None = None) -> list[dict]:
+           include_unowned: bool, kind: str | None = None, exclude_run_ids=None) -> list[dict]:
     """Records matching `query`, never more than the caller may read.
 
     `include_unowned` is the admin capability's entitlement to rows with no
@@ -100,6 +100,14 @@ def search(query: str, *, allowed_document_ids: frozenset[str],
             where += f" OR standard_document_id IN ({marks})"
             scope_args = [*scope_args, *sorted(allowed_document_ids)]
         where += ")"
+        # rule 5, the run gate (`readable_refs`): a run that used a book the caller cannot open shows none of its findings.
+        # Not handed the gated runs, they are worked out from the grants (fail closed).
+        from . import readable_refs
+
+        gated = (readable_refs.gated_runs(allowed_document_ids) if exclude_run_ids is None else exclude_run_ids)
+        gate_sql, gate_args = readable_refs.run_filter_sql(gated)
+        where += gate_sql
+        scope_args = [*scope_args, *gate_args]
         sql = ("SELECT id, 'finding' AS kind, finding AS label,"
                " NULL AS wbs_code, document_id FROM review_findings"
                " WHERE (finding LIKE ? OR requirement LIKE ?"

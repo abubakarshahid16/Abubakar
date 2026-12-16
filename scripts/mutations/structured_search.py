@@ -37,9 +37,9 @@ MUTATIONS: tuple[Mutation, ...] = (
                     "the mask silently reads the whole corpus",
         path=APP / "structured_search.py",
         anchor="def search(query: str, *, allowed_document_ids: frozenset[str],\n"
-               "           include_unowned: bool, kind: str | None = None) -> list[dict]:",
+               "           include_unowned: bool, kind: str | None = None, exclude_run_ids=None) -> list[dict]:",
         replacement="def search(query: str, *, allowed_document_ids: frozenset[str] = frozenset(),\n"
-                    "           include_unowned: bool = True, kind: str | None = None) -> list[dict]:",
+                    "           include_unowned: bool = True, kind: str | None = None, exclude_run_ids=None) -> list[dict]:",
         target=_B42_TEST, keyword="scope_cannot_be_omitted",
         tags=("critical",),
     ),

@@ -100,6 +100,8 @@ UPLOADER_ONLY = "uploader_only"
 PAPER_STOPPED = "paper_stopped"
 #: Renaming a document (display name) is for the library editor permission (the admin capability).
 EDITOR_ONLY = "editor_only"
+#: rule 5: a review run that used a rule book the caller cannot open shows its frame only (`readable_refs`, the run gate).
+RULE_BOOK_NOT_READABLE = "rule_book_not_readable"
 
 CLIENT_ERROR_CODES = frozenset(
     {NOT_FOUND, INVALID_PARAMETER, UNKNOWN_PARAMETER, CONFIRM_REQUIRED,
@@ -108,7 +110,7 @@ CLIENT_ERROR_CODES = frozenset(
      INVALID_RESET_TOKEN, WEAK_PASSWORD, ORPHANING_REFUSED, CODE_NOT_DECIDED,
      CRS_NOT_FINISHED, ISSUE_THROUGH_POST, SUPER_USER_ONLY, DECISION_CONFLICT, DECISION_ENGINEER_ONLY,
      UPLOAD_CHANGED, UPLOAD_INCOMPLETE, UPLOAD_BUSY, UPLOAD_LIMIT, READING_NOT_STOPPABLE,
-     UPLOADER_ONLY, PAPER_STOPPED, EDITOR_ONLY}
+     UPLOADER_ONLY, PAPER_STOPPED, EDITOR_ONLY, RULE_BOOK_NOT_READABLE}
 )
 
 ALL_CODES = CLIENT_ERROR_CODES | {

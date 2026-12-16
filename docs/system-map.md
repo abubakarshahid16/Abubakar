@@ -239,6 +239,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `applicability_v2` | Choose the standards that apply to a submittal |
 | `assertions` | Compliance language a sentence asserts, and whether its evidence asserts it |
 | `auth` | WHO a request is. `access.py` decides WHAT it may see |
+| `readable_refs` | Rule 5 for documents a caller may not open: a `superseded_by` pointer outside the grants is counted, never named (`hide_superseded`); THE RUN GATE: a review run that used a document a narrow caller (not admin) may not open (ids and exact names in every table that stores the run, `SOURCES`) shows that caller its frame and counts only (`gated_row`); every route under that run or its findings, and a paper route showing it, answers 403 with one counted line (`main.unreadable_book_gate`, per run; a paper page showing an open review says how many others are not shown); at data level every reader of run content outside those routes leaves gated runs out (`gated_runs`, `READERS`, counted on the findings list) |
 | `auth_session` | The browser's sign-in (order 164.2): HttpOnly cookie, CSRF layers, where Secure is set, sign-out that ends the token on the server |
 | `blank_markers` | ONE HOME for "this datasheet cell says the value is not provided yet" |
 | `blank_form` | A blank form (label lines, no value): the document kind never comes from a label |

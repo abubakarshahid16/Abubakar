@@ -132,14 +132,15 @@ def test_run_standards_page_count_only_readable_standards_and_hide_the_run():
                 "created_at) VALUES (?,?,?,?,'rule',?,?)",
                 (f"ras-{i}", run, std, "invented", 0 if i == 4 else 1, f"{NOW}{i}"),
             )
-    # the caller may read the submittal and four of the five standards
-    client = _client(sub, *stds[1:])
     path = f"/api/reviews/runs/{run}/standards"
+    # a caller who may read the submittal but not std_0 is refused the whole run (readable_refs.run_gate, #2277), name-free
+    gated = _client(sub, *stds[1:]).get(path)
+    assert gated.status_code == 403 and "1 rule book(s) you cannot open" in gated.text and "std_0" not in gated.text
+    client = _client(sub, *stds)
     included = _check(client, path, "standards")
-    assert included["total"] == 3  # std_0 unreadable, std_4 excluded
+    assert included["total"] == 4  # std_4 excluded
     everything = _check(client, f"{path}?include_excluded=true", "standards")
-    assert everything["total"] == 4
-    assert "std_0" not in {s["standard_document_id"] for s in everything["standards"]}
+    assert everything["total"] == 5
     assert client.get(f"{path}?limit=1").json()["missing_references"] == []
     assert _client(*stds).get(path).status_code == 404
 

@@ -67,9 +67,10 @@ def test_the_download_is_the_same_trace_as_a_file(world):
 def test_a_reader_without_every_grant_gets_a_trace_built_under_their_access(world):
     run_id = _reviewed(world)
     sub_only = _user("subonly", [world["sub"]])
-    body = _get(world, run_id, headers=sub_only).json()
-    assert body["source"].startswith("built now under your access")
-    assert "std_api" not in json.dumps(body)
+    # #2277, the run gate: the run used a rule book this reader cannot open, so its trace is one counted line
+    r = _get(world, run_id, headers=sub_only)
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "rule_book_not_readable"
+    assert "std_api" not in r.text
     stranger = _user("stranger", [])
     assert _get(world, run_id, headers=stranger).status_code == 404
 

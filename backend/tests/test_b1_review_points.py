@@ -308,14 +308,11 @@ def test_a_rule_book_the_caller_may_not_read_is_counted_never_named():
     _submittal("doc_std", "STD-A-001.pdf")
     ai_run(doc, [mk("R-1", "Fail", "Fail"), mk("R-3", "Query", "Fail", why="a b")])
     allowed = points_of(_client(doc, "doc_std"), doc)
-    blind = points_of(_client(doc), doc)  # the caller may read the paper only
     assert [b["name"] for b in allowed["counts"]["rule_books"]] == ["STD-A-001"]
-    assert (
-        blind["counts"]["rule_books"] == []
-        and blind["counts"]["other_rule_books_points"] == 2
-    )
-    assert all(p["rule_book"] is None and p["clause"] is None for p in blind["points"])
-    assert "STD-1" not in json.dumps(blind) and "STD-A-001" not in json.dumps(blind)
+    # the caller may read the paper only: the run used the book, so it is gated whole and counted (readable_refs, #2277)
+    blind = _client(doc).get(f"/api/reviews/papers/{doc}/points")
+    assert blind.status_code == 403 and "1 rule book(s) you cannot open" in blind.text
+    assert "STD-1" not in blind.text and "STD-A-001" not in blind.text and "doc_std" not in blind.text
 
 
 def test_view_page_targets_the_existing_page_image_route():
@@ -1493,10 +1490,8 @@ def test_a_removed_point_shows_no_rule_book_text_to_someone_who_may_not_read_the
     owner = _client(doc, "doc_std")
     rc = next(p for p in points_of(owner, doc)["points"] if p["source"] == "rule_check")
     decide(owner, doc, rc["id"], "remove", reason="the paper states it on page 9")
-    blind = points_of(_client(doc), doc)
-    stub = next(p for p in blind["points"] if p["id"] == rc["id"])
-    assert "Secret" not in json.dumps(blind)
-    assert stub["action"] is None and stub["name"] == "A point of the rule check"
+    blind = _client(doc).get(f"/api/reviews/papers/{doc}/points")  # the run used the book: gated whole (#2277)
+    assert blind.status_code == 403 and "Secret" not in blind.text and "the paper states" not in blind.text
 
 
 def test_the_nothing_decided_sentence_is_one_function_and_names_a_proven_fail():

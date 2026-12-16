@@ -27,7 +27,7 @@ MUTATIONS: tuple[Mutation, ...] = (
              replacement="        if True:\n            # The engineer made a numbered draft theirs",
              target=_T, keyword="numbers_every_crs_row_as_a_draft or never_un_issued", tags=_TAG),
     Mutation(id="M795-05", phase=795, description="the issued flag is not read back, so every number reads as issued",
-             path=_P, anchor='            " last_review_run_id, issued")',
-             replacement='            " last_review_run_id")',
+             path=_P, anchor='            " first_review_run_id, last_review_run_id, issued")',
+             replacement='            " first_review_run_id, last_review_run_id")',
              target=_T, keyword="numbers_every_crs_row_as_a_draft or never_un_issued", tags=_TAG),
 )

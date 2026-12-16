@@ -48,6 +48,7 @@ function generalCounts(run: RecentRun): ReviewCountsLike | null {
 
 /** The status of a row: a general review says whether an engineer signed it; an earlier-method run says so. */
 function rowStatus(run: RecentRun): string {
+  if (run.not_shown) return run.not_shown;  // rule 5: a review that used a rule book this person cannot open
   if (run.method !== "general") return runStatusLabel(run.status, run.waiting_reason);
   const c = (run.general_counts ?? null) as { stopped?: boolean } | null;
   if (run.status !== "completed") return runStatusLabel(run.status, run.waiting_reason);

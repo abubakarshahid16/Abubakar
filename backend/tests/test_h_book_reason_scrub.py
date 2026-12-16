@@ -5,8 +5,6 @@ the file say how many of the documents listed before the start were used (hidden
 
 from __future__ import annotations
 
-import json
-
 import pytest
 
 from app import aim_review_book_why as W
@@ -47,6 +45,17 @@ def _summary_text(*allowed) -> str:
     )
 
 
+def _gated(*allowed, n=1):
+    """A run that used or listed a book the viewer may not open is gated whole (readable_refs.run_gate, #2277): the page and
+    the file answer 403 with the counted sentence, and nothing of the hidden book is in the answer."""
+    for path in ("general", "general/sheet"):
+        r = client(*allowed).get(f"/api/reviews/papers/{PAPER}/{path}")
+        assert r.status_code == 403, r.text
+        assert f"used {n} rule book(s) you cannot open" in r.text
+        for word in ("invented-secret", "doc_inv_secret", "secret book", "QX", "77"):
+            assert word not in r.text
+
+
 def _books(*pairs):
     return [{"id": i, "why": w} for i, w in pairs]
 
@@ -58,12 +67,7 @@ def test_a_reason_naming_a_hidden_book_is_not_served_on_the_page_or_in_the_file(
             (HIDDEN_BOOK, "the secret book's own reason"),
         )
     )
-    page = _page(PAPER, BOOK)
-    assert [b["why"] for b in page["books"]] == [W.WHY_HIDDEN]
-    text = json.dumps(page) + _summary_text(PAPER, BOOK)
-    assert "invented-secret" not in text and "doc_inv_secret" not in text
-    assert "secret book's own reason" not in text
-    assert W.WHY_HIDDEN in _summary_text(PAPER, BOOK)
+    _gated(PAPER, BOOK)
 
 
 def test_the_name_is_caught_however_it_is_written(world):
@@ -74,8 +78,7 @@ def test_the_name_is_caught_however_it_is_written(world):
             (HIDDEN_BOOK, "the hidden book is part of the run"),
         )
     )
-    reasons = [b["why"] for b in _page(PAPER, BOOK, OTHER)["books"]]
-    assert reasons == [W.WHY_HIDDEN, W.WHY_HIDDEN]
+    _gated(PAPER, BOOK, OTHER)
 
 
 def test_a_reason_naming_only_readable_books_is_served_as_written(world):
@@ -133,12 +136,11 @@ def test_a_catalog_alias_or_identifier_of_a_hidden_book_is_caught(world, monkeyp
 
 
 def test_the_page_and_the_file_say_how_many_listed_documents_were_used(world):
-    make_run(books=_books((BOOK, "a"), (HIDDEN_BOOK, "b")))
+    make_run(books=_books((BOOK, "a"), (OTHER, "b")))
     with db.connect() as conn:
-        review_shown.record_in(
-            conn, "gen_run_1", [PAPER, BOOK, HIDDEN_BOOK, OTHER], NOW
-        )
-    page = _page(PAPER, BOOK)
+        review_shown.record_in(conn, "gen_run_1", [PAPER, BOOK, OTHER, HIDDEN_BOOK], NOW)
+    _gated(PAPER, BOOK, OTHER)  # the hidden book was on the list shown: the run is gated, nothing named
+    page = _page(PAPER, BOOK, OTHER, HIDDEN_BOOK)
     assert (
         page["documents_listed"]["listed"] == 3
         and page["documents_listed"]["used"] == 2
@@ -147,10 +149,7 @@ def test_the_page_and_the_file_say_how_many_listed_documents_were_used(world):
     # the used books also say how many gave a point (card rule books_gave_points, builder's live walk of 6 Dec 2026)
     assert sentence.startswith("Of the 3 other documents listed before the start, 2 were used; ")
     assert sentence.endswith(" gave at least one point of this review.")
-    assert sentence in _summary_text(PAPER, BOOK)
-    assert "invented-secret" not in json.dumps(
-        page
-    )  # the hidden book is counted, never named
+    assert sentence in _summary_text(PAPER, BOOK, OTHER, HIDDEN_BOOK)
 
 
 def test_an_older_run_with_no_stored_list_says_nothing_about_it(world):
@@ -162,7 +161,7 @@ def test_a_listed_but_not_chosen_book_the_viewer_may_not_read_is_caught_by_its_i
     world,
 ):
     """The hidden book is only on the list shown before the start (not among the books the run carried), and its file name says
-    nothing: its library identifier (the document number) is still never served from another book's reason."""
+    nothing: the run is gated for a viewer who may not open it, and its identifier is never served."""
     with db.connect() as conn:
         conn.execute(
             "INSERT INTO document_classification (document_id, document_role, document_number, suggested_by)"
@@ -171,9 +170,4 @@ def test_a_listed_but_not_chosen_book_the_viewer_may_not_read_is_caught_by_its_i
         )
         review_shown.record_in(conn, "gen_run_1", [PAPER, BOOK, HIDDEN_BOOK], NOW)
     make_run(books=_books((BOOK, "pairs with qx 77 z for the same service")))
-    page = _page(PAPER, BOOK)
-    assert [b["why"] for b in page["books"]] == [W.WHY_HIDDEN]
-    assert "77" not in json.dumps(page["books"]) and "doc_inv_secret" not in json.dumps(
-        page
-    )
-    assert "QX" not in _summary_text(PAPER, BOOK).upper().replace("WHY_", "")
+    _gated(PAPER, BOOK)

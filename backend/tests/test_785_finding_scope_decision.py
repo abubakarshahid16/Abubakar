@@ -72,9 +72,10 @@ def test_no_ledger_row_is_null_never_an_invented_reason(world):
 def test_a_standard_the_caller_may_not_read_withholds_it(world):
     run_id = _reviewed(world)
     sub_only = _user("subonly", [world["sub"]])
-    findings = _findings(world, run_id, headers=sub_only)
-    withheld = [f for f in findings if f.get("standard_withheld")]
-    assert withheld and all(f["scope_decision"] is None for f in withheld)
+    # #2277, the run gate: a run that used a book this reader cannot open shows none of its findings
+    r = TestClient(app).get("/api/reviews/findings", headers=sub_only, params={"review_run_id": run_id})
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "rule_book_not_readable"
+    assert TestClient(app).get("/api/reviews/findings", headers=sub_only).json()["findings"] == []
 
 
 def test_listing_writes_nothing(world):

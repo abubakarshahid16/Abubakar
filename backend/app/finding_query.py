@@ -16,9 +16,11 @@ def where(
     status: str | None,
     review_run_id: str | None,
     allowed_document_ids: frozenset[str] | None,
+    exclude_run_ids=(),
 ) -> tuple[str, list] | None:
     """The WHERE fragment and its arguments; None when the caller holds no
-    grants (nothing to read, never "everything")."""
+    grants (nothing to read, never "everything"). `exclude_run_ids`: runs gated
+    for this caller (rule 5, `readable_refs.gated_runs`), whose findings are left out."""
     clauses: list[str] = []
     args: list = []
     if document_id:
@@ -40,6 +42,10 @@ def where(
         marks = ",".join("?" for _ in allowed_document_ids)
         clauses.append(f"document_id IN ({marks})")
         args.extend(sorted(allowed_document_ids))
+    if exclude_run_ids:
+        gated = sorted(exclude_run_ids)
+        clauses.append(f"(review_run_id IS NULL OR review_run_id NOT IN ({','.join('?' * len(gated))}))")
+        args.extend(gated)
     return (" WHERE " + " AND ".join(clauses) if clauses else ""), args
 
 
@@ -49,9 +55,10 @@ def count_findings(
     status: str | None = None,
     review_run_id: str | None = None,
     allowed_document_ids: frozenset[str] | None = None,
+    exclude_run_ids=(),
 ) -> int:
     """How many findings `review.list_findings` returns with no page applied."""
-    found = where(document_id, status, review_run_id, allowed_document_ids)
+    found = where(document_id, status, review_run_id, allowed_document_ids, exclude_run_ids)
     if found is None:
         return 0
     sql, args = found

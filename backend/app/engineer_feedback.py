@@ -87,10 +87,17 @@ def _row(name: str, counts: dict) -> dict:
             "precision": f"{kept} of {decided} kept" if decided else "none decided yet"}
 
 
-def report(*, allowed_document_ids: frozenset[str], since: str | None = None) -> dict:
+def readable_refs_line(n: int) -> str:
+    from . import readable_refs
+
+    return readable_refs.findings_line(n) or ""
+
+
+def report(*, allowed_document_ids: frozenset[str], since: str | None = None, exclude_run_ids=None) -> dict:
     """The feedback report over the findings of the documents the caller may
     read (`allowed_document_ids`), optionally since an ISO date."""
     allowed = frozenset(allowed_document_ids)
+    hidden = 0
     if not allowed:
         rows = []
     else:
@@ -98,10 +105,18 @@ def report(*, allowed_document_ids: frozenset[str], since: str | None = None) ->
         sql = (f"SELECT * FROM review_findings WHERE document_id IN ({marks})"
                " AND review_run_id IS NOT NULL")
         args: list = sorted(allowed)
+        from . import readable_refs  # rule 5, the run gate: runs that used a book the caller cannot open are left out
+
+        gated = readable_refs.gated_runs(allowed) if exclude_run_ids is None else exclude_run_ids
+        gate_sql, gate_args = readable_refs.run_filter_sql(gated)
         if since:
             sql += " AND created_at >= ?"
             args.append(since)
-        rows = [dict(r) for r in connect().execute(sql, args)]
+        if gated:  # counted, never shown
+            marks_g = ",".join("?" * len(gated))
+            hidden = connect().execute(sql.replace("SELECT *", "SELECT COUNT(*)", 1)
+                                       + f" AND review_run_id IN ({marks_g})", [*args, *sorted(gated)]).fetchone()[0]
+        rows = [dict(r) for r in connect().execute(sql + gate_sql, [*args, *gate_args])]
     names = {r["id"]: r["filename"] for r in connect().execute("SELECT id, filename FROM documents")}
     by_source: dict[str, dict] = {}
     by_rule: dict[str, dict] = {}
@@ -120,7 +135,8 @@ def report(*, allowed_document_ids: frozenset[str], since: str | None = None) ->
     return {
         "boundary": (f"Engineers' decisions on the {len(rows)} review finding(s) of the documents "
                      f"you can read{f' since {since}' if since else ''}: {decided} decided, "
-                     f"{totals[PENDING]} not yet decided."),
+                     f"{totals[PENDING]} not yet decided."
+                     + (f" {readable_refs_line(hidden)}" if hidden else "")),
         "totals": _row("All findings", totals),
         "by_standard": sorted((_row(name, c) for name, c in by_source.items()),
                               key=lambda r: (-r["decided"], r["name"])),
