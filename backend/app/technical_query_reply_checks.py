@@ -24,6 +24,7 @@ Text handling only, on this computer; nothing is sent anywhere. Nothing here dec
 from __future__ import annotations
 
 import re
+from itertools import pairwise
 from typing import Any
 
 #: A paragraph that opens with first-person advice: "What I'd do:", "**What I would do**", "My recommendation:", "- My advice ...".
@@ -480,3 +481,72 @@ def states_cost(answer: str) -> bool:
     if POSITION_LINE in text:
         return True
     return any(raises_cost(b) and _COST_POSITION.search(b) for b in (_QUOTED.sub(" ", p) for p in _SENTENCE.split(text)))
+
+
+# ------------------------------------------------------------------ an answer that hands the request back (goal 17, live read 16 Dec 2026)
+
+#: A sentence that asks the contractor (vendor, supplier, ...) to do what the query asks: provide, confirm, submit, clarify ... Words
+#: joined by single runs of spaces only, and judged on a capped sentence (REVIEW.md: no overlapping runs on document text).
+_ASK_BACK = re.compile(
+    r"\b(?:contractor|vendor|supplier|manufacturer|bidder|subcontractor|you)(?:'s)?\s+(?:is\s+|are\s+)?"
+    r"(?:shall|should|must|to|requested\s+to|asked\s+to|required\s+to|needs?\s+to|may|kindly|please)\s+"
+    r"(?:kindly\s+|please\s+|also\s+)?(?:provide|confirm|submit|clarify|advise|specify|state|propose|send|furnish|indicate|"
+    r"demonstrate|justify|share|resubmit|re-submit|forward|explain)\b"
+    r"|^(?:kindly|please)\s+(?:provide|confirm|submit|clarify|advise|specify|state|send|furnish|indicate|share|resubmit|explain)\b",
+    re.IGNORECASE,
+)
+_NOT_FOUND_SENTENCE = re.compile(r"\bnot\s+found\s+in\s+the\s+documents\b|\bno\s+source\b", re.IGNORECASE)
+_MARKUP = re.compile(r"\[S\d{1,4}[^\]\n]{0,80}\]|[*_#`]")
+_ASK_SENTENCE_MAX = 600
+#: At most this many handed-back answers are written into the mark; the rest are counted.
+TURNED_BACK_SHOWN = 2
+TURNED_BACK_MARK = (
+    "This answer only asks the contractor for what the query asks: it gives no COMPANY position and no next step on COMPANY's side. "
+    "Write COMPANY's position or next step, then approve: "
+)
+
+
+def _answer_parts(answer: str) -> list[str]:
+    """The reply's answers: one per numbered request when it has two or more, else the whole reply as one."""
+    lines = (answer or "").replace("\r", "").split("\n")
+    starts = [n for n, line in enumerate(lines) if _ITEM_START.match(line)]
+    if len(starts) < 2:
+        return ["\n".join(lines)]
+    bounds = [*starts, len(lines)]
+    head = "\n".join(lines[: starts[0]])
+    return ([head] if head.strip() else []) + ["\n".join(lines[a:b]) for a, b in pairwise(bounds)]
+
+
+def turned_back(answer: str) -> list[str]:
+    """The answers of the reply that only hand the request back to the contractor: every sentence of it that says something asks the
+    contractor to provide, confirm, submit ... (or says nothing was found), and at least one does. Their opening words, for the mark.
+    A LABEL for the engineer, never a rewrite: code never writes COMPANY's position (REVIEW.md: an engineer adds it)."""
+    out: list[str] = []
+    for part in _answer_parts(answer):
+        asks = says = 0
+        for raw in _SENTENCE.split(_QUOTED.sub(" ", part)):
+            sentence = " ".join(_MARKUP.sub(" ", raw).split())
+            sentence = _LINE_MARKER.sub("", sentence).strip(" :-")
+            if len(sentence.split()) < 3:  # a heading, a number, a lone label: says nothing
+                continue
+            says += 1
+            if _NOT_FOUND_SENTENCE.search(sentence[:_ASK_SENTENCE_MAX]):
+                continue
+            if _ASK_BACK.search(sentence[:_ASK_SENTENCE_MAX]):
+                asks += 1
+            else:
+                break
+        else:
+            if asks:
+                words = " ".join(_MARKUP.sub(" ", part).split())
+                out.append(words[:160] + ("..." if len(words) > 160 else ""))
+    return out
+
+
+def turned_back_mark(answer: str) -> str | None:
+    """The mark for answers that hand the request back (`turned_back`), or None."""
+    found = turned_back(answer)
+    if not found:
+        return None
+    more = len(found) - TURNED_BACK_SHOWN
+    return TURNED_BACK_MARK + " / ".join(found[:TURNED_BACK_SHOWN]) + (f" (and {more} more)" if more > 0 else "")

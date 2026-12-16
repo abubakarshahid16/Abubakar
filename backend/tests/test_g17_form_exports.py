@@ -171,3 +171,86 @@ def test_quotes_and_appendix_are_character_for_character_but_the_answer_renders(
     assert "Use 2*DN and 3*DN and bold." in text  # stars kept, ** rendered
     root = _read(D.render(q, tmp_path / "h.docx"))[1]
     assert any("".join(t.text for t in r.iter(W + "t")) == "bold" for r in root.iter(W + "r") if r.find(W + "rPr") is not None and r.find(W + "rPr").find(W + "b") is not None)
+
+
+# ---- live read of 16 Dec 2026: the PDF held no figure (one page of text, 0 image objects); the Word reply was no letter
+
+
+def _images(doc) -> int:
+    return sum(len(p.get_images(full=True)) for p in doc)
+
+
+def test_the_management_report_draws_its_figures_as_pictures_when_there_is_data(monkeypatch):
+    from app import access, deliverables, main, management_figures
+
+    scope = access.AccessScope("u1", frozenset(), unrestricted=True, capabilities=frozenset({"admin"}))
+    monkeypatch.setattr(main, "review_dashboard_figures", lambda s: {
+        "reviews_awaiting_decision": 3, "reviews_running": 2, "reviews_signed": 7, "papers_with_a_review": 11})
+    monkeypatch.setattr(management_figures.tq, "metrics", lambda *a, **k: {"total": 20, "awaiting_review": 4, "resolved": 9})
+    figures = management_figures.collect(scope)
+    doc = pymupdf.open(str(deliverables.render_management_report(allowed_document_ids=None, figures=figures)))
+    assert _images(doc) >= 2  # reviews and queries drawn
+    text = "\n".join(p.get_text() for p in doc)
+    assert "No figure: no data" in text  # the deliverables chart: none held in this empty database, said in its place
+    doc.close()
+    png = deliverables.chart_png("Document reviews", [("Running", 2), ("Signed", 7)])
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_the_management_report_says_no_figure_when_there_is_no_data(monkeypatch):
+    from app import access, deliverables, main, management_figures
+
+    def boom(s):
+        raise ValueError("x")
+
+    monkeypatch.setattr(main, "review_dashboard_figures", boom)
+    monkeypatch.setattr(management_figures.tq, "metrics", lambda *a, **k: {"total": 0})
+    figures = management_figures.collect(access.AccessScope("u1", frozenset(), unrestricted=True))
+    doc = pymupdf.open(str(deliverables.render_management_report(figures=figures)))
+    text = "\n".join(p.get_text() for p in doc)
+    assert _images(doc) == 0
+    assert "No figure: no data (the figure could not be read)" in text and "No figure: no data (every count is 0)" in text
+    doc.close()
+
+
+def test_the_reply_is_a_letter_with_an_addressee_a_readable_subject_and_a_closing(tmp_path, monkeypatch):
+    monkeypatch.setattr(D, "_document_names", lambda ids: {"d1": "SYN-SPEC-001.pdf"})
+    q = _query(subject="ABC-CTR-CMP-TQ-12 - MEC_Pump_Flange_rating.pdf", title_short="Flange_rating.pdf")
+    _z, root = _read(D.render(q, tmp_path / "l.docx"))
+    text = _text(root)
+    assert "Subject\nFlange rating\n" in text and "Flange_rating" not in text
+    assert "To\nCTR [contractor code from the query number" in text and D.ATTENTION_PLACEHOLDER in text
+    assert "Dear Sir or Madam," in text and "Yours faithfully," in text and "[Name - engineer to complete]" in text
+    assert text.index("Yours faithfully,") < text.index("4. Approval")
+    # a stored organisation is the addressee; nothing stored: a placeholder the engineer completes
+    _z, root = _read(D.render(_query(contractor_name="Invented Builders Ltd"), tmp_path / "m.docx"))
+    assert "Invented Builders Ltd" in _text(root)
+    _z, root = _read(D.render(_query(subject="hello", ref_key=None, ref_type="TQ", ref_number="7"), tmp_path / "n.docx"))
+    assert D.TO_PLACEHOLDER in _text(root)
+
+
+def test_the_subject_is_never_a_file_name():
+    assert D.letter_subject({"subject": "SCAN_20261201_0012.pdf", "ref_type": "TQ", "ref_number": "7"}) == "Technical query TQ-7"
+    assert D.letter_subject({"subject": "Re: ABC-CTR-CMP-TQ-12", "ref_key": "ABC-CTR-CMP-TQ-12", "ref_type": "TQ"}) == (
+        "Technical query ABC-CTR-CMP-TQ-12")
+    assert D.letter_subject({"subject": "Flange_rating_query.docx"}) == "Flange rating query"
+    assert D.letter_subject({"subject": "x", "title_short": "Seal plan for P-101"}) == "Seal plan for P-101"
+
+
+def test_an_answer_that_hands_the_request_back_is_labelled_in_the_file_never_rewritten(tmp_path, monkeypatch):
+    monkeypatch.setattr(D, "_document_names", lambda ids: {})
+    back = "The Contractor shall confirm the flange rating of the inlet line [S1]."
+    q = _query()
+    q["drafts"][0]["answer"] = back
+    _z, root = _read(D.render(q, tmp_path / "b.docx"))
+    text = _text(root)
+    assert back.replace(" [S1]", "") in text or back in text  # the AI's words stay as written
+    assert "Check before issue: This answer only asks the contractor" in text
+
+
+def test_with_no_question_in_the_email_the_question_read_from_the_attachment_is_shown_labelled(tmp_path, monkeypatch):
+    monkeypatch.setattr(D, "_document_names", lambda ids: {})
+    q = _query(extracted_question_main="", proposed_question="Which coating system applies to the pipe supports?")
+    _z, root = _read(D.render(q, tmp_path / "p.docx"))
+    text = _text(root)
+    assert "not yet confirmed by an engineer" in text and "Which coating system applies to the pipe supports?" in text

@@ -579,6 +579,71 @@ def _figure_lines(figures: dict | None) -> list[tuple[str, str]]:
     return rows
 
 
+#: The report's figures (charts): one hue, one series each, so the title names it and no legend is needed; counts written at each bar.
+CHART_W, CHART_H = 240.0, 150.0
+NO_DATA = "No figure: no data"
+
+
+def chart_series(figures: dict | None, items: list[dict]) -> list[tuple[str, list[tuple[str, int]] | None, str]]:
+    """(title, bars or None, why none) for each chart: reviews, queries, findings by status, deliverables by status. None when the figure
+    could not be read or every count is 0 (the report then says NO_DATA, never draws an empty or zero chart)."""
+    figures = figures or {}
+    out: list[tuple[str, list[tuple[str, int]] | None, str]] = []
+
+    def add(title: str, bars: list[tuple[str, int]] | None, unread: bool) -> None:
+        if unread or bars is None:
+            out.append((title, None, "the figure could not be read"))
+        elif not any(v for _, v in bars):
+            out.append((title, None, "every count is 0"))
+        else:
+            out.append((title, bars, ""))
+
+    r = figures.get("reviews")
+    add("Document reviews", [("Running", int(r["running"])), ("Awaiting decision", int(r["awaiting_decision"])), ("Signed", int(r["done"]))]
+        if r else None, r is None)
+    q = figures.get("queries")
+    add("Technical queries and CFCs", [("Waiting", int(q["waiting"])), ("Drafted", int(q["drafted"])), ("Answered", int(q["answered"]))]
+        if q else None, q is None)
+    f = figures.get("findings")
+    add("Review findings by status", sorted(((str(k).replace("_", " ").capitalize(), int(v)) for k, v in (f.get("by_status") or {}).items()),
+                                             key=lambda kv: -kv[1])[:6] if f else None, f is None)
+    by_status: dict[str, int] = {}
+    for item in items:
+        by_status[item["status"]] = by_status.get(item["status"], 0) + 1
+    add("Deliverables by status", sorted(((str(k).replace("_", " ").capitalize(), v) for k, v in by_status.items()), key=lambda kv: -kv[1])[:6],
+        False)
+    return out
+
+
+@pdf_guard.guarded  # re-entrant: the report that calls it holds the same lock
+def chart_png(title: str, bars: list[tuple[str, int]]) -> bytes:
+    """One bar chart as a PNG picture, drawn with the PDF library itself (no other chart library on the Mac): thin bars from a zero
+    baseline, the count above each bar, its label below, a recessive baseline, the title naming the one series."""
+    doc = pymupdf.open()
+    try:
+        page = doc.new_page(width=CHART_W, height=CHART_H)
+        ink, muted, bar = (0.12, 0.16, 0.2), (0.4, 0.43, 0.47), (0.07, 0.23, 0.32)
+        page.insert_text((6, 14), title, fontsize=9, fontname="hebo", color=ink)
+        top, base, left, right = 34.0, CHART_H - 30, 10.0, CHART_W - 10
+        page.draw_line((left, base), (right, base), color=(0.75, 0.77, 0.8), width=0.6)
+        most = max(v for _, v in bars) or 1
+        slot = (right - left) / len(bars)
+        width = min(34.0, slot * 0.55)
+        for n, (label, value) in enumerate(bars):
+            x = left + slot * n + (slot - width) / 2
+            h = (base - top) * value / most
+            if h > 0:
+                page.draw_rect(pymupdf.Rect(x, base - h, x + width, base), color=None, fill=bar, radius=0.08 if h > 6 else None)
+            count = str(value)
+            page.insert_text((x + width / 2 - pymupdf.get_text_length(count, fontname="hebo", fontsize=8) / 2, base - h - 3), count,
+                             fontsize=8, fontname="hebo", color=ink)
+            page.insert_textbox(pymupdf.Rect(left + slot * n, base + 3, left + slot * (n + 1), base + 27), label, fontsize=7, fontname="helv",
+                                color=muted, align=1)
+        return page.get_pixmap(matrix=pymupdf.Matrix(3, 3)).tobytes("png")
+    finally:
+        doc.close()
+
+
 @pdf_guard.guarded
 def render_management_report(*, allowed_document_ids: frozenset[str] | None = None, figures: dict | None = None) -> Path:
     """Export the dashboard figures, current WBS, overdue, and reminder controls as a PDF with page numbers.
@@ -616,6 +681,25 @@ def render_management_report(*, allowed_document_ids: frozenset[str] | None = No
             page.insert_text((48, y), label, fontsize=10, fontname="helv")
             page.insert_text((330, y), value, fontsize=10, fontname="helv")
         y += 16
+    # the figures: a picture per chart, two to a row; a chart with nothing to draw says so in its place
+    y += 6
+    charts = chart_series(figures, items)
+    for n, (title, bars, why) in enumerate(charts):
+        if n % 2 == 0:
+            room(CHART_H + 12)
+        x = 48 if n % 2 == 0 else 48 + CHART_W + 20
+        box = pymupdf.Rect(x, y, x + CHART_W, y + CHART_H)
+        if bars:
+            page.insert_image(box, stream=chart_png(title, bars))
+        else:
+            page.draw_rect(box, color=(0.8, 0.82, 0.85), width=0.6)
+            page.insert_text((x + 6, y + 14), title, fontsize=9, fontname="hebo")
+            page.insert_textbox(pymupdf.Rect(x + 6, y + 60, x + CHART_W - 6, y + 100), f"{NO_DATA} ({why}).", fontsize=9, fontname="heit",
+                                color=(0.3, 0.35, 0.4), align=1)
+        if n % 2 == 1:
+            y += CHART_H + 12
+    if len(charts) % 2 == 1:
+        y += CHART_H + 12
     by_status: dict[str, int] = {}
     for item in items:
         by_status[item["status"]] = by_status.get(item["status"], 0) + 1

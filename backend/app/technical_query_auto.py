@@ -109,11 +109,15 @@ def draft_passages(
         for e in readable
         if e["evidence_state"] == "verified" and e["supersession_state"] == "current"
     ]
-    found = [
+    # a found passage must also bear on the question by its words (`technical_query_relevance`): the search lists every part's best
+    # passage, so a part with nothing on the subject padded the draft's sources and the AI cited them (live read, 16 Dec 2026)
+    from .technical_query_relevance import on_topic
+
+    found = on_topic(question, str(item.get("title_short") or item.get("subject") or ""), [
         e for e in readable
         if e["evidence_state"] == "proposed" and e["supersession_state"] != "superseded"
         and e.get("found_for") == key(question) and close_enough(e)
-    ]  # fmt: skip
+    ])  # fmt: skip
     if not kept:  # nothing kept yet: a kept passage of an unconfirmed source still counts, as before
         kept = [
             e
@@ -1012,6 +1016,9 @@ def ready(item: dict[str, Any]) -> dict[str, Any]:
     hold = approval_hold(latest)  # worked out fresh too: a pasted-back label in an engineer's own reply
     if latest and RC.bare_answer(latest.get("answer") or ""):  # shown on any reply; held only on an AI draft (`approval_hold`)
         found_marks.append(BARE_MARK)
+    handed_back = RC.turned_back_mark(latest.get("answer") or "") if latest else None
+    if handed_back:  # an answer that only asks the contractor for what the query asks: said, never rewritten, never held
+        found_marks.append(handed_back)
     if hold == SOURCE_HOLD and not _stored_has(latest, _UNKNOWN_SOURCE_STARTS):
         found_marks.append(SOURCE_HOLD)
     gap = (

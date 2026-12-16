@@ -200,6 +200,57 @@ def _query_number(query: dict) -> str:
     return str(query.get("id") or "")
 
 
+#: A name that ends like a file ("....pdf", "....docx"): never shown as a letter's subject as it stands.
+_FILE_END = re.compile(r"\.(?:pdf|docx?|xlsx?|xlsm|msg|eml|zip|txt|csv|dwg|dxf|png|jpe?g|tiff?|pptx?)$", re.IGNORECASE)
+_SUBJECT_WORD = re.compile(r"[^\W\d_]{3,}")
+#: Placeholders the engineer completes: bracketed and named, so they cannot pass for real values.
+TO_PLACEHOLDER = "[originator: name and organisation - engineer to complete]"
+ATTENTION_PLACEHOLDER = "[name and role of the originator - engineer to complete]"
+SIGNATURE_LINES = ("[Name - engineer to complete]", "[Position - engineer to complete]", "for and on behalf of COMPANY")
+
+
+def _subject_text(raw: str | None) -> str | None:
+    """A subject candidate made readable: Re:/Fwd: and the query number taken off, a file ending dropped, underscores as spaces. None when
+    nothing readable is left, or when it was a file name with fewer than two words (a scan or a running number is no subject)."""
+    from .technical_query_subject import _REPLY, REF
+
+    text = _REPLY.sub("", str(raw or "")).strip()
+    file_like = bool(_FILE_END.search(text))
+    text = _FILE_END.sub("", text)
+    text = REF.sub(" ", text).replace("_", " ")
+    text = " ".join(text.split()).strip(" -\u2013\u2014:.")
+    if not text or (file_like and len(_SUBJECT_WORD.findall(text)) < 2):
+        return None
+    return text[:200]
+
+
+def letter_subject(query: dict) -> str:
+    """The reply's subject: the query's own title (read from its email subject), else its subject made readable, else the query type and
+    number. Never a file name as it stands (live read, 16 Dec 2026: the subject line was a raw file name)."""
+    from .technical_query_subject import TYPE_WORDS, parse
+
+    parsed = parse(query.get("subject")) or {}
+    for n, raw in enumerate((query.get("title_short"), parsed.get("title"), query.get("subject"))):
+        text = _subject_text(raw)
+        # a title read from the subject is used when it holds two words or more (a lone word is often the tail of a title the reader
+        # split after a word it took for a discipline code); else the whole subject, made readable
+        if text and (n == 2 or len(_SUBJECT_WORD.findall(text)) >= 2):
+            return text
+    kind = TYPE_WORDS.get(str(query.get("ref_type") or parsed.get("type") or "").upper(), "Technical query")
+    return f"{kind} {_query_number(query)}".strip()
+
+
+def _addressee(query: dict) -> list[tuple[str, str]]:
+    """To / Attention lines: the originator's organisation when the query stores it, else a placeholder the engineer completes."""
+    from .technical_query_subject import parse
+
+    org = str(query.get("contractor_name") or "").strip()
+    if not org:  # else the contractor's code in the query number, said as a code for the engineer to complete
+        code = next((c for raw in (query.get("subject"), query.get("ref_key")) if (c := (parse(raw) or {}).get("contractor_code"))), None)
+        org = f"{code} [contractor code from the query number: full name - engineer to complete]" if code else ""
+    return [("To", org or TO_PLACEHOLDER), ("Attention", ATTENTION_PLACEHOLDER)]
+
+
 def _document_names(ids: set[str]) -> dict[str, str]:
     """File names for the cited documents: a contractor cannot read an internal id."""
     if not ids:
@@ -242,13 +293,17 @@ def render(query: dict, output: Path | None = None) -> Path:
     info = [
         ("Project", _project(query)),
         ("Query number", number),
-        ("Subject", str(query.get("subject") or "")),
+        ("Subject", letter_subject(query)),
         ("Date", today),
         ("Revision", f"Draft {draft['version']}"),
     ]
     if query.get("received_at"):
         info.insert(4, ("Query received", str(query["received_at"])[:10]))
     body.append(_table([[_p(k, bold=True), v] for k, v in info], [2200, 7160]))
+    # a letter: whom it is to, and an opening line (no position is stated in it: the answer below is the engineer's to approve)
+    body.append(_table([[_p(k, bold=True), v] for k, v in _addressee(query)], [2200, 7160]))
+    body.append(_p("Dear Sir or Madam,"))
+    body.append(_p(f"With reference to your query {number}, {'our response' if approved else 'the proposed response'} is given below."))
     if not approved:
         body.append(_para(_run(DRAFT_BANNER), "Banner"))
         # Until a reviewer approves, the words are an AI's: say so in the file (one home for the label: aim_review_gate.AI_MARK)
@@ -266,12 +321,21 @@ def render(query: dict, output: Path | None = None) -> Path:
             "No question could be extracted from the email text; the query text as received is in Appendix A. "
             + (query.get("email_question_note") or "").strip()
         ))
+        # the question read from the attachment (or an engineer's own wording) when nobody has confirmed one (live read, 16 Dec 2026)
+        read = next((str(query.get(c) or "").strip() for c in ("edited_question", "proposed_question") if str(query.get(c) or "").strip()), "")
+        if read and not (query.get("confirmed_question") or "").strip():
+            body += [_p("Question as read from the query and its attachment (not yet confirmed by an engineer)", True), markdown(read)]
     confirmed = (query.get("confirmed_question") or "").strip()
     if confirmed:
         body += [_p("Question answered (confirmed by the engineer)", True), markdown(confirmed)]
 
     # 3. the proposed answer, markdown rendered
     body += [_heading("2. Proposed answer"), markdown(draft["answer"])]
+    from .technical_query_reply_checks import turned_back_mark
+
+    handed_back = turned_back_mark(draft["answer"] or "")
+    if handed_back:  # labelled for the engineer, never rewritten: code never writes COMPANY's position
+        body.append(_p("Check before issue: " + handed_back, True))
     if any(c.get("evidence_kind") for c in citations):
         body.append(_p("This reply cites an AI's reading of a picture (AI reading of the picture, to be checked); see the cited passages.", True))
     assumptions = json.loads(draft.get("assumptions_json") or "[]")
@@ -317,6 +381,9 @@ def render(query: dict, output: Path | None = None) -> Path:
                 for n, e in enumerate(listed, 1)
             ], sw, header=True))
 
+    # the letter's closing and signature, left for the engineer
+    body += [_p("Yours faithfully,"), _p("\n".join(SIGNATURE_LINES))]
+
     # 5. approval block, left blank for the engineer
     body += [_heading("4. Approval"), _p("Left blank: the engineer completes it. Nothing is issued before this block is signed.")]
     body.append(_table(
@@ -338,7 +405,7 @@ def render(query: dict, output: Path | None = None) -> Path:
         f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {_NS} '
         f'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>{"".join(body)}{sect}</w:body></w:document>'
     )
-    header_left = f"{_query_number(query)}  |  {query.get('subject') or ''}"[:140] + ("" if approved else "  |  DRAFT - AI, to be checked")
+    header_left = f"{_query_number(query)}  |  {letter_subject(query)}"[:140] + ("" if approved else "  |  DRAFT - AI, to be checked")
     with ZipFile(target, "w", ZIP_DEFLATED) as package:
         package.writestr("[Content_Types].xml", _CONTENT)
         package.writestr("_rels/.rels", _RELS)
