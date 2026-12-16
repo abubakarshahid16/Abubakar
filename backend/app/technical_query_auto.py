@@ -456,6 +456,10 @@ _UNCONFIRMED_LABEL_LOOSE = re.compile(
 QUOTE_REASON = FALSE_QUOTE_MARK
 NO_SOURCE_REASON = "A figure, code or COMPANY position in this reply has no source (labelled \u201cno source given for this\u201d)."
 UNCONFIRMED_REASON = "A sentence of this reply is kept unconfirmed (labelled \u201cnot confirmed in the sources - to be checked\u201d)."
+#: `RC.PART_LABEL` (one evidence line for a part whose quotes were all found), as a person may retype it.
+_PART_LABEL_LOOSE = re.compile(r"\(\s*evidence\s+for\s+this\s+part\s*:", re.I)
+PART_REASON = ("A part of this reply has statements with no source of their own (labelled \u201cEvidence for this part: unverified, "
+               "needs confirmation\u201d).")
 RECOMMENDATION_REASON = (
     "An AI recommendation in this reply is still open (\u201cAI recommendation, to be checked\u201d): accept it by deleting those "
     "words, or change it."
@@ -487,6 +491,8 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
         out.append(NO_SOURCE_REASON)
     if _UNCONFIRMED_LABEL_LOOSE.search(answer):
         out.append(UNCONFIRMED_REASON)
+    if _PART_LABEL_LOOSE.search(answer):
+        out.append(PART_REASON)
     if _AI_RECOMMENDATION_LOOSE.search(answer):
         out.append(RECOMMENDATION_REASON)
     # any "to be checked" left, in any form: a hold, said plainly (the source-not-given label has its own hold: `approval_hold`)
@@ -538,16 +544,29 @@ def checked_reply(
         dropped = whole.rstrip()[len(kept) :].strip() if result.get("truncated") else ""
         result = {**result, "answer": kept, "cut_off": "truncated" if result.get("truncated") else "mid_sentence", "cut_line": dropped}
     reply, advice = RC.split_advice(result.get("answer") or "")
+    # the AI's proposed COMPANY position is taken out of the reply (never left in it as decided) and offered beside it, labelled, for
+    # the engineer to confirm and add with one action (`technical_query_position`); its sources stay among the reply's sources, so
+    # the citation still resolves once the engineer adds it
+    from .technical_query_position import split_proposed
+
+    rest, proposed = split_proposed(reply)
+    if rest.strip():
+        reply = rest
+    else:  # a reply that is only the proposal: kept as it is (the reply must read complete without it)
+        proposed = None
     reply, cost = RC.split_unsourced_cost(RC.drop_cost_standin(reply))
-    cited = RC.cited_in(reply, result.get("cited") or [])
+    cited = RC.cited_in(reply + "\n" + (proposed or ""), result.get("cited") or [])
     # a sentence left holding only a citation mark goes; its source stays among the reply's sources (scorer, 8 Dec 2026)
     reply = RC.drop_hollow_citations(reply)
     # a second cost / schedule message with no source goes beside the reply for the engineer (reply_marks), never in it
+    if proposed and unsupported_quotes(proposed, seen_sources(result), question):  # its quotes face the same check, labelled in place
+        proposed, _counts = label_false_quotes(proposed, seen_sources(result), question)
     result = {
         **result,
         "answer": reply,
         "cited": cited,
         "cost_words": cost,
+        "proposed_position": proposed,
     }
     if not reply:  # the whole draft was advice
         return result, [], advice, RC.FIRST_PERSON_NOTE
@@ -579,6 +598,10 @@ def checked_reply(
         if not label_quotes:
             return result, citations, advice, RC.BARE_NOTE
         labels.append(BARE_MARK)
+    # one evidence line per fully-quoted part instead of a "no source" label on each of its sentences (`RC.group_part_labels`)
+    grouped, n_grouped = RC.group_part_labels(result.get("answer") or "")
+    if n_grouped:
+        result = {**result, "answer": grouped, "labels_grouped": n_grouped}
     if labels:
         result = {**result, "fault_marks": labels}
     return result, citations, advice, None
@@ -613,6 +636,10 @@ def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> lis
     from . import evidence_authority
 
     out = [RC.ADVICE_MARK + advice] if advice else []
+    if result.get("proposed_position"):  # offered beside the reply for the engineer to confirm and add (`technical_query_position`)
+        from .technical_query_position import PROPOSED_MARK
+
+        out.append(PROPOSED_MARK + str(result["proposed_position"]))
     out += [m for m in result.get("fault_marks") or [] if isinstance(m, str)]  # kept and labelled, never hidden (`checked_reply`)
     if (result.get("quote_check") or {}).get("not_found"):  # points whose quote was not found: labelled in the reply, counted here
         out.append(quote_check_mark(result["quote_check"]))
@@ -935,6 +962,19 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
     return [m for m in stored if isinstance(m, str) and m.startswith(starts)]
 
 
+def _proposed_of(draft: dict[str, Any] | None) -> str | None:
+    """The AI's proposed COMPANY position stored beside an AI draft (`technical_query_position.PROPOSED_MARK`), or None. Never shown
+    among the marks: the page offers it with the position, labelled, for the engineer to confirm and add."""
+    from .technical_query_position import proposed_of
+
+    if not draft or not draft.get("model"):
+        return None
+    try:
+        return proposed_of(json.loads(draft.get("unresolved_json") or "[]"))
+    except (TypeError, ValueError):
+        return None
+
+
 def ready(item: dict[str, Any]) -> dict[str, Any]:
     """For the screen: what is there, and whether it was made for the current wording."""
     question, source = working(item)
@@ -1040,7 +1080,7 @@ def ready(item: dict[str, Any]) -> dict[str, Any]:
         "cited": cited_by_contractor(item),
         "items": items_of_question(question),
         "position": offer(
-            question, (latest or {}).get("answer")
+            question, (latest or {}).get("answer"), _proposed_of(latest)
         ),  # COMPANY's usual cost / schedule sentence, offered to the engineer beside the draft (never put in by code)
         "cross_refs": item.get("cross_refs")
         or [],  # other queries the request names, held or not (technical_query_refs)

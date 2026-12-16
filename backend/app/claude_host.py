@@ -308,7 +308,7 @@ class HostProvider(rp.ClaudeProvider):
                 seconds,
                 tuple(blocks),
             )
-        text = _answer_text(body.get("text"), bool(packet.json_schema))
+        text = _answer_text(body.get("text"), bool(packet.json_schema), step)
         if visuals_on and not packet.json_schema:
             text, _calls = _with_visuals(body.get("text"), text, [])
         _usage(
@@ -366,9 +366,17 @@ class HostProvider(rp.ClaudeProvider):
         return None, False
 
 
-def _answer_text(raw, structured: bool) -> str:
+#: Free-text steps whose answer the app may send as a sentence, a fenced {"text": ...} object and a closing line (REVIEW.md, 16 Dec
+#: 2026: run a step's answers through the lane's real reader with app-style text): the object is read with the review lane's own
+#: first-match reader (`aim_review.prompts.parse_json`, keyed on "text"), so the reply never carries the JSON wrapper or the app's
+#: own sentences. Other free-text steps (chat) are unchanged.
+FENCED_TEXT_STEPS = frozenset({"technical_query_draft"})
+
+
+def _answer_text(raw, structured: bool, step: str | None = None) -> str:
     """The answer's text. A structured request keeps the JSON object as text (the caller's schema check reads it); a free-text
-    request unwraps {"text": ...} (an answer sent as a bare string is taken as it is)."""
+    request unwraps {"text": ...} (an answer sent as a bare string is taken as it is; for a step of `FENCED_TEXT_STEPS`, a string
+    that holds a fenced or embedded {"text": ...} object gives that object's text)."""
     if raw is None:
         return ""
     if structured:
@@ -378,6 +386,12 @@ def _answer_text(raw, structured: bool) -> str:
         try:
             value = json.loads(raw)
         except ValueError:
+            if step in FENCED_TEXT_STEPS:
+                from .aim_review.prompts import parse_json
+
+                found = parse_json(raw, frozenset({TEXT_KEY}))
+                if isinstance(found, dict) and isinstance(found.get(TEXT_KEY), str):
+                    return found[TEXT_KEY].strip()
             return raw.strip()
     if isinstance(value, dict):
         got = value.get(TEXT_KEY)

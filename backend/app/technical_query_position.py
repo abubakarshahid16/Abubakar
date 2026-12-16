@@ -45,11 +45,75 @@ def raises_cost(question: str) -> bool:
     return bool(_RAISES.search(re.sub(r"(?<=\w)[\s-]+(?=\w)", " ", question or "")))
 
 
-def offer(question: str, reply: str | None = None) -> dict[str, str | bool | None]:
+# ------------------------------------------------------------------ the AI's PROPOSED position (goal 22, 16 Dec 2026)
+#
+# Where the contractor asks for a concession, a deviation, extra cost or time or a change, the reply prompt (`answer._QUERY_REPLY_LEAD`)
+# asks the AI to end its reply with a "Proposed COMPANY position:" section and its basis (a cited contract clause, quote-checked like
+# every other sentence, or "engineering judgement"). That section is COMPANY's decision, so code never leaves it in the reply as
+# decided: `split_proposed` takes it out, the draft stores it beside the reply as a mark (`PROPOSED_MARK`), and the page offers it,
+# labelled "proposed position, engineer to confirm", with the same one action that adds the usual sentence to the engineer's own
+# reply. Plain string work; nothing leaves the machine.
+
+#: The start of the stored mark that carries the AI's proposed position (read back by `technical_query_auto.stored_reply_marks`).
+PROPOSED_MARK = "Proposed COMPANY position (AI proposal, engineer to confirm): "
+#: The label the page shows above it.
+PROPOSED_LABEL = "Proposed position, engineer to confirm"
+#: The heading line of the section ("Proposed COMPANY position:", in bold, as a heading or a bullet). Anchored, bounded runs.
+_PROPOSED_HEAD = re.compile(
+    r"^[ \t>#\-*\u2022]{0,12}+(?:\*\*)?[ \t]{0,4}+proposed[ \t]{1,4}+company(?:['\u2019]s)?[ \t]{1,4}+position\b[ \t*]{0,8}+:?[ \t*]{0,8}+",
+    re.IGNORECASE,
+)
+#: A line that starts another part of the reply (a numbered request, a markdown heading, a bold heading line): the section ends there.
+_NEXT_PART = re.compile(r"^[ \t]{0,8}+(?:#{1,6}[ \t]|(?:\*\*)?[ \t]{0,4}+\(?\d{1,2}[.)][ \t]|\*\*(?![ \t]{0,4}+basis\b)[^*\n]{1,120}+\*\*[ \t]*+$)",
+                        re.IGNORECASE)
+#: The per-sentence "no source" label of the quote check (`answer.QUERY_NO_SOURCE_LABEL`): the whole proposal is already labelled as a
+#: proposal, so it is not said twice inside it. A failed quote's label stays (it says something else: the quote is not in its source).
+_NO_SOURCE_IN_PROPOSAL = re.compile(r"[ \t]?\(no source given for this - to be checked\)")
+
+
+def split_proposed(reply: str) -> tuple[str, str | None]:
+    """The reply without its "Proposed COMPANY position" section, and that section's words (heading taken off; None when there is
+    none or it holds no words). The section runs from its heading line to the next numbered request or heading, else to the end."""
+    lines = (reply or "").replace("\r", "").split("\n")
+    kept: list[str] = []
+    taken: list[str] = []
+    cutting = found = False
+    for line in lines:
+        head = _PROPOSED_HEAD.match(line)
+        if head and not found:
+            cutting = found = True
+            rest = line[head.end():].strip().strip("*").strip()
+            if rest:
+                taken.append(rest)
+            continue
+        if cutting and _NEXT_PART.match(line):
+            cutting = False
+        (taken if cutting else kept).append(line)
+    if not found:
+        return reply, None
+    words = "\n".join(t.rstrip() for t in taken).strip()
+    words = _NO_SOURCE_IN_PROPOSAL.sub("", words)
+    words = re.sub(r"\n{3,}", "\n\n", words).strip()
+    rest = re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
+    return rest, (words if re.search(r"\w", words) else None)
+
+
+def proposed_of(marks) -> str | None:
+    """The AI's proposed position stored beside a draft (`PROPOSED_MARK`), or None."""
+    for m in marks or []:
+        if isinstance(m, str) and m.startswith(PROPOSED_MARK):
+            return m[len(PROPOSED_MARK):].strip() or None
+    return None
+
+
+def offer(question: str, reply: str | None = None, proposed: str | None = None) -> dict[str, str | bool | None]:
     """What the page offers beside the draft: the set sentence, the hint when the request mentions money or time, and whether the reply
     ALREADY states a cost or schedule position (with its source), so the page says one cost / schedule message, never two (owner,
-    27 Nov 2026: builder H's table, 6h and 6r)."""
+    27 Nov 2026: builder H's table, 6h and 6r). `proposed`: the AI's proposed position for this request (`split_proposed`), offered
+    labelled for the engineer to confirm and add; None once the reply already holds it."""
     from .technical_query_reply_checks import states_cost
 
     speaks = states_cost(reply or "")
-    return {"line": POSITION_LINE, "hint": HINT if raises_cost(question) and not speaks else None, "reply_speaks": speaks}
+    held = bool(proposed) and " ".join(proposed.split()) in " ".join((reply or "").split())
+    return {"line": POSITION_LINE, "hint": HINT if raises_cost(question) and not speaks else None, "reply_speaks": speaks,
+            "proposed": None if held or not proposed else proposed, "proposed_label": PROPOSED_LABEL}
