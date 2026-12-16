@@ -1443,7 +1443,7 @@ export interface VisualCheck {
   /** Goal 6: a ```calc block's record (`chat_calc_check.checked_block`): every calculation worked out again by CODE. The screen
    *  shows "Checked by code" only from here; its shape is checked by the screen's guard (`visualSpec.serverCalc`). */
   kind?: "calc";
-  calc?: { items: CalcItemCheck[]; counts: { total: number; agree: number; differ: number; not_checked: number } };
+  calc?: { items: CalcItemCheck[]; counts: { total: number; agree: number; differ: number; not_checked: number }; rule?: string };
 }
 
 /** One calculation of a ```calc block as code worked it out: agree, differ (code's value beside the AI's) or not checked (why). */
@@ -1452,6 +1452,8 @@ export interface CalcItemCheck {
   op: string;
   state: "agree" | "differ" | "not_checked";
   stated: number | string | null;
+  /** the AI's result exactly as it wrote its digits ("35.0", not 35) */
+  stated_text?: string | null;
   stated_unit: string;
   code_value: string | null;
   code_unit: string;

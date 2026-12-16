@@ -24,12 +24,12 @@ function Mark({ check }: { check: CalcItemCheck | null }) {
   if (!check) return <span data-testid="calc-unchecked">AI calculation, not checked.</span>;
   const unit = check.code_unit ? ` ${check.code_unit}` : "";
   if (check.state === "agree") {
-    return <span data-testid="calc-agree">Checked by code: matches{check.rounded ? ` (code gets ${check.code_exact ? "" : "about "}${check.code_value ?? ""}${unit}; the AI rounded it)` : ""}.</span>;
+    return <span data-testid="calc-agree">Checked by code: matches{check.rounded ? ` (rounded: code gets ${check.code_exact ? "" : "about "}${check.code_value ?? ""}${unit})` : ""}.</span>;
   }
   if (check.state === "differ") {
     return (
       <span data-testid="calc-differ">
-        <Notice tone="warn">Calculation does not match: code gets {check.code_exact ? "" : "about "}{check.code_value ?? ""}{unit}; the AI wrote {check.stated ?? "no number"}. AI-made, to be checked.</Notice>
+        <Notice tone="warn">Calculation does not match: code gets {check.code_exact ? "" : "about "}{check.code_value ?? ""}{unit}; the AI wrote {check.stated_text ?? check.stated ?? "no number"}. AI-made, to be checked.</Notice>
       </span>
     );
   }
@@ -57,7 +57,7 @@ export function CalcBlock({ spec, record }: { spec: CalcSpec; record: CalcRecord
               <tr key={i} data-testid="calc-row">
                 <td>{item.label || "Calculation"}{OP_WORDS[item.op] ? <span className="text-slateish-500"> ({OP_WORDS[item.op]})</span> : null}</td>
                 <td>{inputsText(item)}</td>
-                <td>{shown(item.result.value, item.result.unit)}</td>
+                <td>{shown(usable?.items[i]?.stated_text ?? item.result.value, item.result.unit)}</td>
                 <td><Mark check={usable ? usable.items[i] : null} /></td>
               </tr>
             ))}
@@ -65,7 +65,7 @@ export function CalcBlock({ spec, record }: { spec: CalcSpec; record: CalcRecord
         </table>
       </div>
       <p className="mt-1 text-xs text-slateish-400" data-testid="calc-counts">
-        {usable ? calcCountWords(usable.counts) : `${total} calculation${total === 1 ? "" : "s"}: none checked by code.`} Arithmetic written only in the text, outside a calculation block, is not checked.
+        {usable ? calcCountWords(usable.counts) : `${total} calculation${total === 1 ? "" : "s"}: none checked by code.`}{usable?.rule ? ` ${usable.rule}` : ""} Arithmetic written only in the text, outside a calculation block, is not checked.
       </p>
     </div>
   );

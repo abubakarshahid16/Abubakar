@@ -137,9 +137,9 @@ def test_p1_switch_on_pins(shape, monkeypatch):
     """The switch-on texts, pinned: a change to the one instruction shows here (and only here)."""
     shape(True)
     one = chat_visual_blocks.visual_instructions()
-    assert sha(one) == "078b9b21b4594c1ace1a27a71f320cc3ec5d7170e71d50d51072a11301364151", sha(one)
+    assert sha(one) == "1364da1da9872d5d14b7c354d36df7f42fc747e6dc8ff9e7295bc8b659f6838b", sha(one)
     run = chat_agentic.ChatInvestigation("k", "q", readable=frozenset(), selected=None, provider=object())
-    assert sha(run.system_prompt()) == "69b7ea94000cd33148beba6edeb9d072e079fa3699a7cf3374e9699fb98a390c", sha(run.system_prompt())
+    assert sha(run.system_prompt()) == "9225a1bdacec9e87f68dfda76d15e6719f4c17ac04b78535f7fc90552ff57345", sha(run.system_prompt())
     assert sha(chat_contracts.synthesis_prompt("q", "f", chat_contracts.ONCE_TEXT)) == "a785b49d65276b3eb0db503290bfe0035028bb08d1e9bf04e2895700f283e7b8"
 
 

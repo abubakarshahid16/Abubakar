@@ -435,7 +435,7 @@ export function citedIn(s: string): number[] {
 export interface CalcInput { name: string; value: number | string | null; unit: string }
 export interface CalcSpecItem { label: string; op: string; inputs: CalcInput[]; result: { value: number | string | null; unit: string }; assumed: string[] }
 export interface CalcSpec { items: CalcSpecItem[]; sources: number[] }
-export interface CalcRecord { items: CalcItemCheck[]; counts: { total: number; agree: number; differ: number; not_checked: number } }
+export interface CalcRecord { items: CalcItemCheck[]; counts: { total: number; agree: number; differ: number; not_checked: number }; rule: string | null }
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const val = (v: unknown): number | string | null => ((typeof v === "number" && Number.isFinite(v)) || typeof v === "string" ? v : null);
@@ -482,12 +482,12 @@ export function serverCalc(body: string, checks: readonly VisualCheck[] | undefi
   if (!calc || !Array.isArray(calc.items) || !calc.counts) return null;
   if (calc.items.some((i) => !i || !CALC_STATES.includes(i.state))) return null;
   const n = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : 0);
-  return { items: calc.items, counts: { total: n(calc.counts.total), agree: n(calc.counts.agree), differ: n(calc.counts.differ), not_checked: n(calc.counts.not_checked) } };
+  return { items: calc.items, rule: typeof calc.rule === "string" ? calc.rule : null, counts: { total: n(calc.counts.total), agree: n(calc.counts.agree), differ: n(calc.counts.differ), not_checked: n(calc.counts.not_checked) } };
 }
 
 /** "N calculations: C checked by code (A match, D do not match), M not checked": the count of a block or an answer, with its total. */
 export function calcCountWords(c: CalcRecord["counts"]): string {
   const checked = c.agree + c.differ;
-  const parts = [`${c.agree} match${c.agree === 1 ? "es" : ""}`, ...(c.differ ? [`${c.differ} do${c.differ === 1 ? "es" : ""} not match`] : [])];
+  const parts = [`${c.agree} match${c.agree === 1 ? "" : "es"}`, ...(c.differ ? [`${c.differ} not matching`] : [])];
   return `${c.total} calculation${c.total === 1 ? "" : "s"}: ${checked} checked by code (${parts.join(", ")}), ${c.not_checked} not checked.`;
 }

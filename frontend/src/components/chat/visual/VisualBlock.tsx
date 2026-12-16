@@ -192,6 +192,13 @@ function DataFallback({ raw, what = "visual" }: { raw: string; what?: string }) 
   );
 }
 
+/** A calc block's items are checked by arithmetic (CalcBlock); the frame adds only the search of its inputs in the named sources
+ *  when there was one (found / missing), never the charts' "no source to check" note; no record: "AI-made, not checked". */
+function calcInputsNote(check: NumberCheck | null): NumberCheck | "unchecked" | null {
+  if (!check) return "unchecked";
+  return check.state === "found" || check.state === "missing" ? check : null;
+}
+
 export function VisualBlock({ kind, raw, passages, checks, onCite }: {
   kind: VisualKind;
   raw: string;
@@ -220,7 +227,7 @@ export function VisualBlock({ kind, raw, passages, checks, onCite }: {
     const spec = parseCalc(raw);
     if (!spec) return <DataFallback raw={raw} what="calculation" />;
     return (
-      <Frame label="Calculation" sources={spec.sources} onCite={onCite} check={serverCheck(raw, checks) ?? "unchecked"}>
+      <Frame label="Calculation" sources={spec.sources} onCite={onCite} check={calcInputsNote(serverCheck(raw, checks))}>
         <CalcBlock spec={spec} record={serverCalc(raw, checks)} />
       </Frame>
     );
