@@ -1,6 +1,6 @@
 /** Piece H: the general review's "How this review was made" view. Invented values only. */
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { GeneralLine, GeneralReview } from "../../../api/generalReview";
 import { HowReviewMade, secondLookWords, sixSteps, totalsByStep, trustOf, yoursLine } from "./HowReviewMade";
@@ -206,6 +206,38 @@ describe("H: How this review was made", () => {
     fireEvent.change(screen.getByLabelText("Show points with this result"), { target: { value: "Question" } });
     expect(dataRows("how-checks")).toHaveLength(1);
     expect(screen.getByTestId("how-checks-count")).toHaveTextContent("1 of 3 points");
+  });
+
+  it("4 says a fact shared by every point once, above the list, not on each row (owner, 17 Dec 2026)", () => {
+    const points = [line(1, "Question", { standard: "", source: "engineering knowledge" }), line(2, "AI opinion: met", { standard: "", clause: "", source: "engineering knowledge" })];
+    const pts = points.map((p) => ({ ...p, clause: "" }));
+    render(<HowReviewMade review={review({ points: pts, comments: [] })} />);
+    open(/Checked each point/);
+    const shared = screen.getByTestId("how-checks-shared");
+    expect(shared).toHaveTextContent("No values were compared by code in this review.");
+    expect(shared).toHaveTextContent("Basis of every point: engineering knowledge.");
+    const rows = dataRows("how-checks");
+    expect(rows).toHaveLength(2);
+    for (const r of rows) expect(r).not.toHaveTextContent("nothing compared by code");
+    expect(within(screen.getByTestId("how-checks")).queryByRole("columnheader", { name: "Compared by code" })).toBeNull();
+    expect(within(screen.getByTestId("how-checks")).queryByRole("columnheader", { name: "Basis" })).toBeNull();
+  });
+
+  it("4 on a narrow panel each point is a card; a card code did not compare says so when others were compared (review of #2309)", () => {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(500);
+    vi.stubGlobal("ResizeObserver", class { cb: () => void; constructor(cb: () => void) { this.cb = cb; } observe() { this.cb(); } disconnect() {} });
+    try {
+      render(<HowReviewMade review={review()} />);
+      open(/Checked each point/);
+      const cards = within(screen.getByTestId("how-checks-cards")).getAllByRole("listitem");
+      expect(cards).toHaveLength(3);
+      expect(cards[0]).toHaveTextContent("Compared by code: 12 bar <= 10 bar: false");
+      expect(cards[1]).toHaveTextContent("Not compared by code.");
+      expect(screen.queryByTestId("how-checks-shared")).toBeNull(); // one point was compared: nothing shared to say
+    } finally {
+      width.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("claims no more than the review records: a stopped review is not Done, an unrecorded first answer is not a different AI (30 Nov 2026)", () => {

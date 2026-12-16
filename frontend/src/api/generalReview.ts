@@ -216,7 +216,7 @@ export interface GeneralReview {
   /** Piece G: the measured score of this paper's kind (found of 10 on planted test copies against the current target, 9; it was 7); null when no kind is named. */
   measured?: GeneralMeasured | null;
   /** The engine the run's own calls name; `local` true for a rough draft from the local model (absent on an older answer). */
-  engine?: { local?: boolean; /** Which AI wrote each step, from the run's own calls (the server's sentence; absent on an older answer). */ written_by?: { sentence?: string | null } | null } | null;
+  engine?: { local?: boolean; /** Which AI wrote each step, from the run's own calls (the server's sentence; absent on an older answer). */ written_by?: { sentence?: string | null; /** Each step and the AI that wrote it ("Claude (m) through the Claude app", "code"). */ steps?: { step: string; words: string }[] | null } | null } | null;
   cost: { usd: number | null; note?: string };
   /** A checking step whose answer was not applied to this sheet, in plain words (a failed AI step is shown in the run). */
   /** One row per step; a counted local set-aside, one row per cause (`count` set). */

@@ -49,7 +49,7 @@ describe("the page's tabs and the list card say one number (live walk of release
 describe("the review page, round 1", () => {
   it("has four tabs, each with its count, and opens on the comments", () => {
     mount(review({ signoff: signoff("not_signed") }));
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Comments (2)", "To confirm (1)", "All points (5)", "How this review was made"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Comments (2)", "To confirm (1)", "All points (5)", "How it was made"]);
     expect(screen.getByRole("tab", { name: "Comments (2)" })).toHaveAttribute("aria-selected", "true");
   });
 
@@ -59,7 +59,7 @@ describe("the review page, round 1", () => {
     expect(screen.getAllByTestId("sign-bar")).toHaveLength(1);
     expect(screen.getByTestId("general-mark")).toHaveTextContent("2 comments need your decision.");
     expect(screen.getByTestId("sign-again-note")).toHaveTextContent("If you change a decision after signing, you sign again.");
-    for (const name of ["To confirm (1)", "All points (5)", "How this review was made"]) {
+    for (const name of ["To confirm (1)", "All points (5)", "How it was made"]) {
       tab(name);
       expect(screen.queryByTestId("general-mark")).toBeNull();
       expect(screen.queryByTestId("sign-bar")).toBeNull();
@@ -81,10 +81,10 @@ describe("the review page, round 1", () => {
 
   it("a number on the How tab opens its list: the comments, and the points to confirm", () => {
     mount(review({ signoff: signoff("not_signed") }));
-    tab("How this review was made");
+    tab("How it was made");
     fireEvent.click(within(screen.getByTestId("how-numbers")).getByRole("button", { name: /To confirm/ }));
     expect(screen.getByRole("tab", { name: "To confirm (1)" })).toHaveAttribute("aria-selected", "true");
-    tab("How this review was made");
+    tab("How it was made");
     fireEvent.click(within(screen.getByTestId("how-numbers")).getByRole("button", { name: /Comments/ }));
     expect(screen.getByRole("tab", { name: "Comments (2)" })).toHaveAttribute("aria-selected", "true");
   });
@@ -93,8 +93,8 @@ describe("the review page, round 1", () => {
     mount(review({ signoff: signoff("signed") }));
     const warnings = screen.getAllByTestId("general-signed-warning");
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toHaveTextContent("This review is signed off. A click on Accept, Edit or Reject changes a signed sheet.");
-    expect(warnings[0]).toHaveTextContent("The sign-off is undone at once, the contractor copy is held back, and you sign again.");
+    expect(warnings[0]).toHaveTextContent("This review is signed off. Changing a decision undoes the sign-off.");
+    expect(warnings[0]).toHaveTextContent("The contractor copy is held back and you sign again.");
     expect(warnings[0]).toHaveTextContent("Accept: the comment goes to the contractor as written. Edit: it goes with your wording. Reject: it is left out, and you give a one-line reason.");
     // the warning stands above everything else on the page
     expect(screen.getByTestId("general-results").firstElementChild).toBe(warnings[0]);
@@ -117,6 +117,6 @@ describe("the review page, round 1", () => {
   it("an older answer with no count of confirmations has no To confirm tab, never one with (0)", () => {
     const base = review();
     mount({ ...base, counts: { ...base.counts, confirmations: undefined }, confirmations: undefined });
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Comments (2)", "All points (5)", "How this review was made"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Comments (2)", "All points (5)", "How it was made"]);
   });
 });

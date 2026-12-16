@@ -73,6 +73,11 @@ _OPENERS = re.compile(
 
 
 def _text(value) -> str:
+    """A part as plain text. A list the AI returned (several quotes) is joined with "; ", never printed as a Python list."""
+    if isinstance(value, (list, tuple)):
+        return "; ".join(p for p in (_text(v) for v in value) if p)
+    if isinstance(value, dict):
+        return "; ".join(p for p in (_text(v) for v in value.values()) if p)
     return str(value or "").strip()
 
 

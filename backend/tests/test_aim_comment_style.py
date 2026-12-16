@@ -183,3 +183,10 @@ def test_an_accepted_merge_takes_the_merged_evidence_and_action():
         "",
         "",
     )  # as before: no stale action kept
+
+
+def test_an_evidence_list_is_plain_joined_text_not_a_python_list():
+    text = CS.compose("The rating is wrong.", ["page 3 says 150 psi", "page 4 says 300 psi"], "Confirm the rating.")
+    assert "[" not in text and "'" not in text
+    assert text.split("\n") == ["The rating is wrong.", "page 3 says 150 psi; page 4 says 300 psi", "Confirm the rating."]
+    assert CS.compose("A.", None, ["x", "y"]) == "A.\nx; y"
