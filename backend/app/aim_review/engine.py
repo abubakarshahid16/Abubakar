@@ -396,6 +396,7 @@ class _RunState:
 def to_line(n: int, d: dict) -> dict:
     """One decided item as section D's `aim_lines` columns (`shown_label` is D's: one home). A contract item's line says
     "contract requirement" (`contract_reqs.source_of`)."""
+    from ..aim_review_issues import line_keys
     from .contract_reqs import source_of
 
     return {
@@ -424,11 +425,10 @@ def to_line(n: int, d: dict) -> dict:
         "code_compare_json": json.dumps(d["code_compare"], ensure_ascii=False)
         if d.get("code_compare")
         else None,
-        "deferred": bool(
-            d.get("deferred")
-        ),  # the store's shown_label reads it: a deferred value is always a Question
-        "ask": d.get("ask")
-        or None,  # what a Question asks (`steps._ask`); recorded only
+        # deferred: always a Question (shown_label); ask: recorded only; the issue record
+        "deferred": bool(d.get("deferred")),
+        "ask": d.get("ask") or None,
+        **line_keys(d),
     }
 
 
@@ -787,6 +787,7 @@ def _judge(
             own = by_id[it["id"]]
         for line in own:
             line["book_document_id"] = S.item_book(it, books)
+            line.update(producer="judge", requirement_item_id=it["id"])  # issue record
             V.keep_clause_if_found(
                 line, text
             )  # a clause the book does not print is not shown
