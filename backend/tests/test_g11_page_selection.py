@@ -104,6 +104,9 @@ def test_s1_pid_words_and_tags_in_the_recognised_text_count_like_the_text_layers
     assert DS.decide(DS.Features(**base, ocr_chars=40, tags=3)) == DS.TAGS
     with_text = dict(base, text_chars=3000, text_words=500, items=300)  # a text page with a small figure and P&ID words
     assert DS.decide(DS.Features(**with_text, pid_words=True, tags=5)) is None
+    form = dict(base, items=10, picture_share=0.15, text_chars=900, text_words=150, title_fields=4, drawing_number=True)
+    assert DS.decide(DS.Features(**form)) is None  # a title-block form with a logo and almost no lines: no sheet
+    assert DS.decide(DS.Features(**dict(form, items=250))) == DS.TITLE_BLOCK  # the same with a drawn picture: a sheet
     assert DS._tags("FIC-101 P-101A V-2001 PG-12 the") == 3  # the tag test's own counting, PG markers never counted
 
 

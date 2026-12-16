@@ -11,7 +11,8 @@ lines (no text layer) or the drawing sits deep inside a long contract or report.
                picture or has no text layer (a specification page that only MENTIONS a P&ID is no drawing);
   * TAGS       three or more different tags (`drawing_tags.kind_of`) in the text layer OR the recognised text, on a drawn page, or
                on a sparse large or landscape page;
-  * TITLE BLOCK three or more title-block fields, one of them a drawing number, on a sparse page with a picture or drawn lines.
+  * TITLE BLOCK three or more title-block fields, one of them a drawing number, on a sparse page with a picture or drawn lines
+               (a page whose only picture is a small logo or stamp and that holds almost no lines is a form, not a sheet).
 A plain text page (portrait, A4 or Letter, words and few lines) passes none of these. The reason is kept with the page (codes only,
 never text). Pure decision (`decide`) on plain values; `measure` reads one page (the caller holds the PDF lock). Local only: no
 model, nothing sent. `line_words` turns recognised LINES with their boxes (`ocr.page_lines`) into word boxes for the line reader.
@@ -80,7 +81,7 @@ def decide(f: Features) -> str | None:
     if f.tags >= MIN_TAGS and (drawn or (_sheet_size(f) and sparse and f.items >= SOME_ITEMS)):
         return TAGS
     if (f.title_fields >= 3 and f.drawing_number and sparse
-            and (f.picture_share >= SOME_PICTURE or f.items >= TITLE_ITEMS)):  # fmt: skip
+            and (picture or f.items >= TITLE_ITEMS or (f.picture_share >= SOME_PICTURE and f.items >= SOME_ITEMS))):  # fmt: skip
         return TITLE_BLOCK
     return None
 
