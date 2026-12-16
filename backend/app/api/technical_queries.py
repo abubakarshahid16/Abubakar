@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import uuid
 from pathlib import Path
 from typing import Any, Literal
@@ -44,6 +45,7 @@ from ..config import settings
 from ..db import connect
 from ..gmail_client import GmailApiClient
 
+log = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(technical_queries.ensure_ready)])
 
 
@@ -424,13 +426,25 @@ def _earlier_rulings_hidden(item: dict, scope: access.AccessScope) -> int:
     return hidden
 
 
-def _without_earlier_marks(ready: dict | None) -> dict | None:
-    """The page's ready block without the lines about earlier replies (they name the earlier query, its kind and date)."""
-    if not ready:
-        return ready
-    from ..technical_query_rulings import MARK_START
+#: The one line a viewer is shown in place of everything derived from a draft hidden from them (counted, never quoted).
+DRAFTS_HIDDEN_MARK = "{n} reply draft(s) hidden: they rest on a source you may not see."
 
-    return {**ready, "marks": [m for m in ready.get("marks") or [] if not str(m).startswith(MARK_START)]}
+
+def _drafts_hidden(item: dict) -> dict:
+    """THE one rule for a draft hidden from a viewer, for any reason (review A of #2268): the drafts go, and every field derived from
+    them goes with them. `ready` (its marks hold the stored lines of the latest draft, some quoting its sentences; its approval hold,
+    position offer and draft states read that draft) is worked out again as if no draft were held, and one plain count line is
+    added. Nothing of a hidden draft's text, lines or dates stays in the item."""
+    hidden = len(item.get("drafts") or [])
+    shown = {**item, "drafts": []}
+    try:
+        ready = technical_query_auto.ready(shown)
+    except Exception as exc:  # noqa: BLE001 - never fall back to the old block: it may carry the hidden draft's lines
+        log.info("technical query: ready block not rebuilt for a hidden draft (%s)", type(exc).__name__)
+        ready = {"marks": []}
+    if hidden:
+        ready = {**ready, "marks": [*(ready.get("marks") or []), DRAFTS_HIDDEN_MARK.format(n=hidden)]}
+    return {**shown, "ready": ready, "source_access_revoked": True}
 
 
 def _safe_item(item: dict, scope: access.AccessScope) -> dict:
@@ -451,8 +465,7 @@ def _safe_item(item: dict, scope: access.AccessScope) -> dict:
     item = _hide_unreadable_attachment_text(item, scope)
     hidden_earlier = _earlier_rulings_hidden(item, scope)
     if hidden_earlier:  # a draft resting on an earlier query or paper this viewer may not see: hidden with its lines, counted
-        item = {**item, "drafts": [], "source_access_revoked": True, "earlier_rulings_hidden": hidden_earlier,
-                "ready": _without_earlier_marks(item.get("ready"))}  # fmt: skip
+        item = _drafts_hidden({**item, "earlier_rulings_hidden": hidden_earlier})
     inaccessible = {
         evidence["document_id"]
         for evidence in item.get("evidence", [])
@@ -460,16 +473,16 @@ def _safe_item(item: dict, scope: access.AccessScope) -> dict:
     }
     if not inaccessible:
         return item
-    return {
-        **item,
-        "evidence": [
-            evidence
-            for evidence in item["evidence"]
-            if evidence["document_id"] not in inaccessible
-        ],
-        "drafts": [],
-        "source_access_revoked": True,
-    }
+    return _drafts_hidden(
+        {
+            **item,
+            "evidence": [
+                evidence
+                for evidence in item["evidence"]
+                if evidence["document_id"] not in inaccessible
+            ],
+        }
+    )
 
 
 @router.get("/api/technical-queries", response_model=QueryList)

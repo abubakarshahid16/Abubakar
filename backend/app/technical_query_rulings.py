@@ -321,15 +321,21 @@ def _search(question: str, within: frozenset[str]) -> list[dict]:
 # ------------------------------------------------------------------------------------------------ query records in this app
 
 
-#: A subject marked as a test ("[TEST] ...", "TEST: ...", "Re: [Test] ..."): the owner's own-mailbox test send.
-_TEST_SUBJECT = re.compile(r"^\s*(?:(?:re|fw|fwd|aw|wg)\s*:\s*)*[\[(]?\s*test\b|\[\s*test\b", re.IGNORECASE)
+#: A subject marked as a test ("[TEST] ...", "(Test) ...", "TEST: ...", "Re: [Test] ..."): the owner's own-mailbox test send. A subject
+#: that only starts with the word ("Test pressure ...") is not one. Possessive runs: linear on any subject (50,000 spaces + "x").
+_TEST_SUBJECT = re.compile(
+    r"^\s*+(?:(?:re|fw|fwd|aw|wg)\s*+:\s*+)*+(?:[\[(]\s*+test\b|test\s*+:)|[\[(]\s*+test\b",
+    re.IGNORECASE,
+)
 
 
 def _test_send(conn, message) -> bool:
     """A mail this app sent itself (a test send to the owner's own mailbox, read back into the thread), never an earlier reply: its
     subject is marked as a test, it went to the very address it came from, or its provider id is one of this app's own sends."""
     subject, sender, to, provider_id = message[2], message[3], message[4], message[5]
-    if _TEST_SUBJECT.search(str(subject or "")[:200]):
+    if _TEST_SUBJECT.search(
+        str(subject or "")
+    ):  # possessive runs: linear on any subject (no cap needed)
         return True
     try:
         addresses = {str(a).strip().lower() for a in json.loads(to or "[]")}
@@ -339,7 +345,13 @@ def _test_send(conn, message) -> bool:
         return True
     if provider_id:
         try:
-            return conn.execute("SELECT 1 FROM query_sends WHERE provider_message_id=? LIMIT 1", (provider_id,)).fetchone() is not None
+            return (
+                conn.execute(
+                    "SELECT 1 FROM query_sends WHERE provider_message_id=? LIMIT 1",
+                    (provider_id,),
+                ).fetchone()
+                is not None
+            )
         except sqlite3.OperationalError:
             return False
     return False

@@ -738,3 +738,107 @@ def test_each_earlier_reply_takes_one_place_and_its_place_is_read_now(monkeypatc
         f"Earlier reply to {PRE}TQ-90002"
     )
     assert next(p for p in placed if p["id"] == "e")["locator"] == "4.2"
+
+
+# ---- review A of #2268, round 2: a draft hidden for ANY reason takes every line derived from it along
+
+
+def _with_stored_sentence(new: dict) -> str:
+    """A stored line of the latest draft that quotes one of its own sentences (as the conclusion check stores it)."""
+    from app import technical_query_reply_checks as RC
+
+    secret = "the invented earlier ruling decides the flange class"
+    with db.connect() as conn:
+        did, stored = conn.execute("SELECT id, unresolved_json FROM query_drafts WHERE query_id=? ORDER BY version DESC",
+                                   (new["id"],)).fetchone()  # fmt: skip
+        conn.execute(
+            "UPDATE query_drafts SET unresolved_json=? WHERE id=?",
+            (json.dumps([*json.loads(stored), RC.CONCLUSION_MARK + secret]), did),
+        )
+    return secret
+
+
+def test_a_hidden_draft_leaves_no_line_of_its_own_whatever_hid_it(monkeypatch):
+    from app.access import AccessScope
+    from app.api import technical_queries as api
+
+    new, old = _written_with_earlier_query(monkeypatch)
+    secret = _with_stored_sentence(new)
+    caps = frozenset({tq.REVIEWER_CAPABILITY})
+    mine = api._safe_item(
+        tq.get(new["id"], "u1", False, False),
+        AccessScope("u1", frozenset({"d-old", "d-cite"}), capabilities=caps),
+    )
+    assert secret in json.dumps(mine["ready"])  # the writer sees the draft's own lines
+    # (1) a viewer who may not see the earlier query; (2) one who may see it but may not read an evidence document of this query
+    theirs = api._safe_item(
+        tq.get(new["id"], "u2", False, False),
+        AccessScope("u2", frozenset({"d-old", "d-cite"}), capabilities=caps),
+    )
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE technical_queries SET assignee_user_id='u2' WHERE id=?",
+            (old["id"],),
+        )
+    no_source = api._safe_item(
+        tq.get(new["id"], "u2", False, False),
+        AccessScope("u2", frozenset({"d-cite"}), capabilities=caps),
+    )
+    for hidden in (theirs, no_source):
+        assert hidden["drafts"] == [] and hidden["source_access_revoked"]
+        text = json.dumps(hidden["ready"])
+        assert secret not in text and "1. The earlier reply applies" not in text
+        assert not any(
+            str(m).startswith(R.MARK_START) for m in hidden["ready"]["marks"]
+        )
+        assert api.DRAFTS_HIDDEN_MARK.format(n=1) in hidden["ready"]["marks"]
+        assert (
+            hidden["ready"]["draft"] != "ready"
+            and hidden["ready"]["approval_hold"] is None
+        )
+    assert theirs["earlier_rulings_hidden"] == 1
+
+
+def test_the_look_through_carries_an_earlier_replys_cited_papers_as_cited_never_as_own_attachments(
+    monkeypatch,
+):
+    from app import claude_approved
+    from app import technical_query_agent as TA
+    from tests.test_wp009_tq_agent import library as _library
+
+    item, readable = _library.__wrapped__(monkeypatch)
+    seen: list = []
+    real = claude_approved.technical_query_lane
+
+    def lane(ids, own_attachments=()):
+        seen.append((frozenset(ids), frozenset(own_attachments)))
+        return real(ids, own_attachments=own_attachments)
+
+    monkeypatch.setattr(claude_approved, "technical_query_lane", lane)
+    question, _ = auto.working(item)
+    run = TA.Investigation(item["id"], question, allowed=readable, attachment_documents=frozenset(), user_id="u1", provider=None,
+                           cited=frozenset({"note"}))  # fmt: skip
+    assert "note" in run.own  # carried with every request
+    with run.declared(frozenset({"note", "spec"})):
+        pass
+    assert seen == [(frozenset({"note", "spec"}), frozenset({"spec"}))]
+
+
+def test_the_test_subject_pattern_is_linear_on_long_layout_text():
+    import time
+
+    for text in (
+        " " * 50_000 + "x",
+        "re:" * 20_000 + "x",
+        "[" + " " * 50_000 + "x",
+        "(" * 50_000 + "x",
+    ):
+        start = time.perf_counter()
+        R._TEST_SUBJECT.search(text)
+        assert time.perf_counter() - start < 0.1
+    assert R._TEST_SUBJECT.search("Re: [Test] invented") and R._TEST_SUBJECT.search(
+        "TEST: invented"
+    )
+    assert not R._TEST_SUBJECT.search(
+        "Test pressure clarification"
+    )  # a subject that only starts with the word is a real reply
