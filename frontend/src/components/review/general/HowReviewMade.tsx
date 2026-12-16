@@ -16,6 +16,7 @@ import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } 
 import type { GeneralCall, GeneralCompleteness, GeneralLine, GeneralReview } from "../../../api/generalReview";
 import { Fold, LinkButton, RowButton, SelectField, ShowMore, StatusChip, Table, TextField, Tile, Tiles } from "../../kit/Kit";
 import { useOpenSides } from "../sides";
+import { useNarrow } from "./plainCard";
 import { NavLink } from "../../NavLink";
 import { subjectView } from "../../../format/plainWords";
 
@@ -232,20 +233,6 @@ function PageCell({ line }: { line: GeneralLine }) {
 const basisOf = (p: GeneralLine) => [...new Set([bookOf(p), p.source].filter(Boolean))].join(" · ");
 /** Below this width (of the list itself, not the screen: the tab can sit in a panel) each point is a card, not a table row. */
 const CARDS_BELOW_PX = 900;
-
-/** True while the element is narrower than `px`. Unknown width (no layout, as in tests) counts as wide. */
-function useNarrow(px: number) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [narrow, setNarrow] = useState(false);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => { const w = el.clientWidth; setNarrow(w > 0 && w < px); });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [px]);
-  return [ref, narrow] as const;
-}
 
 /** The points as a list that fits the panel (owner, 17 Dec 2026: the 7-column table was cut off and one row was 745 px tall). A fact
  *  that is the same for EVERY point of the run is said once above the list, not on each row: "no value was compared by code", or

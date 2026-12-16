@@ -107,7 +107,7 @@ describe("comment cards", () => {
     for (const word of ["Must fix", "Check a value", "Missing information", "Clarification question", "Recommendation"]) {
       expect(within(tiles).getByRole("button", { name: new RegExp(word) })).toBeInTheDocument();
     }
-    expect(screen.getByTestId("severity-tiles-boundary")).toHaveTextContent("Counted over the comments of this paper.");
+    expect(screen.getByTestId("severity-tiles-boundary")).toHaveAttribute("title", "Counted over the comments of this paper."); // the boundary, in the title of the counts
     const rows = screen.getAllByTestId("general-row");
     expect(within(rows[1]).getByTestId("card-severity")).toHaveTextContent("Clarification question");
     expect(within(rows[1]).getByTestId("card-basis")).toHaveTextContent("Question for the contractor");
@@ -406,5 +406,25 @@ describe("a long review's cards (H's audit #58, #59)", () => {
     const tiles = screen.getByTestId("severity-tiles");
     expect(tiles.className).toContain("kit-tiles");
     for (const b of within(tiles).getAllByRole("button")) expect(b.className).not.toMatch(/min-w-/);
+  });
+
+  it("on a phone the counts are one row of small chips; a zero is folded behind 'show all', never dropped (owner, 17 Dec 2026)", () => {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(390);
+    vi.stubGlobal("ResizeObserver", class { cb: () => void; constructor(cb: () => void) { this.cb = cb; } observe() { this.cb(); } disconnect() {} });
+    try {
+      const pick = vi.fn();
+      render(<SeverityTiles counts={{ "Must fix": 1, "Check a value": 0, "Missing information": 2 }} active={null} onPick={pick} boundary="this paper" />);
+      const row = screen.getByTestId("severity-tiles");
+      expect(row.className).not.toContain("kit-tiles");
+      expect([...row.querySelectorAll(".kit-chip")].map((b) => b.textContent)).toEqual(["1 must fix", "2 missing information"]);
+      fireEvent.click(within(row).getByRole("button", { name: "show all" }));
+      expect(within(row).getAllByRole("button").map((b) => b.textContent)).toContain("0 check a value");
+      fireEvent.click(within(row).getByRole("button", { name: "1 must fix" }));
+      expect(pick).toHaveBeenCalledWith("Must fix");
+      expect(screen.getByTestId("severity-tiles-boundary")).toHaveAttribute("title", "Counted over the comments of this paper.");
+    } finally {
+      width.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 });

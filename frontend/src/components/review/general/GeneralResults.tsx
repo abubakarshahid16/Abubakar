@@ -85,7 +85,7 @@ function WrittenBy({ engine }: { engine: GeneralReview["engine"] }) {
   return (
     <div data-testid="general-written-by" className="text-sm text-slateish-300">
       {short ? <p data-testid="general-written-by-short">{short}</p> : null}
-      <details className="text-xs"><summary className="cursor-pointer">{short ? "Details" : "Which AI wrote this"}</summary>
+      <details className="text-xs"><summary className="cursor-pointer">{short ? "Steps and the AI for each" : "Which AI wrote this"}</summary>
         {(w.steps ?? []).length > 0 ? (
           <ul data-testid="general-written-by-steps" className="mt-1 list-disc pl-5">
             {(w.steps ?? []).map((s) => <li key={`${s.step}-${s.words}`}>{s.step}: {s.words}</li>)}
@@ -259,8 +259,8 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
                 the server's full sentence, every reason with its count, one click away under Details */}
             {!internal && review.counts.issued && (
               <div data-testid="general-issued" className="text-sm text-slateish-300">
-                <p>{review.counts.issued.points} points reviewed. As decided now, {review.counts.issued.rows} row{review.counts.issued.rows === 1 ? "" : "s"} would go to the contractor.</p>
-                <details className="text-xs"><summary className="cursor-pointer">Details</summary>{review.counts.issued.sentence}</details>
+                <p>{review.counts.issued.points} points reviewed. {review.counts.issued.rows} row{review.counts.issued.rows === 1 ? " is" : "s are"} ready for the contractor copy, after sign-off.</p>
+                <details className="text-xs"><summary className="cursor-pointer">Details of the counts</summary>{review.counts.issued.sentence}</details>
               </div>
             )}
             <WrittenBy engine={review.engine} />
@@ -291,7 +291,7 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
                 {/* the client's seven-column comment sheet; a paper the company issued has the team file only */}
                 {!internal && (
                   <Button variant="secondary" size="sm" onClick={() => void download("crs")} data-testid="general-crs">
-                    Download client comment sheet
+                    Download client format (team draft)
                   </Button>
                 )}
                 {!signed && !internal && <span className="text-xs text-slateish-300">The contractor copy comes after sign-off.</span>}

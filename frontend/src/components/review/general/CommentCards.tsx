@@ -14,10 +14,13 @@ import { useEffect, useMemo, useState } from "react";
 
 import { type CommentDecision, type DecisionState, type GeneralLine, type GeneralReview, type Severity, generalReview } from "../../../api/generalReview";
 import { joinedLines } from "./joined";
-import { draftMark, splitAsk, withoutCompanyHead } from "./plainCard";
+import { draftMark, splitAsk, useNarrow, withoutCompanyHead } from "./plainCard";
 import { dayTimeWords } from "../workspace/landing/dateWords";
-import { Button, LinkButton, ShowMore, Small, Tag, Tiles } from "../../kit/Kit";
+import { Button, LinkButton, ShowMore, Tag, Tiles } from "../../kit/Kit";
 import { useViewLine } from "../sides";
+
+/** Below this width (of the tiles themselves) the counts are one row of small chips. */
+const TILES_BELOW_PX = 640;
 
 export const SEVERITIES: Severity[] = ["Must fix", "Check a value", "Missing information", "Clarification question", "Recommendation", "Please confirm"];
 
@@ -283,21 +286,42 @@ export function SeverityTiles({ counts, active, onPick, kinds = SEVERITIES, boun
   /** The review takes the one definition of issued (CRS output audit A9): a please-confirm question is issued, never "not sent". */
   issued?: boolean;
 }) {
+  const [ref, narrow] = useNarrow(TILES_BELOW_PX);
+  const [allChips, setAllChips] = useState(false);
   if (!counts) return null;
+  const drawn = kinds.filter((s) => counts[s] != null);
+  const word = (s: Severity) => `${s}${s === "Please confirm" && !issued ? ", not sent" : ""}`;
+  // what was counted (every count states its boundary): in the title of the counts, not as a line of its own (owner, 17 Dec 2026)
+  const counted = boundary ? `Counted over the comments of ${boundary}.` : undefined;
+  // a zero is folded behind "show all" on a narrow screen, never dropped: one press shows it
+  const zeros = drawn.filter((s) => counts[s] === 0 && active !== s).length;
+  const chips = allChips ? drawn : drawn.filter((s) => counts[s] !== 0 || active === s);
   return (
-    <>
-    {/* one even row from the kit's tile grid (H's audit #58, 27 Nov 2026: each box was as wide as its own words) */}
-    <Tiles label="Comments by type. Press one to show only those." testId="severity-tiles">
-      {kinds.filter((s) => counts[s] != null).map((s) => (
-        <button key={s} type="button" aria-pressed={active === s} onClick={() => onPick(active === s ? null : s)}
-          className={`rounded-[var(--radius-md)] border px-3 py-2 text-left ${active === s ? "border-signal-400" : "border-ink-600"} bg-ink-800`}>
-          <b className="block text-xl text-slateish-100">{counts[s]}</b>
-          <span className="text-xs text-slateish-300">{s}{s === "Please confirm" && !issued ? ", not sent" : ""}</span>
-        </button>
-      ))}
-    </Tiles>
-    {boundary && <div data-testid="severity-tiles-boundary"><Small>Counted over the comments of {boundary}.</Small></div>}
-    </>
+    <div ref={ref} data-testid="severity-tiles-boundary" title={counted}>
+    {narrow ? (
+      // a phone: one compact row of small chips (owner, 17 Dec 2026: five stacked tiles, most of them 0, took a whole screen)
+      <div role="group" aria-label="Comments by type. Press one to show only those." data-testid="severity-tiles" className="flex flex-wrap items-center gap-1.5 text-xs">
+        {chips.map((s) => (
+          <button key={s} type="button" aria-pressed={active === s} onClick={() => onPick(active === s ? null : s)}
+            className={`kit-chip ${active === s ? "kit-chip--info" : "kit-chip--plain"}`}>
+            {counts[s]} {word(s).toLowerCase()}
+          </button>
+        ))}
+        {zeros > 0 && <LinkButton tone="action" size="sm" onClick={() => setAllChips((v) => !v)}>{allChips ? "hide zeros" : "show all"}</LinkButton>}
+      </div>
+    ) : (
+      // one even row from the kit's tile grid (H's audit #58, 27 Nov 2026: each box was as wide as its own words)
+      <Tiles label="Comments by type. Press one to show only those." testId="severity-tiles">
+        {drawn.map((s) => (
+          <button key={s} type="button" aria-pressed={active === s} onClick={() => onPick(active === s ? null : s)}
+            className={`rounded-[var(--radius-md)] border px-3 py-2 text-left ${active === s ? "border-signal-400" : "border-ink-600"} bg-ink-800`}>
+            <b className="block text-xl text-slateish-100">{counts[s]}</b>
+            <span className="text-xs text-slateish-300">{word(s)}</span>
+          </button>
+        ))}
+      </Tiles>
+    )}
+    </div>
   );
 }
 

@@ -4,6 +4,22 @@
  * Nothing here rewrites the AI's words. `splitAsk` only CUTS the stored text at an existing sentence boundary, where the request
  * sentence starts: the finding before it, the request after it. Both parts together are the stored text, word for word.
  */
+import { useEffect, useRef, useState } from "react";
+
+/** True while the element is narrower than `px` (its own width, not the screen's: a tab can sit in a panel). Unknown width (no layout,
+ *  as in tests) counts as wide. */
+export function useNarrow(px: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => { const w = el.clientWidth; setNarrow(w > 0 && w < px); });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [px]);
+  return [ref, narrow] as const;
+}
 
 /** Words that open a request sentence ("Please confirm ...", "Provide ...", "Vendor to state ..."). */
 const ASK_VERBS = "confirm|provide|state|clarify|revise|advise|submit|indicate|update|correct|add|specify|show|include|justify|explain|check|verify|ensure|amend|remove|replace|define|identify|reconcile|align|give|supply|demonstrate|attach|resubmit";

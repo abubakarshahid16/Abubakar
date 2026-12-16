@@ -1066,7 +1066,7 @@ describe("12 the general review's results page (order 14)", () => {
     expect(screen.queryByTestId("v2-bottom")).toBeNull();
     expect(screen.queryByText(/Sign and issue/)).toBeNull();
     // master plan 6 Dec 2026 (priority 1 item 3): the client's seven-column comment sheet is its own file beside the team file
-    expect(screen.getAllByRole("button", { name: /Download/ }).map((b) => b.textContent)).toEqual(["Download team copy", "Download client comment sheet"]);
+    expect(screen.getAllByRole("button", { name: /Download/ }).map((b) => b.textContent)).toEqual(["Download team copy", "Download client format (team draft)"]);
     fireEvent.click(screen.getByTestId("general-download"));
     await waitFor(() => expect(api.downloadGeneral).toHaveBeenCalledWith("doc1", "g1", "team", false));
     expect(api.downloadPaperCrs).not.toHaveBeenCalled();
