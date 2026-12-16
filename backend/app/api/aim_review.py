@@ -161,6 +161,10 @@ def general_review(
         raise _not_found(document_id)
     if not scope.is_admin:  # quality scores are for administrators (owner, 7 Dec 2026): decided here, whatever the screen draws
         view["measured"] = None
+    from .. import readable_refs
+
+    if line := readable_refs.other_reviews_line(scope, document_id, [view.get("run_id")]):
+        view["other_reviews_not_shown"] = line  # rule 5: the paper's other reviews the gate keeps from this reader
     return view
 
 

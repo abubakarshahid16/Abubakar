@@ -10,9 +10,12 @@
                    its verified quote prints (`subject_tag`).
 
 ONLY a run that recorded `ISSUE_RECORD` when it started (`aim_review_store.start_run`, column `aim_runs.issue_record_version`) gets
-it, from data the pipeline already has (no AI call); a run made before, or a signed run, is never touched. Nothing reads the record
-to group, word or count rows yet (`aim_review_store.lines` leaves the line columns out): the page, the files and the counts read what
-they read before. Step 2 writes one issue per line (`own`); joining or keeping apart is the finalization step's (step 4).
+it, from data the pipeline already has (no AI call); a run made before, or a signed run, is never touched. Step 2 writes one issue
+per line (`own`). Step 3 (`aim_review_issue_join`, every lane) then appends an `exact` link for each line that is the same issue as an
+earlier one word for word (quote, page, field, class, action, comment sentence, tags and requirement), a `proposed_same` link for a
+possible repeat, and a `kept_apart` link for the same field and page under two rule books (never joined); `joins` reads them back and `aim_review_ai_first.groups` shows each joined issue
+as one row of its lines' own words. Nothing else reads the record to group, word or count rows (`aim_review_store.lines` leaves the
+line columns out).
 """
 
 from __future__ import annotations
@@ -42,9 +45,11 @@ ISSUE_LINE_COLUMNS = ("requirement_item_id", "producer", "action", "subject_tag"
 LINE_KEYS = ("requirement_item_id", "producer", "action")
 #: Who wrote a line (set by the step that made it, `aim_review.focused.review`); any other: "other".
 PRODUCERS = ("writer", "checker", "sweep", "page pass", "judge", "code")
-#: How a line is tied to an issue. Step 2 writes only `own`: every line is its own issue until the finalization step.
+#: How a line is tied to an issue. Step 2 writes `own` (every line its own issue); step 3 appends `exact` (joined by code) and
+#: `proposed_same` (not joined: the engineer to confirm) and `kept_apart` (two rule books on one point, never joined). A line belongs to the issue of its LATEST `own` / `exact` / `ai_joined` link.
 RELATIONS = ("own", "exact", "ai_joined", "proposed_same", "kept_apart")
-OWN_REASON = "one line, one issue: nothing joins lines in the record yet"
+MEMBER_RELATIONS = ("own", "exact", "ai_joined")
+OWN_REASON = "one line, one issue"
 
 _SCHEMA = (
     f"""CREATE TABLE IF NOT EXISTS {ISSUES} (
@@ -242,6 +247,76 @@ def _write(conn, run_id: str, paper_id: str, lines: list, now: str) -> None:
             f"INSERT INTO {ISSUE_LINKS} (run_id, line_no, issue_id, relation, made_by, reason, made_at) VALUES (?,?,?,?,?,?,?)",
             (run_id, n, issue, "own", "code", OWN_REASON, now),
         )
+    _join(conn, run_id, now)
+
+
+def _join(conn, run_id: str, now: str) -> None:
+    """Step 3 (`aim_review_issue_join.plan`): the `exact`, `proposed_same` and `kept_apart` links over the lines just stored (line
+    numbers only)."""
+    from . import aim_review_issue_join as J
+
+    cur = conn.execute(f"SELECT * FROM {LINES} WHERE run_id = ?", (run_id,))
+    names = [d[0] for d in cur.description]
+    lines = [dict(zip(names, r, strict=True)) for r in cur]
+    issue = {
+        r[0]: r[1]
+        for r in conn.execute(
+            f"SELECT line_no, issue_id FROM {ISSUE_LINKS} WHERE run_id = ? AND relation = 'own'",
+            (run_id,),
+        )
+    }
+    joined, apart = J.plan(lines)
+    link = f"INSERT INTO {ISSUE_LINKS} (run_id, line_no, issue_id, relation, made_by, reason, made_at) VALUES (?,?,?,?,?,?,?)"
+    for members, why in joined:
+        lead = issue[members[0]]
+        for n in members[1:]:
+            conn.execute(link, (run_id, n, lead, "exact", "code", why, now))
+            conn.execute(
+                f"UPDATE {ISSUES} SET status = 'joined' WHERE run_id = ? AND issue_id = ?",
+                (run_id, issue[n]),
+            )
+        conn.execute(
+            f"UPDATE {ISSUES} SET evidence_lines_json = ? WHERE run_id = ? AND issue_id = ?",
+            (json.dumps(members), run_id, lead),
+        )
+    for n, other, kind in apart:
+        relation, why = J.APART[kind]
+        conn.execute(link, (run_id, n, issue[other], relation, "code", why, now))
+
+
+def joins(conn, run_id: str) -> dict:
+    """{"groups": [[line numbers of one joined issue, ascending]], "apart": {line: (the lead line of the earlier issue it is kept
+    apart from, "possible" | "books")}}, from the links (a line's issue is its LATEST member link); empty for a run made before."""
+    empty: dict = {"groups": [], "apart": {}}
+    if not has_tables(conn):
+        return empty
+    try:
+        rows = conn.execute(
+            f"SELECT line_no, issue_id, relation FROM {ISSUE_LINKS} WHERE run_id = ? ORDER BY rowid",
+            (run_id,),
+        ).fetchall()
+    except sqlite3.Error:  # a database made before the record: nothing joined
+        return empty
+    member: dict[int, str] = {}
+    apart: dict[int, tuple[str, str]] = {}
+    for line_no, issue, relation in rows:
+        if relation in MEMBER_RELATIONS:
+            member[int(line_no)] = issue
+        elif relation in ("proposed_same", "kept_apart"):
+            apart[int(line_no)] = (
+                issue,
+                "books" if relation == "kept_apart" else "possible",
+            )
+    by_issue: dict[str, list[int]] = {}
+    for n, issue in sorted(member.items()):
+        by_issue.setdefault(issue, []).append(n)
+    lead = {issue: ns[0] for issue, ns in by_issue.items()}
+    return {
+        "groups": [ns for ns in by_issue.values() if len(ns) > 1],
+        "apart": {
+            n: (lead[i], k) for n, (i, k) in apart.items() if lead.get(i, n) != n
+        },
+    }
 
 
 def issue_fields(conn, run_id: str) -> list[dict]:

@@ -108,8 +108,8 @@ def make_run(
 def world(temp_db):  # noqa: F811
     _doc(PAPER, "invented-paper.pdf")
     _doc(BOOK, "invented-book.pdf")
-    _doc(HIDDEN_BOOK, "invented-secret.pdf")
-    make_run(books=[BOOK, HIDDEN_BOOK])
+    _doc(HIDDEN_BOOK, "invented-secret.pdf")  # held, not used by the run (a run that used it is gated: readable_refs)
+    make_run(books=[BOOK])
     return
 
 
@@ -255,25 +255,20 @@ def test_a_null_page_renders_as_nothing_not_zero(world):
 
 
 def test_a_book_the_caller_may_not_read_is_a_count_never_named(world):
-    body = client(PAPER, BOOK).get(f"/api/reviews/papers/{PAPER}/general").json()
-    assert [b["id"] for b in body["books"]] == [BOOK] and body[
-        "books_not_readable"
-    ] == 1
-    assert "invented-secret" not in json.dumps(body) and HIDDEN_BOOK not in json.dumps(
-        body
-    )
-    wb = _sheet(client(PAPER, BOOK).get(f"/api/reviews/papers/{PAPER}/general/sheet"))
-    text = "\n".join(
-        str(c)
-        for ws in wb
-        for r in ws.iter_rows(values_only=True)
-        for c in r
-        if c is not None
-    )
-    assert (
-        "invented-secret" not in text
-        and "1 more rule book(s) the reader of this file may not open" in text
-    )
+    """A run that used a rule book the caller may not open is gated whole (readable_refs.run_gate): the page and the sheet
+    answer 403 with the counted sentence and name nothing; a caller who may open every book sees both books."""
+    with db.connect() as conn:
+        conn.execute(f"DELETE FROM {aim_review_store.LINES}")
+        conn.execute(f"DELETE FROM {aim_review_store.RUNS}")
+        conn.execute("DELETE FROM review_runs")
+    make_run(books=[BOOK, HIDDEN_BOOK])
+    for path in ("general", "general/sheet"):
+        got = client(PAPER, BOOK).get(f"/api/reviews/papers/{PAPER}/{path}")
+        assert got.status_code == 403
+        assert "1 rule book(s) you cannot open" in got.text
+        assert "invented-secret" not in got.text and HIDDEN_BOOK not in got.text
+    body = client(PAPER, BOOK, HIDDEN_BOOK).get(f"/api/reviews/papers/{PAPER}/general").json()
+    assert sorted(b["id"] for b in body["books"]) == sorted([BOOK, HIDDEN_BOOK]) and body["books_not_readable"] == 0
 
 
 def test_the_unlisted_books_sentence_is_the_existing_one(world):

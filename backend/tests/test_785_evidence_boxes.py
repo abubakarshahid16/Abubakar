@@ -136,8 +136,9 @@ def test_the_resolved_standard_still_needs_the_callers_grant(world, tmp_path):
         conn.execute("UPDATE standard_requirements SET clause = '6.1.14' WHERE standard_document_id = ?",
                      (world["std"],))
     sub_only = _user("subonly", [world["sub"]])
-    assert _evidence(finding["id"], sub_only).json()["standard"]["document_id"] is None
-    assert _get(finding["id"], sub_only, side="standard").status_code == 404
+    # #2277, the run gate: the finding's run used a book this reader cannot open
+    assert _evidence(finding["id"], sub_only).status_code == 403
+    assert _get(finding["id"], sub_only, side="standard").status_code == 403
     assert _evidence(finding["id"], _user("stranger", [])).status_code == 404
 
 

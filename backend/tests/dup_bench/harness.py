@@ -501,8 +501,11 @@ def _parts_hash(xlsx: bytes) -> str:
     return h.hexdigest()
 
 
-def run_once(tmp: Path, case: dict, route: str, permute: bool = False) -> dict:
-    """One review of the case's paper on one route, as a user runs it; the files' rows and the counts."""
+def run_once(
+    tmp: Path, case: dict, route: str, permute: bool = False, raw: bool = False
+) -> dict:
+    """One review of the case's paper on one route, as a user runs it; the files' rows and the counts. `raw`: also the page's
+    JSON and each file's bytes (`raw_page`, `raw_files`; the pinned-output test `test_dup_bench_golden`)."""
     from fastapi.testclient import TestClient
 
     from app.main import app
@@ -538,12 +541,17 @@ def run_once(tmp: Path, case: dict, route: str, permute: bool = False) -> dict:
             out["team_all"] = sheet_rows(team.content, "All points")
         if crs.status_code == 200:
             out["crs_rows"] = sheet_rows(crs.content)
+        con = None
         if case.get("signed"):
             out["signed_after"] = _signed_files(client, h, paper, run_id)
             con = client.get(f"/api/reviews/papers/{paper}/general/sheet", params={"run_id": run_id, "copy": "contractor"},
                              headers=h)  # fmt: skip
             if con.status_code == 200:
                 out["contractor_rows"] = sheet_rows(con.content)
+        if raw:
+            out["raw_page"] = page
+            out["raw_files"] = {name: (r.status_code, r.content if r.status_code == 200 else b"")
+                                for name, r in (("team", team), ("crs", crs), ("contractor", con)) if r is not None}  # fmt: skip
     out["seconds"] = round(time.time() - t0, 2)
     return out
 
@@ -655,12 +663,16 @@ def score_rows(rows: list[str], case: dict, all_points: list[str]) -> dict:
     named = [s for s in named if s]
     merged = [s for s in named if len(s) > 1]
     single = Counter(next(iter(s)) for s in named if len(s) == 1)
-    extra = sum(max(0, n - 1) for n in single.values())
-    labelled = sum(
-        1
+    flagged_by = Counter(
+        next(iter(_issues_of(r, imap)))
         for r in rows
         if POSSIBLE_REPEAT in r.lower() and len(_issues_of(r, imap)) == 1
     )
+    # a repeat row that carries the team flag "possibly the same as row ..." is a FLAGGED repeat (reported apart), never a silent
+    # extra row; the first row of an issue is never a repeat, so at most n - 1 of its n rows count as flagged
+    flagged = sum(min(flagged_by[i], n - 1) for i, n in single.items() if n > 1)
+    extra = sum(max(0, n - 1) for n in single.values()) - flagged
+    labelled = flagged
     on_rows = set().union(*named) if named else set()
     on_all = (
         set().union(*(_issues_of(r, imap) for r in all_points)) if all_points else set()
@@ -672,7 +684,7 @@ def score_rows(rows: list[str], case: dict, all_points: list[str]) -> dict:
         if imap.get(a) in s and imap.get(b) in s
     )
     return {
-        "expected": len(expected), "rows_naming": len(named), "extra_rows": extra, "extra_labelled": min(extra, labelled), "false_merge_rows": len(merged),
+        "expected": len(expected), "rows_naming": len(named), "extra_rows": extra, "flagged_repeat": labelled, "false_merge_rows": len(merged),
         "silent_loss": sum(1 for i in expected if i not in on_rows and i not in on_all),
         "not_on_rows": sum(1 for i in expected if i not in on_rows), "apart_joined": apart_broken,
         "partition": hashlib.sha256(json.dumps(sorted(sorted(set(TOKEN.findall(r))) for r in rows if TOKEN.search(r))).encode())
@@ -726,6 +738,7 @@ def totals(results: dict[int, dict]) -> dict:
             c["cases"] += 1
             c["expected"] += t.get("expected", 0)
             c["extra_rows"] += t.get("extra_rows", 0)
+            c["flagged_repeat"] += t.get("flagged_repeat", 0)
             c["rows_naming"] += t.get("rows_naming", 0)
             c["false_merge_rows"] += t.get("false_merge_rows", 0)
             c["silent_loss"] += t.get("silent_loss", 0)
@@ -740,7 +753,7 @@ def baseline_of(results: dict) -> dict:
         "expected",
         "rows_naming",
         "extra_rows",
-        "extra_labelled",
+        "flagged_repeat",
         "false_merge_rows",
         "silent_loss",
         "not_on_rows",

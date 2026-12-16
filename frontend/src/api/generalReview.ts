@@ -52,6 +52,8 @@ export interface GeneralLine {
   issue_group?: { n: number; index: number; of: number };
   /** On a card that lists several fields (values left blank): the server's note shown beside its Edit box. */
   edit_note?: string;
+  /** The team's notes on this row from the record of issues (one point raised on several lines, or a possible repeat of another row). */
+  issue_flags?: string[];
 }
 
 export type DecisionState = "accept" | "edit" | "reject";
@@ -157,7 +159,12 @@ export interface IssuedCounts {
   rows_words: string;
 }
 
+/** The lines that were one point raised more than once and are joined into one comment (absent when none is): counts only. */
+export interface IssueJoins { lines: number; issues: number; words: string }
+
 export interface GeneralReview {
+  /** Present only when some comment joins several lines of one point. */
+  issue_joins?: IssueJoins;
   paper_document_id: string;
   run_id: string;
   method: string;
@@ -226,6 +233,8 @@ export interface GeneralReview {
   signoff?: SignoffStatus;
   /** False when an earlier-engine review of the paper is newer: the page then draws the older sections. */
   is_latest?: boolean;
+  /** rule 5: how many other reviews of this paper used rule books this person cannot open (absent when none). */
+  other_reviews_not_shown?: string;
 }
 
 export interface HistoryRun {
@@ -239,6 +248,8 @@ export interface HistoryRun {
   /** The newest run that FINISHED (server's own mark, at most one): a newer running, stopped or failed run is never "the latest". */
   latest?: boolean;
   files: { label: string; url: string }[];
+  /** rule 5: this review used a rule book this person cannot open; only its frame is shown. */
+  not_shown?: string;
 }
 export interface PaperHistory { paper_document_id: string; boundary: string; runs: HistoryRun[] }
 
