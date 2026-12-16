@@ -1,0 +1,93 @@
+/** A TQ / CFC reply in two layers (owner, 16 Dec 2026: "replies must read like a senior company engineer's reply and be easy to
+ *  read"): the LETTER the engineer signs, with no labels, source numbers or process words in it, and beside it the team-only EVIDENCE
+ *  panel, one entry per sentence (its class, sources, quotes and checks), keyed by the small number after the sentence. A sentence a
+ *  check failed on is highlighted in the letter and marked in the panel: it never disappears (rule 4). Words come from the server
+ *  (`technical_query_letter`); this view only lays them out. */
+import { useState } from "react";
+
+import type { LetterEvidence, ReplyLetter } from "../api/technicalQueries";
+import { boldPieces, bulletText } from "./technicalQueryReadable";
+
+function Inline({ text }: { text: string }) {
+  return <>{boldPieces(text).map((p, i) => (p.bold ? <strong key={i} className="font-semibold text-slateish-100">{p.text}</strong> : <span key={i}>{p.text}</span>))}</>;
+}
+
+export const EVIDENCE_TITLE = "Evidence (team only, not sent)";
+export const FLAGGED_WORDS = (n: number) => `${n} sentence${n === 1 ? "" : "s"} marked with a wavy line to check before signing.`;
+
+function Letter({ letter, active, onPick }: { letter: ReplyLetter; active: number | null; onPick: (n: number) => void }) {
+  return (
+    <div data-testid="letter-text" className="text-sm leading-relaxed text-slateish-200">
+      {letter.lines.map((pieces, i) => {
+        if (!pieces.length) return <div key={i} className="h-2" />;
+        const first = pieces[0]?.t ?? "";
+        const bullet = bulletText(first);
+        return (
+          <p key={i} className={`mt-1${bullet !== null ? " pl-4" : ""}`}>
+            {pieces.map((piece, j) => {
+              const text = j === 0 && bullet !== null ? `• ${bullet}` : piece.t;
+              const mark = piece.flag ? " text-slateish-100 underline decoration-warn-500 decoration-wavy decoration-2 underline-offset-4" : "";
+              const on = piece.n !== null && piece.n === active ? " outline outline-1 outline-ink-500" : "";
+              return (
+                <span key={j} data-testid={piece.flag ? "letter-flagged" : "letter-sentence"} data-n={piece.n ?? undefined}>
+                  {j ? " " : ""}
+                  <span className={`${mark}${on}`}><Inline text={text.trim()} /></span>
+                  {piece.n !== null && (
+                    <button type="button" onClick={() => onPick(piece.n as number)} aria-label={`Evidence for sentence ${piece.n}`}
+                      className="ml-0.5 align-super text-[10px] text-slateish-500 hover:text-slateish-200">{piece.n}</button>
+                  )}
+                </span>
+              );
+            })}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+function Entry({ e, active }: { e: LetterEvidence; active: boolean }) {
+  return (
+    <li id={`letter-evidence-${e.n}`} data-testid={e.flag ? "evidence-flagged" : "evidence-entry"}
+      className={`rounded border border-ink-700 p-2${active ? " ring-1 ring-ink-500" : ""}`}>
+      <p className="text-xs"><span className="mr-1 font-semibold text-slateish-200">{e.n}.</span>
+        {e.flag && <span className="mr-1 font-semibold text-warn-500">Check:</span>}
+        <span className={e.flag ? "font-semibold text-warn-500" : "text-slateish-300"}>{e.class_words}</span>
+        {!e.in_letter && <span className="ml-1 text-slateish-500">(not in the letter{e.after ? `; it stands under sentence ${e.after}` : ""})</span>}</p>
+      <p className="mt-1 text-xs text-slateish-400">{e.sentence}</p>
+      {e.sources.map((s, k) => (
+        <p key={k} className="mt-1 text-xs text-slateish-300">
+          {[s.label, s.source_kind && s.document ? `${s.source_kind}: ${s.document}` : s.document, s.page ? `page ${s.page}` : null].filter(Boolean).join(", ")}
+          {s.quote ? <span className="text-slateish-400"> &ldquo;{s.quote}&rdquo;</span> : null}
+        </p>
+      ))}
+      {e.checks.map((c) => <p key={c} className="mt-1 text-xs text-warn-500">{c}</p>)}
+      {e.why && <p className="mt-1 text-xs text-slateish-300">{e.why}</p>}
+    </li>
+  );
+}
+
+/** The letter and, beside it on a wide screen (under it on a narrow one), its evidence panel. */
+export function LetterWithEvidence({ letter }: { letter: ReplyLetter }) {
+  const [active, setActive] = useState<number | null>(null);
+  const pick = (n: number) => {
+    setActive(n);
+    document.getElementById(`letter-evidence-${n}`)?.scrollIntoView?.({ block: "nearest" });
+  };
+  return (
+    <div data-testid="reply-letter" className="mt-2">
+      {letter.header && <p data-testid="letter-header" className="text-xs text-slateish-400">{letter.header}</p>}
+      {letter.flagged > 0 && <p data-testid="letter-flagged-count" className="mt-1 text-xs text-warn-500">{FLAGGED_WORDS(letter.flagged)}</p>}
+      <div className="mt-2 grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <div className="rounded border border-ink-700 p-3"><Letter letter={letter} active={active} onPick={pick} /></div>
+        <aside data-testid="evidence-panel" aria-label={EVIDENCE_TITLE} className="max-h-[32rem] overflow-y-auto rounded border border-dashed border-ink-600 p-2">
+          <p className="text-xs font-semibold text-slateish-200">{EVIDENCE_TITLE}</p>
+          {letter.checks?.length ? (
+            <div data-testid="evidence-checks" className="mt-1">{letter.checks.map((c) => <p key={c} className="text-xs text-slateish-300">{c}</p>)}</div>
+          ) : null}
+          <ol className="mt-2 space-y-2">{letter.evidence.map((e) => <Entry key={e.n} e={e} active={e.n === active} />)}</ol>
+        </aside>
+      </div>
+    </div>
+  );
+}

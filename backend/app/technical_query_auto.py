@@ -552,6 +552,11 @@ RECOMMENDATION_REASON = (
     "words, or change it."
 )
 MARKED_REASON = "A point is still marked to be checked."
+#: A cost or schedule position the AI wrote with no source of its own (kept in the reply, highlighted): held on its own (#2301 review A).
+COST_REASON = "A cost or schedule position in this AI reply has no source of its own: confirm it with its clause, or change it."
+#: A clause number left unchecked by the quote check ("(clause not checked)"): held on its own.
+CLAUSE_REASON = "A clause number in this reply was not checked against its source (labelled \u201cclause not checked\u201d)."
+_CLAUSE_LABEL_LOOSE = re.compile(r"\(\s*clause\s++not\s++checked\s*\)", re.IGNORECASE)
 #: Any "to be checked" left in the reply, in any case and with any punctuation round it: it holds approval (the label strings above are
 #: only the commonest forms).
 _TO_BE_CHECKED = re.compile(r"\bto\s++be\s++checked\b", re.IGNORECASE)
@@ -592,6 +597,11 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
     # any "to be checked" left, in any form: a hold, said plainly (the source-not-given label has its own hold: `approval_hold`)
     if _TO_BE_CHECKED.search(_SOURCE_LABEL_LOOSE.sub(" ", answer)):
         out.append(MARKED_REASON)
+    if _CLAUSE_LABEL_LOOSE.search(answer):
+        out.append(CLAUSE_REASON)
+    # an AI's cost / schedule position with no source of its own stays in its reply (highlighted) and holds approval by itself
+    if draft.get("model") and RC.split_unsourced_cost(answer)[1]:
+        out.append(COST_REASON)
     return out
 
 
@@ -646,7 +656,11 @@ def checked_reply(
     reply, proposed = split_proposed(reply)
     if proposed and not reply.strip():  # the whole reply was a proposal: stored beside it, never left in it; said, and held
         reply = NO_REPLY_YET
-    reply, cost = RC.split_unsourced_cost(RC.drop_cost_standin(reply))
+    # a cost or schedule POSITION with no source of its own is the AI's position and STAYS in its reply (owner, 16 Dec 2026: COMPANY's
+    # position on cost and schedule must be in the reply text, not only beside it); it is found here only to be said beside the reply,
+    # and the letter view highlights it (`technical_query_letter`); code never moves, writes or decides it
+    reply = RC.drop_cost_standin(reply)
+    cost = RC.split_unsourced_cost(reply)[1]
     cited = RC.cited_in(reply + "\n" + (proposed or ""), result.get("cited") or [])
     # a sentence left holding only a citation mark goes; its source stays among the reply's sources (scorer, 8 Dec 2026)
     reply = RC.drop_hollow_citations(reply)
@@ -699,6 +713,13 @@ def checked_reply(
     # each "Numbers compared:" line's difference worked out again by code and labelled in place (technical_query_numbers)
     from . import technical_query_numbers
 
+    # a sentence saying a cited clause is not in the contract keeps its boundary ("not found in the contract documents held"), else it
+    # is labelled to be checked (technical_query_clause_exists; #2301 review A)
+    from .technical_query_clause_exists import label_unbounded
+
+    bounded, unbounded = label_unbounded(result.get("answer") or "")
+    if unbounded:
+        result = {**result, "answer": bounded, "clause_boundary": unbounded}
     numbered, counts = technical_query_numbers.check(result.get("answer") or "")
     if any(counts.values()):
         result = {**result, "answer": numbered, "number_check": counts, "number_marks": technical_query_numbers.marks(counts)}
@@ -745,7 +766,7 @@ def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> lis
     if result.get("cut_off"):  # the reply stopped before its end: shown, and said
         out.append(RC.cut_off_mark(result.get("cut_line") or "") if result["cut_off"] == "truncated" else RC.MID_SENTENCE_MARK)
     if result.get("cost_words"):
-        out.append(RC.COST_MARK + result["cost_words"])
+        out.append(RC.COST_KEPT_MARK + result["cost_words"])
     from .answer import _AI_RECOMMENDATION_LOOSE
 
     recommended = len(_AI_RECOMMENDATION_LOOSE.findall(result.get("answer") or ""))
@@ -1054,9 +1075,12 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
         return []
     fit_start = MARK.split("{tags}")[0]
     from .evidence_authority import MARK_STARTS
+    from .technical_query_clause_exists import MARK_START as CLAUSE_MARK_START
+    from .technical_query_design_duty import MARK_START as DESIGN_MARK_START
     from .technical_query_rulings import MARK_START as RULING_MARK_START
 
-    starts = (*_OLD_MARK_STARTS, *_UNKNOWN_SOURCE_STARTS, BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.REMOVED_MARK, RC.UNCONFIRMED_MARK, RECOMMENDATION_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
+    starts = (*_OLD_MARK_STARTS, *_UNKNOWN_SOURCE_STARTS, BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.COST_KEPT_MARK, CLAUSE_MARK_START,
+              DESIGN_MARK_START, RC.REMOVED_MARK, RC.UNCONFIRMED_MARK, RECOMMENDATION_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
               RC.MID_SENTENCE_MARK, fit_start, NOT_RUN, OLDER_NOT_CHECKED, *MARK_STARTS, RULING_MARK_START)  # fmt: skip
     return [m for m in stored if isinstance(m, str) and m.startswith(starts)]
 

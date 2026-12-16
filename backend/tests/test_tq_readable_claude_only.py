@@ -272,12 +272,13 @@ def test_an_app_style_answer_gives_only_its_fields_never_the_words_around_them()
     reply = fmt.assemble(text)
     assert not any(c in reply for c in CHATTER)
     assert reply.startswith("**Company evaluation**\nCOMPANY does not accept the invented reduced height [S1].")
-    assert "**Resolution / instruction**\n- The contractor shall revise the invented layout.\nNext step: submit" in reply
-    assert "**Basis**\n- Invented specification, clause 7.1 [S1]." in reply
-    assert "[[PROPOSED POSITION]]\nNot accepted at any cost to COMPANY.\nBasis: engineering judgement\n[[END PROPOSED POSITION]]" in reply
-    # the reply as it is checked and split: the proposal leaves the reply; the headings carry no label
-    shown, proposed = split_proposed(reply)
-    assert "Not accepted at any cost" in (proposed or "") and "[[" not in shown
+    # COMPANY's position is IN the reply, under the resolution, and what it rests on joins the basis (owner, 16 Dec 2026: the
+    # position appeared only beside the reply as a proposal)
+    assert ("**Resolution / instruction**\n- The contractor shall revise the invented layout.\nNot accepted at any cost to COMPANY.\n"
+            "Next step: submit") in reply
+    assert "**Basis**\n- Invented specification, clause 7.1 [S1].\n- engineering judgement" in reply
+    shown, proposed = split_proposed(reply)  # no marker lines: nothing leaves the reply
+    assert proposed is None and "Not accepted at any cost" in shown and "[[" not in shown
     assert NS not in _check("**Company evaluation**") and NS not in _check("**Basis**")
 
 

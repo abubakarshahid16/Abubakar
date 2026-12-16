@@ -132,6 +132,8 @@ BARE_NOTE = (
 )
 #: The mark on a cost or schedule sentence with no source, taken out of the reply (for the engineer only).
 COST_MARK = "Cost or schedule words with no source were removed. Add a source if needed: "
+#: The same sentences KEPT in the reply (owner, 16 Dec 2026): highlighted in the letter view, said beside it.
+COST_KEPT_MARK = "A cost or schedule position in the reply has no source of its own (highlighted): confirm it or add its clause: "
 #: The mark beside the reply on the advice that was taken out of it (for the engineer only).
 ADVICE_MARK = "Advice for you, not the contractor, was removed from the reply: "
 #: The mark on an older AI draft (written before these checks) that speaks as "I"; such a draft is not approved.
@@ -145,6 +147,18 @@ REMOVED_MARK = "Sentences were removed: their quote is not on the cited page. Nu
 UNCONFIRMED_MARK = "Kept, to be checked: "
 
 
+#: What is to be checked on a kept "Numbers compared:" line: its INPUT figures (code works the difference out itself).
+NUMBERS_WHY = "the input figures have no source given (code works out the difference itself): check each figure against its document"
+_NUMBERS_LINE = re.compile(r"^[ \t>*_\-\u2022]{0,8}+Numbers compared:", re.IGNORECASE)
+
+
+def _why_kept(point: dict) -> str:
+    """Why a kept sentence is to be checked, in words that say WHAT to check (a numbers line: its input figures, #2294 review B)."""
+    if _NUMBERS_LINE.match(str(point.get("text") or "")):
+        return NUMBERS_WHY
+    return str(point.get("why") or "not confirmed")
+
+
 def unconfirmed_mark(points: list[dict]) -> str | None:
     """The team-only mark for the sentences kept with a label (`answer.QUERY_LABELS`): how many, what the label means, that the reply is not
     approved while one stands, and each one as the AI wrote it (with its unconfirmed quote) and why it failed. None when there are none.
@@ -153,7 +167,7 @@ def unconfirmed_mark(points: list[dict]) -> str | None:
     if not rows:
         return None
     n = len(rows)
-    listed = " ".join(f"{i}) {p.get('why') or 'not confirmed'}: {' '.join(str(p['text']).split())}" for i, p in enumerate(rows, 1))
+    listed = " ".join(f"{i}) {_why_kept(p)}: {' '.join(str(p['text']).split())}" for i, p in enumerate(rows, 1))
     return (
         f"{UNCONFIRMED_MARK}{n} sentence{'' if n == 1 else 's'} of the AI's reply could not be confirmed in the cited source and "
         f"{'is' if n == 1 else 'are'} kept, each with one label saying why (or, in a part whose quotes were all found, one line for the "

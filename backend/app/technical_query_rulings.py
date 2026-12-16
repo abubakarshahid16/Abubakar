@@ -162,6 +162,29 @@ def numbered_reply_ids(readable: frozenset[str], conn) -> frozenset[str]:
     return frozenset(reply_rows(conn, frozenset(readable)))
 
 
+def earlier_reply_attachments(conn, query_id: str | None) -> frozenset[str]:
+    """The attachments of OTHER queries that hold a written, numbered COMPANY reply (`reply_rows`: a TQ / CFC form returned with the
+    reply filled in): an earlier reply of the same project, never this query's own attachment (owner, 16 Dec 2026: earlier rulings in
+    the same query set were reported "not found" because every query attachment was left out of every search). Whether the person may
+    read one is decided where it is used, as for every source; under a benchmark the held-out documents stay held out there too."""
+    replies = frozenset(reply_rows(conn))
+    if not replies:
+        return frozenset()
+    own = {
+        str(r[0])
+        for r in conn.execute(
+            "SELECT a.document_id FROM query_attachments a JOIN query_messages m ON m.id=a.message_id"
+            " WHERE m.query_id=? AND a.document_id IS NOT NULL",
+            (query_id or "",),
+        )
+    }
+    others = {
+        str(r[0])
+        for r in conn.execute("SELECT DISTINCT document_id FROM query_attachments WHERE document_id IS NOT NULL")
+    }
+    return frozenset((others & replies) - own)
+
+
 def place(reference: str, state: str, date: str | None) -> str:
     """Where an earlier library reply is stored: its number, its date and whether its signing is proven (never a ruling until it is)."""
     when = f"dated {date}" if date else "date not read"

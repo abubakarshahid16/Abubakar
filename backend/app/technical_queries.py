@@ -1058,6 +1058,17 @@ def get(
             from . import technical_query_writer
 
             draft["written_by"] = technical_query_writer.written_by(draft)
+            # the reply in two layers: the clean letter and, team only, the evidence of each of its sentences (technical_query_letter)
+            from . import technical_query_letter
+
+            letter = technical_query_letter.split(draft, result["evidence"])
+            if letter is not None:
+                try:
+                    marks = json.loads(draft.get("unresolved_json") or "[]")
+                except (TypeError, ValueError):
+                    marks = []
+                letter["checks"] = technical_query_letter.checks(marks)
+            draft["letter"] = letter
         _mark_draft_currency(result["drafts"], _auto.working(result)[0])
         result["decisions"] = [
             dict(r)

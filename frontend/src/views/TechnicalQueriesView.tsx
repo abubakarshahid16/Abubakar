@@ -15,6 +15,7 @@ import { Button, ButtonLink, Card, Fold, LinkButton, Notice, StatusChip } from "
 import { TechnicalQueryReopenNotice } from "./TechnicalQueryReopenNotice";
 import { LookThrough } from "./TechnicalQueryLookThrough";
 import { MadeFold, ReplyText, RevisionLines } from "./TechnicalQueryReadableParts";
+import { LetterWithEvidence } from "./TechnicalQueryLetter";
 import { splitMarks } from "./technicalQueryReadable";
 import { attachmentsRead, importDoneWords, isInlinePicture, notReadWhy, peopleLine, prepareAllWords, proposalNoteWords, type PrepareAll } from "../api/technicalQueries";
 import { technicalQueriesApi, type GmailLabel, type RoutingRule, type RoutingRuleType, type Result, type TechnicalQuery, type TechnicalQueryAssignee, type TechnicalQueryMailbox } from "../api/client";
@@ -690,7 +691,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
           {readyLine(selected.ready) && <p role="status" data-testid="ready-line" className="mt-1 text-xs text-slateish-300">{readyLine(selected.ready)}</p>}
           {/* who wrote the reply, Claude or the AI on this computer, in plain sight beside it (owner's second reviewer, 1 Dec 2026) */}
           {/* only beside a reply shown as the current one: an old, being-rewritten or earlier-wording reply is not the live reply */}
-          {current && !selected.ready?.draft_old && !replyBeingRewritten(selected.ready) && !current.for_earlier_wording && draftEngine(current) && <p data-testid="draft-engine" className="mt-1 text-xs text-slateish-300">{draftEngine(current)}</p>}
+          {current && !selected.ready?.draft_old && !replyBeingRewritten(selected.ready) && !current.for_earlier_wording && !current.letter?.header && draftEngine(current) && <p data-testid="draft-engine" className="mt-1 text-xs text-slateish-300">{draftEngine(current)}</p>}
           {/* THE LOCAL MODEL WROTE THIS REPLY: the Claude app writes better replies (owner, 16 Dec 2026), so its reply is offered in plain
               sight while it is connected; when it is away the page says so */}
           {current && writtenLocally(current) && EDITABLE.includes(selected.status) && !replyBeingRewritten(selected.ready) && selected.ready?.draft !== "waiting_app" && (defaultEngine(selected.draft_engines) === "claude"
@@ -707,7 +708,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             ? <div data-testid="reply-being-rewritten" className="mt-2 rounded border border-dashed border-ink-600 p-2"><p className="text-xs font-semibold text-slateish-200">Old reply. A new one is being written and will replace it.</p><p className="mt-1 whitespace-pre-wrap text-sm text-slateish-400">{current.answer}</p></div>
             : current.for_earlier_wording
             ? <p data-testid="reply-earlier-wording" className="mt-2 text-sm text-slateish-300">There is no reply for the question as it reads now. The only reply was written for an earlier wording of the question; it is kept under &ldquo;Earlier replies&rdquo; below.</p>
-            : <ReplyText answer={current.answer} />) : readyLine(selected.ready) ? null : <p className="mt-2 text-sm text-slateish-500" data-testid="no-reply-line">No reply has been written yet.</p>}
+            : current.letter ? <LetterWithEvidence letter={current.letter} /> : <ReplyText answer={current.answer} />) : readyLine(selected.ready) ? null : <p className="mt-2 text-sm text-slateish-500" data-testid="no-reply-line">No reply has been written yet.</p>}
           {/* COMPANY's usual cost / schedule sentence, OFFERED (lead-4's final design): the engineer adds it to their own reply, never the code */}
           {selected.drafts?.length ? <TechnicalQueryPosition position={selected.ready?.position} canEdit={EDITABLE.includes(selected.status)}
             onAdd={(line) => { setEditedAnswer((current) => withPositionLine(current || selected.drafts?.at(-1)?.answer || "", line)); if (redoRef.current) redoRef.current.open = true; window.setTimeout(() => document.getElementById("technical-query-answer")?.focus(), 0); }} /> : null}

@@ -1277,19 +1277,33 @@ def generate_query_draft(
     if not question:
         raise _refuse(409, technical_query_auto.NO_QUESTION)
     picked = frozenset(body.document_ids if body else ())
-    # earlier rulings (technical_query_rulings): the library replies to the queries the request names are kept as proposed sources
-    # now (no search: the evidence job searched by subject), and the earlier query records are found for the marks and the app
-    from .. import technical_query_rulings
+    # the connected Claude app with nothing ticked: the best sources found for this question, chosen by the app's own rules (owner and
+    # planner, 1 Dec 2026, goal-first direction: no mandatory manual source selection); ticks, when given, still narrow it
+    automatic = via_app and not picked
+    from .. import (
+        technical_query_clause_exists,
+        technical_query_design_duty,
+        technical_query_rulings,
+    )
 
-    rulings = technical_query_rulings.prepare(current, scope.allowed_document_ids, unrestricted=False, search=False,
+    if automatic:  # an earlier COMPANY reply returned as another query's attachment is an earlier reply, never left out (owner, 16 Dec)
+        with connect() as conn:
+            attachment_documents = attachment_documents - technical_query_rulings.earlier_reply_attachments(conn, query_id)
+    # earlier rulings (technical_query_rulings): the library replies to the queries the request names are kept as proposed sources
+    # now, and the earlier query records are found for the marks and the app; the app's own selection also searches by subject now
+    # (owner, 16 Dec 2026: earlier rulings of the same project were reported "not found")
+    rulings = technical_query_rulings.prepare(current, scope.allowed_document_ids, unrestricted=False, search=automatic,
                                               visible=technical_queries._visible_where(*_visible(scope)),
                                               attachment_documents=attachment_documents)  # fmt: skip
     if rulings.passages:
         current = technical_queries.get(query_id, *_visible(scope)) or current
-    # the connected Claude app with nothing ticked: the best sources found for this question, chosen by the app's own rules (owner and
-    # planner, 1 Dec 2026, goal-first direction: no mandatory manual source selection); ticks, when given, still narrow it
-    automatic = via_app and not picked
     investigated = None
+    # where the contract puts design responsibility (technical_query_design_duty) and whether each clause the contractor cites is in
+    # the held contract (technical_query_clause_exists): found by code for the app's reply; code never writes either into the reply
+    design_kept: list[str] = []
+    clause_results: list[dict] = []
+    if via_app:
+        clause_results = technical_query_clause_exists.safe_check(current, scope.allowed_document_ids)
     if automatic:
         usable_evidence = technical_query_auto.app_passages(current, scope.allowed_document_ids, attachment_documents)
         if technical_query_agent.enabled():  # the app investigates first: searches, whole clauses, documents by number, challenge
@@ -1304,6 +1318,11 @@ def generate_query_draft(
                 # the search finished during the look-through: the reply is written from the finished search's sources
                 usable_evidence = technical_query_auto.app_passages(current, scope.allowed_document_ids, attachment_documents)
             usable_evidence = technical_query_agent.draft_evidence(current, investigated, usable_evidence)
+        # added after the app's own selection and look-through, never in place of a source they chose
+        design_kept = technical_query_design_duty.prepare(current, scope.allowed_document_ids)
+        if design_kept:
+            current = technical_queries.get(query_id, *_visible(scope)) or current
+            usable_evidence = technical_query_design_duty.with_rows(usable_evidence, current, design_kept)
     elif engine == "claude":  # the Claude lane: only kept, current passages: the contracts the engineer chooses and the held standards
         usable_evidence = _claude_usable(current, attachment_documents, scope.allowed_document_ids)
     else:  # the local model: the kept passages, else the best the system found for this wording (each draft says which)
@@ -1344,7 +1363,7 @@ def generate_query_draft(
         with connect() as conn:
             material, own = technical_query_material.material(conn, query_id, scope.allowed_document_ids)
             earlier = technical_query_rulings.app_context(conn, rulings)  # the earlier query records: context, never a source
-        material = "\n\n".join(t for t in (material, earlier) if t)
+        material = "\n\n".join(t for t in (material, earlier, technical_query_clause_exists.prompt_text(clause_results)) if t)
         # an approved earlier reply given as context carries the documents it cites: declared and recorded with the rest (rule 1), as
         # cited library documents, never as this query's own attachments (review A of #2268)
         cited_earlier = frozenset(d for r in rulings.records if r["text"] for d in r.get("cites") or [])
@@ -1460,6 +1479,10 @@ def generate_query_draft(
         unresolved.append(named)
     unresolved += technical_query_rulings.marks(rulings, given=sum(1 for e in usable_evidence if technical_query_rulings.is_ruling_row(e)),
                                                 records_given=via_app)  # fmt: skip
+    unresolved += [r["line"] for r in clause_results]  # each cited clause as code found it (or did not), for the evidence panel
+    design_mark = technical_query_design_duty.mark([e for e in design_kept if any(u.get("id") == e for u in usable_evidence)])
+    if design_mark:
+        unresolved.append(design_mark)
     if unread_standards:
         unresolved.append(f"{unread_standards} held standard(s) you may not read were not sent.")
     unresolved = technical_query_unfinished.first(unresolved, search_unfinished, technical_query_unfinished.look_note(investigated))

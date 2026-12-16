@@ -78,7 +78,8 @@ def test_the_old_cost_and_schedule_stand_in_goes_since_the_page_offers_companys_
 
     with A.query_reply():
         prompt = " ".join(A._fit(A.SYSTEM_PROMPT).split())
-    assert "COMPANY to confirm the cost and schedule position" not in prompt and "the engineer adds COMPANY's position" in prompt
+    # the AI states COMPANY's position in the reply itself, resting it on its clause (owner, 16 Dec 2026), never the stand-in
+    assert "COMPANY to confirm the cost and schedule position" not in prompt and "state COMPANY's position on it IN the reply" in prompt
     assert "Never write \"I\" and never \"What I'd do\"" in prompt
 
 
@@ -308,14 +309,15 @@ def test_a_long_question_is_cut_after_a_whole_word_with_a_plain_sentence():
     assert "cut here" not in ITEM_CUT and ITEM_CUT.endswith("is in the email files.")
 
 
-def test_a_cost_sentence_with_no_source_is_kept_beside_a_system_draft_for_the_engineer(query, monkeypatch):
+def test_a_cost_sentence_with_no_source_stays_in_a_system_draft_and_is_said_beside_it(query, monkeypatch):
     item, scope, _asked = query
     _answers(monkeypatch, {"answer": "1. Class 300 applies [S1].\n\nCOMPANY accepts the extra cost and an extension of time."})
     J.enqueue(item["id"], scope.readable_with_attachments, "u1", False, False)
     _run(item["id"])
     draft = tq.get(item["id"], "u1", False, False)["drafts"][-1]
-    assert draft["answer"] == "1. Class 300 applies [S1]."
-    assert any(m.startswith(RC.COST_MARK) for m in json.loads(draft["unresolved_json"]))
+    # owner, 16 Dec 2026: the AI's cost / schedule position stays in its reply (highlighted in the letter), never moved beside it
+    assert "COMPANY accepts the extra cost and an extension of time." in draft["answer"]
+    assert any(m.startswith(RC.COST_KEPT_MARK) for m in json.loads(draft["unresolved_json"]))
 
 
 # ------------------------------------------------------------------ builder H's replay of #1992 over the 34 stored live replies

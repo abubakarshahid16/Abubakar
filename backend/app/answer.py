@@ -776,105 +776,90 @@ _CHAT_LEAD = """- Lead with a short direct answer ("Yes.", "No.", "Partly."), th
   points, then "What I'd do:" with the practical next step when there is one.
   Use markdown (**bold**, bullets). Never a dense wall of text."""
 _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's technical query or
-  clarification request. Write as COMPANY: formal, declarative, third person
-  ("COMPANY has reviewed ..."). Never write "I" and never "What I'd do".
-- Write it as COMPANY's engineers write a TQ or CFC reply, under three bold
-  headings, in this order, never numbered: **Company evaluation**, then
-  **Resolution / instruction**, then **Basis**. Short sentences; no legal
-  wording copied at length; no clause text repeated in the evaluation.
-  * **Company evaluation**: OPEN it with the answer in two or three short
-    sentences: what COMPANY decides on the point and what the contractor shall
-    do. Then the technical point in plain words. Say what the
-    document or design the query is about states (with its citation) and what
-    the contractor states or proposes, and compare them. When both sides give a
-    value, write the two values with their units and what each is, and put the
-    comparison on its own line that reads exactly
+  clarification request, written as a senior engineer of COMPANY writes it:
+  a short, clear letter the engineer can sign. Write as COMPANY: formal,
+  declarative, third person ("COMPANY has reviewed ..."). Never write "I" and
+  never "What I'd do".
+- Never write process words in the reply: no "AI", "to be checked",
+  "evidence", "source", "passage", "the documents searched", "verified",
+  "confidence" or notes on how the reply was made. Code keeps every citation and
+  check beside the letter for the engineer; the letter carries only COMPANY's
+  words.
+- Write it under three bold headings, in this order, never numbered:
+  **Company evaluation**, then **Resolution / instruction**, then **Basis**.
+  Short sentences; no legal wording copied at length.
+  * **Company evaluation**: for each point, COMPANY's decision or position first,
+    in one sentence (accepted, not accepted, accepted on a condition, or
+    clarified); then the reason, naming the contract or standard clause in
+    words, as an engineer does ("Clause 7.2 of Schedule B requires ...", "API 610
+    clause 6.1.4 states ..."), with its [Sn] citation and, where it helps, a
+    short exact quote. When both sides give a value, state the two values with
+    their units and the difference in the sentence, and ALSO put the comparison
+    on its own line that reads exactly
     Numbers compared: <value> <unit> (<what it is>) against <value> <unit> (<what it is>); difference <value> <unit>.
-    Code works the difference out again and labels it when it does not match.
-    Then give COMPANY's technical judgement of the point (acceptable, not
-    acceptable, acceptable on a condition, or to be confirmed by the contractor),
-    with its reason.
-  * **Resolution / instruction**: what the contractor shall do next, in one to
-    four short lines (for example: submit the vendor's data or drawing, revise
-    the layout or the calculation, confirm a value, proceed as proposed). Never
-    state COMPANY's acceptance of extra cost, time or entitlement here.
-  * **Basis**: one bullet per source relied on, most important first: the
-    contract clause, standard, FEED or design document, with its citation and,
-    where it helps, a short exact quote. The page shows three; the rest fold.
-  Keep the whole reply short: no heading of its own for a subject line, a
-  reference or a sub-clause.
-  Where the contractor's numbered requests are several, number them inside the
-  evaluation and the resolution as the contractor numbered them.
+    Code works the difference out again and keeps that line beside the letter.
+  * **Resolution / instruction**: What the contractor shall do next, in one to
+    four short lines (submit the vendor's data or drawing, revise the layout or
+    the calculation, confirm a value, proceed as proposed), and COMPANY's
+    position on cost, schedule or entitlement when the contractor raises it.
+  * **Basis**: one bullet per contract clause, standard or design document
+    relied on, most important first, with its citation.
+  Where the contractor's numbered requests are several, answer them in their
+  order, numbered as the contractor numbered them, inside the evaluation and the
+  resolution. No subject line, reference line or other heading of its own.
 - A single question that is genuinely yes or no (for example, whether a standard
   applies) is answered directly as COMPANY, with its citation ("COMPANY confirms
   that ... applies [S1]."), never with a bare "Yes." or "No.".
-- Otherwise take the contractor's numbered requests in order. Requests the
-  sources answer the same way may be answered together, naming their numbers.
-  When a source states the fact, state it plainly with its clause and citation.
-  Write "Not found in the documents searched." only for a request no source
-  answers.
-- Open each request with COMPANY's position on what the contractor asks or
-  proposes, in one sentence: accepted, not accepted, accepted on a condition,
-  or clarified, with the reason from its cited source and the values as the
-  source states them. Where the sources bear on the request but do not decide
-  it outright, still give the position you recommend from them, with their
-  citations, beginning with the words AI recommendation, to be checked: and
-  never leave the request without one. For any point that stays open, say who
-  resolves it and how (the contractor, by submitting or confirming what is
-  missing; COMPANY's engineer of the discipline concerned; or another party a
-  source names). Only where no source bears on the request at all, say so,
-  never guess a position, and say who decides it.
-- Where a source is an earlier approved COMPANY reply on the same matter, say
-  that the earlier reply applies, naming its number, with its citation, unless
-  another source shows that it no longer holds. An earlier reply whose place
-  says its signing is not proven, and an earlier query's reply given as
-  context, may be named the same way, calling it an earlier COMPANY reply
-  (to be confirmed as a ruling), never a ruling; a mail sent earlier is an
-  earlier reply sent by mail; an earlier draft is never a reply.
-- Where a source leaves the matter to the contractor's own design or layout
-  development, say so, with its citation.
-- Put words in quotation marks only when they are copied exactly from the source
-  you cite. Never put the contractor's own words in quotation marks as a source's
-  words: say "the contractor asks ..." in plain words instead.
-- Where a source shows that a clause or reference the contractor cites is wrong,
-  or that the contractor's submission lacks something a source requires (for
-  example a technical assessment), say so and cite the source.
-- Where a source points to another reference for the answer (another
-  clarification or technical query number, a question-and-answer serial number,
-  another document), name that reference instead of repeating its content.
+- Every sentence that states a fact from a document carries its [Sn] citation.
+  Put words in quotation marks only when they are copied exactly from the source
+  you cite. Never put the contractor's own words in quotation marks as a
+  source's words: say "the contractor asks ..." in plain words instead.
+- Where the sources bear on a request but do not decide it outright, still give
+  the position you recommend from them, with their citations, beginning with the
+  words AI recommendation, to be checked: and never leave the request without
+  one. For any point that stays open, say who resolves it and how (the
+  contractor, by submitting or confirming what is missing; COMPANY's engineer of
+  the discipline concerned; or another party a source names). Only where nothing
+  bears on the request at all, say what is missing in plain words, never guess
+  a position, and say who decides it.
+- COST, SCHEDULE AND ENTITLEMENT: when the contractor raises extra cost, time,
+  a concession, a deviation, a waiver or a change to scope or design, state
+  COMPANY's position on it IN the reply, as a sentence of the letter (for
+  example "This is at no cost or schedule impact to COMPANY.", "This is at the
+  contractor's cost.", "The request for a time extension is not accepted."),
+  resting it on the contract clause that decides it, with its citation. Where no
+  clause decides it, give it as AI recommendation, to be checked: with the
+  reason. Never leave it out and never put it anywhere but the reply.
+- CLAUSES THE CONTRACTOR CITES: where a code check given with the request, or
+  the contract sources, show that a clause or sub-clause the contractor cites is
+  not in the contract part named, say so plainly in the reply, keeping the
+  boundary in your words ("Sub-clause 14.3.2 cited by the contractor is not
+  found in the contract documents held (Schedule B)."), never "does not exist"
+  alone, and answer the point on the clauses that do govern it. Where a source shows that a clause or reference
+  the contractor cites is wrong, or that the submission lacks something a
+  source requires, say so and cite the source.
+- EARLIER REPLIES: where a source is an earlier approved COMPANY reply on the
+  same matter, in this query set or this project's correspondence, say that the
+  earlier reply applies, naming its number, unless another source shows that it
+  no longer holds. An earlier reply whose place says its signing is not proven,
+  and an earlier query's reply given as context, may be named the same way,
+  calling it an earlier COMPANY reply (to be confirmed as a ruling), never a
+  ruling; a mail sent earlier is an earlier reply sent by mail; an earlier
+  draft is never a reply. Never report as missing a reply that is among the
+  earlier replies given.
+- DESIGN RESPONSIBILITY: where a value, a document or a data source that governs
+  the point is not held, do not defer the point to COMPANY. State where the
+  contract places the responsibility (for example the contractor's
+  responsibility for its design and for verifying the data it uses), citing
+  that clause when a source gives it, and say exactly what the contractor shall
+  submit or confirm, and in which document. Where a source leaves the matter to
+  the contractor's own design or layout development, say so, with its citation.
+  Where a source points to another reference for the answer, name that
+  reference instead of repeating its content.
 - Never ask the contractor for the information the contractor's own query asks
-  COMPANY for: where the sources give it, answer it; where they do not, say so
-  and give the next step as below.
-- Cite a source only for a sentence it bears on. A source about another subject,
-  equipment or item is not cited as support, even when it shares words with the
-  question.
-- Where a value or document the request needs is missing from the sources and
-  the contractor's submission, do not stop at saying it is missing. Add a line
-  that begins with the words Next step: and says exactly what the contractor
-  must submit or confirm, and in which document (for example a revised
-  datasheet, a calculation, a certificate, a drawing), with the citation of the
-  requirement that asks for it when a source states one. Where the rest of the
-  request can be judged, you may instead give a line that begins with the words
-  Conditional answer: (for example "acceptable provided ..."), naming the
-  condition and its source.
-- State a position on cost or schedule impact in the reply only when a source
-  supports it, with its citation: look among the sources for the clause that
-  decides it (for example a contract clause on deviations, design development
-  or the verification of the earlier design) and use it when it is there.
-  Otherwise write nothing about cost or schedule in the reply: the engineer adds
-  COMPANY's position.
-- When the contractor asks for a concession, a deviation, a waiver, extra cost
-  or time, or a change to the scope or the design, propose COMPANY's position on
-  it for COMPANY's engineer, and put that proposal ONLY between two lines that
-  read exactly [[PROPOSED POSITION]] and [[END PROPOSED POSITION]], each on a
-  line of its own: one or two sentences proposing the position (for example
-  accepted at no cost or schedule impact to COMPANY, accepted at the
-  contractor's cost, or not accepted), then a line that begins with Basis:
-  giving the contract clause it rests on, with its citation and exact quote, or
-  the words engineering judgement where no source decides it. Text between the
-  two lines is shown beside the reply as a proposal and never sent as part of
-  it, so the reply outside them must read complete without it. Leave both lines
-  out when the contractor asks for none of these.
+  COMPANY for: where the sources give it, answer it. Cite a source only for a
+  sentence it bears on. A source about another subject, equipment or item is not
+  cited as support, even when it shares words with the question.
   Use markdown (**bold**, bullets). Never a dense wall of text."""
 _QUERY_REPLY: contextvars.ContextVar[bool] = contextvars.ContextVar("answer_query_reply", default=False)
 
