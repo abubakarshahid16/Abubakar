@@ -859,7 +859,9 @@ def write_draft(
         _note(query_id, note)
         return note
     from .answer import query_reply
+    from .technical_query_direction import by_code, default
 
+    direction = by_code(item) or default()  # who asks whom, by code only: this draft is the local model's (`technical_query_direction`)
     # ONE retry when the only fault is a false quote (27 Nov 2026, measured on a live snapshot: redrafting the three queries stopped
     # for one, 8 of 9 attempts passed; 6 of the 7 rejected phrases were the contractor's own words credited to a source). The new
     # draft faces the same check; a draft whose quotes still fail is KEPT, each such point labelled and counted, and it is never
@@ -867,7 +869,7 @@ def write_draft(
     labelled = None
     for attempt in range(1 + FALSE_QUOTE_RETRIES):
         try:
-            with query_reply():  # the query-reply prompt: each request answered, no "Yes." / "No." opening
+            with query_reply(direction):  # the query-reply prompt of its frame: each request answered, no "Yes." / "No." opening
                 result = verified_passages.answer(question, evidence=passages, tier="generated",
                                                   allowed_document_ids=frozenset(p["document_id"] for p in passages), model="local")  # fmt: skip
         except Exception as exc:  # noqa: BLE001 - logged by its class; the page says the draft waits for the model
@@ -922,7 +924,7 @@ def write_draft(
     earlier_marks, earlier = ruling_marks(item, allowed, unrestricted, passages, user_id, is_admin)
     unresolved += earlier_marks
     tq.add_draft(query_id, result["answer"], [], unresolved, None, user_id, is_admin, unrestricted, citations=citations,
-                 model=result.get("model"), prompt_version=SYSTEM_DRAFT, question=question, earlier_rulings=earlier)  # fmt: skip
+                 model=result.get("model"), prompt_version=SYSTEM_DRAFT, question=question, earlier_rulings=earlier, direction=direction)  # fmt: skip
     _note(query_id, None)
     return None
 
@@ -1225,6 +1227,9 @@ _NUMBERED_LINE = re.compile(r"(?m)^\s*(?:[-*]\s*)?(?:\*\*)?\(?(\d{1,2})[.):]")
 def answered_items(answer: str) -> set[int]:
     """The request item numbers a draft answers: a line numbered n ("1.", "**2)", "(3)") or words naming them ("Items 1 and 2",
     "request 3", "items 4 to 6")."""
+    from .technical_query_direction import before_information
+
+    answer = before_information(answer)  # the numbered information-required list is requests to the asking party, never items answered
     found = {int(n) for n in _NUMBERED_LINE.findall(answer or "")}
     for group in _NUMBER_WORDS.findall(answer or ""):
         numbers = [int(n) for n in re.findall(r"\d{1,2}", group)]
