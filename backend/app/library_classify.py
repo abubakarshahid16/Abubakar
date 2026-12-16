@@ -11,7 +11,9 @@ submittal; and documents ingested before the kind router existed were never rout
 WHAT THIS DOES, ONE DOCUMENT AT A TIME (resumable: a pass row per document and version, `library_classify_passes`):
   1. CODE FIRST, nothing sent. A document with no classification row gets the upload's own suggestion (`classification.suggest`).
      A company standard gets its cover number and family from its own cover page (`standards_inventory.backfill_cover_metadata`,
-     page and quote kept). The standard family is NEVER taken from the AI: it decides which standards a Claude lane may carry.
+     page and quote kept), ONLY when that number is the paper's own (the same number stands in its file name: `own_cover_number`);
+     a cover that only cites another standard leaves both empty. The standard family is NEVER taken from the AI: it decides which
+     standards a Claude lane may carry.
   2. THE ONE REASONING STEP (`STEP`), ON THE CLAUDE APP ONLY (owner rule of 16 Dec 2026: Claude-only reasoning; never the local model,
      never the Claude API): `claude_host.HostProvider` (feature REASONING), whose own send gate (`claude_approved.refusal` inside a
      request to the app) is asked before the request is written and again after any wait for the app. Before anything is handed over
@@ -40,6 +42,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import threading
 import time
 from datetime import UTC, datetime
@@ -362,11 +365,39 @@ def _code_steps(conn, document_id: str) -> tuple[str | None, list[str]]:
         filled.append("classification_row")
     role_row = conn.execute("SELECT document_role FROM document_classification WHERE document_id = ?", (document_id,)).fetchone()
     role = role_row["document_role"] if role_row is not None else None
-    if role == "COMPANY_STANDARD":
+    if role == "COMPANY_STANDARD" and own_cover_number(conn, document_id):
         result = standards_inventory.backfill_cover_metadata(document_id)
         if result.get("changed"):
             filled.append("standard_number_and_family")
     return role, filled
+
+
+#: A client standard number inside a FILE NAME: family word, one letter, up to four digits (bounded, no overlapping runs).
+_NAME_NUMBER = re.compile(r"SAES[-\s_]{0,3}([A-Z])[-\s_]{0,3}(\d{1,4})(?!\d)", re.I)
+
+
+def _number_keys(text: str) -> set[tuple[str, int]]:
+    return {(m.group(1).upper(), int(m.group(2))) for m in _NAME_NUMBER.finditer(str(text or "")[:400])}
+
+
+def own_cover_number(conn, document_id: str) -> bool:
+    """True only when the number the cover reader would store (`standards_inventory.extract_cover_metadata`: the FIRST such number
+    on the cover pages) is the paper's OWN identifier: the same number stands in its file name. A cover that only CITES another
+    standard ("supplements SAES-...") would otherwise give the book a number and family that are not its own, and the family decides
+    which Claude lane may carry it (`standards_lane.family_of`). Not proven = left empty (counted as a gap on Library health)."""
+    from . import standards_inventory
+
+    doc = conn.execute("SELECT filename, display_name FROM documents WHERE id = ?", (document_id,)).fetchone()
+    if doc is None:
+        return False
+    pages = [dict(r) for r in conn.execute(
+        "SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no", (document_id,))]
+    number = standards_inventory.extract_cover_metadata(pages).document_number
+    if number is None:
+        return False
+    cover = _number_keys(number.value)
+    names = _number_keys(doc["filename"]) | _number_keys(doc["display_name"] or "")
+    return len(cover) == 1 and cover <= names
 
 
 def _needs_ai(conn, document_id: str, role: str | None) -> bool:

@@ -379,3 +379,58 @@ def test_the_text_checks_are_linear_on_50000_spaces():
     assert library_classify.found_in(" " * 50_000 + "x", library_classify.fold(" " * 50_000 + "x"), max_len=10**6) is None
     assert library_classify.checked({"subjects": [{"name": blob, "type": "system"}], "equipment_tags": [blob]}, folded)
     assert time.perf_counter() - started < 1.0
+
+
+# ------------------------------------------------------------------ a standard's own number only (review A of #2304, B1)
+
+
+def _standard(doc_id: str, filename: str, cover: str) -> None:
+    from app import standards_inventory
+
+    standards_inventory.ensure_schema()  # the live database has these columns (number, family)
+    _doc(doc_id, role="COMPANY_STANDARD", pages=(cover, "Invented body text.\n"))
+    conn = connect()
+    with conn:
+        conn.execute("UPDATE documents SET filename = ? WHERE id = ?", (filename, doc_id))
+
+
+def _number_family(doc_id: str) -> tuple:
+    row = connect().execute(
+        "SELECT document_number, standard_family FROM document_classification WHERE document_id = ?", (doc_id,)
+    ).fetchone()
+    return row["document_number"], row["standard_family"]
+
+
+@pytest.mark.parametrize(
+    ("filename", "cover", "lane_family"),
+    [
+        # the reviewer's probe: a non-family book whose cover only cites a family number
+        ("99-SAMSS-999.pdf", "99-SAMSS-999 Invented Valve Specification\nThis specification supplements SAES-Z-999 and "
+                             "SAES-Y-111.\nRevision 2\n", "OTHER"),
+        # sneaky: the book's own number is absent from the cover; two cited numbers of its own family
+        ("SAES-A-101.pdf", "Invented Piping Practice\nRead with SAES-B-202 and SAES-C-303.\n", "SAES"),
+        # sneaky: the cited number is of a different family than the book's own
+        ("API-RP-999.pdf", "API RP 999 Invented Practice\nThis practice supplements SAES-Z-999.\n", "API"),
+    ],
+)
+def test_a_number_the_cover_only_cites_is_never_stored_as_the_books_own(world, gate, filename, cover, lane_family):
+    from app import standards_lane
+
+    _standard("doc_inv_std", filename, cover)
+    _run(world, app_style(ANSWER), lambda: library_classify.classify_one("doc_inv_std"))
+    assert _number_family("doc_inv_std") == (None, None), "a cited number was stored as the book's own"
+    assert standards_lane.family_of(connect(), "doc_inv_std", filename) == lane_family  # from the file name alone
+    assert library_health.counts()["no_standard_family"] == 1  # left empty and counted as a gap
+
+
+def test_the_books_own_cover_number_is_stored_with_its_family(world, gate):
+    _standard("doc_inv_own", "SAES-A-101.pdf", "SAES-A-101\nInvented Piping Practice\nRevision 2\n")
+    _run(world, app_style(ANSWER), lambda: library_classify.classify_one("doc_inv_own"))
+    assert _number_family("doc_inv_own") == ("SAES-A-101", "SAES")
+
+
+def test_the_file_name_number_reader_is_linear_on_50000_spaces():
+    started = time.perf_counter()
+    assert library_classify._number_keys("SAES" + " " * 50_000 + "x") == set()
+    assert library_classify._number_keys(" " * 50_000 + "x") == set()
+    assert time.perf_counter() - started < 1.0
