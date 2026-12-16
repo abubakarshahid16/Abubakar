@@ -364,22 +364,30 @@ def _not_checked(comments: list[dict], why: str) -> None:
 
 def write(state, mdl, paper, m: dict, parts, lead: str, cancelled=None) -> list[dict]:
     """The writer's comments, part by part (each part sees the earlier parts' findings). A failed part stops the run and keeps the
-    comments already written (`state.stop`); rows code could not read are a failed step in the run record."""
+    comments already written (`state.stop`); on the app's lane a failed group of several is a failed step and the run goes on
+    (its items are left to the checking engineer and the sweep). Rows code could not read are a failed step in the run record."""
     found: list[dict] = []
     bad = 0
     for k in range(len(parts)):
-        gs = FG.groups(m, FG.fixed_chars(paper, parts, k, m))  # app lane: the items in groups (off: one)  # fmt: skip
-        for g, items in enumerate(gs):
+
+        def earlier() -> str:
+            return FP.EARLIER % {"found": "\n".join(_dumps({"id": c["id"], "page": c["page"], "finding": c["finding"]}) for c in found)} if found else ""  # noqa: B023 - late binding wanted: what earlier requests added  # fmt: skip
+
+        for g, items, line in FG.requests(m, lambda: FG.fixed_chars(paper, parts, k, m, earlier())):  # noqa: B023 - late binding wanted: what earlier requests added  # fmt: skip
             if _stopped(state, cancelled):
                 break
-            earlier = FP.EARLIER % {"found": "\n".join(_dumps({"id": c["id"], "page": c["page"], "finding": c["finding"]}) for c in found)} if found else ""  # fmt: skip
             prompt = FP.write_task() % {
-                "part": _part_line(paper, parts, k) + FG.line(g, len(gs)), "identity": _identity(state), "books": _books_text(m),
-                "rules": _rules_text(FG.view(m, items)), "earlier": earlier, "shape": _shape(m), "basis_rule": FP.BASIS_RULE,
+                "part": _part_line(paper, parts, k) + line, "identity": _identity(state), "books": _books_text(m),
+                "rules": _rules_text(FG.view(m, items)), "earlier": earlier(), "shape": _shape(m), "basis_rule": FP.BASIS_RULE,
             }  # fmt: skip
             try:
                 out = _ask(mdl, STEP_WRITE, lead, _cached(paper, parts, k) + _listed_in(m), prompt, m["carries"], WRITE_MAX_TOKENS)  # fmt: skip
             except StepFailed as exc:
+                if (
+                    line and not exc.stops_run
+                ):  # one group of several on the app's lane: said, the run goes on
+                    FG.failed(g, items, _code(exc), STEP_WRITE)
+                    continue
                 state.stop(str(exc))
                 break
             new, n = _comments(out, "W", len(found), "comments")
@@ -414,49 +422,40 @@ def check(
     held = CB.held_of(comments, "W")
     done = False
     for k in range(len(parts)):
-        shown = (
-            "\n".join(_dumps(_shown_comment(c)) for c in comments + adds) or "(none)"
-        )
-        gs = FG.groups(m, FG.fixed_chars(paper, parts, k, m, shown))  # app lane: the items in groups (off: one)  # fmt: skip
-        for g, items in enumerate(gs):
+
+        def said() -> str:
+            return (
+                "\n".join(_dumps(_shown_comment(c)) for c in comments + adds)
+                or "(none)"
+            )
+
+        for g, items, line in FG.requests(m, lambda: FG.fixed_chars(paper, parts, k, m, said())):  # noqa: B023 - late binding wanted: what earlier requests added  # fmt: skip
             if _stopped(state, cancelled):
                 _not_checked(comments + adds, "the review was stopped")
                 done = True
                 break
-            mg, first = (
-                FG.view(m, items),
-                g == 0,
-            )  # the generic checks and the observations: the first group only
+            # the generic checks and the observations in the first group only; a group's checker sees (and may challenge) only
+            # the comments on its own items (`focused_groups.comments_for`; off the lane: all, as before)
+            mg, first = FG.view(m, items), g == 0
+            shown = FG.comments_for(comments + adds, m, items, first)
             prompt = FP.with_observations(FP.check_task(), [c["id"] for c in held] if first else []) % {
-                "part": _part_line(paper, parts, k) + FG.line(g, len(gs)), "identity": _identity(state), "books": _books_text(m),
+                "part": _part_line(paper, parts, k) + line, "identity": _identity(state), "books": _books_text(m),
                 "rules": _rules_text(mg), "coverage": _coverage_text(mg), "generic": FB.generic_text() if first else FG.GENERIC_ELSEWHERE,
                 "shape": _shape(m), "basis_rule": FP.BASIS_RULE, "item_row": FP.ITEM_ROW,
-                "comments": "\n".join(_dumps(_shown_comment(c)) for c in comments + adds) or "(none)",
+                "comments": "\n".join(_dumps(_shown_comment(c)) for c in shown) or "(none)",
             }  # fmt: skip
             try:
                 out = _ask(mdl, STEP_CHECK, lead, _cached(paper, parts, k) + _listed_in(m), prompt, m["carries"], CHECK_MAX_TOKENS)  # fmt: skip
             except StepFailed as exc:
                 if exc.stops_run:
                     state.stop(str(exc))
-                if (
-                    len(gs) > 1 and not exc.stops_run
-                ):  # one group of several: said, its items left for the sweep
-                    FG.failed(g, len(gs), items, _code(exc))
+                elif line:  # one group of several on the app's lane: said, its items left for the sweep
+                    FG.failed(g, items, _code(exc), STEP_CHECK)
                     continue
                 _not_checked(comments + adds, _code(exc))
                 done = True
                 break
-            n2 = FA.answer(
-                out,
-                comments,
-                adds,
-                challenges,
-                held if first else [],
-                m,
-                seen,
-                items_seen,
-            )
-            bad += n2
+            bad += FA.answer(out, shown, adds, challenges, held if first else [], m, seen, items_seen)  # fmt: skip
         if done:
             break
     _unread(STEP_CHECK, "checking engineer", bad)
@@ -496,11 +495,13 @@ def _challenge(raw) -> dict | None:
 # ------------------------------------------------------------------ 3 the resolution
 
 
-def resolve(state, mdl, paper, m: dict, comments: list[dict], challenges: list[dict], lead: str, cancelled=None) -> dict[int, dict]:  # fmt: skip
+def resolve(state, mdl, paper, m: dict, comments: list[dict], challenges: list[dict], lead: str, cancelled=None, observe: bool = True) -> dict[int, dict]:  # fmt: skip
     """{challenge number: decision}. No challenge, a Stop or a failed call: no decision (every challenge stays unresolved). The
     paper is given only by the pages the challenged comments (and their merge targets) name."""
     # the checking engineer's own observations: the writer answers each once
-    held = CB.held_of(comments, "E")
+    held = (
+        CB.held_of(comments, "E") if observe else []
+    )  # a later batch on the app's lane: answered in the first
     if not (challenges or held) or _stopped(state, cancelled):
         return CB.failed(held)
     from .steps import paper_block
@@ -737,14 +738,14 @@ def review(
     if FI.missing(m, items_seen, FI.live_of(comments + adds)) and not state.stop_reason:
         say(70, "checklist items not yet judged")
         adds += FI.sweep(state, mdl, paper, m, parts, comments + adds, lead, len(adds), cancelled, items_seen)  # fmt: skip
-    challenges += FB.rebase_requests(comments + adds, m)
+    challenges = FG.dedupe(
+        challenges + FB.rebase_requests(comments + adds, m)
+    )  # lane: each once
     if challenges or CB.held_of(
         comments + adds, "E"
     ):  # the checker's own observations too
         say(80, "resolve the challenges")
-        decisions = resolve(
-            state, mdl, paper, m, comments + adds, challenges, lead, cancelled
-        )
+        decisions = FG.resolve(resolve, state, mdl, paper, m, comments + adds, challenges, lead, cancelled)  # fmt: skip
     every = apply(comments + adds, challenges, decisions, m)
     every += CB.route_all(every)  # observations routed before any line is decided
     FI.by_basis(

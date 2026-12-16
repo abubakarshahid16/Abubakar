@@ -9,18 +9,20 @@ from . import focused_basis as FB
 from . import focused_items as FI
 
 
-def answer(out, comments, adds, challenges, held, m, seen, items_seen) -> int:
-    """One checking-engineer answer read into the run, in place (additions, challenges, observations, coverage, items): unread rows."""
+def answer(out, shown, adds, challenges, held, m, seen, items_seen) -> int:
+    """One checking-engineer answer read into the run, in place (additions, challenges, observations, coverage, items): unread rows.
+    `shown`: the comments this request showed; only they (and its own additions) may be challenged, only the writer's among them
+    bar-checked (off the app's lane every comment is shown, as before)."""
     from .focused import ADDED, _challenges, _comments, _rows, safe
 
     new, n = _comments(out, "E", len(adds), "add")
     for c in new:
         c["notes"].append(ADDED)
     adds += new
-    got, n2 = _challenges(out, {c["id"] for c in comments + adds})
+    got, n2 = _challenges(out, {c["id"] for c in shown + new})
     if CB.check_on():  # the checker's bar challenge, in this same request: labels only; its answer on each observation routes it
         n2 += CB.record_answers(*_rows(out, "observations"), held, "checker", safe)
-        n2 += _bar_checks(out, comments)
+        n2 += _bar_checks(out, [c for c in shown if str(c["id"]).startswith("W")])
     FB.coverage_of(out, seen if seen is not None else {})
     n2 += FI.items_of(
         out, m, items_seen if items_seen is not None else {}

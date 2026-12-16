@@ -52,9 +52,16 @@ class _Model:
     """Answers each step; the checking engineer reports every item it is shown as "no defect found". `fail` = {step: request
     numbers (1-based) that fail}."""
 
-    def __init__(self, fail: dict[str, set[int]] | None = None) -> None:
+    def __init__(
+        self,
+        fail: dict[str, set[int]] | None = None,
+        writer=None,
+        challenge_all: bool = False,
+    ) -> None:
         self.asked: list[dict] = []
         self.fail = fail or {}
+        self.writer = writer or (lambda n: [])
+        self.challenge_all = challenge_all
 
     def ask(self, *, step, model, system, cached, prompt, carries, max_tokens, **_kw):
         self.asked.append({"step": step, "cached": cached or "", "prompt": prompt})
@@ -64,12 +71,31 @@ class _Model:
             raise StepFailed(f"{step}: no_json invented failure")
         ids = _shown_ids(prompt)
         if step == FOC.STEP_WRITE:
-            return {"comments": []}
+            return {"comments": self.writer(len(_requests(self, step)))}
+        shown = _comment_ids(prompt)
+        # a checker that challenges every comment it is shown, and one it is not shown (W999: never accepted)
+        challenge = (
+            [
+                {"id": c, "action": "remove", "reason": "invented"}
+                for c in [*shown, "W999"]
+            ]
+            if self.challenge_all
+            else []
+        )
         return {
             "add": [],
-            "challenge": [],
+            "challenge": challenge,
             "items": [{"item": i, "status": "no defect found"} for i in ids],
         }
+
+
+def _comment_ids(prompt: str) -> list[str]:
+    shown = (
+        prompt.split("\nTHE COMMENTS:\n", 1)[-1]
+        if "\nTHE COMMENTS:\n" in prompt
+        else ""
+    )
+    return re.findall(r'"id": "(W\d{3})"', shown)
 
 
 def _shown_ids(prompt: str) -> list[str]:
@@ -141,7 +167,7 @@ def test_a_failed_group_is_swept_and_if_the_sweep_fails_its_items_are_not_judged
     )
     assert all(i in lines[0]["comment"] for i in lost)
     assert any(
-        c.step == FOC.STEP_CHECK and "group 2 of" in c.code
+        c.step == FOC.STEP_CHECK and "group 2" in c.code
         for c in calls
         if hasattr(c, "code")
     )
@@ -172,10 +198,11 @@ def test_the_writer_is_asked_in_the_same_groups_on_the_lane_and_once_off_it():
 
 def test_off_the_lane_one_group_is_the_material_itself():
     m = _m(20)
+    assert FG.groups(m, 10**9) == [m["items"]] and FG.view(m, m["items"]) is m
+    assert list(FG.requests(m, lambda: 0)) == [(0, m["items"], "")]
     assert (
-        FG.groups(m, 10**9) == [m["items"]]
-        and FG.view(m, m["items"]) is m
-        and FG.line(0, 1) == ""
+        FG.dedupe([{"id": "W001", "action": "remove"}] * 2)
+        == [{"id": "W001", "action": "remove"}] * 2
     )
 
 
@@ -188,3 +215,113 @@ def test_a_grouping_that_drops_or_repeats_an_item_raises():
         except ValueError:
             continue
         raise AssertionError("a bad grouping was accepted")
+
+
+def _cmt(n: int, rule: str) -> dict:
+    return {"severity": "should fix", "finding": f"invented finding {n}", "field": "invented field", "page": 1,
+            "quote": "invented field value 10 bar", "basis": {"type": "held rule" if rule else "engineering knowledge", "rule": rule},
+            "action": "Revise."}  # fmt: skip
+
+
+def test_a_groups_checker_sees_and_challenges_only_the_comments_on_its_own_items_each_once():
+    m = _m()
+    comments = [FOC.comment_of(_cmt(1, "C001"), "W001"), FOC.comment_of(_cmt(2, "C560"), "W002"),
+                FOC.comment_of(_cmt(3, ""), "W003")]  # fmt: skip
+    model, state = _Model(challenge_all=True), _State()
+    with host_model.host_run():
+        _adds, challenges = FOC.check(
+            state,
+            model,
+            PAPER,
+            m,
+            [sorted(PAPER.pages)],
+            comments,
+            "lead",
+            None,
+            {},
+            {},
+        )
+    checks = _requests(model, FOC.STEP_CHECK)
+    shown = [_comment_ids(a["prompt"]) for a in checks]
+    assert (
+        shown[0] == ["W001", "W003"]
+        and shown[-1] == ["W002"]
+        and all(not x for x in shown[1:-1])
+    )
+    assert sorted(ch["id"] for ch in challenges) == [
+        "W001",
+        "W002",
+        "W003",
+    ]  # each once; W999 (not shown) never
+
+
+def test_on_the_lane_duplicate_challenges_are_one_and_a_long_resolution_is_asked_in_batches():
+    chs = [
+        {"id": f"W{n:03d}", "action": "remove", "merge_with": ""} for n in range(1, 71)
+    ]
+    rebase = {"id": "W001", "action": "fix basis", "merge_with": "", "by_code": True}
+    asked = []
+
+    def resolve_one(
+        state, mdl, paper, m, comments, part, lead, cancelled, observe=True
+    ):
+        asked.append((len(part), observe))
+        return {
+            n: {"decision": "accept", "id": ch["id"]} for n, ch in enumerate(part, 1)
+        }
+
+    with host_model.host_run():
+        once = FG.dedupe([*chs, *chs[:5], rebase, rebase])
+        got = FG.resolve(resolve_one, None, None, None, None, [], once, "lead", None)
+    assert (
+        len(once) == 72 and once[:70] == chs
+    )  # 70 + the two re-base requests of code, kept
+    assert asked == [(30, True), (30, False), (12, False)]
+    assert sorted(got) == list(range(1, 73)) and all(
+        got[n]["id"] == once[n - 1]["id"] for n in got
+    )
+    asked.clear()
+    assert FG.resolve(
+        resolve_one, None, None, None, None, [], chs, "lead", None
+    ) and asked == [(70, True)]  # off the lane: one
+
+
+def test_a_failed_writer_group_on_the_lane_is_said_and_the_run_goes_on():
+    m, calls = _m(), []
+    model, state = _Model(fail={FOC.STEP_WRITE: {2}}), _State()
+    with faults.recording(calls), host_model.host_run():
+        FOC.write(state, model, PAPER, m, [sorted(PAPER.pages)], "lead")
+    writes = _requests(model, FOC.STEP_WRITE)
+    assert not state.stop_reason and [
+        i for a in writes for i in _shown_ids(a["prompt"])
+    ] == list(m["items"])
+    assert any(
+        c.step == FOC.STEP_WRITE and "group 2" in c.code
+        for c in calls
+        if hasattr(c, "code")
+    )
+
+
+def _many(_n: int) -> list[dict]:
+    return [
+        _cmt(k, "") | {"finding": "invented longer finding " * 40} for k in range(6)
+    ]
+
+
+def test_the_room_counts_what_earlier_requests_added(monkeypatch):
+    """Each request's room is measured just before it is asked: the findings the earlier requests wrote count."""
+    monkeypatch.setattr(FG, "RULES_FLOOR", 1_000)
+    m = _m()
+    model, state = _Model(writer=_many), _State()
+    with host_model.host_run():
+        FOC.write(state, model, PAPER, m, [sorted(PAPER.pages)], "lead")
+    writes = _requests(model, FOC.STEP_WRITE)
+    assert len(writes) >= 5
+    for a in writes:
+        earlier = a["prompt"].split("FINDINGS ALREADY WRITTEN", 1)[1].split("Write ONLY", 1)[0] if "FINDINGS ALREADY" in a["prompt"] else ""  # fmt: skip
+        rules = sum(FG.item_chars(m, i) for i in _shown_ids(a["prompt"]))
+        assert rules <= FG.REQUEST_CHARS - FG.TASK_ROOM - len(a["cached"]) - len(earlier) + 400  # fmt: skip
+    assert len(_shown_ids(writes[-1]["prompt"])) < len(
+        _shown_ids(writes[0]["prompt"])
+    )  # later groups smaller: findings grew
+    assert [i for a in writes for i in _shown_ids(a["prompt"])] == list(m["items"])

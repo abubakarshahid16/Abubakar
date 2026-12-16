@@ -936,3 +936,21 @@ def test_off_the_lane_a_narrowed_saved_checklist_is_reused_as_before(big_db):
     _narrow_saved(store, r.checklist_key)
     assert _lane_checklist_steps(big_db, store, "run_api_2", host=False) == 0
     assert not MS.narrowed(store.get(r.checklist_key))
+
+
+def test_a_checklist_the_lane_built_with_every_subject_is_never_reused_off_the_lane(
+    big_db,
+):
+    r, _m, store = _run(big_db, host=True)
+    lane = store.get(r.checklist_key)
+    assert lane[MS.ALL_SUBJECTS] is True
+    with host_model.host_run():
+        assert not MS.narrowed(lane)  # read whole on the lane: reused there
+    assert MS.narrowed(
+        lane
+    )  # off the lane: never reused (the Claude API and the local model keep their own)
+    api, _m2, api_store = _run(big_db)
+    assert MS.ALL_SUBJECTS not in api_store.get(
+        api.checklist_key
+    )  # the API's own checklist: unchanged shape
+    assert not MS.narrowed(api_store.get(api.checklist_key))

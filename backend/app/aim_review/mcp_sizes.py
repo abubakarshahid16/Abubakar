@@ -77,11 +77,19 @@ def all_subjects() -> bool:
     return on()
 
 
+#: The mark of a checklist built on the lane with every subject (`checklist.build`): never reused off the lane.
+ALL_SUBJECTS = "all_subjects"
+
+
 def narrowed(saved) -> bool:
-    """True on the lane for a saved checklist one of whose books was read by S2's subject list: not reused there, so the next lane
-    review builds it once with every subject (`engine._saved_current`). One read whole is reused. Off the lane: False."""
-    books = saved.get("books") if isinstance(saved, dict) else None
-    return all_subjects() and any(isinstance(b, dict) and b.get("chosen_subjects", "all") != "all" for b in books or [])  # fmt: skip
+    """True when a saved checklist is NOT reused by this run (`engine._saved_current`): on the lane, one a book of which was read
+    by S2's subject list (the next lane review builds it once with every subject; one read whole is reused); off the lane, one
+    the lane built with every subject (the Claude API and the local model keep their own, asked in one request)."""
+    if not isinstance(saved, dict):
+        return False
+    if not all_subjects():
+        return bool(saved.get(ALL_SUBJECTS))
+    return any(isinstance(b, dict) and b.get("chosen_subjects", "all") != "all" for b in saved.get("books") or [])  # fmt: skip
 
 
 def knowledge(most: int, per_book: int) -> tuple[int, int]:

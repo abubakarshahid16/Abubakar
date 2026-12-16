@@ -778,5 +778,8 @@ def build(
             "pool_rules": sel["pool_rules"],
             "catalog_size": sel["catalog_size"],
         }
+        | (
+            {MS.ALL_SUBJECTS: True} if MS.all_subjects() else {}
+        )  # the lane's: never reused off it
     )
     return cl, {"unlisted": sel["unlisted"], "not_held": sel["not_held"]}
