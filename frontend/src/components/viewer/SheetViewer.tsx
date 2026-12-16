@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { type SheetCell, type SheetCopy, type SheetTab, type SheetView, downloadGeneralSheetWithCode, sheetView } from "../../api/generalReview";
 import { FullscreenDialog } from "../chat/FullscreenDialog";
+import columnsFile from "./sheetColumns.json";
 import { Button, Fold, LinkButton, Notice, Row, ShowMore, Small, Stack } from "../kit/Kit";
 
 const STEP = 50;
@@ -44,56 +45,67 @@ function Line({ cells }: { cells: SheetCell[] }) {
   return <p className="whitespace-pre-wrap break-words text-sm text-slateish-200">{parts[0] ?? ""}</p>;
 }
 
-/** The columns a compact card names by their header (the file's own words; matched by name, so any sheet's layout works). */
-const ROLES = {
-  no: /^(no\.?|item( no\.?)?|#)$/i,
-  severity: /severity|class|code/i,
-  page: /^pages?\b/i,
-  field: /field|subject|item name|section/i,
-  comment: /comment|observation|remark/i,
-  standard: /standard|rule book|reference/i,
-  clause: /clause/i,
-  quote: /quote|paper says/i,
-} as const;
-type Role = keyof typeof ROLES;
+/** The card slot of each header the backend's builders write, per sheet kind (`sheetColumns.json`; exact header words, case and spaces
+ *  folded). A header not listed goes under More: a guess never puts a column in the wrong place. */
+type Slot = "no" | "tag" | "page" | "where" | "title" | "comment" | "rule" | "standard" | "clause" | "quote";
+interface Kind { slots: Record<string, Slot>; more: string[] }
+const KINDS = (columnsFile as { kinds: Record<string, Kind> }).kinds;
 
-function rolesOf(columns: { name: string; i: number }[]): Partial<Record<Role, number>> {
-  const out: Partial<Record<Role, number>> = {};
-  const taken = new Set<number>();
-  for (const role of Object.keys(ROLES) as Role[]) {
-    const hit = columns.find((c) => !taken.has(c.i) && ROLES[role].test(c.name.trim()));
-    if (hit) { out[role] = hit.i; taken.add(hit.i); }
+const fold = (header: string) => header.toLocaleLowerCase("en-US").split(/\s+/).filter(Boolean).join(" ");
+
+/** The slot of each column (by index), from the one kind whose listed headers hold every header of this sheet; none for an unknown
+ *  sheet. When two kinds fit, the one listing the fewest headers is the closer one. */
+function slotsOf(headers: string[]): Partial<Record<Slot, number>> {
+  const mine = headers.map(fold).filter(Boolean);
+  let best: Kind | null = null;
+  let size = Infinity;
+  for (const kind of Object.values(KINDS)) {
+    const listed = new Set([...Object.keys(kind.slots), ...kind.more].map(fold));
+    if (mine.every((h) => listed.has(h)) && listed.size < size) { best = kind; size = listed.size; }
   }
+  const out: Partial<Record<Slot, number>> = {};
+  if (!best) return out;
+  const bySlot = new Map(Object.entries(best.slots).map(([h, s]) => [fold(h), s]));
+  headers.forEach((h, i) => {
+    const slot = bySlot.get(fold(h));
+    if (slot && out[slot] === undefined) out[slot] = i;
+  });
   return out;
 }
 
-/** One row as a compact card, like the review page's cards: "1 · Major · page 2 · Field", the comment, "Basis: ...", "Paper says: ...",
- *  and every other filled column under "More". Each value is the file's cell, unchanged. */
-function RowCard({ row, columns, roles }: { row: SheetCell[]; columns: { name: string; i: number }[]; roles: Partial<Record<Role, number>> }) {
-  const cell = (role: Role) => (roles[role] === undefined ? "" : text(row[roles[role]!] ?? null).trim());
+/** One row as a compact card, like the review page's cards: "1 · Major · page 2 · Title", the comment, "Rule says", "Basis",
+ *  "Paper says", and every other filled column under "More". Each value is the file's cell, unchanged. */
+function RowCard({ row, columns, slots }: { row: SheetCell[]; columns: { name: string; i: number }[]; slots: Partial<Record<Slot, number>> }) {
+  const shown = new Set(columns.map((c) => c.i));
+  const at = (slot: Slot) => slots[slot];
+  const cell = (slot: Slot) => {
+    const i = at(slot);
+    return i === undefined || !shown.has(i) ? "" : text(row[i] ?? null).trim();
+  };
   const page = cell("page");
-  const head = [cell("no"), cell("severity"), page && `page ${page}`, cell("field")].filter(Boolean);
+  const head = [cell("no"), cell("tag"), page && `page ${page}`, cell("where"), cell("title")].filter(Boolean);
   const basis = [cell("standard"), cell("clause") && `clause ${cell("clause")}`].filter(Boolean).join(", ");
-  const used = new Set(Object.values(roles));
+  const used = new Set(Object.values(slots));
   const rest = columns.filter((c) => !used.has(c.i) && filled(row[c.i] ?? null));
+  const list = (
+    <dl className="space-y-1">
+      {rest.map((c) => (
+        <div key={c.i}>
+          <dt className="text-xs font-semibold text-slateish-300">{c.name}</dt>
+          <dd className="whitespace-pre-wrap break-words text-slateish-100">{text(row[c.i] ?? null)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
   return (
     <li data-testid="sheet-row" className="kit-card space-y-1 text-sm">
       {head.length > 0 && <p className="font-semibold text-slateish-100">{head.join(" · ")}</p>}
       {cell("comment") && <p className="whitespace-pre-wrap break-words text-slateish-100">{cell("comment")}</p>}
+      {cell("rule") && <p className="whitespace-pre-wrap break-words text-slateish-300">Rule says: {cell("rule")}</p>}
       {basis && <p className="text-slateish-300">Basis: {basis}</p>}
       {cell("quote") && <p className="whitespace-pre-wrap break-words text-slateish-300">Paper says: {cell("quote")}</p>}
-      {rest.length > 0 && (
-        <Fold title={`More (${rest.length})`} testId="sheet-row-more">
-          <dl className="space-y-1">
-            {rest.map((c) => (
-              <div key={c.i}>
-                <dt className="text-xs font-semibold text-slateish-300">{c.name}</dt>
-                <dd className="whitespace-pre-wrap break-words text-slateish-100">{text(row[c.i] ?? null)}</dd>
-              </div>
-            ))}
-          </dl>
-        </Fold>
-      )}
+      {/* a sheet of an unknown layout has no slots: its columns are listed in the open, never folded away */}
+      {rest.length > 0 && (used.size === 0 ? list : <Fold title={`More (${rest.length})`} testId="sheet-row-more">{list}</Fold>)}
     </li>
   );
 }
@@ -106,7 +118,7 @@ function TabBody({ tab, countOnTop = false }: { tab: SheetTab; countOnTop?: bool
   const [technical, setTechnical] = useState(false);
   const hidden = new Set(technical ? [] : tab.hidden);
   const columns = tab.headers.map((h, i) => ({ name: text(h) || `Column ${i + 1}`, i })).filter((c) => !hidden.has(c.i));
-  const roles = rolesOf(columns);
+  const slots = slotsOf(tab.headers.map(text));
   return (
     <Stack gap={3}>
       {tab.lines.map((cells, i) => (countOnTop && saysTheCount(cells) ? null : <Line key={`l${i}`} cells={cells} />))}
@@ -122,7 +134,7 @@ function TabBody({ tab, countOnTop = false }: { tab: SheetTab; countOnTop?: bool
           </Row>
           {tab.rows.length === 0 ? <Small>No rows on this sheet.</Small> : (
             <ol className="space-y-2" aria-label={`Rows of ${tab.name}`}>
-              {tab.rows.slice(0, shown).map((row, r) => <RowCard key={r} row={row} columns={columns} roles={roles} />)}
+              {tab.rows.slice(0, shown).map((row, r) => <RowCard key={r} row={row} columns={columns} slots={slots} />)}
             </ol>
           )}
           <ShowMore shown={Math.min(shown, tab.rows.length)} total={tab.rows.length} step={STEP} onMore={() => setShown((n) => n + STEP)} />

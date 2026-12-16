@@ -1,0 +1,30 @@
+{
+  "_note": "The card slot of each column header the backend's xlsx builders write, by sheet kind. Exact header strings (matched after case and space folding); any header not listed here goes under More. backend/tests/test_o14_sheet_columns.py fails when a builder writes a header this file does not list, or this file lists one no builder writes.",
+  "kinds": {
+    "team_comments": {
+      "source": "aim_review_sheet.COMMENT_HEADERS",
+      "slots": {"No.": "no", "Severity": "tag", "Page": "page", "Title": "title", "We ask": "comment", "Rule says": "rule", "Paper says": "quote"},
+      "more": ["Basis", "Applies to", "Status", "Engineer decision", "Team note (AI process)", "Lines", "Field", "Shown label", "Comment", "Quote", "Standard", "Clause", "Source", "Item", "Note"]
+    },
+    "team_points": {
+      "source": "aim_review_sheet.POINT_HEADERS",
+      "slots": {"No.": "no", "Shown label": "tag", "Page": "page", "Field": "title", "Comment": "comment", "Standard": "standard", "Clause": "clause", "Quote": "quote"},
+      "more": ["Item", "Topic", "Quote not verified by code", "Code note", "Source", "Asks", "Value left open", "Numbers", "Status"]
+    },
+    "contractor": {
+      "source": "aim_review_contractor.HEADERS",
+      "slots": {"No.": "no", "Severity": "tag", "Page": "page", "Title": "title", "We ask": "comment", "Rule says": "rule", "Paper says": "quote"},
+      "more": ["Applies to", "Places", "Contractor response"]
+    },
+    "client_crs": {
+      "source": "crs_export.HEADERS",
+      "slots": {"Item No": "no", "Page No./Section": "where", "COMPANY Comments": "comment"},
+      "more": ["Document Name", "Comment By", "Contractor's Response", "Final Resolution"]
+    },
+    "round2": {
+      "source": "aim_round2_sheet.HEADERS",
+      "slots": {"No.": "no", "New status": "tag", "Page in this revision": "page", "Field": "title", "Earlier comment": "comment", "Rule": "rule", "Quote in this revision": "quote"},
+      "more": ["Earlier comment No.", "Earlier page", "Earlier status", "Why", "Compared by code", "Repeated in this review (All points No.)", "Possible repeat: same field, no rule named (All points No.)", "Status"]
+    }
+  }
+}

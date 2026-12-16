@@ -23,12 +23,13 @@ const VIEW = {
     {
       name: "Comments",
       lines: [["Comments: 2 of 3 points"]],
-      headers: ["No.", "Severity", "Page", "Field", "Comment", "Standard", "Clause", "Quote", "Topic", "Lines"],
+      // the team file's own comment headers (aim_review_sheet.COMMENT_HEADERS, a subset)
+      headers: ["No.", "Severity", "Title", "Paper says", "Rule says", "We ask", "Page", "Status", "Lines"],
       rows: [
-        [1, "Major", 2, "Invented field", "Invented comment one", "INV-STD-1", "4.2", "Invented value 10 bar", "Invented topic", "1"],
-        [2, "Minor", null, null, "Invented comment two", null, null, null, null, "2"],
+        [1, "Major", "Invented field", "Invented value 10 bar", "INV-STD-1 4.2: at least 12 bar", "Invented comment one", 2, "Open", "1"],
+        [2, "Minor", null, null, null, "Invented comment two", null, null, "2"],
       ],
-      hidden: [9],
+      hidden: [8],
     },
     { name: "All points", lines: [], headers: ["No.", "Field"], rows: [[1, "Invented field A"], [2, "Invented field B"], [3, null]], hidden: [] },
   ],
@@ -56,16 +57,26 @@ describe("SheetViewer", () => {
     expect(within(rows[0]).getByText("Invented comment one")).toBeInTheDocument();
     // a compact card: head line, comment, basis, what the paper says, the rest under More; each value the cell unchanged
     expect(within(rows[0]).getByText("1 · Major · page 2 · Invented field")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("Basis: INV-STD-1, clause 4.2")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Rule says: INV-STD-1 4.2: at least 12 bar")).toBeInTheDocument();
     expect(within(rows[0]).getByText("Paper says: Invented value 10 bar")).toBeInTheDocument();
     expect(within(rows[0]).getByText("More (1)")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("Invented topic")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Open")).toBeInTheDocument(); // Status: not a slot, so under More with its header
     expect(within(rows[1]).getByText("2 · Minor")).toBeInTheDocument();
-    expect(within(rows[1]).queryByText(/Basis|Paper says|More/)).toBeNull();
+    expect(within(rows[1]).queryByText(/Rule says|Paper says|More/)).toBeNull();
     // the file's hidden technical column stays hidden until asked for
     expect(within(rows[0]).queryByText("Lines")).toBeNull();
     fireEvent.click(screen.getByTestId("sheet-technical"));
     expect(within(screen.getAllByTestId("sheet-row")[0]).getByText("Lines")).toBeInTheDocument();
+  });
+
+  it("a sheet of an unknown layout gets no slots: every column is listed in the open, under its own header", async () => {
+    const odd = { ...VIEW, statement: null, sheets: [{ name: "Odd", lines: [], headers: ["Reference", "Code"], rows: [["Invented ref", "Invented code"]], hidden: [] }] };
+    sheetView.mockResolvedValue({ ok: true, data: odd });
+    render(<SheetViewer documentId="doc_inv" copy="team" title="Odd" onClose={() => {}} />);
+    const row = (await screen.findAllByTestId("sheet-row"))[0];
+    expect(within(row).getByText("Reference")).toBeInTheDocument();
+    expect(within(row).getByText("Code")).toBeInTheDocument();
+    expect(within(row).queryByText(/Basis|More/)).toBeNull();
   });
 
   it("downloads the same file from inside the viewer", async () => {
