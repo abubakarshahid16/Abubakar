@@ -365,7 +365,7 @@ def family_only(text: str) -> bool:
 
     if any(ch.isdigit() for ch in text):
         return False
-    words = re.findall(r"[A-Za-z]+", re.sub(r"[’']s\b", "", text))
+    words = re.findall(r"[A-Za-z]+", re.sub("[\u2019']s\\b", "", text))
     words = [w for w in words if w.lower() not in _FAMILY_FILLER]
     if len(words) != 1:
         return False

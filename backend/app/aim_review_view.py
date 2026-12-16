@@ -28,8 +28,8 @@ from . import (
     tag_cross,
 )
 from . import aim_review_pages_no_point as no_point
-from . import aim_review_wording as wording
 from . import aim_review_to_confirm as to_confirm
+from . import aim_review_wording as wording
 from .aim_review import calc_flags, derived, focused_basis, listed_papers, unread
 from .aim_review import references as aim_review_references
 from .aim_review.faults import LEGACY_WORDS, NOT_APPLIED_WORDS, counted

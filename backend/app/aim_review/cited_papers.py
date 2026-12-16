@@ -39,7 +39,7 @@ _SEQUENCE = re.compile(r"^\s*\d+[a-z]?\s*[-_.]\s*", re.I)
 #: A revision tail ("- Rev 00", "_rev.2", "(Rev B)", "Revision 3").
 _REVISION = re.compile(r"[\s\-_(]*\brev(?:ision)?\b\.?\s*[0-9A-Z]{1,3}\)?\s*$", re.I)
 _EXTENSION = re.compile(r"\.[A-Za-z0-9]{1,5}$")
-_QUOTES = re.compile("[\"'“”‘’`]")
+_QUOTES = re.compile("[\"'\u201c\u201d\u2018\u2019`]")
 #: Words that join or qualify a label and say nothing of the paper's own name.
 _JOINERS = frozenset({"of", "to", "in", "under", "the", "this", "and"})
 #: An unlabelled name must be at least this many words to be matched whole (a single word is never a paper's name).

@@ -31,8 +31,8 @@ from . import (
     aim_round2_sheet,
     evidence_authority,
 )
-from .aim_review import book_names
 from . import aim_review_wording as wording
+from .aim_review import book_names
 from .crs_completeness import CUT_MARK, team_statement
 from .crs_export import safe_cell_text
 
