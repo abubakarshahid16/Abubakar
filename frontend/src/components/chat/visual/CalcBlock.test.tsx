@@ -21,7 +21,7 @@ const ITEMS: CalcItemCheck[] = [
 ];
 const record = (raw: string): VisualCheck[] => [{
   hash: blockHash(raw), state: "no_source", checked: [], missing: [], ignored: 0, kind: "calc",
-  calc: { items: ITEMS, counts: { total: 3, agree: 1, differ: 1, not_checked: 1 }, rule: "A result matches (rounded) when it equals code's value rounded to the decimals or the significant figures the AI wrote, and has at least 2 significant figures." },
+  calc: { items: ITEMS, counts: { total: 3, agree: 1, differ: 1, not_checked: 1 }, rule: "A result matches (rounded) when it equals code's value rounded to the decimals or the significant figures the AI wrote, and has at least 2 significant figures (the trailing zeros of a whole number such as 100 do not count)." },
 }];
 
 describe("a calculation block", () => {

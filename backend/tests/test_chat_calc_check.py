@@ -145,6 +145,45 @@ def test_rounding_to_the_decimals_or_significant_figures_written_is_a_rounded_ma
     )
 
 
+def test_a_whole_numbers_trailing_zeros_never_count_toward_the_two_figure_minimum():
+    from fractions import Fraction
+
+    for code, stated in (
+        (149, 100),
+        (1499, 1000),
+        (34, 30),
+        (25, 20),
+        (25, 30),
+        (-149, -100),
+    ):
+        for written in (
+            stated,
+            str(stated),
+        ):  # a number and the same digits as text: one judgement
+            assert calc.agrees(Fraction(code), written)[0] is False, (code, written)
+    assert (
+        calc.agrees(Fraction(1499), 1000.0)[0] is False
+    )  # a decimal point: every figure counts, 1499 is not 1000.0
+    assert calc.agrees(Fraction(1499), "1000.0")[0] is False
+    assert calc.agrees(Fraction("149.6"), 150) == (
+        True,
+        True,
+    )  # 2 figures: 150 is 149.6 rounded
+    assert calc.agrees(Fraction("149.6"), "150") == (True, True)
+    assert calc.agrees(Fraction("999.96"), 1000.0) == (
+        True,
+        True,
+    )  # 1000.0 is 999.96 rounded to 1 decimal
+    assert calc.agrees(Fraction("999.96"), "1000.0") == (True, True)
+    assert (
+        _one("convert", [(1, "km")], 3300, "ft")["state"] == "agree"
+    )  # 2 leading figures still count
+    assert (
+        _one("difference", [(170, "m"), (21, "m")], 100, "m")["state"] == "differ"
+    )  # 149 is not 100
+    assert "100 do not count" in calc.ROUNDING_RULE
+
+
 # ---------------------------------------------------------------------------------------------------------- units
 
 

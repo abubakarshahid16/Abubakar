@@ -95,7 +95,7 @@ MIN_SIGNIFICANT = 2
 #: The rule, in the words the screen shows beside the count (stored with every record, so screen and server state one rule).
 ROUNDING_RULE = (
     "A result matches (rounded) when it equals code's value rounded to the decimals or the significant figures the AI "
-    "wrote, and has at least 2 significant figures."
+    "wrote, and has at least 2 significant figures (the trailing zeros of a whole number such as 100 do not count)."
 )
 
 # ------------------------------------------------------------------------------------------------------------------ units
@@ -375,19 +375,18 @@ def agrees(code: Fraction, stated) -> tuple[bool, bool]:
     if s == code:
         return True, False
     written = _written(stated)
-    sig = _significant(written)
-    if sig < MIN_SIGNIFICANT or code == 0:
-        return False, False
     exponent = written.as_tuple().exponent
+    # The figures that count: a whole number written without a decimal point has only its leading figures as significant
+    # ("100" has 1, "3300" has 2; its trailing zeros are placeholders); otherwise every written figure counts ("100.0" has 4).
+    shown = _significant(written)
+    if isinstance(exponent, int) and exponent >= 0:
+        shown = len(str(written.to_integral_value()).lstrip("-").rstrip("0"))
+    if shown < MIN_SIGNIFICANT or code == 0:
+        return False, False
     places = Decimal(1).scaleb(min(0, exponent) if isinstance(exponent, int) else 0)
     with localcontext() as ctx:
         ctx.prec = 60
         exact = Decimal(code.numerator) / Decimal(code.denominator)
-        shown = sig  # a whole number's trailing zeros ("3300") are read as placeholders for the significant-figure rounding
-        if isinstance(exponent, int) and exponent >= 0:
-            shown = max(
-                1, len(str(written.to_integral_value()).lstrip("-").rstrip("0"))
-            )
         figures = Decimal(1).scaleb(exact.adjusted() - (shown - 1))
         rounded = {
             exact.quantize(q, mode)
