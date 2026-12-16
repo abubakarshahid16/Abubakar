@@ -71,7 +71,7 @@ _STYLES = (
 APPROVED_STATES = {"approved", "sent", "awaiting_confirmation", "resolved"}
 DRAFT_BANNER = "DRAFT - AI, to be checked - not for issue until an engineer approves"
 
-_INLINE = re.compile(r"(\*\*[^*\n]+?\*\*|__[^_\n]+?__|`[^`\n]+?`|\*[^*\s][^*\n]*?\*|(?<![\w])_[^_\s][^_\n]*?_(?![\w]))")
+_INLINE = re.compile(r"((?<!\w)\*\*[^*\n]+?\*\*(?!\w)|(?<!\w)__[^_\n]+?__(?!\w)|`[^`\n]+?`|(?<![\w*])\*[^*\s][^*\n]*?\*(?![\w*])|(?<![\w])_[^_\s][^_\n]*?_(?![\w]))")
 
 
 def _run(text: str, *, bold: bool = False, italic: bool = False, mono: bool = False) -> str:
@@ -104,10 +104,12 @@ def _para(runs: str, style: str | None = None, extra: str = "") -> str:
     return f"<w:p>{f'<w:pPr>{ppr}</w:pPr>' if ppr else ''}{runs}</w:p>"
 
 
-def _p(text: str, bold: bool = False, style: str | None = None) -> str:
+def _p(text: str, bold: bool = False, style: str | None = None, md: bool = False) -> str:
+    """PLAIN by default (quotes, appendix text, labels, ids stay character for character); md=True only for the AI's own prose."""
     # Word shows a newline inside one text run as a space, so each line is its own run with an explicit break between them.
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    return _para("<w:r><w:br/></w:r>".join(_inline(line, bold) for line in lines), style)
+    one = _inline if md else (lambda line, b: _run(line, bold=b))
+    return _para("<w:r><w:br/></w:r>".join(one(line, bold) for line in lines), style)
 
 
 _BULLET = re.compile(r"^\s*[-*+\u2022]\s+(.*\S)\s*$")
@@ -123,7 +125,7 @@ def markdown(text: str) -> str:
 
     def flush() -> None:
         if plain:
-            out.append(_p("\n".join(plain)))
+            out.append(_p("\n".join(plain), md=True))
             plain.clear()
 
     for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):

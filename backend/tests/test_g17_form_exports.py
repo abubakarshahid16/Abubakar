@@ -157,3 +157,17 @@ def test_the_report_figures_equal_the_dashboard_routes_own_figures():
     assert got["reviews"]["done"] == dash["reviews_signed"]
     assert got["reviews"]["waiting"] == dash["reviews_awaiting_decision"] + dash["reviews_running"]
     assert got["queries"]["total"] == tq.metrics("u1", True, True)["total"]
+
+
+def test_quotes_and_appendix_are_character_for_character_but_the_answer_renders(tmp_path, monkeypatch):
+    monkeypatch.setattr(D, "_document_names", lambda ids: {"d1": "SYN_A_B.pdf"})
+    quote = "Use 2*DN and 3*DN, `x`, **y**"
+    cite = {"label": "S1", "document_id": "d1", "page": 1, "exact_quote": quote}
+    ev = {"document_id": "d1", "page_start": 1, "exact_quote": quote, "evidence_state": "verified", "supersession_state": "current"}
+    q = _query(evidence=[ev], attachment_context=[{"filename": "q.pdf", "page": 1, "text": quote}])
+    q["drafts"][0].update(citations_json=json.dumps([cite]), answer="Use 2*DN and 3*DN and **bold**.")
+    text = _text(_read(D.render(q, tmp_path / "g.docx"))[1])
+    assert text.count(quote) == 3  # cited passages, evidence list, appendix
+    assert "Use 2*DN and 3*DN and bold." not in text and "Use 2*DN and 3*DN and " in text
+    root = _read(D.render(q, tmp_path / "h.docx"))[1]
+    assert any("".join(t.text for t in r.iter(W + "t")) == "bold" for r in root.iter(W + "r") if r.find(W + "rPr") is not None and r.find(W + "rPr").find(W + "b") is not None)
