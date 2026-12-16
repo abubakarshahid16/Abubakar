@@ -16,6 +16,7 @@ Design constraints that shaped this:
 from __future__ import annotations
 
 import collections
+import contextvars
 import copy
 import hashlib
 import itertools
@@ -963,9 +964,26 @@ _cache: "collections.OrderedDict[tuple, tuple[float, dict]]" = collections.Order
 _cache_lock = threading.Lock()
 
 
+#: THE RANKED FIELD, KEPT (goal 7, 20 people at once). Everything `_search` does before it cuts the field to `limit` - the
+#: keyword and dense sides, fusion, the cross-encoder, the floor and the document cap - does not depend on `limit` or on the
+#: labelled passages. The search page (10 passages, labelled), an answer (its top k) and a chat turn asked the same question
+#: in the same readable scope each ran all of it, cross-encoder included, on the same cores at the same time. The field is now
+#: built once per (question, scope, library state) and each caller cuts its own `limit` from it: the same passages in the same
+#: order as before. Same key discipline and lifetime as the result cache above (`_library_stamp`: any chunk write ends it).
+#: A field whose rerank was asked for and did not run (no free slot, no model) is never kept: the next caller tries again.
+_fields: collections.OrderedDict[tuple, tuple[float, dict]] = collections.OrderedDict()
+#: The fields being built now, by key: the same field asked meanwhile waits for this one (single flight), at most
+#: FIELD_WAIT_SECONDS, then builds its own.
+_building: dict[tuple, threading.Event] = {}
+FIELD_WAIT_SECONDS = 30.0
+#: The library stamp `search` already read for this call (None: read it here).
+_STAMP: contextvars.ContextVar[tuple | None] = contextvars.ContextVar("search_library_stamp", default=None)
+
+
 def clear_search_cache() -> None:
     with _cache_lock:
         _cache.clear()
+        _fields.clear()
 
 
 def _library_stamp() -> tuple:
@@ -1001,13 +1019,15 @@ def search(question: str, limit: int = 10, candidates: int | None = None,
                        allowed_document_ids=allowed_document_ids, progress_id=progress_id,
                        soft_identifiers=soft_identifiers, rerank_candidates=rerank_candidates,
                        labelled=labelled)
+    stamp = None
     try:
+        stamp = _library_stamp()
         key = (
             " ".join(str(question).split()), limit,
             candidates or settings.search_candidates,
             rerank_candidates or settings.rerank_candidates,
             document_id, bool(rerank), bool(dense), tuple(soft_identifiers),
-            _scope_hash(frozenset(allowed_document_ids)), _library_stamp(), bool(labelled),
+            _scope_hash(frozenset(allowed_document_ids)), stamp, bool(labelled),
         )
     except (sqlite3.Error, OSError):  # a cache problem never breaks a search
         key = None
@@ -1022,10 +1042,15 @@ def search(question: str, limit: int = 10, candidates: int | None = None,
                 out["cached"] = True
                 progress.stage(progress_id, "reading", f"{len(out.get('hits') or [])} passages")
                 return out
-    result = _search(question, limit, candidates, document_id, rerank, dense,
-                     allowed_document_ids=allowed_document_ids, progress_id=progress_id,
-                     soft_identifiers=soft_identifiers, rerank_candidates=rerank_candidates,
-                     labelled=labelled)
+    # the stamp just read is handed to `_search`'s ranked-field memory, so one search reads the library's state once
+    token = _STAMP.set(stamp)
+    try:
+        result = _search(question, limit, candidates, document_id, rerank, dense,
+                         allowed_document_ids=allowed_document_ids, progress_id=progress_id,
+                         soft_identifiers=soft_identifiers, rerank_candidates=rerank_candidates,
+                         labelled=labelled)
+    finally:
+        _STAMP.reset(token)
     if key is not None:
         with _cache_lock:
             _cache[key] = (time.monotonic(), copy.deepcopy(result))
@@ -1061,14 +1086,129 @@ def _search(
     _keyword_candidates.
     """
     timer = Timer()
+    asked = question
+    field = _ranked_field(question, candidates, document_id, rerank, dense,
+                          allowed_document_ids=allowed_document_ids, progress_id=progress_id,
+                          soft_identifiers=soft_identifiers, rerank_candidates=rerank_candidates)
+    question = field["question"]
+    # Each caller cuts its own `limit` from the kept field: a copy of the order (keep_identifier_match moves one passage into
+    # the top `limit`), the passages themselves are only read from here on.
+    pool: list[Candidate] = list(field["pool"])
+    keyword_hits, dense_hits = field["keyword_candidates"], field["dense_candidates"]
+    reranked, precedence_note, low_confidence = field["reranked"], field["heading_precedence"], field["low_confidence"]
+    timings = copy.deepcopy(field["timings"])
+    corrections = copy.deepcopy(field["spelling_corrections"])
+    synonyms = copy.deepcopy(field["synonyms_searched"])
+    evicted = copy.deepcopy(field["shortlist_excluded"])
+    census = copy.deepcopy(field["document_census"])
+
+    # Last of all, over survivors only: a passage naming the question's
+    # identifier is in what the caller receives.
+    identifier_note = keep_identifier_match(pool, limit)
+
+    progress.stage(progress_id, "reading", f"{len(pool[:limit])} passages")
+
+    extra = ({"labelled_passages": labelled_passages(
+        question, min(limit, LABELLED_LIMIT), document_id, allowed_document_ids)}
+        if labelled else {})
+    return {
+        "query": asked,
+        "mode": "hybrid" if dense_hits else "keyword_only",
+        "reranked": reranked,
+        "keyword_candidates": keyword_hits,
+        "dense_candidates": dense_hits,
+        "total": len(pool),
+        "seconds": timer.seconds(),
+        "timings": timings,
+        # Stated so a reordering is auditable rather than mysterious.
+        "heading_precedence": precedence_note,
+        "identifier_kept": identifier_note,
+        # The field cleared nothing but the floor's own exemption: every
+        # passage here scored below RELEVANCE_FLOOR and is shown anyway,
+        # because refusing a question the corpus may answer is the worse
+        # defect. A caller presenting these must say so.
+        "low_confidence": low_confidence,
+        "relevance_floor": RELEVANCE_FLOOR,
+        "document_cap": MAX_PASSAGES_PER_DOCUMENT,
+        # {word as typed: word as the corpus spells it}, when a keyword miss
+        # was retried tolerantly. Empty for a query that needed no help.
+        "spelling_corrections": corrections,
+        "synonyms_searched": synonyms,
+        # A dropped candidate now has a reason attached. `total` still counts
+        # what survived, so a candidate below `limit` is accounted for by the
+        # difference between `total` and the number of hits, not by this list:
+        # it was not dropped, only not asked for.
+        "shortlist_excluded": evicted,
+        # Report-only, like shortlist_excluded. Not on the HTTP surface.
+        "document_census": census,
+        "hits": [c.to_dict() for c in pool[:limit]],
+        **extra,
+    }
+
+
+def _ranked_field(question: str, candidates: int | None, document_id: str | None, rerank: bool, dense: bool, *,
+                  allowed_document_ids: frozenset[str], progress_id: str | None,
+                  soft_identifiers: tuple[str, ...] | list[str], rerank_candidates: int | None) -> dict:
+    """The ranked field of `question` in this scope, built once and kept (see `_fields`). Never handed out to be changed: the
+    caller copies the order and the reported lists before it changes them."""
+    ttl = SEARCH_CACHE_SECONDS
+    key = None
+    if ttl > 0:
+        try:
+            stamp = _STAMP.get() or _library_stamp()
+            key = (normalise_question(question), candidates or settings.search_candidates,
+                   rerank_candidates or settings.rerank_candidates, document_id, bool(rerank), bool(dense),
+                   tuple(soft_identifiers), _scope_hash(frozenset(allowed_document_ids)), stamp)
+        except (sqlite3.Error, OSError):  # a memory problem never breaks a search
+            key = None
+    if key is None:
+        return _build_field(question, candidates, document_id, rerank, dense, allowed_document_ids=allowed_document_ids,
+                            progress_id=progress_id, soft_identifiers=soft_identifiers, rerank_candidates=rerank_candidates)
+    leader = None
+    while leader is None:
+        with _cache_lock:
+            hit = _fields.get(key)
+            if hit is not None and time.monotonic() - hit[0] <= ttl:
+                _fields.move_to_end(key)
+                return hit[1]
+            running = _building.get(key)
+            if running is None:
+                leader = _building[key] = threading.Event()
+                break
+        # THE SAME FIELD IS BEING BUILT NOW (twenty people, one question): wait for it rather than build it again beside it on
+        # the same cores; a bounded wait, then this caller builds its own
+        if not running.wait(FIELD_WAIT_SECONDS):
+            break
+    try:
+        field = _build_field(question, candidates, document_id, rerank, dense, allowed_document_ids=allowed_document_ids,
+                             progress_id=progress_id, soft_identifiers=soft_identifiers, rerank_candidates=rerank_candidates)
+        if not (rerank and field["pool_before_rerank"] and not field["reranked"]):
+            with _cache_lock:
+                _fields[key] = (time.monotonic(), field)
+                _fields.move_to_end(key)
+                while len(_fields) > SEARCH_CACHE_MAX:
+                    _fields.popitem(last=False)
+        return field
+    finally:
+        if leader is not None:
+            with _cache_lock:
+                if _building.get(key) is leader:
+                    del _building[key]
+            leader.set()
+
+
+def _build_field(question: str, candidates: int | None, document_id: str | None, rerank: bool, dense: bool, *,
+                 allowed_document_ids: frozenset[str], progress_id: str | None,
+                 soft_identifiers: tuple[str, ...] | list[str], rerank_candidates: int | None) -> dict:
+    """Hybrid retrieval up to the field `_search` cuts its `limit` from: the keyword and dense sides, fusion, the
+    cross-encoder, ordering rules, separation, the relevance floor and the document cap, and the per-document census."""
     timings: dict[str, float] = {}
     candidates = candidates or settings.search_candidates
     # How many fused candidates the reranker reads: the setting, unless the caller asks for a wider shortlist (the technical-query reach).
     shortlist_size = rerank_candidates or settings.rerank_candidates
 
     # Everything that scores sees the normalised question. The original is
-    # kept for the response, so the reader is always shown what they typed.
-    asked = question
+    # kept for the response (`_search`), so the reader is always shown what they typed.
     question = normalise_question(question)
 
     t = Timer()
@@ -1166,6 +1306,7 @@ def _search(
     # Recorded HERE, when the reranker is about to run, rather than guessed
     # from a clock on the client. See progress.py.
     reranked = False
+    pool_before_rerank = bool(pool)
     if rerank and pool:
         progress.stage(progress_id, "reranking",
                        f"{min(len(pool), shortlist_size)} of "
@@ -1272,10 +1413,6 @@ def _search(
     if pool:
         pool, low_confidence = apply_relevance_floor(pool, dropped=evicted)
         pool = apply_document_cap(pool, dropped=evicted)
-    # Last of all, over survivors only: a passage naming the question's
-    # identifier is in what the caller receives.
-    identifier_note = keep_identifier_match(pool, limit)
-
     # A per-document census of what survived, for coverage reporting. Built
     # from the final pool, so `best_rerank_score` is None on the unreranked
     # path rather than 0.0 - a 0.0 sits above RELEVANCE_FLOOR and would read
@@ -1295,43 +1432,21 @@ def _search(
             if best is None or c.rerank_score > best:
                 row["best_rerank_score"] = c.rerank_score
 
-    progress.stage(progress_id, "reading", f"{len(pool[:limit])} passages")
 
-    extra = ({"labelled_passages": labelled_passages(
-        question, min(limit, LABELLED_LIMIT), document_id, allowed_document_ids)}
-        if labelled else {})
     return {
-        "query": asked,
-        "mode": "hybrid" if dense_hits else "keyword_only",
-        "reranked": reranked,
+        "question": question,
+        "pool": tuple(pool),
+        "pool_before_rerank": pool_before_rerank,
         "keyword_candidates": len(keyword_hits),
         "dense_candidates": len(dense_hits),
-        "total": len(pool),
-        "seconds": timer.seconds(),
-        "timings": timings,
-        # Stated so a reordering is auditable rather than mysterious.
+        "reranked": reranked,
         "heading_precedence": precedence_note,
-        "identifier_kept": identifier_note,
-        # The field cleared nothing but the floor's own exemption: every
-        # passage here scored below RELEVANCE_FLOOR and is shown anyway,
-        # because refusing a question the corpus may answer is the worse
-        # defect. A caller presenting these must say so.
         "low_confidence": low_confidence,
-        "relevance_floor": RELEVANCE_FLOOR,
-        "document_cap": MAX_PASSAGES_PER_DOCUMENT,
-        # {word as typed: word as the corpus spells it}, when a keyword miss
-        # was retried tolerantly. Empty for a query that needed no help.
+        "timings": timings,
         "spelling_corrections": corrections,
         "synonyms_searched": synonyms,
-        # A dropped candidate now has a reason attached. `total` still counts
-        # what survived, so a candidate below `limit` is accounted for by the
-        # difference between `total` and the number of hits, not by this list:
-        # it was not dropped, only not asked for.
         "shortlist_excluded": evicted,
-        # Report-only, like shortlist_excluded. Not on the HTTP surface.
         "document_census": census,
-        "hits": [c.to_dict() for c in pool[:limit]],
-        **extra,
     }
 
 

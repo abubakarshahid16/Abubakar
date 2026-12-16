@@ -40,10 +40,9 @@ Two rules that are not negotiable, and each has a test rather than a comment.
    on. Both now require `allowed_document_ids`, keyword-only and with no
    default, so a call site cannot omit it silently.
 
-It does not scale. Cost is terms x documents FTS COUNT(*) queries: tens of
-milliseconds at twelve documents, off the rerank path. At a thousand it is the
-whole latency budget and needs a term-to-document posting aggregate instead.
-Noted, not built.
+Cost: ONE posting query per term (`fts_index.term_documents`: which documents of
+the scope hold it). It was terms x documents FTS COUNT(*) queries, which at a
+thousand documents was the whole latency budget (goal 7, 20 people at once).
 """
 
 from __future__ import annotations
@@ -185,10 +184,11 @@ def _incidence(
     """
     table: dict[str, list[str]] = {doc_id: [] for doc_id in document_ids}
     for term in terms:
+        # ONE posting query per term (`fts_index.term_documents`), not one per term and document: the same table, in the same
+        # order, without terms x documents FTS queries (most of an answer's time on a large library with 20 people at once)
+        holding = fts_index.term_documents(term, allowed_document_ids=allowed_document_ids)
         for doc_id in document_ids:
-            if fts_index.term_occurrences(
-                    term, doc_id,
-                    allowed_document_ids=allowed_document_ids) > 0:
+            if doc_id in holding:
                 table[doc_id].append(term)
     return table
 

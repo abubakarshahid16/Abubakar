@@ -55,7 +55,9 @@ for absent — the three-way distinction invariant 6 needs.
 Cost is `terms x documents` FTS `COUNT(*)` queries: tens of milliseconds at 8
 documents, memoised per request, off the rerank path. **It does not scale** —
 at 1,200 documents it is the whole latency budget and needs a term-to-document
-posting aggregate instead. Noted, not built.
+posting aggregate instead. Built (goal 7, 16 Dec 2026): `fts_index.term_documents`
+asks ONE query per term (which documents of the scope hold it); the table is the
+same as the per-document count loop (`tests/test_g7_search_cpu.py`).
 
 ## The score-scale constraint, stated precisely
 
