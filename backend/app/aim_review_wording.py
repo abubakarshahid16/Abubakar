@@ -7,6 +7,7 @@ stored states (source, code note, kind, step name)."""
 
 from __future__ import annotations
 
+import logging
 import re
 
 CONTRACT_KIND = "contract"
@@ -191,7 +192,8 @@ def view_words(conn, run: dict, identity: dict, status, not_applied) -> dict:
     n = not_judged_count(calls)
     try:
         issued = bool(paper_issuer.company_issued(conn, run["paper_document_id"]))
-    except Exception:  # noqa: BLE001 - a role that cannot be read leaves the default audience (a label, never a block)
+    except Exception as exc:  # noqa: BLE001 - an unread role leaves the default audience (a label)
+        logging.getLogger(__name__).info("paper role not read (%s)", type(exc).__name__)
         issued = False
     who = audience_of((identity or {}).get("kind"), issued)
     read = read_calls(calls)  # an older run's not-judged row reads as the label it is

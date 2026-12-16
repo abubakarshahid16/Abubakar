@@ -5,6 +5,8 @@ only: no stored label is read back into the review or rewritten."""
 
 from __future__ import annotations
 
+import logging
+
 DECIDED = "decided by the review's AI, to be checked"
 
 
@@ -28,7 +30,10 @@ def of(conn, paper_id: str, identity: dict) -> dict:
             "SELECT document_role, doc_class, confirmed_by FROM document_classification WHERE document_id = ?",
             (paper_id,),
         ).fetchone()
-    except Exception:  # noqa: BLE001 - a note on the page never stops it
+    except Exception as exc:  # noqa: BLE001 - a note on the page never stops it
+        logging.getLogger(__name__).info(
+            "kind labels not read (%s)", type(exc).__name__
+        )
         row = None
     who = str((row["confirmed_by"] if row else "") or "").strip()
     out["kind_status"] = f"confirmed by {who}" if who else DECIDED
