@@ -48,10 +48,14 @@ def normalise(text: str) -> str:
     return _SPACES.sub(" ", _NEWLINES.sub("\n", text or ""))
 
 
+#: The kinds of fenced block the server checks and the screen draws: THE SAME LIST as the screen's (`visualSpec.ts` BLOCK_KINDS; a
+#: parity test reads both). "calc": a calculation code works out again (`chat_calc_check`, goal 6).
+BLOCK_KINDS = ("chart", "diagram", "gantt", "timeline", "visual", "calc")
+_KINDS = "|".join(BLOCK_KINDS)
 #: The fenced blocks that may be drawn (on normalised text).
-_BLOCK = re.compile(r"^ *``` *(chart|diagram|gantt|timeline|visual) *\n(.*?)^ *``` *$", re.DOTALL | re.MULTILINE | re.IGNORECASE)
-_OPENING = re.compile(r"^\s*```\s*(chart|diagram|gantt|timeline|visual)\s*$", re.IGNORECASE)
-_OPENING_LINE = re.compile(r"^ *``` *(chart|diagram|gantt|timeline|visual) *$\n?", re.MULTILINE | re.IGNORECASE)
+_BLOCK = re.compile(rf"^ *``` *({_KINDS}) *\n(.*?)^ *``` *$", re.DOTALL | re.MULTILINE | re.IGNORECASE)
+_OPENING = re.compile(rf"^\s*```\s*({_KINDS})\s*$", re.IGNORECASE)
+_OPENING_LINE = re.compile(rf"^ *``` *({_KINDS}) *$\n?", re.MULTILINE | re.IGNORECASE)
 
 LABEL_MAX = 40
 LABEL_WORDS = 6
@@ -326,6 +330,10 @@ def checked_block(kind: str, body: str, passages: list[dict], owner_dates: froze
     turn (`chat_library_counts`, server-side): a chart whose every value equals them is "counted" (`chat_library_counts.counted_check`)."""
     if kind in ("gantt", "timeline"):
         return _schedule_block(kind, body, passages, owner_dates)
+    if kind == "calc":
+        from . import chat_calc_check
+
+        return chat_calc_check.checked_block(body, passages) if chat_calc_check.enabled() else None
     from . import visual_spec
 
     if kind == "visual":
@@ -642,9 +650,15 @@ def finalize(text: str, passages: list[dict], owner_dates: frozenset[str] = froz
     text = normalise(text)
 
     def take(m: re.Match) -> str:
+        if _calc_off(m):  # CHAT_CALC_CHECK_ENABLED off: a ```calc fence stays exactly the characters it was
+            return m.group(0)
         got = checked_block(m.group(1).lower(), m.group(2), passages, owner_dates, counts)
         if got is None and m.group(1).lower() == "visual":
             return _visual_left_out(m.group(2))
+        if got is None and m.group(1).lower() == "calc":
+            from . import chat_calc_check
+
+            return chat_calc_check.LEFT_OUT
         if got is None:
             body = m.group(2).rstrip("\n")
             if body.lstrip().startswith(("{", "[")):  # data the AI wrote, not sentences for a reader: never shown raw, unchecked
@@ -674,7 +688,7 @@ def finalize(text: str, passages: list[dict], owner_dates: frozenset[str] = froz
 
     kept = Stash()
     charts: list[tuple[dict, dict]] = []
-    out = _OPENING_LINE.sub("", _BLOCK.sub(take, text))  # an opening line never closed is not a block
+    out = _unopened(_BLOCK.sub(take, text))  # an opening line never closed is not a block
     final = restore(re.sub(r"\n{3,}", "\n\n", out).strip(), kept)
     checks.extend(reconcile(final, charts))  # chart against table, and totals that add up: by code, only ever a label
     return final, tally, checks
@@ -724,16 +738,22 @@ class Stash(list):
         self.counts = {"blocks": 0, "numbers_found": 0, "to_be_checked": 0}
 
 
-def stash(text: str, passages: list[dict] | None = None) -> tuple[str, Stash]:
+def stash(text: str, passages: list[dict] | None = None, kinds: tuple[str, ...] = BLOCK_KINDS) -> tuple[str, Stash]:
     """The text with each VALID chart/diagram block replaced by a marker line (its number check stored in it); an invalid one
-    loses its fence lines and stays as ordinary text for the claim check."""
+    loses its fence lines and stays as ordinary text for the claim check. `kinds`: the kinds set aside (chat's document answer on
+    the local pipeline sets aside its ```calc blocks only, `answer.chat_calc`); a block of another kind is left as it is."""
     blocks = Stash()
     text = normalise(text)
 
     def take(m: re.Match) -> str:
+        if m.group(1).lower() not in kinds or _calc_off(m):
+            return m.group(0)
         got = checked_block(m.group(1).lower(), m.group(2), passages or [])
         if got is None and m.group(1).lower() == "visual":
             blocks.append(_visual_left_out(m.group(2)))  # set aside too: data, never checked as sentences (not counted)
+            return _marker(blocks.nonce, len(blocks) - 1)
+        if got is None and m.group(1).lower() == "calc":  # data, never checked as sentences; the final step leaves it out
+            blocks.append(m.group(0).rstrip("\n"))
             return _marker(blocks.nonce, len(blocks) - 1)
         if got is None:
             return m.group(2).rstrip("\n")
@@ -747,7 +767,20 @@ def stash(text: str, passages: list[dict] | None = None) -> tuple[str, Stash]:
         return _marker(blocks.nonce, len(blocks) - 1)
 
     out = _BLOCK.sub(take, text)
-    return _OPENING_LINE.sub("", out), blocks  # an opening line never closed is not a block either
+    if tuple(kinds) != BLOCK_KINDS:
+        return out, blocks
+    return _unopened(out), blocks  # an opening line never closed is not a block either
+
+
+def _calc_off(m: re.Match) -> bool:
+    from . import chat_calc_check
+
+    return m.group(1).lower() == "calc" and not chat_calc_check.enabled()
+
+
+def _unopened(text: str) -> str:
+    """The text without an opening fence line left over (never closed); a ```calc line stays while CHAT_CALC_CHECK_ENABLED is off."""
+    return _OPENING_LINE.sub(lambda m: m.group(0) if _calc_off(m) else "", text)
 
 
 def restore(text: str, blocks: Stash) -> str:
@@ -857,14 +890,14 @@ def visual_instructions(legacy: str | None = None) -> str:
     """THE ONE VISUAL INSTRUCTION of every chat route that writes an answer (W19 P9-2): the grammar (`visual_spec.PROMPT`) told
     once, with chat's few lines beside it. Off (`grammar_on` false): `legacy` (each route's text before P9-2, default the chart
     rules `INSTRUCTIONS`) exactly as before, through `prompt_for_now`."""
-    from . import visual_spec
+    from . import chat_calc_check, visual_spec
     from .config import settings
 
-    if not grammar_on():
-        return prompt_for_now(INSTRUCTIONS if legacy is None else legacy)
+    if not grammar_on():  # goal 6: the calculation instruction (`chat_calc_check.prompt`) follows either way, word for word
+        return prompt_for_now(INSTRUCTIONS if legacy is None else legacy) + chat_calc_check.prompt()
     schedule = SCHEDULE_LINES if bool(getattr(settings, "chat_gantt_enabled", True)) else ""
     drawing = DRAWING_LINE.replace("```diagram block", "graph") if bool(getattr(settings, "chat_original_pages_enabled", True)) else ""
-    return "\n\n" + visual_spec.PROMPT + "\n" + several_visuals_line() + schedule + SHAPE_LINES + drawing
+    return "\n\n" + visual_spec.PROMPT + "\n" + several_visuals_line() + schedule + SHAPE_LINES + drawing + chat_calc_check.prompt()
 
 
 #: How a visual travels when the answer itself is a JSON value (the investigation's `finish`, the connected app's reply): as an

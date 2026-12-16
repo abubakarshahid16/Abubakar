@@ -364,6 +364,7 @@ def test_i_switch_off_the_prompts_are_main_s(monkeypatch):
         return hashlib.sha256(text.encode()).hexdigest()
 
     monkeypatch.setattr(settings, "chat_continuation_enabled", False)
+    monkeypatch.setattr(settings, "chat_calc_check_enabled", False)  # goal 6's own way back: main's prompts had no calc block
     run = chat_agentic.ChatInvestigation("k", "q", readable=frozenset(), selected=None, provider=object())
     assert sha(run.system_prompt()) == MAIN_SYSTEM and run.PROMPT_VERSION == "chat-investigation-v1"
     monkeypatch.setattr(chat_agentic.ChatInvestigation, "pictures_offered", lambda self: True)

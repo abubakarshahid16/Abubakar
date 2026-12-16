@@ -1795,18 +1795,19 @@ def _document_answer(conversation_id: str, resolved: str, understood: dict | Non
         elif understood.get("scope_ids"):
             scoped_allowed = allowed_document_ids & frozenset(understood["scope_ids"])
 
-    result = answer_mod.answer(
-        resolved, tier=tier, document_id=document_id, limit=limit,
-        allowed_document_ids=scoped_allowed,
-        progress_id=progress_id,
-        history=history,
-        model=model,
-        # Carried with the understanding, so an Explain of this answer
-        # (which reuses the stored understanding) keeps them soft too.
-        soft_identifiers=tuple((understood or {}).get("soft_identifiers") or ()),
-        # goals first (owner, 6 Dec 2026): a weak fit is read by the model and labelled, never refused unread (way back: the switch)
-        label_weak_matches=bool(getattr(settings, "chat_weak_match_answer_enabled", True)),
-    )
+    with answer_mod.chat_calc():  # goal 6: the calculation instruction, and ```calc blocks kept whole for the final step
+        result = answer_mod.answer(
+            resolved, tier=tier, document_id=document_id, limit=limit,
+            allowed_document_ids=scoped_allowed,
+            progress_id=progress_id,
+            history=history,
+            model=model,
+            # Carried with the understanding, so an Explain of this answer
+            # (which reuses the stored understanding) keeps them soft too.
+            soft_identifiers=tuple((understood or {}).get("soft_identifiers") or ()),
+            # goals first (owner, 6 Dec 2026): a weak fit is read by the model and labelled, never refused unread (way back: the switch)
+            label_weak_matches=bool(getattr(settings, "chat_weak_match_answer_enabled", True)),
+        )
     if understood is not None:
         result["understanding"] = understood
     # B6C: the same text in several documents makes "which document" an

@@ -241,6 +241,7 @@ EGRESS_SAFE: dict[str, object] = {
     "chat_continuation_enabled": False,  # W19: an intent step on the turn's own engine + app-lane history; its own tests turn it on
     "chat_project_facts_enabled": True,  # W19 F2: no AI step of its own; project facts join chat's prompt on the app and local lanes only
     "chat_original_pages_enabled": True,  # W18 (e): local only, no AI step; the original page of a drawing instead of a sketch
+    "chat_calc_check_enabled": True,  # goal 6: local code only, no AI step of its own; chat arithmetic in a ```calc block worked out again by code
     "chat_gantt_enabled": True,  # W19: local code only, no AI step; Gantt charts and timelines in a chat answer, dates worked out by code
     "chat_visual_grammar_enabled": True,  # W19 P9-1: local code only, no AI step; the chat visual grammar, drawn as SVG, values by code
     "chat_answer_shape_enabled": False,  # W19 P9-2: chat prompts and the investigation's rounds; its own tests turn it on

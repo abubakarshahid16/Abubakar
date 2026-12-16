@@ -12,7 +12,7 @@
  * does not stop the block: it is labelled "AI-made, to be checked" instead.
  */
 
-import type { VisualCheck } from "../../../types/api";
+import type { CalcItemCheck, VisualCheck } from "../../../types/api";
 
 type Agreement = NonNullable<VisualCheck["agreement"]>;
 
@@ -78,6 +78,11 @@ export const SPACES = /[\t\v\f\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff]
 export const normaliseText = (text: string) => text.replace(NEWLINES, "\n").replace(SPACES, " ");
 export const FENCE_OPEN = /^ *``` *([A-Za-z]*) *$/;
 export const FENCE_CLOSE = /^ *``` *$/;
+/** THE KINDS OF FENCED BLOCK that are drawn: the same list as the server's (`chat_visual_blocks.BLOCK_KINDS`; a backend test reads
+ *  both). Any other fence is shown as the characters it is. "calc": a calculation code works out again (goal 6). */
+export const BLOCK_KINDS = ["chart", "diagram", "gantt", "timeline", "visual", "calc"] as const;
+export type BlockKind = (typeof BLOCK_KINDS)[number];
+export const isBlockKind = (s: string): s is BlockKind => (BLOCK_KINDS as readonly string[]).includes(s);
 
 // ---------------------------------------------------------------------------------------------------------- the server's check
 
@@ -423,4 +428,66 @@ export function citedIn(s: string): number[] {
   const out: number[] = [];
   for (const m of s.matchAll(/\[S(\d+(?:\s*,\s*S?\d+)*)/g)) for (const d of m[1].matchAll(/\d+/g)) out.push(Number(d[0]));
   return sourceNumbers(out);
+}
+
+// ---------------------------------------------------------------------------------------------------------- calculations (goal 6)
+
+export interface CalcInput { name: string; value: number | string | null; unit: string }
+export interface CalcSpecItem { label: string; op: string; inputs: CalcInput[]; result: { value: number | string | null; unit: string }; assumed: string[] }
+export interface CalcSpec { items: CalcSpecItem[]; sources: number[] }
+export interface CalcRecord { items: CalcItemCheck[]; counts: { total: number; agree: number; differ: number; not_checked: number } }
+
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+const val = (v: unknown): number | string | null => ((typeof v === "number" && Number.isFinite(v)) || typeof v === "string" ? v : null);
+
+/** A ```calc block as the server rebuilt it (`chat_calc_check.parse_calc`): only its shape is read here, to show the AI's inputs and
+ *  result. NOTHING HERE DECIDES A CHECK: the marks come from the server's record (`serverCalc`). Null when it is not a calc block. */
+export function parseCalc(raw: string): CalcSpec | null {
+  let o: unknown;
+  try {
+    o = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (Array.isArray(o)) o = { items: o };
+  if (!o || typeof o !== "object" || !Array.isArray((o as { items?: unknown }).items)) return null;
+  const rec = o as { items: unknown[]; sources?: unknown };
+  if (rec.items.length === 0) return null;
+  const items: CalcSpecItem[] = [];
+  for (const it of rec.items) {
+    if (!it || typeof it !== "object") return null;
+    const r = it as Record<string, unknown>;
+    if (!Array.isArray(r.inputs) || !r.result || typeof r.result !== "object") return null;
+    const result = r.result as Record<string, unknown>;
+    items.push({
+      label: str(r.label),
+      op: str(r.op),
+      inputs: r.inputs.map((i) => (i && typeof i === "object" ? (i as Record<string, unknown>) : {})).map((i) => ({ name: str(i.name), value: val(i.value), unit: str(i.unit) })),
+      result: { value: val(result.value), unit: str(result.unit) },
+      assumed: Array.isArray(r.assumed) ? r.assumed.filter((a): a is string => typeof a === "string") : [],
+    });
+  }
+  return { items, sources: sourceNumbers(rec.sources) };
+}
+
+const CALC_STATES = ["agree", "differ", "not_checked"];
+
+/** The server's record of a ```calc block, found by the hash of its body and checked for shape (never trusted as typed); null when
+ *  the server recorded none (then every calculation says "AI calculation, not checked"). */
+export function serverCalc(body: string, checks: readonly VisualCheck[] | undefined): CalcRecord | null {
+  if (!checks?.length) return null;
+  const key = blockHash(body);
+  const c = checks.find((x) => x && x.hash === key);
+  const calc = c?.kind === "calc" ? c.calc : undefined;
+  if (!calc || !Array.isArray(calc.items) || !calc.counts) return null;
+  if (calc.items.some((i) => !i || !CALC_STATES.includes(i.state))) return null;
+  const n = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : 0);
+  return { items: calc.items, counts: { total: n(calc.counts.total), agree: n(calc.counts.agree), differ: n(calc.counts.differ), not_checked: n(calc.counts.not_checked) } };
+}
+
+/** "N calculations: C checked by code (A match, D do not match), M not checked": the count of a block or an answer, with its total. */
+export function calcCountWords(c: CalcRecord["counts"]): string {
+  const checked = c.agree + c.differ;
+  const parts = [`${c.agree} match${c.agree === 1 ? "es" : ""}`, ...(c.differ ? [`${c.differ} do${c.differ === 1 ? "es" : ""} not match`] : [])];
+  return `${c.total} calculation${c.total === 1 ? "" : "s"}: ${checked} checked by code (${parts.join(", ")}), ${c.not_checked} not checked.`;
 }
