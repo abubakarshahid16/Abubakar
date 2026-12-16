@@ -520,7 +520,7 @@ def _store(conn, run_id: str, rec: dict, calls: list[dict], settle=None) -> None
     with conn:
         if not conn.in_transaction:
             conn.execute("BEGIN IMMEDIATE")
-        sealed_delete.refuse_write(conn, run_id)  # a run whose paper is gone, or sealed: never written (owner, 16 Dec 2026)
+        sealed_delete.refuse_write(conn, run_id)  # a run whose paper is gone, or sealed
         if settle is not None:
             calls = [*calls, *settle(rec)]
         row = conn.execute(
