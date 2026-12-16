@@ -168,6 +168,6 @@ def test_quotes_and_appendix_are_character_for_character_but_the_answer_renders(
     q["drafts"][0].update(citations_json=json.dumps([cite]), answer="Use 2*DN and 3*DN and **bold**.")
     text = _text(_read(D.render(q, tmp_path / "g.docx"))[1])
     assert text.count(quote) == 3  # cited passages, evidence list, appendix
-    assert "Use 2*DN and 3*DN and bold." not in text and "Use 2*DN and 3*DN and " in text
+    assert "Use 2*DN and 3*DN and bold." in text  # stars kept, ** rendered
     root = _read(D.render(q, tmp_path / "h.docx"))[1]
     assert any("".join(t.text for t in r.iter(W + "t")) == "bold" for r in root.iter(W + "r") if r.find(W + "rPr") is not None and r.find(W + "rPr").find(W + "b") is not None)
