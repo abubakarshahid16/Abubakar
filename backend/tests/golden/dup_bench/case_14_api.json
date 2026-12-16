@@ -552,6 +552,10 @@
       "name: claude-sonnet-5-5; checklist: claude-sonnet-5-5; attack: claude-opus-5-5; writer: claude-sonnet-5-5; checking engineer: claude-sonnet-5-5; figures the paper derives: claude-sonnet-5-5"
      ],
      [
+      "Written by",
+      "Written by Claude (claude-sonnet-5-5) through the Claude API; Claude (claude-opus-5-5) through the Claude API. Steps: name — Claude (claude-sonnet-5-5) through the Claude API; checklist — Claude (claude-sonnet-5-5) through the Claude API; attack — Claude (claude-opus-5-5) through the Claude API; writer — Claude (claude-sonnet-5-5) through the Claude API; checking engineer — Claude (claude-sonnet-5-5) through the Claude API; figures the paper derives — Claude (claude-sonnet-5-5) through the Claude API; numbers and quotes — code."
+     ],
+     [
       "Measured score of this kind",
       "This kind has not been measured on test copies yet."
      ],
@@ -1211,7 +1215,36 @@
    },
    "local": false,
    "models": [],
-   "sentence": null
+   "sentence": null,
+   "written_by": {
+    "sentence": "Written by Claude (claude-sonnet-5-5) through the Claude API; Claude (claude-opus-5-5) through the Claude API. Steps: name — Claude (claude-sonnet-5-5) through the Claude API; checklist — Claude (claude-sonnet-5-5) through the Claude API; attack — Claude (claude-opus-5-5) through the Claude API; writer — Claude (claude-sonnet-5-5) through the Claude API; checking engineer — Claude (claude-sonnet-5-5) through the Claude API; figures the paper derives — Claude (claude-sonnet-5-5) through the Claude API; numbers and quotes — code.",
+    "steps": [
+     {
+      "step": "name",
+      "words": "Claude (claude-sonnet-5-5) through the Claude API"
+     },
+     {
+      "step": "checklist",
+      "words": "Claude (claude-sonnet-5-5) through the Claude API"
+     },
+     {
+      "step": "attack",
+      "words": "Claude (claude-opus-5-5) through the Claude API"
+     },
+     {
+      "step": "writer",
+      "words": "Claude (claude-sonnet-5-5) through the Claude API"
+     },
+     {
+      "step": "checking engineer",
+      "words": "Claude (claude-sonnet-5-5) through the Claude API"
+     },
+     {
+      "step": "figures the paper derives",
+      "words": "Claude (claude-sonnet-5-5) through the Claude API"
+     }
+    ]
+   }
   },
   "finished_at": "<masked>",
   "identity": {
