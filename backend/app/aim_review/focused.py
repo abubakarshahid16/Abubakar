@@ -580,7 +580,11 @@ def apply(
                 f"{KEPT_HOLDS_MERGE} {', '.join(c['absorbed'])} (checking engineer - {safe(ch['reason'])})"
             )
         elif ch["action"] == REMOVE:
-            c["off"] = f"{REMOVED} - {safe(ch['reason'])}"
+            # goals first, label never block (owner, 6 Dec 2026; 16 Dec live review: a true point was lost this way): the point
+            # stays, held for the engineer with the checker's reason (`aim_review.CHECKER_REMOVED`), never sent by itself
+            from . import CHECKER_REMOVED
+
+            c["notes"].append(f"{CHECKER_REMOVED}: {safe(ch['reason'])}")
         elif ch["action"] == FIX_BASIS:
             c["basis"] = {**c["basis"], **{k: v for k, v in ch["basis"].items() if v}}
             c["notes"].append(BASIS_FIXED)

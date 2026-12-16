@@ -226,6 +226,9 @@ def with_cited_not_held(conn, paper_id: str, cited, not_held: list[dict]) -> lis
         L._fold(str(n.get("name") or "")) for n in not_held or [] if isinstance(n, dict)
     }
     out = list(not_held or [])
+    from .cited_papers import Held
+
+    held_paper = Held(conn, paper_id)  # a held schedule, attachment or specification the paper names (16 Dec 2026)
     for c in [*(cited or []), *L.citation_evidence(conn, paper_id)]:
         if not isinstance(c, dict) or not c.get("verified"):
             continue
@@ -240,8 +243,8 @@ def with_cited_not_held(conn, paper_id: str, cited, not_held: list[dict]) -> lis
         ):
             continue
         if (
-            L.resolve(lib, name) is not None
-        ):  # held (a rule book, or a paper of another role): never "not held"
+            L.resolve(lib, name) is not None or held_paper(name)
+        ):  # held (a rule book, a paper of another role, or a part of the package by its labels): never "not held"
             continue
         page = c.get("page") if isinstance(c.get("page"), int) else None
         out.append({"name": name, "why": WHY_CITED_NOT_HELD, "source": "the paper cites it (read on the paper, verified)",
@@ -268,8 +271,14 @@ def cited_points(not_held: list[dict]) -> list[dict]:
     ):
         page = nh.get("page")
         where = f" (page {page})" if page else ""
+        kind = reference_kind(nh["name"])
+        said = (
+            f"Cited by the paper{where}; {KIND_WORDS[kind]}: no rule book is missing, nothing was checked against it."
+            if kind in (FAMILY_ONLY, FORM)
+            else f"Cited by the paper{where}; the book is not held, so its requirements were not checked."
+        )
         out.append({"item_id": f"CNH{n:02d}", "label": "Question", "field": nh["name"], "page": page, "quote": nh.get("quote") or "",
-                    "comment": f"Cited by the paper{where}; the book is not held, so its requirements were not checked.",
+                    "comment": said,
                     "standard": nh["name"], "source": "cited by the paper (book not held)", "topic": f"Cited standard {nh['name']}",
                     "code": CITED_NOT_HELD, "code_compare": None, "deferred": False, "ask": ""})  # fmt: skip
     return out
@@ -328,12 +337,39 @@ STANDARD, PROJECT_DOCUMENT, CUT_OFF, DESCRIBED = (
     "cut_off",
     "described",
 )
+#: A family of standards named with no number ("the applicable ABC's", "XYZ standards"), and a form or a series of forms the paper
+#: names ("Form QZ-12", "QZ-700 series forms"): neither is a missing rule book (16 Dec 2026, owner's screens of a contract review).
+FAMILY_ONLY, FORM = "family_only", "form"
 #: Words for each kind that is not a rule book (plain, for the page and the files).
 KIND_WORDS = {
     PROJECT_DOCUMENT: "project document number",
     CUT_OFF: "cut-off reference",
     DESCRIBED: "document named by description",
+    FAMILY_ONLY: "family mentioned, no specific standard named",
+    FORM: "form named by the paper",
 }
+#: "Form", "forms": a form is filled in, it is no rule book.
+_FORM = re.compile(r"\bforms?\b", re.IGNORECASE)
+#: Words that only qualify a family name ("the applicable ABC standards").
+_FAMILY_FILLER = frozenset({
+    "applicable", "relevant", "latest", "the", "all", "standards", "standard", "specifications", "specification", "codes", "code",
+})  # fmt: skip
+
+
+def family_only(text: str) -> bool:
+    """The name is ONE issuing family word (the vocabulary's bodies, `_FAMILY_WORDS`), possibly possessive or plural, with no number
+    ("ABC's", "ABCs", "the applicable ABC standards"): a family is mentioned, no standard is named."""
+    from app import standard_ids as S
+
+    if any(ch.isdigit() for ch in text):
+        return False
+    words = re.findall(r"[A-Za-z]+", re.sub(r"[’']s\b", "", text))
+    words = [w for w in words if w.lower() not in _FAMILY_FILLER]
+    if len(words) != 1:
+        return False
+    word = words[0].upper()
+    bodies = {b.upper() for b in S.vocabulary().get("citation_bodies") or []} | _FAMILY_WORDS
+    return word in bodies or (word.endswith("S") and word[:-1] in bodies)
 #: A reference with no space whose parts are joined by dashes, at least three parts ("99-AB-4567", "ABC-DAS-E-9912"): the shape of
 #: the project's own document numbers, never of a standard's name (a standard is written with a space, or with two parts; a
 #: body's own dashed form is read by `standard_ids`).
@@ -388,6 +424,10 @@ def reference_kind(name) -> str:
     text = " ".join(str(name or "").split())
     if not text:
         return STANDARD
+    if _FORM.search(text):
+        return FORM
+    if family_only(text):
+        return FAMILY_ONLY
     if _reads_a_standard(text):
         return STANDARD
     if _DANGLING.search(text):

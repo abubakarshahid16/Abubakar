@@ -255,13 +255,13 @@ def test_adds_challenges_and_the_resolution_are_applied_and_a_disagreement_is_ke
 ):
     r, model = _run(aim_db, _scripted(WRITER, CHECK, RESOLVE))
     by = {ln["item_id"]: ln for ln in _ai(r)}
-    # nothing is lost: W001 (removed) and W003 (merged into W004) stay on All points, never sent
+    # nothing is lost: W003 (merged into W004) stays on All points, never sent; W001, removed by the checker, is HELD for the
+    # engineer with the checker's reason (owner 16 Dec 2026: label, never block), never sent by itself
     assert list(by) == ["W001", "W002", "W003", "W004", "W005", "E001"]
     sent = [i for i, ln in by.items() if aim_review.sendable(ln)]
-    assert sent == ["W002", "W004", "W005", "E001"]
-    assert by["W001"]["code_note"].startswith(
-        f"{aim_review.EDITED}: {FOC.REMOVED} - not a real problem"
-    )
+    assert sent == ["W001", "W002", "W004", "W005", "E001"]
+    assert aim_review.held_for_engineer(by["W001"])
+    assert f"{aim_review.CHECKER_REMOVED}: not a real problem" in by["W001"]["code_note"]
     assert by["W003"]["code_note"].startswith(
         f"{aim_review.EDITED}: {FOC.MERGED_INTO} W004"
     )

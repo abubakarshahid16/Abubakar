@@ -476,7 +476,7 @@ def _answers(
         "identity": _identity(ident),
         "books": _books_line(sel),
         "kinds": _dumps(list(ITEM_KINDS)),
-        "knowledge": P.knowledge_ask() if first else "",
+        "knowledge": (P.knowledge_ask() + P.kind_ask(ident.get("kind"))) if first else "",
         "material": "\n".join(_material_line(r) for r in batch),
     }
     try:
@@ -613,7 +613,7 @@ def s3_knowledge(model, ident: dict, sel: dict, made: dict, lead: str) -> dict:
         "most": most,
         "kinds": _dumps(list(ITEM_KINDS)),
         "table_rows": P.TABLE_ROWS_ASK,
-        "conditions": P.conditions_ask(),
+        "conditions": P.conditions_ask() + P.kind_ask(ident.get("kind")),
     }
     try:
         out = model.ask(
@@ -766,7 +766,7 @@ def build(
     cl.update(
         {
             "key": key,
-            "method": checklist_method(),
+            "method": checklist_method(typed.get("kind")),
             "built_from": BUILT_FROM_KNOWLEDGE if knows else BUILT_FROM,
             "made_at": made_at,
             "identity": {

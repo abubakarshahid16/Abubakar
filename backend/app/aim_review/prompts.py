@@ -556,6 +556,40 @@ THE COMMENTS:
 %(comments)s"""
 
 
+#: CONTRACT-DRAFTING CHECKS (16 Dec 2026, an owner's live review of a contract schedule's attachment: about 12 real drafting issues
+#: were missed: owner approvals with no response time or acceptance rule, open-ended scope, soft "should" wording, milestone terms
+#: that differ, penalty and liability relations, conflicts with the attachments the paper cites, which revision governs). Asked of
+#: the checklist for a paper whose kind is "contract" only (`kind_ask`); the AI writes the items, code only labels them.
+CONTRACT_DRAFTING_ASK = (
+    "THIS IS A CONTRACT PAPER: ALSO include ONE item for each of these contract-drafting checks, labelled \"not from a held "
+    "standard\", carried_by HERE: (1) every review, approval, permission or acceptance by one party states a response time, "
+    "a resubmission cycle and the acceptance criteria, and what happens to the schedule when it is late; (2) every obligation "
+    "meant to bind uses \"shall\" (or must), not \"should\", \"may\" or \"if acceptable\"; (3) no open-ended scope such as "
+    "\"as otherwise required\", \"as requested\" or \"or as directed\" without a change mechanism, a format or a limit; "
+    "(4) every milestone, trigger date and end event (effective date, commencement, completion, turnover, acceptance) is "
+    "defined and used the same way in every clause, and dates and durations agree; (5) every penalty, liquidated damage, "
+    "back-charge or pass-through states how it relates to each party's own liability, caps and what happens when it is "
+    "waived or not collected; (6) every provision agrees with the attachments, schedules and specifications the paper "
+    "cites (checked against those papers where they are given), and a conflict between two clauses of this paper or with "
+    "a cited paper is a defect to fix, not a question; (7) the paper says which revision or edition of itself and of each "
+    "cited paper and standard governs; (8) clause numbers are unique, every cross-reference points to an existing clause, "
+    "and every defined term or abbreviation is defined and used consistently; (9) ownership, custody, inspection and "
+    "release points of material and surplus are stated."
+)
+
+
+def kind_ask(kind) -> str:
+    """The checklist's extra checks for the paper's kind: the contract-drafting checks for a contract, nothing for any other kind."""
+    return " " + CONTRACT_DRAFTING_ASK if contract_drafting(kind) else ""
+
+
+def contract_drafting(kind) -> bool:
+    """The contract-drafting checks apply: a contract paper, with the way-back switch AIM_CONTRACT_DRAFTING_ENABLED on."""
+    from app.config import settings
+
+    return bool(getattr(settings, "aim_contract_drafting_enabled", True)) and str(kind or "").strip().lower() == "contract"
+
+
 def conditions_ask() -> str:
     from .updates import u7b
 

@@ -160,7 +160,7 @@ def missing(m: dict, seen: dict, live: dict) -> list[str]:
 def _bar() -> str:
     from . import focused_prompts as FP
 
-    return FP.BAR_RULES if FP.bar_on() else ""
+    return FP.bar_rules() if FP.bar_on() else ""
 
 
 def sweep(state, mdl, paper, m: dict, parts, known: list[dict], lead: str, start: int, cancelled=None, seen=None) -> list[dict]:  # fmt: skip

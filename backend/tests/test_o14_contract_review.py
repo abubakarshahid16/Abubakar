@@ -1,0 +1,181 @@
+# ruff: noqa: F811
+"""A contract review's fixes of 16 Dec 2026 (owner's live review of a contract schedule's attachment), on INVENTED papers only:
+
+1. a cited part held under another spelling (quotes, short forms, a revision suffix) is held, never "not held"; a part that names
+   only a lower part takes the paper's own higher part; the plan OFFERS each held cited part, unticked, and never names one the
+   caller may not read;
+2. a contract paper's checklist carries the contract-drafting checks (its own checklist method, way back
+   AIM_CONTRACT_DRAFTING_ENABLED); every other kind is unchanged;
+3. a point the checker removed is HELD for the engineer with the reason (never lost); a point with the writer's own action asks
+   something (never "asks nothing");
+(a) a family named with no number and a form are not missing rule books.
+"""
+
+from __future__ import annotations
+
+from fastapi.testclient import TestClient
+
+from app import aim_review, db
+from app.aim_review import asks, book_names, cited_papers as CP
+from app.aim_review import focused_prompts as FP
+from app.aim_review import prompts as P
+from app.aim_review import updates
+from app.config import settings
+from app.main import app
+from tests.test_g2_review_list import papers, real_roles  # noqa: F401 - fixtures
+from tests.test_p3_review_jobs import _doc, _user, temp_storage  # noqa: F401 - fixtures
+
+# ------------------------------------------------------------------ 1. the matcher (pure)
+
+
+def test_a_cited_part_matches_its_held_title_whatever_the_spelling():
+    held = CP.chain(CP._stem("14f - SCHEDULE Q - Att IV - Packing Rules - Rev 03.docx"))
+    assert held == {("schedule", "Q"), ("attachment", "IV")}
+    assert CP.chain('SCHEDULE “Q”, Attachment IV') == held
+    assert CP.chain("schedule q attachment iv") == held
+    # a lower part of the held one is never the part itself
+    assert CP.chain(CP._stem("SCHEDULE Q - Attachment IV Exhibit I.pdf")) != held
+
+
+def test_a_lower_part_alone_takes_the_papers_own_higher_part():
+    own = CP.chain("SCHEDULE Q - Attachment II")
+    assert CP.completed(CP.chain("Attachment IV"), own) == {("schedule", "Q"), ("attachment", "IV")}
+    assert CP.completed(CP.chain("Schedule R"), own) == {("schedule", "R")}
+
+
+def test_an_unlabelled_name_matches_only_a_whole_name():
+    assert CP._words("09 - SCHEDULE K - Work Specification- Rev 06.pdf") == "work specification"
+    assert CP._words("Work Specification") == "work specification"
+    assert CP._words("Field Specification") != "work specification"
+
+
+def _put(doc_id, filename, role=None, title=None):
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO documents (id,filename,sha256,size_bytes,stored_path,status,page_count,uploaded_at)"
+            " VALUES (?,?,?,1,'/x','ready',1,'2026-12-16T10:00:00Z')",
+            (doc_id, filename, f"sha-{doc_id}"),
+        )
+        conn.execute(
+            "INSERT INTO document_classification (document_id,suggested_by,document_role,title) VALUES (?,?,?,?)",
+            (doc_id, "test", role, title),
+        )
+
+
+def _grant(*ids):
+    with db.connect() as conn:
+        for i in ids:
+            conn.execute(
+                "INSERT OR IGNORE INTO document_role_access (document_id, role_id, granted_at) VALUES (?, 'r-adm', '2026-12-16T10:00:00Z')",
+                (i,),
+            )
+
+
+def _pages(doc_id: str, text: str) -> None:
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO pages (document_id, page_no, text, char_count, batch_no) VALUES (?, 1, ?, ?, 0)",
+            (doc_id, text, len(text)),
+        )
+
+
+PAPER_TEXT = (
+    "1. GENERAL\nMaterial shall be packed per Attachment IV of this schedule.\n"
+    'Spare parts per SCHEDULE "Q" and the Work Specification.\n'
+)
+
+
+def _world(ids):
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE documents SET filename = 'SCHEDULE Q - Attachment II.pdf' WHERE id = ?", (ids["contract"],)
+        )
+    _pages(ids["contract"], PAPER_TEXT)
+    _put("doc_o14_att4", "14f - SCHEDULE Q - Att IV - Packing Rules - Rev 00.docx")
+    _put("doc_o14_att4b", "SCHEDULE Q - Attachment IV.pdf", "CONTRACT_DOCUMENT")
+    _put("doc_o14_parent", "SCHEDULE Q - Material and Tools.pdf", "CONTRACT_DOCUMENT")
+    _put("doc_o14_hidden", "SCHEDULE Q - Att IV - Rev 01.pdf", "CONTRACT_DOCUMENT")
+    _put("doc_o14_spec", "09 - SCHEDULE K - Work Specification- Rev 06.pdf", "CONTRACT_DOCUMENT")
+    _grant("doc_o14_att4", "doc_o14_att4b", "doc_o14_parent", "doc_o14_spec")
+    return ids
+
+
+def test_held_cited_papers_are_held_whatever_the_suffix(real_roles):
+    ids = _world(real_roles)
+    with db.connect() as conn:
+        held = CP.Held(conn, ids["contract"])
+        assert set(held.ids("Attachment IV")) == {"doc_o14_att4", "doc_o14_att4b", "doc_o14_hidden"}
+        assert held.ids('SCHEDULE "Q"') == ["doc_o14_parent"]
+        assert held.ids("Work Specification") == ["doc_o14_spec"]
+        assert not held("Field Specification") and not held("Attachment IX")
+        assert not held("Attachment II")  # the paper itself
+
+
+def test_the_plan_offers_each_held_cited_part_and_names_none_the_caller_may_not_read(real_roles):
+    ids = _world(real_roles)
+    r = TestClient(app).get(
+        "/api/reviews/plan",
+        params={"submittal_document_id": ids["contract"], "engine": "claude"},
+        headers=ids["admin"],
+    )
+    assert r.status_code == 200, r.text
+    docs = r.json()["documents"]
+    offered = {o["id"]: o for o in docs.get("offered") or []}
+    assert {"doc_o14_att4", "doc_o14_att4b", "doc_o14_parent"} <= set(offered)
+    assert "doc_o14_hidden" not in offered  # not readable: counted, never named
+    assert all(not o["ticked"] for o in offered.values())  # an offer is never sent until ticked
+    assert CP.SEVERAL in offered["doc_o14_att4"]["part"]  # two readable copies: the engineer chooses
+    assert "doc_o14_hidden" not in r.text
+    # contract papers are not counted as rule books on the plan
+    assert all("SCHEDULE" not in t for t in docs.get("rule_books") or [])
+
+
+# ------------------------------------------------------------------ (a) family words and forms
+
+
+def test_a_family_without_a_number_and_a_form_are_no_missing_rule_book():
+    assert book_names.reference_kind("XYZ’s") == book_names.FAMILY_ONLY or book_names.reference_kind("API's") == book_names.FAMILY_ONLY
+    assert book_names.reference_kind("API's") == book_names.FAMILY_ONLY
+    assert book_names.reference_kind("the applicable ASME standards") == book_names.FAMILY_ONLY
+    assert book_names.reference_kind("Form QZ-12") == book_names.FORM
+    assert book_names.reference_kind("QZ-700 Series forms") == book_names.FORM
+    assert book_names.reference_kind("API 600") == book_names.STANDARD
+    books, apart = book_names.split_not_held([{"name": "API's", "why": book_names.WHY_CITED_NOT_HELD}])
+    assert books == [] and apart[0]["kind"] == book_names.FAMILY_ONLY
+    pts = book_names.cited_points([{"name": "Form QZ-12", "why": book_names.WHY_CITED_NOT_HELD, "page": 2}])
+    assert "no rule book is missing" in pts[0]["comment"]
+
+
+# ------------------------------------------------------------------ 2. the contract checklist
+
+
+def test_a_contract_checklist_asks_the_drafting_checks_and_no_other_kind_does(monkeypatch):
+    monkeypatch.setattr(settings, "aim_contract_drafting_enabled", True)
+    ask = P.kind_ask("contract")
+    for words in ('"shall"', "response time", "as otherwise required", "milestone", "liability", "revision", "clause numbers"):
+        assert words in ask
+    for kind in ("datasheet", "procedure", "specification", None):
+        assert P.kind_ask(kind) == ""
+        assert updates.checklist_method(kind) == updates.checklist_method()
+    assert updates.checklist_method("contract").endswith(updates.CONTRACT_DRAFTING_METHOD)
+    assert "at\n  least a \"should fix\"" in FP.bar_rules()
+    monkeypatch.setattr(settings, "aim_contract_drafting_enabled", False)
+    assert P.kind_ask("contract") == "" and FP.bar_rules() == FP.BAR_RULES
+    assert updates.checklist_method("contract") == updates.checklist_method()
+
+
+# ------------------------------------------------------------------ 3. label, never block
+
+
+def test_a_point_the_checker_removed_is_held_for_the_engineer_on_every_kind():
+    for kind_label in ("Question", "AI opinion"):
+        line = {"label": kind_label, "code_note": f"severity: should fix; {aim_review.CHECKER_REMOVED}: rests on outside knowledge"}
+        assert aim_review.sendable(line) and aim_review.held_for_engineer(line)
+    old = {"label": "Question", "code_note": "edited: removed after the checking engineer's challenge - x"}
+    assert not aim_review.sendable(old)  # an older run stays as it was stored
+
+
+def test_an_editorial_point_with_an_action_asks_something():
+    line = {"label": "Question", "ask": "confirm", "comment": "Clause 6.2 appears twice.", "action": "Renumber the second 6.2."}
+    assert not asks.asks_nothing(line)
+    assert asks.asks_nothing({**line, "action": ""})
