@@ -42,7 +42,7 @@ describe("a comment joined from several lines of one point", () => {
     expect(joinsSentence({ lines: 5, issues: 2 })).toBe("5 lines were the same point and are joined into 2 comments.");
     // the AI's joins (step 4) are counted apart
     expect(joinsSentence({ lines: 5, issues: 2, ai_lines: 2, ai_issues: 1 })).toBe(
-      "5 lines were the same point and are joined into 2 comments; the AI judged 2 of these lines the same point (1 comment, to be checked).",
+      "5 lines were the same point and are joined into 2 comments; the AI found 2 of these lines to be the same point (1 comment, to be checked).",
     );
     render(<GeneralResults review={review({ issue_joins: { lines: 3, issues: 1, words: "x" } })} howTab={null} onViewPage={() => undefined} />);
     expect(screen.getByTestId("general-joins")).toHaveTextContent("3 lines were the same point and are joined into 1 comment.");
