@@ -170,6 +170,8 @@ def ensure_schema() -> None:
             conn.execute("ALTER TABLE crs_issued_copies ADD COLUMN ai_review_acknowledged INTEGER")
         if "ai_open_points" not in issued_columns:  # U2; older rows keep NULL
             conn.execute("ALTER TABLE crs_issued_copies ADD COLUMN ai_open_points INTEGER")
+        if "sources_json" not in issued_columns:  # rule 5 (#2277): ids the copy's comments rest on; older rows keep NULL
+            conn.execute("ALTER TABLE crs_issued_copies ADD COLUMN sources_json TEXT")
     ensure_indexes()
 
 
@@ -635,12 +637,16 @@ def archive(
         "ai_review_acknowledged": None if ai_review_acknowledged is None else int(ai_review_acknowledged),
         "ai_open_points": ai_open_points,
     }
+    from . import readable_refs
+
     conn = connect()
+    sources = readable_refs.copy_sources(review_run_id, conn)  # ids only: who may download it is decided from these
     with conn:
         conn.execute(
             "INSERT INTO crs_issued_copies (id, review_run_id, filename, sha256, size_bytes,"
-            " path, issued_by, issued_at, ai_review_acknowledged, ai_open_points) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            tuple(row.values()),
+            " path, issued_by, issued_at, ai_review_acknowledged, ai_open_points, sources_json)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (*row.values(), sources),
         )
     try:
         path.write_bytes(workbook)
@@ -651,12 +657,16 @@ def archive(
     return row
 
 
+#: Stored with a copy, never served: where it lies, and the ids its comments rest on (`readable_refs.copy_withheld`).
+_NOT_SERVED = ("path", "sources_json")
+
+
 def issued(review_run_id: str) -> list[dict]:
     """The copies issued for this run, newest first. Read only; no path."""
     if not _has("crs_issued_copies"):
         return []
     return [
-        {k: v for k, v in dict(r).items() if k != "path"}
+        {k: v for k, v in dict(r).items() if k not in _NOT_SERVED}
         for r in connect().execute(
             "SELECT * FROM crs_issued_copies WHERE review_run_id = ? ORDER BY issued_at DESC, id",
             (review_run_id,),
@@ -695,4 +705,4 @@ def issued_bytes(review_run_id: str, copy_id: str) -> tuple[dict, bytes] | None:
     data = Path(row["path"]).read_bytes() if Path(row["path"]).exists() else b""
     if hashlib.sha256(data).hexdigest() != row["sha256"]:
         raise IssueError("the archived copy no longer matches its recorded sha256")
-    return {k: v for k, v in dict(row).items() if k != "path"}, data
+    return {k: v for k, v in dict(row).items() if k not in _NOT_SERVED}, data

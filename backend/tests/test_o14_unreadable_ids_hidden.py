@@ -708,3 +708,92 @@ def test_a_carried_comment_from_a_revision_the_caller_cannot_open_is_withheld_an
     admin = world.get(f"/api/reviews/runs/{run_b}/crs/preview", headers=h("u_admin"))
     assert "REVISION-A-WORDS" in admin.text and readable_refs.carried_line(1) not in admin.text
     assert world.get(f"/api/reviews/runs/{run_b}/crs/comments/{ref}/history", headers=h("u_admin")).status_code == 200
+
+
+def _revision_a_comment(tmp_path) -> tuple[str, str, str]:
+    """Revision A (doc_rev_a, no grant for u_sub) and a run on it that left an issued Open comment in the number sequence it
+    shares with revision B (doc_sub). Returns (run on A, scope key, label)."""
+    from app import crs_numbers
+
+    add_document("doc_rev_a", "invented-revision-a.pdf", tmp_path)
+    run_a = str(uuid.uuid4())
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO review_runs (id, submittal_document_id, status, outcome_json, created_at, updated_at)"
+            " VALUES (?, 'doc_rev_a', 'completed', '{}', ?, ?)", (run_a, now(), now()))
+        key, label = crs_numbers.scope_of_document("doc_sub", None)
+        conn.execute(
+            "INSERT INTO crs_comment_numbers (scope_key, row_key, seq, label, first_document_id, first_review_run_id,"
+            " last_review_run_id, assigned_at, status, document_name, comment, issued)"
+            " VALUES (?, 'k-rev-a', 1, ?, 'doc_rev_a', ?, ?, ?, 'Open', 'invented-revision-a.pdf', 'REVISION-A-WORDS', 1)",
+            (key, label, run_a, run_a, now()))
+    return run_a, key, label
+
+
+def _grant(doc: str, role: str) -> None:
+    with connect() as conn:
+        conn.execute("INSERT INTO document_role_access (document_id, role_id, permission, granted_at)"
+                     " VALUES (?, ?, 'read', ?)", (doc, role, now()))
+
+
+def test_an_issued_copy_holding_a_comment_from_a_revision_the_caller_cannot_open_is_refused(world, tmp_path):
+    """Reviewer A, round 7: A -> B -> C. A comment of revision A is carried into the copy issued on run C of revision B. The
+    copy is stored with the ids its comments rest on; u_sub (may open B, not A) is refused with the counted sentence; the
+    full grant and the admin get the bytes unchanged. A copy kept before the ids were stored is judged from its paper's
+    whole sequence."""
+    import hashlib
+
+    from app import crs_issue
+
+    _revision_a_comment(tmp_path)
+    _grant("doc_rev_a", "r_full")
+    run_c = _run()  # a later review of revision B, no unreadable book
+    data = b"INVENTED-ISSUED-BYTES"
+    copy = crs_issue.archive(run_c, data, "invented-issued.xlsx", actor="u_full")
+    stored = connect().execute("SELECT sources_json FROM crs_issued_copies WHERE id = ?", (copy["id"],)).fetchone()[0]
+    assert "doc_rev_a" in stored and "REVISION-A" not in stored and "invented-revision" not in stored  # ids only
+    url = f"/api/reviews/runs/{run_c}/crs/issued/{copy['id']}"
+    narrow = world.get(url, headers=h("u_sub"))
+    assert narrow.status_code == 404 and readable_refs.copy_line(1) in narrow.text
+    assert "INVENTED-ISSUED-BYTES" not in narrow.text and "doc_rev_a" not in narrow.text
+    for user in ("u_full", "u_admin"):
+        got = world.get(url, headers=h(user))
+        assert got.status_code == 200 and hashlib.sha256(got.content).hexdigest() == copy["sha256"], user
+    assert all("sources_json" not in c for c in crs_issue.issued(run_c))  # never served
+    with connect() as conn:  # a copy kept before the ids were stored
+        conn.execute("UPDATE crs_issued_copies SET sources_json = NULL WHERE id = ?", (copy["id"],))
+    assert world.get(url, headers=h("u_sub")).status_code == 404
+    assert world.get(url, headers=h("u_full")).status_code == 200
+
+
+def test_a_reply_to_a_withheld_number_is_answered_as_an_unknown_number_and_writes_nothing(world, tmp_path):
+    """Reviewer A, round 7: the reply import treats a number withheld from the caller exactly as one that does not exist."""
+    import io
+
+    from openpyxl import Workbook
+
+    from app import crs_export, crs_numbers
+
+    _run_a, key, label = _revision_a_comment(tmp_path)
+    run_b = _run()
+
+    def reply(user: str, seq: int) -> dict:
+        book = Workbook()
+        sheet = book.active
+        for col, head in enumerate(("Item No", "Page", "Section", "Comment", "Ref", "Contractor's Response"), 1):
+            sheet.cell(crs_export.COLUMN_HEADER_ROW, col).value = head
+        sheet.cell(crs_export.COLUMN_HEADER_ROW + 1, 1).value = crs_numbers.format_ref(label, seq)
+        sheet.cell(crs_export.COLUMN_HEADER_ROW + 1, 6).value = "Accepted - invented reply"
+        buffer = io.BytesIO()
+        book.save(buffer)
+        r = world.post(f"/api/reviews/runs/{run_b}/crs/reply", headers=h(user),
+                       files={"file": ("reply.xlsx", buffer.getvalue(), "application/octet-stream")})
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    withheld, unknown = reply("u_sub", 1), reply("u_sub", 99)
+    assert {k: v for k, v in withheld.items() if k != "rows"} == {k: v for k, v in unknown.items() if k != "rows"}
+    assert withheld["unknown_number"] == 1 and withheld["rows"][0]["outcome"] == unknown["rows"][0]["outcome"]
+    row = connect().execute("SELECT response_text FROM crs_comment_numbers WHERE scope_key = ? AND seq = 1", (key,)).fetchone()
+    assert row[0] is None  # nothing written
+    assert reply("u_admin", 1)["updated"] == 1  # the admin control

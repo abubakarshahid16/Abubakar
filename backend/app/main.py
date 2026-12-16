@@ -3745,6 +3745,9 @@ def get_issued_crs(
     if found is None:
         raise HTTPException(status_code=404, detail=errors.safe_error(
             errors.NOT_FOUND, "no issued copy with that id"))
+    if n := readable_refs_mod.copy_withheld(scope, review_run_id, copy_id):  # rule 5: ids only, as a carried comment
+        raise HTTPException(status_code=404, detail=errors.safe_error(
+            errors.RULE_BOOK_NOT_READABLE, readable_refs_mod.copy_line(n)))
     record, data = found
     return _xlsx_response(data, record["filename"], {"X-Issued-Sha256": record["sha256"]})
 
@@ -3978,7 +3981,8 @@ def import_crs_reply(
             key, outcome = "not_a_crs_number", "not a CRS number"
         elif parsed[0] != label:
             key, outcome = "other_submittal", crs_numbers_mod.refusal(reply)
-        elif crs_numbers_mod.get(crs_scope, parsed[1]) is None:
+        elif (record := crs_numbers_mod.get(crs_scope, parsed[1])) is None or (
+                readable_refs_mod.records_from_gated_runs(scope, [record])):  # rule 5: withheld = not there, no write
             key, outcome = "unknown_number", "no such number"
         elif not reply["response"]:
             key, outcome = "no_response", "no response"
