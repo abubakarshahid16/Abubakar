@@ -334,7 +334,7 @@ function asDocument(standard: StandardSummary): DocumentRecord {
     equation_pages: 0, error: null, uploaded_at: standard.uploaded_at,
     indexed_at: null, title: standard.title, revision: standard.revision,
     document_number: standard.document_number, document_role: "COMPANY_STANDARD",
-    superseded_by: standard.superseded_by,
+    superseded_by: standard.superseded_by, superseded_by_unreadable: standard.superseded_by_unreadable,
   };
 }
 
@@ -520,6 +520,12 @@ function RevisionsTab({
 
       {isAdmin && (
         <div className="flex flex-col gap-2 border-t border-white/10 pt-2">
+          {standard.superseded_by_unreadable ? (
+            // rule 5: the replacement is one this person cannot open; shown, never offered to change or clear
+            <p className="text-xs" data-testid="superseded-by-hidden">
+              <span className="opacity-80">Superseded by: </span>a document you cannot open
+            </p>
+          ) : (
           <label className="flex flex-col gap-1 text-xs">
             <span className="opacity-80">Superseded by</span>
             <select
@@ -537,6 +543,7 @@ function RevisionsTab({
               ))}
             </select>
           </label>
+          )}
           <p className="text-xs opacity-70">
             New reviews do not use a superseded standard. You can still open it,
             and earlier comments still point to it.

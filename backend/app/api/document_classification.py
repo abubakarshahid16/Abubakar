@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from .. import (
     access,
     agent_review_kind,
+    errors,
     kind_review_table,
     register_type_split,
     schemas,
@@ -106,6 +107,8 @@ def put_document_classification(
     two questions are separate and this route asks both.
     """
     require_document(document_id, scope)
+    metadata = {name: getattr(body, name) for name in classification_mod.METADATA_FIELDS}
+    _keep_hidden_link(document_id, metadata, scope)
     classification_mod.confirm(
         document_id, doc_type=body.doc_type, discipline=body.discipline,
         doc_class=body.doc_class, subject_ids=body.subject_ids,
@@ -113,11 +116,26 @@ def put_document_classification(
         # The submittal-review metadata. `document_role` arrived through
         # `schemas.DocumentRole`, so an unknown role was already refused with a
         # 422 naming the field and cannot reach the column.
-        metadata={name: getattr(body, name)
-                  for name in classification_mod.METADATA_FIELDS},
+        metadata=metadata,
         equipment_tags=body.equipment_tags)
     row = classification_mod.of_document(document_id) or {}
     return readable_refs.hide_superseded([{**row, "document_id": document_id}], scope.allowed_document_ids)[0]
+
+
+def _keep_hidden_link(document_id: str, metadata: dict, scope: access.AccessScope) -> None:
+    """Rule 5 on a save: a replacement the caller may not open (or that does not exist) is refused with one answer for
+    both; a null sent for a link the caller was never shown (hidden from them) leaves that link as it is."""
+    if "superseded_by" not in metadata:
+        return
+    wanted = metadata["superseded_by"]
+    if wanted:
+        if not scope.may_read(wanted):  # one answer for missing and unreadable
+            raise HTTPException(status_code=403, detail=errors.safe_error(
+                errors.INVALID_PARAMETER, "superseded_by is not a document you can open"))
+        return
+    current = (classification_mod.of_document(document_id) or {}).get("superseded_by")
+    if current and readable_refs.hidden([current], scope.allowed_document_ids):
+        metadata["superseded_by"] = current
 
 
 @router.post("/api/documents/{document_id}/playbook-review", response_model=schemas.PlaybookReport,

@@ -97,19 +97,19 @@ def _outcome() -> dict:
     }
 
 
-def _run() -> str:
+def _run(outcome: dict | None = None) -> str:
     run_id = str(uuid.uuid4())
     with connect() as conn:
         conn.execute(
             "INSERT INTO review_runs (id, submittal_document_id, status, outcome_json, created_at, updated_at)"
             " VALUES (?, 'doc_sub', 'completed', ?, ?, ?)",
-            (run_id, json.dumps(_outcome()), now(), now()),
+            (run_id, json.dumps(outcome or _outcome()), now(), now()),
         )
     return run_id
 
 
 def _no_foreign(text: str, where: str) -> None:
-    for secret in ("doc_std", "STD-A-001", "6.2.2"):
+    for secret in ("doc_std", "STD-A-001", "6.2.2", "STDA001", "STD A 001", "QUOTE-FROM-BOOK"):
         assert secret not in text, (
             f"{secret!r} named to a reader who may not open it, via {where}"
         )
@@ -195,16 +195,13 @@ def test_review_list_counts_never_names_an_unreadable_rule_book(world):
         # the counts stay: only the book's id and name go
         [line] = row["table_values_not_compared"]
         assert line["count"] == 4 and line["standard_document_id"] is None
-        assert (
-            line["standard_name"] == readable_refs.BOOK_HIDDEN and line["tables"] == []
-        )
-        assert readable_refs.BOOK_HIDDEN in line["line"]
-        [book] = row["requirements_not_applied"][0]["standards"]
-        assert (
-            book["count"] == 3
-            and book["clauses"] == []
-            and book["standard_document_id"] is None
-        )
+        # one summed line for the hidden books: no subject, no reasons, no tables
+        assert line["standard_name"] == "1 rule book you cannot open"
+        assert line["tables"] == [] and line["reasons"] == {} and line["table_count"] == 1
+        [applied] = row["requirements_not_applied"]
+        assert applied["count"] == 3 and applied["subject"] is None
+        [book] = applied["standards"]
+        assert book["count"] == 3 and book["clauses"] == [] and book["standard_document_id"] is None
         by = row["requirement_split"]["clause_checks"]["by_standard"]
         assert by == {
             readable_refs.HIDDEN_KEY: {
@@ -255,3 +252,97 @@ def test_a_pointer_to_a_document_that_no_longer_exists_is_left_alone(world):
     assert readable_refs.readable(
         ["doc_std", "doc_sub"], frozenset({"doc_sub"})
     ) == frozenset({"doc_sub"})
+
+
+# ---------------------------------------------------------------- review round 1 of #2277: whole lines, any spelling
+
+_RUN_PATHS = ("/api/reviews/runs", "/api/reviews/runs/{r}", "/api/reviews/runs/{r}/summary",
+              "/api/reviews/runs/{r}/trace", "/api/reviews/runs/{r}/crs/preview")
+
+
+def _probe(world, outcome: dict, user: str = "u_sub") -> list[str]:
+    run_id = _run(outcome)
+    texts = []
+    for path in _RUN_PATHS:
+        r = world.get(path.format(r=run_id), headers=h(user))
+        assert r.status_code == 200, (path, r.text)
+        texts.append(r.text)
+    return texts
+
+
+def test_a_book_only_named_as_not_checked_is_hidden_whole(world):
+    outcome = {"recommended_code": "Manual Review Required",
+               "reason": f"Manual review: 1 standard(s) in scope were not checked: {STD_NAME}",
+               "details": f"not checked: {STD_NAME}", "standards_not_checked": [STD_NAME]}
+    for text in _probe(world, outcome):
+        _no_foreign(text, "a not-checked book")
+    row = world.get("/api/reviews/runs", headers=h("u_sub")).json()["runs"][0]
+    assert row["rule_books_not_readable"] == 1
+
+
+def test_other_spellings_and_quotes_of_a_hidden_book_never_survive(world):
+    outcome = _outcome()
+    outcome["table_values_not_compared"][0]["line"] = "4 table values in 1 table of STD A 001 not compared"
+    outcome["requirement_split"]["clause_checks"]["note"] = "Asked per standard: STDA001 5 of 9."
+    outcome["requirements_not_applied"][0]["standards"][0]["requirement"] = "QUOTE-FROM-BOOK shall be stainless"
+    outcome["run_record"] = {"rulebook": {"standards": ["doc_std"]},
+                             "signed": [{"decision": "x", "standards": ["doc_std"], "n": 1}]}
+    for text in _probe(world, outcome):
+        _no_foreign(text, "another spelling")
+    # a sentence that named the book is replaced WHOLE, never edited
+    row = world.get("/api/reviews/runs", headers=h("u_sub")).json()["runs"][0]
+    assert row["requirement_split"]["clause_checks"]["note"] == readable_refs.LINE_HIDDEN
+
+
+def test_rules_used_counts_never_shows_a_hidden_books_rules(world, monkeypatch):
+    from app import agent_review_schema
+    from app.config import settings
+
+    run_id = _run()
+    monkeypatch.setattr(settings, "agent_review_enabled", True)
+    monkeypatch.setattr(agent_review_schema, "require_on", lambda: None)
+    conn = connect()
+    agent_review_schema.create_tables(conn)
+    with conn:
+        conn.execute("INSERT INTO agent_review_run (run_id, submittal_document_id, paper_kind, kind_source, started_at)"
+                     " VALUES (?, 'doc_sub', 'datasheet', 'code', ?)", (run_id, now()))
+        conn.execute("INSERT INTO agent_review_rule (run_id, rule_key, asked, rule_book, clause, quote, standard_document_id)"
+                     " VALUES (?, 'k1', 1, 'STD-A-001', '6.2.2', 'QUOTE-FROM-BOOK', 'doc_std')", (run_id,))
+        conn.execute("INSERT INTO agent_review_rule (run_id, rule_key, asked, rule_book, clause, left_out_reason)"
+                     " VALUES (?, 'k2', 0, 'STD A 001', '7.1', 'needs a human')", (run_id,))
+    r = world.get(f"/api/reviews/runs/{run_id}/rules-used", headers=h("u_sub"))
+    assert r.status_code == 200, r.text
+    _no_foreign(r.text, "rules-used")
+    assert r.json()["rules_not_shown"] == 2 and r.json()["asked"] == []
+    full = world.get(f"/api/reviews/runs/{run_id}/rules-used", headers=h("u_full")).json()
+    assert full["rules_not_shown"] == 0 and full["asked"][0]["quote"] == "QUOTE-FROM-BOOK"
+
+
+def _put(world, user: str, superseded_by):
+    return world.put("/api/documents/doc_sub/classification", headers=h(user),
+                     json={"superseded_by": superseded_by, "subject_ids": []})
+
+
+def test_a_save_never_points_at_or_clears_a_hidden_replacement(world):
+    from app.api import document_classification as route
+
+    # a partial-grant admin: may administer, may not open doc_std (invented scope narrowing)
+    from app.main import app
+
+    app.dependency_overrides[route.admin_mod.current_admin] = lambda: {"id": "u_sub"}
+    try:
+        for target in ("doc_std", "no-such-document"):
+            r = _put(world, "u_sub", target)
+            assert r.status_code == 403, r.text
+            assert "not a document you can open" in r.text and "doc_std" not in r.text
+        _classify("doc_sub", superseded_by="doc_std")
+        r = _put(world, "u_sub", None)  # the screen sends back the null it was shown
+        assert r.status_code == 200, r.text
+        assert r.json()["superseded_by"] is None and r.json()["superseded_by_unreadable"] is True
+        stored = connect().execute(
+            "SELECT superseded_by FROM document_classification WHERE document_id = 'doc_sub'").fetchone()[0]
+        assert stored == "doc_std", "a save by a reader who could not see the link cleared it"
+        r = _put(world, "u_full", None)  # one who sees the link may clear it
+        assert r.status_code == 200 and r.json()["superseded_by"] is None
+    finally:
+        app.dependency_overrides.clear()

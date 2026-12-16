@@ -497,6 +497,8 @@ class AgentRulesUsed(BaseModel):
     equipment_type: str | None = None
     asked: list[AgentAskedRule] = []
     left_out: list[AgentLeftOutRule] = []
+    #: rules of rule books the reader may not open: counted, never shown (rule 5); in neither list above.
+    rules_not_shown: Count = 0
     #: left-out rules counted per reason.
     left_out_counts: dict[LeftOutReason, Count] = {}
     missing_books: list[AgentMissingBook] = []

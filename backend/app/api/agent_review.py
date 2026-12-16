@@ -42,6 +42,7 @@ from .. import (
     errors,
     firm_clause,
     paper_issuer,
+    readable_refs,
     review_points_service,
     review_jobs,
     schemas,
@@ -431,6 +432,11 @@ def agent_lines(
     page = rows[:limit]
     missing = review_points_service.missing_books(connect(), review_run_id)
     lines = [_read_line(dict(r), missing) for r in page]
+    # rule 5: a line judged against a book the caller may not open keeps its verdict; the book, clause and reason go
+    hid = readable_refs.names_hidden(scope.allowed_document_ids)
+    for line in lines if hid else ():
+        if hid(None, line.rule_book, line.reason):
+            line.rule_book, line.clause, line.reason = readable_refs.BOOK_HIDDEN, "", readable_refs.LINE_HIDDEN
     more = len(rows) > limit
     return contract.AgentLineList(
         lines=lines, next=str(page[-1]["rid"]) if more and page else None
@@ -765,6 +771,11 @@ def rules_used(
         "SELECT * FROM agent_review_rule WHERE run_id = ? ORDER BY rule_book, clause, rule_key",
         (review_run_id,),
     ).fetchall()
+    # rule 5: a rule of a book the caller may not open is counted, never shown (book, clause and quote alike)
+    hid = readable_refs.names_hidden(scope.allowed_document_ids)
+    shown = [r for r in rules if hid is None or not (
+        hid(r["standard_document_id"]) if r["standard_document_id"] else hid(None, r["rule_book"]))]
+    rules_not_shown, rules = len(rules) - len(shown), shown
     asked = [
         contract.AgentAskedRule(
             rule_book=r["rule_book"] or "", clause=r["clause"] or "", quote=r["quote"] or "",
@@ -796,7 +807,7 @@ def rules_used(
         equipment_state=_equipment(run).get("state"),
         equipment_notes=_equipment(run).get("notes") or [],
         book_table=_book_table(conn, review_run_id, scope),
-        stop_reason=run["stop_reason"], paper_text=_paper_text(run),
+        stop_reason=run["stop_reason"], paper_text=_paper_text(run), rules_not_shown=rules_not_shown,
         candidates_from=cand.get("source"), same_rule_repeats=cand.get("repeats") if cand else None,
         other_books=None if not other else contract.AgentOtherBooks(
             books=other["books"], ai_approved_rules=other["ai_approved_of_this_kind"], boundary=OTHER_BOOKS_BOUNDARY),

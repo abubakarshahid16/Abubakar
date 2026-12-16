@@ -3097,7 +3097,8 @@ export interface MissingStandard {
 
 /** One grouped "not compared" line (#598): N table values of one standard. */
 export interface TableValuesNotCompared {
-  standard_document_id: string;
+  /** null: the summed line of the rule books the caller cannot open (rule 5). */
+  standard_document_id: string | null;
   standard_name: string;
   count: number;
   table_count: number;
@@ -3107,11 +3108,12 @@ export interface TableValuesNotCompared {
 
 /** One grouped "not applied" line (#453): N requirements about one subject. */
 export interface RequirementsNotApplied {
-  subject: string;
-  submittal_equipment: string;
+  /** null on the summed line of the rule books the caller cannot open (rule 5). */
+  subject: string | null;
+  submittal_equipment: string | null;
   count: number;
   line: string;
-  standards: { standard_document_id: string; standard_name: string; count: number; clauses: string[] }[];
+  standards: { standard_document_id: string | null; standard_name: string; count: number; clauses: string[] }[];
 }
 
 /** The outcome of an optional check on a run (AI engineering check, web

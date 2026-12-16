@@ -260,6 +260,8 @@ export interface AgentRulesUsed {
   equipment_type?: string | null;
   asked: AgentAskedRule[];
   left_out: AgentLeftOutRule[];
+  /** rules of rule books the reader may not open: counted, never shown (rule 5); in neither list above. */
+  rules_not_shown: number;
   /** left-out rules counted per reason. */
   left_out_counts: Record<string, number>;
   missing_books: AgentMissingBook[];
