@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { listSubject } from "./technicalQueryQuestion";
+import { listSubject, slugWords } from "./technicalQueryQuestion";
 
 const base = { ref_type: "TQ", ref_number: "00012" };
 describe("listSubject: a list row shows the query's own subject, never a file name", () => {
@@ -17,4 +17,10 @@ describe("listSubject: a list row shows the query's own subject, never a file na
     expect(listSubject({ subject: "", ref_type: null, ref_number: null })).toBe("No subject");
     expect(listSubject({ subject: "0001.pdf" })).toBe("No subject");
   });
+});
+
+describe("a slug subject in a list row reads as words (walk W6; the rule is slugWords of the query page)", () => {
+  it.each([["Pump-P-101A-Seal", "Pump P-101A seal"], ["Valve-Datasheet-Review", "Valve datasheet review"], ["TQ-90012", "TQ-90012"], ["ISO-9001", "ISO-9001"]])(
+    "%s -> %s", (a, b) => expect(listSubject({ subject: a, ref_type: "TQ", ref_number: "1" })).toBe(b));
+  it("keeps the helper in one place", () => expect(slugWords("SAES-A-007")).toBe("SAES-A-007"));
 });
