@@ -32,17 +32,19 @@ TOOL = {
     "name": NAME,
     "description": (
         "Count the documents in the library that the user may open, by kind (contract, standard, datasheet, ...), by role "
-        "(contractor submittal, company standard, ...) and by kind and role together. Counted by code from the app's own records: "
+        "(contractor submittal, company standard, ...), by kind and role together, by discipline and by issue status. Counted by code from the app's own records: "
         "numbers only, no titles and no document text. Use it for any question about how many documents of each kind or role the "
         "library holds, and for a chart of that."
     ),
     "input_schema": {"type": "object", "properties": {}},
 }
 #: Said in the Claude chat's system prompt and the investigation's (one line each).
-PROMPT_LINE = ("For how many documents the library holds by kind or by role (or a chart of that), call library_counts: code counts "
-               "them; never count from search results.")
+PROMPT_LINE = ("For how many documents the library holds by kind, role, discipline or issue status (or a chart of that), call "
+               "library_counts: code counts them; never count from search results.")
 REASON = "counted from the app's own records, not from document text"
 NO_ROLE = "no role recorded"
+#: What a document with no recorded discipline or status is counted under (`document_register_list.NO_VALUE`).
+L_NO_VALUE = {"discipline": "no discipline recorded", "status": "no status recorded"}
 
 
 def _role_words(role: str | None) -> str:
@@ -51,8 +53,9 @@ def _role_words(role: str | None) -> str:
 
 def counts(allowed_document_ids) -> dict:
     """{"documents", "boundary", "by_kind" [{kind, label, count}] (the coverage's own rows, zeros included), "by_role" [{role, label,
-    count}], "by_kind_role" [{kind, kind_label, role, role_label, count}] (non-zero), "awaiting_type", "kind_note"}. Only documents
-    in `allowed_document_ids` (the caller's read set), the same boundary as `document_register_list.kind_counts`."""
+    count}], "by_kind_role" [{kind, kind_label, role, role_label, count}] (non-zero), "by_discipline" / "by_status" [{value, label,
+    count}] (the register's recorded values, `document_register_list.tally`), "awaiting_type", "kind_note"}. Only documents in
+    `allowed_document_ids` (the caller's read set), the same boundary as `document_register_list.kind_counts`."""
     from . import document_register as R
     from . import document_register_list as L
 
@@ -74,9 +77,14 @@ def counts(allowed_document_ids) -> dict:
         pairs[(kind, role)] = pairs.get((kind, role), 0) + 1
     order = {k: i for i, k in enumerate(R.BUTTON_IDS)}
     total = int(counted["documents"])
+    kept = int(counted["merged_files_kept"])
+    fields = L.recorded_fields(allowed)  # the same documents again: the Documents page's Discipline and Status columns
     return {
         "documents": total,
-        "boundary": f"documents you can open: {total}",
+        # rule 4: the boundary, and the merged copies it leaves out (the Documents page's own count, `document_register_list.total`)
+        "boundary": f"documents you can open: {total}" + (f", {L.kept_words(kept)}" if kept else ""),
+        "by_discipline": L.tally(fields, "discipline"),
+        "by_status": L.tally(fields, "status"),
         "by_kind": [dict(row) for row in counted["by_kind"]],
         "by_role": [{"role": role, "label": _role_words(role), "count": n}
                     for role, n in sorted(by_role.items(), key=lambda kv: (kv[0] is None, -kv[1], kv[0] or ""))],
@@ -92,9 +100,13 @@ def tool_text(c: dict) -> str:
     kinds = "; ".join(f"{r['label']} {r['count']}" for r in c["by_kind"])
     roles = "; ".join(f"{r['label']} {r['count']}" for r in c["by_role"])
     both = "; ".join(f"{r['kind_label']} / {r['role_label']} {r['count']}" for r in c["by_kind_role"])
+    disciplines = "; ".join(f"{r['label']} {r['count']}" for r in c["by_discipline"])
+    statuses = "; ".join(f"{r['label']} {r['count']}" for r in c["by_status"])
     return (
         f"COUNTED BY CODE from the app's own records (no document text). {c['boundary'][0].upper()}{c['boundary'][1:]}.\n"
         f"By kind: {kinds}.\nBy role: {roles}.\nBy kind and role: {both or 'none'}.\n"
+        f"By discipline (as the register records it): {disciplines or 'none'}.\n"
+        f"By issue status (as the register records it): {statuses or 'none'}.\n"
         f"{c['kind_note']} Documents with no recorded kind yet: {c['awaiting_type']}.\n"
         "To chart these, copy every number exactly with its kind or role written as here (one row per kind or role, or per kind "
         "and role), and name no source: code compares the chart with these counts and marks it counted by code. Say in the "
@@ -137,6 +149,8 @@ def _table(c: dict) -> tuple[dict[str, int], dict[tuple[str, str], int], set[int
         put([r["kind"], r["label"]], r["count"])
     for r in c["by_role"]:
         put([r["role"] or NO_ROLE, r["label"]], r["count"])
+    for r in (*c.get("by_discipline", ()), *c.get("by_status", ())):
+        put([r["label"]], r["count"])
     put(["total", "all documents", "documents", "all"], c["documents"])
     for f in clash:
         one.pop(f, None)
@@ -147,6 +161,7 @@ def _table(c: dict) -> tuple[dict[str, int], dict[tuple[str, str], int], set[int
                 two[(k, ro)] = r["count"]
                 two[(ro, k)] = r["count"]
     every = {r["count"] for r in c["by_kind"]} | {r["count"] for r in c["by_role"]} | {r["count"] for r in c["by_kind_role"]}
+    every |= {r["count"] for r in (*c.get("by_discipline", ()), *c.get("by_status", ()))}
     return one, two, every | {c["documents"]}
 
 
@@ -235,10 +250,13 @@ def counted_check(spec: dict, results: list[dict] | None) -> dict | None:
 
 _AXIS_KIND = r"(?:kinds?|types?|categor(?:y|ies)|document\s+types?)"
 _AXIS_ROLE = r"roles?"
+_AXIS_DISCIPLINE = r"disciplines?"
+_AXIS_STATUS = r"(?:issue\s+)?status(?:es)?"
 _ASKS = re.compile(r"\b(?:chart|graph|plot|breakdown|break\s+down|split|distribution|bar|pie)\b|\bhow\s+many\b|\bcount\b|\bnumber\s+of\b",
                    re.IGNORECASE)
-_BY = re.compile(rf"\b(?:by|per|each|every|of\s+each|across)\s+(?:document\s+)?({_AXIS_KIND}|{_AXIS_ROLE})\b", re.IGNORECASE)
-_AND_AXIS = re.compile(rf"\b(?:and|&)\s+({_AXIS_KIND}|{_AXIS_ROLE})\b", re.IGNORECASE)
+_AXES = rf"{_AXIS_KIND}|{_AXIS_ROLE}|{_AXIS_DISCIPLINE}|{_AXIS_STATUS}"
+_BY = re.compile(rf"\b(?:by|per|each|every|of\s+each|across)\s+(?:document\s+)?({_AXES})\b", re.IGNORECASE)
+_AND_AXIS = re.compile(rf"\b(?:and|&)\s+({_AXES})\b", re.IGNORECASE)
 _SUBJECT = re.compile(r"\b(?:documents?|library|files?|papers?|collection)\b", re.IGNORECASE)
 #: Words that only frame the request; any other word left makes it a question about content (the normal answer handles it).
 _FRAME = frozenset(
@@ -246,6 +264,7 @@ _FRAME = frozenset(
         r"\w+",
         """chart charts graph graphs plot plots breakdown break down split distribution bar bars pie column columns draw make show
         give create produce display render visualise visualize kind kinds type types category categories role roles document
+        discipline disciplines status statuses issue
         documents library files file papers paper collection held hold holds each every per by across and with of as in on the a an
         my our me us we you your i please can could would will do does is are there how many much number count counts total totals
         all what which whats chart from app database records record system stored loaded uploaded together also both plus""",
@@ -253,9 +272,20 @@ _FRAME = frozenset(
 )
 
 
-def asks(question: str) -> tuple[bool, bool] | None:
-    """(by kind, by role) when the question asks ONLY for the library's documents by kind and/or role (a chart or a breakdown);
-    None for anything else (content, a narrowing word, one paper)."""
+def _axis(word: str) -> str:
+    w = word.lower()
+    if w.startswith("role"):
+        return "role"
+    if w.startswith("discipline"):
+        return "discipline"
+    if "status" in w:
+        return "status"
+    return "kind"
+
+
+def asks(question: str) -> tuple[str, ...] | None:
+    """The axes ("kind", "role", "discipline", "status", in the order asked) when the question asks ONLY for the library's
+    documents by them (a chart or a breakdown); None for anything else (content, a narrowing word, one paper)."""
     q = (question or "").strip()
     if not q or not _ASKS.search(q) or not _SUBJECT.search(q):
         return None
@@ -270,9 +300,24 @@ def asks(question: str) -> tuple[bool, bool] | None:
     words = re.findall(r"[a-z']+|\d+", q.lower())
     if any(w.strip("'") not in _FRAME for w in words):
         return None
-    by_role = any(a.startswith("role") for a in axes)
-    by_kind = any(not a.startswith("role") for a in axes)
-    return by_kind, by_role
+    return tuple(dict.fromkeys(_axis(a) for a in axes))
+
+
+def _field_chart(c: dict, field: str) -> str:
+    """One register field's counts as a chart block (every value, "no ... recorded" included: the bars add up to the total)."""
+    from . import chat_visual_blocks, visual_spec
+
+    name = "Discipline" if field == "discipline" else "Status"
+    rows = [[r["label"], r["count"]] for r in c[f"by_{field}"] if r["count"]]
+    title = f"Documents by {'discipline' if field == 'discipline' else 'issue status'}"
+    if chat_visual_blocks.grammar_on() and visual_spec.enabled():
+        fields = [{"name": name, "type": "nominal"}, {"name": "Documents", "type": "quantitative", "basis": "stated"}]
+        block = {"v": 1, "kind": "chart", "title": title, "sources": [], "data": {"fields": fields, "rows": rows},
+                 "layers": [{"mark": "bar", "encode": {"x": {"field": name}, "y": {"field": "Documents"}}}]}
+        return f"```visual\n{json.dumps(block, ensure_ascii=False)}\n```"
+    old = {"type": "bar", "title": title, "x_label": name, "y_label": "Documents", "labels": [r[0] for r in rows],
+           "series": [{"name": "Documents", "values": [r[1] for r in rows]}], "sources": []}
+    return f"```chart\n{json.dumps(old, ensure_ascii=False)}\n```"
 
 
 def _chart(c: dict, by_kind: bool, by_role: bool) -> str:
@@ -319,12 +364,21 @@ def answer(question: str, *, allowed_document_ids: frozenset[str]) -> dict | Non
     got = asks(question)
     if got is None:
         return None
-    by_kind, by_role = got
+    by_kind, by_role = "kind" in got, "role" in got
     c = counts(allowed_document_ids)
     none = [r["label"] for r in c["by_kind"] if not r["count"]] if by_kind and not by_role else []
     lines = [f"Counted by code from the app's own records ({c['boundary']}; no document text was read)."]
     if c["documents"]:
-        lines += ["", _chart(c, by_kind, by_role), ""]
+        if by_kind or by_role:
+            lines += ["", _chart(c, by_kind, by_role), ""]
+        for field in ("discipline", "status"):
+            if field in got:
+                lines += ["", _field_chart(c, field), ""]
+    for field, words in (("discipline", "discipline"), ("status", "issue status")):
+        if field in got:
+            lines.append(f"The {words} is counted as the register records it (the Documents page's "
+                         f"{'Discipline' if field == 'discipline' else 'Status'} column); documents with none are counted under "
+                         f"\"{L_NO_VALUE[field]}\", so the bars add up to {c['documents']}.")
     if none:
         lines.append(f"Kinds with no document you can open are not drawn: {', '.join(none)}.")
     if by_kind:
