@@ -15,15 +15,19 @@ function Inline({ text }: { text: string }) {
 export const EVIDENCE_TITLE = "Evidence (team only, not sent)";
 export const FLAGGED_WORDS = (n: number) => `${n} sentence${n === 1 ? "" : "s"} marked with a wavy line to check before signing.`;
 
+/** READABLE (owner, 17 Dec 2026): each item is its own block (its heading on a bold line, its sentences under it) and the evidence
+ *  number never changes the height of a line: a fixed line height, the number raised by position, not by `vertical-align`. */
 function Letter({ letter, active, onPick }: { letter: ReplyLetter; active: number | null; onPick: (n: number) => void }) {
   return (
-    <div data-testid="letter-text" className="text-sm leading-relaxed text-slateish-200">
+    <div data-testid="letter-text" className="text-sm leading-6 text-slateish-200">
       {letter.lines.map((pieces, i) => {
         if (!pieces.length) return <div key={i} className="h-2" />;
         const first = pieces[0]?.t ?? "";
         const bullet = bulletText(first);
+        const head = pieces.length === 1 && Boolean(pieces[0]?.head);
         return (
-          <p key={i} className={`mt-1${bullet !== null ? " pl-4" : ""}`}>
+          <p key={i} data-testid={head ? "letter-item-heading" : undefined}
+            className={head ? "mt-3 font-semibold text-slateish-100" : `mt-1${bullet !== null ? " pl-4" : ""}`}>
             {pieces.map((piece, j) => {
               const text = j === 0 && bullet !== null ? `• ${bullet}` : piece.t;
               const mark = piece.flag ? " text-slateish-100 underline decoration-warn-500 decoration-wavy decoration-2 underline-offset-4" : "";
@@ -34,7 +38,8 @@ function Letter({ letter, active, onPick }: { letter: ReplyLetter; active: numbe
                   <span className={`${mark}${on}`}><Inline text={text.trim()} /></span>
                   {piece.n !== null && (
                     <button type="button" onClick={() => onPick(piece.n as number)} aria-label={`Evidence for sentence ${piece.n}`}
-                      className="ml-0.5 align-super text-[10px] text-slateish-500 hover:text-slateish-200">{piece.n}</button>
+                      data-testid="evidence-number"
+                      className="inline-note-number relative -top-1.5 ml-0.5 inline-block align-baseline text-[10px] font-normal leading-none text-slateish-500 hover:text-slateish-200">{piece.n}</button>
                   )}
                 </span>
               );
