@@ -104,6 +104,23 @@ def test_half_citation_and_reference_numerals_match_as_before():
     assert S.strip_reference_numerals("see doc17.pdf, x1.pdf, Section 4 and 50 mm") == "see  .pdf,  ,   and 50 mm"
 
 
+#: The bound for one use on one long run. The old patterns took 2 to 13 s and more; the new ones about 0.06 s at worst on this Mac
+#: (about 0.11 s on a GitHub runner), so the bound leaves room for a slow machine and still fails every old pattern.
+BOUND = 0.5
+
+
+def _fastest(use, text) -> float:
+    """The fastest of up to 3 runs (one is enough when it is within BOUND): a busy machine's one slow run is not a slow pattern."""
+    best = float("inf")
+    for _ in range(3):
+        t0 = time.perf_counter()
+        use(text)
+        best = min(best, time.perf_counter() - t0)
+        if best < BOUND:
+            break
+    return best
+
+
 def _patterns():
     for mod in (RC, C):
         for name, val in vars(mod).items():
@@ -118,9 +135,7 @@ def _patterns():
 def test_every_pattern_answers_fast_on_long_runs(name, rx, which):
     text = INPUTS[which]
     for use in (rx.match, rx.search, lambda t: rx.sub(" ", t)):  # each use on its own
-        t0 = time.perf_counter()
-        use(text)
-        assert time.perf_counter() - t0 < 0.1, name
+        assert _fastest(use, text) < BOUND, name
 
 
 CHECKS = {
@@ -134,6 +149,4 @@ CHECKS = {
 @pytest.mark.parametrize("check", list(CHECKS))
 @pytest.mark.parametrize("which", list(INPUTS))
 def test_each_check_answers_fast_on_long_runs(check, which):
-    t0 = time.perf_counter()
-    CHECKS[check](INPUTS[which])
-    assert time.perf_counter() - t0 < 0.1, check
+    assert _fastest(CHECKS[check], INPUTS[which]) < BOUND, check
