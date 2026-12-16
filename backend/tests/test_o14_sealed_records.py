@@ -883,7 +883,7 @@ def _round2(later_run: str, earlier_paper: str) -> None:
             0,
         )
         conn.execute(
-            "UPDATE aim_round2_rows SET quote = ?, status = 'closed' WHERE run_id = ?",
+            "UPDATE aim_round2_rows SET quote = ? WHERE run_id = ?",
             (f"{SECRET} r2 quote", later_run),
         )
 
@@ -1165,3 +1165,12 @@ def test_a_review_sealed_by_a_deleted_book_says_so_not_the_unreadable_book_line(
         if x["review_run_id"] == run_id
     )
     assert row["not_shown"].startswith("Sealed: a rule book it used was deleted on")
+
+
+def test_the_signing_engineer_opens_a_review_sealed_by_a_deleted_book_past_the_rule_5_count(world):
+    """The seal rule decides a sealed run; rule 5's count (a deleted book counts as hidden) is not applied to it on top."""
+    _aim(book="doc_std", signed_by="u_full")
+    assert _delete(world, "doc_std").status_code == 200
+    r = world.get("/api/reviews/papers/doc_sub/general", headers=h("u_full"))
+    assert r.status_code == 200 and SECRET in r.text, r.text[:300]
+    assert len(_audit_rows(sealed_access.AUDIT_ACTION)) == 1
