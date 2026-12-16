@@ -1626,6 +1626,25 @@ def prepare_evidence(
     )
     coverage = field["coverage"]
     hits = field.get("hits") or []
+    # THE DOCUMENTS THE QUERY NAMES by their numbers (a drawing, a calculation, a design basis) are searched first and listed right
+    # after the form's own clause citations (technical_query_named; goal 17)
+    if question:
+        from . import technical_query_named as named_docs
+
+        named_item = {**current, "proposed_question": proposal, "attachment_context": context}
+        with connect() as conn:
+            named = named_docs.readable_named(conn, named_item, allowed, attachment_documents, unrestricted=unrestricted)
+        named_hits = named_docs.search(cut, named)
+        hits = named_docs.first(hits, named_hits)
+        coverage["line"] = (coverage.get("line") or "") + named_docs.coverage_line(
+            named, named_hits, named_docs.numbers_in(named_docs.query_texts(named_item)))
+        coverage["named_documents"] = len(named)
+        # then the project's own design documents on the subject (FEED, design basis, specifications held as such)
+        with connect() as conn:
+            design = named_docs.design_ids(conn, named_item, allowed, attachment_documents)
+        design_hits = named_docs.design_search(cut, design, frozenset(named))
+        hits = named_docs.with_design(hits, design_hits)
+        coverage["line"] = (coverage.get("line") or "") + named_docs.design_line(design, design_hits)
     terms = technical_query_match.key_terms(question)
     scores: list[dict] = []
     # earlier rulings: the library replies to the queries the request names and to the same subject, and the earlier query records

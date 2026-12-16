@@ -3,27 +3,60 @@ import { currentSources } from "./technicalQueryQuestion";
 
 /** Which engine wrote the reply, in plain sight beside it and never naming a model file (owner's second reviewer, 1 Dec 2026: the
  *  screen must say whether Claude or the AI on this computer answered; the model's own name stays in the "How this was made" fold). */
+/** The model name the connected Claude app reported, after the server's `claude_host.MODEL_PREFIX` ("claude (through MCP) <name>"). */
+const MCP_PREFIX = /^claude \(through mcp\)\s*/i;
+export const NOT_RECORDED = "its name was not recorded";
+
+/** WHICH MODEL WROTE IT, from the draft's own run record (`model`, what the step actually ran), never from a setting (owner, 16 Dec
+ *  2026: "every answer must show which model generated it"). The same words as the server's `technical_query_writer.written_by`,
+ *  which the team copy of the Word reply prints. */
 export function draftEngine(d: { system?: boolean | null; model?: string | null } | null | undefined): string | null {
   if (!d) return null;
   if (d.system === false) return "Written by an engineer.";
   if (d.system !== true) return null;
-  if (/through mcp/i.test(d.model ?? "")) return "Written by Claude, through the Claude app connected to this computer (no API cost).";
-  if (/claude/i.test(d.model ?? "")) return "Written by Claude (paid credit).";
-  // no recorded model: nothing can be said about where it was written (never an unverified "nothing was sent")
-  return (d.model ?? "").trim() ? "Written by the AI on this computer (free; nothing was sent)." : null;
+  const model = (d.model ?? "").trim();
+  if (!model) return `Written by an AI (${NOT_RECORDED}).`;
+  if (/through mcp/i.test(model)) {
+    const name = model.replace(MCP_PREFIX, "").trim();
+    return `Written by Claude (${name ? `${name}, as the Claude app reported it` : "version not recorded"}), through the Claude app connected to this computer (no API cost).`;
+  }
+  if (/claude/i.test(model)) return `Written by Claude (${model}), through the Claude API (paid credit).`;
+  return `Written by the AI on this computer, ${model} (nothing was sent).`;
 }
 
-/** Who wrote a draft, in plain words, and whether it used paid credit (owner, 26 Nov 2026: "say which one writes it"). */
+/** Who wrote a draft, for the "How this was made" fold: the same run-record words as `draftEngine`. */
 export function draftAuthor(d: { system?: boolean | null; model?: string | null } | null | undefined): string | null {
-  if (!d) return null;
-  if (d.system === false) return "Written by an engineer.";
-  if (d.system !== true) return null;
-  // builder A: the automatic draft is always the local model and needs no credit; a Claude draft is only an engineer's own request
-  // the connected Claude app (MCP) costs nothing; only the Claude API uses paid credit (package 007, 1 Dec 2026)
-  if (/through mcp/i.test(d.model ?? "")) return "Written by Claude, through the Claude app connected to this computer, from the sources found (no API cost).";
-  if (/claude/i.test(d.model ?? "")) return "Written by Claude from the sources found (uses paid credit).";
-  return `Written by ${d.model ? `${d.model}, the AI on this computer,` : "the AI on this computer"} from the sources found (no credit needed).`;
+  return draftEngine(d);
 }
+
+/** Was this reply written by the local model (a recorded model that is not Claude)? The page then offers the Claude app's reply. */
+export function writtenLocally(d: { system?: boolean | null; model?: string | null } | null | undefined): boolean {
+  const model = (d?.model ?? "").trim();
+  return d?.system === true && Boolean(model) && !/claude/i.test(model);
+}
+
+export type DraftEngineChoice = "local" | "claude";
+/** THE ENGINE A REPLY IS WRITTEN WITH BY DEFAULT (owner, 16 Dec 2026: "we decided Claude writes replies"): the connected Claude app
+ *  when the server says it is there now (`draft_engines.claude.via === "mcp"` and available), else the local model. */
+export function defaultEngine(engines: { claude?: { available?: boolean | null; via?: string | null } | null } | null | undefined): DraftEngineChoice {
+  const claude = engines?.claude;
+  return claude?.available && claude.via === "mcp" ? "claude" : "local";
+}
+
+/** How many sources the reply cites are shown open by default; the rest are folded with their count (owner, 16 Dec 2026). */
+export const TOP_SOURCES = 5;
+
+/** One line saying WHY a source is there, from what the server recorded about it (never a judgement of its content). */
+export function sourceWhy(e: { named_number?: string | null; item_no?: number | null; match_count?: number | null; match_terms?: number | null; source_kind?: string | null } | null | undefined): string | null {
+  if (!e) return null;
+  if (e.named_number) return `Why: the query names this document (${e.named_number}).`;
+  const kind = e.source_kind ? ` (${e.source_kind})` : "";
+  const words = e.match_terms ? `; it holds ${e.match_count ?? 0} of the question's ${e.match_terms} key words` : "";
+  return `Why: found by the search${kind}${e.item_no ? ` for request ${e.item_no}` : ""}${words}.`;
+}
+
+/** Said in plain words when the Claude app is not there to write the reply (never a silent fall back to the local model). */
+export const APP_AWAY = "The Claude app is not connected: reconnect it, or write this reply with the AI on this computer.";
 
 export type StepState = "done" | "working" | "todo" | "stale" | "warn";
 export interface Step { label: string; state: StepState }

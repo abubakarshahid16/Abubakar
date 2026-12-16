@@ -533,7 +533,8 @@ describe("Technical Queries screen", () => {
     const mail = screen.getByTestId("tq-folded-mail");
     const history = screen.getByTestId("review-history");
     const before = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    const order = [headline, question, reply, sources, more, evidence, who, email, mail, history]; // Part 3: the reply before its sources
+    // owner, 16 Dec 2026: the answer first, then the contractor's question as a short summary, then the sources
+    const order = [headline, reply, question, sources, more, evidence, who, email, mail, history];
     expect(order.slice(1).map((part, i) => before(order[i], part))).toEqual(order.slice(1).map(() => true));
     for (const part of [more, evidence, who, email, mail, history]) {
       expect(part.tagName).toBe("DETAILS");
@@ -603,10 +604,10 @@ describe("Technical Queries screen", () => {
     const made = await screen.findByTestId("how-made");
     expect(made.tagName).toBe("DETAILS");
     expect((made as HTMLDetailsElement).open).toBe(false);
-    expect(within(made).getAllByTestId("how-made-line").map((l) => l.textContent)).toContain("Written by invented-small:9b, the AI on this computer, from the sources found (no credit needed).");
+    expect(within(made).getAllByTestId("how-made-line").map((l) => l.textContent)).toContain("Written by the AI on this computer, invented-small:9b (nothing was sent).");
     // and beside the reply, in plain sight, which engine wrote it, without the model's file name (owner's second reviewer, 1 Dec 2026)
     const engine = screen.getByTestId("draft-engine");
-    expect(engine.textContent).toBe("Written by the AI on this computer (free; nothing was sent).");
+    expect(engine.textContent).toBe("Written by the AI on this computer, invented-small:9b (nothing was sent).");
     expect(engine.closest("[data-testid=team-notes]")).toBeNull();
     cleanup();
     // an old reply whose rewrite stopped: no engine line (it would read as the author of a live reply)

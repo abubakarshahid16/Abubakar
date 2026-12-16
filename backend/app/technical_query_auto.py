@@ -107,7 +107,8 @@ def draft_passages(
     # a found passage must also bear on the question by its words (`technical_query_relevance`): the search lists every part's best
     # passage, so a part with nothing on the subject padded the draft's sources and the AI cited them (live read, 16 Dec 2026); the
     # ones left out are counted and marked on the page (`off_subject`), never hidden
-    found = _given(item, question, readable)[0]
+    named = named_documents(item, allowed, attachment_documents, unrestricted)
+    found = _given(item, question, readable, named)[0]
     if not kept:  # nothing kept yet: a kept passage of an unconfirmed source still counts, as before
         kept = [
             e
@@ -130,23 +131,45 @@ def draft_passages(
             rulings.append(e)
     rulings = rulings[:RULING_PASSAGES]
     taken = {id(e) for e in rulings}
+    # the documents the query itself names by number (technical_query_named): right after the earlier rulings, at most MAX_DRAFT
+    from .technical_query_named import MAX_DRAFT
+
+    by_number = [e for e in found if id(e) not in taken and e["document_id"] in named][:MAX_DRAFT]
+    taken |= {id(e) for e in by_number}
     rest = [e for e in found if id(e) not in taken]
-    picked = kept + (rulings + by_item(rest))[: max(0, (limit or MAX_DRAFT_PASSAGES) - len(kept))]
+    picked = kept + (rulings + by_number + by_item(rest))[: max(0, (limit or MAX_DRAFT_PASSAGES) - len(kept))]
     return [placed(e, docs) for e in picked]
 
 
-def _given(item: dict[str, Any], question: str, rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """(the found passages for this wording above the reranker floor that bear on the question, those that do not)."""
+def _given(item: dict[str, Any], question: str, rows: list[dict[str, Any]],
+           named: dict[str, str] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:  # fmt: skip
+    """(the found passages for this wording above the reranker floor that bear on the question, those that do not). A passage of a
+    document the query itself names by number (`named`, technical_query_named) is always given, first, as a clause the form cites."""
     from .technical_query_relevance import on_topic
 
-    found = [
+    named = named or {}
+    current = [
         e for e in rows
-        if e["evidence_state"] == "proposed" and e["supersession_state"] != "superseded"
-        and e.get("found_for") == key(question) and close_enough(e)
+        if e["evidence_state"] == "proposed" and e["supersession_state"] != "superseded" and e.get("found_for") == key(question)
     ]  # fmt: skip
-    given = on_topic(question, str(item.get("title_short") or item.get("subject") or ""), found)
+    by_number = [e for e in current if e["document_id"] in named]
+    found = [e for e in current if e["document_id"] not in named and close_enough(e)]
+    given = by_number + on_topic(question, str(item.get("title_short") or item.get("subject") or ""), found)
     taken = {id(e) for e in given}
     return given, [e for e in found if id(e) not in taken]
+
+
+def named_documents(item: dict[str, Any], allowed, attachment_documents, unrestricted: bool = False) -> dict[str, str]:
+    """{document id: number} of the held documents the query names that the caller may read (technical_query_named); {} when that
+    cannot be read (logged by its class: the draft then rests on the search alone, as before)."""
+    from . import technical_query_named
+
+    try:
+        with connect() as conn:
+            return technical_query_named.readable_named(conn, item, allowed, attachment_documents, unrestricted=unrestricted)
+    except Exception as exc:  # noqa: BLE001 - a help for the draft, never a reason to lose it
+        log.info("technical query: the documents the query names were not read (%s)", type(exc).__name__)
+        return {}
 
 
 def _readable(item: dict[str, Any], allowed, attachment_documents, unrestricted: bool) -> list[dict[str, Any]]:
@@ -174,7 +197,8 @@ def off_subject(item: dict[str, Any], allowed, attachment_documents, *, unrestri
     question, _source = working(item)
     if not question:
         return [], 0
-    given, left = _given(item, question, _readable(item, allowed, attachment_documents, unrestricted))
+    named = named_documents(item, allowed, attachment_documents, unrestricted)
+    given, left = _given(item, question, _readable(item, allowed, attachment_documents, unrestricted), named)
     return left, len(given) + len(left)
 
 
@@ -184,7 +208,9 @@ def annotate_off_subject(item: dict[str, Any], allowed, attachment_documents, *,
     the rows this person may not see were taken out."""
     left, judged = off_subject(item, allowed, attachment_documents, unrestricted=unrestricted)
     ids = {e["id"] for e in left}
-    evidence = [{**e, "not_given_to_draft": e["id"] in ids} for e in item.get("evidence") or []]
+    # why a source is there, in one line on the page: the query names its document by this number (technical_query_named)
+    named = named_documents(item, allowed, attachment_documents, unrestricted) if item.get("evidence") else {}
+    evidence = [{**e, "not_given_to_draft": e["id"] in ids, "named_number": named.get(e["document_id"])} for e in item.get("evidence") or []]
     out = {**item, "evidence": evidence, "off_subject_mark": None}
     if ids:
         one = len(ids) == 1
@@ -665,6 +691,12 @@ def checked_reply(
         result = {**result, "answer": grouped, "labels_grouped": n_grouped}
     if labels:
         result = {**result, "fault_marks": labels}
+    # each "Numbers compared:" line's difference worked out again by code and labelled in place (technical_query_numbers)
+    from . import technical_query_numbers
+
+    numbered, counts = technical_query_numbers.check(result.get("answer") or "")
+    if any(counts.values()):
+        result = {**result, "answer": numbered, "number_check": counts, "number_marks": technical_query_numbers.marks(counts)}
     return result, citations, advice, None
 
 
@@ -702,6 +734,7 @@ def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> lis
 
         out.append(PROPOSED_MARK + str(result["proposed_position"]))
     out += [m for m in result.get("fault_marks") or [] if isinstance(m, str)]  # kept and labelled, never hidden (`checked_reply`)
+    out += [m for m in result.get("number_marks") or [] if isinstance(m, str)]  # a difference code works out otherwise
     if (result.get("quote_check") or {}).get("not_found"):  # points whose quote was not found: labelled in the reply, counted here
         out.append(quote_check_mark(result["quote_check"]))
     if result.get("cut_off"):  # the reply stopped before its end: shown, and said

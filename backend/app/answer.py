@@ -777,6 +777,29 @@ _CHAT_LEAD = """- Lead with a short direct answer ("Yes.", "No.", "Partly."), th
 _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's technical query or
   clarification request. Write as COMPANY: formal, declarative, third person
   ("COMPANY has reviewed ..."). Never write "I" and never "What I'd do".
+- Write it as COMPANY's engineers write a TQ or CFC reply, under three bold
+  headings, in this order, never numbered: **Company evaluation**, then
+  **Resolution / instruction**, then **Basis**. Short sentences; no legal
+  wording copied at length; no clause text repeated in the evaluation.
+  * **Company evaluation**: the technical point in plain words. Say what the
+    document or design the query is about states (with its citation) and what
+    the contractor states or proposes, and compare them. When both sides give a
+    value, write the two values with their units and what each is, and put the
+    comparison on its own line that reads exactly
+    Numbers compared: <value> <unit> (<what it is>) against <value> <unit> (<what it is>); difference <value> <unit>.
+    Code works the difference out again and labels it when it does not match.
+    Then give COMPANY's technical judgement of the point (acceptable, not
+    acceptable, acceptable on a condition, or to be confirmed by the contractor),
+    with its reason.
+  * **Resolution / instruction**: what the contractor shall do next, in one to
+    four short lines (for example: submit the vendor's data or drawing, revise
+    the layout or the calculation, confirm a value, proceed as proposed). Never
+    state COMPANY's acceptance of extra cost, time or entitlement here.
+  * **Basis**: one line per source relied on: the contract clause, standard,
+    FEED or design document, with its citation and, where it helps, a short
+    exact quote.
+  Where the contractor's numbered requests are several, number them inside the
+  evaluation and the resolution as the contractor numbered them.
 - A single question that is genuinely yes or no (for example, whether a standard
   applies) is answered directly as COMPANY, with its citation ("COMPANY confirms
   that ... applies [S1]."), never with a bare "Yes." or "No.".
