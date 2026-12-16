@@ -198,6 +198,68 @@ def test_4b_a_word_negated_on_one_line_only_never_joins():
                 _line(1, comment=one), _line(2, producer="checker", comment=two)
             )
             assert groups == [] and refused == {A.NEGATED: 1}, (one, two, refused)
+    # never, cannot / can't, the n't forms (straight and curly apostrophe), lacks
+    more = [
+        (
+            "The invented relief valve was never tested at the shop.",
+            "The invented relief valve was tested at the shop, per the list.",
+        ),
+        (
+            "The invented flange rating isn't specified on the sheet.",
+            "The invented flange rating is specified on the sheet as noted.",
+        ),
+        (
+            "The invented flange rating isn\u2019t specified on the sheet.",
+            "The invented flange rating is specified on the sheet as noted.",
+        ),
+        (
+            "The invented cover cannot be removed in service.",
+            "Please confirm the invented cover can be removed in service.",
+        ),
+        (
+            "The invented cover can't be removed in service.",
+            "Please confirm the invented cover can be removed in service.",
+        ),
+        (
+            "The invented cover can\u2019t be removed in service.",
+            "Please confirm the invented cover can be removed in service.",
+        ),
+        (
+            "The invented nozzle doesn't show the drain.",
+            "The invented nozzle does show the drain, as drawn.",
+        ),
+        (
+            "The invented skid lacks a drip tray.",
+            "The invented skid has a drip tray as drawn on the sheet.",
+        ),
+    ]
+    for x, y in more:
+        for one, two in ((x, y), (y, x)):
+            groups, refused = _check(
+                _line(1, comment=one), _line(2, producer="checker", comment=two)
+            )
+            assert groups == [] and refused == {A.NEGATED: 1}, (one, two, refused)
+    for x, y in [
+        (
+            "The invented coating is absent on the sheet.",
+            "Please confirm the invented coating present as drawn.",
+        ),
+        (
+            "None of the invented supports are shown.",
+            "Some of the invented supports are shown on the other sheet.",
+        ),
+    ]:
+        for one, two in ((x, y), (y, x)):
+            groups, refused = _check(
+                _line(1, comment=one), _line(2, producer="checker", comment=two)
+            )
+            assert groups == [] and refused == {A.OPPOSITE: 1}, (one, two, refused)
+    # a shortened negative and its long form are the same point and still join
+    a = _line(1, comment="The invented drain isn't shown on the sketch at all.")
+    b = _line(
+        2, producer="checker", comment="Please note: the invented drain is not shown."
+    )
+    assert _check(a, b) == ([[1, 2]], {})
     # "No" before a word the other line does not use is a rewording: the accepted pair still joins
     assert A.negated("No figure is given for the invented value (ZQ-990).")[0] == {
         "figure"

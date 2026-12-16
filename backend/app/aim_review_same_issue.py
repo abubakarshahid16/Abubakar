@@ -76,7 +76,7 @@ OPPOSITES = (
     ("maximum", "minimum"), ("max", "min"), ("upper", "lower"), ("highest", "lowest"), ("high", "low"), ("missing", "present"),
     ("absent", "present"), ("inlet", "outlet"), ("open", "closed"), ("internal", "external"), ("inside", "outside"),
     ("positive", "negative"), ("stainless", "carbon"), ("increase", "decrease"), ("above", "below"), ("hot", "cold"),
-    ("before", "after"), ("more", "less"), ("larger", "smaller"),
+    ("before", "after"), ("more", "less"), ("larger", "smaller"), ("none", "some"),
     ("upstream", "downstream"), ("horizontal", "vertical"), ("left", "right"), ("supply", "return"),
     ("suction", "discharge"), ("indoor", "outdoor"), ("primary", "secondary"), ("duty", "standby"),
     ("clockwise", ("anticlockwise", "anti clockwise", "counterclockwise", "counter clockwise")),
@@ -85,7 +85,28 @@ OPPOSITES = (
      ("not required", "shall not", "must not", "need not", "not needed", "not to be provided", "is not required")),
 )  # fmt: skip
 #: The words that negate the word they stand before (`negated`), and the small words skipped to reach it ("not be", "no such").
-NEGATORS = frozenset({"not", "no", "without"})
+#: "can't", "isn't", "cannot" are read as "can not", "is not" (`_unshort`), so "not" covers them.
+NEGATORS = frozenset(
+    {"not", "no", "without", "never", "lacks", "lack", "lacking", "lacked"}
+)
+_SHORT = re.compile(
+    r"\b(can)not\b|\b([A-Za-z]+)n['\u2019\u2018\u02bc`]t\b", re.IGNORECASE
+)
+_SHORT_WORDS = {"wo": "will", "ca": "can", "sha": "shall"}
+
+
+def _unshort(text) -> str:
+    """'cannot', "can't", "isn't", "won't" (straight or curly apostrophe) as 'can not', 'is not', 'will not'."""
+
+    def one(m: re.Match) -> str:
+        if m.group(1):
+            return f"{m.group(1)} not"
+        stem = m.group(2)
+        return f"{_SHORT_WORDS.get(stem.casefold(), stem)} not"
+
+    return _SHORT.sub(one, str(text or ""))
+
+
 _SKIP = frozenset({"be", "been", "being", "a", "an", "the", "any", "such", "to"})
 #: The words that end the run a negation attaches to (verbs of being, prepositions, joining words).
 _JOIN = frozenset(
@@ -216,17 +237,18 @@ def _words(text: str) -> set[str]:
 
 
 def _lower_words(text: str) -> list[str]:
-    return [w.casefold() for w in _WORD.findall(str(text or ""))]
+    return [w.casefold() for w in _WORD.findall(_unshort(text))]
 
 
-def _phrases() -> list[tuple[tuple[str, ...], tuple[int, int]]]:
-    """Every spelling of every side of `OPPOSITES` as a word tuple, longest first, with its (pair, side)."""
-    out = []
+def _phrases() -> list[tuple[tuple[str, ...], set[tuple[int, int]]]]:
+    """Every spelling of `OPPOSITES` as a word tuple, longest first, with every (pair, side) it stands for (one word may stand
+    in two pairs: "present" against "missing" and against "absent")."""
+    out: dict[tuple[str, ...], set[tuple[int, int]]] = {}
     for n, pair in enumerate(OPPOSITES):
         for side, spellings in enumerate(pair):
             for spelling in (spellings,) if isinstance(spellings, str) else spellings:
-                out.append((tuple(spelling.split()), (n, side)))
-    return sorted(out, key=lambda x: -len(x[0]))
+                out.setdefault(tuple(spelling.split()), set()).add((n, side))
+    return sorted(out.items(), key=lambda x: -len(x[0]))
 
 
 def said(text: str) -> set[tuple[int, int]]:
@@ -237,7 +259,7 @@ def said(text: str) -> set[tuple[int, int]]:
         k = len(phrase)
         for i in range(len(words) - k + 1):
             if tuple(words[i : i + k]) == phrase:
-                out.add(where)
+                out |= where
                 words[i : i + k] = [None] * k
     return out
 
@@ -246,7 +268,7 @@ def negated(text: str) -> tuple[set[str], set[str]]:
     """(the words a text negates, the words it states plainly). "not", "no" or "without" negates the word it attaches to: past
     small words ("not be", "without the"), the last word of the run of words that follows, up to a joining word or a stop, at
     most four words ("shall not be coated" negates coated, "no minimum hold time is" negates time, "without the gasket" gasket)."""
-    tokens = [t.casefold() for t in _TOKEN.findall(str(text or ""))]
+    tokens = [t.casefold() for t in _TOKEN.findall(_unshort(text))]
     neg: set[str] = set()
     at: set[int] = set()
     for i, w in enumerate(tokens):
