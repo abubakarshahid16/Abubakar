@@ -142,7 +142,7 @@ function Finding({
       {finding.citation_ids.length > 0 && (
         <span className="ms-1 inline-flex flex-wrap items-baseline">
           {finding.citation_ids.map((id, i) => (
-            <Chip key={id} n={i + 1} label={`source ${i + 1}`} onClick={() => onCite(id)} />
+            <Chip key={`${id}-${i}`} n={i + 1} label={`source ${i + 1}`} onClick={() => onCite(id)} />
           ))}
         </span>
       )}
