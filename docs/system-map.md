@@ -475,6 +475,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `highlight` | Locating a quoted answer on the rendered page |
 | `hooks_check` | Say at boot when this checkout's git hooks are not switched on |
 | `ingest` | Background ingestion worker |
+| `local_model_queue` | Chat turns' local model calls, one at a time in a fair order (round robin by person), each told its place ("N questions ahead, about X s"); a plain request that cannot start in a few seconds answers with its place, a streamed turn shows it live; a turn's temperature-0 call asked again is answered from memory (goal 7) |
 | `local_model_gate` | One large local model at a time between the worker's upload lane and review lane: a lane's calls share the model, the other lane waits while one is in flight, a waiting lane goes next (update 7, #1913) |
 | `worker_review` | Order 234: the worker's review-job drain; a running review is busy, and its progress counts as worker activity (no false "Queue not moving") |
 | `intent` | What the reader actually typed |

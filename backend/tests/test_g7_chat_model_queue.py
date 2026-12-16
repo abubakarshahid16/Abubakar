@@ -17,7 +17,12 @@ from app import model_transport
 from app.config import settings
 
 
-def _hold(user: str, started: threading.Event, release: threading.Event, wait_seconds: float = 30.0):
+def _hold(
+    user: str,
+    started: threading.Event,
+    release: threading.Event,
+    wait_seconds: float = 30.0,
+):
     with Q.asking(user, wait_seconds=wait_seconds):
         with Q.holding():
             started.set()
@@ -72,8 +77,11 @@ def test_round_robin_by_person_one_busy_person_never_holds_the_others_back():
                     order.append(user)
 
     # A asks twice more before B asks once: B still goes second, not third
-    threads = [threading.Thread(target=call, args=("A", 0.0)), threading.Thread(target=call, args=("A", 0.1)),
-               threading.Thread(target=call, args=("B", 0.3))]
+    threads = [
+        threading.Thread(target=call, args=("A", 0.0)),
+        threading.Thread(target=call, args=("A", 0.1)),
+        threading.Thread(target=call, args=("B", 0.3)),
+    ]
     [t.start() for t in threads]
     time.sleep(0.6)
     assert Q.state()["waiting"] == 3
@@ -93,12 +101,19 @@ def test_a_streamed_turn_is_told_its_place_and_its_stop_ends_the_wait():
     threading.Timer(0.5, stop.set).start()
     t0 = time.monotonic()
     with pytest.raises(Q.Busy):
-        with Q.asking("B", wait_seconds=60.0, on_wait=lambda a, e: seen.append((a, e)), cancelled=stop.is_set):
+        with Q.asking(
+            "B",
+            wait_seconds=60.0,
+            on_wait=lambda a, e: seen.append((a, e)),
+            cancelled=stop.is_set,
+        ):
             with Q.holding():
                 pytest.fail("must not run")
     assert time.monotonic() - t0 < 3.0
     assert seen and seen[0][0] == 1
-    assert Q.waiting_words(*seen[0]).startswith("Waiting for the local model: 1 question ahead, about")
+    assert Q.waiting_words(*seen[0]).startswith(
+        "Waiting for the local model: 1 question ahead, about"
+    )
     release.set()
     t.join(5)
 
@@ -112,7 +127,9 @@ def engine(monkeypatch):
         def do_POST(self):
             self.rfile.read(int(self.headers.get("Content-Length") or 0))
             calls["n"] += 1
-            body = json.dumps({"response": "invented answer", "model": "m", "done": True}).encode()
+            body = json.dumps(
+                {"response": "invented answer", "model": "m", "done": True}
+            ).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -134,7 +151,12 @@ def engine(monkeypatch):
 
 
 def _body(temperature: float) -> dict:
-    return {"model": "m", "prompt": "an invented question", "stream": False, "options": {"temperature": temperature}}
+    return {
+        "model": "m",
+        "prompt": "an invented question",
+        "stream": False,
+        "options": {"temperature": temperature},
+    }
 
 
 def test_a_deterministic_call_of_a_chat_turn_is_asked_of_the_engine_once(engine):
@@ -161,9 +183,13 @@ def test_a_busy_model_gives_a_general_answer_its_place_in_plain_words(monkeypatc
         raise Q.Busy(3, 27.0)
 
     monkeypatch.setattr(chat_model, "generate", busy)
-    out = chat_answers.general("an invented question", styles=[], history="", preference="local")
+    out = chat_answers.general(
+        "an invented question", styles=[], history="", preference="local"
+    )
     assert out["answer_type"] == "model_unavailable" and out["model_busy"] is True
-    assert out["reason"].startswith("The local model is answering other people's questions: 3 questions ahead of yours, about 27 s")
+    assert out["reason"].startswith(
+        "The local model is answering other people's questions: 3 questions ahead of yours, about 27 s"
+    )
 
 
 def test_the_same_search_asked_while_it_runs_is_run_once(monkeypatch):
@@ -179,8 +205,16 @@ def test_the_same_search_asked_while_it_runs_is_run_once(monkeypatch):
     monkeypatch.setattr(search, "_search", slow)
     monkeypatch.setattr(search, "_library_stamp", lambda: ("invented",))
     out: list[dict] = []
-    threads = [threading.Thread(target=lambda: out.append(search.search("an invented question", allowed_document_ids=frozenset({"d1"}))))
-               for _ in range(6)]
+    threads = [
+        threading.Thread(
+            target=lambda: out.append(
+                search.search(
+                    "an invented question", allowed_document_ids=frozenset({"d1"})
+                )
+            )
+        )
+        for _ in range(6)
+    ]
     [t.start() for t in threads]
     [t.join(10) for t in threads]
     assert runs["n"] == 1 and len(out) == 6

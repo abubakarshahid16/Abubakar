@@ -15,6 +15,7 @@ person. The engine answers one question at a time, so more parallel calls cannot
 Only calls inside `asking` (a chat turn) pass this queue; a worker lane keeps its own gate (`local_model_gate`) and every other caller
 is unchanged. Nothing here reads, logs or sends document content: the queue holds only person ids (in memory), counts and times.
 """
+
 from __future__ import annotations
 
 import itertools
@@ -51,8 +52,10 @@ def words(ahead: int, eta_s: float) -> str:
     """The plain sentence a person reads (counts and seconds only)."""
     n = max(1, ahead)
     q = "question" if n == 1 else "questions"
-    return (f"The local model is answering other people's questions: {n} {q} ahead of yours, about {_seconds(eta_s)}. "
-            "Ask again then, or choose a document so the answer can be quoted from it without the model.")
+    return (
+        f"The local model is answering other people's questions: {n} {q} ahead of yours, about {_seconds(eta_s)}. "
+        "Ask again then, or choose a document so the answer can be quoted from it without the model."
+    )
 
 
 def waiting_words(ahead: int, eta_s: float) -> str:
@@ -126,7 +129,9 @@ class _Queue:
                         raise Busy(ahead, eta)
                     if ask.on_wait is not None and shown != ahead:
                         shown = ahead
-                        with suppress(Exception):  # a display step never stops the queue
+                        with suppress(
+                            Exception
+                        ):  # a display step never stops the queue
                             ask.on_wait(ahead, eta)
                     self._cond.wait(min(1.0, max(0.05, ask.deadline - now)))
             except BaseException:
@@ -144,19 +149,32 @@ class _Queue:
 
     def state(self) -> dict:
         with self._cond:
-            return {"waiting": len(self._waiting), "running": self.running, "avg_s": round(self.avg_s, 1),
-                    "served": self.served, "refused": self.refused, "cache_hits": _CACHE_HITS[0]}
+            return {
+                "waiting": len(self._waiting),
+                "running": self.running,
+                "avg_s": round(self.avg_s, 1),
+                "served": self.served,
+                "refused": self.refused,
+                "cache_hits": _CACHE_HITS[0],
+            }
 
 
 _QUEUE = _Queue()
 
 
 @contextmanager
-def asking(user: str | None, *, wait_seconds: float = ASK_WAIT_SECONDS,
-           on_wait: Callable[[int, float], None] | None = None, cancelled: Callable[[], bool] | None = None):
+def asking(
+    user: str | None,
+    *,
+    wait_seconds: float = ASK_WAIT_SECONDS,
+    on_wait: Callable[[int, float], None] | None = None,
+    cancelled: Callable[[], bool] | None = None,
+):
     """Run a chat turn: its local model calls pass the fair queue, waiting at most `wait_seconds` (from the turn's start) for their
     place; `on_wait(ahead, eta_s)` is told each new place; `cancelled()` true ends the wait."""
-    ask = _Ask(user or "-", wait_seconds, time.monotonic() + wait_seconds, on_wait, cancelled)
+    ask = _Ask(
+        user or "-", wait_seconds, time.monotonic() + wait_seconds, on_wait, cancelled
+    )
     token = _ASK.set(ask)
     try:
         yield ask
@@ -199,7 +217,11 @@ def cache_key(path: str, body: dict) -> str | None:
     options = body.get("options") or {}
     if options.get("temperature", None) not in (0, 0.0):
         return None
-    raw = json.dumps({"path": path, "body": {k: v for k, v in body.items() if k != "keep_alive"}}, sort_keys=True, default=str)
+    raw = json.dumps(
+        {"path": path, "body": {k: v for k, v in body.items() if k != "keep_alive"}},
+        sort_keys=True,
+        default=str,
+    )
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
