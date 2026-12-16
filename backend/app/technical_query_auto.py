@@ -36,6 +36,8 @@ SYSTEM_DRAFT = "system-draft-3"
 RELEVANCE_FLOOR = -1.19
 #: The passages a system draft is written from when no engineer has kept one: the best found for this wording.
 MAX_DRAFT_PASSAGES = 8  # = answer.QUERY_REPLY_PASSAGES: what the local draft can read
+#: Of those, at most this many earlier COMPANY replies (technical_query_rulings), placed first among the finds.
+RULING_PASSAGES = 3
 #: The states in which the wording may change and evidence and draft refresh (as `technical_queries.prepare_evidence` accepts); a query
 #: awaiting review on a MODEL-written draft is refreshed too (its draft is replaced by a new version), never one on an engineer's own draft.
 PREPARABLE = ("received", "triage", "drafting", "changes_requested")
@@ -119,7 +121,13 @@ def draft_passages(
             if e["evidence_state"] == "verified"
             and e["supersession_state"] != "superseded"
         ]
-    return kept + by_item(found)[: max(0, (limit or MAX_DRAFT_PASSAGES) - len(kept))]
+    # an earlier COMPANY reply found for this wording (technical_query_rulings: named by the request, or on the same subject) comes
+    # first among the finds, so the draft can say whether an earlier ruling applies; at most RULING_PASSAGES, the rest stay for sources
+    from .technical_query_rulings import is_ruling_row
+
+    rulings = [e for e in found if is_ruling_row(e)][:RULING_PASSAGES]
+    rest = [e for e in found if not is_ruling_row(e)]
+    return kept + (rulings + by_item(rest))[: max(0, (limit or MAX_DRAFT_PASSAGES) - len(kept))]
 
 
 def app_passages(
@@ -753,10 +761,29 @@ def write_draft(
     )  # another held query the request names: read it before replying
     if named:
         unresolved.append(named)
+    unresolved += ruling_marks(item, allowed, unrestricted, passages, user_id, is_admin)
     tq.add_draft(query_id, result["answer"], [], unresolved, None, user_id, is_admin, unrestricted, citations=citations,
                  model=result.get("model"), prompt_version=SYSTEM_DRAFT, question=question)  # fmt: skip
     _note(query_id, None)
     return None
+
+
+def ruling_marks(item: dict[str, Any], allowed, unrestricted: bool, passages: list[dict[str, Any]], user_id, is_admin: bool) -> list[str]:
+    """The earlier-ruling lines beside a LOCAL draft (`technical_query_rulings.marks`): the earlier replies among its sources, the
+    earlier query records found (read by the engineer: the local model is given library replies only), what the request names that is
+    not held. A fault here never stops a draft (logged by its class)."""
+    from . import technical_queries as tq
+    from . import technical_query_rulings as R
+
+    try:
+        with connect() as conn:
+            found = R.find(conn, item, frozenset(allowed or ()), unrestricted=unrestricted, search=False,
+                           visible=tq._visible_where(user_id, is_admin, unrestricted))  # fmt: skip
+    except Exception as exc:  # noqa: BLE001 - help for the engineer, never a reason to lose the draft
+        log.info("technical query: earlier-ruling marks not made (%s)", type(exc).__name__)
+        return []
+    given = sum(1 for p in passages if R.is_ruling_row(p))
+    return R.marks(found, given=given)
 
 
 def refresh(
@@ -886,9 +913,10 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
         return []
     fit_start = MARK.split("{tags}")[0]
     from .evidence_authority import MARK_STARTS
+    from .technical_query_rulings import MARK_START as RULING_MARK_START
 
     starts = (*_OLD_MARK_STARTS, *_UNKNOWN_SOURCE_STARTS, BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.REMOVED_MARK, RC.UNCONFIRMED_MARK, RECOMMENDATION_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
-              RC.MID_SENTENCE_MARK, fit_start, NOT_RUN, OLDER_NOT_CHECKED, *MARK_STARTS)  # fmt: skip
+              RC.MID_SENTENCE_MARK, fit_start, NOT_RUN, OLDER_NOT_CHECKED, *MARK_STARTS, RULING_MARK_START)  # fmt: skip
     return [m for m in stored if isinstance(m, str) and m.startswith(starts)]
 
 

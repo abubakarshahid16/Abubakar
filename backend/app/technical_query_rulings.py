@@ -1,0 +1,607 @@
+"""EARLIER RULINGS FOR A QUERY'S REPLY (independent scorer, 16 Dec 2026: a query that refers to, or depends on, a ruling already given in
+another query or CFC was drafted without that earlier record, and the COMPANY replies already stored in the library for related queries
+were missed). Found by code; the AI uses them; code never writes a COMPANY position itself.
+
+Two kinds of earlier record, each only when the person may read it (rule 5: a filter that only narrows; anything else is counted, never
+named):
+  * A LIBRARY REPLY: a recognised TQ / CFC / IQ form in the library holding a written COMPANY reply (`correspondence_items`, state
+    "approved" = signed, or "reply_unsigned" = written, signing not proven). Its reply area becomes a proposed source of the query
+    (`technical_queries.store_found`: verbatim on its page), so the reply can cite it and every existing check judges it; its place says
+    "Earlier reply to <number>" and whether its signing is proven, and `evidence_authority` labels an unsigned one "correspondence, not
+    a signed reply" (never a ruling until confirmed).
+  * A QUERY RECORD IN THIS APP: the earlier query the request names, when the person may see it: its reply SENT from the mailbox, or its
+    draft an engineer APPROVED (the latest decision). A draft nobody approved is never a ruling: it is said to be a draft, and its text is
+    never given. An approved draft that cites a document the person may not read is counted, never given. These are context for the
+    connected Claude app (`context_text`) and a line beside every draft (`marks`); they are not documents, so they are never S sources.
+
+Found by: (a) EXPLICIT NUMBERS: every TQ / CFC / IQ number the request writes, in its wording, e-mails or attachments
+(`technical_query_refs.numbers_in`, the subject parser's
+own recogniser), other than the query's own; a bare number ("CFC-5") is read under the query's own prefix; (b) THE SAME SUBJECT: one
+search of the readable library replies for the query's wording (`search.search`, the evidence lane's relevance floor), and the earlier
+query records whose wording shares enough key words (`technical_query_match.score`). A number named but with no reply held is said:
+"referred ruling not held".
+
+BENCHMARKS (`correspondence_store.policy()` not "normal"): what the evidence job holds out is held out here too (the tested query's own
+number under any prefix, every correspondence item not proven dated before it, the held-out numbers under the strict policy, and the
+bodies of e-mails after the first: `technical_query_material.held_out_message_ids`); a query record's reply is used only when its own
+number is not held out and its date (sent, or approved) is before the tested query's own date; an unknown date holds it out.
+Nothing here leaves the machine; nothing logs text.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from dataclasses import dataclass, field
+from typing import Any
+
+#: The correspondence states that hold a written COMPANY reply (`correspondence.STATES`).
+REPLY_STATES = ("approved", "reply_unsigned")
+#: How many library replies one query takes: named by number, and found by subject.
+MAX_NAMED_REPLIES = 4
+MAX_RELATED_REPLIES = 3
+#: How many earlier query records (named, then same subject) one query takes, and how much of each reply is given.
+MAX_RECORDS = 4
+REPLY_CHARS = 1500
+#: The start of every place an earlier library reply is stored under (`query_evidence.locator`): how the draft finds them first.
+PLACE_START = "Earlier reply to "
+#: Query statuses after an engineer approved the reply (the decision may also be read directly).
+_DECIDED = ("approved", "send_pending", "sent", "awaiting_confirmation", "resolved")
+#: The start of every line this module puts beside a draft (`technical_query_auto.stored_reply_marks` reads it back).
+MARK_START = "Earlier ruling"
+
+
+@dataclass
+class Found:
+    passages: list[dict[str, Any]] = field(
+        default_factory=list
+    )  # library replies, as search-shaped passages to store
+    records: list[dict[str, Any]] = field(
+        default_factory=list
+    )  # earlier query records in this app
+    not_held: list[str] = field(
+        default_factory=list
+    )  # numbers named with no reply held
+    hidden: int = (
+        0  # named numbers held only where the person may not read: counted, never named
+    )
+    benchmark_out: int = 0  # held out by a benchmark: counted
+
+
+# ------------------------------------------------------------------------------------------------ numbers the request names
+
+
+def _texts(conn, item: dict[str, Any]) -> list[str]:
+    """The request's own words: its wording, the contractor's e-mails (in a benchmark, never an e-mail after the first) and its
+    attachments' pages as read for it."""
+    from . import technical_query_material
+
+    held = (
+        technical_query_material.held_out_message_ids(conn, item["id"])
+        if item.get("id")
+        else frozenset()
+    )
+    texts = [
+        item.get("confirmed_question") or "",
+        item.get("edited_question") or "",
+        item.get("proposed_question") or "",
+    ]
+    texts += [m.get("body_main") or m.get("body") or "" for m in item.get("messages") or []
+              if m.get("is_inbound", 1) and str(m.get("id")) not in held]  # fmt: skip
+    # the query's own attachments as read for it (a form often cites the earlier ruling: 1 live query's form names 11 others); the
+    # evidence job reads them afresh, with a benchmark's later e-mails' attachments already left out
+    texts += [
+        str(c.get("text") or "")
+        for c in item.get("attachment_context") or []
+        if isinstance(c, dict)
+    ]
+    return texts
+
+
+def named_numbers(conn, item: dict[str, Any]) -> list[str]:
+    """Every other query number the request writes, as a full reference: a bare "CFC-5" under the query's own prefix (a contractor
+    citing a bare number means its own project's); the query's own number never."""
+    from .technical_query_refs import numbers_in
+
+    own = (item.get("ref_key") or "").upper()
+    own_bare = (
+        f"{(item.get('ref_type') or '').upper()}-{item.get('ref_number')}"
+        if item.get("ref_type")
+        else ""
+    )
+    prefix = own[: -len(own_bare)] if own_bare and own.endswith(own_bare) else ""
+    out: list[str] = []
+    for ref in numbers_in("\n".join(_texts(conn, item))):
+        full = ref["reference"] if ref["prefixed"] else f"{prefix}{ref['reference']}"
+        bare = f"{ref['type']}-{ref['number']}"
+        if full == own or (not ref["prefixed"] and bare == own_bare):
+            continue
+        if full not in out:
+            out.append(full)
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ library replies
+
+
+def reply_rows(conn, within: frozenset[str] | None = None) -> dict[str, dict[str, Any]]:
+    """The library documents holding a written COMPANY reply WITH a number: {document id: {reference, state, date}} (read by the current
+    recogniser only, as `technical_query_contracts.approved_reply_ids`). `within` narrows."""
+    from .correspondence_store import RECOGNISER_VERSION
+
+    try:
+        rows = conn.execute(
+            "SELECT document_id, reference, state, reply_date, form_date FROM correspondence_items"
+            f" WHERE state IN ({','.join('?' * len(REPLY_STATES))}) AND reference IS NOT NULL AND recogniser_version = ?",
+            (*REPLY_STATES, RECOGNISER_VERSION),
+        ).fetchall()
+    except sqlite3.OperationalError:  # no correspondence table yet
+        return {}
+    return {
+        str(r[0]): {"reference": r[1], "state": r[2], "date": r[3] or r[4]}
+        for r in rows if within is None or str(r[0]) in within
+    }  # fmt: skip
+
+
+def numbered_reply_ids(readable: frozenset[str], conn) -> frozenset[str]:
+    """The readable library documents holding a numbered COMPANY reply, signed or not (the look-through may cite them; each is labelled
+    by `evidence_authority`: an unsigned one is "correspondence, not a signed reply")."""
+    return frozenset(reply_rows(conn, frozenset(readable)))
+
+
+def place(reference: str, state: str, date: str | None) -> str:
+    """Where an earlier library reply is stored: its number, its date and whether its signing is proven (never a ruling until it is)."""
+    when = f"dated {date}" if date else "date not read"
+    signed = (
+        "signed on its form"
+        if state == "approved"
+        else "signing not proven, not a ruling until confirmed"
+    )
+    return f"{PLACE_START}{reference} ({when}; {signed})"
+
+
+def is_ruling_row(row: dict[str, Any]) -> bool:
+    """An evidence row stored by this module (its place)."""
+    return str(row.get("locator") or "").startswith(PLACE_START)
+
+
+def reply_passage(conn, document_id: str) -> dict[str, Any] | None:
+    """The reply area of a library form as a passage on its own page: from the COMPANY reply heading (else the last reply heading) to at
+    most REPLY_CHARS further on that page. None when no heading is on a readable page."""
+    from . import correspondence
+    from . import technical_queries as tq
+
+    last = company = (
+        None  # as `correspondence._reply_area`: a COMPANY heading wins wherever it is; else the LAST reply heading
+    )
+    for row in tq._source_pages(conn, document_id, 1, 80):
+        text = tq._page_text(row)
+        for line in text.splitlines():
+            head, _rest = correspondence._heading(line.strip())
+            if head is None:
+                continue
+            last = (row["page_no"], text[text.find(line) :])
+            if head.startswith("company"):
+                company = last
+    pick = company or last
+    if pick is None:
+        return None
+    body = pick[1][:REPLY_CHARS]
+    if len(pick[1]) > REPLY_CHARS and " " in body:
+        body = body.rsplit(" ", 1)[0]
+    return (
+        {
+            "document_id": document_id,
+            "page_start": pick[0],
+            "page_end": pick[0],
+            "text": body.strip(),
+        }
+        if body.strip()
+        else None
+    )
+
+
+def _library(
+    conn, refs: list[str], readable: frozenset[str], question: str, search: bool
+) -> tuple[list[dict], set[str]]:
+    """(the library replies to store, the named numbers they answer). Named ones first, then the same subject's."""
+    rows = reply_rows(conn, readable)
+    out: list[dict] = []
+    answered: set[str] = set()
+    for ref in refs:
+        docs = [
+            d for d, r in sorted(rows.items()) if (r["reference"] or "").upper() == ref
+        ]  # by its identity only
+        for doc in docs[:MAX_NAMED_REPLIES]:
+            p = reply_passage(conn, doc)
+            if (
+                p is not None
+                and len([o for o in out if o["via"] == "named"]) < MAX_NAMED_REPLIES
+            ):
+                out.append({**p, **_meta(rows[doc]), "via": "named"})
+                answered.add(ref)
+    if search and question.strip() and rows:
+        seen = {o["document_id"] for o in out}
+        for hit in _search(question, frozenset(rows) - seen):
+            doc = str(hit.get("document_id"))
+            if (
+                doc in seen
+                or len([o for o in out if o["via"] == "same subject"])
+                >= MAX_RELATED_REPLIES
+            ):
+                continue
+            p = reply_passage(conn, doc)
+            if p is not None:
+                seen.add(doc)
+                out.append(
+                    {
+                        **p,
+                        **_meta(rows[doc]),
+                        "via": "same subject",
+                        "rerank_score": hit.get("rerank_score"),
+                    }
+                )
+    return out, answered
+
+
+def _meta(row: dict[str, Any]) -> dict[str, Any]:
+    return {"reference": row["reference"], "state": row["state"], "date": row["date"],
+            "locator": place(row["reference"], row["state"], row["date"]), "cited": True}  # fmt: skip
+
+
+def _search(question: str, within: frozenset[str]) -> list[dict]:
+    """The library replies closest to the wording, above the evidence lane's relevance floor (one search, reranked)."""
+    from . import search
+    from .technical_query_auto import RELEVANCE_FLOOR
+
+    if not within:
+        return []
+    try:
+        res = search.search(
+            question[:2000],
+            limit=MAX_RELATED_REPLIES * 3,
+            rerank=True,
+            dense=True,
+            allowed_document_ids=within,
+        )
+    except Exception as exc:  # noqa: BLE001 - a failed search never stops the evidence job; said by its class in the log
+        import logging
+
+        logging.getLogger(__name__).info(
+            "earlier rulings: the subject search failed (%s)", type(exc).__name__
+        )
+        return []
+    return [
+        h
+        for h in res.get("hits") or []
+        if h.get("rerank_score") is None or float(h["rerank_score"]) >= RELEVANCE_FLOOR
+    ]
+
+
+# ------------------------------------------------------------------------------------------------ query records in this app
+
+
+def _decided_reply(conn, query_id: str) -> dict[str, Any] | None:
+    """The query's ruling: its latest reply sent from the mailbox, else the draft of its latest decision when that is an approval;
+    {"kind": "sent" | "approved" | "draft", "date", "text", "cites"}; a draft nobody approved has no text."""
+    sent = conn.execute(
+        "SELECT body, COALESCE(sent_at, received_at) FROM query_messages WHERE query_id=? AND is_inbound=0 ORDER BY received_at DESC, rowid DESC LIMIT 1",
+        (query_id,),
+    ).fetchone()
+    if sent is not None:
+        from .technical_query_mail import page_body
+
+        return {
+            "kind": "sent",
+            "date": sent[1],
+            "text": page_body(sent[0])[0],
+            "cites": [],
+        }
+    last = conn.execute("SELECT decision, draft_id, created_at FROM query_decisions WHERE query_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                        (query_id,)).fetchone()  # fmt: skip
+    if last is not None and last[0] == "approve" and last[1]:
+        draft = conn.execute(
+            "SELECT answer, citations_json FROM query_drafts WHERE id=?", (last[1],)
+        ).fetchone()
+        if draft is not None:
+            try:
+                cites = [
+                    str(c.get("document_id"))
+                    for c in json.loads(draft[1] or "[]")
+                    if isinstance(c, dict) and c.get("document_id")
+                ]
+            except ValueError:
+                cites = [
+                    "?"
+                ]  # unreadable citations: treated as a document the person may not read (withheld)
+            return {
+                "kind": "approved",
+                "date": last[2],
+                "text": draft[0],
+                "cites": cites,
+            }
+    if conn.execute(
+        "SELECT 1 FROM query_drafts WHERE query_id=? LIMIT 1", (query_id,)
+    ).fetchone():
+        return {"kind": "draft", "date": None, "text": None, "cites": []}
+    return None
+
+
+def _benchmark_gate(conn, item: dict[str, Any]):
+    """None in normal use; else a test `(reference, type, number, date) -> bool` that says whether a query record's reply may be used."""
+    from . import correspondence_store as cs
+
+    if cs.policy() == "normal":
+        return None
+    own = cs.own_answer_ids(
+        conn, item.get("ref_key"), item.get("ref_type"), item.get("ref_number")
+    )
+    day = cs.query_date(conn, own)
+    held: set[str] = set()
+    if cs.policy() == "strict":
+        try:
+            held = {
+                str(r[0]).upper()
+                for r in conn.execute("SELECT reference FROM search_holdout")
+            }
+        except sqlite3.OperationalError:
+            held = set()
+    own_bare = f"{(item.get('ref_type') or '').upper()}-{item.get('ref_number')}"
+
+    def may(
+        reference: str | None, kind: str | None, number: str | None, date: str | None
+    ) -> bool:
+        # proven to be before the tested query, and not a held-out number or the tested query's own
+        return bool(day and date and str(date)[:10] < day) and not (
+            (reference or "").upper() in held
+            or f"{(kind or '').upper()}-{number}" == own_bare
+        )
+
+    return may
+
+
+def _records(conn, item: dict[str, Any], refs: list[str], allowed: frozenset[str] | None, visible: tuple[str, list],
+             question: str) -> tuple[list[dict], set[str], int, int]:  # fmt: skip
+    """(the records, the named numbers held as a query here, named ones held but not visible, held out by a benchmark)."""
+    from . import technical_query_match
+
+    where, args = visible
+    gate = _benchmark_gate(conn, item)
+    out: list[dict] = []
+    held_named: set[str] = set()
+    hidden = benchmark_out = 0
+    rows = conn.execute("SELECT id, ref_key, ref_type, ref_number, subject, COALESCE(confirmed_question, edited_question,"
+                        " proposed_question, extracted_question, '') FROM technical_queries WHERE id<>?", (item.get("id") or "",)).fetchall()  # fmt: skip
+    seen_ids = (
+        {r[0] for r in conn.execute("SELECT id FROM technical_queries" + where, args)}
+        if where
+        else {r[0] for r in rows}
+    )
+    by_ref: dict[str, list] = {}
+    for r in rows:
+        by_ref.setdefault((r[1] or "").upper(), []).append(r)
+
+    def take(r, via: str) -> bool:
+        nonlocal benchmark_out
+        ruling = _decided_reply(conn, r[0]) or {
+            "kind": "open",
+            "date": None,
+            "text": None,
+            "cites": [],
+        }
+        if gate is not None and not gate(r[1], r[2], r[3], ruling["date"]):
+            benchmark_out += 1
+            return False
+        withheld = allowed is not None and any(
+            c not in allowed for c in ruling["cites"]
+        )
+        out.append({"query_id": r[0], "reference": r[1] or (r[4] or "")[:80], "kind": ruling["kind"], "date": ruling["date"], "via": via,
+                    "text": None if withheld or ruling["text"] is None else ruling["text"][:REPLY_CHARS], "withheld": withheld,
+                    "cites": ruling["cites"]})  # fmt: skip
+        return True
+
+    for ref in refs:
+        for r in by_ref.get(ref, []):
+            held_named.add(ref)
+            if r[0] not in seen_ids:
+                hidden += 1
+                continue
+            if len(out) < MAX_RECORDS:
+                take(r, "named")
+    terms = technical_query_match.key_terms(question)
+    if terms and len(out) < MAX_RECORDS:
+        need = technical_query_match.required(len(terms))
+        scored = []
+        for r in rows:
+            if (
+                r[0] not in seen_ids
+                or any(o["query_id"] == r[0] for o in out)
+                or (r[1] or "").upper() in refs
+            ):
+                continue
+            sc = technical_query_match.score(terms, f"{r[4] or ''}\n{r[5] or ''}")
+            if sc["count"] >= max(need, 2):
+                scored.append((sc["count"], r))
+        for _count, r in sorted(scored, key=lambda x: -x[0]):
+            if len(out) >= MAX_RECORDS:
+                break
+            take(r, "same subject")
+    return out, held_named, hidden, benchmark_out
+
+
+# ------------------------------------------------------------------------------------------------ the one entry
+
+
+def find(conn, item: dict[str, Any], allowed, *, unrestricted: bool, visible: tuple[str, list], attachment_documents=frozenset(),
+         search: bool = True) -> Found:  # fmt: skip
+    """The earlier rulings for this query that the person may read (see the module text). `allowed`: the documents the person may read
+    (ignored when `unrestricted`); `visible`: the person's own query filter (`technical_queries._visible_where`)."""
+    from .technical_query_auto import _held_out, working
+
+    question, _source = working(item)
+    held = _held_out(item)
+    refs = named_numbers(conn, item)
+    readable = None if unrestricted else frozenset(str(d) for d in allowed)
+    every = frozenset(reply_rows(conn))
+    within = (
+        (every if readable is None else every & readable)
+        - frozenset(attachment_documents)
+        - held
+    )
+    passages, answered = _library(conn, refs, within, question, search)
+    records, held_named, hidden, benchmark_out = _records(
+        conn, item, refs, readable, visible, question
+    )
+    answered |= {
+        r["reference"].upper()
+        for r in records
+        if r["via"] == "named" and r["kind"] in ("sent", "approved")
+    }
+    # a named number whose reply is held only where the person may not read it (counted, never named), or held out by a benchmark
+    out_of_reach = {
+        d: row
+        for d, row in reply_rows(conn).items()
+        if d not in within and d not in attachment_documents
+    }
+    unreadable = {ref for ref in refs if ref not in answered and ref not in held_named
+                  and any((row["reference"] or "").upper() == ref and d not in held for d, row in out_of_reach.items())}  # fmt: skip
+    benchmark_out += len({ref for ref in refs if ref not in answered and ref not in held_named and ref not in unreadable
+                          and any((row["reference"] or "").upper() == ref and d in held for d, row in out_of_reach.items())})  # fmt: skip
+    found = Found(
+        passages=passages,
+        records=records,
+        hidden=hidden + len(unreadable),
+        benchmark_out=benchmark_out,
+    )
+    found.not_held = [ref for ref in refs if ref not in answered and ref not in held_named and ref not in unreadable
+                      and not any((row["reference"] or "").upper() == ref for row in out_of_reach.values())]  # fmt: skip
+    return found
+
+
+def store(conn, query_id: str, found: Found, question: str) -> int:
+    """Keep each library reply as a proposed source of the query, found for this wording (`technical_queries.store_found`: verbatim on
+    its page); how many were kept."""
+    from . import technical_queries
+    from .technical_query_auto import key
+    from .technical_query_match import key_terms
+
+    terms, kept = key_terms(question), 0
+    for p in found.passages:
+        if (
+            technical_queries.store_found(
+                conn, query_id, p, terms=terms, found_for=key(question)
+            )
+            is not None
+        ):
+            kept += 1
+    return kept
+
+
+def prepare(item: dict[str, Any], allowed, *, unrestricted: bool, visible: tuple[str, list], attachment_documents=frozenset(),
+            search: bool = True) -> Found:  # fmt: skip
+    """`find` and `store` in one connection (the draft route before it reads the sources). A query past drafting (approved, sent,
+    closed) only finds: its sources are never added to."""
+    from .db import connect
+    from .technical_query_auto import PREPARABLE, working
+
+    with connect() as conn:
+        found = find(conn, item, allowed, unrestricted=unrestricted, visible=visible, attachment_documents=attachment_documents,
+                     search=search)  # fmt: skip
+        if (
+            item.get("id")
+            and found.passages
+            and item.get("status") in (*PREPARABLE, "awaiting_review")
+        ):
+            store(conn, item["id"], found, working(item)[0])
+    return found
+
+
+# ------------------------------------------------------------------------------------------------ what the AI and the engineer see
+
+
+_KIND_WORDS = {
+    "sent": "COMPANY reply sent by mail",
+    "approved": "reply approved by an engineer here",
+    "draft": "only a draft, not a ruling",
+    "open": "held here, not answered yet",
+}
+
+
+def context_text(found: Found) -> str:
+    """The earlier query records as one labelled context block for the connected Claude app ("" when none): each with its number, its
+    date and what it is. Never a source number: the reply names the earlier query by its number."""
+    lines = []
+    for r in found.records:
+        head = f"- {r['reference']}: {_KIND_WORDS[r['kind']]}" + (
+            f", {str(r['date'])[:10]}" if r.get("date") else ""
+        )
+        if r["withheld"]:
+            lines.append(
+                head + " (its text cites a document you may not read: not given)."
+            )
+        elif r["text"]:
+            lines.append(head + ":\n" + r["text"])
+        else:
+            lines.append(head + " (no text given: a draft is never a ruling).")
+    if not lines:
+        return ""
+    return ("EARLIER RULINGS IN THIS APP (context, not an S source; a reply SENT or APPROVED is COMPANY's earlier ruling, a draft "
+            "is not; where one applies, say so and name its number):\n" + "\n".join(lines))  # fmt: skip
+
+
+def app_context(conn, found: Found) -> str:
+    """`context_text` for the connected Claude app: an approved reply that cites a file on the block list is withheld too (the app's
+    own block, `technical_query_material._blocked`)."""
+    from .technical_query_material import _blocked
+
+    for r in found.records:
+        if r["text"] and any(_blocked(conn, d) for d in r.get("cites") or []):
+            r["text"], r["withheld"] = None, True
+    return context_text(found)
+
+
+def marks(
+    found: Found, *, given: int | None = None, records_given: bool = False
+) -> list[str]:
+    """The lines beside a draft (each short): the earlier rulings found and whether the AI was given them, and what the request names
+    that is not held. `given`: how many earlier library replies are among the draft's sources (None: as found); `records_given`: the
+    query records went to the AI as context (the connected Claude app). A named query that is only a draft or still open is shown by
+    the page's own list of named queries (`technical_query_refs`), not again here."""
+    out = []
+    for r in found.records:
+        if r["via"] != "named" or r["kind"] not in ("sent", "approved"):
+            continue
+        when = f", {str(r['date'])[:10]}" if r.get("date") else ""
+        given_words = (
+            " Given to the AI."
+            if records_given and r["text"]
+            else " Read it before approving."
+        )
+        out.append(
+            f"{MARK_START} {r['reference']}: {_KIND_WORDS[r['kind']]}{when}.{given_words}"
+        )
+    related = [
+        r["reference"]
+        for r in found.records
+        if r["via"] == "same subject" and r["kind"] in ("sent", "approved")
+    ]
+    if related:
+        out.append(
+            f"{MARK_START}s on the same subject: {', '.join(related)}. Check they still apply."
+        )
+    replies = len(found.passages) if given is None else given
+    if replies:
+        out.append(
+            f"{MARK_START}s: {replies} earlier library repl{'y' if replies == 1 else 'ies'} given to the AI as sources."
+        )
+    if found.not_held:
+        out.append(
+            f"{MARK_START} referred but not held: {', '.join(found.not_held)}. Ask for it."
+        )
+    if found.hidden:
+        out.append(
+            f"{MARK_START}s held that you may not read: {found.hidden}. Not used."
+        )
+    if found.benchmark_out:
+        out.append(f"{MARK_START}s held out by the benchmark: {found.benchmark_out}.")
+    return out

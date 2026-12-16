@@ -1173,6 +1173,15 @@ def generate_query_draft(
     if not question:
         raise _refuse(409, technical_query_auto.NO_QUESTION)
     picked = frozenset(body.document_ids if body else ())
+    # earlier rulings (technical_query_rulings): the library replies to the queries the request names are kept as proposed sources
+    # now (no search: the evidence job searched by subject), and the earlier query records are found for the marks and the app
+    from .. import technical_query_rulings
+
+    rulings = technical_query_rulings.prepare(current, scope.allowed_document_ids, unrestricted=False, search=False,
+                                              visible=technical_queries._visible_where(*_visible(scope)),
+                                              attachment_documents=attachment_documents)  # fmt: skip
+    if rulings.passages:
+        current = technical_queries.get(query_id, *_visible(scope)) or current
     # the connected Claude app with nothing ticked: the best sources found for this question, chosen by the app's own rules (owner and
     # planner, 1 Dec 2026, goal-first direction: no mandatory manual source selection); ticks, when given, still narrow it
     automatic = via_app and not picked
@@ -1183,7 +1192,7 @@ def generate_query_draft(
             with technical_query_jobs.drafting_now(query_id):  # the query is being worked on, never "waiting for a person"
                 investigated = technical_query_agent.investigate_for_draft(
                     query_id, current, question, usable_evidence, allowed=scope.allowed_document_ids,
-                    attachment_documents=attachment_documents, user_id=scope.user_id)
+                    attachment_documents=attachment_documents, user_id=scope.user_id, rulings=rulings)
             if investigated.first_failed:  # the app did not answer the very first question: said now, no reply written
                 raise _refuse(503, claude_host.DID_NOT_ANSWER, errors.MODEL_UNAVAILABLE)
             asked_job, current = current.get("evidence_job"), technical_queries.get(query_id, *_visible(scope)) or current
@@ -1230,6 +1239,10 @@ def generate_query_draft(
 
         with connect() as conn:
             material, own = technical_query_material.material(conn, query_id, scope.allowed_document_ids)
+            earlier = technical_query_rulings.app_context(conn, rulings)  # the earlier query records: context, never a source
+        material = "\n\n".join(t for t in (material, earlier) if t)
+        # an approved earlier reply given as context carries the documents it cites: declared and recorded with the rest (rule 1)
+        own = own | frozenset(d for r in rulings.records if r["text"] for d in r.get("cites") or [])
         from .. import technical_query_pictures  # pictures not read yet are read in the background for the next reply
 
         technical_query_pictures.enqueue(query_id, scope.allowed_document_ids, scope.user_id)
@@ -1326,6 +1339,8 @@ def generate_query_draft(
     named = refs_mark(current.get("cross_refs") or [])
     if named:
         unresolved.append(named)
+    unresolved += technical_query_rulings.marks(rulings, given=sum(1 for e in usable_evidence if technical_query_rulings.is_ruling_row(e)),
+                                                records_given=via_app)  # fmt: skip
     if unread_standards:
         unresolved.append(f"{unread_standards} held standard(s) you may not read were not sent.")
     unresolved = technical_query_unfinished.first(unresolved, search_unfinished, technical_query_unfinished.look_note(investigated))

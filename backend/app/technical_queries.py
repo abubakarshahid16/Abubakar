@@ -1623,6 +1623,17 @@ def prepare_evidence(
     hits = field.get("hits") or []
     terms = technical_query_match.key_terms(question)
     scores: list[dict] = []
+    # earlier rulings: the library replies to the queries the request names and to the same subject, and the earlier query records
+    # (technical_query_rulings: the person's own reach, a benchmark's hold-out); searched before the write below holds the database
+    from . import technical_query_rulings
+
+    rulings = None
+    if question:
+        with connect() as conn:
+            rulings = technical_query_rulings.find(conn, {**current, "proposed_question": proposal, "attachment_context": context}, allowed,
+                                                   unrestricted=unrestricted,
+                                                   visible=_visible_where(user_id, is_admin, unrestricted),
+                                                   attachment_documents=attachment_documents)  # fmt: skip
     with connect() as conn:
         conn.execute(
             "UPDATE technical_queries SET extracted_question=?,attachment_context=?,"
@@ -1663,6 +1674,9 @@ def prepare_evidence(
                 continue
             listed += 1
             scores.append(stored["score"])
+        if rulings is not None:  # earlier rulings (found before this write): the library replies kept as proposed sources
+            kept = technical_query_rulings.store(conn, query_id, rulings, question)
+            coverage["rulings"] = {"library_replies": kept, "records": len(rulings.records), "not_held": len(rulings.not_held)}
         coverage.update(technical_query_match.coverage_of(terms, scores))  # counts, as information only
         note = technical_query_contracts.floor_note(hits, listed)
         coverage["line"] = (coverage.get("line") or "") + note
