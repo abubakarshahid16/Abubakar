@@ -52,6 +52,9 @@ def asks_nothing(line: dict) -> bool:
         and line.get("ask") == "confirm"
         and not line.get("deferred")
         and not has_request(line.get("comment") or "")
+        # the writer's own action for the point IS its ask (16 Dec 2026: "renumber the second clause", "use the defined term"
+        # were dropped as asking nothing): by the field's presence, never by its words
+        and not str(line.get("action") or "").strip()
     )
 
 

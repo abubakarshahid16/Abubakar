@@ -28,6 +28,7 @@ from __future__ import annotations
 import re
 
 from . import aim_review
+from . import aim_review_wording as wording
 from .aim_review import answered as _answered
 from .aim_review import formulas as _formulas
 from .aim_review import steps as _steps
@@ -352,6 +353,8 @@ def point_class(p: dict) -> tuple[str, str]:
         return MUST_FIX, basis
     if p["missing"] if "missing" in p else _missing(p, parts):
         return MISSING, basis
+    if stored := wording.stored_class(parts):  # the AI's stored severity, a label
+        return stored, basis
     # code compared nothing on a reading: a question to clarify, never "Check a value"
     if p["from_reading"] if "from_reading" in p else from_reading(p.get("code_note")):
         return CLARIFY, BASIS_READING
@@ -475,30 +478,8 @@ def _places(members: list[dict]) -> list[dict]:
 
 
 def paper_says(members: list[dict]) -> str:
-    """PAPER SAYS: each distinct text once, with every page it stands on ("page 1, 2: <text>"), in first-seen order."""
-    seen: dict[str, list] = {}
-    for m in members:
-        text = place_text(m)
-        if not text:
-            continue
-        pages = seen.setdefault(text, [])
-        if m.get("page") is not None and m["page"] not in pages:
-            pages.append(m["page"])
-    if len(seen) == 1 and len(next(iter(seen.values()))) <= 1:
-        return next(
-            iter(seen)
-        )  # one text at one place: the card header already says the page
-    out = []
-    for text, pages in seen.items():
-        where = (
-            ""
-            if not pages
-            else ("page " if len(pages) == 1 else "pages ")
-            + ", ".join(map(str, pages))
-            + ": "
-        )
-        out.append(where + text)
-    return " | ".join(out)
+    """PAPER SAYS of the points (`aim_review_wording.paper_says`): their verified texts, else why there is none."""
+    return wording.paper_says(members, place_text)
 
 
 def proven(members: list[dict]) -> str:

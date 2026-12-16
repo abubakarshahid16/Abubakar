@@ -84,6 +84,41 @@ def _reflag(p: dict) -> None:
     p["code_note"] = "; ".join(out)
 
 
+def _partly_flag(p: dict) -> None:
+    """The quote support reader judged the quote to show only part of the claim: a flag on the card and the team file (a label,
+    never a hold; the stored note stays as it is)."""
+    from .aim_review.support import PARTLY_FLAG, PARTLY_NOTE
+
+    parts = {x.strip() for x in str(p.get("code_note") or "").split(";")}
+    if PARTLY_NOTE in parts:
+        _flag(p, PARTLY_FLAG)
+
+
+#: The flag on an issued row whose clause, subject and page are another issued row's (code finds identical values; the AI's own
+#: grouping stays, nothing is joined by code).
+SAME_CLAUSE = "same clause as row {rows}"
+
+
+def _same_clause(comments: list[dict]) -> None:
+    """Flag (in place) each issued row that has the same rule book, clause, field and page as another issued row: "same clause as
+    row N" (the others' numbers). Values compared after folding spaces and case; a row with no clause or no page is never matched."""
+    def key(c: dict):
+        fold = lambda v: " ".join(str(v or "").split()).lower()  # noqa: E731
+        k = (fold(c.get("standard")), fold(c.get("clause")), fold(c.get("field")), c.get("page"))
+        return k if k[0] and k[1] and k[2] and k[3] is not None else None
+
+    groups: dict = {}
+    for c in comments:
+        if (k := key(c)) is not None:
+            groups.setdefault(k, []).append(c)
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        for c in members:
+            others = [str(m["n"]) for m in members if m is not c]
+            _flag(c, SAME_CLAUSE.format(rows=", ".join(others)))
+
+
 def _first_reader(p: dict, row: dict) -> None:
     """The second reader never relabels: the first reader's label (from the STORED note) stands, flagged as a discrepancy."""
     from .aim_review_store import shown_label
@@ -149,6 +184,7 @@ def points(conn, run: dict, rows: list[dict], points: list[dict], rules):
         _first_reader(p, row)
         _uncut(p, row)
         _reflag(p)
+        _partly_flag(p)
         for words in (
             CB.checker_flags(p.get("code_note")) + CB.route_flags(p.get("code_note"))
         ):  # the checker challenged the writer's bar, or an observation was routed: a flag
@@ -439,6 +475,7 @@ def add(
                 ]
                 c.update(card(c, members or [c], confirm, rules))
             counts[c["severity"]] = counts.get(c["severity"], 0) + 1
+    _same_clause(comments)
     return counts
 
 

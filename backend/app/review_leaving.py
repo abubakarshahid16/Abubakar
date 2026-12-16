@@ -676,25 +676,48 @@ def _package_counts(pack, out) -> None:
 def _offered_schedules(
     conn, document_id, allowed, gate, seen, out, project_ids, proposed=frozenset()
 ) -> None:
-    """A contract's cited Schedules that are HELD but that no recorded link ties to it (not the same recorded project): OFFERED, unticked
-    (`offered`: id, title, the Schedule's name, why, `ticked`). The ones the engineer ticked (named in `project_ids`) join the list
-    through the same send gate and so reach the shown list. Names only from the caller's readable set (rule 5)."""
-    from .aim_review import references
+    """The held papers a paper cites that are not already on the list: OFFERED, unticked (`offered`: id, title, the cited part's name,
+    why, `ticked`). A contract's cited Schedules that no recorded link ties to it (`references.plan_offers`), and, for EVERY kind of
+    paper, each held schedule, attachment, appendix or exhibit the paper names by its labels (`aim_review.cited_papers`, 16 Dec 2026:
+    a contract attachment's held sibling attachments were never offered). The ones the engineer ticked (named in `project_ids`)
+    join the list through the same send gate (a contract still goes only on the explicit choice of Claude) and so reach the shown
+    list. Names only from the caller's readable set (rule 5); a held cited paper the caller may not read is counted, never named."""
+    from .aim_review import cited_papers, references
 
-    if not _is_contract(document_id):
+    offers: list = []
+    if _is_contract(document_id):
+        offers += [
+            (r.doc_id, r.name, references.WHY_OFFER)
+            for r in references.plan_offers(conn, document_id, allowed)
+        ]
+        out["offered"] = []
+    try:
+        cited, hidden = cited_papers.offers(
+            conn, document_id, cited_papers.cited_names(conn, document_id), allowed
+        )
+    except Exception as exc:  # noqa: BLE001 - an offer is never a reason to offer no start at all
+        log.warning("cited papers not worked out (%s)", type(exc).__name__)
+        cited, hidden = [], 0
+    out["not_readable"] = int(out.get("not_readable") or 0) + hidden
+    have = {d for d, _n, _w in offers}
+    offers += [
+        (o.doc_id, o.name, cited_papers.WHY_OFFER)
+        for o in cited
+        if o.doc_id not in have and o.doc_id not in seen
+    ]  # never one already listed
+    if not offers:
         return
-    offers = references.plan_offers(conn, document_id, allowed)
-    rows = _doc_rows(conn, [r.doc_id for r in offers])
-    out["offered"] = []
-    for ref in offers:
-        row = rows.get(ref.doc_id)
+    out.setdefault("offered", [])
+    rows = _doc_rows(conn, [d for d, _n, _w in offers])
+    for doc_id, part, why in offers:
+        row = rows.get(doc_id)
         if row is None:
             continue
         ticked = (
-            ref.doc_id in set(project_ids) or ref.doc_id in proposed
+            doc_id in set(project_ids) or doc_id in proposed
         )  # a package paper proposed above is on the list
         out["offered"].append(
-            {"id": row["id"], "title": _title(row), "part": ref.name, "why": references.WHY_OFFER, "ticked": ticked}
+            {"id": row["id"], "title": _title(row), "part": part, "why": why, "ticked": ticked}
         )  # fmt: skip
         if not ticked or row["id"] in seen:
             continue
@@ -704,7 +727,7 @@ def _offered_schedules(
             "title": _title(row),
             "kind": references.KIND_WORDS,
             "why": references.WHY_CHOSEN_REFERENCE,
-            "part": ref.name,
+            "part": part,
         }
         reason = gate.why_not(row, references.KIND_WORDS)
         if reason:
@@ -743,7 +766,9 @@ def documents_block(ctx, plan, project_ids) -> dict:  # noqa: PLR0915
                 on_app=leaves and on_mcp(plan),
             )
         )
-        books = [d for d in docs["leaving"] if d["kind"] != PAPER]
+        # rule books only: a contract part or another listed paper is not counted as a rule book (16 Dec 2026: the plan said
+        # "4 rule books" for four contract papers, the result "0")
+        books = [d for d in docs["leaving"] if d["kind"] in (RULE_BOOK, SPECIFICATION)]
         docs["rule_books"] = sorted(d["title"] for d in books)
         docs["rule_books_note"] = GENERAL_BOOKS_NOTE if leaves else None
         return docs

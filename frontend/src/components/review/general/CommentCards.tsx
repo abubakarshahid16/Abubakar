@@ -14,6 +14,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { type CommentDecision, type DecisionState, type GeneralLine, type GeneralReview, type Severity, generalReview } from "../../../api/generalReview";
 import { joinedLines } from "./joined";
+import { CardFlags } from "./CardFlags";
 import { dayTimeWords } from "../workspace/landing/dateWords";
 import { Button, LinkButton, ShowMore, Small, Tag, Tiles } from "../../kit/Kit";
 import { useViewLine } from "../sides";
@@ -240,6 +241,7 @@ export function CommentCard({ line, mark, onViewPage, decision, onDecide, signed
         {line.cut?.map((c, i) => (
           <span key={i} data-testid="card-cut" className="rounded-[var(--radius-sm)] border border-ink-600 px-2 py-0.5">Part answered on page {(c.pages ?? [c.page]).join(", ")} taken out. Before: {c.before}</span>
         ))}
+        <CardFlags flags={line.flags} />
         {line.readers && (
           <span data-testid="card-readers" className="rounded-[var(--radius-sm)] border border-ink-600 px-2 py-0.5"
             title={[line.readers.first && `First reader: ${line.readers.first}`, line.readers.second && `Second reader: ${line.readers.second}`, line.readers.reason].filter(Boolean).join(". ")}>
@@ -310,14 +312,15 @@ export function CommentCards({ review, mark, onViewPage, renderPlain, onDecided,
   const pages = useMemo(() => [...new Set(review.comments.flatMap((c) => (c.applies_to ?? []).map((a) => a.page)).filter((p): p is number => p != null))].sort((a, b) => a - b), [review.comments]);
   const shown = review.comments.filter((c) => (severity == null || c.severity === severity) && (page == null || (c.applies_to ?? []).some((a) => a.page === page)));
   const confirmations = review.confirmations ?? [];
+  const asked = review.audience_words?.asked ?? "the vendor";
   const anyCard = review.comments.some(hasCard);
   if (part === "confirmations") {
     return (
       <div className="space-y-3" data-testid="general-confirmations">
         <p className="text-sm text-slateish-200">
           {review.counts.issued
-            ? `To confirm (${confirmations.length}): the value is stated and nothing is suspected; the vendor is asked to confirm it in a please-confirm row. ${review.counts.issued.sentence}`
-            : `Points to confirm, not sent (${confirmations.length}): the value is stated and nothing is suspected; the vendor is only asked to confirm it.`}
+            ? `To confirm (${confirmations.length}): the value is stated and nothing is suspected; ${asked} is asked to confirm it in a please-confirm row. ${review.counts.issued.sentence}`
+            : `Points to confirm, not sent (${confirmations.length}): the value is stated and nothing is suspected; ${asked} is only asked to confirm it.`}
         </p>
         {confirmations.length === 0 && <p className="text-sm text-slateish-300">This review has no points to confirm.</p>}
         <ul className="space-y-3">

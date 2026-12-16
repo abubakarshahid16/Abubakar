@@ -160,7 +160,7 @@ def missing(m: dict, seen: dict, live: dict) -> list[str]:
 def _bar() -> str:
     from . import focused_prompts as FP
 
-    return FP.BAR_RULES if FP.bar_on() else ""
+    return FP.bar_rules() if FP.bar_on() else ""
 
 
 def sweep(state, mdl, paper, m: dict, parts, known: list[dict], lead: str, start: int, cancelled=None, seen=None) -> list[dict]:  # fmt: skip
@@ -299,18 +299,16 @@ def counts(m: dict, seen: dict, live: dict) -> dict[str, int]:
 
 
 def record(meter, m: dict, seen: dict, live: dict) -> dict[str, int]:
-    """The account in the run record (one row of the run's calls, counts only) and, when any item was not judged, a failed step
-    ("Steps that did not run" says it in plain words). Returns the counts."""
-    from . import faults
+    """The account in the run record (one row of the run's calls, counts only) and, when any item was not judged, one more ok row
+    saying the papers given do not answer it (never "did not run"). Returns the counts."""
     from .engine import CallRecord
 
     n = counts(m, seen, live)
     note = "; ".join(f"{k} {v}" for k, v in n.items())
     meter.calls.append(CallRecord(step=COVERAGE_STEP, model="code", prompt_chars=0, code="coverage", note=note))  # fmt: skip
     if n["not_judged"]:
-        faults.record(
-            COVERAGE_STEP,
-            "checklist account",
-            f"{n['not_judged']} of {n['items']} checklist items not judged",
-        )
+        # an item the papers do not answer is not a step that failed: one ok row says so (a label, never "did not run")
+        from app.aim_review_wording import not_judged_code
+
+        meter.calls.append(CallRecord(step=COVERAGE_STEP, model="code", prompt_chars=0, ok=True, code=not_judged_code(n["not_judged"])))  # fmt: skip
     return n

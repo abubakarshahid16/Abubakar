@@ -20,6 +20,7 @@ from app import (
     aim_review_sheet,
     aim_review_store,
     aim_review_view,
+    aim_review_wording,
     db,
 )
 from app.config import settings
@@ -250,8 +251,8 @@ def test_a_null_page_renders_as_nothing_not_zero(world):
         for r in ws.iter_rows(min_row=aim_review_sheet.HEADER_ROW + 1, values_only=True)
         if r[0] is not None
     ]
-    # the page cell of comment 2 (line 3) is empty, never 0 (the column found by its header: "Lines" now stands before it)
-    assert rows[1][aim_review_sheet.COMMENT_HEADERS.index("Page")] is None
+    # the page cell of comment 2 (line 3) says there is no page (owner, 16 Dec 2026: never an empty cell), never 0
+    assert rows[1][aim_review_sheet.COMMENT_HEADERS.index("Page")] == "no page (checklist item)"
 
 
 def test_a_book_the_caller_may_not_read_is_a_count_never_named(world):
@@ -1687,7 +1688,9 @@ def test_a_card_has_a_short_title_and_its_parts_as_fields(world):
     one = by[1]
     assert (
         one["title"] == "Design pressure limit"
-        and one["paper_says"] == ""  # the test paper holds no page text: code cannot find the quote, so PAPER SAYS says nothing (19 Nov, item 2)
+        # the test paper holds no page text: code cannot find the quote, so PAPER SAYS quotes nothing (19 Nov, item 2) and says why
+        # (16 Dec 2026, all-kinds audit: a blank cell on an issued row)
+        and one["paper_says"] == aim_review_wording.NO_USABLE_QUOTE_WORDS
     )
     assert one["rule_says"] == "Design pressure limit (STD-X clause 4.1): 25 bar <= 20 bar: false"  # the requirement in a few words first (planner 18 Nov 23:30)
     assert one["we_ask"] == "State a design pressure within the limit."
