@@ -98,7 +98,7 @@ def test_every_page_no_comment_names_ends_with_one_line_or_a_comment():
         assert not aim_review.sendable({**ln, "code_note": ln["code"]})
     assert got == {
         "pages": 10,
-        "with a comment": 3,
+        "with a line": 3,
         "read, nothing to raise": 2,
         "not reviewed": 5,
     }
@@ -124,16 +124,47 @@ def test_pages_are_asked_in_batches_of_whole_pages_within_the_size(monkeypatch):
     _state, _adds, read, _every, lines, _got = _pass(model)
     sizes = [len(re.findall(r"=== PAGE (\d+) ===", a["cached"])) for a in model.asked]
     assert sizes == [3, 3, 2] and sorted(read) == list(range(3, 11))
-    assert all(PP.NOTHING_NOTE in ln["code"] for ln in lines) and len(lines) == 7  # page 4 holds its comment
+    assert (
+        all(PP.NOTHING_NOTE in ln["code"] for ln in lines) and len(lines) == 7
+    )  # page 4 holds its comment
 
 
 def test_off_the_lane_nothing_is_asked_and_the_record_says_so():
     model = _Model()
     _state, adds, read, _every, lines, got = _pass(model, host=False)
     assert model.asked == [] and adds == [] and read == {} and lines == []
-    assert got == {"pages": 10, "with a comment": 2, "no comment": 8}
+    assert got == {"pages": 10, "with a line": 2, "no line": 8}
     (row,) = [c for c in model.meter.calls if c.step == PP.COVERAGE_STEP]
     assert PP.LANE_ONLY in row.note
+
+
+def test_a_page_whose_comment_quote_code_found_elsewhere_still_gets_a_line():
+    """The writer named page 4, but code found its quote on page 5: the decided line sits on page 5. Page 4 was not asked again
+    (a comment named it) and must not end silent."""
+    model = _Model(
+        rows=lambda shown: [
+            {"page": p, "status": "nothing to raise", "why": "invented"} for p in shown
+        ]
+    )
+    written = [_comment(1), _comment(4)]
+    with host_model.host_run():
+        adds, read = PP.run(_State(), model, PAPER, M, written, "lead", 0)
+        decided = [
+            {"item_id": "W001", "page": 1},
+            {"item_id": "W002", "page": 5},
+        ]  # page 4's quote found on page 5
+        lines = PP.lines(PAPER, read, decided + adds, M)
+        got = PP.record(model.meter, PAPER, decided + adds + lines, read)
+    assert 4 not in read
+    by_page = {ln["page"]: ln for ln in lines}
+    assert 4 in by_page and PP.MOVED in by_page[4]["comment"]
+    assert not aim_review.sendable({**by_page[4], "code_note": by_page[4]["code"]})
+    assert {1, 5} | set(by_page) | {c["page"] for c in adds} >= set(PAGES)
+    assert got["pages"] == 10 and got["with a line"] == 2 + len(
+        {c["page"] for c in adds} - {1, 5}
+    )
+    (row,) = [c for c in model.meter.calls if c.step == PP.COVERAGE_STEP]
+    assert row.note.startswith("10 of 10 pages hold text; 0 without text")
 
 
 def test_a_stopped_review_says_the_pages_were_not_reviewed():

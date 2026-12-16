@@ -769,9 +769,9 @@ def review(
     )
     FI.record(mdl.meter, m, items_seen, live)
     state.decided += PP.lines(
-        paper, pp[1], every, m
+        paper, pp[1], state.decided, m
     )  # a page the pass read: its comment, "nothing to raise", or not reviewed
-    PP.record(mdl.meter, paper, every, pp[1])
+    PP.record(mdl.meter, paper, state.decided, pp[1])
     log.info("general review %s: focused review wrote %d, added %d, challenged %d, taken off %d", state.run_id, len(comments),
              len(adds), len(challenges), sum(1 for c in every if c["off"]))  # fmt: skip
     if not state.stop_reason:  # as after the judge: only a run that was not stopped

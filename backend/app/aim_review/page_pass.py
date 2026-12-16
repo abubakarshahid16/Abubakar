@@ -36,6 +36,7 @@ NOTHING_NOTE = "page read by the AI, nothing to raise"
 FAILED = "the page pass request failed"
 STOPPED = "the review stopped before the page pass"
 NOT_REPORTED = "the page pass did not report this page"
+MOVED = "the comment that named it quotes another page"
 RAISED_NO_COMMENT = "reported raised, but no comment names this page"
 LANE_ONLY = "the page pass runs on the connected Claude app only"
 ID = "PG"
@@ -174,18 +175,26 @@ def _pages(out, batch: list[int], status: dict, safe) -> int:
     return bad
 
 
-def lines(paper, status: dict, every: list[dict], m: dict) -> list[dict]:
-    """One line on All points for each page the pass was given that no comment names now: "read by the AI, nothing to raise"
-    (AI opinion, observation note: never sent), else "not reviewed (<why>)" (Question, not judged: never sent)."""
+def _text_pages(paper) -> list[int]:
+    return [p for p in sorted(paper.pages) if str(paper.pages[p] or "").strip()]
+
+
+def lines(paper, status: dict, decided: list[dict], m: dict) -> list[dict]:
+    """On the lane, one line on All points for each text page that no DECIDED line sits on (its page as code found the quote,
+    which may differ from the page the AI named): "read by the AI, nothing to raise" (AI opinion, observation note: never sent),
+    else "not reviewed (<why>)" (Question, not judged: never sent). A page the pass was not given because a comment named it,
+    whose quote code then found on another page, is "not reviewed" too: never silent. Off the lane: none."""
     from . import OBSERVATION
     from . import steps as S
 
-    named = {c.get("page") for c in every}
+    if not on():
+        return []
+    named = {ln.get("page") for ln in decided}
     out = []
-    for p in sorted(status):
+    for p in _text_pages(paper):
         if p in named:
             continue
-        st, why = status[p]
+        st, why = status.get(p, (CANNOT, MOVED))
         it = {
             "id": f"{ID}{p:03d}",
             "clause": "",
@@ -207,21 +216,35 @@ def lines(paper, status: dict, every: list[dict], m: dict) -> list[dict]:
     return out
 
 
-def record(meter, paper, every: list[dict], status: dict) -> dict[str, int]:
-    """The page account in the run record (counts only). Off the lane it says how many pages no comment reached, and why."""
+def record(meter, paper, decided: list[dict], status: dict) -> dict[str, int]:
+    """The page account in the run record (counts only), with its boundary: the text pages of the paper; the pages without text
+    (pictures, unread pages) are not in this pass. A page counts as having a line by the DECIDED line's page. Off the lane it
+    says how many text pages no line reached, and why."""
     from .engine import CallRecord
 
-    named = {c.get("page") for c in every}
-    text = [p for p in paper.pages if str(paper.pages[p] or "").strip()]
-    got = {"pages": len(text), "with a comment": sum(1 for p in text if p in named)}
+    named = {
+        ln.get("page")
+        for ln in decided
+        if not str(ln.get("item_id") or "").startswith(ID)
+    }  # the pass's own lines apart
+    text = _text_pages(paper)
+    no_text = len(paper.pages) - len(text) + len(getattr(paper, "unread", None) or [])
+    left = [p for p in text if p not in named]
+    got = {"pages": len(text), "with a line": len(text) - len(left)}
     if on():
-        left = [p for p in status if p not in named]
-        got["read, nothing to raise"] = sum(1 for p in left if status[p][0] == NOTHING)
+        got["read, nothing to raise"] = sum(
+            1 for p in left if status.get(p, ("",))[0] == NOTHING
+        )
         got["not reviewed"] = len(left) - got["read, nothing to raise"]
-        note = "; ".join(f"{k} {v}" for k, v in got.items())
     else:
-        got["no comment"] = got["pages"] - got["with a comment"]
-        note = "; ".join(f"{k} {v}" for k, v in got.items()) + f" ({LANE_ONLY})"
+        got["no line"] = len(left)
+    head = f"{len(text)} of {len(text) + no_text} pages hold text; {no_text} without text (pictures, unread) not in this pass"
+    note = (
+        head
+        + "; "
+        + "; ".join(f"{k} {v}" for k, v in got.items())
+        + ("" if on() else f" ({LANE_ONLY})")
+    )
     meter.calls.append(
         CallRecord(
             step=COVERAGE_STEP, model="code", prompt_chars=0, code="coverage", note=note
