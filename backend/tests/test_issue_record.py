@@ -22,6 +22,7 @@ import sqlite3
 
 import pytest
 
+from app import aim_review_issues as I
 from app import aim_review_store as S
 from tests.dup_bench import harness as H
 
@@ -46,7 +47,7 @@ def test_issue_record_columns():
     S._create(conn)
     assert {"run_id", "issue_id", "requirement_item_id", "book_document_id", "clause", "source_document_id", "source_revision",
             "page", "subject_tag", "deviation", "action", "evidence_lines_json", "applicability", "status", "decision_key",
-            "made_by", "made_at"} <= _columns(conn, S.ISSUES)  # fmt: skip
+            "made_by", "made_at"} <= _columns(conn, I.ISSUES)  # fmt: skip
     assert {
         "run_id",
         "line_no",
@@ -55,7 +56,7 @@ def test_issue_record_columns():
         "made_by",
         "reason",
         "made_at",
-    } <= _columns(conn, S.ISSUE_LINKS)
+    } <= _columns(conn, I.ISSUE_LINKS)
     assert set(NEW_LINE_COLUMNS) <= _columns(conn, S.LINES)
     assert "issue_record_version" in _columns(conn, S.RUNS)
     assert "issue_id" in _columns(conn, S.DECISIONS)
@@ -80,14 +81,14 @@ def test_a_migration_of_an_older_database_adds_nullable_columns_and_keeps_its_ro
     )
     assert all(row[c] is None for c in NEW_LINE_COLUMNS) and row["item_id"] == "R1"
     assert S.run(conn, "run-old")["issue_record_version"] is None
-    assert S.issues(conn, "run-old") == []
+    assert I.issues(conn, "run-old") == []
 
 
 def test_a_new_run_records_the_marker_and_an_older_run_gets_no_record():
     conn = _mem()
     S._create(conn)
     S.start_run(conn, "run-new", "doc-new", "2026-12-16T00:00:00Z")
-    assert S.run(conn, "run-new")["issue_record_version"] == S.ISSUE_RECORD == "issue-1"
+    assert S.run(conn, "run-new")["issue_record_version"] == I.ISSUE_RECORD == "issue-1"
     conn.execute(
         f"INSERT INTO {S.RUNS} (run_id, paper_document_id, status, created_at) VALUES ('run-old', 'doc-new', 'queued', 'x')"
     )
@@ -97,7 +98,7 @@ def test_a_new_run_records_the_marker_and_an_older_run_gets_no_record():
         S.finish_run(
             conn, run_id, {"status": "done", "lines": [line]}, "2026-12-16T00:00:01Z"
         )
-    new = S.issue_fields(conn, "run-new")
+    new = I.issue_fields(conn, "run-new")
     assert new == [
         {
             "line_no": 1,
@@ -107,11 +108,11 @@ def test_a_new_run_records_the_marker_and_an_older_run_gets_no_record():
             "subject_tag": None,
         }
     ]
-    assert S.issue_fields(conn, "run-old") == [
+    assert I.issue_fields(conn, "run-old") == [
         {"line_no": 1, **dict.fromkeys(NEW_LINE_COLUMNS)}
     ]
-    assert S.issues(conn, "run-old") == []
-    (issue,) = S.issues(conn, "run-new")
+    assert I.issues(conn, "run-old") == []
+    (issue,) = I.issues(conn, "run-new")
     assert (
         issue["requirement_item_id"] == "R7"
         and issue["evidence_lines"] == [1]
@@ -140,8 +141,8 @@ def test_a_signed_run_is_never_written_again():
         "x",
     )
     assert (
-        S.issues(conn, "run-s") == []
-        and S.issue_fields(conn, "run-s")[0]["producer"] is None
+        I.issues(conn, "run-s") == []
+        and I.issue_fields(conn, "run-s")[0]["producer"] is None
     )
 
 
@@ -153,42 +154,42 @@ def test_a_fault_in_the_record_never_stops_the_store(monkeypatch):
     def boom(*_a, **_k):
         raise RuntimeError("invented fault")
 
-    monkeypatch.setattr(S, "_write_issue_record", boom)
+    monkeypatch.setattr(I, "_write", boom)
     S.finish_run(conn, "run-f", {"status": "done", "lines": [{"label": "Met"}]}, "x")
     assert len(S.lines(conn, "run-f")) == 1 and S.run(conn, "run-f")["status"] == "done"
-    assert S.issues(conn, "run-f") == []
+    assert I.issues(conn, "run-f") == []
 
 
 def test_the_deviation_kind_is_read_from_the_stored_label():
     assert (
-        S.deviation_kind({"label": "Question", "shown_label": "Question"}) == "question"
+        I.deviation_kind({"label": "Question", "shown_label": "Question"}) == "question"
     )
     assert (
-        S.deviation_kind({"label": "Not met", "shown_label": S.FAIL_BY_CODE}) == "value"
+        I.deviation_kind({"label": "Not met", "shown_label": S.FAIL_BY_CODE}) == "value"
     )
     assert (
-        S.deviation_kind({"label": "Not met", "shown_label": "AI opinion: not met"})
+        I.deviation_kind({"label": "Not met", "shown_label": "AI opinion: not met"})
         == "not met"
     )
     assert (
-        S.deviation_kind({"label": "AI opinion", "shown_label": "AI opinion"})
+        I.deviation_kind({"label": "AI opinion", "shown_label": "AI opinion"})
         == "concern"
     )
     assert (
-        S.deviation_kind({"label": "Met", "shown_label": "Question"}) == "question"
+        I.deviation_kind({"label": "Met", "shown_label": "Question"}) == "question"
     )  # a deferred value
     assert (
-        S.deviation_kind({"label": "Does not apply", "shown_label": S.NOT_CITED_SHOWN})
+        I.deviation_kind({"label": "Does not apply", "shown_label": S.NOT_CITED_SHOWN})
         == "does not apply"
     )
 
 
 def test_the_subject_tag_is_a_recorded_tag_the_verified_quote_prints():
     tags = ["99-PV-0417", "99-PV-0418"]
-    assert S._subject_tag(tags, "valve 99 PV 0417 seat leakage", "") == "99-PV-0417"
-    assert S._subject_tag(tags, "", "tag 99-PV-0418 body") == "99-PV-0418"
-    assert S._subject_tag(tags, "no tag here", "nor here") == ""
-    assert S._subject_tag([], "99-PV-0417", "") == ""
+    assert I.subject_tag(tags, "valve 99 PV 0417 seat leakage", "") == "99-PV-0417"
+    assert I.subject_tag(tags, "", "tag 99-PV-0418 body") == "99-PV-0418"
+    assert I.subject_tag(tags, "no tag here", "nor here") == ""
+    assert I.subject_tag([], "99-PV-0417", "") == ""
 
 
 # ------------------------------------------------------------------ on the real job: every route of the benchmark
@@ -196,8 +197,8 @@ def test_the_subject_tag_is_a_recorded_tag_the_verified_quote_prints():
 
 def _strip(conn) -> None:
     """The database as it was before step 2: no issue tables, none of the added columns."""
-    conn.execute(f"DROP TABLE IF EXISTS {S.ISSUES}")
-    conn.execute(f"DROP TABLE IF EXISTS {S.ISSUE_LINKS}")
+    conn.execute(f"DROP TABLE IF EXISTS {I.ISSUES}")
+    conn.execute(f"DROP TABLE IF EXISTS {I.ISSUE_LINKS}")
     for table, cols in (
         (S.LINES, NEW_LINE_COLUMNS),
         (S.RUNS, ("issue_record_version",)),
@@ -253,7 +254,7 @@ def _one_run(tmp, case: dict):
         if case.get("signed"):
             H._sign(client, h, paper, run_id)
         conn = db.connect()
-        record = {"run": S.run(conn, run_id), "fields": S.issue_fields(conn, run_id), "issues": S.issues(conn, run_id),
+        record = {"run": S.run(conn, run_id), "fields": I.issue_fields(conn, run_id), "issues": I.issues(conn, run_id),
                   "lines": S.lines(conn, run_id)}  # fmt: skip
         with_record = _read_all(client, h, paper, run_id)
         _strip(conn)
@@ -262,8 +263,8 @@ def _one_run(tmp, case: dict):
         migrated = _read_all(client, h, paper, run_id)
         after = {
             "run": S.run(conn, run_id),
-            "issues": S.issues(conn, run_id),
-            "fields": S.issue_fields(conn, run_id),
+            "issues": I.issues(conn, run_id),
+            "fields": I.issue_fields(conn, run_id),
         }
         return record, with_record, old_shape, migrated, after
 
@@ -289,7 +290,7 @@ def test_every_new_run_carries_the_record_one_issue_per_line(runs):
         ), cid
         assert len({x["issue_id"] for x in record["issues"]}) == n, cid
         assert all(
-            f["producer"] in (*S.PRODUCERS, "other") for f in record["fields"]
+            f["producer"] in (*I.PRODUCERS, "other") for f in record["fields"]
         ), cid
         assert all(
             x["source_document_id"] == H.paper_id(case) for x in record["issues"]

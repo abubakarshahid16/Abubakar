@@ -263,6 +263,7 @@ def _item_line(m: dict, i: str, why: str, paper) -> dict:
     line = S._decide({**base, **it, "id": i}, None, paper, m["books"], why)
     line["book_document_id"] = S.item_book(it, m["books"])
     line["finding_no"] = 1
+    line.update(producer="code", requirement_item_id=i)  # the issue record
     return line
 
 
@@ -279,6 +280,7 @@ def _group_line(m: dict, ids: list[str], why: str, paper, k: int) -> dict:
     line["comment"] = f"{len(ids)} checklist items not judged ({why}): {names}"
     line["book_document_id"] = None
     line["finding_no"] = 1
+    line["producer"] = "code"  # the issue record
     return line
 
 
