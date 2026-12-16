@@ -92,6 +92,12 @@ def instruction(styles: list[str], shaped: bool = False) -> str:
 
 
 def _failed(base: dict, exc: Exception, timer: Timer, preference: str | None = None) -> dict:
+    from . import local_model_queue
+
+    if isinstance(exc, local_model_queue.Busy):
+        # its place in the local model's queue, in plain words (goal 7), never a silent wait that times out
+        return {**base, "answer_type": "model_unavailable", "answer": None, "reason": str(exc), "model_busy": True,
+                "provider": chat_model.engine_name(preference), "seconds": timer.seconds()}
     if isinstance(exc, claude_spend.BudgetExceeded):
         reason = claude_spend.refusal_words(
             exc, "the Claude spending cap would be exceeded, so no answer was generated")

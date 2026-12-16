@@ -41,6 +41,7 @@ different files. Its callers hand it a body they built; it never fetches one.
 
 from __future__ import annotations
 
+import copy
 import logging
 import threading
 import time
@@ -243,12 +244,19 @@ def post_json(path: str, body: dict, *, timeout: float) -> Any:
     why sanitising a prompt is not the control. Its runner OPTIONS are made
     uniform (`with_runner_options`), which is not an inspection of content.
     """
-    from . import local_model_gate
+    from . import local_model_gate, local_model_queue
 
     url = endpoint(path)
     body = _normalised(path, body)
-    # one large local model at a time between the worker's lanes (`local_model_gate`); no lane outside the worker: no wait
+    # a chat turn's deterministic call (temperature 0) asked again with the very same request: its answer, not a second model call
+    key = local_model_queue.cache_key(_path_of(path), body)
+    known = local_model_queue.cache_get(key)
+    if known is not None:
+        return copy.deepcopy(known)
+    # one large local model at a time between the worker's lanes (`local_model_gate`); no lane outside the worker: no wait.
+    # A chat turn's call takes its fair place in the chat queue first (`local_model_queue`; others pass at once).
     with (
+        local_model_queue.holding(),
         local_model_gate.holding(),
         httpx.Client(
             timeout=timeout,
@@ -265,7 +273,9 @@ def post_json(path: str, body: dict, *, timeout: float) -> Any:
     ):
         response = client.post(url, json=body)
         response.raise_for_status()
-        return response.json()
+        answer = response.json()
+    local_model_queue.cache_put(key, copy.deepcopy(answer))
+    return answer
 
 
 #: Seconds to wait before the one retry of a timed-out local call. Short on
@@ -377,12 +387,13 @@ def stream_json(path: str, body: dict, *, timeout: float, cancel=None):
     """
     import json as _json
 
-    from . import local_model_gate
+    from . import local_model_gate, local_model_queue
 
     url = endpoint(path)
     body = _normalised(path, body)
-    # held for the whole stream: one large local model at a time between the worker's lanes (`local_model_gate`)
-    with local_model_gate.holding():
+    # held for the whole stream: one large local model at a time between the worker's lanes (`local_model_gate`); a chat turn's
+    # stream holds its fair place in the chat queue for as long (`local_model_queue`)
+    with local_model_queue.holding(), local_model_gate.holding():
         client = httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False)
         abort = _Abort(client, cancel)
         try:

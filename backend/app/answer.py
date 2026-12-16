@@ -33,7 +33,7 @@ from . import front_matter
 from . import numparse
 from . import progress
 from . import lexical
-from . import model_transport
+from . import local_model_queue, model_transport
 from . import passages as passages_mod
 from . import chat_model
 from . import claude_spend
@@ -2745,6 +2745,19 @@ def _answer_from_documents(
             "answer": None,
             "reason": claude_spend.refusal_words(
                 exc, "the Claude spending cap would be exceeded, so no answer was generated"),
+            "passages": passages,
+            "evidence_removed": evidence_removed,
+            "seconds": timer.seconds(),
+        }
+    except local_model_queue.Busy as exc:
+        # a chat turn whose place in the local model's queue is too far back for its wait: its place, in plain words (goal 7)
+        return {
+            **base,
+            "answer_type": "model_unavailable",
+            "provider": reasoning_provider.OLLAMA,
+            "answer": None,
+            "reason": str(exc),
+            "model_busy": True,
             "passages": passages,
             "evidence_removed": evidence_removed,
             "seconds": timer.seconds(),

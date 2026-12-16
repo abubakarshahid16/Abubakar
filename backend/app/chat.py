@@ -855,6 +855,31 @@ LOCAL_LIBRARY_NOTICE_APP = (
 )
 
 
+def _in_the_model_queue(fn):
+    """Run a chat turn in the local model's fair queue (`local_model_queue`, goal 7): its local model calls wait their place,
+    round robin by person; a plain request waits a few seconds at most and otherwise says its place in plain words; a streamed turn
+    shows its place live as a step and may wait longer, and its Stop ends the wait."""
+    import functools
+
+    from . import chat_stream, local_model_queue
+
+    @functools.wraps(fn)
+    def queued(conversation_id: str, question: str, *args, **kwargs):
+        turn = chat_stream.current()
+        if turn is None:
+            with local_model_queue.asking(kwargs.get("asker_user_id")):
+                return fn(conversation_id, question, *args, **kwargs)
+
+        def on_wait(ahead: int, eta_s: float) -> None:
+            turn.emit("step", {"label": local_model_queue.waiting_words(ahead, eta_s), "count": None, "done": False})
+
+        with local_model_queue.asking(kwargs.get("asker_user_id"), wait_seconds=local_model_queue.STREAM_WAIT_SECONDS,
+                                      on_wait=on_wait, cancelled=turn.cancel.is_set):
+            return fn(conversation_id, question, *args, **kwargs)
+    return queued
+
+
+@_in_the_model_queue
 @_declaring_the_conversation
 def ask(
     conversation_id: str,
@@ -1488,6 +1513,9 @@ def ask(
                 route_kind = intent_mod.GENERAL
                 result = {**general, "notices": [
                     "Your documents don't cover this, so this answer is general knowledge."]}
+            elif general.get("model_busy"):
+                # the documents were searched; the general-knowledge answer waits for the local model: its place, said plainly
+                result = {**result, "notices": [*(result.get("notices") or []), general["reason"]]}
     elif route_kind == intent_mod.GENERAL and routed["small_talk"]:
         result = chat_answers.small_talk(
             routed["small_talk"], model=model,
