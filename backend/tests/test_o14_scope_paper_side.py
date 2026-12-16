@@ -285,3 +285,31 @@ def test_a_fault_reading_a_book_changes_nothing():
         BS.team_notes([_line("B1")], ident, broken)[0]["code_note"]
         == "severity: should fix"
     )
+
+
+def test_a_long_quote_is_kept_whole_and_shown_shortened_only_with_a_mark():
+    long_quote = "The invented station is onshore " + "and its invented yard " * 20
+    pages = {4: "Intro. " + long_quote + " end.\n"}
+    ident = BS.read_location(
+        {"side": "onshore", "page": 4, "quote": long_quote.strip()}, pages
+    )
+    assert ident["location_quote"] == long_quote.strip()  # the record keeps it whole
+    note = BS.team_notes([_line("B1", None)], ident, RECORDS.get)[0]["code_note"]
+    assert "[quote shortened, full quote on page 4]" in note and ";" not in note
+    short = BS.team_notes(
+        [_line("B1", None)], {**ident, "location_quote": ONSHORE_QUOTE}, RECORDS.get
+    )[0]["code_note"]
+    assert "shortened" not in short and ONSHORE_QUOTE in short
+
+
+def test_a_line_whose_note_is_its_whole_content_is_never_extended():
+    from app.aim_review.verify import _whole_notes
+
+    ident = {
+        "location_side": "onshore",
+        "location_page": 2,
+        "location_quote": ONSHORE_QUOTE,
+    }
+    whole = list(_whole_notes())
+    lines = BS.team_notes([_line("B1", n) for n in whole], ident, RECORDS.get)
+    assert [ln["code_note"] for ln in lines] == whole

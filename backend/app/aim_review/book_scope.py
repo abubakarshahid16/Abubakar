@@ -95,10 +95,12 @@ def read_location(answer, pages: dict) -> dict:
     return {
         "location_side": side,
         "location_page": found,
-        "location_quote": quote[:300],
+        "location_quote": quote,  # whole: shortened only with a mark (`team_note`)
     }
 
 
+#: The longest quote the team note shows whole; a longer one is shortened WITH a mark naming its page.
+QUOTE_AT_MOST = 300
 #: The head of the team note (`team_notes`): an AI reading, never a code finding.
 AI_READING = "AI reading, to be checked"
 
@@ -112,6 +114,13 @@ def team_note(identity, book_side: str, book_name: str) -> str | None:
     quote = str(ident.get("location_quote") or "").replace(";", ",").strip()
     if side not in ("onshore", "offshore") or not isinstance(page, int) or not quote:
         return None
+    if (
+        len(quote) > QUOTE_AT_MOST
+    ):  # never cut without a visible mark (owner's completeness rule); "; " would split the note
+        quote = (
+            quote[:QUOTE_AT_MOST].rstrip()
+            + f" [quote shortened, full quote on page {page}]"
+        )
     if not any({side, book_side} == set(pair) for pair in PAIRS):
         return None
     return (
@@ -134,12 +143,14 @@ def team_notes(lines: list[dict], identity, record_of=None) -> list[dict]:
             got = applicability.scope_record(bid)
             return got[0] if got else None
 
-    sides: dict[str, set] = {}
+    from .verify import _whole_notes
+
+    whole, sides = _whole_notes(), {}
     try:
         for ln in lines:
             bid = str(ln.get("book_document_id") or "")
-            if not bid:
-                continue
+            if not bid or ln.get("code_note") in whole:
+                continue  # a note that is the line's whole content (not judged, ...) is never extended
             if bid not in sides:
                 sides[bid] = book_sides(record_of(bid))
             only = sides[bid]
