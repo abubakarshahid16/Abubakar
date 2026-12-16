@@ -291,7 +291,8 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
                 {/* the client's seven-column comment sheet; a paper the company issued has the team file only */}
                 {!internal && (
                   <Button variant="secondary" size="sm" onClick={() => void download("crs")} data-testid="general-crs">
-                    Download client format (team draft)
+                    {/* "team draft" until the server says the review is signed (its sign-off state), never by this page alone */}
+                    {signed ? "Download client format" : "Download client format (team draft)"}
                   </Button>
                 )}
                 {!signed && !internal && <span className="text-xs text-slateish-300">The contractor copy comes after sign-off.</span>}

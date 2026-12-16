@@ -266,7 +266,8 @@ function ChecksList({ points, shown }: { points: GeneralLine[]; shown: GeneralLi
               </div>
               <p className="font-semibold text-slateish-100">{p.field || p.item_id}{p.topic ? <span className="ml-2 text-xs font-normal text-slateish-400">{p.topic}</span> : null}</p>
               {!sharedBasis && <p className="text-xs text-slateish-400">Basis: {basisOf(p)}</p>}
-              {p.compared && <p className="text-xs text-slateish-200">Compared by code: {p.compared}{p.compare_kind ? ` · ${p.compare_kind}` : ""}</p>}
+              {p.compared ? <p className="text-xs text-slateish-200">Compared by code: {p.compared}{p.compare_kind ? ` · ${p.compare_kind}` : ""}</p>
+                : !noneCompared && <p className="text-xs text-slateish-400">Not compared by code.</p>}
               <p className="text-slateish-200">{comment(p)}</p>
             </li>
           ))}

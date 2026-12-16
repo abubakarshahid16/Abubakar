@@ -143,7 +143,7 @@ export function AskText({ text, company = false, testId = "card-ask" }: { text: 
   const label = company ? "Asked of your company:" : "Asked:";
   return (
     <div data-testid={testId} className="space-y-1 text-sm text-slateish-100">
-      {finding && <p data-testid="card-finding" className="whitespace-pre-line">{finding}</p>}
+      {finding && <p data-testid="card-finding" className="whitespace-pre-line">{company && !asked ? <span className="font-semibold">For your company: </span> : null}{finding}</p>}
       {asked && <p data-testid="card-asked" className="whitespace-pre-line"><span className="font-semibold">{label} </span>{asked}</p>}
     </div>
   );
@@ -291,13 +291,13 @@ export function SeverityTiles({ counts, active, onPick, kinds = SEVERITIES, boun
   if (!counts) return null;
   const drawn = kinds.filter((s) => counts[s] != null);
   const word = (s: Severity) => `${s}${s === "Please confirm" && !issued ? ", not sent" : ""}`;
-  // what was counted (every count states its boundary): in the title of the counts, not as a line of its own (owner, 17 Dec 2026)
-  const counted = boundary ? `Counted over the comments of ${boundary}.` : undefined;
+  // what was counted (every count states its boundary, rule 4): a short visible caption under the counts, on a phone too
+  const counted = boundary ? `Counted: the comments of ${boundary}.` : undefined;
   // a zero is folded behind "show all" on a narrow screen, never dropped: one press shows it
   const zeros = drawn.filter((s) => counts[s] === 0 && active !== s).length;
   const chips = allChips ? drawn : drawn.filter((s) => counts[s] !== 0 || active === s);
   return (
-    <div ref={ref} data-testid="severity-tiles-boundary" title={counted}>
+    <div ref={ref}>
     {narrow ? (
       // a phone: one compact row of small chips (owner, 17 Dec 2026: five stacked tiles, most of them 0, took a whole screen)
       <div role="group" aria-label="Comments by type. Press one to show only those." data-testid="severity-tiles" className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -321,6 +321,7 @@ export function SeverityTiles({ counts, active, onPick, kinds = SEVERITIES, boun
         ))}
       </Tiles>
     )}
+    {counted && <p data-testid="severity-tiles-boundary" className="mt-1 text-xs text-slateish-400">{counted}</p>}
     </div>
   );
 }

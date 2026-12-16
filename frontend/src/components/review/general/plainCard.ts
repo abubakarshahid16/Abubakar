@@ -22,21 +22,22 @@ export function useNarrow(px: number) {
 }
 
 /** Words that open a request sentence ("Please confirm ...", "Provide ...", "Vendor to state ..."). */
-const ASK_VERBS = "confirm|provide|state|clarify|revise|advise|submit|indicate|update|correct|add|specify|show|include|justify|explain|check|verify|ensure|amend|remove|replace|define|identify|reconcile|align|give|supply|demonstrate|attach|resubmit";
+const ASK_VERBS = "confirm|provide|state|clarify|revise|advise|submit|indicate|specify|justify|explain|verify|amend|correct|update|resubmit";
 const ASK_START = new RegExp(`^(?:please|kindly|we ask|(?:${ASK_VERBS})\\b|\\S+(?: \\S+)? (?:to|is to|is asked to) (?:${ASK_VERBS})\\b)`, "i");
 
-/** The finding and the request of a stored ask, cut at the first sentence that is a request. `finding` is "" when the whole text is
- *  the request; `asked` is "" when no sentence is a request. finding + asked is always the stored text, word for word. */
+/** The finding and the request of a stored ask, cut at the LAST sentence that is a request, and only when at least one sentence comes
+ *  before it (review of #2309: a finding that merely starts with a verb is never labelled "Asked:"). `asked` is "" when there is no such
+ *  cut: the whole text is then the finding. finding + asked is always the stored text, word for word. */
 export function splitAsk(text: string): { finding: string; asked: string } {
   const t = text ?? "";
-  if (ASK_START.test(t.trimStart())) return { finding: "", asked: t.trim() };
-  // a sentence boundary: ". ", "? " or "! " (also before a line break), then the next sentence
+  // a sentence boundary: ". ", "? " or "! " (also before a line break), then the next sentence; the first sentence is never a cut
   const boundary = /[.!?]\s+(?=\S)/g;
+  let cut: { end: number; at: number } | null = null;
   for (let m = boundary.exec(t); m; m = boundary.exec(t)) {
     const at = m.index + m[0].length;
-    if (ASK_START.test(t.slice(at))) return { finding: t.slice(0, m.index + 1).trim(), asked: t.slice(at).trim() };
+    if (ASK_START.test(t.slice(at))) cut = { end: m.index + 1, at };
   }
-  return { finding: t.trim(), asked: "" };
+  return cut ? { finding: t.slice(0, cut.end).trim(), asked: t.slice(cut.at).trim() } : { finding: t.trim(), asked: "" };
 }
 
 /** The code-written head of an ask on a company-issued paper ("Contract gap for COMPANY: ..."; `paper_issuer.headed`). */

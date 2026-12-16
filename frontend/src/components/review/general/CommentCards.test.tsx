@@ -10,6 +10,7 @@ vi.mock("../../../api/generalReview", async (orig) => ({
 
 import type { GeneralLine, GeneralReview } from "../../../api/generalReview";
 import { COMMENTS_PAGE, CommentCards, SeverityTiles } from "./CommentCards";
+import { splitAsk } from "./plainCard";
 
 const MARK = "AI, to be checked";
 
@@ -107,7 +108,7 @@ describe("comment cards", () => {
     for (const word of ["Must fix", "Check a value", "Missing information", "Clarification question", "Recommendation"]) {
       expect(within(tiles).getByRole("button", { name: new RegExp(word) })).toBeInTheDocument();
     }
-    expect(screen.getByTestId("severity-tiles-boundary")).toHaveAttribute("title", "Counted over the comments of this paper."); // the boundary, in the title of the counts
+    expect(screen.getByTestId("severity-tiles-boundary")).toHaveTextContent("Counted: the comments of this paper."); // the boundary, visible (rule 4)
     const rows = screen.getAllByTestId("general-row");
     expect(within(rows[1]).getByTestId("card-severity")).toHaveTextContent("Clarification question");
     expect(within(rows[1]).getByTestId("card-basis")).toHaveTextContent("Question for the contractor");
@@ -307,7 +308,7 @@ describe("paired values tag (A's 1664fa01)", () => {
   it("shows a small tag when the AI paired the values, never inside We ask", () => {
     mount(review([card(1, { we_ask: "State the value on page 2; contractor to confirm the value.", paired: true })]));
     expect(screen.getByTestId("card-paired")).toHaveTextContent("Values paired by the AI. Compared by code.");
-    expect(screen.getByTestId("card-ask").textContent).toBe("Asked: State the value on page 2; contractor to confirm the value.");
+    expect(screen.getByTestId("card-ask").textContent).toBe("State the value on page 2; contractor to confirm the value."); // one sentence: never cut, never labelled
   });
 
   it("shows no tag when the values were not paired", () => {
@@ -320,9 +321,24 @@ describe("a paper the company issued, and one issue of a grouped comment (second
   it("a company paper's ask is said as asked of your company; the stored text, head included, stays under Details (owner, 17 Dec 2026)", () => {
     mount(review([card(1, { we_ask: "Contract gap for COMPANY: COMPANY to confirm the invented warranty.", audience: "company" }), card(2, { we_ask: "Please state the invented value." })]));
     const asks = screen.getAllByTestId("card-ask");
-    expect(asks[0].textContent).toBe("Asked of your company: COMPANY to confirm the invented warranty.");
-    expect(asks[1].textContent).toBe("Asked: Please state the invented value.");
+    expect(asks[0].textContent).toBe("For your company: COMPANY to confirm the invented warranty.");
+    expect(asks[1].textContent).toBe("Please state the invented value.");
     expect(screen.getByTestId("card-stored-ask").textContent).toBe("Stored text: Contract gap for COMPANY: COMPANY to confirm the invented warranty.");
+  });
+
+  it("splitAsk cuts only at the LAST request sentence, only with a sentence before it, and keeps every word (review of #2309)", () => {
+    const join = (s: { finding: string; asked: string }) => [s.finding, s.asked].filter(Boolean).join(" ");
+    // a finding that merely starts with a verb is never labelled Asked
+    expect(splitAsk("State of the invented coating is not given.")).toEqual({ finding: "State of the invented coating is not given.", asked: "" });
+    expect(splitAsk("Confirm the invented rating.")).toEqual({ finding: "Confirm the invented rating.", asked: "" });
+    // two request sentences: the cut is at the last one
+    const two = "The invented rating is 150. Please confirm the rating. The invented line is 300. Please revise the flange.";
+    expect(splitAsk(two)).toEqual({ finding: "The invented rating is 150. Please confirm the rating. The invented line is 300.", asked: "Please revise the flange." });
+    expect(join(splitAsk(two))).toBe(two);
+    // "<someone> to <verb>" is a request too
+    expect(splitAsk("The invented warranty is missing. Vendor to provide it.").asked).toBe("Vendor to provide it.");
+    // no request sentence: no cut
+    expect(splitAsk("The invented value is blank. The sheet is rev 2.").asked).toBe("");
   });
 
   it("splits the finding from the request only at the request's own sentence, word for word (owner, 17 Dec 2026)", () => {
@@ -421,7 +437,7 @@ describe("a long review's cards (H's audit #58, #59)", () => {
       expect(within(row).getAllByRole("button").map((b) => b.textContent)).toContain("0 check a value");
       fireEvent.click(within(row).getByRole("button", { name: "1 must fix" }));
       expect(pick).toHaveBeenCalledWith("Must fix");
-      expect(screen.getByTestId("severity-tiles-boundary")).toHaveAttribute("title", "Counted over the comments of this paper.");
+      expect(screen.getByTestId("severity-tiles-boundary")).toHaveTextContent("Counted: the comments of this paper."); // visible on a phone too
     } finally {
       width.mockRestore();
       vi.unstubAllGlobals();
