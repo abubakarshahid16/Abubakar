@@ -18,6 +18,8 @@ NO_RESULT = "no_result"
 #: Written in place of a batch id when the answer came from the answer cache, or from a normal send.
 FROM_CACHE = "response_cache"
 NORMAL_SEND = "normal_send"
+#: Written in place of a batch id when the connected Claude app answered the request (Claude-only reasoning; USD 0).
+APP_SEND = "claude_app"
 OPEN_STATES = ("open", "canceling")
 
 SCHEMA = (
@@ -54,6 +56,11 @@ class Outcome:
     over_budget: list[str] = field(default_factory=list)
     #: The fallback's own counts.
     sent_normal: int = 0
+    #: Answered by the connected Claude app (`claude_batch_run` app route), one request at a time, USD 0.
+    sent_app: int = 0
+    #: The app route stopped before every request was answered (the app away past the wait, the lane switched off, a Stop):
+    #: why, in plain words. The answers it had are kept; the next run asks only for the rest.
+    app_stopped: str | None = None
     batches_cancelled: int = 0
     late_results: int = 0
 
@@ -194,8 +201,8 @@ def _finish(conn, job: str, packets, out: Outcome) -> Outcome:
             r["api_batch_id"]
             for r in conn.execute(
                 "SELECT DISTINCT api_batch_id FROM claude_batch_requests WHERE job = ? AND api_batch_id IS NOT NULL"
-                " AND api_batch_id NOT IN (?, ?)",
-                (job, FROM_CACHE, NORMAL_SEND),
+                " AND api_batch_id NOT IN (?, ?, ?)",
+                (job, FROM_CACHE, NORMAL_SEND, APP_SEND),
             )
         }
         | {

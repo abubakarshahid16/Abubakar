@@ -23,6 +23,8 @@ FAMILIES = frozenset({"SAES", "ISO", "API", "ASME", "NACE"})
 _VERIFIED: ContextVar[frozenset[str]] = ContextVar(
     "claude_standards_lane", default=frozenset()
 )
+#: The lane's user named at `open_for` (one of USERS); "" outside the lane. The Claude-app route names its step by it.
+_USER: ContextVar[str] = ContextVar("claude_standards_lane_user", default="")
 
 
 class NotStandardsLane(RuntimeError):
@@ -132,12 +134,18 @@ def open_for(conn, document_ids, checked: Checked | None = None, *, user: str):
     ids = frozenset(str(d) for d in (document_ids or ()) if d)
     if not (isinstance(checked, Checked) and ids and ids <= checked):
         check(conn, ids)
-    carried, verified = claude_approved._CARRIED.set(ids), _VERIFIED.set(ids)
+    carried, verified, named = claude_approved._CARRIED.set(ids), _VERIFIED.set(ids), _USER.set(user)
     try:
         yield
     finally:
+        _USER.reset(named)
         _VERIFIED.reset(verified)
         claude_approved._CARRIED.reset(carried)
+
+
+def current_user() -> str:
+    """The lane's user of the calls inside `open_for` ("" outside the lane)."""
+    return _USER.get()
 
 
 def allows(ids) -> bool:

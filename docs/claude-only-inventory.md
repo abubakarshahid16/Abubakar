@@ -33,7 +33,8 @@ Counted by the rows of the tables below (one row = one reasoning step or one rou
 | On the Claude app before this change (#2298 and earlier) | 19 |
 | Moved to the Claude app now | 4 (page-picture reader `b4-vision`, the general review's page-picture stage, the AI engineering check's second opinion, the rule clause equipment scope) |
 | Refused routes of a step that runs on the app another way | 4 (the general review's Claude API model, the general review's Local only, the old AI reviewer on the local model, chat through the Claude API) |
-| Remaining with no app route, refused in plain words | 11 (grouped by cause at the end). Live-reachable among them: the old AI reviewer (old method only), the two old `claude_api` routes, the online rule-book search (off by default); the rest are offline scripts or admin jobs |
+| Moved to the Claude app by the standards change (o14/claude-app-standards) | 4 rows (the four batch jobs; the label lane with the approval step and its judge; the standards converter; figure reading of rule books) |
+| Remaining with no app route, refused in plain words | 7 after the standards change (the table REMAINING below); before it 11. Live-reachable among them: the old AI reviewer (old method only), the two old `claude_api` routes, the online rule-book search (off by default); the rest are offline scripts or admin jobs |
 | Non-reasoning local calls (allowed) | extraction, OCR, embeddings, search, model unload, readiness probe |
 
 ## Reasoning call sites
@@ -89,11 +90,11 @@ anything is sent. Reach: **live** = reachable from the running app; **offline** 
 | Step | Module | Engine now | Reach |
 |---|---|---|---|
 | rule clause equipment scope | `rule_equipment_scope.ask_local_model` | app (MOVED NOW; was local, then "stays unknown") | offline (`scripts/reextract_rule_equipment_scope.py`) |
-| standards compiler, rule field naming, typed checks, material references | `standards_compiler`, `rule_field_naming`, `rule_typed_check`, `material_reference` (`claude_batch_run`) | refused (paid API batch) | offline / admin jobs |
-| rule labels, second-model rule approval | `rule_label_job`, `rule_label_lane`, `rule_second_approval` | refused (paid API) | offline |
+| standards compiler, rule field naming, typed checks, material references | `standards_compiler`, `rule_field_naming`, `rule_typed_check`, `material_reference` (`claude_batch_run` -> `claude_batch_app`) | app (MOVED, #claude-app-standards): the batch-to-queue adapter, one app task per request, steps `standards-compile`, `rule-field-naming`, `rule-typed-check`, `material-reference`; waits while the app is away; resumes from the stored answers | offline / admin jobs |
+| rule labels, second-model rule approval and its judge | `rule_label_job`, `rule_label_lane`, `rule_second_approval` | app (MOVED): `rule_label_lane.app_call`, steps `rule-labels`, `rule-second-approval`, `rule-second-judge`, only inside the standards lane. Known limit: every app answer is the app's one model, so pass b and the second approval (which need a model of ANOTHER family, `check_models` / `check_third`) drop it by code and the rule stays unlabelled; the general review uses a new book by its pages and its compiled rules meanwhile | offline |
 | online search for rule books not held | `standards_web_search` | refused (paid API) | live, off by default |
-| standards converter | `standards_converter`, `scripts/convert_standards.py` | refused (paid API; its local variant refused by the local chokepoint) | offline |
-| figure reading of rule books | `scripts/standards_figures.py` | refused (paid API) | offline |
+| standards converter | `standards_converter`, `scripts/convert_standards.py` | app (MOVED): step `standards-convert` (its local variant still refused by the local chokepoint) | offline |
+| figure reading of rule books | `scripts/standards_figures.py` | app (MOVED): step `rule-figure-reading`, the page as a picture; rules to a file first, the judged sample before the library | offline |
 | scope records, part scopes, reader score, rule box | `scripts/generate_scope_records.py`, `read_part_scopes.py`, `reader_score_standard.py`, `rule_box_tools` | `generate_scope_records`: app (`get_provider`); the others refused (paid API) | offline |
 | numeric limit naming, rule roles | `scripts/name_numeric_limits.py`, `scripts/propose_rule_roles.py` | refused (local chokepoint) | offline |
 | document categories | `scripts/categorize_documents.py` | refused (local) | offline |
@@ -109,24 +110,29 @@ anything is sent. Reach: **live** = reachable from the running app; **offline** 
 | `aim_review.local_model._probe` | readiness probe: a fixed tiny prompt, no document |
 | model lists, `/api/show`, `/api/ps`, `/api/tags` | engine status |
 
-## REMAINING: the 11 refused steps, the product goal each blocks (next PR: a batch-to-queue adapter on the app lane)
+## REMAINING: the refused steps after the standards change, the product goal each blocks
 
 Product goals (CLAUDE.md): G1 review any contractor document and write a draft CRS; G2 TQ / CFC replies; G3 Claude-like chat;
 G4 understand newly uploaded standards and use them in later reviews; G5 keep all 11 menus, easy to use; G6 one common review method.
 
-| # | Refused step | Engine before | Reach | Product goal it blocks | What the next PR needs |
+DONE by the standards change (the batch-to-queue adapter, `claude_batch_app`; the label lane's app route, `rule_label_lane.app_call`):
+rows 1 to 7 of the earlier table (standards compiler, rule field naming, typed checks, material references, rule labels with the
+second-model approval and its judge, the standards converter, figure reading of rule books). Each runs on the Claude app under its
+own step name, through the same send gate asked before the request and again after any wait (the rule book declared with
+`claude_approved.carrying` by the batch runner per job, or by `standards_lane.open_for`), USD 0, and says "waiting for the Claude app
+(N of M)" while the app is away. Proof of G4 end to end on a practice copy: `backend/tests/test_goal4_new_standard_end_to_end.py`
+(an invented standard PDF uploaded, compiled on the app into held rules, used by a later general review of an invented datasheet,
+the rule's approval status shown on the team sheet, `rule_approval`). Real-gate tests: `backend/tests/test_claude_app_standards.py`.
+
+| # | Refused step | Engine before | Reach | Product goal it blocks | What it needs |
 |---|---|---|---|---|---|
-| 1 | Standards compiler (rule compilation of a new rule book) | paid API, Batches | admin job | G4 new standard understanding (rules compiled from a newly uploaded standard) | batch-to-queue adapter; rule-book text declared to the send gate outside a review |
-| 2 | Rule field naming | paid API, Batches | admin job | G4 (rules mapped to datasheet fields), and through it G1 value checks | the adapter of 1 |
-| 3 | Typed checks of rules | paid API, Batches | admin job | G4 (numeric/typed rules code can compare), G1 Pass/Fail by code | the adapter of 1 |
-| 4 | Material references | paid API, Batches | admin job | G4 (material rules), G1 material checks | the adapter of 1 |
-| 5 | Rule labels and second-model rule approval | paid API (`agent_claude._call`) | offline | G4 (rule approval status disclosed in reviews) | the adapter of 1, plus the blind sample judge on the app |
-| 6 | Standards converter | paid API (local variant refused) | offline | G4 (rule-book text into rules) | the adapter of 1 |
-| 7 | Figure reading of rule books | paid API, pictures | offline | G4 (figures, tables and formulas of a standard as rules) | the adapter of 1 with pictures (the app lane already carries pictures) |
-| 8 | Scope records, part scopes, reader score, rule box | paid API | offline | G4 (which part of a standard applies), G1 standard selection | the adapter of 1 |
-| 9 | Online search for rule books not held | paid API web-search tool | live, off by default | G1 (a missing standard disclosed with its public scope) | a search step on the app (the app has its own web search) or the market lane |
-| 10 | Old AI reviewer and the old `claude_api` select-standards / read-datasheet routes | paid API | live, old method only | none of the goals: the general review (G1, G6) does this work on the app | retire with the old method |
-| 11 | Offline local scripts (numeric limit naming, rule roles, document categories, benches) | local model | offline | G4 (numeric limits and rule roles), G5 (document categories in the library) | one app request and parse test each |
+| 1 | Scope records' part scopes, reader score, rule box (`read_part_scopes.py`, `reader_score_standard.py`, `rule_box_tools`) | paid API | offline | G4 (which part of a standard applies), G1 standard selection | one app request and parse test each (the provider `claude_only.app_provider`) |
+| 2 | Online search for rule books not held (`standards_web_search`) | paid API web-search tool | live, off by default | G1 (a missing standard disclosed with its public scope) | an app route that keeps the "public name only" rule (the app has its own web search); left refused |
+| 3 | Old AI reviewer and the old `claude_api` select-standards / read-datasheet routes | paid API | live, old method only | none: the general review (G1, G6) does this work on the app | RETIRED with the old method; left refused |
+| 4 | Offline paid-only scripts and benches (`datasheet_bench.py`, `trial_chat_once.py`, `e14_contract_review.py`) | paid API | offline | none (measurement tools) | RETIRED; left refused |
+| 5 | Offline local scripts (numeric limit naming, rule roles, document categories) | local model | offline | G4 (numeric limits and rule roles), G5 (document categories) | one app request and parse test each |
+| 6 | A second model of another family for the label pass b and the rule approval step | paid API (a second Claude model) | offline | G4 (a rule "AI approved" by two different models) | the app answers with one model; a second family needs the owner's choice (the rule stays unlabelled meanwhile, never approved by one model) |
+| 7 | Chat through the Claude API (`chat_claude_first`) | paid API | live only with the app lane off | none: chat runs on the app | left refused |
 
 ## Remaining, in more detail (refused in plain words, no Claude-app route yet) and why
 
@@ -134,14 +140,8 @@ G4 understand newly uploaded standards and use them in later reviews; G5 keep al
    format; the general review replaced it and runs on the app. Refused in the plan before the start.
 2. **`claude_api` select-standards and read-datasheet routes** (old screens). One-shot API routes; the general review chooses the
    rule books and reads the paper on the app. Refused, 409.
-3. **Standards compiler, rule field naming, typed checks, material references** (`claude_batch_run`). Built on the Message Batches
-   API (many requests, one batch, priced per batch); the app lane answers one request at a time. Needs a batch-to-queue adapter and
-   a decision on how rule-book text is declared to the send gate outside a review.
-4. **Rule labels and second-model rule approval** (`rule_label_lane`, `agent_claude._call`). Same API message format as the old AI
-   reviewer; owner-approved standards lane with its own sample judge; needs the same adapter as 3.
-5. **Standards converter** (`standards_converter`, `scripts/convert_standards.py`). Offline, owner-approved API lane for rule-book
-   text; needs the adapter of 3.
-6. **Figure reading of rule books** (`scripts/standards_figures.py`). Offline; pictures of rule-book pages; needs the adapter of 3.
+3. to 6. **Standards compiler, rule field naming, typed checks, material references, rule labels and the second-model approval,
+   the standards converter, figure reading of rule books**: MOVED to the Claude app by the standards change (see REMAINING above).
 7. **Online search for rule books not held** (`standards_web_search`). Uses the API's web-search tool, which the app lane does not
    offer as a tool; off by default.
 8. **Chat through the Claude API** (`chat_claude_first`). Only reached when the app lane is off; chat on the app is the route.

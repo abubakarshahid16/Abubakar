@@ -26,7 +26,8 @@ from . import claude_approved, claude_batch_run, live_guard
 from .ai.json_reply import unfenced
 from .compile_budget import _room_gate
 from .config import settings
-from .reasoning_provider import ClaudeProvider, Packet, schema_errors
+from .claude_batch_app import MATERIAL_REFERENCE, answered_model, provider_for
+from .reasoning_provider import Packet, schema_errors
 
 LABEL = "owner-signed reference"
 NOT_CONFIRMED = f"{LABEL}, not engineer-confirmed"
@@ -379,7 +380,7 @@ def propose(
     with claude_approved.carrying(()):  # true: this call carries no document
         outcome = claude_batch_run.run_many(
             conn,
-            ClaudeProvider(model, transport=send),
+            provider_for(model, send, MATERIAL_REFERENCE),
             {job: packets},
             room=_room_gate(float(limit)),
             usable=lambda answer: _reply(answer) is not None,
@@ -387,8 +388,12 @@ def propose(
         )[job]
     answer = outcome.answers.get("material-reference")
     reply = _reply(answer)
-    if outcome.waiting:
-        return {**base, "status": "waiting"}
+    if outcome.waiting:  # a batch still out, or the Claude app away: the next run goes on from what is kept
+        return {
+            **base,
+            "status": "waiting",
+            **({"why": outcome.app_stopped} if outcome.app_stopped else {}),
+        }
     if outcome.over_budget:
         return {
             **base,
@@ -403,6 +408,9 @@ def propose(
             "status": "no_usable_answer",
             "why": f"the answer could not be read; it ended with {stopped}",
         }
+    model = answered_model(
+        [outcome], model
+    )  # who really answered (the app names its model)
     return {**base, "status": "done", **store_proposal(conn, reply, model)}
 
 
