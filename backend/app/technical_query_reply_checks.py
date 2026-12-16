@@ -155,7 +155,8 @@ def unconfirmed_mark(points: list[dict]) -> str | None:
     listed = " ".join(f"{i}) {p.get('why') or 'not confirmed'}: {' '.join(str(p['text']).split())}" for i, p in enumerate(rows, 1))
     return (
         f"{UNCONFIRMED_MARK}{n} sentence{'' if n == 1 else 's'} of the AI's reply could not be confirmed in the cited source and "
-        f"{'is' if n == 1 else 'are'} kept, each with one label saying why, ending in \u201cto be checked\u201d; the quotation marks of a "
+        f"{'is' if n == 1 else 'are'} kept, each with one label saying why (or, in a part whose quotes were all found, one line for the "
+        "part), ending in \u201cto be checked\u201d; the quotation marks of a "
         "quote that was not confirmed are taken off. Each is an AI reading, to be checked: check it against its source, then correct "
         f"or delete it and remove its label; the reply cannot be approved while one stands. What failed, as the AI wrote it: {listed}"
     )
@@ -163,6 +164,57 @@ def unconfirmed_mark(points: list[dict]) -> str | None:
 
 #: The mark on an engineering conclusion that cites no source, with its own words (for the engineer only).
 CONCLUSION_MARK = "No source for this conclusion. Add a source or remove it, then approve: "
+
+
+# ------------------------------------------------------------------ one evidence line per part (goal 22, 16 Dec 2026)
+#
+# The quote check (`answer.verify_claims`, label_failed) labels every uncited sentence that states a figure, code or position
+# "(no source given for this - to be checked)"; a benchmark reply carried 17 to 22 such labels and read as not ready. In a PART of
+# the reply (a numbered request or a heading opens one) whose cited sentences all kept their citations (each quote found on its
+# page) and that holds no failed quote or unconfirmed sentence, those labels are replaced by ONE line for the part, in the rule-4
+# class words ("unverified, needs confirmation"), saying how many statements have no source of their own. A sentence that FAILED
+# (a quote not found, a figure not on the cited page) keeps its own label in place, and so does every no-source sentence of a part
+# where anything failed or nothing was cited. The team's list of every kept sentence and why (`unconfirmed_mark`) is unchanged, and
+# the reply is held from approval while the line stands (`technical_query_auto.approval_reasons`). Plain string work.
+
+PART_LABEL_HEAD = "(Evidence for this part: unverified, needs confirmation."
+PART_LABEL = (PART_LABEL_HEAD + " Its quotes were found in their sources; {n} statements in it have no source of their own"
+              " - to be checked)")
+#: A line that opens a new part: a numbered request, a markdown heading, or a bold heading line.
+_PART_START = re.compile(r"^[ \t]{0,8}+(?:#{1,6}[ \t]|(?:[-*\u2022][ \t]{1,4}+)?(?:\*\*)?[ \t]{0,4}+\(?\d{1,2}[.)][ \t*]|\*\*[^*\n]{1,120}+\*\*[ \t:]*+$)")
+_CITED = re.compile(r"\[S\d{1,3}\b")
+#: Any label of a sentence that FAILED its check (a quote not found; a sentence not confirmed; a source number the AI was not given,
+#: `technical_query_auto.SOURCE_LABEL`), in any form a person may retype.
+_FAILED_LABEL = re.compile(r"\(\s*(?:quote\s+not\s+(?:in\s+the\s+source|confirmed\s+in\s+its\s+source|found\s+in\s+the\s+source)"
+                           r"|not\s+confirmed\s+in\s+the\s+sources|source\s+not\s+given\s+to\s+the\s+ai)\b", re.IGNORECASE)
+
+
+def group_part_labels(answer: str) -> tuple[str, int]:
+    """`answer` with the no-source labels of each fully-quoted part replaced by one line for the part (see above), and how many
+    sentence labels were so grouped. A part with fewer than two such labels is left as it is (one label is already one line)."""
+    from .answer import QUERY_NO_SOURCE_LABEL
+
+    lines = (answer or "").split("\n")
+    parts: list[list[str]] = [[]]
+    for line in lines:
+        if _PART_START.match(line) and parts[-1]:
+            parts.append([])
+        parts[-1].append(line)
+    out: list[str] = []
+    grouped = 0
+    for part in parts:
+        text = "\n".join(part)
+        n = text.count(QUERY_NO_SOURCE_LABEL)
+        if n < 2 or not _CITED.search(text) or _FAILED_LABEL.search(text) or PART_LABEL_HEAD in text:
+            out.extend(part)
+            continue
+        part = [ln.replace(" " + QUERY_NO_SOURCE_LABEL, "").replace(QUERY_NO_SOURCE_LABEL, "") for ln in part]
+        end = len(part)
+        while end and not part[end - 1].strip():
+            end -= 1
+        out.extend([*part[:end], PART_LABEL.format(n=n), *part[end:]])
+        grouped += n
+    return "\n".join(out), grouped
 
 
 def split_advice(answer: str) -> tuple[str, str | None]:

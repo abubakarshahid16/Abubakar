@@ -85,7 +85,7 @@ export interface TechnicalQuery {
     /** The current wording's numbered requests, in order; [] for a single request (builder A, 27 Nov 2026). */
     items?: string[];
     /** COMPANY's usual cost / schedule sentence, offered beside the draft (never put in by code); `hint` when the request mentions money or time. */
-    position?: { line: string; hint: string | null; reply_speaks?: boolean } | null;
+    position?: { line: string; hint: string | null; reply_speaks?: boolean; proposed?: string | null; proposed_label?: string } | null;
   } | null;
   /** Of the numbered requests, how many have a kept source / any source not rejected, counted from the stored sources of the current wording;
    *  null when the request has no numbered items or no source carries an item number (nothing is then claimed). */

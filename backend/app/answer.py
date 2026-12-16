@@ -814,11 +814,39 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
 - Where a source points to another reference for the answer (another
   clarification or technical query number, a question-and-answer serial number,
   another document), name that reference instead of repeating its content.
-- State a position on cost or schedule impact only when a source supports it,
-  with its citation: look among the sources for the clause that decides it
-  (for example a contract clause on deviations, design development or the
-  verification of the earlier design) and use it when it is there. Otherwise
-  write nothing about cost or schedule: the engineer adds COMPANY's position.
+- Never ask the contractor for the information the contractor's own query asks
+  COMPANY for: where the sources give it, answer it; where they do not, say so
+  and give the next step as below.
+- Cite a source only for a sentence it bears on. A source about another subject,
+  equipment or item is not cited as support, even when it shares words with the
+  question.
+- Where a value or document the request needs is missing from the sources and
+  the contractor's submission, do not stop at saying it is missing. Add a line
+  that begins with the words Next step: and says exactly what the contractor
+  must submit or confirm, and in which document (for example a revised
+  datasheet, a calculation, a certificate, a drawing), with the citation of the
+  requirement that asks for it when a source states one. Where the rest of the
+  request can be judged, you may instead give a line that begins with the words
+  Conditional answer: (for example "acceptable provided ..."), naming the
+  condition and its source.
+- State a position on cost or schedule impact in the reply only when a source
+  supports it, with its citation: look among the sources for the clause that
+  decides it (for example a contract clause on deviations, design development
+  or the verification of the earlier design) and use it when it is there.
+  Otherwise write nothing about cost or schedule in the reply: the engineer adds
+  COMPANY's position.
+- When the contractor asks for a concession, a deviation, a waiver, extra cost
+  or time, or a change to the scope or the design, propose COMPANY's position on
+  it for COMPANY's engineer, and put that proposal ONLY between two lines that
+  read exactly [[PROPOSED POSITION]] and [[END PROPOSED POSITION]], each on a
+  line of its own: one or two sentences proposing the position (for example
+  accepted at no cost or schedule impact to COMPANY, accepted at the
+  contractor's cost, or not accepted), then a line that begins with Basis:
+  giving the contract clause it rests on, with its citation and exact quote, or
+  the words engineering judgement where no source decides it. Text between the
+  two lines is shown beside the reply as a proposal and never sent as part of
+  it, so the reply outside them must read complete without it. Leave both lines
+  out when the contractor asks for none of these.
   Use markdown (**bold**, bullets). Never a dense wall of text."""
 _QUERY_REPLY: contextvars.ContextVar[bool] = contextvars.ContextVar("answer_query_reply", default=False)
 
