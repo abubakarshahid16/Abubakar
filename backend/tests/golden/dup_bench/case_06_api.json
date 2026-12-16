@@ -244,7 +244,7 @@
       1,
       "AI, to be checked",
       null,
-      "Flags: possibly the same as row with line 1: engineer to confirm.",
+      "Flags: two rule books cover this point: see row with line 1.",
       "2",
       "corrosion allowance",
       "AI opinion",
@@ -924,12 +924,12 @@
     "deferred": false,
     "field": "corrosion allowance",
     "flags": [
-     "possibly the same as row with line 1: engineer to confirm"
+     "two rule books cover this point: see row with line 1"
     ],
     "from_reading": false,
     "has_clause": true,
     "issue_flags": [
-     "possibly the same as row with line 1: engineer to confirm"
+     "two rule books cover this point: see row with line 1"
     ],
     "item_id": "W002",
     "label": "AI opinion",

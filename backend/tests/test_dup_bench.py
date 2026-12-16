@@ -249,7 +249,7 @@ def _extra(bench) -> dict:
 
 @pytest.mark.xfail(
     strict=True,
-    reason="BASELINE step 3 round 2, 16 Dec 2026 (baseline.json): 1 false-merge row each on cases 4, 5, 9, 13 (app lane; team 4 of 25 rows"
+    reason="BASELINE step 3 round 3, 16 Dec 2026 (baseline.json): 1 false-merge row each on cases 4, 5, 9, 13 (app lane; team 4 of 25 rows"
     " naming an issue: the resolution's and the editor's joins, and a writer's list); api 0 of 7, local 0 of 7",
 )
 def test_bar_no_false_merge(bench):
@@ -258,9 +258,9 @@ def test_bar_no_false_merge(bench):
 
 @pytest.mark.xfail(
     strict=True,
-    reason="BASELINE step 3 round 2, 16 Dec 2026 (baseline.json): team rows 0 silent extra on every engine (the repeats not provably"
-    " the same point are flagged 'possibly the same as row', counted apart); the client CRS carries no team flag, so cases 2, 3, 6,"
-    " 11, 14 keep their extra rows there (exact-equality joins only: the fixtures' repeats differ in field or action wording)",
+    reason="BASELINE step 3 round 3, 16 Dec 2026 (baseline.json): joins only word-for-word repeats (cases 1, 10); case 6's two"
+    " rule books are never joined (team flag 'two rule books cover this point'), 1 extra row on the api; other repeats are flagged"
+    " 'possibly the same as row' on the team file (counted apart) and stay extra rows on the client CRS (cases 2, 3, 6, 11, 14)",
 )
 def test_bar_no_unlabelled_extra_row_on_the_target_cases(bench):
     assert _extra(bench) == {}

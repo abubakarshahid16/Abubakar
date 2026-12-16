@@ -12,9 +12,8 @@
 ONLY a run that recorded `ISSUE_RECORD` when it started (`aim_review_store.start_run`, column `aim_runs.issue_record_version`) gets
 it, from data the pipeline already has (no AI call); a run made before, or a signed run, is never touched. Step 2 writes one issue
 per line (`own`). Step 3 (`aim_review_issue_join`, every lane) then appends an `exact` link for each line that is the same issue as an
-earlier one (exact equality of quote, page, field, class, action, tags, values and requirement, or rule books stating the same
-values), a `proposed_same` link for a possible repeat that is not provably the same point, and a `kept_apart` link where the rule
-books' stored requirements differ; `joins` reads them back and `aim_review_ai_first.groups` shows each joined issue
+earlier one word for word (quote, page, field, class, action, comment sentence, tags and requirement), a `proposed_same` link for a
+possible repeat, and a `kept_apart` link for the same field and page under two rule books (never joined); `joins` reads them back and `aim_review_ai_first.groups` shows each joined issue
 as one row of its lines' own words. Nothing else reads the record to group, word or count rows (`aim_review_store.lines` leaves the
 line columns out).
 """
@@ -47,7 +46,7 @@ LINE_KEYS = ("requirement_item_id", "producer", "action")
 #: Who wrote a line (set by the step that made it, `aim_review.focused.review`); any other: "other".
 PRODUCERS = ("writer", "checker", "sweep", "page pass", "judge", "code")
 #: How a line is tied to an issue. Step 2 writes `own` (every line its own issue); step 3 appends `exact` (joined by code) and
-#: `proposed_same` (not joined: the engineer to confirm) and `kept_apart` (rule books that differ). A line belongs to the issue of its LATEST `own` / `exact` / `ai_joined` link.
+#: `proposed_same` (not joined: the engineer to confirm) and `kept_apart` (two rule books on one point, never joined). A line belongs to the issue of its LATEST `own` / `exact` / `ai_joined` link.
 RELATIONS = ("own", "exact", "ai_joined", "proposed_same", "kept_apart")
 MEMBER_RELATIONS = ("own", "exact", "ai_joined")
 OWN_REASON = "one line, one issue"
@@ -266,7 +265,7 @@ def _join(conn, run_id: str, now: str) -> None:
             (run_id,),
         )
     }
-    joined, apart = J.plan(lines, J.rule_values_of(conn))
+    joined, apart = J.plan(lines)
     link = f"INSERT INTO {ISSUE_LINKS} (run_id, line_no, issue_id, relation, made_by, reason, made_at) VALUES (?,?,?,?,?,?,?)"
     for members, why in joined:
         lead = issue[members[0]]

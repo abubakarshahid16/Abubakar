@@ -16,7 +16,7 @@
      ],
      [
       "3 points reviewed, 3 in this file",
-      "2 lines joined into 1 issue by code (the same point raised more than once: the same quote, field, class, action and values); each joined row lists every line and its own words, and every line stays on All points"
+      "2 lines joined into 1 issue by code (the same point raised word for word more than once); each joined row lists every line, and every line stays on All points"
      ],
      [
       "No.",
@@ -141,7 +141,7 @@
       1,
       "AI, to be checked",
       null,
-      "Flags: joined by code: one point raised on several lines (the same quoted statement, field, class, action and values), each line's own words kept; to be checked.",
+      "Flags: joined by code: one point raised word for word on several lines (the same quote, field, class, action and sentence), each line kept; to be checked.",
       "1, 3",
       "coating thickness",
       "Question",
@@ -478,7 +478,7 @@
      ],
      [
       "Joined",
-      "2 lines joined into 1 issue by code (the same point raised more than once: the same quote, field, class, action and values); each joined row lists every line and its own words, and every line stays on All points"
+      "2 lines joined into 1 issue by code (the same point raised word for word more than once); each joined row lists every line, and every line stays on All points"
      ]
     ],
     "To confirm": [
@@ -754,12 +754,12 @@
     "deferred": true,
     "field": "coating thickness",
     "flags": [
-     "joined by code: one point raised on several lines (the same quoted statement, field, class, action and values), each line's own words kept; to be checked"
+     "joined by code: one point raised word for word on several lines (the same quote, field, class, action and sentence), each line kept; to be checked"
     ],
     "from_reading": false,
     "has_clause": false,
     "issue_flags": [
-     "joined by code: one point raised on several lines (the same quoted statement, field, class, action and values), each line's own words kept; to be checked"
+     "joined by code: one point raised word for word on several lines (the same quote, field, class, action and sentence), each line kept; to be checked"
     ],
     "item_id": "W001",
     "joined_lead": 1,
@@ -994,7 +994,7 @@
   "issue_joins": {
    "issues": 1,
    "lines": 2,
-   "words": "2 lines joined into 1 issue by code (the same point raised more than once: the same quote, field, class, action and values); each joined row lists every line and its own words, and every line stays on All points"
+   "words": "2 lines joined into 1 issue by code (the same point raised word for word more than once); each joined row lists every line, and every line stays on All points"
   },
   "mark": "AI, to be checked",
   "measured": {

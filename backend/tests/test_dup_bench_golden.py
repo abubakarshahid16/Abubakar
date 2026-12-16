@@ -195,7 +195,7 @@ def no_joins(monkeypatch):
     editor pass after it included: the run as the code before step 3 made it."""
     from app import aim_review_issue_join
 
-    monkeypatch.setattr(aim_review_issue_join, "plan", lambda lines, rule_values=None: ([], []))
+    monkeypatch.setattr(aim_review_issue_join, "plan", lambda lines: ([], []))
 
 
 @pytest.mark.parametrize(
@@ -263,9 +263,9 @@ def test_only_the_rows_of_a_joined_or_flagged_issue_differ(
     """The pinned output (with the joins) against the same run with the joins taken away: every point and the sheet All points are
     the same; a row none of whose lines the record joined or flagged is the same, word for word; every joined row is the union of
     the rows it replaced (nothing dropped), carries the team flag, and the first sheet says how many lines were joined."""
-    from app.aim_review_issue_join import BOOKS_DIFFER, JOINED, POSSIBLE
+    from app.aim_review_issue_join import JOINED, POSSIBLE, TWO_BOOKS
 
-    marks = (POSSIBLE.split("{", 1)[0], BOOKS_DIFFER.split("{", 1)[0])
+    marks = (POSSIBLE.split("{", 1)[0], TWO_BOOKS.split("{", 1)[0])
 
     joined = json.loads(
         (GOLDEN / f"case_{case['id']:02d}_{route}.json").read_text(encoding="utf-8")
