@@ -260,7 +260,9 @@ APP_FIELDS = (
     '"Numbers compared: 4.5 m (invented required height) against 4.2 m (invented proposed height); difference 0.3 m."], '
     '"resolution": ["The contractor shall revise the invented layout."], "next_step": "submit the revised invented drawing.", '
     '"basis": ["Invented specification, clause 7.1 [S1]."], '
-    '"position": {"proposal": "Not accepted at any cost to COMPANY.", "basis": "engineering judgement"}}'
+    '"position": {"proposal": "Not accepted at any cost to COMPANY.", "basis": "engineering judgement"}, '
+    # #2306: the app states each item's stance (a reply without one has its items held for the engineer)
+    '"stances": [{"paragraph": 1, "stance": "not_accepted", "sources": [1]}]}'
 )
 CHATTER = ("I have drafted the reply below.", "Let me know if you want changes.")
 

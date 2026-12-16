@@ -152,7 +152,8 @@ def test_an_interface_proposal_is_written_not_yet_confirmed_with_a_numbered_info
 
 def test_a_contractor_tq_is_written_in_its_unchanged_frame():
     fields = ('{"evaluation": ["COMPANY confirms the invented flange rating applies [S1 \\"invented rating rule\\"]."], '
-              '"resolution": ["The contractor shall revise the invented datasheet."], "basis": ["Invented spec, clause 2 [S1]"]}')  # fmt: skip
+              '"resolution": ["The contractor shall revise the invented datasheet."], "basis": ["Invented spec, clause 2 [S1]"], '
+              '"stances": [{"paragraph": 1, "stance": "confirmed", "sources": [1]}]}')  # fmt: skip
     for direction in (None, CONTRACTOR):
         reply = F.assemble(_app(fields), direction)
         assert reply == ("**Company evaluation**\nCOMPANY confirms the invented flange rating applies [S1 \"invented rating rule\"].\n\n"
@@ -380,7 +381,8 @@ def test_a_confirmation_resting_on_a_cited_source_it_names_is_not_held_and_one_c
     assert A.QUERY_POSITION_LABEL not in F.assemble(_with_stance(cited, "confirmed", [1]), CONTRACTOR)
     both = cited + " The other party may proceed."
     held = F.assemble(_with_stance(both, "confirmed", [2]), CONTRACTOR)  # the source it names is not the one cited
-    assert held.count(A.QUERY_POSITION_LABEL) == 1 and "may proceed (position with no source cited for it" in held
+    # judged per sentence: the cited sentence rests on a source the stance does not name, and its sibling cites nothing: both held
+    assert held.count(A.QUERY_POSITION_LABEL) == 2 and "may proceed (position with no source cited for it" in held
 
 
 def test_in_the_interface_frame_every_uncited_statement_is_held_but_a_request_or_question_is_not():
@@ -423,4 +425,73 @@ def test_the_stance_patterns_read_once_on_long_runs():
         F._REQUEST.search(text)
         F._ITEM_PREFIX.match(text)
         F.held_paragraph(text[:5000], None, True)
+        assert time.perf_counter() - t0 < 0.5
+
+
+# ------------------------------------------------------------------ #2306 review A round 3
+
+
+@pytest.mark.parametrize("field", ["resolution", "next_step", "position"])
+@pytest.mark.parametrize("line", ["The other party may proceed with the relocation as proposed.", "Proceed as proposed."])
+def test_in_the_interface_frame_every_section_is_held_not_only_the_evaluation(field, line):
+    import json
+
+    obj = {"evaluation": ["The relocation is not yet confirmed until the information listed is received."], "resolution": [],
+           "basis": [], "stances": [{"paragraph": 1, "stance": "not_yet_confirmed", "sources": []}]}  # fmt: skip
+    obj[field] = {"proposal": line, "basis": "none"} if field == "position" else ([line] if field == "resolution" else line)
+    reply = F.assemble(_app(json.dumps(obj)), IFACE)
+    shown = [ln for ln in reply.split("\n") if line.rstrip(".") in ln]
+    assert shown and all(A.QUERY_POSITION_LABEL in ln for ln in shown), reply
+
+
+def test_in_the_interface_frame_a_request_in_next_steps_and_the_information_list_are_not_held():
+    import json
+
+    obj = {"evaluation": ["Please provide the latest layout."], "resolution": ["Please send the revised routing."],
+           "next_step": "Kindly share the hydraulic check.", "basis": [], "information_required": ["The pump data."],
+           "stances": [{"paragraph": 1, "stance": "information_only", "sources": []}]}  # fmt: skip
+    assert A.QUERY_POSITION_LABEL not in F.assemble(_app(json.dumps(obj)), IFACE)
+
+
+def test_conflicting_stances_for_one_paragraph_take_the_most_accepting_one_never_the_last():
+    obj = {"stances": [{"paragraph": 1, "stance": "confirmed", "sources": []},
+                       {"paragraph": 1, "stance": "not_accepted", "sources": [1]}]}  # fmt: skip
+    assert F.stances_of(obj)[1]["stance"] == "confirmed"
+    obj["stances"].reverse()
+    assert F.stances_of(obj)[1]["stance"] == "confirmed"
+    import json
+
+    reply = F.assemble(_app(json.dumps({"evaluation": ["The relocation is accepted."], "resolution": [], "basis": [], **obj})),
+                       CONTRACTOR)  # fmt: skip
+    assert A.QUERY_POSITION_LABEL in reply
+
+
+def test_inside_a_confirmed_paragraph_a_sibling_citation_never_covers_an_uncited_sentence():
+    cited = 'Clause 4 allows an equivalent location [S1 "An equivalent tie-in location may be agreed"].'
+    reply = F.assemble(_with_stance(cited + " The relocation is therefore confirmed.", "confirmed", [1]), CONTRACTOR)
+    assert reply.count(A.QUERY_POSITION_LABEL) == 1 and "therefore confirmed (position with no source cited for it" in reply
+
+
+@pytest.mark.parametrize("sentence", [
+    "The other party may proceed.", "The contractor can proceed with the layout.", "Proceed as proposed.",
+    "The contractor is free to proceed.", "The vendor could now proceed.",
+])  # fmt: skip
+def test_proceed_forms_are_an_extra_hold_whatever_the_stance(sentence):
+    assert A.accepts_proposal(sentence)
+    assert A.QUERY_POSITION_LABEL in _checked(sentence)
+
+
+@pytest.mark.parametrize("sentence", [
+    "The contractor shall proceed with the revised layout.",  # an instruction in a TQ / CFC reply, not leave to go ahead
+    "The other party may not proceed until the survey is done.",
+    "The relocation cannot proceed as proposed.",
+])  # fmt: skip
+def test_an_instruction_or_a_refusal_to_proceed_is_not_held_by_the_word_list(sentence):
+    assert not A.accepts_proposal(sentence)
+
+
+def test_the_proceed_pattern_reads_once_on_long_runs():
+    for text in ("may " + " " * 50_000 + "proceed", "proceed" + " " * 50_000 + "as", "is free " * 6_000 + "to proceed"):
+        t0 = time.perf_counter()
+        A.accepts_proposal(text)
         assert time.perf_counter() - t0 < 0.5

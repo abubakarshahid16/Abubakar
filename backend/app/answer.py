@@ -1302,6 +1302,13 @@ _DEFER_AFTER = re.compile(r"^[^.;]{0,60}?\b(?:once|after|until|when|upon|followi
 #: the alternative is acceptable". And "accepts no ..." is a refusal.
 _REQUEST_BEFORE = re.compile(r"\b(?:shall|please|must|kindly|to)[ \t]{1,3}(?:also[ \t]{1,3})?$|\bwhether\b[^.;:,]{0,30}$", re.IGNORECASE)
 _NO_AFTER = re.compile(r"^[ \t]{1,3}no\b", re.IGNORECASE)
+#: Leave to go ahead: "may / can / could proceed", "is / are free to proceed", "proceed as proposed / requested". Not a bare
+#: "shall proceed with ..." (an instruction to our own contractor in a TQ / CFC reply).
+_PROCEED = re.compile(
+    r"\b(?:(?:may|can|could)[ \t]{1,3}(?:now[ \t]{1,3})?|(?:is|are)[ \t]{1,3}free[ \t]{1,3}to[ \t]{1,3})proceed\b"
+    r"|\bproceed(?:s|ed|ing)?[ \t]{1,3}as[ \t]{1,3}(?:proposed|requested|submitted)\b",
+    re.IGNORECASE,
+)
 _ACCEPT_CAP = 2000
 
 
@@ -1311,6 +1318,9 @@ def accepts_proposal(segment: str) -> bool:
     acceptance word that is not negated just before it ("is not confirmed", "not yet confirmed") and not a deferral ("will be confirmed
     once ..."), in a sentence that names a proposal or change. Code reads only; it never rewrites the sentence."""
     text = segment[:_ACCEPT_CAP].replace("*", "")
+    for m in _PROCEED.finditer(text):  # leave to go ahead: an acceptance whatever it names (#2306 review A, round 3)
+        if not _NEGATED.search(text[max(0, m.start() - 40): m.start()]):
+            return True
     if not _CHANGE_WORD.search(text):
         return False
     for m in _ACCEPT_WORD.finditer(text):

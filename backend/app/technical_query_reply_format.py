@@ -68,6 +68,8 @@ SCHEMA = {
 #: its stance per item and code holds a confirmation that rests on no cited source).
 STANCES = ("confirmed", "confirmed_with_condition", "not_yet_confirmed", "not_accepted", "information_only")
 ACCEPTING = frozenset({"confirmed", "confirmed_with_condition"})
+#: How accepting each stance is (higher: more), to settle two stances given for one paragraph.
+_RANK = {"not_accepted": 0, "not_yet_confirmed": 1, "information_only": 2, "confirmed_with_condition": 3, "confirmed": 4}
 SCHEMA["properties"]["stances"]["items"]["properties"]["stance"]["enum"] = list(STANCES)
 SCHEMA["required"].append("stances")
 #: The keys the reader looks for (the original three: an answer without `stances` is still read, and its items are held).
@@ -138,16 +140,25 @@ def stances_of(obj: dict) -> dict[int, dict]:
         if stance not in STANCES or n < 1:
             continue
         sources = {int(s) for s in entry.get("sources") or [] if isinstance(s, int) or (isinstance(s, str) and s.strip().isdigit())}
+        # two stances for one paragraph: the MOST accepting one applies, never the last one written (#2306 review A, round 3)
+        if n in out and _RANK[out[n]["stance"]] >= _RANK[stance]:
+            continue
         out[n] = {"stance": stance, "sources": sources}
     return out
 
 
+#: A section line with no stance of its own (interface frame): held by the interface rule alone.
+_INFO_ONLY = {"stance": "information_only", "sources": set()}
+
+
 def held_paragraph(para: str, stance: dict | None, interface: bool) -> str:
     """The paragraph with the position label added after each sentence code HOLDS (the words never change):
-      * a stance of confirmed / confirmed_with_condition, or NO stance, whose paragraph cites none of the sources it names: each
-        sentence of it with no citation of its own (a cited sentence faces the quote check like any other);
+      * a stance of confirmed / confirmed_with_condition, or NO stance: each sentence that does not ITSELF cite one of the sources
+        the stance names (judged per sentence: a sibling sentence's citation never covers it; a sentence that does faces the quote
+        check like any other);
       * in the interface frame, also every sentence with no citation that is not a request or a question.
-    Code cannot judge whether a cited clause actually ALLOWS the change: that rests on the prompt and the engineer."""
+    Code cannot judge whether a cited clause actually ALLOWS the change (a real quote from a clause that does not allow it still
+    counts as support): that rests on the prompt and the engineer."""
     from .answer import (
         QUERY_POSITION_LABEL,
         _segments,
@@ -159,15 +170,15 @@ def held_paragraph(para: str, stance: dict | None, interface: bool) -> str:
         return para
     rests_on = (stance or {}).get("sources") or set()
     accepting = stance is None or stance["stance"] in ACCEPTING
-    sourced = any(int(n) in rests_on for n in _CITE.findall(para))
     lines = []
     for whole in para.split("\n"):
         prefix = _ITEM_PREFIX.match(whole).group(0)  # "2. " stays the line's number, never a sentence of its own
         line = whole[len(prefix):]
         pieces = [prefix.rstrip()] if prefix.strip() else []
         for seg in _segments(line) if line.strip() else [line]:
-            uncited = not _CITE.search(seg) and bool(re.search(r"\w", seg)) and not structure_line(seg)
-            hold = uncited and ((accepting and not sourced) or (interface and not _REQUEST.search(seg)))
+            words = bool(re.search(r"\w", seg)) and not structure_line(seg)
+            cites = {int(n) for n in _CITE.findall(seg)}
+            hold = words and ((accepting and not cites & rests_on) or (interface and not cites and not _REQUEST.search(seg)))
             pieces.append(_with_query_label(seg, QUERY_POSITION_LABEL) if hold else seg)
         lines.append(" ".join(p for p in pieces if p))
     return "\n".join(lines)
@@ -205,6 +216,8 @@ def assemble(text: str, direction: dict | None = None) -> str:
         proposal, why = _lines(position.get("proposal")), _lines(position.get("basis"))
     resolution = _lines(obj.get("resolution"))
     step = _lines(obj.get("next_step"))
+    if interface:  # an interface reply: every uncited statement of EVERY section is held, not only the evaluation (#2306 review A r3)
+        resolution, step, proposal = ([held_paragraph(x, _INFO_ONLY, True) for x in part] for part in (resolution, step, proposal))
     if resolution or step or proposal:
         out += [head_res, *(_bullet(r) for r in resolution), *proposal]
         out += [s if s.lower().startswith("next step:") else f"Next step: {s}" for s in step]
