@@ -209,17 +209,21 @@ DROPPED_NOTICE = (
     "on the pages. This answer comes from the normal search instead."
 )
 #: Said when the investigation could not give the answer and the normal search writes it (`on_fallback`).
-TIMED_OUT = "The Claude app did not answer in time, so this answer comes from the normal search."
-NOT_REACHED = (
-    "The Claude app could not be reached, so this answer comes from the normal search."
-)
-BUSY = "The Claude app is busy with other questions now, so this answer comes from the normal search."
-REVIEW_WAITING = "The Claude app is answering a review step now, so this answer comes from the normal search."
+#: Ends every notice of an answer the Claude app did not write although the person chose it (live test of 16 Dec 2026: answers of
+#: the local model were not told apart from the app's): never presented as the app's answer.
+WITHOUT_APP = "Answered without the Claude app: this answer is weaker; ask again when the app is free."
+TIMED_OUT = ("The Claude app did not answer in time (it was busy), so this answer comes from the normal search. " + WITHOUT_APP)
+NOT_REACHED = ("The Claude app could not be reached, so this answer comes from the normal search. " + WITHOUT_APP)
+BUSY = ("The Claude app is busy with other questions now, so this answer comes from the normal search. " + WITHOUT_APP)
+#: Kept for the background contract sweep (it queues behind a review step; a chat question goes ahead of one, `claude_host`).
+REVIEW_WAITING = ("The Claude app is answering a review step now, so this answer comes from the normal search. " + WITHOUT_APP)
+#: How long a chat question waits for one of the CONCURRENT investigation slots before the normal search answers (seconds).
+SLOT_WAIT_SECONDS = 60.0
 NOT_READ = "The documents could not be read for the Claude app's search, so this answer comes from the normal search."
 #: Said when a question that would be investigated finds the Claude app not connected (the lane is switched on, the app is away):
 #: the skip is shown, never silent (live fault of 8 Dec 2026: three standards questions answered by the normal search unsaid).
 NOT_CONNECTED = ("The Claude app is not connected to this computer now, so the Claude app's investigation did not run and this "
-                 "answer comes from the normal search.")
+                 "answer comes from the normal search. " + WITHOUT_APP)
 #: At most this many passages of the held standards join one search of the investigation (`ChatInvestigation._search`).
 STANDARD_HITS = 4
 #: Said when the answer takes points from a page picture the app looked at in this turn (rule 4: never the document's own words).
@@ -676,14 +680,16 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], selected: fro
         if provider is not None
         else claude_host.queue_dir()
     )
+    # a review running on the app no longer sends the question to the normal search: the chat's requests are handed to the app
+    # before the review's next step (`HostProvider.interactive`) and the wait is shown on the screen; only a wait past the request's
+    # own bound falls back, labelled (TIMED_OUT). Live fault of 16 Dec 2026: 7 re-asked questions answered by the normal search.
     if root is not None and claude_host.busy_with_review(root):
-        tell(
-            REVIEW_WAITING, True
-        )  # a review step waits for the app: this turn would queue behind it
-        return None
+        _say(claude_host.WAITING_WORDS)
     if not SLOTS.acquire(blocking=False):
-        tell(BUSY, True)
-        return None
+        _say("Waiting for the Claude app: it is answering other questions; yours goes next")
+        if not SLOTS.acquire(timeout=SLOT_WAIT_SECONDS):
+            tell(BUSY, True)
+            return None
     try:
         return _investigate(
             question,
@@ -700,6 +706,15 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], selected: fro
         )
     finally:
         SLOTS.release()
+
+
+def _say(words: str) -> None:
+    """A step on the chat screen (the person sees what the turn waits for); nothing when no chat turn is streaming."""
+    from . import chat_stream
+
+    turn = chat_stream.current()
+    if turn is not None:
+        turn.emit("step", {"label": words, "count": None, "done": False})
 
 
 @dataclass

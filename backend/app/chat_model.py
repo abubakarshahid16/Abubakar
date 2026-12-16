@@ -363,7 +363,11 @@ def fallback_words(exc: BaseException | None) -> str | None:
         return "the Claude spending cap would be exceeded"
     from .claude_host import HostRefused
 
-    if isinstance(exc, HostRefused):
+    if isinstance(exc, HostRefused):  # busy and away told apart (live test of 16 Dec 2026: a busy app was called "not connected")
+        if "not connected" in str(exc):
+            return "the Claude app is not connected to this computer"
+        if "in time" in str(exc):
+            return "the Claude app was busy and did not answer in time; ask again when it is free"
         return "the Claude app connected to this computer did not answer (closed or busy)"
     return "the Claude call failed"
 
