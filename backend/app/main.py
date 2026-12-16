@@ -3825,7 +3825,9 @@ def _crs_comment(review_run_id: str, crs_ref: str, scope: access.AccessScope) ->
     run is."""
     crs_scope, label, _submittal = _crs_run_scope(review_run_id, scope)
     parsed = crs_numbers_mod.parse_own_ref(crs_ref, label, crs_scope)
-    if parsed is None or parsed[0] != label or crs_numbers_mod.get(crs_scope, parsed[1]) is None:
+    record = crs_numbers_mod.get(crs_scope, parsed[1]) if parsed is not None and parsed[0] == label else None
+    # rule 5: a number written on a paper or a review this caller may not open is not there for them (the run gate)
+    if record is None or readable_refs_mod.records_from_gated_runs(scope, [record]):
         raise HTTPException(status_code=404, detail=errors.safe_error(
             errors.NOT_FOUND, "no CRS comment with that number on this run"))
     return crs_scope, parsed[1]

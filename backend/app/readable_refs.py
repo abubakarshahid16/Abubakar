@@ -455,13 +455,26 @@ def carried_line(n: int) -> str:
 
 
 @_fresh_database(frozenset)
-def records_from_gated_runs(scope, records) -> frozenset[str]:
+def records_from_gated_runs(scope, records, conn=None) -> frozenset[str]:
     """Of numbered CRS comments (`crs_numbers`, carried from run to run and revision to revision), the row keys of those
-    written on a run gated for this caller (its first or its last run)."""
+    this caller may not see: written on a run gated for them (its first or its last run), or on a PAPER they may not open
+    (`first_document_id`, or the paper of its first or last run; revisions share a number, not their access). By id only;
+    a paper that no longer exists counts as one they may not open (fail closed). Empty for an admin (`is_narrow`)."""
+    records = list(records or ())
+    if not records or not is_narrow(scope):
+        return frozenset()
+    conn = conn or connect()
     runs = {r.get(k) for r in records for k in ("first_review_run_id", "last_review_run_id") if r.get(k)}
-    gated = run_hidden(scope, runs) if runs else {}
-    return frozenset(r["row_key"] for r in records
-                     if r.get("first_review_run_id") in gated or r.get("last_review_run_id") in gated)
+    gated = run_hidden(scope, runs, conn) if runs else {}
+    allowed = set(scope.allowed_document_ids or ()) | set(getattr(scope, "query_attachment_ids", None) or ())
+    papers = {run: _paper_of(conn, run) for run in runs}
+    out = set()
+    for r in records:
+        own = {r.get("first_document_id")} | {papers.get(r.get(k)) for k in ("first_review_run_id", "last_review_run_id")}
+        if (r.get("first_review_run_id") in gated or r.get("last_review_run_id") in gated
+                or any(p and p not in allowed for p in own)):
+            out.add(r["row_key"])
+    return frozenset(out)
 
 
 _RUN_PATH = re.compile(r"^/api/reviews/runs/([^/]+)/.+")

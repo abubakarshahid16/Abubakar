@@ -375,7 +375,24 @@ def test_the_report_file_and_the_deliverable_view_leave_out_a_gated_run(world):
 
 #: the rule book converter's own runs (not review runs); named only here, since only its modules may name them in app/
 _RULE_BOOK_CONVERSION = {"compiled_rules", "compile_runs", "rulebook_run", "rulebook_provenance", "rulebook_snapshot", "rulebook_compiled_row"}
-_RUN_COLUMN = re.compile(r"(^|_)run(_id)?$|run_id")
+def _names_a_run(name: str) -> bool:
+    """A column (or table) whose name holds a `run` token, split on "_" (run_id, origin_run_key, run_ref, made_by_run)."""
+    return bool({"run", "runs"} & set(name.casefold().split("_")))
+
+
+def _run_columns(conn, table: str) -> list[str]:
+    """The columns of `table` naming a run: by a `run` token, or by a foreign key to a table whose name holds one."""
+    cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
+    keyed = {r[3] for r in conn.execute(f"PRAGMA foreign_key_list({table})") if _names_a_run(r[2])}
+    return [c for c in cols if _names_a_run(c) or c in keyed]
+
+
+def _undecided_tables(conn) -> list[str]:
+    scanned = {t for t, _c, _cols in readable_refs.SOURCES}
+    return sorted(
+        table for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+        if _run_columns(conn, table) and table not in scanned and table not in readable_refs.NOT_SCANNED
+        and table not in _RULE_BOOK_CONVERSION)
 
 
 def _full_schema(monkeypatch):
@@ -412,13 +429,7 @@ def test_every_table_with_a_run_column_of_any_name_is_decided(world, monkeypatch
     """Every table with a column naming a run, by ANY name (run_id, review_run_id, first_/last_review_run_id, from_run_id,
     made_by_run, ...), in the app's whole schema, is read by the gate (`SOURCES`) or listed with why it is not."""
     conn = _full_schema(monkeypatch)
-    scanned = {t for t, _c, _cols in readable_refs.SOURCES}
-    undecided = []
-    for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
-        cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
-        if (any(_RUN_COLUMN.search(c) for c in cols) and table not in scanned and table not in readable_refs.NOT_SCANNED
-                and table not in _RULE_BOOK_CONVERSION):
-            undecided.append(table)
+    undecided = _undecided_tables(conn)
     assert not undecided, f"decide in readable_refs.SOURCES or NOT_SCANNED: {undecided}"
     for table in ("crs_comment_numbers", "review_code_open_points", "agent_review_answer", "agent_review_answer_run"):
         assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (table,)).fetchone(), f"{table} not made"
@@ -434,10 +445,24 @@ def test_every_create_table_in_the_source_with_a_run_column_is_decided():
     for path in app_dir.rglob("*.py"):
         text = path.read_text(encoding="utf-8")
         for m in re.finditer(r"CREATE TABLE IF NOT EXISTS ([A-Za-z_][A-Za-z0-9_]*)\s*\((.*?)\n\s*\)", text, re.S):
-            cols = [line.strip().split()[0] for line in m.group(2).split(",") if line.strip()]
-            if any(_RUN_COLUMN.search(c) for c in cols) and m.group(1) not in decided:
+            lines = [line.strip() for line in m.group(2).split(",") if line.strip()]
+            names_run = any(_names_a_run(line.split()[0]) for line in lines) or any(
+                _names_a_run(t) for t in re.findall(r"REFERENCES\s+([A-Za-z_][A-Za-z0-9_]*)", m.group(2)))
+            if names_run and m.group(1) not in decided:
                 undecided.add(m.group(1))
     assert not undecided, f"decide in readable_refs.SOURCES or NOT_SCANNED: {sorted(undecided)}"
+
+
+def test_a_run_column_of_an_odd_name_or_a_foreign_key_to_a_run_is_found(world):
+    """Planted faults: tables naming a run as `origin_run_key`, `run_ref`, or only by a foreign key, are undecided."""
+    conn = connect()
+    with conn:
+        conn.execute("CREATE TABLE planted_a (id TEXT, origin_run_key TEXT)")
+        conn.execute("CREATE TABLE planted_b (id TEXT, run_ref TEXT)")
+        conn.execute("CREATE TABLE planted_c (id TEXT, src TEXT REFERENCES review_runs(id))")
+        conn.execute("CREATE TABLE planted_d (id TEXT, running_total INTEGER, rerun TEXT)")  # no `run` token: not a run
+    got = _undecided_tables(conn)
+    assert {"planted_a", "planted_b", "planted_c"} <= set(got) and "planted_d" not in got, got
 
 
 def test_listing_200_runs_stays_quick_for_a_narrow_reader(world):
@@ -642,3 +667,44 @@ def test_a_deleted_book_in_the_apps_id_shape_is_gated_even_without_a_record(worl
     gone = readable_refs._Gone(connect(), frozenset({"doc_0123456789ab"}))
     assert "doc_fedcba987654" in gone and "doc_0123456789ab" not in gone
     assert "an-invented-id" not in gone  # a pointer that never named a document of this app names nothing
+
+
+def test_a_carried_comment_from_a_revision_the_caller_cannot_open_is_withheld_and_counted(world, tmp_path):
+    """Reviewer A, round 6: revisions A and B share one document number (one comment sequence); the caller may open B,
+    not A. A run on A, with readable books only, left an issued Open comment: B's preview, sheet and the number's own
+    routes never give its words or A's file name; it is counted. The admin sees it."""
+    import io
+
+    from openpyxl import load_workbook
+
+    from app import crs_numbers
+
+    add_document("doc_rev_a", "invented-revision-a.pdf", tmp_path)  # revision A: no grant for u_sub
+    run_a = str(uuid.uuid4())
+    run_b = _run()  # a review of revision B (doc_sub), no unreadable book
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO review_runs (id, submittal_document_id, status, outcome_json, created_at, updated_at)"
+            " VALUES (?, 'doc_rev_a', 'completed', '{}', ?, ?)", (run_a, now(), now()))
+        key, label = crs_numbers.scope_of_document("doc_sub", None)
+        conn.execute(
+            "INSERT INTO crs_comment_numbers (scope_key, row_key, seq, label, first_document_id, first_review_run_id,"
+            " last_review_run_id, assigned_at, status, document_name, comment, issued)"
+            " VALUES (?, 'k-rev-a', 1, ?, 'doc_rev_a', ?, ?, ?, 'Open', 'invented-revision-a.pdf', 'REVISION-A-WORDS', 1)",
+            (key, label, run_a, run_a, now()))
+    assert readable_refs.run_hidden(__import__("app.access", fromlist=["x"]).scope_for_user("u_sub"), [run_a]) == {}
+    narrow = world.get(f"/api/reviews/runs/{run_b}/crs/preview", headers=h("u_sub"))
+    assert narrow.status_code == 200, narrow.text
+    for word in ("REVISION-A-WORDS", "invented-revision-a", "doc_rev_a", run_a):
+        assert word not in narrow.text, word
+    assert readable_refs.carried_line(1) in narrow.text
+    x = world.get(f"/api/reviews/runs/{run_b}/crs", headers=h("u_sub"))
+    assert x.status_code == 200, x.text
+    text = " ".join(str(c.value) for ws in load_workbook(io.BytesIO(x.content)).worksheets
+                    for row in ws.iter_rows() for c in row if c.value is not None)
+    assert "REVISION-A-WORDS" not in text and "invented-revision-a" not in text
+    ref = crs_numbers.format_ref(label, 1)
+    assert world.get(f"/api/reviews/runs/{run_b}/crs/comments/{ref}/history", headers=h("u_sub")).status_code == 404
+    admin = world.get(f"/api/reviews/runs/{run_b}/crs/preview", headers=h("u_admin"))
+    assert "REVISION-A-WORDS" in admin.text and readable_refs.carried_line(1) not in admin.text
+    assert world.get(f"/api/reviews/runs/{run_b}/crs/comments/{ref}/history", headers=h("u_admin")).status_code == 200
