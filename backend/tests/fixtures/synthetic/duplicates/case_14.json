@@ -1,0 +1,96 @@
+{
+ "id": 14,
+ "title": "one datasheet on every route (app, api, local): a reworded repeat, and two points that must stay apart",
+ "kind": "datasheet",
+ "role": "CONTRACTOR_SUBMITTAL",
+ "route": "all",
+ "pages": {
+  "1": "INVENTED RELIEF VALVE DATA SHEET\nLine ZQ-191 relief valve set pressure: by vendor\nLine ZQ-192 relief valve inlet size: 2 inch\nLine ZQ-193 relief valve outlet size: 2 inch\n"
+ },
+ "books": [
+  {
+   "rules": [
+    [
+     "16.1",
+     "The set pressure of a relief valve shall be stated."
+    ],
+    [
+     "16.2",
+     "The outlet of a relief valve shall be larger than its inlet."
+    ]
+   ]
+  }
+ ],
+ "answers": {
+  "aim_write": {
+   "comments": [
+    {
+     "severity": "must fix",
+     "finding": "The set pressure (ZQ-191) is left to the vendor.",
+     "field": "set pressure",
+     "page": 1,
+     "quote": "Line ZQ-191 relief valve set pressure: by vendor",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "State the set pressure."
+    },
+    {
+     "severity": "should fix",
+     "finding": "The inlet size (ZQ-192) equals the outlet size.",
+     "field": "inlet size",
+     "page": 1,
+     "quote": "Line ZQ-192 relief valve inlet size: 2 inch",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE2"
+     },
+     "action": "Confirm the sizes."
+    },
+    {
+     "severity": "should fix",
+     "finding": "The outlet size (ZQ-193) is not larger than the inlet.",
+     "field": "outlet size",
+     "page": 1,
+     "quote": "Line ZQ-193 relief valve outlet size: 2 inch",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE2"
+     },
+     "action": "Increase the outlet size."
+    }
+   ]
+  },
+  "aim_check": {
+   "add": [
+    {
+     "severity": "must fix",
+     "finding": "No set pressure is given for the relief valve (ZQ-191).",
+     "field": "relief valve set pressure",
+     "page": 1,
+     "quote": "Line ZQ-191 relief valve set pressure: by vendor",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "Give the set pressure."
+    }
+   ],
+   "challenge": []
+  }
+ },
+ "issues": {
+  "ZQ-191": "I1",
+  "ZQ-192": "I2",
+  "ZQ-193": "I3"
+ },
+ "apart": [
+  [
+   "ZQ-192",
+   "ZQ-193"
+  ]
+ ],
+ "target": "0 extra rows on every route",
+ "signed": false
+}

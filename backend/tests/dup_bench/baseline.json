@@ -1,0 +1,441 @@
+{
+ "cases": {
+  "1": {
+   "app": {
+    "completeness_ok": true,
+    "crs": {
+     "expected": 2,
+     "extra_labelled": 0,
+     "extra_rows": 1,
+     "false_merge_rows": 0,
+     "not_on_rows": 0,
+     "rows_naming": 3,
+     "silent_loss": 0
+    },
+    "crs_status": 200,
+    "repeatable": true,
+    "team": {
+     "expected": 2,
+     "extra_labelled": 0,
+     "extra_rows": 1,
+     "false_merge_rows": 0,
+     "not_on_rows": 0,
+     "rows_naming": 3,
+     "silent_loss": 0
+    }
+   }
+  },
+  "10": {
+   "app": {
+    "completeness_ok": true,
+    "crs_status": 409,
+    "repeatable": true,
+    "team": {
+     "expected": 2,
+     "extra_labelled": 0,
+     "extra_rows": 1,
+     "false_merge_rows": 0,
+     "not_on_rows": 0,
+     "rows_naming": 3,
+     "silent_loss": 0
+    }
+   }
+  },
+  "11": {
+   "local": {
+    "completeness_ok": true,
+    "crs": {
+     "expected": 2,
+     "extra_labelled": 0,
+     "extra_rows": 1,
+     "false_merge_rows": 0,
+     "not_on_rows": 0,
+     "rows_naming": 3,
+     "silent_loss": 0
+    },
+    "crs_status": 200,
+    "repeatable": true,
+    "team": {
+     "expected": 2,
+     "extra_labelled": 0,
+     "extra_rows": 1,
+     "false_merge_rows": 0,
+     "not_on_rows": 0,
+     "rows_naming": 3,
+     "silent_loss": 0
+    }
+   }
+  },
+  "12": {
+   "api": {
+    "completeness_ok": true,
+    "crs_status": 409,
+    "repeatable": true,
+    "team": {
+     "expected": 2,
+     "extra_labelled": 0,
+     "extra_rows": 1,
+     "false_merge_rows": 0,
+     "not_on_rows": 0,
+     "rows_naming": 3,
+     "silent_loss": 0
+    }
+   }
+  },
+  "13": {
+   "app": {
+    "completeness_ok": true,
+    "crs": {
+     "expected": 2,
+     "extra_labelled": 0,
+     "extra_rows": 0,
+     "false_merge_rows": 1,
+     "not_on_rows": 0,
+     "rows_naming": 1,
+     "silent_loss": 0
+    },
+    "crs_status": 200,
+    "repeatable": true,
+    "team": {
+     "expected": 2,
+     "extra_labelled": 0,
+     "extra_rows": 0,
+     "false_merge_rows": 1,
+     "not_on_rows": 0,
+     "rows_naming": 1,
+     "silent_loss": 0
+    }
+   }
+  },
+  "14": {
+   "api": {
+    "completeness_ok": true,
+    "crs": {
+     "expected": 3,
+     "extra_labelled": 0,
+     "extra_rows": 1,
+     "false_merge_rows": 0,
+     "not_on_rows": 0,
+     "rows_naming": 4,
+     "silent_loss": 0
+    },
+    "crs_status": 200,
+    "repeatable": true,
+    "team": {
+     "expected": 3,
+     "extra_labelled": 0,
+     "extra_rows": 1,
+     "false_merge_rows": 0,
+     "not_on_rows": 0,
+     "rows_naming": 4,
+     "silent_loss": 0
+    }
+   },
+   "app": {
+    "completeness_ok": true,
+    "crs": {
+     "expected": 3,
+     "extra_labelled": 0,
+     "extra_rows": 1,
+     "false_merge_rows": 0,
+     "not_on_rows": 0,
+     "rows_naming": 4,
+     "silent_loss": 0
+    },
+    "crs_status": 200,
+    "repeatable": true,
+    "team": {
+     "expected": 3,
+     "extra_labelled": 0,
+     "extra_rows": 1,
+     "false_merge_rows": 0,
+     "not_on_rows": 0,
+     "rows_naming": 4,
+     "silent_loss": 0
+    }
+   },
+   "local": {
+    "completeness_ok": true,
+    "crs": {
+     "expected": 3,
+     "extra_labelled": 0,
+     "extra_rows": 1,
+     "false_merge_rows": 0,
+     "not_on_rows": 0,
+     "rows_naming": 4,
+     "silent_loss": 0
+    },
+    "crs_status": 200,
+    "repeatable": true,
+    "team": {
+     "expected": 3,
+     "extra_labelled": 0,
+     "extra_rows": 1,
+     "false_merge_rows": 0,
+     "not_on_rows": 0,
+     "rows_naming": 4,
+     "silent_loss": 0
+    }
+   }
+  },
+  "15": {
+   "app": {
+    "completeness_ok": true,
+    "contractor": {
+     "expected": 2,
+     "extra_labelled": 0,
+     "extra_rows": 0,
+     "false_merge_rows": 0,
+     "not_on_rows": 0,
+     "rows_naming": 2,
+     "silent_loss": 0
+    },
+    "crs": {
+     "expected": 2,
+     "extra_labelled": 0,
+     "extra_rows": 0,
+     "false_merge_rows": 0,
+     "not_on_rows": 0,
+     "rows_naming": 2,
+     "silent_loss": 0
+    },
+    "crs_status": 200,
+    "repeatable": true,
+    "team": {
+     "expected": 2,
+     "extra_labelled": 0,
+     "extra_rows": 0,
+     "false_merge_rows": 0,
+     "not_on_rows": 0,
+     "rows_naming": 2,
+     "silent_loss": 0
+    }
+   }
+  },
+  "2": {
+   "app": {
+    "completeness_ok": true,
+    "crs": {
+     "expected": 2,
+     "extra_labelled": 0,
+     "extra_rows": 1,
+     "false_merge_rows": 0,
+     "not_on_rows": 0,
+     "rows_naming": 3,
+     "silent_loss": 0
+    },
+    "crs_status": 200,
+    "repeatable": true,
+    "team": {
+     "expected": 2,
+     "extra_labelled": 0,
+     "extra_rows": 1,
+     "false_merge_rows": 0,
+     "not_on_rows": 0,
+     "rows_naming": 3,
+     "silent_loss": 0
+    }
+   }
+  },
+  "3": {
+   "app": {
+    "completeness_ok": true,
+    "crs": {
+     "expected": 2,
+     "extra_labelled": 0,
+     "extra_rows": 2,
+     "false_merge_rows": 0,
+     "not_on_rows": 0,
+     "rows_naming": 4,
+     "silent_loss": 0
+    },
+    "crs_status": 200,
+    "repeatable": true,
+    "team": {
+     "expected": 2,
+     "extra_labelled": 0,
+     "extra_rows": 2,
+     "false_merge_rows": 0,
+     "not_on_rows": 0,
+     "rows_naming": 4,
+     "silent_loss": 0
+    }
+   }
+  },
+  "4": {
+   "app": {
+    "completeness_ok": true,
+    "crs": {
+     "expected": 2,
+     "extra_labelled": 0,
+     "extra_rows": 0,
+     "false_merge_rows": 1,
+     "not_on_rows": 0,
+     "rows_naming": 1,
+     "silent_loss": 0
+    },
+    "crs_status": 200,
+    "repeatable": true,
+    "team": {
+     "expected": 2,
+     "extra_labelled": 0,
+     "extra_rows": 0,
+     "false_merge_rows": 1,
+     "not_on_rows": 0,
+     "rows_naming": 1,
+     "silent_loss": 0
+    }
+   }
+  },
+  "5": {
+   "app": {
+    "completeness_ok": true,
+    "crs": {
+     "expected": 2,
+     "extra_labelled": 0,
+     "extra_rows": 0,
+     "false_merge_rows": 1,
+     "not_on_rows": 0,
+     "rows_naming": 1,
+     "silent_loss": 0
+    },
+    "crs_status": 200,
+    "repeatable": true,
+    "team": {
+     "expected": 2,
+     "extra_labelled": 0,
+     "extra_rows": 0,
+     "false_merge_rows": 1,
+     "not_on_rows": 0,
+     "rows_naming": 1,
+     "silent_loss": 0
+    }
+   }
+  },
+  "6": {
+   "api": {
+    "completeness_ok": true,
+    "crs": {
+     "expected": 2,
+     "extra_labelled": 0,
+     "extra_rows": 1,
+     "false_merge_rows": 0,
+     "not_on_rows": 0,
+     "rows_naming": 3,
+     "silent_loss": 0
+    },
+    "crs_status": 200,
+    "repeatable": true,
+    "team": {
+     "expected": 2,
+     "extra_labelled": 0,
+     "extra_rows": 1,
+     "false_merge_rows": 0,
+     "not_on_rows": 0,
+     "rows_naming": 3,
+     "silent_loss": 0
+    }
+   }
+  },
+  "7": {
+   "app": {
+    "completeness_ok": true,
+    "crs_status": 409,
+    "repeatable": true,
+    "team": {
+     "expected": 2,
+     "extra_labelled": 0,
+     "extra_rows": 1,
+     "false_merge_rows": 0,
+     "not_on_rows": 0,
+     "rows_naming": 3,
+     "silent_loss": 0
+    }
+   }
+  },
+  "8": {
+   "local": {
+    "completeness_ok": true,
+    "crs": {
+     "expected": 2,
+     "extra_labelled": 0,
+     "extra_rows": 0,
+     "false_merge_rows": 0,
+     "not_on_rows": 0,
+     "rows_naming": 2,
+     "silent_loss": 0
+    },
+    "crs_status": 200,
+    "repeatable": true,
+    "team": {
+     "expected": 2,
+     "extra_labelled": 0,
+     "extra_rows": 0,
+     "false_merge_rows": 0,
+     "not_on_rows": 0,
+     "rows_naming": 2,
+     "silent_loss": 0
+    }
+   }
+  },
+  "9": {
+   "app": {
+    "completeness_ok": true,
+    "crs": {
+     "expected": 3,
+     "extra_labelled": 0,
+     "extra_rows": 0,
+     "false_merge_rows": 1,
+     "not_on_rows": 0,
+     "rows_naming": 2,
+     "silent_loss": 0
+    },
+    "crs_status": 200,
+    "repeatable": true,
+    "team": {
+     "expected": 3,
+     "extra_labelled": 0,
+     "extra_rows": 0,
+     "false_merge_rows": 1,
+     "not_on_rows": 0,
+     "rows_naming": 2,
+     "silent_loss": 0
+    }
+   }
+  }
+ },
+ "measured_on": "origin/main, 16 Dec 2026",
+ "note": "counts only; rows = team Comments + To confirm",
+ "totals": {
+  "api": {
+   "cases": 3,
+   "completeness_ok": 3,
+   "expected": 7,
+   "extra_rows": 3,
+   "false_merge_rows": 0,
+   "repeatable": 3,
+   "rows_naming": 10,
+   "silent_loss": 0
+  },
+  "app": {
+   "cases": 11,
+   "completeness_ok": 11,
+   "expected": 24,
+   "extra_rows": 7,
+   "false_merge_rows": 4,
+   "repeatable": 11,
+   "rows_naming": 27,
+   "silent_loss": 0
+  },
+  "local": {
+   "cases": 3,
+   "completeness_ok": 3,
+   "expected": 7,
+   "extra_rows": 2,
+   "false_merge_rows": 0,
+   "repeatable": 3,
+   "rows_naming": 9,
+   "silent_loss": 0
+  }
+ }
+}

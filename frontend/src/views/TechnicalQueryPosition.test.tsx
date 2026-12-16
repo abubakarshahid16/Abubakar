@@ -80,3 +80,24 @@ describe("on the query page", () => {
     expect(api.createDraft).not.toHaveBeenCalled(); // nothing is saved until the engineer saves it
   });
 });
+
+describe("the AI's proposed position (goal 22): labelled, added only by the engineer", () => {
+  const PROPOSED = "COMPANY accepts the invented change at no cost.\nBasis: engineering judgement.";
+  it("shows it labelled beside the usual sentence and hands its own words to the add action", () => {
+    const onAdd = vi.fn();
+    render(<TechnicalQueryPosition position={{ line: LINE, hint: null, proposed: PROPOSED, proposed_label: "Proposed position, engineer to confirm" }} canEdit onAdd={onAdd} />);
+    expect(screen.getByTestId("position-proposed")).toHaveTextContent("Proposed position, engineer to confirm");
+    fireEvent.click(screen.getByTestId("position-proposed-add"));
+    expect(onAdd).toHaveBeenCalledWith(PROPOSED);
+    fireEvent.click(screen.getByTestId("position-add"));
+    expect(onAdd).toHaveBeenLastCalledWith(LINE);
+  });
+
+  it("is shown even when the reply already states a cost position, and not at all when there is none", () => {
+    const { rerender } = render(<TechnicalQueryPosition position={{ line: LINE, hint: null, reply_speaks: true, proposed: PROPOSED }} canEdit={false} onAdd={() => {}} />);
+    expect(screen.getByTestId("position-proposed")).toBeTruthy();
+    expect(screen.queryByTestId("position-proposed-add")).toBeNull();
+    rerender(<TechnicalQueryPosition position={{ line: LINE, hint: null, proposed: null }} canEdit onAdd={() => {}} />);
+    expect(screen.queryByTestId("position-proposed")).toBeNull();
+  });
+});

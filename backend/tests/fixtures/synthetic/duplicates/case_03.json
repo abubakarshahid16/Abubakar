@@ -1,0 +1,108 @@
+{
+ "id": 3,
+ "title": "same issue raised by the writer, the checking engineer and the page pass",
+ "kind": "procedure",
+ "role": "CONTRACTOR_SUBMITTAL",
+ "route": "app",
+ "pages": {
+  "1": "INVENTED PRESSURE TEST PROCEDURE\nStep ZQ-301 hold the test pressure for the period given by the supervisor\nStep ZQ-303 record the gauge reading at the end of the test\n",
+  "2": "INVENTED PROCEDURE SUMMARY PAGE\nSummary ZQ-302: hold period of the pressure test not stated\n"
+ },
+ "books": [
+  {
+   "rules": [
+    [
+     "6.1",
+     "A pressure test procedure shall state the minimum hold period."
+    ],
+    [
+     "6.2",
+     "A pressure test procedure shall name the gauge calibration status."
+    ]
+   ]
+  }
+ ],
+ "answers": {
+  "aim_write": {
+   "comments": [
+    {
+     "severity": "must fix",
+     "finding": "The hold period of the pressure test (ZQ-301) is left to the supervisor.",
+     "field": "hold period",
+     "page": 1,
+     "quote": "Step ZQ-301 hold the test pressure for the period given by the supervisor",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "State the minimum hold period."
+    },
+    {
+     "severity": "should fix",
+     "finding": "The gauge calibration status is not named for the reading (ZQ-303).",
+     "field": "gauge calibration",
+     "page": 1,
+     "quote": "Step ZQ-303 record the gauge reading at the end of the test",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE2"
+     },
+     "action": "Name the calibration status."
+    }
+   ]
+  },
+  "aim_check": {
+   "add": [
+    {
+     "severity": "must fix",
+     "finding": "No minimum hold time is defined for the pressure test step (ZQ-301).",
+     "field": "hold time",
+     "page": 1,
+     "quote": "Step ZQ-301 hold the test pressure for the period given by the supervisor",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "Define the hold time."
+    }
+   ],
+   "challenge": []
+  },
+  "aim_check_pages": {
+   "comments": [
+    {
+     "severity": "must fix",
+     "finding": "The summary does not state the hold period of the pressure test (ZQ-302).",
+     "field": "hold period",
+     "page": 2,
+     "quote": "Summary ZQ-302: hold period of the pressure test not stated",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "State the hold period."
+    }
+   ],
+   "pages": [
+    {
+     "page": 2,
+     "status": "raised",
+     "why": "hold period"
+    }
+   ]
+  }
+ },
+ "issues": {
+  "ZQ-301": "I1",
+  "ZQ-302": "I1",
+  "ZQ-303": "I2"
+ },
+ "apart": [
+  [
+   "ZQ-301",
+   "ZQ-303"
+  ]
+ ],
+ "target": "0 extra rows",
+ "signed": false
+}
