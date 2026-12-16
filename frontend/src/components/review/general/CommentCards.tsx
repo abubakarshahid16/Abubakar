@@ -14,6 +14,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { type CommentDecision, type DecisionState, type GeneralLine, type GeneralReview, type Severity, generalReview } from "../../../api/generalReview";
 import { joinedLines } from "./joined";
+import { CommentText } from "./CommentText";
 import { dayTimeWords } from "../workspace/landing/dateWords";
 import { Button, LinkButton, ShowMore, Small, Tag, Tiles } from "../../kit/Kit";
 import { useViewLine } from "../sides";
@@ -160,7 +161,7 @@ export function CommentCard({ line, mark, onViewPage, decision, onDecide, signed
       </div>
       {/* the answer first: what we ask, then what the paper says and what the rule says (owner's picture, 28 Nov 2026) */}
       {/* a paper the COMPANY issued: its ask opens with "Contract gap for COMPANY", never "We ask" (no contractor answers it) */}
-      {line.we_ask && <p data-testid="card-ask" className="text-sm font-semibold text-slateish-100">{line.audience !== "company" && <span>We ask: </span>}<span className="whitespace-pre-line">{line.we_ask}</span></p>}
+      {line.we_ask && <p data-testid="card-ask" className="text-sm font-semibold text-slateish-100">{line.audience !== "company" && <span>We ask: </span>}<CommentText text={line.we_ask} /></p>}
       <dl className="space-y-1">
         <Part label="Paper says">{line.paper_says ?? ""}</Part>
         <Part label="Rule says">{line.rule_says ?? ""}</Part>
@@ -219,7 +220,7 @@ export function CommentCard({ line, mark, onViewPage, decision, onDecide, signed
         <details data-testid="card-evidence" className="text-sm text-slateish-300">
           <summary className="cursor-pointer">Show the source text{quotes.length > 0 ? ` (${quotes.length} quote${quotes.length === 1 ? "" : "s"})` : ""}</summary>
           <div className="mt-2 space-y-2">
-            {line.comment && <p data-testid="card-comment" className="whitespace-pre-line text-slateish-200">{line.comment}</p>}
+            {line.comment && <CommentText as="p" testId="card-comment" className="text-slateish-200" text={line.comment} />}
             {quotes.map((a, i) => (
               <blockquote key={i} className="border-l-2 border-ink-500 pl-3 text-xs text-slateish-300" data-testid="card-quote">
                 {a.page != null ? <span className="mr-2 text-slateish-400">page {a.page}</span> : null}{a.quote}

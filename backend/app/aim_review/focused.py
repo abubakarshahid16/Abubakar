@@ -38,6 +38,7 @@ import re
 
 from . import EDITED
 from . import comment_bar as CB
+from . import comment_style as CS
 from . import focused_answer as FA
 from . import focused_basis as FB
 from . import focused_groups as FG
@@ -243,6 +244,7 @@ def comment_of(raw, cid: str) -> dict | None:
         "page": _page(raw.get("page")), "quote": str(raw.get("quote") or ""),
         "basis": {k: str(basis.get(k) or "") for k in BASIS_KEYS},
         "action": str(raw.get("action") or "").strip(),
+        "evidence": str(raw.get("evidence") or "").strip(),  # the shape of one comment (`comment_style`)
         "numbers": raw.get("numbers") if isinstance(raw.get("numbers"), dict) else None,
         "notes": [], "absorbed": [], "off": "",
         **({"bar": CB.bar_of(raw.get("bar"))} if CB.on() else {}),
@@ -300,6 +302,9 @@ def _shown_comment(c: dict) -> dict:
             "action",
         )
     }
+    # the shape of one comment (`comment_style`): its evidence shown only when the AI gave it
+    if c.get("evidence"):
+        shown["evidence"] = c["evidence"]
     if (
         "bar" in c
     ):  # the comment bar is on: the checking engineer sees each comment's class
@@ -609,8 +614,10 @@ def _merge(c: dict, target: dict, d: dict) -> None:
     c["off"] = f"{MERGED_INTO} {target['id']}"
     target["absorbed"] += [c["id"], *c["absorbed"]]
     merged = str(d.get("comment") or "").strip()
-    if merged:
-        target["finding"], target["action"] = merged, ""
+    if merged:  # the merged comment's own evidence and action, when the writer gave them (`comment_style`)
+        target["finding"] = merged
+        target["evidence"] = str(d.get("evidence") or "").strip()
+        target["action"] = str(d.get("action") or "").strip()
     target["notes"].append(f"{MERGED} {c['id']}")
 
 
@@ -667,9 +674,8 @@ def line_of(c: dict, m: dict, paper, text, by: dict | None = None) -> dict:
     contract = _kind_of_item(it) == "contract" if it.get("id") else False
     record = {"requirement_item_id": it.get("id"), "producer": producer_of(c, by)}
     it = {**it, "id": c["id"], "topic": it.get("topic") or c["field"]}
-    words = c["finding"] + (
-        " " + c["action"] if c["action"] and c["action"] not in c["finding"] else ""
-    )
+    # finding, evidence, action one per line (`comment_style`): the AI's words whole, never cut; a broken shape is only labelled
+    words = CS.compose(c["finding"], c.get("evidence"), c["action"])
     j = {
         "label": "Question" if c["severity"] == CLARIFY else "AI opinion",
         "ask": "confirm" if c["severity"] == CLARIFY else "concern",
@@ -690,7 +696,9 @@ def line_of(c: dict, m: dict, paper, text, by: dict | None = None) -> dict:
         line["bar"] = c["bar"]
     off = f"{EDITED}: {c['off']}" if c["off"] else ""
     notes += FB.notes_of(c, m)  # a reference-practice basis said in the team note
-    line["code"] = "; ".join(x for x in (off, f"severity: {c['severity']}", *c["notes"], *notes, line.get("code")) if x)  # fmt: skip
+    # a team-note label only: the comment is kept whole and sent as written
+    long = CS.long_note(words, c["action"])
+    line["code"] = "; ".join(x for x in (off, f"severity: {c['severity']}", *c["notes"], *notes, long, line.get("code")) if x)  # fmt: skip
     if c.get(
         "other"
     ):  # a listed paper the comment rests on: code finds its quote, then cites it (`listed_papers.cite`)

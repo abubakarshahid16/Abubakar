@@ -13,6 +13,7 @@ import { type ReactNode, useEffect, useState } from "react";
 
 import { type GeneralLine, type GeneralReview, downloadGeneralSheet, generalReview } from "../../../api/generalReview";
 import { joinsSentence } from "./joined";
+import { CommentText } from "./CommentText";
 import { CommentCards } from "./CommentCards";
 import { SignBar } from "./SignBar";
 import { HowReviewMade } from "./HowReviewMade";
@@ -46,7 +47,7 @@ function Row({ line, mark, onViewPage }: { line: GeneralLine; mark: string; onVi
         <span className="text-xs text-slateish-400">{mark}</span>
         <span className="ml-auto text-xs"><PageLink page={line.page} onViewPage={(page) => view(line, page)} /></span>
       </div>
-      {line.comment && <p className="text-slateish-200">{line.comment}</p>}
+      {line.comment && <CommentText as="p" className="text-slateish-200" text={line.comment} />}
       {line.quote && (
         <blockquote className="border-l-2 border-ink-500 pl-3 text-xs text-slateish-300">
           {line.quote}
