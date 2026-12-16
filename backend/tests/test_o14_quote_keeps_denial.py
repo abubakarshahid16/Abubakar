@@ -54,3 +54,19 @@ def test_speed_repeated_phrase_and_spaces():
     assert t < 0.5
     t = min((lambda s: (ok("abc def ghi", " " * 50000 + "x"), time.perf_counter() - s)[1])(time.perf_counter()) for _ in range(3))
     assert t < 0.5
+
+
+def test_no_cell_on_the_row_above_is_not_a_denial():
+    """A plain-text sheet: a bare "No" ends one row; the next row's quote must still be confirmed (review A, #2274)."""
+    page = "Insulation No\nDesign pressure 16 barg at 120 C\nHeat tracing No\nCorrosion allowance 3 mm on shell\n"
+    assert ok("Design pressure 16 barg at 120 C", page)
+    assert ok("Corrosion allowance 3 mm on shell", page)
+    # the same words after "No" on ONE line stay refused
+    assert not ok("welding is permitted on the shell", "No welding is permitted on the shell after test.")
+
+
+def test_speed_denied_skip_with_repeated_pieces():
+    page = ("alpha beta gamma. " * 60) + ("filler words here. " * 5000) + ("not delta epsilon zeta. " * 60)
+    t = min((lambda s: (ok("alpha beta gamma ... delta epsilon zeta", page), time.perf_counter() - s)[1])(time.perf_counter())
+            for _ in range(3))
+    assert t < 0.5

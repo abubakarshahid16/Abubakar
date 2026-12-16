@@ -22,6 +22,7 @@ lost SAES-L-109's real quotation to curly vs straight quotes).
 """
 from __future__ import annotations
 
+import bisect
 import re
 
 _WHITESPACE = re.compile(r"\s+")
@@ -77,15 +78,33 @@ _TOKEN_WITH_SUBSTANCE = re.compile(r"[^\W_]")
 _LINE_BREAK_HYPHEN = re.compile(r"(?<=[^\W\d_])-[ \t]*\r?\n[ \t]*(?=[^\W\d_])")
 
 
-def _source_variants(source_text: str | None) -> tuple[str, ...]:
+def _collapse_lines(text: str) -> tuple[str, tuple[int, ...]]:
+    """`_collapse(text)` and where each printed line starts in it. The text is identical to `_collapse` (lines joined by one
+    space); the line starts let the denial check stop at a line break ("Insulation No" on one line does not deny the next
+    row's "Design pressure 16 barg")."""
+    parts, starts, at = [], [], 0
+    for line in text.translate(_APPROVED).splitlines():
+        line = _WHITESPACE.sub(" ", line).strip()
+        if not line:
+            continue
+        if parts:
+            at += 1
+        starts.append(at)
+        parts.append(line)
+        at += len(line)
+    return " ".join(parts), tuple(starts)
+
+
+def _source_variants(source_text: str | None) -> tuple[tuple[str, tuple[int, ...]], ...]:
     """The page as stored, plus the two ways a line-break hyphen can be read
     back (a split word joined; a real compound kept with its hyphen). Layout
-    only: no character the page printed on one line is ever changed."""
+    only: no character the page printed on one line is ever changed. Each
+    variant comes with its line starts (`_collapse_lines`)."""
     text = source_text or ""
     if not _LINE_BREAK_HYPHEN.search(text):
-        return (_collapse(text),)
-    return (_collapse(text), _collapse(_LINE_BREAK_HYPHEN.sub("", text)),
-            _collapse(_LINE_BREAK_HYPHEN.sub("-", text)))
+        return (_collapse_lines(text),)
+    return (_collapse_lines(text), _collapse_lines(_LINE_BREAK_HYPHEN.sub("", text)),
+            _collapse_lines(_LINE_BREAK_HYPHEN.sub("-", text)))
 
 
 def claim_quote_verified(quote: str | None, source_text: str | None) -> bool:
@@ -115,8 +134,8 @@ def claim_quote_verified(quote: str | None, source_text: str | None) -> bool:
         return False
     if len(fragments) > 1 and min(counts) < MIN_ELLIPSIS_FRAGMENT_WORDS:
         return False
-    return any(_fragments_in_order(fragments, page)
-               for page in _source_variants(source_text))
+    return any(_fragments_in_order(fragments, page, starts)
+               for page, starts in _source_variants(source_text))
 
 
 #: A quote the model shortened with "..." or the one-character ellipsis. The
@@ -141,11 +160,13 @@ def _pattern(frag: str) -> re.Pattern:
                       + (r"(?!\w)" if re.search(r"\w$", frag) else ""))
 
 
-def _fragments_in_order(fragments: list[str], page: str) -> bool:
+def _fragments_in_order(fragments: list[str], page: str, line_starts: tuple[int, ...] = ()) -> bool:
     """Every fragment found on the page, whole-word, each AFTER the one before, at a place that keeps the page's denials:
     the first fragment does not start right after a denial word ("not", "no", "never", "cannot", "n't", "non-") unless the
     quote itself carries one, and no stretch that a "..." skips holds a denial. Another place on the page that keeps them
-    still confirms the quote. A quote with no ellipsis is one fragment: the exact rule above plus the denial check."""
+    still confirms the quote. A quote with no ellipsis is one fragment: the exact rule above plus the denial check. The
+    look back for a denial stops at the start of the fragment's printed line (`line_starts`): a "No" cell ending the row above
+    is that row's value, not a denial of this one."""
     patterns = [_pattern(f) for f in fragments]
     quote_denies = any(_DENIAL.search(f) for f in fragments)
 
@@ -155,12 +176,13 @@ def _fragments_in_order(fragments: list[str], page: str) -> bool:
         for n, m in enumerate(patterns[i].finditer(page, pos)):
             if n >= _MAX_PLACES:
                 return False
-            before = _DENIAL_BEFORE.search(page[max(0, m.start() - 12):m.start()])
+            line_at = line_starts[bisect.bisect_right(line_starts, m.start()) - 1] if line_starts else 0
+            before = _DENIAL_BEFORE.search(page[max(0, line_at, m.start() - 12):m.start()])
             if i == 0 and not quote_denies and before and not (
                     before.group(0).strip().lower() == "no" and page[m.start():m.start() + 1].isdigit()):
                 continue  # the page denies what the quote states ("No 3 pump" is a number label, not a denial)
             if i > 0 and _DENIAL.search(page[pos:m.start()]):
-                continue  # the "..." skips a denial
+                return False  # the "..." skips a denial; every later place skips the same stretch and more
             if rest(i + 1, m.end()):
                 return True
             if i > 0:
