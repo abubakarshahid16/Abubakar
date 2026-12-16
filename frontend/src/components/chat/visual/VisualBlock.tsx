@@ -78,7 +78,7 @@ function Frame({ label, title, sources, check, agreement, onCite, children }: {
               ) : <span key={n} className="font-mono">{n}</span>
             ))}
           </>
-        ) : <span>No source named.</span>}
+        ) : check && check !== "unchecked" && check.state === "counted" ? null : <span>No source named.</span>}
         {check && <NumberNote check={check} />}
         {agreement && <AgreementNote agreement={agreement} />}
       </div>
@@ -99,6 +99,13 @@ function NumberNote({ check }: { check: NumberCheck | "unchecked" }) {
     );
   }
   if (check.state === "no_numbers") return null;
+  if (check.state === "counted") {
+    return (
+      <span data-testid="numbers-counted">
+        Counted by code: every value ({list(check.checked)}) equals the app's own count of the library{check.boundary ? ` (${check.boundary})` : ""}.
+      </span>
+    );
+  }
   if (check.state === "found") {
     return (
       <span data-testid="numbers-found">

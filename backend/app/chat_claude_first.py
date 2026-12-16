@@ -60,7 +60,9 @@ Claude normally does - a short greeting gets a short, warm reply, not a canned t
 For anything about the user's documents or standards, use the tools you are given \
 (search_documents, read_document, get_datasheet_fields, list_cited_standards, and \
 look_at_page for images) rather than guessing. Use as many or as few tool calls as the \
-question actually needs.
+question actually needs. For how many documents the library holds by kind or by role (or a \
+chart of that), call library_counts when it is offered: code counts them; never count from \
+search results.
 
 CITATION RULE, NON-NEGOTIABLE: every fact you state from a document must carry a \
 citation in the exact form [Sn "the exact words on the page"], quoting VERBATIM from a \
@@ -190,8 +192,12 @@ def _source_blocks(first_n: int, added: list[dict], told: list[bool]) -> str:
     return "\n\n".join(blocks)
 
 
-def _available_tools(*, web_enabled: bool, database: bool = False, parts: bool = False) -> tuple[dict, ...]:
+def _available_tools(*, web_enabled: bool, database: bool = False, parts: bool = False, counts: bool = False) -> tuple[dict, ...]:
     tools = list(chat_tools.ALL_TOOLS)
+    if counts:  # the library's counts by kind and role, by code (`chat_library_counts`): numbers only, every engine
+        from . import chat_library_counts
+
+        tools.append(chat_library_counts.TOOL)
     if database:  # the owner's database lane (#1584, 25 Nov 2026), behind its switch (`chat_db_tools`)
         from . import chat_db_tools
 
@@ -229,7 +235,8 @@ class _NothingVerified(Exception):
 def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
           web_enabled: bool, preference: str | None,
           on_fallback_cost=None, on_fallback_reason=None,
-          on_unverified=None, database_scope: frozenset[str] | None = None, library: bool = False) -> dict | None:
+          on_unverified=None, database_scope: frozenset[str] | None = None, library: bool = False,
+          counts_scope: frozenset[str] | None = None) -> dict | None:
     """One Claude-first turn, or None to fall back to the existing pipeline.
 
     `on_fallback_cost(usd)`: called once, before returning None, with what
@@ -253,6 +260,10 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
 
     `library` (owner, 15 Dec 2026): nothing was picked and the turn is bound to the connected Claude app, so the scope is the person's
     readable library, not a selection: no paper is listed in the first message and no "N selected papers" coverage line is written.
+
+    `counts_scope`: the caller's own read set (their grants, the set GET /api/classification/coverage counts), over which the
+    `library_counts` tool counts documents by kind and role; None: the tool is not offered. Its counts go with the answer
+    (`library_counts`, server-side) so the final step marks a chart that equals them "counted by code".
     """
     from . import chat_stream
 
@@ -263,14 +274,16 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
     if not isinstance(engine, rp.ClaudeProvider):
         return None  # narrowed to local by the caller's own preference
 
-    from . import chat_coverage, chat_db_tools
+    from . import chat_coverage, chat_db_tools, chat_library_counts
 
     # `database_scope`: the caller's own read set for the database tools (#1584, 25 Nov 2026); None: not offered
     database = database_scope is not None and chat_db_tools.enabled()
     from . import agentic_rag
 
     on_app = agentic_rag.app_lane(engine)  # the connected Claude app (never the Claude API): only it may see parts of a page
-    tools = _available_tools(web_enabled=web_enabled, database=database, parts=on_app)
+    tools = _available_tools(web_enabled=web_enabled, database=database, parts=on_app, counts=counts_scope is not None)
+    #: every count the library_counts tool gave this turn (numbers only), for the final chart check
+    library_counts: list[dict] = []
     # several selected papers: the first message names each, the tool budget covers one read each (`chat_coverage`); the readable
     # library of an app turn with nothing picked is no selection (one paper in scope is still named by its id)
     picked_scope = frozenset() if library and len(allowed_document_ids) != 1 else allowed_document_ids
@@ -390,6 +403,8 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                 done = _finish(response, sources, steps, started, thinking_seconds,
                                turn_cost, text="\n\n".join(round_texts), question=question)
                 done = _with_context(done, context_ids)
+                if library_counts:
+                    done["library_counts"] = list(library_counts)
                 return _told(chat_coverage.attach(done, question, picked_scope, sources), left_out)
 
             tool_results = []
@@ -401,6 +416,14 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                 if turn is not None:  # what the answer is doing now, for the person waiting (never a document's text or name)
                     turn.emit("step", {"label": _doing(str(block.get("name")), tool_input), "count": None, "done": False})
                 may_send = _gate_lets_through(engine, carried_ids)
+                if counts_scope is not None and block.get("name") == chat_library_counts.NAME:
+                    # numbers and fixed words only, over the caller's own read set: no document is carried, nothing is a source
+                    got = chat_library_counts.counts(counts_scope)
+                    library_counts.append(got)
+                    steps.append({"label": "Counted the library's documents by kind and role", "count": None, "done": True})
+                    tool_results.append({"type": "tool_result", "tool_use_id": block.get("id"),
+                                         "content": [{"type": "text", "text": chat_library_counts.tool_text(got)}]})
+                    continue
                 if block.get("name") not in chat_db_tools.NAMES:  # a database answer carries no document text
                     # only a document the person may read in this turn: any other name (a file name the model guessed, an id
                     # outside the grants) gets the tools' "not found" and carries nothing; declaring it made the send gate
@@ -507,7 +530,8 @@ def _doing(name: str, tool_input: dict) -> str:
     from . import agentic_rag
 
     words = {"search_documents": "Searching the documents", "read_document": "Reading the document",
-             "get_datasheet_fields": "Reading the datasheet's fields", "list_cited_standards": "Listing the standards it cites"}
+             "get_datasheet_fields": "Reading the datasheet's fields", "list_cited_standards": "Listing the standards it cites",
+             "library_counts": "Counting the library's documents"}
     if name == "look_at_page":
         words_now = agentic_rag.doing(agentic_rag.LOOK_AT_PAGE, tool_input)
         part = tool_input.get("part")

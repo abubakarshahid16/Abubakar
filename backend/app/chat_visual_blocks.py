@@ -318,10 +318,12 @@ def block_hash(body: str) -> str:
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
-def checked_block(kind: str, body: str, passages: list[dict], owner_dates: frozenset[str] = frozenset()) -> tuple[str, dict] | None:
+def checked_block(kind: str, body: str, passages: list[dict], owner_dates: frozenset[str] = frozenset(),
+                  counts: list[dict] | None = None) -> tuple[str, dict] | None:
     """The block rebuilt from its validated fields (no "check" key: an AI-written one is ignored) and the server's number check
     with the block's hash; None when it is not a valid block (it is then ordinary text). The check is NEVER written into the
-    block: it goes to the message's `visual_checks`, which the screen matches by hash."""
+    block: it goes to the message's `visual_checks`, which the screen matches by hash. `counts`: the library counts code gave this
+    turn (`chat_library_counts`, server-side): a chart whose every value equals them is "counted" (`chat_library_counts.counted_check`)."""
     if kind in ("gantt", "timeline"):
         return _schedule_block(kind, body, passages, owner_dates)
     from . import visual_spec
@@ -329,12 +331,16 @@ def checked_block(kind: str, body: str, passages: list[dict], owner_dates: froze
     if kind == "visual":
         if not visual_spec.enabled():
             return None
-        block, record = visual_spec.block(body, passages)
+        block, record = visual_spec.block(body, passages, counts)
         return (block, record) if record is not None else None
     spec = parse_chart(body) if kind == "chart" else parse_diagram(body)
     if spec is None:  # W19 P9-1, label, never drop: a block refused only for its words is carried into the grammar
-        return visual_spec.carry_over(kind, body, passages)
+        return visual_spec.carry_over(kind, body, passages, counts)
     check = check_numbers(block_numbers(kind, spec), spec["sources"], passages)
+    if kind == "chart" and counts:
+        from . import chat_library_counts
+
+        check = chat_library_counts.counted_check(visual_spec.from_legacy(kind, spec), counts) or check
     canonical = json.dumps(spec, ensure_ascii=False)
     stored = {"hash": block_hash(canonical), **check,
               "checked": [_clean(x) for x in check["checked"]], "missing": [_clean(x) for x in check["missing"]]}
@@ -618,24 +624,25 @@ def reconcile(text: str, charts: list[tuple[dict, dict]]) -> list[dict]:
 LEFT_OUT = "(A chart or diagram the AI wrote could not be drawn, so it was left out. AI-made, to be checked.)"
 
 
-def finalize(text: str, passages: list[dict], owner_dates: frozenset[str] = frozenset()) -> tuple[str, dict, list[dict]]:
+def finalize(text: str, passages: list[dict], owner_dates: frozenset[str] = frozenset(),
+             counts: list[dict] | None = None) -> tuple[str, dict, list[dict]]:
     """THE ONE FINAL STEP OF EVERY CHAT ANSWER (`chat.ask` and the web turn, before the answer is stored or sent as done),
     whatever path wrote it - no tools, the local lane, the investigation, the document path. Every chart/diagram block is
     rebuilt by `checked_block` (any "check" the AI wrote is dropped and the server's is written; a block whose sources name no
     passage is "no_source": AI-made, to be checked); a block that is not valid loses its fences and is ordinary text (its
     figures checked against the passages when there are any, `answer.ground_numbers`), except raw JSON, which is left out
     with a plain note (`LEFT_OUT`). Returns the text, the counts and the server's checks keyed by block hash."""
-    counts = {"blocks": 0, "numbers_found": 0, "to_be_checked": 0}
+    tally = {"blocks": 0, "numbers_found": 0, "to_be_checked": 0}
     checks: list[dict] = []
     if not text:
-        return text, counts, checks
+        return text, tally, checks
     if "```" not in text:  # no block, but a table's total row is still added up by code
         checks.extend(reconcile(normalise(text), []))
-        return text, counts, checks
+        return text, tally, checks
     text = normalise(text)
 
     def take(m: re.Match) -> str:
-        got = checked_block(m.group(1).lower(), m.group(2), passages, owner_dates)
+        got = checked_block(m.group(1).lower(), m.group(2), passages, owner_dates, counts)
         if got is None and m.group(1).lower() == "visual":
             return _visual_left_out(m.group(2))
         if got is None:
@@ -648,11 +655,11 @@ def finalize(text: str, passages: list[dict], owner_dates: frozenset[str] = froz
                 body, _removed = answer_mod.ground_numbers(body, passages)
             return body
         block, check = got
-        counts["blocks"] += 1
-        if check["state"] == "found":
-            counts["numbers_found"] += 1
+        tally["blocks"] += 1
+        if check["state"] in ("found", "counted"):
+            tally["numbers_found"] += 1
         elif check["state"] != "no_numbers":
-            counts["to_be_checked"] += 1
+            tally["to_be_checked"] += 1
         kept.append(block)
         checks.append(check)
         if block.startswith("```chart"):
@@ -670,17 +677,21 @@ def finalize(text: str, passages: list[dict], owner_dates: frozenset[str] = froz
     out = _OPENING_LINE.sub("", _BLOCK.sub(take, text))  # an opening line never closed is not a block
     final = restore(re.sub(r"\n{3,}", "\n\n", out).strip(), kept)
     checks.extend(reconcile(final, charts))  # chart against table, and totals that add up: by code, only ever a label
-    return final, counts, checks
+    return final, tally, checks
 
 
 def finalize_result(result: dict, passages: list[dict], owner_dates: frozenset[str] = frozenset()) -> dict:
     """`finalize` on a chat result's answer. The server's checks go to `visual_checks` (stored with the message, returned by the
     API, matched by the screen by hash; always written, so nothing earlier survives) and the counts to its verification.
-    `owner_dates`: the turn's project-fact dates and the dates code calculated from them (`chat_gantt.date_status`)."""
+    `owner_dates`: the turn's project-fact dates and the dates code calculated from them (`chat_gantt.date_status`).
+    `result["library_counts"]`: what the library-count tool gave this turn (server-side, `chat_library_counts`); taken out here
+    (never stored or shown) and used only to mark a chart whose values equal them "counted"."""
     answer_text = result.get("answer")
+    library = result.pop("library_counts", None)
+    library = [c for c in library if isinstance(c, dict)] if isinstance(library, list) else None
     checks: list[dict] = []
     if isinstance(answer_text, str):
-        result["answer"], counts, checks = finalize(answer_text, passages, owner_dates)
+        result["answer"], counts, checks = finalize(answer_text, passages, owner_dates, library)
         if counts["blocks"] and isinstance(result.get("verification"), dict):
             result["verification"] = {**result["verification"], "visual_blocks": counts}
     result["visual_checks"] = checks
@@ -863,12 +874,32 @@ VISUALS_MAX = 8
 _VISUAL_REF = re.compile(r"^[ \t]*\[visual (\d{1,2})\][ \t]*$", re.MULTILINE | re.IGNORECASE)
 
 
+_ITEM_FENCE = re.compile(r"\A```[ \t]*(?:visual|json)?[ \t]*\n(.*)\n[ \t]*```\Z", re.DOTALL | re.IGNORECASE)
+
+
+def _one_object(item):
+    """A visual the AI wrote as TEXT (the JSON of one object, or that object inside one ```visual or ```json fence) instead of as an
+    object: that one object. The item itself is the visual, so nothing is guessed among several; anything else stays as it was and
+    is left out with its reason (16 Dec 2026: a second Gantt chart of a chat answer was left out as "could not be read")."""
+    if not isinstance(item, str):
+        return item
+    body = item.strip()
+    fenced = _ITEM_FENCE.match(normalise(body))
+    if fenced:
+        body = fenced.group(1).strip()
+    try:
+        value = json.loads(body)
+    except ValueError:
+        return item
+    return value if isinstance(value, dict) else item
+
+
 def place_visuals(text: str, visuals) -> str:
     """`text` with each visual object (`visuals`, as the answer carried them as data) written in as a ```visual block: at its own
     [visual N] line, else after the text. Code only serialises; `finalize` checks, cleans and labels every block as for a fence
     (an item that is not an object becomes a block whose JSON is not a visual, so it is left out WITH its reason, never silently).
     A [visual N] line with no visual N is removed."""
-    items = list(visuals)[:VISUALS_MAX] if isinstance(visuals, list) else []
+    items = [_one_object(v) for v in list(visuals)[:VISUALS_MAX]] if isinstance(visuals, list) else []
     text = text or ""
     if not items:
         return _VISUAL_REF.sub("", text).strip() if _VISUAL_REF.search(text) else text

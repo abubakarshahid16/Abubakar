@@ -196,7 +196,8 @@ def test_the_first_send_with_no_document_selected_is_fixed_text_tools_and_the_qu
     assert sent["messages"] == [{"role": "user", "content": question}]
     assert [b["text"] for b in sent["system"]] == [chat_claude_first.SYSTEM_PROMPT]
     assert {t["name"] for t in sent["tools"]} == {
-        "search_documents", "read_document", "get_datasheet_fields", "list_cited_standards", "look_at_page"}
+        "search_documents", "read_document", "get_datasheet_fields", "list_cited_standards", "look_at_page",
+        "library_counts"}  # goal 8 (16 Dec 2026): the library's counts, numbers only, no document
     # nothing but the fixed system prompt, the fixed tool definitions and the question: the size is their sum plus JSON syntax
     fixed = json.dumps(sent["tools"]) + chat_claude_first.SYSTEM_PROMPT + question
     assert len(json.dumps(sent, ensure_ascii=False)) <= len(fixed) + 400

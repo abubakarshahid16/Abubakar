@@ -11,7 +11,7 @@ import CASES from "./fenceCases.json";
 import { blocksOf } from "../Markdown";
 
 const PASSAGES = ["The design pressure of V-1 is 12 bar. The design pressure of V-2 is 15 bar.", "Wall thickness 6.5 mm."];
-type State = "found" | "missing" | "no_source" | "small_only" | "no_numbers";
+type State = "found" | "missing" | "no_source" | "small_only" | "no_numbers" | "counted";
 /** the server's record for this exact block body (its hash), as the message carries it in `visual_checks` */
 const server = (raw: string, state: State, checked: number[] = [], missing: number[] = [], ignored = 0) =>
   [{ hash: blockHash(raw), state, checked, missing, ignored }];
@@ -83,6 +83,18 @@ describe("a chart", () => {
     const r = chart({});
     render(<VisualBlock kind="chart" raw={r} checks={server(r, "found", [12, 15], [], 1)} passages={PASSAGES} />);
     expect(screen.getByTestId("numbers-found")).toHaveTextContent("Checked by code: 2 numbers (12, 15) found in the named sources. 1 small number");
+  });
+  it("says counted by code only from the server's record of this block, with the boundary it states", () => {
+    const r = chart({ sources: [], labels: ["Contract", "Standard"], series: [{ name: "Documents", values: [12, 23] }] });
+    const rec = [{ hash: blockHash(r), state: "counted" as const, checked: [12, 23], missing: [], ignored: 0, boundary: "documents you can open: 35" }];
+    const { unmount } = render(<VisualBlock kind="chart" raw={r} checks={rec} passages={[]} />);
+    expect(screen.getByTestId("numbers-counted")).toHaveTextContent("Counted by code: every value (12, 23) equals the app's own count of the library (documents you can open: 35).");
+    expect(screen.queryByText("No source named.")).not.toBeInTheDocument();
+    unmount();
+    // another block's record (a hash that does not match) never marks this one
+    render(<VisualBlock kind="chart" raw={r} checks={[{ ...rec[0], hash: blockHash(r + " ") }]} passages={[]} />);
+    expect(screen.queryByTestId("numbers-counted")).not.toBeInTheDocument();
+    expect(screen.getByTestId("numbers-unchecked")).toBeInTheDocument();
   });
   it("labels a number the server did not find, and still draws", () => {
     const r = chart({ series: [{ name: "Design", values: [12, 99] }]});
