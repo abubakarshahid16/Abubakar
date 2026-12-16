@@ -47,8 +47,8 @@ CLASS_WORDS = {
 # A check label: a parenthesis holding one of the check phrases. Bounded runs and a single optional space before it: linear on any
 # text (timed on 50,000 spaces, `tests/test_tq_clean_letter.py`).
 _LABEL = re.compile(
-    r"[ \t]?\((?=[^()\n]{0,300}\))[^()\n]{0,300}?(?:to be checked|needs confirmation|checked by code|clause not checked|"
-    r"source not given to the AI)[^()\n]{0,300}?\)",
+    r"[ \t]?\((?=[^()\n]{0,300}\))[^()\n]{0,300}?(?:to be checked|needs confirmation|checked by code|worked out by code|"
+    r"clause not checked|source not given to the AI)[^()\n]{0,300}?\)",
     re.IGNORECASE,
 )
 _RECOMMENDATION = re.compile(r"\bAI[ \t]++recommendation[ \t,]*+to[ \t]++be[ \t]++checked[ \t]*+:?[ \t]*+", re.IGNORECASE)

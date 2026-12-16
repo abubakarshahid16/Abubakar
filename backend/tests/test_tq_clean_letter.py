@@ -308,7 +308,7 @@ def test_an_app_style_answer_becomes_a_clean_letter_with_the_position_in_it():
     assert "The revision is at no cost or schedule impact to COMPANY." in text  # the position is in the letter, not beside it
     assert text.index("**Resolution / instruction**") < text.index("no cost or schedule impact")
     code = next(e for e in out["evidence"] if e["class"] == "code")
-    assert "(difference checked by code)" in code["checks"] and not code["flag"]
+    assert any("worked out by code" in c for c in code["checks"]) and not code["flag"]
     cost = next(e for e in out["evidence"] if "no cost or schedule impact" in e["sentence"])
     assert cost["flag"] and cost["why"] == L.COST_WHY  # no source of its own in its sentence: highlighted for the engineer
 
@@ -327,6 +327,10 @@ def test_a_numbers_line_whose_figures_have_no_source_is_flagged_in_the_evidence_
     line = next(e for e in out["evidence"] if e["sentence"].startswith("Numbers compared"))
     assert line["flag"] and line["class"] == "unverified" and COMBINED in line["checks"] and not line["in_letter"]
     assert "worked out by code" not in out["text"] and "Numbers compared" not in out["text"]
+    # figures confirmed in their sources: the label leaves the letter, the line is code's and not flagged
+    ok = L.split(_draft("Numbers compared: 3200 mm (a) against 3650 mm (b); difference 450 mm. "
+                        "(difference worked out by code; figures confirmed in the sources)"), EVIDENCE)
+    assert ok["evidence"][0]["class"] == "code" and not ok["evidence"][0]["flag"] and "worked out" not in ok["text"]
     assert auto.approval_reasons({"answer": stored, "model": "invented"})  # the stored label still holds approval
 
 
