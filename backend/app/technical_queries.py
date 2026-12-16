@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any
 
@@ -329,9 +330,20 @@ def invalidate_attachment_evidence(conn, query_id: str | None = None) -> int:
     ).rowcount
 
 
+#: Set while a preparation NO PERSON asked for runs on this thread (`technical_query_jobs.prepare_unowned`): the words that say so. Its
+#: history lines name no person as their actor, say whose read scope was used, and its preparation and draft lines carry their own
+#: automatic names, so "a person worked on this query" is never read from them (review A of #2266).
+AUTOMATIC: ContextVar[str | None] = ContextVar("technical_query_automatic", default=None)
+AUTO_EVENTS = {"evidence_prepared": "auto_evidence_prepared", "draft_created": "auto_draft_created"}
+
+
 def _event(
     conn, query_id: str, event: str, actor: str | None, detail: str | None = None
 ) -> None:
+    automatic = AUTOMATIC.get()
+    if automatic is not None:
+        event, actor = AUTO_EVENTS.get(event, event), None
+        detail = f"{automatic}; {detail}" if detail else automatic
     conn.execute(
         "INSERT INTO query_events(query_id, actor_user_id, event, detail, created_at) VALUES (?,?,?,?,?)",
         (query_id, actor, event, detail, now()),

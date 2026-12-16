@@ -148,7 +148,7 @@ def test_a_query_the_library_opens_is_queued_at_once_with_the_admin_buttons_scop
     caller = json.loads(jobs[0]["caller_json"])
     button = J.admin_scope()  # what the button gets when that administrator presses it: access.scope_for_user, no new scope
     assert caller == {"allowed": sorted(button.readable_with_attachments), "user_id": "u-admin", "is_admin": True,
-                      "unrestricted": False}  # fmt: skip
+                      "unrestricted": False, "auto": True}  # fmt: skip
     assert set(caller["allowed"]) == {
         "d-open",
         "d-secret",
@@ -282,7 +282,18 @@ def test_a_viewer_without_access_to_an_evidence_document_does_not_see_it(
 # ---------------------------------------------------------------- an approved reply still closes a query only the system worked on
 
 
-def _system_drafted(qid: str) -> None:
+def _system_drafted(qid: str, automatic: bool = True) -> None:
+    """A model's draft on the query: by a preparation no person asked for (`automatic`), or by an engineer's own Prepare / Write press."""
+    token = tq.AUTOMATIC.set(
+        "automatic preparation (admin scope of u-admin)" if automatic else None
+    )
+    try:
+        _drafted(qid)
+    finally:
+        tq.AUTOMATIC.reset(token)
+
+
+def _drafted(qid: str) -> None:
     with db.connect() as conn:
         conn.execute(
             "UPDATE technical_queries SET status='awaiting_review' WHERE id=?", (qid,)
@@ -314,10 +325,12 @@ def test_a_query_only_the_system_prepared_is_closed_by_an_approved_reply(library
         )
 
 
-@pytest.mark.parametrize("work", ["typed", "event", "assigned", "running"])
+@pytest.mark.parametrize(
+    "work", ["typed", "event", "assigned", "running", "engineer_pressed"]
+)
 def test_a_query_a_person_worked_on_or_still_preparing_is_never_closed(library, work):
     qid = _open()
-    _system_drafted(qid)
+    _system_drafted(qid, automatic=work != "engineer_pressed")
     with db.connect() as conn:
         if work == "typed":
             conn.execute("UPDATE query_drafts SET model='' WHERE query_id=?", (qid,))
@@ -328,7 +341,7 @@ def test_a_query_a_person_worked_on_or_still_preparing_is_never_closed(library, 
                 "UPDATE technical_queries SET assignee_user_id='u-viewer' WHERE id=?",
                 (qid,),
             )
-        else:
+        elif work == "running":
             conn.execute(
                 "UPDATE query_evidence_jobs SET state='running' WHERE query_id=?",
                 (qid,),
@@ -411,3 +424,76 @@ def _envelope(message_id: str) -> dict:
     from tests.test_technical_queries import envelope
 
     return {**envelope(message_id), "provider_thread_id": f"thread-{message_id}"}
+
+
+def test_closing_stops_a_preparation_still_waiting_in_the_queue(library):
+    qid = _open()
+    assert [j["state"] for j in _jobs(qid)] == ["queued"]
+    _system_drafted(qid)
+    assert _close(REF) == "closed_answered"
+    with db.connect() as conn:
+        job = conn.execute(
+            "SELECT state, error FROM query_evidence_jobs WHERE query_id=?", (qid,)
+        ).fetchone()
+    assert tuple(job) == ("failed", queue.CLOSED_BEFORE_PREPARED)
+
+
+@pytest.mark.parametrize("automatic", [True, False])
+def test_an_automatic_preparation_names_no_person_and_tags_its_lines(
+    library, monkeypatch, automatic
+):
+    qid = _open()
+    if not automatic:  # the admin button pressed by a person: the same steps, the plain names, the person as actor
+        with db.connect() as conn:
+            conn.execute("DELETE FROM query_evidence_jobs WHERE query_id=?", (qid,))
+        scope = J.admin_scope()
+        J.enqueue(
+            qid,
+            scope.readable_with_attachments,
+            scope.user_id,
+            True,
+            False,
+            start_thread=False,
+        )
+
+    def prepared(
+        query_id, allowed, user_id, is_admin, unrestricted, actor, *, progress=None
+    ):
+        with db.connect() as conn:
+            tq._event(conn, query_id, "evidence_prepared", actor, "passages=0")
+
+    def drafted(query_id, *a, **k):
+        with db.connect() as conn:
+            tq._event(conn, query_id, "draft_created", None, "draft=x")
+
+    monkeypatch.setattr(tq, "prepare_evidence", prepared)
+    monkeypatch.setattr(auto, "write_draft", drafted)
+    monkeypatch.setattr("app.technical_query_pictures.enqueue", lambda *a, **k: None)
+    J.run_job(_jobs(qid)[-1]["id"], wait_for_review=False)
+    with db.connect() as conn:
+        rows = [
+            tuple(r)
+            for r in conn.execute(
+                "SELECT event, actor_user_id, detail FROM query_events WHERE query_id=? AND event<>'received' ORDER BY id",
+                (qid,),
+            )
+        ]
+    if automatic:
+        assert rows == [
+            (
+                "auto_evidence_prepared",
+                None,
+                "automatic preparation (admin scope of u-admin); passages=0",
+            ),
+            (
+                "auto_draft_created",
+                None,
+                "automatic preparation (admin scope of u-admin); draft=x",
+            ),
+        ]
+    else:
+        assert rows == [
+            ("evidence_prepared", "u-admin", "passages=0"),
+            ("draft_created", None, "draft=x"),
+        ]
+    assert tq.AUTOMATIC.get() is None  # never left set on the thread

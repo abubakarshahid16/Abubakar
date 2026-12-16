@@ -26,11 +26,15 @@ _OPEN_STATES = (
 #: The states of a query nobody has worked on. "drafting" and "awaiting review" count only when the SYSTEM alone got it there (its
 #: automatic preparation and a model's draft): a person's typed draft, decision, edit, assignment or any other event is work.
 _UNTOUCHED = ("received", "triage", "drafting", "awaiting_review")
-#: The history lines the system writes by itself on a query; any other line is a person's work.
-_SYSTEM_EVENTS = ("received", "evidence_prepared", "draft_created", "auto_prepare_skipped")
+#: The history lines the system writes by itself on a query; any other line is a person's work. Only a preparation no person asked for
+#: writes the automatic names (`technical_queries.AUTOMATIC`); a person's "Prepare evidence" or "Write the reply", and every line written
+#: before those names existed, keep the plain names and count as work (the safe side: such a query is never closed by itself).
+_SYSTEM_EVENTS = ("received", "auto_evidence_prepared", "auto_draft_created", "auto_prepare_skipped")
 _PERSON_EVENT = "e.query_id={q}.id AND e.event NOT IN (" + ",".join(f"'{e}'" for e in _SYSTEM_EVENTS) + ")"
 _TYPED_DRAFT = "SELECT 1 FROM query_drafts d WHERE d.query_id={q}.id AND COALESCE(d.model,'')=''"
 _JOB_RUNNING = "SELECT 1 FROM query_evidence_jobs j WHERE j.query_id={q}.id AND j.state='running'"
+#: A queued preparation of a query being closed never runs: it is stopped in the same step, with this reason.
+CLOSED_BEFORE_PREPARED = "not prepared: an approved COMPANY reply to this number is held in the library, so the query was closed"
 
 
 def _now() -> str:
@@ -87,6 +91,11 @@ def _close_answered(conn, query) -> str:
             *_UNTOUCHED,
         ),
     ).rowcount
+    if done:  # a preparation still waiting in the queue for this query is stopped, never run on a closed query
+        conn.execute(
+            "UPDATE query_evidence_jobs SET state='failed', error=?, label='stopped', updated_at=? WHERE query_id=? AND state='queued'",
+            (CLOSED_BEFORE_PREPARED, _now(), query["id"]),
+        )
     return "closed_answered" if done else "linked"
 
 
