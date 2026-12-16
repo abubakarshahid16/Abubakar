@@ -18,6 +18,7 @@ often the contractor's); its authority is said beside it as for every source (`e
 from __future__ import annotations
 
 import logging
+import sqlite3
 import re
 from typing import Any
 
@@ -115,7 +116,7 @@ def _excluded(conn, item: dict[str, Any], attachment_documents) -> frozenset[str
     if correspondence_store.policy() != "normal":
         try:
             out |= frozenset(r[0] for r in conn.execute("SELECT document_id FROM correspondence_items").fetchall())
-        except Exception:  # noqa: BLE001 - no correspondence table: nothing more to hold out
+        except sqlite3.OperationalError:  # no correspondence table: nothing more to hold out
             pass
     return out
 
@@ -211,7 +212,7 @@ def design_ids(conn, item: dict[str, Any], allowed, attachment_documents) -> fro
             (*DESIGN_ROLES, *chunk))}  # fmt: skip
     try:
         correspondence = frozenset(str(r[0]) for r in conn.execute("SELECT document_id FROM correspondence_items").fetchall())
-    except Exception:  # noqa: BLE001 - no correspondence table: none to leave out
+    except sqlite3.OperationalError:  # no correspondence table: none to leave out
         correspondence = frozenset()
     out -= _excluded(conn, item, attachment_documents) | correspondence
     return frozenset(d for d in out if not technical_query_material._blocked(conn, d))
