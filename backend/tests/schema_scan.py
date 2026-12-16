@@ -125,3 +125,36 @@ def app_sources() -> dict[str, str]:
         str(p.relative_to(APP)): p.read_text(encoding="utf-8")
         for p in sorted(APP.rglob("*.py"))
     }
+
+
+#: Document-naming columns of tables made lazily by modules the registry test's schema never built, found by the SOURCE scan
+#: (`tests/schema_scan.py`) on 16 Dec 2026. They predate that scan and still need their delete action decided; this list may
+#: only SHRINK (`test_o14_sealed_records.py` fails on a new unfiled column and on an entry here that is now filed).
+NOT_YET_FILED = frozenset(
+    {
+        ("agent_review_answer", "submittal_document_id"),
+        ("agent_review_rule", "standard_document_id"),
+        ("agent_review_role_read", "document_id"),
+        ("agent_review_run", "submittal_document_id"),
+        ("compile_runs", "standard_document_id"),
+        ("compiled_rules", "standard_document_id"),
+        ("correspondence_items", "document_id"),
+        ("datasheet_reader_runs", "document_id"),
+        ("index_docs", "document_id"),
+        ("ocr_box", "document_id"),
+        ("ocr_box_page", "document_id"),
+        ("page_picture_reads", "document_id"),
+        ("picture_reading_consent", "document_id"),
+        ("picture_reading_passes", "document_id"),
+        ("pid_drawing_readings", "document_id"),
+        ("project_specification_mark", "spec_document_id"),
+        ("project_specification_mark", "submittal_document_id"),
+        ("project_specification_run", "spec_document_id"),
+        ("review_point_added", "paper_document_id"),
+        ("review_point_decision", "paper_document_id"),
+        ("review_point_undo", "paper_document_id"),
+        ("rulebook_provenance", "standard_document_id"),
+        ("rulebook_snapshot", "standard_document_id"),
+        ("standard_edition", "document_id"),
+    }
+)

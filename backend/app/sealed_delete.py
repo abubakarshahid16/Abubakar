@@ -294,19 +294,26 @@ def in_flight(conn, document_id: str) -> list[str]:
 
 
 def refuse_write(conn, run_id: str) -> None:
-    """Belt and braces after `in_flight`: a run whose paper no longer exists, or that is sealed, is never written again (its end,
-    the editor pass, Round 2's statuses). Raises `WriteRefused`."""
+    """Belt and braces after `in_flight`: a run that is sealed, or whose paper the app's delete removed (a recorded
+    `document.deleted`, the paper no longer in the library), is never written again (its end, the editor pass, Round 2's
+    statuses). Raises `WriteRefused`."""
     conn = conn or connect()
     if is_sealed(conn, run_id):
         raise WriteRefused(WRITE_REFUSED.format(run=run_id))
-    if not _has(conn, "aim_runs"):
+    if not all(_has(conn, t) for t in ("aim_runs", "documents", "audit_events")):
         return
     row = conn.execute(
         "SELECT paper_document_id FROM aim_runs WHERE run_id = ?", (run_id,)
     ).fetchone()
     if (
-        row
-        and conn.execute("SELECT 1 FROM documents WHERE id = ?", (row[0],)).fetchone()
-        is None
+        not row
+        or conn.execute("SELECT 1 FROM documents WHERE id = ?", (row[0],)).fetchone()
+        is not None
     ):
+        return
+    deleted = conn.execute(
+        "SELECT 1 FROM audit_events WHERE action = 'document.deleted' AND resource_id = ? LIMIT 1",
+        (row[0],),
+    ).fetchone()
+    if deleted is not None:
         raise WriteRefused(WRITE_REFUSED.format(run=run_id))

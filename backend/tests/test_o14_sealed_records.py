@@ -792,11 +792,11 @@ def test_every_table_the_source_makes_with_a_document_column_is_filed_and_the_ol
     from tests import schema_scan
 
     unfiled = _unfiled(schema_scan.app_sources())
-    assert unfiled <= document_refs.NOT_YET_FILED, (
-        f"file these in app/document_refs.py: {sorted(unfiled - document_refs.NOT_YET_FILED)}"
+    assert unfiled <= schema_scan.NOT_YET_FILED, (
+        f"file these in app/document_refs.py: {sorted(unfiled - schema_scan.NOT_YET_FILED)}"
     )
-    assert document_refs.NOT_YET_FILED <= unfiled, (
-        f"now filed: remove from NOT_YET_FILED {sorted(document_refs.NOT_YET_FILED - unfiled)}"
+    assert schema_scan.NOT_YET_FILED <= unfiled, (
+        f"now filed: remove from NOT_YET_FILED {sorted(schema_scan.NOT_YET_FILED - unfiled)}"
     )
 
 
@@ -1067,7 +1067,8 @@ def test_a_run_whose_paper_or_book_went_mid_run_writes_nothing_more(world):
         c.execute("PRAGMA foreign_keys = OFF")
         c.execute(
             "DELETE FROM documents WHERE id = 'doc_std'"
-        )  # the paper gone by another route
+        )  # as if the in-flight refusal had been missed
+        document_refs.record_document_deleted(c, "doc_std", {}, actor=None)
     with pytest.raises(sealed_delete.WriteRefused):
         aim_review_store.finish_run(
             connect(), paper_gone, {"status": "done", "lines": []}, now()
@@ -1167,7 +1168,9 @@ def test_a_review_sealed_by_a_deleted_book_says_so_not_the_unreadable_book_line(
     assert row["not_shown"].startswith("Sealed: a rule book it used was deleted on")
 
 
-def test_the_signing_engineer_opens_a_review_sealed_by_a_deleted_book_past_the_rule_5_count(world):
+def test_the_signing_engineer_opens_a_review_sealed_by_a_deleted_book_past_the_rule_5_count(
+    world,
+):
     """The seal rule decides a sealed run; rule 5's count (a deleted book counts as hidden) is not applied to it on top."""
     _aim(book="doc_std", signed_by="u_full")
     assert _delete(world, "doc_std").status_code == 200
