@@ -21,6 +21,8 @@ narrow nothing. Ids and counts only, never a title or document text.
 from __future__ import annotations
 
 import logging
+import threading
+import time
 import uuid
 
 from . import job_queue, states
@@ -248,3 +250,48 @@ def counts(conn=None) -> dict:
         "no_discipline": empty("discipline"),
         "no_standard_family": empty("standard_family"),
     }
+
+
+# ------------------------------------------------------------------ the page's answer: cached, counted in the background
+#
+# WHY (walk W1, 17 Dec 2026): `counts()` joins every chunk to its vector row, and the vector row holds the whole vector, so the
+# count reads gigabytes on a real library and, while the start-up re-embed writes, waits behind it. The route answered after
+# minutes. The route now answers at once from the last finished count; ONE background thread (its own connection) refreshes it.
+
+#: A finished count is shown as it is for this long before a new one starts (the page asks again by itself while counting).
+CACHE_SECONDS = 60.0
+_cache: dict = {"value": None, "at": 0.0, "running": False}
+_cache_lock = threading.Lock()
+
+
+def _refresh(compute) -> None:
+    try:
+        value = compute()
+        with _cache_lock:
+            _cache["value"], _cache["at"] = value, time.monotonic()
+    except Exception as exc:  # noqa: BLE001 - the page keeps its last count; the failure is logged by type only
+        log.warning("library health: the background count failed (%s)", type(exc).__name__)
+    finally:
+        with _cache_lock:
+            _cache["running"] = False
+
+
+def cached(compute, *, now: float | None = None) -> tuple[dict | None, bool]:
+    """(the last finished count or None, whether a new count is running). Never waits for the count: it starts ONE background
+    thread when there is no count yet or it is older than CACHE_SECONDS."""
+    now = time.monotonic() if now is None else now
+    with _cache_lock:
+        value, age = _cache["value"], now - _cache["at"]
+        start = not _cache["running"] and (value is None or age > CACHE_SECONDS)
+        if start:
+            _cache["running"] = True
+        running = _cache["running"]
+    if start:
+        threading.Thread(target=_refresh, args=(compute,), name="library-health-count", daemon=True).start()
+    return value, running
+
+
+def forget() -> None:
+    """The next ask starts a new count (after an action of the page, and in tests). A count in progress is left to finish."""
+    with _cache_lock:
+        _cache["value"], _cache["at"] = None, 0.0

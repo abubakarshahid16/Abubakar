@@ -151,7 +151,7 @@ export function ReviewModelSection({ api = reviewModelApi }: { api?: typeof revi
         <>
           {NEW_LOOK && (
             <p data-testid="review-model-plain" className="text-sm text-slateish-200">
-              Reviews are made by Claude. The AI on this computer only makes rough drafts, for a Local only review: choose which one below.
+              Every review is written by Claude through the Claude app. Local only runs no AI review.
             </p>
           )}
           {(() => {
@@ -176,10 +176,10 @@ export function ReviewModelSection({ api = reviewModelApi }: { api?: typeof revi
               {/* a WARNING stays outside the fold, without the model name (H's read of #1998): the AI chosen is not the one in use */}
               {options.answer_model_why && (
                 <p role="note" data-testid="review-model-fell-back-plain" className="text-sm text-warn-500">
-                  The AI you chose cannot run on this computer, so another one is used. The details are below.
+                  The local AI you chose is not the one in use. The details are below.
                 </p>
               )}
-              <InfoFold title="Choose the AI on this computer (technical detail)">
+              <InfoFold title="Details: local AI settings (technical)">
                 <div className="space-y-3">{usedBy}{fellBack}{pickers}{stepsFold}<InfoFold title="Every AI and how it was measured">{lists}</InfoFold>{saveRow}</div>
               </InfoFold>
               </>

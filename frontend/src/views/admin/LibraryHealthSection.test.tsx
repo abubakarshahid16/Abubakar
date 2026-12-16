@@ -55,4 +55,17 @@ describe("the Administration page's Library health section (owner, 16 Dec 2026)"
     render(<LibraryHealthSection api={api} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("The library health could not be loaded: not available");
   });
+
+  it("says it is counting while the server counts, then shows the numbers by itself (walk W1)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const shell = { ...HEALTH, counting: true, of_documents: null, stale_vector_documents: null, stale_vectors: null, re_embed_queue: null,
+      classify: { ...HEALTH.classify, waiting: null } } as LibraryHealth;
+    const load = vi.fn().mockResolvedValueOnce(ok(shell)).mockResolvedValue(ok(HEALTH));
+    render(<LibraryHealthSection api={{ load, reEmbed: vi.fn(), classify: vi.fn() }} />);
+    expect(await screen.findByTestId("library-health-counting")).toHaveTextContent("Counting the library");
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(await screen.findByText(/Library health \(3 out of date/)).toBeInTheDocument();
+    expect(screen.queryByTestId("library-health-counting")).toBeNull();
+    vi.useRealTimers();
+  });
 });

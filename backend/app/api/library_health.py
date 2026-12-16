@@ -39,14 +39,15 @@ class ClassifyProgress(BaseModel):
     done_this_run: int
     last_reason: str | None = None
     passes: ClassifyPasses
-    waiting: int
+    waiting: int | None = None
 
 
 class LibraryHealth(BaseModel):
-    of_documents: int = Field(description="every document held: the boundary of every count here")
-    stale_vector_documents: int
-    stale_vectors: int
-    re_embed_queue: ReEmbedQueue
+    counting: bool = Field(False, description="true while the counts are worked out in the background (null counts: ask again)")
+    of_documents: int | None = Field(None, description="every document held: the boundary of every count here")
+    stale_vector_documents: int | None = None
+    stale_vectors: int | None = None
+    re_embed_queue: ReEmbedQueue | None = None
     kind_not_routed: int | None = None
     kind_needs_engineer: int | None = None
     kind_suggested: int | None = None
@@ -76,17 +77,28 @@ class ClassifyStarted(BaseModel):
 
 @router.get("/api/admin/library-health", response_model=LibraryHealth)
 def library_health_counts(_admin: dict | None = Depends(admin_mod.current_admin)) -> dict:
-    return {**library_health.counts(), "classify": library_classify.progress()}
+    """Answers at once: the last finished count, or a shell that says "counting" while the first one runs in the background."""
+    value, running = library_health.cached(lambda: {**library_health.counts(), "classify": library_classify.progress()})
+    if value is None:
+        state = library_classify._STATE
+        return {"counting": True, "classify": {
+            "running": bool(state.get("running")), "done_this_run": int(state.get("done") or 0),
+            "last_reason": state.get("last_reason"), "passes": {"done": 0, "refused": 0, "not_eligible": 0, "not_read": 0},
+            "waiting": None}}
+    return {**value, "counting": running}
 
 
 @router.post("/api/admin/library-health/re-embed", response_model=ReEmbedQueued)
 def library_health_re_embed(actor: dict | None = Depends(admin_mod.current_admin)) -> dict:
-    return library_health.queue_stale(actor_user_id=(actor or {}).get("id"), why="administrator")
+    out = library_health.queue_stale(actor_user_id=(actor or {}).get("id"), why="administrator")
+    library_health.forget()
+    return out
 
 
 @router.post("/api/admin/library-health/classify", response_model=ClassifyStarted)
 def library_health_classify(body: ClassifyAsk, actor: dict | None = Depends(admin_mod.current_admin)) -> dict:
     started = library_classify.start_in_background(body.limit, user_id=(actor or {}).get("id"))
+    library_health.forget()
     return {
         "started": started,
         "words": (

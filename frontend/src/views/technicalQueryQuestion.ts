@@ -429,11 +429,27 @@ const LEADING_NUMBER = /^(?:TQ|CFC|IQ)\s*[-\u2013]?\s*\d+\s*[-\u2013:]?\s*/i;
  *  shows the file name's WORDS (no number, no extension, separators as spaces), because for most imported queries it is the only
  *  description held (owner, 7 Dec 2026: rows must not be empty). "" when nothing is left: the row then shows the query number alone, or
  *  "No subject" with no number. Stored text is not changed. */
+/** A hyphen-joined slug ("Pump-P-101A-Seal") as words ("Pump P-101A Seal"). A code or tag token (any digit, or all capitals: P, 101A,
+ *  SAES, A, 007, ISO, 9001, TQ, 2026) keeps its hyphens with the code tokens next to it; only WORD parts become spaces. Text with a
+ *  space in it is already words and is returned unchanged. */
+export function slugWords(raw: string): string {
+  if (/\s/.test(raw) || !raw.includes("-")) return raw;
+  const isCode = (t: string) => /\d/.test(t) || (/^[A-Z]+$/.test(t));
+  let out = "";
+  let prev: string | null = null;
+  for (const t of raw.split("-").filter(Boolean)) {
+    out += prev === null ? t : isCode(prev) && isCode(t) ? `-${t}` : ` ${t}`;
+    prev = t;
+  }
+  return out;
+}
+
 export function listSubject(q: { subject: string; title_short?: string | null; ref_type?: string | null; ref_number?: string | null }): string {
   const raw = (q.title_short ?? q.subject ?? "").trim();
-  const words = FILE_NAME_SUBJECT.test(raw)
+  let words = FILE_NAME_SUBJECT.test(raw)
     ? raw.replace(FILE_NAME_SUBJECT, "").replace(LEADING_NUMBER, "").replace(/[_]+/g, " ").replace(/\s+/g, " ").trim()
     : raw;
+  words = slugWords(words);
   if (!words || !/[A-Za-z]{2,}/.test(words)) return queryTag(q) ? "" : "No subject";
   return words;
 }
