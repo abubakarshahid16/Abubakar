@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import re
 from collections import Counter
 from io import BytesIO
@@ -39,6 +40,8 @@ from . import (
 )
 from .aim_review import LABELS, READERS_DIFFER, TWO_READERS_AGREE, unread
 from .crs_completeness import CUT_MARK
+
+log = logging.getLogger(__name__)
 
 PASS, FAIL, WARN, CANNOT, INFO = "PASS", "FAIL", "WARN", "CANNOT CHECK", "INFO"
 STATUSES = (PASS, FAIL, WARN, CANNOT, INFO)
@@ -160,6 +163,7 @@ def _pages(conn, run: dict, view: dict, scope) -> list[dict]:
     try:
         pages = aim_review_pages.build(conn, run, scope)
     except Exception as exc:  # noqa: BLE001 - said, never a failed audit
+        log.warning("review audit: a check could not run (%s)", type(exc).__name__)
         return [
             _check(
                 "pages_read",
@@ -383,7 +387,8 @@ def _books(conn, run: dict, view: dict, scope, withheld: list) -> list[dict]:
                       else f"{_plural(len(names), 'name')} of books not held, each a rule book's name.", names=[n for n, _ in junk]))  # fmt: skip
     try:
         held = _held_matches(conn, run, names)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 - the check says it could not run (CANNOT CHECK), never a failed audit
+        log.warning("review audit: a check could not run (%s)", type(exc).__name__)
         out.append(_check("not_held_is_held", g, "A book called not held that is held", CANNOT, f"The library lookup failed ({type(exc).__name__})."))  # fmt: skip
         held = None
     if held is not None:
@@ -473,7 +478,8 @@ def _paper_pages(conn, run: dict):
 
     try:
         paper = load_paper(conn, run["paper_document_id"])
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 - no page text to check against: the quote check says CANNOT CHECK
+        log.warning("review audit: a check could not run (%s)", type(exc).__name__)
         return None
     return paper if paper.pages else None
 
@@ -693,7 +699,8 @@ def _comments(conn, run: dict, view: dict) -> list[dict]:
                           f"{k['points']} reviewed, {k['in_file']} in the file, {k['not_issued']} not issued"
                           + (": " + "; ".join(f"{v} {r}" for r, v in k["reasons"].items()) if k["reasons"] else "")
                           + ("" if adds else " - they do not add up") + ".", **{x: k[x] for x in ("points", "in_file", "not_issued")}))  # fmt: skip
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 - the check says it could not run (CANNOT CHECK), never a failed audit
+        log.warning("review audit: a check could not run (%s)", type(exc).__name__)
         out.append(
             _check(
                 "issued_split",
@@ -867,7 +874,8 @@ def _crs(conn, run: dict, view: dict, data: bytes | None, given: bool) -> list[d
         ]
     try:
         wb = load_workbook(BytesIO(data), read_only=False)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 - the check says it could not run (CANNOT CHECK), never a failed audit
+        log.warning("review audit: a check could not run (%s)", type(exc).__name__)
         return [
             _check(
                 "crs_file",
@@ -1292,7 +1300,8 @@ def audit(conn, run: dict, scope=None, xlsx: bytes | None = None) -> dict:
     data, report = None, None
     try:
         data, report = aim_review_completeness.checked(conn, run, view)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 - the check says it could not run (CANNOT CHECK), never a failed audit
+        log.warning("review audit: a check could not run (%s)", type(exc).__name__)
         checks.append(
             _check(
                 "page_db_file",
