@@ -108,7 +108,7 @@ JUNK = [
     "a" * 3000,
     "claude\nopus",
     'inv"quote',
-    "=HYPERLINK(\"http://x\")",
+    '=HYPERLINK("http://x")',
     "-cmd",
     "C:\\inv\\doc.pdf",
 ]
@@ -117,7 +117,10 @@ JUNK = [
 def test_a_junk_model_name_is_never_shown_on_chat_or_the_review_sheet():
     for junk in JUNK:
         for kind in (model_words.APP, model_words.API, model_words.LOCAL):
-            assert junk[:20] not in model_words.words(kind, junk) or junk[:20].strip() == ""
+            assert (
+                junk[:20] not in model_words.words(kind, junk)
+                or junk[:20].strip() == ""
+            )
             assert "(model not recorded)" in model_words.words(kind, junk)
         for rec in (
             {"model": junk, "provider": "ollama"},
@@ -125,7 +128,10 @@ def test_a_junk_model_name_is_never_shown_on_chat_or_the_review_sheet():
             {"model": "claude (through MCP) " + junk, "provider": "claude"},
         ):
             assert "model not recorded" in chat_presentation.engine(rec)["words"]
-        calls = [{"step": "aim_judge", "model": junk, "engine": e, "ok": True} for e in ("", "local", "claude_mcp")]
+        calls = [
+            {"step": "aim_judge", "model": junk, "engine": e, "ok": True}
+            for e in ("", "local", "claude_mcp")
+        ]
         sentence = LV.written_by(_run(*calls))["sentence"]
         assert "model not recorded" in sentence and junk[:12] not in sentence
     assert model_words.safe_name("claude-opus-x 1m") == "claude-opus-x 1m"

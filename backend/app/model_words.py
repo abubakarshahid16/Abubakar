@@ -41,7 +41,12 @@ def safe_name(model: str | None) -> str:
     """The model name as shown: only letters, digits and . _ : - (single spaces between such parts), at most 60 characters.
     Anything else (a path, an address, markup, a formula, a newline, a very long text) is not a model name: "model not recorded"."""
     name = str(model or "").strip()
-    if not name or len(name) > MAX_NAME or not _SAFE_NAME.fullmatch(name) or name[0] in "=+-@":
+    if (
+        not name
+        or len(name) > MAX_NAME
+        or not _SAFE_NAME.fullmatch(name)
+        or name[0] in "=+-@"
+    ):
         return NOT_RECORDED
     return name
 
