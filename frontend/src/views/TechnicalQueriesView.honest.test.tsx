@@ -137,3 +137,16 @@ describe("honest words", () => {
     expect(queryHeadline({ subject: "Invented" }, "")).toBe("No question has been found in this query yet, which is about Invented.");
   });
 });
+
+describe("a cited quote shows the pages the quote check matched; older replies say their quotes were not re-checked", () => {
+  it("says 'pages 4-5' for a quote that runs onto the next page, and labels an older reply", async () => {
+    const spanning = JSON.stringify([{ label: "1", evidence_id: "e1", document_id: "c1", page: 4, page_end: 5, pages: "pages 4-5", exact_quote: "Invented quote e1." }]);
+    api.get.mockResolvedValue({
+      ok: true,
+      data: { ...base, evidence: [ev("e1", { quote_page_start: 4, quote_page_end: 5, pages_label: "pages 4-5" })], drafts: [draft("d1", 1), draft("d2", 2, { citations_json: spanning })], ready: ready() },
+    });
+    render(<TechnicalQueriesView queryId="q1" />);
+    expect(within(await screen.findByTestId("reply-source")).getByText(/Clause 7\.1, pages 4-5/)).toBeTruthy();
+    expect(screen.getByText(/Earlier draft, quotes not re-checked\./)).toBeTruthy();
+  });
+});

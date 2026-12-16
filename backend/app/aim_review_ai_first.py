@@ -17,8 +17,9 @@ byte (its sign-off recorded the rules it was signed under). Applied at read time
   * WHAT AN ENGINEER DECIDED STAYS AS DECIDED (`_decided`): every group an engineer already decided is rebuilt first, in the part it
     was decided in; one decided on the earlier sheet keeps that sheet's row, words and all; a decision is never taken off its row.
   * GROUPING ONLY WHERE THE AI GROUPED (`groups`), for the other lines: one row per sent line, except the lines the review's editor
-    (S5) marked as one point and the rows the CRS editor pass joined (never its moves into a code-composed list). A joined row keeps
-    every line's own words.
+    (S5) marked as one point, the lines the issue record joined as one issue (`aim_review_issue_join`: the same verified quote the
+    model cited for one requirement, on every lane; architecture step 3) and the rows the CRS editor pass joined (never its moves
+    into a code-composed list). A joined row keeps every line's own words.
   * THE AI'S OWN WORDS AND CLASS (`add`): "We ask" is the line's own comment (a joined row: every line's own words, each once); no
     template, no "shall" made "should", no sentence put before it (a paper COMPANY issued is still headed and worded for COMPANY,
     who answers it; an AI Met or Does not apply waiting for the engineer is worded as before, `aim_review_to_confirm.ask`). The class
@@ -302,7 +303,13 @@ def groups(conn, run: dict, points: list[dict], rules) -> tuple[list[dict], list
     """(comments, confirmations): first every group an engineer already decided, as it was decided (`_decided`); then the other sent
     lines, a line that only asks to confirm a stated value (or that the AI alone read as met or not applying) a confirmation as before,
     grouped only where the AI grouped (`_ai_groups`, then the CRS editor pass's JOINS, which never touch a decided group)."""
-    from . import aim_review_editor_pass, aim_review_to_confirm, evidence_authority
+    from . import (
+        aim_review_editor_pass,
+        aim_review_issues,
+        aim_review_to_confirm,
+        evidence_authority,
+    )
+    from . import aim_review_issue_join as issue_join
     from .aim_review import book_owner
     from .aim_review_view import _confirm_only, _same_point
 
@@ -312,12 +319,24 @@ def groups(conn, run: dict, points: list[dict], rules) -> tuple[list[dict], list
     )  # a book that is another owner's company standard (the run's record)
     kept, used = _decided(conn, run, points)
     sent = [p for p in points if aim_review.sendable(p) and p["n"] not in used]
+    # the lines the issue record joined as one issue (`aim_review_issue_join`; a run made before the record: none), each part apart
+    joins = aim_review_issues.joins(conn, run.get("run_id"))
     comments = sorted(
-        [*kept["comment"], *_ai_groups([p for p in sent if not _confirm_only(p)])],
+        [
+            *kept["comment"],
+            *issue_join.apply(
+                _ai_groups([p for p in sent if not _confirm_only(p)]), points, joins
+            ),
+        ],
         key=lambda g: g["n"],
     )
     confirmations = sorted(
-        [*kept["confirmation"], *_ai_groups([p for p in sent if _confirm_only(p)])],
+        [
+            *kept["confirmation"],
+            *issue_join.apply(
+                _ai_groups([p for p in sent if _confirm_only(p)]), points, joins
+            ),
+        ],
         key=lambda g: g["n"],
     )
     confirmations = aim_review_to_confirm.add(points, confirmations, rules)
@@ -378,6 +397,8 @@ def card(c: dict, members: list[dict], confirmation: bool, rules) -> dict:
         ask = paper_issuer.headed(ask)
         basis = paper_issuer.basis_question() if basis == K.BASIS_QUESTION else basis
     flags = list(dict.fromkeys(f for m in members for f in m.get("flags") or []))
+    # the issue record's own team flags on the row (`aim_review_issue_join`: joined, or possibly a repeat of another row)
+    flags += [f for f in c.get("issue_flags") or [] if f not in flags]
     if not confirmation and K.value_not_shown(members):
         flags.append(VALUE_NOT_SHOWN)
     if not str(ask or "").strip():

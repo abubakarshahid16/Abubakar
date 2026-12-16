@@ -5,7 +5,13 @@ the union over the rule check and the AI review, each book once, through `assemb
 from __future__ import annotations
 
 from app import agent_review_rules, db, review_shown
-from tests.test_b1_review_points import ai_run, on, points_of, world_with_both  # noqa: F401 - fixture
+from tests.test_b1_review_points import (  # noqa: F401 - fixture
+    _client,
+    ai_run,
+    on,
+    points_of,
+    world_with_both,
+)
 from tests.test_crs_endpoint import temp_db  # noqa: F401 - fixture
 
 
@@ -38,6 +44,8 @@ def test_the_listing_counts_the_union_of_the_books_both_runs_held_each_once(temp
                 " VALUES (?, ?, 0, ?, 'X', ?)",
                 (ai, key, agent_review_rules.REASON_WORDS[agent_review_rules.NOT_ON_LIST], b),
             )
+    # a caller who may open the three books (one who may not is refused the runs that used them: readable_refs, #2277)
+    client = _client(doc, "doc_std", "bookA", "bookB", "bookC")
     assert points_of(client, doc)["found_during_review"] == 3  # A, B, C: C once, not the larger of 2 and 2
 
 

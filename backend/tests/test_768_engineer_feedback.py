@@ -105,7 +105,9 @@ def test_only_the_callers_documents_are_counted_and_a_hidden_standard_is_not_nam
     body = _report(world, sub_only)
     names = {r["name"] for r in body["by_standard"]} | {r["name"] for r in body["by_rule"]}
     assert "std_api.pdf" not in str(names)
-    assert "A standard outside your access" in names
+    # #2277, the run gate: the run used a standard this reader cannot open, so its findings are left out and counted
+    assert body["totals"]["decided"] == 0 and not names
+    assert "reviews that used rule books you cannot open are not shown" in body["boundary"]
 
 
 def test_undecided_findings_are_pending_not_right_or_wrong():

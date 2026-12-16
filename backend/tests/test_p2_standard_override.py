@@ -182,7 +182,8 @@ def test_a_caller_who_cannot_see_every_standard_in_use_cannot_recompute(world):
     """Recomputing under a narrower view would silently drop requirements."""
     partial = _user("partial", [world["std"], world["sub"]])     # not std_other
     r = _override(world, partial)
-    assert r.status_code == 409 and "every standard" in r.text
+    # #2277, the run gate answers first: the run used a book this caller cannot open
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "rule_book_not_readable"
 
 
 def test_without_sign_in_no_engineer_can_be_named(world, monkeypatch):

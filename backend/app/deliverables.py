@@ -348,8 +348,9 @@ def _would_cycle(item_id: str, parent_id: str | None) -> bool:
     return False
 
 
-def workspace(item_id: str, *, allowed_document_ids: frozenset[str] | None = None) -> dict | None:
-    """One WBS node view: hierarchy links plus document/review/risk context."""
+def workspace(item_id: str, *, allowed_document_ids: frozenset[str] | None = None, exclude_run_ids=()) -> dict | None:
+    """One WBS node view: hierarchy links plus document/review/risk context. `exclude_run_ids`: the caller's gated runs
+    (rule 5, `readable_refs.gated_runs`), whose findings are left out."""
     ensure_schema()
     item = get(item_id)
     if item is None:
@@ -368,7 +369,8 @@ def workspace(item_id: str, *, allowed_document_ids: frozenset[str] | None = Non
     if allowed_document_ids is not None:
         document_ids = [doc_id for doc_id in document_ids if doc_id in allowed_document_ids]
     from . import review as review_mod
-    findings = review_mod.list_findings(allowed_document_ids=frozenset(document_ids)) if document_ids else []
+    findings = review_mod.list_findings(allowed_document_ids=frozenset(document_ids),
+                                        exclude_run_ids=exclude_run_ids) if document_ids else []
     return {"node": item, "children": children,
             "documents": [{"id": doc_id} for doc_id in document_ids],
             "reviews": findings,

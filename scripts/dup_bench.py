@@ -63,11 +63,9 @@ def main(argv: list[str] | None = None) -> int:
                     continue
                 m = s[out]
                 print(f"{cid:>4} {route:5} {out[:4]:4} {m['rows_naming']:>4} {_rate(m['extra_rows'], m['expected']):>17} "
-                      f"{_rate(m['false_merge_rows'], m['rows_naming']):>19} {m['silent_loss']:>4} "
+                      f"{_rate(m['false_merge_rows'], m['rows_naming']):>19} {m['silent_loss']:>4} flagged {m.get('flagged_repeat', 0)} "
                       f"{'yes' if s['completeness_ok'] else 'NO':8} {'yes' if r['repeatable'] else 'NO'}")  # fmt: skip
-                extra = m["extra_rows"] - (
-                    m["extra_labelled"] if int(cid) in LABELLED_EXTRA else 0
-                )
+                extra = m["extra_rows"]  # silent extra rows; a flagged repeat ("possibly the same as row") is reported apart
                 if (
                     m["false_merge_rows"]
                     or m["silent_loss"]
@@ -78,7 +76,8 @@ def main(argv: list[str] | None = None) -> int:
                 bar_fail.append(f"{cid}/{route}")
     print("\nper route (team rows):")
     for route, t in sorted(got["totals"].items()):
-        print(f"  {route:5} cases {t['cases']}: extra rows {_rate(t['extra_rows'], t['expected'])} of expected issues; false merge "
+        print(f"  {route:5} cases {t['cases']}: extra rows {_rate(t['extra_rows'], t['expected'])} of expected issues (flagged repeats apart:"
+              f" {t.get('flagged_repeat', 0)}); false merge "
               f"{_rate(t['false_merge_rows'], t['rows_naming'])} of rows naming an issue; silent loss {t['silent_loss']}; "
               f"complete {t['completeness_ok']}/{t['cases']}; repeatable {t['repeatable']}/{t['cases']}")  # fmt: skip
     if args.write_baseline:

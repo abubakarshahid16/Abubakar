@@ -256,6 +256,8 @@ def citations_of(
 ) -> list[dict[str, Any]] | None:
     """The draft's citations as evidence rows of the query (label, evidence id, document, page, quote), or None when one cited passage is
     not one of `passages` (the draft is then not kept). One home for the generate-draft route and the system draft."""
+    from .technical_queries import pages_words
+
     shown = result.get("passages") or []
     cited = result.get("cited") or []
     out = []
@@ -274,7 +276,10 @@ def citations_of(
         )  # fmt: skip
         if match is None:
             return None
-        out.append({"label": f"S{index}", "evidence_id": match["id"], "document_id": match["document_id"], "page": match["page_start"],
+        first = match.get("quote_page_start") or match["page_start"]  # the pages the quote check matched (technical_queries.quote_span)
+        last = match.get("quote_page_end") or match.get("page_end") or first
+        out.append({"label": f"S{index}", "evidence_id": match["id"], "document_id": match["document_id"], "page": first,
+                    "page_end": last, "pages": pages_words(first, last),
                     "exact_quote": match["exact_quote"],
                     **({"evidence_kind": match["evidence_kind"], "ai_reading": True} if match.get("evidence_kind") else {}),
                     })  # fmt: skip

@@ -621,11 +621,13 @@ def list_findings(
     allowed_document_ids: frozenset[str] | None = None,
     limit: int | None = None,
     offset: int = 0,
+    exclude_run_ids=(),
 ) -> list[dict]:
-    """Most severe first; `limit=None` is every finding. Scope: `finding_query`."""
+    """Most severe first; `limit=None` is every finding. Scope: `finding_query`;
+    `exclude_run_ids`: the caller's gated runs (`readable_refs.gated_runs`)."""
     ensure_schema()
     found = finding_query.where(
-        document_id, status, review_run_id, allowed_document_ids
+        document_id, status, review_run_id, allowed_document_ids, exclude_run_ids
     )
     if found is None:
         return []

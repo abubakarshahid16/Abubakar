@@ -26,6 +26,8 @@ class HistoryFile(BaseModel):
 
 
 class HistoryRun(BaseModel):
+    #: extra: `not_shown`, the run gate's line on a run that used a rule book the caller cannot open (`readable_refs`)
+    model_config = {"extra": "allow"}
     run_id: str
     version: str
     part: str
@@ -74,9 +76,15 @@ def paper_history(
 ):
     reject_unknown_params(request, set())
     require_document(document_id, scope)
-    return aim_review_history.history(
-        connect(), document_id, scope.allowed_document_ids
-    )
+    from .. import readable_refs
+
+    found = aim_review_history.history(connect(), document_id, scope.allowed_document_ids)
+    gated = readable_refs.run_hidden(scope, [r["run_id"] for r in (found or {}).get("runs", [])])
+    for row in (found or {}).get("runs", []):
+        if row["run_id"] in gated:  # rule 5, the run gate: the frame only, no files
+            row["files"] = []
+            row["not_shown"] = readable_refs.gate_line(gated[row["run_id"]])
+    return found
 
 
 @router.get(

@@ -1,0 +1,1075 @@
+{
+ "case": 13,
+ "files": {
+  "crs": {
+   "cells": {
+    "CRS": [
+     [],
+     [
+      "COMMENT RESOLUTION SHEET"
+     ],
+     [
+      "COMPANY Transmittal No.:",
+      null,
+      null,
+      null,
+      "Document No.:",
+      "not stated on the paper"
+     ],
+     [
+      "CONTRACTOR  Transmittal No.:",
+      null,
+      null,
+      null,
+      "Revision:",
+      "not stated on the paper"
+     ],
+     [
+      "Submittal No.:",
+      null,
+      null,
+      null,
+      "Review date:",
+      "<date>"
+     ],
+     [
+      "Document Title:",
+      null,
+      "doc_dupb13p.pdf",
+      null,
+      "Reviewed by:",
+      "AI, to be checked"
+     ],
+     [
+      "Date Issued:"
+     ],
+     [
+      "Date Responded"
+     ],
+     [
+      "Points:",
+      null,
+      "2 points reviewed, 2 in this file. 1 row for the contractor: 1 comment and 0 please-confirm questions."
+     ],
+     [],
+     [
+      "Item No",
+      "Document Name",
+      "Page No./Section",
+      "COMPANY Comments",
+      "Comment By",
+      "Contractor's Response",
+      "Final Resolution"
+     ],
+     [
+      1,
+      "doc_dupb13p.pdf",
+      "p1 · seal plan",
+      "Missing information: The seal plan of pump P-1A (ZQ-181) is to be confirmed. Confirm the seal plan.\nAlso: The seal plan of pump P-1B (ZQ-182) is to be confirmed. Confirm the seal plan.\nBasis: engineering practice; not stated as a contract requirement",
+      "AI, to be checked"
+     ]
+    ]
+   },
+   "status": 200
+  },
+  "team": {
+   "cells": {
+    "All points": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "All points: 2"
+     ],
+     [
+      "2 points reviewed, 2 in this file"
+     ],
+     [
+      "No.",
+      "Item",
+      "Field",
+      "Page",
+      "Shown label",
+      "Topic",
+      "Comment",
+      "Quote",
+      "Quote not verified by code",
+      "Code note",
+      "Standard",
+      "Clause",
+      "Source",
+      "Asks",
+      "Value left open",
+      "Numbers",
+      "Status"
+     ],
+     [
+      1,
+      "W001",
+      "seal plan",
+      1,
+      "Question",
+      "fake knowledge",
+      "The seal plan of pump P-1A (ZQ-181) is to be confirmed. Confirm the seal plan.",
+      "Tag ZQ-181 pump P-1A: seal plan to be confirmed (note 3)",
+      null,
+      "severity: clarification; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      null,
+      null,
+      "not from a held standard · AI reading, to be checked",
+      "open",
+      "yes",
+      null,
+      "AI, to be checked"
+     ],
+     [
+      2,
+      "W002",
+      "seal plan",
+      1,
+      "Question",
+      "fake knowledge",
+      "The seal plan of pump P-1B (ZQ-182) is to be confirmed. Confirm the seal plan.",
+      "Tag ZQ-182 pump P-1B: seal plan to be confirmed (note 3)",
+      null,
+      "severity: clarification; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      null,
+      null,
+      "not from a held standard · AI reading, to be checked",
+      "open",
+      "yes",
+      null,
+      "AI, to be checked"
+     ]
+    ],
+    "Comments": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "Comments: 1 of 2 points"
+     ],
+     [
+      "1 comments from 2 points reviewed; every point is on the sheet All points."
+     ],
+     [
+      "No.",
+      "Severity",
+      "Basis",
+      "Title",
+      "Paper says",
+      "Rule says",
+      "We ask",
+      "Applies to",
+      "Page",
+      "Status",
+      "Engineer decision",
+      "Team note (AI process)",
+      "Lines",
+      "Field",
+      "Shown label",
+      "Comment",
+      "Quote",
+      "Standard",
+      "Clause",
+      "Source",
+      "Item",
+      "Note"
+     ],
+     [
+      1,
+      "Missing information",
+      "Question for the contractor",
+      "fake knowledge",
+      "page 1: Tag ZQ-181 pump P-1A: seal plan to be confirmed (note 3) | page 1: Tag ZQ-182 pump P-1B: seal plan to be confirmed (note 3)",
+      "Engineering knowledge (no held rule book)",
+      "The seal plan of pump P-1A (ZQ-181) is to be confirmed. Confirm the seal plan.\nAlso: The seal plan of pump P-1B (ZQ-182) is to be confirmed. Confirm the seal plan.",
+      "p1 · seal plan",
+      1,
+      "AI, to be checked",
+      null,
+      "Edited by the review's editor pass: rows covering points 1; 2 were joined into this one decision; their own words are kept, each once.",
+      "1, 2",
+      "seal plan",
+      "Question",
+      "The seal plan of pump P-1A (ZQ-181) is to be confirmed. Confirm the seal plan.\nThe same point at 1 more place: seal plan (page 1): The seal plan of pump P-1B (ZQ-182) is to be confirmed. Confirm the seal plan. (quote: \"Tag ZQ-182 pump P-1B: seal plan to be confirmed (note 3)\")",
+      "page 1: Tag ZQ-181 pump P-1A: seal plan to be confirmed (note 3) | page 1: Tag ZQ-182 pump P-1B: seal plan to be confirmed (note 3)",
+      null,
+      null,
+      "not from a held standard · AI reading, to be checked",
+      "W001"
+     ]
+    ],
+    "How it was reviewed": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "How this review was made"
+     ],
+     [],
+     [
+      "Checklist key",
+      "drawing__dupbench_13__mcp-material"
+     ],
+     [
+      "Checklist items",
+      1
+     ],
+     [
+      "Items every review checks besides the checklist",
+      "9 of 9 reported by the checking engineer"
+     ],
+     [
+      "Checklist built from",
+      "standards only, no paper"
+     ],
+     [
+      "Checklist",
+      "built for this review"
+     ],
+     [
+      "Part of the contract: Contract parts by subject",
+      "not looked for; Contract parts are found by the paper's own references, its equipment tag and its contract package only; parts that apply by subject are not looked for yet."
+     ],
+     [
+      "Run",
+      "<uuid>"
+     ],
+     [
+      "Started",
+      "<masked>"
+     ],
+     [
+      "Finished",
+      "<masked>"
+     ],
+     [
+      "Seconds",
+      "<masked>"
+     ],
+     [],
+     [
+      "Step",
+      "Model",
+      "USD",
+      "Seconds",
+      "Input tokens",
+      "Output tokens",
+      "Finished ok",
+      "Code"
+     ],
+     [
+      "aim_pid_graph",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "no",
+      "reading the drawing's lines not applied: no file"
+     ],
+     [
+      "aim_read_pages",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "pages: 1 stored_text; file not read: stored_file_missing"
+     ],
+     [
+      "aim_unread_pages",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "none"
+     ],
+     [
+      "aim_identify",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      72,
+      "yes"
+     ],
+     [
+      "aim_checklist",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      102,
+      "yes"
+     ],
+     [
+      "aim_attack",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      29,
+      "yes"
+     ],
+     [
+      "aim_write",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      183,
+      "yes"
+     ],
+     [
+      "aim_check",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      180,
+      "yes"
+     ],
+     [
+      "aim_check_coverage",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "coverage"
+     ],
+     [
+      "aim_item_coverage",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "coverage"
+     ],
+     [
+      "aim_page_coverage",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "coverage"
+     ],
+     [
+      "aim_derived",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      24,
+      "yes"
+     ],
+     [
+      "aim_crs_editor",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      34,
+      "yes"
+     ],
+     [
+      "aim_crs_editor",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "editor pass applied: 1 joins, 0 moves; 0 rows or proposals refused by code; rows 2 -> 1"
+     ]
+    ],
+    "Summary": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "General review: summary"
+     ],
+     [],
+     [
+      null,
+      "2 points reviewed, 2 in this file, as 1 comments (this paper, this review)."
+     ],
+     [
+      null,
+      "2 points reviewed, 2 in the contractor's file. 1 row for the contractor: 1 comment and 0 please-confirm questions."
+     ],
+     [
+      "Status",
+      "completed"
+     ],
+     [
+      "Kind of paper",
+      "drawing"
+     ],
+     [
+      "Equipment type"
+     ],
+     [
+      "Subject",
+      "fake subject"
+     ],
+     [
+      "Method",
+      "aim-1"
+     ],
+     [
+      "Model by step",
+      "name: invented-host-model; checklist: invented-host-model; attack: invented-host-model; writer: invented-host-model; checking engineer: invented-host-model; figures the paper derives: invented-host-model"
+     ],
+     [
+      "Measured score of this kind",
+      "This kind has not been measured on test copies yet."
+     ],
+     [
+      "Comments by severity",
+      "Must fix 0 · Check a value 0 · Missing information 1 · Clarification question 0 · Recommendation 0 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
+     ],
+     [
+      "Decided by code",
+      "0 of 2 points decided by code (code compared the paper's value with the rule's limit); the other 2 are AI readings, AI opinions or questions (this paper, this review)."
+     ],
+     [
+      "Sign-off",
+      "Not signed"
+     ],
+     [
+      "Pages not read",
+      "none: every page had text or a picture reading"
+     ],
+     [
+      "Steps that did not run",
+      "The drawing's lines were not read for its symbols and connections (no file): the reviewer was given no connection, so do not read a connection that is not mentioned as one the drawing lacks."
+     ],
+     [],
+     [
+      "Points by label"
+     ],
+     [
+      "Question",
+      2
+     ],
+     [],
+     [
+      "Rule books used"
+     ],
+     [
+      "Of the 0 other documents listed before the start, 0 were used."
+     ],
+     [
+      "none"
+     ],
+     [],
+     [
+      "Rule books not held"
+     ],
+     [
+      "none"
+     ],
+     [],
+     [
+      "Cost of this review (USD)",
+      0
+     ],
+     [],
+     [
+      "Derived figures",
+      "0 figures the paper derives were listed by the AI (pairing by AI): 0 checked by code and agree, 0 disagree with code's calculation (on the sheet of confirmations, for the engineer), 0 not checked. None is a Pass or a Fail."
+     ]
+    ],
+    "To confirm": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "To confirm: 0"
+     ],
+     [
+      "Questions asking the vendor to confirm a value the paper states (nothing is suspected): each is a please-confirm row of the contractor's file unless an engineer rejects it; every point is on the sheet All points."
+     ],
+     [
+      "No.",
+      "Severity",
+      "Basis",
+      "Title",
+      "Paper says",
+      "Rule says",
+      "We ask",
+      "Applies to",
+      "Page",
+      "Status",
+      "Engineer decision",
+      "Team note (AI process)",
+      "Lines",
+      "Field",
+      "Shown label",
+      "Comment",
+      "Quote",
+      "Standard",
+      "Clause",
+      "Source",
+      "Item",
+      "Note"
+     ]
+    ]
+   },
+   "status": 200
+  }
+ },
+ "page": {
+  "books": [],
+  "books_not_readable": 0,
+  "calls": [
+   {
+    "code": "reading the drawing's lines not applied: no file",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": false,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_pid_graph",
+    "usd": 0.0
+   },
+   {
+    "code": "pages: 1 stored_text; file not read: stored_file_missing",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_read_pages",
+    "usd": 0.0
+   },
+   {
+    "code": "none",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_unread_pages",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 72,
+    "seconds": "<masked>",
+    "step": "aim_identify",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 102,
+    "seconds": "<masked>",
+    "step": "aim_checklist",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 29,
+    "seconds": "<masked>",
+    "step": "aim_attack",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 183,
+    "seconds": "<masked>",
+    "step": "aim_write",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 180,
+    "seconds": "<masked>",
+    "step": "aim_check",
+    "usd": 0.0
+   },
+   {
+    "code": "coverage",
+    "input_tokens": 0,
+    "model": "code",
+    "note": "K1 not applicable; K2 not applicable; K3 not applicable; K4 not applicable; K5 not applicable; K6 not applicable; K7 not applicable; K8 not applicable; K9 not applicable",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_check_coverage",
+    "usd": 0.0
+   },
+   {
+    "code": "coverage",
+    "input_tokens": 0,
+    "model": "code",
+    "note": "items 1; raised 1; no_defect 0; not_applicable 0; not_judged 0",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_item_coverage",
+    "usd": 0.0
+   },
+   {
+    "code": "coverage",
+    "input_tokens": 0,
+    "model": "code",
+    "note": "1 of 1 pages hold text; 0 without text (pictures, unread) not in this pass; pages 1; with a line 1; read, nothing to raise 0; not reviewed 0",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_page_coverage",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 24,
+    "seconds": "<masked>",
+    "step": "aim_derived",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 34,
+    "seconds": "<masked>",
+    "step": "aim_crs_editor",
+    "usd": 0.0
+   },
+   {
+    "code": "editor pass applied: 1 joins, 0 moves; 0 rows or proposals refused by code; rows 2 -> 1",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_crs_editor",
+    "usd": 0.0
+   }
+  ],
+  "card_rules": [
+   "classes_v2",
+   "hidden_points_confirm",
+   "pages_without_points",
+   "word_pages_without_points",
+   "books_gave_points",
+   "issued_one_count_client_v2",
+   "crs_editor_pass",
+   "ai_first_output",
+   "ai_first_numbers"
+  ],
+  "checklist": {
+   "always_items": 9,
+   "always_of": 9,
+   "built_from": "standards only, no paper",
+   "items": 1,
+   "key": "drawing__dupbench_13__mcp-material",
+   "reused": false
+  },
+  "cited_not_held": [],
+  "comments": [
+   {
+    "ai_first_output": true,
+    "applies_to": [
+     {
+      "field": "seal plan",
+      "page": 1,
+      "pages": [
+       1
+      ],
+      "quote": "Tag ZQ-181 pump P-1A: seal plan to be confirmed (note 3)",
+      "quotes": [
+       {
+        "page": 1,
+        "quote": "Tag ZQ-181 pump P-1A: seal plan to be confirmed (note 3)"
+       },
+       {
+        "page": 1,
+        "quote": "Tag ZQ-182 pump P-1B: seal plan to be confirmed (note 3)"
+       }
+      ],
+      "tag": "",
+      "value": ""
+     }
+    ],
+    "ask": "open",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "basis": "Question for the contractor",
+    "book_document_id": null,
+    "card_words": {
+     "title": "fake knowledge",
+     "we_ask": "The seal plan of pump P-1A (ZQ-181) is to be confirmed. Confirm the seal plan.\nAlso: The seal plan of pump P-1B (ZQ-182) is to be confirmed. Confirm the seal plan."
+    },
+    "clause": "",
+    "code_note": "severity: clarification; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "The seal plan of pump P-1A (ZQ-181) is to be confirmed. Confirm the seal plan.\nThe same point at 1 more place: seal plan (page 1): The seal plan of pump P-1B (ZQ-182) is to be confirmed. Confirm the seal plan. (quote: \"Tag ZQ-182 pump P-1B: seal plan to be confirmed (note 3)\")",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "cut": [],
+    "decision": null,
+    "deferred": true,
+    "editor": {
+     "from": [
+      [
+       1
+      ],
+      [
+       2
+      ]
+     ],
+     "kind": "join"
+    },
+    "field": "seal plan",
+    "flags": [],
+    "from_reading": false,
+    "has_clause": false,
+    "item_id": "W001",
+    "joined_lead": 1,
+    "label": "Question",
+    "lines": [
+     1,
+     2
+    ],
+    "missing": true,
+    "n": 1,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "pages": [
+     1
+    ],
+    "paired": false,
+    "paper_says": "page 1: Tag ZQ-181 pump P-1A: seal plan to be confirmed (note 3) | page 1: Tag ZQ-182 pump P-1B: seal plan to be confirmed (note 3)",
+    "proven": "AI, to be checked",
+    "quote": "page 1: Tag ZQ-181 pump P-1A: seal plan to be confirmed (note 3) | page 1: Tag ZQ-182 pump P-1B: seal plan to be confirmed (note 3)",
+    "quote_unverified": false,
+    "readers": null,
+    "rule_says": "Engineering knowledge (no held rule book)",
+    "same_point_as": null,
+    "severity": "Missing information",
+    "shown_label": "Question",
+    "source": "not from a held standard",
+    "standard": "",
+    "title": "fake knowledge",
+    "topic": "fake knowledge",
+    "we_ask": "The seal plan of pump P-1A (ZQ-181) is to be confirmed. Confirm the seal plan.\nAlso: The seal plan of pump P-1B (ZQ-182) is to be confirmed. Confirm the seal plan."
+   }
+  ],
+  "company_issued": false,
+  "completeness": {
+   "checked_at": "<masked>",
+   "cited_not_held": 0,
+   "comment_rows": 1,
+   "comments": 1,
+   "confirmation_rows": 0,
+   "confirmation_sheet": "To confirm",
+   "confirmations": 0,
+   "cut_cells_marked": 0,
+   "database": 2,
+   "file_rows": 2,
+   "missing": [],
+   "nothing_to_compare": false,
+   "ok": true,
+   "page": 2,
+   "problems": [],
+   "rejected_before": 0,
+   "rejected_before_rows": 0,
+   "run_id": "<masked>",
+   "sentence": null
+  },
+  "confirmations": [],
+  "cost": {
+   "usd": 0.0
+  },
+  "counts": {
+   "boundary": "this paper, this review",
+   "by_label": {
+    "AI opinion": 0,
+    "Does not apply": 0,
+    "Met": 0,
+    "Not met": 0,
+    "Question": 2
+   },
+   "by_severity": {
+    "Check a value": 0,
+    "Clarification question": 0,
+    "Missing information": 1,
+    "Must fix": 0,
+    "Please confirm": 0,
+    "Recommendation": 0
+   },
+   "by_shown_label": {
+    "Question": 2
+   },
+   "comment_lines": 2,
+   "comments": 1,
+   "confirmation_lines": 0,
+   "confirmations": 0,
+   "decided_by_code": {
+    "count": 0,
+    "of": 2,
+    "sentence": "0 of 2 points decided by code (code compared the paper's value with the rule's limit); the other 2 are AI readings, AI opinions or questions (this paper, this review)."
+   },
+   "issued": {
+    "comments": 1,
+    "confirmations": 0,
+    "in_file": 2,
+    "not_issued": 0,
+    "points": 2,
+    "reasons": {},
+    "rows": 1,
+    "rows_words": "1 row for the contractor: 1 comment and 0 please-confirm questions",
+    "sentence": "2 points reviewed, 2 in the contractor's file. 1 row for the contractor: 1 comment and 0 please-confirm questions.",
+    "waiting": 0
+   },
+   "not_sent": {
+    "answered": 0,
+    "edited": 0
+   },
+   "points": 2,
+   "to_confirm": {}
+  },
+  "created_at": "<masked>",
+  "derived": {
+   "counts": {
+    "beyond": 0,
+    "checked": 0,
+    "disagrees": 0,
+    "listed": 0,
+    "not_checked": 0,
+    "status": "done"
+   },
+   "figures": [],
+   "words": "0 figures the paper derives were listed by the AI (pairing by AI): 0 checked by code and agree, 0 disagree with code's calculation (on the sheet of confirmations, for the engineer), 0 not checked. None is a Pass or a Fail."
+  },
+  "documents_listed": {
+   "listed": 0,
+   "sentence": "Of the 0 other documents listed before the start, 0 were used.",
+   "used": 0
+  },
+  "engine": {
+   "by_step": {
+    "paper": null,
+    "sentence": "name: invented-host-model; checklist: invented-host-model; attack: invented-host-model; writer: invented-host-model; checking engineer: invented-host-model; figures the paper derives: invented-host-model",
+    "steps": {
+     "attack": [
+      "invented-host-model"
+     ],
+     "checking engineer": [
+      "invented-host-model"
+     ],
+     "checklist": [
+      "invented-host-model"
+     ],
+     "figures the paper derives": [
+      "invented-host-model"
+     ],
+     "name": [
+      "invented-host-model"
+     ],
+     "writer": [
+      "invented-host-model"
+     ]
+    }
+   },
+   "local": false,
+   "models": [],
+   "sentence": null
+  },
+  "finished_at": "<masked>",
+  "identity": {
+   "equipment_type": null,
+   "kind": "drawing",
+   "subject": "fake subject"
+  },
+  "is_latest": true,
+  "mark": "AI, to be checked",
+  "measured": {
+   "found": null,
+   "kind_label": "drawing",
+   "sentence": "This kind has not been measured on test copies yet.",
+   "target": 9.0,
+   "verdict": "not measured"
+  },
+  "method": "aim-1",
+  "not_held": [],
+  "pages_not_read": [],
+  "pages_not_read_record": "all_read",
+  "pages_without_points": null,
+  "paper_document_id": "doc_dupb13p",
+  "points": [
+   {
+    "ask": "open",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: clarification; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "The seal plan of pump P-1A (ZQ-181) is to be confirmed. Confirm the seal plan.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "deferred": true,
+    "field": "seal plan",
+    "from_reading": false,
+    "has_clause": false,
+    "item_id": "W001",
+    "label": "Question",
+    "missing": true,
+    "n": 1,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "quote": "Tag ZQ-181 pump P-1A: seal plan to be confirmed (note 3)",
+    "quote_unverified": false,
+    "readers": null,
+    "same_point_as": null,
+    "shown_label": "Question",
+    "source": "not from a held standard",
+    "standard": "",
+    "topic": "fake knowledge"
+   },
+   {
+    "ask": "open",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: clarification; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "The seal plan of pump P-1B (ZQ-182) is to be confirmed. Confirm the seal plan.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "deferred": true,
+    "field": "seal plan",
+    "from_reading": false,
+    "has_clause": false,
+    "item_id": "W002",
+    "label": "Question",
+    "missing": true,
+    "n": 2,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "quote": "Tag ZQ-182 pump P-1B: seal plan to be confirmed (note 3)",
+    "quote_unverified": false,
+    "readers": null,
+    "same_point_as": null,
+    "shown_label": "Question",
+    "source": "not from a held standard",
+    "standard": "",
+    "topic": "fake knowledge"
+   }
+  ],
+  "points_from_books_not_readable": 0,
+  "project_documents_cited": [],
+  "references": [
+   {
+    "compared": null,
+    "differs": null,
+    "pages_held": null,
+    "pages_read": null,
+    "part": "Contract parts by subject",
+    "questions": null,
+    "reason": "Contract parts are found by the paper's own references, its equipment tag and its contract package only; parts that apply by subject are not looked for yet.",
+    "settled": null,
+    "status": "not looked for",
+    "title": null
+   }
+  ],
+  "rejected_before": [],
+  "run_id": "<masked>",
+  "seconds": "<masked>",
+  "signoff": {
+   "bulk_accept": true,
+   "can_sign": false,
+   "codes": [
+    "Approved",
+    "Approved with Comments",
+    "Rejected / Revise and Resubmit",
+    "Manual Review Required"
+   ],
+   "may_sign": true,
+   "may_sign_words": null,
+   "no_contractor_copy": null,
+   "rough_draft_words": null,
+   "signed": null,
+   "state": "not_signed",
+   "undecided": [
+    {
+     "n": 1,
+     "part": "comment",
+     "title": "fake knowledge"
+    }
+   ],
+   "undecided_count": 1
+  },
+  "status": "completed",
+  "steps_not_applied": [
+   {
+    "count": 1,
+    "sentence": "The drawing's lines were not read for its symbols and connections (no file): the reviewer was given no connection, so do not read a connection that is not mentioned as one the drawing lacks.",
+    "step": "aim_pid_graph",
+    "why": "no file"
+   }
+  ],
+  "stop_reason": null,
+  "stop_words": null,
+  "unlisted_books": {
+   "count": 0,
+   "sentence": null
+  }
+ },
+ "route": "app"
+}

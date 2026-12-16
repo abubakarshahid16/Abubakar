@@ -241,9 +241,7 @@ def _extra(bench) -> dict:
                 s = r["score"].get(out)
                 if not s:
                     continue
-                n = s["extra_rows"] - (
-                    s["extra_labelled"] if cid in LABELLED_EXTRA else 0
-                )
+                n = s["extra_rows"]  # silent extra rows only: a flagged repeat is counted apart (`flagged_repeat`)
                 if cid in (*ZERO_EXTRA, *LABELLED_EXTRA) and n:
                     got[f"{cid}/{route}/{out}"] = n
     return got
@@ -251,8 +249,8 @@ def _extra(bench) -> dict:
 
 @pytest.mark.xfail(
     strict=True,
-    reason="BASELINE 16 Dec 2026 (baseline.json): 1 false-merge row each on cases 4, 5, 9, 13 (app lane; team 4 of 27 rows"
-    " naming an issue); api 0 of 10, local 0 of 9",
+    reason="BASELINE step 3 round 3, 16 Dec 2026 (baseline.json): 1 false-merge row each on cases 4, 5, 9, 13 (app lane; team 4 of 25 rows"
+    " naming an issue: the resolution's and the editor's joins, and a writer's list); api 0 of 7, local 0 of 7",
 )
 def test_bar_no_false_merge(bench):
     assert _false_merges(bench) == {}
@@ -260,8 +258,9 @@ def test_bar_no_false_merge(bench):
 
 @pytest.mark.xfail(
     strict=True,
-    reason="BASELINE 16 Dec 2026 (baseline.json): extra rows 1, 1, 2, 1, 1, 1 on cases 1, 2, 3, 6, 7, 10 and 1 on case 14 on"
-    " each route; none labelled a possible repeat",
+    reason="BASELINE step 3 round 3, 16 Dec 2026 (baseline.json): joins only word-for-word repeats (cases 1, 10); case 6's two"
+    " rule books are never joined (team flag 'two rule books cover this point'), 1 extra row on the api; other repeats are flagged"
+    " 'possibly the same as row' on the team file (counted apart) and stay extra rows on the client CRS (cases 2, 3, 6, 11, 14)",
 )
 def test_bar_no_unlabelled_extra_row_on_the_target_cases(bench):
     assert _extra(bench) == {}

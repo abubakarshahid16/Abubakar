@@ -9,6 +9,8 @@ answer"). Pure words from a stored record (the model name the call reported); ne
 
 from __future__ import annotations
 
+import re
+
 NOT_RECORDED = "model not recorded"
 APP, API, LOCAL = "claude_app", "claude_api", "local"
 _APP_MARK = "(through MCP"  # `claude_host.MODEL_PREFIX` ("claude (through MCP)") and `host_model.UNNAMED_HOST` ("... ; model not reported)")
@@ -31,8 +33,21 @@ def app_model_name(tag: str | None) -> str | None:
     )
 
 
+_SAFE_NAME = re.compile(r"[A-Za-z0-9._:-]+(?: [A-Za-z0-9._:-]+)*")
+MAX_NAME = 60
+
+
+def safe_name(model: str | None) -> str:
+    """The model name as shown: only letters, digits and . _ : - (single spaces between such parts), at most 60 characters.
+    Anything else (a path, an address, markup, a formula, a newline, a very long text) is not a model name: "model not recorded"."""
+    name = str(model or "").strip()
+    if not name or len(name) > MAX_NAME or not _SAFE_NAME.fullmatch(name) or name[0] in "=+-@":
+        return NOT_RECORDED
+    return name
+
+
 def words(kind: str, model: str | None) -> str:
-    name = (model or "").strip() or NOT_RECORDED
+    name = safe_name(model)
     if kind == APP:
         return f"Claude ({name}) through the Claude app"
     if kind == API:

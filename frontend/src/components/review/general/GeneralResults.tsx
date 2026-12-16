@@ -12,6 +12,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 
 import { type GeneralLine, type GeneralReview, downloadGeneralSheet, generalReview } from "../../../api/generalReview";
+import { joinsSentence } from "./joined";
 import { CommentCards } from "./CommentCards";
 import { SignBar } from "./SignBar";
 import { HowReviewMade } from "./HowReviewMade";
@@ -183,6 +184,9 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
 
   return (
     <div data-testid="general-results" className="space-y-4">
+      {review.other_reviews_not_shown && (
+        <p role="note" data-testid="other-reviews-not-shown" className="text-sm text-slateish-300">{review.other_reviews_not_shown}</p>
+      )}
       {review.stop_words && (
         <div role="alert" data-testid="general-account-stop" className="rounded-[var(--radius-md)] border border-danger-500 p-3 text-sm text-danger-500">
           <strong>This review did not finish.</strong> {review.stop_words}
@@ -219,6 +223,7 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
             {review.engine?.written_by?.sentence && (
               <p data-testid="general-written-by" className="text-sm text-slateish-300">{review.engine.written_by.sentence}</p>
             )}
+            {review.issue_joins && review.issue_joins.lines > 0 && <p data-testid="general-joins" className="text-sm text-slateish-300">{joinsSentence(review.issue_joins)}</p>}
             {stepsOff > 0 && (
               <p data-testid="general-steps-pointer" className="text-sm text-pill-review-fg">
                 {stepsOff} checking step{stepsOff === 1 ? "" : "s"} did not run:{" "}
