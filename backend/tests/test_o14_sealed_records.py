@@ -1177,3 +1177,214 @@ def test_the_signing_engineer_opens_a_review_sealed_by_a_deleted_book_past_the_r
     r = world.get("/api/reviews/papers/doc_sub/general", headers=h("u_full"))
     assert r.status_code == 200 and SECRET in r.text, r.text[:300]
     assert len(_audit_rows(sealed_access.AUDIT_ACTION)) == 1
+
+
+# ------------------------------------------------------------------------------------------------- review round 3 (16 Dec)
+def test_a_rule_book_the_scope_step_added_and_that_went_mid_run_seals_the_run_at_its_end(world):
+    """A Local only run (no list shown) whose scope step adds a rule book during the run: `in_flight` cannot see it, so its delete
+    succeeds; the run's end then stores its lines SEALED (cause book, naming that delete's audit row), never unsealed."""
+    from app import aim_review_store
+
+    run_id = _start_running(book=None)
+    assert _delete(world, "doc_std").status_code == 200  # nothing named it yet
+    [deleted] = _audit_rows("document.deleted")
+    aim_review_store.finish_run(
+        connect(),
+        run_id,
+        {"status": "done", "lines": [{"label": "Not met", "comment": "NEW-TEXT", "book_document_id": "doc_std"}]},
+        now(),
+    )
+    conn = connect()
+    [seal] = conn.execute("SELECT * FROM record_seals WHERE run_id = ?", (run_id,)).fetchall()
+    assert (seal["cause"], seal["cause_document_id"], seal["delete_audit_id"]) == ("book", "doc_std", deleted["id"])
+    assert sealed_access.is_sealed(conn, run_id)
+    r = world.get("/api/reviews/papers/doc_sub/general", headers=h("u_sub"))
+    assert r.status_code == 403 and "NEW-TEXT" not in r.text, r.text[:300]
+
+
+def test_a_review_that_starts_between_the_check_and_the_delete_is_seen_inside_the_write_lock(world, monkeypatch):
+    """The race: a review starts after the first in-flight check. The delete asks again inside its own BEGIN IMMEDIATE and is
+    refused; nothing is removed."""
+    from app import document_derived
+
+    run_id = _aim(book="doc_std")
+    real = document_derived.refusal
+
+    def start_a_review_now(conn, document_id):
+        with connect() as other:
+            other.execute("UPDATE aim_runs SET status = 'running', finished_at = NULL WHERE run_id = ?", (run_id,))
+        return real(conn, document_id)
+
+    monkeypatch.setattr(document_derived, "refusal", start_a_review_now)
+    r = _delete(world, "doc_std")
+    assert r.status_code == 409 and "being reviewed now" in r.text, r.text[:300]
+    assert connect().execute("SELECT 1 FROM documents WHERE id = 'doc_std'").fetchone() is not None
+    assert _audit_rows("document.deleted") == []
+
+
+def _text_of(table: str, where: str, args: tuple) -> str:
+    return json.dumps([dict(r) for r in connect().execute(f"SELECT * FROM {table} WHERE {where}", args)], default=str)
+
+
+def test_ocr_boxes_and_their_page_records_go_with_the_document_even_under_the_older_trigger(world):
+    from app import ocr_box_import
+
+    with connect() as conn:
+        for s in ocr_box_import._STATEMENTS:
+            conn.execute(s)
+        # a database made before the rule: the older, never-deletable trigger
+        conn.execute("DROP TRIGGER ocr_box_no_delete")
+        conn.execute(
+            "CREATE TRIGGER ocr_box_no_delete BEFORE DELETE ON ocr_box BEGIN SELECT RAISE(ABORT, 'append-only'); END"
+        )
+        for doc in ("doc_sub", "doc_std"):
+            conn.execute("INSERT INTO ocr_box (document_id, page_no, seq, text) VALUES (?, 1, 1, ?)", (doc, SECRET))
+            conn.execute("INSERT INTO ocr_box_page (document_id, page_no, engine) VALUES (?, 1, 'x')", (doc,))
+    assert _delete(world, "doc_sub").status_code == 200
+    assert SECRET not in _text_of("ocr_box", "document_id = ?", ("doc_sub",))
+    assert _text_of("ocr_box_page", "document_id = ?", ("doc_sub",)) == "[]"
+    assert SECRET in _text_of("ocr_box", "document_id = ?", ("doc_std",))  # another document's rows stay
+    with pytest.raises(sqlite3.DatabaseError):  # still append-only while its document exists
+        with connect() as conn:
+            conn.execute("DELETE FROM ocr_box WHERE document_id = 'doc_std'")
+
+
+def test_drawing_picture_readings_and_cached_model_answers_go_with_the_document(world):
+    from app import agent_review_reuse, picture_stage, pid_reading
+
+    with connect() as conn:
+        pid_reading.ensure(conn)
+        picture_stage.create_table(conn)
+        agent_review_reuse.ensure_tables(conn)
+        conn.execute(
+            "INSERT INTO pid_drawing_readings (document_id, page_no, file_sha256, version, state, method, reading, at)"
+            " VALUES ('doc_sub', 1, 'f', 'v', 'read', 'm', ?, 't')",
+            (SECRET,),
+        )
+        conn.execute(
+            "INSERT INTO page_picture_reads (document_id, page_no, state, reason, at) VALUES ('doc_sub', 1, 'read', ?, 't')",
+            (SECRET,),
+        )
+        conn.execute(
+            "INSERT INTO agent_review_answer (request_key, prompt_version, model, max_tokens, answer_json, from_run_id,"
+            " submittal_document_id, created_at) VALUES ('k1', 'p', 'm', 1, ?, 'r1', 'doc_sub', 't')",
+            (json.dumps({"x": SECRET}),),
+        )
+    assert _delete(world, "doc_sub").status_code == 200
+    assert SECRET not in _text_of("pid_drawing_readings", "1", ())
+    assert SECRET not in _text_of("page_picture_reads", "1", ())
+    assert SECRET not in _text_of("agent_review_answer", "1", ())
+
+
+def test_older_review_rule_quotes_from_a_deleted_rule_book_are_erased_unless_that_review_was_issued(world):
+    from app import agent_review_schema, crs_issue
+
+    crs_issue.ensure_schema()
+    with connect() as conn:
+        for s in agent_review_schema._STATEMENTS:
+            if s.split("(", 1)[0].rstrip().endswith(" agent_review_rule"):
+                conn.execute(s)
+        for run in ("old-open", "old-issued"):
+            conn.execute(
+                "INSERT INTO agent_review_rule (run_id, rule_key, asked, quote, standard_document_id) VALUES (?, 'k', 1, ?, ?)",
+                (run, SECRET, "doc_std"),
+            )
+        conn.execute(
+            "INSERT INTO crs_issued_copies (id, review_run_id, filename, sha256, size_bytes, path, issued_by, issued_at)"
+            " VALUES ('c1', 'old-issued', 'f.xlsx', 's', 1, 'p', 'u_admin', 't')"
+        )
+    assert _delete(world, "doc_std").status_code == 200
+    assert SECRET not in _text_of("agent_review_rule", "run_id = ?", ("old-open",))
+    assert SECRET in _text_of("agent_review_rule", "run_id = ?", ("old-issued",))  # the signed record is kept
+
+
+def test_point_decisions_and_added_points_on_a_deleted_paper_are_erased_in_place(world):
+    from app import review_point_decisions
+
+    review_point_decisions.ensure_schema()
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO review_point_decision (id, paper_document_id, point_id, state, text, original, reason, decided_by,"
+            " decided_at) VALUES ('d1', 'doc_sub', 'p1', 'edit', ?, ?, ?, 'u_full', 't')",
+            (SECRET, SECRET, SECRET),
+        )
+        conn.execute(
+            "INSERT INTO review_point_added (id, paper_document_id, text, added_by, added_at)"
+            " VALUES ('a1', 'doc_sub', ?, 'u_full', 't')",
+            (SECRET,),
+        )
+    assert _delete(world, "doc_sub").status_code == 200
+    decision = _text_of("review_point_decision", "id = 'd1'", ())
+    assert SECRET not in decision and "u_full" in decision  # who decided and when stay
+    assert SECRET not in _text_of("review_point_added", "id = 'a1'", ())
+
+
+def test_rules_compiled_from_a_deleted_rule_book_go_while_held_and_are_retired_once_decided(world):
+    from app import standards_compiler
+
+    standards_compiler.ensure_schema()
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO compile_runs (id, standard_document_id, standard, rule_version, prompt_version, text_sha256,"
+            " counts_json, created_at) VALUES ('cr1', 'doc_std', 'STD-A-001', 2, 'p', 't', '{}', 't')"
+        )
+        for rid, status in (("held1", "held"), ("ok1", "approved")):
+            conn.execute(
+                "INSERT INTO compiled_rules (id, run_id, rule_version, standard_document_id, standard, applies_to, field,"
+                " clause, page, quote, status, model, prompt_version, text_sha256, created_at)"
+                " VALUES (?, 'cr1', 2, 'doc_std', 'STD-A-001', 'x', 'f', '1.1', 1, ?, ?, 'm', 'p', 't', 't')",
+                (rid, SECRET, status),
+            )
+    assert _delete(world, "doc_std").status_code == 200
+    rows = {r["id"]: dict(r) for r in connect().execute("SELECT * FROM compiled_rules")}
+    assert set(rows) == {"ok1"} and rows["ok1"]["status"] == "retired"
+    assert SECRET not in json.dumps(rows)
+
+
+def test_a_rule_book_the_approved_rule_book_cites_is_not_deleted(world):
+    from app import rulebook_v2_schema
+
+    with connect() as conn:
+        for s in rulebook_v2_schema._TABLE_SQL:
+            if s.split("(", 1)[0].rstrip().endswith(" rulebook_snapshot"):
+                conn.execute(s)
+        conn.execute(
+            "INSERT INTO rulebook_snapshot (id, compile_run_id, standard_document_id, snapshot_hash, rules_total,"
+            " rules_in_force, counts_json, created_by, created_at) VALUES ('s1', 'cr1', 'doc_std', ?, 1, 1, '{}', 'u', 't')",
+            ("a" * 64,),
+        )
+    r = _delete(world, "doc_std")
+    assert r.status_code == 409 and "approved rule book" in r.text, r.text[:300]
+    assert connect().execute("SELECT 1 FROM documents WHERE id = 'doc_std'").fetchone() is not None
+
+
+def _properly_signed_and_issued(world) -> str:
+    """A signed, issued run whose sign-off digest is the real one, so the contractor copy is served byte for byte."""
+    from app import aim_review_signoff
+
+    run_id = _aim(signed_by="u_full", issued=True)
+    with connect() as conn:
+        conn.execute(
+            "UPDATE aim_signoffs SET decisions_digest = ? WHERE run_id = ?",
+            (aim_review_signoff.digest(conn, run_id), run_id),
+        )
+    assert _delete(world, "doc_sub").status_code == 200
+    return run_id
+
+
+def test_the_admin_and_the_signer_download_the_files_of_a_deleted_papers_sealed_review_and_others_get_the_line(world):
+    run_id = _properly_signed_and_issued(world)
+    url = f"/api/reviews/papers/doc_sub/general/sheet?run_id={run_id}"
+    for user in ("u_admin", "u_full"):
+        before = len(_audit_rows(sealed_access.AUDIT_ACTION))
+        team = world.get(url, headers=h(user))
+        assert team.status_code == 200, (user, team.status_code, team.text[:300])
+        assert len(_audit_rows(sealed_access.AUDIT_ACTION)) == before + 1
+    copy = world.get(url + "&copy=contractor", headers=h("u_admin"))
+    assert copy.status_code == 200 and copy.content == BLOB, copy.text[:300]
+    assert world.get(url + "&copy=contractor", headers=h("u_full")).status_code == 403  # admin only, never a 500
+    for user in ("u_sub", "u_none"):
+        for extra in ("", "&copy=contractor", "&copy=crs"):
+            r = world.get(url + extra, headers=h(user))
+            assert r.status_code == 403 and "Sealed: its paper was deleted on" in r.text, (user, extra, r.text[:300])
+            _no_secret(r.text, f"{user} sheet{extra}")

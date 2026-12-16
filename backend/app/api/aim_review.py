@@ -280,6 +280,8 @@ def general_sheet(
         return _client_crs(document_id, run, scope)
     try:  # THE HARD RULE: page, database and file rows agree, or the file is refused with the sentence
         data = aim_review_completeness.file_or_refuse(run["run_id"], scope)
+    except LookupError as exc:  # never a 500: a run this scope may not read is not found
+        raise _not_found(document_id) from exc
     except aim_review_view.NotFinished as exc:
         raise _not_finished(exc) from exc
     except aim_review_completeness.Incomplete as exc:

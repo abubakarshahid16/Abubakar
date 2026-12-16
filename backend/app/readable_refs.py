@@ -748,6 +748,7 @@ READERS: dict[str, str] = {
     "run_record": _WORK,
     "sealed_access": "sealed review records: a sealed run's frame (ids, counts, dates); serves no text",
     "sealed_delete": _WORK + " (a delete's plan, erase and seal rows)",
+    "document_derived": _WORK + " (a delete erases an older review's rule quotes; it serves nothing)",
     "spec_kit": _WORK,
     "standards_compiler": _WORK,
     "structured_search": "structured search: leaves gated runs' findings out (`gated_runs`)",

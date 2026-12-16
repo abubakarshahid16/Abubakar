@@ -60,6 +60,42 @@ def _full_schema() -> None:
 
     with connect() as conn:  # CRS Round 2's copied comments (lazily made at a Round 2 start)
         aim_round2_store.ensure(conn)
+    _older_text_tables()
+
+
+def _older_text_tables() -> None:
+    """The older tables that hold a document's text without a foreign key (`document_derived`), made from their modules' own
+    statements (several are made only behind a switch)."""
+    from app import (
+        agent_review_reuse,
+        agent_review_schema,
+        ocr_box_import,
+        picture_stage,
+        pid_reading,
+        review_point_decisions,
+        rulebook_v2_schema,
+        standards_compiler,
+    )
+    from app.aim_review import roles
+
+    def made(conn, statements, *names) -> None:
+        have = set(_tables(conn))
+        for s in statements:
+            head = s.split("(", 1)[0]
+            if any(head.rstrip().endswith(f" {n}") for n in names if n not in have):
+                conn.execute(s)
+
+    with connect() as conn:
+        for s in ocr_box_import._STATEMENTS:
+            conn.execute(s)
+        pid_reading.ensure(conn)
+        picture_stage.create_table(conn)
+        agent_review_reuse.ensure_tables(conn)
+        made(conn, agent_review_schema._STATEMENTS, "agent_review_rule")
+        made(conn, standards_compiler.SCHEMA, "compile_runs", "compiled_rules")
+        made(conn, rulebook_v2_schema._TABLE_SQL, "rulebook_provenance", "rulebook_snapshot")
+    review_point_decisions.ensure_schema()
+    roles.ensure_schema()
 
 
 def _tables(conn) -> list[str]:

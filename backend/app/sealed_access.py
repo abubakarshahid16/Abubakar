@@ -284,6 +284,12 @@ def closed(conn, run_id: str) -> bool:
     return run_id not in (_GRANTED.get() or frozenset())
 
 
+def granted_in_full(conn, run_id: str) -> bool:
+    """True when `run_id` is sealed and this request was granted it in full (an administrator, or the engineer who signed it):
+    its file may be served although its paper is gone or not otherwise readable."""
+    return is_sealed(conn, run_id) and run_id in (_GRANTED.get() or frozenset())
+
+
 def open_run(conn, run_id: str) -> str:
     """`run_id` when its text may be read here; raises `aim_review_unbuilt.Sealed` (a NotFinished) for a sealed run this
     request was not granted in full. The page builder and the signed groups ask it before they read a line."""

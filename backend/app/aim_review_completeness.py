@@ -382,8 +382,12 @@ def report_for(conn, run: dict, view: dict) -> dict:
 def _run_and_view(run_id: str, scope):
     conn = connect()
     run = aim_review_store.run(conn, run_id)
-    if run is None or (
-        scope is not None and not scope.may_read(run["paper_document_id"])
+    from . import sealed_access
+
+    if run is None or (  # a sealed run granted in full here (`main.unreadable_book_gate`) is served though its paper is gone
+        scope is not None
+        and not scope.may_read(run["paper_document_id"])
+        and not sealed_access.granted_in_full(conn, run_id)
     ):
         raise LookupError("no general review with that id")
     return conn, run, aim_review_view.build(conn, run, scope)

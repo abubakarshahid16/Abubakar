@@ -293,11 +293,91 @@ def in_flight(conn, document_id: str) -> list[str]:
     return sorted(out)
 
 
+#: The run columns whose values name the documents a run rests on (ids, or JSON holding them).
+_NAMING = (
+    ("aim_runs", ("paper_document_id", "books_json", "not_held_json", "unlisted_json", "references_json", "listed_papers_json")),
+    ("aim_lines", ("book_document_id", "named_books_json")),
+    ("aim_issues", ("book_document_id", "source_document_id")),
+    ("aim_round2_runs", ("earlier_document_id",)),
+)
+
+
+def _strings(raw) -> set[str]:
+    if raw is None:
+        return set()
+    text = str(raw)
+    if text[:1] not in ("[", "{"):
+        return {text}
+    try:
+        stack, out = [json.loads(text)], set()
+    except ValueError:
+        return {text}
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            out.add(item)
+        elif isinstance(item, dict):
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return out
+
+
+def seal_if_rests_on_deleted(conn, run_id: str) -> int:
+    """A run that names a document the app's delete removed (a rule book deleted DURING the review: a Local only run, or a book
+    the scope step added, that `in_flight` could not see) is SEALED at once, in the caller's transaction (cause "book", naming
+    that delete's audit row): it is never stored unsealed. Returns the seal rows written."""
+    if not (_has(conn, "audit_events") and _has(conn, "documents") and _has(conn, "record_seals")):
+        return 0
+    named: set[str] = set()
+    for table, columns in _NAMING:
+        if not _has(conn, table):
+            continue
+        have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        cols = [c for c in columns if c in have]
+        if not cols:
+            continue
+        for row in conn.execute(f"SELECT {', '.join(cols)} FROM {table} WHERE run_id = ?", (run_id,)):
+            for value in row:
+                named |= _strings(value)
+    named.discard("")
+    if not named:
+        return 0
+    ids = sorted(named)
+    gone: dict[str, int] = {}
+    for start in range(0, len(ids), 500):
+        chunk = ids[start : start + 500]
+        marks = ",".join("?" * len(chunk))
+        for rid, audit_id in conn.execute(
+            f"SELECT resource_id, MIN(id) FROM audit_events WHERE action = 'document.deleted' AND resource_id IN ({marks})"
+            " GROUP BY resource_id",
+            chunk,
+        ):
+            gone[rid] = audit_id
+        for (rid,) in conn.execute(f"SELECT id FROM documents WHERE id IN ({marks})", chunk):
+            gone.pop(rid, None)
+    already = {r[0] for r in conn.execute("SELECT cause_document_id FROM record_seals WHERE run_id = ?", (run_id,))}
+    paper = conn.execute("SELECT paper_document_id FROM aim_runs WHERE run_id = ?", (run_id,)).fetchone()
+    now = _now()
+    n = 0
+    for doc, audit_id in sorted(gone.items()):
+        if doc in already:
+            continue
+        cause = PAPER if paper and paper[0] == doc else BOOK
+        conn.execute(
+            "INSERT INTO record_seals (run_id, cause_document_id, cause, sealed_at, delete_audit_id) VALUES (?,?,?,?,?)",
+            (run_id, doc, cause, now, audit_id),
+        )
+        n += 1
+    return n
+
+
 def refuse_write(conn, run_id: str) -> None:
     """Belt and braces after `in_flight`: a run that is sealed, or whose paper the app's delete removed (a recorded
     `document.deleted`, the paper no longer in the library), is never written again (its end, the editor pass, Round 2's
     statuses). Raises `WriteRefused`."""
     conn = conn or connect()
+    seal_if_rests_on_deleted(conn, run_id)  # a book deleted while the run was working: sealed first, then refused
     if is_sealed(conn, run_id):
         raise WriteRefused(WRITE_REFUSED.format(run=run_id))
     if not all(_has(conn, t) for t in ("aim_runs", "documents", "audit_events")):

@@ -441,6 +441,8 @@ def finish_run(conn, run_id: str, result: dict, now: str) -> None:
                 f"UPDATE {RUNS} SET listed_papers_json = ? WHERE run_id = ?",
                 (_dump(list(result["listed_papers"])), run_id),
             )
+        # a book the run names that was deleted while it ran: the run is sealed in this same write, never stored unsealed
+        sealed_delete.seal_if_rests_on_deleted(conn, run_id)
         conn.execute("RELEASE SAVEPOINT aim_finish_run")
     except BaseException:
         conn.execute("ROLLBACK TO SAVEPOINT aim_finish_run")

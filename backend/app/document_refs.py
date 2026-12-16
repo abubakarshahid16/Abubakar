@@ -253,6 +253,52 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
     ("aim_round2_runs", "earlier_document_id"): (
         SEALED_ON_DELETE, "the earlier revision whose comments a Round 2 run carried; deleting it erases those copies in an "
                           "unsigned run and seals a signed one (`sealed_access`)"),
+    # The older tables that hold a document's text without a foreign key (owner, 16 Dec 2026; `document_derived`).
+    **dict.fromkeys(
+        (
+            ("ocr_box", "document_id"),
+            ("ocr_box", "text"),
+            ("ocr_box_page", "document_id"),
+            ("pid_drawing_readings", "document_id"),
+            ("pid_drawing_readings", "reading"),
+            ("page_picture_reads", "document_id"),
+            ("agent_review_answer", "submittal_document_id"),
+            ("agent_review_answer", "answer_json"),
+            ("compile_runs", "standard_document_id"),
+        ),
+        (DELETED_BY_ROUTE,
+         "derived from the document (its OCR boxes, drawing and picture readings, cached model"
+         " answers about it): the delete route removes the rows (`document_derived`)"),
+    ),
+    ("compiled_rules", "standard_document_id"): (
+        DELETED_BY_ROUTE, "a rule compiled from the rule book: deleted with it while held; a rule a person decided on is retired "
+                          "and its quote erased (`document_derived.forget`)"),
+    ("compiled_rules", "quote"): (
+        ERASED_ON_DELETE, "the rule book's sentence: gone with a held rule, erased in place in a retired one (`document_derived`)"),
+    **dict.fromkeys(
+        (
+            ("agent_review_rule", "standard_document_id"),
+            ("agent_review_rule", "quote"),
+            ("review_point_decision", "paper_document_id"),
+            ("review_point_decision", "text"),
+            ("review_point_decision", "original"),
+            ("review_point_decision", "reason"),
+            ("review_point_added", "paper_document_id"),
+            ("review_point_added", "text"),
+        ),
+        (ERASED_ON_DELETE,
+         "older review text written from the document: erased in place when it is deleted, kept"
+         " as the signed record when that review was issued (`document_derived.forget`)"),
+    ),
+    ("review_point_undo", "paper_document_id"): (
+        KEPT, "ids and dates only: an undo of a point decision names the paper, never its text"),
+    ("agent_review_role_read", "document_id"): (
+        KEPT, "ids, page numbers, counts and a checksum of what a review step read; never the text itself"),
+    **{(table, "standard_document_id"): (
+        KEPT, "the append-only approved rule book (never updated or deleted, by trigger): the delete of a rule book it cites is "
+              "refused, nothing removed (`document_derived.refusal`)") for table in ("rulebook_provenance", "rulebook_snapshot")},
+    ("rulebook_provenance", "quote"): (
+        KEPT, "the approved rule book's sentence; its rule book cannot be deleted while it is cited (`document_derived.refusal`)"),
     # The seal record itself (`record_seals`): ids and dates only, never text.
     ("record_seals", "cause_document_id"): (
         KEPT, "id only: the deleted document that sealed a review run; the seal record outlives it by design"),
