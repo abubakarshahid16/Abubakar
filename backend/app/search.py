@@ -961,6 +961,10 @@ SEARCH_CACHE_SECONDS = 120.0
 SEARCH_CACHE_MAX = 256
 _cache: "collections.OrderedDict[tuple, tuple[float, dict]]" = collections.OrderedDict()
 _cache_lock = threading.Lock()
+#: The searches running now, by key: the same search asked meanwhile waits for this one's result (single flight).
+_inflight: "dict[tuple, threading.Event]" = {}
+#: The longest a repeated search waits for the running one before it runs by itself.
+SINGLE_FLIGHT_WAIT_SECONDS = 30.0
 
 
 def clear_search_cache() -> None:
@@ -1011,28 +1015,55 @@ def search(question: str, limit: int = 10, candidates: int | None = None,
         )
     except (sqlite3.Error, OSError):  # a cache problem never breaks a search
         key = None
-    now = time.monotonic()
+    leader = None
     if key is not None:
+        out = _cached(key, question, ttl, progress_id)
+        if out is not None:
+            return out
         with _cache_lock:
-            hit = _cache.get(key)
-            if hit is not None and now - hit[0] <= ttl:
-                _cache.move_to_end(key)
-                out = copy.deepcopy(hit[1])
-                out["query"] = question
-                out["cached"] = True
-                progress.stage(progress_id, "reading", f"{len(out.get('hits') or [])} passages")
+            running = _inflight.get(key)
+            if running is None:
+                leader = _inflight[key] = threading.Event()
+        if running is not None:
+            # THE SAME SEARCH IS RUNNING NOW (twenty people, one question): wait for its result rather than run it again
+            # beside it on the same cores; a bounded wait, then this one runs by itself
+            running.wait(SINGLE_FLIGHT_WAIT_SECONDS)
+            out = _cached(key, question, ttl, progress_id)
+            if out is not None:
                 return out
-    result = _search(question, limit, candidates, document_id, rerank, dense,
-                     allowed_document_ids=allowed_document_ids, progress_id=progress_id,
-                     soft_identifiers=soft_identifiers, rerank_candidates=rerank_candidates,
-                     labelled=labelled)
-    if key is not None:
-        with _cache_lock:
-            _cache[key] = (time.monotonic(), copy.deepcopy(result))
-            _cache.move_to_end(key)
-            while len(_cache) > SEARCH_CACHE_MAX:
-                _cache.popitem(last=False)
+    try:
+        result = _search(question, limit, candidates, document_id, rerank, dense,
+                         allowed_document_ids=allowed_document_ids, progress_id=progress_id,
+                         soft_identifiers=soft_identifiers, rerank_candidates=rerank_candidates,
+                         labelled=labelled)
+        if key is not None:
+            with _cache_lock:
+                _cache[key] = (time.monotonic(), copy.deepcopy(result))
+                _cache.move_to_end(key)
+                while len(_cache) > SEARCH_CACHE_MAX:
+                    _cache.popitem(last=False)
+    finally:
+        if leader is not None:
+            with _cache_lock:
+                if _inflight.get(key) is leader:
+                    del _inflight[key]
+            leader.set()
     return result
+
+
+def _cached(key: tuple, question: str, ttl: float, progress_id: str | None) -> dict | None:
+    """The kept result of `key` if it is younger than `ttl`: a deep copy, marked cached."""
+    now = time.monotonic()
+    with _cache_lock:
+        hit = _cache.get(key)
+        if hit is None or now - hit[0] > ttl:
+            return None
+        _cache.move_to_end(key)
+        out = copy.deepcopy(hit[1])
+    out["query"] = question
+    out["cached"] = True
+    progress.stage(progress_id, "reading", f"{len(out.get('hits') or [])} passages")
+    return out
 
 
 def _search(

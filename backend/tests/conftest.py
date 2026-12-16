@@ -187,6 +187,17 @@ def _every_test_starts_with_an_empty_search_cache():
 
 
 @pytest.fixture(autouse=True)
+def _every_test_starts_with_an_empty_chat_model_queue():
+    """The chat turns' local model queue and its remembered deterministic answers (`local_model_queue`) never carry from one
+    test into the next."""
+    from app import local_model_queue
+
+    local_model_queue._reset_for_tests()
+    yield
+    local_model_queue._reset_for_tests()
+
+
+@pytest.fixture(autouse=True)
 def _a_test_cannot_leave_a_sign_in_resolver_behind():
     """The identity resolver (`access._resolve_user_id`) is put back after each test.
 
