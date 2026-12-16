@@ -433,12 +433,15 @@ async def unreadable_book_gate(request: Request, call_next):
                 except ValueError:
                     body = None
 
+        who: list = []  # the scope the gate resolved, for the audit rows written once the read is served
+
         def _count() -> tuple[int, dict | None, frozenset[str]]:
             # the scope the route will get: `current_scope`, or what a test put in its place
             import inspect
 
             resolve = request.app.dependency_overrides.get(access.current_scope, access.current_scope)
             scope = resolve(request) if inspect.signature(resolve).parameters else resolve()
+            who.append(scope)
             query, asked = dict(request.query_params), body if isinstance(body, dict) else None
             # SEALED RECORDS FIRST (owner, 16 Dec 2026, `sealed_access`): a sealed run (its paper deleted or not) is its plain
             # line for everyone but an administrator or its signing engineer (one audit row per full read), and read only
@@ -453,9 +456,12 @@ async def unreadable_book_gate(request: Request, call_next):
             n = readable_refs_mod.request_gate(scope, path, query, asked, skip=frozenset(sealed))
             if n:
                 return n, None, frozenset()
-            for run in sorted(sealed):  # the full read is served: one audit row per run
-                sealed_access_mod.may_read(scope, run, conn)
             return 0, None, frozenset(sealed)
+
+        def _audit(runs: frozenset[str]) -> None:  # the full read WAS served: one audit row per run
+            conn = connect()
+            for run in sorted(runs):
+                sealed_access_mod.may_read(who[0], run, conn)
 
         with sealed_access_mod.request_context():
             n, sealed_frame, full = await run_in_threadpool(_count)
@@ -467,7 +473,11 @@ async def unreadable_book_gate(request: Request, call_next):
                     errors.RECORD_SEALED, sealed_frame["note"]) | {"frame": sealed_frame}})
             if full:
                 with sealed_access_mod.granted(full):
-                    return await call_next(request)
+                    response = await call_next(request)
+                # a refused request (403 admin only, 404, 409 ...) read nothing: no `sealed.read` row
+                if response.status_code < 400:
+                    await run_in_threadpool(_audit, full)
+                return response
     return await call_next(request)
 
 

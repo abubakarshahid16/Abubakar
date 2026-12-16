@@ -1354,7 +1354,11 @@ def test_a_rule_book_the_approved_rule_book_cites_is_not_deleted(world):
             ("a" * 64,),
         )
     r = _delete(world, "doc_std")
-    assert r.status_code == 409 and "approved rule book" in r.text, r.text[:300]
+    assert r.status_code == 409, r.text[:300]
+    assert r.json()["detail"]["message"] == (
+        "This rule book cannot be deleted: 1 approved rule(s) rest on it. An administrator must retire those rules first;"
+        " nothing was removed."
+    )
     assert connect().execute("SELECT 1 FROM documents WHERE id = 'doc_std'").fetchone() is not None
 
 
@@ -1380,9 +1384,15 @@ def test_the_admin_and_the_signer_download_the_files_of_a_deleted_papers_sealed_
         team = world.get(url, headers=h(user))
         assert team.status_code == 200, (user, team.status_code, team.text[:300])
         assert len(_audit_rows(sealed_access.AUDIT_ACTION)) == before + 1
+    before = len(_audit_rows(sealed_access.AUDIT_ACTION))
     copy = world.get(url + "&copy=contractor", headers=h("u_admin"))
     assert copy.status_code == 200 and copy.content == BLOB, copy.text[:300]
-    assert world.get(url + "&copy=contractor", headers=h("u_full")).status_code == 403  # admin only, never a 500
+    assert len(_audit_rows(sealed_access.AUDIT_ACTION)) == before + 1
+    # admin only, never a 500; a REFUSED request read nothing, so it writes no `sealed.read` row
+    assert world.get(url + "&copy=contractor", headers=h("u_full")).status_code == 403
+    assert len(_audit_rows(sealed_access.AUDIT_ACTION)) == before + 1
+    assert world.get("/api/reviews/papers/doc_sub/general?run_id=aim-none", headers=h("u_admin")).status_code >= 400
+    assert len(_audit_rows(sealed_access.AUDIT_ACTION)) == before + 1
     for user in ("u_sub", "u_none"):
         for extra in ("", "&copy=contractor", "&copy=crs"):
             r = world.get(url + extra, headers=h(user))

@@ -18,7 +18,10 @@ Every function commits nothing; a table never made here is passed over.
 from __future__ import annotations
 
 #: The sentence of a refused rule-book delete (`refusal`).
-RULES_DECIDED_WORDS = "This rule book is cited by {n} record(s) of the approved rule book, which is never erased. Nothing was removed."
+RULES_DECIDED_WORDS = (
+    "This rule book cannot be deleted: {n} approved rule(s) rest on it. An administrator must retire those rules first;"
+    " nothing was removed."
+)
 
 
 def _has(conn, table: str) -> bool:
@@ -37,14 +40,22 @@ def _columns(conn, table: str) -> set[str]:
 def refusal(conn, document_id: str) -> str | None:
     """The sentence refusing the delete of a rule book the append-only rule book cites (`rulebook_provenance`,
     `rulebook_snapshot`), else None."""
-    n = 0
-    for table in ("rulebook_provenance", "rulebook_snapshot"):
-        if _has(conn, table):
-            n += conn.execute(
-                f"SELECT COUNT(*) FROM {table} WHERE standard_document_id = ?",
-                (document_id,),
-            ).fetchone()[0]
-    return RULES_DECIDED_WORDS.format(n=n) if n else None
+    rules = snapshots = 0
+    if _has(conn, "rulebook_provenance"):  # each rule version that quotes this book
+        rules = conn.execute(
+            "SELECT COUNT(DISTINCT rule_version_id) FROM rulebook_provenance WHERE standard_document_id = ?",
+            (document_id,),
+        ).fetchone()[0]
+    if _has(
+        conn, "rulebook_snapshot"
+    ):  # a released book built from it, counted by its rules in force
+        snapshots = conn.execute(
+            "SELECT COUNT(*), COALESCE(MAX(rules_in_force), 0) FROM rulebook_snapshot WHERE standard_document_id = ?",
+            (document_id,),
+        ).fetchone()
+        if snapshots[0]:
+            rules = max(rules, snapshots[1], 1)
+    return RULES_DECIDED_WORDS.format(n=rules) if rules else None
 
 
 def _delete(conn, table: str, column: str, document_id: str) -> int:
