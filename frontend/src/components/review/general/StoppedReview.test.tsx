@@ -30,16 +30,16 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("R1: a stopped or empty review is never ready to sign off", () => {
   it("the verdict says there is nothing to sign off", () => {
-    expect(verdict(stopped(), notSigned)).toBe("This review stopped before it finished: there is nothing to sign off.");
+    expect(verdict(stopped(), notSigned)).toBe("This review stopped early. There is nothing to sign off.");
     expect(verdict(review({ counts: { points: 0, comments: 0, by_label: {}, boundary: "x" } }), notSigned))
-      .toBe("No points were reviewed: there is nothing to sign off.");
-    expect(verdict(review(), notSigned)).toBe("All comments are decided: ready to sign off."); // a finished review is unchanged
+      .toBe("No points were reviewed. There is nothing to sign off.");
+    expect(verdict(review(), notSigned)).toBe("All comments are decided. Ready to sign off."); // a finished review is unchanged
   });
 
   it("the sign-off form is not offered on a stopped review", () => {
     vi.spyOn(generalReview, "history").mockResolvedValue({ ok: true, data: { paper_document_id: "doc_inv", boundary: "x", runs: [] } } as never);
     render(<GeneralResults review={stopped()} howTab={null} onViewPage={() => undefined} />);
-    expect(screen.getByTestId("general-verdict")).toHaveTextContent("there is nothing to sign off");
+    expect(screen.getByTestId("general-verdict")).toHaveTextContent("There is nothing to sign off");
     expect(screen.queryByTestId("sign-button")).toBeNull();
     expect(screen.queryByTestId("general-download")).toBeNull(); // nothing to compare: no file to give out
     expect(cannotSignOff(stopped(), notSigned)).toBe(true);

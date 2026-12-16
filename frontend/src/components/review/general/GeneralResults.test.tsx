@@ -18,7 +18,7 @@ function review(over: Partial<GeneralReview> = {}): GeneralReview {
 }
 const mount = (r: GeneralReview) => render(<GeneralResults review={r} howTab={null} onViewPage={() => undefined} />);
 /** E5 (answer first, 26 Nov 2026): run details live under the "How this review was made" tab. */
-const openHow = () => fireEvent.click(screen.getByRole("tab", { name: "How this review was made" }));
+const openHow = () => fireEvent.click(screen.getByRole("tab", { name: "How it was made" }));
 
 describe("GeneralResults: steps that did not run", () => {
   it("shows each sentence plainly, above the counts, when a step did not run", () => {
@@ -26,7 +26,7 @@ describe("GeneralResults: steps that did not run", () => {
       { step: "aim_second_read", why: "no_json", sentence: "The second reader did not run on this sheet (no_json): invented." },
       { step: "aim_edit", why: "timeout", sentence: "The editor did not run on this sheet (timeout)." },
     ] }));
-    expect(screen.getByTestId("general-steps-pointer")).toHaveTextContent("2 checking steps did not run: see How this review was made.");  // visible at the top (E5)
+    expect(screen.getByTestId("general-steps-pointer")).toHaveTextContent("2 steps of the review did not run. See why");  // visible at the top (E5)
     expect(screen.queryByTestId("general-steps-not-applied")).toBeNull();  // the detail is folded (E5)
     openHow();
     expect(screen.getByTestId("how-summary")).toHaveTextContent("2 checking steps did not run: they are listed under step 5.");  // said in the summary, first
@@ -53,7 +53,7 @@ describe("GeneralResults: steps that did not run", () => {
 describe("GeneralResults: a link stays a link (look gate, 27 Nov 2026)", () => {
   it("keeps 'see How this review was made', a link inside a sentence, as the kit link, never a boxed kit button", () => {
     mount(review({ steps_not_applied: [{ step: "aim_edit", why: "timeout", sentence: "The editor did not run on this sheet (timeout)." }] }));
-    const link = screen.getByRole("button", { name: "see How this review was made" });
+    const link = screen.getByRole("button", { name: "See why" });
     expect(link.className).toContain("kit-link");
     expect(link.className).not.toContain("kit-btn");
   });
@@ -98,7 +98,7 @@ describe("GeneralResults: a paper the company issued (no contractor copy)", () =
   });
 
   it("the verdict of a changed sign-off speaks of no contractor copy", () => {
-    expect(verdict(review({ counts: { points: 2, comments: 1, by_label: {}, boundary: "this paper" } } as Partial<GeneralReview>), signoff({ state: "changed" }))).toBe("Changed since sign-off: sign it off again.");
-    expect(verdict(review({ counts: { points: 2, comments: 1, by_label: {}, boundary: "this paper" } } as Partial<GeneralReview>), signoff({ state: "changed", no_contractor_copy: null }))).toBe("Changed since sign-off: sign it off again before the contractor copy.");
+    expect(verdict(review({ counts: { points: 2, comments: 1, by_label: {}, boundary: "this paper" } } as Partial<GeneralReview>), signoff({ state: "changed" }))).toBe("Changed after sign-off. Sign it again.");
+    expect(verdict(review({ counts: { points: 2, comments: 1, by_label: {}, boundary: "this paper" } } as Partial<GeneralReview>), signoff({ state: "changed", no_contractor_copy: null }))).toBe("Changed after sign-off. Sign it again to get the contractor copy.");
   });
 });

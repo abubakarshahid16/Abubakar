@@ -18,7 +18,7 @@ function review(over: Partial<GeneralReview> = {}): GeneralReview {
 }
 const mount = (r: GeneralReview) => render(<GeneralResults review={r} howTab={null} onViewPage={() => undefined} />);
 /** E5 (answer first, 26 Nov 2026): run details live under the "How this review was made" tab. */
-const openHow = () => fireEvent.click(screen.getByRole("tab", { name: "How this review was made" }));
+const openHow = () => fireEvent.click(screen.getByRole("tab", { name: "How it was made" }));
 
 describe("GeneralResults header", () => {
   it("after sign-off the banner says it was signed off and no longer says nothing is signed off", () => {
@@ -27,7 +27,7 @@ describe("GeneralResults header", () => {
     mount(review({ signoff }));
     const banner = screen.getByTestId("general-mark");
     expect(banner).toHaveTextContent("Signed off");
-    expect(banner).not.toHaveTextContent("nothing here is signed off");
+    expect(banner).not.toHaveTextContent("Nothing is signed");
     // F's live walk (27 Nov 2026): who signed, and when, is said ONCE, in the sign-off line, not again in this banner
     expect(banner).not.toHaveTextContent("Dana Engineer");
     expect((banner.textContent ?? "").match(/signed off/gi)?.length).toBe(1);
@@ -36,7 +36,7 @@ describe("GeneralResults header", () => {
   it("before sign-off the banner keeps the mark and the warning", () => {
     mount(review());
     expect(screen.getByTestId("general-mark")).toHaveTextContent("AI, to be checked");
-    expect(screen.getByTestId("general-mark")).toHaveTextContent("nothing here is signed off");
+    expect(screen.getByTestId("general-mark")).toHaveTextContent("Nothing is signed");
   });
 
   it("the header counts by label are plain words, not raw label names", () => {
@@ -54,7 +54,7 @@ describe("GeneralResults header", () => {
       { where: "page 7", why: "no_text", sentence: "Page 7 was not read: it has no text, or almost none (fewer than 20 characters), and no picture reading came back." },
       { where: "picture 2", why: "picture_not_read", sentence: "Picture 2 was not read: no picture reading came back." },
     ] }));
-    expect(screen.getByTestId("general-pages-pointer")).toHaveTextContent("2 parts of this paper were not read: see How this review was made.");  // visible (E5)
+    expect(screen.getByTestId("general-pages-pointer")).toHaveTextContent("2 parts of this paper were not read. See which");  // visible (E5)
     openHow();
     expect(screen.getByTestId("how-summary")).toHaveTextContent("2 parts of this paper were not read.");
     fireEvent.click(screen.getByRole("button", { name: /Read the paper/ }));
@@ -82,7 +82,7 @@ describe("GeneralResults header", () => {
   it("any other stop says where its reason is, never the raw code, and shows no account alert (R3)", () => {
     mount(review({ status: "stopped", stop_reason: "run_cap: the run cap" }));
     expect(screen.queryByTestId("general-account-stop")).toBeNull();
-    expect(screen.getByTestId("general-stopped")).toHaveTextContent("How this review was made");
+    expect(screen.getByTestId("general-stopped")).toHaveTextContent("How it was made");
     expect(screen.getByTestId("general-stopped")).not.toHaveTextContent("run_cap");
   });
 
