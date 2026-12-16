@@ -2,8 +2,18 @@
 
 import json
 
-from app import aim_review_store, db, document_parts as DP
-from tests.test_aim_sheet_rule import BOOK, HIDDEN_BOOK, PAPER, RUN, _doc, client, make_run, world  # noqa: F401 - fixture
+from app import aim_review_store, db
+from app import document_parts as DP
+from tests.test_aim_sheet_rule import (  # noqa: F401 - fixture
+    BOOK,
+    HIDDEN_BOOK,
+    PAPER,
+    RUN,
+    _doc,
+    client,
+    make_run,
+    world,
+)
 from tests.test_crs_endpoint import temp_db  # noqa: F401 - fixture
 
 TEXT = "Invented design pressure is stated on this page for the test. "
@@ -93,7 +103,7 @@ def test_the_route_has_the_runs_own_access_and_is_404_for_the_rest(world):  # no
     assert _get(allowed=(BOOK,)).status_code == 404  # a paper the caller may not read is not found
     assert _get("no-such-run").status_code == 404
     assert _get(allowed=(PAPER, BOOK)).status_code == 200
-    got = client(PAPER).get(f"/api/reviews/runs/{RUN}/pages?x=1")
+    got = client(PAPER, BOOK).get(f"/api/reviews/runs/{RUN}/pages?x=1")
     assert got.status_code in (400, 422)
 
 

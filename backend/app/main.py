@@ -423,8 +423,22 @@ async def unreadable_book_gate(request: Request, call_next):
 
     path = request.url.path
     if request.method != "OPTIONS" and path.startswith("/api/reviews/"):
+        body = None
+        if request.method in ("POST", "PUT", "PATCH") and "json" in request.headers.get("content-type", ""):
+            raw = await request.body()  # replayed to the route (Starlette caches it)
+            if len(raw) <= 1_000_000:
+                try:
+                    body = json.loads(raw or b"null")
+                except ValueError:
+                    body = None
+
         def _count() -> int:
-            return readable_refs_mod.request_gate(access.current_scope(request), path, dict(request.query_params))
+            # the scope the route will get: `current_scope`, or what a test put in its place
+            import inspect
+
+            resolve = request.app.dependency_overrides.get(access.current_scope, access.current_scope)
+            scope = resolve(request) if inspect.signature(resolve).parameters else resolve()
+            return readable_refs_mod.request_gate(scope, path, dict(request.query_params), body if isinstance(body, dict) else None)
 
         n = await run_in_threadpool(_count)
         if n:
@@ -1779,7 +1793,8 @@ def review_feedback(
     standard they may not read is not named. Nothing changes automatically."""
     reject_unknown_params(request, {"since"})
     return engineer_feedback_mod.report(
-        allowed_document_ids=scope.allowed_document_ids, since=since)
+        allowed_document_ids=scope.allowed_document_ids, since=since,
+        exclude_run_ids=readable_refs_mod.gated_runs(scope))
 
 
 @app.get("/api/reviews/runs/{review_run_id}/ai-numbers",
@@ -1890,7 +1905,10 @@ def list_review_findings(
              "exclude_run_ids": readable_refs_mod.gated_runs(scope)}
     findings = review_mod.list_findings(**where, limit=limit, offset=offset)
     total = len(findings) if len(findings) < limit and not offset else finding_query.count_findings(**where)
-    return {"findings": findings, "total": total, "limit": limit, "offset": offset}
+    hidden = (finding_query.count_findings(**{**where, "exclude_run_ids": ()}) - finding_query.count_findings(**where)
+              if where["exclude_run_ids"] else 0)
+    return {"findings": findings, "total": total, "limit": limit, "offset": offset,
+            "not_shown": hidden or None, "not_shown_line": readable_refs_mod.findings_line(hidden)}
 
 
 @app.post("/api/reviews/findings", response_model=schemas.ReviewFinding,
@@ -2112,7 +2130,7 @@ def structured_search(q: str, kind: str | None = None,
     # saying how many matched, so the screens get what they got before.
     return paging_mod.page_body("results", structured_search_mod.search(
         q, kind=kind, allowed_document_ids=scope.allowed_document_ids,
-        include_unowned=scope.is_admin), limit, offset)
+        include_unowned=scope.is_admin, exclude_run_ids=readable_refs_mod.gated_runs(scope)), limit, offset)
 
 
 @app.get("/api/risks", response_model=risks_mod.RiskList)
@@ -2349,6 +2367,9 @@ def _chat_action_errors(fn):
     except chat_actions.NotFound:
         raise HTTPException(status_code=404, detail=errors.safe_error(
             errors.NOT_FOUND, "no such answer or comment in this conversation")) from None
+    except chat_actions.RunNotReadable as exc:
+        raise HTTPException(status_code=403, detail=errors.safe_error(
+            errors.RULE_BOOK_NOT_READABLE, str(exc))) from exc
     except (chat_actions.NothingToFile, chat_actions.UndoClosed) as exc:
         raise HTTPException(status_code=409, detail=errors.safe_error(
             errors.INVALID_PARAMETER, str(exc))) from exc
@@ -3030,6 +3051,8 @@ def _crs_content(review_run_id: str, scope: access.AccessScope, copy: str = "int
     )
     crs_keys = crs_numbers_mod.row_keys(rows)
     numbered = crs_numbers_mod.lookup(crs_scope, crs_keys)
+    # rule 5, the run gate: a numbered comment written on a review this caller may not see keeps its number only
+    numbered_gated = readable_refs_mod.records_from_gated_runs(scope, list(numbered.values()))
     # ORDER 139 PART 2 (spec d): a field row stands on many clauses, and each
     # clause's comment had its own key (and maybe its own number) before
     # rows were one per field. Those MEMBER keys count as present on this
@@ -3052,6 +3075,8 @@ def _crs_content(review_run_id: str, scope: access.AccessScope, copy: str = "int
         if key in numbered:
             record = numbered[key]
             row["crs_ref"] = record["ref"]
+            if record["row_key"] in numbered_gated:
+                continue  # no status, reply or words carried from a review this caller may not see
             if not record.get("issued", 1):
                 # R15 (#779): a MACHINE DRAFT'S number - printed in Item No so
                 # the comment is the same comment on every re-run, but not an
@@ -3088,6 +3113,9 @@ def _crs_content(review_run_id: str, scope: access.AccessScope, copy: str = "int
     carried = crs_numbers_mod.open_elsewhere(
         crs_scope, set(crs_keys) | confirmed_members
     )
+    # rule 5, the run gate: a carried comment written on a review this caller may not see is withheld, counted
+    carried_gated = readable_refs_mod.records_from_gated_runs(scope, carried)
+    carried = [r for r in carried if r["row_key"] not in carried_gated]
     people = _display_names(
         {by for by, _at in rejections.values() if by}
         | {
@@ -3152,6 +3180,9 @@ def _crs_content(review_run_id: str, scope: access.AccessScope, copy: str = "int
         ai_status=ai_engineering_check_mod.ai_check_status(
             review_run_id, allowed_document_ids=allowed),
         web_status=_json_column(run.get("web_check_status")))
+    if carried_gated:
+        unchecked.append({"part": "carried_not_shown", "note": "Carried comments not shown",
+                          "line": readable_refs_mod.carried_line(len(carried_gated))})
     stamp = _now_date()
     shown_code, code_note = review_code_proposal_mod.run_level(outcome.get("recommended_code"))
     meta = {

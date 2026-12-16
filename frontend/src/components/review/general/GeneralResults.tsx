@@ -180,6 +180,9 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
 
   return (
     <div data-testid="general-results" className="space-y-4">
+      {review.other_reviews_not_shown && (
+        <p role="note" data-testid="other-reviews-not-shown" className="text-sm text-slateish-300">{review.other_reviews_not_shown}</p>
+      )}
       {review.stop_words && (
         <div role="alert" data-testid="general-account-stop" className="rounded-[var(--radius-md)] border border-danger-500 p-3 text-sm text-danger-500">
           <strong>This review did not finish.</strong> {review.stop_words}

@@ -108,6 +108,7 @@ SOURCES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("aim_lines", "run_id", ("book_document_id", "standard", "named_books_json")),
     ("review_shown_lists", "run_id", ("documents_json",)),
     ("review_claude_consent", "run_id", ("documents_json",)),
+    ("agent_review_role_read", "run_id", ("document_id",)),
 )
 
 #: Columns read for ids only (an AI step's full prompt and answer: long, and every book named there is also named by id)
@@ -120,7 +121,17 @@ NOT_SCANNED: dict[str, str] = {
     "standard_requirements": "requirements of a rule book, keyed by the book, shown only through a run's routes",
     "submittal_facts": "values read from the paper itself",
     "review_scope_decisions": "requirement ids and decisions; requirement text is shown only through gated routes",
-    "crs_comment_numbers": "comment numbering",
+    "crs_comment_numbers": ("CONTENT: comments carried from run to run (first_/last_review_run_id); a comment written on a "
+                            "gated run is withheld and counted on every sheet (`records_from_gated_runs`)"),
+    "review_code_open_points": "counts of undecided points (numbers only)",
+    "agent_review_role": "each role's state, engine, calls and money (its documents are in agent_review_role_read, read)",
+    "agent_review_role_call": "each call's state, model and size (its documents are in agent_review_role_read, read)",
+    "rule_finish_step": "the rule approval steps' own runs, not review runs",
+    "agent_review_answer": ("cache of AI answers (from_run_id), read only by the review worker; a reused answer is written "
+                            "into the new run's lines, which are read"),
+    "agent_review_answer_run": "a flag per run (fresh or reused)",
+    "aim_checklists": ("saved checklists (made_by_run): listed to admins only; a run that reuses one is gated by the "
+                       "checklist's books too (joined in `run_hidden`)"),
     "crs_ai_wording": "sheet wording, shown only through gated routes",
     "crs_ai_wording_runs": "wording step state",
     "review_run_traces": "timings, shown only through the gated trace route",
@@ -145,6 +156,25 @@ NOT_SCANNED: dict[str, str] = {
 }
 
 
+
+def _fresh_database(empty):
+    """A database without the documents or runs tables yet holds no run to gate (a fresh install, before its first
+    upload): answer `empty`. Any other database error is raised."""
+    import functools
+
+    def wrap(fn):
+        @functools.wraps(fn)
+        def inner(*args, **kwargs):
+            try:
+                return fn(*args, **kwargs)
+            except sqlite3.OperationalError as exc:
+                if "no such table" not in str(exc):
+                    raise
+                return empty() if callable(empty) else empty
+        return inner
+    return wrap
+
+
 def gate_line(n: int) -> str:
     return GATE_LINE.format(n=n)
 
@@ -163,11 +193,12 @@ def _hidden_documents(scope, conn) -> tuple[frozenset[str], dict[str, set[str]]]
     allowed = set(scope.allowed_document_ids or ()) | set(getattr(scope, "query_attachment_ids", None) or ())
     ids: set[str] = set()
     names: dict[str, set[str]] = {}
-    for r in conn.execute("SELECT id, filename, display_name FROM documents"):
+    shown = ", display_name" if "display_name" in _columns(conn, "documents") else ""  # an older database has no display name
+    for r in conn.execute(f"SELECT id, filename{shown} FROM documents"):
         if r["id"] in allowed:
             continue
         ids.add(r["id"])
-        for name in (r["filename"], r["display_name"]):
+        for name in (r["filename"], r["display_name"] if shown else None):
             if name and str(name).strip():
                 names.setdefault(_name_key(name), set()).add(r["id"])
     return frozenset(ids), names
@@ -205,6 +236,56 @@ def _columns(conn, table: str) -> set[str]:
     return {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
 
 
+#: Columns that hold one document id, and JSON keys that hold one or several.
+_ID_COLUMNS = frozenset({"standard_document_id", "baseline_document_id", "book_document_id", "document_id"})
+#: The shape of a document id this app gives (`upload.py`: "doc_" + 12 hex), found anywhere in stored text.
+_ID_SHAPE = re.compile(r"\bdoc_[0-9a-f]{12}\b")
+
+
+class _Gone:
+    """The ids of documents that no longer exist: every id the app's delete recorded (`document_refs.record_document_deleted`,
+    audit_events "document.deleted"), and every id of the app's own shape that is not in the library."""
+
+    def __init__(self, conn, existing: frozenset[str]) -> None:
+        self.existing = existing
+        try:
+            self.recorded = frozenset(r[0] for r in conn.execute(
+                "SELECT resource_id FROM audit_events WHERE action = 'document.deleted'"))
+        except sqlite3.OperationalError:
+            self.recorded = frozenset()
+
+    def __contains__(self, value: str) -> bool:
+        return value not in self.existing and (value in self.recorded or bool(_ID_SHAPE.fullmatch(value)))
+
+
+def _deleted_ids(col: str, raw: str, gone: _Gone) -> set[str]:
+    """Ids of documents that NO LONGER EXIST, named by a run: a deleted rule book is not readable by anyone but an admin
+    (fail closed). Found in an id column, under a JSON key naming document ids, or in the app's id shape anywhere."""
+    out = {d for d in _ID_SHAPE.findall(raw) if d in gone}
+    if col in _ID_COLUMNS:
+        if raw and raw in gone:
+            out.add(raw)
+        return out
+    if "document_id" in raw and raw.lstrip()[:1] in ("{", "["):
+        try:
+            stack = [json.loads(raw)]
+        except ValueError:
+            return out
+        while stack:
+            item = stack.pop()
+            if isinstance(item, dict):
+                for key, value in item.items():
+                    if isinstance(key, str) and key.endswith(("document_id", "document_ids")):
+                        for v in value if isinstance(value, list) else [value]:
+                            if isinstance(v, str) and v and v in gone:
+                                out.add(v)
+                    stack.append(value)
+            elif isinstance(item, list):
+                stack.extend(item)
+    return out
+
+
+@_fresh_database(dict)
 def run_hidden(scope, run_ids, conn=None) -> dict[str, int]:
     """run id -> how many documents the caller may NOT open that the run used; only runs with one or more are keys.
     Empty for an admin or the unrestricted scope (`is_narrow`). Grouped: one query per source table for any number of runs."""
@@ -213,8 +294,7 @@ def run_hidden(scope, run_ids, conn=None) -> dict[str, int]:
         return {}
     conn = conn or connect()
     hid_ids, hid_names = _hidden_documents(scope, conn)
-    if not hid_ids:
-        return {}
+    existing = _Gone(conn, frozenset(r["id"] for r in conn.execute("SELECT id FROM documents")))
     used: dict[str, set[str]] = {}
     hyphenated = any("-" in d for d in hid_ids)
     for table, run_col, cols in SOURCES:
@@ -239,6 +319,7 @@ def run_hidden(scope, run_ids, conn=None) -> dict[str, int]:
                         continue
                     raw = value.decode("utf-8", "replace") if isinstance(value, (bytes, bytearray)) else str(value)
                     found = hid_ids.intersection(_PART.findall(raw))
+                    found |= _deleted_ids(col, raw, existing)
                     if hyphenated:
                         found |= hid_ids.intersection(_TOKEN.findall(raw))
                     if col not in _IDS_ONLY:
@@ -248,6 +329,18 @@ def run_hidden(scope, run_ids, conn=None) -> dict[str, int]:
                                 found |= hid_names[key]
                     if found:
                         used.setdefault(rid, set()).update(found)
+    # a run that REUSED a saved checklist used that checklist's books, whatever its own rows say
+    if _columns(conn, "aim_checklists") and _columns(conn, "aim_runs"):
+        for start in range(0, len(run_ids), 500):
+            chunk = run_ids[start : start + 500]
+            marks = ",".join("?" * len(chunk))
+            for row in conn.execute(
+                "SELECT r.run_id AS rid, c.books_json FROM aim_runs r JOIN aim_checklists c"
+                f" ON c.key = r.checklist_key AND c.sha256 = r.checklist_sha256 WHERE r.run_id IN ({marks})", chunk):
+                found = hid_ids.intersection(_PART.findall(row["books_json"] or ""))
+                found |= _deleted_ids("books_json", row["books_json"] or "", existing)
+                if found:
+                    used.setdefault(row["rid"], set()).update(found)
     return {rid: len(books) for rid, books in used.items() if books}
 
 
@@ -258,6 +351,7 @@ def _paper_of(conn, run_id: str) -> str | None:
     return row["p"] if row else None
 
 
+@_fresh_database(0)
 def run_gate(scope, run_id: str, conn=None) -> int:
     """How many unreadable documents gate this run for this caller; 0 when it is not gated, or when the caller may not read
     the run's paper at all (the route then answers its own 404, so the gate never says the run exists)."""
@@ -270,6 +364,7 @@ def run_gate(scope, run_id: str, conn=None) -> int:
     return run_hidden(scope, [run_id], conn).get(run_id, 0)
 
 
+@_fresh_database(0)
 def paper_gate(scope, paper_id: str, conn=None) -> int:
     """A paper's own routes show its runs (history, points, sheets of the latest or a chosen run): gated when ANY run of the
     paper is gated (fail closed); the count is of distinct documents across those runs."""
@@ -294,9 +389,31 @@ def finding_gate(scope, finding_id: str, conn=None) -> int:
     return 0
 
 
-def gated_runs(scope, conn=None) -> frozenset[str]:
-    """Every run of a paper this caller may read that is gated for them (findings lists outside one run leave these out)."""
-    if not is_narrow(scope) or not scope.allowed_document_ids:
+class _Grants:
+    """A caller known only by its grants (a reader that is handed `allowed_document_ids`, not the scope): narrow unless the
+    grants are None (a script asked for no scoping). An admin seen only by grants is treated as its grants: fail closed."""
+
+    unrestricted = False
+    is_admin = False
+    query_attachment_ids = frozenset()
+
+    def __init__(self, allowed) -> None:
+        self.allowed_document_ids = frozenset(allowed or ())
+
+
+def _as_scope(who):
+    if who is None:
+        return None
+    return who if hasattr(who, "allowed_document_ids") else _Grants(who)
+
+
+@_fresh_database(frozenset)
+def gated_runs(who, conn=None) -> frozenset[str]:
+    """THE DATA-LEVEL RULE: every run of a paper this caller may read that is gated for them. `who` is the scope, or the
+    grants alone (`_Grants`); None (no scoping asked) gates nothing. Every reader of run content outside the run's own
+    routes leaves these runs out (`READERS`)."""
+    scope = _as_scope(who)
+    if scope is None or not is_narrow(scope) or not scope.allowed_document_ids:
         return frozenset()
     conn = conn or connect()
     papers = sorted(scope.allowed_document_ids)
@@ -311,18 +428,102 @@ def gated_runs(scope, conn=None) -> frozenset[str]:
     return frozenset(run_hidden(scope, runs, conn))
 
 
+def run_filter_sql(gated, column: str = "review_run_id") -> tuple[str, list]:
+    """(" AND (...)", args): leaves out the rows of `gated` runs; ("", []) when there are none."""
+    if not gated:
+        return "", []
+    ids = sorted(gated)
+    return f" AND ({column} IS NULL OR {column} NOT IN ({','.join('?' * len(ids))}))", ids
+
+
+#: The line a list shows when it left findings of gated runs out (rule 4: the count states its boundary).
+FINDINGS_HIDDEN = "{n} finding(s) from reviews that used rule books you cannot open are not shown."
+#: The line a paper's page shows when it shows some of its reviews and not others.
+OTHER_REVIEWS_HIDDEN = "{n} other review(s) of this paper used rule books you cannot open and are not shown."
+
+
+def findings_line(n: int) -> str | None:
+    return FINDINGS_HIDDEN.format(n=n) if n else None
+
+
+#: The line a sheet shows when it withheld carried comments (rule 4: counted).
+CARRIED_HIDDEN = "{n} carried comment(s) from reviews that used rule books you cannot open are not shown."
+
+
+def carried_line(n: int) -> str:
+    return CARRIED_HIDDEN.format(n=n)
+
+
+@_fresh_database(frozenset)
+def records_from_gated_runs(scope, records) -> frozenset[str]:
+    """Of numbered CRS comments (`crs_numbers`, carried from run to run and revision to revision), the row keys of those
+    written on a run gated for this caller (its first or its last run)."""
+    runs = {r.get(k) for r in records for k in ("first_review_run_id", "last_review_run_id") if r.get(k)}
+    gated = run_hidden(scope, runs) if runs else {}
+    return frozenset(r["row_key"] for r in records
+                     if r.get("first_review_run_id") in gated or r.get("last_review_run_id") in gated)
+
+
 _RUN_PATH = re.compile(r"^/api/reviews/runs/([^/]+)/.+")
 _FINDING_PATH = re.compile(r"^/api/reviews/findings/([^/]+)(?:/.*)?$")
-_PAPER_PATH = re.compile(r"^/api/reviews/papers/([^/]+)/.+")
+_PAPER_PATH = re.compile(r"^/api/reviews/papers/([^/]+)/(.+)$")
 
 
-def request_gate(scope, path: str, query: dict) -> int:
-    """The gate for one request by its path and query (`main.unreadable_book_gate`): every route under a run, a finding or
-    a paper, and any review route asked about one run (`review_run_id` / `run_id`). 0 = not gated."""
+def _paper_runs(conn, paper_id: str) -> list[str]:
+    runs = [r["id"] for r in conn.execute("SELECT id FROM review_runs WHERE submittal_document_id = ?", (paper_id,))]
+    if _columns(conn, "aim_runs"):
+        runs += [r["run_id"] for r in conn.execute("SELECT run_id FROM aim_runs WHERE paper_document_id = ?", (paper_id,))]
+    return sorted(set(runs))
+
+
+def shown_paper_runs(conn, paper_id: str, sub: str, run_id: str | None) -> list[str] | None:
+    """The runs a paper route shows: the asked run; else the general review's latest ended run (`general...`,
+    `aim_review_view.resolve`), or the latest rule check and AI review (`points...`, `crs...`, `review_points_service`).
+    `history` shows every run as a frame (its route marks the gated ones). None: a route not known here, so EVERY run of
+    the paper counts (fail closed)."""
+    if run_id:
+        return [run_id]
+    if sub == "history":
+        return []
+    if sub.startswith("general"):
+        from . import aim_review_store
+
+        run = aim_review_store.latest_run(conn, paper_id, ended=True) if aim_review_store.has_tables(conn) else None
+        return [run["run_id"]] if run else []
+    if sub.startswith(("points", "crs")):
+        from . import review_points_service
+
+        return [r for r in review_points_service.runs_of_paper(conn, paper_id) if r]
+    return None
+
+
+@_fresh_database(None)
+def other_reviews_line(scope, paper_id: str, shown, conn=None) -> str | None:
+    """On a paper's page: how many of its OTHER runs are gated for this caller (None when none)."""
+    if not is_narrow(scope) or paper_id not in (scope.allowed_document_ids or ()):
+        return None
+    conn = conn or connect()
+    others = [r for r in _paper_runs(conn, paper_id) if r not in set(shown or ())]
+    n = len(run_hidden(scope, others, conn))
+    return OTHER_REVIEWS_HIDDEN.format(n=n) if n else None
+
+
+@_fresh_database(0)
+def request_gate(scope, path: str, query: dict, body: dict | None = None) -> int:
+    """The gate for one request by its path, query and JSON body (`main.unreadable_book_gate`): every route under a run or
+    a finding, the runs a paper route shows (`shown_paper_runs`), and any review route asked about one run
+    (`review_run_id` / `run_id`, in the query or the body). 0 = not gated."""
     if not path.startswith("/api/reviews/") or not is_narrow(scope):
         return 0
     conn = connect()
     n = 0
+    asked = None
+    for source in (query, body or {}):
+        for key in ("review_run_id", "run_id"):
+            value = source.get(key) if isinstance(source, dict) else None
+            if isinstance(value, str) and value:
+                asked = asked or value
+                n = max(n, run_gate(scope, value, conn))
     m = _RUN_PATH.match(path)
     if m:
         n = max(n, run_gate(scope, m.group(1), conn))
@@ -331,15 +532,18 @@ def request_gate(scope, path: str, query: dict) -> int:
         n = max(n, finding_gate(scope, m.group(1), conn))
     m = _PAPER_PATH.match(path)
     if m:
-        n = max(n, paper_gate(scope, m.group(1), conn))
-    for key in ("review_run_id", "run_id"):
-        value = query.get(key)
-        if value:
-            n = max(n, run_gate(scope, value, conn))
+        paper = m.group(1)
+        if paper in (scope.allowed_document_ids or ()):
+            shown = shown_paper_runs(conn, paper, m.group(2), asked)
+            runs = _paper_runs(conn, paper) if shown is None else shown
+            counts = run_hidden(scope, runs, conn)
+            if counts:
+                n = max(n, max(counts.values()))
     return n
 
 
-#: What a gated row keeps: its frame and counts, nothing written from the books.
+#: What a gated row keeps: its frame and counts, nothing written from the books. A count the row does not hold is null
+#: (renders as nothing, never 0).
 _FRAME = ("review_run_id", "submittal_document_id", "submittal_filename", "method", "status", "created_at", "completed_at",
           "findings_total", "by_status", "general_counts", "engine", "engine_words", "face", "job")
 
@@ -347,6 +551,75 @@ _FRAME = ("review_run_id", "submittal_document_id", "submittal_filename", "metho
 def gated_row(row: dict, n: int) -> dict:
     """A run row reduced to its frame, with the count and the line."""
     out = {k: row[k] for k in _FRAME if k in row}
+    out["standards_in_scope"] = None
     out["rule_books_not_readable"] = n
     out["not_shown"] = gate_line(n)
     return out
+
+
+#: EVERY module that reads a run's content from its tables (`review_findings`, `aim_lines`, `agent_review_line`,
+#: `agent_review_rule`, `agent_review_general`, `review_runs.outcome_json`), and how a caller's view of it is gated.
+#: `tests/test_o14_unreadable_ids_hidden.py` greps app/ and fails on a reader not listed here.
+_ROUTE = "served only through a run, finding or paper route (gated by path, `main.unreadable_book_gate`)"
+_WORK = "review work or bookkeeping (writes, cost, audit or delete); serves no caller"
+READERS: dict[str, str] = {
+    "agent_general_job": _WORK,
+    "agent_review_book_table": _ROUTE,
+    "agent_review_jobs": _WORK,
+    "agent_review_open_points": _ROUTE,
+    "agent_review_page_record": _ROUTE,
+    "agent_review_steady": _WORK,
+    "ai_check_drafts": _ROUTE,
+    "ai_engineering_check": _WORK,
+    "aim_review_child": _WORK,
+    "aim_review_completeness": _ROUTE,
+    "aim_review_history": "paper history: a gated run is its frame only (`api/aim_history`)",
+    "aim_review_live": _ROUTE,
+    "aim_review_runs": "run rows: gated rows reduced by `gated_row` (runs list, dashboard); chat drops them (chat_records)",
+    "aim_review_store": "storage; its readers are listed here",
+    "api.agent_review": _ROUTE,
+    "chat_actions": "files a chat comment on a run: refused for a gated run; counts on the paper's own run only",
+    "claude_auto_approve": _WORK,
+    "claude_models": _WORK,
+    "claude_recheck": _ROUTE,
+    "claude_spend_report": _WORK + " (money only)",
+    "clause_review": _WORK,
+    "clause_review_claude": _WORK,
+    "company_standard_confirm": _WORK,
+    "comparison": _ROUTE,
+    "compliance_list": _ROUTE,
+    "coverage_pair": _ROUTE + "; run detail is gated (`gated_row`)",
+    "coverage_values": _ROUTE,
+    "crs_completeness": _ROUTE,
+    "crs_one": _ROUTE,
+    "document_refs": _WORK + " (ids, on delete)",
+    "engineer_feedback": "feedback report: leaves gated runs out (`gated_runs`)",
+    "export_status": _ROUTE + "; the PDF report is refused for a paper with a gated run",
+    "fact_api": _ROUTE,
+    "finding_query": "findings lists and counts: leave gated runs out (`exclude_run_ids`), counted",
+    "kind_words": _ROUTE,
+    "local_engine_bar": _WORK,
+    "main": "run summary, findings list, dashboard and report routes: gated (`gated_row`, `gated_runs`, middleware)",
+    "orphan_guard": _WORK + " (counts, on delete)",
+    "presence_check": _WORK,
+    "readable_refs": "the gate itself",
+    "review": "findings readers: `list_findings` leaves gated runs out when handed them; finding routes gated by path",
+    "review_audit": _ROUTE,
+    "review_engine": _WORK,
+    "review_engine_ran": _WORK,
+    "review_jobs": _WORK,
+    "review_points": _ROUTE,
+    "review_points_service": _ROUTE,
+    "review_recovery": _WORK,
+    "review_shown": _WORK + " (the list shown before a start)",
+    "risks": "risk register: fixed wording and counts per paper, no finding text",
+    "run_record": _WORK,
+    "spec_kit": _WORK,
+    "standards_compiler": _WORK,
+    "structured_search": "structured search: leaves gated runs' findings out (`gated_runs`)",
+    "submittal_review": "run rows: reduced by `gated_row` in every route that lists them",
+    "web_standards": _WORK,
+    "chat_db_tools": "chat database tools (switch off by default): a gated face review answers the line only",
+    "chat_records": "chat records (switch off by default): gated reviews are left out, counted",
+    "deliverables": "deliverable workspace: leaves gated runs' findings out",
+}

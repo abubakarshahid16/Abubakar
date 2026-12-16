@@ -254,6 +254,11 @@ def latest_review(input: dict, *, allowed: frozenset[str]) -> dict:
     run = aim_review_store.run(conn, face["review_run_id"]) if face else None
     if run is None:
         return {"found": False, "note": "this paper has no finished review"}
+    from . import readable_refs  # rule 5, the run gate: a review that used a book this reader cannot open says so, only
+
+    gated = readable_refs.run_hidden(readable_refs._Grants(allowed), [face["review_run_id"]], conn)
+    if gated:
+        return {"found": True, "note": readable_refs.gate_line(gated[face["review_run_id"]])}
     view = aim_review_view.build(conn, run, _Viewer(allowed))
     hidden_names = withheld_names(conn)
     comments = [

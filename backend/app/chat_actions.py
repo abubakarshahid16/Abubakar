@@ -43,6 +43,10 @@ class NotFound(LookupError):
     """No such answer in this conversation, or nothing of it may be filed."""
 
 
+class RunNotReadable(PermissionError):
+    """rule 5, the run gate: the paper's review used a rule book this person cannot open (the route answers 403)."""
+
+
 class NothingToFile(ValueError):
     """The answer carries no draft, or no readable document to file it on."""
 
@@ -163,6 +167,11 @@ def file_comment(conversation_id: str, message_id: str, *, text: str,
     runs = submittal_review.list_review_runs(
         allowed_document_ids=allowed_document_ids, submittal_document_id=document_id)
     run_id = runs[0]["id"] if runs else None
+    from . import readable_refs  # rule 5, the run gate: never filed on a review the person cannot see
+
+    gated = readable_refs.run_hidden(readable_refs._Grants(allowed_document_ids), [run_id] if run_id else [])
+    if gated:
+        raise RunNotReadable(readable_refs.gate_line(gated[run_id]))
     asked = _asked_before(conversation_id, message["ordinal"])
     now = _now()
     # A9/#923: the finding and the chat_filed_comments row in ONE transaction.

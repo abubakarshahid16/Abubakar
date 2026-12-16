@@ -104,7 +104,7 @@ _SNAPSHOT_FIELDS = ("document_name", "page_section", "comment", "comment_by",
 _COLUMNS = ("row_key, seq, label, status, status_by, status_at, status_note,"
             " response_code, response_text, response_by, response_at, response_source,"
             " document_name, page_section, comment, comment_by, standard_reference,"
-            " last_review_run_id, issued")
+            " first_review_run_id, last_review_run_id, issued")
 
 
 def _now() -> str:

@@ -3109,7 +3109,8 @@ class ReviewRunSummary(BaseModel):
     status: str
     created_at: str | None = None
     completed_at: str | None = None
-    standards_in_scope: int = 0
+    #: null on a gated row (`readable_refs.gated_row`): renders as nothing, never 0
+    standards_in_scope: int | None = 0
     findings_total: int = 0
     by_status: dict[str, int] = {}
     recommended_code: str | None = None
@@ -3378,6 +3379,10 @@ class ReviewRunRequest(BaseModel):
 
 class ReviewFindingList(ListPage):
     findings: list[ReviewFinding]
+    #: rule 5 + rule 4: findings of reviews that used a rule book the caller cannot open, left out of `findings` and `total`
+    #: (`readable_refs`, the run gate); null when none were left out.
+    not_shown: int | None = None
+    not_shown_line: str | None = None
 
 
 class ReviewFindingEvent(BaseModel):

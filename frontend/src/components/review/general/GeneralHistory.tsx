@@ -35,6 +35,7 @@ export function GeneralHistory({ documentId }: { documentId: string }) {
             <span className="font-semibold">{r.version !== "general" ? "Older kind of review" : i === 0 ? "Latest review" : "Review"}</span>
             {r.finished_at ? ` of ${dateWords(r.finished_at)}` : ""}
             {" "}({r.version !== "general" && r.part ? `${r.part}, ` : ""}{STATUS_WORDS[r.status] ?? r.status.replaceAll("_", " ")}{r.points != null ? `, ${r.points} points` : ""})
+            {r.not_shown ? ` ${r.not_shown}` : ""}
           </li>
         ))}
       </ul>

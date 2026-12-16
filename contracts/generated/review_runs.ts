@@ -91,7 +91,8 @@ export interface ReviewRunSummary {
   status: string;
   created_at?: string | null;
   completed_at?: string | null;
-  standards_in_scope: number;
+  /** null on a gated row (`readable_refs.gated_row`): renders as nothing, never 0 */
+  standards_in_scope: number | null;
   findings_total: number;
   by_status: StatusCounts;
   recommended_code?: string | null;

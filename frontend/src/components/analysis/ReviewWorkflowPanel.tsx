@@ -11,6 +11,8 @@ type Props = {
   findings: ReviewFinding[];
   /** How many findings exist in all, when the list is only the first page (null: the list is all of them). */
   total?: number | null;
+  /** rule 5: the server's line for findings of reviews that used rule books this person cannot open (null: none left out). */
+  notShown?: string | null;
   onUpdate: (id: string, update: ReviewFindingUpdate) => Promise<void>;
   documents?: DocumentOption[];
 };
@@ -32,8 +34,8 @@ function eventLabel(eventType: string): string {
   return "Updated";
 }
 
-export function ReviewWorkflowPanel({ findings, total = null, onUpdate, documents = [] }: Props) {
-  if (findings.length === 0) return null;
+export function ReviewWorkflowPanel({ findings, total = null, notShown = null, onUpdate, documents = [] }: Props) {
+  if (findings.length === 0 && !notShown) return null;
   return (
     <section aria-label="Engineering review workflow" className="card-3d surface-card rounded-[var(--radius-md)] border border-ink-600 bg-ink-850 p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -45,6 +47,7 @@ export function ReviewWorkflowPanel({ findings, total = null, onUpdate, document
           ? `the ${findings.length.toLocaleString()} most severe of ${total.toLocaleString()} findings`
           : `${findings.length} finding${findings.length === 1 ? "" : "s"}`}</span>
       </div>
+      {notShown && <p role="note" data-testid="findings-not-shown" className="mt-2 text-xs text-slateish-300">{notShown}</p>}
       <ul className="mt-3 divide-y divide-ink-700/70">
         {findings.map((finding) => <FindingRow key={finding.id} finding={finding} onUpdate={onUpdate} documents={documents} />)}
       </ul>

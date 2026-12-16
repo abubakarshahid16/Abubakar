@@ -333,8 +333,8 @@ MUTATIONS: tuple[Mutation, ...] = (
         description="hand the unowned rows back to every caller, not the admin "
                     "capability alone",
         path=APP / "main.py",
-        anchor="        include_unowned=scope.is_admin), limit, offset)",
-        replacement="        include_unowned=True), limit, offset)",
+        anchor="        include_unowned=scope.is_admin, exclude_run_ids=readable_refs_mod.gated_runs(scope)), limit, offset)",
+        replacement="        include_unowned=True, exclude_run_ids=readable_refs_mod.gated_runs(scope)), limit, offset)",
         target=_B42_TEST, keyword="route_gives_the_unowned_rows",
         tags=("privacy",),
     ),

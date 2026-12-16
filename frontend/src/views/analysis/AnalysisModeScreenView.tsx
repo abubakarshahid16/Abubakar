@@ -127,6 +127,7 @@ export function AnalysisModeScreen() {
   const [reviewFindings, setReviewFindings] = useState<ReviewFinding[]>([]);
   // How many findings exist, when only the first page is shown (the panel says so).
   const [reviewFindingsTotal, setReviewFindingsTotal] = useState<number | null>(null);
+  const [reviewFindingsNotShown, setReviewFindingsNotShown] = useState<string | null>(null);
   const [reviewTemplates, setReviewTemplates] = useState<ReviewTemplate[]>([]);
 
   // A ticking counter rather than a bare spinner, exactly as ChatView does it:
@@ -195,6 +196,7 @@ export function AnalysisModeScreen() {
       if (cancelled || !result.ok) return;
       setReviewFindings(result.data.findings);
       setReviewFindingsTotal(typeof result.data.total === "number" ? result.data.total : null);
+      setReviewFindingsNotShown(typeof result.data.not_shown_line === "string" ? result.data.not_shown_line : null);
     });
     void reviewsApi.templates().then((result) => {
       if (!cancelled && result.ok) setReviewTemplates(result.data.templates);
@@ -307,6 +309,7 @@ export function AnalysisModeScreen() {
             reviewTemplates,
             reviewFindings,
             reviewFindingsTotal,
+            reviewFindingsNotShown,
             updateReviewFinding,
             queryOutcome,
             previewQuery,

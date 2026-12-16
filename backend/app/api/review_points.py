@@ -260,7 +260,13 @@ def points(
 ):
     reject_unknown_params(request, set())
     require_document(document_id, scope)
-    return svc.assemble(document_id, scope)
+    out = svc.assemble(document_id, scope)
+    from .. import readable_refs
+
+    shown = [r for r in (out.get("runs") or {}).values() if r]
+    if line := readable_refs.other_reviews_line(scope, document_id, shown):
+        out["other_reviews_not_shown"] = line  # rule 5: the paper's other reviews the gate keeps from this reader
+    return out
 
 
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"

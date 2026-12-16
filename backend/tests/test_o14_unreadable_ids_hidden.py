@@ -13,6 +13,7 @@ Invented names only (STD-A-001, SUBMITTAL-A-001).
 from __future__ import annotations
 
 import json
+import re
 import time
 import uuid
 
@@ -20,8 +21,13 @@ import pytest
 
 from app import readable_refs
 from app.db import connect
-
-from tests.r2_security_support import add_document, h, now, temp_storage, world  # noqa: F401
+from tests.r2_security_support import (  # noqa: F401
+    add_document,
+    h,
+    now,
+    temp_storage,
+    world,
+)
 
 STD_NAME = "STD-A-001.pdf"
 SECRETS = ("doc_std", "STD-A-001", "STDA001", "QUOTE-FROM-BOOK", "6.2.2")
@@ -174,7 +180,7 @@ def _finding(run_id: str, *, standard: str | None = None, text: str = "invented 
     return fid
 
 
-def _aim_run(*, standard: str | None = None, book_id: str | None = None) -> str:
+def _aim_run(*, standard: str | None = None, book_id: str | None = None, at: str | None = None) -> str:
     from app import aim_review_store
 
     conn = connect()
@@ -184,9 +190,12 @@ def _aim_run(*, standard: str | None = None, book_id: str | None = None) -> str:
         conn.execute("INSERT INTO review_runs (id, submittal_document_id, status, outcome_json, created_at, updated_at)"
                      " VALUES (?, 'doc_sub', 'completed', '{}', ?, ?)", (run_id, now(), now()))
         conn.execute("INSERT INTO aim_runs (run_id, paper_document_id, status, created_at, finished_at)"
-                     " VALUES (?, 'doc_sub', 'completed', ?, ?)", (run_id, now(), now()))
+                     " VALUES (?, 'doc_sub', 'done', ?, ?)", (run_id, at or now(), at or now()))
+        uses_book = bool(standard or book_id)
         conn.execute("INSERT INTO aim_lines (run_id, line_no, label, shown_label, comment, standard, book_document_id, clause)"
-                     " VALUES (?, 1, 'Fail', 'Fail', 'QUOTE-FROM-BOOK', ?, ?, '6.2.2')", (run_id, standard, book_id))
+                     " VALUES (?, 1, 'Fail', 'Fail', ?, ?, ?, ?)",
+                     (run_id, "QUOTE-FROM-BOOK" if uses_book else "an open comment", standard, book_id,
+                      "6.2.2" if uses_book else "1.1"))
     return run_id
 
 
@@ -201,7 +210,7 @@ RUN_ROUTES = [
 ]
 PAPER_ROUTES = [
     ("GET", "general"), ("GET", "general/sheet"), ("GET", "crs"), ("GET", "crs/check"), ("GET", "points"),
-    ("GET", "history"), ("POST", "general/decision"), ("POST", "general/signoff"), ("POST", "points/decision"),
+    ("POST", "general/decision"), ("POST", "general/signoff"), ("POST", "points/decision"),
 ]
 
 
@@ -226,6 +235,7 @@ def test_every_content_route_of_a_gated_run_answers_one_counted_line(world, meth
 @pytest.mark.parametrize("method,sub", PAPER_ROUTES)
 def test_every_route_of_a_paper_with_a_gated_run_answers_one_counted_line(world, method, sub):
     _aim_run(book_id="doc_std")  # the general (aim) review: its view, sheets and decisions
+    _run(applied=True)  # and the rule check the points page and its file draw from
     _gated(_send(world, method, f"/api/reviews/papers/doc_sub/{sub}", "u_sub"), f"{method} papers/{{id}}/{sub}")
 
 
@@ -364,28 +374,70 @@ def test_the_report_file_and_the_deliverable_view_leave_out_a_gated_run(world):
 
 
 #: the rule book converter's own runs (not review runs); named only here, since only its modules may name them in app/
-_RULE_BOOK_CONVERSION = {"compiled_rules", "rulebook_run"}
+_RULE_BOOK_CONVERSION = {"compiled_rules", "compile_runs", "rulebook_run", "rulebook_provenance", "rulebook_snapshot", "rulebook_compiled_row"}
+_RUN_COLUMN = re.compile(r"(^|_)run(_id)?$|run_id")
 
 
-def test_every_table_with_a_run_id_is_decided(world, monkeypatch):
-    """A new table that stores a run's content is either read by the gate (`SOURCES`) or listed with why it is not."""
-    from app import agent_review_schema, aim_review_store
+def _full_schema(monkeypatch):
+    """The app's whole schema: `init_db`, then every module's own table maker (tables made lazily included)."""
+    import importlib
+    import inspect
+    import pkgutil
+
+    import app as app_pkg
+    from app import agent_review_schema
     from app.config import settings
 
     monkeypatch.setattr(settings, "agent_review_enabled", True)
     monkeypatch.setattr(agent_review_schema, "require_on", lambda: None)
-
     conn = connect()
-    agent_review_schema.create_tables(conn)
-    aim_review_store.ensure_schema(conn)
+    for info in pkgutil.walk_packages(app_pkg.__path__, "app."):
+        try:
+            module = importlib.import_module(info.name)
+        except Exception:  # noqa: BLE001 - a module that cannot import here makes no table
+            continue
+        for name in ("ensure_schema", "ensure_tables", "create_tables", "_ensure", "ensure_table"):
+            fn = getattr(module, name, None)
+            if not callable(fn) or getattr(fn, "__module__", None) != module.__name__:
+                continue
+            params = [p for p in inspect.signature(fn).parameters.values() if p.default is p.empty]
+            try:
+                fn(conn) if len(params) == 1 else fn() if not params else None
+            except Exception:  # noqa: BLE001 - a maker that needs more is covered by the source scan below
+                pass
+    return conn
+
+
+def test_every_table_with_a_run_column_of_any_name_is_decided(world, monkeypatch):
+    """Every table with a column naming a run, by ANY name (run_id, review_run_id, first_/last_review_run_id, from_run_id,
+    made_by_run, ...), in the app's whole schema, is read by the gate (`SOURCES`) or listed with why it is not."""
+    conn = _full_schema(monkeypatch)
     scanned = {t for t, _c, _cols in readable_refs.SOURCES}
     undecided = []
     for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
-        cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
-        if (cols & {"run_id", "review_run_id"} and table not in scanned and table not in readable_refs.NOT_SCANNED
+        cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
+        if (any(_RUN_COLUMN.search(c) for c in cols) and table not in scanned and table not in readable_refs.NOT_SCANNED
                 and table not in _RULE_BOOK_CONVERSION):
             undecided.append(table)
     assert not undecided, f"decide in readable_refs.SOURCES or NOT_SCANNED: {undecided}"
+    for table in ("crs_comment_numbers", "review_code_open_points", "agent_review_answer", "agent_review_answer_run"):
+        assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (table,)).fetchone(), f"{table} not made"
+
+
+def test_every_create_table_in_the_source_with_a_run_column_is_decided():
+    """The same, read from the source: a table made only on some path still has to be decided."""
+    from pathlib import Path
+
+    app_dir = Path(readable_refs.__file__).parent
+    decided = ({t for t, _c, _cols in readable_refs.SOURCES} | set(readable_refs.NOT_SCANNED) | _RULE_BOOK_CONVERSION)
+    undecided = set()
+    for path in app_dir.rglob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        for m in re.finditer(r"CREATE TABLE IF NOT EXISTS ([A-Za-z_][A-Za-z0-9_]*)\s*\((.*?)\n\s*\)", text, re.S):
+            cols = [line.strip().split()[0] for line in m.group(2).split(",") if line.strip()]
+            if any(_RUN_COLUMN.search(c) for c in cols) and m.group(1) not in decided:
+                undecided.add(m.group(1))
+    assert not undecided, f"decide in readable_refs.SOURCES or NOT_SCANNED: {sorted(undecided)}"
 
 
 def test_listing_200_runs_stays_quick_for_a_narrow_reader(world):
@@ -399,3 +451,194 @@ def test_listing_200_runs_stays_quick_for_a_narrow_reader(world):
     world.get("/api/reviews/runs?limit=200", headers=h("u_full"))
     full = time.perf_counter() - started
     assert narrow < full * 1.5 + 0.5, (narrow, full)
+
+
+# ---------------------------------------------------------------- round 5 of #2277: data level, per run, counted
+
+
+def test_structured_search_never_returns_a_gated_runs_finding(world):
+    """Reviewer B: /api/search/structured returned a gated run's finding sentence (a finding with no book id of its own)."""
+    run_id = _run(applied=True)
+    _finding(run_id, standard=None, text="SECRET-SENTENCE written from the hidden book")
+    open_run = _run()
+    _finding(open_run, text="SECRET-SENTENCE from an open review")
+    r = world.get("/api/search/structured?q=SECRET-SENTENCE&kind=finding", headers=h("u_sub"))
+    assert r.status_code == 200, r.text
+    assert [x["label"] for x in r.json()["results"]] == ["SECRET-SENTENCE from an open review"]
+    full = world.get("/api/search/structured?q=SECRET-SENTENCE&kind=finding", headers=h("u_full")).json()
+    assert len(full["results"]) == 2
+
+
+def test_the_findings_list_counts_what_it_left_out(world):
+    gated = _run(applied=True)
+    _finding(gated)
+    _finding(gated)
+    _finding(_run())
+    body = world.get("/api/reviews/findings", headers=h("u_sub")).json()
+    assert body["total"] == 1 and body["not_shown"] == 2
+    assert body["not_shown_line"] == "2 finding(s) from reviews that used rule books you cannot open are not shown."
+    full = world.get("/api/reviews/findings", headers=h("u_full")).json()
+    assert full["total"] == 3 and full["not_shown"] is None and full["not_shown_line"] is None
+
+
+def test_a_gated_row_sends_null_not_zero_for_what_it_does_not_hold(world):
+    _run(applied=True)
+    [row] = world.get("/api/reviews/runs", headers=h("u_sub")).json()["runs"]
+    assert row["standards_in_scope"] is None
+    _aim_run(book_id="doc_std")
+    for row in world.get("/api/reviews/runs", headers=h("u_sub")).json()["runs"]:
+        assert row["standards_in_scope"] is None and row["not_shown"]
+
+
+def test_one_gated_and_one_open_review_of_a_paper_are_judged_per_run(world):
+    old = _aim_run(book_id="doc_std", at="2026-01-01T00:00:00+00:00")  # older, gated
+    new = _aim_run(at="2026-02-01T00:00:00+00:00")  # newer, open
+    r = world.get("/api/reviews/papers/doc_sub/general", headers=h("u_sub"))
+    assert r.status_code == 200, r.text
+    assert r.json()["run_id"] == new
+    assert r.json()["other_reviews_not_shown"] == (
+        "1 other review(s) of this paper used rule books you cannot open and are not shown.")
+    _no_foreign(r.text, "the open review's page")
+    _gated(world.get(f"/api/reviews/papers/doc_sub/general?run_id={old}", headers=h("u_sub")), "general?run_id=old")
+    _gated(world.post("/api/reviews/papers/doc_sub/general/decision", headers=h("u_sub"),
+                      json={"run_id": old, "item_id": "x", "state": "accepted"}), "decision on the gated run (body)")
+    hist = world.get("/api/reviews/papers/doc_sub/history", headers=h("u_sub"))
+    assert hist.status_code == 200, hist.text
+    rows = {row["run_id"]: row for row in hist.json()["runs"]}
+    assert rows[old]["files"] == [] and rows[old]["not_shown"] == readable_refs.gate_line(1)
+    assert "not_shown" not in rows[new]
+    full = world.get("/api/reviews/papers/doc_sub/general", headers=h("u_full")).json()
+    assert "other_reviews_not_shown" not in full
+
+
+def test_the_newest_review_gated_and_an_older_one_open_still_gates_the_page(world):
+    _aim_run(at="2026-01-01T00:00:00+00:00")
+    _aim_run(book_id="doc_std", at="2026-02-01T00:00:00+00:00")
+    _gated(world.get("/api/reviews/papers/doc_sub/general", headers=h("u_sub")), "general (newest gated)")
+
+
+def test_the_feedback_report_leaves_gated_runs_out(world):
+    _finding(_run(applied=True), text="SECRET-SENTENCE")
+    r = world.get("/api/reviews/feedback", headers=h("u_sub"))
+    assert r.status_code == 200 and "SECRET-SENTENCE" not in r.text and "QUOTE-FROM-BOOK" not in r.text
+
+
+def test_every_reader_of_run_content_is_listed_with_how_it_is_gated():
+    """Every module in app/ that reads a run's content tables is in `readable_refs.READERS` with how a caller's view of it
+    is gated; a new reader fails here until it is decided."""
+    import re
+    from pathlib import Path
+
+    pattern = re.compile(
+        r"FROM\s+(review_findings|aim_lines|agent_review_line|agent_review_rule|agent_review_general)\b"
+        r"|FROM \{(aim_review_store\.)?LINES\}|SELECT[^\"]*outcome_json|outcome_json FROM")
+    app_dir = Path(readable_refs.__file__).parent
+    found = set()
+    for path in app_dir.rglob("*.py"):
+        if pattern.search(path.read_text(encoding="utf-8")):
+            found.add(".".join(path.relative_to(app_dir).with_suffix("").parts))
+    # the rule book v2 CRS (behind its own switch) is named only here: only its own modules may name it in app/
+    missing = sorted(found - set(readable_refs.READERS) - {"rulebook_v2_crs"})
+    assert not missing, f"list in readable_refs.READERS with how it is gated: {missing}"
+
+
+def test_structured_search_is_no_word_probe_of_a_gated_run(world):
+    """Reviewer A: a word that only a gated run's requirement or quote holds finds nothing (no oracle)."""
+    _finding(_run(applied=True), standard=None)
+    for q in ("QUOTE-FROM-BOOK", "6.2.2", "act"):
+        r = world.get(f"/api/search/structured?q={q}&kind=finding", headers=h("u_sub"))
+        assert r.status_code == 200 and r.json()["results"] == [], q
+
+
+def test_a_carried_comment_written_on_a_gated_run_is_withheld_and_counted(world):
+    from app import crs_numbers
+
+    gated = _run(applied=True)
+    clean = _run()
+    key, label = crs_numbers.scope_of_document("doc_sub", None)
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO crs_comment_numbers (scope_key, row_key, seq, label, first_document_id, first_review_run_id,"
+            " last_review_run_id, assigned_at, status, comment, standard_reference, issued)"
+            " VALUES (?, 'k-old', 1, ?, 'doc_sub', ?, ?, ?, 'Open', 'QUOTE-FROM-BOOK', 'STD-A-001 6.2.2', 1)",
+            (key, label, gated, gated, now()))
+    r = world.get(f"/api/reviews/runs/{clean}/crs/preview", headers=h("u_sub"))
+    assert r.status_code == 200, r.text
+    _no_foreign(r.text, "the clean run's preview")
+    assert readable_refs.carried_line(1) in r.text
+    full = world.get(f"/api/reviews/runs/{clean}/crs/preview", headers=h("u_full"))
+    assert "QUOTE-FROM-BOOK" in full.text and readable_refs.carried_line(1) not in full.text
+    import io
+
+    from openpyxl import load_workbook
+
+    x = world.get(f"/api/reviews/runs/{clean}/crs", headers=h("u_sub"))
+    assert x.status_code == 200, x.text
+    text = " ".join(str(c.value) for ws in load_workbook(io.BytesIO(x.content)).worksheets
+                    for row in ws.iter_rows() for c in row if c.value is not None)
+    _no_foreign(text, "the clean run's xlsx")
+
+
+def test_the_feedback_report_counts_what_it_left_out(world):
+    _finding(_run(applied=True))
+    body = world.get("/api/reviews/feedback", headers=h("u_sub")).json()
+    assert "1 finding(s) from reviews that used rule books you cannot open are not shown." in body["boundary"]
+    assert "not shown" not in world.get("/api/reviews/feedback", headers=h("u_full")).json()["boundary"]
+
+
+def test_a_run_that_reused_a_checklist_built_from_a_hidden_book_is_gated(world):
+    from app import access, aim_review_store
+
+    conn = connect()
+    aim_review_store.ensure_schema(conn)
+    run_id = _aim_run()
+    with conn:
+        conn.execute(f"INSERT INTO {aim_review_store.CHECKLISTS} (key, sha256, current, built_from, body_json, books_json,"
+                     " made_at) VALUES ('ck', 'sha', 1, 'invented', '{}', '[\"doc_std\"]', ?)", (now(),))
+        conn.execute("UPDATE aim_runs SET checklist_key = 'ck', checklist_sha256 = 'sha' WHERE run_id = ?", (run_id,))
+    assert readable_refs.run_hidden(access.scope_for_user("u_sub"), [run_id]) == {run_id: 1}
+
+
+def test_a_chat_comment_is_never_filed_on_a_gated_review(world):
+    """Reviewer A: "file as comment" must refuse adding to a run gated for the caller (403, the sentence)."""
+    from app import chat, db
+
+    _run(applied=True)
+    convo = world.post("/api/conversations", headers=h("u_sub")).json()["id"]
+    conn = db.connect()
+    chat._insert_message(conn, convo, role="user", text="write that as a comment",
+                         resolved_question="write that as a comment", carried_terms=[])
+    message = chat._insert_message(
+        conn, convo, role="assistant", text="an invented comment", answer_type="general",
+        payload={"draft": {"type": "comment", "text": "an invented comment", "status": "draft",
+                           "source_ids": ["doc_sub"]}, "answer_kind": "action"})
+    r = world.post(f"/api/conversations/{convo}/messages/{message['id']}/comment", headers=h("u_sub"),
+                   json={"text": "an invented comment"})
+    assert r.status_code == 403, r.text
+    assert r.json()["detail"]["message"] == readable_refs.gate_line(1)
+    assert connect().execute("SELECT COUNT(*) FROM review_findings WHERE origin = 'chat'").fetchone()[0] == 0
+
+
+def test_a_run_that_used_a_deleted_rule_book_is_gated_for_all_but_an_admin(world):
+    """Deletion-design study: a reference to a document that no longer exists used to be skipped, so a DELETED rule book's
+    wording stayed readable for everyone. Fail closed: a deleted book counts as one the caller cannot open."""
+    run_id = _run({"cited_clauses": [{"standard_document_id": "doc_std"}]})
+    _finding(run_id, standard="doc_std")
+    from app import document_refs
+
+    with connect() as conn:  # deleted as the app deletes: the row goes, the delete is recorded
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.execute("DELETE FROM document_role_access WHERE document_id = 'doc_std'")
+        conn.execute("DELETE FROM documents WHERE id = 'doc_std'")
+        document_refs.record_document_deleted(conn, "doc_std", {}, actor=None)
+    _gated(world.get(f"/api/reviews/runs/{run_id}/summary", headers=h("u_full")), "deleted book, full grant")
+    [row] = world.get("/api/reviews/runs", headers=h("u_full")).json()["runs"]
+    assert row["not_shown"] == readable_refs.gate_line(1)
+    r = world.get(f"/api/reviews/runs/{run_id}/summary", headers=h("u_admin"))
+    assert r.status_code == 200 and "rule_book_not_readable" not in r.text
+
+
+def test_a_deleted_book_in_the_apps_id_shape_is_gated_even_without_a_record(world):
+    gone = readable_refs._Gone(connect(), frozenset({"doc_0123456789ab"}))
+    assert "doc_fedcba987654" in gone and "doc_0123456789ab" not in gone
+    assert "an-invented-id" not in gone  # a pointer that never named a document of this app names nothing
