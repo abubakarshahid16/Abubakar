@@ -328,16 +328,25 @@ def test_the_api_and_local_engines_are_never_sent_the_schema():
     assert chat_model._is_app(object()) is False
 
 
-def test_a_number_line_carries_one_label_the_right_one():
+def test_a_number_line_carries_one_label_saying_both_the_subtraction_and_the_figures():
+    """Code checks the subtraction, never where the figures come from: an unsourced figure keeps "to be checked" and its hold."""
     from app import technical_query_numbers as numbers
 
     line = "Numbers compared: 4.5 m (invented required) against 4.2 m (invented proposed); difference 0.3 m."
-    checked = numbers.check(_check(line))[0]
-    assert numbers.CHECKED in checked and NS not in checked
+    unsourced = numbers.check(_check(line))[0]
+    assert unsourced.endswith("(difference worked out by code; the figures themselves have no source given - to be checked)")
+    assert NS not in unsourced and auto._TO_BE_CHECKED.search(unsourced)  # one label, the hold kept
+    assert numbers.check(unsourced)[0] == unsourced  # labelled afresh: the same one label
     wrong = numbers.check(_check(line.replace("0.3 m", "0.5 m")))[0]
-    assert "does not match" in wrong and NS not in wrong
+    assert "does not match" in wrong and "the figures themselves have no source given - to be checked" in wrong and NS not in wrong
+    # figures the sentence check confirmed (the line carries no label of its own): said so, no hold
+    confirmed = numbers.check(line)[0]
+    assert confirmed.endswith("(difference worked out by code; figures confirmed in the sources)")
+    assert not auto._TO_BE_CHECKED.search(confirmed)
+    unconfirmed = numbers.check(line.rstrip(".") + " " + A.QUERY_UNCONFIRMED + ".")[0]
+    assert "the figures themselves are not confirmed in the sources - to be checked" in unconfirmed and A.QUERY_UNCONFIRMED not in unconfirmed
     odd = numbers.check(_check("Numbers compared: 4.5 zq (invented) against 4.2 m (invented); difference 0.3 m."))[0]
-    assert odd.count("(") - odd.count("(invented") == 1  # code could not work it out: the sentence check's label stays, alone
+    assert NS in odd and "difference" not in odd.split("0.3 m", 1)[1].replace(NS, "")  # code could not: the sentence label alone
 
 
 def test_the_checks_marks_are_a_team_note_never_the_contractor_letter(tmp_path, temp_storage):  # noqa: F811
