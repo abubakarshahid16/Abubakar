@@ -598,6 +598,10 @@ def generate(system: str, prompt: str, *, temperature: float, preference: str | 
             "provider": rp.CLAUDE,
             "cost_usd": response.cost_usd,
         }
+    from . import claude_only
+
+    # Claude-only reasoning: the local model writes no chat answer (way back only)
+    claude_only.refuse_local(CHAT_STEP)
     body = {
         "model": answer_model_choice.name(),
         "system": system,

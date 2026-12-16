@@ -122,6 +122,14 @@ def _model_call_or_409(step: str):
     call is charged to a named step."""
     if step not in STEPS:
         raise ValueError(f"unknown Claude route step {step!r}")
+    # CLAUDE-ONLY REASONING, NO PAID API (owner, 16 Dec 2026): these routes called the paid Claude API. They are refused in plain
+    # words, whatever the flags, the key or the engine settings say; nothing is sent and nothing is charged. The re-check runs on
+    # the connected Claude app instead (`claude_recheck_findings`); the old method's standards choice and datasheet reading by the
+    # API have no app route (the general review reads the paper and chooses the rule books on the app).
+    # (the same one refusal as the socket's: only tests of the old wire handling lift it, on the transport module)
+    if reader_transport_mod._PAID_API_REFUSED:
+        words = errors.safe_error(MODEL_DISABLED, reader_transport_mod.PAID_API_WORDS)
+        raise HTTPException(status_code=409, detail=words)
     # r2 S5: THE PROVIDER SWITCH FIRST. These routes used to check only the two
     # egress flags, so REASONING_PROVIDER=ollama with the flags and a key set
     # still sent document text to Claude. `claude_unavailable` is the one place
@@ -413,7 +421,13 @@ def claude_recheck_findings(
     reject_unknown_params(request, set())
     _require_identity_to_write(scope)
     _run_or_404(review_run_id, scope)
-    model_call, transport = _model_call_or_409(STEP_RECHECK)
+    from . import claude_only
+
+    if claude_only.on():
+        # Claude-only reasoning: the connected Claude app re-checks (USD 0; the send gate inside its request decides); never the API
+        model_call, transport = _local_recheck_call(), None
+    else:
+        model_call, transport = _model_call_or_409(STEP_RECHECK)
     # #838: this review's documents are not approved for the cloud model ->
     # the local model re-checks, nothing leaves, and the answer says so.
     with (

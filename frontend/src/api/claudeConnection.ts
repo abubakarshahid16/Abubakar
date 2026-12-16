@@ -18,6 +18,8 @@ export interface ClaudeConnection {
   waiting_words?: string | null;
   /** The place in the Claude app's line of the review asked about, or of the caller's own waiting question; null: not waiting. */
   place_words?: string | null;
+  /** Claude-only reasoning: which engine answers the AI steps now ("Claude app (<model>)" or "waiting for the Claude app"). */
+  engine_words?: string | null;
 }
 
 const isConnection = (b: unknown): boolean => {
