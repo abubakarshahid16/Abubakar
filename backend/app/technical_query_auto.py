@@ -646,7 +646,11 @@ def checked_reply(
     reply, proposed = split_proposed(reply)
     if proposed and not reply.strip():  # the whole reply was a proposal: stored beside it, never left in it; said, and held
         reply = NO_REPLY_YET
-    reply, cost = RC.split_unsourced_cost(RC.drop_cost_standin(reply))
+    # a cost or schedule POSITION with no source of its own is the AI's position and STAYS in its reply (owner, 16 Dec 2026: COMPANY's
+    # position on cost and schedule must be in the reply text, not only beside it); it is found here only to be said beside the reply,
+    # and the letter view highlights it (`technical_query_letter`); code never moves, writes or decides it
+    reply = RC.drop_cost_standin(reply)
+    cost = RC.split_unsourced_cost(reply)[1]
     cited = RC.cited_in(reply + "\n" + (proposed or ""), result.get("cited") or [])
     # a sentence left holding only a citation mark goes; its source stays among the reply's sources (scorer, 8 Dec 2026)
     reply = RC.drop_hollow_citations(reply)
@@ -745,7 +749,7 @@ def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> lis
     if result.get("cut_off"):  # the reply stopped before its end: shown, and said
         out.append(RC.cut_off_mark(result.get("cut_line") or "") if result["cut_off"] == "truncated" else RC.MID_SENTENCE_MARK)
     if result.get("cost_words"):
-        out.append(RC.COST_MARK + result["cost_words"])
+        out.append(RC.COST_KEPT_MARK + result["cost_words"])
     from .answer import _AI_RECOMMENDATION_LOOSE
 
     recommended = len(_AI_RECOMMENDATION_LOOSE.findall(result.get("answer") or ""))
@@ -1054,9 +1058,12 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
         return []
     fit_start = MARK.split("{tags}")[0]
     from .evidence_authority import MARK_STARTS
+    from .technical_query_clause_exists import MARK_START as CLAUSE_MARK_START
+    from .technical_query_design_duty import MARK_START as DESIGN_MARK_START
     from .technical_query_rulings import MARK_START as RULING_MARK_START
 
-    starts = (*_OLD_MARK_STARTS, *_UNKNOWN_SOURCE_STARTS, BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.REMOVED_MARK, RC.UNCONFIRMED_MARK, RECOMMENDATION_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
+    starts = (*_OLD_MARK_STARTS, *_UNKNOWN_SOURCE_STARTS, BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.COST_KEPT_MARK, CLAUSE_MARK_START,
+              DESIGN_MARK_START, RC.REMOVED_MARK, RC.UNCONFIRMED_MARK, RECOMMENDATION_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
               RC.MID_SENTENCE_MARK, fit_start, NOT_RUN, OLDER_NOT_CHECKED, *MARK_STARTS, RULING_MARK_START)  # fmt: skip
     return [m for m in stored if isinstance(m, str) and m.startswith(starts)]
 

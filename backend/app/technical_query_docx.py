@@ -281,6 +281,72 @@ def _source_row(n: int, source: str, where: str, quote: str, check: str) -> list
     return [str(n), source, where, _p(quote) if not check else _para(_run(quote) + _run(f"  [{check}]", italic=True))]
 
 
+_HIGHLIGHT_RUN = re.compile(r"<w:r>(<w:rPr>)?")
+
+
+def _highlighted(runs: str) -> str:
+    """The runs with a yellow highlight (a sentence the engineer must check; team copy only)."""
+    return _HIGHLIGHT_RUN.sub(lambda m: '<w:r><w:rPr><w:highlight w:val="yellow"/>' + ("" if m.group(1) else "</w:rPr>"), runs)
+
+
+def letter_xml(letter: dict, team: bool) -> str:
+    """The clean letter (`technical_query_letter`) as Word paragraphs. In the team copy each sentence carries its evidence number
+    (superscript) and a sentence that failed a check is highlighted; the contractor's letter carries neither."""
+    out: list[str] = []
+    plain: list[str] = []  # consecutive plain lines: one paragraph, a line break between them (as `markdown`)
+    tabs = '<w:tabs><w:tab w:val="left" w:pos="540"/></w:tabs>'
+
+    def flush() -> None:
+        if plain:
+            out.append(_para("<w:r><w:br/></w:r>".join(plain)))
+            plain.clear()
+
+    def runs_of(pieces: list[dict], first: str) -> str:
+        runs = []
+        for j, piece in enumerate(pieces):
+            one = _inline((" " if j else "") + (first if j == 0 else str(piece.get("t") or "").strip()))
+            runs.append(_highlighted(one) if team and piece.get("flag") else one)
+            if team and piece.get("n"):
+                runs.append(f'<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:t xml:space="preserve">{int(piece["n"])}</w:t></w:r>')
+        return "".join(runs)
+
+    for pieces in letter.get("lines") or []:
+        lead = str((pieces[0].get("t") if pieces else "") or "")
+        if not pieces or _RULE.match(lead):
+            flush()
+        elif m := _HEADING.match(lead):
+            flush()
+            out.append(_para(runs_of(pieces, m.group(2)), "Heading3"))
+        elif m := _BULLET.match(lead):
+            flush()
+            out.append(_para(_run("•\t") + runs_of(pieces, m.group(1)), "ListBullet", tabs))
+        elif m := _NUMBERED.match(lead):
+            flush()
+            out.append(_para(_run(f"{m.group(1)}.\t") + runs_of(pieces, m.group(2)), "ListNumber", tabs))
+        else:
+            plain.append(runs_of(pieces, lead.strip()))
+    flush()
+    return "".join(out) or _p("")
+
+
+def evidence_table(letter: dict) -> str:
+    """The team note: one row per sentence of the letter (its number, words, class, sources with quotes, checks), then the code
+    checks (cited clauses, design responsibility, earlier replies). Every cell is plain text."""
+    rows = [[_p(h, bold=True) for h in ("Sentence no.", "Sentence", "Class", "Sources and quotes", "Checks")]]
+    for e in letter.get("evidence") or []:
+        sources = "; ".join(
+            " ".join(str(x) for x in (s.get("label"), s.get("document"), f"page {s['page']}" if s.get("page") else None) if x)
+            + (f": “{s['quote']}”" if s.get("quote") else "")
+            for s in e.get("sources") or []
+        )
+        checks = " ".join([*(e.get("checks") or []), *([e["why"]] if e.get("why") else [])])
+        rows.append([_p(str(e["n"])), _p(e.get("sentence") or "", md=True), _p(("CHECK: " if e.get("flag") else "") + (e.get("class_words") or "")),
+                     _p(sources or "-"), _p(checks or "-")])  # fmt: skip
+    out = [_table(rows, [700, 3100, 1600, 2600, 1360], header=True)] if len(rows) > 1 else []
+    out += [_p(line) for line in letter.get("checks") or []]
+    return "".join(out)
+
+
 def render(query: dict, output: Path | None = None) -> Path:
     draft = query.get("drafts", [])[-1] if query.get("drafts") else None
     if draft is None:
@@ -350,8 +416,20 @@ def render(query: dict, output: Path | None = None) -> Path:
     if confirmed:
         body += [_p("Question answered (confirmed by the engineer)", True), markdown(confirmed)]
 
-    # 3. the proposed answer, markdown rendered
-    body += [_heading("2. Proposed answer"), markdown(draft["answer"])]
+    # 3. the proposed answer: the clean letter (technical_query_letter) and, in the team copy, the evidence of each of its sentences;
+    # markdown of the stored text only when no letter can be read from it
+    from . import technical_query_letter
+
+    letter = draft.get("letter") or technical_query_letter.split(draft, query.get("evidence") or [])
+    if letter:
+        body.append(_heading("2. Proposed answer"))
+        if not approved and letter.get("header"):
+            body.append(_p(letter["header"], True))
+        body.append(letter_xml(letter, team=not approved))
+        if not approved:
+            body += [_heading("Evidence for each sentence (team note, not for the contractor)", 2), evidence_table(letter)]
+    else:
+        body += [_heading("2. Proposed answer"), markdown(draft["answer"])]
     from .technical_query_reply_checks import turned_back_mark
 
     handed_back = None if approved else turned_back_mark(draft["answer"] or "")

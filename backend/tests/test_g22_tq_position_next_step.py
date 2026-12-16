@@ -27,14 +27,15 @@ def _prompt() -> str:
 # ------------------------------------------------------------------ the prompt
 
 
-def test_the_reply_prompt_asks_for_a_proposed_position_between_markers_its_basis_and_the_next_step():
+def test_the_reply_prompt_asks_for_the_position_in_the_reply_and_the_next_step():
     prompt = _prompt()
-    assert P.START in prompt and P.END in prompt and "Basis:" in prompt and "engineering judgement" in prompt
-    assert "never sent as part of it" in prompt
-    assert "Next step:" in prompt and "Conditional answer:" in prompt
+    # owner, 16 Dec 2026: COMPANY's position on cost and schedule is written IN the reply, never between markers beside it; an
+    # older draft's markers are still split out by code (below)
+    assert P.START not in prompt and "COST, SCHEDULE AND ENTITLEMENT" in prompt and "state COMPANY's position on it IN the reply" in prompt
+    # the next step is now said in every point (the letter's third part) rather than on a "Next step:" line
+    assert "What the contractor shall do next" in prompt
     assert "Never ask the contractor for the information the contractor's own query asks COMPANY for" in prompt
-    assert "A source about another subject" in prompt
-    assert "the engineer adds COMPANY's position" in prompt  # the old rule's words stay (test_u27)
+    assert "a source about another subject" in prompt
     assert P.START not in " ".join(A._fit(A.SYSTEM_PROMPT).split())  # chat's prompt is unchanged
 
 

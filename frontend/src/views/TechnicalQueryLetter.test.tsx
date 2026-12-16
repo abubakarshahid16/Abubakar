@@ -1,0 +1,52 @@
+/** The reply in two layers (owner, 16 Dec 2026): the letter shows no labels, source numbers or process words; a sentence a check
+ *  failed on is highlighted, never dropped; the evidence panel beside it is keyed by the sentence's number. Invented values only. */
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import type { ReplyLetter } from "../api/technicalQueries";
+import { EVIDENCE_TITLE, FLAGGED_WORDS, LetterWithEvidence } from "./TechnicalQueryLetter";
+
+const LETTER: ReplyLetter = {
+  header: "Draft by Claude (invented-app-model) — an engineer checks and signs before it is sent.",
+  text: "1. COMPANY does not accept the reduced free height. The drawing shows 3,200 mm.",
+  lines: [[{ t: "1. COMPANY does not accept the reduced free height.", n: 1, flag: false }, { t: "The drawing shows 3,200 mm.", n: 2, flag: true }], [], [{ t: "**Resolution**", n: null, flag: false }]],
+  evidence: [
+    { n: 1, sentence: "1. COMPANY does not accept the reduced free height.", class: "contract", class_words: "Verified contract fact", flag: false, in_letter: true, checks: [], sources: [{ label: "S1", document: "Invented Schedule Q", source_kind: "contract document", page: 4, quote: "invented clear height" }] },
+    { n: 2, sentence: "The drawing shows 3,200 mm.", class: "unverified", class_words: "Unverified, needs confirmation", flag: true, in_letter: true, why: "A check failed on this sentence: see the checks.", checks: ["(no source given for this - to be checked)"], sources: [] },
+    { n: 3, sentence: "Numbers compared: 3200 mm (a) against 3650 mm (b); difference 450 mm.", class: "code", class_words: "Calculated by code", flag: false, in_letter: false, checks: ["(difference checked by code)"], sources: [] },
+  ],
+  flagged: 1,
+  checks: ["Clause check: the contractor cites clause 9.9; no clause 9.9 was found in any of the 1 contract document you may read."],
+};
+
+describe("LetterWithEvidence", () => {
+  it("shows the clean letter with its one header line and no process words", () => {
+    render(<LetterWithEvidence letter={LETTER} />);
+    expect(screen.getByTestId("letter-header").textContent).toBe(LETTER.header);
+    const text = screen.getByTestId("letter-text").textContent ?? "";
+    for (const word of ["[S1", "to be checked", "AI recommendation", "Numbers compared", "**"]) expect(text).not.toContain(word);
+    expect(text).toContain("COMPANY does not accept the reduced free height.");
+    expect(text).toContain("Resolution");
+  });
+
+  it("highlights a failed sentence in the letter and marks it in the evidence panel; nothing is dropped", () => {
+    render(<LetterWithEvidence letter={LETTER} />);
+    expect(screen.getByTestId("letter-flagged").textContent).toContain("The drawing shows 3,200 mm.");
+    expect(screen.getByTestId("letter-flagged-count").textContent).toBe(FLAGGED_WORDS(1));
+    const panel = screen.getByTestId("evidence-panel");
+    expect(panel.getAttribute("aria-label")).toBe(EVIDENCE_TITLE);
+    const flagged = within(panel).getByTestId("evidence-flagged");
+    expect(flagged.textContent).toContain("Unverified, needs confirmation");
+    expect(flagged.textContent).toContain("(no source given for this - to be checked)");
+    expect(within(panel).getAllByTestId("evidence-entry")).toHaveLength(2);
+    expect(panel.textContent).toContain("(not in the letter)");
+    expect(panel.textContent).toContain("invented clear height");
+    expect(within(panel).getByTestId("evidence-checks").textContent).toContain("Clause check:");
+  });
+
+  it("keys each sentence to its evidence by number", () => {
+    render(<LetterWithEvidence letter={LETTER} />);
+    fireEvent.click(screen.getByRole("button", { name: "Evidence for sentence 2" }));
+    expect(document.getElementById("letter-evidence-2")?.className).toContain("ring-1");
+  });
+});

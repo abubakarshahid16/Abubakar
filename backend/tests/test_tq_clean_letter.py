@@ -1,0 +1,277 @@
+"""A TQ / CFC reply in two layers (owner, 16 Dec 2026: replies must read like a senior company engineer's reply; an independent score
+found 11 to 30 labels, "AI recommendation" openings, evidence notes, code lines and source numbers in every reply):
+
+  A. the letter carries no process words; every sentence's evidence (class, sources, quotes, checks) is beside it, keyed by number; a
+     sentence a check failed on is HIGHLIGHTED and marked, never dropped (rule 4); a heading or letter-head line that carries a labelled
+     claim is still marked, only a pure heading is structure; an unsourced cost / schedule position stays IN the reply, highlighted;
+  B. each clause the contractor cites is looked up in the held contract and the result is told to the AI and kept beside the reply;
+  C. an earlier COMPANY reply returned as ANOTHER query's attachment is an earlier reply, never this query's own attachment;
+  D. the contract's design-responsibility passages are found by search (no wording in code) and given to the AI.
+Invented values only; no model, no network."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+from zipfile import ZipFile
+
+import pytest
+
+from app import technical_query_letter as L
+
+from .test_technical_queries import temp_storage  # noqa: F401 - the fixture is used by name
+
+QUOTE = "clear height of not less than 3650 mm above finished floor"
+ANSWER = (
+    "1. COMPANY does not accept the reduced free height [S1]. Clause 7.2 of Schedule Q requires a clear height of 3,650 mm "
+    f'[S1 "{QUOTE}"]. The drawing shows 3,200 mm (no source given for this - to be checked).\n'
+    "Numbers compared: 3200 mm (free height on the drawing) against 3650 mm (required clear height); difference 400 mm. "
+    "(difference does not match: code gets 450 mm - to be checked)\n"
+    "AI recommendation, to be checked: The contractor shall revise the invented room layout.\n"
+    "2. The contractor is responsible for verifying the data it designs from [S2].\n"
+    "(Evidence for this part: unverified, needs confirmation. Its quotes were found in their sources; 2 statements in it have no "
+    "source of their own - to be checked)\n\n"
+    "**Subject:** invented pump room, design pressure 16 barg (no source given for this - to be checked)\n"
+    "**Resolution**\n"
+    "This is at no cost or schedule impact to COMPANY."
+)
+CITES = [{"label": "S1", "evidence_id": "e1", "document_id": "d1", "page": 4, "exact_quote": QUOTE},
+         {"label": "S2", "evidence_id": "e2", "document_id": "d2", "page": 9, "exact_quote": "invented verify all data"}]
+EVIDENCE = [{"id": "e1", "document_id": "d1", "exact_quote": QUOTE, "page_start": 4, "authority": "contract_requirement", "source_name": "Invented Schedule Q", "source_kind": "contract document"},
+            {"id": "e2", "document_id": "d2", "exact_quote": "invented verify all data", "page_start": 9,
+             "authority": "engineering_standard", "source_name": "INV-STD-1", "source_kind": "standard"}]
+
+
+def _draft(answer: str = ANSWER, model: str = "claude (through MCP) invented-app-model") -> dict:
+    return {"answer": answer, "model": model, "system": True, "citations_json": json.dumps(CITES), "unresolved_json": "[]",
+            "assumptions_json": "[]", "id": "d1", "version": 1}  # fmt: skip
+
+
+# ------------------------------------------------------------------ A. the letter and its evidence
+
+
+def test_the_letter_carries_no_process_words_and_names_its_model():
+    out = L.split(_draft(), EVIDENCE)
+    text = out["text"]
+    for word in ("[S1", "[S2", "to be checked", "AI recommendation", "Numbers compared", "Evidence for this part", "needs confirmation",
+                 "checked by code"):  # fmt: skip
+        assert word not in text, word
+    assert out["header"] == "Draft by Claude (invented-app-model) — an engineer checks and signs before it is sent."
+    # the AI's words stay, in order; a quote that is part of the sentence keeps its words in quotation marks only when it is grammar
+    assert "Clause 7.2 of Schedule Q requires a clear height of 3,650 mm." in text
+    assert "The contractor is responsible for verifying the data it designs from." in text  # "from" is the AI's word, never cut
+    assert "The contractor shall revise the invented room layout." in text
+
+
+def test_every_sentence_has_its_evidence_and_failed_ones_are_highlighted_never_dropped():
+    out = L.split(_draft(), EVIDENCE)
+    by_sentence = {e["sentence"]: e for e in out["evidence"]}
+    assert by_sentence["Clause 7.2 of Schedule Q requires a clear height of 3,650 mm."]["class"] == "contract"
+    assert by_sentence["Clause 7.2 of Schedule Q requires a clear height of 3,650 mm."]["sources"][0]["quote"] == QUOTE
+    shown = by_sentence["The drawing shows 3,200 mm."]
+    assert shown["class"] == "unverified" and shown["flag"] and "(no source given for this - to be checked)" in shown["checks"]
+    rec = by_sentence["The contractor shall revise the invented room layout."]
+    assert rec["class"] == "recommendation" and rec["flag"]
+    # a bare citation is an interpretation of its source, never "verified" (rule 4: verified needs its quote)
+    assert by_sentence["1. COMPANY does not accept the reduced free height."]["class"] == "interpretation"
+    # the code line leaves the letter and stays in the evidence, failed and marked
+    code = next(e for e in out["evidence"] if e["sentence"].startswith("Numbers compared"))
+    assert code["flag"] and not code["in_letter"] and code["class"] == "unverified"
+    # every flagged sentence that is in the letter is highlighted there, with its number
+    flagged_pieces = {p["n"] for line in out["lines"] for p in line if p["flag"]}
+    assert flagged_pieces == {e["n"] for e in out["evidence"] if e["flag"] and e["in_letter"]}
+    assert out["flagged"] == sum(1 for e in out["evidence"] if e["flag"])
+
+
+def test_a_letterhead_or_heading_line_that_carries_a_labelled_claim_is_still_marked_a_pure_heading_is_not():
+    out = L.split(_draft(), EVIDENCE)
+    head = next(e for e in out["evidence"] if "16 barg" in e["sentence"])
+    assert head["flag"] and head["class"] == "unverified"
+    assert "to be checked" not in out["text"] and "**Subject:** invented pump room, design pressure 16 barg" in out["text"]
+    assert not any(e["sentence"].strip("*") == "Resolution" for e in out["evidence"])  # structure: no entry
+
+
+def test_an_unsourced_cost_position_stays_in_the_letter_highlighted():
+    out = L.split(_draft(), EVIDENCE)
+    assert "This is at no cost or schedule impact to COMPANY." in out["text"]
+    cost = next(e for e in out["evidence"] if "no cost or schedule impact" in e["sentence"])
+    assert cost["flag"] and cost["why"] == L.COST_WHY
+
+
+def test_a_part_evidence_note_classes_its_uncited_sentences_and_leaves_the_letter():
+    answer = ("1. The invented pump is rated 16 barg [S1 \"" + QUOTE + "\"]. The seal is a double seal.\n"
+              "(Evidence for this part: unverified, needs confirmation. Its quotes were found in their sources; 1 statements in it have "
+              "no source of their own - to be checked)")  # fmt: skip
+    out = L.split(_draft(answer), EVIDENCE)
+    seal = next(e for e in out["evidence"] if e["sentence"] == "The seal is a double seal.")
+    assert seal["class"] == "unverified" and seal["flag"] and any("Evidence for this part" in c for c in seal["checks"])
+    assert "Evidence for this part" not in out["text"]
+
+
+def test_no_letter_without_a_draft_and_no_header_for_an_engineers_reply():
+    assert L.split(None) is None and L.split({"answer": "  "}) is None
+    mine = L.split({"answer": "COMPANY accepts the invented change.", "model": None, "system": False, "citations_json": "[]"})
+    assert mine["header"] is None and mine["text"] == "COMPANY accepts the invented change."
+    local = L.split(_draft("A.", model="invented-small:9b"))
+    assert local["header"].startswith("Draft by the AI on this computer (invented-small:9b)")
+
+
+def test_the_new_patterns_read_once_on_50000_spaces():
+    from app import technical_query_docx as D
+
+    spaces = " " * 50_000
+    started = time.perf_counter()
+    for pattern in (L._LABEL, L._RECOMMENDATION, L._NUMBERS_LINE, L._MARKER_LINE, L._LIST_PREFIX, L._lead_in(), D._HIGHLIGHT_RUN):
+        pattern.search(spaces + "x")
+        pattern.search("(" + spaces + "x")
+    L.split(_draft(spaces + "x" + spaces), EVIDENCE)
+    assert time.perf_counter() - started < 2.0
+
+
+def test_the_word_team_copy_has_the_clean_letter_and_the_evidence_table_the_approved_letter_has_no_team_note(tmp_path, temp_storage):  # noqa: F811
+    from app import technical_query_docx
+
+    query = {"id": "q1", "subject": "CFC-0042 Invented", "status": "awaiting_review", "drafts": [_draft()], "evidence": EVIDENCE}
+
+    def text(path) -> str:
+        with ZipFile(path) as z:
+            return z.read("word/document.xml").decode()
+
+    team = text(technical_query_docx.render(query, tmp_path / "team.docx"))
+    assert "Evidence for each sentence (team note, not for the contractor)" in team
+    assert "Draft by Claude (invented-app-model)" in team and 'w:highlight w:val="yellow"' in team
+    approved = text(technical_query_docx.render({**query, "status": "approved"}, tmp_path / "letter.docx"))
+    assert "Evidence for each sentence" not in approved and "w:highlight" not in approved and "Draft by Claude" not in approved
+    letter_part = approved.split("2. Proposed answer", 1)[1].split("3. Sources", 1)[0]
+    assert "[S1" not in letter_part and "to be checked" not in letter_part
+
+
+
+# ------------------------------------------------------------------ cost position kept in the reply (checked_reply)
+
+
+def test_checked_reply_keeps_an_unsourced_cost_position_in_the_reply_and_says_so_beside_it():
+    from app import technical_query_auto as auto
+    from app import technical_query_reply_checks as RC
+
+    result = {"answer": "1. The invented class is 300 [S1]. COMPANY will issue a change order for the extra cost.", "cited": [1],
+              "passages": []}  # fmt: skip
+    checked, _cites, _advice, _fault = auto.checked_reply(result, [], "invented question")
+    assert "COMPANY will issue a change order for the extra cost." in checked["answer"]
+    assert checked["cost_words"] and any(m.startswith(RC.COST_KEPT_MARK) for m in auto.reply_marks(checked, None))
+
+
+# ------------------------------------------------------------------ the reply prompt
+
+
+def test_the_reply_prompt_asks_for_a_clean_letter_with_the_position_clauses_rulings_and_design_responsibility():
+    from app.answer import _QUERY_REPLY_LEAD as P
+
+    for words in ("Never write process words", "COST, SCHEDULE AND ENTITLEMENT", "IN the reply", "CLAUSES THE CONTRACTOR CITES",
+                  "EARLIER REPLIES", "DESIGN RESPONSIBILITY", "Numbers compared:", "AI recommendation, to be checked:"):  # fmt: skip
+        assert words in P, words
+    assert "[[PROPOSED POSITION]]" not in P  # the position is written in the reply, never beside it
+
+
+# ------------------------------------------------------------------ B. the clauses the contractor cites
+
+
+def test_cited_clauses_are_read_with_their_part_and_a_standards_line_is_skipped():
+    from app import technical_query_clause_exists as C
+
+    got = C.cited_clauses(["The contractor refers to sub-clause 14.3.2 of Schedule Q.", "Per API 610 clause 6.1.4 the pump ...",
+                           "See also clause 8.4."])  # fmt: skip
+    assert [(p and p[0], c) for p, c in got] == [(("schedule", "Q"), "14.3.2"), (None, "8.4")]
+
+
+def test_a_cited_clause_is_found_or_said_not_found_within_its_boundary(monkeypatch):
+    from app import technical_query_cited as TC
+    from app import technical_query_clause_exists as C
+    from app import technical_query_contracts
+
+    pages = [(3, "8.4 Invented design data\nThe Contractor shall verify all invented data.\n8.5 Next\nMore text here.")]
+    monkeypatch.setattr(technical_query_contracts, "contract_ids", lambda allowed: ["c1"])
+    monkeypatch.setattr(TC, "_part_pages", lambda conn, doc: pages)
+    monkeypatch.setattr(TC, "which", lambda contracts, part: [] if part and part[0] == ("schedule", "Z") else contracts)
+    item = {"subject": "Invented", "confirmed_question": "Clause 8.4 and clause 9.9 apply. Clause 2.1 of Schedule Z applies."}
+    monkeypatch.setattr("app.technical_query_named.query_texts", lambda it: [it["confirmed_question"]])
+    results = C.check(None, item, {"c1"})
+    states = {(r["clause"], r["state"]) for r in results}
+    assert states == {("8.4", "found"), ("9.9", "not_found"), ("2.1", "part_not_held")}
+    nf = next(r for r in results if r["clause"] == "9.9")
+    assert nf["line"].startswith(C.MARK_START) and "in any of the 1 contract document you may read" in nf["line"]
+    prompt = C.prompt_text(results)
+    assert prompt.startswith("CODE CHECK OF THE CLAUSES") and "not an S source" in prompt and C.MARK_START not in prompt
+    monkeypatch.setattr(technical_query_contracts, "contract_ids", lambda allowed: [])
+    assert C.check(None, item, set())[0]["state"] == "no_contract"  # nothing readable: never checked, said
+
+
+# ------------------------------------------------------------------ C. an earlier reply returned as another query's attachment
+
+
+def test_another_querys_returned_reply_form_is_an_earlier_reply_never_this_querys_own():
+    from app import technical_query_rulings as R
+
+    conn = sqlite3.connect(":memory:")
+    conn.executescript(
+        "CREATE TABLE query_messages(id TEXT, query_id TEXT);"
+        "CREATE TABLE query_attachments(id TEXT, message_id TEXT, document_id TEXT);"
+        "INSERT INTO query_messages VALUES('m1','q-this'),('m2','q-earlier');"
+        "INSERT INTO query_attachments VALUES('a1','m1','own-form'),('a2','m2','earlier-form'),('a3','m2','earlier-drawing');")
+    rows = {"own-form": {}, "earlier-form": {}}
+    import app.technical_query_rulings as mod
+
+    original = mod.reply_rows
+    mod.reply_rows = lambda c, within=None: rows
+    try:
+        assert R.earlier_reply_attachments(conn, "q-this") == frozenset({"earlier-form"})
+        rows.clear()
+        assert R.earlier_reply_attachments(conn, "q-this") == frozenset()
+    finally:
+        mod.reply_rows = original
+
+
+# ------------------------------------------------------------------ D. design responsibility, by search
+
+
+def test_design_responsibility_passages_are_found_by_search_above_the_floor_at_most_two(monkeypatch):
+    from app import search
+    from app import technical_query_design_duty as D
+    from app.technical_query_auto import RELEVANCE_FLOOR
+
+    seen = {}
+
+    def fake(words, **kw):
+        seen["within"] = kw["allowed_document_ids"]
+        return {"hits": [
+            {"document_id": "c1", "page_start": 2, "page_end": 2, "text": "invented a", "rerank_score": RELEVANCE_FLOOR + 1},
+            {"document_id": "c1", "page_start": 2, "page_end": 2, "text": "invented same page", "rerank_score": RELEVANCE_FLOOR + 1},
+            {"document_id": "c2", "page_start": 5, "page_end": 5, "text": "invented low", "rerank_score": RELEVANCE_FLOOR - 1},
+            {"document_id": "c3", "page_start": 1, "page_end": 1, "text": "invented b", "rerank_score": RELEVANCE_FLOOR + 0.5},
+            {"document_id": "c4", "page_start": 1, "page_end": 1, "text": "invented c", "rerank_score": RELEVANCE_FLOOR + 0.5}]}
+
+    monkeypatch.setattr(search, "search", fake)
+    got = D.find("invented question", "invented subject", ["c1", "c2", "c3", "c4"])
+    assert [h["text"] for h in got] == ["invented a", "invented b"] and seen["within"] == frozenset({"c1", "c2", "c3", "c4"})
+    assert D.find("q", "s", []) == []
+    rows = D.with_rows([{"id": "x"}], {"evidence": [{"id": "x"}, {"id": "k1"}, {"id": "other"}]}, ["k1"])
+    assert [r["id"] for r in rows] == ["x", "k1"]
+    assert D.mark([]) is None and D.mark(["k1"]).startswith(D.MARK_START)
+
+
+def test_the_letter_lists_the_code_checks_for_its_evidence_panel():
+    from app import technical_query_clause_exists as C
+    from app import technical_query_design_duty as D
+    from app import technical_query_rulings as R
+
+    marks = [f"{C.MARK_START} x", f"{D.MARK_START} y", f"{R.ONE_START} on the same subject: TQ-90012. Check it still applies.",
+             "Something else."]  # fmt: skip
+    assert L.checks(marks) == marks[:3]
+
+
+@pytest.mark.parametrize("label", ["(quote not confirmed in its source - to be checked)", "(not confirmed in the sources - to be checked)",
+                                   "(source not given to the AI - to be checked)", "(clause not checked)"])  # fmt: skip
+def test_each_check_label_leaves_the_letter_and_flags_its_sentence(label):
+    out = L.split(_draft(f"The invented flange is class 300 {label}."), EVIDENCE)
+    assert out["text"] == "The invented flange is class 300." and out["evidence"][0]["flag"]

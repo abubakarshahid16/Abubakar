@@ -132,6 +132,8 @@ BARE_NOTE = (
 )
 #: The mark on a cost or schedule sentence with no source, taken out of the reply (for the engineer only).
 COST_MARK = "Cost or schedule words with no source were removed. Add a source if needed: "
+#: The same sentences KEPT in the reply (owner, 16 Dec 2026): highlighted in the letter view, said beside it.
+COST_KEPT_MARK = "A cost or schedule position in the reply has no source of its own (highlighted): confirm it or add its clause: "
 #: The mark beside the reply on the advice that was taken out of it (for the engineer only).
 ADVICE_MARK = "Advice for you, not the contractor, was removed from the reply: "
 #: The mark on an older AI draft (written before these checks) that speaks as "I"; such a draft is not approved.

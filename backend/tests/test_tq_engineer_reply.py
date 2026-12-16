@@ -93,7 +93,9 @@ def test_a_mismatched_difference_holds_approval_and_is_marked_beside_the_reply()
 def test_the_reply_prompt_asks_for_the_company_engineers_shape():
     from app.answer import _QUERY_REPLY_LEAD
 
-    for words in ("**Company evaluation**", "**Resolution / instruction**", "**Basis**", "Numbers compared:", "never numbered"):
+    # the letter's three parts, in order, with no headings of their own (owner, 16 Dec 2026: a clean, signable letter)
+    for words in ("COMPANY's decision or position first", "naming the contract or standard clause in words",
+                  "What the contractor shall do next", "Numbers compared:", "no headings of its own"):  # fmt: skip
         assert words in _QUERY_REPLY_LEAD
     # the three headings are never numbered lines: a numbered heading would read as an answered request (`answered_items`)
     assert auto.answered_items("**Company evaluation**\nx\n**Resolution / instruction**\ny\n**Basis**\nz") == set()

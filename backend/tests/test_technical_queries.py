@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import re
 from io import BytesIO
 from zipfile import ZipFile
 
@@ -1262,7 +1263,9 @@ def test_word_response_keeps_line_breaks_and_names_documents_not_ids(tmp_path):
     assert "SYN-STD-001.pdf" in document
     assert "doc-internal-id" not in document
     assert "Status:" not in document
-    assert "First line.</w:t></w:r><w:r><w:br/></w:r><w:r><w:t" in document
+    # the line break stays; in the team copy each sentence carries its evidence number first (technical_query_letter, 16 Dec 2026)
+    assert re.search(r"First line\.</w:t></w:r>(?:<w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:t[^>]*>\d+</w:t></w:r>)?"
+                     r"<w:r><w:br/></w:r><w:r><w:t", document)
 
 
 def test_word_response_separates_email_question_attachment_text_and_confirmed_question(
@@ -2335,7 +2338,8 @@ def test_complete_workflow_from_email_to_resolution(monkeypatch, tmp_path):
         "No question in the email text. The question is in the attachment: query.pdf",
         "Attachment text: query.pdf, page 1",
         "Question answered (confirmed by the engineer)",
-        "Three coats [S1].",
+        # the letter carries no source-number marks (owner, 16 Dec 2026: none in a sendable reply); the source is in the table below
+        "Three coats.",
         "SYN-COATING.pdf",
     ):
         assert expected in word

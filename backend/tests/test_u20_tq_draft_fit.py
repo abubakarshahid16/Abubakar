@@ -34,7 +34,7 @@ def test_chat_keeps_its_prompt_byte_for_byte_and_a_query_reply_never_leads_with_
                 and 'then "What I\'d do:"' not in system
             )
             assert (
-                '"Not found in the documents searched."' in system
+                "say what is missing in plain words" in system  # no process words in the letter (owner, 16 Dec 2026)
                 and "INSUFFICIENT EVIDENCE" in system
             )  # the other rules stay
     assert A._fit(A.SYSTEM_PROMPT) == A.SYSTEM_PROMPT  # the block ends: Chat again
