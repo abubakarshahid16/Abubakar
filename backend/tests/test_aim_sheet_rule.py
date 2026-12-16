@@ -1687,7 +1687,9 @@ def test_a_card_has_a_short_title_and_its_parts_as_fields(world):
     one = by[1]
     assert (
         one["title"] == "Design pressure limit"
-        and one["paper_says"] == ""  # the test paper holds no page text: code cannot find the quote, so PAPER SAYS says nothing (19 Nov, item 2)
+        # the test paper holds no page text: code cannot find the quote, so PAPER SAYS quotes nothing (19 Nov, item 2) and says why
+        # (16 Dec 2026, all-kinds audit: a blank cell on an issued row)
+        and one["paper_says"] == aim_review_card.NO_USABLE_QUOTE_WORDS
     )
     assert one["rule_says"] == "Design pressure limit (STD-X clause 4.1): 25 bar <= 20 bar: false"  # the requirement in a few words first (planner 18 Nov 23:30)
     assert one["we_ask"] == "State a design pressure within the limit."

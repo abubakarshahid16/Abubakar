@@ -179,3 +179,14 @@ def test_an_editorial_point_with_an_action_asks_something():
     line = {"label": "Question", "ask": "confirm", "comment": "Clause 6.2 appears twice.", "action": "Renumber the second 6.2."}
     assert not asks.asks_nothing(line)
     assert asks.asks_nothing({**line, "action": ""})
+
+
+# ------------------------------------------------------------------ (p) paper says is never blank
+
+
+def test_paper_says_says_why_when_nothing_is_quoted():
+    from app import aim_review_card as C
+
+    missing = [{"n": 1, "field": "Response time", "page": 2, "quote": "", "label": "Question"}]
+    assert C.paper_says(missing) == C.NO_QUOTE_WORDS
+    assert C.paper_says([]) == ""  # no point: nothing to say

@@ -490,8 +490,19 @@ def _places(members: list[dict]) -> list[dict]:
     return list(out.values())
 
 
+#: PAPER SAYS of a comment none of whose points quotes the paper (16 Dec 2026, all-kinds audit: issued rows had a blank cell): why.
+NO_QUOTE_WORDS = "no quote: the point is about something the paper does not state"
+#: ... and for points whose quote code could not use (not found on its page, or only the field's own label): said as such, never
+#: as the paper saying nothing.
+NO_USABLE_QUOTE_WORDS = "no quote shown: code did not find a usable quote on the page"
+
+
 def paper_says(members: list[dict]) -> str:
-    """PAPER SAYS: each distinct text once, with every page it stands on ("page 1, 2: <text>"), in first-seen order."""
+    """PAPER SAYS: each distinct text once, with every page it stands on ("page 1, 2: <text>"), in first-seen order; for points none
+    of which quotes the paper, `NO_QUOTE_WORDS` (never a blank cell)."""
+    if members and not any(place_text(m) for m in members):
+        quoted = any(str(m.get("quote") or "").strip() for m in members)
+        return NO_USABLE_QUOTE_WORDS if quoted else NO_QUOTE_WORDS
     seen: dict[str, list] = {}
     for m in members:
         text = place_text(m)
