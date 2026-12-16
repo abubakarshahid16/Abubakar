@@ -183,9 +183,10 @@ PART_LABEL = (PART_LABEL_HEAD + " Its quotes were found in their sources; {n} st
 #: A line that opens a new part: a numbered request, a markdown heading, or a bold heading line.
 _PART_START = re.compile(r"^[ \t]{0,8}+(?:#{1,6}[ \t]|(?:[-*\u2022][ \t]{1,4}+)?(?:\*\*)?[ \t]{0,4}+\(?\d{1,2}[.)][ \t*]|\*\*[^*\n]{1,120}+\*\*[ \t:]*+$)")
 _CITED = re.compile(r"\[S\d{1,3}\b")
-#: Any label of a sentence that FAILED its check (a quote not found; a sentence not confirmed), in any form a person may retype.
+#: Any label of a sentence that FAILED its check (a quote not found; a sentence not confirmed; a source number the AI was not given,
+#: `technical_query_auto.SOURCE_LABEL`), in any form a person may retype.
 _FAILED_LABEL = re.compile(r"\(\s*(?:quote\s+not\s+(?:in\s+the\s+source|confirmed\s+in\s+its\s+source|found\s+in\s+the\s+source)"
-                           r"|not\s+confirmed\s+in\s+the\s+sources)\b", re.IGNORECASE)
+                           r"|not\s+confirmed\s+in\s+the\s+sources|source\s+not\s+given\s+to\s+the\s+ai)\b", re.IGNORECASE)
 
 
 def group_part_labels(answer: str) -> tuple[str, int]:

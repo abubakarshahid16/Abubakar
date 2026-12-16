@@ -91,11 +91,39 @@ def test_checked_reply_offers_the_position_beside_the_reply_never_in_it():
     assert auto._proposed_of({**draft, "model": None}) is None  # an engineer's own reply carries no AI proposal
 
 
-def test_a_reply_that_is_only_the_proposal_is_kept_whole():
+def test_a_reply_that_is_only_the_proposal_is_never_left_as_decided_and_is_held():
     only = {"answer_type": "generated", "answer": "Proposed COMPANY position: not accepted [S1].", "cited": [1], "model": "m",
             "passages": [{"document_id": "d1", "page_start": 3, "page_end": 3, "text": QUOTE}]}
     out, _c, _a, _f = auto.checked_reply(only, [{"id": "e1", "document_id": "d1", "page_start": 3, "page_end": 3, "exact_quote": QUOTE}], "q")
-    assert out["answer"].startswith("Proposed COMPANY position") and not out.get("proposed_position")
+    assert out["answer"] == P.NO_REPLY_YET and out["proposed_position"] == "not accepted [S1]."
+    assert auto.NO_REPLY_REASON in auto.approval_reasons({"model": "m", "answer": out["answer"], "unresolved_json": "[]"})
+
+
+def test_every_section_is_taken_whatever_the_heading_variant():
+    text = ("1. The invented valve is class 300 [S1].\n\n**COMPANY's proposed position:** not accepted.\nBasis: engineering judgement.\n\n"
+            "2. The invented coating is system B [S1].\n\n## Proposed position of COMPANY\nAt the contractor's cost.\n\n"
+            "3. The invented gasket is G2 [S1].\n\nproposed company position\nAccepted at no cost.")
+    rest, proposed = P.split_proposed(text)
+    assert rest == "1. The invented valve is class 300 [S1].\n\n2. The invented coating is system B [S1].\n\n3. The invented gasket is G2 [S1]."
+    assert proposed == "not accepted.\nBasis: engineering judgement.\n\nAt the contractor's cost.\n\nAccepted at no cost."
+    # a sentence that only mentions a proposed position is not a heading
+    plain = "1. The contractor's proposed position on the invented flange is not acceptable to COMPANY under the contract [S1]."
+    assert P.split_proposed(plain) == (plain, None)
+
+
+def test_the_section_ends_at_a_blank_line_and_next_step_and_conditional_answer_stay_in_the_reply():
+    text = ("1. The invented test pressure is not given.\n"
+            "Proposed COMPANY position: not accepted until the data is given.\n\nBasis: engineering judgement.\n"
+            "Next step: the contractor shall submit the invented test certificate in its datasheet revision B.\n"
+            "Conditional answer: acceptable provided the invented test is at 60 bar.\n\n"
+            "The invented primer is P1 [S1].\n- 2. The invented bolt is B7 [S1].")
+    rest, proposed = P.split_proposed(text)
+    assert proposed == "not accepted until the data is given.\nBasis: engineering judgement."
+    assert "Next step: the contractor shall submit" in rest and "Conditional answer: acceptable provided" in rest
+    assert "The invented primer is P1 [S1]." in rest and "- 2. The invented bolt is B7 [S1]." in rest
+    assert "not accepted" not in rest and "Basis" not in rest
+    rest2, proposed2 = P.split_proposed("Proposed COMPANY position: accepted.\n- 2. The invented bolt is B7 [S1].")
+    assert (rest2, proposed2) == ("- 2. The invented bolt is B7 [S1].", "accepted.")
 
 
 # ------------------------------------------------------------------ (3) one evidence line per fully-quoted part
@@ -117,6 +145,11 @@ def test_a_fully_quoted_part_gets_one_line_and_a_failed_part_keeps_each_label():
     assert part3.count(NOSRC) == 2 and RC.PART_LABEL_HEAD not in part3  # nothing cited there: each keeps its label
     assert out.count("to be checked") == text.count("to be checked") - 2
     assert RC.group_part_labels(out) == (out, 0)  # run twice: no change
+
+
+def test_a_part_with_a_source_the_ai_was_not_given_is_not_grouped():
+    text = (f"1. Class 300 [S1 \"x y z\"]. The invented seal is S2 {auto.SOURCE_LABEL}.\nA is 4 {NOSRC}.\nB is 5 {NOSRC}.")
+    assert RC.group_part_labels(text) == (text, 0)
 
 
 def test_the_part_line_holds_approval_with_its_own_reason():
@@ -146,3 +179,37 @@ def test_the_draft_step_answer_in_app_style_text_is_read_by_the_lane_reader():
     assert claude_host._answer_text(json.dumps({"text": "plain"}), False, "technical_query_draft") == "plain"
     assert claude_host._answer_text("just words", False, "technical_query_draft") == "just words"
     assert claude_host._answer_text(APP_STYLE, False, "chat") == APP_STYLE.strip()
+
+
+REAL = json.dumps({"text": "1. Class 300 applies [S1]."})
+
+
+def test_an_answer_that_is_not_exactly_one_real_text_object_stays_raw_review_a_of_2275():
+    step = "technical_query_draft"
+    # the format line echoed before the real answer: two objects, raw text kept (never the placeholder)
+    echoed = 'You asked for {"text": "<your whole answer>"}. Here it is:\n```json\n' + REAL + "\n```\nDone."
+    assert claude_host._answer_text(echoed, False, step) == echoed.strip()
+    # the placeholder alone, or an empty value: raw text kept
+    lone = 'Format: {"text": "<your whole answer>"} and that is all.'
+    assert claude_host._answer_text(lone, False, step) == lone
+    empty = 'Answer:\n```json\n{"text": "  "}\n```'
+    assert claude_host._answer_text(empty, False, step) == empty
+    # prose that holds an example block with a "text" key beside its own answer: two objects, raw kept
+    prose = ('1. The invented interface is JSON [S1].\n```json\n{"text": "example"}\n```\nSee also\n```json\n'
+             '{"text": "another example"}\n```')
+    assert claude_host._answer_text(prose, False, step) == prose
+    # prose that holds ONE example block: the prose is the answer, raw kept
+    one_example = ("1. The invented interface takes a JSON message [S1]. The invented controller accepts a body such as\n"
+                   '```json\n{"text": "example"}\n```\n'
+                   "2. The invented message is sent every 5 s [S1]. 3. The invented timeout is 30 s [S1]. "
+                   "4. The invented retry count is 3 [S1]. 5. The invented port is 502 [S1]. 6. The invented baud is 9600 [S1]. "
+                   "7. The invented parity is even [S1]. 8. The invented stop bits are 1 [S1].")
+    assert claude_host._answer_text(one_example, False, step) == one_example
+    # two fenced answers: raw kept, never the first
+    two = "```json\n" + REAL + "\n```\nor\n```json\n" + json.dumps({"text": "2. Other."}) + "\n```"
+    assert claude_host._answer_text(two, False, step) == two
+    # a nested object holding "text" inside the one answer is part of it, not a second one
+    nested = "Here:\n" + json.dumps({"text": "1. Applies [S1].", "meta": {"text": "inner"}}) + "\nEnd."
+    assert claude_host._answer_text(nested, False, step) == "1. Applies [S1]."
+    # a bounded scan: many braces never hang
+    assert claude_host._answer_text("{" * 50000 + "x", False, step) == "{" * 50000 + "x"

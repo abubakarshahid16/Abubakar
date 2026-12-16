@@ -58,40 +58,72 @@ def raises_cost(question: str) -> bool:
 PROPOSED_MARK = "Proposed COMPANY position (AI proposal, engineer to confirm): "
 #: The label the page shows above it.
 PROPOSED_LABEL = "Proposed position, engineer to confirm"
-#: The heading line of the section ("Proposed COMPANY position:", in bold, as a heading or a bullet). Anchored, bounded runs.
-_PROPOSED_HEAD = re.compile(
-    r"^[ \t>#\-*\u2022]{0,12}+(?:\*\*)?[ \t]{0,4}+proposed[ \t]{1,4}+company(?:['\u2019]s)?[ \t]{1,4}+position\b[ \t*]{0,8}+:?[ \t*]{0,8}+",
+#: The text after a heading's line markers ("#", "-", "*", ">", "1." is NOT one: a numbered request is never a heading here).
+_HEAD_MARKERS = re.compile(r"^[ \t>#\-*\u2022]{0,12}+")
+_WORDS = re.compile(r"[a-z']+")
+#: A line that ends the section: a numbered request (also after a bullet, "- 2."), a markdown heading, a bold heading line, or a
+#: "Next step:" / "Conditional answer:" line (those belong to the reply).
+_NEXT_PART = re.compile(
+    r"^[ \t]{0,8}+(?:#{1,6}[ \t]|(?:[-*\u2022][ \t]{1,4}+)?(?:\*\*)?[ \t]{0,4}+\(?\d{1,2}[.)](?:[ \t]|$)|\*\*[^*\n]{1,120}+\*\*[ \t:]*+$"
+    r"|(?:[-*\u2022][ \t]{1,4}+)?(?:\*\*)?[ \t]{0,4}+(?:next[ \t]++step|conditional[ \t]++answer)\b)",
     re.IGNORECASE,
 )
-#: A line that starts another part of the reply (a numbered request, a markdown heading, a bold heading line): the section ends there.
-_NEXT_PART = re.compile(r"^[ \t]{0,8}+(?:#{1,6}[ \t]|(?:\*\*)?[ \t]{0,4}+\(?\d{1,2}[.)][ \t]|\*\*(?![ \t]{0,4}+basis\b)[^*\n]{1,120}+\*\*[ \t]*+$)",
-                        re.IGNORECASE)
+_BASIS = re.compile(r"^[ \t>\-*\u2022]{0,12}+(?:\*\*)?[ \t]{0,4}+basis\b", re.IGNORECASE)
 #: The per-sentence "no source" label of the quote check (`answer.QUERY_NO_SOURCE_LABEL`): the whole proposal is already labelled as a
 #: proposal, so it is not said twice inside it. A failed quote's label stays (it says something else: the quote is not in its source).
 _NO_SOURCE_IN_PROPOSAL = re.compile(r"[ \t]?\(no source given for this - to be checked\)")
+#: What the reply says when ALL of it was a proposed position (it is stored beside the reply, never left in it). It holds approval
+#: (`technical_query_auto.approval_reasons`): there is nothing yet for the contractor.
+NO_REPLY_YET = "No reply text yet: see the proposed position."
+
+
+def _heading(line: str) -> tuple[bool, str]:
+    """(the line is the heading of a proposed-position section, the words after its colon). A heading names "propos...",
+    "position" and "COMPANY" in any order and case (bold, "#", a bullet, with or without a colon) in a SHORT label: the words before
+    a colon within the first 80 characters, or a whole line of at most 8 words when there is no such colon. A sentence that only
+    mentions a proposed position ("The contractor's proposed position is not acceptable to COMPANY.") is longer and is not one."""
+    plain = _HEAD_MARKERS.sub("", line[:2000]).replace("*", "").strip()
+    colon = plain.find(":")
+    label, rest = (plain[:colon], plain[colon + 1:].strip()) if 0 < colon <= 80 else (plain, "")
+    words = _WORDS.findall(label.lower())
+    if len(words) > 8 or not any(w.startswith("propos") for w in words) or "position" not in words:
+        return False, ""
+    if not any(w in ("company", "company's") for w in words):
+        return False, ""
+    return True, rest
 
 
 def split_proposed(reply: str) -> tuple[str, str | None]:
-    """The reply without its "Proposed COMPANY position" section, and that section's words (heading taken off; None when there is
-    none or it holds no words). The section runs from its heading line to the next numbered request or heading, else to the end."""
+    """The reply without EVERY "Proposed COMPANY position" section, and those sections' words joined (headings taken off; None when
+    there is none or none holds words). A section runs from its heading line to a blank line (a "Basis:" line straight after the
+    blank still belongs to it), a numbered request, a heading, a "Next step:" or "Conditional answer:" line, or another section."""
     lines = (reply or "").replace("\r", "").split("\n")
     kept: list[str] = []
-    taken: list[str] = []
-    cutting = found = False
+    sections: list[list[str]] = []
+    cutting = found = after_blank = False
     for line in lines:
-        head = _PROPOSED_HEAD.match(line)
-        if head and not found:
-            cutting = found = True
-            rest = line[head.end():].strip().strip("*").strip()
-            if rest:
-                taken.append(rest)
+        is_head, rest = _heading(line)
+        if is_head:
+            found = cutting = True
+            after_blank = False
+            sections.append([rest] if rest else [])
             continue
-        if cutting and _NEXT_PART.match(line):
-            cutting = False
-        (taken if cutting else kept).append(line)
+        if cutting:
+            if not line.strip():
+                after_blank = True
+                continue
+            if (after_blank and not _BASIS.match(line)) or _NEXT_PART.match(line):
+                cutting = False
+                if after_blank:
+                    kept.append("")
+            else:
+                after_blank = False
+                sections[-1].append(line.rstrip())
+                continue
+        kept.append(line)
     if not found:
         return reply, None
-    words = "\n".join(t.rstrip() for t in taken).strip()
+    words = "\n\n".join("\n".join(sec).strip() for sec in sections if "\n".join(sec).strip())
     words = _NO_SOURCE_IN_PROPOSAL.sub("", words)
     words = re.sub(r"\n{3,}", "\n\n", words).strip()
     rest = re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()

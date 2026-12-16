@@ -460,6 +460,7 @@ UNCONFIRMED_REASON = "A sentence of this reply is kept unconfirmed (labelled \u2
 _PART_LABEL_LOOSE = re.compile(r"\(\s*evidence\s+for\s+this\s+part\s*:", re.I)
 PART_REASON = ("A part of this reply has statements with no source of their own (labelled \u201cEvidence for this part: unverified, "
                "needs confirmation\u201d).")
+NO_REPLY_REASON = "The reply has no text yet: only a proposed position, which the engineer confirms and adds."
 RECOMMENDATION_REASON = (
     "An AI recommendation in this reply is still open (\u201cAI recommendation, to be checked\u201d): accept it by deleting those "
     "words, or change it."
@@ -493,6 +494,10 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
         out.append(UNCONFIRMED_REASON)
     if _PART_LABEL_LOOSE.search(answer):
         out.append(PART_REASON)
+    from .technical_query_position import NO_REPLY_YET
+
+    if NO_REPLY_YET.lower() in " ".join(answer.lower().split()):
+        out.append(NO_REPLY_REASON)
     if _AI_RECOMMENDATION_LOOSE.search(answer):
         out.append(RECOMMENDATION_REASON)
     # any "to be checked" left, in any form: a hold, said plainly (the source-not-given label has its own hold: `approval_hold`)
@@ -547,13 +552,11 @@ def checked_reply(
     # the AI's proposed COMPANY position is taken out of the reply (never left in it as decided) and offered beside it, labelled, for
     # the engineer to confirm and add with one action (`technical_query_position`); its sources stay among the reply's sources, so
     # the citation still resolves once the engineer adds it
-    from .technical_query_position import split_proposed
+    from .technical_query_position import NO_REPLY_YET, split_proposed
 
-    rest, proposed = split_proposed(reply)
-    if rest.strip():
-        reply = rest
-    else:  # a reply that is only the proposal: kept as it is (the reply must read complete without it)
-        proposed = None
+    reply, proposed = split_proposed(reply)
+    if proposed and not reply.strip():  # the whole reply was a proposal: stored beside it, never left in it; said, and held
+        reply = NO_REPLY_YET
     reply, cost = RC.split_unsourced_cost(RC.drop_cost_standin(reply))
     cited = RC.cited_in(reply + "\n" + (proposed or ""), result.get("cited") or [])
     # a sentence left holding only a citation mark goes; its source stays among the reply's sources (scorer, 8 Dec 2026)
