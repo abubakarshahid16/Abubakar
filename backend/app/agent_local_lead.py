@@ -356,6 +356,10 @@ class LocalProvider:
         return current == str(self.url).rstrip("/") + "/api/chat"
 
     def _post(self, body: dict) -> Any:
+        from app import claude_only
+
+        if claude_only.on():  # Claude-only reasoning (owner, 16 Dec 2026): the local model leads no review (way back only)
+            raise LocalTransportError("local_reasoning_off")
         if not self._url_matches():
             raise LocalTransportError("url_mismatch")
         try:

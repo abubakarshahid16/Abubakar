@@ -350,3 +350,7 @@ def test_the_datasheet_reader_keeps_a_cut_off_replys_text_but_never_an_empty_one
 def test_a_fake_without_a_stop_reason_is_not_complete():
     """A reply that cannot say how it ended is not one to parse."""
     assert ol.state_of_response(SimpleNamespace(text="x")) == ol.UNKNOWN
+
+
+# Claude-only reasoning (16 Dec 2026): these tests drive the paid API's own wire handling; the refusal is lifted for them only.
+pytestmark = pytest.mark.usefixtures("paid_api_wire")

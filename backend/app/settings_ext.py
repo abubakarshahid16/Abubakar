@@ -711,8 +711,8 @@ class SettingsExt(BaseModel):
     #: to this computer (`claude_only`, `claude_host.HostProvider`, the same send gate; no Claude API call, USD 0); when the app is
     #: away the work WAITS and says so, and goes on when it reconnects; the local model never answers in its place; "Local only" is
     #: refused before the start. The local model keeps only non-reasoning work (text and OCR extraction, search embeddings).
-    #: ON: THE WAY BACK: the AI on this computer may reason again, exactly as before this requirement, labelled "written by the AI on
-    #: this computer". Env: LOCAL_REASONING_ENABLED.
+    #: RETIRED (owner's newest requirement, 16 Dec 2026: no local reasoning fallback): ON has NO effect; it is still read so an old
+    #: .env loads, and `claude_only.local_allowed` logs "ignored: reasoning runs on the Claude app". Env: LOCAL_REASONING_ENABLED.
     local_reasoning_enabled: bool = False
     #: THE QUOTE SUPPORT READER (2 Dec 2026: a sent comment quoted the clause that states what it asked the contractor to state;
     #: code proves only that a quote stands on its page). On the connected Claude app lane only (USD 0), after the editor: each
@@ -782,6 +782,11 @@ class SettingsExt(BaseModel):
     #: challenges its own points, in a bounded loop of requests (`technical_query_agent`). Needs the query lane above. The way-back
     #: switch. Env: TECHNICAL_QUERY_AGENT_ENABLED.
     technical_query_agent_enabled: bool = True
+    #: WHO ASKS WHOM (IQ benchmark diagnosis, 16 Dec 2026; `technical_query_direction`): when a query's number does not say whether
+    #: it is a contractor's TQ / CFC to COMPANY or another party's interface query, the connected Claude app reads it (its own step,
+    #: inside the reply's lane and send gate) before the reply is drafted, and the reply frame follows. Off: the number decides, else
+    #: the contractor frame, as before. Needs the query lane above. The way-back switch. Env: TECHNICAL_QUERY_DIRECTION_AI_ENABLED.
+    technical_query_direction_ai_enabled: bool = True
     #: Minutes one investigation may take before the reply is written from what was found. Env: TECHNICAL_QUERY_AGENT_MINUTES.
     technical_query_agent_minutes: int = 15
     #: AGENTIC CHAT (owner priorities 1 and 7, 2 Dec 2026): in Chat with Claude chosen and the Claude app connected (chat's MCP lane

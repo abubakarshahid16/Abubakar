@@ -29,6 +29,15 @@ describe("LetterWithEvidence", () => {
     expect(text).toContain("Resolution");
   });
 
+  it("shows who asks whom under the header when the draft says it, and nothing for an older draft", () => {
+    const words = "Interface query from another project's contractor (read by the AI, to be checked)";
+    const { unmount } = render(<LetterWithEvidence letter={{ ...LETTER, direction: words }} />);
+    expect(screen.getByTestId("letter-direction").textContent).toBe(words);
+    unmount();
+    render(<LetterWithEvidence letter={LETTER} />);
+    expect(screen.queryByTestId("letter-direction")).toBeNull();
+  });
+
   it("highlights a failed sentence in the letter and marks it in the evidence panel; nothing is dropped", () => {
     render(<LetterWithEvidence letter={LETTER} />);
     expect(screen.getByTestId("letter-flagged").textContent).toContain("The drawing shows 3,200 mm.");
@@ -42,6 +51,23 @@ describe("LetterWithEvidence", () => {
     expect(panel.textContent).toContain("(not in the letter)");
     expect(panel.textContent).toContain("invented clear height");
     expect(within(panel).getByTestId("evidence-checks").textContent).toContain("Clause check:");
+  });
+
+  it("shows each item as its own block: a bold heading line, then its sentences; the number never changes line height", () => {
+    const lines = [[{ t: "Invented pit depth – clarified.", n: 1, flag: false, head: true }],
+      [{ t: "COMPANY confirms the depth.", n: 2, flag: false }, { t: "The contractor shall resubmit.", n: 3, flag: true }]];
+    render(<LetterWithEvidence letter={{ ...LETTER, lines }} />);
+    const heading = screen.getByTestId("letter-item-heading");
+    expect(heading.textContent).toContain("Invented pit depth – clarified.");
+    expect(heading.className).toContain("font-semibold");
+    expect(heading.nextElementSibling?.textContent).toContain("COMPANY confirms the depth.");
+    expect(screen.getByTestId("letter-text").className).toContain("leading-6");
+    for (const n of screen.getAllByTestId("evidence-number")) {
+      expect(n.className).not.toContain("align-super");
+      expect(n.className).toContain("leading-none");
+      expect(n.className).toContain("inline-note-number"); // out of the 44px floor (index.css): a number inside a sentence
+    }
+    expect(screen.getByTestId("letter-flagged").textContent).toContain("The contractor shall resubmit.");
   });
 
   it("keys each sentence to its evidence by number", () => {

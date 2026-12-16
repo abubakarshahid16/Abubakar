@@ -118,6 +118,9 @@ TEST_PINS: dict[str, object] = {
     # 2 Dec 2026: the investigation of a technical query (ON in production, behind the query lane) would be rounds of app requests
     # before every app draft a test plays; its own tests (`test_wp009_tq_agent.py`) turn it on.
     "technical_query_agent_enabled": False,
+    # 16 Dec 2026: the AI reading of who asks whom (ON in production, behind the query lane) would be one app request before every
+    # app draft a test plays; its own tests (`test_tq_query_direction.py`) turn it on.
+    "technical_query_direction_ai_enabled": False,
     # 2 Dec 2026: agentic chat (ON in production, behind chat's app lane) would be rounds of app requests before a chat answer a
     # test plays; its own tests (`test_agentic_rag_chat.py`) turn it on.
     "chat_agentic_enabled": False,
@@ -180,9 +183,9 @@ TEST_PINS["aim_ai_bar_check_enabled"] = False
 TEST_PINS["aim_derived_figures_enabled"] = False
 # 7 Dec: the review's own process, ON in the app; OFF in a test session unless a test asks (`test_aim_review_child.py`)
 TEST_PINS["aim_review_child_process_enabled"] = False
-# 16 Dec: Claude-only reasoning, ON in the app (this way back OFF); ON in a test session: the suite proves the way back, and
-# `test_claude_only_reasoning.py` turns it off to prove the requirement
-TEST_PINS["local_reasoning_enabled"] = True
+# 16 Dec: LOCAL_REASONING_ENABLED is RETIRED (no effect; Claude-only reasoning). Pinned off, its production value; the suite's old
+# local paths go through the test seam `claude_only._LOCAL_FOR_TESTS` (tests/conftest.py), never through this switch
+TEST_PINS["local_reasoning_enabled"] = False
 if not real_model_allowed():
     # V3: the model server address is a closed port (see DEAD_MODEL_URL).
     TEST_PINS["ollama_url"] = DEAD_MODEL_URL
@@ -233,6 +236,7 @@ EGRESS_SAFE: dict[str, object] = {
     # the investigation (ON in code) needs the query lane, so the host switch above; off here too, so a test that plays the app
     # for one draft request is not asked investigation rounds first; its own tests turn it on
     "technical_query_agent_enabled": False,
+    "technical_query_direction_ai_enabled": False,  # the same: one app request before a draft; its own tests turn it on
     "technical_query_agent_minutes": 15,
     # agentic chat (ON in code) needs chat's app lane, so the host switch above; off here too, its own tests turn it on
     "chat_agentic_enabled": False,
@@ -319,9 +323,9 @@ EGRESS_SAFE: dict[str, object] = {
     "review_old_engine_enabled": True,
     # 26 Nov (A3): Local only runs the general review on the local model; nothing leaves; the model URL is the dead port here
     "general_review_local_enabled": True,
-    # 16 Dec 2026 (owner: Claude-only reasoning): the way back is pinned ON in tests (TEST_PINS; production default False), so the
-    # suite keeps the local paths its tests were written for; `test_claude_only_reasoning.py` turns it off
-    "local_reasoning_enabled": True,
+    # 16 Dec 2026 (owner: Claude-only reasoning): RETIRED switch, no effect; pinned to its production value. The suite's old local
+    # paths go through the test seam `claude_only._LOCAL_FOR_TESTS` (tests/conftest.py)
+    "local_reasoning_enabled": False,
     "learner_rejected_before_enabled": False,  # 26 Nov: the learner v1, off; its own tests turn it on
     "general_review_max_usd_per_run": 5.0,  # the general review run's own meter (refused above 15)
     "general_review_lead_model": "claude-sonnet-5-5",  # only on the Claude lane, which stays closed in tests

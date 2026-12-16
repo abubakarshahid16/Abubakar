@@ -99,7 +99,11 @@ def world(temp_storage, monkeypatch):  # noqa: F811
     monkeypatch.setattr(settings, "aim_mcp_host_enabled", True)
     monkeypatch.setattr(settings, "aim_mcp_host_timeout_seconds", 20)
     # Claude-only reasoning ON (the production default) where the setting exists; origin/main has no such setting
-    if "local_reasoning_enabled" in type(settings).model_fields:
+    from app import claude_only
+
+    if hasattr(claude_only, "_LOCAL_FOR_TESTS"):  # the test seam (the switch itself is retired)
+        monkeypatch.setattr(claude_only, "_LOCAL_FOR_TESTS", False)
+    elif "local_reasoning_enabled" in type(settings).model_fields:
         monkeypatch.setattr(settings, "local_reasoning_enabled", False)
     ids = _library()
     return {"headers": _user("adm", ids, admin=True)}

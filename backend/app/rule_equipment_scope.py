@@ -20,12 +20,15 @@ quote must be words of the clause, or the answer is dropped.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections.abc import Callable, Iterable
 
 import httpx
 
 from . import subject_scope
+
+log = logging.getLogger(__name__)
 
 UNKNOWN = "unknown"
 WORDING = "wording_scope_phrase"
@@ -203,22 +206,68 @@ def scope_of(
     return out(set(), "", UNKNOWN)
 
 
+#: The step name the connected Claude app is handed for this pass (Claude-only reasoning; REVIEW.md: every step names itself).
+APP_STEP = "rule_equipment_scope"
+APP_PROMPT_VERSION = "rule-equipment-scope-v1"
+APP_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "types": {"type": "array", "items": {"type": "string"}},
+        "quote": {"type": "string"},
+    },
+    "required": ["types", "quote"],
+}
+
+
+def _app_post(_path: str, body: dict, *, timeout: float) -> dict:  # noqa: ARG001 - post_json's shape; the app lane has its own limit
+    """`model_transport.post_json`'s shape, answered by the connected Claude app (`claude_only.app_provider`): the same prompt, the
+    answer asked as ONE JSON object of `APP_SCHEMA`; app-style words around it are read away by the lane (`claude_host._structured`)."""
+    from . import reasoning_provider as rp
+
+    provider = claude_only_app_provider()
+    response = provider.reason(
+        rp.Packet(
+            prompt=str(body.get("prompt") or ""),
+            num_ctx=4096,
+            num_predict=300,
+            temperature=0.0,
+            json_schema=APP_SCHEMA,
+            step=APP_STEP,
+            prompt_version=APP_PROMPT_VERSION,
+        )
+    )
+    return {"response": response.text}
+
+
+def claude_only_app_provider():
+    from . import claude_only
+
+    return claude_only.app_provider(APP_STEP)
+
+
 def ask_local_model(
     requirement: dict, vocab=None, post: Callable | None = None
 ) -> dict | None:
-    """OPTIONAL pass for a clause the code left unknown. Local Ollama only, through
-    `model_transport`. Returns a scope dict (method local_model) or None. Code verifies:
+    """OPTIONAL pass for a clause the code left unknown. Under Claude-only reasoning the connected Claude app answers
+    (`_app_post`); with the way back on, local Ollama through `model_transport`. Returns a scope dict (method local_model) or None. Code verifies:
     every type must be an equipment type of the vocabulary and the quote must be a run of
     the clause's own words."""
-    from . import local_engine_bar, model_transport
+    from . import (
+        claude_approved,
+        claude_only,
+        claude_spend,
+        local_engine_bar,
+        model_transport,
+    )
+    from . import reasoning_provider as rp
     from .config import settings
 
+    if post is None and claude_only.on():
+        # Claude-only reasoning (owner, 16 Dec 2026): the connected Claude app answers (USD 0; the send gate inside its request
+        # decides, and the step waits while the app is away); never the local model. The code checks below are unchanged.
+        post = _app_post
     if post is None and local_engine_bar.refuses("rule_equipment_scope"):
         return None  # stays unknown, and the run says the step was skipped
-    from . import claude_only
-
-    if post is None and claude_only.on():
-        return None  # Claude-only reasoning (owner, 16 Dec 2026): the local model does not reason; the clause stays unknown
     vocab = vocab or subject_scope.vocabulary()
     text = str(requirement.get("requirement_text") or "")
     allowed = sorted(t for t, k in vocab.kind.items() if k == subject_scope.EQUIPMENT)
@@ -230,17 +279,26 @@ def ask_local_model(
         'answer {"types": [], "quote": ""}.\nClause: ' + text[:1500]
     )
     send = post or model_transport.post_json
-    try:
-        reply = send(
-            "/api/generate",
-            {
-                "model": settings.ai_task_model,
-                "prompt": prompt,
-                "stream": False,
-                "format": "json",
-            },
-            timeout=120.0,
+    # The clause is text of ONE rule book: the request declares that book, so the send gate checks it (block list, approved
+    # list, contracts). A clause without its book's id is never sent to the app: nothing would name what it carries.
+    book = str(requirement.get("standard_document_id") or "")
+    if send is _app_post and not book:
+        log.info(
+            "rule_equipment_scope: not asked (no rule book id); the clause stays unknown"
         )
+        return None
+    try:
+        with claude_approved.carrying([book] if book else []):
+            reply = send(
+                "/api/generate",
+                {
+                    "model": settings.ai_task_model,
+                    "prompt": prompt,
+                    "stream": False,
+                    "format": "json",
+                },
+                timeout=120.0,
+            )
         data = json.loads(reply.get("response") or "{}")
     except (
         httpx.HTTPError,
@@ -248,7 +306,22 @@ def ask_local_model(
         ValueError,
         AttributeError,
         TypeError,
-    ):  # a failed model leaves it unknown
+    ) as exc:  # a failed model leaves it unknown
+        log.info(
+            "rule_equipment_scope: no answer (%s); the clause stays unknown",
+            type(exc).__name__,
+        )
+        return None
+    except (
+        rp.ProviderRefused,
+        claude_spend.DocumentNotApproved,
+    ) as exc:  # the app lane or its send gate refused (book blocked or not approved, switch off, wait ran out): stays unknown
+        log.info(
+            "rule_equipment_scope: not asked (%s); the clause stays unknown",
+            type(exc).__name__,
+        )
+        return None
+    if not isinstance(data, dict):
         return None
     types = {str(t).strip().lower() for t in data.get("types") or []}
     quote = str(data.get("quote") or "").strip()

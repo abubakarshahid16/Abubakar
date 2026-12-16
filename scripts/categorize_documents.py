@@ -127,6 +127,11 @@ def evidence_for(conn: sqlite3.Connection, doc_id: str) -> dict:
 
 def classify(filename: str, ev: dict, model: str | None = None,
              num_ctx: int = 4096) -> dict:
+    from app import claude_only
+
+    # Claude-only reasoning (owner, 16 Dec 2026): naming a document's category is reasoning; the local model does not do it
+    # (way back LOCAL_REASONING_ENABLED only). Not on the Claude app yet: listed in docs/claude-only-inventory.md.
+    claude_only.refuse_local("categorize_documents")
     prompt = PROMPT.format(filename=filename, sections=ev["sections"],
                            opening=ev["opening"], excerpts=ev["excerpts"])
     # THROUGH `model_transport`, the one module allowed to send document text
