@@ -2314,8 +2314,14 @@ def _answer(
     corpus_q = corpus_mod.classify(question) if document_id is None else None
     corpus_fact = None
     if corpus_q is not None:
-        corpus_fact = corpus_mod.statement(
-            corpus_q, allowed_document_ids=allowed_document_ids)
+        # EVERY role the question names is counted, never only the first (live walk of release d17e373a: "standards and contract
+        # documents" was answered with the standards alone); one role keeps `statement`'s own sentence
+        roles = corpus_mod.named_roles(question)
+        corpus_fact = (
+            {**corpus_mod.inventory_statement(roles, allowed_document_ids=allowed_document_ids),
+             "kind": corpus_q.kind, "qualified": corpus_q.qualified}
+            if len(roles) > 1 else
+            corpus_mod.statement(corpus_q, allowed_document_ids=allowed_document_ids))
         if not corpus_q.qualified:
             return {
                 "question": question,

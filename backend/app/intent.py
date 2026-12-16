@@ -668,6 +668,17 @@ _COLLECTION_SUMMARY_ACTION = re.compile(
     r"|\b(?:give|write|create|make|provide|prepare)\b.{0,32}\bsummary\b"
     r"|\bsummary\s+of\b",
     re.IGNORECASE)
+#: A question about the WHOLE of one document, with no subject of its own: "what is this document about?", "what does it cover?",
+#: "tell me about this file", "describe the paper", "what is in this document". Anchored at the end, so "what does this document say
+#: about valves" (a subject) stays a passage question.
+_WHOLE_DOCUMENT = re.compile(
+    r"^\W*(?:please\s+)?(?:"
+    r"what(?:'s|\s+is)\s+(?:this|that|the|it)(?:\s+(?:document|paper|file|pdf|one))?\s+(?:all\s+)?about"
+    r"|what\s+(?:does|do)\s+(?:this|that|the|it)(?:\s+(?:document|paper|file|pdf))?\s+(?:cover|contain|say|deal\s+with)"
+    r"|what(?:'s|\s+is)\s+in\s+(?:this|that|the|it)(?:\s+(?:document|paper|file|pdf))?"
+    r"|(?:tell\s+me\s+about|describe)\s+(?:this|that|the)\s+(?:document|paper|file|pdf)"
+    r")\W*$",
+    re.IGNORECASE)
 _COLLECTION_SCOPE = re.compile(
     r"\b(?:all|these|those|selected|uploaded|documents|files|pdfs|them|both)\b",
     re.IGNORECASE)
@@ -681,6 +692,11 @@ def is_collection_summary(message: str, *, selected_document_count: int = 0) -> 
     documents". Keep noun mentions ("what does the summary section say?") out
     of the summary route, even when several documents happen to be selected.
     """
+    if selected_document_count == 1 and (_WHOLE_DOCUMENT.search(message) or _COLLECTION_SUMMARY_ACTION.search(message)):
+        # ONE picked document and a question about the whole of it ("what is this document about", "summarise it"): the whole
+        # document is read, never a passage search for the words "document" and "about", which no passage answers (live walk of
+        # release d17e373a, 16 Dec 2026: "nothing found that answers this" for a picked paper on Local)
+        return True
     if not _COLLECTION_SUMMARY.search(message):
         return False
     if selected_document_count >= 2:

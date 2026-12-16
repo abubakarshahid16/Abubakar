@@ -131,6 +131,22 @@ _NEUTRAL = frozenset("""
     unique separate individual readable accessible and plus also
 """.split())  # noqa: SIM905
 
+#: HOW THE READER WANTS THE ANSWER WRITTEN, not what is counted (live walk of release d17e373a, 16 Dec 2026: "how many standards and
+#: contract documents do we hold? Answer in one sentence." counted the standards only, because "one sentence" was read as content and
+#: the question went to the documents with the first role's count beside it). Taken out before either library count reads a question
+#: (`without_format`: here and `chat_counts.asked`); the words of a real narrowing ("in this contract", "today") are never in it.
+_FORMAT = re.compile(
+    r"\b(?:(?:answer|reply|respond|say\s+it|tell\s+me|write\s+it)\s+)?(?:in|with|using)\s+(?:just\s+|only\s+)?"
+    r"(?:a\s+single|a|an|one|1|two|2|three|3|single|short|few|brief|plain)\s+(?:short\s+|single\s+|brief\s+|plain\s+)?"
+    r"(?:sentences?|lines?|words?|paragraphs?|numbers?|figures?)\b"
+    r"|\b(?:answer\s+|reply\s+)?briefly\b|\bin\s+(?:short|brief)\b|\b(?:just|only)\s+(?:give\s+)?the\s+(?:numbers?|counts?|totals?)\b"
+)
+
+
+def without_format(question: str) -> str:
+    """`question` (lower case) without the words that say how to write the answer (`_FORMAT`)."""
+    return " ".join(_FORMAT.sub(" ", (question or "").lower()).split())
+
 
 #: WORDS THAT NARROW A COUNT (review of #2093, 2 Dec 2026): a count that silently drops one of them is the wrong number. "how many
 #: documents were uploaded TODAY", "how many CONTRACTOR documents", "how many documents are in THIS contract", "how many OPEN
@@ -206,7 +222,7 @@ def _repair(word: str) -> str:
 
 
 def _normalise(question: str) -> str:
-    words = re.sub(r"[^\w'\s-]", " ", (question or "").lower()).split()
+    words = without_format(re.sub(r"[^\w'\s-]", " ", (question or "").lower())).split()
     return " ".join(_repair(w) for w in words)
 
 
@@ -251,8 +267,13 @@ def named_roles(question: str) -> list[str | None]:
     "standards" and "specifications" name the same one once."""
     text = _normalise(question)
     roles: list[str | None] = []
+    before = ""
     for word in text.split():
         key = word.strip("'-")
+        after_role = _NOUN_ROLE.get(before) is not None
+        before = key
+        if key in _NOUN_ROLE and _NOUN_ROLE[key] is None and after_role:
+            continue  # "contract documents", "standard files": the documents of the role just named, not every document
         if key in _NOUN_ROLE:
             role = _NOUN_ROLE[key]
             if role not in roles:

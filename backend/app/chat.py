@@ -737,6 +737,8 @@ _PAYLOAD_KEYS = (
     "project_facts",
     # a weak fit read by the model and labelled (`answer.WEAK_MATCH_NOTICE`): the label survives a reload
     "weak_match",
+    # which engine wrote the answer (`chat_presentation.engine`): a reopened turn says it too
+    "engine",
 )
 
 #: Payload keys lifted to the top of a message, so the Chat screen reads one
@@ -745,7 +747,7 @@ _LIFTED = ("answer_kind", "used_line", "sources", "verification", "steps",
            "suggestions", "draft", "notices", "model", "provider", "seconds", "cost_usd",
            "requested_provider", "provider_note", "paper_coverage", "review_offer", "document_comparison", "picked") + (
     "visual_checks", "unverified_points", "unverified_more", "page_pictures", "reference", "contract_coverage", "contract_job",
-    "weak_match")  # the server's number check of each chart/diagram block (chat_visual_blocks)
+    "weak_match", "engine")  # the server's number check of each chart/diagram block (chat_visual_blocks)
 
 
 def picked_papers(conn, document_ids, allowed_document_ids: frozenset[str]) -> list[dict]:
@@ -893,6 +895,13 @@ def ask(
     claude_document_selection = (frozenset(document_ids) if document_ids else
                                  frozenset({selected_document}) if selected_document else
                                  frozenset())
+    # the documents the reader PICKED for this turn (the picker's list, else the one document sent with the turn): a whole-document
+    # question about one picked document reads all of it (`intent.is_collection_summary`) on the local model; on Claude one picked
+    # document (and a request with no engine or "auto", which may be Claude-first) keeps its own route exactly as before (its
+    # investigation reads the paper; a count of 0 and 1 were the same there)
+    picked_count = len(claude_document_selection)
+    if model != chat_model.LOCAL and picked_count == 1:
+        picked_count = 0
     history_allowed = allowed_document_ids
     # W19: on the connected Claude app with nothing picked, the person's current read access less blocked files
     # (`chat_continuation.app_readable`, set by `_declaring_the_conversation` with the documents declared); else the old rule
@@ -1075,7 +1084,7 @@ def ask(
         carried: list[str] = []
         resolved = question
         collection_request = intent_mod.is_collection_summary(
-            question, selected_document_count=len(document_ids or ()))
+            question, selected_document_count=picked_count)
         if collection_request:
             route_kind = intent_mod.DOCUMENT
         if route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER) and not collection_request:
@@ -1196,7 +1205,7 @@ def ask(
     elif collection_result is not None:
         route_kind = intent_mod.GENERAL
     elif continuation is None and explain_of is None and intent_mod.is_collection_summary(
-            original, selected_document_count=len(document_ids or ())):
+            original, selected_document_count=picked_count):
         if app_turn is not None and not document_ids and not selected_document:
             # owner, 15 Dec 2026: with nothing picked the connected Claude app itself finds, reads and compares the documents the
             # person may open (USD 0); the local summary below runs only when the app did not give the answer, and says why
@@ -1210,7 +1219,7 @@ def ask(
             # much it can cover, never asking for a pick
             agentic, summary_app_away = chat_agentic.Turn(notices=[chat_agentic.not_connected_words()]), True
     if collection_result is None and continuation_result is None and counted is None and continuation is None and (
-            explain_of is None and intent_mod.is_collection_summary(original, selected_document_count=len(document_ids or ()))):
+            explain_of is None and intent_mod.is_collection_summary(original, selected_document_count=picked_count)):
         # Pass the reader's actual selection to the collection gate. Passing
         # only the permission intersection would silently drop a revoked
         # document and present the remaining subset as a complete summary.

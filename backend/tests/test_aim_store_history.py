@@ -224,3 +224,43 @@ def test_the_checklists_route_is_for_an_admin_only(world):
         404,
     )
     assert _get("/api/reviews/general/checklists", {}).status_code in (401, 403, 404)
+
+
+def test_history_points_are_the_review_pages_points_not_the_stored_lines(world, monkeypatch):
+    """Live walk of release d17e373a: the history counted every stored line (175) while the open review counted its points (146),
+    so the review on screen was not found in its own history. The history now reads the page's own count."""
+    from app import aim_review_runs, aim_review_view
+
+    _general("gen_a", PAPER, "2026-11-18T10:00:00Z", n_lines=3)
+    with db.connect() as conn:
+        page = aim_review_view.build(conn, store.run(conn, "gen_a"))["counts"]["points"]
+    body = _get(f"/api/reviews/papers/{PAPER}/history", world["eng"]).json()
+    assert body["runs"][0]["points"] == page
+    # a review whose page holds fewer points than stored lines (lines kept off the points): the history follows the page
+    real = aim_review_view.build
+
+    def fewer(conn, run, *a, **k):
+        v = real(conn, run, *a, **k)
+        v["counts"]["points"] = 2
+        return v
+
+    monkeypatch.setattr(aim_review_view, "build", fewer)
+    aim_review_runs._counts_kept.clear()
+    body = _get(f"/api/reviews/papers/{PAPER}/history", world["eng"]).json()
+    assert body["runs"][0]["points"] == 2
+
+
+def test_latest_is_the_newest_finished_run_never_a_newer_unfinished_one(world):
+    _general("gen_done_old", PAPER, "2026-11-10T10:00:00Z")
+    _general("gen_done_new", PAPER, "2026-11-12T10:00:00Z")
+    _general("gen_stopped", PAPER, "2026-11-14T10:00:00Z", status="stopped")
+    _run("rc_running", PAPER, "running", "2026-11-16T10:00:00Z")
+    runs = _get(f"/api/reviews/papers/{PAPER}/history", world["eng"]).json()["runs"]
+    assert [r["run_id"] for r in runs] == ["rc_running", "gen_stopped", "gen_done_new", "gen_done_old"]
+    assert [r["run_id"] for r in runs if r["latest"]] == ["gen_done_new"]
+
+
+def test_no_run_is_the_latest_when_none_finished(world):
+    _run("rc_running", PAPER, "running", "2026-11-16T10:00:00Z")
+    runs = _get(f"/api/reviews/papers/{PAPER}/history", world["eng"]).json()["runs"]
+    assert runs and not any(r["latest"] for r in runs)

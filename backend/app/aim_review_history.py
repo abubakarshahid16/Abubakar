@@ -18,6 +18,9 @@ EARLIER = "earlier version"
 PART_GENERAL = "general review"
 PART_RULE_CHECK = "rule check"
 PART_AI = "AI review"
+#: The statuses of a run that FINISHED (a general run's "done", an earlier run's "completed"): "latest" names the newest of these, never
+#: a run still waiting, running, stopped or failed (live walk of release d17e373a, 16 Dec 2026).
+FINISHED = frozenset({"done", "complete", "completed"})
 
 
 def _ai_run_ids(conn) -> frozenset[str]:
@@ -81,6 +84,17 @@ def _earlier_entries(conn, paper_id: str, allowed: frozenset[str]) -> list[dict]
     return out
 
 
+def _general_points(conn, run_id: str) -> int | None:
+    """The points of an ended general run, as its own review page counts them (`aim_review_runs.counts_of`, the one count of the list
+    card and the page). Before 16 Dec 2026 this counted every stored line, so a review of 146 points was listed as 175 and its own
+    page could not be found in the paper's history (live walk of release d17e373a). None when the run cannot be built: not known,
+    never a raw line count and never 0."""
+    from . import aim_review_runs
+
+    got = aim_review_runs.counts_of(conn, run_id)
+    return None if got is None else got.get("points")
+
+
 def _general_entries(conn, paper_id: str) -> list[dict]:
     if not aim_review_store.has_tables(conn):
         return []
@@ -99,10 +113,7 @@ def _general_entries(conn, paper_id: str) -> list[dict]:
                 "status": str(r["status"]),
                 "started_at": r["created_at"],
                 "finished_at": r["finished_at"],
-                "points": conn.execute(
-                    f"SELECT COUNT(*) FROM {aim_review_store.LINES} WHERE run_id = ?",
-                    (run_id,),
-                ).fetchone()[0]
+                "points": _general_points(conn, run_id)
                 if r["status"] in ("done", "stopped")
                 else None,
                 "files": [
@@ -120,11 +131,15 @@ def _general_entries(conn, paper_id: str) -> list[dict]:
 
 
 def history(conn, paper_id: str, allowed: frozenset[str]) -> dict | None:
-    """The paper's history, newest first; None when the caller may not read the paper (the route answers 404)."""
+    """The paper's history, newest first; None when the caller may not read the paper (the route answers 404). `latest` is true on
+    ONE run at most: the newest that finished (`FINISHED`); a newer run that is still running, stopped or failed is listed, never
+    called the latest review."""
     if paper_id not in allowed:
         return None
     runs = _general_entries(conn, paper_id) + _earlier_entries(conn, paper_id, allowed)
     runs.sort(key=lambda e: (e["_order"], e["run_id"]), reverse=True)
+    newest = next((e["run_id"] for e in runs if e["status"] in FINISHED), None)
     for e in runs:
         del e["_order"]
+        e["latest"] = e["run_id"] == newest
     return {"paper_document_id": paper_id, "boundary": BOUNDARY, "runs": runs}

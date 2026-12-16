@@ -95,11 +95,12 @@ class Asked:
 
 def asked(question: str) -> Asked | None:
     """The things a PURE count question counts, or None (not a count question, or content beyond the count: the documents answer it)."""
-    text = re.sub(r"[^\w\s'-]", " ", (question or "").lower())
-    text = " ".join(text.split())
+    from . import corpus
+
+    # how the answer is to be written ("answer in one sentence") is no content and no narrowing (`corpus.without_format`)
+    text = corpus.without_format(re.sub(r"[^\w\s'-]", " ", (question or "").lower()))
     if not _COUNT.search(text):
         return None
-    from . import corpus
 
     if corpus.narrowed(question):  # the ONE list of narrowing words both library counts read (corpus.NARROWING), never two lists
         return None

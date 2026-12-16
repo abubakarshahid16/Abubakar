@@ -193,7 +193,7 @@ export function AssistantAnswer({
   return (
     <article aria-label="Answer" className="w-full">
       {!withheld && (
-        <UsedLine text={m.used_line} verification={m.verification} steps={m.steps} />
+        <UsedLine text={m.used_line} verification={m.verification} steps={m.steps} engine={m.engine ?? null} />
       )}
       {!withheld && <UnverifiedPoints points={m.unverified_points} more={m.unverified_more ?? 0} />}
       {body}

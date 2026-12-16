@@ -98,6 +98,7 @@ export function UsedLine({
   steps,
   method,
   label,
+  engine,
 }: {
   text: string | null | undefined;
   verification?: ChatVerification | null;
@@ -106,11 +107,13 @@ export function UsedLine({
   method?: string | null;
   /** A standing label the answer must carry, e.g. "not the document's words". */
   label?: string | null;
+  /** Which engine wrote the answer, in the server's words (`chat_presentation.engine`): said on every answer that has it. */
+  engine?: { words: string } | null;
 }) {
   const [open, setOpen] = useState(false);
   const panel = useId();
   const hasDetail = (steps?.length ?? 0) > 0 || Boolean(verification);
-  if (!text && !verification && !hasDetail && !label) return null;
+  if (!text && !verification && !hasDetail && !label && !engine?.words) return null;
   return (
     <div className="mb-2">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-slateish-500">
@@ -118,6 +121,7 @@ export function UsedLine({
           {text && <span data-testid="used-line">{text}</span>}
           {verification && <VerificationBadge verification={verification} />}
           {label && <span className="text-slateish-400">{label}</span>}
+          {engine?.words && <span data-testid="answer-engine" className="text-slateish-400">Written by: {engine.words}</span>}
         </div>
         {hasDetail && (
           <button
