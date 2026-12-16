@@ -1444,7 +1444,7 @@ def _build_field(question: str, candidates: int | None, document_id: str | None,
         "low_confidence": low_confidence,
         "timings": timings,
         "spelling_corrections": corrections,
-        "synonyms_searched": synonyms,
+        "synonyms_searched": dict(synonyms),
         "shortlist_excluded": evicted,
         "document_census": census,
     }
