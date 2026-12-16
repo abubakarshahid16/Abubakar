@@ -13,7 +13,7 @@ to a document that no longer exists names nothing and is left as it was. `allowe
 from __future__ import annotations
 
 import copy
-import functools
+import json
 
 from .db import connect
 
@@ -177,19 +177,22 @@ def outcome_for(outcome: dict | None, allowed_document_ids) -> dict | None:
     return out
 
 
-def scoped_outcome(read):
-    """`comparison.run_outcome`'s wrapper: what it read, through `outcome_for` under the same `allowed_document_ids`."""
-
-    @functools.wraps(read)
-    def scoped(
-        review_run_id: str,
-        *,
-        allowed_document_ids: frozenset[str],
-        run: dict | None = None,
-    ) -> dict | None:
-        return outcome_for(
-            read(review_run_id, allowed_document_ids=allowed_document_ids, run=run),
-            allowed_document_ids,
-        )
-
-    return scoped
+def run_row(run: dict, allowed_document_ids) -> dict:
+    """A review run row as THIS caller may see it (`submittal_review.get_review_run` / `list_review_runs`): its stored
+    outcome through `outcome_for`, so every reader of the row (`comparison.run_outcome` included) gets it so. In place."""
+    raw = run.get("outcome_json")
+    if (
+        not isinstance(raw, str)
+        or allowed_document_ids is None
+        or "standard_document_id" not in raw
+        and "by_standard" not in raw
+    ):
+        return run
+    try:
+        outcome = json.loads(raw)
+    except ValueError:
+        return run
+    shown = outcome_for(outcome, allowed_document_ids)
+    if shown is not outcome:
+        run["outcome_json"] = json.dumps(shown)
+    return run

@@ -36,6 +36,7 @@ import uuid
 from datetime import datetime, timezone
 
 from . import claude_auto_approve, presence_check, review, rule_trust, run_finishing
+from . import readable_refs
 from .db import add_column_if_missing, connect, schema_once
 
 
@@ -842,7 +843,11 @@ def list_review_runs(
     # order 14: a general review run is listed by its own history route
     sql += aim_review_store.exclude(connect())
     sql += " ORDER BY r.created_at DESC, r.id DESC"
-    return [run_finishing.shown(r) for r in connect().execute(sql, args).fetchall()]
+    # rule 5: a rule book outside the caller's grants is counted, never named (`readable_refs.run_row`)
+    return [
+        readable_refs.run_row(run_finishing.shown(r), allowed_document_ids)
+        for r in connect().execute(sql, args)
+    ]
 
 
 def get_review_run(run_id: str, *, allowed_document_ids: frozenset[str]) -> dict | None:
@@ -855,7 +860,9 @@ def get_review_run(run_id: str, *, allowed_document_ids: frozenset[str]) -> dict
     row = connect().execute(
         _RUN_SELECT + where + " AND r.id = ?", [*args, run_id]
     ).fetchone()
-    return run_finishing.shown(row) if row is not None else None
+    if row is None:
+        return None
+    return readable_refs.run_row(run_finishing.shown(row), allowed_document_ids)
 
 
 def list_submittal_facts(
