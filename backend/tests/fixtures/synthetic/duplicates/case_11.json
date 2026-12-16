@@ -1,0 +1,83 @@
+{
+ "id": 11,
+ "title": "a procedure on the local route; the checking engineer repeats one point reworded",
+ "kind": "procedure",
+ "role": "CONTRACTOR_SUBMITTAL",
+ "route": "local",
+ "pages": {
+  "1": "INVENTED ISOLATION PROCEDURE\nStep ZQ-161 isolate the line before the work starts\nStep ZQ-162 the permit is signed by the shift lead\n"
+ },
+ "books": [
+  {
+   "rules": [
+    [
+     "13.1",
+     "An isolation step shall state how the isolation is verified."
+    ],
+    [
+     "13.2",
+     "A permit shall name its issuing authority."
+    ]
+   ]
+  }
+ ],
+ "answers": {
+  "aim_write": {
+   "comments": [
+    {
+     "severity": "must fix",
+     "finding": "The isolation step (ZQ-161) does not say how the isolation is verified.",
+     "field": "isolation",
+     "page": 1,
+     "quote": "Step ZQ-161 isolate the line before the work starts",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "State the verification."
+    },
+    {
+     "severity": "should fix",
+     "finding": "The permit step (ZQ-162) does not name the issuing authority.",
+     "field": "permit",
+     "page": 1,
+     "quote": "Step ZQ-162 the permit is signed by the shift lead",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE2"
+     },
+     "action": "Name the authority."
+    }
+   ]
+  },
+  "aim_check": {
+   "add": [
+    {
+     "severity": "must fix",
+     "finding": "No check of the isolation is required before work (ZQ-161).",
+     "field": "isolation check",
+     "page": 1,
+     "quote": "Step ZQ-161 isolate the line before the work starts",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "Add the check."
+    }
+   ],
+   "challenge": []
+  }
+ },
+ "issues": {
+  "ZQ-161": "I1",
+  "ZQ-162": "I2"
+ },
+ "apart": [
+  [
+   "ZQ-161",
+   "ZQ-162"
+  ]
+ ],
+ "target": "possible repeat labelled",
+ "signed": false
+}
