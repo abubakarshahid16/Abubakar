@@ -344,6 +344,19 @@ def basis_of(p: dict) -> str:
     return BASIS_ADVICE if p.get("source") in ADVICE_SOURCES else BASIS_AI
 
 
+#: The AI's own severity words (`aim_review.comment_bar.SEVERITIES`) and the class each is shown as; "clarification" decides nothing.
+STORED_CLASS = {"must fix": MUST_FIX, "should fix": CHECK}
+
+
+def stored_severity(parts: list[str]) -> str:
+    """The stored severity word of a point ("severity: should fix" in its code note) when it names a fix, else ""."""
+    for x in parts:
+        head, _, tail = x.partition(":")
+        if head.strip() == "severity" and tail.strip().lower() in STORED_CLASS:
+            return tail.strip().lower()
+    return ""
+
+
 def point_class(p: dict) -> tuple[str, str]:
     """(class, basis) of ONE point under `RULE_CLASSES_V2`, by code from its recorded state only (the module says each class)."""
     parts = _parts(p.get("code_note"))
@@ -352,6 +365,9 @@ def point_class(p: dict) -> tuple[str, str]:
         return MUST_FIX, basis
     if p["missing"] if "missing" in p else _missing(p, parts):
         return MISSING, basis
+    stored = stored_severity(parts)
+    if stored:  # the AI's own severity as it was stored (label only; a value left open is still Missing, above)
+        return STORED_CLASS[stored], basis
     # code compared nothing on a reading: a question to clarify, never "Check a value"
     if p["from_reading"] if "from_reading" in p else from_reading(p.get("code_note")):
         return CLARIFY, BASIS_READING

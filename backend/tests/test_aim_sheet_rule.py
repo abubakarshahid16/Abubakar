@@ -250,8 +250,8 @@ def test_a_null_page_renders_as_nothing_not_zero(world):
         for r in ws.iter_rows(min_row=aim_review_sheet.HEADER_ROW + 1, values_only=True)
         if r[0] is not None
     ]
-    # the page cell of comment 2 (line 3) is empty, never 0 (the column found by its header: "Lines" now stands before it)
-    assert rows[1][aim_review_sheet.COMMENT_HEADERS.index("Page")] is None
+    # the page cell of comment 2 (line 3) says there is no page (owner, 16 Dec 2026: never an empty cell), never 0
+    assert rows[1][aim_review_sheet.COMMENT_HEADERS.index("Page")] == "no page (checklist item)"
 
 
 def test_a_book_the_caller_may_not_read_is_a_count_never_named(world):
