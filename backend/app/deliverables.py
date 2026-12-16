@@ -1,20 +1,20 @@
 """Revision-aware EPC deliverable and WBS records."""
 from __future__ import annotations
 
-import uuid
 import json
-from datetime import datetime, timezone
+import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pymupdf
 
-from .db import add_column_if_missing, connect, schema_once
-from .config import settings
 from . import notifications, pdf_guard
+from .config import settings
+from .db import add_column_if_missing, connect, schema_once
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 @schema_once
@@ -455,7 +455,7 @@ def history(item_id: str) -> list[dict]:
 
 def alerts(*, allowed_document_ids: frozenset[str] | None = None) -> list[dict]:
     """Return deterministic reminder/escalation facts; sending is separate."""
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(UTC).date()
     rows = list_items(allowed_document_ids=allowed_document_ids)
     result: list[dict] = []
     for row in rows:
@@ -537,9 +537,53 @@ def acknowledge_reminder(reminder_id: str) -> dict | None:
     return dict(row) if row else None
 
 
+def _figure_lines(figures: dict | None) -> list[tuple[str, str]]:
+    """(label, value) rows of the dashboard's own figures; a figure that could not be read says so and is never a 0."""
+    if not figures:
+        return []
+    boundary = figures.get("boundary", "of the documents you may read")
+    unknown = "could not be read"
+    rows: list[tuple[str, str]] = []
+    r = figures.get("reviews")
+    rows += [("Document reviews", "")]
+    if r is None:
+        rows += [("  waiting / done", unknown)]
+    else:
+        rows += [
+            ("  waiting (running or awaiting a decision)", f"{r['waiting']}  ({r['running']} running, {r['awaiting_decision']} awaiting a decision)"),
+            ("  done (signed by an engineer)", str(r["done"])),
+            ("  papers with a review", f"{r['papers_with_a_review']}  (newest review of each paper)"),
+        ]
+    q = figures.get("queries")
+    rows += [("Technical queries and CFCs", "")]
+    if q is None:
+        rows += [("  waiting / drafted / answered", unknown)]
+    else:
+        rows += [
+            ("  waiting for a person", str(q["waiting"])),
+            ("  drafted (a reply exists)", str(q["drafted"])),
+            ("  answered (resolved)", str(q["answered"])),
+            ("  all queries", str(q["total"])),
+        ]
+    f = figures.get("findings")
+    rows += [("Review findings", "")]
+    if f is None:
+        rows += [("  open", unknown)]
+    else:
+        rows += [
+            ("  open", str(f["by_status"].get("open", 0))),
+            ("  all findings", str(f["total"])),
+            ("  counted over", str(f["boundary"])),
+        ]
+    rows += [("Every figure above counts " + boundary + ".", "")]
+    return rows
+
+
 @pdf_guard.guarded
-def render_management_report(*, allowed_document_ids: frozenset[str] | None = None) -> Path:
-    """Export current WBS, overdue, and reminder controls as a PDF."""
+def render_management_report(*, allowed_document_ids: frozenset[str] | None = None, figures: dict | None = None) -> Path:
+    """Export the dashboard figures, current WBS, overdue, and reminder controls as a PDF with page numbers.
+
+    `figures` come from `management_figures.collect` (the dashboard's own functions); the report only prints them."""
     items = list_items(allowed_document_ids=allowed_document_ids)
     alerts_now = alerts(allowed_document_ids=allowed_document_ids)
     reminders = reminder_events(allowed_document_ids=allowed_document_ids)
@@ -547,12 +591,35 @@ def render_management_report(*, allowed_document_ids: frozenset[str] | None = No
     report_dir.mkdir(parents=True, exist_ok=True)
     path = report_dir / f"management-report-{uuid.uuid4()}.pdf"
     pdf = pymupdf.open()
+    stamp = _now()
     page = pdf.new_page()
     page.insert_text((48, 52), "EPC MANAGEMENT REPORT", fontsize=18, fontname="hebo", color=(0.07, 0.23, 0.32))
-    page.insert_text((48, 74), f"Generated: {_now()}", fontsize=9, fontname="helv", color=(0.3, 0.35, 0.4))
+    page.insert_text((48, 74), f"Generated: {stamp} (UTC)", fontsize=9, fontname="helv", color=(0.3, 0.35, 0.4))
+    page.insert_text((48, 88), "Team copy: AI, to be checked. Not for the contractor.", fontsize=9, fontname="helv", color=(0.3, 0.35, 0.4))
+    y = 118
+
+    def room(need: float) -> None:
+        nonlocal page, y
+        if y + need > 770:
+            page = pdf.new_page()
+            y = 56
+
+    for label, value in _figure_lines(figures):
+        room(16)
+        heading = not value and not label.startswith("  ") and not label.startswith("Every")
+        if heading:
+            y += 6
+            page.insert_text((48, y), label, fontsize=11, fontname="hebo")
+        elif not value:
+            page.insert_text((48, y), label, fontsize=8.5, fontname="heit", color=(0.3, 0.35, 0.4))
+        else:
+            page.insert_text((48, y), label, fontsize=10, fontname="helv")
+            page.insert_text((330, y), value, fontsize=10, fontname="helv")
+        y += 16
     by_status: dict[str, int] = {}
     for item in items:
         by_status[item["status"]] = by_status.get(item["status"], 0) + 1
+    y += 10
     lines = [
         f"Deliverables: {len(items)}",
         "Deliverable status: " + (", ".join(f"{k}={v}" for k, v in sorted(by_status.items())) or "none"),
@@ -561,15 +628,19 @@ def render_management_report(*, allowed_document_ids: frozenset[str] | None = No
         "",
         "Management control summary. Engineering findings remain evidence-linked in the submittal review report.",
     ]
-    page.insert_textbox(pymupdf.Rect(48, 105, 548, 220), "\n".join(lines), fontsize=11, fontname="helv", lineheight=1.45)
-    y = 250
+    room(140)
+    page.insert_textbox(pymupdf.Rect(48, y, 548, y + 140), "\n".join(lines), fontsize=11, fontname="helv", lineheight=1.45)
+    y += 150
     for alert in alerts_now:
-        if y > 760:
-            page = pdf.new_page(); y = 48
+        room(38)
         page.insert_textbox(pymupdf.Rect(48, y, 548, y + 32),
                             f"{alert['wbs_code']} · {alert['title']} · {alert['days_overdue']} days overdue · escalation {alert['escalation_level']}",
                             fontsize=9, fontname="helv", color=(0.55, 0.18, 0.02))
         y += 38
+    total = len(pdf)
+    for n, pg in enumerate(pdf, start=1):
+        pg.insert_text((48, 818), f"RAG Intelligence System · management report · {stamp}", fontsize=8, fontname="helv", color=(0.4, 0.4, 0.4))
+        pg.insert_text((500, 818), f"Page {n} of {total}", fontsize=8, fontname="helv", color=(0.4, 0.4, 0.4))
     pdf.save(str(path))
     pdf.close()
     return path
