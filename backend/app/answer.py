@@ -798,7 +798,11 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
   never guess a position, and say who decides it.
 - Where a source is an earlier approved COMPANY reply on the same matter, say
   that the earlier reply applies, naming its number, with its citation, unless
-  another source shows that it no longer holds.
+  another source shows that it no longer holds. An earlier reply whose place
+  says its signing is not proven, and an earlier query's reply given as
+  context, may be named the same way, calling it an earlier COMPANY reply
+  (to be confirmed as a ruling), never a ruling; a mail sent earlier is an
+  earlier reply sent by mail; an earlier draft is never a reply.
 - Where a source leaves the matter to the contractor's own design or layout
   development, say so, with its citation.
 - Put words in quotation marks only when they are copied exactly from the source

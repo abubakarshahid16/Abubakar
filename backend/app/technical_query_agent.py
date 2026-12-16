@@ -10,8 +10,9 @@ material, this computer answers within the person's access, and Claude asks agai
   * `read_clause`      the complete clause of one document by its number, with its parent and the clauses before and after it;
   * `open_document`    a document by its number (a specification, a standard, a drawing a passage refers to): which documents carry it,
                        and its best passages for the question; only documents the person may read;
-  * `earlier_replies`  earlier approved COMPANY replies that carry a number (`correspondence_store`; held-out numbers are outside every
-                       scope already): a precedent, never an authority;
+  * `earlier_replies`  earlier COMPANY replies that carry a number, signed or with signing not proven (`technical_query_rulings`;
+                       held-out numbers are outside every scope already): a precedent, never an authority; an unsigned one is
+                       labelled so wherever it is cited, never a ruling until confirmed;
   * `finish`           the question points, the sources that answer each, the points still unanswered. The first `finish` is answered
                        with a challenge (look for what contradicts each conclusion: an exception, a later revision, a deviation, a
                        wrong item); the second is final.
@@ -21,7 +22,8 @@ its pages), so the reply can cite it and the existing checks (`technical_query_a
 source it was not given) judge the reply exactly as before. Nothing here writes the reply.
 
 WHAT MAY BE CITED (coordinator's decision on review A of b6afb313): the look-through may READ every document the person may open, but
-only contracts, held standards and numbered, signed COMPANY replies are kept as sources and may be cited (S numbers); any other
+only contracts, held standards and numbered COMPANY replies (signed, or labelled "not a signed reply": 16 Dec 2026) are kept as
+sources and may be cited (S numbers); any other
 document is handed over as "context, not an authority" (C numbers) and is never kept or cited. Under a benchmark policy
 (`correspondence_store.policy()` is not "normal") only those authorities are read at all, never a correspondence item with no number,
 and never a document of the tested query's own number (`technical_query_auto._held_out(item)`, as the evidence job).
@@ -91,8 +93,8 @@ OPEN = {
 }  # fmt: skip
 REPLIES = {
     "name": "earlier_replies",
-    "description": "Search earlier approved COMPANY replies to other queries (signed, numbered). A precedent to compare with, never "
-    "an authority: the contract and the standards decide.",
+    "description": "Search earlier COMPANY replies to other queries (numbered; each says whether its signing is proven). A precedent "
+    "to compare with, never an authority: the contract and the standards decide.",
     "input_schema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
 }  # fmt: skip
 FINISH = {
@@ -228,13 +230,18 @@ class Investigation(agentic_rag.Loop):
     CHALLENGE = CHALLENGE
     # v3: each source says its authority, and the rule on what each kind may carry; v4: earlier rulings for every subject, and the
     # contract text deciding a proposed change's approval, cost and schedule
-    PROMPT_VERSION = "tq-investigation-v4"
+    # v5: earlier replies whose signing is not proven are offered too, labelled; the earlier query records as context
+    PROMPT_VERSION = "tq-investigation-v5"
     STOPS, PROGRESS, LOCK = _STOPS, _PROGRESS, _STOPS_LOCK
 
     def __init__(self, query_id: str, question: str, *, allowed, attachment_documents, own=frozenset(), material: str = "",
                  user_id: str | None = None, provider=None, minutes: float | None = None, clock=time.monotonic,
-                 held=None, item: dict | None = None) -> None:  # fmt: skip
-        from . import technical_query_auto, technical_query_match
+                 held=None, item: dict | None = None, cited=frozenset()) -> None:  # fmt: skip
+        from . import (
+            technical_query_auto,
+            technical_query_match,
+            technical_query_rulings,
+        )
         from . import technical_query_contracts as C
         from .config import settings
 
@@ -245,7 +252,9 @@ class Investigation(agentic_rag.Loop):
         readable = frozenset(allowed) - attachments - held
         with connect() as conn:
             readable = frozenset(d for d in readable if not _blocked(conn, d))  # a blocked file: never read, never stored
-            replies = frozenset(C.approved_reply_ids(readable, conn))
+            # numbered earlier COMPANY replies, signed or not (technical_query_rulings): an unsigned one is labelled "correspondence,
+            # not a signed reply" wherever it is cited (`evidence_authority`), never a ruling until confirmed
+            replies = frozenset(C.approved_reply_ids(readable, conn)) | technical_query_rulings.numbered_reply_ids(readable, conn)
             unnumbered = _unnumbered_correspondence(conn, readable)
         # what may be STORED and CITED: contracts, held standards and numbered, signed COMPANY replies (coordinator's decision on
         # review A of b6afb313); everything else the person may open is read as context only. Under a benchmark policy only these.
@@ -255,7 +264,10 @@ class Investigation(agentic_rag.Loop):
                          authority=authority, provider=provider, minutes=minutes, clock=clock)  # fmt: skip
         self.query_id, self.user_id = str(query_id), user_id
         self.attachments = attachments
-        self.own, self.material = frozenset(own), material
+        # `cited`: papers an approved earlier reply cites (technical_query_rulings), carried with every request but never declared as
+        # the query's own attachments
+        self.cited = frozenset(cited) - frozenset(own)
+        self.own, self.material = frozenset(own) | self.cited, material
         self.question_unread: str | None = None  # the tags the query itself names, not read yet (said in the opening message)
         self.consented: set[str] = set()
         self.terms = technical_query_match.key_terms(question)
@@ -328,12 +340,14 @@ class Investigation(agentic_rag.Loop):
 
     def tool_replies(self, conn, inp: dict) -> str:
         from . import technical_query_contracts as C
+        from . import technical_query_rulings
 
-        replies = frozenset(C.approved_reply_ids(self.readable, conn))
+        replies = frozenset(C.approved_reply_ids(self.readable, conn)) | technical_query_rulings.numbered_reply_ids(self.readable, conn)
         if not replies:
-            return "no earlier approved COMPANY reply with a number is held that you may read"
+            return "no earlier COMPANY reply with a number is held that you may read"
         refs = [r for h in self._search(str(inp.get("query") or ""), replies) if (r := self.add(conn, h)) is not None]
-        return "Earlier approved COMPANY replies (precedents, not authorities):\n" + self.shown(refs)
+        return ("Earlier COMPANY replies (precedents, not authorities; each label says whether its signing is proven: an unsigned one "
+                "is not a ruling until confirmed):\n" + self.shown(refs))  # fmt: skip
 
     def handlers(self) -> dict:
         return {**super().handlers(), "earlier_replies": self.tool_replies}
@@ -386,7 +400,9 @@ class Investigation(agentic_rag.Loop):
         from . import claude_approved
 
         stack = contextlib.ExitStack()
-        stack.enter_context(claude_approved.technical_query_lane(carried, own_attachments=carried))
+        # the papers an approved earlier reply cites are carried and consented to as cited papers, never as the query's own
+        # attachments (review A of #2268): they do not pass the unfiled-attachment hold
+        stack.enter_context(claude_approved.technical_query_lane(carried, own_attachments=carried - self.cited))
         stack.enter_context(claude_approved.carrying(carried))
         return stack
 
@@ -435,16 +451,20 @@ def record(query_id: str, result: Result, user_id: str | None) -> None:
 
 
 def investigate_for_draft(query_id: str, item: dict[str, Any], question: str, start: list[dict[str, Any]], *, allowed,
-                          attachment_documents, user_id: str | None, provider=None) -> Result:  # fmt: skip
+                          attachment_documents, user_id: str | None, provider=None, rulings=None) -> Result:  # fmt: skip
     """The investigation before a Claude-app reply with nothing ticked (api/technical_queries.generate_query_draft): the query's own
     mail and attachments as context (`technical_query_material`), the automatic selection as the first sources, the connected app as
     the provider; the history line written at the end."""
-    from . import claude_host, technical_query_material
+    from . import claude_host, technical_query_material, technical_query_rulings
 
     with connect() as conn:
         material, own = technical_query_material.material(conn, query_id, allowed)
+        if rulings is not None:  # the earlier query records (technical_query_rulings): context, never a source
+            material = "\n\n".join(t for t in (material, technical_query_rulings.app_context(conn, rulings)) if t)
+    # the documents an approved earlier reply cites ride with every request (declared, recorded first) as CITED papers
+    cited = frozenset(d for r in (rulings.records if rulings is not None else []) if r["text"] for d in r.get("cites") or [])
     run = Investigation(query_id, question, allowed=allowed, attachment_documents=attachment_documents, own=own, material=material,
-                        user_id=user_id, item=item,
+                        user_id=user_id, item=item, cited=cited,
                         provider=provider or claude_host.HostProvider(claude_host.TECHNICAL_QUERY, step=STEP))  # fmt: skip
     result = run.run(start)
     record(query_id, result, user_id)

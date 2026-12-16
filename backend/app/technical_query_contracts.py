@@ -96,6 +96,8 @@ SOURCE_CONTRACT, SOURCE_COMPANY, SOURCE_STANDARD, SOURCE_OTHER = (
 #: an earlier TQ / CFC whose COMPANY reply is written and dated on its form (`correspondence`, owner 2 Dec 2026: "Make approved
 #: historical responses available for authorized searches"); a reply not signed and dated is never named so
 SOURCE_REPLY = "earlier COMPANY reply (signed and dated on its form)"
+#: A numbered earlier reply whose signing is not proven (technical_query_rulings): shown as what it is, never as a ruling.
+SOURCE_REPLY_UNSIGNED = "earlier COMPANY reply (signing not proven: not a ruling until confirmed)"
 #: at most this many earlier replies join the pool, so they never crowd out the contracts and standards (review B of #2050)
 MAX_REPLY_PARTS = 3
 
@@ -133,6 +135,11 @@ def source_of(conn, document_id: str) -> tuple[str, str]:
     role = str(entry.get("document_role") or "")
     if not role and str(document_id) in approved_reply_ids(frozenset({str(document_id)}), conn):  # a recorded role always wins
         return SOURCE_REPLY, str(entry.get("title") or L.identifier_of(entry) or "")
+    if not role:
+        from .technical_query_rulings import reply_rows
+
+        if (reply_rows(conn, frozenset({str(document_id)})).get(str(document_id)) or {}).get("state") == "reply_unsigned":
+            return SOURCE_REPLY_UNSIGNED, str(entry.get("title") or L.identifier_of(entry) or "")
     kind = SOURCE_CONTRACT if role == ROLE else SOURCE_COMPANY if role == "COMPANY_STANDARD" else SOURCE_STANDARD if L.usable(entry) else SOURCE_OTHER  # fmt: skip
     return kind, str(entry.get("title") or L.identifier_of(entry) or "")
 

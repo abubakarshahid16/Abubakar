@@ -302,6 +302,8 @@ def _ensure_schema() -> None:
             )
         if "question" not in draft_columns:  # the wording the draft answers
             conn.execute("ALTER TABLE query_drafts ADD COLUMN question TEXT")
+        if "earlier_rulings_json" not in draft_columns:  # what the draft rests on besides its sources: earlier query and document ids
+            conn.execute("ALTER TABLE query_drafts ADD COLUMN earlier_rulings_json TEXT NOT NULL DEFAULT '{}'")
         mailbox_columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(gmail_mailboxes)")
         }
@@ -1623,6 +1625,17 @@ def prepare_evidence(
     hits = field.get("hits") or []
     terms = technical_query_match.key_terms(question)
     scores: list[dict] = []
+    # earlier rulings: the library replies to the queries the request names and to the same subject, and the earlier query records
+    # (technical_query_rulings: the person's own reach, a benchmark's hold-out); searched before the write below holds the database
+    from . import technical_query_rulings
+
+    rulings = None
+    if question:
+        with connect() as conn:
+            rulings = technical_query_rulings.find(conn, {**current, "proposed_question": proposal, "attachment_context": context}, allowed,
+                                                   unrestricted=unrestricted,
+                                                   visible=_visible_where(user_id, is_admin, unrestricted),
+                                                   attachment_documents=attachment_documents)  # fmt: skip
     with connect() as conn:
         conn.execute(
             "UPDATE technical_queries SET extracted_question=?,attachment_context=?,"
@@ -1663,6 +1676,9 @@ def prepare_evidence(
                 continue
             listed += 1
             scores.append(stored["score"])
+        if rulings is not None:  # earlier rulings (found before this write): the library replies kept as proposed sources
+            kept = technical_query_rulings.store(conn, query_id, rulings, question)
+            coverage["rulings"] = {"library_replies": kept, "records": len(rulings.records), "not_held": len(rulings.not_held)}
         coverage.update(technical_query_match.coverage_of(terms, scores))  # counts, as information only
         note = technical_query_contracts.floor_note(hits, listed)
         coverage["line"] = (coverage.get("line") or "") + note
@@ -1791,7 +1807,10 @@ def add_draft(
     model: str | None = None,
     prompt_version: str | None = None,
     question: str | None = None,
+    earlier_rulings: dict[str, list[str]] | None = None,
 ) -> dict[str, Any] | None:
+    """`earlier_rulings`: what the draft rests on besides its sources, ids only (`technical_query_rulings.refs_of`): the earlier query
+    records and the documents their replies cite; a viewer who may not see each is not shown the draft (`api._safe_item`)."""
     current = get(query_id, user_id, is_admin, unrestricted)
     if current is None:
         return None
@@ -1813,7 +1832,7 @@ def add_draft(
         ).fetchone()["v"]
         did = str(uuid.uuid4())
         conn.execute(
-            "INSERT INTO query_drafts(id,query_id,version,answer,assumptions_json,unresolved_json,citations_json,model,prompt_version,created_by,created_at,question) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO query_drafts(id,query_id,version,answer,assumptions_json,unresolved_json,citations_json,model,prompt_version,created_by,created_at,question,earlier_rulings_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 did,
                 query_id,
@@ -1827,6 +1846,7 @@ def add_draft(
                 actor_user_id,
                 now(),
                 question,
+                json.dumps(earlier_rulings or {}),
             ),
         )
         conn.execute(

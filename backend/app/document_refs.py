@@ -142,6 +142,9 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
         FK_SET_NULL, "a finding keeps existing if its comparison baseline goes"),
 
     # ---- kept on purpose, ids or counts only ----------------------------
+    ("query_drafts", "earlier_rulings_json"): (
+        KEPT, "ids only (earlier query ids and the document ids their replies cite), never text: what a technical-query "
+              "draft rested on; a viewer who may not read a listed document (a deleted one included) is not shown the draft"),
     ("review_findings", "standard_document_id"): (
         KEPT, "id of the standard a finding cited; the finding is the CRS record"),
     ("chat_filed_comments", "document_id"): (
