@@ -9,7 +9,7 @@ bara, missing vs present, two vs three. The AI-proposed grouping is the next ste
 
   * A JOIN (`same_issue` -> "join") needs ALL of: the same page and the same CODE-VERIFIED quote; the same whole field name
     (`aim_review_one_finding.field_of`); the same finding class (`deviation_kind`, from the stored label); the same action and the
-    same comment sentence, each IDENTICAL after collapsing spaces and folding case (nothing else stripped, no values or words
+    same comment sentence, IDENTICAL after collapsing spaces (case kept in the sentence, folded only in the action; nothing else stripped, no values or words
     parsed); the same set of equipment tags code read (`subject_tag`); the same stored numbers; and the same requirement (the same
     checklist item of the same rule book and clause, `requirement_of`, or both without one). Never: a value code compared, a line
     taken off, a line not sent. A group is a CLIQUE (every pair joins).
@@ -61,9 +61,10 @@ def _fold(text) -> str:
 
 
 def _same_words(a, b) -> bool:
-    """Identical after collapsing spaces and folding case; nothing else stripped (an empty text is never the same as anything)."""
-    fa = _fold(a).casefold()
-    return bool(fa) and fa == _fold(b).casefold()
+    """Identical after collapsing spaces only: case is kept ("10 MPa" is not "10 mPa") and nothing else is stripped (an empty text is
+    never the same as anything)."""
+    fa = _fold(a)
+    return bool(fa) and fa == _fold(b)
 
 
 def requirement_of(line: dict) -> tuple[str, str, str] | None:

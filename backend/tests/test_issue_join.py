@@ -2,7 +2,7 @@
 
 Each planted fault is a pair of stored lines a join must NOT make (a false join is WRONG, a missed one WEAK), next to the pair it
 must make; then the written links (`aim_review_issues.joins`) and the rows (`apply`): a union, nothing dropped, the team flag only.
-A join needs the same point WORD FOR WORD: identical comment sentence and action (spaces, case), quote, page, field, class, tags and requirement (reviewer A,
+A join needs the same point WORD FOR WORD: identical comment sentence (spaces only) and action (spaces, case), quote, page, field, class, tags and requirement (reviewer A,
 #2289 rounds 2 and 3); anything less stays two rows, at most with a team flag; never across rule books.
 """
 
@@ -92,8 +92,13 @@ def test_reviewer_a_round_two_pairs_never_join():
         assert J.plan([a, b])[1] == [(2, 1, "possible")], why
 
 
-def test_the_same_sentence_differing_only_in_spaces_and_case_joins():
-    assert _pair(_line(1, comment="State  the Invented value."), _line(2, comment="state the invented value.")) == [[1, 2]]
+def test_the_same_sentence_differing_only_in_spaces_joins_and_case_is_a_difference():
+    assert _pair(_line(1, comment="State  the invented value."), _line(2, comment="State the invented value.")) == [[1, 2]]
+    # case is kept: 10 MPa is not 10 mPa (reviewer A, #2289 round 4)
+    a, b = _line(1, comment="Set 10 MPa."), _line(2, comment="Set 10 mPa.")
+    assert _pair(a, b) == [] and J.plan([a, b])[1] == [(2, 1, "possible")]
+    # the action may differ in case only
+    assert _pair(_line(1, action="Clarify"), _line(2, action="clarify")) == [[1, 2]]
     # nothing else is stripped: a full stop is a difference
     assert _pair(_line(1, comment="State the invented value."), _line(2, comment="State the invented value")) == []
 
