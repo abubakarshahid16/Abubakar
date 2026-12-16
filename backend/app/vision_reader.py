@@ -639,7 +639,9 @@ STATUS_TEXT: dict[str, tuple[str, str]] = {
         "Try again; if it repeats, check the backend log."),
     "APP_OFF": (
         "The Claude app connection is switched off, so page pictures are not read.",
-        "Set AIM_MCP_HOST_ENABLED=true in backend/.env and restart the backend (the paid Claude API is not used)."),
+        "Set AIM_MCP_HOST_ENABLED=true in backend/.env and restart the backend "
+        "(the paid Claude API is not used).",
+    ),
 }
 #: Claude-only reasoning: the READY words when the connected Claude app reads the pictures (no API probe, USD 0).
 APP_READY_REASON = "Vision reader ready: page pictures are read by the Claude app connected to this computer (no paid API)."

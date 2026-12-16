@@ -178,9 +178,7 @@ def _ai_blocker(f: Facts) -> tuple[str, str] | None:
     if f.is_contract and not f.contract_yes:
         # by ROLE or by kind, asked before the kind: a contract is never "unknown"
         return "NEEDS_YES", NEEDS_YES
-    if not f.local_reasoning:
-        # CLAUDE-ONLY REASONING, NO PAID API (owner, 16 Dec 2026): the old AI reviewer answers only through the paid Claude API,
-        # which is not used; it has no Claude-app route (the general review is the app's review)
+    if not f.local_reasoning:  # Claude-only: the old AI reviewer has only the paid API
         return "API_NOT_USED", claude_only.OLD_AI_REVIEW_WORDS
     if f.kind is None:
         return (
@@ -323,13 +321,9 @@ def decide(choice: str, f: Facts) -> Plan:
 
     if rc_claude:
         rc = Part(RULE_CHECK, ON_CLAUDE, rc_why)
-    elif choice == CLAUDE:
-        # Claude was asked for and the AI review is allowed: the rule check keeps the local model, and says so.
-        rc = Part(RULE_CHECK, ON_LOCAL, f"runs on this computer: {rc_why}")
-    elif not f.local_reasoning:  # Claude-only reasoning: the code runs here; its AI steps never run on the local model
-        rc = Part(RULE_CHECK, ON_LOCAL, f"{claude_only.RULE_CHECK_CODE_ONLY}: {rc_why}")
-    else:
-        rc = Part(RULE_CHECK, ON_LOCAL, f"runs on this computer: {rc_why}")
+    else:  # the code runs here and says so; under Claude-only its AI steps never run on the local model
+        here = claude_only.rule_check_here(f.local_reasoning)
+        rc = Part(RULE_CHECK, ON_LOCAL, f"{here}: {rc_why}")
     if ai_ok:
         ai = Part(AI_REVIEW, ON_CLAUDE, "the AI review reads the paper on Claude")
     elif choice == AUTOMATIC and local_ok:

@@ -341,7 +341,8 @@ def _local_reasoning_allowed(step: str | None) -> None:
 
 def _ollama_stream(provider: "OllamaProvider", packet: Packet, on_text, cancel) -> Response:
     """The local engine, streamed through `model_transport.stream_json`."""
-    _local_reasoning_allowed(packet.step)  # Claude-only reasoning: see `OllamaProvider.reason`
+    # Claude-only reasoning: see `OllamaProvider.reason`
+    _local_reasoning_allowed(packet.step)
     if local_engine_bar.refuses(packet.step):
         raise ProviderRefused(f"{provider.name}: {local_engine_bar.NOTE}")
     options: dict[str, object] = {"temperature": packet.temperature, "num_ctx": packet.num_ctx,
@@ -958,7 +959,8 @@ def refused_words(exc: BaseException) -> str:
         from . import claude_only
 
         return claude_only.LOCAL_OFF_WORDS
-    if reader_transport.paid_refusal_in(exc):  # our own fixed sentence: the paid API is never called (Claude-only reasoning)
+    # our own fixed sentence: the paid API is never called (Claude-only reasoning)
+    if reader_transport.paid_refusal_in(exc):
         return reader_transport.PAID_API_WORDS
     found = _REJECTED.search(str(exc))
     if not found:

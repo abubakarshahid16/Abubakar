@@ -64,7 +64,9 @@ class _Metered:
 
         # the connected Claude app costs nothing (USD 0): no worst case is held against the run's cap for it
         self.worst, self.record = (
-            0.0 if isinstance(provider, claude_host.HostProvider) else _worst_usd(model),
+            0.0
+            if isinstance(provider, claude_host.HostProvider)
+            else _worst_usd(model),
             record,
         )  # record: the nine-role record (`roles.Recorded`), when on
 

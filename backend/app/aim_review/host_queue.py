@@ -353,8 +353,13 @@ def submit_answer(root: Path, request_id: str, text, host_model: str = "") -> bo
         Path(root) / "answers" / f"{rid}.json",
         {"text": text, "host_model": str(host_model or "")},
     )
-    if str(host_model or "").strip():  # the model the app last named, for the screen's "Claude app (<model>)" (a name only)
-        _write_atomic(Path(root) / LAST_MODEL_FILE, {"host_model": str(host_model).strip()[:80], "at": time.time()})
+    if str(
+        host_model or ""
+    ).strip():  # the model the app last named, for the screen's "Claude app (<model>)" (a name only)
+        _write_atomic(
+            Path(root) / LAST_MODEL_FILE,
+            {"host_model": str(host_model).strip()[:80], "at": time.time()},
+        )
     return True
 
 

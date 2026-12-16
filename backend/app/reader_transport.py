@@ -96,7 +96,9 @@ class PaidApiRefused(TransportRefused):
 def refuse_paid() -> None:
     """Raises `PaidApiRefused` (nothing sent, nothing billed): the paid Claude API is never called."""
     if _PAID_API_REFUSED:
-        log.info("reader transport: a paid Claude API request was refused (Claude-only reasoning; nothing sent)")
+        log.info(
+            "reader transport: a paid Claude API request was refused (Claude-only reasoning; nothing sent)"
+        )
         raise PaidApiRefused()
 
 

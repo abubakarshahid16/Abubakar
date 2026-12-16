@@ -61,7 +61,9 @@ SWITCHED_OFF_WORDS = (
 #: What the screens say runs every AI step (Claude-only reasoning): never "local" for reasoning.
 ENGINE_APP = "Claude app ({model})"
 ENGINE_WAITING = "waiting for the Claude app"
-ENGINE_SWITCHED_OFF = "the Claude app connection is switched off on this computer: AI steps do not run"
+ENGINE_SWITCHED_OFF = (
+    "the Claude app connection is switched off on this computer: AI steps do not run"
+)
 #: Said in place of a model name the app has not reported yet.
 MODEL_NOT_REPORTED = "model named with its first answer"
 
@@ -77,7 +79,9 @@ def engine_words(*, enabled: bool, connected: bool, model: str | None = None) ->
     if not connected:
         return ENGINE_WAITING
     name = model_words.safe_name(model) if model else model_words.NOT_RECORDED
-    return ENGINE_APP.format(model=MODEL_NOT_REPORTED if name == model_words.NOT_RECORDED else name)
+    return ENGINE_APP.format(
+        model=MODEL_NOT_REPORTED if name == model_words.NOT_RECORDED else name
+    )
 
 
 #: The longest a step waits for the app to come back before it ends as "not run" (a Stop ends it earlier).
@@ -247,6 +251,13 @@ OLD_AI_REVIEW_WORDS = (
 )
 #: The old method's rule check when its AI steps may not go to Claude for this paper: the code runs, the AI steps do not.
 RULE_CHECK_CODE_ONLY = "its code checks run on this computer; its AI steps do not run (never on the AI on this computer)"
+
+
+def rule_check_here(local_reasoning: bool) -> str:
+    """The old method's words for a rule check kept on this computer: its code runs; its AI steps run here only with the way
+    back on."""
+    return "runs on this computer" if local_reasoning else RULE_CHECK_CODE_ONLY
+
 
 #: The rule check's AI steps under Claude-only reasoning (`review_engine._rule_check_on_claude`).
 RULE_CHECK_ON_APP = "its AI steps use the Claude app connected to this computer (Claude-only reasoning; no Claude API cost)"

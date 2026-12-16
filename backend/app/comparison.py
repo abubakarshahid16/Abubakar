@@ -3835,10 +3835,6 @@ def _ask_model_once(
         return _checked_choice(_json_object_in(answer), candidates)
     if local_engine_bar.refuses(MATCH_STEP):
         return None, MODEL_UNAVAILABLE
-    from . import claude_only
-
-    if claude_only.on():  # Claude-only reasoning: the local model never chooses a pair (no stored local answer reused either)
-        return None, MODEL_UNAVAILABLE
     body = {
         "model": settings.answer_model,
         "prompt": build_prompt(requirement, candidates),

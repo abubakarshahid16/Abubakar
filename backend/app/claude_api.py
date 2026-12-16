@@ -128,7 +128,8 @@ def _model_call_or_409(step: str):
     # API have no app route (the general review reads the paper and chooses the rule books on the app).
     # (the same one refusal as the socket's: only tests of the old wire handling lift it, on the transport module)
     if reader_transport_mod._PAID_API_REFUSED:
-        raise HTTPException(status_code=409, detail=errors.safe_error(MODEL_DISABLED, reader_transport_mod.PAID_API_WORDS))
+        words = reader_transport_mod.PAID_API_WORDS
+        raise HTTPException(status_code=409, detail=errors.safe_error(MODEL_DISABLED, words))
     # r2 S5: THE PROVIDER SWITCH FIRST. These routes used to check only the two
     # egress flags, so REASONING_PROVIDER=ollama with the flags and a key set
     # still sent document text to Claude. `claude_unavailable` is the one place

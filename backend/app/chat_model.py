@@ -600,7 +600,8 @@ def generate(system: str, prompt: str, *, temperature: float, preference: str | 
         }
     from . import claude_only
 
-    claude_only.refuse_local(CHAT_STEP)  # Claude-only reasoning: the local model writes no chat answer (way back only)
+    # Claude-only reasoning: the local model writes no chat answer (way back only)
+    claude_only.refuse_local(CHAT_STEP)
     body = {
         "model": answer_model_choice.name(),
         "system": system,

@@ -211,7 +211,10 @@ APP_STEP = "rule_equipment_scope"
 APP_PROMPT_VERSION = "rule-equipment-scope-v1"
 APP_SCHEMA = {
     "type": "object",
-    "properties": {"types": {"type": "array", "items": {"type": "string"}}, "quote": {"type": "string"}},
+    "properties": {
+        "types": {"type": "array", "items": {"type": "string"}},
+        "quote": {"type": "string"},
+    },
     "required": ["types", "quote"],
 }
 
@@ -289,10 +292,16 @@ def ask_local_model(
         AttributeError,
         TypeError,
     ) as exc:  # a failed model leaves it unknown
-        log.info("rule_equipment_scope: no answer (%s); the clause stays unknown", type(exc).__name__)
+        log.info(
+            "rule_equipment_scope: no answer (%s); the clause stays unknown",
+            type(exc).__name__,
+        )
         return None
     except rp.ProviderRefused as exc:  # the app lane refused (gate, switch off, wait ran out): the clause stays unknown
-        log.info("rule_equipment_scope: not asked (%s); the clause stays unknown", type(exc).__name__)
+        log.info(
+            "rule_equipment_scope: not asked (%s); the clause stays unknown",
+            type(exc).__name__,
+        )
         return None
     if not isinstance(data, dict):
         return None
