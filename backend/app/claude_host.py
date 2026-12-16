@@ -25,7 +25,6 @@ from __future__ import annotations
 import base64
 import json
 import logging
-import re
 import threading
 import time
 import uuid
@@ -309,7 +308,7 @@ class HostProvider(rp.ClaudeProvider):
                 seconds,
                 tuple(blocks),
             )
-        text = _answer_text(body.get("text"), bool(packet.json_schema), step)
+        text = _answer_text(body.get("text"), bool(packet.json_schema))
         if visuals_on and not packet.json_schema:
             text, _calls = _with_visuals(body.get("text"), text, [])
         _usage(
@@ -367,53 +366,9 @@ class HostProvider(rp.ClaudeProvider):
         return None, False
 
 
-#: Free-text steps whose answer the app may send as a sentence, a fenced {"text": ...} object and a closing line (REVIEW.md, 16 Dec
-#: 2026). The object is taken ONLY when the answer holds exactly one object with a "text" key and its value is a real answer (not
-#: empty, not the format's own placeholder); any other answer (an echoed format line beside the answer, an example block in prose,
-#: two answers) is kept as the raw text, as before: never a guess (review A of #2275; REVIEW.md #2272: no reader that guesses).
-FENCED_TEXT_STEPS = frozenset({"technical_query_draft"})
-#: The most openers looked at in one answer (a bounded scan).
-_TEXT_OBJECT_TRIES = 400
-_PLACEHOLDER = re.compile(r"^\s*<[^<>]{0,80}>\s*$")
-#: The most characters of the app's own words around the object (a lead-in sentence and a closing line).
-_AROUND_MAX = 200
-_FENCE_MARK = re.compile(r"```(?:json)?")
-
-
-def only_text_object(raw: str) -> str | None:
-    """The "text" value of the ONE JSON object in `raw` that has a "text" key, or None when there is none, more than one, or its
-    value is empty or a placeholder ("<your whole answer>"), or the words around it are more than a short lead-in and closing line
-    (`_AROUND_MAX`). Objects are read whole from each opening brace not inside one already
-    read, so an object nested in another is part of it, never a second one."""
-    decoder = json.JSONDecoder()
-    found: list = []
-    span = (0, 0)
-    i, tries = raw.find("{"), 0
-    while i != -1 and tries < _TEXT_OBJECT_TRIES:
-        tries += 1
-        try:
-            obj, end = decoder.raw_decode(raw, i)
-        except (ValueError, RecursionError):  # not JSON from here, or nested too deep to read: the next opener
-            i = raw.find("{", i + 1)
-            continue
-        if isinstance(obj, dict) and TEXT_KEY in obj:
-            found.append(obj[TEXT_KEY])
-            span = (i, end)
-            if len(found) > 1:
-                return None
-        i = raw.find("{", end)
-    if len(found) != 1 or not isinstance(found[0], str) or not found[0].strip() or _PLACEHOLDER.match(found[0]):
-        return None
-    # the words around it are only a short lead-in and closing line (the app's own), never an answer in prose that holds an
-    # example object: then the raw text is the answer
-    around = _FENCE_MARK.sub("", raw[: span[0]] + raw[span[1]:])
-    return found[0].strip() if len(around.strip()) <= _AROUND_MAX else None
-
-
-def _answer_text(raw, structured: bool, step: str | None = None) -> str:
+def _answer_text(raw, structured: bool) -> str:
     """The answer's text. A structured request keeps the JSON object as text (the caller's schema check reads it); a free-text
-    request unwraps {"text": ...} (an answer sent as a bare string is taken as it is; for a step of `FENCED_TEXT_STEPS`, a string
-    that holds exactly one real {"text": ...} object gives that object's text: `only_text_object`)."""
+    request unwraps {"text": ...} (an answer sent as a bare string is taken as it is)."""
     if raw is None:
         return ""
     if structured:
@@ -423,10 +378,6 @@ def _answer_text(raw, structured: bool, step: str | None = None) -> str:
         try:
             value = json.loads(raw)
         except ValueError:
-            if step in FENCED_TEXT_STEPS:
-                found = only_text_object(raw)
-                if found is not None:
-                    return found
             return raw.strip()
     if isinstance(value, dict):
         got = value.get(TEXT_KEY)

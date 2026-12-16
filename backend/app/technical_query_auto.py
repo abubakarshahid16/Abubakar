@@ -494,10 +494,13 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
         out.append(UNCONFIRMED_REASON)
     if _PART_LABEL_LOOSE.search(answer):
         out.append(PART_REASON)
-    from .technical_query_position import NO_REPLY_YET
+    from .technical_query_position import NO_REPLY_YET, SUSPECT_REASON, suspect
 
     if NO_REPLY_YET.lower() in " ".join(answer.lower().split()):
         out.append(NO_REPLY_REASON)
+    # a proposed position may be inside an AI draft's text (a broken marker pair, a heading-like line): held, never moved
+    if draft.get("model") and suspect(answer):
+        out.append(SUSPECT_REASON)
     if _AI_RECOMMENDATION_LOOSE.search(answer):
         out.append(RECOMMENDATION_REASON)
     # any "to be checked" left, in any form: a hold, said plainly (the source-not-given label has its own hold: `approval_hold`)

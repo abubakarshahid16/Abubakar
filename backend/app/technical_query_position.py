@@ -48,9 +48,9 @@ def raises_cost(question: str) -> bool:
 # ------------------------------------------------------------------ the AI's PROPOSED position (goal 22, 16 Dec 2026)
 #
 # Where the contractor asks for a concession, a deviation, extra cost or time or a change, the reply prompt (`answer._QUERY_REPLY_LEAD`)
-# asks the AI to end its reply with a "Proposed COMPANY position:" section and its basis (a cited contract clause, quote-checked like
-# every other sentence, or "engineering judgement"). That section is COMPANY's decision, so code never leaves it in the reply as
-# decided: `split_proposed` takes it out, the draft stores it beside the reply as a mark (`PROPOSED_MARK`), and the page offers it,
+# asks the AI to put a proposed position and its basis (a cited contract clause, quote-checked like every other sentence, or
+# "engineering judgement") between two exact marker lines. That is COMPANY's decision, so code never leaves it in the reply as
+# decided: `split_proposed` takes out ONLY text between paired markers, the draft stores it beside the reply as a mark (`PROPOSED_MARK`), and the page offers it,
 # labelled "proposed position, engineer to confirm", with the same one action that adds the usual sentence to the engineer's own
 # reply. Plain string work; nothing leaves the machine.
 
@@ -58,76 +58,74 @@ def raises_cost(question: str) -> bool:
 PROPOSED_MARK = "Proposed COMPANY position (AI proposal, engineer to confirm): "
 #: The label the page shows above it.
 PROPOSED_LABEL = "Proposed position, engineer to confirm"
-#: The text after a heading's line markers ("#", "-", "*", ">", "1." is NOT one: a numbered request is never a heading here).
-_HEAD_MARKERS = re.compile(r"^[ \t>#\-*\u2022]{0,12}+")
-_WORDS = re.compile(r"[a-z']+")
-#: A line that ends the section: a numbered request (also after a bullet, "- 2."), a markdown heading, a bold heading line, or a
-#: "Next step:" / "Conditional answer:" line (those belong to the reply).
-_NEXT_PART = re.compile(
-    r"^[ \t]{0,8}+(?:#{1,6}[ \t]|(?:[-*\u2022][ \t]{1,4}+)?(?:\*\*)?[ \t]{0,4}+\(?\d{1,2}[.)](?:[ \t]|$)|\*\*[^*\n]{1,120}+\*\*[ \t:]*+$"
-    r"|(?:[-*\u2022][ \t]{1,4}+)?(?:\*\*)?[ \t]{0,4}+(?:next[ \t]++step|conditional[ \t]++answer)\b)",
-    re.IGNORECASE,
-)
-_BASIS = re.compile(r"^[ \t>\-*\u2022]{0,12}+(?:\*\*)?[ \t]{0,4}+basis\b", re.IGNORECASE)
+#: The two marker lines the reply prompt asks the proposal to sit between (`answer._QUERY_REPLY_LEAD`). Code takes out ONLY text
+#: between a correctly paired set of these exact lines (review A of #2275, second round: a parser that guesses where a section of AI
+#: prose ends moves or drops reply text; REVIEW.md #2272).
+START = "[[PROPOSED POSITION]]"
+END = "[[END PROPOSED POSITION]]"
+#: Any marker-like text (any case, spacing or bracket count): when one is left in the reply, or a pair is broken, nothing is moved.
+_MARKER_LIKE = re.compile(r"\[{1,4}+[ \t]{0,4}+(?:end[ \t]{1,4}+)?proposed[ \t]{1,4}+position[ \t]{0,4}+\]{0,4}+", re.IGNORECASE)
 #: The per-sentence "no source" label of the quote check (`answer.QUERY_NO_SOURCE_LABEL`): the whole proposal is already labelled as a
 #: proposal, so it is not said twice inside it. A failed quote's label stays (it says something else: the quote is not in its source).
 _NO_SOURCE_IN_PROPOSAL = re.compile(r"[ \t]?\(no source given for this - to be checked\)")
-#: What the reply says when ALL of it was a proposed position (it is stored beside the reply, never left in it). It holds approval
-#: (`technical_query_auto.approval_reasons`): there is nothing yet for the contractor.
+#: What the reply says when ALL of it was a proposed position (stored beside the reply, never left in it). It holds approval.
 NO_REPLY_YET = "No reply text yet: see the proposed position."
+#: The approval hold when a proposed position may sit inside the reply text (a broken marker pair, or a line that looks like a
+#: position heading outside the markers): labelled, never moved or deleted; the engineer checks it.
+SUSPECT_REASON = "A proposed position may be inside the reply text: engineer to check."
+_HEAD_MARKERS = re.compile(r"^[ \t>#\-*\u2022]{0,12}+")
+_WORDS = re.compile(r"[a-z']+")
 
 
-def _heading(line: str) -> tuple[bool, str]:
-    """(the line is the heading of a proposed-position section, the words after its colon). A heading names "propos...",
-    "position" and "COMPANY" in any order and case (bold, "#", a bullet, with or without a colon) in a SHORT label: the words before
-    a colon within the first 80 characters, or a whole line of at most 8 words when there is no such colon. A sentence that only
-    mentions a proposed position ("The contractor's proposed position is not acceptable to COMPANY.") is longer and is not one."""
+def looks_like_heading(line: str) -> bool:
+    """A DETECTOR only (it never moves text): the line reads like a heading of a proposed COMPANY position: a short label naming
+    "propos...", "position" and "COMPANY" in any order and case (the words before a colon within the first 80 characters, or a
+    whole line of at most 8 words)."""
     plain = _HEAD_MARKERS.sub("", line[:2000]).replace("*", "").strip()
     colon = plain.find(":")
-    label, rest = (plain[:colon], plain[colon + 1:].strip()) if 0 < colon <= 80 else (plain, "")
+    label = plain[:colon] if 0 < colon <= 80 else plain
     words = _WORDS.findall(label.lower())
-    if len(words) > 8 or not any(w.startswith("propos") for w in words) or "position" not in words:
-        return False, ""
-    if not any(w in ("company", "company's") for w in words):
-        return False, ""
-    return True, rest
+    return (len(words) <= 8 and any(w.startswith("propos") for w in words) and "position" in words
+            and any(w in ("company", "company's") for w in words))
 
 
 def split_proposed(reply: str) -> tuple[str, str | None]:
-    """The reply without EVERY "Proposed COMPANY position" section, and those sections' words joined (headings taken off; None when
-    there is none or none holds words). A section runs from its heading line to a blank line (a "Basis:" line straight after the
-    blank still belongs to it), a numbered request, a heading, a "Next step:" or "Conditional answer:" line, or another section."""
-    lines = (reply or "").replace("\r", "").split("\n")
+    """The reply without the text between each correctly paired [[PROPOSED POSITION]] / [[END PROPOSED POSITION]] line, and that
+    text (pairs joined; None when there is none). Marker lines must be exactly those (spaces round them aside). A broken pair (one
+    missing, nested, misspelled, or inside a line): NOTHING is removed and the reply is returned as it is (`suspect` then holds it)."""
+    text = reply or ""
+    lines = text.replace("\r", "").split("\n")
     kept: list[str] = []
-    sections: list[list[str]] = []
-    cutting = found = after_blank = False
+    pairs: list[list[str]] = []
+    inside = False
     for line in lines:
-        is_head, rest = _heading(line)
-        if is_head:
-            found = cutting = True
-            after_blank = False
-            sections.append([rest] if rest else [])
-            continue
-        if cutting:
-            if not line.strip():
-                after_blank = True
-                continue
-            if (after_blank and not _BASIS.match(line)) or _NEXT_PART.match(line):
-                cutting = False
-                if after_blank:
-                    kept.append("")
-            else:
-                after_blank = False
-                sections[-1].append(line.rstrip())
-                continue
-        kept.append(line)
-    if not found:
+        bare = line.strip()
+        if bare == START:
+            if inside:
+                return reply, None
+            inside = True
+            pairs.append([])
+        elif bare == END:
+            if not inside:
+                return reply, None
+            inside = False
+        elif _MARKER_LIKE.search(line):  # a misspelled marker, or one inside a sentence
+            return reply, None
+        else:
+            (pairs[-1] if inside else kept).append(line)
+    if inside or not pairs:
         return reply, None
-    words = "\n\n".join("\n".join(sec).strip() for sec in sections if "\n".join(sec).strip())
-    words = _NO_SOURCE_IN_PROPOSAL.sub("", words)
-    words = re.sub(r"\n{3,}", "\n\n", words).strip()
+    words = "\n\n".join("\n".join(p).strip() for p in pairs if "\n".join(p).strip())
+    words = re.sub(r"\n{3,}", "\n\n", _NO_SOURCE_IN_PROPOSAL.sub("", words)).strip()
     rest = re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
     return rest, (words if re.search(r"\w", words) else None)
+
+
+def suspect(answer: str) -> bool:
+    """A proposed position may sit inside the reply text: a marker-like text is left in it (a broken pair), or a line outside the
+    markers looks like a position heading (`looks_like_heading`, a detector only)."""
+    text = answer or ""
+    return bool(_MARKER_LIKE.search(text)) or any(looks_like_heading(line) for line in text.split("\n"))
 
 
 def proposed_of(marks) -> str | None:

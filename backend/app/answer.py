@@ -836,16 +836,17 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
   Otherwise write nothing about cost or schedule in the reply: the engineer adds
   COMPANY's position.
 - When the contractor asks for a concession, a deviation, a waiver, extra cost
-  or time, or a change to the scope or the design, end the reply with a line
-  that reads exactly Proposed COMPANY position: followed by one or two
-  sentences proposing COMPANY's position on it (for example accepted at no
-  cost or schedule impact to COMPANY, accepted at the contractor's cost, or not
-  accepted), and then a line that begins with Basis: giving the contract
-  clause it rests on, with its citation and exact quote, or the words
-  engineering judgement where no source decides it. This last section is a
-  proposal for COMPANY's engineer: it is shown beside the reply, never sent as
-  part of it, so the reply above it must read complete without it. Leave it out
-  when the contractor asks for none of these.
+  or time, or a change to the scope or the design, propose COMPANY's position on
+  it for COMPANY's engineer, and put that proposal ONLY between two lines that
+  read exactly [[PROPOSED POSITION]] and [[END PROPOSED POSITION]], each on a
+  line of its own: one or two sentences proposing the position (for example
+  accepted at no cost or schedule impact to COMPANY, accepted at the
+  contractor's cost, or not accepted), then a line that begins with Basis:
+  giving the contract clause it rests on, with its citation and exact quote, or
+  the words engineering judgement where no source decides it. Text between the
+  two lines is shown beside the reply as a proposal and never sent as part of
+  it, so the reply outside them must read complete without it. Leave both lines
+  out when the contractor asks for none of these.
   Use markdown (**bold**, bullets). Never a dense wall of text."""
 _QUERY_REPLY: contextvars.ContextVar[bool] = contextvars.ContextVar("answer_query_reply", default=False)
 
