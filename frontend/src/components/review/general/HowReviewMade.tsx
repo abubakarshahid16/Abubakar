@@ -336,6 +336,8 @@ function PanelNamed({ review }: { review: GeneralReview }) {
       <Part title="The result">
         <div className="flex flex-wrap gap-2">
           <Fact label="Type of paper" value={id.kind} />
+          <Fact label="How the type was settled" value={id.kind ? id.kind_status : null} />
+          <Fact label="Library labels" value={id.library_labels_note} />
           <Fact label="Equipment or subject" value={id.equipment_type?.replace(/_/g, " ") ?? id.equipment_words ?? (id.kind === "contract" ? "not applicable (contract paper)" : "not named")} />
           <Fact label="Subject in the paper's words" value={subjectFact(id.subject, review.paper_document_id)} />
         </div>
@@ -393,7 +395,9 @@ function PanelBooks({ review }: { review: GeneralReview }) {
                     ? `used: pages given ${p.pages_given ?? 0} of ${p.pages_held ?? 0}; ${p.comments ?? 0} comment${p.comments === 1 ? " cites" : "s cite"} it`
                       + (p.quotes_not_found ? `; ${p.quotes_not_found} quote${p.quotes_not_found === 1 ? "" : "s"} not found by code` : "")
                     : `${p.status}: ${p.reason}`}
-                </span></li>
+                </span>
+                {p.status === "used" && p.pages_how ? <span data-testid="how-listed-paper-why" className="block text-xs text-slateish-300">Why these pages: {p.pages_how}.{p.not_read ? ` ${p.not_read}` : ""}</span> : null}
+                </li>
             ))}
           </ul>
         </Part>

@@ -60,6 +60,8 @@ export interface GeneralLine {
   edit_note?: string;
   /** The team's notes on this row from the record of issues (one point raised on several lines, or a possible repeat of another row). */
   issue_flags?: string[];
+  /** Code's checks on this row (team): the card shows only the ones it has words for (`CardFlags`). */
+  flags?: string[];
 }
 
 export type DecisionState = "accept" | "edit" | "reject";
@@ -139,6 +141,9 @@ export interface GeneralListedPaper {
   reason: string;
   pages_given: number | null;
   pages_held: number | null;
+  /** Why these pages were given, and "The other N pages of <paper> were not read." (used papers; the name is hidden for a viewer who may not open it). */
+  pages_how?: string;
+  not_read?: string;
   /** Comments that cite it with a quote code found; absent when not used. */
   comments?: number | null;
   quotes_not_found?: number | null;
@@ -187,7 +192,9 @@ export interface GeneralReview {
   stop_reason?: string | null;
   /** A stop caused by the Claude account itself (no credit, usage limit) in plain words, to be said at the TOP of the page. */
   stop_words?: string | null;
-  identity: { kind: string | null; equipment_type: string | null; subject: string | null; equipment_words?: string };
+  identity: { kind: string | null; equipment_type: string | null; subject: string | null; equipment_words?: string;
+    /** How the kind was settled ("decided by the review's AI, to be checked" / "confirmed by <who>") and, when the library's stored labels disagree, a small note. */
+    kind_status?: string | null; library_labels_note?: string | null };
   /** Who the paper is for: a paper the COMPANY issued has no contractor. The words every sentence about "the vendor" or "the contractor" uses. */
   audience?: "contractor" | "company";
   audience_words?: { asked: string; for: string; rows: string };

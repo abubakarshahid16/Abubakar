@@ -576,6 +576,10 @@ def _listed_papers_part(ws: Worksheet, model: dict, row: int) -> int:
             )
             if p.get("quotes_not_found"):
                 words += f"; {p['quotes_not_found']} quote{'' if p['quotes_not_found'] == 1 else 's'} not found by code"
+            if p.get("pages_how"):
+                words += f"; why these pages: {p['pages_how']}"
+            if p.get("not_read"):
+                words += f". {p['not_read']}"
         else:
             words = f"{p.get('status')}: {p.get('reason')}"
         _put(ws, row, 2, words)

@@ -14,6 +14,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { type CommentDecision, type DecisionState, type GeneralLine, type GeneralReview, type Severity, generalReview } from "../../../api/generalReview";
 import { joinedLines } from "./joined";
+import { CardFlags } from "./CardFlags";
 import { dayTimeWords } from "../workspace/landing/dateWords";
 import { Button, LinkButton, ShowMore, Small, Tag, Tiles } from "../../kit/Kit";
 import { useViewLine } from "../sides";
@@ -240,6 +241,7 @@ export function CommentCard({ line, mark, onViewPage, decision, onDecide, signed
         {line.cut?.map((c, i) => (
           <span key={i} data-testid="card-cut" className="rounded-[var(--radius-sm)] border border-ink-600 px-2 py-0.5">Part answered on page {(c.pages ?? [c.page]).join(", ")} taken out. Before: {c.before}</span>
         ))}
+        <CardFlags flags={line.flags} />
         {line.readers && (
           <span data-testid="card-readers" className="rounded-[var(--radius-sm)] border border-ink-600 px-2 py-0.5"
             title={[line.readers.first && `First reader: ${line.readers.first}`, line.readers.second && `Second reader: ${line.readers.second}`, line.readers.reason].filter(Boolean).join(". ")}>

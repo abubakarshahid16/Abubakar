@@ -27,6 +27,7 @@ from . import (
     sealed_access,
     tag_cross,
 )
+from . import aim_review_kind_label
 from . import aim_review_pages_no_point as no_point
 from . import aim_review_wording as wording
 from . import aim_review_to_confirm as to_confirm
@@ -708,7 +709,8 @@ def build(conn, run: dict, scope=None) -> dict:
         "stop_words": aim_review_gate.account_words(run.get("stop_reason")),
         "identity": {
             k: _blank(identity.get(k)) for k in ("kind", "equipment_type", "subject")
-        } | {"equipment_words": wording.equipment_words(identity.get("equipment_type"), identity.get("kind"))},
+        } | {"equipment_words": wording.equipment_words(identity.get("equipment_type"), identity.get("kind"))}
+        | aim_review_kind_label.of(conn, run["paper_document_id"], identity),
         # the measured score of this paper's kind ("below target" says so; a local run: not yet scored); None: no kind (piece G)
         "measured": aim_review_local_view.measured(identity, local),
         "engine": local,  # the local model the run's own calls name (never the setting); a Claude run: not local
