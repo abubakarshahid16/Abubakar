@@ -195,7 +195,7 @@ def no_joins(monkeypatch):
     editor pass after it included: the run as the code before step 3 made it."""
     from app import aim_review_issue_join
 
-    monkeypatch.setattr(aim_review_issue_join, "plan", lambda lines: ([], []))
+    monkeypatch.setattr(aim_review_issue_join, "plan", lambda lines, rule_values=None: ([], []))
 
 
 @pytest.mark.parametrize(
@@ -212,6 +212,37 @@ def test_without_the_joins_every_output_is_byte_identical_to_before(
     want = json.loads(BEFORE_JOINS.read_text(encoding="utf-8"))["files"][name]
     got = _dump(snapshot(tmp_path, case, route))
     assert hashlib.sha256(got.encode("utf-8")).hexdigest() == want, name
+
+
+def _without_joins_line(rows: list) -> list:
+    """A sheet's rows with the joins' statement cell blanked (it is there only when a row is joined)."""
+    out = []
+    for r in rows:
+        r = [None if "lines joined into" in str(c) else c for c in r]
+        while r and r[-1] is None:
+            r = r[:-1]
+        out.append(r)
+    return out
+
+
+BEFORE_JOINS_NOTE = (
+    "sha256 of each golden file as pinned before the issue-record joins (the first commit of architecture step 3); the output"
+    " with the joins removed must equal it byte for byte"
+)
+
+
+def test_before_joins_holds_only_sha256_values():
+    """The file the secret scanner lets through (`.gitleaks.toml`) holds only its commit and one sha256 hex value per golden file,
+    so nothing else can hide there."""
+    data = json.loads(BEFORE_JOINS.read_text(encoding="utf-8"))
+    assert set(data) == {"commit", "files", "note"}
+    assert data["note"] == BEFORE_JOINS_NOTE
+    assert re.fullmatch(r"[0-9a-f]{7,40}", data["commit"])
+    assert data["files"] and all(
+        re.fullmatch(r"case_\d{2}_(app|api|local)\.json", k)
+        and re.fullmatch(r"[0-9a-f]{64}", v)
+        for k, v in data["files"].items()
+    )
 
 
 def _rows_by_lines(snap: dict) -> dict[tuple, dict]:
@@ -232,7 +263,9 @@ def test_only_the_rows_of_a_joined_or_flagged_issue_differ(
     """The pinned output (with the joins) against the same run with the joins taken away: every point and the sheet All points are
     the same; a row none of whose lines the record joined or flagged is the same, word for word; every joined row is the union of
     the rows it replaced (nothing dropped), carries the team flag, and the first sheet says how many lines were joined."""
-    from app.aim_review_issue_join import JOINED, POSSIBLE
+    from app.aim_review_issue_join import BOOKS_DIFFER, JOINED, POSSIBLE
+
+    marks = (POSSIBLE.split("{", 1)[0], BOOKS_DIFFER.split("{", 1)[0])
 
     joined = json.loads(
         (GOLDEN / f"case_{case['id']:02d}_{route}.json").read_text(encoding="utf-8")
@@ -241,15 +274,15 @@ def test_only_the_rows_of_a_joined_or_flagged_issue_differ(
     assert joined["page"]["points"] == before["page"]["points"]
     for copy, f in joined["files"].items():
         if f["cells"] and "All points" in f["cells"]:
-            assert (
-                f["cells"]["All points"] == before["files"][copy]["cells"]["All points"]
+            assert _without_joins_line(f["cells"]["All points"]) == _without_joins_line(
+                before["files"][copy]["cells"]["All points"]
             ), copy
     now, then = _rows_by_lines(joined), _rows_by_lines(before)
     touched = {
         n
         for (_part, lines), r in now.items()
         if any(
-            x == JOINED or x.startswith(POSSIBLE.split("{", 1)[0])
+            x == JOINED or x.startswith(marks)
             for x in r.get("issue_flags") or []
         )
         for n in lines
@@ -271,8 +304,15 @@ def test_only_the_rows_of_a_joined_or_flagged_issue_differ(
     )
     if n_joined:
         assert joined["page"]["issue_joins"]["lines"] == n_joined
-        summary = json.dumps(joined["files"]["team"]["cells"]["Summary"])
-        assert f"{n_joined} lines joined into" in summary
+        said = f"{n_joined} lines joined into"
+        cells = joined["files"]["team"]["cells"]
+        assert said in json.dumps(cells["Summary"])
+        # the first sheet of the points, beside "N points reviewed, N in this file"
+        third = cells["All points"][2]
+        assert "points reviewed" in str(third[0]) and said in str(third[1])
+        crs = joined["files"]["crs"]["cells"]
+        if crs:
+            assert f"{n_joined} points were the same point" in json.dumps(crs)
     else:
         assert "issue_joins" not in joined["page"]
 

@@ -297,7 +297,7 @@ def test_every_new_run_carries_the_record_one_issue_per_line(runs):
         assert all(
             x["source_document_id"] == H.paper_id(case) for x in record["issues"]
         ), cid
-        # every line has its `own` link; step 3 adds only `exact` (joined by code) and `proposed_same` links, made by code
+        # every line has its `own` link; step 3 adds only `exact` (joined by code), `proposed_same` and `kept_apart` links, by code
         owns = sorted(
             lk["line_no"]
             for x in record["issues"]
@@ -306,7 +306,7 @@ def test_every_new_run_carries_the_record_one_issue_per_line(runs):
         )
         assert owns == list(range(1, n + 1)), cid
         assert all(
-            lk["relation"] in ("own", "exact", "proposed_same")
+            lk["relation"] in ("own", "exact", "proposed_same", "kept_apart")
             and lk["made_by"] == "code"
             for x in record["issues"]
             for lk in x["links"]

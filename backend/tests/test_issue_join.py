@@ -2,6 +2,8 @@
 
 Each planted fault is a pair of stored lines a join must NOT make (a false join is WRONG, a missed one WEAK), next to the pair it
 must make; then the written links (`aim_review_issues.joins`) and the rows (`apply`): a union, nothing dropped, the team flag only.
+A join needs EXACT equality of quote, page, field, class, action, tags, numbers with units, negations and requirement (reviewer A,
+#2289 round 2); anything less stays two rows, at most with a team flag.
 """
 
 from __future__ import annotations
@@ -18,125 +20,132 @@ QUOTE = "Item ZQ-990 invented test value: to be advised"
 def _line(n: int, **kw) -> dict:
     base = {"line_no": n, "label": "AI opinion", "shown_label": "AI opinion", "field": "invented value", "page": 1,
             "quote": QUOTE, "code_note": "", "code_compare_json": None, "numbers_json": None, "subject_tag": None,
-            "requirement_item_id": "C001", "book_document_id": "doc-book", "clause": "4.1", "producer": "writer"}  # fmt: skip
+            "requirement_item_id": "C001", "book_document_id": "doc-book", "clause": "4.1", "producer": "writer",
+            "action": "Clarify", "comment": "State the invented value."}  # fmt: skip
     base.update(kw)
     return base
 
 
-def _pair(a: dict, b: dict) -> list[list[int]]:
-    return [g for g, _why in J.plan([a, b])[0]]
+def _pair(a: dict, b: dict, rule_values=None) -> list[list[int]]:
+    return [g for g, _why in J.plan([a, b], rule_values)[0]]
 
 
-def test_the_writer_and_the_checker_on_one_statement_under_one_requirement_join():
-    assert _pair(
-        _line(1), _line(2, producer="checker", field="invented value limits")
-    ) == [[1, 2]]
-    # the same field and the same kind of finding under two rule books (one issue cited twice)
-    assert _pair(
-        _line(1),
-        _line(
-            2, requirement_item_id="C002", book_document_id="doc-other", clause="9.4"
-        ),
-    ) == [[1, 2]]
-    # one step wrote the same field twice on one statement under one requirement
+def test_the_same_point_raised_twice_joins():
+    # the writer and the checking engineer: every part equal (field case and spacing aside)
+    assert _pair(_line(1), _line(2, producer="checker", field="Invented  VALUE")) == [
+        [1, 2]
+    ]
+    # one step wrote it twice
     assert _pair(_line(1), _line(2)) == [[1, 2]]
 
 
-def test_each_planted_false_join_is_refused():
-    a = _line(1)
+def test_reviewer_a_six_planted_pairs_never_join():
     planted = {
-        "another statement (another quote)": _line(
-            2, producer="checker", quote="Item ZQ-991 another invented value: blank"
+        "maximum vs minimum pressure (writer AI opinion, checker Not met)": (
+            _line(1, field="maximum invented pressure"),
+            _line(2, producer="checker", field="minimum invented pressure", label="Not met", shown_label="Not met"),
         ),
-        "another page": _line(2, producer="checker", page=2),
-        "one step, two fields under one requirement (two points it meant)": _line(
-            2, field="invented other value"
+        "a Question with an AI opinion": (
+            _line(1),
+            _line(2, producer="checker", label="Question", shown_label="Question"),
         ),
-        "sign-opposite fields of one load line by one step": _line(2, field="-Fx"),
-        "two rule books, two fields": _line(
-            2, requirement_item_id="C002", field="invented other value"
+        "shall vs shall not": (
+            _line(1, comment="The invented part shall be coated."),
+            _line(2, producer="checker", comment="The invented part shall not be coated."),
         ),
-        "two rule books, same field, another kind of finding": _line(
-            2, requirement_item_id="C002", label="Question", shown_label="Question"
+        "Clarify vs Revise and resubmit": (
+            _line(1),
+            _line(2, producer="checker", action="Revise and resubmit"),
         ),
-        "a Not met with a Question": _line(
-            2, producer="checker", label="Question", shown_label="Question"
+        "a tag on one line only": (
+            _line(1, subject_tag="ZQ-T1"),
+            _line(2, producer="checker"),
         ),
-        "a value code compared": _line(
-            2, producer="checker", code_compare_json='{"verdict": "fail"}'
+        "units differing in the comment": (
+            _line(1, comment="State the invented value, 10 bar."),
+            _line(2, producer="checker", comment="State the invented value, 10 barg."),
         ),
-        "a value failed by code": _line(
-            2, producer="checker", shown_label=S.FAIL_BY_CODE
-        ),
-        "different stated numbers": _line(
-            2, producer="checker", numbers_json='{"value": 12}'
-        ),
-        "different equipment tags in the quotes": _line(
-            2, producer="checker", subject_tag="ZQ-T2"
-        ),
-        "no verified quote": _line(2, producer="checker", quote=""),
-        "taken off by the resolution": _line(
-            2, producer="checker", code_note="edited: merged into W001"
-        ),
-        "a line that is not sent (Met)": _line(
-            2, producer="checker", label="Met", shown_label="Met"
-        ),
-        "no page": _line(2, producer="checker", page=None),
-    }
-    a_not_met = _line(1, label="Not met", shown_label="Not met")
+    }  # fmt: skip
+    for why, (a, b) in planted.items():
+        assert _pair(a, b) == [], why
+        # at most the team-only flag: the later line is marked a possible repeat of the earlier one
+        joined, apart = J.plan([a, b])
+        assert joined == [] and apart in ([], [(2, 1, "possible")]), why
+
+
+def test_each_other_planted_false_join_is_refused():
+    planted = {
+        "another statement (another quote)": _line(2, quote="Item ZQ-991 another invented value: blank"),
+        "another page": _line(2, page=2),
+        "another field": _line(2, field="invented other value"),
+        "sign-opposite fields": _line(2, field="-Fx"),
+        "a value code compared": _line(2, code_compare_json='{"verdict": "fail"}'),
+        "a value failed by code": _line(2, shown_label=S.FAIL_BY_CODE),
+        "different stated numbers": _line(2, numbers_json='{"value": 12}'),
+        "different numbers in the comment": _line(2, comment="State the invented value, 12."),
+        "no verified quote": _line(2, quote=""),
+        "taken off by the resolution": _line(2, code_note="edited: merged into W001"),
+        "a line that is not sent (Met)": _line(2, label="Met", shown_label="Met"),
+        "no page": _line(2, page=None),
+        "a requirement on one line only": _line(2, requirement_item_id=None, book_document_id=None, clause=None),
+    }  # fmt: skip
     for why, b in planted.items():
-        first = (
-            a_not_met
-            if why == "a Not met with a Question"
-            else (_line(1, field="+Fx") if "sign" in why else a)
-        )
-        if why == "different equipment tags in the quotes":
-            first = _line(1, subject_tag="ZQ-T1")
-        assert _pair(first, b) == [], why
+        a = _line(1, field="+Fx") if "sign" in why else _line(1)
+        assert _pair(a, b) == [], why
+
+
+def test_two_rule_books_join_only_when_their_stored_values_are_equal():
+    a = _line(1)
+    b = _line(2, requirement_item_id="C002", book_document_id="doc-other", clause="9.4")
+    stored = {("doc-book", "4.1"): frozenset({"10 bar"}), ("doc-other", "9.4"): frozenset({"20 bar"})}
+
+    def values(line):
+        return stored.get((line["book_document_id"], line["clause"]))
+
+    # book A 10 bar, book B 20 bar: two rows, the later flagged "rule books differ"
+    joined, apart = J.plan([a, b], values)
+    assert joined == [] and apart == [(2, 1, "books")]
+    # no stored rule record: nothing provable, kept apart
+    assert J.plan([a, b])[0] == []
+    # the same stated value with its unit in both books' records: one point
+    stored[("doc-other", "9.4")] = frozenset({"10 bar"})
+    assert _pair(a, b, values) == [[1, 2]]
+
+
+def test_the_rule_values_are_read_from_the_stored_rule_records():
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE standard_requirements (standard_document_id TEXT, clause TEXT, requirement_text TEXT)")
+    conn.executemany(
+        "INSERT INTO standard_requirements VALUES (?,?,?)",
+        [("doc-book", "4.1", "The invented value shall be at least 10 bar."), ("doc-other", "9.4", "Not less than 20 bar.")],
+    )  # fmt: skip
+    values = J.rule_values_of(conn)
+    assert values(_line(1)) == frozenset({"10 bar"})
+    assert values(_line(2, book_document_id="doc-other", clause="9.4")) == frozenset({"20 bar"})
+    assert values(_line(3, clause="7.7")) is None
+    assert J.rule_values_of(sqlite3.connect(":memory:"))(_line(1)) is None  # no table: nothing provable
 
 
 def test_a_group_is_a_clique_no_chain_joins_two_lines_on_nothing():
-    # 1-2 same requirement (writer, checker); 2-3 same field under another book; 1 and 3: another book and another field
-    one = _line(1, field="invented value")
-    two = _line(2, producer="checker", field="invented value limits")
-    three = _line(
-        3,
-        requirement_item_id="C002",
-        book_document_id="doc-other",
-        field="invented value limits",
-    )
-    groups = [g for g, _w in J.plan([one, two, three])[0]]
-    assert groups == [[1, 2]]
-    # the answer does not depend on the order the lines are given in
+    one, two = _line(1), _line(2, producer="checker")
+    three = _line(3, comment="State the invented value, 5.")  # 1-3 and 2-3 differ in numbers
+    assert [g for g, _w in J.plan([one, two, three])[0]] == [[1, 2]]
     assert [g for g, _w in J.plan([three, two, one])[0]] == [[1, 2]]
 
 
 def test_the_same_requirement_and_field_on_another_page_is_flagged_never_joined():
-    joined, proposed = J.plan(
-        [
-            _line(1),
-            _line(
-                2,
-                producer="page pass",
-                page=2,
-                quote="Summary ZQ-992: invented value not stated",
-            ),
-        ]
+    joined, apart = J.plan(
+        [_line(1), _line(2, producer="page pass", page=2, quote="Summary ZQ-992: invented value not stated")]
     )
-    assert joined == [] and proposed == [(2, 1)]
-    # another field on another page: nothing
-    assert J.plan(
-        [_line(1), _line(2, page=2, quote="x y z", field="invented other value")]
-    ) == ([], [])
+    assert joined == [] and apart == [(2, 1, "page")]
+    assert J.plan([_line(1), _line(2, page=2, quote="x y z", field="invented other value")]) == ([], [])
 
 
 def _db() -> sqlite3.Connection:
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
     S._create(conn)
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS document_classification (document_id TEXT, revision TEXT)"
-    )
+    conn.execute("CREATE TABLE IF NOT EXISTS document_classification (document_id TEXT, revision TEXT)")
     return conn
 
 
@@ -144,32 +153,22 @@ def test_the_links_are_written_and_read_back_by_line_number_only():
     conn = _db()
     S.start_run(conn, "run-j", "doc-paper", "x")
     lines = [
-        {**_line(1), "item_id": "W001", "comment": "invented comment one"},
-        {**_line(2), "item_id": "W002", "comment": "invented comment two", "quote": "Item ZQ-993 another: blank",
-         "field": "invented other"},
-        {**_line(3), "item_id": "E001", "producer": "checker", "comment": "invented comment three", "field": "invented limits"},
-        {**_line(4), "item_id": "E002", "producer": "page pass", "comment": "invented comment four", "page": 2,
-         "quote": "Summary ZQ-994: invented value"},
+        {**_line(1), "item_id": "W001"},
+        {**_line(2), "item_id": "W002", "quote": "Item ZQ-993 another: blank", "field": "invented other"},
+        {**_line(3), "item_id": "E001", "producer": "checker"},
+        {**_line(4), "item_id": "E002", "producer": "page pass", "page": 2, "quote": "Summary ZQ-994: invented value"},
+        {**_line(5), "item_id": "E003", "producer": "checker", "label": "Question", "shown_label": "Question"},
     ]  # fmt: skip
-    S.finish_run(
-        conn, "run-j", {"status": "done", "lines": lines}, "2026-12-16T00:00:01Z"
-    )
+    S.finish_run(conn, "run-j", {"status": "done", "lines": lines}, "2026-12-16T00:00:01Z")
     got = I.joins(conn, "run-j")
-    assert got == {"groups": [[1, 3]], "proposed": {4: 1}}
+    assert got == {"groups": [[1, 3]], "apart": {4: (1, "possible"), 5: (1, "possible")}}
     issues = {x["evidence_lines"][0]: x for x in I.issues(conn, "run-j")}
     assert issues[1]["evidence_lines"] == [1, 3] and issues[1]["status"] == "open"
-    joined = [x for x in I.issues(conn, "run-j") if x["status"] == "joined"]
-    assert len(joined) == 1 and joined[0]["evidence_lines"] == [3]
-    relations = sorted(
-        (lk["line_no"], lk["relation"], lk["made_by"])
-        for x in I.issues(conn, "run-j")
-        for lk in x["links"]
-    )
-    assert relations == [(1, "own", "code"), (2, "own", "code"), (3, "exact", "code"), (3, "own", "code"),
-                         (4, "own", "code"), (4, "proposed_same", "code")]  # fmt: skip
-    # no text in the record's links: reasons are the module's own fixed words
+    relations = sorted((lk["line_no"], lk["relation"]) for x in I.issues(conn, "run-j") for lk in x["links"])
+    assert relations == [(1, "own"), (2, "own"), (3, "exact"), (3, "own"), (4, "own"), (4, "proposed_same"),
+                         (5, "own"), (5, "proposed_same")]  # fmt: skip
     reasons = {lk["reason"] for x in I.issues(conn, "run-j") for lk in x["links"]}
-    assert reasons <= {I.OWN_REASON, J.SAME_REQUIREMENT, J.SAME_FIELD, J.OTHER_PAGE}
+    assert reasons <= {I.OWN_REASON, J.SAME_POINT, J.SAME_VALUES, J.MAYBE, J.OTHER_PAGE, J.DIFFERENT_BOOKS}
 
 
 def test_a_run_made_before_the_record_joins_nothing():
@@ -177,13 +176,8 @@ def test_a_run_made_before_the_record_joins_nothing():
     conn.execute(
         f"INSERT INTO {S.RUNS} (run_id, paper_document_id, status, created_at) VALUES ('run-o', 'doc-paper', 'queued', 'x')"
     )
-    S.finish_run(
-        conn,
-        "run-o",
-        {"status": "done", "lines": [_line(1), {**_line(2), "producer": "checker"}]},
-        "x",
-    )
-    assert I.joins(conn, "run-o") == {"groups": [], "proposed": {}}
+    S.finish_run(conn, "run-o", {"status": "done", "lines": [_line(1), {**_line(2), "producer": "checker"}]}, "x")
+    assert I.joins(conn, "run-o") == {"groups": [], "apart": {}}
 
 
 def _point(n: int, **kw) -> dict:
@@ -198,37 +192,42 @@ def _row(p: dict) -> dict:
 
 
 def test_apply_makes_one_row_of_every_line_and_flags_it_for_the_team_only():
-    points = [
-        _point(1),
-        _point(2, field="other"),
-        _point(3, field="invented limits"),
-        _point(4, page=2),
-    ]
+    points = [_point(1), _point(2, field="other"), _point(3), _point(4, page=2), _point(5)]
     rows = [_row(p) for p in points]
-    out = J.apply(rows, points, {"groups": [[1, 3]], "proposed": {4: 1}})
-    assert [r["lines"] for r in out] == [[1, 3], [2], [4]]
+    out = J.apply(rows, points, {"groups": [[1, 3]], "apart": {4: (1, "possible"), 5: (1, "books")}})
+    assert [r["lines"] for r in out] == [[1, 3], [2], [4], [5]]
     joined = out[0]
-    assert (
-        "invented words 1" in joined["comment"]
-        and "invented words 3" in joined["comment"]
-    )  # each line's own words
-    assert joined["quote"] == QUOTE  # one statement, said once
+    assert "invented words 1" in joined["comment"] and "invented words 3" in joined["comment"]
+    assert joined["quote"] == QUOTE and joined["joined_lead"] == 1
     assert joined[J.ISSUE_FLAGS] == [J.JOINED]
     assert out[2][J.ISSUE_FLAGS] == [J.POSSIBLE.format(n=1)]
-    assert points[3]["flags"] == []  # the point's own flags are not touched
+    assert out[3][J.ISSUE_FLAGS] == [J.BOOKS_DIFFER.format(n=1)]
+    assert points[3]["flags"] == []
     assert J.shown_joins(out)["lines"] == 2 and J.shown_joins(out)["issues"] == 1
-    # nothing joined: the rows are returned as they were
-    assert J.apply(rows, points, {"groups": [], "proposed": {}}) is rows
+    assert J.apply(rows, points, {"groups": [], "apart": {}}) is rows
     assert J.shown_joins(rows) is None
+
+
+def test_an_identical_sentence_is_said_once_a_different_one_kept_whole():
+    same = J.joined_comment([_point(1, comment="Say it."), _point(2, comment="Say  it.", standard="ZQ-STD", clause="4.1")])
+    assert same.count("Say it.") == 1
+    assert same.endswith("The same point at 1 more place: invented value (page 1) [rule: ZQ-STD clause 4.1]")
+    other = J.joined_comment([_point(1, comment="Say it."), _point(2, comment="Say it again.")])
+    assert "Say it." in other and "Say it again." in other
+
+
+def test_the_lead_is_the_strongest_class_and_each_line_keeps_its_basis():
+    points = [_point(1, label="AI opinion", comment="opinion words"), _point(2, label="Not met", comment="not met words"),
+              _point(3, label="Question", shown_label="Question", comment="question words")]  # fmt: skip
+    out = J.apply([_row(p) for p in points], points, {"groups": [[1, 2, 3]], "apart": {}})
+    assert out[0]["joined_lead"] == 2 and out[0]["comment"].startswith("not met words")
+    assert out[0]["n"] == 1  # the row keeps its place
+    assert "[basis:" in out[0]["comment"]  # the Question line's own basis beside it
 
 
 def test_a_joined_issue_split_over_two_parts_joins_only_inside_each_part():
     points = [_point(1), _point(2)]
-    comments = J.apply([_row(points[0])], points, {"groups": [[1, 2]], "proposed": {}})
-    confirmations = J.apply(
-        [_row(points[1])], points, {"groups": [[1, 2]], "proposed": {}}
-    )
-    assert [r["lines"] for r in comments] == [[1]] and [
-        r["lines"] for r in confirmations
-    ] == [[2]]
+    comments = J.apply([_row(points[0])], points, {"groups": [[1, 2]], "apart": {}})
+    confirmations = J.apply([_row(points[1])], points, {"groups": [[1, 2]], "apart": {}})
+    assert [r["lines"] for r in comments] == [[1]] and [r["lines"] for r in confirmations] == [[2]]
     assert J.ISSUE_FLAGS not in comments[0]

@@ -52,6 +52,8 @@ export interface GeneralLine {
   issue_group?: { n: number; index: number; of: number };
   /** On a card that lists several fields (values left blank): the server's note shown beside its Edit box. */
   edit_note?: string;
+  /** The team's notes on this row from the record of issues (one point raised on several lines, or a possible repeat of another row). */
+  issue_flags?: string[];
 }
 
 export type DecisionState = "accept" | "edit" | "reject";
@@ -157,7 +159,12 @@ export interface IssuedCounts {
   rows_words: string;
 }
 
+/** The lines that were one point raised more than once and are joined into one comment (absent when none is): counts only. */
+export interface IssueJoins { lines: number; issues: number; words: string }
+
 export interface GeneralReview {
+  /** Present only when some comment joins several lines of one point. */
+  issue_joins?: IssueJoins;
   paper_document_id: string;
   run_id: string;
   method: string;

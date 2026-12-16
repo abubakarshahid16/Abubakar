@@ -12,6 +12,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 
 import { type GeneralLine, type GeneralReview, downloadGeneralSheet, generalReview } from "../../../api/generalReview";
+import { joinsSentence } from "./joined";
 import { CommentCards } from "./CommentCards";
 import { SignBar } from "./SignBar";
 import { HowReviewMade } from "./HowReviewMade";
@@ -216,6 +217,7 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
             </p>
             {/* what goes to the contractor: the one count the team file and the client sheet state, in the same words (CRS output audit A9) */}
             {!internal && review.counts.issued && <p data-testid="general-issued" className="text-sm text-slateish-300">{review.counts.issued.sentence}</p>}
+            {review.issue_joins && review.issue_joins.lines > 0 && <p data-testid="general-joins" className="text-sm text-slateish-300">{joinsSentence(review.issue_joins)}</p>}
             {stepsOff > 0 && (
               <p data-testid="general-steps-pointer" className="text-sm text-pill-review-fg">
                 {stepsOff} checking step{stepsOff === 1 ? "" : "s"} did not run:{" "}

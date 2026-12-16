@@ -241,9 +241,7 @@ def _extra(bench) -> dict:
                 s = r["score"].get(out)
                 if not s:
                     continue
-                n = s["extra_rows"] - (
-                    s["extra_labelled"] if cid in LABELLED_EXTRA else 0
-                )
+                n = s["extra_rows"]  # silent extra rows only: a flagged repeat is counted apart (`flagged_repeat`)
                 if cid in (*ZERO_EXTRA, *LABELLED_EXTRA) and n:
                     got[f"{cid}/{route}/{out}"] = n
     return got
@@ -251,7 +249,7 @@ def _extra(bench) -> dict:
 
 @pytest.mark.xfail(
     strict=True,
-    reason="BASELINE step 3, 16 Dec 2026 (baseline.json): 1 false-merge row each on cases 4, 5, 9, 13 (app lane; team 4 of 22 rows"
+    reason="BASELINE step 3 round 2, 16 Dec 2026 (baseline.json): 1 false-merge row each on cases 4, 5, 9, 13 (app lane; team 4 of 25 rows"
     " naming an issue: the resolution's and the editor's joins, and a writer's list); api 0 of 7, local 0 of 7",
 )
 def test_bar_no_false_merge(bench):
@@ -260,8 +258,9 @@ def test_bar_no_false_merge(bench):
 
 @pytest.mark.xfail(
     strict=True,
-    reason="BASELINE step 3, 16 Dec 2026 (baseline.json): 1 extra row on case 3 (the page pass on another page, flagged a"
-    " possible repeat; case 3's target is 0); case 7's cross-page repeat is labelled; step 1: 7 cases, none labelled",
+    reason="BASELINE step 3 round 2, 16 Dec 2026 (baseline.json): team rows 0 silent extra on every engine (the repeats not provably"
+    " the same point are flagged 'possibly the same as row', counted apart); the client CRS carries no team flag, so cases 2, 3, 6,"
+    " 11, 14 keep their extra rows there (exact-equality joins only: the fixtures' repeats differ in field or action wording)",
 )
 def test_bar_no_unlabelled_extra_row_on_the_target_cases(bench):
     assert _extra(bench) == {}

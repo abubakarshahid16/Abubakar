@@ -186,7 +186,7 @@
       3,
       "AI, to be checked",
       null,
-      "Flags: possibly the same as row with line 1 (the same requirement and field on another page): engineer to confirm.",
+      "Flags: possibly the same as row with line 1: engineer to confirm.",
       "3",
       "delivery period",
       "AI opinion",
@@ -952,12 +952,12 @@
     "deferred": false,
     "field": "delivery period",
     "flags": [
-     "possibly the same as row with line 1 (the same requirement and field on another page): engineer to confirm"
+     "possibly the same as row with line 1: engineer to confirm"
     ],
     "from_reading": false,
     "has_clause": false,
     "issue_flags": [
-     "possibly the same as row with line 1 (the same requirement and field on another page): engineer to confirm"
+     "possibly the same as row with line 1: engineer to confirm"
     ],
     "item_id": "E001",
     "label": "AI opinion",

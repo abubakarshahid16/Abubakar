@@ -13,6 +13,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { type CommentDecision, type DecisionState, type GeneralLine, type GeneralReview, type Severity, generalReview } from "../../../api/generalReview";
+import { joinedLines } from "./joined";
 import { dayTimeWords } from "../workspace/landing/dateWords";
 import { Button, LinkButton, ShowMore, Small, Tag, Tiles } from "../../kit/Kit";
 import { useViewLine } from "../sides";
@@ -129,8 +130,10 @@ function DecisionBar({ line, decision, onDecide, signed = false }: { line: Gener
   );
 }
 
-export function CommentCard({ line, mark, onViewPage, decision, onDecide, signed = false }: {
+export function CommentCard({ line, mark, onViewPage, decision, onDecide, signed = false, joined = [] }: {
   line: GeneralLine; mark: string; onViewPage: (page: number) => void; decision?: CommentDecision | null; onDecide?: DecideFn; signed?: boolean;
+  /** The points of a comment joined from several lines of one point (`joinedLines`): each listed with its page. */
+  joined?: GeneralLine[];
 }) {
   const view = useViewLine(onViewPage); // the side-by-side view where the page owns one
   const sev = (line.severity ?? "Check a value") as Severity;
@@ -192,6 +195,24 @@ export function CommentCard({ line, mark, onViewPage, decision, onDecide, signed
               {allChips ? "show fewer" : `+${places.length - CHIPS_SHOWN} more`}
             </LinkButton>
           )}
+        </div>
+      )}
+      {joined.length > 1 && (
+        <div data-testid="card-joined" className="space-y-1 text-xs text-slateish-300">
+          <p>The same point was raised on {joined.length} lines; this one comment covers all of them:</p>
+          <ul className="flex flex-wrap gap-1.5">
+            {joined.map((m) => (
+              <li key={m.n} data-testid="card-joined-line">
+                {m.page != null ? (
+                  <Button variant="secondary" aria-label={`line ${m.n}, page ${m.page}`} onClick={() => view(line, m.page as number)}>
+                    {[`Line ${m.n}`, m.field, `p${m.page}`].filter(Boolean).join(" · ")}
+                  </Button>
+                ) : (
+                  <span className="kit-chip">{[`Line ${m.n}`, m.field, "no page"].filter(Boolean).join(" · ")}</span>
+                )}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       {(quotes.length > 0 || line.comment) && (
@@ -301,7 +322,7 @@ export function CommentCards({ review, mark, onViewPage, renderPlain, onDecided,
         {confirmations.length === 0 && <p className="text-sm text-slateish-300">This review has no points to confirm.</p>}
         <ul className="space-y-3">
           {confirmations.map((l) => hasCard(l)
-            ? <CommentCard key={`c-${l.n}-${l.item_id}`} line={l} mark={mark} onViewPage={onViewPage} decision={decided[`confirmation:${l.n}`]} onDecide={decide("confirmation")} signed={signed} />
+            ? <CommentCard key={`c-${l.n}-${l.item_id}`} line={l} mark={mark} onViewPage={onViewPage} decision={decided[`confirmation:${l.n}`]} onDecide={decide("confirmation")} signed={signed} joined={joinedLines(review, l)} />
             : renderPlain(l))}
         </ul>
       </div>
@@ -324,7 +345,7 @@ export function CommentCards({ review, mark, onViewPage, renderPlain, onDecided,
         </div>
       )}
       {shown.length === 0 && <p className="text-sm text-slateish-300">{review.comments.length === 0 ? "This review has no comments." : "No comment matches this filter."}</p>}
-      <ul className="space-y-3">{shown.slice(0, limit).map((l) => hasCard(l) ? <CommentCard key={`${l.n}-${l.item_id}`} line={l} mark={mark} onViewPage={onViewPage} decision={decided[`comment:${l.n}`]} onDecide={decide("comment")} signed={signed} /> : renderPlain(l))}</ul>
+      <ul className="space-y-3">{shown.slice(0, limit).map((l) => hasCard(l) ? <CommentCard key={`${l.n}-${l.item_id}`} line={l} mark={mark} onViewPage={onViewPage} decision={decided[`comment:${l.n}`]} onDecide={decide("comment")} signed={signed} joined={joinedLines(review, l)} /> : renderPlain(l))}</ul>
       <ShowMore testId="comments-more" shown={Math.min(limit, shown.length)} total={shown.length} step={COMMENTS_PAGE} onMore={() => setLimit((n) => n + COMMENTS_PAGE)} />
     </div>
   );

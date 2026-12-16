@@ -49,7 +49,7 @@
      [
       "Points:",
       null,
-      "4 points reviewed, 4 in this file. 3 rows for the contractor: 3 comments and 0 please-confirm questions."
+      "4 points reviewed, 4 in this file. 4 rows for the contractor: 4 comments and 0 please-confirm questions."
      ],
      [],
      [
@@ -64,8 +64,8 @@
      [
       1,
       "doc_dupb14p.pdf",
-      "p1 · set pressure\np1 · relief valve set pressure",
-      "Missing information: The set pressure (ZQ-191) is left to the vendor. State the set pressure.\nAlso: No set pressure is given for the relief valve (ZQ-191). Give the set pressure.\nBasis: engineering practice; not stated as a contract requirement",
+      "p1 · set pressure",
+      "Missing information: The set pressure (ZQ-191) is left to the vendor. State the set pressure.\nBasis: engineering practice; not stated as a contract requirement",
       "AI, to be checked"
      ],
      [
@@ -80,6 +80,13 @@
       "doc_dupb14p.pdf",
       "p1 · outlet size",
       "Recommendation: The outlet size (ZQ-193) is not larger than the inlet. Increase the outlet size.\nBasis: engineering practice; not stated as a contract requirement",
+      "AI, to be checked"
+     ],
+     [
+      4,
+      "doc_dupb14p.pdf",
+      "p1 · relief valve set pressure",
+      "Missing information: No set pressure is given for the relief valve (ZQ-191). Give the set pressure.\nBasis: engineering practice; not stated as a contract requirement",
       "AI, to be checked"
      ]
     ]
@@ -199,10 +206,10 @@
       "AI, to be checked"
      ],
      [
-      "Comments: 3 of 4 points"
+      "Comments: 4 of 4 points"
      ],
      [
-      "3 comments from 4 points reviewed; every point is on the sheet All points."
+      "4 comments from 4 points reviewed; every point is on the sheet All points."
      ],
      [
       "No.",
@@ -235,16 +242,16 @@
       "fake knowledge",
       "Line ZQ-191 relief valve set pressure: by vendor",
       "Engineering knowledge (no held rule book)",
-      "The set pressure (ZQ-191) is left to the vendor. State the set pressure.\nAlso: No set pressure is given for the relief valve (ZQ-191). Give the set pressure.",
-      "p1 · set pressure\np1 · relief valve set pressure",
+      "The set pressure (ZQ-191) is left to the vendor. State the set pressure.",
+      "p1 · set pressure",
       1,
       "AI, to be checked",
       null,
-      "Flags: joined by code: one issue raised on several lines (the same quoted statement), each line's own words kept; to be checked.",
-      "1, 4",
-      "set pressure; relief valve set pressure",
+      null,
+      "1",
+      "set pressure",
       "Question",
-      "The set pressure (ZQ-191) is left to the vendor. State the set pressure.\nThe same point at 1 more place: relief valve set pressure (page 1): No set pressure is given for the relief valve (ZQ-191). Give the set pressure. (quote: \"Line ZQ-191 relief valve set pressure: by vendor\")",
+      "The set pressure (ZQ-191) is left to the vendor. State the set pressure.",
       "Line ZQ-191 relief valve set pressure: by vendor",
       null,
       null,
@@ -296,6 +303,29 @@
       null,
       "not from a held standard · AI reading, to be checked",
       "W003"
+     ],
+     [
+      4,
+      "Missing information",
+      "Question for the contractor",
+      "fake knowledge",
+      "Line ZQ-191 relief valve set pressure: by vendor",
+      "Engineering knowledge (no held rule book)",
+      "No set pressure is given for the relief valve (ZQ-191). Give the set pressure.",
+      "p1 · relief valve set pressure",
+      1,
+      "AI, to be checked",
+      null,
+      "Flags: possibly the same as row with line 1: engineer to confirm.",
+      "4",
+      "relief valve set pressure",
+      "Question",
+      "No set pressure is given for the relief valve (ZQ-191). Give the set pressure.",
+      "Line ZQ-191 relief valve set pressure: by vendor",
+      null,
+      null,
+      "not from a held standard · AI reading, to be checked",
+      "E001"
      ]
     ],
     "How it was reviewed": [
@@ -492,11 +522,11 @@
      [],
      [
       null,
-      "4 points reviewed, 4 in this file, as 3 comments (this paper, this review)."
+      "4 points reviewed, 4 in this file, as 4 comments (this paper, this review)."
      ],
      [
       null,
-      "4 points reviewed, 4 in the contractor's file. 3 rows for the contractor: 3 comments and 0 please-confirm questions."
+      "4 points reviewed, 4 in the contractor's file. 4 rows for the contractor: 4 comments and 0 please-confirm questions."
      ],
      [
       "Status",
@@ -527,7 +557,7 @@
      ],
      [
       "Comments by severity",
-      "Must fix 0 · Check a value 0 · Missing information 1 · Clarification question 0 · Recommendation 2 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
+      "Must fix 0 · Check a value 0 · Missing information 2 · Clarification question 0 · Recommendation 2 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
      ],
      [
       "Decided by code",
@@ -583,10 +613,6 @@
      [
       "Derived figures",
       "0 figures the paper derives were listed by the AI (pairing by AI): 0 checked by code and agree, 0 disagree with code's calculation (on the sheet of confirmations, for the engineer), 0 not checked. None is a Pass or a Fail."
-     ],
-     [
-      "Joined",
-      "2 lines joined into 1 issue by code (the same quoted statement raised more than once); each joined row lists every line and its own words, and every line stays on All points"
      ]
     ],
     "To confirm": [
@@ -805,22 +831,6 @@
       ],
       "tag": "",
       "value": "Line ZQ-191 relief valve set pressure: by vendor"
-     },
-     {
-      "field": "relief valve set pressure",
-      "page": 1,
-      "pages": [
-       1
-      ],
-      "quote": "Line ZQ-191 relief valve set pressure: by vendor",
-      "quotes": [
-       {
-        "page": 1,
-        "quote": "Line ZQ-191 relief valve set pressure: by vendor"
-       }
-      ],
-      "tag": "",
-      "value": "Line ZQ-191 relief valve set pressure: by vendor"
      }
     ],
     "ask": "concern",
@@ -830,28 +840,22 @@
     "basis": "Question for the contractor",
     "book_document_id": null,
     "clause": "",
-    "code_note": "severity: must fix; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with; severity: must fix; added by the checking engineer; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
-    "comment": "The set pressure (ZQ-191) is left to the vendor. State the set pressure.\nThe same point at 1 more place: relief valve set pressure (page 1): No set pressure is given for the relief valve (ZQ-191). Give the set pressure. (quote: \"Line ZQ-191 relief valve set pressure: by vendor\")",
+    "code_note": "severity: must fix; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "The set pressure (ZQ-191) is left to the vendor. State the set pressure.",
     "compare_kind": "",
     "compare_result": "",
     "compared": "",
     "cut": [],
     "decision": null,
     "deferred": true,
-    "field": "set pressure; relief valve set pressure",
-    "flags": [
-     "joined by code: one issue raised on several lines (the same quoted statement), each line's own words kept; to be checked"
-    ],
+    "field": "set pressure",
+    "flags": [],
     "from_reading": false,
     "has_clause": false,
-    "issue_flags": [
-     "joined by code: one issue raised on several lines (the same quoted statement), each line's own words kept; to be checked"
-    ],
     "item_id": "W001",
     "label": "Question",
     "lines": [
-     1,
-     4
+     1
     ],
     "missing": true,
     "n": 1,
@@ -875,7 +879,7 @@
     "standard": "",
     "title": "fake knowledge",
     "topic": "fake knowledge",
-    "we_ask": "The set pressure (ZQ-191) is left to the vendor. State the set pressure.\nAlso: No set pressure is given for the relief valve (ZQ-191). Give the set pressure."
+    "we_ask": "The set pressure (ZQ-191) is left to the vendor. State the set pressure."
    },
    {
     "ai_first_output": true,
@@ -1012,14 +1016,87 @@
     "title": "outlet size",
     "topic": "outlet size",
     "we_ask": "The outlet size (ZQ-193) is not larger than the inlet. Increase the outlet size."
+   },
+   {
+    "ai_first_output": true,
+    "applies_to": [
+     {
+      "field": "relief valve set pressure",
+      "page": 1,
+      "pages": [
+       1
+      ],
+      "quote": "Line ZQ-191 relief valve set pressure: by vendor",
+      "quotes": [
+       {
+        "page": 1,
+        "quote": "Line ZQ-191 relief valve set pressure: by vendor"
+       }
+      ],
+      "tag": "",
+      "value": "Line ZQ-191 relief valve set pressure: by vendor"
+     }
+    ],
+    "ask": "concern",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "basis": "Question for the contractor",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: must fix; added by the checking engineer; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "No set pressure is given for the relief valve (ZQ-191). Give the set pressure.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "cut": [],
+    "decision": null,
+    "deferred": true,
+    "field": "relief valve set pressure",
+    "flags": [
+     "possibly the same as row with line 1: engineer to confirm"
+    ],
+    "from_reading": false,
+    "has_clause": false,
+    "issue_flags": [
+     "possibly the same as row with line 1: engineer to confirm"
+    ],
+    "item_id": "E001",
+    "label": "Question",
+    "lines": [
+     4
+    ],
+    "missing": true,
+    "n": 4,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "pages": [
+     1
+    ],
+    "paired": false,
+    "paper_says": "Line ZQ-191 relief valve set pressure: by vendor",
+    "proven": "AI, to be checked",
+    "quote": "Line ZQ-191 relief valve set pressure: by vendor",
+    "quote_unverified": false,
+    "readers": null,
+    "rule_says": "Engineering knowledge (no held rule book)",
+    "same_point_as": null,
+    "severity": "Missing information",
+    "shown_label": "Question",
+    "source": "not from a held standard",
+    "standard": "",
+    "title": "fake knowledge",
+    "topic": "fake knowledge",
+    "we_ask": "No set pressure is given for the relief valve (ZQ-191). Give the set pressure."
    }
   ],
   "company_issued": false,
   "completeness": {
    "checked_at": "<masked>",
    "cited_not_held": 0,
-   "comment_rows": 3,
-   "comments": 3,
+   "comment_rows": 4,
+   "comments": 4,
    "confirmation_rows": 0,
    "confirmation_sheet": "To confirm",
    "confirmations": 0,
@@ -1052,7 +1129,7 @@
    "by_severity": {
     "Check a value": 0,
     "Clarification question": 0,
-    "Missing information": 1,
+    "Missing information": 2,
     "Must fix": 0,
     "Please confirm": 0,
     "Recommendation": 2
@@ -1062,7 +1139,7 @@
     "Question": 2
    },
    "comment_lines": 4,
-   "comments": 3,
+   "comments": 4,
    "confirmation_lines": 0,
    "confirmations": 0,
    "decided_by_code": {
@@ -1071,15 +1148,15 @@
     "sentence": "0 of 4 points decided by code (code compared the paper's value with the rule's limit); the other 4 are AI readings, AI opinions or questions (this paper, this review)."
    },
    "issued": {
-    "comments": 3,
+    "comments": 4,
     "confirmations": 0,
     "in_file": 4,
     "not_issued": 0,
     "points": 4,
     "reasons": {},
-    "rows": 3,
-    "rows_words": "3 rows for the contractor: 3 comments and 0 please-confirm questions",
-    "sentence": "4 points reviewed, 4 in the contractor's file. 3 rows for the contractor: 3 comments and 0 please-confirm questions.",
+    "rows": 4,
+    "rows_words": "4 rows for the contractor: 4 comments and 0 please-confirm questions",
+    "sentence": "4 points reviewed, 4 in the contractor's file. 4 rows for the contractor: 4 comments and 0 please-confirm questions.",
     "waiting": 0
    },
    "not_sent": {
@@ -1143,11 +1220,6 @@
    "subject": "fake subject"
   },
   "is_latest": true,
-  "issue_joins": {
-   "issues": 1,
-   "lines": 2,
-   "words": "2 lines joined into 1 issue by code (the same quoted statement raised more than once); each joined row lists every line and its own words, and every line stays on All points"
-  },
   "mark": "AI, to be checked",
   "measured": {
    "found": null,
@@ -1341,9 +1413,14 @@
      "n": 3,
      "part": "comment",
      "title": "outlet size"
+    },
+    {
+     "n": 4,
+     "part": "comment",
+     "title": "fake knowledge"
     }
    ],
-   "undecided_count": 3
+   "undecided_count": 4
   },
   "status": "completed",
   "steps_not_applied": [

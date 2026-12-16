@@ -49,7 +49,7 @@
      [
       "Points:",
       null,
-      "3 points reviewed, 3 in this file. 2 rows for the contractor: 1 comment and 1 please-confirm question."
+      "3 points reviewed, 3 in this file. 3 rows for the contractor: 2 comments and 1 please-confirm question."
      ],
      [],
      [
@@ -65,11 +65,18 @@
       1,
       "doc_dupb06p.pdf",
       "p1 · corrosion allowance",
-      "Recommendation: The shell corrosion allowance (ZQ-601) is nil. State a corrosion allowance.\nAlso: A nil corrosion allowance for the shell (ZQ-601) is not accepted. Add a corrosion allowance.\nBasis: doc-dupb06b1 cl. 3.2 (contract applicability to be confirmed); doc-dupb06b2 cl. 9.4 (contract applicability to be confirmed)",
+      "Recommendation: The shell corrosion allowance (ZQ-601) is nil. State a corrosion allowance.\nBasis: doc-dupb06b1 cl. 3.2 (contract applicability to be confirmed)",
       "AI, to be checked"
      ],
      [
       2,
+      "doc_dupb06p.pdf",
+      "p1 · corrosion allowance",
+      "Recommendation: A nil corrosion allowance for the shell (ZQ-601) is not accepted. Add a corrosion allowance.\nBasis: doc-dupb06b2 cl. 9.4 (contract applicability to be confirmed)",
+      "AI, to be checked"
+     ],
+     [
+      3,
       "doc_dupb06p.pdf",
       "p1 · design temperature",
       "Please confirm: Confirm the design temperature basis (ZQ-602). Confirm the basis.\nBasis: engineering practice; not stated as a contract requirement",
@@ -173,10 +180,10 @@
       "AI, to be checked"
      ],
      [
-      "Comments: 1 of 3 points"
+      "Comments: 2 of 3 points"
      ],
      [
-      "1 comments from 3 points reviewed; every point is on the sheet All points."
+      "2 comments from 3 points reviewed; every point is on the sheet All points."
      ],
      [
       "No.",
@@ -209,21 +216,44 @@
       "fake 0",
       "Shell ZQ-601 corrosion allowance: nil",
       "fake 0 (doc-dupb06b1 clause 3.2)",
-      "The shell corrosion allowance (ZQ-601) is nil. State a corrosion allowance.\nAlso: A nil corrosion allowance for the shell (ZQ-601) is not accepted. Add a corrosion allowance.",
+      "The shell corrosion allowance (ZQ-601) is nil. State a corrosion allowance.",
       "p1 · corrosion allowance",
       1,
       "AI, to be checked",
       null,
-      "Flags: joined by code: one issue raised on several lines (the same quoted statement), each line's own words kept; to be checked.",
-      "1, 2",
+      null,
+      "1",
       "corrosion allowance",
       "AI opinion",
-      "The shell corrosion allowance (ZQ-601) is nil. State a corrosion allowance.\nThe same point at 1 more place: corrosion allowance (page 1) [rule: doc-dupb06b2 clause 9.4]: A nil corrosion allowance for the shell (ZQ-601) is not accepted. Add a corrosion allowance. (quote: \"Shell ZQ-601 corrosion allowance: nil\")",
+      "The shell corrosion allowance (ZQ-601) is nil. State a corrosion allowance.",
       "Shell ZQ-601 corrosion allowance: nil",
-      "doc-dupb06b1; doc-dupb06b2",
-      "3.2; 9.4",
+      "doc-dupb06b1",
+      "3.2",
       "held standard · engineering standard",
       "W001"
+     ],
+     [
+      2,
+      "Recommendation",
+      "AI judgment, to be checked",
+      "fake 1",
+      "Shell ZQ-601 corrosion allowance: nil",
+      "fake 1 (doc-dupb06b2 clause 9.4)",
+      "A nil corrosion allowance for the shell (ZQ-601) is not accepted. Add a corrosion allowance.",
+      "p1 · corrosion allowance",
+      1,
+      "AI, to be checked",
+      null,
+      "Flags: possibly the same as row with line 1: engineer to confirm.",
+      "2",
+      "corrosion allowance",
+      "AI opinion",
+      "A nil corrosion allowance for the shell (ZQ-601) is not accepted. Add a corrosion allowance.",
+      "Shell ZQ-601 corrosion allowance: nil",
+      "doc-dupb06b2",
+      "9.4",
+      "held standard · engineering standard",
+      "W002"
      ]
     ],
     "How it was reviewed": [
@@ -439,11 +469,11 @@
      [],
      [
       null,
-      "3 points reviewed, 3 in this file, as 1 comments (this paper, this review)."
+      "3 points reviewed, 3 in this file, as 2 comments (this paper, this review)."
      ],
      [
       null,
-      "3 points reviewed, 3 in the contractor's file. 2 rows for the contractor: 1 comment and 1 please-confirm question."
+      "3 points reviewed, 3 in the contractor's file. 3 rows for the contractor: 2 comments and 1 please-confirm question."
      ],
      [
       "Status",
@@ -474,7 +504,7 @@
      ],
      [
       "Comments by severity",
-      "Must fix 0 · Check a value 0 · Missing information 0 · Clarification question 0 · Recommendation 1 · Please confirm (sheet To confirm) 1 (counted over the comments of this paper, this review)"
+      "Must fix 0 · Check a value 0 · Missing information 0 · Clarification question 0 · Recommendation 2 · Please confirm (sheet To confirm) 1 (counted over the comments of this paper, this review)"
      ],
      [
       "Decided by code",
@@ -535,10 +565,6 @@
      [
       "Derived figures",
       "0 figures the paper derives were listed by the AI (pairing by AI): 0 checked by code and agree, 0 disagree with code's calculation (on the sheet of confirmations, for the engineer), 0 not checked. None is a Pass or a Fail."
-     ],
-     [
-      "Joined",
-      "2 lines joined into 1 issue by code (the same quoted statement raised more than once); each joined row lists every line and its own words, and every line stays on All points"
      ]
     ],
     "To confirm": [
@@ -818,10 +844,10 @@
     "authority_note": "",
     "authority_words": "engineering standard",
     "basis": "AI judgment, to be checked",
-    "book_document_id": null,
-    "clause": "3.2; 9.4",
+    "book_document_id": "doc_dupb06b1",
+    "clause": "3.2",
     "code_note": "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
-    "comment": "The shell corrosion allowance (ZQ-601) is nil. State a corrosion allowance.\nThe same point at 1 more place: corrosion allowance (page 1) [rule: doc-dupb06b2 clause 9.4]: A nil corrosion allowance for the shell (ZQ-601) is not accepted. Add a corrosion allowance. (quote: \"Shell ZQ-601 corrosion allowance: nil\")",
+    "comment": "The shell corrosion allowance (ZQ-601) is nil. State a corrosion allowance.",
     "compare_kind": "",
     "compare_result": "",
     "compared": "",
@@ -829,19 +855,13 @@
     "decision": null,
     "deferred": false,
     "field": "corrosion allowance",
-    "flags": [
-     "joined by code: one issue raised on several lines (the same quoted statement), each line's own words kept; to be checked"
-    ],
+    "flags": [],
     "from_reading": false,
     "has_clause": true,
-    "issue_flags": [
-     "joined by code: one issue raised on several lines (the same quoted statement), each line's own words kept; to be checked"
-    ],
     "item_id": "W001",
     "label": "AI opinion",
     "lines": [
-     1,
-     2
+     1
     ],
     "missing": false,
     "n": 1,
@@ -862,18 +882,91 @@
     "severity": "Recommendation",
     "shown_label": "AI opinion",
     "source": "held standard",
-    "standard": "doc-dupb06b1; doc-dupb06b2",
+    "standard": "doc-dupb06b1",
     "title": "fake 0",
     "topic": "fake 0",
-    "we_ask": "The shell corrosion allowance (ZQ-601) is nil. State a corrosion allowance.\nAlso: A nil corrosion allowance for the shell (ZQ-601) is not accepted. Add a corrosion allowance."
+    "we_ask": "The shell corrosion allowance (ZQ-601) is nil. State a corrosion allowance."
+   },
+   {
+    "ai_first_output": true,
+    "applies_to": [
+     {
+      "field": "corrosion allowance",
+      "page": 1,
+      "pages": [
+       1
+      ],
+      "quote": "Shell ZQ-601 corrosion allowance: nil",
+      "quotes": [
+       {
+        "page": 1,
+        "quote": "Shell ZQ-601 corrosion allowance: nil"
+       }
+      ],
+      "tag": "",
+      "value": "Shell ZQ-601 corrosion allowance: nil"
+     }
+    ],
+    "ask": "",
+    "authority": "engineering_standard",
+    "authority_note": "",
+    "authority_words": "engineering standard",
+    "basis": "AI judgment, to be checked",
+    "book_document_id": "doc_dupb06b2",
+    "clause": "9.4",
+    "code_note": "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
+    "comment": "A nil corrosion allowance for the shell (ZQ-601) is not accepted. Add a corrosion allowance.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "cut": [],
+    "decision": null,
+    "deferred": false,
+    "field": "corrosion allowance",
+    "flags": [
+     "possibly the same as row with line 1: engineer to confirm"
+    ],
+    "from_reading": false,
+    "has_clause": true,
+    "issue_flags": [
+     "possibly the same as row with line 1: engineer to confirm"
+    ],
+    "item_id": "W002",
+    "label": "AI opinion",
+    "lines": [
+     2
+    ],
+    "missing": false,
+    "n": 2,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "pages": [
+     1
+    ],
+    "paired": false,
+    "paper_says": "Shell ZQ-601 corrosion allowance: nil",
+    "proven": "AI, to be checked",
+    "quote": "Shell ZQ-601 corrosion allowance: nil",
+    "quote_unverified": false,
+    "readers": null,
+    "rule_says": "fake 1 (doc-dupb06b2 clause 9.4)",
+    "same_point_as": null,
+    "severity": "Recommendation",
+    "shown_label": "AI opinion",
+    "source": "held standard",
+    "standard": "doc-dupb06b2",
+    "title": "fake 1",
+    "topic": "fake 1",
+    "we_ask": "A nil corrosion allowance for the shell (ZQ-601) is not accepted. Add a corrosion allowance."
    }
   ],
   "company_issued": false,
   "completeness": {
    "checked_at": "<masked>",
    "cited_not_held": 0,
-   "comment_rows": 1,
-   "comments": 1,
+   "comment_rows": 2,
+   "comments": 2,
    "confirmation_rows": 1,
    "confirmation_sheet": "To confirm",
    "confirmations": 1,
@@ -978,14 +1071,14 @@
     "Missing information": 0,
     "Must fix": 0,
     "Please confirm": 1,
-    "Recommendation": 1
+    "Recommendation": 2
    },
    "by_shown_label": {
     "AI opinion": 2,
     "Question": 1
    },
    "comment_lines": 2,
-   "comments": 1,
+   "comments": 2,
    "confirmation_lines": 1,
    "confirmations": 1,
    "decided_by_code": {
@@ -994,15 +1087,15 @@
     "sentence": "0 of 3 points decided by code (code compared the paper's value with the rule's limit); the other 3 are AI readings, AI opinions or questions (this paper, this review)."
    },
    "issued": {
-    "comments": 1,
+    "comments": 2,
     "confirmations": 1,
     "in_file": 3,
     "not_issued": 0,
     "points": 3,
     "reasons": {},
-    "rows": 2,
-    "rows_words": "2 rows for the contractor: 1 comment and 1 please-confirm question",
-    "sentence": "3 points reviewed, 3 in the contractor's file. 2 rows for the contractor: 1 comment and 1 please-confirm question.",
+    "rows": 3,
+    "rows_words": "3 rows for the contractor: 2 comments and 1 please-confirm question",
+    "sentence": "3 points reviewed, 3 in the contractor's file. 3 rows for the contractor: 2 comments and 1 please-confirm question.",
     "waiting": 0
    },
    "not_sent": {
@@ -1070,11 +1163,6 @@
    "subject": "fake subject"
   },
   "is_latest": true,
-  "issue_joins": {
-   "issues": 1,
-   "lines": 2,
-   "words": "2 lines joined into 1 issue by code (the same quoted statement raised more than once); each joined row lists every line and its own words, and every line stays on All points"
-  },
   "mark": "AI, to be checked",
   "measured": {
    "found": null,
@@ -1228,12 +1316,17 @@
      "title": "fake 0"
     },
     {
+     "n": 2,
+     "part": "comment",
+     "title": "fake 1"
+    },
+    {
      "n": 3,
      "part": "confirmation",
      "title": "design temperature"
     }
    ],
-   "undecided_count": 2
+   "undecided_count": 3
   },
   "status": "completed",
   "steps_not_applied": [
