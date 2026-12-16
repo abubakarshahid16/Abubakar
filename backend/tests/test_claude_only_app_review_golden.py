@@ -59,18 +59,35 @@ def _sheet_rows(blob: bytes) -> dict[str, list[list]]:
             [_scrub(str(c)) if c is not None else None for c in row]
             for row in sheet.iter_rows(values_only=True)
         ]
-        if (
-            sheet.title == "How it was reviewed"
-        ):  # its seconds columns are wall-clock times: marked, never compared
-            rows = [
-                [_SECONDS.sub("<s>", c) if isinstance(c, str) else c for c in row]
-                for row in rows
-            ]
         out[sheet.title] = rows
     return out
 
 
-_SECONDS = re.compile(r"^\d+\.\d+$")
+def _mask_seconds(rows: list[list]) -> list[list]:
+    """The "How it was reviewed" sheet's wall-clock seconds, marked by PLACE (never compared): the cell beside the run's "Seconds"
+    label and the step table's "Seconds" column. A run of a whole number of seconds is written as "4", not "4.0", so a mask by
+    number shape missed it whenever the run took a round time (the reviewer's 3/3 failures). Every other cell is compared."""
+    col = None
+    out = []
+    for row in rows:
+        row = list(row)
+        if row and row[0] == "Seconds" and len(row) > 1 and row[1] is not None:
+            row[1] = "<s>"
+        elif row and row[0] == "Step" and "Seconds" in row:
+            col = row.index("Seconds")
+        elif col is not None and not (row and row[0]):
+            col = None  # the step table ends at its first empty row
+        elif (
+            col is not None
+            and len(row) > col
+            and row[col] is not None
+            and row[1] != "code"
+        ):
+            row[col] = (
+                "<s>"  # a step the app answered: its time (a code step's 0 stays compared)
+            )
+        out.append(row)
+    return out
 
 
 @pytest.fixture
@@ -152,4 +169,6 @@ def test_a_review_through_the_app_is_unchanged_with_the_same_recorded_answers(
     want = json.loads(GOLDEN.read_text(encoding="utf-8"))[kind]
     assert got["counts"] == want["counts"]
     assert got["points"] == want["points"]
+    for sheets in (got["sheet"], want["sheet"]):
+        sheets["How it was reviewed"] = _mask_seconds(sheets["How it was reviewed"])
     assert got["sheet"] == want["sheet"]
