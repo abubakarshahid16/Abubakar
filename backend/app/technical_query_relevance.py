@@ -7,7 +7,8 @@ best passage, often scored above the floor. Those passages padded the draft's so
 
 The rule is deliberately LENIENT (measured 26 Nov 2026: a contractor words a question their own way, so "half the key terms" missed 7
 of 10 answered questions; `technical_query_match`). A passage bears on the question when it holds:
-  - an IDENTIFIER the question or its subject names (a standard or document code, an equipment tag, a dotted clause number), or
+  - an IDENTIFIER the question or its subject names (a standard or document code, an equipment tag, a dotted clause number), in its
+    text or in its source document's name (the question cites that standard or document), or
   - at least TERMS_NEEDED of the question's and subject's key terms (one when they hold two or fewer).
 A clause the form itself cites (stored with no reranker score) and a passage an engineer kept are never dropped. When NONE of the
 found passages bears on the question by its words (a question worded quite unlike its sources), the reranker's choice stands as before
@@ -49,7 +50,9 @@ def bears_on(question: str, subject: str, row: dict[str, Any]) -> bool:
         return True
     text = f"{row.get('locator') or ''}\n{row.get('exact_quote') or ''}"
     asked = identifiers(f"{question}\n{subject}")
-    if asked and asked & identifiers(text):
+    # a code the question names (a tag, a standard, a clause) in the passage, or in the name of its source document (the question
+    # cites that standard or document): enough on its own
+    if asked and asked & (identifiers(text) | identifiers(str(row.get("source_name") or ""))):
         return True
     terms = terms_of(question, subject)
     if not terms:  # nothing to judge by: the reranker's floor alone decides, as before

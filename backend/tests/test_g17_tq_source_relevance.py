@@ -136,3 +136,25 @@ def test_when_no_found_passage_shares_the_questions_words_the_rerankers_choice_s
     # one passage that does bear on it: the others go
     rows.append({"exact_quote": "An alternative proposed by the Contractor needs written acceptance.", "rank_score": -0.5})
     assert R.on_topic(q, "", rows) == rows[2:]
+
+
+def test_a_tag_the_question_names_is_enough_and_a_cited_standard_by_its_documents_name_too():
+    q = "Which seal plan applies to pump 90-P-9001A?"
+    assert R.bears_on(q, "", {"exact_quote": "Seal plan 53B for 90-P-9001A.", "rank_score": -1.0})  # tag + one word
+    assert R.bears_on(q, "", {"exact_quote": "90-P-9001A duty: standby.", "rank_score": -1.0})  # the tag alone
+    # the question cites the standard; the passage's own words do not name it, its source document does
+    q2 = "Is the coating thickness per SAES-X-901 met?"
+    row = {"exact_quote": "Minimum dry film 250 micron.", "rank_score": 0.0, "source_name": "SAES-X-901 Rev 3"}
+    assert R.bears_on(q2, "", row) and not R.bears_on(q2, "", {**row, "source_name": "Invented spec"})
+
+
+def test_the_passages_not_given_to_the_draft_are_counted_and_said():
+    question, subject, rows = FIXTURES[0]
+    item = _item(question, subject, rows)
+    left_out = auto.off_subject(item)
+    assert {e["id"] for e in left_out} == {"e4", "e5", "e6", "e7"}
+    assert auto.off_subject_mark(item).startswith("4 found passages were not given to the draft (not on the question's subject")
+    item["evidence"] = item["evidence"][:4]
+    assert auto.off_subject_mark(item).startswith("1 found passage was not given to the draft")
+    item["evidence"] = item["evidence"][:3]
+    assert auto.off_subject_mark(item) is None

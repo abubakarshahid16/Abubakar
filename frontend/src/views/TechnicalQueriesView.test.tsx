@@ -154,6 +154,17 @@ describe("Technical Queries screen", () => {
     expect(kinds).toEqual(["contract requirement", "contractor's document, not a COMPANY requirement"]); // a row stored without it shows none
   });
 
+  it("marks a found passage the draft was not given: not on the question's subject, by a word check (goal 17, 16 Dec 2026)", async () => {
+    api.get.mockResolvedValue({ ok: true, data: { ...query,
+      evidence: [
+        { id: "e1", document_id: "c1", page_start: 4, exact_quote: "x", evidence_state: "proposed", supersession_state: "current", not_given_to_draft: true },
+        { id: "e2", document_id: "c2", page_start: 2, exact_quote: "y", evidence_state: "proposed", supersession_state: "current", not_given_to_draft: false },
+      ] } });
+    render(<TechnicalQueriesView />);
+    const marked = await screen.findAllByTestId("evidence-not-given");
+    expect(marked.map((node) => node.textContent)).toEqual(["not given to the draft (not on the question's subject, by a word check)"]);
+  });
+
   it("tells the engineer, before and after keeping, that a passage counts once its source document is confirmed (F's live check, 26 Nov 2026)", async () => {
     api.get.mockResolvedValue({ ok: true, data: { ...query,
       evidence: [

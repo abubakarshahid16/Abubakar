@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,6 +12,8 @@ import pymupdf
 from . import notifications, pdf_guard
 from .config import settings
 from .db import add_column_if_missing, connect, schema_once
+
+log = logging.getLogger(__name__)
 
 
 def _now() -> str:
@@ -584,34 +587,51 @@ CHART_W, CHART_H = 240.0, 150.0
 NO_DATA = "No figure: no data"
 
 
-def chart_series(figures: dict | None, items: list[dict]) -> list[tuple[str, list[tuple[str, int]] | None, str]]:
-    """(title, bars or None, why none) for each chart: reviews, queries, findings by status, deliverables by status. None when the figure
-    could not be read or every count is 0 (the report then says NO_DATA, never draws an empty or zero chart)."""
+#: A status chart shows at most this many bars, the largest; it says how many statuses there are in all.
+TOP_BARS = 6
+
+
+def _top(counts: dict, top: int = TOP_BARS) -> tuple[list[tuple[str, int]], str]:
+    """The largest `top` (label, count) of a status count, and the sentence saying the rest are not shown ("" when all are)."""
+    bars = sorted(((str(k).replace("_", " ").capitalize(), int(v)) for k, v in counts.items()), key=lambda kv: -kv[1])
+    return bars[:top], (f"Top {top} of {len(bars)} statuses; others not shown." if len(bars) > top else "")
+
+
+def chart_series(figures: dict | None, items: list[dict], stamp: str = "") -> list[dict]:
+    """One entry per chart: {"title", "bars" (None when there is nothing to draw), "why" (the reason, for the box), "note" (whose items
+    it counts, as of when, and any bars not shown)}. A figure the report could not read is NOT charted (its lines already say so: no
+    new box); a figure that was read but cannot be charted, or whose every count is 0, gets a box with its reason."""
     figures = figures or {}
-    out: list[tuple[str, list[tuple[str, int]] | None, str]] = []
+    when = f" As of {stamp} (UTC)." if stamp else ""
+    boundary = str(figures.get("boundary") or "of the documents you may read")
+    out: list[dict] = []
 
-    def add(title: str, bars: list[tuple[str, int]] | None, unread: bool) -> None:
-        if unread or bars is None:
-            out.append((title, None, "the figure could not be read"))
-        elif not any(v for _, v in bars):
-            out.append((title, None, "every count is 0"))
+    def add(title: str, make, note: str) -> None:
+        try:
+            bars, extra = make()
+        except (KeyError, TypeError, ValueError, AttributeError):
+            out.append({"title": title, "bars": None, "why": "its figures could not be charted", "note": note + when})
+            return
+        full = " ".join(x for x in (note + when, extra) if x)
+        if not any(v for _, v in bars):
+            out.append({"title": title, "bars": None, "why": "every count is 0", "note": full})
         else:
-            out.append((title, bars, ""))
+            out.append({"title": title, "bars": bars, "why": "", "note": full})
 
-    r = figures.get("reviews")
-    add("Document reviews", [("Running", int(r["running"])), ("Awaiting decision", int(r["awaiting_decision"])), ("Signed", int(r["done"]))]
-        if r else None, r is None)
-    q = figures.get("queries")
-    add("Technical queries and CFCs", [("Waiting", int(q["waiting"])), ("Drafted", int(q["drafted"])), ("Answered", int(q["answered"]))]
-        if q else None, q is None)
-    f = figures.get("findings")
-    add("Review findings by status", sorted(((str(k).replace("_", " ").capitalize(), int(v)) for k, v in (f.get("by_status") or {}).items()),
-                                             key=lambda kv: -kv[1])[:6] if f else None, f is None)
+    if (r := figures.get("reviews")) is not None:
+        add("Document reviews", lambda: ([("Running", int(r["running"])), ("Awaiting decision", int(r["awaiting_decision"])),
+                                          ("Signed", int(r["done"]))], ""),
+            f"Newest review of each paper; counts {boundary}.")
+    if (q := figures.get("queries")) is not None:
+        add("Technical queries and CFCs", lambda: ([("Waiting", int(q["waiting"])), ("Drafted", int(q["drafted"])),
+                                                    ("Answered", int(q["answered"]))], ""),
+            "Queries you may see.")
+    if (f := figures.get("findings")) is not None:
+        add("Review findings by status", lambda: _top(f["by_status"]), f"Counted over {f.get('boundary') or boundary}.")
     by_status: dict[str, int] = {}
     for item in items:
         by_status[item["status"]] = by_status.get(item["status"], 0) + 1
-    add("Deliverables by status", sorted(((str(k).replace("_", " ").capitalize(), v) for k, v in by_status.items()), key=lambda kv: -kv[1])[:6],
-        False)
+    add("Deliverables by status", lambda: _top(by_status), f"Deliverables; counts {boundary}.")
     return out
 
 
@@ -683,23 +703,31 @@ def render_management_report(*, allowed_document_ids: frozenset[str] | None = No
         y += 16
     # the figures: a picture per chart, two to a row; a chart with nothing to draw says so in its place
     y += 6
-    charts = chart_series(figures, items)
-    for n, (title, bars, why) in enumerate(charts):
+    charts = chart_series(figures, items, stamp)
+    row_h = CHART_H + 34  # the picture, then its own boundary line under it (selectable text)
+    for n, chart in enumerate(charts):
         if n % 2 == 0:
-            room(CHART_H + 12)
+            room(row_h)
         x = 48 if n % 2 == 0 else 48 + CHART_W + 20
         box = pymupdf.Rect(x, y, x + CHART_W, y + CHART_H)
-        if bars:
-            page.insert_image(box, stream=chart_png(title, bars))
-        else:
+        why = chart["why"]
+        if chart["bars"]:
+            try:
+                page.insert_image(box, stream=chart_png(chart["title"], chart["bars"]))
+            except (RuntimeError, ValueError) as exc:  # pymupdf's own errors: the box with the reason, never a silent gap
+                log.warning("management report: a chart could not be drawn (%s)", type(exc).__name__)
+                why = "the chart could not be drawn"
+        if why:
             page.draw_rect(box, color=(0.8, 0.82, 0.85), width=0.6)
-            page.insert_text((x + 6, y + 14), title, fontsize=9, fontname="hebo")
+            page.insert_text((x + 6, y + 14), chart["title"], fontsize=9, fontname="hebo")
             page.insert_textbox(pymupdf.Rect(x + 6, y + 60, x + CHART_W - 6, y + 100), f"{NO_DATA} ({why}).", fontsize=9, fontname="heit",
                                 color=(0.3, 0.35, 0.4), align=1)
+        page.insert_textbox(pymupdf.Rect(x, y + CHART_H + 2, x + CHART_W, y + row_h - 2), chart["note"], fontsize=7, fontname="heit",
+                            color=(0.3, 0.35, 0.4))
         if n % 2 == 1:
-            y += CHART_H + 12
+            y += row_h
     if len(charts) % 2 == 1:
-        y += CHART_H + 12
+        y += row_h
     by_status: dict[str, int] = {}
     for item in items:
         by_status[item["status"]] = by_status.get(item["status"], 0) + 1

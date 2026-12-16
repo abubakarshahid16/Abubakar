@@ -110,14 +110,9 @@ def draft_passages(
         if e["evidence_state"] == "verified" and e["supersession_state"] == "current"
     ]
     # a found passage must also bear on the question by its words (`technical_query_relevance`): the search lists every part's best
-    # passage, so a part with nothing on the subject padded the draft's sources and the AI cited them (live read, 16 Dec 2026)
-    from .technical_query_relevance import on_topic
-
-    found = on_topic(question, str(item.get("title_short") or item.get("subject") or ""), [
-        e for e in readable
-        if e["evidence_state"] == "proposed" and e["supersession_state"] != "superseded"
-        and e.get("found_for") == key(question) and close_enough(e)
-    ])  # fmt: skip
+    # passage, so a part with nothing on the subject padded the draft's sources and the AI cited them (live read, 16 Dec 2026); the
+    # ones left out are counted and marked on the page (`off_subject`), never hidden
+    found = _given(item, question, readable)[0]
     if not kept:  # nothing kept yet: a kept passage of an unconfirmed source still counts, as before
         kept = [
             e
@@ -143,6 +138,44 @@ def draft_passages(
     rest = [e for e in found if id(e) not in taken]
     picked = kept + (rulings + by_item(rest))[: max(0, (limit or MAX_DRAFT_PASSAGES) - len(kept))]
     return [placed(e, docs) for e in picked]
+
+
+def _given(item: dict[str, Any], question: str, rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(the found passages for this wording above the reranker floor that bear on the question, those that do not)."""
+    from .technical_query_relevance import on_topic
+
+    found = [
+        e for e in rows
+        if e["evidence_state"] == "proposed" and e["supersession_state"] != "superseded"
+        and e.get("found_for") == key(question) and close_enough(e)
+    ]  # fmt: skip
+    given = on_topic(question, str(item.get("title_short") or item.get("subject") or ""), found)
+    taken = {id(e) for e in given}
+    return given, [e for e in found if id(e) not in taken]
+
+
+#: Said on the query and in its Word file when found passages were not given to the draft (`off_subject`).
+OFF_SUBJECT_MARK = (
+    "{n} found passage{s} {were} not given to the draft (not on the question's subject, by a word check). "
+    "{They} {are} still listed under the sources, marked \u201cnot given to the draft\u201d; keep one by hand to use it."
+)
+
+
+def off_subject(item: dict[str, Any]) -> list[dict[str, Any]]:
+    """The found passages for the current wording that the draft is not given because they do not bear on the question."""
+    question, _source = working(item)
+    if not question:
+        return []
+    return _given(item, question, list(item.get("evidence") or []))[1]
+
+
+def off_subject_mark(item: dict[str, Any]) -> str | None:
+    n = len(off_subject(item))
+    if not n:
+        return None
+    one = n == 1
+    return OFF_SUBJECT_MARK.format(n=n, s="" if one else "s", were="was" if one else "were", They="It" if one else "They",
+                                   are="is" if one else "are")
 
 
 def app_passages(
@@ -1016,6 +1049,9 @@ def ready(item: dict[str, Any]) -> dict[str, Any]:
     hold = approval_hold(latest)  # worked out fresh too: a pasted-back label in an engineer's own reply
     if latest and RC.bare_answer(latest.get("answer") or ""):  # shown on any reply; held only on an AI draft (`approval_hold`)
         found_marks.append(BARE_MARK)
+    left_out = off_subject_mark(item)
+    if left_out:  # found passages not given to the draft: counted, and each marked in the sources list
+        found_marks.append(left_out)
     handed_back = RC.turned_back_mark(latest.get("answer") or "") if latest else None
     if handed_back:  # an answer that only asks the contractor for what the query asks: said, never rewritten, never held
         found_marks.append(handed_back)

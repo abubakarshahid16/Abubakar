@@ -16,6 +16,8 @@ def test_a_reply_with_a_position_or_a_company_step_is_not_marked():
     assert not RC.turned_back("Class 300 applies to the inlet flanges [S1]. The Contractor shall confirm the bolt material.")
     assert not RC.turned_back("COMPANY will review the revised calculation within 10 days of receipt.")
     assert not RC.turned_back("Not found in the documents searched.")  # a disclosure, not a hand-back
+    # "may" grants: a COMPANY position, never an ask (reviewer's example)
+    assert not RC.turned_back("You may submit the curve later; it is not required for approval.")
     assert RC.turned_back_mark("Galvanizing is acceptable for the supports [S2].") is None
 
 
@@ -31,3 +33,12 @@ def test_a_long_run_of_spaces_is_read_quickly():
     start = time.monotonic()
     RC.turned_back("Contractor" + " " * 50000 + "shall" + " " * 50000 + "x")
     assert time.monotonic() - start < 1.0
+
+
+def test_the_label_says_it_is_a_word_check_guess_and_the_reply_is_not_rewritten():
+    reply = "The Contractor shall confirm the design pressure of the inlet line [S1]."
+    mark = RC.turned_back_mark(reply)
+    assert mark.startswith("Word check, to be checked: this answer may only ask the contractor to provide or confirm something; "
+                           "add COMPANY's position or next step if missing: ")
+    assert "gives no COMPANY position" not in mark
+    assert reply == "The Contractor shall confirm the design pressure of the inlet line [S1]."  # a label only: the text is untouched

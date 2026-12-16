@@ -485,11 +485,12 @@ def states_cost(answer: str) -> bool:
 
 # ------------------------------------------------------------------ an answer that hands the request back (goal 17, live read 16 Dec 2026)
 
-#: A sentence that asks the contractor (vendor, supplier, ...) to do what the query asks: provide, confirm, submit, clarify ... Words
+#: A sentence that asks the contractor (vendor, supplier, ...) to do what the query asks: provide, confirm, submit, clarify ... ("may"
+#: is no ask: "You may submit the curve later" grants something, a COMPANY position). Words
 #: joined by single runs of spaces only, and judged on a capped sentence (REVIEW.md: no overlapping runs on document text).
 _ASK_BACK = re.compile(
     r"\b(?:contractor|vendor|supplier|manufacturer|bidder|subcontractor|you)(?:'s)?\s+(?:is\s+|are\s+)?"
-    r"(?:shall|should|must|to|requested\s+to|asked\s+to|required\s+to|needs?\s+to|may|kindly|please)\s+"
+    r"(?:shall|should|must|to|requested\s+to|asked\s+to|required\s+to|needs?\s+to|kindly|please)\s+"
     r"(?:kindly\s+|please\s+|also\s+)?(?:provide|confirm|submit|clarify|advise|specify|state|propose|send|furnish|indicate|"
     r"demonstrate|justify|share|resubmit|re-submit|forward|explain)\b"
     r"|^(?:kindly|please)\s+(?:provide|confirm|submit|clarify|advise|specify|state|send|furnish|indicate|share|resubmit|explain)\b",
@@ -501,8 +502,8 @@ _ASK_SENTENCE_MAX = 600
 #: At most this many handed-back answers are written into the mark; the rest are counted.
 TURNED_BACK_SHOWN = 2
 TURNED_BACK_MARK = (
-    "This answer only asks the contractor for what the query asks: it gives no COMPANY position and no next step on COMPANY's side. "
-    "Write COMPANY's position or next step, then approve: "
+    "Word check, to be checked: this answer may only ask the contractor to provide or confirm something; add COMPANY's position or "
+    "next step if missing: "
 )
 
 
@@ -518,9 +519,9 @@ def _answer_parts(answer: str) -> list[str]:
 
 
 def turned_back(answer: str) -> list[str]:
-    """The answers of the reply that only hand the request back to the contractor: every sentence of it that says something asks the
-    contractor to provide, confirm, submit ... (or says nothing was found), and at least one does. Their opening words, for the mark.
-    A LABEL for the engineer, never a rewrite: code never writes COMPANY's position (REVIEW.md: an engineer adds it)."""
+    """The answers of the reply that MAY only hand the request back to the contractor, by a word check: every sentence of it that says
+    something asks the contractor to provide, confirm, submit ... (or says nothing was found), and at least one does. Their opening
+    words, for the mark. A guess, labelled as one, for the engineer; never a rewrite: code never writes COMPANY's position."""
     out: list[str] = []
     for part in _answer_parts(answer):
         asks = says = 0

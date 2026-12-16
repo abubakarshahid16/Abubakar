@@ -237,7 +237,8 @@ def letter_subject(query: dict) -> str:
         if text and (n == 2 or len(_SUBJECT_WORD.findall(text)) >= 2):
             return text
     kind = TYPE_WORDS.get(str(query.get("ref_type") or parsed.get("type") or "").upper(), "Technical query")
-    return f"{kind} {_query_number(query)}".strip()
+    has_number = query.get("ref_key") or (query.get("ref_type") and query.get("ref_number"))
+    return f"{kind} {_query_number(query)}" if has_number else f"{kind} (no number)"  # never the internal id
 
 
 def _addressee(query: dict) -> list[tuple[str, str]]:
@@ -333,8 +334,8 @@ def render(query: dict, output: Path | None = None) -> Path:
     body += [_heading("2. Proposed answer"), markdown(draft["answer"])]
     from .technical_query_reply_checks import turned_back_mark
 
-    handed_back = turned_back_mark(draft["answer"] or "")
-    if handed_back:  # labelled for the engineer, never rewritten: code never writes COMPANY's position
+    handed_back = None if approved else turned_back_mark(draft["answer"] or "")
+    if handed_back:  # the team's draft only, never an approved letter; labelled for the engineer, never rewritten
         body.append(_p("Check before issue: " + handed_back, True))
     if any(c.get("evidence_kind") for c in citations):
         body.append(_p("This reply cites an AI's reading of a picture (AI reading of the picture, to be checked); see the cited passages.", True))
@@ -364,6 +365,12 @@ def render(query: dict, output: Path | None = None) -> Path:
         body.append(_p(str(coverage["line"])))
     if coverage.get("top_rerank_score") is not None:
         body.append(_p(f"Best passage's relevance score (the search reranker's own score, a number and not a verdict): {coverage['top_rerank_score']}."))
+    if not approved:  # found passages the draft was not given (not on the question's subject by a word check): counted, team copy
+        from .technical_query_auto import off_subject_mark
+
+        left_out = off_subject_mark(query)
+        if left_out:
+            body.append(_p(left_out))
     listed = [e for e in query.get("evidence") or [] if e.get("evidence_state", "verified") == "verified"]
     if not listed:
         body.append(_p("No verified source evidence is recorded. The engineer must resolve this before issue."))

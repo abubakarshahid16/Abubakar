@@ -209,8 +209,26 @@ def test_the_management_report_says_no_figure_when_there_is_no_data(monkeypatch)
     doc = pymupdf.open(str(deliverables.render_management_report(figures=figures)))
     text = "\n".join(p.get_text() for p in doc)
     assert _images(doc) == 0
-    assert "No figure: no data (the figure could not be read)" in text and "No figure: no data (every count is 0)" in text
+    # a figure the report could not read gets no new box (its lines say so); one read with every count 0 says so in its place
+    assert "Document reviews\nNo figure" not in text and "the figure could not be read" not in text
+    assert "No figure: no data (every count is 0)" in text
     doc.close()
+    # no figures at all: nothing new is drawn but the deliverables' own chart box
+    assert [c["title"] for c in deliverables.chart_series(None, [])] == ["Deliverables by status"]
+
+
+def test_each_chart_says_whose_items_it_counts_as_of_when_and_what_it_leaves_out():
+    from app import deliverables
+
+    figures = {"boundary": "of the documents you may read", "queries": {"waiting": 1, "drafted": 2, "answered": 3},
+               "findings": {"by_status": {f"s{n}": n + 1 for n in range(8)}, "boundary": "the findings of the papers you may read"},
+               "reviews": {"running": 1}}  # read, but missing counts: charted as a box with its reason
+    charts = {c["title"]: c for c in deliverables.chart_series(figures, [], "2026-12-16T09:00:00Z")}
+    assert charts["Technical queries and CFCs"]["note"] == "Queries you may see. As of 2026-12-16T09:00:00Z (UTC)."
+    f = charts["Review findings by status"]
+    assert len(f["bars"]) == 6 and f["note"].endswith("Top 6 of 8 statuses; others not shown.") and "As of" in f["note"]
+    assert charts["Document reviews"]["bars"] is None and charts["Document reviews"]["why"] == "its figures could not be charted"
+    assert "counts of the documents you may read" in charts["Document reviews"]["note"]
 
 
 def test_the_reply_is_a_letter_with_an_addressee_a_readable_subject_and_a_closing(tmp_path, monkeypatch):
@@ -235,6 +253,7 @@ def test_the_subject_is_never_a_file_name():
         "Technical query ABC-CTR-CMP-TQ-12")
     assert D.letter_subject({"subject": "Flange_rating_query.docx"}) == "Flange rating query"
     assert D.letter_subject({"subject": "x", "title_short": "Seal plan for P-101"}) == "Seal plan for P-101"
+    assert D.letter_subject({"id": "q-internal-9", "subject": "SCAN_0012.pdf"}) == "Technical query (no number)"
 
 
 def test_an_answer_that_hands_the_request_back_is_labelled_in_the_file_never_rewritten(tmp_path, monkeypatch):
@@ -245,7 +264,7 @@ def test_an_answer_that_hands_the_request_back_is_labelled_in_the_file_never_rew
     _z, root = _read(D.render(q, tmp_path / "b.docx"))
     text = _text(root)
     assert back.replace(" [S1]", "") in text or back in text  # the AI's words stay as written
-    assert "Check before issue: This answer only asks the contractor" in text
+    assert "Check before issue: Word check, to be checked: this answer may only ask the contractor" in text
 
 
 def test_with_no_question_in_the_email_the_question_read_from_the_attachment_is_shown_labelled(tmp_path, monkeypatch):
@@ -254,3 +273,11 @@ def test_with_no_question_in_the_email_the_question_read_from_the_attachment_is_
     _z, root = _read(D.render(q, tmp_path / "p.docx"))
     text = _text(root)
     assert "not yet confirmed by an engineer" in text and "Which coating system applies to the pipe supports?" in text
+
+
+def test_an_approved_letter_never_carries_the_hand_back_check(tmp_path, monkeypatch):
+    monkeypatch.setattr(D, "_document_names", lambda ids: {})
+    q = _query(status="approved")
+    q["drafts"][0]["answer"] = "The Contractor shall confirm the flange rating of the inlet line [S1]."
+    text = _text(_read(D.render(q, tmp_path / "ok.docx"))[1])
+    assert "Check before issue" not in text and "Word check" not in text and "DRAFT" not in text
