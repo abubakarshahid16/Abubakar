@@ -197,11 +197,9 @@ NO_NUMBER = "(no number)"
 
 def _query_number(query: dict) -> str:
     """The query's own number, or NO_NUMBER: the internal id never reaches the letter (it means nothing to a contractor)."""
-    if query.get("ref_key"):
-        return str(query["ref_key"])
-    if query.get("ref_type") and query.get("ref_number"):
-        return f"{query['ref_type']}-{query['ref_number']}"
-    return NO_NUMBER
+    from .technical_query_subject import display_number
+
+    return query.get("ref_display") or display_number(query) or NO_NUMBER
 
 
 #: A name that ends like a file ("....pdf", "....docx"): never shown as a letter's subject as it stands.
@@ -267,6 +265,21 @@ def _document_names(ids: set[str]) -> dict[str, str]:
             f"SELECT id,{document_names.shown_sql('')} AS filename FROM documents WHERE id IN ({marks})", tuple(ids)
         ).fetchall()
     return {row["id"]: row["filename"] for row in rows}
+
+
+def no_evidence_line(citations: list, evidence: list) -> str:
+    """The Evidence line when no verified source is listed. It states what the draft actually cites: sources cited but none verified by the
+    quote check are said so; with nothing cited it says nothing is recorded."""
+    cited = [c for c in citations if isinstance(c, dict)]
+    if not cited:
+        return "No verified source evidence is recorded. The engineer must resolve this before issue."
+    verified = {e.get("id") for e in evidence if e.get("evidence_state", "verified") == "verified"}
+    n_ok = sum(1 for c in cited if c.get("evidence_id") in verified)
+    n = len(cited)
+    noun = "source" if n == 1 else "sources"
+    if n_ok == 0:
+        return f"{n} {noun} cited; none verified by the quote check. The engineer must resolve this before issue."
+    return f"{n} {noun} cited; {n_ok} verified by the quote check. The engineer must check the rest before issue."
 
 
 def _source_row(n: int, source: str, where: str, quote: str, check: str) -> list[str]:
@@ -376,7 +389,7 @@ def render(query: dict, output: Path | None = None) -> Path:
             body.append(_p(left_out))
     listed = [e for e in query.get("evidence") or [] if e.get("evidence_state", "verified") == "verified"]
     if not listed:
-        body.append(_p("No verified source evidence is recorded. The engineer must resolve this before issue."))
+        body.append(_p(no_evidence_line(citations, query.get("evidence") or [])))
     else:
         body.append(_table(
             [head] + [

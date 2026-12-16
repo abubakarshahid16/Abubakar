@@ -209,6 +209,9 @@ describe("the list page's words", () => {
     const stale = mailboxChip([{ connection_state: "active", last_checked_at: "2026-01-07T09:00:00Z" }], true, now);
     expect(stale?.tone).toBe("problem");
     expect(stale?.words).toBe("Mailbox problem · last checked on 7 Jan");
+    // the same old check with the feature's switch off is no problem: nothing checks while it is off
+    const off = mailboxChip([{ connection_state: "active", checking_on: false, last_checked_at: "2026-01-07T09:00:00Z" }], true, now);
+    expect(off).toEqual({ words: "Mailbox checking is switched off · last checked on 7 Jan", tone: "wait" });
     const fresh = mailboxChip([{ connection_state: "active", last_checked_at: "2026-01-10T11:00:00Z" }], true, now);
     expect(fresh).toEqual({ words: "Mailbox connected · checked 1 h ago", tone: "ok" });
   });

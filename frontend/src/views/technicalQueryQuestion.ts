@@ -488,7 +488,7 @@ export const MAILBOX_STALE_MS = 2 * 60 * 60 * 1000;
 
 /** The mailbox in one small chip: connected (with when it was last checked), importing, waiting for a label, not connected, or a problem. */
 export function mailboxChip(
-  mailboxes: Array<{ connection_state: string; last_checked_at?: string | null; import_job?: { state: string; kind: string; done: number; total: number; error?: string | null } | null }>,
+  mailboxes: Array<{ connection_state: string; checking_on?: boolean; last_checked_at?: string | null; import_job?: { state: string; kind: string; done: number; total: number; error?: string | null } | null }>,
   canManage: boolean, now = Date.now(),
 ): { words: string; tone: "ok" | "wait" | "problem" } | null {
   if (mailboxes.some((m) => m.connection_state === "error" || m.connection_state === "revoked")) return { words: "Mailbox problem", tone: "problem" };
@@ -501,6 +501,8 @@ export function mailboxChip(
     // The mailbox is checked every few minutes (every 15 at most while Google fails): a last check this old means the checks are
     // failing, so the chip says so instead of "connected" (walk of 6 Dec 2026: "checked on 3 Dec" read as fine for three days).
     const checkedAt = active.last_checked_at ? Date.parse(active.last_checked_at) : NaN;
+    // With the feature's own switch off nothing checks the mailbox, so an old check is not a fault: said as it is, not as a problem.
+    if (ago && !Number.isNaN(checkedAt) && now - checkedAt > MAILBOX_STALE_MS && active.checking_on === false) return { words: `Mailbox checking is switched off · last checked ${ago}`, tone: "wait" };
     if (ago && !Number.isNaN(checkedAt) && now - checkedAt > MAILBOX_STALE_MS) return { words: `Mailbox problem · last checked ${ago}`, tone: "problem" };
     return { words: ago ? `Mailbox connected · checked ${ago}` : "Mailbox connected · not checked yet", tone: "ok" };
   }

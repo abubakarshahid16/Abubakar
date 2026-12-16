@@ -555,7 +555,7 @@ def _figure_lines(figures: dict | None) -> list[tuple[str, str]]:
         rows += [
             ("  waiting (running or awaiting a decision)", f"{r['waiting']}  ({r['running']} running, {r['awaiting_decision']} awaiting a decision)"),
             ("  done (signed by an engineer)", str(r["done"])),
-            ("  papers with a review", f"{r['papers_with_a_review']}  (newest review of each paper)"),
+            ("  papers with a review", f"{r['papers_with_a_review']}  (newest review of each, general or rule-check)"),
         ]
     q = figures.get("queries")
     rows += [("Technical queries and CFCs", "")]
@@ -621,7 +621,8 @@ def chart_series(figures: dict | None, items: list[dict], stamp: str = "") -> li
     if (r := figures.get("reviews")) is not None:
         add("Document reviews", lambda: ([("Running", int(r["running"])), ("Awaiting decision", int(r["awaiting_decision"])),
                                           ("Signed", int(r["done"]))], ""),
-            f"Newest review of each paper; counts {boundary}.")
+            (f"Newest review (general or rule-check) of each of {r['papers_with_a_review']} papers with a review; counts {boundary}."
+             if r.get("papers_with_a_review") is not None else f"Newest review of each paper; counts {boundary}."))
     if (q := figures.get("queries")) is not None:
         add("Technical queries and CFCs", lambda: ([("Waiting", int(q["waiting"])), ("Drafted", int(q["drafted"])),
                                                     ("Answered", int(q["answered"]))], ""),
@@ -665,6 +666,32 @@ def chart_png(title: str, bars: list[tuple[str, int]]) -> bytes:
 
 
 @pdf_guard.guarded
+def _wrap(text: str, width: float, fontsize: float = 10, fontname: str = "helv") -> list[str]:
+    """`text` as lines no wider than `width` points (a word longer than a line is cut at the width)."""
+    if pymupdf.get_text_length(str(text), fontname=fontname, fontsize=fontsize) <= width:
+        return [str(text)]  # fits: kept exactly as written
+    lines: list[str] = []
+    cur = ""
+    for word in str(text).split():
+        while pymupdf.get_text_length(word, fontname=fontname, fontsize=fontsize) > width:
+            cut = len(word)
+            while cut > 1 and pymupdf.get_text_length(word[:cut], fontname=fontname, fontsize=fontsize) > width:
+                cut -= 1
+            if cur:
+                lines.append(cur)
+                cur = ""
+            lines.append(word[:cut])
+            word = word[cut:]
+        trial = f"{cur} {word}".strip()
+        if cur and pymupdf.get_text_length(trial, fontname=fontname, fontsize=fontsize) > width:
+            lines.append(cur)
+            cur = word
+        else:
+            cur = trial
+    return lines + [cur] if cur else lines or [""]
+
+
+@pdf_guard.guarded
 def render_management_report(*, allowed_document_ids: frozenset[str] | None = None, figures: dict | None = None) -> Path:
     """Export the dashboard figures, current WBS, overdue, and reminder controls as a PDF with page numbers.
 
@@ -699,7 +726,12 @@ def render_management_report(*, allowed_document_ids: frozenset[str] | None = No
             page.insert_text((48, y), label, fontsize=8.5, fontname="heit", color=(0.3, 0.35, 0.4))
         else:
             page.insert_text((48, y), label, fontsize=10, fontname="helv")
-            page.insert_text((330, y), value, fontsize=10, fontname="helv")
+            wrapped = _wrap(value, 548 - 330)  # a long value is wrapped inside the page width, never run off its edge
+            for k, part in enumerate(wrapped):
+                if k:
+                    y += 12
+                    room(12)
+                page.insert_text((330, y), part, fontsize=10, fontname="helv")
         y += 16
     # the figures: a picture per chart, two to a row; a chart with nothing to draw says so in its place
     y += 6

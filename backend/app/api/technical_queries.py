@@ -266,7 +266,7 @@ LIST_COLUMNS = (
     "id", "subject", "status", "priority", "contractor_name", "department", "assignee_user_id",
     "received_at", "due_at", "routing_source", "confirmed_question_at",
     "ref_type", "ref_number", "discipline_code", "title_short", "needs_person", "contractor_code",
-    "waiting_on_person",
+    "waiting_on_person", "ref_display",
 )  # fmt: skip
 
 
@@ -530,7 +530,12 @@ def list_technical_queries(
         needs_person=needs_person,
     )
     # The queue shows a fixed set of columns: stored attachment text and the questions found in it are in the detail, behind the grant check.
-    return {"items": [{key: row.get(key) for key in LIST_COLUMNS if key in row} for row in rows], "can_review": _reviewer(scope)}
+    from ..technical_query_subject import display_number
+
+    items = [{key: row.get(key) for key in LIST_COLUMNS if key in row} for row in rows]
+    for item, row in zip(items, rows, strict=True):
+        item["ref_display"] = display_number(row)  # the same number the Word letter prints
+    return {"items": items, "can_review": _reviewer(scope)}
 
 
 @router.get("/api/technical-queries/metrics", response_model=MetricsOut)
@@ -590,7 +595,9 @@ def gmail_mailboxes(scope: access.AccessScope = Depends(access.current_scope)):
             f"SELECT id,email,label_id,connection_state,{checked} FROM gmail_mailboxes WHERE owner_user_id=? ORDER BY email",
             (scope.user_id,),
         ).fetchall()
-        items = [{**dict(row), "import_job": gmail_import_jobs.latest(conn, row["id"])} for row in rows]
+        # checking_on: the feature's own switch; with it off nothing polls the mailbox, so an old "last checked" is no fault
+        on = technical_queries.enabled()
+        items = [{**dict(row), "import_job": gmail_import_jobs.latest(conn, row["id"]), "checking_on": on} for row in rows]
     return {"items": items}
 
 
