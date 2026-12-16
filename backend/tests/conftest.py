@@ -186,6 +186,16 @@ def _every_test_starts_with_an_empty_search_cache():
     search.clear_search_cache()
 
 
+@pytest.fixture
+def paid_api_wire(monkeypatch):
+    """For tests of the paid Claude API's OWN wire handling (host checks, logging, error words, the old routes' caps): lifts the
+    Claude-only refusal of `reader_transport` (`_PAID_API_REFUSED`) for this test only. Production has no such switch (owner,
+    16 Dec 2026: no paid Claude API); `test_claude_only_no_api_no_local.py` proves the refusal is on."""
+    from app import reader_transport
+
+    monkeypatch.setattr(reader_transport, "_PAID_API_REFUSED", False)
+
+
 @pytest.fixture(autouse=True)
 def _a_test_cannot_leave_a_sign_in_resolver_behind():
     """The identity resolver (`access._resolve_user_id`) is put back after each test.

@@ -522,12 +522,15 @@ def switched_off() -> bool:
     local engine: REASONING_PROVIDER is not claude, or it is per_task and this step's own engine
     is local. A lane that is wanted but closed (the two egress flags, a missing key) is NOT this:
     the owner meant the picture reader to run and it could not."""
+    from . import claude_only
     from .reasoning_provider import (
         UNAVAILABLE_PROVIDER_OFF,
         UNAVAILABLE_TASK_LOCAL,
         claude_unavailable_for_task,
     )
 
+    if claude_only.on():  # Claude-only reasoning: the reader is switched off only with the Claude app connection itself
+        return not claude_only.lane_on()
     code, _why = claude_unavailable_for_task(engine_setting())
     return code in (UNAVAILABLE_PROVIDER_OFF, UNAVAILABLE_TASK_LOCAL)
 
@@ -556,6 +559,7 @@ def provider():
     """The reasoning provider for page images - Claude only. None (and the
     reason) when Claude is not available: the local engine reads no images,
     and a fallback here would be a silent no-op that looks like a reading."""
+    from . import claude_only
     from .config import settings
     from .reasoning_provider import ClaudeProvider, claude_unavailable_for_task
 
@@ -565,6 +569,12 @@ def provider():
     # `GEOMETRY_READER_ENABLED` alone sends nothing under per_task: it also
     # switches on a local code reader. `ollama` as the provider refuses it;
     # `claude` as the provider means what it always meant.
+    if claude_only.on():
+        # CLAUDE-ONLY REASONING (owner, 16 Dec 2026): the page pictures are read by the connected Claude app (MCP, USD 0), never
+        # the paid API. The send gate inside the app request decides, as for text; the app away = the step waits for it.
+        if not claude_only.lane_on():
+            return None, claude_only.SWITCHED_OFF_WORDS
+        return claude_only.app_provider(VISION_STEP), None
     code, why = claude_unavailable_for_task(engine_setting())
     if code is not None:
         return None, why
@@ -627,7 +637,12 @@ STATUS_TEXT: dict[str, tuple[str, str]] = {
     "UNEXPECTED": (
         "Claude answered in an unexpected way.",
         "Try again; if it repeats, check the backend log."),
+    "APP_OFF": (
+        "The Claude app connection is switched off, so page pictures are not read.",
+        "Set AIM_MCP_HOST_ENABLED=true in backend/.env and restart the backend (the paid Claude API is not used)."),
 }
+#: Claude-only reasoning: the READY words when the connected Claude app reads the pictures (no API probe, USD 0).
+APP_READY_REASON = "Vision reader ready: page pictures are read by the Claude app connected to this computer (no paid API)."
 
 #: Same state, other words: a run's cap is per run.
 RUN_CAP_TEXT = {
@@ -727,6 +742,15 @@ def reader_status(*, force: bool = False, now: float | None = None) -> dict:
     setting flipped and restarted shows at once."""
     import time
     now = time.time() if now is None else now
+    from . import claude_only
+    from .config import settings
+
+    if claude_only.on():  # Claude-only reasoning: the app reads pictures; no API probe, no spend caps involved (USD 0)
+        if not settings.geometry_reader_enabled:
+            return _status("GEOMETRY_OFF", now=now)
+        if not claude_only.lane_on():
+            return _status("APP_OFF", now=now)
+        return {**_status("READY", now=now), "reason": APP_READY_REASON}
     local = _local_status(now)
     if local is not None:
         return local

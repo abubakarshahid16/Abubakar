@@ -55,6 +55,9 @@ export function ClaudeConnection({ isAdmin, runId }: { isAdmin?: boolean; runId?
           <Button variant="secondary" size="sm" disabled={busy} onClick={() => void press("connect")}>Connect Claude</Button>
         )}
       </Row>
+      {typeof seen.engine_words === "string" && seen.engine_words ? (
+        <Small>{`AI steps: ${seen.engine_words}`}</Small>
+      ) : null}
       {typeof seen.waiting_words === "string" && seen.waiting_words ? <Small>{seen.waiting_words}</Small> : null}
       {typeof seen.place_words === "string" && seen.place_words ? <Small>{seen.place_words}</Small> : null}
     </div>

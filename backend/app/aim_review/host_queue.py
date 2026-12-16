@@ -353,4 +353,20 @@ def submit_answer(root: Path, request_id: str, text, host_model: str = "") -> bo
         Path(root) / "answers" / f"{rid}.json",
         {"text": text, "host_model": str(host_model or "")},
     )
+    if str(host_model or "").strip():  # the model the app last named, for the screen's "Claude app (<model>)" (a name only)
+        _write_atomic(Path(root) / LAST_MODEL_FILE, {"host_model": str(host_model).strip()[:80], "at": time.time()})
     return True
+
+
+#: The model name the connected app reported with its latest answer (`submit_answer`); read by `last_model`.
+LAST_MODEL_FILE = "last_model.json"
+
+
+def last_model(root: Path) -> str | None:
+    """The model name the connected Claude app reported with its latest answer, or None (none recorded yet)."""
+    try:
+        body = json.loads((Path(root) / LAST_MODEL_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    name = str(body.get("host_model") or "").strip() if isinstance(body, dict) else ""
+    return name or None

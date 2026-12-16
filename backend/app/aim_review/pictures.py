@@ -60,8 +60,11 @@ class _Metered:
 
     def __init__(self, meter, provider, model: str, record=None) -> None:
         self.meter, self.provider, self.requested_model = meter, provider, model
+        from app import claude_host
+
+        # the connected Claude app costs nothing (USD 0): no worst case is held against the run's cap for it
         self.worst, self.record = (
-            _worst_usd(model),
+            0.0 if isinstance(provider, claude_host.HostProvider) else _worst_usd(model),
             record,
         )  # record: the nine-role record (`roles.Recorded`), when on
 
@@ -94,9 +97,11 @@ class _Metered:
 
 def _provider():
     """(Claude for page pictures, None) or (None, why): the AI reviewer's own engine line decides, as for its text."""
-    from app import vision_reader
+    from app import claude_only, vision_reader
     from app.reasoning_provider import ClaudeProvider, claude_unavailable_for_task
 
+    if claude_only.on():  # Claude-only reasoning (owner, 16 Dec 2026): the connected Claude app reads them; never the paid API
+        return vision_reader.provider()
     code, why = claude_unavailable_for_task(settings.agent_review_engine)
     if code is not None:
         return None, why

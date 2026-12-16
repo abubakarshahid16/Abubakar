@@ -269,6 +269,9 @@ class OllamaProvider:
         return _ollama_stream(self, packet, on_text, cancel)
 
     def reason(self, packet: Packet) -> Response:
+        # CLAUDE-ONLY REASONING (owner, 16 Dec 2026): the local engine reasons only with the way back on. THE ONE CHOKEPOINT of
+        # every `OllamaProvider` reasoning call (factories, scripts, old direct sites): nothing is asked of the local model.
+        _local_reasoning_allowed(packet.step)
         if packet.images:
             # The local engine is not a vision reader here; an image packet is
             # refused rather than sent as text that silently lost its page.
@@ -329,8 +332,16 @@ class OllamaProvider:
         )
 
 
+def _local_reasoning_allowed(step: str | None) -> None:
+    """Raises `LocalReasoningOff` while Claude-only reasoning holds (`claude_only.refuse_local`); nothing otherwise."""
+    from . import claude_only
+
+    claude_only.refuse_local(step)
+
+
 def _ollama_stream(provider: "OllamaProvider", packet: Packet, on_text, cancel) -> Response:
     """The local engine, streamed through `model_transport.stream_json`."""
+    _local_reasoning_allowed(packet.step)  # Claude-only reasoning: see `OllamaProvider.reason`
     if local_engine_bar.refuses(packet.step):
         raise ProviderRefused(f"{provider.name}: {local_engine_bar.NOTE}")
     options: dict[str, object] = {"temperature": packet.temperature, "num_ctx": packet.num_ctx,
@@ -947,6 +958,8 @@ def refused_words(exc: BaseException) -> str:
         from . import claude_only
 
         return claude_only.LOCAL_OFF_WORDS
+    if reader_transport.paid_refusal_in(exc):  # our own fixed sentence: the paid API is never called (Claude-only reasoning)
+        return reader_transport.PAID_API_WORDS
     found = _REJECTED.search(str(exc))
     if not found:
         return "the answer model would not answer (the provider refused the request)"

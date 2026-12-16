@@ -75,6 +75,42 @@ class TransportRefused(RuntimeError):
         self.sent = sent
 
 
+#: CLAUDE-ONLY REASONING, NO PAID API (owner, 16 Dec 2026: "No paid Claude API, no local-model reasoning fallback"). Every AI
+#: reasoning step runs on the connected Claude app (`claude_only`, `claude_host`; USD 0). So every BILLED request of this lane -
+#: a Messages call, a stream, a batch create - is refused HERE, before a client is built, whatever the flags, the key, the engine
+#: settings or the way back `LOCAL_REASONING_ENABLED` say. No switch turns it back on. A refused call was never sent, so
+#: `unbilled` is True and `claude_spend.metered` charges nothing. Reads that cost nothing (the model list, a batch's status or
+#: results, a cancel) are unchanged. Only tests of this file's own wire handling set `_PAID_API_REFUSED` False on the module.
+PAID_API_WORDS = "This step runs on the Claude app; the paid API is not used"
+_PAID_API_REFUSED = True
+
+
+class PaidApiRefused(TransportRefused):
+    """A billed Claude API request refused before anything was built or sent (Claude-only reasoning). Its text is always
+    `PAID_API_WORDS`, our own sentence, so a screen may show it."""
+
+    def __init__(self) -> None:
+        super().__init__(PAID_API_WORDS, sent=False)
+
+
+def refuse_paid() -> None:
+    """Raises `PaidApiRefused` (nothing sent, nothing billed): the paid Claude API is never called."""
+    if _PAID_API_REFUSED:
+        log.info("reader transport: a paid Claude API request was refused (Claude-only reasoning; nothing sent)")
+        raise PaidApiRefused()
+
+
+def paid_refusal_in(exc: BaseException | None) -> bool:
+    """True when `exc`, or an exception it was raised from, is the paid-API refusal (walks __cause__ / __context__)."""
+    seen = 0
+    while exc is not None and seen < 12:
+        if isinstance(exc, PaidApiRefused) or str(exc) == PAID_API_WORDS:
+            return True
+        exc = exc.__cause__ or exc.__context__
+        seen += 1
+    return False
+
+
 def unbilled(exc: BaseException) -> bool:
     """True only when `exc` proves the API did no billable work: refused here
     before sending, a connection never made, or a 4xx rejection. Anything
@@ -229,6 +265,7 @@ def transport():
     usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "bytes_sent": 0}
 
     def _send(url: str, *, headers: Mapping[str, str], body: Mapping, timeout: float) -> dict:
+        refuse_paid()  # Claude-only reasoning: the paid API is never called
         if not available():
             # Somebody kept a reference across a settings change. Belt and
             # braces; `transport()` already refused to build this.
@@ -302,6 +339,7 @@ def stream(url: str, *, headers: Mapping[str, str], body: Mapping, timeout: floa
     """
     import threading
 
+    refuse_paid()  # Claude-only reasoning: the paid API is never called
     if not available():
         raise TransportRefused(
             "standards reader egress is disabled; both "
@@ -470,6 +508,7 @@ def batch_create(messages_url: str, *, headers: Mapping[str, str], requests: lis
     """POST `{"requests": [{"custom_id", "params"}]}` to the Message Batches
     endpoint beside `messages_url` (the URL `reader_api.build_request` built).
     Returns the batch object (id, processing_status, ...)."""
+    refuse_paid()  # Claude-only reasoning: the paid API is never called
     url = messages_url.rstrip("/") + BATCHES_SUFFIX
     body = {"requests": list(requests)}
     payload = json.dumps(body, ensure_ascii=False).encode("utf-8")

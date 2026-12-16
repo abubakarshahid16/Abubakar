@@ -58,6 +58,28 @@ SWITCHED_OFF_WORDS = (
     "the Claude connection is switched off on this computer, so this AI step did not run (the AI on this computer is not used "
     "for reasoning)"
 )
+#: What the screens say runs every AI step (Claude-only reasoning): never "local" for reasoning.
+ENGINE_APP = "Claude app ({model})"
+ENGINE_WAITING = "waiting for the Claude app"
+ENGINE_SWITCHED_OFF = "the Claude app connection is switched off on this computer: AI steps do not run"
+#: Said in place of a model name the app has not reported yet.
+MODEL_NOT_REPORTED = "model named with its first answer"
+
+
+def engine_words(*, enabled: bool, connected: bool, model: str | None = None) -> str:
+    """The one wording of which engine answers the AI steps now: "Claude app (<model>)" when the app is connected, "waiting for the
+    Claude app" when it is not, the switched-off sentence when the lane is off. `model`: the name the app last reported (a name
+    only; anything that is not a plain model name is not shown, `model_words.safe_name`)."""
+    from . import model_words
+
+    if not enabled:
+        return ENGINE_SWITCHED_OFF
+    if not connected:
+        return ENGINE_WAITING
+    name = model_words.safe_name(model) if model else model_words.NOT_RECORDED
+    return ENGINE_APP.format(model=MODEL_NOT_REPORTED if name == model_words.NOT_RECORDED else name)
+
+
 #: The longest a step waits for the app to come back before it ends as "not run" (a Stop ends it earlier).
 WAIT_LIMIT_SECONDS = 12 * 3600.0
 POLL_SECONDS = 2.0
@@ -212,6 +234,19 @@ def _stopped(stop) -> bool:
         log.debug("claude_only: the Stop could not be read (%s)", type(exc).__name__)
         return False
 
+
+#: The general review's plan when the Claude app lane (AIM_MCP_HOST_ENABLED) is off: nothing else may answer (no paid API, no local).
+APP_LANE_OFF_WORDS = (
+    "the Claude app connection is switched off on this install, and the paid Claude API and the AI on this computer are not "
+    "used for AI steps (Claude-only reasoning)"
+)
+#: The old method's AI reviewer: it answers only through the paid Claude API, which is not used; it has no Claude-app route.
+OLD_AI_REVIEW_WORDS = (
+    "the old AI reviewer runs only on the paid Claude API, which is not used (Claude-only reasoning); the general review runs "
+    "on the Claude app"
+)
+#: The old method's rule check when its AI steps may not go to Claude for this paper: the code runs, the AI steps do not.
+RULE_CHECK_CODE_ONLY = "its code checks run on this computer; its AI steps do not run (never on the AI on this computer)"
 
 #: The rule check's AI steps under Claude-only reasoning (`review_engine._rule_check_on_claude`).
 RULE_CHECK_ON_APP = "its AI steps use the Claude app connected to this computer (Claude-only reasoning; no Claude API cost)"
