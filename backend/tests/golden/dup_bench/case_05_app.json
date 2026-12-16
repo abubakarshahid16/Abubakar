@@ -461,6 +461,10 @@
       "name: invented-host-model; choose: invented-host-model; checklist: invented-host-model; attack: invented-host-model; writer: invented-host-model; checking engineer: invented-host-model; figures the paper derives: invented-host-model"
      ],
      [
+      "Written by",
+      "Written by Claude (invented-host-model) through the Claude app. Steps: name — Claude (invented-host-model) through the Claude app; choose — Claude (invented-host-model) through the Claude app; checklist — Claude (invented-host-model) through the Claude app; attack — Claude (invented-host-model) through the Claude app; writer — Claude (invented-host-model) through the Claude app; checking engineer — Claude (invented-host-model) through the Claude app; figures the paper derives — Claude (invented-host-model) through the Claude app; numbers and quotes — code."
+     ],
+     [
       "Measured score of this kind",
       "This kind has not been measured on test copies yet."
      ],
@@ -996,7 +1000,40 @@
    },
    "local": false,
    "models": [],
-   "sentence": null
+   "sentence": null,
+   "written_by": {
+    "sentence": "Written by Claude (invented-host-model) through the Claude app. Steps: name — Claude (invented-host-model) through the Claude app; choose — Claude (invented-host-model) through the Claude app; checklist — Claude (invented-host-model) through the Claude app; attack — Claude (invented-host-model) through the Claude app; writer — Claude (invented-host-model) through the Claude app; checking engineer — Claude (invented-host-model) through the Claude app; figures the paper derives — Claude (invented-host-model) through the Claude app; numbers and quotes — code.",
+    "steps": [
+     {
+      "step": "name",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "choose",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "checklist",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "attack",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "writer",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "checking engineer",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "figures the paper derives",
+      "words": "Claude (invented-host-model) through the Claude app"
+     }
+    ]
+   }
   },
   "finished_at": "<masked>",
   "identity": {
