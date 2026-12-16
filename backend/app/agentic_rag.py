@@ -894,9 +894,10 @@ class Loop:
                 self.result.stopped = f"it reached {limit} rounds"
                 return
             root = getattr(self.provider, "root", None)
-            if (
+            if (  # a background investigation yields to a waiting review step; a person's chat goes ahead of it (`interactive`)
                 self.result.rounds
                 and root is not None
+                and not getattr(self.provider, "interactive", False)
                 and claude_host.busy_with_review(root)
             ):
                 self.result.stopped = "a review step needed the Claude app"

@@ -582,7 +582,8 @@ class Settings(SettingsExt, BaseSettings):
     aim_ai_governing_judgement_enabled: bool = True
     #: A held rule book whose verified scope record is the other side of the paper's scope (onshore / offshore; 16 Dec 2026, live
     #: score; `aim_review/book_scope.py`) gets the same "see also" mark with the scope words: the AI, the run record, the plan and the
-    #: basis line say its use as basis is to be confirmed; nothing is removed. ON; this is the way back (off: no such mark).
+    #: basis line say its use as basis is to be confirmed; a run with S1's verified location gets a labelled AI reading in the team note
+    #: of each line on such a book instead (never a contractor or client file). ON; the way back (off: no mark, no note).
     #: Env: AIM_BOOK_SCOPE_MARK_ENABLED.
     aim_book_scope_mark_enabled: bool = True
     #: The review reads the paper's parts that are not plain text (owner, 1 Dec 2026; `aim_review.parts`, `part_reading`): a
