@@ -953,6 +953,13 @@ def _investigate(
         "seconds": round(time.time() - started, 3), "candidates_considered": len(passages), "truncated": False,
         "rejected_citations": [], "notices": notices,
     }  # fmt: skip
+    # the pages each document gave the app (its sources and the pages it read whole): page numbers only, for "which pages were read"
+    read: dict[str, set[int]] = {}
+    for item in [*run.sources, *run.context]:
+        first, last = item.get("page_start"), item.get("page_end")
+        if item.get("document_id") and isinstance(first, int):
+            read.setdefault(str(item["document_id"]), set()).update(range(first, (last if isinstance(last, int) and last >= first else first) + 1))
+    out["pages_read"] = {doc: sorted(pages) for doc, pages in read.items()}
     if run.library_counts:  # the counts code gave this turn: the final step marks a chart equal to them "counted by code"
         out["library_counts"] = list(run.library_counts)
     # every document whose text or title the app was given, beyond the cited ones: a revoked grant withholds the stored answer
@@ -960,6 +967,24 @@ def _investigate(
     if context_ids:
         out["context_document_ids"] = context_ids
     return out
+
+
+def pages_read_notice(result: dict, picked: frozenset[str] | None = None) -> list[str]:
+    """One line: which pages of each document the app was given for a comparison of picked papers (MR01, scoring of ce58353c: the
+    reader must see how much of each paper was read). Named: only the documents the app was given pages of (inside the caller's
+    grants: the investigation's scope is the intersection); the other picked papers are counted, never named. Page numbers only,
+    never a passage."""
+    from .analysis import _page_ranges
+
+    read = {d: p for d, p in (result.get("pages_read") or {}).items() if p and (not picked or d in picked)}
+    unread = len(set(picked or ()) - set(read))
+    if not read and not unread:
+        return []
+    with connect() as conn:
+        parts = [f"{_shown_name(conn, d) or d}: pages {_page_ranges(read[d])}" for d in sorted(read)]
+    if unread:
+        parts.append(f"{unread} other picked document(s): no page read")
+    return ["Pages read for this answer, per document: " + "; ".join(parts) + "."]
 
 
 _ANY_CITE = re.compile(r"\[S(\d+)\]")

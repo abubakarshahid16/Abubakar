@@ -367,9 +367,16 @@ def test_local_work_limit_is_reported_not_presented_as_a_complete_summary(monkey
     result = analysis.collection_summary(
         "Summarize these two documents", ids,
         allowed_document_ids=ids, generate=Reader())
-    assert result["answer"] is None
-    assert "work limit" in result["reason"]
-    assert result["summary_coverage"]["processed"] == 0
+    # MR23 (16 Dec 2026): what was read is kept and labelled partial; the document the limit stopped is named, never a whole refusal
+    assert result["answer"] and result["summary_coverage"]["processed"] == 1
+    assert result["summary_coverage"]["complete"] is False
+    notice = " ".join(result["notices"])
+    assert "work limit" in notice and "Not processed: two.pdf" in notice and "1 of 2" in notice
+    assert {d["document_id"]: d["summary_state"] for d in result["summary_coverage"]["documents"]} == {
+        "one": synthesis.SUMMARISED, "two": synthesis.NOT_PROCESSED}
+    from app import chat_presentation
+
+    assert chat_presentation.used_line(result).startswith("Partial summary · Processed 1 of 2")
 
 
 def test_unsupported_requested_length_is_named_before_generation():
@@ -390,8 +397,9 @@ def test_partial_final_citation_is_not_presented_as_complete():
     result = analysis.collection_summary(
         "Summarize these documents", ids, allowed_document_ids=ids,
         generate=Reader("Inspection is scheduled [S1]."))
-    assert result["answer"] is None
-    assert "omitted citations" in result["reason"]
+    # shown, never as complete: the read document with no point in the overview is named (owner, 6 Dec 2026: label, never block)
+    assert result["answer"] and result["summary_coverage"]["complete"] is False
+    assert "1 processed document(s) have no point in this summary: second.pdf" in " ".join(result["notices"])
 
 
 def test_original_page_gate_keeps_supported_sentences_and_drops_unsupported_claims():
@@ -471,8 +479,10 @@ def test_unsupported_final_number_is_refused():
     result = analysis.collection_summary(
         "Summarize these documents", ids,
         allowed_document_ids=ids, generate=reader)
-    assert result["answer"] is None
-    assert result["answer_type"] == "insufficient_evidence"
+    # the unsupported overview is never shown; each document's own checked notes are, labelled partial (MR23, 16 Dec 2026)
+    assert "999" not in (result["answer"] or "")
+    assert result["answer"] and result["summary_coverage"]["complete"] is False
+    assert "the one-page overview was not written" in " ".join(result["notices"])
     assert reader.prompts
 
 
