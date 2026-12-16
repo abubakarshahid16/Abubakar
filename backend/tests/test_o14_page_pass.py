@@ -209,3 +209,49 @@ def test_a_run_on_the_lane_gives_every_page_a_line_and_completeness_holds(aim_db
     aim_review_store.finish_run(aim_db, "run_pages_1", dataclasses.asdict(r), now)
     rep = aim_review_completeness.verify("run_pages_1", access.unrestricted_scope())
     assert rep["ok"], rep
+
+
+@pytest.mark.parametrize("empty_in_pages", [True, False])
+def test_the_record_counts_each_page_of_the_paper_once(empty_in_pages):
+    """4 pages: page 4 has no text (listed unread), page 2 has a picture no one read. Boundary: 3 of 4 pages hold text; 1."""
+    pages = {
+        1: "Invented text one.",
+        2: "Invented text two.",
+        3: "Invented text three.",
+    } | ({4: ""} if empty_in_pages else {})
+    unread = [
+        {"where": "page 4", "why": "invented_blank"},
+        {"where": "picture 1", "why": "invented", "page": 2},
+    ]
+    paper = Paper(paper_id="doc_invented_four", pages=pages, unread=unread)
+    model = _Model()
+    with host_model.host_run():
+        PP.record(model.meter, paper, [{"item_id": "W001", "page": 1}], {})
+    (row,) = [c for c in model.meter.calls if c.step == PP.COVERAGE_STEP]
+    assert row.note.startswith(
+        "3 of 4 pages hold text; 1 without text (pictures, unread) not in this pass;"
+    ), row.note
+
+
+def test_a_comment_with_no_page_and_a_quote_moved_to_an_earlier_page():
+    """A pass comment with no page leaves every page it did not reach with a line; the writer named page 6 but code found the
+    quote on page 3 (EARLIER): page 6 still gets its line, page 3 none (its comment's line sits there)."""
+    model = _Model(
+        rows=lambda shown: [
+            {"page": p, "status": "nothing to raise", "why": "invented"} for p in shown
+        ]
+    )
+    with host_model.host_run():
+        _adds, read = PP.run(
+            _State(), model, PAPER, M, [_comment(1), _comment(6)], "lead", 0
+        )
+        decided = [
+            {"item_id": "W001", "page": 1},
+            {"item_id": "W002", "page": 3},
+            {"item_id": "E009", "page": None},
+        ]
+        lines = PP.lines(PAPER, read, decided, M)
+    by_page = {ln["page"]: ln for ln in lines}
+    assert 6 not in read and PP.MOVED in by_page[6]["comment"]
+    assert 3 not in by_page and None not in by_page
+    assert set(by_page) == set(PAGES) - {1, 3} and len(lines) == len(by_page)

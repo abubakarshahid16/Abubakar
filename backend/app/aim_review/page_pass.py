@@ -179,6 +179,24 @@ def _text_pages(paper) -> list[int]:
     return [p for p in sorted(paper.pages) if str(paper.pages[p] or "").strip()]
 
 
+def _all_pages(paper) -> set[int]:
+    """The paper's distinct pages, each once: the read pages and the pages the unread list names ("page 7", or its "page")."""
+    import re
+
+    got = set(paper.pages)
+    for i in getattr(paper, "unread", None) or []:
+        page = i.get("page") if isinstance(i, dict) else None
+        hit = (
+            re.fullmatch(r"page (\d+)", str(i.get("where") or ""))
+            if isinstance(i, dict)
+            else None
+        )
+        got |= (
+            {page} if isinstance(page, int) else {int(hit.group(1))} if hit else set()
+        )
+    return got
+
+
 def lines(paper, status: dict, decided: list[dict], m: dict) -> list[dict]:
     """On the lane, one line on All points for each text page that no DECIDED line sits on (its page as code found the quote,
     which may differ from the page the AI named): "read by the AI, nothing to raise" (AI opinion, observation note: never sent),
@@ -228,7 +246,8 @@ def record(meter, paper, decided: list[dict], status: dict) -> dict[str, int]:
         if not str(ln.get("item_id") or "").startswith(ID)
     }  # the pass's own lines apart
     text = _text_pages(paper)
-    no_text = len(paper.pages) - len(text) + len(getattr(paper, "unread", None) or [])
+    total = len(_all_pages(paper))
+    no_text = total - len(text)
     left = [p for p in text if p not in named]
     got = {"pages": len(text), "with a line": len(text) - len(left)}
     if on():
@@ -238,7 +257,7 @@ def record(meter, paper, decided: list[dict], status: dict) -> dict[str, int]:
         got["not reviewed"] = len(left) - got["read, nothing to raise"]
     else:
         got["no line"] = len(left)
-    head = f"{len(text)} of {len(text) + no_text} pages hold text; {no_text} without text (pictures, unread) not in this pass"
+    head = f"{len(text)} of {total} pages hold text; {no_text} without text (pictures, unread) not in this pass"
     note = (
         head
         + "; "
