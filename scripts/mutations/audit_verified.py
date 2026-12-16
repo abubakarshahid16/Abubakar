@@ -27,9 +27,9 @@ MUTATIONS: tuple[Mutation, ...] = (
         id="M1451", phase=_PHASE,
         description="a quote may end inside a longer number ('is 10' found in 'is 100')",
         path=APP / "model_evidence.py",
-        anchor='            (r"(?<!\\w)" if re.match(r"\\w", frag) else "") + re.escape(frag)\n'
-               '            + (r"(?!\\w)" if re.search(r"\\w$", frag) else ""))\n',
-        replacement="            re.escape(frag))\n",
+        anchor='    return re.compile((r"(?<!\\w)" if re.match(r"\\w", frag) else "") + re.escape(frag)\n'
+               '                      + (r"(?!\\w)" if re.search(r"\\w$", frag) else ""))\n',
+        replacement="    return re.compile(re.escape(frag))\n",
         target=_T, keyword="ending_inside_a_longer_number",
         tags=("honesty",),
     ),
@@ -54,8 +54,8 @@ MUTATIONS: tuple[Mutation, ...] = (
         id="M2043", phase=_PHASE,
         description="an ellipsis quote's pieces may appear in any order on the page",
         path=APP / "model_evidence.py",
-        anchor="        pos = m.end()\n",
-        replacement="        pos = 0\n",
+        anchor="            if rest(i + 1, m.end()):\n",
+        replacement="            if rest(i + 1, 0):\n",
         target=_T, keyword="ellipsis_fragments_must_appear_in_order",
         tags=("honesty",),
     ),
