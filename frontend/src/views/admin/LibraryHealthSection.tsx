@@ -16,6 +16,8 @@ import { Button, Table } from "../../components/kit/Kit";
 export interface LibraryHealth {
   /** True while the server works the counts out in the background: the counts below are then null and the page asks again. */
   counting?: boolean;
+  /** The plain reason the last count failed and when it is tried again; the page stops asking by itself and offers Try again. */
+  count_error?: string | null;
   of_documents: number | null;
   stale_vector_documents: number | null;
   stale_vectors: number | null;
@@ -68,7 +70,7 @@ export function LibraryHealthSection({ api = libraryHealthApi }: { api?: typeof 
   }, [api]);
   useEffect(() => { void load(); }, [load]);
   // while the server is still counting, ask again every 2 seconds (the answer itself is immediate)
-  const counting = health?.counting === true;
+  const counting = health?.counting === true && !health?.count_error;
   useEffect(() => {
     if (!counting) return;
     const t = setTimeout(() => void load(), COUNTING_POLL_MS);
@@ -119,7 +121,13 @@ export function LibraryHealthSection({ api = libraryHealthApi }: { api?: typeof 
           Counts of every document held. Values written by the Claude app are suggestions until an engineer confirms them.
         </p>
         {failure && <p role="alert" className="mt-2 text-xs text-warn-500">The library health could not be loaded: {failure}</p>}
-        {health !== null && health.of_documents == null && (
+        {health?.count_error && (
+          <div role="alert" data-testid="library-health-count-error" className="mt-2 space-y-1 text-xs text-warn-500">
+            <p>{health.count_error}</p>
+            <Button size="sm" onClick={() => void load()}>Try again</Button>
+          </div>
+        )}
+        {health !== null && health.of_documents == null && !health.count_error && (
           <p role="status" data-testid="library-health-counting" className="mt-2 text-xs text-slateish-300">
             Counting the library. This can take a few minutes; the numbers appear here by themselves.
           </p>

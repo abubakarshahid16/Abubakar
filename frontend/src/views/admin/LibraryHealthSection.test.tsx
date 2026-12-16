@@ -68,4 +68,21 @@ describe("the Administration page's Library health section (owner, 16 Dec 2026)"
     expect(screen.queryByTestId("library-health-counting")).toBeNull();
     vi.useRealTimers();
   });
+
+  it("after a failed count it shows the plain reason, stops asking by itself and offers Try again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const failed = { ...HEALTH, counting: false, count_error: "The library could not be counted (OperationalError). It is tried again at 10:15.",
+      of_documents: null, stale_vector_documents: null, stale_vectors: null, re_embed_queue: null, classify: { ...HEALTH.classify, waiting: null } } as LibraryHealth;
+    const load = vi.fn().mockResolvedValue(ok(failed));
+    render(<LibraryHealthSection api={{ load, reEmbed: vi.fn(), classify: vi.fn() }} />);
+    expect(await screen.findByTestId("library-health-count-error")).toHaveTextContent("could not be counted (OperationalError)");
+    expect(screen.queryByTestId("library-health-counting")).toBeNull();
+    const calls = load.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(load.mock.calls.length).toBe(calls); // no polling after the failure answer
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(load.mock.calls.length).toBe(calls + 1);
+    vi.useRealTimers();
+  });
 });

@@ -258,40 +258,75 @@ def counts(conn=None) -> dict:
 # count reads gigabytes on a real library and, while the start-up re-embed writes, waits behind it. The route answered after
 # minutes. The route now answers at once from the last finished count; ONE background thread (its own connection) refreshes it.
 
-#: A finished count is shown as it is for this long before a new one starts (the page asks again by itself while counting).
+#: A finished count is shown as it is for this long, and a new count (a failed one included) starts at most once per this long, however
+#: often the page asks: the page's asking only READS the cache.
 CACHE_SECONDS = 60.0
-_cache: dict = {"value": None, "at": 0.0, "running": False}
+_cache: dict = {"value": None, "at": 0.0, "running": False, "started": None, "gen": 0, "failed": None}
 _cache_lock = threading.Lock()
 
 
-def _refresh(compute) -> None:
+def _close_thread_connection() -> None:
+    """The count runs on its own thread with its own connection: close it when the count ends (never leave it open)."""
+    from . import db
+
+    conn = getattr(db._local, "conn", None)
+    if conn is not None:
+        try:
+            conn.close()
+        finally:
+            db._local.conn = None
+
+
+def _refresh(compute, gen: int) -> None:
+    value, failure = None, None
     try:
         value = compute()
-        with _cache_lock:
-            _cache["value"], _cache["at"] = value, time.monotonic()
-    except Exception as exc:  # noqa: BLE001 - the page keeps its last count; the failure is logged by type only
-        log.warning("library health: the background count failed (%s)", type(exc).__name__)
+    except Exception as exc:  # noqa: BLE001 - kept as a type name only (never a message: it could carry text)
+        failure = type(exc).__name__
+        log.warning("library health: the background count failed (%s)", failure)
     finally:
+        _close_thread_connection()
         with _cache_lock:
+            if gen == _cache["gen"]:  # an action of the page (forget) meanwhile: this answer is out of date and is dropped
+                if failure is None:
+                    _cache["value"], _cache["at"], _cache["failed"] = value, time.monotonic(), None
+                else:
+                    _cache["failed"] = {"reason": failure, "at": time.monotonic(), "wall": time.time()}
+            else:
+                _cache["started"] = None  # dropped on purpose: the next ask may start the count that is wanted
             _cache["running"] = False
 
 
-def cached(compute, *, now: float | None = None) -> tuple[dict | None, bool]:
-    """(the last finished count or None, whether a new count is running). Never waits for the count: it starts ONE background
-    thread when there is no count yet or it is older than CACHE_SECONDS."""
+def cached(compute, *, now: float | None = None) -> tuple[dict | None, bool, dict | None]:
+    """(the last finished count or None, whether a count is running, the last failure or None). Never waits for the count. It starts
+    ONE background thread when there is no fresh count and the last start was at least CACHE_SECONDS ago."""
     now = time.monotonic() if now is None else now
     with _cache_lock:
         value, age = _cache["value"], now - _cache["at"]
-        start = not _cache["running"] and (value is None or age > CACHE_SECONDS)
+        floor_passed = _cache["started"] is None or now - _cache["started"] >= CACHE_SECONDS
+        start = not _cache["running"] and floor_passed and (value is None or age > CACHE_SECONDS)
+        gen = _cache["gen"]
         if start:
-            _cache["running"] = True
-        running = _cache["running"]
+            _cache["running"], _cache["started"] = True, now
+        running, failed = _cache["running"], _cache["failed"]
     if start:
-        threading.Thread(target=_refresh, args=(compute,), name="library-health-count", daemon=True).start()
-    return value, running
+        threading.Thread(target=_refresh, args=(compute, gen), name="library-health-count", daemon=True).start()
+    return value, running, failed
 
 
 def forget() -> None:
-    """The next ask starts a new count (after an action of the page, and in tests). A count in progress is left to finish."""
+    """After an action of the page: the shown count is out of date. A count in progress that started before this is dropped when it
+    ends (its generation is old). The shown count stays until a new one is ready."""
     with _cache_lock:
-        _cache["value"], _cache["at"] = None, 0.0
+        _cache["gen"] += 1
+        _cache["at"] = 0.0
+        _cache["failed"] = None
+        if not _cache["running"]:
+            _cache["started"] = None
+
+
+def reset() -> None:
+    """Forget everything (tests)."""
+    with _cache_lock:
+        _cache.update({"value": None, "at": 0.0, "started": None, "failed": None})
+        _cache["gen"] += 1

@@ -26,6 +26,11 @@ describe("the Administration page survives any malformed answer", () => {
     await new Promise((r) => setTimeout(r, 200));
     expect(screen.getByRole("heading", { name: /Administration/i, level: 1 })).toBeInTheDocument();
     expect(screen.queryByText(/Something went wrong/)).toBeNull();
+    // each section says for itself that it could not load (users, disciplines, documents), never silently empty
+    if (["an empty object", "a bare list", "null", "a string", "lists that are null"].includes(_name)) {
+      expect(screen.getAllByText(/The answer could not be read\. Try again\./).length).toBeGreaterThanOrEqual(3);
+      expect(screen.getAllByRole("button", { name: "Try again" }).length).toBeGreaterThanOrEqual(3);
+    }
     errors.mockRestore();
   });
 });
