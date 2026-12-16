@@ -151,7 +151,7 @@ def test_a3_a_chart_equal_to_the_counts_is_counted_and_an_altered_one_is_not():
 
 def test_a3_by_kind_and_role_and_the_older_chart_block_are_counted_too():
     got = LC.counts(scope("u-admin").allowed_document_ids)
-    stacked = {"v": 1, "kind": "chart", "title": "By kind and role", "sources": [],
+    stacked = {"v": 1, "kind": "chart", "title": "Documents by kind and role", "sources": [],
                "data": {"fields": [{"name": "Kind", "type": "nominal"}, {"name": "Role", "type": "nominal"},
                                    {"name": "Documents", "type": "quantitative"}],
                         "rows": [["Contract", "contract document", 12], ["Standard", "company standard", 23],
@@ -411,3 +411,119 @@ def test_a6_the_claude_api_lane_never_carries_the_tool_or_its_results(monkeypatc
     for p in engine.packets:
         assert "library_counts" not in [t["name"] for t in p.tools] and "library_counts" not in p.system
     assert "COUNTED BY CODE" not in sent and "documents you can open" not in sent and str(len(DOCS)) + " " not in sent
+
+
+# ------------------------------------------------------------------------------------------------ H history (review A of #2283)
+
+
+def _capture_claude_first(monkeypatch, answer_with=None):
+    """`chat_claude_first.answer` as `chat.ask` calls it: records the history it would send; answers `answer_with` (or nothing)."""
+    seen: list[str] = []
+
+    def fake(question, *, history, **_kw):
+        seen.append(history)
+        if answer_with is None:
+            return None
+        return {"question": question, "retrieval_mode": "claude_tools", "reranked": False, "candidates_considered": 0,
+                "timings": {}, "answer_type": "general", "answer": answer_with["text"], "reason": None, "passages": [],
+                "input_kind": "general", "provider": "claude", "model": "claude (through MCP)", "seconds": 0.0, "cost_usd": 0.0,
+                "library_counts": answer_with["counts"]}
+
+    monkeypatch.setattr(chat_claude_first, "answer", fake)
+    return seen
+
+
+def _api_turn_history(monkeypatch, conv_id, allowed) -> str:
+    from app import chat
+
+    seen = _capture_claude_first(monkeypatch)
+    monkeypatch.setattr("app.answer.answer", lambda *a, **k: {"question": "q", "answer_type": "general", "answer": "ok",
+                                                             "reason": None, "passages": [], "input_kind": "general",
+                                                             "retrieval_mode": "none", "reranked": False, "timings": {},
+                                                             "candidates_considered": 0, "examples": [], "seconds": 0.0})
+    try:
+        chat.ask(conv_id, "and what does that mean for the next review?", allowed_document_ids=allowed, model="claude")
+    except Exception:  # noqa: BLE001 - only the history handed to the Claude lane is under test here
+        pass
+    assert seen, "the Claude lane was not asked"
+    return "\n".join(seen)
+
+
+def test_h_a_local_counts_turn_never_reaches_the_claude_api_as_history(monkeypatch):
+    from app import chat
+
+    allowed = scope("u-admin").allowed_document_ids
+    conv = chat.create_conversation("counts")
+    out = chat.ask(conv["id"], "Draw a bar chart of the documents by kind", allowed_document_ids=allowed, model="local")
+    assert f"documents you can open: {len(DOCS)}" in out["answer"]
+    sent = _api_turn_history(monkeypatch, conv["id"], allowed)
+    assert "documents you can open" not in sent and "Counted by code" not in sent and "```" not in sent
+    assert '"Documents"' not in sent and "23" not in sent
+
+
+def test_h_an_app_turn_that_used_library_counts_never_reaches_the_claude_api_as_history(monkeypatch):
+    from app import chat
+
+    allowed = scope("u-admin").allowed_document_ids
+    got = LC.counts(allowed)
+    text = "The library by kind.\n\n" + _fence(_visual([["Contract", 12], ["Standard", 23]])) + "\n\nCounted for documents you can open."
+    _capture_claude_first(monkeypatch, {"text": text, "counts": [got]})
+    conv = chat.create_conversation("counts")
+    out = chat.ask(conv["id"], "chart my documents by kind and tell me which matter most", allowed_document_ids=allowed,
+                   model="claude")
+    assert [c["state"] for c in out["visual_checks"] if c.get("hash")] == ["counted"]
+    sent = _api_turn_history(monkeypatch, conv["id"], allowed)
+    assert "documents you can open" not in sent and "The library by kind" not in sent and "23" not in sent
+
+
+def test_h_a_chat_counts_answer_is_not_history_either(monkeypatch):
+    from app import chat
+
+    allowed = scope("u-admin").allowed_document_ids
+    conv = chat.create_conversation("counts")
+    out = chat.ask(conv["id"], "how many documents", allowed_document_ids=allowed, model="local")
+    assert str(len(DOCS)) in out["answer"]
+    assert str(len(DOCS)) not in _api_turn_history(monkeypatch, conv["id"], allowed)
+
+
+# ------------------------------------------------------------------------------------------------ F a follow-up naming one kind
+
+
+def test_f_only_one_kind_after_a_counts_answer_is_counted_by_code(monkeypatch):
+    from app import chat
+
+    def no_model(*_a, **_k):
+        raise AssertionError("no model is asked for a count")
+
+    monkeypatch.setattr("app.answer.answer", no_model)
+    allowed = scope("u-narrow").allowed_document_ids
+    conv = chat.create_conversation("counts")
+    chat.ask(conv["id"], "Draw a bar chart of the documents by kind", allowed_document_ids=allowed, model="local")
+    out = chat.ask(conv["id"], "only contracts", allowed_document_ids=allowed, model="local")
+    assert out["answer_type"] == "metadata" and "documents you can open: 10" in out["answer"]
+    assert "3 recorded as contract by kind" in out["answer"] and "3 with the role contract document" not in out["answer"]
+    again = chat.ask(conv["id"], "just the company standards", allowed_document_ids=allowed, model="local")
+    assert "5 with the role company standard" in again["answer"]
+
+
+@pytest.mark.parametrize("question", ["only contracts that mention hydrotest", "only pumps", "only contracts uploaded today"])
+def test_f_anything_more_than_a_kind_is_left_to_the_normal_answer(question):
+    assert LC.follow_up(question, allowed_document_ids=scope("u-admin").allowed_document_ids) is None
+
+
+def test_f_without_a_counts_answer_before_it_nothing_changes(monkeypatch):
+    from app import chat
+
+    seen = []
+    monkeypatch.setattr(chat_library_counts_mod(), "follow_up", lambda *a, **k: seen.append(1))
+    allowed = scope("u-narrow").allowed_document_ids
+    conv = chat.create_conversation("plain")
+    try:
+        chat.ask(conv["id"], "only contracts", allowed_document_ids=allowed, model="local")
+    except Exception:  # noqa: BLE001 - whatever the normal answer does here, the follow-up rule was not asked
+        pass
+    assert seen == []
+
+
+def chat_library_counts_mod():
+    return LC

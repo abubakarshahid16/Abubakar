@@ -689,6 +689,8 @@ def finalize_result(result: dict, passages: list[dict], owner_dates: frozenset[s
     answer_text = result.get("answer")
     library = result.pop("library_counts", None)
     library = [c for c in library if isinstance(c, dict)] if isinstance(library, list) else None
+    if library:
+        result["library_counted"] = True  # stored: the turn never goes to a model as history (`chat_model.history`)
     checks: list[dict] = []
     if isinstance(answer_text, str):
         result["answer"], counts, checks = finalize(answer_text, passages, owner_dates, library)

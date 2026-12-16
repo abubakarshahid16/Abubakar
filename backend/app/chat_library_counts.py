@@ -186,6 +186,11 @@ def _v1_words(spec: dict) -> list[str]:
     return [spec.get("title") or "", *(spec.get("notes") or []), *(f["name"] for f in spec["data"]["fields"])]
 
 
+#: A chart is counted only when it says it is about the library's documents (its title, when it has one): values that equal the
+#: counts under another subject's title ("pumps by kind") are not the library's counts.
+_ABOUT_LIBRARY = re.compile(r"\b(?:documents?|library|files?|papers?)\b", re.IGNORECASE)
+
+
 def counted_check(spec: dict, results: list[dict] | None) -> dict | None:
     """The record of a v1 chart (`visual_spec` canonical spec) whose every stated value equals the code count of its row's label(s)
     in ONE of this turn's tool results: {"state": "counted", "checked", "missing": [], "sources": [], "ignored", "boundary"};
@@ -194,6 +199,8 @@ def counted_check(spec: dict, results: list[dict] | None) -> dict | None:
         return None
     rows = _v1_rows(spec)
     if not rows or not any(values for _labels, values in rows):
+        return None
+    if spec.get("title") and not _ABOUT_LIBRARY.search(str(spec["title"])):
         return None
     from .chat_visual_blocks import _same, numbers_in, trivial
 
@@ -329,5 +336,42 @@ def answer(question: str, *, allowed_document_ids: frozenset[str]) -> dict | Non
     return {
         "question": question, "retrieval_mode": "metadata", "reranked": False, "timings": {}, "candidates_considered": 0,
         "answer_type": "metadata", "answer": "\n".join(lines).strip(), "reason": REASON, "input_kind": "corpus_question",
+        "examples": [], "passages": [], "seconds": 0.0, "library_counts": [c],
+    }  # fmt: skip
+
+
+# --------------------------------------------------------------------------------------- a follow-up naming one kind or role
+
+#: Words that only frame a follow-up to a counts answer ("only specifications", "just the contracts please", "what about P&IDs").
+_FOLLOW_FRAME = _FRAME | frozenset({"only", "just", "now", "about", "then", "for", "those", "these", "them", "it", "same"})
+
+
+def follow_up(question: str, *, allowed_document_ids: frozenset[str]) -> dict | None:
+    """After a counts answer (`answer`, or an answer that used the tool), a follow-up that names ONLY one kind or role and framing
+    words ("only specifications") is answered by code with that count (None: anything else; the normal answer handles it)."""
+    words = re.findall(r"[a-z&']+|\d+", (question or "").lower())
+    named = [w for w in words if w.strip("'") not in _FOLLOW_FRAME]
+    if not named or len(named) > 3:
+        return None
+    from . import corpus
+
+    if corpus.narrowed(question):
+        return None
+    phrase = " ".join(named)
+    c = counts(allowed_document_ids)
+    hits: list[str] = []
+    want = _forms(phrase)
+    for r in c["by_kind"]:
+        if want & ({*_forms(r["kind"]), *_forms(r["label"])}):
+            hits.append(f"{r['count']} recorded as {r['label'].lower()} by kind")
+    for r in c["by_role"]:
+        if r["role"] and want & ({*_forms(r["role"]), *_forms(r["label"])}):
+            hits.append(f"{r['count']} with the role {r['label']}")
+    if not hits:
+        return None
+    text = (f"Of the {c['boundary']}: {'; '.join(hits)}. Counted by code from the app's own records (no document text was read).")
+    return {
+        "question": question, "retrieval_mode": "metadata", "reranked": False, "timings": {}, "candidates_considered": 0,
+        "answer_type": "metadata", "answer": text, "reason": REASON, "input_kind": "corpus_question",
         "examples": [], "passages": [], "seconds": 0.0, "library_counts": [c],
     }  # fmt: skip

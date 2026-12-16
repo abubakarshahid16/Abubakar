@@ -64,7 +64,11 @@ function Frame({ label, title, sources, check, agreement, onCite, children }: {
     <figure className="kit-card" data-testid="visual-block" data-kind={label}>
       <figcaption className="mb-2 flex flex-wrap items-baseline gap-x-2 text-xs text-slateish-400">
         <span className="font-semibold text-slateish-200">{title || label}</span>
-        <span>{title ? `${label}, made by the AI` : "made by the AI"}</span>
+        <span>{(() => {
+          // the server's record alone says a chart is the library's own count (never the block's text)
+          const how = check && check !== "unchecked" && check.state === "counted" ? "counted by code" : "made by the AI";
+          return title ? `${label}, ${how}` : how;
+        })()}</span>
       </figcaption>
       {children}
       <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-slateish-400">

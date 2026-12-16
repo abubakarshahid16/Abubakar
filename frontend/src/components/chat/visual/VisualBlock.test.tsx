@@ -90,11 +90,14 @@ describe("a chart", () => {
     const { unmount } = render(<VisualBlock kind="chart" raw={r} checks={rec} passages={[]} />);
     expect(screen.getByTestId("numbers-counted")).toHaveTextContent("Counted by code: every value (12, 23) equals the app's own count of the library (documents you can open: 35).");
     expect(screen.queryByText("No source named.")).not.toBeInTheDocument();
+    expect(screen.getByText("Chart, counted by code")).toBeInTheDocument();
+    expect(screen.queryByText(/made by the AI/)).not.toBeInTheDocument();
     unmount();
     // another block's record (a hash that does not match) never marks this one
     render(<VisualBlock kind="chart" raw={r} checks={[{ ...rec[0], hash: blockHash(r + " ") }]} passages={[]} />);
     expect(screen.queryByTestId("numbers-counted")).not.toBeInTheDocument();
     expect(screen.getByTestId("numbers-unchecked")).toBeInTheDocument();
+    expect(screen.getByText("Chart, made by the AI")).toBeInTheDocument();
   });
   it("labels a number the server did not find, and still draws", () => {
     const r = chart({ series: [{ name: "Design", values: [12, 99] }]});

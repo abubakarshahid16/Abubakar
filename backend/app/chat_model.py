@@ -433,8 +433,11 @@ def history(conversation_id: str, *, allowed_document_ids: frozenset[str],
             continue  # the turns before the one a follow-up works on are not read
         if (message.get("payload") or {}).get("withheld"):
             continue
-        if (message.get("payload") or {}).get("input_kind") == "records_question":
-            continue  # a records answer (`chat_records`, code's words) never reaches a model, not even as history
+        if (message.get("payload") or {}).get("input_kind") in ("records_question", "corpus_question") or (
+                (message.get("payload") or {}).get("library_counted")):
+            # a records answer (`chat_records`), a library count (`chat_counts`, `corpus`, `chat_library_counts`) and an answer
+            # that used the library's counts: code's words about the library, never sent to a model, not even as history
+            continue
         text = _turn_text(message, turn_limit)
         if text:
             turns.append({"role": message["role"], "text": text, "_payload": message.get("payload")})

@@ -737,6 +737,8 @@ _PAYLOAD_KEYS = (
     "project_facts",
     # a weak fit read by the model and labelled (`answer.WEAK_MATCH_NOTICE`): the label survives a reload
     "weak_match",
+    # goal 8: the answer used the library's counts (`chat_library_counts`): never sent to a model as history (`chat_model.history`)
+    "library_counted",
 )
 
 #: Payload keys lifted to the top of a message, so the Chat screen reads one
@@ -1190,6 +1192,9 @@ def ask(
     if counted is None and continuation is None and explain_of is None and not document_ids and document_id is None:
         # goal 8: "documents by kind / by role" (a chart of it, a breakdown) is counted by code, on every engine, with its chart
         counted = chat_library_counts.answer(original, allowed_document_ids=allowed_document_ids)
+        if counted is None and _after_library_counts(conversation_id, user_message):
+            # "only specifications" after a counts answer: that kind's or role's count, by code (None: the normal answer)
+            counted = chat_library_counts.follow_up(original, allowed_document_ids=allowed_document_ids)
     collection_result = continuation_result if continuation_result is not None else counted
     # the investigation's turn (decided below for a document question; for a whole-library summary here): its notices go with the answer
     agentic = chat_agentic.Turn()
@@ -1732,6 +1737,16 @@ def claude_scope(retrieval_allowed: frozenset[str], *, document_id: str | None,
     if not document_id:
         return retrieval_allowed
     return retrieval_allowed & frozenset({document_id})
+
+
+def _after_library_counts(conversation_id: str, user_message: dict) -> bool:
+    """The answer just before this question was the library's counts (`chat_library_counts`: payload `library_counted`)."""
+    row = connect().execute("SELECT payload FROM messages WHERE conversation_id = ? AND role = 'assistant' AND ordinal < ? "
+                            "ORDER BY ordinal DESC LIMIT 1", (conversation_id, user_message.get("ordinal") or 1 << 62)).fetchone()
+    try:
+        return bool(row and (json.loads(row["payload"] or "{}") or {}).get("library_counted"))
+    except (TypeError, ValueError):
+        return False
 
 
 def last_answer(conversation_id: str, *, allowed_document_ids: frozenset[str]) -> dict | None:
