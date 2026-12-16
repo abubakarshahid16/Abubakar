@@ -250,3 +250,16 @@ def shown_joins(rows: list[dict]) -> dict | None:
         " than once); each joined row lists every line and its own words, and every line stays on All points"
     )
     return {"lines": lines, "issues": issues, "words": words}
+
+
+def attach(view: dict) -> dict:
+    """The view with `issue_joins` (`shown_joins` over its rows) when a row is shown joined; untouched otherwise (as before)."""
+    rows = [
+        *view.get("comments", []),
+        *view.get("confirmations", []),
+        *view.get("rejected_before", []),
+    ]
+    joined = shown_joins(rows)
+    if joined:
+        view["issue_joins"] = joined
+    return view
