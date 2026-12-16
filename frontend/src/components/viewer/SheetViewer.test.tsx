@@ -1,0 +1,116 @@
+// "Open" beside each CRS download and each saved report (owner, 17 Dec 2026). Invented data only.
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const sheetView = vi.fn();
+const downloadGeneralSheetWithCode = vi.fn();
+vi.mock("../../api/generalReview", () => ({
+  sheetView: (...a: unknown[]) => sheetView(...a),
+  downloadGeneralSheetWithCode: (...a: unknown[]) => downloadGeneralSheetWithCode(...a),
+}));
+const reportView = vi.fn();
+vi.mock("../../api/review", () => ({ reports: { view: (...a: unknown[]) => reportView(...a) } }));
+
+import { OpenSheet, SheetViewer } from "./SheetViewer";
+import { OpenReport, reportPage } from "./ReportViewer";
+
+const VIEW = {
+  filename: "general-review-invented.xlsx",
+  copy: "team",
+  statement: "3 points reviewed, 3 in this file",
+  sheets: [
+    { name: "Summary", lines: [["Invented summary title"], ["Points", "3 points reviewed, 3 in this file"]], headers: [], rows: [], hidden: [] },
+    {
+      name: "Comments",
+      lines: [["Comments: 2 of 3 points"]],
+      headers: ["No.", "Severity", "Comment", "Lines"],
+      rows: [[1, "Major", "Invented comment one", "1"], [2, "Minor", "Invented comment two", "2"]],
+      hidden: [3],
+    },
+    { name: "All points", lines: [], headers: ["No.", "Field"], rows: [[1, "Invented field A"], [2, "Invented field B"], [3, null]], hidden: [] },
+  ],
+};
+
+beforeEach(() => {
+  sheetView.mockReset();
+  downloadGeneralSheetWithCode.mockReset();
+  reportView.mockReset();
+});
+
+describe("SheetViewer", () => {
+  it("shows the first-sheet statement, one tab per sheet, and rows as cards", async () => {
+    sheetView.mockResolvedValue({ ok: true, data: VIEW });
+    render(<SheetViewer documentId="doc_inv" runId="run_inv" copy="team" title="CRS for your team" onClose={() => {}} />);
+    expect((await screen.findAllByText("3 points reviewed, 3 in this file"))[0]).toBeInTheDocument();
+    expect(sheetView).toHaveBeenCalledWith("doc_inv", "run_inv", "team", false);
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs.map((t) => t.textContent)).toEqual(["Summary", "Comments (2)", "All points (3)"]);
+    expect(screen.getByText("Invented summary title")).toBeInTheDocument();
+    fireEvent.click(tabs[1]);
+    const rows = screen.getAllByTestId("sheet-row");
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]).getByText("Invented comment one")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Severity")).toBeInTheDocument();
+    // the file's hidden technical column stays hidden until asked for
+    expect(within(rows[0]).queryByText("Lines")).toBeNull();
+    fireEvent.click(screen.getByTestId("sheet-technical"));
+    expect(within(screen.getAllByTestId("sheet-row")[0]).getByText("Lines")).toBeInTheDocument();
+  });
+
+  it("downloads the same file from inside the viewer", async () => {
+    sheetView.mockResolvedValue({ ok: true, data: VIEW });
+    downloadGeneralSheetWithCode.mockResolvedValue({ message: null, code: null });
+    render(<SheetViewer documentId="doc_inv" runId="run_inv" copy="crs" title="Client comment sheet" onClose={() => {}} />);
+    fireEvent.click(await screen.findByTestId("sheet-download"));
+    await waitFor(() => expect(downloadGeneralSheetWithCode).toHaveBeenCalledWith("doc_inv", "run_inv", "crs", false));
+  });
+
+  it("shows the completeness refusal in the server's own words", async () => {
+    const sentence = "The counts differ: 6 points on the page, 5 rows in the file. Missing: point 4.";
+    sheetView.mockResolvedValue({ ok: false, error: { code: "crs_not_finished", message: sentence } });
+    render(<SheetViewer documentId="doc_inv" copy="team" title="CRS for your team" onClose={() => {}} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(sentence);
+    expect(screen.queryByRole("tab")).toBeNull();
+  });
+
+  it("asks the reader's word for a rough draft, then opens it", async () => {
+    sheetView.mockResolvedValueOnce({ ok: false, error: { code: "confirm_required", message: "rough draft" } });
+    sheetView.mockResolvedValueOnce({ ok: true, data: VIEW });
+    render(<SheetViewer documentId="doc_inv" copy="team" title="CRS for your team" onClose={() => {}} />);
+    fireEvent.click(await screen.findByTestId("sheet-rough-ok"));
+    expect(await screen.findAllByRole("tab")).toHaveLength(3);
+    expect(sheetView).toHaveBeenLastCalledWith("doc_inv", undefined, "team", true);
+  });
+
+  it("OpenSheet opens the viewer and closes it", async () => {
+    sheetView.mockResolvedValue({ ok: true, data: VIEW });
+    render(<OpenSheet documentId="doc_inv" copy="team" title="CRS for your team" ariaLabel="Open Team copy of invented.pdf" />);
+    fireEvent.click(screen.getByRole("button", { name: "Open Team copy of invented.pdf" }));
+    expect(await screen.findByTestId("sheet-viewer")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close (Esc)" }));
+    expect(screen.queryByTestId("sheet-viewer")).toBeNull();
+  });
+});
+
+describe("ReportViewer", () => {
+  it("shows the report's HTML in a sandboxed frame", async () => {
+    const view = { report_id: "rep_inv", html: "<h1>Evidence report</h1>", css: "h1{color:#123}", recreated: false };
+    reportView.mockResolvedValue({ ok: true, data: view });
+    const onDownload = vi.fn();
+    render(<OpenReport reportId="rep_inv" title="Invented question" onDownload={onDownload} />);
+    fireEvent.click(screen.getByTestId("report-open"));
+    const frame = await screen.findByTestId("report-frame");
+    expect(frame.getAttribute("sandbox")).toBe("");
+    expect(frame.getAttribute("srcdoc")).toBe(reportPage(view));
+    expect(reportPage(view)).toContain("<h1>Evidence report</h1>");
+    fireEvent.click(screen.getByTestId("report-download"));
+    expect(onDownload).toHaveBeenCalled();
+  });
+
+  it("says a refusal in the server's words", async () => {
+    reportView.mockResolvedValue({ ok: false, error: { code: "not_found", message: "no report with that id" } });
+    render(<OpenReport reportId="rep_gone" title="Invented question" />);
+    fireEvent.click(screen.getByTestId("report-open"));
+    expect(await screen.findByTestId("report-refused")).toHaveTextContent("no report with that id");
+  });
+});

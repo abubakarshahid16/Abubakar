@@ -1,6 +1,7 @@
 """Routes of the general review's results page and file (order 14, piece C).
 
     GET /api/reviews/papers/{document_id}/general[?run_id=]                the stored general review, as the page draws it
+    GET /api/reviews/papers/{document_id}/general/sheet/view[?same]   the SAME file as rows for the screen ("Open"; `sheet_view`)
     GET /api/reviews/papers/{document_id}/general/sheet[?run_id=][&copy=team|contractor|crs]   the Excel file; the contractor copy only after the
         engineer's sign-off (409 with the reason otherwise), and then the copy KEPT at the sign-off, byte for byte; `copy=crs` the client's
         seven-column comment sheet (`aim_review_client_crs`: a draft under the AI mark until the sign-off, then built from the signed
@@ -37,6 +38,7 @@ from .. import (
     crs_one,
     errors,
     schemas,
+    sheet_view,
 )
 from ..api_utils import reject_unknown_params, require_document, require_named_user
 from ..db import connect
@@ -248,6 +250,53 @@ def general_sheet(
     scope: access.AccessScope = Depends(access.current_scope),
 ):
     reject_unknown_params(request, {"run_id", "copy", "rough_draft_ok"})
+    data, name = sheet_file(document_id, run_id, copy, rough_draft_ok, scope)
+    return Response(
+        content=data,
+        media_type=_XLSX,
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
+class SheetViewOut(BaseModel):
+    """The SAME file as `general/sheet`, as rows for the screen (`sheet_view.view_of`)."""
+
+    filename: str
+    # "copy" on the wire, as the download's parameter
+    which_copy: str = Field(alias="copy")
+    statement: str | None = None
+    sheets: list[dict]
+
+
+@router.get(
+    "/api/reviews/papers/{document_id}/general/sheet/view",
+    response_model=SheetViewOut,
+    responses={**_SUPER_USER_ONLY, **schemas.ERRORS_404},
+)
+def general_sheet_view(
+    document_id: str,
+    request: Request,
+    run_id: str | None = None,
+    copy: Literal["team", "contractor", "crs"] = "team",
+    rough_draft_ok: bool = False,
+    scope: access.AccessScope = Depends(access.current_scope),
+):
+    """The "Open" beside each download (owner, 17 Dec 2026): the bytes come from `sheet_file`, the download's own function (same access
+    check, same completeness 409, same contractor and rough-draft rules); the rows are read back from them. No cell is logged."""
+    reject_unknown_params(request, {"run_id", "copy", "rough_draft_ok"})
+    data, name = sheet_file(document_id, run_id, copy, rough_draft_ok, scope)
+    return sheet_view.view_of(data, name, copy)
+
+
+def sheet_file(
+    document_id: str,
+    run_id: str | None,
+    copy: str,
+    rough_draft_ok: bool,
+    scope: access.AccessScope,
+) -> tuple[bytes, str]:
+    """THE one way to a general review's file: (its bytes, its download name), or the refusal the download gives. The download and
+    the in-app view both call this, so the screen can never show a copy the download would refuse."""
     run_id = _paper_access(document_id, scope, run_id)
     run = aim_review_view.resolve(connect(), document_id, run_id)
     if run is None:
@@ -268,12 +317,7 @@ def general_sheet(
                 detail=errors.safe_error(errors.CRS_NOT_FINISHED, str(exc)),
             ) from exc
         stem = crs_one.paper_file_stem(_stem(document_id))
-        name = f"contractor-copy-{stem}.xlsx" if stem else "contractor-copy.xlsx"
-        return Response(
-            content=data,
-            media_type=_XLSX,
-            headers={"Content-Disposition": f'attachment; filename="{name}"'},
-        )
+        return data, f"contractor-copy-{stem}.xlsx" if stem else "contractor-copy.xlsx"
     if not rough_draft_ok:  # a local rough draft's file needs the engineer's explicit OK first (lead-5, 27 Nov 2026)
         _refuse_unconfirmed_rough_draft(run, scope)
     if copy == "crs":
@@ -289,15 +333,10 @@ def general_sheet(
         detail = {**errors.safe_error(errors.CRS_NOT_FINISHED, ""), "message": str(exc)}
         raise HTTPException(status_code=409, detail=detail) from exc
     stem = crs_one.paper_file_stem(_stem(document_id))
-    name = f"general-review-{stem}.xlsx" if stem else "general-review.xlsx"
-    return Response(
-        content=data,
-        media_type=_XLSX,
-        headers={"Content-Disposition": f'attachment; filename="{name}"'},
-    )
+    return data, f"general-review-{stem}.xlsx" if stem else "general-review.xlsx"
 
 
-def _client_crs(document_id: str, run: dict, scope) -> Response:
+def _client_crs(document_id: str, run: dict, scope) -> tuple[bytes, str]:
     """The client's seven-column comment sheet (`aim_review_client_crs`): 409 with the sentence when its counts or the team file's
     differ, and for a paper the COMPANY issued (the team file only)."""
     conn = connect()
@@ -315,12 +354,7 @@ def _client_crs(document_id: str, run: dict, scope) -> Response:
         detail = {**errors.safe_error(errors.CRS_NOT_FINISHED, ""), "message": str(exc)}
         raise HTTPException(status_code=409, detail=detail) from exc
     stem = crs_one.paper_file_stem(_stem(document_id))
-    name = f"client-crs-{stem}.xlsx" if stem else "client-crs.xlsx"
-    return Response(
-        content=data,
-        media_type=_XLSX,
-        headers={"Content-Disposition": f'attachment; filename="{name}"'},
-    )
+    return data, f"client-crs-{stem}.xlsx" if stem else "client-crs.xlsx"
 
 
 ROUGH_DRAFT_CONFIRM = (

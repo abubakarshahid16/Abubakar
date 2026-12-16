@@ -1308,6 +1308,23 @@ def verify_report(report_id: str,
     return _report_or_404(reports_mod.verify, report_id, scope)
 
 
+@app.get("/api/reports/{report_id}/view", response_model=schemas.ReportViewOut,
+         responses={**schemas.ERRORS_404})
+def view_report(report_id: str,
+                scope: access.AccessScope = Depends(access.current_scope)):
+    """The "Open" beside Download (owner, 17 Dec 2026): the HTML the PDF is drawn from, with the same access check as the download."""
+    try:
+        return _report_or_404(reports_mod.view, report_id, scope)
+    except reports_mod.SnapshotChanged:
+        raise HTTPException(
+            status_code=409,
+            detail=errors.safe_error(
+                errors.INTERNAL,
+                "The saved copy of this report has changed, so it cannot be shown. Use Verify to check it.",
+            ),
+        ) from None
+
+
 @app.get("/api/reports/{report_id}/download",
          # response_class, not just `responses`: without it FastAPI adds a
          # default application/json entry alongside the PDF, and an endpoint

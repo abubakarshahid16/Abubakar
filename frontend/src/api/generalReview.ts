@@ -312,6 +312,37 @@ export const generalReview = {
   },
 };
 
+/** One cell of a sheet as the file holds it. */
+export type SheetCell = string | number | boolean | null;
+
+/** One tab of a CRS file: the lines above its table, the table's header and rows, and the columns the file hides when it opens. */
+export interface SheetTab {
+  name: string;
+  lines: SheetCell[][];
+  headers: SheetCell[];
+  rows: SheetCell[][];
+  hidden: number[];
+}
+
+/** A CRS file as the app shows it ("Open"): read back from the very bytes the download gives, so it is never a copy the download would
+ *  refuse. `statement` is the first sheet's count sentence ("N points reviewed, N in this file"). */
+export interface SheetView {
+  filename: string;
+  copy: SheetCopy;
+  statement: string | null;
+  sheets: SheetTab[];
+}
+
+const isSheetView = (b: unknown): boolean =>
+  isObject(b) && typeof b.filename === "string" && Array.isArray(b.sheets)
+  && b.sheets.every((s) => isObject(s) && typeof s.name === "string" && Array.isArray(s.lines) && Array.isArray(s.headers) && Array.isArray(s.rows));
+
+/** The same file as `generalReview.sheet`, as rows for the screen. Same refusals: 409 with the sentence, 403, 404. */
+export function sheetView(documentId: string, runId?: string, copy: SheetCopy = "team", roughDraftOk = false): Promise<Result<SheetView>> {
+  const q = new URLSearchParams({ ...(runId ? { run_id: runId } : {}), copy, ...(roughDraftOk ? { rough_draft_ok: "true" } : {}) });
+  return request<SheetView>(`${paper(documentId)}/general/sheet/view?${q}`, undefined, isSheetView);
+}
+
 /** Fetch the file and hand it to the browser. Returns the server's own sentence on a refusal, or null when handed over. */
 export async function downloadGeneralSheet(documentId: string, runId?: string, copy: SheetCopy = "team", roughDraftOk = false): Promise<string | null> {
   return (await downloadGeneralSheetWithCode(documentId, runId, copy, roughDraftOk)).message;
