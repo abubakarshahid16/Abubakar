@@ -431,7 +431,8 @@ def test_every_table_with_a_run_column_of_any_name_is_decided(world, monkeypatch
     conn = _full_schema(monkeypatch)
     undecided = _undecided_tables(conn)
     assert not undecided, f"decide in readable_refs.SOURCES or NOT_SCANNED: {undecided}"
-    for table in ("crs_comment_numbers", "review_code_open_points", "agent_review_answer", "agent_review_answer_run"):
+    for table in ("crs_comment_numbers", "review_code_open_points", "agent_review_answer", "agent_review_answer_run",
+                  "aim_issues", "aim_issue_links"):
         assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (table,)).fetchone(), f"{table} not made"
 
 

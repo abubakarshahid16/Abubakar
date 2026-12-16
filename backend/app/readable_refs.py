@@ -106,6 +106,7 @@ SOURCES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("aim_runs", "run_id", ("books_json", "not_held_json", "unlisted_json", "identity_json", "references_json",
                             "listed_papers_json")),
     ("aim_lines", "run_id", ("book_document_id", "standard", "named_books_json")),
+    ("aim_issues", "run_id", ("book_document_id", "source_document_id")),
     ("review_shown_lists", "run_id", ("documents_json",)),
     ("review_claude_consent", "run_id", ("documents_json",)),
     ("agent_review_role_read", "run_id", ("document_id",)),
@@ -145,6 +146,8 @@ NOT_SCANNED: dict[str, str] = {
     "crs_ai_review_override": "engineer overrides, shown only through gated routes",
     "project_specification_run": "the project specification step's state",
     "crs_issue_decisions": "issue decisions, shown only through gated routes",
+    "aim_issue_links": "which line of a run belongs to which issue, by whom and why; no route serves it, and the run's books"
+                       " are read from aim_lines and aim_issues",
     "crs_issued_copies": "issued files: stored with the ids their comments rest on, served only after `copy_withheld`",
     "review_engine_choice": "engine chosen",
     "crs_completeness": "counts",
@@ -627,6 +630,7 @@ def gated_row(row: dict, n: int) -> dict:
 _ROUTE = "served only through a run, finding or paper route (gated by path, `main.unreadable_book_gate`)"
 _WORK = "review work or bookkeeping (writes, cost, audit or delete); serves no caller"
 READERS: dict[str, str] = {
+    "aim_review_issues": _WORK,
     "agent_general_job": _WORK,
     "agent_review_book_table": _ROUTE,
     "agent_review_jobs": _WORK,
