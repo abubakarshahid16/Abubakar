@@ -20,6 +20,15 @@ difference code gets otherwise, a cost or schedule position with no source, an A
 it HIGHLIGHTED in the letter and marked in the evidence; it never disappears. A heading or a letter-head line carries an entry only
 when the checks labelled it (a pure heading or address line is structure: `answer.structure_line`). A "Numbers compared:" line and a
 part's evidence note are process lines: they leave the letter and are kept in full in the evidence, keyed to the sentence before them.
+POLISHED (independent score of seven real clean letters, 16 Dec 2026: 0 sendable as written). No source mark of any form stays in the
+letter ("[S1, S3]", "(S1)" of a source of this draft, a mark whose quote holds a quote mark, a mark left open, a mark cut by a full stop
+inside it); a mark the quote check never read as one HOLDS its sentence, its quote never shown or counted as checked (review A of #2303).
+No "Numbers compared" line in any form or inside a paragraph (kept in the panel). Code never cuts the AI's own words by word match (a
+parenthesis about the library is the AI's: the reply prompt forbids such notes); the AI's own "to be checked" leaves the letter only
+together with holding its sentence. Taking a label, an opening or a mark off the front of a sentence leaves it starting with a capital,
+and a BARE mark that was the sentence's subject reads as the cited document's name; a label standing after a full stop labels the
+sentence before it; a sentence held for its quote shows no quotation marks; a part's evidence note never marks a cited sentence. An
+unsourced claim is still marked, exactly as before; when unsure, the sentence is held.
 Text handling on this computer only; nothing is sent anywhere.
 """
 
@@ -51,16 +60,59 @@ _LABEL = re.compile(
     r"clause not checked|source not given to the AI)[^()\n]{0,300}?\)",
     re.IGNORECASE,
 )
-_RECOMMENDATION = re.compile(r"\bAI[ \t]++recommendation[ \t,]*+to[ \t]++be[ \t]++checked[ \t]*+:?[ \t]*+", re.IGNORECASE)
-_NUMBERS_LINE = re.compile(r"^[ \t>*_\-•]{0,8}+Numbers compared:", re.IGNORECASE)
+#: The AI-recommendation opening in any form the AI writes it ("AI recommendation, to be checked:", "AI recommendation (to be checked) -",
+#: "**AI recommendation:**", "**AI recommendation**:"): it leaves the letter; the sentence is marked as a recommendation.
+_RECOMMENDATION = re.compile(
+    r"(?:\*\*[ \t]*+AI[ \t]++recommendation\b[^*\n]{0,40}?\*\*[ \t]*+[:\-\u2013\u2014]?"
+    r"|\bAI[ \t]++recommendation\b(?:[ \t,]*+\(?[ \t]*+to[ \t]++be[ \t]++checked[ \t]*+\)?)?[ \t]*+[:\-\u2013\u2014]?)[ \t]*+",
+    re.IGNORECASE)  # fmt: skip
+#: A "Numbers compared" line in any form the AI writes it (numbered, bold, a dash instead of the colon): a process line.
+_NUMBERS_LINE = re.compile(r"^[ \t>*_\-•]{0,8}+(?:\d{1,3}[.)][ \t]++)?(?:\*\*|__)?[ \t]*+Numbers[ \t]++compared\b", re.IGNORECASE)
+#: A check label written bare at the end of a sentence (" - to be checked.", ", needs confirmation"): only the label goes. It starts
+#: only at the first space of a run, so it reads any run of spaces once.
+_BARE_LABEL = re.compile(
+    r"(?<![ \t])[ \t]*+[-\u2013\u2014,;:][ \t]*+(?:unverified,[ \t]*+)?(?:to[ \t]++be[ \t]++checked|needs[ \t]++confirmation)"
+    r"(?=[ \t]*+(?:[.;:!?)]|$))", re.IGNORECASE)  # fmt: skip
+#: Every other form of a source mark a model writes: several in one bracket ("[S1, S3]", "[S1-S3]", "[S1; p. 4]"), a quote with a
+#: quote mark inside it ('[S1 "words "inner" words"]'), a mark left open at the end of a line, or one in round brackets ("(S1)",
+#: "(see S2, p. 4)"). Bounded runs: linear on any text. The quote check never read such a mark as one, so it leaves the letter only
+#: together with HOLDING its sentence (`MARK_LABEL`; review A of #2303): its quote is never shown as the document's words and never
+#: makes the sentence verified. When unsure, hold.
+_OTHER_MARK = re.compile(r"\[[ \t]{0,3}S\d{1,3}(?!\w)[^\[\]\n]{0,600}\]|\[S\d{1,3}[ \t]{0,3}[:,]?[ \t]{0,3}[\"“][^\[\]\n]{0,600}$")
+_PAREN_MARK = re.compile(
+    r"[ \t]?\((?:[ \t]{0,3}(?:see|source|sources|ref\.?)[ \t:]{1,3})?[ \t]{0,3}S\d{1,3}"
+    r"(?:[ \t]{0,3}(?:[,;&/\u2013\-]|and)[ \t]{0,3}S?\d{1,3}){0,20}"
+    r"(?:[ \t]{0,3},?[ \t]{0,3}(?:p\.|pp\.|page|pages)[ \t]{0,3}\d{1,4}(?:[ \t]{0,3}[\u2013\-][ \t]{0,3}\d{1,4})?)?[ \t]{0,3}\)",
+    re.IGNORECASE)  # fmt: skip
+_MARK_LABELS = re.compile(r"S(\d{1,3})")
+_MARK_QUOTE = re.compile(r"[\"“]([^\n]{3,600})[\"”]|[\"“]([^\n]{3,600})$")
+#: A BARE source mark standing as a sentence's subject ("[S1] requires ..."): read as the cited document's name when the page has
+#: it. A mark carrying a quote is never replaced: its words stay (review A of #2303).
+_SUBJECT_MARK = re.compile(r"^([ \t*_]*+)\[S(\d{1,3})\][ \t]++(?=[a-z])")
+#: Words before "(S2)" that make it a name, not a citation ("zone (S2)", "grade (S355)").
+_NAME_BEFORE = re.compile(
+    r"\b(?:zone|class|grade|type|category|level|group|series|section|schedule|annex|appendix|item|stage|phase|steel|material|"
+    r"seismic|exposure|sil|division|size|model|option|case|scenario|tier|duty)[ \t]*+$", re.IGNORECASE)  # fmt: skip
+#: Said beside a sentence whose source mark was not in the checked form (`_OTHER_MARK`, `_PAREN_MARK`): the sentence is held.
+MARK_LABEL = "(source mark not in the checked form: its quote and source were not checked - to be checked)"
+#: A lead-in left with nothing to lead at the start of a sentence ("Per [S1], the ...", "In [S2], ..."): it goes with the mark.
+_LEAD_COMMA = re.compile(r"^([ \t*_]*+)(?:per|from|under|in|see|by|as[ \t]++per)[ \t]*+\x00[ \t]*+,[ \t]*+", re.IGNORECASE)
+#: A unit written first in lower case is never capitalised ("mm", "barg").
+_UNITS = frozenset(["mm", "cm", "m", "km", "kg", "g", "t", "kpa", "mpa", "pa", "bar", "barg", "bara", "psi", "psig", "kw", "mw", "w", "kv", "v", "hz", "rpm", "l", "ml", "mbar"])
+_FIRST_WORD = re.compile(r"[^\W\d_][\w'\u2019-]*+")
+#: A piece of a line that opens with a check label: the label belongs to the sentence BEFORE it (a label always follows what it labels).
+_LEADING_LABEL = re.compile(r"^[ \t]*+(?:" + _LABEL.pattern.replace("[ \\t]?", "", 1) + r")", re.IGNORECASE)
 #: A marker TOKEN ("[[END PROPOSED POSITION]]"): only the token leaves the letter; any words beside it on its line stay and are classed
 #: (#2301 review A: a sentence sharing a line with a marker was lost). A marker-ONLY line is `answer._MARKER_LINE`.
 _MARKER_TOKEN = re.compile(r"[ \t]?\[\[[A-Z][A-Z ]{2,40}\]\][ \t]?")
 _PART_COUNT = re.compile(r"(\d{1,3}) statements")
 _LIST_PREFIX = re.compile(r"^[ \t]*+(?:[-*•][ \t]++|\d{1,3}[.)][ \t]++)?")
 _WORD = re.compile(r"[^\W_]")
-_FAILED = re.compile(r"does not match|not confirmed|not found|no source|not in the source|not given to the AI|not checked",
-                     re.IGNORECASE)  # fmt: skip
+#: A label that holds its sentence: any check that failed, and any "to be checked" / "needs confirmation" / "unverified" the AI or a
+#: person wrote (review A of #2303: such words were taken out and the sentence left as knowledge). Code's own positive arithmetic
+#: label ("(difference worked out by code)") holds nothing.
+_FAILED = re.compile(r"does not match|not confirmed|not found|no source|not in the source|not given to the AI|not checked"
+                     r"|to be checked|needs confirmation|unverified", re.IGNORECASE)  # fmt: skip
 
 
 def who(draft: dict[str, Any] | None) -> str | None:
@@ -93,38 +145,249 @@ def _lead_in() -> re.Pattern:
 def _tidy(text: str) -> str:
     from . import answer_sections as AS
 
+    text = _LEAD_COMMA.sub(r"\1", text)
     text = _lead_in().sub(AS._GONE, text).replace(AS._GONE, "")
     text = AS._EMPTY_BRACKETS.sub("", text)
     text = AS._EMPTY_BOLD.sub("", text)
     text = AS._BOLD_TAIL.sub("**", text)
     text = AS._DOUBLE_SPACE.sub(" ", text)
     text = AS._SPACE_PUNCT.sub(r"\1", text)
+    text = AS._DANGLING_CONJ.sub("", text)
     text = AS._REPEAT_SEP.sub(r"\1", text)
     text = AS._SEP_BEFORE_END.sub("", text)
+    text = AS._SEP_AT_START.sub(lambda m: m.group(1) + (" " if m.group(1).strip() else ""), text)
     return AS._SPACE_PUNCT.sub(r"\1", AS._DOUBLE_SPACE.sub(" ", text)).rstrip()
 
 
-def letter_words(segment: str) -> tuple[str, list[str], list[dict[str, Any]]]:
-    """(the segment as the letter shows it, the check labels taken out of it, its citations {label, quote}). Only process words go."""
+def _capitalised(original: str, shown: str) -> str:
+    """`shown` with its first word capitalised when code took words off the front of the sentence (a label, an AI-recommendation
+    opening, a source mark, a lead-in): a letter sentence never starts in lower case because of code. A sentence the AI itself began
+    in lower case ("e.g. ..."), and a word with a capital inside it ("pH"), stay as written."""
+    plain_shown = shown.replace("*", " ")
+    first = _FIRST_WORD.search(plain_shown)
+    if not first:
+        return shown
+    word = first.group(0)
+    if not word[0].islower() or any(c.isupper() for c in word) or word in _UNITS or re.search(r"[\"\u201c\u2018']", plain_shown[: first.start()]):
+        return shown  # a quoted word is the source's own: never changed
+    original_first = _FIRST_WORD.search(original.replace("*", " "))
+    if original_first and original_first.group(0) == word:
+        return shown  # the AI's own first word: untouched
+    at = first.start()
+    return shown[:at] + word[0].upper() + shown[at + 1 :]
+
+
+_QUOTE_MARKS = re.compile(r"[\"“”]")
+
+
+#: READABLE LETTER (owner, 17 Dec 2026: "the whole Company evaluation is one paragraph"; item headings ran inline with the sentences).
+#: An item's heading sentence: "<subject> - <its standing in one to four words>." ("Free height - clarified.", "2. Cable route -
+#: not accepted."), read as the letter shows it (its source mark, if any, already gone to the evidence). It opens its own line in the letter (`head`); its words and its evidence entry are unchanged.
+#: Bounded runs, one dash between subject and standing (a dash inside the subject is never a heading): linear on any text.
+_ITEM_HEAD = re.compile(
+    r"^[ \t*_]{0,4}(?:\d{1,3}[.)][ \t]{1,4})?(?P<subj>[^\s.;:?!\[\]\u201c\u201d\"\u2013\u2014*][^.;:?!\[\]\u201c\u201d\"\u2013\u2014*]{0,90}?)"
+    r"[ \t]{1,4}[\u2013\u2014-][ \t]{1,4}(?P<tail>[A-Za-z][A-Za-z ]{0,40}?)[ \t]{0,4}[.:]?[ \t*_]{0,4}$"
+)
+
+
+#: A list line ("- ", "* ", "• "): a bullet (a Basis line) is never an item heading (#2310 review A).
+_BULLET_LINE = re.compile(r"[ \t]{0,8}[-*•][ \t]")
+#: A heading's standing that ACCEPTS ("accepted", "agreed", "no objection", "approved", "acceptable", "confirmed"), not negated.
+_ACCEPTING_STANDING = re.compile(r"\b(?:accepted|acceptable|agreed|approved|confirmed|no objection)\b", re.IGNORECASE)
+_NEGATED_STANDING = re.compile(r"\bnot\b|\bno\b(?![ \t]objection)|\brejected\b", re.IGNORECASE)
+
+
+def _heading_match(shown: str) -> re.Match | None:
+    text = (shown or "")[:200]  # a heading is short: never read further
+    if _BULLET_LINE.match(text):
+        return None
+    m = _ITEM_HEAD.match(text)
+    if not m or " - " in m.group("subj") or m.group("subj").startswith(("-", "•")):
+        return None
+    return m if len(m.group("subj").split()) <= 10 and 1 <= len(m.group("tail").split()) <= 4 else None
+
+
+def item_heading(shown: str) -> bool:
+    """True for an item's heading sentence (`_ITEM_HEAD`): a subject of at most ten words with no " - " inside it, and a standing of at
+    most four words; never a bullet line."""
+    return _heading_match(shown) is not None
+
+
+def heading_accepts(text: str) -> bool:
+    """True for an item heading whose standing accepts ("Free height - accepted.", "- no objection.", "- agreed."): a stated
+    position, held like any accepting sentence when it cites nothing, whatever stance the item was given (the most accepting reading
+    wins, as in #2306)."""
+    m = _heading_match(text)
+    return bool(m) and bool(_ACCEPTING_STANDING.search(m.group("tail"))) and not _NEGATED_STANDING.search(m.group("tail"))
+
+
+#: A quote that stops short (owner, 17 Dec 2026: '... checked by the CONTRACTOR before starting the".'): the quote check passes because
+#: the fragment IS on the page, so code says so beside it. A quote ending in one of these words, or a long quote (`CUT_MIN_WORDS`) that
+#: stops inside its source's sentence, is labelled `CUT_LABEL` in the evidence and its sentence carries the wavy mark. The AI's words are
+#: never rewritten.
+CUT_LABEL = "Quote cut short - see source"
+CUT_WHY = "A quotation in this sentence stops mid-sentence: read the source before signing."
+CUT_MIN_WORDS = 8
+_FUNCTION_WORDS = frozenset(
+    re.findall(r"[a-z]+", "the a an of to and or nor but by for with before after from in on at as into onto upon than that which who whose whom "
+    "shall will must should may be is are was were been being not if when where while per via its their this these those our "
+    "under over between without within during until unless whether such any each")
+)
+#: A quote's last word, read on its last `_WORD_CAP` characters only, anchored at the end: linear on any text (#2310 review A: an
+#: unanchored search took 33 s on one 50,000-letter word).
+_WORD_CAP = 60
+_LAST_WORD = re.compile(r"[\w'\u2019]{1,60}$")
+#: How much of a quote is read (a quote is a few lines; a longer one is judged on this much), and of its passage, ten times that.
+CUT_CAP = 2000
+_CLOSERS = " \t\r\n\"'\u201c\u201d\u2018\u2019)]*_"
+_ENDS = ".;:!?"
+#: A quote shorter than this is never labelled for ending on a function word ("Class A").
+CUT_MIN_SHORT = 4
+
+
+def _plain(text: str) -> str:
+    return " ".join(text.replace("\u201c", " ").replace("\u201d", " ").replace('"', " ").split()).lower()
+
+
+def quote_cut_short(quote: str, passage: str | None = None) -> bool:
+    """True when the quoted words stop short:
+      * they end in a function word ("... before starting the"), for a quote of `CUT_MIN_SHORT` words or more ("Class A" is whole);
+      * or, when the source passage is known, a quote of `CUT_MIN_WORDS` words or more stops inside the passage's sentence (more words
+        follow it before any sentence or clause end).
+    A quote that runs to its source sentence's end is never cut ("to be agreed upon" where the sentence ends so). A short quote of
+    the exact operative words is never labelled for where it stops. String operations and one anchored, bounded pattern only."""
+    words = (quote or "").strip()[:CUT_CAP]
+    body = words.rstrip(_CLOSERS)
+    ends_sentence = body[-1:] in _ENDS
+    body = body.rstrip(_ENDS + ",").rstrip(_CLOSERS)
+    last = _LAST_WORD.search(body[-_WORD_CAP:])
+    if not last:
+        return False
+    count = len(words.split())
+    rest = None  # the source's words after the quote (None: the passage is unknown or the quote is not found in it)
+    if passage:
+        q, p = _plain(body).rstrip(" .,;:"), _plain(passage[: CUT_CAP * 10])
+        at = p.find(q) if q else -1
+        if at >= 0:
+            rest = p[at + len(q) :].lstrip()
+    if rest is not None and (not rest or rest[0] in _ENDS):
+        return False  # the quote runs to its sentence's end: whole
+    if count >= CUT_MIN_SHORT and last.group(0).lower() in _FUNCTION_WORDS:
+        return True
+    if rest is None or count < CUT_MIN_WORDS or ends_sentence:
+        return False
+    return rest[0] not in _ENDS + ",)]"
+
+
+def letter_words(segment: str, names: dict[str, str] | None = None, known: set[str] | None = None,
+                 after: list[str] | None = None) -> tuple[str, list[str], list[dict[str, Any]], list[str]]:  # fmt: skip
+    """(the segment as the letter shows it, the check labels taken out of it, its citations {label, quote}, the process notes taken out
+    of it). Only process words go: every form of source mark (`_OTHER_MARK`, `_PAREN_MARK`), every check label (in brackets or bare),
+    the AI-recommendation opening. A malformed mark holds its sentence (`MARK_LABEL`). A bare mark standing as the sentence's subject reads as the cited
+    document's name (`names`, by label) when the page has one; a sentence code took words off the front of starts with a capital."""
     from . import answer_sections as AS
     from .answer import _QUOTED_CITATION
 
+    segment = segment.replace(_HELD, " ")  # a sentence break kept inside a mark while the line was split (`_protect`)
     labels = [m.group(0).strip() for m in _LABEL.finditer(segment)]
     text = _LABEL.sub("", segment)
     if _RECOMMENDATION.search(text):
         labels.append("AI recommendation, to be checked")
-        text = _RECOMMENDATION.sub("", text, count=1)
+        text = _RECOMMENDATION.sub("", text)
+    labels += [m.group(0).strip(" \t-\u2013\u2014,;:") for m in _BARE_LABEL.finditer(text)]  # each holds its sentence (`_FAILED`)
+    text = _BARE_LABEL.sub("", text)
+    notes: list[str] = []
     cites: list[dict[str, Any]] = []
+    subject = _SUBJECT_MARK.match(text)
+    if subject and (names or {}).get(f"S{subject.group(2)}"):
+        cites.append({"label": f"S{subject.group(2)}", "quote": None})
+        text = f"{subject.group(1)}{names[f'S{subject.group(2)}']} " + text[subject.end() :]
+
+    # a sentence a check holds never shows a quote as the document's words, and a quote under three words proves nothing
+    # (`model_evidence.MIN_CLAIM_QUOTE_WORDS`): its words stay plain and it never makes the sentence verified (review A of #2303)
+    held = any(_FAILED.search(lab) for lab in [*labels, *(after or [])])
+    unquote = any("quote" in lab.lower() and _FAILED.search(lab) for lab in [*labels, *(after or [])])
+
+    def checked(quote: str) -> bool:
+        from .model_evidence import MIN_CLAIM_QUOTE_WORDS
+
+        return bool(quote) and not held and len(quote.split()) >= MIN_CLAIM_QUOTE_WORDS
+
+    def shown(quote: str, before: str, quoted: bool) -> str:
+        # the quote's words stay in the letter when they are part of the sentence or say what the sentence does not ("Clause 7.2
+        # requires [S1 "a clear height of 3650 mm"]."): taking them out left a broken sentence; in quotation marks only when checked
+        if quote and (AS._in_grammar(before) or _quote_lost(quote, segment)):
+            return f"“{quote}”" if quoted else quote
+        return AS._GONE
 
     def drop(m: re.Match) -> str:
         quote = " ".join((m.group(2) or "").split())
-        cites.append({"label": f"S{m.group(1)}", "quote": quote or None})
-        if quote and AS._in_grammar(text[: m.start()]):
-            return f"“{quote}”"
+        cites.append({"label": f"S{m.group(1)}", "quote": quote if checked(quote) else None})
+        return shown(quote, text[: m.start()], checked(quote))
+
+    def drop_other(m: re.Match) -> str:
+        # a mark the quote check never read as one: its sources are listed (never as verified: no quote is kept with them), the
+        # sentence is HELD, and words that are part of the sentence stay as plain words, never in quotation marks as the document's
+        inside = m.group(0)
+        q = _MARK_QUOTE.search(inside)
+        quote = " ".join(((q.group(1) or q.group(2)) if q else "").replace("”", " ").replace('"', " ").split())
+        for n in list(dict.fromkeys(_MARK_LABELS.findall(inside)))[:20]:
+            cites.append({"label": f"S{n}", "quote": None})
+        if MARK_LABEL not in labels:
+            labels.append(MARK_LABEL)
+        return shown(quote, text[: m.start()], False)
+
+    def drop_paren(m: re.Match) -> str:
+        # "(S1)" is a citation only when every number is a source of THIS draft, and it stands as one: led by "see" / "source", or at
+        # the end of its sentence after a word that does not make it a name ("zone (S2)", "EN 10025 (S355)" stay as written)
+        numbers = _MARK_LABELS.findall(m.group(0))
+        before = text[: m.start()]
+        led = re.match(r"[ \t]?\([ \t]{0,3}(?:see|source|sources|ref)", m.group(0), re.IGNORECASE)
+        at_end = re.match(r"[ \t]*+(?:[.;!?]|$)", text[m.end() :])
+        if not numbers or any(f"S{n}" not in (known or ()) for n in numbers) or not (led or at_end) or _NAME_BEFORE.search(before):
+            return m.group(0)
+        drop_other(m)
         return AS._GONE
 
-    text = _tidy(_QUOTED_CITATION.sub(drop, text))
-    return text, labels, cites
+    text = _QUOTED_CITATION.sub(drop, text)
+    if "S" in text:
+        text = _OTHER_MARK.sub(drop_other, text)
+        text = _PAREN_MARK.sub(drop_paren, text)
+    if unquote:  # a quote the check did not find is never shown as the document's words: its words stay, without quotation marks
+        text = _QUOTE_MARKS.sub("", text)
+    return _capitalised(segment, _tidy(text).lstrip(" \t")), labels, cites, notes
+
+
+#: Kept in place of a space after a full stop INSIDE a source mark while a line is split into sentences ("[S1, p. 4]", a quote of
+#: two sentences): the mark is never cut in two (a raw mark with its quote was left in a letter, 16 Dec 2026).
+_HELD = "\x01"
+_ANY_MARK = re.compile(r"\[[ \t]{0,3}S\d{1,3}(?!\w)[^\[\]\n]{0,600}\]|\([ \t]{0,3}(?:see[ \t]{1,3})?S\d{1,3}(?!\w)[^()\n]{0,80}\)"
+                       r"|[\"“][^\"“”\n]{1,600}[\"”]", re.IGNORECASE)  # fmt: skip
+_BREAK_INSIDE = re.compile(r"(?<=[.!?])[ \t]++")
+
+
+def _protect(line: str) -> str:
+    """`line` with every space after a full stop inside a source mark or a quotation held (`_HELD`), so the sentence split never cuts
+    a mark or a quote in two (a quote's label then labels the whole sentence that holds it)."""
+    return _ANY_MARK.sub(lambda m: _BREAK_INSIDE.sub(_HELD, m.group(0)), line)
+
+
+_FIGURE_WORD = re.compile(r"[a-z0-9]+(?:\.[0-9]+)*")
+
+
+def _quote_lost(quote: str, segment: str) -> bool:
+    """The quote says what the rest of its sentence does not (`answer._shown_citation`'s own rule: a figure of the quote missing from
+    the sentence, or most of its words), so taking it out would lose what the sentence states. Thousands separators are ignored."""
+    from .answer import _QUOTED_CITATION
+
+    def words(text: str) -> list[str]:
+        return _FIGURE_WORD.findall(re.sub(r"(?<=\d),(?=\d{3})", "", text.lower()))
+
+    rest = set(words(_OTHER_MARK.sub(" ", _QUOTED_CITATION.sub(" ", segment))))
+    said = [w for w in words(quote) if len(w) > 2 or any(c.isdigit() for c in w)]
+    figures = [w for w in said if any(c.isdigit() for c in w)]
+    missing = [w for w in said if w not in rest]
+    return any(f not in rest for f in figures) if figures else len(missing) * 2 > len(said)
 
 
 def _class(cites: list[dict[str, Any]], rows: dict[str, dict[str, Any]], labels: list[str], recommended: bool,
@@ -156,8 +419,42 @@ def _cost_unsourced(segment: str) -> bool:
     return bool(raises_cost(bare) and RC._COST_POSITION.search(bare) and not RC._LABEL.search(segment))
 
 
-PART_WHY = "The part's evidence note could not be matched to its sentences: the whole part is marked."
+PART_WHY = ("The part's evidence note could not be matched to its sentences: every sentence of the part with no source of its own "
+            "is marked.")  # fmt: skip
 COST_WHY = "A cost or schedule position with no source of its own: the engineer confirms it or adds its clause."
+_EXTENSION = re.compile(r"\.(?:pdf|docx?|xlsx?|txt|msg|eml)$", re.IGNORECASE)
+
+
+def _needs_source(segment: str) -> bool:
+    """The sentence states what a source must back (a figure, a code, a clause number or a position): what the quote check labels
+    "no source given" when it cites nothing (`answer.verify_claims`), so what a part's evidence note counts."""
+    from .answer import _states_position
+    from .answer_structure import checkable
+
+    bare = re.sub(r"^[\s>*#\-\d.)]+", "", _LABEL.sub("", segment))
+    return bool(_states_position(segment) or checkable(bare))
+
+
+def _relabel(entry: dict[str, Any], labels: list[str]) -> None:
+    """Check labels found after a sentence (a label standing alone, or opening the next piece) added to that sentence's entry."""
+    entry["checks"].extend(labels)
+    if any(lab.startswith("AI recommendation") for lab in labels) and entry["class"] != "recommendation":
+        entry["class"], entry["why"] = "recommendation", "An AI recommendation: the engineer confirms or changes it."
+    elif any(_FAILED.search(lab) for lab in labels) and entry["class"] != "recommendation":
+        entry["class"] = "unverified"
+        entry["why"] = entry["why"] or "A check failed on this sentence: see the checks."
+    entry["class_words"] = CLASS_WORDS[entry["class"]]
+    entry["flag"] = entry["class"] in ("unverified", "recommendation")
+
+
+def _numbers_entry(text: str, line: int) -> dict[str, Any]:
+    """A "Numbers compared" line: kept only in the evidence panel, with every label on it (code's arithmetic and any check)."""
+    labels = [m.group(0).strip() for m in _LABEL.finditer(text)]
+    words = _LABEL.sub("", text).strip(" \t*_-•>")
+    failed = any(_FAILED.search(lab) for lab in labels)
+    return {"n": 0, "sentence": words, "class": "unverified" if failed else "code",
+            "class_words": CLASS_WORDS["unverified" if failed else "code"], "sources": [], "checks": labels, "flag": failed,
+            "in_letter": False, "line": line, "why": "A check failed on this line: see the checks." if failed else None}  # fmt: skip
 
 
 def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
@@ -176,13 +473,19 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
         citations = []
     by_id = {e.get("id"): e for e in evidence or []}
     rows: dict[str, dict[str, Any]] = {}
+    passages: dict[str, str] = {}  # each source's own passage, read only to see where a quote of it stops (`quote_cut_short`)
     for c in citations:
         row = by_id.get(c.get("evidence_id")) or {}
+        if isinstance(row.get("exact_quote"), str):
+            passages[str(c.get("label"))] = row["exact_quote"]
         rows[str(c.get("label"))] = {
             "label": c.get("label"), "document_id": c.get("document_id"), "page": c.get("pages") or c.get("page"),
             "quote": c.get("exact_quote"), "authority": row.get("authority"), "authority_words": row.get("authority_words"),
             "document": row.get("source_name"), "source_kind": row.get("source_kind"), "locator": row.get("locator"),
         }  # fmt: skip
+    # the cited document's name, for a mark that stands as a sentence's subject ("[S1] requires ..." reads "<name> requires ...")
+    names = {label: _EXTENSION.sub("", str(r["document"])).strip() for label, r in rows.items()
+             if isinstance(r.get("document"), str) and r["document"].strip()}  # fmt: skip
     from .answer import _MARKER_LINE
 
     lines_out: list[list[dict[str, Any]]] = []
@@ -207,22 +510,48 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
             continue  # a process line (its words are on the entries of its part) or a marker-only line: never in the letter
         line = _MARKER_TOKEN.sub(" ", line).rstrip() if "[[" in line else line  # only the marker token goes; the words stay
         if _NUMBERS_LINE.match(line):
-            labels = [m.group(0).strip() for m in _LABEL.finditer(line)]
-            words = _LABEL.sub("", line).strip(" \t*_-\u2022>")
-            failed = any(_FAILED.search(lab) for lab in labels)
-            entries.append({"n": 0, "sentence": words, "class": "unverified" if failed else "code",
-                            "class_words": CLASS_WORDS["unverified" if failed else "code"], "sources": [], "checks": labels,
-                            "flag": failed, "in_letter": False, "line": i,
-                            "why": "A check failed on this line: see the checks." if failed else None})  # fmt: skip
+            entries.append(_numbers_entry(line, i))
             continue
         pieces: list[dict[str, Any]] = []
         prefix = _LIST_PREFIX.match(line).group(0) if line.strip() else ""
-        for k, segment in enumerate(_segments(line[len(prefix):]) if line.strip() else []):
-            shown, labels, cites = letter_words(segment)
-            if k == 0 and prefix:
-                shown = prefix + shown.lstrip()
+        segments = _segments(_protect(line[len(prefix):])) if line.strip() else []
+        pending: list[str] = []  # labels of a piece with no words and no sentence before it on the line: they open the next one
+        for k, segment in enumerate(segments):
+            if _NUMBERS_LINE.match(segment):  # a comparison written inside a paragraph: it and its labels go to the panel
+                entries.append(_numbers_entry(" ".join(segments[k:]).replace(_HELD, " "), i))
+                break
+            # a check label that opens a piece labels the sentence BEFORE it on this line (a label always follows what it labels)
+            moved: list[str] = []
+            lead = _LEADING_LABEL.match(segment)
+            while lead and pieces and isinstance(pieces[-1]["n"], dict):
+                moved.append(lead.group(0).strip())
+                segment = segment[lead.end() :]
+                lead = _LEADING_LABEL.match(segment)
+            if moved:
+                _relabel(pieces[-1]["n"], moved)
+                pieces[-1]["flag"] = pieces[-1]["n"]["flag"]
+            # the labels that open the NEXT piece are this sentence's: read ahead so a held sentence never shows a quote as checked
+            after: list[str] = []
+            if k + 1 < len(segments):
+                rest = segments[k + 1]
+                ahead = _LEADING_LABEL.match(rest)
+                while ahead:
+                    after.append(ahead.group(0))
+                    rest = rest[ahead.end() :]
+                    ahead = _LEADING_LABEL.match(rest)
+            shown, labels, cites, notes = letter_words(segment, names, set(rows), after)
+            if pending:  # "**AI recommendation:** the contractor shall ...": the opening was a piece of its own
+                labels, pending = pending + labels, []
+                shown = _capitalised("", shown)
             if not _WORD.search(_LIST_PREFIX.sub("", shown.replace("*", ""))):
-                continue  # only citation marks or a label were in it
+                if labels and pieces and isinstance(pieces[-1]["n"], dict):  # a label standing alone: the sentence before it
+                    _relabel(pieces[-1]["n"], labels)
+                    pieces[-1]["flag"] = pieces[-1]["n"]["flag"]
+                elif labels:
+                    pending = labels
+                continue  # only citation marks or a label were in it; the line's list number waits for its first sentence
+            if prefix and not pieces:
+                shown = prefix + shown.lstrip()
             recommended = any(lab.startswith("AI recommendation") for lab in labels)
             cost = _cost_unsourced(segment)
             if not labels and not cost and structure_line(segment):
@@ -234,22 +563,42 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
             flag = cls in ("unverified", "recommendation")
             why = (COST_WHY if cost else "An AI recommendation: the engineer confirms or changes it." if recommended
                    else "A check failed on this sentence: see the checks." if flag else None)  # fmt: skip
+            # a quote that stops short is said beside it and its sentence is marked; its class and words stay as they are
+            cut = [c for c in cites if c.get("quote") and quote_cut_short(c["quote"], passages.get(c["label"]))]
+            if cut:
+                labels = [*labels, *(f"{CUT_LABEL} ({c['label']}: “{c['quote']}”)" for c in cut)]
+                flag, why = True, why or CUT_WHY
             entry = {"n": 0, "sentence": shown.strip(), "class": cls, "class_words": CLASS_WORDS[cls],
                      "sources": [rows.get(c["label"]) or {"label": c["label"], "quote": c.get("quote")} for c in cites],
-                     "quotes": [c["quote"] for c in cites if c.get("quote")], "checks": list(labels), "flag": flag,
-                     "in_letter": True, "why": why, "line": i, "cited": bool(cites)}  # fmt: skip
+                     "quotes": [c["quote"] for c in cites if c.get("quote")], "checks": list(labels) + notes, "flag": flag,
+                     "in_letter": True, "why": why, "line": i, "cited": bool(cites),
+                     "needs_source": not cites and _needs_source(segment)}  # fmt: skip
             entries.append(entry)
-            pieces.append({"t": shown, "n": entry, "flag": flag})
-        lines_out.append(pieces)
-    # a part's evidence note: it rests on the part's statements with no source of their own; when their count matches the note's,
-    # exactly those are marked; else the whole part is, and the panel says so (#2301 review B)
+            pieces.append({"t": shown, "n": entry, "flag": flag, **({"head": True} if item_heading(shown) else {})})
+        # an item's heading sentence stands on its own line, its sentences under it (owner, 17 Dec 2026: one run-on paragraph)
+        start = 0
+        for k, piece in enumerate(pieces):
+            if piece.get("head") and len(pieces) > 1:
+                if pieces[start:k]:
+                    lines_out.append(pieces[start:k])
+                lines_out.append([piece])
+                start = k + 1
+        if start < len(pieces) or not pieces:
+            lines_out.append(pieces[start:])
+    # a part's evidence note: it rests on the part's statements with no source of their own, never on a cited one (the note is written
+    # only for a part whose every quote was found: `group_part_labels`). The statements the note counts are those that state a figure,
+    # a code or a position with no source (what the quote check labelled before grouping); when their count matches the note's,
+    # exactly those are marked; else every statement of the part with no source of its own is, and the panel says so. A cited
+    # sentence is never marked by the note (scorer, 16 Dec 2026: correct, sourced sentences were held by it).
     for note_line in sorted(set(note_at.values())):
         note = raw_lines[note_line].strip()
         part = [e for e in entries if note_at.get(e["line"]) == note_line and e["in_letter"]]
         uncited = [e for e in part if not e["cited"] and e["class"] not in ("recommendation",)]
+        claims = [e for e in uncited if e["needs_source"]]
         count = _PART_COUNT.search(note)
-        mapped = bool(count) and int(count.group(1)) == len(uncited)
-        for e in uncited if mapped else part:
+        n = int(count.group(1)) if count else -1
+        marked, mapped = (claims, True) if n == len(claims) else (uncited, n == len(uncited))
+        for e in marked:
             e["checks"].append(note)
             if e["class"] not in ("unverified", "recommendation"):
                 e["class"], e["class_words"] = "unverified", CLASS_WORDS["unverified"]
@@ -279,6 +628,7 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
     for e in entries:
         e.pop("line", None)
         e.pop("cited", None)
+        e.pop("needs_source", None)
     # blank runs folded to one paragraph break
     tidy: list[list[dict[str, Any]]] = []
     for pieces in lines_out:

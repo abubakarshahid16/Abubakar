@@ -404,18 +404,56 @@ def _found_in(quote: str, source: str, *, exact: bool = True) -> bool:
     )
 
 
-def _line_quotes(line: str, sources: dict[int, str], question: str = "") -> list[bool]:
-    """For each quoted phrase of one line of a draft: is it in the passage it is credited to? A line that cites [Sn] is checked against
-    exactly those passages; a line that cites none may quote only the contractor's own question (or a cited passage)."""
-    quotes = [q.strip() for q in _QUOTED.findall(line) if q.strip()]
-    if not quotes:
+def _sentence_spans(line: str) -> list[tuple[int, int]]:
+    """Where each sentence of one line starts and ends (the answer lane's own split, `answer._segments`); a piece that is only citation
+    marks belongs to the sentence before it, as the quote check reads it (`answer._join_stranded_citations`)."""
+    from .answer import _ONLY_CITATIONS_PUNCT, _segments
+
+    spans: list[tuple[int, int]] = []
+    cursor = 0
+    for piece in _segments(line):
+        at = line.find(piece, cursor) if piece else -1
+        if at < 0:
+            continue
+        end = at + len(piece)
+        if spans and _ONLY_CITATIONS_PUNCT.match(piece):
+            spans[-1] = (spans[-1][0], end)
+        else:
+            spans.append((at, end))
+        cursor = end
+    return spans or [(0, len(line))]
+
+
+def _quote_checks(line: str, sources: dict[int, str], question: str = "") -> list[tuple[bool, int]]:
+    """For each quoted phrase of one line: (is it in the passage it is credited to, where the sentence holding it ends). A quote is
+    credited by the [Sn] of its OWN sentence (the sentences it spans), checked against exactly those passages; a sentence that cites
+    none may quote only the contractor's own question or a cited passage (scorer, 16 Dec 2026: a citation of ANOTHER sentence on the
+    same line held a quote of the contractor's words, and the label went to the line's last sentence, often a correct one)."""
+    found = [m for m in _QUOTED.finditer(line) if m.group(1).strip()]
+    if not found:
         return []
-    labels = [int(n) for n in _LABEL.findall(line)]
-    if labels:  # credited: exactly in the cited passages (the answer lane's own claim rule)
-        return [any(_found_in(q, sources.get(n, "")) for n in labels) for q in quotes]
-    # not credited: a cited passage, or the contractor's own words (any case: the model re-types them)
-    return [any(_found_in(q, t) for t in sources.values() if t) or (bool(question) and _found_in(q, question, exact=False))
-            for q in quotes]  # fmt: skip
+    spans = _sentence_spans(line)
+
+    def at(pos: int) -> int:
+        return next((k for k, (a, b) in enumerate(spans) if a <= pos < b), len(spans) - 1)
+
+    out = []
+    for m in found:
+        first, last = at(m.start()), at(max(m.end() - 1, m.start()))
+        own = line[spans[first][0]: spans[last][1]]
+        q = m.group(1).strip()
+        labels = [int(n) for n in _LABEL.findall(own)]
+        if labels:  # credited: exactly in the cited passages (the answer lane's own claim rule)
+            ok = any(_found_in(q, sources.get(n, "")) for n in labels)
+        else:  # not credited: a cited passage, or the contractor's own words (any case: the model re-types them)
+            ok = any(_found_in(q, t) for t in sources.values() if t) or (bool(question) and _found_in(q, question, exact=False))
+        out.append((ok, spans[last][1]))
+    return out
+
+
+def _line_quotes(line: str, sources: dict[int, str], question: str = "") -> list[bool]:
+    """For each quoted phrase of one line of a draft: is it in the passage its own sentence credits (`_quote_checks`)?"""
+    return [ok for ok, _end in _quote_checks(line, sources, question)]
 
 
 def unsupported_quotes(answer: str, sources: dict[int, str], question: str = "") -> int:
@@ -442,11 +480,16 @@ def label_false_quotes(answer: str, sources: dict[int, str], question: str = "")
     for i, part in enumerate(parts):
         line = part.splitlines()[0] if part.splitlines() else ""
         brk = part[len(line):]
-        checks = _line_quotes(line, sources, question)
-        found += checks.count(True)
-        not_found += checks.count(False)
-        if False in checks and not line.rstrip().endswith(QUOTE_LABEL):
-            parts[i] = f"{line.rstrip()} {QUOTE_LABEL}{brk}"
+        checks = _quote_checks(line, sources, question)
+        found += sum(1 for ok, _ in checks if ok)
+        not_found += sum(1 for ok, _ in checks if not ok)
+        # the label stands right after the SENTENCE whose quote failed (a line is often a paragraph of several sentences), never on another
+        for end in sorted({end for ok, end in checks if not ok}, reverse=True):
+            head, tail = line[:end].rstrip(), line[end:]
+            if head.endswith(QUOTE_LABEL) or tail.lstrip().startswith(QUOTE_LABEL):
+                continue
+            line = f"{head} {QUOTE_LABEL}{tail}" if tail.strip() else f"{head} {QUOTE_LABEL}"
+        parts[i] = f"{line}{brk}"
     labelled = "".join(parts)
     return labelled, {"points": len(RC._points(labelled)), "quotes": found + not_found, "found": found, "not_found": not_found}
 
@@ -859,7 +902,9 @@ def write_draft(
         _note(query_id, note)
         return note
     from .answer import query_reply
+    from .technical_query_direction import by_code, default
 
+    direction = by_code(item) or default()  # who asks whom, by code only: this draft is the local model's (`technical_query_direction`)
     # ONE retry when the only fault is a false quote (27 Nov 2026, measured on a live snapshot: redrafting the three queries stopped
     # for one, 8 of 9 attempts passed; 6 of the 7 rejected phrases were the contractor's own words credited to a source). The new
     # draft faces the same check; a draft whose quotes still fail is KEPT, each such point labelled and counted, and it is never
@@ -867,7 +912,7 @@ def write_draft(
     labelled = None
     for attempt in range(1 + FALSE_QUOTE_RETRIES):
         try:
-            with query_reply():  # the query-reply prompt: each request answered, no "Yes." / "No." opening
+            with query_reply(direction):  # the query-reply prompt of its frame: each request answered, no "Yes." / "No." opening
                 result = verified_passages.answer(question, evidence=passages, tier="generated",
                                                   allowed_document_ids=frozenset(p["document_id"] for p in passages), model="local")  # fmt: skip
         except Exception as exc:  # noqa: BLE001 - logged by its class; the page says the draft waits for the model
@@ -922,7 +967,7 @@ def write_draft(
     earlier_marks, earlier = ruling_marks(item, allowed, unrestricted, passages, user_id, is_admin)
     unresolved += earlier_marks
     tq.add_draft(query_id, result["answer"], [], unresolved, None, user_id, is_admin, unrestricted, citations=citations,
-                 model=result.get("model"), prompt_version=SYSTEM_DRAFT, question=question, earlier_rulings=earlier)  # fmt: skip
+                 model=result.get("model"), prompt_version=SYSTEM_DRAFT, question=question, earlier_rulings=earlier, direction=direction)  # fmt: skip
     _note(query_id, None)
     return None
 
@@ -1225,6 +1270,9 @@ _NUMBERED_LINE = re.compile(r"(?m)^\s*(?:[-*]\s*)?(?:\*\*)?\(?(\d{1,2})[.):]")
 def answered_items(answer: str) -> set[int]:
     """The request item numbers a draft answers: a line numbered n ("1.", "**2)", "(3)") or words naming them ("Items 1 and 2",
     "request 3", "items 4 to 6")."""
+    from .technical_query_direction import before_information
+
+    answer = before_information(answer)  # the numbered information-required list is requests to the asking party, never items answered
     found = {int(n) for n in _NUMBERED_LINE.findall(answer or "")}
     for group in _NUMBER_WORDS.findall(answer or ""):
         numbers = [int(n) for n in re.findall(r"\d{1,2}", group)]

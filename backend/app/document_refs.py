@@ -96,6 +96,7 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
     ("document_kinds", "document_id"): (FK_CASCADE, "the document-type router's suggestion or a person's confirmed kind"),
     ("document_role_access", "document_id"): (FK_CASCADE, "grants on a document that is gone"),
     ("document_subjects", "document_id"): (FK_CASCADE, "metadata about this document"),
+    ("library_classify_passes", "document_id"): (FK_CASCADE, "the classification backfill's pass record: ids, states and field names"),
     ("exclusions", "document_id"): (FK_CASCADE, "records of this document's dropped text"),
     ("intake_blocks", "document_id"): (
         FK_CASCADE,
@@ -153,6 +154,9 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
     ("query_drafts", "earlier_rulings_json"): (
         KEPT, "ids only (earlier query ids and the document ids their replies cite), never text: what a technical-query "
               "draft rested on; a viewer who may not read a listed document (a deleted one included) is not shown the draft"),
+    ("query_drafts", "direction_json"): (
+        KEPT, "fixed words only (who asks whom: direction, query type, asking party in general words, how it was decided; "
+              "`technical_query_direction.stored` keeps only the known words), never a document id or text"),
     ("review_findings", "standard_document_id"): (
         KEPT, "id of the standard a finding cited; the finding is the CRS record"),
     ("chat_filed_comments", "document_id"): (

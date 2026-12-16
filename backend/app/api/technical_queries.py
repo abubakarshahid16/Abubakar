@@ -1378,6 +1378,20 @@ def generate_query_draft(
     def lane():  # the query's own attachments AND an automatic selection go to the connected app only (claude_app_lane)
         return claude_approved.technical_query_lane(chosen | own | cited_earlier, own_attachments=own | (chosen if automatic else frozenset()))
 
+    # WHO ASKS WHOM, before the reply is written (`technical_query_direction`): by code from the query's type, else read by the connected
+    # Claude app (its own step, inside the reply's lane and send gate, given ONLY the query's own subject and question: no document,
+    # no attachment, no earlier reply), else the contractor frame with the failure said beside the draft
+    from .. import technical_query_direction
+
+    def ask_direction(system: str, prompt: str) -> str:
+        host = claude_host.HostProvider(claude_host.TECHNICAL_QUERY, step=technical_query_direction.STEP)
+        with lane(), claude_approved.carrying(()):  # declared: no document content (the query's own words only)
+            return chat_model.generate(system, prompt, temperature=0.0, engine=host, timeout=300,
+                                       json_schema=technical_query_direction.SCHEMA).get("response") or ""
+
+    direction, direction_failed = technical_query_direction.decide(
+        current, ask=ask_direction if via_app and technical_query_direction.ai_enabled() else None)
+
     def write() -> dict:
         try:
             # the query-reply prompt (no "Yes." / "No." opening); while it is written the query is not "waiting for a person"
@@ -1385,7 +1399,7 @@ def generate_query_draft(
                 # the query's own attachments AND an automatic selection go to the connected app only: consented to inside its request
                 # alone (claude_app_lane), never to the Claude API should the app drop after this point
                 lane(),
-                query_reply(),
+                query_reply(direction),
                 app_passages_at_least(len(usable_evidence) if investigated else 0),
                 query_material(material, own | cited_earlier),
             ):
@@ -1460,6 +1474,7 @@ def generate_query_draft(
     if app_dropped:
         return wait_for_app()
     unresolved = [result.get("reason")] if result.get("reason") else []
+    unresolved += [direction_failed] if direction_failed else []
     unresolved += investigated.marks() if investigated else []
     unresolved += technical_query_auto.reply_marks(result, advice, scope.allowed_document_ids)
     from ..technical_query_source_fit import marks as fit_marks
@@ -1501,6 +1516,7 @@ def generate_query_draft(
             model=result.get("model"),
             question=question,
             earlier_rulings=technical_query_rulings.refs_of(rulings),
+            direction=direction,
         )
     except ValueError as exc:
         raise _refuse(409, f"{exc}. The reply that was written is not saved; it was written after the query moved on, so ask for it again if it is still needed.") from exc

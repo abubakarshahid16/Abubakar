@@ -782,6 +782,11 @@ class SettingsExt(BaseModel):
     #: challenges its own points, in a bounded loop of requests (`technical_query_agent`). Needs the query lane above. The way-back
     #: switch. Env: TECHNICAL_QUERY_AGENT_ENABLED.
     technical_query_agent_enabled: bool = True
+    #: WHO ASKS WHOM (IQ benchmark diagnosis, 16 Dec 2026; `technical_query_direction`): when a query's number does not say whether
+    #: it is a contractor's TQ / CFC to COMPANY or another party's interface query, the connected Claude app reads it (its own step,
+    #: inside the reply's lane and send gate) before the reply is drafted, and the reply frame follows. Off: the number decides, else
+    #: the contractor frame, as before. Needs the query lane above. The way-back switch. Env: TECHNICAL_QUERY_DIRECTION_AI_ENABLED.
+    technical_query_direction_ai_enabled: bool = True
     #: Minutes one investigation may take before the reply is written from what was found. Env: TECHNICAL_QUERY_AGENT_MINUTES.
     technical_query_agent_minutes: int = 15
     #: AGENTIC CHAT (owner priorities 1 and 7, 2 Dec 2026): in Chat with Claude chosen and the Claude app connected (chat's MCP lane

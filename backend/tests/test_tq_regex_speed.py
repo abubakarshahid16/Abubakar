@@ -150,3 +150,24 @@ CHECKS = {
 @pytest.mark.parametrize("which", list(INPUTS))
 def test_each_check_answers_fast_on_long_runs(check, which):
     assert _fastest(CHECKS[check], INPUTS[which]) < BOUND, check
+
+
+#: #2310 review A: the letter's quote-cut check, on one 50,000-letter word, a run of 50,000 full stops and 50,000 spaces (33 s and
+#: 7.8 s before the patterns were anchored and the quote capped).
+QUOTE_INPUTS = {
+    "one long word": "a" * 50_000 + ". x",
+    "full stops": "one two three four five six seven eight nine ten" + "." * 50_000 + "x",
+    "spaces": SPACES,
+}
+
+
+@pytest.mark.parametrize("which", list(QUOTE_INPUTS))
+def test_the_quote_cut_check_answers_fast_on_long_runs(which):
+    from app import technical_query_letter as L
+
+    text = QUOTE_INPUTS[which]
+    assert _fastest(lambda t: L.quote_cut_short(t, None), text) < BOUND
+    assert _fastest(lambda t: L.quote_cut_short(t, t), text) < BOUND
+    assert _fastest(lambda t: L.quote_cut_short("the invented words of", t), text) < BOUND
+    assert _fastest(L.item_heading, text) < BOUND
+    assert _fastest(L.heading_accepts, text) < BOUND

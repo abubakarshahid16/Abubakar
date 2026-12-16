@@ -245,6 +245,11 @@ async def lifespan(app: FastAPI):
     # exact numpy fallback and why), and backfill/sync the vec0 index from
     # chunk_vectors before the first question pays for it. Never raises.
     vector_store_mod.startup()
+    # LIBRARY HEALTH: a READY document whose vectors dense search cannot use is queued for the worker's own embed step (one job per
+    # document, idempotent, counts logged; the worker runs them one at a time in idle time). Never raises.
+    from . import library_health as _library_health
+
+    _library_health.queue_at_startup()
     # Correspondence items read by an older recogniser: their reply state read again once, on a background line (state only, never
     # the work queue). Off with the background jobs (the test suite pins `startup_warmup` off).
     if settings.startup_warmup:

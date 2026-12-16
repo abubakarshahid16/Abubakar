@@ -412,14 +412,18 @@ def test_the_letter_superscripts_never_skip_a_number():
     assert numbers["n"] == len(shown) + 1 and numbers["after"] is None
 
 
-def test_a_part_note_marks_only_its_unsourced_sentences_when_its_count_matches_else_the_whole_part():
+def test_a_part_note_marks_only_its_unsourced_sentences_when_its_count_matches_else_every_unsourced_one_never_a_cited_one():
     matched = L.split(_draft(SHAPES[-1]), EVIDENCE)
     cited = next(e for e in matched["evidence"] if "16 barg" in e["sentence"])
     assert not cited["flag"]
     two = SHAPES[-1].replace("1 statements", "2 statements")
     whole = L.split(_draft(two), EVIDENCE)
+    # changed (scorer, 16 Dec 2026: correct, sourced sentences were held): a note that cannot be matched marks every sentence of the
+    # part with no source of its own, never a cited one (the note is written only for a part whose every quote was found)
     cited = next(e for e in whole["evidence"] if "16 barg" in e["sentence"])
-    assert cited["flag"] and cited["why"] == L.PART_WHY
+    assert not cited["flag"]
+    seal = next(e for e in whole["evidence"] if "double seal" in e["sentence"])
+    assert seal["flag"] and seal["why"] == L.PART_WHY
 
 
 def test_an_unsourced_cost_position_and_an_unchecked_clause_each_hold_approval_on_their_own():
