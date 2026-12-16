@@ -1,0 +1,1429 @@
+{
+ "case": 14,
+ "files": {
+  "crs": {
+   "cells": {
+    "CRS": [
+     [],
+     [
+      "COMMENT RESOLUTION SHEET"
+     ],
+     [
+      "COMPANY Transmittal No.:",
+      null,
+      null,
+      null,
+      "Document No.:",
+      "not stated on the paper"
+     ],
+     [
+      "CONTRACTOR  Transmittal No.:",
+      null,
+      null,
+      null,
+      "Revision:",
+      "not stated on the paper"
+     ],
+     [
+      "Submittal No.:",
+      null,
+      null,
+      null,
+      "Review date:",
+      "<date>"
+     ],
+     [
+      "Document Title:",
+      null,
+      "doc_dupb14p.pdf",
+      null,
+      "Reviewed by:",
+      "AI, to be checked"
+     ],
+     [
+      "Date Issued:"
+     ],
+     [
+      "Date Responded"
+     ],
+     [
+      "Points:",
+      null,
+      "4 points reviewed, 4 in this file. 4 rows for the contractor: 4 comments and 0 please-confirm questions."
+     ],
+     [],
+     [
+      "Item No",
+      "Document Name",
+      "Page No./Section",
+      "COMPANY Comments",
+      "Comment By",
+      "Contractor's Response",
+      "Final Resolution"
+     ],
+     [
+      1,
+      "doc_dupb14p.pdf",
+      "p1 · set pressure",
+      "Missing information: The set pressure (ZQ-191) is left to the vendor. State the set pressure.\nBasis: engineering practice; not stated as a contract requirement",
+      "AI, to be checked"
+     ],
+     [
+      2,
+      "doc_dupb14p.pdf",
+      "p1 · inlet size",
+      "Recommendation: The inlet size (ZQ-192) equals the outlet size. Confirm the sizes.\nBasis: engineering practice; not stated as a contract requirement",
+      "AI, to be checked"
+     ],
+     [
+      3,
+      "doc_dupb14p.pdf",
+      "p1 · outlet size",
+      "Recommendation: The outlet size (ZQ-193) is not larger than the inlet. Increase the outlet size.\nBasis: engineering practice; not stated as a contract requirement",
+      "AI, to be checked"
+     ],
+     [
+      4,
+      "doc_dupb14p.pdf",
+      "p1 · relief valve set pressure",
+      "Missing information: No set pressure is given for the relief valve (ZQ-191). Give the set pressure.\nBasis: engineering practice; not stated as a contract requirement",
+      "AI, to be checked"
+     ]
+    ]
+   },
+   "status": 200
+  },
+  "team": {
+   "cells": {
+    "All points": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "All points: 4"
+     ],
+     [
+      "4 points reviewed, 4 in this file"
+     ],
+     [
+      "No.",
+      "Item",
+      "Field",
+      "Page",
+      "Shown label",
+      "Topic",
+      "Comment",
+      "Quote",
+      "Quote not verified by code",
+      "Code note",
+      "Standard",
+      "Clause",
+      "Source",
+      "Asks",
+      "Value left open",
+      "Numbers",
+      "Status"
+     ],
+     [
+      1,
+      "W001",
+      "set pressure",
+      1,
+      "Question",
+      "fake knowledge",
+      "The set pressure (ZQ-191) is left to the vendor. State the set pressure.",
+      "Line ZQ-191 relief valve set pressure: by vendor",
+      null,
+      "severity: must fix; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      null,
+      null,
+      "not from a held standard · AI reading, to be checked",
+      "concern",
+      "yes",
+      null,
+      "AI, to be checked"
+     ],
+     [
+      2,
+      "W002",
+      "inlet size",
+      1,
+      "AI opinion",
+      "inlet size",
+      "The inlet size (ZQ-192) equals the outlet size. Confirm the sizes.",
+      "Line ZQ-192 relief valve inlet size: 2 inch",
+      null,
+      "severity: should fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      null,
+      null,
+      "not from a held standard · AI reading, to be checked",
+      null,
+      null,
+      null,
+      "AI, to be checked"
+     ],
+     [
+      3,
+      "W003",
+      "outlet size",
+      1,
+      "AI opinion",
+      "outlet size",
+      "The outlet size (ZQ-193) is not larger than the inlet. Increase the outlet size.",
+      "Line ZQ-193 relief valve outlet size: 2 inch",
+      null,
+      "severity: should fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      null,
+      null,
+      "not from a held standard · AI reading, to be checked",
+      null,
+      null,
+      null,
+      "AI, to be checked"
+     ],
+     [
+      4,
+      "E001",
+      "relief valve set pressure",
+      1,
+      "Question",
+      "fake knowledge",
+      "No set pressure is given for the relief valve (ZQ-191). Give the set pressure.",
+      "Line ZQ-191 relief valve set pressure: by vendor",
+      null,
+      "severity: must fix; added by the checking engineer; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      null,
+      null,
+      "not from a held standard · AI reading, to be checked",
+      "concern",
+      "yes",
+      null,
+      "AI, to be checked"
+     ]
+    ],
+    "Comments": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "Comments: 4 of 4 points"
+     ],
+     [
+      "4 comments from 4 points reviewed; every point is on the sheet All points."
+     ],
+     [
+      "No.",
+      "Severity",
+      "Basis",
+      "Title",
+      "Paper says",
+      "Rule says",
+      "We ask",
+      "Applies to",
+      "Page",
+      "Status",
+      "Engineer decision",
+      "Team note (AI process)",
+      "Lines",
+      "Field",
+      "Shown label",
+      "Comment",
+      "Quote",
+      "Standard",
+      "Clause",
+      "Source",
+      "Item",
+      "Note"
+     ],
+     [
+      1,
+      "Missing information",
+      "Question for the contractor",
+      "fake knowledge",
+      "Line ZQ-191 relief valve set pressure: by vendor",
+      "Engineering knowledge (no held rule book)",
+      "The set pressure (ZQ-191) is left to the vendor. State the set pressure.",
+      "p1 · set pressure",
+      1,
+      "AI, to be checked",
+      null,
+      "Local model: rough draft, not scored as reliable.",
+      "1",
+      "set pressure",
+      "Question",
+      "The set pressure (ZQ-191) is left to the vendor. State the set pressure.",
+      "Line ZQ-191 relief valve set pressure: by vendor",
+      null,
+      null,
+      "not from a held standard · AI reading, to be checked",
+      "W001"
+     ],
+     [
+      2,
+      "Recommendation",
+      "Engineering advice, no held rule book",
+      "inlet size",
+      "Line ZQ-192 relief valve inlet size: 2 inch",
+      "Engineering knowledge (no held rule book)",
+      "The inlet size (ZQ-192) equals the outlet size. Confirm the sizes.",
+      "p1 · inlet size",
+      1,
+      "AI, to be checked",
+      null,
+      "Local model: rough draft, not scored as reliable.",
+      "2",
+      "inlet size",
+      "AI opinion",
+      "The inlet size (ZQ-192) equals the outlet size. Confirm the sizes.",
+      "Line ZQ-192 relief valve inlet size: 2 inch",
+      null,
+      null,
+      "not from a held standard · AI reading, to be checked",
+      "W002"
+     ],
+     [
+      3,
+      "Recommendation",
+      "Engineering advice, no held rule book",
+      "outlet size",
+      "Line ZQ-193 relief valve outlet size: 2 inch",
+      "Engineering knowledge (no held rule book)",
+      "The outlet size (ZQ-193) is not larger than the inlet. Increase the outlet size.",
+      "p1 · outlet size",
+      1,
+      "AI, to be checked",
+      null,
+      "Local model: rough draft, not scored as reliable.",
+      "3",
+      "outlet size",
+      "AI opinion",
+      "The outlet size (ZQ-193) is not larger than the inlet. Increase the outlet size.",
+      "Line ZQ-193 relief valve outlet size: 2 inch",
+      null,
+      null,
+      "not from a held standard · AI reading, to be checked",
+      "W003"
+     ],
+     [
+      4,
+      "Missing information",
+      "Question for the contractor",
+      "fake knowledge",
+      "Line ZQ-191 relief valve set pressure: by vendor",
+      "Engineering knowledge (no held rule book)",
+      "No set pressure is given for the relief valve (ZQ-191). Give the set pressure.",
+      "p1 · relief valve set pressure",
+      1,
+      "AI, to be checked",
+      null,
+      "Local model: rough draft, not scored as reliable.",
+      "4",
+      "relief valve set pressure",
+      "Question",
+      "No set pressure is given for the relief valve (ZQ-191). Give the set pressure.",
+      "Line ZQ-191 relief valve set pressure: by vendor",
+      null,
+      null,
+      "not from a held standard · AI reading, to be checked",
+      "E001"
+     ]
+    ],
+    "How it was reviewed": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "How this review was made"
+     ],
+     [],
+     [
+      "Checklist key",
+      "datasheet__dupbench_14"
+     ],
+     [
+      "Checklist items",
+      4
+     ],
+     [
+      "Items every review checks besides the checklist",
+      "9 of 9 reported by the checking engineer"
+     ],
+     [
+      "Checklist built from"
+     ],
+     [
+      "Checklist",
+      "built for this review"
+     ],
+     [
+      "Part of the contract: Contract parts by subject",
+      "not looked for; Contract parts are found by the paper's own references, its equipment tag and its contract package only; parts that apply by subject are not looked for yet."
+     ],
+     [
+      "Run",
+      "<uuid>"
+     ],
+     [
+      "Started",
+      "<masked>"
+     ],
+     [
+      "Finished",
+      "<masked>"
+     ],
+     [
+      "Seconds",
+      "<masked>"
+     ],
+     [],
+     [
+      "Step",
+      "Model",
+      "USD",
+      "Seconds",
+      "Input tokens",
+      "Output tokens",
+      "Finished ok",
+      "Code"
+     ],
+     [
+      "aim_read_pages",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "pages: 1 stored_text; file not read: stored_file_missing"
+     ],
+     [
+      "aim_unread_pages",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "none"
+     ],
+     [
+      "aim_identify",
+      "invented-local-model",
+      0,
+      "<masked>",
+      795,
+      10,
+      "yes"
+     ],
+     [
+      "aim_checklist",
+      "invented-local-model",
+      0,
+      "<masked>",
+      516,
+      10,
+      "yes"
+     ],
+     [
+      "aim_attack_knowledge",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "no",
+      "a knowledge item not applied: no held rule"
+     ],
+     [
+      "aim_write",
+      "invented-local-model",
+      0,
+      "<masked>",
+      994,
+      10,
+      "yes"
+     ],
+     [
+      "aim_check",
+      "invented-local-model",
+      0,
+      "<masked>",
+      1531,
+      10,
+      "yes"
+     ],
+     [
+      "aim_check_coverage",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "coverage"
+     ],
+     [
+      "aim_item_coverage",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "coverage"
+     ],
+     [
+      "aim_page_coverage",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "coverage"
+     ],
+     [
+      "aim_quote_support",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "no",
+      "quote support reader not applied: not the connected Claude app lane"
+     ],
+     [
+      "aim_derived",
+      "invented-local-model",
+      0,
+      "<masked>",
+      385,
+      10,
+      "yes"
+     ]
+    ],
+    "Summary": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "General review: summary"
+     ],
+     [],
+     [
+      null,
+      "4 points reviewed, 4 in this file, as 4 comments (this paper, this review)."
+     ],
+     [
+      null,
+      "4 points reviewed, 4 in the contractor's file. 4 rows for the contractor: 4 comments and 0 please-confirm questions."
+     ],
+     [
+      "Status",
+      "completed"
+     ],
+     [
+      "Kind of paper",
+      "datasheet"
+     ],
+     [
+      "Equipment type"
+     ],
+     [
+      "Subject",
+      "fake subject"
+     ],
+     [
+      "Method",
+      "aim-1"
+     ],
+     [
+      "Model",
+      "Local model (invented-local-model): nothing left this computer, USD 0. Rough draft, not scored as reliable."
+     ],
+     [
+      "Model by step",
+      "name: invented-local-model; checklist: invented-local-model; writer: invented-local-model; checking engineer: invented-local-model; figures the paper derives: invented-local-model"
+     ],
+     [
+      "Measured score of this kind",
+      "Reviewed on the local model on this computer (invented-local-model): Rough draft, not scored as reliable. The scores of this kind were measured on Claude reviews and do not apply to it. Local model (invented-local-model): not yet scored. Model by step: name: invented-local-model; checklist: invented-local-model; writer: invented-local-model; checking engineer: invented-local-model; figures the paper derives: invented-local-model."
+     ],
+     [
+      "Comments by severity",
+      "Must fix 0 · Check a value 0 · Missing information 2 · Clarification question 0 · Recommendation 2 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
+     ],
+     [
+      "Decided by code",
+      "0 of 4 points decided by code (code compared the paper's value with the rule's limit); the other 4 are AI readings, AI opinions or questions (this paper, this review)."
+     ],
+     [
+      "Sign-off",
+      "Not signed"
+     ],
+     [
+      "Pages not read",
+      "none: every page had text or a picture reading"
+     ],
+     [
+      "Steps that did not run",
+      "1 knowledge item was not attacked (no held rule). The check that each comment's quote shows its claim did not run on this sheet (not the connected Claude app lane): a quote only shows where the point is on the paper; an engineer checks that it supports the comment."
+     ],
+     [],
+     [
+      "Points by label"
+     ],
+     [
+      "Question",
+      2
+     ],
+     [
+      "AI opinion",
+      2
+     ],
+     [],
+     [
+      "Rule books used"
+     ],
+     [
+      "none"
+     ],
+     [],
+     [
+      "Rule books not held"
+     ],
+     [
+      "none"
+     ],
+     [],
+     [
+      "Cost of this review (USD)",
+      0
+     ],
+     [],
+     [
+      "Derived figures",
+      "0 figures the paper derives were listed by the AI (pairing by AI): 0 checked by code and agree, 0 disagree with code's calculation (on the sheet of confirmations, for the engineer), 0 not checked. None is a Pass or a Fail."
+     ]
+    ],
+    "To confirm": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "To confirm: 0"
+     ],
+     [
+      "Questions asking the vendor to confirm a value the paper states (nothing is suspected): each is a please-confirm row of the contractor's file unless an engineer rejects it; every point is on the sheet All points."
+     ],
+     [
+      "No.",
+      "Severity",
+      "Basis",
+      "Title",
+      "Paper says",
+      "Rule says",
+      "We ask",
+      "Applies to",
+      "Page",
+      "Status",
+      "Engineer decision",
+      "Team note (AI process)",
+      "Lines",
+      "Field",
+      "Shown label",
+      "Comment",
+      "Quote",
+      "Standard",
+      "Clause",
+      "Source",
+      "Item",
+      "Note"
+     ]
+    ]
+   },
+   "status": 200
+  }
+ },
+ "page": {
+  "books": [],
+  "books_not_readable": 0,
+  "calls": [
+   {
+    "code": "pages: 1 stored_text; file not read: stored_file_missing",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_read_pages",
+    "usd": 0.0
+   },
+   {
+    "code": "none",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_unread_pages",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "local",
+    "input_tokens": 795,
+    "model": "invented-local-model",
+    "note": "window 32768 tokens",
+    "ok": true,
+    "output_tokens": 10,
+    "seconds": "<masked>",
+    "step": "aim_identify",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "local",
+    "input_tokens": 516,
+    "model": "invented-local-model",
+    "note": "window 32768 tokens",
+    "ok": true,
+    "output_tokens": 10,
+    "seconds": "<masked>",
+    "step": "aim_checklist",
+    "usd": 0.0
+   },
+   {
+    "code": "a knowledge item not applied: no held rule",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": false,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_attack_knowledge",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "local",
+    "input_tokens": 994,
+    "model": "invented-local-model",
+    "note": "window 32768 tokens",
+    "ok": true,
+    "output_tokens": 10,
+    "seconds": "<masked>",
+    "step": "aim_write",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "local",
+    "input_tokens": 1531,
+    "model": "invented-local-model",
+    "note": "window 32768 tokens",
+    "ok": true,
+    "output_tokens": 10,
+    "seconds": "<masked>",
+    "step": "aim_check",
+    "usd": 0.0
+   },
+   {
+    "code": "coverage",
+    "input_tokens": 0,
+    "model": "code",
+    "note": "K1 not applicable; K2 not applicable; K3 not applicable; K4 not applicable; K5 not applicable; K6 not applicable; K7 not applicable; K8 not applicable; K9 not applicable",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_check_coverage",
+    "usd": 0.0
+   },
+   {
+    "code": "coverage",
+    "input_tokens": 0,
+    "model": "code",
+    "note": "items 1; raised 1; no_defect 0; not_applicable 0; not_judged 0",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_item_coverage",
+    "usd": 0.0
+   },
+   {
+    "code": "coverage",
+    "input_tokens": 0,
+    "model": "code",
+    "note": "1 of 1 pages hold text; 0 without text (pictures, unread) not in this pass; pages 1; with a line 1; no line 0 (the page pass runs on the connected Claude app only)",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_page_coverage",
+    "usd": 0.0
+   },
+   {
+    "code": "quote support reader not applied: not the connected Claude app lane",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": false,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_quote_support",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "local",
+    "input_tokens": 385,
+    "model": "invented-local-model",
+    "note": "window 32768 tokens",
+    "ok": true,
+    "output_tokens": 10,
+    "seconds": "<masked>",
+    "step": "aim_derived",
+    "usd": 0.0
+   }
+  ],
+  "card_rules": [
+   "classes_v2",
+   "hidden_points_confirm",
+   "pages_without_points",
+   "word_pages_without_points",
+   "books_gave_points",
+   "issued_one_count_client_v2",
+   "crs_editor_pass",
+   "ai_first_output",
+   "ai_first_numbers"
+  ],
+  "checklist": {
+   "always_items": 9,
+   "always_of": 9,
+   "built_from": null,
+   "items": 4,
+   "key": "datasheet__dupbench_14",
+   "reused": false
+  },
+  "cited_not_held": [],
+  "comments": [
+   {
+    "ai_first_output": true,
+    "applies_to": [
+     {
+      "field": "set pressure",
+      "page": 1,
+      "pages": [
+       1
+      ],
+      "quote": "Line ZQ-191 relief valve set pressure: by vendor",
+      "quotes": [
+       {
+        "page": 1,
+        "quote": "Line ZQ-191 relief valve set pressure: by vendor"
+       }
+      ],
+      "tag": "",
+      "value": "Line ZQ-191 relief valve set pressure: by vendor"
+     }
+    ],
+    "ask": "concern",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "basis": "Question for the contractor",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: must fix; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "The set pressure (ZQ-191) is left to the vendor. State the set pressure.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "cut": [],
+    "decision": null,
+    "deferred": true,
+    "field": "set pressure",
+    "flags": [],
+    "from_reading": false,
+    "has_clause": false,
+    "item_id": "W001",
+    "label": "Question",
+    "lines": [
+     1
+    ],
+    "missing": true,
+    "n": 1,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "pages": [
+     1
+    ],
+    "paired": false,
+    "paper_says": "Line ZQ-191 relief valve set pressure: by vendor",
+    "proven": "AI, to be checked",
+    "quote": "Line ZQ-191 relief valve set pressure: by vendor",
+    "quote_unverified": false,
+    "readers": null,
+    "rule_says": "Engineering knowledge (no held rule book)",
+    "same_point_as": null,
+    "severity": "Missing information",
+    "shown_label": "Question",
+    "source": "not from a held standard",
+    "standard": "",
+    "title": "fake knowledge",
+    "topic": "fake knowledge",
+    "we_ask": "The set pressure (ZQ-191) is left to the vendor. State the set pressure."
+   },
+   {
+    "ai_first_output": true,
+    "applies_to": [
+     {
+      "field": "inlet size",
+      "page": 1,
+      "pages": [
+       1
+      ],
+      "quote": "Line ZQ-192 relief valve inlet size: 2 inch",
+      "quotes": [
+       {
+        "page": 1,
+        "quote": "Line ZQ-192 relief valve inlet size: 2 inch"
+       }
+      ],
+      "tag": "",
+      "value": "Line ZQ-192 relief valve inlet size: 2 inch"
+     }
+    ],
+    "ask": "",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "basis": "Engineering advice, no held rule book",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: should fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "The inlet size (ZQ-192) equals the outlet size. Confirm the sizes.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "cut": [],
+    "decision": null,
+    "deferred": false,
+    "field": "inlet size",
+    "flags": [],
+    "from_reading": false,
+    "has_clause": false,
+    "item_id": "W002",
+    "label": "AI opinion",
+    "lines": [
+     2
+    ],
+    "missing": false,
+    "n": 2,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "pages": [
+     1
+    ],
+    "paired": false,
+    "paper_says": "Line ZQ-192 relief valve inlet size: 2 inch",
+    "proven": "AI, to be checked",
+    "quote": "Line ZQ-192 relief valve inlet size: 2 inch",
+    "quote_unverified": false,
+    "readers": null,
+    "rule_says": "Engineering knowledge (no held rule book)",
+    "same_point_as": null,
+    "severity": "Recommendation",
+    "shown_label": "AI opinion",
+    "source": "not from a held standard",
+    "standard": "",
+    "title": "inlet size",
+    "topic": "inlet size",
+    "we_ask": "The inlet size (ZQ-192) equals the outlet size. Confirm the sizes."
+   },
+   {
+    "ai_first_output": true,
+    "applies_to": [
+     {
+      "field": "outlet size",
+      "page": 1,
+      "pages": [
+       1
+      ],
+      "quote": "Line ZQ-193 relief valve outlet size: 2 inch",
+      "quotes": [
+       {
+        "page": 1,
+        "quote": "Line ZQ-193 relief valve outlet size: 2 inch"
+       }
+      ],
+      "tag": "",
+      "value": "Line ZQ-193 relief valve outlet size: 2 inch"
+     }
+    ],
+    "ask": "",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "basis": "Engineering advice, no held rule book",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: should fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "The outlet size (ZQ-193) is not larger than the inlet. Increase the outlet size.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "cut": [],
+    "decision": null,
+    "deferred": false,
+    "field": "outlet size",
+    "flags": [],
+    "from_reading": false,
+    "has_clause": false,
+    "item_id": "W003",
+    "label": "AI opinion",
+    "lines": [
+     3
+    ],
+    "missing": false,
+    "n": 3,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "pages": [
+     1
+    ],
+    "paired": false,
+    "paper_says": "Line ZQ-193 relief valve outlet size: 2 inch",
+    "proven": "AI, to be checked",
+    "quote": "Line ZQ-193 relief valve outlet size: 2 inch",
+    "quote_unverified": false,
+    "readers": null,
+    "rule_says": "Engineering knowledge (no held rule book)",
+    "same_point_as": null,
+    "severity": "Recommendation",
+    "shown_label": "AI opinion",
+    "source": "not from a held standard",
+    "standard": "",
+    "title": "outlet size",
+    "topic": "outlet size",
+    "we_ask": "The outlet size (ZQ-193) is not larger than the inlet. Increase the outlet size."
+   },
+   {
+    "ai_first_output": true,
+    "applies_to": [
+     {
+      "field": "relief valve set pressure",
+      "page": 1,
+      "pages": [
+       1
+      ],
+      "quote": "Line ZQ-191 relief valve set pressure: by vendor",
+      "quotes": [
+       {
+        "page": 1,
+        "quote": "Line ZQ-191 relief valve set pressure: by vendor"
+       }
+      ],
+      "tag": "",
+      "value": "Line ZQ-191 relief valve set pressure: by vendor"
+     }
+    ],
+    "ask": "concern",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "basis": "Question for the contractor",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: must fix; added by the checking engineer; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "No set pressure is given for the relief valve (ZQ-191). Give the set pressure.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "cut": [],
+    "decision": null,
+    "deferred": true,
+    "field": "relief valve set pressure",
+    "flags": [],
+    "from_reading": false,
+    "has_clause": false,
+    "item_id": "E001",
+    "label": "Question",
+    "lines": [
+     4
+    ],
+    "missing": true,
+    "n": 4,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "pages": [
+     1
+    ],
+    "paired": false,
+    "paper_says": "Line ZQ-191 relief valve set pressure: by vendor",
+    "proven": "AI, to be checked",
+    "quote": "Line ZQ-191 relief valve set pressure: by vendor",
+    "quote_unverified": false,
+    "readers": null,
+    "rule_says": "Engineering knowledge (no held rule book)",
+    "same_point_as": null,
+    "severity": "Missing information",
+    "shown_label": "Question",
+    "source": "not from a held standard",
+    "standard": "",
+    "title": "fake knowledge",
+    "topic": "fake knowledge",
+    "we_ask": "No set pressure is given for the relief valve (ZQ-191). Give the set pressure."
+   }
+  ],
+  "company_issued": false,
+  "completeness": {
+   "checked_at": "<masked>",
+   "cited_not_held": 0,
+   "comment_rows": 4,
+   "comments": 4,
+   "confirmation_rows": 0,
+   "confirmation_sheet": "To confirm",
+   "confirmations": 0,
+   "cut_cells_marked": 0,
+   "database": 4,
+   "file_rows": 4,
+   "missing": [],
+   "nothing_to_compare": false,
+   "ok": true,
+   "page": 4,
+   "problems": [],
+   "rejected_before": 0,
+   "rejected_before_rows": 0,
+   "run_id": "<masked>",
+   "sentence": null
+  },
+  "confirmations": [],
+  "cost": {
+   "usd": 0.0
+  },
+  "counts": {
+   "boundary": "this paper, this review",
+   "by_label": {
+    "AI opinion": 2,
+    "Does not apply": 0,
+    "Met": 0,
+    "Not met": 0,
+    "Question": 2
+   },
+   "by_severity": {
+    "Check a value": 0,
+    "Clarification question": 0,
+    "Missing information": 2,
+    "Must fix": 0,
+    "Please confirm": 0,
+    "Recommendation": 2
+   },
+   "by_shown_label": {
+    "AI opinion": 2,
+    "Question": 2
+   },
+   "comment_lines": 4,
+   "comments": 4,
+   "confirmation_lines": 0,
+   "confirmations": 0,
+   "decided_by_code": {
+    "count": 0,
+    "of": 4,
+    "sentence": "0 of 4 points decided by code (code compared the paper's value with the rule's limit); the other 4 are AI readings, AI opinions or questions (this paper, this review)."
+   },
+   "issued": {
+    "comments": 4,
+    "confirmations": 0,
+    "in_file": 4,
+    "not_issued": 0,
+    "points": 4,
+    "reasons": {},
+    "rows": 4,
+    "rows_words": "4 rows for the contractor: 4 comments and 0 please-confirm questions",
+    "sentence": "4 points reviewed, 4 in the contractor's file. 4 rows for the contractor: 4 comments and 0 please-confirm questions.",
+    "waiting": 0
+   },
+   "not_sent": {
+    "answered": 0,
+    "edited": 0
+   },
+   "points": 4,
+   "to_confirm": {}
+  },
+  "created_at": "<masked>",
+  "derived": {
+   "counts": {
+    "beyond": 0,
+    "checked": 0,
+    "disagrees": 0,
+    "listed": 0,
+    "not_checked": 0,
+    "status": "done"
+   },
+   "figures": [],
+   "words": "0 figures the paper derives were listed by the AI (pairing by AI): 0 checked by code and agree, 0 disagree with code's calculation (on the sheet of confirmations, for the engineer), 0 not checked. None is a Pass or a Fail."
+  },
+  "documents_listed": null,
+  "engine": {
+   "by_step": {
+    "paper": null,
+    "sentence": "name: invented-local-model; checklist: invented-local-model; writer: invented-local-model; checking engineer: invented-local-model; figures the paper derives: invented-local-model",
+    "steps": {
+     "checking engineer": [
+      "invented-local-model"
+     ],
+     "checklist": [
+      "invented-local-model"
+     ],
+     "figures the paper derives": [
+      "invented-local-model"
+     ],
+     "name": [
+      "invented-local-model"
+     ],
+     "writer": [
+      "invented-local-model"
+     ]
+    }
+   },
+   "local": true,
+   "models": [
+    "invented-local-model"
+   ],
+   "sentence": "Local model (invented-local-model): nothing left this computer, USD 0. Rough draft, not scored as reliable."
+  },
+  "finished_at": "<masked>",
+  "identity": {
+   "equipment_type": null,
+   "kind": "datasheet",
+   "subject": "fake subject"
+  },
+  "is_latest": true,
+  "mark": "AI, to be checked",
+  "measured": {
+   "found": null,
+   "kind_label": "datasheet",
+   "sentence": "Reviewed on the local model on this computer (invented-local-model): Rough draft, not scored as reliable. The scores of this kind were measured on Claude reviews and do not apply to it. Local model (invented-local-model): not yet scored. Model by step: name: invented-local-model; checklist: invented-local-model; writer: invented-local-model; checking engineer: invented-local-model; figures the paper derives: invented-local-model.",
+   "target": null,
+   "verdict": "not measured"
+  },
+  "method": "aim-1",
+  "not_held": [],
+  "pages_not_read": [],
+  "pages_not_read_record": "all_read",
+  "pages_without_points": null,
+  "paper_document_id": "doc_dupb14p",
+  "points": [
+   {
+    "ask": "concern",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: must fix; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "The set pressure (ZQ-191) is left to the vendor. State the set pressure.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "deferred": true,
+    "field": "set pressure",
+    "from_reading": false,
+    "has_clause": false,
+    "item_id": "W001",
+    "label": "Question",
+    "missing": true,
+    "n": 1,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "quote": "Line ZQ-191 relief valve set pressure: by vendor",
+    "quote_unverified": false,
+    "readers": null,
+    "same_point_as": null,
+    "shown_label": "Question",
+    "source": "not from a held standard",
+    "standard": "",
+    "topic": "fake knowledge"
+   },
+   {
+    "ask": "",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: should fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "The inlet size (ZQ-192) equals the outlet size. Confirm the sizes.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "deferred": false,
+    "field": "inlet size",
+    "from_reading": false,
+    "has_clause": false,
+    "item_id": "W002",
+    "label": "AI opinion",
+    "missing": false,
+    "n": 2,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "quote": "Line ZQ-192 relief valve inlet size: 2 inch",
+    "quote_unverified": false,
+    "readers": null,
+    "same_point_as": null,
+    "shown_label": "AI opinion",
+    "source": "not from a held standard",
+    "standard": "",
+    "topic": "inlet size"
+   },
+   {
+    "ask": "",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: should fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "The outlet size (ZQ-193) is not larger than the inlet. Increase the outlet size.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "deferred": false,
+    "field": "outlet size",
+    "from_reading": false,
+    "has_clause": false,
+    "item_id": "W003",
+    "label": "AI opinion",
+    "missing": false,
+    "n": 3,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "quote": "Line ZQ-193 relief valve outlet size: 2 inch",
+    "quote_unverified": false,
+    "readers": null,
+    "same_point_as": null,
+    "shown_label": "AI opinion",
+    "source": "not from a held standard",
+    "standard": "",
+    "topic": "outlet size"
+   },
+   {
+    "ask": "concern",
+    "authority": "ai_interpretation",
+    "authority_note": "",
+    "authority_words": "AI reading, to be checked",
+    "book_document_id": null,
+    "clause": "",
+    "code_note": "severity: must fix; added by the checking engineer; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "No set pressure is given for the relief valve (ZQ-191). Give the set pressure.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "deferred": true,
+    "field": "relief valve set pressure",
+    "from_reading": false,
+    "has_clause": false,
+    "item_id": "E001",
+    "label": "Question",
+    "missing": true,
+    "n": 4,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "quote": "Line ZQ-191 relief valve set pressure: by vendor",
+    "quote_unverified": false,
+    "readers": null,
+    "same_point_as": null,
+    "shown_label": "Question",
+    "source": "not from a held standard",
+    "standard": "",
+    "topic": "fake knowledge"
+   }
+  ],
+  "points_from_books_not_readable": 0,
+  "project_documents_cited": [],
+  "references": [
+   {
+    "compared": null,
+    "differs": null,
+    "pages_held": null,
+    "pages_read": null,
+    "part": "Contract parts by subject",
+    "questions": null,
+    "reason": "Contract parts are found by the paper's own references, its equipment tag and its contract package only; parts that apply by subject are not looked for yet.",
+    "settled": null,
+    "status": "not looked for",
+    "title": null
+   }
+  ],
+  "rejected_before": [],
+  "run_id": "<masked>",
+  "seconds": "<masked>",
+  "signoff": {
+   "bulk_accept": false,
+   "can_sign": false,
+   "codes": [
+    "Approved",
+    "Approved with Comments",
+    "Rejected / Revise and Resubmit",
+    "Manual Review Required"
+   ],
+   "may_sign": true,
+   "may_sign_words": null,
+   "no_contractor_copy": null,
+   "rough_draft_words": "This review is a rough draft from the local model: decide each comment one by one. There is no Accept the rest.",
+   "signed": null,
+   "state": "not_signed",
+   "undecided": [
+    {
+     "n": 1,
+     "part": "comment",
+     "title": "fake knowledge"
+    },
+    {
+     "n": 2,
+     "part": "comment",
+     "title": "inlet size"
+    },
+    {
+     "n": 3,
+     "part": "comment",
+     "title": "outlet size"
+    },
+    {
+     "n": 4,
+     "part": "comment",
+     "title": "fake knowledge"
+    }
+   ],
+   "undecided_count": 4
+  },
+  "status": "completed",
+  "steps_not_applied": [
+   {
+    "count": 1,
+    "sentence": "1 knowledge item was not attacked (no held rule).",
+    "step": "aim_attack_knowledge",
+    "why": "no held rule"
+   },
+   {
+    "count": 1,
+    "sentence": "The check that each comment's quote shows its claim did not run on this sheet (not the connected Claude app lane): a quote only shows where the point is on the paper; an engineer checks that it supports the comment.",
+    "step": "aim_quote_support",
+    "why": "not the connected Claude app lane"
+   }
+  ],
+  "stop_reason": null,
+  "stop_words": null,
+  "unlisted_books": {
+   "count": 0,
+   "sentence": null
+  }
+ },
+ "route": "local"
+}

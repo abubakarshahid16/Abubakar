@@ -501,8 +501,11 @@ def _parts_hash(xlsx: bytes) -> str:
     return h.hexdigest()
 
 
-def run_once(tmp: Path, case: dict, route: str, permute: bool = False) -> dict:
-    """One review of the case's paper on one route, as a user runs it; the files' rows and the counts."""
+def run_once(
+    tmp: Path, case: dict, route: str, permute: bool = False, raw: bool = False
+) -> dict:
+    """One review of the case's paper on one route, as a user runs it; the files' rows and the counts. `raw`: also the page's
+    JSON and each file's bytes (`raw_page`, `raw_files`; the pinned-output test `test_dup_bench_golden`)."""
     from fastapi.testclient import TestClient
 
     from app.main import app
@@ -538,12 +541,17 @@ def run_once(tmp: Path, case: dict, route: str, permute: bool = False) -> dict:
             out["team_all"] = sheet_rows(team.content, "All points")
         if crs.status_code == 200:
             out["crs_rows"] = sheet_rows(crs.content)
+        con = None
         if case.get("signed"):
             out["signed_after"] = _signed_files(client, h, paper, run_id)
             con = client.get(f"/api/reviews/papers/{paper}/general/sheet", params={"run_id": run_id, "copy": "contractor"},
                              headers=h)  # fmt: skip
             if con.status_code == 200:
                 out["contractor_rows"] = sheet_rows(con.content)
+        if raw:
+            out["raw_page"] = page
+            out["raw_files"] = {name: (r.status_code, r.content if r.status_code == 200 else b"")
+                                for name, r in (("team", team), ("crs", crs), ("contractor", con)) if r is not None}  # fmt: skip
     out["seconds"] = round(time.time() - t0, 2)
     return out
 
