@@ -546,6 +546,10 @@
       "name: invented-local-model; checklist: invented-local-model; writer: invented-local-model; checking engineer: invented-local-model; figures the paper derives: invented-local-model"
      ],
      [
+      "Written by",
+      "Written by the AI on this computer (invented-local-model). Steps: name — the AI on this computer (invented-local-model); checklist — the AI on this computer (invented-local-model); writer — the AI on this computer (invented-local-model); checking engineer — the AI on this computer (invented-local-model); figures the paper derives — the AI on this computer (invented-local-model); numbers and quotes — code."
+     ],
+     [
       "Measured score of this kind",
       "Reviewed on the local model on this computer (invented-local-model): Rough draft, not scored as reliable. The scores of this kind were measured on Claude reviews and do not apply to it. Local model (invented-local-model): not yet scored. Model by step: name: invented-local-model; checklist: invented-local-model; writer: invented-local-model; checking engineer: invented-local-model; figures the paper derives: invented-local-model."
      ],
@@ -1197,7 +1201,32 @@
    "models": [
     "invented-local-model"
    ],
-   "sentence": "Local model (invented-local-model): nothing left this computer, USD 0. Rough draft, not scored as reliable."
+   "sentence": "Local model (invented-local-model): nothing left this computer, USD 0. Rough draft, not scored as reliable.",
+   "written_by": {
+    "sentence": "Written by the AI on this computer (invented-local-model). Steps: name — the AI on this computer (invented-local-model); checklist — the AI on this computer (invented-local-model); writer — the AI on this computer (invented-local-model); checking engineer — the AI on this computer (invented-local-model); figures the paper derives — the AI on this computer (invented-local-model); numbers and quotes — code.",
+    "steps": [
+     {
+      "step": "name",
+      "words": "the AI on this computer (invented-local-model)"
+     },
+     {
+      "step": "checklist",
+      "words": "the AI on this computer (invented-local-model)"
+     },
+     {
+      "step": "writer",
+      "words": "the AI on this computer (invented-local-model)"
+     },
+     {
+      "step": "checking engineer",
+      "words": "the AI on this computer (invented-local-model)"
+     },
+     {
+      "step": "figures the paper derives",
+      "words": "the AI on this computer (invented-local-model)"
+     }
+    ]
+   }
   },
   "finished_at": "<masked>",
   "identity": {
