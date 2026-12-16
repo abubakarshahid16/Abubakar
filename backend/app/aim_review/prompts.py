@@ -352,16 +352,19 @@ ANSWER_KEYS: dict[str, frozenset[str]] = {
 }
 
 
-def parse_json(
-    text: str, keys: frozenset[str] | None = None, robust: bool = False, asked: str = ""
-):
+def parse_json(text: str, keys: frozenset[str] | None = None, robust: bool = False):
     """The JSON answer in a model's reply: inside a fenced block when there is one, else the FIRST object, from any opening brace,
     that decodes and (with `keys`, the step's `ANSWER_KEYS`) holds one of the step's answer keys; without `keys`, the first object,
     else the first list. Every opener is tried in order, at most `PARSE_TRIES` (18 Nov 2026: a second reader's answer opening with
     words that held a brace was read as no JSON; trying every opener alone could take a foreign example object, hence the keys).
     The prompts ask for the answer only, so the first matching object is it. None: no such object (the step's "no_json")."""
-    if robust and keys:
-        return _parse_first_own_object(text or "", keys, asked)
+    out = _parse_plain(text, keys)
+    if out is None and robust and keys:
+        return _parse_fallback(text or "", keys)
+    return out
+
+
+def _parse_plain(text: str, keys: frozenset[str] | None = None):
     s = (text or "").strip()
     fence = re.search(r"```(?:json)?\s*(.*?)```", s, re.S)
     if fence:
@@ -402,30 +405,17 @@ def _objects_in(region: str, cap: int, nested: bool = False):
         pos = i + 1 if nested else end
 
 
-def _canon(obj) -> str:
-    return json.dumps(obj, sort_keys=True, default=str)
-
-
-def _parse_first_own_object(text: str, keys: frozenset[str], asked: str):
-    """The Claude-app lane's reader: the FIRST object holding one of the step's keys, looking in every fenced block in order and
-    then in the unfenced text, that is not an object printed in the request (`asked`: the prompt the step sent, whose answer-shape
-    example an app may echo). An object equal to one of the request's, or whose text appears in it, is skipped. No ranking by size.
-    The opener cap counts per fence and per region, so braces in prose never hide a fenced answer."""
+def _parse_fallback(text: str, keys: frozenset[str]):
+    """Only when the plain reader found nothing (the Claude-app lane): the first object holding one of the step's keys, in each
+    fenced block in order, then in the unfenced text, looking inside objects that lack the keys. The opener cap counts per region,
+    so braces in prose never hide a fenced answer. No ranking, no comparison with the request."""
     s = text.strip()
-    shown_text, shown = asked or "", set()
-    if asked:
-        shown = {
-            _canon(o) for o, _ in _objects_in(asked, PARSE_TRIES * 10, nested=True)
-        }
     regions = [m.group(1) for m in re.finditer(r"```(?:json)?\s*(.*?)```", s, re.S)]
     regions.append(re.sub(r"```.*?```", " ", s, flags=re.S))
     for region in regions:
-        for obj, raw in _objects_in(region, PARSE_TRIES):
-            if not keys & set(obj):
-                continue
-            if _canon(obj) in shown or (asked and raw in shown_text):
-                continue
-            return obj
+        for obj, _ in _objects_in(region, PARSE_TRIES, nested=True):
+            if keys & set(obj):
+                return obj
     return None
 
 

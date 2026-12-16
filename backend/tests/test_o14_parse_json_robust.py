@@ -11,25 +11,82 @@ from app.aim_review.prompts import ANSWER_KEYS, parse_json
 KEYS = frozenset({"comments", "pages"})
 EMPTY = '{"comments": [], "pages": []}'
 REAL = json.dumps({"comments": [{"text": "Invented finding", "page": 3}], "pages": [3]})
-ASKED = "Reply with JSON only:\n" + EMPTY + "\nTHE PAPER: invented"
 
 
-def rp(text, keys=KEYS, asked=ASKED):
-    return parse_json(text, keys, robust=True, asked=asked)
+def rp(text, keys=KEYS):
+    return parse_json(text, keys, robust=True)
 
 
-def test_echoed_empty_example_then_real_unfenced():
-    out = rp(f"The shape is {EMPTY}\nMy answer:\n{REAL}\nDone.")
-    assert out["comments"] and out["pages"] == [3]
+def _round2():
+    from app.aim_review import round2
+
+    ex = round2.TASK.split("JSON only:\n")[1].split("\n\nTHE EARLIER")[0]
+    row = '{"checks": [{"n": 1, "status": "open", "page": 4, "quote": "q"}]}'
+    return ANSWER_KEYS["aim_round2"], [
+        '{"checks": []}\n' + ex,
+        ex + "\n" + row,
+        row + "\n" + ex,
+    ]
 
 
-def test_echoed_empty_example_then_real_fenced():
-    out = rp(f"Shape:\n```json\n{EMPTY}\n```\nAnswer:\n```json\n{REAL}\n```\nEnd.")
-    assert out["comments"]
+def _editor():
+    from app.aim_review import crs_editor
+
+    asked = crs_editor.TASK % {"rows": "x"}
+    ex = asked.split("only and no other words:\n")[1].split("\nTHE ROWS")[0]
+    empty = '{"joins": [], "moves": []}'
+    return ANSWER_KEYS["aim_crs_editor"], [empty + "\n" + ex, ex + "\n" + empty]
 
 
-def test_real_then_empty_echo_keeps_real():
-    assert rp(f"```json\n{REAL}\n```\nI repeat the shape {EMPTY}")["comments"]
+def _cases():
+    out = [
+        (KEYS, t)
+        for t in (
+            REAL,
+            "```json\n" + REAL + "\n```",
+            "Here: " + REAL,
+            f"The shape is {EMPTY}\nMy answer:\n{REAL}\nDone.",
+            f"```json\n{REAL}\n```\nI repeat the shape {EMPTY}",
+            f"{EMPTY} then {REAL}",
+            "Clause {3.1} and {not json} apply. " + REAL + " {tail",
+            "note " + "{x} " * 250 + '\n```json\n{"comments": [{"f": 1}]}\n```',
+            "nothing here",
+            '{"other": 1}',
+        )
+    ]
+    k, ts = _round2()
+    out += [(k, t) for t in ts]
+    k, ts = _editor()
+    out += [(k, t) for t in ts]
+    dk = ANSWER_KEYS["aim_derived"]
+    out += [
+        (dk, t)
+        for t in (
+            '{"derived": []}',
+            '```json\n{"derived": []}\n```',
+            'Here:\n```json\n{"derived":[]}\n```\nDone.',
+        )
+    ]
+    out += [
+        (KEYS, '{"answer": {"comments": [{"f": 1}]}}'),
+        (KEYS, 'Here {"result": {"comments": [{"f": 1}]}}'),
+    ]
+    return out
+
+
+@pytest.mark.parametrize("keys,txt", _cases())
+def test_robust_equals_plain_whenever_plain_reads(keys, txt):
+    old = parse_json(txt, keys)
+    if old is not None:
+        assert rp(txt, keys) == old
+
+
+def test_legit_empty_derived_answer_is_read():
+    assert rp('{"derived": []}', ANSWER_KEYS["aim_derived"]) == {"derived": []}
+
+
+def test_outer_wrapped_answer_read_as_on_main():
+    assert rp('{"answer": {"comments": [1]}}') == {"comments": [1]}
 
 
 def test_quoted_rule_in_first_fence_answer_in_second():
@@ -41,7 +98,7 @@ def test_quoted_rule_in_first_fence_answer_in_second():
     assert rp(txt)["pages"] == [3]
 
 
-def test_quoted_object_without_keys_in_first_fence():
+def test_quoted_object_with_keys_in_first_fence_is_old_behaviour():
     txt = '```\n{"rule": "x"}\n```\n```json\n' + REAL + "\n```"
     assert rp(txt)["comments"]
 
@@ -53,44 +110,6 @@ def test_braces_in_prose():
 def test_brace_noise_does_not_hide_fenced_answer():
     txt = "note " + "{x} " * 250 + '\n```json\n{"comments": [{"f": 1}]}\n```'
     assert rp(txt) == {"comments": [{"f": 1}]}
-
-
-def test_first_wins_no_size_ranking():
-    a, b = '{"comments": ["a"]}', '{"comments": ["b", "c", "d"], "pages": [1]}'
-    assert rp(a + " then " + b)["comments"] == ["a"]
-
-
-def test_round2_empty_answer_not_replaced_by_example():
-    from app.aim_review import round2
-
-    asked = round2.TASK % {"comments": "{}"}
-    ex = round2.TASK.split("JSON only:\n")[1].split("\n\nTHE EARLIER")[0]
-    keys = ANSWER_KEYS["aim_round2"]
-    assert parse_json('{"checks": []}\n' + ex, keys, robust=True, asked=asked) == {
-        "checks": []
-    }
-    row = '{"checks": [{"n": 1, "status": "open", "page": 4, "quote": "q"}]}'
-    assert parse_json(ex + "\n" + row, keys, robust=True, asked=asked) == json.loads(
-        row
-    )
-    assert parse_json(row + "\n" + ex, keys, robust=True, asked=asked) == json.loads(
-        row
-    )
-
-
-def test_crs_editor_empty_with_echoed_example_either_order():
-    from app.aim_review import crs_editor
-
-    asked = crs_editor.TASK % {"rows": "x"}
-    ex = asked.split("only and no other words:\n")[1].split("\nTHE ROWS")[0]
-    keys = ANSWER_KEYS["aim_crs_editor"]
-    empty = '{"joins": [], "moves": []}'
-    for txt in (
-        empty + "\n" + ex,
-        ex + "\n" + empty,
-        "```json\n" + empty + "\n```\n" + ex,
-    ):
-        assert parse_json(txt, keys, robust=True, asked=asked) == json.loads(empty)
 
 
 def test_single_plain_answer_unchanged():
@@ -115,7 +134,7 @@ def test_every_step_with_app_style_answer(step):
     real = {k: [{"x": "invented"}] for k in keys}
     txt = f"Here is my answer, with shape {json.dumps(shape)} above.\n```json\n{json.dumps(real)}\n```\nLet me know if more is needed."
     assert rp(txt, keys) == real
-    assert host_model.parse_json(txt, keys, robust=True, asked="") == real
+    assert host_model.parse_json(txt, keys, robust=True) == real
 
 
 def _best_of_3(txt):
