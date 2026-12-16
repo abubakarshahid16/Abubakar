@@ -118,7 +118,7 @@ _UNIT_WORDS = (
     r"inch(?:es)?|in|ft|feet|foot|degrees?|°|kn|n|nm|kw|w|kv|v|a|hz|l|litres?|"
     r"liters?|ml|mg|ppm|db|x|times|layers?|coats?|passes?)"
 )
-_UNIT_AHEAD = r"(?!\s*" + _UNIT_WORDS + r"\b)"
+_UNIT_AHEAD = r"(?!\s*+" + _UNIT_WORDS + r"\b)"
 
 #: Numerals that REFER rather than MEASURE. "Document 17", "clause 6.1",
 #: "Table 1", "Revision 2", "page 183" and the filename "doc17.pdf" all carry a
@@ -134,27 +134,39 @@ _UNIT_AHEAD = r"(?!\s*" + _UNIT_WORDS + r"\b)"
 #: whole, and the clause number vouched for the invented 6 mm). A measurement
 #: written next to a reference ("Section 4 requires 50 mm") is still a
 #: measurement on either side.
+#:
+#: READ ONCE ON ANY RUN (REVIEW.md; 16 Dec 2026): every whitespace run is possessive, and a file name is read at most 255 characters
+#: either side of its first digit (a file system's own limit on a name). The file-name branch was two free runs over the same
+#: characters ("[\w.-]*" a digit "[\w.-]*"), so "1.1.1..." or a word before 50,000 spaces took seconds to minutes; it now runs to
+#: the FIRST digit possessively (the old pattern reached the same end from any digit: the last ".ext" after the first digit).
 _REFERENCE_NUMERAL = re.compile(
     r"""
     (?:
-        \b(?:documents?|docs?\.?)\s*[#_-]?\s*\d+            # Document 17, Doc. 17
+        \b(?:documents?|docs?\.?)\s*+[#_-]?\s*+\d+          # Document 17, Doc. 17
       | \b(?:document|doc)[_-]?\d+                            # doc17, doc_17
-      | \b[\w.-]*\d[\w.-]*\.(?:pdf|docx?|xlsx?|pptx?|txt|csv|md|dwg)\b  # doc17.pdf
+      | \b(?:[^\W\d]|[.-]){0,255}+\d[\w.-]{0,255}\.(?:pdf|docx?|xlsx?|pptx?|txt|csv|md|dwg)\b  # doc17.pdf (see above)
       | \b(?:sections?|sec\.?|clauses?|cl\.?|sub-?clauses?|paragraphs?|paras?\.?|
             articles?|art\.?|chapters?|ch\.?|parts?|annex(?:es)?|appendi(?:x|ces))
-            \s*\#?\s*\d+(?:\.\d+)*(?!\d|\s*(?:mm|cm|km|m|kg|bar|mpa|kpa|psi|%|\u00b0|ppm)\b)  # Section 4, clause 6.1 (not "Part 6 bar")
+            \s*+\#?\s*+\d+(?:\.\d+)*(?!\d|\s*+(?:mm|cm|km|m|kg|bar|mpa|kpa|psi|%|\u00b0|ppm)\b)  # Section 4, clause 6.1 (not "Part 6 bar")
       | §\s*\d+(?:\.\d+)*                                     # §4.2
       | \b(?:tables?|tbl\.?|figures?|figs?\.?)\s*\d+(?:\.\d+)*  # Table 1, Fig. 3
       | \b(?:revisions?|rev\.?|versions?|ver\.?)\s*\d+(?:\.\d+)*  # Revision 2, rev. 2
       | \b(?:pages?|pp?\.)\s*\d+                              # page 183, p.183, pp. 12
       | \bsources?\s*S?\d+                                    # source 1, source S1
     )
-    (?:\s*(?:-|–|—|to|and|&)\s*S?\d+(?:\.\d+)*\b"""  # noqa: RUF001 - en/em dashes appear in real page ranges
+    (?:\s*+(?:-|–|—|to|and|&)\s*+S?\d+(?:\.\d+)*\b"""  # noqa: RUF001 - en/em dashes appear in real page ranges
     + _UNIT_AHEAD
     + r""")*                                                 # pages 183-185, Docs 17 and 20
     """,
     re.IGNORECASE | re.VERBOSE,
 )
+_FILE_NAME_BRANCH = r"\b(?:[^\W\d]|[.-]){0,255}+\d[\w.-]{0,255}\.(?:pdf|docx?|xlsx?|pptx?|txt|csv|md|dwg)\b"
+#: A file name needs its extension: a text with none can hold no file name, so it is read with the same pattern less that branch
+#: (which could never match there) and a long "1.1.1..." run is not walked up to 255 characters from every digit.
+_FILE_EXTENSION = re.compile(r"\.(?:pdf|docx?|xlsx?|pptx?|txt|csv|md|dwg)\b", re.IGNORECASE)
+_REFERENCE_NUMERAL_NO_FILE = re.compile(
+    _REFERENCE_NUMERAL.pattern.replace(_FILE_NAME_BRANCH, "(?!)", 1), _REFERENCE_NUMERAL.flags)
+assert _REFERENCE_NUMERAL_NO_FILE.pattern != _REFERENCE_NUMERAL.pattern  # the branch was found and taken out
 
 #: B34: STANDARD NUMBERS ARE NAMES, NOT MEASUREMENTS - AND ONLY THESE SHAPES
 #: ARE. "SAES-H-004 requires 150 micrometers [S4]" was deleted because "004"
@@ -568,7 +580,7 @@ def strip_reference_numerals(sentence: str) -> str:
     grammar, AFTER the reference patterns - so "SAES-H-001.pdf" is taken whole
     as a filename and "SAES-H-001" alone as a standard name.
     """
-    out = _REFERENCE_NUMERAL.sub(" ", sentence)
+    out = (_REFERENCE_NUMERAL if _FILE_EXTENSION.search(sentence) else _REFERENCE_NUMERAL_NO_FILE).sub(" ", sentence)
     if _REVISION_CONTEXT.search(sentence):
         out = _REVISION_SHORTHAND.sub(" ", out)
     return _STANDARD_IDENTIFIER.sub(" ", out)

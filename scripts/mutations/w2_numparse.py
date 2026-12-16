@@ -191,7 +191,7 @@ MUTATIONS: tuple[Mutation, ...] = (
              target="tests/test_w2_audit_fixes.py", keyword="h07_r10", tags=_TAG),
     Mutation(id="M2134", phase=2134, description="H07: 'Part 6 bar' is stripped as a reference",
              path=APP / "synthesis.py",
-             anchor=r'(?!\d|\s*(?:mm|cm|km|m|kg|bar|mpa|kpa|psi|%|\u00b0|ppm)\b)',
+             anchor=r'(?!\d|\s*+(?:mm|cm|km|m|kg|bar|mpa|kpa|psi|%|\u00b0|ppm)\b)',
              replacement=r'(?!\d)',
              target="tests/test_w2_audit_fixes.py", keyword="part_number_followed", tags=_TAG),
     Mutation(id="M2135", phase=2135, description="A09: 'satisfies' is not a pass/fail word",
