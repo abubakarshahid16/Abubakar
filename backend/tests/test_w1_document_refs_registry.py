@@ -96,6 +96,9 @@ def _older_text_tables() -> None:
         made(conn, rulebook_v2_schema._TABLE_SQL, "rulebook_provenance", "rulebook_snapshot")
     review_point_decisions.ensure_schema()
     roles.ensure_schema()
+    from app import library_classify
+
+    library_classify.ensure_schema()  # the classification backfill's pass record (16 Dec 2026)
 
 
 def _tables(conn) -> list[str]:

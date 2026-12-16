@@ -227,6 +227,27 @@ def match_register(title: str, revision: str | None) -> dict | None:
     return None
 
 
+#: The subject vocabulary named by the Claude app from documents' own text (`library_classify`), kept apart from a register's
+#: revision: with no register imported (the root cause of an empty `document_subjects`), this is the only vocabulary there is.
+AI_SUBJECTS_REVISION = "ai-named"
+
+
+def ai_subjects_for(scope) -> list[dict]:
+    """The AI-named subjects that name at least one document `scope` may read. A subject's name is copied from a document's
+    text, so a caller sees only the names of documents they may open (rule 5: never wider than the caller's own reading)."""
+    if scope is None:
+        return []
+    rows = connect().execute(
+        "SELECT DISTINCT s.id, s.name, s.kind, ds.document_id FROM subjects s"
+        " JOIN document_subjects ds ON ds.subject_id = s.id WHERE s.register_revision = ?"
+        " ORDER BY s.kind, s.name", (AI_SUBJECTS_REVISION,)).fetchall()
+    out: dict[str, dict] = {}
+    for r in rows:
+        if r["id"] not in out and scope.may_read(r["document_id"]):
+            out[r["id"]] = {"id": r["id"], "name": r["name"], "kind": r["kind"]}
+    return list(out.values())
+
+
 def subjects_for_revision(revision: str | None) -> list[dict]:
     if revision is None:
         return []
@@ -1841,8 +1862,9 @@ def restrict(scope: access.AccessScope,
 
 # --------------------------------------------------------------- vocabulary
 
-def vocabulary() -> dict:
-    """Types, disciplines and subjects. NOT SCOPED, on purpose.
+def vocabulary(scope=None) -> dict:
+    """Types, disciplines and subjects. NOT SCOPED, on purpose - except the AI-named subjects (`AI_SUBJECTS_REVISION`), whose names
+    come from documents' text: listed only when they name a document `scope` may read (none without a scope).
 
     A DISCIPLINE THE CALLER CANNOT READ STAYS VISIBLE. Discipline names are
     project structure - the client's org chart, effectively - and not evidence
@@ -1864,7 +1886,7 @@ def vocabulary() -> dict:
         "register_revision": revision,
         "types": types or list(DOC_TYPES),
         "disciplines": disciplines,
-        "subjects": subjects_for_revision(revision),
+        "subjects": subjects_for_revision(revision) + ai_subjects_for(scope),
     }
 
 

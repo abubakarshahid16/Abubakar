@@ -426,6 +426,17 @@ class IngestionWorker(ReviewDrain):
             self.last_error = errors.record_failure(exc, stage="standard_extraction")
             return False
 
+    def _drain_re_embed(self) -> bool:
+        """ONE re-embed job of the library health check (`library_health.run_one`): a READY document whose vectors dense search
+        cannot use gets them again from this worker's own `embed_pending`. True when one was taken; never raises."""
+        try:
+            from . import library_health
+
+            return library_health.run_one(self) is not None
+        except Exception as exc:  # noqa: BLE001
+            self.last_error = errors.record_failure(exc, stage="re_embed")
+            return False
+
     def _drain_drawing_tags(self) -> bool:
         """ONE step of the drawing-tag backfill (`drawing_tags.backfill_one`), else of the drawing-lines backfill
         (`pid_graph_store.backfill_one`), when nothing else waits; never raises."""
@@ -472,6 +483,9 @@ class IngestionWorker(ReviewDrain):
                     # that would compete for the same 16 GB.
                     # Reviews run on their own lane (update 7, #1913): extraction of a new standard never waits behind one.
                     if self._drain_standard_extraction():
+                        continue
+                    # THEN one READY document whose vectors dense search cannot use (library health, 16 Dec 2026)
+                    if self._drain_re_embed():
                         continue
                     # LOWER STILL: one already-held document looked at for drawing tags, then back to real work first
                     if self._drain_drawing_tags():
