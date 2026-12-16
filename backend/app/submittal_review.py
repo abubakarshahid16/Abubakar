@@ -844,10 +844,9 @@ def list_review_runs(
     sql += aim_review_store.exclude(connect())
     sql += " ORDER BY r.created_at DESC, r.id DESC"
     # rule 5: a rule book outside the caller's grants is counted, never named (`readable_refs.run_row`)
-    return [
-        readable_refs.run_row(run_finishing.shown(r), allowed_document_ids)
-        for r in connect().execute(sql, args)
-    ]
+    return readable_refs.run_rows(
+        [run_finishing.shown(r) for r in connect().execute(sql, args)], allowed_document_ids
+    )
 
 
 def get_review_run(run_id: str, *, allowed_document_ids: frozenset[str]) -> dict | None:

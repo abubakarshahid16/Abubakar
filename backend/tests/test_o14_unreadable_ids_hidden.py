@@ -346,3 +346,77 @@ def test_a_save_never_points_at_or_clears_a_hidden_replacement(world):
         assert r.status_code == 200 and r.json()["superseded_by"] is None
     finally:
         app.dependency_overrides.clear()
+
+
+# ---------------------------------------------------------------- review round 2 of #2277: the run's CLOSED set of books
+
+
+def _agent_run(monkeypatch, run_id: str, *, rule_book: str, reason: str, line: dict) -> None:
+    from app import agent_review_schema
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "agent_review_enabled", True)
+    monkeypatch.setattr(agent_review_schema, "require_on", lambda: None)
+    conn = connect()
+    agent_review_schema.create_tables(conn)
+    with conn:
+        conn.execute("INSERT INTO agent_review_run (run_id, submittal_document_id, paper_kind, kind_source, started_at)"
+                     " VALUES (?, 'doc_sub', 'datasheet', 'code', ?)", (run_id, now()))
+        conn.execute("INSERT INTO agent_review_line (run_id, item_id, verdict_class, word, clause, rule_book, reason,"
+                     " rule_tier, line_json, decided_at) VALUES (?, 'i1', 'Proven by code', 'Fail', '6.2.2', ?, ?,"
+                     " 'Owner', ?, ?)", (run_id, rule_book, reason, json.dumps(line), now()))
+
+
+def test_a_readable_book_is_never_hidden_for_an_unreadable_book_with_a_similar_name(world, tmp_path):
+    add_document("doc_std_r", "STD-A-0012.pdf", tmp_path)
+    with connect() as conn:
+        conn.execute("INSERT INTO document_role_access (document_id, role_id, permission, granted_at)"
+                     " VALUES ('doc_std_r', 'r_sub', 'read', ?)", (now(),))
+    line = {"standard_document_id": "doc_std_r", "standard_name": "STD-A-0012.pdf", "count": 2, "table_count": 1,
+            "reasons": {}, "line": "2 table values in 1 table of STD-A-0012.pdf not compared", "tables": []}
+    run_id = _run({"recommended_code": "x", "reason": "checked against STD-A-0012.pdf",
+                   "table_values_not_compared": [line]})
+    row = world.get(f"/api/reviews/runs/{run_id}", headers=h("u_sub")).json()
+    assert row["rule_books_not_readable"] == 0
+    assert row["table_values_not_compared"] == [line]
+
+
+def test_an_agent_line_of_a_short_code_or_unknown_book_is_hidden_for_a_narrow_reader_only(world, monkeypatch):
+    run_id = _run()
+    _agent_run(monkeypatch, run_id, rule_book="A1", reason="A1 clause 6.2.2 requires QUOTE-FROM-BOOK",
+               line={"standard": "A1", "clause": "6.2.2", "clause_quote": "QUOTE-FROM-BOOK", "paper_page": 1})
+    for path in ("agent/lines", "agent/lines/i1/trace"):
+        r = world.get(f"/api/reviews/runs/{run_id}/{path}", headers=h("u_sub"))
+        assert r.status_code == 200, (path, r.text)
+        _no_foreign(r.text, path)
+        assert readable_refs.LINE_HIDDEN in r.text
+        admin = world.get(f"/api/reviews/runs/{run_id}/{path}", headers=h("u_admin"))
+        assert "QUOTE-FROM-BOOK" in admin.text or "6.2.2" in admin.text, path
+
+
+def test_a_trace_of_a_hidden_books_line_shows_none_of_its_words(world, monkeypatch):
+    run_id = _run()
+    _agent_run(monkeypatch, run_id, rule_book="STD-A-001", reason="r",
+               line={"standard": "STD-A-001", "clause": "6.2.2", "clause_quote": "QUOTE-FROM-BOOK", "paper_page": 1})
+    r = world.get(f"/api/reviews/runs/{run_id}/agent/lines/i1/trace", headers=h("u_sub"))
+    assert r.status_code == 200, r.text
+    _no_foreign(r.text, "agent trace")
+    full = world.get(f"/api/reviews/runs/{run_id}/agent/lines/i1/trace", headers=h("u_full")).json()
+    assert full["rule_quote"] == "QUOTE-FROM-BOOK" and full["clause"] == "6.2.2"
+
+
+def test_the_written_agent_crs_file_is_refused_to_a_reader_of_part_of_its_books(world, monkeypatch):
+    from app import agent_review_jobs, crs_copy_words
+
+    run_id = _run()
+    _agent_run(monkeypatch, run_id, rule_book="STD-A-001", reason="r", line={"standard": "STD-A-001"})
+    with connect() as conn:
+        conn.execute("INSERT INTO review_applicable_standards (id, review_run_id, standard_document_id,"
+                     " selection_reason, included, created_at) VALUES (?, ?, 'doc_std', 'invented', 1, ?)",
+                     (str(uuid.uuid4()), run_id, now()))
+    monkeypatch.setattr(crs_copy_words, "old_file_offered", lambda: True)
+    folder = agent_review_jobs.run_dir(run_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "crs-internal.xlsx").write_bytes(b"PK invented")
+    r = world.get(f"/api/reviews/runs/{run_id}/agent/crs?copy=internal", headers=h("u_sub"))
+    assert r.status_code == 403 and "cannot open" in r.text and "doc_std" not in r.text

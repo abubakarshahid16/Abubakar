@@ -12,9 +12,10 @@ to a document that no longer exists names nothing and is left as it was. `allowe
 
 from __future__ import annotations
 
-import copy
+import contextlib
 import json
 import re
+import sqlite3
 
 from .db import connect
 
@@ -25,8 +26,8 @@ HIDDEN_KEY = "not_readable"
 #: what stands where a sentence (a reason, a detail, a line) named a book the caller may not open: the WHOLE sentence
 #: goes, never a pattern edit inside it (another spelling or a quote would survive an edit)
 LINE_HIDDEN = "Not shown: it names a rule book you cannot open."
-#: a name of letters only shorter than this is too common a word to recognise a document by
-_MIN_NAME = 12
+#: what stands where items were removed, counted
+ITEMS_HIDDEN = "{n} item(s) whose rule book you cannot open or could not be identified are not shown"
 
 
 def books_word(n: int) -> str:
@@ -76,105 +77,263 @@ def hide_superseded(records: list[dict], allowed_document_ids) -> list[dict]:
     return records
 
 
-def _norm(text: str) -> str:
-    return re.sub(r"[^0-9a-z]", "", text.lower())
+def _compact(text) -> str:
+    return re.sub(r"[^0-9a-z]", "", str(text).lower())
 
 
-def _variants(*names) -> set[str]:
-    """The spellings of a document's names that are matched: letters and digits only, with and without the extension."""
+def _keys(*names) -> set[str]:
+    """A name's exact spellings: letters and digits only, with and without its file extension."""
     out: set[str] = set()
     for name in names:
-        if not isinstance(name, str) or not name.strip():
-            continue
-        for one in (name, re.sub(r"\.[A-Za-z0-9]{1,5}$", "", name.strip())):
-            n = _norm(one)
-            # a name with letters AND digits is recognisable from 4 characters (API6D); a plain word only when long
-            if len(n) >= _MIN_NAME or (len(n) >= 4 and re.search(r"\d", n) and re.search(r"[a-z]", n)):
-                out.add(n)
+        if isinstance(name, str) and name.strip():
+            for one in (name, re.sub(r"\.[A-Za-z0-9]{1,5}$", "", name.strip())):
+                if key := _compact(one):
+                    out.add(key)
     return out
 
 
-def _unreadable_names(allowed_document_ids: frozenset[str]) -> dict[str, set[str]]:
-    """{document id: its name spellings} of every document the caller may NOT open."""
-    allowed = set(allowed_document_ids)
-    return {
-        r["id"]: _variants(r["filename"], r["display_name"], r["document_number"])
-        for r in connect().execute(
-            "SELECT d.id, d.filename, d.display_name, c.document_number FROM documents d"
-            " LEFT JOIN document_classification c ON c.document_id = d.id"
-        )
-        if r["id"] not in allowed
-    }
+_NARROW: list = []  # [(db path, the caller's id set, narrow)]: one answer per request's id set (the same object)
 
 
-def _ids_in(value, out: set[str]) -> None:
-    """Every string that can be a document id: dict keys, values and list items, at any depth."""
+def narrow(allowed_document_ids) -> bool:
+    """True when the caller may not open every document of the library (held-out and unfiled ones aside)."""
+    from . import access
+    from .config import settings
+
+    if allowed_document_ids is None:
+        return False
+    for path, ids, answer in _NARROW:
+        if ids is allowed_document_ids and path == str(settings.db_path):
+            return answer
+    answer = not access.unrestricted_scope().allowed_document_ids <= set(
+        allowed_document_ids
+    )
+    _NARROW[:] = [(str(settings.db_path), allowed_document_ids, answer)]
+    return answer
+
+
+#: where an outcome stores book ids (a key, the dicts keyed by book id, the lists of book ids or names)
+_ID_KEYS = ("standard_document_id",)
+_NAME_FIELDS = ("standard_document_id", "standard_name", "standard", "rule_book")
+
+
+def _book_list(key) -> bool:
+    return isinstance(key, str) and ("standard" in key or "book" in key)
+
+
+def _candidates(value, out: set[str], names: set[str], key=None) -> None:
+    """Book ids (an id field, a key of a per-standard dict, an item of a list of standards) and book NAMES (a name
+    field, an item of a list of standards) a stored outcome holds."""
     if isinstance(value, dict):
         for k, v in value.items():
-            out.add(str(k))
-            _ids_in(v, out)
+            if k in _ID_KEYS and isinstance(v, str):
+                out.add(v)
+            elif k in _NAME_FIELDS and isinstance(v, str):
+                names.add(v)
+            if key == "by_standard":
+                out.add(str(k))
+            _candidates(v, out, names, k)
     elif isinstance(value, list):
         for v in value:
-            _ids_in(v, out)
-    elif isinstance(value, str) and len(value) < 100:
-        out.add(value)
+            if isinstance(v, str) and _book_list(key):
+                out.add(v)
+                names.add(v)
+            _candidates(v, out, names, key)
 
 
-class _Hider:
-    """Removes WHOLE what comes from or names a hidden book: list items, sentences, dict keys. Counts what it removed."""
+class Books:
+    """The CLOSED set of rule books ONE run used (its applicable standards, the ids its outcome and its rules store), as
+    one caller may see them. An item is attributed to a book by its id, or else by EXACT equality of a name with a name
+    of a book of this set (never a part of a name, never another document of the library). A readable book's name wins.
+    For a caller who may not open every document (narrow), an item that cannot be attributed to a readable book is
+    removed (fail closed); for anyone else nothing changes but a hidden book of this run."""
 
-    def __init__(self, hid: frozenset[str], names: set[str]):
-        self.hid, self.names, self.removed = hid, names, 0
+    def __init__(self, books: dict[str, set[str]], allowed, is_narrow: bool):
+        allowed = set(allowed)
+        self.readable = frozenset(b for b in books if b in allowed)
+        self.hidden = frozenset(b for b in books if b not in allowed)
+        self.narrow = is_narrow
+        self.shown_names = (
+            set().union(*(books[b] for b in self.readable)) if self.readable else set()
+        )
+        hidden_names = (
+            set().union(*(books[b] for b in self.hidden)) if self.hidden else set()
+        )
+        self.hidden_names = hidden_names - self.shown_names
+        self.removed = 0
 
-    def names_one(self, text: str) -> bool:
-        if text in self.hid:
-            return True
-        flat = _norm(text)
-        return any(n in flat for n in self.names)
+    @property
+    def active(self) -> bool:
+        return bool(self.hidden) or self.narrow
 
-    def _about(self, item) -> bool:
-        """An item is about a hidden book when its id says so, or any of its own words (not a nested list) name one."""
-        if isinstance(item, str):
-            return self.names_one(item)
-        if isinstance(item, dict):
-            if item.get("standard_document_id") in self.hid or item.get("document_id") in self.hid:
+    def keep(self, document_id=None, *names) -> bool:
+        if document_id:
+            if document_id in self.readable:
                 return True
-            return any(isinstance(v, str) and self.names_one(v) for v in item.values())
-        return False
+            if document_id in self.hidden:
+                return False
+        named = False
+        for name in names:
+            keys = _keys(name) if isinstance(name, str) else set()
+            named = named or bool(keys)
+            if keys & self.shown_names:
+                return True
+            if keys & self.hidden_names:
+                return False
+        # no book named at all (a checklist item): nothing to hide; a book named but not attributable: fail closed
+        return not (self.narrow and (named or document_id))
 
-    def walk(self, value):
+    def names_hidden(self, text: str) -> bool:
+        """A sentence names a hidden book of THIS run: one of its ids, or a run of whole words spelling one of its names."""
+        if text in self.hidden:
+            return True
+        if not self.hidden_names:
+            return False
+        flat = _compact(text)
+        if not any(n in flat for n in self.hidden_names):  # a quick NO only; a yes is decided on whole words below
+            return False
+        words = re.findall(r"[0-9a-z]+", text.lower())
+        return any("".join(words[i:j]) in self.hidden_names
+                   for i in range(len(words)) for j in range(i + 1, min(i + 7, len(words) + 1)))  # fmt: skip
+
+    def keep_item(self, item, key=None) -> bool:
+        if isinstance(item, dict):
+            if item.get("standard_withheld"):
+                return True
+            if any(k in item for k in _NAME_FIELDS):
+                return self.keep(
+                    item.get("standard_document_id"),
+                    *(item.get(k) for k in _NAME_FIELDS[1:]),
+                )
+            return not any(
+                isinstance(v, str) and self.names_hidden(v) for v in item.values()
+            )
+        if isinstance(item, str):
+            if _book_list(key):
+                return self.keep(
+                    item if item in self.readable | self.hidden else None, item
+                )
+            return not self.names_hidden(item)
+        return True
+
+    def walk(self, value, key=None):
         if isinstance(value, dict):
             out = {}
             for k, v in value.items():
-                if k in self.hid:
+                if k in self.hidden:
                     self.removed += 1
-                    continue
-                if isinstance(v, str) and self.names_one(v):
-                    out[k] = None if v in self.hid else LINE_HIDDEN
+                elif isinstance(v, str) and self.names_hidden(v):
+                    out[k] = None if v in self.hidden else LINE_HIDDEN
                     self.removed += 1
-                    continue
-                out[k] = self.walk(v)
+                else:
+                    out[k] = self.walk(v, k)
             return out
         if isinstance(value, list):
             kept = []
             for item in value:
-                if self._about(item):
+                if self.keep_item(item, key):
+                    kept.append(self.walk(item, key))
+                else:
                     self.removed += 1
-                    continue
-                kept.append(self.walk(item))
             return kept
         return value
+
+
+def _chunks(values: list, size: int = 300):
+    for start in range(0, len(values), size):
+        chunk = values[start : start + size]
+        yield chunk, ",".join("?" * len(chunk))
+
+
+def books_of_runs(
+    runs: dict[str, dict | None], allowed_document_ids
+) -> dict[str, Books]:
+    """{run id: its closed set of books for this caller} for many runs in four queries in all (a list of runs reads
+    them once, not once per run). `runs`: run id -> its stored outcome (or None). Empty when not scoped."""
+    if allowed_document_ids is None or not runs:
+        return {}
+    conn = connect()
+    per_run: dict[str, set[str]] = {r: set() for r in runs}
+    named: dict[str, set[str]] = {r: set() for r in runs}
+    for run_id, outcome in runs.items():
+        _candidates(outcome or {}, per_run[run_id], named[run_id])
+    run_ids = [r for r in runs if r]
+    for chunk, marks in _chunks(run_ids):
+        for r in conn.execute(
+            "SELECT review_run_id, standard_document_id FROM review_applicable_standards"
+            f" WHERE review_run_id IN ({marks})",
+            chunk,
+        ):
+            per_run[r[0]].add(r[1])
+    aliases: dict[str, set[str]] = {}
+    try:
+        for chunk, marks in _chunks(run_ids):
+            for r in conn.execute(
+                "SELECT DISTINCT run_id, standard_document_id, rule_book FROM agent_review_rule"
+                f" WHERE run_id IN ({marks}) AND standard_document_id IS NOT NULL",
+                chunk,
+            ):
+                per_run[r[0]].add(r[1])
+                aliases.setdefault(r[1], set()).update(_keys(r[2]))
+    except sqlite3.Error:  # no AI-reviewer tables on this database
+        pass
+    # a book an outcome names only by its file name or number (a book not checked): its id, by EXACT equality
+    by_name: dict[str, set[str]] = {}
+    for chunk, marks in _chunks(
+        sorted({n for ns in named.values() for n in ns if 0 < len(n) < 300})
+    ):
+        for r in conn.execute(
+            "SELECT d.id, d.filename, d.display_name, c.document_number FROM documents d"
+            " LEFT JOIN document_classification c ON c.document_id = d.id"
+            f" WHERE d.filename IN ({marks}) OR d.display_name IN ({marks}) OR c.document_number IN ({marks})",
+            chunk * 3,
+        ):
+            for value in (r["filename"], r["display_name"], r["document_number"]):
+                by_name.setdefault(value, set()).add(r["id"])
+    for run_id, names in named.items():
+        for n in names:
+            per_run[run_id].update(by_name.get(n, ()))
+    keys: dict[str, set[str]] = {}
+    every = sorted(
+        {
+            i
+            for ids in per_run.values()
+            for i in ids
+            if isinstance(i, str) and 0 < len(i) < 200
+        }
+    )
+    for chunk, marks in _chunks(every):
+        for r in conn.execute(
+            "SELECT d.id, d.filename, d.display_name, c.document_number FROM documents d"
+            f" LEFT JOIN document_classification c ON c.document_id = d.id WHERE d.id IN ({marks})",
+            chunk,
+        ):
+            keys[r["id"]] = _keys(
+                r["filename"], r["display_name"], r["document_number"]
+            ) | aliases.get(r["id"], set())
+    is_narrow = narrow(allowed_document_ids)
+    return {run_id: Books({i: keys[i] for i in ids if i in keys}, allowed_document_ids, is_narrow)
+            for run_id, ids in per_run.items()}  # fmt: skip
+
+
+def run_books(
+    review_run_id: str | None, allowed_document_ids, outcome: dict | None = None
+) -> Books | None:
+    """One run's closed set of books for this caller (`books_of_runs`); None when not scoped."""
+    return books_of_runs({review_run_id or "": outcome}, allowed_document_ids).get(
+        review_run_id or ""
+    )
 
 
 def _plural(n: int, word: str) -> str:
     return f"{n} {word}{'s' if n != 1 else ''}"
 
 
-def _fold_tables(lines: list, h: _Hider) -> list:
+def _fold_tables(lines: list, b: Books) -> list:
     """`table_values_not_compared`: every hidden book's line folded into ONE summed line, no reasons, no tables."""
     kept, count, tables, books = [], 0, 0, 0
     for line in lines:
-        if isinstance(line, dict) and h._about(line):
+        if isinstance(line, dict) and not b.keep_item(line):
             count += int(line.get("count") or 0)
             tables += int(line.get("table_count") or 0)
             books += 1
@@ -183,13 +342,13 @@ def _fold_tables(lines: list, h: _Hider) -> list:
     if books:
         kept.append({
             "standard_document_id": None, "standard_name": books_word(books), "count": count, "table_count": tables,
-            "reasons": {}, "tables": [],
+            "reasons": {}, "tables": [], "standard_withheld": True,
             "line": f"{_plural(count, 'table value')} in {books_word(books)} not compared",
         })  # fmt: skip
     return kept
 
 
-def _fold_not_applied(lines: list, h: _Hider) -> list:
+def _fold_not_applied(lines: list, b: Books) -> list:
     """`requirements_not_applied`: the hidden books' share of every subject line folded into ONE summed line with no
     subject; a subject line left with readable books keeps them and says its new count."""
     kept, count, books = [], 0, 0
@@ -197,8 +356,8 @@ def _fold_not_applied(lines: list, h: _Hider) -> list:
         if not isinstance(line, dict):
             kept.append(line)
             continue
-        mine = [s for s in line.get("standards") or [] if not h._about(s)]
-        gone = [s for s in line.get("standards") or [] if h._about(s)]
+        mine = [s for s in line.get("standards") or [] if b.keep_item(s)]
+        gone = [s for s in line.get("standards") or [] if not b.keep_item(s)]
         if not gone:
             kept.append(line)
             continue
@@ -211,22 +370,27 @@ def _fold_not_applied(lines: list, h: _Hider) -> list:
                 f"this submittal is {line.get('submittal_equipment')}")})  # fmt: skip
     if books:
         kept.append({
-            "subject": None, "submittal_equipment": None, "count": count,
+            "subject": None, "submittal_equipment": None, "count": count, "standard_withheld": True,
             "line": f"{_plural(count, 'requirement')} not applied from {books_word(books)}",
             "standards": [{"standard_document_id": None, "standard_name": books_word(books), "count": count,
-                           "clauses": []}],
+                           "clauses": [], "standard_withheld": True}],
         })  # fmt: skip
     return kept
 
 
-def _fold_by_standard(by: dict, hid: frozenset[str]) -> dict:
+def _fold_by_standard(by: dict, b: Books) -> dict:
+    """Clause checks per standard: a hidden book's counts summed under one key (a key that is no book is kept)."""
     merged: dict = {}
     out = {}
     for key, entry in by.items():
-        if key not in hid:
+        label = entry.get("label") if isinstance(entry, dict) else None
+        is_book = key in b.readable or key in b.hidden
+        if (is_book and key in b.readable) or (
+            not is_book and (not label or b.keep(None, label))
+        ):
             out[key] = entry
             continue
-        for k, v in (entry or {}).items() if isinstance(entry, dict) else ():
+        for k, v in entry.items() if isinstance(entry, dict) else ():
             if isinstance(v, (int, float)) and not isinstance(v, bool):
                 merged[k] = merged.get(k, 0) + v
         merged["books"] = merged.get("books", 0) + 1
@@ -235,73 +399,91 @@ def _fold_by_standard(by: dict, hid: frozenset[str]) -> dict:
     return out
 
 
-def outcome_for(outcome: dict | None, allowed_document_ids, run_id: str | None = None) -> dict | None:
-    """A run's stored outcome as THIS caller may see it. A book they may not open is found by its id (anywhere, also
-    as a key or a list item), by the run's own list of applicable standards, and by any of its names in any spelling.
-    Everything that comes from it or names it is removed WHOLE: a list item, a sentence (one fixed sentence stands in
-    its place), a key. The two per-book lists and the clause checks per standard keep their counts, summed into one
-    entry for the hidden books. `rule_books_not_readable` counts the books, `items_not_shown` what was removed. The
-    stored outcome is never changed (a copy is returned)."""
-    if not isinstance(outcome, dict) or not outcome or allowed_document_ids is None:
+def outcome_for(
+    outcome: dict | None,
+    allowed_document_ids,
+    run_id: str | None = None,
+    books: Books | None = None,
+) -> dict | None:
+    """A run's stored outcome as THIS caller may see it (`Books`): everything that comes from or names a hidden book of
+    the run, or (narrow caller) a book that cannot be attributed to a readable one, is removed WHOLE - a list item, a
+    sentence (one fixed sentence stands in its place), a key. The two per-book lists and the clause checks per standard
+    keep their counts, summed into one entry. `rule_books_not_readable` counts the run's hidden books,
+    `items_not_shown` what was removed. The stored outcome is never changed (a copy is returned)."""
+    if not isinstance(outcome, dict) or not outcome:
         return outcome
-    unreadable = _unreadable_names(frozenset(allowed_document_ids))
-    if not unreadable:
+    b = books or run_books(run_id, allowed_document_ids, outcome)
+    if b is None or not b.active:
         return outcome
-    ids: set[str] = set()
-    _ids_in(outcome, ids)
-    if run_id:
-        ids.update(r[0] for r in connect().execute(
-            "SELECT standard_document_id FROM review_applicable_standards WHERE review_run_id = ?", (run_id,)))
-    hid = {i for i in ids if i in unreadable}
-    flat = _norm(json.dumps(outcome, ensure_ascii=False))
-    hid.update(d for d, names in unreadable.items() if any(n in flat for n in names))
-    if not hid:
-        return outcome
-    hid = frozenset(hid)
-    h = _Hider(hid, set().union(*(unreadable[d] for d in hid)))
-    out = copy.deepcopy(outcome)
+    if not b.hidden:  # no hidden book of this run: only a book named but not attributable could go (narrow caller)
+        ids: set[str] = set()
+        names: set[str] = set()
+        _candidates(outcome, ids, names)
+        if all(b.keep(None, n) for n in names) and all(i in b.readable or b.keep(None, i) for i in ids):
+            return outcome
+    out = dict(outcome)  # the walk below builds new lists and dicts; only the folded parts are copied first
+    split = out.get("requirement_split")
+    if isinstance(split, dict) and isinstance(split.get("clause_checks"), dict):
+        out["requirement_split"] = {**split, "clause_checks": dict(split["clause_checks"])}
     if isinstance(out.get("table_values_not_compared"), list):
-        out["table_values_not_compared"] = _fold_tables(out["table_values_not_compared"], h)
+        out["table_values_not_compared"] = _fold_tables(
+            out["table_values_not_compared"], b
+        )
     if isinstance(out.get("requirements_not_applied"), list):
-        out["requirements_not_applied"] = _fold_not_applied(out["requirements_not_applied"], h)
+        out["requirements_not_applied"] = _fold_not_applied(
+            out["requirements_not_applied"], b
+        )
     checks = (out.get("requirement_split") or {}).get("clause_checks")
     if isinstance(checks, dict) and isinstance(checks.get("by_standard"), dict):
-        checks["by_standard"] = _fold_by_standard(checks["by_standard"], hid)
-    out = h.walk(out)
-    out["rule_books_not_readable"] = len(hid)
-    out["items_not_shown"] = h.removed
+        checks["by_standard"] = _fold_by_standard(checks["by_standard"], b)
+    out = b.walk(out)
+    if not b.hidden and out == outcome:
+        return outcome
+    out["rule_books_not_readable"] = len(b.hidden)
+    out["items_not_shown"] = b.removed
+    if b.removed:
+        out["items_not_shown_line"] = ITEMS_HIDDEN.format(n=b.removed)
     return out
 
 
+def run_rows(runs: list[dict], allowed_document_ids) -> list[dict]:
+    """Review run rows as THIS caller may see them (`submittal_review.get_review_run` / `list_review_runs`): each stored
+    outcome through `outcome_for`, so every reader of a row (`comparison.run_outcome` included) gets it so. The books
+    of every run are read together (`books_of_runs`). In place."""
+    if allowed_document_ids is None or not runs:
+        return runs
+    if not narrow(allowed_document_ids) and not _any_hidden(allowed_document_ids):
+        return runs  # the caller opens every document: nothing to hide
+    parsed: dict[str, dict] = {}
+    for run in runs:
+        raw = run.get("outcome_json")
+        if isinstance(raw, str) and raw:
+            with contextlib.suppress(ValueError):
+                parsed[run["id"]] = json.loads(raw)
+    books = books_of_runs(
+        {r["id"]: parsed.get(r["id"]) for r in runs}, allowed_document_ids
+    )
+    done: dict = {}  # the same stored outcome under the same books is shown the same way: worked out once
+    for run in runs:
+        outcome, b = parsed.get(run["id"]), books.get(run["id"])
+        if outcome is None or b is None or not b.active:
+            continue
+        key = (run["outcome_json"], b.readable, b.hidden, b.narrow)
+        if key not in done:
+            shown = outcome_for(outcome, allowed_document_ids, run["id"], b)
+            done[key] = None if shown is outcome else json.dumps(shown)
+        if done[key] is not None:
+            run["outcome_json"] = done[key]
+    return runs
+
+
+def _any_hidden(allowed_document_ids) -> bool:
+    """A caller who is not narrow may still miss a held-out document; a run may have used it."""
+    from . import access
+
+    return bool(access._held_out() - set(allowed_document_ids))
+
+
 def run_row(run: dict, allowed_document_ids) -> dict:
-    """A review run row as THIS caller may see it (`submittal_review.get_review_run` / `list_review_runs`): its stored
-    outcome through `outcome_for`, so every reader of the row (`comparison.run_outcome` included) gets it so. In place."""
-    raw = run.get("outcome_json")
-    if not isinstance(raw, str) or allowed_document_ids is None:
-        return run
-    try:
-        outcome = json.loads(raw)
-    except ValueError:
-        return run
-    shown = outcome_for(outcome, allowed_document_ids, run.get("id"))
-    if shown is not outcome:
-        run["outcome_json"] = json.dumps(shown)
-    return run
-
-
-def names_hidden(allowed_document_ids):
-    """A test for one row: `test(document_id, *names)` is true when the id, or any name in any spelling, is of a
-    document the caller may not open. None when nothing is hidden (no scoping, or the caller opens every document)."""
-    if allowed_document_ids is None:
-        return None
-    unreadable = _unreadable_names(frozenset(allowed_document_ids))
-    if not unreadable:
-        return None
-    every = set().union(*unreadable.values())
-
-    def test(document_id, *names) -> bool:
-        if document_id and document_id in unreadable:
-            return True
-        return any(isinstance(n, str) and any(v in _norm(n) for v in every) for n in names)
-
-    return test
+    """One run row (`run_rows`)."""
+    return run_rows([run], allowed_document_ids)[0]
