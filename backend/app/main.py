@@ -12,6 +12,7 @@ from . import agent_review_open_points as agent_open_points_mod
 from . import aim_review_dashboard as aim_review_dashboard_mod
 from . import aim_review_store as aim_review_store_mod
 from . import readable_refs as readable_refs_mod
+from . import sealed_access as sealed_access_mod
 from . import document_names as document_names_mod
 from . import review_model_setting as review_model_setting_mod
 from . import chat as chat_mod
@@ -432,18 +433,51 @@ async def unreadable_book_gate(request: Request, call_next):
                 except ValueError:
                     body = None
 
-        def _count() -> int:
+        who: list = []  # the scope the gate resolved, for the audit rows written once the read is served
+
+        def _count() -> tuple[int, dict | None, frozenset[str]]:
             # the scope the route will get: `current_scope`, or what a test put in its place
             import inspect
 
             resolve = request.app.dependency_overrides.get(access.current_scope, access.current_scope)
             scope = resolve(request) if inspect.signature(resolve).parameters else resolve()
-            return readable_refs_mod.request_gate(scope, path, dict(request.query_params), body if isinstance(body, dict) else None)
+            who.append(scope)
+            query, asked = dict(request.query_params), body if isinstance(body, dict) else None
+            # SEALED RECORDS FIRST (owner, 16 Dec 2026, `sealed_access`): a sealed run (its paper deleted or not) is its plain
+            # line for everyone but an administrator or its signing engineer (one audit row per full read), and read only
+            conn = connect()
+            runs = readable_refs_mod.request_runs(scope, path, query, asked)
+            sealed = sealed_access_mod.sealed_ids(conn, runs)
+            for run in sorted(sealed):
+                full = sealed_access_mod.may_read(scope, run, conn, audit=False) == sealed_access_mod.FULL
+                if request.method not in ("GET", "HEAD") or not full:
+                    return 0, sealed_access_mod.frame(conn, run), frozenset()
+            # then rule 5 (#2277) for every other run of the request
+            n = readable_refs_mod.request_gate(scope, path, query, asked, skip=frozenset(sealed))
+            if n:
+                return n, None, frozenset()
+            return 0, None, frozenset(sealed)
 
-        n = await run_in_threadpool(_count)
-        if n:
-            return JSONResponse(status_code=403, content={"detail": errors.safe_error(
-                errors.RULE_BOOK_NOT_READABLE, readable_refs_mod.gate_line(n))})
+        def _audit(runs: frozenset[str]) -> None:  # the full read WAS served: one audit row per run
+            conn = connect()
+            for run in sorted(runs):
+                sealed_access_mod.may_read(who[0], run, conn)
+
+        with sealed_access_mod.request_context():
+            n, sealed_frame, full = await run_in_threadpool(_count)
+            if n:
+                return JSONResponse(status_code=403, content={"detail": errors.safe_error(
+                    errors.RULE_BOOK_NOT_READABLE, readable_refs_mod.gate_line(n))})
+            if sealed_frame is not None:
+                return JSONResponse(status_code=403, content={"detail": errors.safe_error(
+                    errors.RECORD_SEALED, sealed_frame["note"]) | {"frame": sealed_frame}})
+            if full:
+                with sealed_access_mod.granted(full):
+                    response = await call_next(request)
+                # a refused request (403 admin only, 404, 409 ...) read nothing: no `sealed.read` row
+                if response.status_code < 400:
+                    await run_in_threadpool(_audit, full)
+                return response
     return await call_next(request)
 
 

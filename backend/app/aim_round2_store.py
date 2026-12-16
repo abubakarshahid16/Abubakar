@@ -179,9 +179,12 @@ def keep(conn, run_id: str, result: dict | None) -> None:
     """Give every PENDING earlier comment of the run its status: the step's answer (`result["round2"]["rows"]`, by row number),
     else "not checked" with the reason (the step did not run, or gave nothing for it). Commits. Never raises: a failure is logged
     by its class and the rows stay pending (shown as not checked)."""
+    from . import sealed_delete
+
     try:
         if run_record(conn, run_id) is None:
             return
+        sealed_delete.refuse_write(conn, run_id)  # a run whose paper is gone, or sealed: its rows stay as they are
         got = (result or {}).get("round2") or {}
         by_n = {r.get("n"): r for r in got.get("rows") or [] if isinstance(r, dict)}
         why = got.get("why") or STOPPED_BEFORE.format(why=_stop_code(result or {}))

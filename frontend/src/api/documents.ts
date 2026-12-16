@@ -422,6 +422,14 @@ export const documentsApi = {
     request<DeletedDocument>(`/documents/${encodeURIComponent(id)}?confirm=true`, {
       method: "DELETE",
     }),
+  /** Owner, 16 Dec 2026: what a delete would do to the reviews, asked without confirming (the server answers "confirm required"
+   *  with the sentence; nothing is deleted). Null when the answer carries no sentence. */
+  deletePreview: async (id: string): Promise<string | null> => {
+    const r = await request<DeletedDocument>(`/documents/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (r.ok || r.error.code !== "confirm_required") return null;
+    const words = r.error.message.split("cannot be undone.")[1]?.trim();
+    return words ? words : null;
+  },
 
 };
 

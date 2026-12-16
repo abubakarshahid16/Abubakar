@@ -24,6 +24,7 @@ from . import (
     aim_review_store,
     aim_round2_sheet,
     review_shown,
+    sealed_access,
     tag_cross,
 )
 from . import aim_review_pages_no_point as no_point
@@ -35,6 +36,7 @@ from .aim_review.updates import always_by_field as by_field
 from .aim_review_learner import split as learner_split
 from .aim_review_one_finding import edit_marks
 from .aim_review_signed_groups import groups as signed_groups
+from .aim_review_unbuilt import NotFinished, Sealed  # noqa: F401 - re-exported
 
 #: The boundary every count carries.
 BOUNDARY = "this paper, this review"
@@ -45,10 +47,6 @@ UNLISTED_SENTENCE = review_shown.FOUND_DURING_REVIEW_WORDS
 NOT_FINISHED_WORDS = "This general review has not finished, so it has no file yet."
 #: Run states that have lines to show: "done" (finished) and "stopped" (ended early; the lines so far are kept).
 _SHOWN_STATUS = {"done": "completed", "completed": "completed", "stopped": "stopped"}
-
-
-class NotFinished(Exception):
-    """The run is queued or running (or failed with nothing stored): there is nothing to count yet."""
 
 
 def _json(text, default):
@@ -677,7 +675,7 @@ def build(conn, run: dict, scope=None) -> dict:
     status = _SHOWN_STATUS.get(str(run.get("status") or ""))
     if status is None:
         raise NotFinished(NOT_FINISHED_WORDS)
-    rows = aim_review_store.lines(conn, run["run_id"])
+    rows = aim_review_store.lines(conn, sealed_access.open_run(conn, run["run_id"]))
     rules = aim_review_signoff.card_rules(conn, run["run_id"])
     # a cited book not held is listed, not a point (a signed review: as signed); a garbled reading or an unrelated held clause is
     # labelled (`aim_review_held_quality`); a "not judged" Question stays a point; one point's lines make ONE comment, with its card

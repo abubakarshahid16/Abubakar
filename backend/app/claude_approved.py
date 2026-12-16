@@ -66,6 +66,7 @@ from pathlib import Path
 
 from . import claude_app_lane
 from .config import settings
+from .sealed_access import claude_stop as sealed_stop  # sealed or deleted: never sent
 
 LIST_NAME = "claude_approved_documents.json"
 APPROVED = "approved"
@@ -654,7 +655,7 @@ def refusal() -> tuple[str, str] | None:
 
     if review_engine.claude_barred():
         return review_engine.BARRED_CODE, review_engine.BARRED_WORDS
-    if (bound := chat_continuation.api_refusal()) is not None:
+    if (bound := chat_continuation.api_refusal() or sealed_stop()) is not None:
         return bound
     ids = carried()
     if ids:  # before the guard and the consent below: a block wins over both
