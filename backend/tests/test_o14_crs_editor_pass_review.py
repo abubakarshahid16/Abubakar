@@ -205,9 +205,10 @@ def test_a_row_naming_a_paper_the_starter_may_not_read_or_whose_id_is_not_stored
     assert "777" not in asked[0]["prompt"] and rec["refused"] == {EP.NOT_SENT: 1}
 
 
-def test_a_review_that_stopped_or_a_paper_the_company_issued_is_never_edited(
+def test_a_review_that_stopped_is_never_edited_and_a_paper_the_company_issued_is_edited(
     papers, monkeypatch
 ):
+    """16 Dec 2026: a paper the COMPANY issued has no client sheet, but its internal file holds the same rows: it is edited."""
     make_run(lines=[NOISE], status="stopped")
     rec, model = _pass()
     assert (
@@ -228,13 +229,9 @@ def test_a_review_that_stopped_or_a_paper_the_company_issued_is_never_edited(
         lambda *a, **k: {**build(*a, **k), "company_issued": True},
     )
     rec, model = _pass()
-    assert (
-        rec["status"] == EP.SKIPPED
-        and rec["why"] == EP.COMPANY_WORDS
-        and model.asked == []
-    )
+    assert rec["status"] == EP.APPLIED and [a["step"] for a in model.asked] == [E.STEP]
     with db.connect() as conn:
-        assert aim_review_store.run(conn, RUN).get("editor") is None  # nothing written
+        assert aim_review_store.run(conn, RUN).get("editor")["status"] == EP.APPLIED
 
 
 # ------------------------------------------------------------------ the Stop, the editor's own time limit, a copy's queue
@@ -375,7 +372,7 @@ def _two_of(first: str, second: str):
     return joining
 
 
-def test_a_paper_the_company_issued_writes_nothing_even_when_its_review_stopped(
+def test_a_paper_the_company_issued_is_not_edited_when_its_review_stopped(
     papers, monkeypatch
 ):
     make_run(lines=[NOISE], status="stopped")
@@ -388,11 +385,9 @@ def test_a_paper_the_company_issued_writes_nothing_even_when_its_review_stopped(
     rec, model = _pass()
     assert (
         rec["status"] == EP.SKIPPED
-        and rec["why"] == EP.COMPANY_WORDS
+        and rec["why"] == EP.STOPPED_WORDS
         and model.asked == []
     )
-    with db.connect() as conn:
-        assert aim_review_store.run(conn, RUN).get("editor") is None  # nothing written
 
 
 def test_a_starter_who_may_not_read_the_paper_gets_the_papers_refusal(papers):
