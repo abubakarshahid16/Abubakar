@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { plainText } from "./AnswerActions";
 import { Markdown, parseCitation } from "./Markdown";
 
 // Parity with the server's quote check (backend/tests/test_o14_quote_forms.py reads the same file). Invented examples only.
@@ -34,5 +35,24 @@ describe("every quote form the server reads is read the same on the screen", () 
     render(<Markdown text={'It is [S4: "Class 900 RTJ ring joint"]'} onCite={() => {}} />);
     expect(document.body.textContent).not.toContain("Class 900");
     expect(document.body.textContent).not.toMatch(/\[S|\]/);
+  });
+});
+
+describe("the citation readers stay fast on long runs", () => {
+  const blobs = ["[S1" + " ".repeat(50000) + "x", "[S1" + " ".repeat(50000) + '"' + "a".repeat(50000), " ".repeat(50000) + "x"];
+  it("takes under 50 ms for the screen's reader and the copy text", () => {
+    for (const blob of blobs) {
+      const t = performance.now();
+      parseCitation(blob);
+      plainText(blob);
+      expect(performance.now() - t).toBeLessThan(50);
+    }
+  });
+  it("renders the text with the token pattern in well under a second", () => {
+    for (const blob of blobs) {
+      const t = performance.now();
+      render(<Markdown text={blob} onCite={() => {}} />);
+      expect(performance.now() - t).toBeLessThan(1000);
+    }
   });
 });

@@ -140,7 +140,7 @@ export function blocksOf(text: string, evidenceSections?: readonly ChatEvidenceS
 // inline itself ("listed as “Class 300 RF” [S3]"); a raw quoted token keeps
 // its words inline only when the answer's own checked claims name it
 // (`verified`, `quotedValue`; 2 Dec 2026): an unchecked quote is never shown as the document's words.
-const TOKEN = /(\$\$[^$\n]+\$\$|\$(?!\s)(?:[^$\n]*[^\s$])?\$|\*\*[^*\n]+\*\*|`[^`\n]+`|\[S\d+(?:\s*,\s*S?\d+)*(?:\s*[:,]?\s*["“][^"”\n\]]*["”]\s*)?\]|(?<![\w*])\*[^*\s][^*\n]*\*(?!\w)|(?<!\w)_[^_\s][^_\n]*_(?!\w))/g;
+const TOKEN = /(\$\$[^$\n]+\$\$|\$(?!\s)(?:[^$\n]*[^\s$])?\$|\*\*[^*\n]+\*\*|`[^`\n]+`|\[S\d+(?:\s*,\s*S?\d+)*(?:\s{0,3}[:,]?\s{0,3}["“][^"”\n\]]*["”]\s{0,3})?\]|(?<![\w*])\*[^*\s][^*\n]*\*(?!\w)|(?<!\w)_[^_\s][^_\n]*_(?!\w))/g;
 
 const TEX_WORDS: Record<string, string> = {
   times: "×", cdot: "·", approx: "≈", leq: "≤", le: "≤", geq: "≥", ge: "≥", neq: "≠", pm: "±", Delta: "Δ", delta: "δ",

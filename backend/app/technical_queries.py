@@ -462,9 +462,13 @@ def quote_span(conn, document_id: str, start: int | None, end: int | None, quote
     for row in _source_pages(conn, document_id, start, end):
         bounds.append((len(joined), row["page_no"]))
         joined += _squash(_page_text(row)) + " "
-    at = joined.find(wanted)
-    if at < 0:
+    # on word boundaries, as the quote check reads it ("10 bar at inlet" is not in "110 bar at inlet")
+    edge_l = r"(?<![A-Za-z0-9])" if wanted[0].isalnum() else ""
+    edge_r = r"(?![A-Za-z0-9])" if wanted[-1].isalnum() else ""
+    found = re.search(edge_l + re.escape(wanted) + edge_r, joined)
+    if found is None:
         return start, end
+    at = found.start()
 
     def page_at(offset: int) -> int:
         return [p for first, p in bounds if first <= offset][-1]

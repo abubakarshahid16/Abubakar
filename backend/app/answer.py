@@ -951,14 +951,14 @@ def claude_lane() -> bool:
 
 
 #: A citation with its quote: [S1 "exact words"] (also [S1: "..."] and curly quotes).
-_QUOTED_CITATION = re.compile(r'\[S(\d+)(?:\s*[:,]?\s*["\u201c]([^"\u201d\]]+)["\u201d]\s*)?\]')
+_QUOTED_CITATION = re.compile(r'\[S(\d+)(?:\s{0,3}[:,]?\s{0,3}["\u201c]([^"\u201d\]]+)["\u201d]\s*)?\]')
 #: The other bracket form a model writes: the quoted words stand BEFORE a bare marker (`"exact words" [S1]`, curly or straight
 #: quotes, a full stop or comma allowed inside the closing quote). It is read as `"exact words" [S1 "exact words"]` so the quote
 #: check sees the same words the screen shows; words that are not on the page still fail the check exactly as before. At least
 #: three words (the least the check accepts); the quoted span holds no quote mark, line end or `]`.
 #: The frontend reads the same forms (`Markdown.tsx` TOKEN); `tests/fixtures/quote_citation_forms.json` pins both.
 _QUOTE_BEFORE_MARKER = re.compile(
-    r'(["\u201c])(?![^"\u201c\u201d\n\]]*\[S\d)([^"\u201c\u201d\n\]]{8,400}?)(["\u201d])(?=[ \t]*\[S(\d+)\])')
+    r'(["\u201c])(?![^"\u201c\u201d\n\]]*\[S\d)([^"\u201c\u201d\n\]]{8,400}?)(["\u201d])(?=[ \t]{0,3}\[S(\d+)\])')
 
 
 def lift_quote_before_marker(text: str) -> str:
@@ -966,21 +966,21 @@ def lift_quote_before_marker(text: str) -> str:
     def repl(m: re.Match) -> str:
         inner = m.group(2)
         words = inner.strip().rstrip(".,;")
-        if len(re.findall(r"\w+", words)) < 3:
-            return m.group(0)
+        if len(re.findall(r"\w+", words)) < 3 or re.search(r"[.!?][)\"\u201d]?\s", words):
+            return m.group(0)  # too short, or it runs across a sentence break (the splitter would cut it): lifted whole or not at all
         return f"{m.group(1)}{inner}{m.group(3)} [S{m.group(4)} \"{words}\"]"
-    return re.sub(r'(?<![\w])' + _QUOTE_BEFORE_MARKER.pattern + r'[ \t]*\[S\d+\]', repl, text)
+    return re.sub(r'(?<![\w])' + _QUOTE_BEFORE_MARKER.pattern + r'[ \t]{0,3}\[S\d+\]', repl, text)
 
 #: Something a reader would check against the page: a digit, or an identifier.
 _CHECKABLE = re.compile(r"\d|\b[A-Z]{2,}[-/]?\w*")
 _SEGMENT = re.compile(r"(?<=[.!?])" + NOT_AN_ABBREVIATION + r"\s+")
 
 
-_ONLY_CITATIONS = re.compile(r'^\s*(?:\[S\d+(?:\s*[:,]?\s*["\u201c][^"\u201d\]]+["\u201d])?\]\s*)+$')
+_ONLY_CITATIONS = re.compile(r'^\s*(?:\[S\d+(?:\s{0,3}[:,]?\s{0,3}["\u201c][^"\u201d\]]+["\u201d])?\]\s*)+$')
 #: W19 P9-3 (evidence labels on): the same, with the full stop or comma a model writes after a citation that stands after its
 #: sentence (`... days. [S1 "words"].`): trace-A 2.9, 38 such citations cut off their sentences in one run.
 _ONLY_CITATIONS_PUNCT = re.compile(
-    r'^\s*+(?:\[S\d++(?:\s*[:,]?\s*["\u201c][^"\u201d\]]++["\u201d])?\]\s*+)++[.,;:!?)]{0,3}+\s*+$')
+    r'^\s*+(?:\[S\d++(?:\s{0,3}[:,]?\s{0,3}["\u201c][^"\u201d\]]++["\u201d])?\]\s*+)++[.,;:!?)]{0,3}+\s*+$')
 
 
 def _join_stranded_citations(segments: list[str], *, punctuation: bool = False) -> list[str]:

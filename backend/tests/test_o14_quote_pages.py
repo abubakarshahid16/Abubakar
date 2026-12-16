@@ -81,3 +81,13 @@ def test_p3_the_word_letter_prints_the_span(tmp_path, monkeypatch):
         raise AssertionError(f"stand-in query too small for the renderer: {exc!r}") from exc
     assert xml.count("pages 12-13") >= 2  # the new citation, the older one read from its source row, and the evidence table
     assert "p12" not in xml
+
+
+def test_p4_the_span_matches_on_word_boundaries():
+    c = sqlite3.connect(":memory:")
+    c.row_factory = sqlite3.Row
+    c.executescript("CREATE TABLE pages(document_id TEXT, page_no INT, text TEXT, needs_ocr INT DEFAULT 0);"
+                    "CREATE TABLE page_ocr(document_id TEXT, page_no INT, text TEXT);")
+    c.execute("INSERT INTO pages(document_id,page_no,text) VALUES ('d',1,'The pressure is 110 bar at inlet and')")
+    c.execute("INSERT INTO pages(document_id,page_no,text) VALUES ('d',2,'then 10 bar at inlet stays.')")
+    assert TQ.quote_span(c, "d", 1, 2, "10 bar at inlet") == (2, 2)  # not the "110 bar at inlet" on page 1

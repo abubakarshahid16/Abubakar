@@ -50,3 +50,19 @@ def test_q3_linear_on_long_runs():
         t = time.perf_counter()
         answer.lift_quote_before_marker(blob)
         assert time.perf_counter() - t < 2
+
+
+def test_q4_citation_patterns_are_fast_on_long_runs():
+    blobs = ("[S1" + " " * 50000 + "x", "[S1" + " " * 50000 + '"' + "a" * 50000, " " * 50000 + "x", '[S1 "' + "a" * 50000)
+    for blob in blobs:
+        for run in (lambda b: answer._QUOTED_CITATION.search(b), answer.lift_quote_before_marker,
+                    lambda b: answer._ONLY_CITATIONS.match(b), lambda b: answer._ONLY_CITATIONS_PUNCT.match(b)):
+            t = time.perf_counter()
+            run(blob)
+            assert time.perf_counter() - t < 0.05
+
+
+def test_q5_a_quote_across_a_sentence_break_is_lifted_whole_or_not_at_all():
+    text = 'It says "Apply two coats. Then cure for a day" [S1].'
+    assert answer.lift_quote_before_marker(text) == text  # never a quote cut at the full stop
+    assert answer.lift_quote_before_marker('It says "Apply two coats then cure" [S1].').count('[S1 "Apply two coats then cure"]') == 1
