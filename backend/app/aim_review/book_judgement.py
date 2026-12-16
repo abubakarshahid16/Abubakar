@@ -71,12 +71,22 @@ def on() -> bool:
 
 
 def words(by) -> str | None:
-    """The words of an AI mark (`REFERENCE` / `TO_CONFIRM`); None for anything else (the code mark's own words then apply)."""
-    return {REFERENCE: REFERENCE_WORDS, TO_CONFIRM: CONFIRM_WORDS}.get(str(by or ""))
+    """The words of an AI mark (`REFERENCE` / `TO_CONFIRM`), or of a scope mark (`book_scope`); None for anything else (the code
+    mark's own words then apply)."""
+    from . import book_scope
+
+    return {REFERENCE: REFERENCE_WORDS, TO_CONFIRM: CONFIRM_WORDS}.get(
+        str(by or "")
+    ) or book_scope.words(by)
 
 
 def why(by, row=None) -> str | None:
-    """The reason on the run's list for an AI mark, with the AI's own reason and page for the engineer (`said`)."""
+    """The reason on the run's list for an AI mark, with the AI's own reason and page for the engineer (`said`); a scope mark's
+    reason (`book_scope.why`, no AI reason)."""
+    from . import book_scope
+
+    if book_scope.is_scope(by):
+        return book_scope.why(by)
     base = {REFERENCE: REFERENCE_WHY, TO_CONFIRM: CONFIRM_WHY}.get(str(by or ""))
     return base and base + said(row)
 

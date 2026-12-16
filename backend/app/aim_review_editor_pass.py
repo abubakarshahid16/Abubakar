@@ -43,7 +43,6 @@ LOCAL_WORDS = "a Local only review: the editor pass needs Claude"
 API_WORDS = "the editor pass runs only on the connected Claude app (no paid call), and this review was not answered by it"
 STOPPED_WORDS = "the review stopped before its end"
 OFF_WORDS = "switched off"
-COMPANY_WORDS = "a paper the COMPANY issued has no client sheet"
 NOT_SENT = (
     "not offered: a document the send gate or the starter's access does not let go"
 )
@@ -53,6 +52,8 @@ PAPER_REFUSED = "gate_closed"
 #: the review lane for the whole step limit of a review (`aim_mcp_host_timeout_seconds`).
 EDITOR_SECONDS = 300.0
 EDITED = "Edited by the review's editor pass"
+#: The team note of a join of rows whose field names differ (`crs_editor.WRITTEN_JOIN`): the AI decided they are one point.
+FREE_WORDS = "joined by the AI, to be checked"
 KEPT_HIDDEN = "it names a rule book you may not open"
 
 
@@ -126,8 +127,8 @@ def _parts_of(text: str) -> set[str]:
 
 def joined_words(rows: list[dict], by_n: dict, rules=()) -> dict:
     """The words of rows joined into one (the kept row first): the kept row's own words, then each other row's own words WHOLE after
-    "Also:" (`_with_also`). The kept row's title and lead (every row of a join has the same fields). No word is written that a row
-    did not hold."""
+    "Also:" (`_with_also`). The kept row's title and lead; on a written paper the rows may hold differently named fields
+    (`crs_editor.WRITTEN_JOIN`) and each other row's words stay whole after "Also:". No word is written that a row did not hold."""
     words = [own_words(r, by_n, rules) for r in rows]
     return {
         "title": words[0]["title"],
@@ -334,7 +335,11 @@ def _apply(
         return out
     taken = {id(present[f]) for f in froms}
     new = {part: [r for r in rs if id(r) not in taken] for part, rs in out.items()}
-    facts = {"kind": ch["kind"], "from": [list(k) for _p, k in froms]}
+    facts = {
+        "kind": ch["kind"],
+        "from": [list(k) for _p, k in froms],
+        **({"free": True} if ch.get("free") else {}),
+    }
     for m in rows:
         members = [by_n[n] for n in m["lines"]]
         r = (
@@ -353,7 +358,11 @@ def _keep_decided_words(conn, run: dict, stored: dict, out: dict, by_n: dict) ->
     if not edited:
         return
     for ch in stored.get("changes") or []:
-        facts = {"kind": ch.get("kind"), "from": [list(k) for _p, k in _froms(ch)]}
+        facts = {
+            "kind": ch.get("kind"),
+            "from": [list(k) for _p, k in _froms(ch)],
+            **({"free": True} if ch.get("free") else {}),
+        }
         for m in ch.get("made") or []:
             key = tuple(sorted(m["lines"]))
             if key not in edited.get(m["part"], set()):
@@ -380,6 +389,10 @@ def team_words(p: dict) -> str | None:
         "move": f"points of a list of blank values were attached to the row already asking them (rows covering points {froms}); "
         "the row's own words are unchanged",
     }.get(str(facts.get("kind")), "rows were grouped")
+    if facts.get(
+        "free"
+    ):  # rows of differently named fields on a written paper (`crs_editor.WRITTEN_JOIN`)
+        did += f" ({FREE_WORDS})"
     if facts.get("kept"):
         return f"{EDITED}: {did}; its words are as drafted ({facts['kept']})."
     return f"{EDITED}: {did}."
@@ -564,7 +577,7 @@ def run_pass(
     conn, run_id: str, model=None, scope=None, *, local: bool = False, cancelled=None
 ) -> dict:
     """The pass on one finished run; returns its record (stored with the run). Never raises for a model failure. Writes NOTHING for
-    a signed review, the way-back switch off, a Local only review or a paper the COMPANY issued (no client sheet). A Stop pressed
+    a signed review, the way-back switch off or a Local only review (a paper the COMPANY issued is edited: its internal file's rows). A Stop pressed
     while the editor is asked ends the wait: the review itself has finished and stays "done", and the editor record says "failed"
     with the stop's reason ("stop cancelled"); every row stays as drafted. A starter who may not read the paper gets the same
     refusal as a gate that does not let it go (`PAPER_REFUSED`)."""
@@ -583,15 +596,16 @@ def run_pass(
             "why": OFF_WORDS if not on() else LOCAL_WORDS,
         }
     view = aim_review_view.build(conn, run, viewer(scope))
-    # no client sheet: nothing is written, whatever else holds
-    if view.get("company_issued"):
-        return {"version": VERSION, "status": SKIPPED, "why": COMPANY_WORDS}
+    # A paper the COMPANY issued has no client sheet, but its internal file holds the same rows, grouped by the same `regroup`
+    # (16 Dec 2026: the pass skipped such a paper, so one point issued by the writer and by the checking engineer stayed two rows of
+    # its internal file); it is edited like any other.
     if run.get("status") != "done":
         return _skip(conn, run_id, STOPPED_WORDS)
     host = _model(model, cancelled)
     if host is None:
         return _skip(conn, run_id, API_WORDS)
     rows, hidden = rows_for(view, _decided(conn, run_id), _named(conn, run_id))
+    kind = (view.get("identity") or {}).get("kind")
     rec = {"version": VERSION, "at": _now(), "status": APPLIED, "engine": "claude_mcp", "rows_before": len(rows),
            "changes": [], "refused": {HIDDEN: hidden} if hidden else {}}  # fmt: skip
     answer, why, calls, offered = _asked(
@@ -602,12 +616,13 @@ def run_pass(
         viewer(scope),
         rec,
         cancelled,
+        kind,
     )
     if why is not None:
         rec.update(status=FAILED, why=why[:120])
         _store(conn, run_id, rec, [*calls, _note(why[:120], False)])
         return rec
-    changes, refused = E.checked(answer or {}, offered, held_fields(view))
+    changes, refused = E.checked(answer or {}, offered, held_fields(view), kind)
     by_n = {p["n"]: p for p in view.get("points") or []}
     present = {(r["part"], tuple(r["key"])): r["row"] for r in offered}
     rules = card_rules(conn, run_id)
@@ -621,7 +636,14 @@ def run_pass(
 
 
 def _asked(
-    host, run_id: str, paper: str, rows: list[dict], scope, rec: dict, cancelled
+    host,
+    run_id: str,
+    paper: str,
+    rows: list[dict],
+    scope,
+    rec: dict,
+    cancelled,
+    kind=None,
 ):
     """(the answer, why it failed or None, the run's call lines, the rows offered) of the ONE editor call, made under the run's own
     lane (the app's API bar and host run, the run's stored list and its Stop). Only the rows every document of which the send gate
@@ -645,7 +667,7 @@ def _asked(
         if offered:
             carries = {paper} | {d for r in offered for d in r["docs"]}
             try:
-                answer = E.ask(host, offered, carries, engine._models()[1])
+                answer = E.ask(host, offered, carries, engine._models()[1], kind)
             except E.StepFailed as exc:
                 why = str(exc).split(":", 1)[-1].strip() or "failed"
     made_calls = [c.as_dict() for c in (getattr(meter, "calls", []) or [])[start:]]

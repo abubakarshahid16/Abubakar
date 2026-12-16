@@ -31,6 +31,22 @@ REASONS = {
     FP.BAR_EDITORIAL: "no defect found: an editorial or revision-block point",
     FP.BAR_NOT_RAISED: "no defect found: a point a senior reviewer does not raise",
 }
+#: EDITORIAL POINTS OF A CONTRACT OR A SPECIFICATION ARE ISSUED (16 Dec 2026, independent score of a live review of a contract's job
+#: specification: all 10 points the AI classed "editorial" were real wording faults of the paper (a cross-reference to the wrong
+#: item, a misspelt product name, a run-in heading, a word in the wrong case), and the reference item for editorial points asks that
+#: they be raised; kept as observations they were off the sheet). On a paper whose WORDS are the deliverable (`EDITORIAL_ISSUED_KINDS`,
+#: the paper's recorded kind) an "editorial" bar is issued with the AI's own severity and labelled (`EDITORIAL_ISSUED`), never held.
+#: Every other kind keeps it as an observation, as before (the 7 Dec benchmark of datasheets found editorial points weak there).
+EDITORIAL_ISSUED_KINDS = frozenset({"contract", "specification"})
+EDITORIAL_ISSUED = "editorial point"
+EDITORIAL_ISSUED_REASON = "issued: on a contract or specification its wording binds, for the engineer to keep or drop"
+
+
+def issues_editorial(kind) -> bool:
+    """Is an "editorial" bar issued (labelled) on a paper of this recorded kind (`EDITORIAL_ISSUED_KINDS`)?"""
+    return str(kind or "").strip().lower() in EDITORIAL_ISSUED_KINDS
+
+
 #: The reason of code's quote check (a label, never a hold).
 NO_QUOTE_REASON = "code did not find the quote on the page"
 #: The same label in the words a person reads (the stored note keeps the key `aim_review.QUOTE_NOT_FOUND` for code).
@@ -241,12 +257,19 @@ def has_verified_quote(line: dict) -> bool:
     )
 
 
-def reason_of(line: dict) -> tuple[str, str]:
+def reason_of(line: dict, kind=None) -> tuple[str, str]:
     """(note, reason): the observation note of an AI observation (it holds the line off the sheet), else code's quote label (it
-    never holds), else ("", "")."""
+    never holds), else ("", ""). On a contract or specification (`issues_editorial`) an "editorial" bar is not an observation: it is
+    issued, with code's quote label when its quote was not found, else its own label (`EDITORIAL_ISSUED`); neither holds the line."""
     from . import OBSERVATION, QUOTE_NOT_FOUND
 
-    why = REASONS.get(bar_of(line.get("bar")))
+    bar = bar_of(line.get("bar"))
+    if bar == FP.BAR_EDITORIAL and issues_editorial(kind):
+        # issued like any other row: code's quote check and its label apply exactly as for a defect (review of #2273)
+        if not has_verified_quote(line):
+            return QUOTE_NOT_FOUND, NO_QUOTE_REASON
+        return EDITORIAL_ISSUED, EDITORIAL_ISSUED_REASON
+    why = REASONS.get(bar)
     if why:
         return OBSERVATION, why
     if not has_verified_quote(line):
@@ -254,9 +277,10 @@ def reason_of(line: dict) -> tuple[str, str]:
     return "", ""
 
 
-def mark(decided: list[dict]) -> int:
+def mark(decided: list[dict], kind=None) -> int:
     """Append the bar's note to every decided line that would be sent (in place): an AI observation is kept on All points, off the
-    sheet; a line with no verified quote is only labelled and stays sendable. Returns how many. Switch off: nothing."""
+    sheet; a line with no verified quote is only labelled and stays sendable; on a contract or specification (`kind`) an editorial
+    point is labelled and stays sendable. Returns how many. Switch off: nothing."""
     if not on():
         return 0
     from . import sendable
@@ -266,7 +290,7 @@ def mark(decided: list[dict]) -> int:
     for n, d in enumerate(decided, 1):
         if not sendable(to_line(n, d)):
             continue
-        note, why = reason_of(d)
+        note, why = reason_of(d, kind)
         if note:
             d["code"] = "; ".join(x for x in (d.get("code"), f"{note}: {why}") if x)
             marked += 1

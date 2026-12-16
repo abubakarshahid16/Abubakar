@@ -23,6 +23,17 @@ breaks a rule is ignored (the rows stay as drafted) and counted:
     itself already joins a blank value with the row asking that field on its page, so a move is rare.
 
 No rewrite and no split by the pass.
+
+ON A WRITTEN PAPER (`WRITTEN_KINDS`: a contract, a specification, a procedure, a study;
+16 Dec 2026, independent score of a live contract review: 5 of 18 WEAK rows were one point issued twice, by the writer and by the
+checking engineer, under two names of the same place, and the field rule refused 3 of the 5 joins the editor would have asked for):
+a row's "field" is the reviewer's own free name for the place in the paper ("6.3.4 vs 9.1.10 key personnel" and "6.3.4 removal of
+key personnel"), never a value field of the paper, so two names of one point never match as written and the field rule cannot tell
+anything. There a join the AI proposes is accepted WITHOUT the identical-fields rule (`WRITTEN_JOIN`); every other check stays (one
+class family, no value compared by code, the rows share a page, no generic field, each row once). Code still decides nothing by the
+rows' words: it only applies the AI's grouping, and every point keeps its own field and words (`joined_words`). On such a join
+EVERY pair of rows shares a page (no chain across pages), and the row carries the team note "joined by the AI, to be checked" (never
+in the comment's words). Every other kind (a datasheet, "other", a drawing, a calculation, unknown) keeps the identical-fields rule.
 """
 
 from __future__ import annotations
@@ -58,21 +69,48 @@ GENERIC = (
 )
 #: A field held by this many client rows of the sheet or more is generic (notes, a section heading): its rows are never joined on it.
 GENERIC_AT = 3
+#: The name of the written-paper join rule (module docstring), for the record and the tests.
+WRITTEN_JOIN = "a written paper: rows of one point under different field names may join"
 
 TASK = """TASK - GROUP THE ROWS OF THE CLIENT COMMENT SHEET. Below are the draft rows of a comment resolution sheet the COMPANY will send
 to the contractor about one document. Each row is ONE decision the contractor must answer. One row per line: id, part, class, fields,
 pages, request, and for a row of several points its points (n, field, page, own words); "list" is true for a list of values left blank.
 You do NOT write any words: code writes every row from the rows' own words. You only say which rows belong together:
 1. JOIN rows that ask the contractor the SAME thing, so it is one decision (for example the same value asked under two checklist
-   items, or a please-confirm row asking what a comment already asks). Code joins only rows that share a page and have exactly
-   the same fields. Never join rows that ask different things.
+   items, or a please-confirm row asking what a comment already asks). %(rule)s Never join rows that ask different things.
 2. MOVE points out of a row whose "list" is true into a row on the same page that already asks about that same field: give the
    target row and the point numbers (n) it takes.
-Leave out anything you are not sure of. Reply with ONE JSON object only and no other words:
+%(written)sLeave out anything you are not sure of. Reply with ONE JSON object only and no other words:
 {"joins": [{"rows": ["R1", "R4"]}],
  "moves": [{"row": "R9", "into": [{"row": "R3", "lines": [21]}]}]}
 THE ROWS:
 %(rows)s"""
+
+
+#: Told to the editor on a written paper (`written`): there the field rule does not apply, so it is not promised.
+WRITTEN_NOTE = """ON THIS PAPER a row's "fields" are the reviewer's own names for a place in the paper, and the rows were written by
+different reviewers (a writer, a checking engineer, a page-by-page reader): the SAME point may stand in two rows under two names. Join
+such rows when they ask the contractor the same thing; code then joins rows that share a page even when their fields are named
+differently. Never join two different points of one clause.
+"""
+#: Told on a datasheet-like paper (as before).
+FIELDS_NOTE = ""
+FIELDS_RULE = (
+    "Code joins only rows that share a page and have exactly\n   the same fields."
+)
+WRITTEN_RULE = "Code joins only rows that share a page."
+
+
+#: The kinds whose rows' fields are the reviewers' own free names for a place in running text (a clause, a step): a CLOSED list
+#: (review of #2273). A contract, a specification and a procedure are prose; "study" is the same prose (a HAZOP or a report: its
+#: findings are named by section). Every other kind ("other", a drawing, a calculation, a datasheet, unknown) keeps the
+#: identical-fields rule: its fields may be value fields of the paper.
+WRITTEN_KINDS = frozenset({"contract", "specification", "procedure", "study"})
+
+
+def written(kind) -> bool:
+    """A paper whose rows' fields are the reviewers' own free names (`WRITTEN_KINDS`, the paper's recorded kind)."""
+    return str(kind or "").strip().lower() in WRITTEN_KINDS
 
 
 # ------------------------------------------------------------------ the call
@@ -93,14 +131,24 @@ def shown(rows: list[dict]) -> str:
     return "\n".join(out)
 
 
-def ask(model, rows: list[dict], carries: set[str], model_name: str) -> dict:
+def prompt(rows: list[dict], kind=None) -> str:
+    """The editor's request: on a written paper (`written`) it is told the same point may stand under two names."""
+    free = written(kind)
+    return TASK % {
+        "rows": shown(rows),
+        "written": WRITTEN_NOTE if free else FIELDS_NOTE,
+        "rule": WRITTEN_RULE if free else FIELDS_RULE,
+    }
+
+
+def ask(model, rows: list[dict], carries: set[str], model_name: str, kind=None) -> dict:
     """ONE editor call. Raises `StepFailed` (a failed, refused or cut call: the caller keeps every row as drafted and says so)."""
     out = model.ask(
         step=STEP,
         model=model_name,
         system="",
         cached=None,
-        prompt=TASK % {"rows": shown(rows)},
+        prompt=prompt(rows, kind),
         carries=set(carries),
         max_tokens=MAX_TOKENS,
     )
@@ -157,7 +205,9 @@ def _fields(row: dict) -> frozenset[str]:
     return frozenset(field_key(f) for f in row["fields"])
 
 
-def _join(prop, by_id: dict, used: set, held=None) -> tuple[dict | None, str | None]:
+def _join(
+    prop, by_id: dict, used: set, held=None, free: bool = False
+) -> tuple[dict | None, str | None]:
     ids = prop.get("rows") if isinstance(prop, dict) else None
     if (
         not isinstance(ids, list)
@@ -175,22 +225,37 @@ def _join(prop, by_id: dict, used: set, held=None) -> tuple[dict | None, str | N
         return None, why
     # only rows of the IDENTICAL set of fields (three review rounds found ways for rows of different fields to pass a line or an
     # anchor rule: REVIEW.md, change the design; a missed join is WEAK, a false one WRONG)
-    if any(not _fields(r) or _fields(r) != _fields(rows[0]) for r in rows):
+    # on a written paper (`free`, `WRITTEN_JOIN`) the fields are the reviewers' own names of a place: not compared
+    if any(
+        not _fields(r) or (not free and _fields(r) != _fields(rows[0])) for r in rows
+    ):
         return None, FIELDS
-    if not _paged(rows):
+    if not _paged(rows, every_pair=free):
         return None, NO_PAGE
     # a field many rows of the sheet hold (notes, a heading) says nothing about the decision: never joined on it
-    if any((held or {}).get(f, 0) >= GENERIC_AT for f in _fields(rows[0])):
+    if any((held or {}).get(f, 0) >= GENERIC_AT for r in rows for f in _fields(r)):
         return None, GENERIC
     # the kept row (its words first): the first comment named, else the first row named
     part = target_part(rows)
     rows.sort(key=lambda r: r["part"] != part)
-    return {"kind": "join", "part": part, "from": [r["key"] for r in rows], "from_parts": [r["part"] for r in rows],
-            "lines": sorted(n for r in rows for n in r["key"])}, None  # fmt: skip
+    change = {"kind": "join", "part": part, "from": [r["key"] for r in rows], "from_parts": [r["part"] for r in rows],
+              "lines": sorted(n for r in rows for n in r["key"])}  # fmt: skip
+    if free and any(_fields(r) != _fields(rows[0]) for r in rows):
+        change["free"] = (
+            True  # joined under `WRITTEN_JOIN`: the team note says so (`aim_review_editor_pass.team_words`)
+        )
+    return change, None
 
 
-def _paged(rows: list[dict]) -> bool:
-    """Every row shares at least one page with another row of the group (both routes; never a join across pages)."""
+def _paged(rows: list[dict], every_pair: bool = False) -> bool:
+    """Every row shares at least one page with another row of the group (both routes; never a join across pages). `every_pair` (a
+    written paper's join, `WRITTEN_JOIN`): EVERY pair of rows shares a page, so no chain 3 -> 3/4 -> 4 joins rows of two pages."""
+    if every_pair:
+        return all(
+            set(r["pages"]) & set(o["pages"])
+            for i, r in enumerate(rows)
+            for o in rows[i + 1 :]
+        )
     return all(
         any(set(r["pages"]) & set(o["pages"]) for o in rows if o is not r) for r in rows
     )
@@ -272,11 +337,13 @@ def held_by(rows) -> dict[str, int]:
 
 
 def checked(
-    answer, rows: list[dict], held: dict[str, int] | None = None
+    answer, rows: list[dict], held: dict[str, int] | None = None, kind=None
 ) -> tuple[list[dict], dict[str, int]]:
     """(the groupings code accepts, {reason: how many proposals were refused}). Joins first, then moves; a row takes part in one
     grouping at most (a later proposal that names it again is refused). `held`: how many client rows of the sheet hold each field
-    (`held_by`; the given rows when not given)."""
+    (`held_by`; the given rows when not given). `kind`: the paper's kind; on a written paper (`written`) a join is not refused for
+    rows whose fields are named differently (`WRITTEN_JOIN`)."""
+    free = written(kind)
     by_id = {r["id"]: r for r in rows}
     held = held_by(rows) if held is None else held
     used: set[str] = set()
@@ -287,7 +354,7 @@ def checked(
         for prop in props if isinstance(props, list) else []:
             change, why = (
                 (
-                    _join(prop, by_id, used, held)
+                    _join(prop, by_id, used, held, free)
                     if check is _join
                     else check(prop, by_id, used)
                 )
