@@ -98,22 +98,16 @@ def draft_passages(
     sources the draft cites, reject the others") leaves exactly the kept set. A contractor's own attachment is never one; nor is a
     superseded source."""
     question, _source = working(item)
-    held = _held_out(item)  # held-out numbers and the query's own answer (benchmarks): never in a draft, even unrestricted
-    readable = [
-        e for e in item.get("evidence", [])
-        if e["document_id"] not in attachment_documents and e["document_id"] not in held
-        and (unrestricted or e["document_id"] in allowed)
-    ]  # fmt: skip
+    readable = _readable(item, allowed, attachment_documents, unrestricted)
     kept = [
         e
         for e in readable
         if e["evidence_state"] == "verified" and e["supersession_state"] == "current"
     ]
-    found = [
-        e for e in readable
-        if e["evidence_state"] == "proposed" and e["supersession_state"] != "superseded"
-        and e.get("found_for") == key(question) and close_enough(e)
-    ]  # fmt: skip
+    # a found passage must also bear on the question by its words (`technical_query_relevance`): the search lists every part's best
+    # passage, so a part with nothing on the subject padded the draft's sources and the AI cited them (live read, 16 Dec 2026); the
+    # ones left out are counted and marked on the page (`off_subject`), never hidden
+    found = _given(item, question, readable)[0]
     if not kept:  # nothing kept yet: a kept passage of an unconfirmed source still counts, as before
         kept = [
             e
@@ -139,6 +133,67 @@ def draft_passages(
     rest = [e for e in found if id(e) not in taken]
     picked = kept + (rulings + by_item(rest))[: max(0, (limit or MAX_DRAFT_PASSAGES) - len(kept))]
     return [placed(e, docs) for e in picked]
+
+
+def _given(item: dict[str, Any], question: str, rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(the found passages for this wording above the reranker floor that bear on the question, those that do not)."""
+    from .technical_query_relevance import on_topic
+
+    found = [
+        e for e in rows
+        if e["evidence_state"] == "proposed" and e["supersession_state"] != "superseded"
+        and e.get("found_for") == key(question) and close_enough(e)
+    ]  # fmt: skip
+    given = on_topic(question, str(item.get("title_short") or item.get("subject") or ""), found)
+    taken = {id(e) for e in given}
+    return given, [e for e in found if id(e) not in taken]
+
+
+def _readable(item: dict[str, Any], allowed, attachment_documents, unrestricted: bool) -> list[dict[str, Any]]:
+    """The query's evidence rows a draft for this caller may rest on: never a query's own attachment, never a held-out one (benchmarks:
+    the query's own answer, even unrestricted), and only documents the caller may read. ONE home for the draft and its disclosure."""
+    held = _held_out(item)
+    return [
+        e for e in item.get("evidence", [])
+        if e["document_id"] not in attachment_documents and e["document_id"] not in held
+        and (unrestricted or e["document_id"] in allowed)
+    ]  # fmt: skip
+
+
+#: Said on the query and in its team Word file when found passages were not given to the draft (`annotate_off_subject`). Its count is
+#: over the found sources THIS person can see (the boundary is in the sentence).
+OFF_SUBJECT_MARK = (
+    "{n} of the {m} found sources you can see {were} not given to the draft (not on the question's subject, by a word check). "
+    "{They} {are} still listed under the sources, marked \u201cnot given to the draft\u201d; keep one by hand to use it."
+)
+
+
+def off_subject(item: dict[str, Any], allowed, attachment_documents, *, unrestricted: bool = False) -> tuple[list[dict[str, Any]], int]:
+    """(the found passages for the current wording that `draft_passages` leaves out because they do not bear on the question, how many
+    found passages for the current wording it judged). The same function and inputs as the draft: `_readable`, then `_given`."""
+    question, _source = working(item)
+    if not question:
+        return [], 0
+    given, left = _given(item, question, _readable(item, allowed, attachment_documents, unrestricted))
+    return left, len(given) + len(left)
+
+
+def annotate_off_subject(item: dict[str, Any], allowed, attachment_documents, *, unrestricted: bool = False) -> dict[str, Any]:
+    """The item with each evidence row marked `not_given_to_draft` (True only for a row the draft is not given for its words) and, when
+    any is, the count sentence among its `ready` marks and as `off_subject_mark` (the Word file prints it). Call it on the item AFTER
+    the rows this person may not see were taken out."""
+    left, judged = off_subject(item, allowed, attachment_documents, unrestricted=unrestricted)
+    ids = {e["id"] for e in left}
+    evidence = [{**e, "not_given_to_draft": e["id"] in ids} for e in item.get("evidence") or []]
+    out = {**item, "evidence": evidence, "off_subject_mark": None}
+    if ids:
+        one = len(ids) == 1
+        mark = OFF_SUBJECT_MARK.format(n=len(ids), m=judged, were="was" if one else "were", They="It" if one else "They",
+                                       are="is" if one else "are")
+        ready = dict(item.get("ready") or {})
+        ready["marks"] = [*(ready.get("marks") or []), mark]
+        out.update(off_subject_mark=mark, ready=ready)
+    return out
 
 
 def app_passages(
@@ -1012,6 +1067,9 @@ def ready(item: dict[str, Any]) -> dict[str, Any]:
     hold = approval_hold(latest)  # worked out fresh too: a pasted-back label in an engineer's own reply
     if latest and RC.bare_answer(latest.get("answer") or ""):  # shown on any reply; held only on an AI draft (`approval_hold`)
         found_marks.append(BARE_MARK)
+    handed_back = RC.turned_back_mark(latest.get("answer") or "") if latest else None
+    if handed_back:  # an answer that only asks the contractor for what the query asks: said, never rewritten, never held
+        found_marks.append(handed_back)
     if hold == SOURCE_HOLD and not _stored_has(latest, _UNKNOWN_SOURCE_STARTS):
         found_marks.append(SOURCE_HOLD)
     gap = (
