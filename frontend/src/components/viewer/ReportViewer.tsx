@@ -42,7 +42,7 @@ export function ReportViewer({ reportId, title, onClose, onDownload }: {
           <>
             <Row gap={2}>
               {onDownload && <Button size="sm" variant="secondary" onClick={onDownload} data-testid="report-download">Download PDF</Button>}
-              <Small>{load.view.recreated ? "The original PDF is missing. This copy uses the saved sources." : "This is the report the PDF holds."}</Small>
+              <Small>{load.view.recreated ? "The original PDF is missing. This copy uses the saved sources." : "Drawn from the same saved evidence as the PDF."}</Small>
             </Row>
             <iframe title={title} sandbox="" srcDoc={reportPage(load.view)} data-testid="report-frame"
               className="min-h-[70vh] w-full flex-1 rounded-[var(--radius-md)] border border-ink-700" />

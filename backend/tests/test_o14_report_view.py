@@ -23,6 +23,11 @@ from tests.test_reports import (  # noqa: F401 - temp_storage is an autouse fixt
 )
 
 
+def _detail(response) -> dict:
+    """The error detail without its time stamp ("at"): two calls may straddle a second."""
+    return {k: v for k, v in response.json()["detail"].items() if k != "at"}
+
+
 def _words(text: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", text).split())
 
@@ -35,6 +40,7 @@ def test_the_view_is_the_html_the_pdf_is_drawn_from():
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["recreated"] is False and body["css"] == reports.CSS
+    assert r.headers["cache-control"] == "private, no-store"
     row = db.connect().execute("SELECT snapshot_json FROM reports").fetchone()
     import json
 
@@ -93,7 +99,9 @@ def test_the_view_refuses_exactly_where_the_download_refuses(monkeypatch):
         access, "_resolve_user_id", lambda request: other
     )  # another person's report
     got = [client.get(p) for p in paths]
-    assert [g.status_code for g in got] == [404, 404] and got[0].json() == got[1].json()
+    assert [g.status_code for g in got] == [404, 404] and _detail(got[0]) == _detail(
+        got[1]
+    )
 
     monkeypatch.setattr(access, "_resolve_user_id", lambda request: owner)
     with db.connect() as conn:  # the grant of the cited document is revoked
@@ -101,5 +109,7 @@ def test_the_view_refuses_exactly_where_the_download_refuses(monkeypatch):
             "DELETE FROM document_role_access WHERE document_id = ?", (doc_id,)
         )
     got = [client.get(p) for p in paths]
-    assert [g.status_code for g in got] == [404, 404] and got[0].json() == got[1].json()
+    assert [g.status_code for g in got] == [404, 404] and _detail(got[0]) == _detail(
+        got[1]
+    )
     assert client.get("/api/reports/rep_unknown/view").status_code == 404

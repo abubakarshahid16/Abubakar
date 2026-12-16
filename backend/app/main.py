@@ -1310,11 +1310,14 @@ def verify_report(report_id: str,
 
 @app.get("/api/reports/{report_id}/view", response_model=schemas.ReportViewOut,
          responses={**schemas.ERRORS_404})
-def view_report(report_id: str,
+def view_report(report_id: str, response: Response,
                 scope: access.AccessScope = Depends(access.current_scope)):
     """The "Open" beside Download (owner, 17 Dec 2026): the HTML the PDF is drawn from, with the same access check as the download."""
     try:
-        return _report_or_404(reports_mod.view, report_id, scope)
+        view = _report_or_404(reports_mod.view, report_id, scope)
+        # private, no-store, as the PDF download: the report quotes client text
+        response.headers["Cache-Control"] = "private, no-store"
+        return view
     except reports_mod.SnapshotChanged:
         raise HTTPException(
             status_code=409,

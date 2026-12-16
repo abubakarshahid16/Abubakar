@@ -276,6 +276,7 @@ class SheetViewOut(BaseModel):
 def general_sheet_view(
     document_id: str,
     request: Request,
+    response: Response,
     run_id: str | None = None,
     copy: Literal["team", "contractor", "crs"] = "team",
     rough_draft_ok: bool = False,
@@ -285,6 +286,7 @@ def general_sheet_view(
     check, same completeness 409, same contractor and rough-draft rules); the rows are read back from them. No cell is logged."""
     reject_unknown_params(request, {"run_id", "copy", "rough_draft_ok"})
     data, name = sheet_file(document_id, run_id, copy, rough_draft_ok, scope)
+    response.headers["Cache-Control"] = "private, no-store"  # the sheet quotes the paper, like the file itself
     return sheet_view.view_of(data, name, copy)
 
 

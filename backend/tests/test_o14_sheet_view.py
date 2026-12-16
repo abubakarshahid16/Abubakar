@@ -35,6 +35,11 @@ def world(temp_db):  # noqa: F811
     make_run(EMPTY_RUN, [], status="done", paper=EMPTY_PAPER)
 
 
+def _detail(response) -> dict:
+    """The error detail without its time stamp ("at"): two calls may straddle a second."""
+    return {k: v for k, v in response.json()["detail"].items() if k != "at"}
+
+
 def _trim(row) -> list:
     out = list(row)
     while out and out[-1] in (None, ""):
@@ -76,6 +81,7 @@ def test_the_view_holds_exactly_the_rows_of_the_download_per_tab(world, copy):
     file = c.get(SHEET, params={"copy": copy})
     view = c.get(f"{SHEET}/view", params={"copy": copy})
     assert file.status_code == 200 and view.status_code == 200, (file.text, view.text)
+    assert view.headers["cache-control"] == "private, no-store"
     body = view.json()
     assert body["copy"] == copy
     assert body["filename"] in file.headers["content-disposition"]
@@ -129,7 +135,7 @@ def test_every_refusal_of_the_download_is_the_views(world, allowed, admin, param
     view = c.get(f"{SHEET}/view", params=params)
     assert file.status_code >= 400
     assert view.status_code == file.status_code
-    assert view.json()["detail"] == file.json()["detail"]
+    assert _detail(view) == _detail(file)
 
 
 def test_the_completeness_refusal_reaches_the_view_with_its_sentence(world):
@@ -140,7 +146,7 @@ def test_the_completeness_refusal_reaches_the_view_with_its_sentence(world):
     assert (
         view.json()["detail"]["message"] == aim_review_completeness.NOTHING_TO_COMPARE
     )
-    assert view.json()["detail"] == file.json()["detail"]
+    assert _detail(view) == _detail(file)
 
 
 def test_a_sheet_without_a_table_is_lines_only():
