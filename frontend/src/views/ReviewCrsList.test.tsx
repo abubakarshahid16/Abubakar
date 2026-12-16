@@ -373,7 +373,7 @@ describe("the register, readable (17 Dec 2026)", () => {
 
   it("draws cards, with the buttons in view, when the panel is narrow", async () => {
     const original = window.ResizeObserver;
-    window.ResizeObserver = class { constructor(private cb: () => void) {} observe() { this.cb(); } disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
+    window.ResizeObserver = class { cb: () => void; constructor(cb: () => void) { this.cb = cb; } observe() { this.cb(); } disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
     const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ width: 527 } as DOMRect);
     try {
       reviewRunsPage.mockResolvedValue(page([general("alpha")]));
