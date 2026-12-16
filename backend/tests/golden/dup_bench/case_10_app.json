@@ -99,10 +99,10 @@
       "AI, to be checked"
      ],
      [
-      "Comments: 3 of 3 points"
+      "Comments: 2 of 3 points"
      ],
      [
-      "3 comments from 3 points reviewed; every point is on the sheet All points."
+      "2 comments from 3 points reviewed; every point is on the sheet All points."
      ],
      [
       "No.",
@@ -140,11 +140,11 @@
       1,
       "AI, to be checked",
       null,
-      null,
-      "1",
+      "Flags: joined by code: one issue raised on several lines (the same quoted statement), each line's own words kept; to be checked.",
+      "1, 3",
       "coating thickness",
       "Question",
-      "The coating thickness (ZQ-151) is left to later agreement. State the thickness.",
+      "The coating thickness (ZQ-151) is left to later agreement. State the thickness.\nThe same point at 1 more place: coating thickness (page 1): The coating thickness (ZQ-151) is left to later agreement. State the thickness. (quote: \"Requirement ZQ-151 the coating thickness shall be agreed later\")",
       "Requirement ZQ-151 the coating thickness shall be agreed later",
       null,
       null,
@@ -173,29 +173,6 @@
       null,
       "not from a held standard · AI reading, to be checked",
       "W002"
-     ],
-     [
-      3,
-      "Missing information",
-      "Question for COMPANY",
-      "fake knowledge",
-      "Requirement ZQ-151 the coating thickness shall be agreed later",
-      "Engineering knowledge (no held rule book)",
-      "Contract gap for COMPANY: The coating thickness (ZQ-151) is left to later agreement. State the thickness.",
-      "p1 · coating thickness",
-      1,
-      "AI, to be checked",
-      null,
-      null,
-      "3",
-      "coating thickness",
-      "Question",
-      "The coating thickness (ZQ-151) is left to later agreement. State the thickness.",
-      "Requirement ZQ-151 the coating thickness shall be agreed later",
-      null,
-      null,
-      "not from a held standard · AI reading, to be checked",
-      "E001"
      ]
     ],
     "How it was reviewed": [
@@ -393,7 +370,7 @@
       0,
       0,
       "yes",
-      "editor pass applied: 0 joins, 0 moves; 0 rows or proposals refused by code; rows 3 -> 3"
+      "editor pass applied: 0 joins, 0 moves; 0 rows or proposals refused by code; rows 2 -> 2"
      ]
     ],
     "Summary": [
@@ -406,11 +383,11 @@
      [],
      [
       null,
-      "3 points reviewed, 3 in this file, as 3 comments (this paper, this review)."
+      "3 points reviewed, 3 in this file, as 2 comments (this paper, this review)."
      ],
      [
       null,
-      "3 points reviewed, 3 in the internal file. 3 rows for the company: 3 comments and 0 please-confirm questions."
+      "3 points reviewed, 3 in the internal file. 2 rows for the company: 2 comments and 0 please-confirm questions."
      ],
      [
       "Status",
@@ -441,7 +418,7 @@
      ],
      [
       "Comments by severity",
-      "Must fix 0 · Check a value 0 · Missing information 2 · Clarification question 0 · Recommendation 1 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
+      "Must fix 0 · Check a value 0 · Missing information 1 · Clarification question 0 · Recommendation 1 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
      ],
      [
       "Decided by code",
@@ -497,6 +474,10 @@
      [
       "Derived figures",
       "0 figures the paper derives were listed by the AI (pairing by AI): 0 checked by code and agree, 0 disagree with code's calculation (on the sheet of confirmations, for the engineer), 0 not checked. None is a Pass or a Fail."
+     ],
+     [
+      "Joined",
+      "2 lines joined into 1 issue by code (the same quoted statement raised more than once); each joined row lists every line and its own words, and every line stays on All points"
      ]
     ],
     "To confirm": [
@@ -702,7 +683,7 @@
     "usd": 0.0
    },
    {
-    "code": "editor pass applied: 0 joins, 0 moves; 0 rows or proposals refused by code; rows 3 -> 3",
+    "code": "editor pass applied: 0 joins, 0 moves; 0 rows or proposals refused by code; rows 2 -> 2",
     "input_tokens": 0,
     "model": "code",
     "ok": true,
@@ -762,8 +743,8 @@
     "basis": "Question for COMPANY",
     "book_document_id": null,
     "clause": "",
-    "code_note": "severity: should fix; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
-    "comment": "The coating thickness (ZQ-151) is left to later agreement. State the thickness.",
+    "code_note": "severity: should fix; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with; severity: should fix; added by the checking engineer; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "The coating thickness (ZQ-151) is left to later agreement. State the thickness.\nThe same point at 1 more place: coating thickness (page 1): The coating thickness (ZQ-151) is left to later agreement. State the thickness. (quote: \"Requirement ZQ-151 the coating thickness shall be agreed later\")",
     "compare_kind": "",
     "compare_result": "",
     "compared": "",
@@ -771,13 +752,19 @@
     "decision": null,
     "deferred": true,
     "field": "coating thickness",
-    "flags": [],
+    "flags": [
+     "joined by code: one issue raised on several lines (the same quoted statement), each line's own words kept; to be checked"
+    ],
     "from_reading": false,
     "has_clause": false,
+    "issue_flags": [
+     "joined by code: one issue raised on several lines (the same quoted statement), each line's own words kept; to be checked"
+    ],
     "item_id": "W001",
     "label": "Question",
     "lines": [
-     1
+     1,
+     3
     ],
     "missing": true,
     "n": 1,
@@ -871,83 +858,14 @@
     "title": "surface preparation",
     "topic": "surface preparation",
     "we_ask": "Contract gap for COMPANY: The surface preparation grade (ZQ-152) is not given. State the grade."
-   },
-   {
-    "ai_first_output": true,
-    "applies_to": [
-     {
-      "field": "coating thickness",
-      "page": 1,
-      "pages": [
-       1
-      ],
-      "quote": "Requirement ZQ-151 the coating thickness shall be agreed later",
-      "quotes": [
-       {
-        "page": 1,
-        "quote": "Requirement ZQ-151 the coating thickness shall be agreed later"
-       }
-      ],
-      "tag": "",
-      "value": "Requirement ZQ-151 the coating thickness shall be agreed later"
-     }
-    ],
-    "ask": "concern",
-    "audience": "company",
-    "authority": "ai_interpretation",
-    "authority_note": "",
-    "authority_words": "AI reading, to be checked",
-    "basis": "Question for COMPANY",
-    "book_document_id": null,
-    "clause": "",
-    "code_note": "severity: should fix; added by the checking engineer; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
-    "comment": "The coating thickness (ZQ-151) is left to later agreement. State the thickness.",
-    "compare_kind": "",
-    "compare_result": "",
-    "compared": "",
-    "cut": [],
-    "decision": null,
-    "deferred": true,
-    "field": "coating thickness",
-    "flags": [],
-    "from_reading": false,
-    "has_clause": false,
-    "item_id": "E001",
-    "label": "Question",
-    "lines": [
-     3
-    ],
-    "missing": true,
-    "n": 3,
-    "number_at_stake": false,
-    "numbers": null,
-    "page": 1,
-    "pages": [
-     1
-    ],
-    "paired": false,
-    "paper_says": "Requirement ZQ-151 the coating thickness shall be agreed later",
-    "proven": "AI, to be checked",
-    "quote": "Requirement ZQ-151 the coating thickness shall be agreed later",
-    "quote_unverified": false,
-    "readers": null,
-    "rule_says": "Engineering knowledge (no held rule book)",
-    "same_point_as": null,
-    "severity": "Missing information",
-    "shown_label": "Question",
-    "source": "not from a held standard",
-    "standard": "",
-    "title": "fake knowledge",
-    "topic": "fake knowledge",
-    "we_ask": "Contract gap for COMPANY: The coating thickness (ZQ-151) is left to later agreement. State the thickness."
    }
   ],
   "company_issued": true,
   "completeness": {
    "checked_at": "<masked>",
    "cited_not_held": 0,
-   "comment_rows": 3,
-   "comments": 3,
+   "comment_rows": 2,
+   "comments": 2,
    "confirmation_rows": 0,
    "confirmation_sheet": "To confirm",
    "confirmations": 0,
@@ -980,7 +898,7 @@
    "by_severity": {
     "Check a value": 0,
     "Clarification question": 0,
-    "Missing information": 2,
+    "Missing information": 1,
     "Must fix": 0,
     "Please confirm": 0,
     "Recommendation": 1
@@ -990,7 +908,7 @@
     "Question": 2
    },
    "comment_lines": 3,
-   "comments": 3,
+   "comments": 2,
    "confirmation_lines": 0,
    "confirmations": 0,
    "decided_by_code": {
@@ -999,15 +917,15 @@
     "sentence": "0 of 3 points decided by code (code compared the paper's value with the rule's limit); the other 3 are AI readings, AI opinions or questions (this paper, this review)."
    },
    "issued": {
-    "comments": 3,
+    "comments": 2,
     "confirmations": 0,
     "in_file": 3,
     "not_issued": 0,
     "points": 3,
     "reasons": {},
-    "rows": 3,
-    "rows_words": "3 rows for the company: 3 comments and 0 please-confirm questions",
-    "sentence": "3 points reviewed, 3 in the internal file. 3 rows for the company: 3 comments and 0 please-confirm questions.",
+    "rows": 2,
+    "rows_words": "2 rows for the company: 2 comments and 0 please-confirm questions",
+    "sentence": "3 points reviewed, 3 in the internal file. 2 rows for the company: 2 comments and 0 please-confirm questions.",
     "waiting": 0
    },
    "not_sent": {
@@ -1071,6 +989,11 @@
    "subject": "fake subject"
   },
   "is_latest": true,
+  "issue_joins": {
+   "issues": 1,
+   "lines": 2,
+   "words": "2 lines joined into 1 issue by code (the same quoted statement raised more than once); each joined row lists every line and its own words, and every line stays on All points"
+  },
   "mark": "AI, to be checked",
   "measured": {
    "found": null,
@@ -1214,14 +1137,9 @@
      "n": 2,
      "part": "comment",
      "title": "surface preparation"
-    },
-    {
-     "n": 3,
-     "part": "comment",
-     "title": "fake knowledge"
     }
    ],
-   "undecided_count": 3
+   "undecided_count": 2
   },
   "status": "completed",
   "steps_not_applied": [],

@@ -26,6 +26,8 @@ paths = [
   '''(^|/)package-lock\.json$''',
   '''(^|/)uv\.lock$''',
   '''(^|/)tests/fixtures/synthetic/''',
+  # sha256 digests of the duplicate benchmark's invented golden files (no value, no key): hex that reads as a key to the scanner
+  '''(^|/)tests/golden/dup_bench/before_joins\.json$''',
 ]
 
 regexes = [

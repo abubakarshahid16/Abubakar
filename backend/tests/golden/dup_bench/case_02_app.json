@@ -49,7 +49,7 @@
      [
       "Points:",
       null,
-      "3 points reviewed, 3 in this file. 3 rows for the contractor: 3 comments and 0 please-confirm questions."
+      "3 points reviewed, 3 in this file. 2 rows for the contractor: 2 comments and 0 please-confirm questions."
      ],
      [],
      [
@@ -64,8 +64,8 @@
      [
       1,
       "doc_dupb02p.pdf",
-      "p1 · test fluid temperature",
-      "Recommendation: The test fluid temperature range (ZQ-201) is not stated. State the range.\nBasis: engineering practice; not stated as a contract requirement",
+      "p1 · test fluid temperature\np1 · fluid temperature limits",
+      "Recommendation: The test fluid temperature range (ZQ-201) is not stated. State the range.\nAlso: No temperature limits are given for the fluid used in the test (ZQ-201). Give the minimum and maximum temperature.\nBasis: engineering practice; not stated as a contract requirement",
       "AI, to be checked"
      ],
      [
@@ -73,13 +73,6 @@
       "doc_dupb02p.pdf",
       "p1 · leak test acceptance",
       "Missing information: The leak test acceptance criteria (ZQ-202) are left to agreement. State the criteria.\nBasis: engineering practice; not stated as a contract requirement",
-      "AI, to be checked"
-     ],
-     [
-      3,
-      "doc_dupb02p.pdf",
-      "p1 · fluid temperature limits",
-      "Recommendation: No temperature limits are given for the fluid used in the test (ZQ-201). Give the minimum and maximum temperature.\nBasis: engineering practice; not stated as a contract requirement",
       "AI, to be checked"
      ]
     ]
@@ -180,10 +173,10 @@
       "AI, to be checked"
      ],
      [
-      "Comments: 3 of 3 points"
+      "Comments: 2 of 3 points"
      ],
      [
-      "3 comments from 3 points reviewed; every point is on the sheet All points."
+      "2 comments from 3 points reviewed; every point is on the sheet All points."
      ],
      [
       "No.",
@@ -216,16 +209,16 @@
       "fake knowledge",
       "Item ZQ-201 test fluid temperature range: not stated in this section",
       "Engineering knowledge (no held rule book)",
-      "The test fluid temperature range (ZQ-201) is not stated. State the range.",
-      "p1 · test fluid temperature",
+      "The test fluid temperature range (ZQ-201) is not stated. State the range.\nAlso: No temperature limits are given for the fluid used in the test (ZQ-201). Give the minimum and maximum temperature.",
+      "p1 · test fluid temperature\np1 · fluid temperature limits",
       1,
       "AI, to be checked",
       null,
-      null,
-      "1",
-      "test fluid temperature",
+      "Flags: joined by code: one issue raised on several lines (the same quoted statement), each line's own words kept; to be checked.",
+      "1, 3",
+      "test fluid temperature; fluid temperature limits",
       "AI opinion",
-      "The test fluid temperature range (ZQ-201) is not stated. State the range.",
+      "The test fluid temperature range (ZQ-201) is not stated. State the range.\nThe same point at 1 more place: fluid temperature limits (page 1): No temperature limits are given for the fluid used in the test (ZQ-201). Give the minimum and maximum temperature. (quote: \"Item ZQ-201 test fluid temperature range: not stated in this section\")",
       "Item ZQ-201 test fluid temperature range: not stated in this section",
       null,
       null,
@@ -254,29 +247,6 @@
       null,
       "not from a held standard · AI reading, to be checked",
       "W002"
-     ],
-     [
-      3,
-      "Recommendation",
-      "Engineering advice, no held rule book",
-      "fake knowledge",
-      "Item ZQ-201 test fluid temperature range: not stated in this section",
-      "Engineering knowledge (no held rule book)",
-      "No temperature limits are given for the fluid used in the test (ZQ-201). Give the minimum and maximum temperature.",
-      "p1 · fluid temperature limits",
-      1,
-      "AI, to be checked",
-      null,
-      null,
-      "3",
-      "fluid temperature limits",
-      "AI opinion",
-      "No temperature limits are given for the fluid used in the test (ZQ-201). Give the minimum and maximum temperature.",
-      "Item ZQ-201 test fluid temperature range: not stated in this section",
-      null,
-      null,
-      "not from a held standard · AI reading, to be checked",
-      "E001"
      ]
     ],
     "How it was reviewed": [
@@ -478,7 +448,7 @@
       0,
       0,
       "yes",
-      "editor pass applied: 0 joins, 0 moves; 0 rows or proposals refused by code; rows 3 -> 3"
+      "editor pass applied: 0 joins, 0 moves; 0 rows or proposals refused by code; rows 2 -> 2"
      ]
     ],
     "Summary": [
@@ -491,11 +461,11 @@
      [],
      [
       null,
-      "3 points reviewed, 3 in this file, as 3 comments (this paper, this review)."
+      "3 points reviewed, 3 in this file, as 2 comments (this paper, this review)."
      ],
      [
       null,
-      "3 points reviewed, 3 in the contractor's file. 3 rows for the contractor: 3 comments and 0 please-confirm questions."
+      "3 points reviewed, 3 in the contractor's file. 2 rows for the contractor: 2 comments and 0 please-confirm questions."
      ],
      [
       "Status",
@@ -526,7 +496,7 @@
      ],
      [
       "Comments by severity",
-      "Must fix 0 · Check a value 0 · Missing information 1 · Clarification question 0 · Recommendation 2 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
+      "Must fix 0 · Check a value 0 · Missing information 1 · Clarification question 0 · Recommendation 1 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
      ],
      [
       "Decided by code",
@@ -582,6 +552,10 @@
      [
       "Derived figures",
       "0 figures the paper derives were listed by the AI (pairing by AI): 0 checked by code and agree, 0 disagree with code's calculation (on the sheet of confirmations, for the engineer), 0 not checked. None is a Pass or a Fail."
+     ],
+     [
+      "Joined",
+      "2 lines joined into 1 issue by code (the same quoted statement raised more than once); each joined row lists every line and its own words, and every line stays on All points"
      ]
     ],
     "To confirm": [
@@ -787,7 +761,7 @@
     "usd": 0.0
    },
    {
-    "code": "editor pass applied: 0 joins, 0 moves; 0 rows or proposals refused by code; rows 3 -> 3",
+    "code": "editor pass applied: 0 joins, 0 moves; 0 rows or proposals refused by code; rows 2 -> 2",
     "input_tokens": 0,
     "model": "code",
     "ok": true,
@@ -836,6 +810,22 @@
       ],
       "tag": "",
       "value": "Item ZQ-201 test fluid temperature range: not stated in this section"
+     },
+     {
+      "field": "fluid temperature limits",
+      "page": 1,
+      "pages": [
+       1
+      ],
+      "quote": "Item ZQ-201 test fluid temperature range: not stated in this section",
+      "quotes": [
+       {
+        "page": 1,
+        "quote": "Item ZQ-201 test fluid temperature range: not stated in this section"
+       }
+      ],
+      "tag": "",
+      "value": "Item ZQ-201 test fluid temperature range: not stated in this section"
      }
     ],
     "ask": "",
@@ -845,22 +835,28 @@
     "basis": "Engineering advice, no held rule book",
     "book_document_id": null,
     "clause": "",
-    "code_note": "severity: should fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
-    "comment": "The test fluid temperature range (ZQ-201) is not stated. State the range.",
+    "code_note": "severity: should fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with; severity: should fix; added by the checking engineer; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "The test fluid temperature range (ZQ-201) is not stated. State the range.\nThe same point at 1 more place: fluid temperature limits (page 1): No temperature limits are given for the fluid used in the test (ZQ-201). Give the minimum and maximum temperature. (quote: \"Item ZQ-201 test fluid temperature range: not stated in this section\")",
     "compare_kind": "",
     "compare_result": "",
     "compared": "",
     "cut": [],
     "decision": null,
     "deferred": false,
-    "field": "test fluid temperature",
-    "flags": [],
+    "field": "test fluid temperature; fluid temperature limits",
+    "flags": [
+     "joined by code: one issue raised on several lines (the same quoted statement), each line's own words kept; to be checked"
+    ],
     "from_reading": false,
     "has_clause": false,
+    "issue_flags": [
+     "joined by code: one issue raised on several lines (the same quoted statement), each line's own words kept; to be checked"
+    ],
     "item_id": "W001",
     "label": "AI opinion",
     "lines": [
-     1
+     1,
+     3
     ],
     "missing": false,
     "n": 1,
@@ -884,7 +880,7 @@
     "standard": "",
     "title": "fake knowledge",
     "topic": "fake knowledge",
-    "we_ask": "The test fluid temperature range (ZQ-201) is not stated. State the range."
+    "we_ask": "The test fluid temperature range (ZQ-201) is not stated. State the range.\nAlso: No temperature limits are given for the fluid used in the test (ZQ-201). Give the minimum and maximum temperature."
    },
    {
     "ai_first_output": true,
@@ -953,82 +949,14 @@
     "title": "leak test acceptance",
     "topic": "leak test acceptance",
     "we_ask": "The leak test acceptance criteria (ZQ-202) are left to agreement. State the criteria."
-   },
-   {
-    "ai_first_output": true,
-    "applies_to": [
-     {
-      "field": "fluid temperature limits",
-      "page": 1,
-      "pages": [
-       1
-      ],
-      "quote": "Item ZQ-201 test fluid temperature range: not stated in this section",
-      "quotes": [
-       {
-        "page": 1,
-        "quote": "Item ZQ-201 test fluid temperature range: not stated in this section"
-       }
-      ],
-      "tag": "",
-      "value": "Item ZQ-201 test fluid temperature range: not stated in this section"
-     }
-    ],
-    "ask": "",
-    "authority": "ai_interpretation",
-    "authority_note": "",
-    "authority_words": "AI reading, to be checked",
-    "basis": "Engineering advice, no held rule book",
-    "book_document_id": null,
-    "clause": "",
-    "code_note": "severity: should fix; added by the checking engineer; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
-    "comment": "No temperature limits are given for the fluid used in the test (ZQ-201). Give the minimum and maximum temperature.",
-    "compare_kind": "",
-    "compare_result": "",
-    "compared": "",
-    "cut": [],
-    "decision": null,
-    "deferred": false,
-    "field": "fluid temperature limits",
-    "flags": [],
-    "from_reading": false,
-    "has_clause": false,
-    "item_id": "E001",
-    "label": "AI opinion",
-    "lines": [
-     3
-    ],
-    "missing": false,
-    "n": 3,
-    "number_at_stake": false,
-    "numbers": null,
-    "page": 1,
-    "pages": [
-     1
-    ],
-    "paired": false,
-    "paper_says": "Item ZQ-201 test fluid temperature range: not stated in this section",
-    "proven": "AI, to be checked",
-    "quote": "Item ZQ-201 test fluid temperature range: not stated in this section",
-    "quote_unverified": false,
-    "readers": null,
-    "rule_says": "Engineering knowledge (no held rule book)",
-    "same_point_as": null,
-    "severity": "Recommendation",
-    "shown_label": "AI opinion",
-    "source": "not from a held standard",
-    "standard": "",
-    "title": "fake knowledge",
-    "topic": "fake knowledge",
-    "we_ask": "No temperature limits are given for the fluid used in the test (ZQ-201). Give the minimum and maximum temperature."
    }
   ],
   "company_issued": false,
   "completeness": {
    "checked_at": "<masked>",
    "cited_not_held": 0,
-   "comment_rows": 3,
-   "comments": 3,
+   "comment_rows": 2,
+   "comments": 2,
    "confirmation_rows": 0,
    "confirmation_sheet": "To confirm",
    "confirmations": 0,
@@ -1064,14 +992,14 @@
     "Missing information": 1,
     "Must fix": 0,
     "Please confirm": 0,
-    "Recommendation": 2
+    "Recommendation": 1
    },
    "by_shown_label": {
     "AI opinion": 2,
     "Question": 1
    },
    "comment_lines": 3,
-   "comments": 3,
+   "comments": 2,
    "confirmation_lines": 0,
    "confirmations": 0,
    "decided_by_code": {
@@ -1080,15 +1008,15 @@
     "sentence": "0 of 3 points decided by code (code compared the paper's value with the rule's limit); the other 3 are AI readings, AI opinions or questions (this paper, this review)."
    },
    "issued": {
-    "comments": 3,
+    "comments": 2,
     "confirmations": 0,
     "in_file": 3,
     "not_issued": 0,
     "points": 3,
     "reasons": {},
-    "rows": 3,
-    "rows_words": "3 rows for the contractor: 3 comments and 0 please-confirm questions",
-    "sentence": "3 points reviewed, 3 in the contractor's file. 3 rows for the contractor: 3 comments and 0 please-confirm questions.",
+    "rows": 2,
+    "rows_words": "2 rows for the contractor: 2 comments and 0 please-confirm questions",
+    "sentence": "3 points reviewed, 3 in the contractor's file. 2 rows for the contractor: 2 comments and 0 please-confirm questions.",
     "waiting": 0
    },
    "not_sent": {
@@ -1152,6 +1080,11 @@
    "subject": "fake subject"
   },
   "is_latest": true,
+  "issue_joins": {
+   "issues": 1,
+   "lines": 2,
+   "words": "2 lines joined into 1 issue by code (the same quoted statement raised more than once); each joined row lists every line and its own words, and every line stays on All points"
+  },
   "mark": "AI, to be checked",
   "measured": {
    "found": null,
@@ -1308,14 +1241,9 @@
      "n": 2,
      "part": "comment",
      "title": "leak test acceptance"
-    },
-    {
-     "n": 3,
-     "part": "comment",
-     "title": "fake knowledge"
     }
    ],
-   "undecided_count": 3
+   "undecided_count": 2
   },
   "status": "completed",
   "steps_not_applied": [],

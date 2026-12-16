@@ -29,10 +29,25 @@ WRITE = os.environ.get("DUP_GOLDEN_WRITE") == "1"
 
 #: Text that differs at each run by design: masked in every string (order matters: the widest first).
 _MASKS = (
-    (re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I), "<uuid>"),
-    (re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?"), "<time>"),
+    (
+        re.compile(
+            r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I
+        ),
+        "<uuid>",
+    ),
+    (
+        re.compile(
+            r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?"
+        ),
+        "<time>",
+    ),
     (re.compile(r"\d{4}-\d{2}-\d{2}"), "<date>"),
-    (re.compile(r"\b\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{4}(?:,? \d{1,2}:\d{2}(?::\d{2})?)?"), "<date>"),
+    (
+        re.compile(
+            r"\b\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{4}(?:,? \d{1,2}:\d{2}(?::\d{2})?)?"
+        ),
+        "<date>",
+    ),
     (re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b"), "<clock>"),
     (re.compile(r"\b[0-9a-f]{12,}\b", re.I), "<hex>"),
     (re.compile(r"\b(?:aim|run|job|iss|rr)[-_][0-9a-f]{8,}"), "<id>"),
@@ -57,7 +72,11 @@ def normalise(obj, tmp: str = ""):
     """The value with what changes per run masked; dict keys sorted by `json.dumps`."""
     if isinstance(obj, dict):
         return {
-            str(k): ("<masked>" if _VOLATILE_KEYS.search(str(k)) and v not in (None, "", [], {}) else normalise(v, tmp))
+            str(k): (
+                "<masked>"
+                if _VOLATILE_KEYS.search(str(k)) and v not in (None, "", [], {})
+                else normalise(v, tmp)
+            )
             for k, v in obj.items()
         }
     if isinstance(obj, (list, tuple)):
@@ -72,7 +91,9 @@ def normalise(obj, tmp: str = ""):
 
 
 #: A sheet row whose first cell is one of these labels holds a time or a duration in the cells after it: those are masked.
-_VOLATILE_ROW_LABELS = frozenset({"seconds", "started", "finished", "took", "time", "duration"})
+_VOLATILE_ROW_LABELS = frozenset(
+    {"seconds", "started", "finished", "took", "time", "duration"}
+)
 
 
 def cells(xlsx: bytes) -> dict:
@@ -81,7 +102,9 @@ def cells(xlsx: bytes) -> dict:
     out = {}
     for ws in wb.worksheets:
         rows: list = []
-        timed: set[int] = set()  # the columns a table's header names as a time or a duration, until the table's blank row
+        timed: set[int] = (
+            set()
+        )  # the columns a table's header names as a time or a duration, until the table's blank row
         for row in ws.iter_rows(values_only=True):
             vals = list(row)
             while vals and vals[-1] in (None, ""):
@@ -90,10 +113,19 @@ def cells(xlsx: bytes) -> dict:
                 timed = set()
             elif str(vals[0] or "").strip().lower() in _VOLATILE_ROW_LABELS:
                 vals = [vals[0], *("<masked>" for _ in vals[1:])]
-            elif any(str(v or "").strip().lower() in _VOLATILE_ROW_LABELS for v in vals):
-                timed = {i for i, v in enumerate(vals) if str(v or "").strip().lower() in _VOLATILE_ROW_LABELS}
+            elif any(
+                str(v or "").strip().lower() in _VOLATILE_ROW_LABELS for v in vals
+            ):
+                timed = {
+                    i
+                    for i, v in enumerate(vals)
+                    if str(v or "").strip().lower() in _VOLATILE_ROW_LABELS
+                }
             elif timed:
-                vals = ["<masked>" if i in timed and v not in (None, "") else v for i, v in enumerate(vals)]
+                vals = [
+                    "<masked>" if i in timed and v not in (None, "") else v
+                    for i, v in enumerate(vals)
+                ]
             rows.append(vals)
         while rows and not rows[-1]:
             rows.pop()
@@ -104,14 +136,25 @@ def cells(xlsx: bytes) -> dict:
 def snapshot(tmp: Path, case: dict, route: str) -> dict:
     run = H.run_once(tmp, case, route, raw=True)
     t = str(tmp)
-    snap = {"case": case["id"], "route": route, "page": normalise(run["raw_page"], t), "files": {}}
+    snap = {
+        "case": case["id"],
+        "route": route,
+        "page": normalise(run["raw_page"], t),
+        "files": {},
+    }
     for name, (status, content) in sorted(run["raw_files"].items()):
-        snap["files"][name] = {"status": status, "cells": normalise(cells(content), t) if content else None}
+        snap["files"][name] = {
+            "status": status,
+            "cells": normalise(cells(content), t) if content else None,
+        }
     return snap
 
 
 def _dump(obj) -> str:
-    return json.dumps(obj, indent=1, sort_keys=True, ensure_ascii=False, default=str) + "\n"
+    return (
+        json.dumps(obj, indent=1, sort_keys=True, ensure_ascii=False, default=str)
+        + "\n"
+    )
 
 
 def _params():
@@ -127,20 +170,120 @@ def test_the_output_equals_the_pinned_golden_file(tmp_path, case, route):
     if WRITE:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(got, encoding="utf-8")
-    assert path.exists(), f"no golden file {path.name}: write it with DUP_GOLDEN_WRITE=1"
+    assert path.exists(), (
+        f"no golden file {path.name}: write it with DUP_GOLDEN_WRITE=1"
+    )
     want = path.read_text(encoding="utf-8")
-    seen = os.environ.get("DUP_GOLDEN_SEEN")  # a folder to keep what this run produced, to diff by hand
+    seen = os.environ.get(
+        "DUP_GOLDEN_SEEN"
+    )  # a folder to keep what this run produced, to diff by hand
     if seen and got != want:
         Path(seen).mkdir(parents=True, exist_ok=True)
         (Path(seen) / path.name).write_text(got, encoding="utf-8")
-    assert got == want, f"{path.name} differs from the pinned output (DUP_GOLDEN_WRITE=1 rewrites it; list why in the PR)"
+    assert got == want, (
+        f"{path.name} differs from the pinned output (DUP_GOLDEN_WRITE=1 rewrites it; list why in the PR)"
+    )
+
+
+#: sha256 of each golden file as pinned BEFORE the issue record joined anything (architecture step 3's first commit).
+BEFORE_JOINS = GOLDEN / "before_joins.json"
+
+
+@pytest.fixture
+def no_joins(monkeypatch):
+    """The issue record joins nothing (`aim_review_issue_join.plan` finds no group and no cross-page match) for the whole run, the
+    editor pass after it included: the run as the code before step 3 made it."""
+    from app import aim_review_issue_join
+
+    monkeypatch.setattr(aim_review_issue_join, "plan", lambda lines: ([], []))
+
+
+@pytest.mark.parametrize(
+    "case,route", _params(), ids=[f"case{c['id']:02d}-{r}" for c, r in _params()]
+)
+def test_without_the_joins_every_output_is_byte_identical_to_before(
+    tmp_path, no_joins, case, route
+):
+    """Step 3 changes what a user gets ONLY through the joins it records: with them taken away, the page and every cell of every
+    file equal the output pinned before step 3, byte for byte of the JSON (so a Claude review with nothing to join is unchanged)."""
+    import hashlib
+
+    name = f"case_{case['id']:02d}_{route}.json"
+    want = json.loads(BEFORE_JOINS.read_text(encoding="utf-8"))["files"][name]
+    got = _dump(snapshot(tmp_path, case, route))
+    assert hashlib.sha256(got.encode("utf-8")).hexdigest() == want, name
+
+
+def _rows_by_lines(snap: dict) -> dict[tuple, dict]:
+    page = snap["page"]
+    return {
+        (part, tuple(r.get("lines") or [r["n"]])): r
+        for part in ("comments", "confirmations")
+        for r in page.get(part) or []
+    }
+
+
+@pytest.mark.parametrize(
+    "case,route", _params(), ids=[f"case{c['id']:02d}-{r}" for c, r in _params()]
+)
+def test_only_the_rows_of_a_joined_or_flagged_issue_differ(
+    tmp_path, no_joins, case, route
+):
+    """The pinned output (with the joins) against the same run with the joins taken away: every point and the sheet All points are
+    the same; a row none of whose lines the record joined or flagged is the same, word for word; every joined row is the union of
+    the rows it replaced (nothing dropped), carries the team flag, and the first sheet says how many lines were joined."""
+    from app.aim_review_issue_join import JOINED, POSSIBLE
+
+    joined = json.loads(
+        (GOLDEN / f"case_{case['id']:02d}_{route}.json").read_text(encoding="utf-8")
+    )
+    before = json.loads(_dump(snapshot(tmp_path, case, route)))
+    assert joined["page"]["points"] == before["page"]["points"]
+    for copy, f in joined["files"].items():
+        if f["cells"] and "All points" in f["cells"]:
+            assert (
+                f["cells"]["All points"] == before["files"][copy]["cells"]["All points"]
+            ), copy
+    now, then = _rows_by_lines(joined), _rows_by_lines(before)
+    touched = {
+        n
+        for (_part, lines), r in now.items()
+        if any(
+            x == JOINED or x.startswith(POSSIBLE.split("{", 1)[0])
+            for x in r.get("issue_flags") or []
+        )
+        for n in lines
+    }
+    for key, row in then.items():
+        if not touched & set(key[1]):
+            assert now.get(key) == row, key  # an untouched row: word for word
+    for (part, lines), row in now.items():
+        if JOINED in (row.get("issue_flags") or []):
+            parts = [k for k in then if k[0] == part and set(k[1]) <= set(lines)]
+            assert sorted(n for k in parts for n in k[1]) == list(lines), (
+                lines
+            )  # the union, nothing dropped
+            assert len(parts) > 1
+    n_joined = sum(
+        len(lines)
+        for (_p, lines), r in now.items()
+        if JOINED in (r.get("issue_flags") or [])
+    )
+    if n_joined:
+        assert joined["page"]["issue_joins"]["lines"] == n_joined
+        summary = json.dumps(joined["files"]["team"]["cells"]["Summary"])
+        assert f"{n_joined} lines joined into" in summary
+    else:
+        assert "issue_joins" not in joined["page"]
 
 
 def test_the_masks_catch_each_volatile_shape_and_keep_the_rest():
     """Planted: each per-run shape is masked; an invented sentence with numbers and tokens is kept as it is."""
     s = ("run aim-3f2a9c1d77 at 2026-12-16T10:11:12.345Z on 16 Dec 2026, 10:11 id 1b4e28ba-2fa1-11d2-883f-0016d3cca427"
          " sha 9f86d081884c7d659a2feaa0 /tmp/xyz/file")  # fmt: skip
-    got = normalise({"text": s, "made_at": "anything", "seconds": 1.5, "count": 3}, "/tmp/xyz")
+    got = normalise(
+        {"text": s, "made_at": "anything", "seconds": 1.5, "count": 3}, "/tmp/xyz"
+    )
     assert got == {"text": "run <id> at <time> on <date> id <uuid> sha <hex> <tmp>/file", "made_at": "<masked>",
                    "seconds": "<masked>", "count": 3}  # fmt: skip
     keep = "Tag ZQ-101 design pressure 12.5 barg per clause 4.1; 3 points reviewed, 3 in this file"
@@ -153,5 +296,9 @@ def test_the_golden_files_hold_invented_benchmark_data_only():
     assert len(files) == len(_params())
     for f in files:
         text = f.read_text(encoding="utf-8")
-        assert "/Users/" not in text and "/private/" not in text and "/var/folders" not in text, f.name
+        assert (
+            "/Users/" not in text
+            and "/private/" not in text
+            and "/var/folders" not in text
+        ), f.name
         assert "doc_dupb" in text, f.name  # the invented benchmark's own ids

@@ -49,7 +49,7 @@
      [
       "Points:",
       null,
-      "3 points reviewed, 3 in this file. 3 rows for the contractor: 3 comments and 0 please-confirm questions."
+      "3 points reviewed, 3 in this file. 2 rows for the contractor: 2 comments and 0 please-confirm questions."
      ],
      [],
      [
@@ -73,13 +73,6 @@
       "doc_dupb01p.pdf",
       "p1 · body material",
       "Missing information: The body material grade (ZQ-102) is left to be advised. State the material grade.\nBasis: doc-dupb01b1 cl. 4.2 (contract applicability to be confirmed)",
-      "AI, to be checked"
-     ],
-     [
-      3,
-      "doc_dupb01p.pdf",
-      "p1 · design pressure",
-      "Recommendation: The design pressure of the test unit (ZQ-101) is left blank. State the design pressure.\nBasis: doc-dupb01b1 cl. 4.1 (contract applicability to be confirmed)",
       "AI, to be checked"
      ]
     ]
@@ -180,10 +173,10 @@
       "AI, to be checked"
      ],
      [
-      "Comments: 3 of 3 points"
+      "Comments: 2 of 3 points"
      ],
      [
-      "3 comments from 3 points reviewed; every point is on the sheet All points."
+      "2 comments from 3 points reviewed; every point is on the sheet All points."
      ],
      [
       "No.",
@@ -221,11 +214,11 @@
       1,
       "AI, to be checked",
       null,
-      null,
-      "1",
+      "Flags: joined by code: one issue raised on several lines (the same quoted statement), each line's own words kept; to be checked.",
+      "1, 3",
       "design pressure",
       "AI opinion",
-      "The design pressure of the test unit (ZQ-101) is left blank. State the design pressure.",
+      "The design pressure of the test unit (ZQ-101) is left blank. State the design pressure.\nThe same point at 1 more place: design pressure (page 1) [rule: doc-dupb01b1 clause 4.1]: The design pressure of the test unit (ZQ-101) is left blank. State the design pressure. (quote: \"Tag ZQ-101 design pressure of the test unit: left blank in the table\")",
       "Tag ZQ-101 design pressure of the test unit: left blank in the table",
       "doc-dupb01b1",
       "4.1",
@@ -254,29 +247,6 @@
       "4.2",
       "held standard · engineering standard",
       "W002"
-     ],
-     [
-      3,
-      "Recommendation",
-      "AI judgment, to be checked",
-      "fake 0",
-      "Tag ZQ-101 design pressure of the test unit: left blank in the table",
-      "fake 0 (doc-dupb01b1 clause 4.1)",
-      "The design pressure of the test unit (ZQ-101) is left blank. State the design pressure.",
-      "p1 · design pressure",
-      1,
-      "AI, to be checked",
-      null,
-      null,
-      "3",
-      "design pressure",
-      "AI opinion",
-      "The design pressure of the test unit (ZQ-101) is left blank. State the design pressure.",
-      "Tag ZQ-101 design pressure of the test unit: left blank in the table",
-      "doc-dupb01b1",
-      "4.1",
-      "held standard · engineering standard",
-      "E001"
      ]
     ],
     "How it was reviewed": [
@@ -497,7 +467,7 @@
       0,
       0,
       "yes",
-      "editor pass applied: 0 joins, 0 moves; 0 rows or proposals refused by code; rows 3 -> 3"
+      "editor pass applied: 0 joins, 0 moves; 0 rows or proposals refused by code; rows 2 -> 2"
      ]
     ],
     "Summary": [
@@ -510,11 +480,11 @@
      [],
      [
       null,
-      "3 points reviewed, 3 in this file, as 3 comments (this paper, this review)."
+      "3 points reviewed, 3 in this file, as 2 comments (this paper, this review)."
      ],
      [
       null,
-      "3 points reviewed, 3 in the contractor's file. 3 rows for the contractor: 3 comments and 0 please-confirm questions."
+      "3 points reviewed, 3 in the contractor's file. 2 rows for the contractor: 2 comments and 0 please-confirm questions."
      ],
      [
       "Status",
@@ -545,7 +515,7 @@
      ],
      [
       "Comments by severity",
-      "Must fix 0 · Check a value 0 · Missing information 1 · Clarification question 0 · Recommendation 2 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
+      "Must fix 0 · Check a value 0 · Missing information 1 · Clarification question 0 · Recommendation 1 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
      ],
      [
       "Decided by code",
@@ -602,6 +572,10 @@
      [
       "Derived figures",
       "0 figures the paper derives were listed by the AI (pairing by AI): 0 checked by code and agree, 0 disagree with code's calculation (on the sheet of confirmations, for the engineer), 0 not checked. None is a Pass or a Fail."
+     ],
+     [
+      "Joined",
+      "2 lines joined into 1 issue by code (the same quoted statement raised more than once); each joined row lists every line and its own words, and every line stays on All points"
      ]
     ],
     "To confirm": [
@@ -835,7 +809,7 @@
     "usd": 0.0
    },
    {
-    "code": "editor pass applied: 0 joins, 0 moves; 0 rows or proposals refused by code; rows 3 -> 3",
+    "code": "editor pass applied: 0 joins, 0 moves; 0 rows or proposals refused by code; rows 2 -> 2",
     "input_tokens": 0,
     "model": "code",
     "ok": true,
@@ -893,8 +867,8 @@
     "basis": "AI judgment, to be checked",
     "book_document_id": "doc_dupb01b1",
     "clause": "4.1",
-    "code_note": "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
-    "comment": "The design pressure of the test unit (ZQ-101) is left blank. State the design pressure.",
+    "code_note": "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point; severity: must fix; added by the checking engineer; not compared by code (no numeric limit held): the rule's words are not stored with this point",
+    "comment": "The design pressure of the test unit (ZQ-101) is left blank. State the design pressure.\nThe same point at 1 more place: design pressure (page 1) [rule: doc-dupb01b1 clause 4.1]: The design pressure of the test unit (ZQ-101) is left blank. State the design pressure. (quote: \"Tag ZQ-101 design pressure of the test unit: left blank in the table\")",
     "compare_kind": "",
     "compare_result": "",
     "compared": "",
@@ -902,13 +876,19 @@
     "decision": null,
     "deferred": false,
     "field": "design pressure",
-    "flags": [],
+    "flags": [
+     "joined by code: one issue raised on several lines (the same quoted statement), each line's own words kept; to be checked"
+    ],
     "from_reading": false,
     "has_clause": true,
+    "issue_flags": [
+     "joined by code: one issue raised on several lines (the same quoted statement), each line's own words kept; to be checked"
+    ],
     "item_id": "W001",
     "label": "AI opinion",
     "lines": [
-     1
+     1,
+     3
     ],
     "missing": false,
     "n": 1,
@@ -1001,82 +981,14 @@
     "title": "fake 1",
     "topic": "fake 1",
     "we_ask": "The body material grade (ZQ-102) is left to be advised. State the material grade."
-   },
-   {
-    "ai_first_output": true,
-    "applies_to": [
-     {
-      "field": "design pressure",
-      "page": 1,
-      "pages": [
-       1
-      ],
-      "quote": "Tag ZQ-101 design pressure of the test unit: left blank in the table",
-      "quotes": [
-       {
-        "page": 1,
-        "quote": "Tag ZQ-101 design pressure of the test unit: left blank in the table"
-       }
-      ],
-      "tag": "",
-      "value": "Tag ZQ-101 design pressure of the test unit: left blank in the table"
-     }
-    ],
-    "ask": "",
-    "authority": "engineering_standard",
-    "authority_note": "",
-    "authority_words": "engineering standard",
-    "basis": "AI judgment, to be checked",
-    "book_document_id": "doc_dupb01b1",
-    "clause": "4.1",
-    "code_note": "severity: must fix; added by the checking engineer; not compared by code (no numeric limit held): the rule's words are not stored with this point",
-    "comment": "The design pressure of the test unit (ZQ-101) is left blank. State the design pressure.",
-    "compare_kind": "",
-    "compare_result": "",
-    "compared": "",
-    "cut": [],
-    "decision": null,
-    "deferred": false,
-    "field": "design pressure",
-    "flags": [],
-    "from_reading": false,
-    "has_clause": true,
-    "item_id": "E001",
-    "label": "AI opinion",
-    "lines": [
-     3
-    ],
-    "missing": false,
-    "n": 3,
-    "number_at_stake": false,
-    "numbers": null,
-    "page": 1,
-    "pages": [
-     1
-    ],
-    "paired": false,
-    "paper_says": "Tag ZQ-101 design pressure of the test unit: left blank in the table",
-    "proven": "AI, to be checked",
-    "quote": "Tag ZQ-101 design pressure of the test unit: left blank in the table",
-    "quote_unverified": false,
-    "readers": null,
-    "rule_says": "fake 0 (doc-dupb01b1 clause 4.1)",
-    "same_point_as": null,
-    "severity": "Recommendation",
-    "shown_label": "AI opinion",
-    "source": "held standard",
-    "standard": "doc-dupb01b1",
-    "title": "fake 0",
-    "topic": "fake 0",
-    "we_ask": "The design pressure of the test unit (ZQ-101) is left blank. State the design pressure."
    }
   ],
   "company_issued": false,
   "completeness": {
    "checked_at": "<masked>",
    "cited_not_held": 0,
-   "comment_rows": 3,
-   "comments": 3,
+   "comment_rows": 2,
+   "comments": 2,
    "confirmation_rows": 0,
    "confirmation_sheet": "To confirm",
    "confirmations": 0,
@@ -1112,14 +1024,14 @@
     "Missing information": 1,
     "Must fix": 0,
     "Please confirm": 0,
-    "Recommendation": 2
+    "Recommendation": 1
    },
    "by_shown_label": {
     "AI opinion": 2,
     "Question": 1
    },
    "comment_lines": 3,
-   "comments": 3,
+   "comments": 2,
    "confirmation_lines": 0,
    "confirmations": 0,
    "decided_by_code": {
@@ -1128,15 +1040,15 @@
     "sentence": "0 of 3 points decided by code (code compared the paper's value with the rule's limit); the other 3 are AI readings, AI opinions or questions (this paper, this review)."
    },
    "issued": {
-    "comments": 3,
+    "comments": 2,
     "confirmations": 0,
     "in_file": 3,
     "not_issued": 0,
     "points": 3,
     "reasons": {},
-    "rows": 3,
-    "rows_words": "3 rows for the contractor: 3 comments and 0 please-confirm questions",
-    "sentence": "3 points reviewed, 3 in the contractor's file. 3 rows for the contractor: 3 comments and 0 please-confirm questions.",
+    "rows": 2,
+    "rows_words": "2 rows for the contractor: 2 comments and 0 please-confirm questions",
+    "sentence": "3 points reviewed, 3 in the contractor's file. 2 rows for the contractor: 2 comments and 0 please-confirm questions.",
     "waiting": 0
    },
    "not_sent": {
@@ -1204,6 +1116,11 @@
    "subject": "fake subject"
   },
   "is_latest": true,
+  "issue_joins": {
+   "issues": 1,
+   "lines": 2,
+   "words": "2 lines joined into 1 issue by code (the same quoted statement raised more than once); each joined row lists every line and its own words, and every line stays on All points"
+  },
   "mark": "AI, to be checked",
   "measured": {
    "found": null,
@@ -1360,14 +1277,9 @@
      "n": 2,
      "part": "comment",
      "title": "fake 1"
-    },
-    {
-     "n": 3,
-     "part": "comment",
-     "title": "fake 0"
     }
    ],
-   "undecided_count": 3
+   "undecided_count": 2
   },
   "status": "completed",
   "steps_not_applied": [

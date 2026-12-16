@@ -6,10 +6,10 @@
     "crs": {
      "expected": 2,
      "extra_labelled": 0,
-     "extra_rows": 1,
+     "extra_rows": 0,
      "false_merge_rows": 0,
      "not_on_rows": 0,
-     "rows_naming": 3,
+     "rows_naming": 2,
      "silent_loss": 0
     },
     "crs_status": 200,
@@ -17,10 +17,10 @@
     "team": {
      "expected": 2,
      "extra_labelled": 0,
-     "extra_rows": 1,
+     "extra_rows": 0,
      "false_merge_rows": 0,
      "not_on_rows": 0,
-     "rows_naming": 3,
+     "rows_naming": 2,
      "silent_loss": 0
     }
    }
@@ -33,10 +33,10 @@
     "team": {
      "expected": 2,
      "extra_labelled": 0,
-     "extra_rows": 1,
+     "extra_rows": 0,
      "false_merge_rows": 0,
      "not_on_rows": 0,
-     "rows_naming": 3,
+     "rows_naming": 2,
      "silent_loss": 0
     }
    }
@@ -47,10 +47,10 @@
     "crs": {
      "expected": 2,
      "extra_labelled": 0,
-     "extra_rows": 1,
+     "extra_rows": 0,
      "false_merge_rows": 0,
      "not_on_rows": 0,
-     "rows_naming": 3,
+     "rows_naming": 2,
      "silent_loss": 0
     },
     "crs_status": 200,
@@ -58,10 +58,10 @@
     "team": {
      "expected": 2,
      "extra_labelled": 0,
-     "extra_rows": 1,
+     "extra_rows": 0,
      "false_merge_rows": 0,
      "not_on_rows": 0,
-     "rows_naming": 3,
+     "rows_naming": 2,
      "silent_loss": 0
     }
    }
@@ -74,10 +74,10 @@
     "team": {
      "expected": 2,
      "extra_labelled": 0,
-     "extra_rows": 1,
+     "extra_rows": 0,
      "false_merge_rows": 0,
      "not_on_rows": 0,
-     "rows_naming": 3,
+     "rows_naming": 2,
      "silent_loss": 0
     }
    }
@@ -113,10 +113,10 @@
     "crs": {
      "expected": 3,
      "extra_labelled": 0,
-     "extra_rows": 1,
+     "extra_rows": 0,
      "false_merge_rows": 0,
      "not_on_rows": 0,
-     "rows_naming": 4,
+     "rows_naming": 3,
      "silent_loss": 0
     },
     "crs_status": 200,
@@ -124,10 +124,10 @@
     "team": {
      "expected": 3,
      "extra_labelled": 0,
-     "extra_rows": 1,
+     "extra_rows": 0,
      "false_merge_rows": 0,
      "not_on_rows": 0,
-     "rows_naming": 4,
+     "rows_naming": 3,
      "silent_loss": 0
     }
    },
@@ -136,10 +136,10 @@
     "crs": {
      "expected": 3,
      "extra_labelled": 0,
-     "extra_rows": 1,
+     "extra_rows": 0,
      "false_merge_rows": 0,
      "not_on_rows": 0,
-     "rows_naming": 4,
+     "rows_naming": 3,
      "silent_loss": 0
     },
     "crs_status": 200,
@@ -147,10 +147,10 @@
     "team": {
      "expected": 3,
      "extra_labelled": 0,
-     "extra_rows": 1,
+     "extra_rows": 0,
      "false_merge_rows": 0,
      "not_on_rows": 0,
-     "rows_naming": 4,
+     "rows_naming": 3,
      "silent_loss": 0
     }
    },
@@ -159,10 +159,10 @@
     "crs": {
      "expected": 3,
      "extra_labelled": 0,
-     "extra_rows": 1,
+     "extra_rows": 0,
      "false_merge_rows": 0,
      "not_on_rows": 0,
-     "rows_naming": 4,
+     "rows_naming": 3,
      "silent_loss": 0
     },
     "crs_status": 200,
@@ -170,10 +170,10 @@
     "team": {
      "expected": 3,
      "extra_labelled": 0,
-     "extra_rows": 1,
+     "extra_rows": 0,
      "false_merge_rows": 0,
      "not_on_rows": 0,
-     "rows_naming": 4,
+     "rows_naming": 3,
      "silent_loss": 0
     }
    }
@@ -218,10 +218,10 @@
     "crs": {
      "expected": 2,
      "extra_labelled": 0,
-     "extra_rows": 1,
+     "extra_rows": 0,
      "false_merge_rows": 0,
      "not_on_rows": 0,
-     "rows_naming": 3,
+     "rows_naming": 2,
      "silent_loss": 0
     },
     "crs_status": 200,
@@ -229,10 +229,10 @@
     "team": {
      "expected": 2,
      "extra_labelled": 0,
-     "extra_rows": 1,
+     "extra_rows": 0,
      "false_merge_rows": 0,
      "not_on_rows": 0,
-     "rows_naming": 3,
+     "rows_naming": 2,
      "silent_loss": 0
     }
    }
@@ -243,21 +243,21 @@
     "crs": {
      "expected": 2,
      "extra_labelled": 0,
-     "extra_rows": 2,
+     "extra_rows": 1,
      "false_merge_rows": 0,
      "not_on_rows": 0,
-     "rows_naming": 4,
+     "rows_naming": 3,
      "silent_loss": 0
     },
     "crs_status": 200,
     "repeatable": true,
     "team": {
      "expected": 2,
-     "extra_labelled": 0,
-     "extra_rows": 2,
+     "extra_labelled": 1,
+     "extra_rows": 1,
      "false_merge_rows": 0,
      "not_on_rows": 0,
-     "rows_naming": 4,
+     "rows_naming": 3,
      "silent_loss": 0
     }
    }
@@ -318,10 +318,10 @@
     "crs": {
      "expected": 2,
      "extra_labelled": 0,
-     "extra_rows": 1,
+     "extra_rows": 0,
      "false_merge_rows": 0,
      "not_on_rows": 0,
-     "rows_naming": 3,
+     "rows_naming": 2,
      "silent_loss": 0
     },
     "crs_status": 200,
@@ -329,10 +329,10 @@
     "team": {
      "expected": 2,
      "extra_labelled": 0,
-     "extra_rows": 1,
+     "extra_rows": 0,
      "false_merge_rows": 0,
      "not_on_rows": 0,
-     "rows_naming": 3,
+     "rows_naming": 2,
      "silent_loss": 0
     }
    }
@@ -344,7 +344,7 @@
     "repeatable": true,
     "team": {
      "expected": 2,
-     "extra_labelled": 0,
+     "extra_labelled": 1,
      "extra_rows": 1,
      "false_merge_rows": 0,
      "not_on_rows": 0,
@@ -404,37 +404,37 @@
    }
   }
  },
- "measured_on": "origin/main, 16 Dec 2026",
+ "measured_on": "architecture step 3 (issue-record joins, every lane), 16 Dec 2026; step 1 on origin/main: app 7/24 extra, 4/27 false merge; api 3/7, 0/10; local 2/7, 0/9",
  "note": "counts only; rows = team Comments + To confirm",
  "totals": {
   "api": {
    "cases": 3,
    "completeness_ok": 3,
    "expected": 7,
-   "extra_rows": 3,
+   "extra_rows": 0,
    "false_merge_rows": 0,
    "repeatable": 3,
-   "rows_naming": 10,
+   "rows_naming": 7,
    "silent_loss": 0
   },
   "app": {
    "cases": 11,
    "completeness_ok": 11,
    "expected": 24,
-   "extra_rows": 7,
+   "extra_rows": 2,
    "false_merge_rows": 4,
    "repeatable": 11,
-   "rows_naming": 27,
+   "rows_naming": 22,
    "silent_loss": 0
   },
   "local": {
    "cases": 3,
    "completeness_ok": 3,
    "expected": 7,
-   "extra_rows": 2,
+   "extra_rows": 0,
    "false_merge_rows": 0,
    "repeatable": 3,
-   "rows_naming": 9,
+   "rows_naming": 7,
    "silent_loss": 0
   }
  }

@@ -251,8 +251,8 @@ def _extra(bench) -> dict:
 
 @pytest.mark.xfail(
     strict=True,
-    reason="BASELINE 16 Dec 2026 (baseline.json): 1 false-merge row each on cases 4, 5, 9, 13 (app lane; team 4 of 27 rows"
-    " naming an issue); api 0 of 10, local 0 of 9",
+    reason="BASELINE step 3, 16 Dec 2026 (baseline.json): 1 false-merge row each on cases 4, 5, 9, 13 (app lane; team 4 of 22 rows"
+    " naming an issue: the resolution's and the editor's joins, and a writer's list); api 0 of 7, local 0 of 7",
 )
 def test_bar_no_false_merge(bench):
     assert _false_merges(bench) == {}
@@ -260,8 +260,8 @@ def test_bar_no_false_merge(bench):
 
 @pytest.mark.xfail(
     strict=True,
-    reason="BASELINE 16 Dec 2026 (baseline.json): extra rows 1, 1, 2, 1, 1, 1 on cases 1, 2, 3, 6, 7, 10 and 1 on case 14 on"
-    " each route; none labelled a possible repeat",
+    reason="BASELINE step 3, 16 Dec 2026 (baseline.json): 1 extra row on case 3 (the page pass on another page, flagged a"
+    " possible repeat; case 3's target is 0); case 7's cross-page repeat is labelled; step 1: 7 cases, none labelled",
 )
 def test_bar_no_unlabelled_extra_row_on_the_target_cases(bench):
     assert _extra(bench) == {}

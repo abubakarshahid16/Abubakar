@@ -99,10 +99,10 @@
       "AI, to be checked"
      ],
      [
-      "Comments: 3 of 3 points"
+      "Comments: 2 of 3 points"
      ],
      [
-      "3 comments from 3 points reviewed; every point is on the sheet All points."
+      "2 comments from 3 points reviewed; every point is on the sheet All points."
      ],
      [
       "No.",
@@ -135,16 +135,16 @@
       "fake knowledge",
       "Clause ZQ-171 liquidated damages: rate to be agreed",
       "Engineering knowledge (no held rule book)",
-      "Contract gap for COMPANY: The liquidated damages rate (ZQ-171) is left to agreement. State the rate.",
-      "p1 · liquidated damages",
+      "Contract gap for COMPANY: The liquidated damages rate (ZQ-171) is left to agreement. State the rate.\nAlso: The damages clause gives no rate (ZQ-171). Give the rate.",
+      "p1 · liquidated damages\np1 · damages rate",
       1,
       "AI, to be checked",
       null,
-      null,
-      "1",
-      "liquidated damages",
+      "Flags: joined by code: one issue raised on several lines (the same quoted statement), each line's own words kept; to be checked.",
+      "1, 3",
+      "liquidated damages; damages rate",
       "AI opinion",
-      "The liquidated damages rate (ZQ-171) is left to agreement. State the rate.",
+      "The liquidated damages rate (ZQ-171) is left to agreement. State the rate.\nThe same point at 1 more place: damages rate (page 1): The damages clause gives no rate (ZQ-171). Give the rate. (quote: \"Clause ZQ-171 liquidated damages: rate to be agreed\")",
       "Clause ZQ-171 liquidated damages: rate to be agreed",
       null,
       null,
@@ -173,29 +173,6 @@
       null,
       "engineering knowledge (book not held) · AI reading, to be checked",
       "W002"
-     ],
-     [
-      3,
-      "Recommendation",
-      "Engineering advice, no held rule book",
-      "fake knowledge",
-      "Clause ZQ-171 liquidated damages: rate to be agreed",
-      "Engineering knowledge (no held rule book)",
-      "Contract gap for COMPANY: The damages clause gives no rate (ZQ-171). Give the rate.",
-      "p1 · damages rate",
-      1,
-      "AI, to be checked",
-      null,
-      null,
-      "3",
-      "damages rate",
-      "AI opinion",
-      "The damages clause gives no rate (ZQ-171). Give the rate.",
-      "Clause ZQ-171 liquidated damages: rate to be agreed",
-      null,
-      null,
-      "not from a held standard · AI reading, to be checked",
-      "E001"
      ]
     ],
     "How it was reviewed": [
@@ -397,11 +374,11 @@
      [],
      [
       null,
-      "3 points reviewed, 3 in this file, as 3 comments (this paper, this review)."
+      "3 points reviewed, 3 in this file, as 2 comments (this paper, this review)."
      ],
      [
       null,
-      "3 points reviewed, 3 in the internal file. 3 rows for the company: 3 comments and 0 please-confirm questions."
+      "3 points reviewed, 3 in the internal file. 2 rows for the company: 2 comments and 0 please-confirm questions."
      ],
      [
       "Status",
@@ -432,7 +409,7 @@
      ],
      [
       "Comments by severity",
-      "Must fix 0 · Check a value 0 · Missing information 0 · Clarification question 0 · Recommendation 3 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
+      "Must fix 0 · Check a value 0 · Missing information 0 · Clarification question 0 · Recommendation 2 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
      ],
      [
       "Decided by code",
@@ -484,6 +461,10 @@
      [
       "Derived figures",
       "0 figures the paper derives were listed by the AI (pairing by AI): 0 checked by code and agree, 0 disagree with code's calculation (on the sheet of confirmations, for the engineer), 0 not checked. None is a Pass or a Fail."
+     ],
+     [
+      "Joined",
+      "2 lines joined into 1 issue by code (the same quoted statement raised more than once); each joined row lists every line and its own words, and every line stays on All points"
      ],
      [
       "Engineering knowledge",
@@ -717,6 +698,22 @@
       ],
       "tag": "",
       "value": "Clause ZQ-171 liquidated damages: rate to be agreed"
+     },
+     {
+      "field": "damages rate",
+      "page": 1,
+      "pages": [
+       1
+      ],
+      "quote": "Clause ZQ-171 liquidated damages: rate to be agreed",
+      "quotes": [
+       {
+        "page": 1,
+        "quote": "Clause ZQ-171 liquidated damages: rate to be agreed"
+       }
+      ],
+      "tag": "",
+      "value": "Clause ZQ-171 liquidated damages: rate to be agreed"
      }
     ],
     "ask": "",
@@ -727,22 +724,28 @@
     "basis": "Engineering advice, no held rule book",
     "book_document_id": null,
     "clause": "",
-    "code_note": "severity: must fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
-    "comment": "The liquidated damages rate (ZQ-171) is left to agreement. State the rate.",
+    "code_note": "severity: must fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with; severity: must fix; added by the checking engineer; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+    "comment": "The liquidated damages rate (ZQ-171) is left to agreement. State the rate.\nThe same point at 1 more place: damages rate (page 1): The damages clause gives no rate (ZQ-171). Give the rate. (quote: \"Clause ZQ-171 liquidated damages: rate to be agreed\")",
     "compare_kind": "",
     "compare_result": "",
     "compared": "",
     "cut": [],
     "decision": null,
     "deferred": false,
-    "field": "liquidated damages",
-    "flags": [],
+    "field": "liquidated damages; damages rate",
+    "flags": [
+     "joined by code: one issue raised on several lines (the same quoted statement), each line's own words kept; to be checked"
+    ],
     "from_reading": false,
     "has_clause": false,
+    "issue_flags": [
+     "joined by code: one issue raised on several lines (the same quoted statement), each line's own words kept; to be checked"
+    ],
     "item_id": "W001",
     "label": "AI opinion",
     "lines": [
-     1
+     1,
+     3
     ],
     "missing": false,
     "n": 1,
@@ -766,7 +769,7 @@
     "standard": "",
     "title": "fake knowledge",
     "topic": "fake knowledge",
-    "we_ask": "Contract gap for COMPANY: The liquidated damages rate (ZQ-171) is left to agreement. State the rate."
+    "we_ask": "Contract gap for COMPANY: The liquidated damages rate (ZQ-171) is left to agreement. State the rate.\nAlso: The damages clause gives no rate (ZQ-171). Give the rate."
    },
    {
     "ai_first_output": true,
@@ -836,83 +839,14 @@
     "title": "fake knowledge item",
     "topic": "fake knowledge item",
     "we_ask": "Contract gap for COMPANY: The inspection notice period (ZQ-172) is not stated. State the period."
-   },
-   {
-    "ai_first_output": true,
-    "applies_to": [
-     {
-      "field": "damages rate",
-      "page": 1,
-      "pages": [
-       1
-      ],
-      "quote": "Clause ZQ-171 liquidated damages: rate to be agreed",
-      "quotes": [
-       {
-        "page": 1,
-        "quote": "Clause ZQ-171 liquidated damages: rate to be agreed"
-       }
-      ],
-      "tag": "",
-      "value": "Clause ZQ-171 liquidated damages: rate to be agreed"
-     }
-    ],
-    "ask": "",
-    "audience": "company",
-    "authority": "ai_interpretation",
-    "authority_note": "",
-    "authority_words": "AI reading, to be checked",
-    "basis": "Engineering advice, no held rule book",
-    "book_document_id": null,
-    "clause": "",
-    "code_note": "severity: must fix; added by the checking engineer; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
-    "comment": "The damages clause gives no rate (ZQ-171). Give the rate.",
-    "compare_kind": "",
-    "compare_result": "",
-    "compared": "",
-    "cut": [],
-    "decision": null,
-    "deferred": false,
-    "field": "damages rate",
-    "flags": [],
-    "from_reading": false,
-    "has_clause": false,
-    "item_id": "E001",
-    "label": "AI opinion",
-    "lines": [
-     3
-    ],
-    "missing": false,
-    "n": 3,
-    "number_at_stake": false,
-    "numbers": null,
-    "page": 1,
-    "pages": [
-     1
-    ],
-    "paired": false,
-    "paper_says": "Clause ZQ-171 liquidated damages: rate to be agreed",
-    "proven": "AI, to be checked",
-    "quote": "Clause ZQ-171 liquidated damages: rate to be agreed",
-    "quote_unverified": false,
-    "readers": null,
-    "rule_says": "Engineering knowledge (no held rule book)",
-    "same_point_as": null,
-    "severity": "Recommendation",
-    "shown_label": "AI opinion",
-    "source": "not from a held standard",
-    "standard": "",
-    "title": "fake knowledge",
-    "topic": "fake knowledge",
-    "we_ask": "Contract gap for COMPANY: The damages clause gives no rate (ZQ-171). Give the rate."
    }
   ],
   "company_issued": true,
   "completeness": {
    "checked_at": "<masked>",
    "cited_not_held": 0,
-   "comment_rows": 3,
-   "comments": 3,
+   "comment_rows": 2,
+   "comments": 2,
    "confirmation_rows": 0,
    "confirmation_sheet": "To confirm",
    "confirmations": 0,
@@ -948,13 +882,13 @@
     "Missing information": 0,
     "Must fix": 0,
     "Please confirm": 0,
-    "Recommendation": 3
+    "Recommendation": 2
    },
    "by_shown_label": {
     "AI opinion": 3
    },
    "comment_lines": 3,
-   "comments": 3,
+   "comments": 2,
    "confirmation_lines": 0,
    "confirmations": 0,
    "decided_by_code": {
@@ -963,15 +897,15 @@
     "sentence": "0 of 3 points decided by code (code compared the paper's value with the rule's limit); the other 3 are AI readings, AI opinions or questions (this paper, this review)."
    },
    "issued": {
-    "comments": 3,
+    "comments": 2,
     "confirmations": 0,
     "in_file": 3,
     "not_issued": 0,
     "points": 3,
     "reasons": {},
-    "rows": 3,
-    "rows_words": "3 rows for the company: 3 comments and 0 please-confirm questions",
-    "sentence": "3 points reviewed, 3 in the internal file. 3 rows for the company: 3 comments and 0 please-confirm questions.",
+    "rows": 2,
+    "rows_words": "2 rows for the company: 2 comments and 0 please-confirm questions",
+    "sentence": "3 points reviewed, 3 in the internal file. 2 rows for the company: 2 comments and 0 please-confirm questions.",
     "waiting": 0
    },
    "not_sent": {
@@ -1035,6 +969,11 @@
    "subject": "fake subject"
   },
   "is_latest": true,
+  "issue_joins": {
+   "issues": 1,
+   "lines": 2,
+   "words": "2 lines joined into 1 issue by code (the same quoted statement raised more than once); each joined row lists every line and its own words, and every line stays on All points"
+  },
   "mark": "AI, to be checked",
   "measured": {
    "false_alarm": {
@@ -1187,14 +1126,9 @@
      "n": 2,
      "part": "comment",
      "title": "fake knowledge item"
-    },
-    {
-     "n": 3,
-     "part": "comment",
-     "title": "fake knowledge"
     }
    ],
-   "undecided_count": 3
+   "undecided_count": 2
   },
   "status": "completed",
   "steps_not_applied": [

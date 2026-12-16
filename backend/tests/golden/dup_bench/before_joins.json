@@ -1,0 +1,23 @@
+{
+ "commit": "7a78bc2c",
+ "files": {
+  "case_01_app.json": "d8d7214d0c487af593421aac2c316aee4af61e6e0a1765375e9dff25270a46f6",
+  "case_02_app.json": "106d40198935ed548565f7b0018691c068cd2b18cd760b6308d21e27ea330cb0",
+  "case_03_app.json": "4699bdc64fbc0ae2767938876c7706cc3e43816f2cb38cda155b1487e74ade28",
+  "case_04_app.json": "6a1e51c4b2f41246ab004b09d26cca9d30d066ac8eac3d79e807341288bee621",
+  "case_05_app.json": "cf82c3746572a8c068baa6e5de321232765963063373f0ac2732a1f3461073e7",
+  "case_06_api.json": "0a6593233b0bc86a79aeb7abcb29060edb37e9d7b08132bf2fc5d5b460f10bc5",
+  "case_07_app.json": "7f58a086cef54a474ab8d27f8e9318dd57552969d08ce39d4f6810b3aee138dc",
+  "case_08_local.json": "bbb2221f3c047f0d55d34a9a7228ba7aeb65d35e31438f3da92ad84958329d26",
+  "case_09_app.json": "4f3e4517852afeef48b525fcec53740942a5aa3cdc89a92a7721db329e8ef830",
+  "case_10_app.json": "b157fa485b00b8fa97bad72dd6ee6d574bfe903f4a0eaa1fa2b4ceeb2f2f113a",
+  "case_11_local.json": "ddf616f121bc8724cbba9f7ccb8a83263a89fc331d5a756ddfccc902b9747603",
+  "case_12_api.json": "66f38537ef5ede3cc3c1c8666a60ce02e38275ce46b0d30c23723575cf49da24",
+  "case_13_app.json": "82172a4d7e89b0b6ef38fa54797133deafbe2ae8b3e7721b957c68da2f72c806",
+  "case_14_api.json": "6869bae623e208f9fbc875b38d192580b8ff927e2ad199173936d4411bdde4d6",
+  "case_14_app.json": "f94bac1094a8e2dca528195221ab50aecef2df7c2301976c2f887db9bb42014a",
+  "case_14_local.json": "3b8161c39a145eaf6395328aa54979b2768107f294e0c22c9b7cfc24ad67b45e",
+  "case_15_app.json": "c6f36cd6534a7161ce66982d31514da96fe56cd3111b819e5ab4c3af196698ff"
+ },
+ "note": "sha256 of each golden file as pinned before the issue-record joins (the first commit of architecture step 3); the output with the joins removed must equal it byte for byte"
+}

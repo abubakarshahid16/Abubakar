@@ -748,7 +748,11 @@ def build(conn, run: dict, scope=None) -> dict:
         "finished_at": run.get("finished_at"),
     }
     from . import aim_review_contractor  # card rules; one count (A9)
+    from .aim_review_issue_join import shown_joins
 
+    joined = shown_joins([*comments, *confirmations, *rejected_before])
+    if joined:  # "N lines joined into M issues" (the issue record's joins as shown; absent when none, as before the record)
+        view["issue_joins"] = joined
     view["signoff"] = aim_review_signoff.status(conn, run, aim_review_contractor.attach_issued(view, rules, conn), bool(getattr(scope, "is_admin", False)))  # fmt: skip
     return aim_round2_sheet.attach(conn, run, view, scope)  # CRS Round 2 only
 

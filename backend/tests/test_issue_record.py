@@ -285,7 +285,9 @@ def test_every_new_run_carries_the_record_one_issue_per_line(runs):
         assert record["run"]["issue_record_version"] == "issue-1", cid
         n = len(record["lines"])
         assert n and len(record["fields"]) == n and len(record["issues"]) == n, cid
-        assert sorted(i for x in record["issues"] for i in x["evidence_lines"]) == list(
+        # step 3: a joined issue's lead lists every line it holds; the issues it took say "joined" (each still lists its own line)
+        open_ = [x for x in record["issues"] if x["status"] != "joined"]
+        assert sorted(i for x in open_ for i in x["evidence_lines"]) == list(
             range(1, n + 1)
         ), cid
         assert len({x["issue_id"] for x in record["issues"]}) == n, cid
@@ -295,8 +297,19 @@ def test_every_new_run_carries_the_record_one_issue_per_line(runs):
         assert all(
             x["source_document_id"] == H.paper_id(case) for x in record["issues"]
         ), cid
+        # every line has its `own` link; step 3 adds only `exact` (joined by code) and `proposed_same` links, made by code
+        owns = sorted(
+            lk["line_no"]
+            for x in record["issues"]
+            for lk in x["links"]
+            if lk["relation"] == "own"
+        )
+        assert owns == list(range(1, n + 1)), cid
         assert all(
-            [lk["relation"] for lk in x["links"]] == ["own"] for x in record["issues"]
+            lk["relation"] in ("own", "exact", "proposed_same")
+            and lk["made_by"] == "code"
+            for x in record["issues"]
+            for lk in x["links"]
         ), cid
 
 
@@ -322,14 +335,19 @@ def test_the_focused_line_keeps_its_checklist_requirement_id_and_who_wrote_it(ru
         for k, f in comments.items()
     )
     assert all(f["action"] for f in comments.values())
-    # the same requirement across producers is now a key code can read (the join itself is step 4)
+    # the same requirement across producers is a key code can read (the join itself: step 3, `aim_review_issue_join`)
     assert len({f["requirement_item_id"] for f in comments.values()}) < len(comments)
 
 
 def test_old_runs_read_byte_identical_with_and_without_the_record(runs):
-    for cid, (_case, _record, with_record, old_shape, migrated, _after) in runs.items():
-        assert with_record == old_shape, cid
+    """A run made before the record (its tables and columns taken away, then migrated) reads byte-identical. With the record, a run
+    reads the same unless step 3 joined or flagged one of its lines (`tests/test_dup_bench_golden.py` pins what then differs)."""
+    for cid, (_case, record, with_record, old_shape, migrated, _after) in runs.items():
         assert migrated == old_shape, cid
+        touched = any(
+            lk["relation"] != "own" for x in record["issues"] for lk in x["links"]
+        )
+        assert (with_record == old_shape) is not touched, cid
 
 
 def test_a_run_made_before_is_left_untouched_by_the_migration(runs):
