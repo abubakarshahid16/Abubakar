@@ -465,13 +465,15 @@ class ChatInvestigation(agentic_rag.Loop):
             from . import chat_visual_blocks
 
             return _labelled_system(self.SYSTEM) + chat_visual_blocks.visual_instructions() + FINISH_VISUALS_LINE.rstrip("\n") + pictures
-        if not _charts_on():
-            return _labelled_system(self.SYSTEM) + pictures  # the switch off: exactly the prompt before W19
+        from . import chat_calc_check
+
+        if not _charts_on():  # the switch off: the prompt before W19, with goal 6's calculation instruction (its own switch)
+            return _labelled_system(self.SYSTEM) + chat_calc_check.prompt() + pictures
         from . import chat_visual_blocks
 
         # chat's chart grammar, read at call time (the drawing line only while its switch is on: `prompt_for_now`)
         charts = chat_visual_blocks.prompt_for_now(VISUAL_RULES + chat_visual_blocks.INSTRUCTIONS)
-        return _labelled_system(self.SYSTEM) + charts + pictures
+        return _labelled_system(self.SYSTEM) + charts + chat_calc_check.prompt() + pictures
 
     def label(self, conn, document_id: str) -> str:
         from . import technical_query_contracts as C

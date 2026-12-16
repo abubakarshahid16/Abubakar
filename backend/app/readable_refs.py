@@ -106,7 +106,7 @@ SOURCES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("aim_runs", "run_id", ("books_json", "not_held_json", "unlisted_json", "identity_json", "references_json",
                             "listed_papers_json")),
     ("aim_lines", "run_id", ("book_document_id", "standard", "named_books_json")),
-    ("aim_issues", "run_id", ("book_document_id",)),
+    ("aim_issues", "run_id", ("book_document_id", "source_document_id")),
     ("review_shown_lists", "run_id", ("documents_json",)),
     ("review_claude_consent", "run_id", ("documents_json",)),
     ("agent_review_role_read", "run_id", ("document_id",)),
@@ -146,7 +146,9 @@ NOT_SCANNED: dict[str, str] = {
     "crs_ai_review_override": "engineer overrides, shown only through gated routes",
     "project_specification_run": "the project specification step's state",
     "crs_issue_decisions": "issue decisions, shown only through gated routes",
-    "crs_issued_copies": "issued files, served only through gated routes",
+    "aim_issue_links": "which line of a run belongs to which issue, by whom and why; no route serves it, and the run's books"
+                       " are read from aim_lines and aim_issues",
+    "crs_issued_copies": "issued files: stored with the ids their comments rest on, served only after `copy_withheld`",
     "review_engine_choice": "engine chosen",
     "crs_completeness": "counts",
     "standards_web_search": "public standard names searched online, not held documents",
@@ -154,7 +156,6 @@ NOT_SCANNED: dict[str, str] = {
     "aim_comment_decisions": "engineer decisions, shown only through gated routes",
     "aim_signoffs": "sign-off records",
     "aim_issued_copies": "issued files, served only through gated routes",
-    "aim_issue_links": "which line belongs to which issue: ids and fixed words (the issue's book is read from aim_issues)",
     "record_seals": "seal records of runs (`sealed_access`): ids and dates only, never text",
 }
 
@@ -458,13 +459,77 @@ def carried_line(n: int) -> str:
 
 
 @_fresh_database(frozenset)
-def records_from_gated_runs(scope, records) -> frozenset[str]:
+def records_from_gated_runs(scope, records, conn=None) -> frozenset[str]:
     """Of numbered CRS comments (`crs_numbers`, carried from run to run and revision to revision), the row keys of those
-    written on a run gated for this caller (its first or its last run)."""
+    this caller may not see: written on a run gated for them (its first or its last run), or on a PAPER they may not open
+    (`first_document_id`, or the paper of its first or last run; revisions share a number, not their access). By id only;
+    a paper that no longer exists counts as one they may not open (fail closed). Empty for an admin (`is_narrow`)."""
+    records = list(records or ())
+    if not records or not is_narrow(scope):
+        return frozenset()
+    conn = conn or connect()
     runs = {r.get(k) for r in records for k in ("first_review_run_id", "last_review_run_id") if r.get(k)}
-    gated = run_hidden(scope, runs) if runs else {}
-    return frozenset(r["row_key"] for r in records
-                     if r.get("first_review_run_id") in gated or r.get("last_review_run_id") in gated)
+    gated = run_hidden(scope, runs, conn) if runs else {}
+    allowed = set(scope.allowed_document_ids or ()) | set(getattr(scope, "query_attachment_ids", None) or ())
+    papers = {run: _paper_of(conn, run) for run in runs}
+    out = set()
+    for r in records:
+        own = {r.get("first_document_id")} | {papers.get(r.get(k)) for k in ("first_review_run_id", "last_review_run_id")}
+        if (r.get("first_review_run_id") in gated or r.get("last_review_run_id") in gated
+                or any(p and p not in allowed for p in own)):
+            out.add(r["row_key"])
+    return frozenset(out)
+
+
+#: An issued CRS copy that holds a comment the caller may not see (`copy_withheld`).
+COPY_HIDDEN = ("This issued copy holds {n} comment(s) from reviews or papers you cannot open, so it is not shown."
+               " An administrator, or someone with access to them, can open it.")
+
+
+def copy_line(n: int) -> str:
+    return COPY_HIDDEN.format(n=n)
+
+
+def _scope_records(conn, run_id: str) -> list[dict]:
+    """Ids only: every numbered comment of the CRS sequence of the run's paper (`crs_numbers`, shared by its revisions),
+    whatever its status. A superset of what any copy of this run carried: numbers are never deleted or reused."""
+    from . import crs_numbers
+
+    paper = _paper_of(conn, run_id)
+    if not paper or not _columns(conn, "crs_comment_numbers"):
+        return []
+    number = None
+    if _columns(conn, "document_classification"):
+        row = conn.execute("SELECT document_number FROM document_classification WHERE document_id = ?", (paper,)).fetchone()
+        number = row["document_number"] if row is not None else None
+    key, _label = crs_numbers.scope_of_document(paper, number or "")
+    return [{"row_key": str(i), "first_document_id": r["first_document_id"], "first_review_run_id": r["first_review_run_id"],
+             "last_review_run_id": r["last_review_run_id"]}
+            for i, r in enumerate(conn.execute(
+                "SELECT first_document_id, first_review_run_id, last_review_run_id FROM crs_comment_numbers"
+                " WHERE scope_key = ? ORDER BY seq", (key,)))]
+
+
+def copy_sources(run_id: str, conn=None) -> str:
+    """What an issued copy is stored with (`crs_issue.archive`): the ids its comments rest on, as JSON. Ids only."""
+    return json.dumps(_scope_records(conn or connect(), run_id))
+
+
+@_fresh_database(0)
+def copy_withheld(scope, run_id: str, copy_id: str, conn=None) -> int:
+    """How many comments of an issued copy (run `run_id`) this caller may not see, by the same rule as a carried comment
+    (`records_from_gated_runs`): the copy's stored ids, or, for a copy kept before they were stored, the ids of its
+    paper's whole sequence (a superset). 0 for an admin. The run itself is gated by `run_gate` before this."""
+    if not is_narrow(scope):
+        return 0
+    conn = conn or connect()
+    stored = None
+    if "sources_json" in _columns(conn, "crs_issued_copies"):
+        row = conn.execute("SELECT sources_json FROM crs_issued_copies WHERE id = ? AND review_run_id = ?",
+                           (copy_id, run_id)).fetchone()
+        stored = row["sources_json"] if row is not None else None
+    records = json.loads(stored) if stored else _scope_records(conn, run_id)
+    return len(records_from_gated_runs(scope, records, conn))
 
 
 _RUN_PATH = re.compile(r"^/api/reviews/runs/([^/]+)/.+")
@@ -611,6 +676,7 @@ def gated_row(row: dict, n: int) -> dict:
 _ROUTE = "served only through a run, finding or paper route (gated by path, `main.unreadable_book_gate`)"
 _WORK = "review work or bookkeeping (writes, cost, audit or delete); serves no caller"
 READERS: dict[str, str] = {
+    "aim_review_issues": _WORK,
     "agent_general_job": _WORK,
     "agent_review_book_table": _ROUTE,
     "agent_review_jobs": _WORK,
@@ -622,7 +688,6 @@ READERS: dict[str, str] = {
     "aim_review_child": _WORK,
     "aim_review_completeness": _ROUTE,
     "aim_review_history": "paper history: a gated run is its frame only (`api/aim_history`)",
-    "aim_review_issues": "the canonical issue record: written from a run's lines, read only through a run's routes (gated by path)",
     "aim_review_live": _ROUTE,
     "aim_review_runs": "run rows: gated rows reduced by `gated_row` (runs list, dashboard); chat drops them (chat_records)",
     "aim_review_store": "storage; its readers are listed here",

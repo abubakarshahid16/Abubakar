@@ -296,6 +296,12 @@ def one_crs(
         except crs_one.NoContractorCopy as exc:
             raise HTTPException(status_code=409, detail=errors.safe_error(errors.CRS_NOT_FINISHED, str(exc))) from exc
     if copy == "contractor" and (issued := crs_one.issued_file(document_id)):
+        from .. import readable_refs
+
+        # rule 5: a copy holding a comment from a review or paper the caller cannot open is not served (ids only)
+        if n := readable_refs.copy_withheld(scope, issued[0]["review_run_id"], issued[0]["id"]):
+            raise HTTPException(status_code=404, detail=errors.safe_error(
+                errors.RULE_BOOK_NOT_READABLE, readable_refs.copy_line(n)))
         data = issued[1]  # the signed bytes, as archived; served under the paper's own name
     else:
         # a paper never reviewed is refused with its own sentence (FTU-1)

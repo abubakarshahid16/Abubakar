@@ -800,6 +800,12 @@ class SettingsExt(BaseModel):
     #: step of its own and nothing new leaves the machine (the chat prompt only names the block). The way-back switch: off, such a
     #: block is not drawn and the prompt does not offer it. Env: CHAT_GANTT_ENABLED.
     chat_gantt_enabled: bool = True
+    #: Goal 6, 16 Dec 2026: arithmetic in a chat answer checked by code (a ```calc block of JSON, `chat_calc_check`): every chat lane
+    #: (the connected Claude app, the Claude API, the local model) is told the same instruction; code works every item out again
+    #: exactly and records agree / differ / not checked keyed by the block's hash. The AI's words are never changed. Local code only,
+    #: no AI step of its own; nothing new leaves the machine. The way-back switch: off, no lane is told and a ```calc fence stays the
+    #: characters it was. Env: CHAT_CALC_CHECK_ENABLED.
+    chat_calc_check_enabled: bool = True
     #: W19 P9-1: ONE declarative visual grammar for chat answers (a ```visual block of JSON, `visual_spec`, schema in
     #: contracts/visual_spec_v1.json): the AI writes data, code validates it, works out every sum, bin, stack and share
     #: (`chat_visual_calc`), checks the stated numbers against the cited passages and the screen draws it as SVG; a block that

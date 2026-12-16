@@ -18,12 +18,15 @@ import type { ReactNode } from "react";
 import { VisualBlock } from "./visual/VisualBlock";
 import { WideBlock } from "./WideBlock";
 import { blockTitle } from "./blockTitle";
-import { FENCE_CLOSE, FENCE_OPEN, isRuleLine, isSeparatorLine, isTableStart, normaliseText } from "./visual/visualSpec";
+import {
+  FENCE_CLOSE, FENCE_OPEN, calcCountWords, isBlockKind, isRuleLine, isSeparatorLine, isTableStart, normaliseText, parseCalc, serverCalc,
+  type BlockKind,
+} from "./visual/visualSpec";
 import type { ChatEvidenceSection, VisualCheck } from "../../types/api";
 import { EvidenceLabel, type EvidenceClass, placeLabels } from "./evidenceLabel";
 
 type Block =
-  | { kind: "visual"; visual: "chart" | "diagram" | "gantt" | "timeline" | "table" | "visual"; raw: string }
+  | { kind: "visual"; visual: BlockKind | "table"; raw: string }
   | { kind: "code"; text: string }
   | { kind: "rule" }
   | { kind: "evidence"; label: EvidenceClass; why: string | null }
@@ -57,7 +60,7 @@ export function blocksOf(text: string, evidenceSections?: readonly ChatEvidenceS
       flush();
       blocks.push({ kind: "evidence", ...placed });
     }
-    // A fenced block: ```chart / ```diagram / ```gantt / ```timeline / ```visual are drawn (visual/), any other fence is shown as the characters it is.
+    // A fenced block of a kind in BLOCK_KINDS (```chart, ```diagram, ```gantt, ```timeline, ```visual, ```calc) is drawn (visual/); any other fence is shown as the characters it is.
     const fence = FENCE_OPEN.exec(line);
     if (fence) {
       flush();
@@ -65,7 +68,7 @@ export function blocksOf(text: string, evidenceSections?: readonly ChatEvidenceS
       for (at++; at < all.length && !FENCE_CLOSE.test(all[at]); at++) body.push(all[at]);
       const lang = fence[1].toLowerCase();
       const closed = at < all.length; // an unfinished block (the answer is still being written) is not drawn yet
-      blocks.push(closed && (lang === "chart" || lang === "diagram" || lang === "gantt" || lang === "timeline" || lang === "visual") ? { kind: "visual", visual: lang, raw: body.join("\n") } : { kind: "code", text: body.join("\n") });
+      blocks.push(closed && isBlockKind(lang) ? { kind: "visual", visual: lang, raw: body.join("\n") } : { kind: "code", text: body.join("\n") });
       continue;
     }
     // A pipe table: its header line, its separator line, and the rows that follow.
@@ -265,6 +268,7 @@ export function Markdown({
   className?: string;
 }) {
   const blocks = blocksOf(text, evidenceSections);
+  const calcTotal = answerCalcCounts(blocks, visualChecks);
   return (
     <div className={`chat-markdown space-y-3 text-[15px] leading-7 text-slateish-200 ${className}`}>
       {blocks.map((b, i) => {
@@ -302,6 +306,26 @@ export function Markdown({
           </p>
         );
       })}
+      {calcTotal && <p className="text-xs text-slateish-400" data-testid="calc-answer-counts">Calculations in this answer: {calcTotal}</p>}
     </div>
   );
+}
+
+/** Goal 6: the answer's count of calculations over ALL its ```calc blocks (shown when it has more than one; one block states its
+ *  own): from the server's records only, a block with none counted as not checked. Null when the answer has fewer than two. */
+function answerCalcCounts(blocks: Block[], checks: readonly VisualCheck[]): string | null {
+  const calc = blocks.filter((b): b is Extract<Block, { kind: "visual" }> => b.kind === "visual" && b.visual === "calc");
+  if (calc.length < 2) return null;
+  const sum = { total: 0, agree: 0, differ: 0, not_checked: 0 };
+  for (const b of calc) {
+    const spec = parseCalc(b.raw);
+    const record = serverCalc(b.raw, checks);
+    const n = spec?.items.length ?? 0;
+    if (record && record.items.length === n) {
+      sum.total += record.counts.total; sum.agree += record.counts.agree; sum.differ += record.counts.differ; sum.not_checked += record.counts.not_checked;
+    } else {
+      sum.total += n; sum.not_checked += n;
+    }
+  }
+  return calcCountWords(sum);
 }

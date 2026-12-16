@@ -23,5 +23,8 @@
   {"name": "a gantt never closed", "text": "Plan.\n```gantt\n<GANTT>", "blocks": 0},
   {"name": "a visual block (W19 P9-1)", "text": "See.\n```visual\n<VISUAL>\n```\nDone.", "blocks": 1},
   {"name": "a visual block with CRLF and a space before the kind", "text": "See.\r\n``` Visual\r\n<VISUAL>\r\n```\r\n", "blocks": 1},
-  {"name": "a visual block never closed", "text": "See.\n```visual\n<VISUAL>", "blocks": 0}
+  {"name": "a visual block never closed", "text": "See.\n```visual\n<VISUAL>", "blocks": 0},
+  {"name": "a calc block (goal 6)", "text": "Sum.\n```calc\n<CALC>\n```\nDone.", "blocks": 1},
+  {"name": "a calc block with CRLF and a space before the kind", "text": "Sum.\r\n``` Calc\r\n<CALC>\r\n```\r\n", "blocks": 1},
+  {"name": "a calc block never closed", "text": "Sum.\n```calc\n<CALC>", "blocks": 0}
 ]

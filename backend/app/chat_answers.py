@@ -38,6 +38,14 @@ Rules:
 - Follow any style the user asks for (points, one paragraph, simpler, more detail, for an engineer).
 - Use markdown: **bold**, bullet lists, short tables when they help. No preamble."""
 
+def _general_system() -> str:
+    """The general-knowledge prompt with goal 6's calculation instruction (`chat_calc_check.prompt`, the same words on every lane;
+    nothing while CHAT_CALC_CHECK_ENABLED is off)."""
+    from . import chat_calc_check
+
+    return GENERAL_SYSTEM + chat_calc_check.prompt()
+
+
 #: What each rewrite style asks the model for.
 STYLE_WORDS = {
     "points": "as short bullet points",
@@ -126,7 +134,7 @@ def general(question: str, *, styles: list[str], history: str, preference: str |
     style = instruction(styles)
     prompt = f"{history}Question: {question}" + (f"\n\nAnswer {style}." if style else "")
     try:
-        raw = _generate(GENERAL_SYSTEM, prompt, settings.chat_temperature_general, preference)
+        raw = _generate(_general_system(), prompt, settings.chat_temperature_general, preference)
     except Exception as exc:  # noqa: BLE001 - reported as unavailable, never a crash
         log.info("chat_answers: model call failed (%s)", type(exc).__name__)
         return _failed(base, exc, timer, preference)
@@ -213,7 +221,7 @@ def rewrite(previous: dict | None, *, styles: list[str], history: str, preferenc
         prompt = (f"{history}Previous answer:\n{previous['text']}\n\n"
                   f"Rewrite the previous answer {how}. Keep its meaning; add nothing it did not say.")
         try:
-            raw = _generate(GENERAL_SYSTEM, prompt, settings.chat_temperature_general, preference)
+            raw = _generate(_general_system(), prompt, settings.chat_temperature_general, preference)
         except Exception as exc:  # noqa: BLE001
             log.info("chat_answers: model call failed (%s)", type(exc).__name__)
             return _failed(base, exc, timer, preference)

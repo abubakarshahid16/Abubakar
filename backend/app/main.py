@@ -3770,6 +3770,9 @@ def get_issued_crs(
     if found is None:
         raise HTTPException(status_code=404, detail=errors.safe_error(
             errors.NOT_FOUND, "no issued copy with that id"))
+    if n := readable_refs_mod.copy_withheld(scope, review_run_id, copy_id):  # rule 5: ids only, as a carried comment
+        raise HTTPException(status_code=404, detail=errors.safe_error(
+            errors.RULE_BOOK_NOT_READABLE, readable_refs_mod.copy_line(n)))
     record, data = found
     return _xlsx_response(data, record["filename"], {"X-Issued-Sha256": record["sha256"]})
 
@@ -3850,7 +3853,9 @@ def _crs_comment(review_run_id: str, crs_ref: str, scope: access.AccessScope) ->
     run is."""
     crs_scope, label, _submittal = _crs_run_scope(review_run_id, scope)
     parsed = crs_numbers_mod.parse_own_ref(crs_ref, label, crs_scope)
-    if parsed is None or parsed[0] != label or crs_numbers_mod.get(crs_scope, parsed[1]) is None:
+    record = crs_numbers_mod.get(crs_scope, parsed[1]) if parsed is not None and parsed[0] == label else None
+    # rule 5: a number written on a paper or a review this caller may not open is not there for them (the run gate)
+    if record is None or readable_refs_mod.records_from_gated_runs(scope, [record]):
         raise HTTPException(status_code=404, detail=errors.safe_error(
             errors.NOT_FOUND, "no CRS comment with that number on this run"))
     return crs_scope, parsed[1]
@@ -4001,7 +4006,8 @@ def import_crs_reply(
             key, outcome = "not_a_crs_number", "not a CRS number"
         elif parsed[0] != label:
             key, outcome = "other_submittal", crs_numbers_mod.refusal(reply)
-        elif crs_numbers_mod.get(crs_scope, parsed[1]) is None:
+        elif (record := crs_numbers_mod.get(crs_scope, parsed[1])) is None or (
+                readable_refs_mod.records_from_gated_runs(scope, [record])):  # rule 5: withheld = not there, no write
             key, outcome = "unknown_number", "no such number"
         elif not reply["response"]:
             key, outcome = "no_response", "no response"

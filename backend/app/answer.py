@@ -886,6 +886,22 @@ def query_material(text: str, document_ids):
         _QUERY_MATERIAL.reset(token)
 
 
+#: Goal 6: a CHAT document answer (`chat_calc`, set by chat's document pipeline only, never a technical-query draft): the model is
+#: told the calculation instruction (`chat_calc_check.prompt`, the same words as every chat lane) and its ```calc blocks are data,
+#: set aside from the sentence checks and put back for chat's final step, which works them out again.
+_CHAT_CALC: contextvars.ContextVar[bool] = contextvars.ContextVar("answer_chat_calc", default=False)
+
+
+@contextlib.contextmanager
+def chat_calc():
+    """Inside this block `answer()` writes a chat answer: the calculation instruction is told and ```calc blocks are kept whole."""
+    token = _CHAT_CALC.set(True)
+    try:
+        yield
+    finally:
+        _CHAT_CALC.reset(token)
+
+
 def query_reply_sizes() -> dict | None:
     """The local lane's window and output cap for a query draft, or None outside `query_reply()` (Chat's settings then)."""
     if not _QUERY_REPLY.get():
@@ -909,6 +925,10 @@ def _call_model(prompt: str, timeout: float = 180.0) -> dict:
     the system.
     """
     system = _fit(answer_prompts.pick(claude_lane(), SYSTEM_PROMPT, SYSTEM_PROMPT_VERIFIED))
+    if _CHAT_CALC.get():
+        from . import chat_calc_check
+
+        system += chat_calc_check.prompt()
     material, carried = _QUERY_MATERIAL.get()
     from . import claude_approved
     from .claude_host import HostProvider
@@ -2760,6 +2780,11 @@ def _answer_from_documents(
                         "timings": {**base["timings"], "generation_ms": generation_ms}},
                        raw, timer)
     text = (raw.get("response") or "").strip()
+    calc_blocks = None
+    if _CHAT_CALC.get():  # goal 6: a chat answer's ```calc blocks are data, never checked as sentences; put back below
+        from . import chat_visual_blocks
+
+        text, calc_blocks = chat_visual_blocks.stash(text, passages, kinds=("calc",))
     # Ollama reports why generation stopped. "length" means the cap ended it,
     # not the model - the difference between an answer that finished and one
     # that was cut off, which the reader currently cannot see at all.
@@ -2911,6 +2936,10 @@ def _answer_from_documents(
     # passages - and must say so. It once said "there are 12 distinct
     # standards" of a library holding 272. See corpus.bound_counts.
     text, counts_bounded = corpus_mod.bound_counts(text, len(passages))
+    if calc_blocks:
+        from . import chat_visual_blocks
+
+        text = chat_visual_blocks.restore(text, calc_blocks)
 
     # A passage the model actually cited counts as answered; one supplied to
     # it and left uncited is supporting evidence the reader can still see.
