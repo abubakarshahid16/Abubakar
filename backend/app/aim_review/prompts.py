@@ -38,7 +38,8 @@ specification), use exactly that subject_key; otherwise make a new one.
 THE EQUIPMENT LIST (id: name):
 %(types)s"""
 
-#: Added to S1 only when the scope mark is on (`book_scope`, way back AIM_BOOK_SCOPE_MARK_ENABLED; off: S1's request exactly as before).
+#: Added to S1 only on the connected Claude app's lane with the scope mark on (`book_scope.asks_location`; way back
+#: AIM_BOOK_SCOPE_MARK_ENABLED). The Claude API and the local model send S1 exactly as before.
 S1_LOCATION = """
 ALSO add to your JSON object the paper's location, as the paper itself states it:
  "location": {"side": "onshore", "offshore", "both" or "not stated", "page": n, "quote": "exact words copied from that page that

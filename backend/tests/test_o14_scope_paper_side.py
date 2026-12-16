@@ -13,6 +13,7 @@ import pytest
 
 from app.aim_review import book_scope as BS
 from app.aim_review import engine as E
+from app.aim_review import host_model
 from app.aim_review import prompts as P
 from app.aim_review import steps as S
 from app.aim_review.host_model import parse_json
@@ -41,6 +42,13 @@ OFFSHORE_BOOK = {
 }
 ONSHORE_BOOK = {"covered_equipment": [{"term": "invented onshore plants", "quote": ""}]}
 RECORDS = {"B1": OFFSHORE_BOOK, "B2": ONSHORE_BOOK}
+
+
+@pytest.fixture(autouse=True)
+def _app_lane():
+    """The location is asked and read on the connected Claude app's lane (`book_scope.asks_location`)."""
+    with host_model.host_run():
+        yield
 
 
 class _Model:
@@ -83,7 +91,8 @@ class _Asked(_Model):
         return self.answer
 
 
-def test_s1_asks_for_the_location_only_with_the_switch_on(monkeypatch):
+def test_s1_asks_for_the_location_only_on_the_app_lane_with_the_switch_on(monkeypatch):
+    """The Claude API and the local model send S1 byte for byte as main (switch on) and record no location; the app lane asks."""
     from app.config import settings
 
     assert (
@@ -91,19 +100,39 @@ def test_s1_asks_for_the_location_only_with_the_switch_on(monkeypatch):
         in P.S1_LOCATION
     )
     assert '"location":' not in P.S1_TASK  # S1's own task is main's
-    on = _Asked({"kind": "specification"})
-    S.s1_identify(on, PAPER, [], "claude-test")
-    assert on.prompt.endswith(P.S1_LOCATION)
-    monkeypatch.setattr(settings, "aim_book_scope_mark_enabled", False)
-    off = _Asked(
-        {
-            "kind": "specification",
-            "location": {"side": "onshore", "page": 2, "quote": ONSHORE_QUOTE},
-        }
-    )
-    got = S.s1_identify(off, PAPER, [], "claude-test")
+    answer = {
+        "kind": "specification",
+        "location": {"side": "onshore", "page": 2, "quote": ONSHORE_QUOTE},
+    }
+    main = P.S1_TASK % {
+        "kinds": S._dumps(list(S.L.KINDS)),
+        "types": "\n".join(f"{t['id']}: {t['name']}" for t in S.L.taxonomy()),
+        "known": S._dumps([]),
+    }
+    assert settings.aim_book_scope_mark_enabled
+    with host_model.host_run():
+        app = _Asked(answer)
+        got = S.s1_identify(app, PAPER, [], "claude-test")
+    assert app.prompt == main + P.S1_LOCATION and got["location_side"] == "onshore"
+    api_or_local = _Asked(
+        answer
+    )  # outside the app's run: the API lane and the local model
+    token = host_model._HOST_RUN.set(
+        False
+    )  # this module's fixture runs every test on the app lane
+    try:
+        got = S.s1_identify(api_or_local, PAPER, [], "claude-test")
+    finally:
+        host_model._HOST_RUN.reset(token)
     assert (
-        P.S1_LOCATION not in off.prompt and "location_side" not in got
+        api_or_local.prompt == main and "location_side" not in got
+    )  # main's bytes; the older rule
+    monkeypatch.setattr(settings, "aim_book_scope_mark_enabled", False)
+    with host_model.host_run():
+        off = _Asked(answer)
+        got = S.s1_identify(off, PAPER, [], "claude-test")
+    assert (
+        off.prompt == main and "location_side" not in got
     )  # off: asked and recorded as before
 
 

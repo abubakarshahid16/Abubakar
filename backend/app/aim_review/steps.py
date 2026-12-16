@@ -87,7 +87,7 @@ def paper_block(paper, only: list[int] | None = None) -> str:
 
 def s1_identify(model, paper, known: list[str], lead: str) -> dict:
     types = "\n".join(f"{t['id']}: {t['name']}" for t in L.taxonomy())
-    task = P.S1_TASK % {"kinds": _dumps(list(L.KINDS)), "types": types, "known": _dumps(known or [])} + (P.S1_LOCATION if BS.on() else "")  # fmt: skip
+    task = P.S1_TASK % {"kinds": _dumps(list(L.KINDS)), "types": types, "known": _dumps(known or [])} + (P.S1_LOCATION if BS.asks_location() else "")  # fmt: skip
     out = model.ask(
         step="aim_identify",
         model=lead,

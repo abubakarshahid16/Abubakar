@@ -67,13 +67,21 @@ SIDES = ("onshore", "offshore", "both")
 NOT_STATED = "not stated"
 
 
+def asks_location() -> bool:
+    """S1 asks the paper's location only on the connected Claude app's lane (where live reviews run) with the switch on: the Claude
+    API and the local model send S1 exactly as main and keep the older rule (service and subject; no "location_side")."""
+    from .host_model import in_host_run
+
+    return on() and in_host_run()
+
+
 def read_location(answer, pages: dict) -> dict:
     """The run identity's fields from S1's "location" answer: `location_side` (the AI's own onshore / offshore / both, or "not
     stated"), and the page and quote code found it on. Code judges nothing of the quote's meaning (REVIEW.md: code cannot prove what a
     sentence means); it only proves the quote is on the paper (the hinted page first, then any page). Not found: "not stated" with no
     page and no quote."""
-    if not on():
-        return {}  # the switch off: S1 is not asked, nothing is recorded (a run as before)
+    if not asks_location():
+        return {}  # not asked (switch off, or the API or local lane): nothing is recorded, the run as before
     none = {"location_side": NOT_STATED, "location_page": None, "location_quote": ""}
     if not isinstance(answer, dict):
         return none
