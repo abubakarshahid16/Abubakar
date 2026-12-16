@@ -13,6 +13,9 @@ from . import errors
 from .config import settings
 
 MATCH_STEP = "requirement-matcher"
+#: The pair-choice answer's shape (`schemas.PairChoice`) for the connected app: the lane reads the object out of the words around it.
+PAIR_SCHEMA = {"type": "object", "required": ["choice"], "properties": {"choice": {"type": ["integer", "null"]},
+                                                                         "reason": {"type": "string"}}}  # fmt: skip
 
 
 def on_claude() -> bool:
@@ -90,8 +93,8 @@ def ask_app_for_a_pair(prompt: str) -> tuple[str | None, str | None]:
 
     try:
         response = claude_only.app_provider(MATCH_STEP).reason(
-            Packet(prompt=prompt, num_predict=400, temperature=0.0, step=MATCH_STEP,
-                   prompt_version=comparison.MATCH_PROMPT_VERSION))  # fmt: skip
+            Packet(prompt=prompt, num_ctx=int(settings.num_ctx), num_predict=400, temperature=0.0, json_schema=PAIR_SCHEMA,
+                   step=MATCH_STEP, prompt_version=comparison.MATCH_PROMPT_VERSION))  # fmt: skip
     except (claude_spend.StopRun, claude_spend.BudgetExceeded):
         return None, comparison.MODEL_BUDGET
     except Exception as exc:  # noqa: BLE001 - refused, not connected, timed out: the pair stays unchosen

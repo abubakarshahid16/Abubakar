@@ -84,9 +84,19 @@ def _words(enabled: bool, connected: bool, state: str) -> str:
     )  # "starting" or "running" while the host has not asked for work yet
 
 
-def state_of(data_dir=None, now: float | None = None) -> dict:
-    """{enabled, connected, state, words, since, waiting, waiting_words}. Reads files; writes nothing (a waiting notice left by an
-    ended process is removed)."""
+def place_words(ahead: int | None, whose: str) -> str | None:
+    """`whose` ("this review's next step", "your question") place in the Claude app's line, in plain words; None when not waiting."""
+    if ahead is None:
+        return None
+    if ahead == 0:
+        return f"Claude app: {whose} is next in line."
+    return f"Claude app: {ahead} request{'s' if ahead != 1 else ''} ahead of {whose}."
+
+
+def state_of(data_dir=None, now: float | None = None, *, run_id: str | None = None, user_id: str | None = None) -> dict:
+    """{enabled, connected, state, words, since, waiting, waiting_words, place_words}. Reads files; writes nothing (a waiting notice
+    left by an ended process is removed). `run_id`: the place of that review's next step in the app's line; `user_id`: the place of
+    the caller's own waiting question (a count only, never what the others asked)."""
     folder = root(data_dir)
     enabled = aim_review_gate.mcp_host_on()
     # a host that asked for work in the last minutes is not "connected" once Disconnect was pressed (its last ask stays fresh
@@ -116,7 +126,18 @@ def state_of(data_dir=None, now: float | None = None) -> dict:
         "since": since if isinstance(since, str) else None,
         "waiting": len(waiting),
         "waiting_words": claude_only.waiting_words(folder) if waiting else None,
+        "place_words": _place(folder, run_id, user_id),
     }
+
+
+def _place(folder, run_id: str | None, user_id: str | None) -> str | None:
+    from . import claude_host
+
+    if run_id:
+        return place_words(host_queue.place_of(folder, run_id=run_id), "this review's next step")
+    if user_id:
+        return place_words(host_queue.place_of(folder, person=claude_host._tag(user_id)), "your question")
+    return None
 
 
 def connect(data_dir=None, *, keep_disconnect: bool = False) -> dict:

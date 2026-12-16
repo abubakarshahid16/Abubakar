@@ -169,9 +169,74 @@ def test_the_app_away_the_step_waits_says_so_and_goes_on_when_it_is_back(only):
 
 def test_a_wait_that_ends_without_the_app_is_a_plain_refusal_never_a_local_answer(only, monkeypatch):
     monkeypatch.setattr(claude_only, "WAIT_LIMIT_SECONDS", 0.2)
-    with pytest.raises(claude_host.HostRefused, match="not connected"):
+    with pytest.raises(claude_host.HostRefused, match="waited 1 min for the Claude app; it did not connect"):
         rp.get_provider("reasoning", step="invented-step").reason(_packet())
     assert claude_only.waiting_now(only) == []
+    assert claude_only.gave_up_words(12 * 3600.0) == "waited 12 h for the Claude app; it did not connect"
+
+
+def test_a_review_step_that_waited_its_whole_limit_says_so(only, monkeypatch):
+    monkeypatch.setattr(claude_only, "WAIT_LIMIT_SECONDS", 0.2)
+    monkeypatch.setattr(host_model, "gate_refusal", lambda carries: None)
+    model = host_model.HostModel(root=only, timeout=5)
+    with pytest.raises(host_model.StepFailed, match=r"stop host_not_connected \(waited 1 min for the Claude app; it did not"):
+        model.ask(step="aim_identify", model="x", system="Name the paper.", cached=None, prompt="Invented paper.",
+                  carries=set(), max_tokens=100)  # fmt: skip
+
+
+def test_chat_waits_for_the_app_says_so_and_goes_on(only, monkeypatch):
+    """Owner: wait and say so. A chat request (and the Analysis Hub summary, the same lane) waits for the app instead of a refusal."""
+    from app import chat_stream
+
+    monkeypatch.setattr(settings, "chat_mcp_enabled", True)
+    turn = chat_stream.open_turn(owner="user-invented-1", conversation_id="conv-invented")
+    result: dict = {}
+
+    def ask():
+        token = chat_stream.bind(turn)
+        try:
+            result["out"] = claude_host.HostProvider(claude_host.CHAT, step="chat", root=only).reason(_packet())
+        finally:
+            chat_stream.unbind(token)
+
+    worker = threading.Thread(target=ask, daemon=True)
+    worker.start()
+    assert _wait_for(lambda: len(claude_only.waiting_now(only)) == 1), "the chat did not wait"
+    stop = threading.Event()
+    _host(only, lambda r: '{"text": "Answered once the app was back."}', stop)
+    try:
+        worker.join(timeout=10)
+    finally:
+        stop.set()
+    assert result["out"].text == "Answered once the app was back."
+    labels = []
+    while not turn.events.empty():
+        _kind, body = turn.events.get_nowait()
+        labels.append(body.get("label") if isinstance(body, dict) else None)
+    assert claude_only.WAITING_WORDS in labels
+
+
+def test_a_chat_wait_ends_with_its_stop(only, monkeypatch):
+    monkeypatch.setattr(settings, "chat_mcp_enabled", True)
+    cancel = threading.Event()
+    cancel.set()
+    with pytest.raises(claude_host.HostRefused):
+        claude_host.HostProvider(claude_host.CHAT, step="chat", root=only).reason(_packet(), cancel=cancel)
+
+
+def test_a_review_and_a_person_see_their_place_in_line(only):
+    (only / "requests").mkdir(parents=True, exist_ok=True)
+    now = int(time.time() * 1000)
+    me = claude_host._tag("user-invented-2")
+    _ask(only, f"{now:013d}-0001-q1", "other")
+    _ask(only, f"{now + 1:013d}-0001-q2", me)
+    host_queue._write_atomic(only / "requests" / f"{now + 2:013d}-0001-r1.json", {"id": "r1", "run_id": "run-invented-9"})
+    assert host_queue.place_of(only, person=me) == 1
+    assert host_queue.place_of(only, run_id="run-invented-9") == 2
+    state = claude_connection.state_of(only.parent, run_id="run-invented-9")
+    assert state["place_words"] == "Claude app: 2 requests ahead of this review's next step."
+    assert claude_connection.state_of(only.parent, user_id="user-invented-2")["place_words"] == (
+        "Claude app: 1 request ahead of your question.")
 
 
 def test_a_stop_ends_the_wait(only):

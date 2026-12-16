@@ -86,6 +86,34 @@ def queue_dir(data_dir=None) -> Path:
     return Path(data_dir if data_dir is not None else settings.data_dir) / "mcp_host"
 
 
+def _claude_only_on() -> bool:
+    from . import claude_only
+
+    return claude_only.on()
+
+
+#: The longest a person's question waits for the app to come back (a Stop, or closing the page, ends it earlier).
+INTERACTIVE_WAIT_SECONDS = 30 * 60.0
+
+
+def _stop_of(cancel):
+    """The wait's Stop: the caller's cancel, else the Stop of the chat turn being written (closing the page stops it too)."""
+    if cancel is not None:
+        return cancel.is_set
+    from . import chat_stream
+
+    turn = chat_stream.current()
+    return turn.cancel.is_set if turn is not None and getattr(turn, "cancel", None) is not None else None
+
+
+def _say_in_turn(words: str) -> None:
+    from . import chat_stream
+
+    turn = chat_stream.current()
+    if turn is not None:
+        turn.emit("step", {"label": words, "count": None, "done": False})
+
+
 def lane_on(feature: str) -> bool:
     """The MCP lane is switched on (`AIM_MCP_HOST_ENABLED`) AND this feature's own way-back switch is on."""
     if not bool(getattr(settings, "aim_mcp_host_enabled", False)):
@@ -232,7 +260,9 @@ class HostProvider(rp.ClaudeProvider):
         self.interactive = (feature == CHAT) if interactive is None else bool(interactive)
         #: A reasoning step WAITS for the app when it is away and goes on when it is back (`claude_only.wait_for_app`); every other
         #: feature is refused at once, as before.
-        self.waits = feature == REASONING
+        #: Chat and the Analysis Hub summary (feature CHAT) wait too under Claude-only reasoning (owner, 16 Dec 2026: "wait and say
+        #: so"); their Stop ends the wait.
+        self.waits = feature == REASONING or (feature == CHAT and _claude_only_on())
         self.root = Path(root) if root is not None else queue_dir()
         wanted = float(
             timeout or getattr(settings, "claude_host_task_timeout_seconds", 300) or 300
@@ -268,6 +298,8 @@ class HostProvider(rp.ClaudeProvider):
                "images": len(packet.images), "ok": False}  # fmt: skip
         if not lane_on(self.feature):
             raise HostRefused(f"claude_mcp: {WHY['switched_off']}")
+        if self.feature == REASONING and (not step or step == "unassigned"):  # every reasoning step names itself (REVIEW.md)
+            raise HostRefused("claude_mcp: this AI step has no step name, so it was not sent")
         from . import claude_app_lane, claude_approved
 
         # the app's own send gate, BEFORE anything is written (the register, the block list, Local only, consent, contracts); asked
@@ -363,8 +395,8 @@ class HostProvider(rp.ClaudeProvider):
         text = _answer_text(body.get("text"), bool(packet.json_schema),
                             TEXT_KEYS | ({"visuals"} if visuals_on and not packet.json_schema else set()),
                             fence=self.feature != TECHNICAL_QUERY)  # fmt: skip
-        if self.feature == REASONING and packet.json_schema:
-            text = _structured(text, keys)
+        if self.feature in (REASONING, CHAT) and packet.json_schema and packet.messages is None:  # a structured step
+            text = _structured(text, keys, packet.json_schema)
         if visuals_on and not packet.json_schema:
             text, _calls = _with_visuals(body.get("text"), text, [])
         _usage(
@@ -390,12 +422,18 @@ class HostProvider(rp.ClaudeProvider):
         if self.waits:
             from . import claude_only
 
-            stop = cancel.is_set if cancel is not None else None
-            if claude_only.wait_for_app(self.root, step=step, feature=self.feature, stop=stop):
+            stop = _stop_of(cancel)
+            if self.interactive:  # a person waits on the screen: said in their chat, as every other wait
+                _say_in_turn(claude_only.WAITING_WORDS)
+            limit = INTERACTIVE_WAIT_SECONDS if self.interactive else None
+            if claude_only.wait_for_app(self.root, step=step, feature=self.feature, stop=stop, limit=limit):
                 return
             if not lane_on(self.feature):
                 _usage({**row, "code": "switched_off"})
                 raise HostRefused(f"claude_mcp: {WHY['switched_off']}")
+            if stop is None or not stop():  # the whole wait passed: said with its length, never just "not connected"
+                _usage({**row, "code": "gave_up_waiting"})
+                raise HostRefused(f"claude_mcp: {claude_only.gave_up_words(limit)}")
         _usage({**row, "code": "not_connected"})
         raise HostRefused(f"claude_mcp: {WHY['not_connected']}")
 
@@ -543,13 +581,14 @@ def _decoded(raw, allowed: frozenset[str], fence: bool = True):
     return raw
 
 
-def _structured(text: str, keys) -> str:
+def _structured(text: str, keys, schema: dict | None = None) -> str:
     """CLAUDE-ONLY REASONING: a step that asked for a JSON object gets that object, whatever words the app wrote around it (a
     sentence, a fenced block, a closing line): `aim_review.prompts.parse_json` finds the first object holding one of the step's
-    answer keys, as for every review step. No such object: the text as written (the caller's schema check then says malformed)."""
+    answer keys, as for every review step (a whole JSON answer is that object). No such object: the text as written (the caller's
+    schema check then says malformed)."""
     from .aim_review.prompts import parse_json
 
-    if (text or "").lstrip()[:1] in ("{", "["):  # already one JSON object or list (the caller's schema check reads it): as it is
+    if (schema or {}).get("type") == "array":  # a list answer is read by the caller as written (an object inside is not it)
         return text
     wanted = frozenset(k for k in keys or () if k != TEXT_KEY) or None
     found = parse_json(text, wanted)

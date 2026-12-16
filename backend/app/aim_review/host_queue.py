@@ -282,6 +282,18 @@ def ahead_of(root: Path, rid: str) -> int | None:
     return len(before)
 
 
+def place_of(root: Path, *, run_id: str | None = None, person: str | None = None) -> int | None:
+    """The place in line of a review run's next waiting step (`run_id`) or of a person's first waiting question (`person`, the short
+    hash chat writes): how many requests the app answers before it (`ahead_of`). None when nothing of theirs waits."""
+    for rid in pending(root, run_id):
+        if person is not None and str(_read(Path(root) / "requests" / f"{rid}.json").get("person") or "") != person:
+            continue
+        place = ahead_of(root, rid)
+        if place is not None:
+            return place
+    return None
+
+
 def _read(path: Path) -> dict:
     try:
         body = json.loads(path.read_text(encoding="utf-8"))

@@ -13,17 +13,17 @@ import { Button, LinkButton, Row, Small, StatusChip } from "../kit/Kit";
 
 export const POLL_MS = 15_000;
 
-export function ClaudeConnection({ isAdmin }: { isAdmin?: boolean } = {}) {
+export function ClaudeConnection({ isAdmin, runId }: { isAdmin?: boolean; runId?: string } = {}) {
   const controls = isAdmin !== false;
   const [seen, setSeen] = useState<Connection | null>(null);
   const [busy, setBusy] = useState(false);
   const live = useRef(true);
 
   const ask = useCallback(async () => {
-    const r = await claudeConnection.get();
+    const r = await claudeConnection.get(runId);
     if (!live.current) return;
     setSeen(r.ok ? r.data : null);
-  }, []);
+  }, [runId]);
 
   useEffect(() => {
     live.current = true;
@@ -56,6 +56,7 @@ export function ClaudeConnection({ isAdmin }: { isAdmin?: boolean } = {}) {
         )}
       </Row>
       {typeof seen.waiting_words === "string" && seen.waiting_words ? <Small>{seen.waiting_words}</Small> : null}
+      {typeof seen.place_words === "string" && seen.place_words ? <Small>{seen.place_words}</Small> : null}
     </div>
   );
 }

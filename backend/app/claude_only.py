@@ -63,6 +63,13 @@ WAIT_LIMIT_SECONDS = 12 * 3600.0
 POLL_SECONDS = 2.0
 
 
+def gave_up_words(seconds: float | None = None) -> str:
+    """Said when a step waited its whole limit and the app never came back (review A of #2298: never just "not connected")."""
+    s = float(WAIT_LIMIT_SECONDS if seconds is None else seconds)
+    span = f"{s / 3600:g} h" if s >= 3600 else f"{max(1, round(s / 60))} min"
+    return f"waited {span} for the Claude app; it did not connect"
+
+
 def local_allowed() -> bool:
     """True: the way back is on (`LOCAL_REASONING_ENABLED`): the local model may reason, labelled."""
     return bool(getattr(settings, "local_reasoning_enabled", False))
@@ -183,7 +190,7 @@ def wait_for_app(root: Path | None = None, *, step: str | None = None, feature: 
     poll = float(POLL_SECONDS if poll is None else poll)
     with waiting(step, feature, root), worker_review.keep_beating():
         while time.time() < deadline:
-            if not lane_on():
+            if not (claude_host.lane_on(feature) if feature in claude_host._SWITCH else lane_on()):
                 return False
             if stop is not None and _stopped(stop):
                 return False

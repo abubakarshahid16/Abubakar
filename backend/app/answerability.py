@@ -313,7 +313,7 @@ def judge_provider():
         return None
     from . import claude_only
 
-    if claude_only.on():  # Claude-only reasoning (16 Dec 2026): chat's own app lane; a person waits, so it never waits for the app
+    if claude_only.on():  # Claude-only reasoning (16 Dec 2026): chat's own app lane (it waits for the app, stoppable)
         from . import claude_host
 
         return claude_host.HostProvider(claude_host.CHAT, step=JUDGE_STEP)

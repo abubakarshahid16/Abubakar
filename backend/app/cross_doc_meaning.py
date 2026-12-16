@@ -93,7 +93,7 @@ def _provider():
     from . import claude_only
 
     if claude_only.on():  # Claude-only reasoning (owner, 16 Dec 2026): the connected Claude app; the same send gate decides
-        return claude_only.app_provider("cross_doc_meaning")
+        return claude_only.app_provider(STEP)
     name = model_name()
     if not name:
         raise NotRun("no local model is set for this check")

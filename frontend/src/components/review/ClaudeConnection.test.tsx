@@ -69,6 +69,14 @@ describe("ClaudeConnection: is Claude connected to this computer", () => {
     expect(screen.queryByText(/Waiting for the Claude app/)).toBeNull();
   });
 
+  it("a review's place in the Claude app's line is asked for that run and shown", async () => {
+    const place = "Claude app: 3 requests ahead of this review's next step.";
+    get.mockResolvedValue(answer({ place_words: place }));
+    render(<ClaudeConnection runId="run-invented-1" isAdmin={false} />);
+    expect(await screen.findByText(place)).toBeInTheDocument();
+    expect(get).toHaveBeenCalledWith("run-invented-1");
+  });
+
   it("Connect Claude calls the server and shows its answer", async () => {
     get.mockResolvedValue(answer({}));
     connect.mockResolvedValue(answer({ state: "starting", words: "Claude is starting. This takes up to a few minutes." }));

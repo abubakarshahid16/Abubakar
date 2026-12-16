@@ -16,6 +16,8 @@ export interface ClaudeConnection {
   /** Claude-only reasoning (owner, 16 Dec 2026): AI steps waiting for the Claude app now, and the server's one sentence about it. */
   waiting?: number;
   waiting_words?: string | null;
+  /** The place in the Claude app's line of the review asked about, or of the caller's own waiting question; null: not waiting. */
+  place_words?: string | null;
 }
 
 const isConnection = (b: unknown): boolean => {
@@ -28,7 +30,12 @@ const post = (path: string): Promise<Result<ClaudeConnection>> =>
   request<ClaudeConnection>(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }, isConnection);
 
 export const claudeConnection = {
-  get: (): Promise<Result<ClaudeConnection>> => request<ClaudeConnection>("/reviews/claude-connection", undefined, isConnection),
+  get: (runId?: string): Promise<Result<ClaudeConnection>> =>
+    request<ClaudeConnection>(
+      runId ? `/reviews/claude-connection?run_id=${encodeURIComponent(runId)}` : "/reviews/claude-connection",
+      undefined,
+      isConnection,
+    ),
   connect: (): Promise<Result<ClaudeConnection>> => post("/reviews/claude-connection/connect"),
   disconnect: (): Promise<Result<ClaudeConnection>> => post("/reviews/claude-connection/disconnect"),
 };

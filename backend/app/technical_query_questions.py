@@ -69,7 +69,7 @@ def _squash(text: str | None) -> str:
 
 
 def _ask(page_text: str) -> list[str]:
-    """The model's list for one page. Raises when the local model cannot answer."""
+    """The model's list for one page. Raises when the model cannot answer."""
     from . import reasoning_provider as rp
 
     packet = rp.Packet(
@@ -82,7 +82,9 @@ def _ask(page_text: str) -> list[str]:
         prompt_version=PROMPT_VERSION,
         timeout_s=240.0,
     )
-    response = rp.OllamaProvider(timeout=240.0).reason(packet)
+    # Claude-only reasoning (owner, 16 Dec 2026): the connected Claude app proposes them (its send gate decides what goes); the local
+    # model only with the way back LOCAL_REASONING_ENABLED
+    response = rp.local_provider(timeout=240.0, step=STEP).reason(packet)
     data = json.loads(response.text or "{}")
     return [str(q).strip() for q in (data.get("questions") or []) if str(q).strip()]
 
