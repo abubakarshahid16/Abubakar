@@ -43,7 +43,7 @@ def test_structured_search_still_finds_it_for_a_caller_granted_the_standard(worl
 
 
 def test_review_pdf_withholds_the_standard_from_a_submittal_only_reader(world):
-    _run_with_finding()
+    _run_with_finding(in_run=False)  # a run-bound finding is gated whole (#2277): test_review_pdf_refused_for_a_gated_run
     text = _pdf_text(world, "u_sub").lower()
     for secret in SECRETS:
         assert secret.lower() not in text, f"{secret!r} printed in the PDF"
@@ -53,3 +53,11 @@ def test_review_pdf_still_prints_the_standard_for_a_caller_granted_it(world):
     _run_with_finding()
     text = _pdf_text(world, "u_full")
     assert "6,900" in text
+
+
+def test_review_pdf_refused_for_a_gated_run(world):
+    """#2277, the run gate: the paper's record holds a run that used a book the reader cannot open."""
+    _run_with_finding()
+    r = world.post("/api/reviews/report", json={"document_id": "doc_sub"}, headers=h("u_sub"))
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "rule_book_not_readable"
+    assert "6,900" not in r.text and "STD-A-001" not in r.text

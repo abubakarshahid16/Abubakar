@@ -260,7 +260,13 @@ def points(
 ):
     reject_unknown_params(request, set())
     require_document(document_id, scope)
-    return svc.assemble(document_id, scope)
+    out = svc.assemble(document_id, scope)
+    from .. import readable_refs
+
+    shown = [r for r in (out.get("runs") or {}).values() if r]
+    if line := readable_refs.other_reviews_line(scope, document_id, shown):
+        out["other_reviews_not_shown"] = line  # rule 5: the paper's other reviews the gate keeps from this reader
+    return out
 
 
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -290,6 +296,12 @@ def one_crs(
         except crs_one.NoContractorCopy as exc:
             raise HTTPException(status_code=409, detail=errors.safe_error(errors.CRS_NOT_FINISHED, str(exc))) from exc
     if copy == "contractor" and (issued := crs_one.issued_file(document_id)):
+        from .. import readable_refs
+
+        # rule 5: a copy holding a comment from a review or paper the caller cannot open is not served (ids only)
+        if n := readable_refs.copy_withheld(scope, issued[0]["review_run_id"], issued[0]["id"]):
+            raise HTTPException(status_code=404, detail=errors.safe_error(
+                errors.RULE_BOOK_NOT_READABLE, readable_refs.copy_line(n)))
         data = issued[1]  # the signed bytes, as archived; served under the paper's own name
     else:
         # a paper never reviewed is refused with its own sentence (FTU-1)

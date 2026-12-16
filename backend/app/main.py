@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from . import agent_review_open_points as agent_open_points_mod
 from . import aim_review_dashboard as aim_review_dashboard_mod
 from . import aim_review_store as aim_review_store_mod
+from . import readable_refs as readable_refs_mod
 from . import document_names as document_names_mod
 from . import review_model_setting as review_model_setting_mod
 from . import chat as chat_mod
@@ -410,6 +411,40 @@ _API_DOC_PATHS = frozenset({"/docs", "/docs/oauth2-redirect", "/redoc", "/openap
 
 def _api_docs_served() -> bool:
     return settings.auth_mode == access.AUTH_DISABLED or settings.api_docs_enabled
+
+
+@app.middleware("http")
+async def unreadable_book_gate(request: Request, call_next):
+    """Rule 5, THE RUN GATE (`readable_refs`): every route under a review run, a finding or a paper, and any review route asked
+    about one run, answers 403 with one counted line when the run used a document this (narrow) caller cannot open. By path,
+    so a route added later under the same path is covered. Registered FIRST, so Starlette runs it LAST: after the host and
+    identity gates."""
+    from starlette.concurrency import run_in_threadpool
+
+    path = request.url.path
+    if request.method != "OPTIONS" and path.startswith("/api/reviews/"):
+        body = None
+        if request.method in ("POST", "PUT", "PATCH") and "json" in request.headers.get("content-type", ""):
+            raw = await request.body()  # replayed to the route (Starlette caches it)
+            if len(raw) <= 1_000_000:
+                try:
+                    body = json.loads(raw or b"null")
+                except ValueError:
+                    body = None
+
+        def _count() -> int:
+            # the scope the route will get: `current_scope`, or what a test put in its place
+            import inspect
+
+            resolve = request.app.dependency_overrides.get(access.current_scope, access.current_scope)
+            scope = resolve(request) if inspect.signature(resolve).parameters else resolve()
+            return readable_refs_mod.request_gate(scope, path, dict(request.query_params), body if isinstance(body, dict) else None)
+
+        n = await run_in_threadpool(_count)
+        if n:
+            return JSONResponse(status_code=403, content={"detail": errors.safe_error(
+                errors.RULE_BOOK_NOT_READABLE, readable_refs_mod.gate_line(n))})
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -1335,6 +1370,10 @@ def export_review_report(
     """Export a document's evidence-linked review record as a PDF."""
     _require_identity_to_write(scope)
     require_document(body.document_id, scope)
+    gate = readable_refs_mod.paper_gate(scope, body.document_id)
+    if gate:  # rule 5, the run gate: the record holds findings of a run that used a book this caller cannot open
+        raise HTTPException(status_code=403, detail=errors.safe_error(
+            errors.RULE_BOOK_NOT_READABLE, readable_refs_mod.gate_line(gate)))
     try:
         path = review_mod.render_report(
             body.document_id, allowed_document_ids=scope.allowed_document_ids)
@@ -1695,6 +1734,8 @@ def review_dashboard_figures(scope: access.AccessScope) -> dict:
     for reason, count in newest.reasons().items():
         reasons[reason] = reasons.get(reason, 0) + count
     recent = [_run_summary(item, scope) if kind == "old" else item for kind, item in newest.ordered[:5]]
+    gated = readable_refs_mod.run_hidden(scope, [r["review_run_id"] for r in recent])  # rule 5, the run gate
+    recent = [readable_refs_mod.gated_row(r, gated[r["review_run_id"]]) if r["review_run_id"] in gated else r for r in recent]
     return {
         "submittals_total": len(submittals),
         "submittals_awaiting_review": sum(
@@ -1757,7 +1798,8 @@ def review_feedback(
     standard they may not read is not named. Nothing changes automatically."""
     reject_unknown_params(request, {"since"})
     return engineer_feedback_mod.report(
-        allowed_document_ids=scope.allowed_document_ids, since=since)
+        allowed_document_ids=scope.allowed_document_ids, since=since,
+        exclude_run_ids=readable_refs_mod.gated_runs(scope))
 
 
 @app.get("/api/reviews/runs/{review_run_id}/ai-numbers",
@@ -1863,10 +1905,15 @@ def list_review_findings(
     if document_id is not None:
         require_document(document_id, scope)
     where = {"document_id": document_id, "status": status, "review_run_id": review_run_id,
-             "allowed_document_ids": scope.allowed_document_ids}
+             "allowed_document_ids": scope.allowed_document_ids,
+             # rule 5, the run gate: findings of a run that used a book this caller cannot open are left out
+             "exclude_run_ids": readable_refs_mod.gated_runs(scope)}
     findings = review_mod.list_findings(**where, limit=limit, offset=offset)
     total = len(findings) if len(findings) < limit and not offset else finding_query.count_findings(**where)
-    return {"findings": findings, "total": total, "limit": limit, "offset": offset}
+    hidden = (finding_query.count_findings(**{**where, "exclude_run_ids": ()}) - finding_query.count_findings(**where)
+              if where["exclude_run_ids"] else 0)
+    return {"findings": findings, "total": total, "limit": limit, "offset": offset,
+            "not_shown": hidden or None, "not_shown_line": readable_refs_mod.findings_line(hidden)}
 
 
 @app.post("/api/reviews/findings", response_model=schemas.ReviewFinding,
@@ -2088,7 +2135,7 @@ def structured_search(q: str, kind: str | None = None,
     # saying how many matched, so the screens get what they got before.
     return paging_mod.page_body("results", structured_search_mod.search(
         q, kind=kind, allowed_document_ids=scope.allowed_document_ids,
-        include_unowned=scope.is_admin), limit, offset)
+        include_unowned=scope.is_admin, exclude_run_ids=readable_refs_mod.gated_runs(scope)), limit, offset)
 
 
 @app.get("/api/risks", response_model=risks_mod.RiskList)
@@ -2325,6 +2372,9 @@ def _chat_action_errors(fn):
     except chat_actions.NotFound:
         raise HTTPException(status_code=404, detail=errors.safe_error(
             errors.NOT_FOUND, "no such answer or comment in this conversation")) from None
+    except chat_actions.RunNotReadable as exc:
+        raise HTTPException(status_code=403, detail=errors.safe_error(
+            errors.RULE_BOOK_NOT_READABLE, str(exc))) from exc
     except (chat_actions.NothingToFile, chat_actions.UndoClosed) as exc:
         raise HTTPException(status_code=409, detail=errors.safe_error(
             errors.INVALID_PARAMETER, str(exc))) from exc
@@ -3006,6 +3056,8 @@ def _crs_content(review_run_id: str, scope: access.AccessScope, copy: str = "int
     )
     crs_keys = crs_numbers_mod.row_keys(rows)
     numbered = crs_numbers_mod.lookup(crs_scope, crs_keys)
+    # rule 5, the run gate: a numbered comment written on a review this caller may not see keeps its number only
+    numbered_gated = readable_refs_mod.records_from_gated_runs(scope, list(numbered.values()))
     # ORDER 139 PART 2 (spec d): a field row stands on many clauses, and each
     # clause's comment had its own key (and maybe its own number) before
     # rows were one per field. Those MEMBER keys count as present on this
@@ -3028,6 +3080,8 @@ def _crs_content(review_run_id: str, scope: access.AccessScope, copy: str = "int
         if key in numbered:
             record = numbered[key]
             row["crs_ref"] = record["ref"]
+            if record["row_key"] in numbered_gated:
+                continue  # no status, reply or words carried from a review this caller may not see
             if not record.get("issued", 1):
                 # R15 (#779): a MACHINE DRAFT'S number - printed in Item No so
                 # the comment is the same comment on every re-run, but not an
@@ -3064,6 +3118,9 @@ def _crs_content(review_run_id: str, scope: access.AccessScope, copy: str = "int
     carried = crs_numbers_mod.open_elsewhere(
         crs_scope, set(crs_keys) | confirmed_members
     )
+    # rule 5, the run gate: a carried comment written on a review this caller may not see is withheld, counted
+    carried_gated = readable_refs_mod.records_from_gated_runs(scope, carried)
+    carried = [r for r in carried if r["row_key"] not in carried_gated]
     people = _display_names(
         {by for by, _at in rejections.values() if by}
         | {
@@ -3128,6 +3185,9 @@ def _crs_content(review_run_id: str, scope: access.AccessScope, copy: str = "int
         ai_status=ai_engineering_check_mod.ai_check_status(
             review_run_id, allowed_document_ids=allowed),
         web_status=_json_column(run.get("web_check_status")))
+    if carried_gated:
+        unchecked.append({"part": "carried_not_shown", "note": "Carried comments not shown",
+                          "line": readable_refs_mod.carried_line(len(carried_gated))})
     stamp = _now_date()
     shown_code, code_note = review_code_proposal_mod.run_level(outcome.get("recommended_code"))
     meta = {
@@ -3690,6 +3750,9 @@ def get_issued_crs(
     if found is None:
         raise HTTPException(status_code=404, detail=errors.safe_error(
             errors.NOT_FOUND, "no issued copy with that id"))
+    if n := readable_refs_mod.copy_withheld(scope, review_run_id, copy_id):  # rule 5: ids only, as a carried comment
+        raise HTTPException(status_code=404, detail=errors.safe_error(
+            errors.RULE_BOOK_NOT_READABLE, readable_refs_mod.copy_line(n)))
     record, data = found
     return _xlsx_response(data, record["filename"], {"X-Issued-Sha256": record["sha256"]})
 
@@ -3770,7 +3833,9 @@ def _crs_comment(review_run_id: str, crs_ref: str, scope: access.AccessScope) ->
     run is."""
     crs_scope, label, _submittal = _crs_run_scope(review_run_id, scope)
     parsed = crs_numbers_mod.parse_own_ref(crs_ref, label, crs_scope)
-    if parsed is None or parsed[0] != label or crs_numbers_mod.get(crs_scope, parsed[1]) is None:
+    record = crs_numbers_mod.get(crs_scope, parsed[1]) if parsed is not None and parsed[0] == label else None
+    # rule 5: a number written on a paper or a review this caller may not open is not there for them (the run gate)
+    if record is None or readable_refs_mod.records_from_gated_runs(scope, [record]):
         raise HTTPException(status_code=404, detail=errors.safe_error(
             errors.NOT_FOUND, "no CRS comment with that number on this run"))
     return crs_scope, parsed[1]
@@ -3921,7 +3986,8 @@ def import_crs_reply(
             key, outcome = "not_a_crs_number", "not a CRS number"
         elif parsed[0] != label:
             key, outcome = "other_submittal", crs_numbers_mod.refusal(reply)
-        elif crs_numbers_mod.get(crs_scope, parsed[1]) is None:
+        elif (record := crs_numbers_mod.get(crs_scope, parsed[1])) is None or (
+                readable_refs_mod.records_from_gated_runs(scope, [record])):  # rule 5: withheld = not there, no write
             key, outcome = "unknown_number", "no such number"
         elif not reply["response"]:
             key, outcome = "no_response", "no response"

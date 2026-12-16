@@ -199,6 +199,7 @@ export function ReviewSheetView({ runId, panel, onBack, onOpenPanel, onOpenRun, 
           </NavLink>
         </p>
         {run && <RunIncompleteNotes run={run} />}
+        {run?.not_shown && <p role="note" data-testid="run-not-shown" className="text-slateish-300">{run.not_shown}</p>}
       </header>
 
       {load.kind === "loading" && <p className="text-slateish-300">Loading the review…</p>}

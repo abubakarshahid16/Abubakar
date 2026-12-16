@@ -50,11 +50,13 @@ def list_standards(
     subset of what the caller already holds.
     """
     reject_unknown_params(request, {"include_superseded", "limit", "offset"})
+    from .. import readable_refs  # rule 5: the replacing standard is named only when the caller may open it
+
     return page_of(
-        standards_mod.list_standards(
+        readable_refs.hide_superseded(standards_mod.list_standards(
             allowed_document_ids=scope.allowed_document_ids,
             include_superseded=include_superseded,
-        ),
+        ), scope.allowed_document_ids),
         limit,
         offset,
         response,

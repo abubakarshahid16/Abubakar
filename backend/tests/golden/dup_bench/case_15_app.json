@@ -1,0 +1,1337 @@
+{
+ "case": 15,
+ "files": {
+  "contractor": {
+   "cells": {
+    "Comments": [
+     [
+      "Comments: signed off by bench_engineer, <date>"
+     ],
+     [],
+     [],
+     [
+      "No.",
+      "Severity",
+      "Title",
+      "Paper says",
+      "Rule says",
+      "We ask",
+      "Applies to",
+      "Page",
+      "Places",
+      "Contractor response"
+     ],
+     [
+      1,
+      "Recommendation",
+      "fake 0",
+      "Item ZQ-251 the test unit weight: not stated",
+      "fake 0 (doc-dupb15b1 clause 17.1)",
+      "The unit weight (ZQ-251) is not stated. State the weight.",
+      "p1 · weight",
+      1,
+      1
+     ],
+     [
+      2,
+      "Recommendation",
+      "fake 1",
+      "Item ZQ-252 the test unit lifting points: not shown",
+      "fake 1 (doc-dupb15b1 clause 17.2)",
+      "The lifting points (ZQ-252) are not shown. Show the lifting points.",
+      "p1 · lifting points",
+      1,
+      1
+     ]
+    ],
+    "Summary": [
+     [
+      "Comment sheet: signed off by bench_engineer, <date>"
+     ],
+     [],
+     [
+      "Review code",
+      "Approved with Comments"
+     ],
+     [
+      "Points",
+      "2 points reviewed, 2 in this file. 2 rows for the contractor: 2 comments and 0 please-confirm questions."
+     ],
+     [
+      "Rows",
+      "The column Places says how many points a row covers."
+     ]
+    ]
+   },
+   "status": 200
+  },
+  "crs": {
+   "cells": {
+    "CRS": [
+     [],
+     [
+      "COMMENT RESOLUTION SHEET"
+     ],
+     [
+      "COMPANY Transmittal No.:",
+      null,
+      null,
+      null,
+      "Document No.:",
+      "not stated on the paper"
+     ],
+     [
+      "CONTRACTOR  Transmittal No.:",
+      null,
+      null,
+      null,
+      "Revision:",
+      "not stated on the paper"
+     ],
+     [
+      "Submittal No.:",
+      null,
+      null,
+      null,
+      "Review date:",
+      "<date>"
+     ],
+     [
+      "Document Title:",
+      null,
+      "doc_dupb15p.pdf",
+      null,
+      "Reviewed by:",
+      "bench_engineer, signed off <date>"
+     ],
+     [
+      "Date Issued:",
+      null,
+      "<date>"
+     ],
+     [
+      "Date Responded"
+     ],
+     [
+      "Points:",
+      null,
+      "2 points reviewed, 2 in this file. 2 rows for the contractor: 2 comments and 0 please-confirm questions."
+     ],
+     [],
+     [
+      "Item No",
+      "Document Name",
+      "Page No./Section",
+      "COMPANY Comments",
+      "Comment By",
+      "Contractor's Response",
+      "Final Resolution"
+     ],
+     [
+      1,
+      "doc_dupb15p.pdf",
+      "p1 · weight",
+      "Recommendation: The unit weight (ZQ-251) is not stated. State the weight.\nBasis: doc-dupb15b1 cl. 17.1 (contract applicability to be confirmed)",
+      "bench_engineer",
+      null,
+      "Open"
+     ],
+     [
+      2,
+      "doc_dupb15p.pdf",
+      "p1 · lifting points",
+      "Recommendation: The lifting points (ZQ-252) are not shown. Show the lifting points.\nBasis: doc-dupb15b1 cl. 17.2 (contract applicability to be confirmed)",
+      "bench_engineer",
+      null,
+      "Open"
+     ]
+    ]
+   },
+   "status": 200
+  },
+  "team": {
+   "cells": {
+    "All points": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "All points: 2"
+     ],
+     [
+      "2 points reviewed, 2 in this file"
+     ],
+     [
+      "No.",
+      "Item",
+      "Field",
+      "Page",
+      "Shown label",
+      "Topic",
+      "Comment",
+      "Quote",
+      "Quote not verified by code",
+      "Code note",
+      "Standard",
+      "Clause",
+      "Source",
+      "Asks",
+      "Value left open",
+      "Numbers",
+      "Status"
+     ],
+     [
+      1,
+      "W001",
+      "weight",
+      1,
+      "AI opinion",
+      "fake 0",
+      "The unit weight (ZQ-251) is not stated. State the weight.",
+      "Item ZQ-251 the test unit weight: not stated",
+      null,
+      "severity: should fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
+      "doc-dupb15b1",
+      "17.1",
+      "held standard · engineering standard",
+      null,
+      null,
+      null,
+      "AI, to be checked"
+     ],
+     [
+      2,
+      "W002",
+      "lifting points",
+      1,
+      "AI opinion",
+      "fake 1",
+      "The lifting points (ZQ-252) are not shown. Show the lifting points.",
+      "Item ZQ-252 the test unit lifting points: not shown",
+      null,
+      "severity: should fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
+      "doc-dupb15b1",
+      "17.2",
+      "held standard · engineering standard",
+      null,
+      null,
+      null,
+      "AI, to be checked"
+     ]
+    ],
+    "Comments": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "Comments: 2 of 2 points"
+     ],
+     [
+      "2 comments from 2 points reviewed; every point is on the sheet All points."
+     ],
+     [
+      "No.",
+      "Severity",
+      "Basis",
+      "Title",
+      "Paper says",
+      "Rule says",
+      "We ask",
+      "Applies to",
+      "Page",
+      "Status",
+      "Engineer decision",
+      "Team note (AI process)",
+      "Lines",
+      "Field",
+      "Shown label",
+      "Comment",
+      "Quote",
+      "Standard",
+      "Clause",
+      "Source",
+      "Item",
+      "Note"
+     ],
+     [
+      1,
+      "Recommendation",
+      "AI judgment, to be checked",
+      "fake 0",
+      "Item ZQ-251 the test unit weight: not stated",
+      "fake 0 (doc-dupb15b1 clause 17.1)",
+      "The unit weight (ZQ-251) is not stated. State the weight.",
+      "p1 · weight",
+      1,
+      "AI, to be checked",
+      "Accepted by bench_engineer, <date>",
+      null,
+      "1",
+      "weight",
+      "AI opinion",
+      "The unit weight (ZQ-251) is not stated. State the weight.",
+      "Item ZQ-251 the test unit weight: not stated",
+      "doc-dupb15b1",
+      "17.1",
+      "held standard · engineering standard",
+      "W001"
+     ],
+     [
+      2,
+      "Recommendation",
+      "AI judgment, to be checked",
+      "fake 1",
+      "Item ZQ-252 the test unit lifting points: not shown",
+      "fake 1 (doc-dupb15b1 clause 17.2)",
+      "The lifting points (ZQ-252) are not shown. Show the lifting points.",
+      "p1 · lifting points",
+      1,
+      "AI, to be checked",
+      "Accepted by bench_engineer, <date>",
+      null,
+      "2",
+      "lifting points",
+      "AI opinion",
+      "The lifting points (ZQ-252) are not shown. Show the lifting points.",
+      "Item ZQ-252 the test unit lifting points: not shown",
+      "doc-dupb15b1",
+      "17.2",
+      "held standard · engineering standard",
+      "W002"
+     ]
+    ],
+    "How it was reviewed": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "How this review was made"
+     ],
+     [],
+     [
+      "Checklist key",
+      "datasheet__dupbench_15__mcp-material"
+     ],
+     [
+      "Checklist items",
+      3
+     ],
+     [
+      "Items every review checks besides the checklist",
+      "9 of 9 reported by the checking engineer"
+     ],
+     [
+      "Checklist built from",
+      "standards only, no paper"
+     ],
+     [
+      "Checklist",
+      "built for this review"
+     ],
+     [
+      "Part of the contract: Contract parts by subject",
+      "not looked for; Contract parts are found by the paper's own references, its equipment tag and its contract package only; parts that apply by subject are not looked for yet."
+     ],
+     [
+      "Run",
+      "<uuid>"
+     ],
+     [
+      "Started",
+      "<masked>"
+     ],
+     [
+      "Finished",
+      "<masked>"
+     ],
+     [
+      "Seconds",
+      "<masked>"
+     ],
+     [],
+     [
+      "Step",
+      "Model",
+      "USD",
+      "Seconds",
+      "Input tokens",
+      "Output tokens",
+      "Finished ok",
+      "Code"
+     ],
+     [
+      "aim_read_pages",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "pages: 1 stored_text; file not read: stored_file_missing"
+     ],
+     [
+      "aim_unread_pages",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "none"
+     ],
+     [
+      "aim_identify",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      70,
+      "yes"
+     ],
+     [
+      "aim_book_judgement",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "no",
+      "the governing judgement of the held company standards not applied: answered 0 of 1"
+     ],
+     [
+      "aim_select",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      48,
+      "yes"
+     ],
+     [
+      "aim_checklist",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      247,
+      "yes"
+     ],
+     [
+      "aim_attack",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      25,
+      "yes"
+     ],
+     [
+      "aim_write",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      176,
+      "yes"
+     ],
+     [
+      "aim_check",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      208,
+      "yes"
+     ],
+     [
+      "aim_check_coverage",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "coverage"
+     ],
+     [
+      "aim_item_coverage",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "coverage"
+     ],
+     [
+      "aim_page_coverage",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "coverage"
+     ],
+     [
+      "aim_quote_support",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      20,
+      "yes"
+     ],
+     [
+      "aim_quote_support",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "lines offered 2, flagged 0, supported 0, partly 0, not 0, no answer 2, corrected 0, held 0"
+     ],
+     [
+      "aim_derived",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      26,
+      "yes"
+     ],
+     [
+      "aim_crs_editor",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      23,
+      "yes"
+     ],
+     [
+      "aim_crs_editor",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "editor pass applied: 0 joins, 0 moves; 0 rows or proposals refused by code; rows 2 -> 2"
+     ]
+    ],
+    "Summary": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "General review: summary"
+     ],
+     [],
+     [
+      null,
+      "2 points reviewed, 2 in this file, as 2 comments (this paper, this review)."
+     ],
+     [
+      null,
+      "2 points reviewed, 2 in the contractor's file. 2 rows for the contractor: 2 comments and 0 please-confirm questions."
+     ],
+     [
+      "Status",
+      "completed"
+     ],
+     [
+      "Kind of paper",
+      "datasheet"
+     ],
+     [
+      "Equipment type"
+     ],
+     [
+      "Subject",
+      "fake subject"
+     ],
+     [
+      "Method",
+      "aim-1"
+     ],
+     [
+      "Model by step",
+      "name: invented-host-model; choose: invented-host-model; checklist: invented-host-model; attack: invented-host-model; writer: invented-host-model; checking engineer: invented-host-model; figures the paper derives: invented-host-model"
+     ],
+     [
+      "Measured score of this kind",
+      "This kind has not been measured on test copies yet."
+     ],
+     [
+      "Comments by severity",
+      "Must fix 0 · Check a value 0 · Missing information 0 · Clarification question 0 · Recommendation 2 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
+     ],
+     [
+      "Decided by code",
+      "0 of 2 points decided by code (code compared the paper's value with the rule's limit); the other 2 are AI readings, AI opinions or questions (this paper, this review)."
+     ],
+     [
+      "Sign-off",
+      "Signed by bench_engineer, <date>, Approved with Comments"
+     ],
+     [
+      "Pages not read",
+      "none: every page had text or a picture reading"
+     ],
+     [
+      "Steps that did not run",
+      "The step aim_book_judgement did not run on this sheet (answered 0 of 1)."
+     ],
+     [],
+     [
+      "Points by label"
+     ],
+     [
+      "AI opinion",
+      2
+     ],
+     [],
+     [
+      "Rule books used"
+     ],
+     [
+      "Of the 1 other document listed before the start, 1 was used; all of them gave at least one point of this review."
+     ],
+     [
+      "doc_dupb15b1.pdf",
+      "fake"
+     ],
+     [],
+     [
+      "Rule books not held"
+     ],
+     [
+      "none"
+     ],
+     [],
+     [
+      "Cost of this review (USD)",
+      0
+     ],
+     [],
+     [
+      "Derived figures",
+      "0 figures the paper derives were listed by the AI (pairing by AI): 0 checked by code and agree, 0 disagree with code's calculation (on the sheet of confirmations, for the engineer), 0 not checked. None is a Pass or a Fail."
+     ]
+    ],
+    "To confirm": [
+     [
+      "AI, to be checked"
+     ],
+     [
+      "To confirm: 0"
+     ],
+     [
+      "Questions asking the vendor to confirm a value the paper states (nothing is suspected): each is a please-confirm row of the contractor's file unless an engineer rejects it; every point is on the sheet All points."
+     ],
+     [
+      "No.",
+      "Severity",
+      "Basis",
+      "Title",
+      "Paper says",
+      "Rule says",
+      "We ask",
+      "Applies to",
+      "Page",
+      "Status",
+      "Engineer decision",
+      "Team note (AI process)",
+      "Lines",
+      "Field",
+      "Shown label",
+      "Comment",
+      "Quote",
+      "Standard",
+      "Clause",
+      "Source",
+      "Item",
+      "Note"
+     ]
+    ]
+   },
+   "status": 200
+  }
+ },
+ "page": {
+  "books": [
+   {
+    "id": "doc_dupb15b1",
+    "title": "doc_dupb15b1.pdf",
+    "why": "fake"
+   }
+  ],
+  "books_not_readable": 0,
+  "calls": [
+   {
+    "code": "pages: 1 stored_text; file not read: stored_file_missing",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_read_pages",
+    "usd": 0.0
+   },
+   {
+    "code": "none",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_unread_pages",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 70,
+    "seconds": "<masked>",
+    "step": "aim_identify",
+    "usd": 0.0
+   },
+   {
+    "code": "the governing judgement of the held company standards not applied: answered 0 of 1",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": false,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_book_judgement",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 48,
+    "seconds": "<masked>",
+    "step": "aim_select",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 247,
+    "seconds": "<masked>",
+    "step": "aim_checklist",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 25,
+    "seconds": "<masked>",
+    "step": "aim_attack",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 176,
+    "seconds": "<masked>",
+    "step": "aim_write",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 208,
+    "seconds": "<masked>",
+    "step": "aim_check",
+    "usd": 0.0
+   },
+   {
+    "code": "coverage",
+    "input_tokens": 0,
+    "model": "code",
+    "note": "K1 not applicable; K2 not applicable; K3 not applicable; K4 not applicable; K5 not applicable; K6 not applicable; K7 not applicable; K8 not applicable; K9 not applicable",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_check_coverage",
+    "usd": 0.0
+   },
+   {
+    "code": "coverage",
+    "input_tokens": 0,
+    "model": "code",
+    "note": "items 3; raised 2; no_defect 1; not_applicable 0; not_judged 0",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_item_coverage",
+    "usd": 0.0
+   },
+   {
+    "code": "coverage",
+    "input_tokens": 0,
+    "model": "code",
+    "note": "1 of 1 pages hold text; 0 without text (pictures, unread) not in this pass; pages 1; with a line 1; read, nothing to raise 0; not reviewed 0",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_page_coverage",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 20,
+    "seconds": "<masked>",
+    "step": "aim_quote_support",
+    "usd": 0.0
+   },
+   {
+    "code": "lines offered 2, flagged 0, supported 0, partly 0, not 0, no answer 2, corrected 0, held 0",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_quote_support",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 26,
+    "seconds": "<masked>",
+    "step": "aim_derived",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 23,
+    "seconds": "<masked>",
+    "step": "aim_crs_editor",
+    "usd": 0.0
+   },
+   {
+    "code": "editor pass applied: 0 joins, 0 moves; 0 rows or proposals refused by code; rows 2 -> 2",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_crs_editor",
+    "usd": 0.0
+   }
+  ],
+  "card_rules": [
+   "classes_v2",
+   "hidden_points_confirm",
+   "pages_without_points",
+   "word_pages_without_points",
+   "books_gave_points",
+   "issued_one_count_client_v2",
+   "crs_editor_pass",
+   "ai_first_output",
+   "ai_first_numbers"
+  ],
+  "checklist": {
+   "always_items": 9,
+   "always_of": 9,
+   "built_from": "standards only, no paper",
+   "items": 3,
+   "key": "datasheet__dupbench_15__mcp-material",
+   "reused": false
+  },
+  "cited_not_held": [],
+  "comments": [
+   {
+    "ai_first_output": true,
+    "applies_to": [
+     {
+      "field": "weight",
+      "page": 1,
+      "pages": [
+       1
+      ],
+      "quote": "Item ZQ-251 the test unit weight: not stated",
+      "quotes": [
+       {
+        "page": 1,
+        "quote": "Item ZQ-251 the test unit weight: not stated"
+       }
+      ],
+      "tag": "",
+      "value": "Item ZQ-251 the test unit weight: not stated"
+     }
+    ],
+    "ask": "",
+    "authority": "engineering_standard",
+    "authority_note": "",
+    "authority_words": "engineering standard",
+    "basis": "AI judgment, to be checked",
+    "book_document_id": "doc_dupb15b1",
+    "clause": "17.1",
+    "code_note": "severity: should fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
+    "comment": "The unit weight (ZQ-251) is not stated. State the weight.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "cut": [],
+    "decision": {
+     "at": "<masked>",
+     "by": "bench_engineer",
+     "id": "<uuid>",
+     "reason": null,
+     "revisions": 1,
+     "sentence": "Accepted by bench_engineer, <date>",
+     "state": "accept",
+     "text": null,
+     "words": "Accepted"
+    },
+    "deferred": false,
+    "field": "weight",
+    "flags": [],
+    "from_reading": false,
+    "has_clause": true,
+    "item_id": "W001",
+    "label": "AI opinion",
+    "lines": [
+     1
+    ],
+    "missing": false,
+    "n": 1,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "pages": [
+     1
+    ],
+    "paired": false,
+    "paper_says": "Item ZQ-251 the test unit weight: not stated",
+    "proven": "AI, to be checked",
+    "quote": "Item ZQ-251 the test unit weight: not stated",
+    "quote_unverified": false,
+    "readers": null,
+    "rule_says": "fake 0 (doc-dupb15b1 clause 17.1)",
+    "same_point_as": null,
+    "severity": "Recommendation",
+    "shown_label": "AI opinion",
+    "source": "held standard",
+    "standard": "doc-dupb15b1",
+    "title": "fake 0",
+    "topic": "fake 0",
+    "we_ask": "The unit weight (ZQ-251) is not stated. State the weight."
+   },
+   {
+    "ai_first_output": true,
+    "applies_to": [
+     {
+      "field": "lifting points",
+      "page": 1,
+      "pages": [
+       1
+      ],
+      "quote": "Item ZQ-252 the test unit lifting points: not shown",
+      "quotes": [
+       {
+        "page": 1,
+        "quote": "Item ZQ-252 the test unit lifting points: not shown"
+       }
+      ],
+      "tag": "",
+      "value": "Item ZQ-252 the test unit lifting points: not shown"
+     }
+    ],
+    "ask": "",
+    "authority": "engineering_standard",
+    "authority_note": "",
+    "authority_words": "engineering standard",
+    "basis": "AI judgment, to be checked",
+    "book_document_id": "doc_dupb15b1",
+    "clause": "17.2",
+    "code_note": "severity: should fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
+    "comment": "The lifting points (ZQ-252) are not shown. Show the lifting points.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "cut": [],
+    "decision": {
+     "at": "<masked>",
+     "by": "bench_engineer",
+     "id": "<uuid>",
+     "reason": null,
+     "revisions": 1,
+     "sentence": "Accepted by bench_engineer, <date>",
+     "state": "accept",
+     "text": null,
+     "words": "Accepted"
+    },
+    "deferred": false,
+    "field": "lifting points",
+    "flags": [],
+    "from_reading": false,
+    "has_clause": true,
+    "item_id": "W002",
+    "label": "AI opinion",
+    "lines": [
+     2
+    ],
+    "missing": false,
+    "n": 2,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "pages": [
+     1
+    ],
+    "paired": false,
+    "paper_says": "Item ZQ-252 the test unit lifting points: not shown",
+    "proven": "AI, to be checked",
+    "quote": "Item ZQ-252 the test unit lifting points: not shown",
+    "quote_unverified": false,
+    "readers": null,
+    "rule_says": "fake 1 (doc-dupb15b1 clause 17.2)",
+    "same_point_as": null,
+    "severity": "Recommendation",
+    "shown_label": "AI opinion",
+    "source": "held standard",
+    "standard": "doc-dupb15b1",
+    "title": "fake 1",
+    "topic": "fake 1",
+    "we_ask": "The lifting points (ZQ-252) are not shown. Show the lifting points."
+   }
+  ],
+  "company_issued": false,
+  "completeness": {
+   "checked_at": "<masked>",
+   "cited_not_held": 0,
+   "comment_rows": 2,
+   "comments": 2,
+   "confirmation_rows": 0,
+   "confirmation_sheet": "To confirm",
+   "confirmations": 0,
+   "cut_cells_marked": 0,
+   "database": 2,
+   "file_rows": 2,
+   "missing": [],
+   "nothing_to_compare": false,
+   "ok": true,
+   "page": 2,
+   "problems": [],
+   "rejected_before": 0,
+   "rejected_before_rows": 0,
+   "run_id": "<masked>",
+   "sentence": null
+  },
+  "confirmations": [],
+  "cost": {
+   "usd": 0.0
+  },
+  "counts": {
+   "boundary": "this paper, this review",
+   "by_label": {
+    "AI opinion": 2,
+    "Does not apply": 0,
+    "Met": 0,
+    "Not met": 0,
+    "Question": 0
+   },
+   "by_severity": {
+    "Check a value": 0,
+    "Clarification question": 0,
+    "Missing information": 0,
+    "Must fix": 0,
+    "Please confirm": 0,
+    "Recommendation": 2
+   },
+   "by_shown_label": {
+    "AI opinion": 2
+   },
+   "comment_lines": 2,
+   "comments": 2,
+   "confirmation_lines": 0,
+   "confirmations": 0,
+   "decided_by_code": {
+    "count": 0,
+    "of": 2,
+    "sentence": "0 of 2 points decided by code (code compared the paper's value with the rule's limit); the other 2 are AI readings, AI opinions or questions (this paper, this review)."
+   },
+   "issued": {
+    "comments": 2,
+    "confirmations": 0,
+    "in_file": 2,
+    "not_issued": 0,
+    "points": 2,
+    "reasons": {},
+    "rows": 2,
+    "rows_words": "2 rows for the contractor: 2 comments and 0 please-confirm questions",
+    "sentence": "2 points reviewed, 2 in the contractor's file. 2 rows for the contractor: 2 comments and 0 please-confirm questions.",
+    "waiting": 0
+   },
+   "not_sent": {
+    "answered": 0,
+    "edited": 0
+   },
+   "points": 2,
+   "to_confirm": {}
+  },
+  "created_at": "<masked>",
+  "derived": {
+   "counts": {
+    "beyond": 0,
+    "checked": 0,
+    "disagrees": 0,
+    "listed": 0,
+    "not_checked": 0,
+    "status": "done"
+   },
+   "figures": [],
+   "words": "0 figures the paper derives were listed by the AI (pairing by AI): 0 checked by code and agree, 0 disagree with code's calculation (on the sheet of confirmations, for the engineer), 0 not checked. None is a Pass or a Fail."
+  },
+  "documents_listed": {
+   "gave": 1,
+   "listed": 1,
+   "sentence": "Of the 1 other document listed before the start, 1 was used; all of them gave at least one point of this review.",
+   "used": 1
+  },
+  "engine": {
+   "by_step": {
+    "paper": null,
+    "sentence": "name: invented-host-model; choose: invented-host-model; checklist: invented-host-model; attack: invented-host-model; writer: invented-host-model; checking engineer: invented-host-model; figures the paper derives: invented-host-model",
+    "steps": {
+     "attack": [
+      "invented-host-model"
+     ],
+     "checking engineer": [
+      "invented-host-model"
+     ],
+     "checklist": [
+      "invented-host-model"
+     ],
+     "choose": [
+      "invented-host-model"
+     ],
+     "figures the paper derives": [
+      "invented-host-model"
+     ],
+     "name": [
+      "invented-host-model"
+     ],
+     "writer": [
+      "invented-host-model"
+     ]
+    }
+   },
+   "local": false,
+   "models": [],
+   "sentence": null
+  },
+  "finished_at": "<masked>",
+  "identity": {
+   "equipment_type": null,
+   "kind": "datasheet",
+   "subject": "fake subject"
+  },
+  "is_latest": true,
+  "mark": "AI, to be checked",
+  "measured": {
+   "found": null,
+   "kind_label": "datasheet",
+   "sentence": "This kind has not been measured on test copies yet.",
+   "target": 9.0,
+   "verdict": "not measured"
+  },
+  "method": "aim-1",
+  "not_held": [],
+  "pages_not_read": [],
+  "pages_not_read_record": "all_read",
+  "pages_without_points": null,
+  "paper_document_id": "doc_dupb15p",
+  "points": [
+   {
+    "ask": "",
+    "authority": "engineering_standard",
+    "authority_note": "",
+    "authority_words": "engineering standard",
+    "book_document_id": "doc_dupb15b1",
+    "clause": "17.1",
+    "code_note": "severity: should fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
+    "comment": "The unit weight (ZQ-251) is not stated. State the weight.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "deferred": false,
+    "field": "weight",
+    "from_reading": false,
+    "has_clause": true,
+    "item_id": "W001",
+    "label": "AI opinion",
+    "missing": false,
+    "n": 1,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "quote": "Item ZQ-251 the test unit weight: not stated",
+    "quote_unverified": false,
+    "readers": null,
+    "same_point_as": null,
+    "shown_label": "AI opinion",
+    "source": "held standard",
+    "standard": "doc-dupb15b1",
+    "topic": "fake 0"
+   },
+   {
+    "ask": "",
+    "authority": "engineering_standard",
+    "authority_note": "",
+    "authority_words": "engineering standard",
+    "book_document_id": "doc_dupb15b1",
+    "clause": "17.2",
+    "code_note": "severity: should fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
+    "comment": "The lifting points (ZQ-252) are not shown. Show the lifting points.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "deferred": false,
+    "field": "lifting points",
+    "from_reading": false,
+    "has_clause": true,
+    "item_id": "W002",
+    "label": "AI opinion",
+    "missing": false,
+    "n": 2,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "quote": "Item ZQ-252 the test unit lifting points: not shown",
+    "quote_unverified": false,
+    "readers": null,
+    "same_point_as": null,
+    "shown_label": "AI opinion",
+    "source": "held standard",
+    "standard": "doc-dupb15b1",
+    "topic": "fake 1"
+   }
+  ],
+  "points_from_books_not_readable": 0,
+  "project_documents_cited": [],
+  "references": [
+   {
+    "compared": null,
+    "differs": null,
+    "pages_held": null,
+    "pages_read": null,
+    "part": "Contract parts by subject",
+    "questions": null,
+    "reason": "Contract parts are found by the paper's own references, its equipment tag and its contract package only; parts that apply by subject are not looked for yet.",
+    "settled": null,
+    "status": "not looked for",
+    "title": null
+   }
+  ],
+  "rejected_before": [],
+  "run_id": "<masked>",
+  "seconds": "<masked>",
+  "signoff": {
+   "bulk_accept": true,
+   "can_sign": true,
+   "codes": [
+    "Approved",
+    "Approved with Comments",
+    "Rejected / Revise and Resubmit",
+    "Manual Review Required"
+   ],
+   "may_sign": true,
+   "may_sign_words": null,
+   "no_contractor_copy": null,
+   "rough_draft_words": null,
+   "signed": {
+    "at": "<masked>",
+    "by": "bench_engineer",
+    "code": "Approved with Comments",
+    "copy_statement": "2 points reviewed, 2 in this file. 2 rows for the contractor: 2 comments and 0 please-confirm questions.",
+    "counts": {
+     "card_rules": [
+      "classes_v2",
+      "hidden_points_confirm",
+      "pages_without_points",
+      "word_pages_without_points",
+      "books_gave_points",
+      "issued_one_count_client_v2",
+      "crs_editor_pass",
+      "ai_first_output",
+      "ai_first_numbers"
+     ],
+     "comments": 2,
+     "confirmations": 0,
+     "in_file": 2,
+     "not_issued": 0,
+     "points": 2,
+     "reasons": {},
+     "rows": 2,
+     "waiting": 0
+    },
+    "rough_draft": null,
+    "statement": null
+   },
+   "state": "signed",
+   "undecided": [],
+   "undecided_count": 0
+  },
+  "status": "completed",
+  "steps_not_applied": [
+   {
+    "count": 1,
+    "sentence": "The step aim_book_judgement did not run on this sheet (answered 0 of 1).",
+    "step": "aim_book_judgement",
+    "why": "answered 0 of 1"
+   }
+  ],
+  "stop_reason": null,
+  "stop_words": null,
+  "unlisted_books": {
+   "count": 0,
+   "sentence": null
+  }
+ },
+ "route": "app"
+}

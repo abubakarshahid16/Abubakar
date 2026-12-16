@@ -303,7 +303,9 @@ class Document(BaseModel):
     project: str | None = None
     superseded_by: str | None = Field(
         None, description="the document id that replaced this one. Null means "
-                          "this document is current")
+                          "this document is current, unless superseded_by_unreadable")
+    superseded_by_unreadable: bool = Field(
+        False, description="replaced by a document the caller cannot open: its id is left out (rule 5)")
     #: DERIVED from the latest review_runs row, never stored. `not_reviewed` is
     #: a real answer, not a null - see `ReviewStatus`.
     review_status: DocumentReviewStatus = "not_reviewed"
@@ -638,6 +640,8 @@ class StandardSummary(BaseModel):
     #: value is simply equal to the raw one, so there is nothing to show.
     discipline_canonical: str | None = None
     superseded_by: str | None = None
+    #: replaced by a document the caller cannot open: its id is left out (rule 5); `superseded` stays true
+    superseded_by_unreadable: bool = False
     superseded: bool = Field(
         description="excluded from SELECTION for new reviews, and still fully "
                     "readable and citable. Two different questions")
@@ -1248,6 +1252,8 @@ class DocumentClassification(BaseModel):
         None, description="the document id that replaced this one, or null. "
                           "Not a foreign key: deleting the superseding "
                           "document must not erase the fact of supersession")
+    superseded_by_unreadable: bool = Field(
+        False, description="replaced by a document the caller cannot open: its id is left out (rule 5)")
 
 
 class DocumentKindUpdate(BaseModel):
@@ -3103,7 +3109,8 @@ class ReviewRunSummary(BaseModel):
     status: str
     created_at: str | None = None
     completed_at: str | None = None
-    standards_in_scope: int = 0
+    #: null on a gated row (`readable_refs.gated_row`): renders as nothing, never 0
+    standards_in_scope: int | None = 0
     findings_total: int = 0
     by_status: dict[str, int] = {}
     recommended_code: str | None = None
@@ -3160,6 +3167,11 @@ class ReviewRunSummary(BaseModel):
     #: #453: how the requirements that stayed were decided (general, matching,
     #: kept because the equipment is unknown). Null for a run that predates it.
     applicability: dict | None = None
+    #: rule 5 (`readable_refs`, the run gate): how many documents this run used that the caller may not open. Set only on a
+    #: GATED row, which then carries nothing but its id, paper, status, dates and counts; null on every other row.
+    rule_books_not_readable: int | None = None
+    #: The gated row's one sentence ("This review used N rule book(s) you cannot open, ..."); null on every other row.
+    not_shown: str | None = None
     #: P3: the job running this review: its state, named progress (step N of
     #: 3) and whether cancellation was requested. Null for a run made before
     #: reviews were queued.
@@ -3367,6 +3379,10 @@ class ReviewRunRequest(BaseModel):
 
 class ReviewFindingList(ListPage):
     findings: list[ReviewFinding]
+    #: rule 5 + rule 4: findings of reviews that used a rule book the caller cannot open, left out of `findings` and `total`
+    #: (`readable_refs`, the run gate); null when none were left out.
+    not_shown: int | None = None
+    not_shown_line: str | None = None
 
 
 class ReviewFindingEvent(BaseModel):

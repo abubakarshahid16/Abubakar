@@ -25,7 +25,9 @@ from tests.r2_security_support import h, now, temp_storage, world  # noqa: F401
 SECRETS = ("6,900 kPa", "STD-A-001", "6.2.2", "design pressure shall")
 
 
-def _run_with_finding(finding_id: str = "f1") -> str:
+def _run_with_finding(finding_id: str = "f1", *, in_run: bool = True) -> str:
+    """`in_run=False`: the finding belongs to no run, so the per-finding withholding answers (#2277: a run that used a
+    book the caller cannot open is gated whole, `readable_refs`, and shows none of its findings)."""
     run_id = str(uuid.uuid4())
     with connect() as conn:
         conn.execute(
@@ -34,7 +36,7 @@ def _run_with_finding(finding_id: str = "f1") -> str:
             (run_id, json.dumps({"recommended_code": "Manual Review Required",
                                  "reason": "examined"}), now(), now()))
         row = {
-            "id": finding_id, "document_id": "doc_sub", "review_run_id": run_id,
+            "id": finding_id, "document_id": "doc_sub", "review_run_id": run_id if in_run else None,
             "category": "requirement_deviation", "severity": "major",
             "requirement": "The design pressure shall be 6,900 kPa (STD-A-001 cl. 6.2.2)",
             "finding": "Outside the STD-A-001 limit of 6,900 kPa",
@@ -62,7 +64,7 @@ def _no_secret(text: str, where: str) -> None:
 
 
 def test_findings_list_withholds_the_standard_from_a_submittal_only_reader(world):
-    _run_with_finding()
+    _run_with_finding(in_run=False)
     r = world.get("/api/reviews/findings", headers=h("u_sub"))
     assert r.status_code == 200
     [finding] = r.json()["findings"]
@@ -88,7 +90,7 @@ def test_the_full_grant_and_the_admin_see_the_standard_unchanged(world):
 
 
 def test_traceability_withholds_the_standard(world):
-    _run_with_finding()
+    _run_with_finding(in_run=False)
     r = world.get("/api/reviews/findings/f1/traceability", headers=h("u_sub"))
     assert r.status_code == 200
     _no_secret(r.text, "traceability")
@@ -98,32 +100,38 @@ def test_traceability_withholds_the_standard(world):
 
 
 def test_the_patch_reply_withholds_the_standard(world):
-    _run_with_finding()
+    _run_with_finding(in_run=False)
     r = world.patch("/api/reviews/findings/f1", json={"status": "in_progress"},
                     headers=h("u_sub"))
     assert r.status_code == 200, r.text
     _no_secret(r.text, "PATCH /api/reviews/findings/{id}")
 
 
+def _gated(r, where: str) -> None:
+    """#2277, the run gate: the run used a book the caller cannot open, so its content answers one counted line."""
+    assert r.status_code == 403, r.text
+    assert r.json()["detail"]["code"] == "rule_book_not_readable"
+    _no_secret(r.text, where)
+
+
+def test_a_run_findings_list_leaves_out_the_findings_of_a_gated_run(world):
+    run_id = _run_with_finding()
+    assert world.get("/api/reviews/findings", headers=h("u_sub")).json()["findings"] == []
+    for url in (f"/api/reviews/findings?review_run_id={run_id}", "/api/reviews/findings/f1/traceability"):
+        _gated(world.get(url, headers=h("u_sub")), url)
+    _gated(world.patch("/api/reviews/findings/f1", json={"status": "in_progress"}, headers=h("u_sub")), "PATCH")
+
+
 def test_the_crs_preview_withholds_the_standard(world):
     run_id = _run_with_finding()
-    r = world.get(f"/api/reviews/runs/{run_id}/crs/preview", headers=h("u_sub"))
-    assert r.status_code == 200, r.text
-    _no_secret(r.text, "crs/preview")
-    # And the preview still has the row: only the standard's words are gone.
-    assert r.json()["rows"], "the preview lost the finding altogether"
+    _gated(world.get(f"/api/reviews/runs/{run_id}/crs/preview", headers=h("u_sub")), "crs/preview")
     full = world.get(f"/api/reviews/runs/{run_id}/crs/preview", headers=h("u_full"))
     assert "STD-A-001" in full.text, "the full grant should still see the standard"
 
 
 def test_the_crs_workbook_withholds_the_standard(world):
     run_id = _run_with_finding()
-    r = world.get(f"/api/reviews/runs/{run_id}/crs", headers=h("u_sub"))
-    assert r.status_code == 200, r.text
-    sheet_text = " ".join(
-        str(c.value) for ws in load_workbook(io.BytesIO(r.content)).worksheets
-        for row in ws.iter_rows() for c in row if c.value is not None)
-    _no_secret(sheet_text, "the CRS .xlsx")
+    _gated(world.get(f"/api/reviews/runs/{run_id}/crs", headers=h("u_sub")), "the CRS .xlsx")
     full = world.get(f"/api/reviews/runs/{run_id}/crs", headers=h("u_full"))
     full_text = " ".join(
         str(c.value) for ws in load_workbook(io.BytesIO(full.content)).worksheets

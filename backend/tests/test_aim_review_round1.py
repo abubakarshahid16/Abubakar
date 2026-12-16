@@ -184,29 +184,12 @@ def test_r5_a_line_from_a_book_the_viewer_may_not_read_does_not_name_it(temp_db_
         created="2026-11-18T12:00:00Z",
         books=[T.BOOK, T.HIDDEN_BOOK],
     )
-    c = T.client(
-        T.PAPER, T.BOOK
-    )  # may read the paper and one book; NOT the hidden book
-    body = json.dumps(
-        c.get(f"/api/reviews/papers/{T.PAPER}/general?run_id=gen_run_r5").json()
-    )
-    assert T.HIDDEN_BOOK not in body, "the hidden book's document id is served"
-    assert "QX-SECRET-909" not in body, "the hidden book's identifier is served"
-    wb = load_workbook(
-        io.BytesIO(
-            c.get(
-                f"/api/reviews/papers/{T.PAPER}/general/sheet?run_id=gen_run_r5"
-            ).content
-        )
-    )
-    text = "\n".join(
-        str(v)
-        for ws in wb
-        for row in ws.iter_rows(values_only=True)
-        for v in row
-        if v is not None
-    )
-    assert "QX-SECRET-909" not in text, "the hidden book's identifier is in the file"
+    c = T.client(T.PAPER, T.BOOK)  # may read the paper and one book; NOT the hidden book: the run is gated whole (#2277)
+    for path in ("general", "general/sheet"):
+        got = c.get(f"/api/reviews/papers/{T.PAPER}/{path}?run_id=gen_run_r5")
+        assert got.status_code == 403 and "rule book(s) you cannot open" in got.text
+        assert T.HIDDEN_BOOK not in got.text, "the hidden book's document id is served"
+        assert "QX-SECRET-909" not in got.text, "the hidden book's identifier is served"
 
 
 def test_p3e_no_sheet_shows_a_bare_met_or_not_met(temp_db_world):
@@ -273,8 +256,8 @@ def temp_db_world(temp_db):  # noqa: F811
 
     T._doc(T.PAPER, "invented-paper.pdf")
     T._doc(T.BOOK, "invented-book.pdf")
-    T._doc(T.HIDDEN_BOOK, "invented-secret.pdf")
-    T.make_run(books=[T.BOOK, T.HIDDEN_BOOK])
+    T._doc(T.HIDDEN_BOOK, "invented-secret.pdf")  # held, not used: a run that used it is gated (readable_refs)
+    T.make_run(books=[T.BOOK])
 
 
 # ---- the four guards round 1 found untested ---------------------------------------------------------------------------------

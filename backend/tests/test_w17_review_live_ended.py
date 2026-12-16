@@ -105,7 +105,13 @@ def test_findings_counts_by_stage_come_from_the_server_not_from_the_capped_list(
 
 
 def test_a_book_the_caller_may_not_open_is_in_no_key_of_a_finished_run(world):  # noqa: F811
-    got = _live(allowed=(PAPER, BOOK)).json()
-    text = json.dumps(got)
-    assert HIDDEN_BOOK not in text and "invented-secret" not in text
-    assert got["sources"]["used_not_readable"] == 1
+    from tests.test_aim_sheet_rule import make_run as _make
+
+    with db.connect() as conn:
+        conn.execute("DELETE FROM aim_runs WHERE run_id = ?", (RUN,))
+        conn.execute("DELETE FROM aim_lines WHERE run_id = ?", (RUN,))
+        conn.execute("DELETE FROM review_runs WHERE id = ?", (RUN,))
+    _make(books=[BOOK, HIDDEN_BOOK])  # a finished run that used a book the caller may not open
+    got = _live(allowed=(PAPER, BOOK))  # gated whole (readable_refs, #2277): counted, never named
+    assert got.status_code == 403 and "1 rule book(s) you cannot open" in got.text
+    assert HIDDEN_BOOK not in got.text and "invented-secret" not in got.text

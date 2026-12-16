@@ -131,10 +131,14 @@ def _completed(
     """(the finished general reviews of the papers an answer may name, how many reviews were left out by the block list)."""
     from . import aim_review_runs
 
+    from . import readable_refs  # rule 5, the run gate: reviews that used a book this reader cannot open are left out, counted
+
     ok, _withheld = _nameable(allowed)
     rows = [e for e in aim_review_runs.entries(connect(), allowed, newest_only=newest_only) if e.get("status") == "completed"]  # fmt: skip
-    kept = [e for e in rows if e.get("submittal_document_id") in ok]
-    return kept, len(rows) - len(kept)
+    gated = readable_refs.run_hidden(readable_refs._Grants(allowed), [e["review_run_id"] for e in rows])
+    named = [e for e in rows if e.get("submittal_document_id") in ok]
+    kept = [e for e in named if e["review_run_id"] not in gated]
+    return kept, len(rows) - len(named)
 
 
 def _left_out(n: int) -> str:

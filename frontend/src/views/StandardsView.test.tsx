@@ -280,6 +280,18 @@ describe("the revision history tab", () => {
     expect(posts[0].body).toEqual({ superseded_by: "doc_new" });
   });
 
+  it("shows a replacement the admin cannot open read-only, never as 'Not superseded'", async () => {
+    // rule 5: the server hides the id; a select would show "Not superseded" and a save could clear the link
+    const hidden = { ...base, superseded: true, superseded_by: null, superseded_by_unreadable: true };
+    mockApi({ revisions: [hidden], standards: [hidden] });
+    render(<StandardsView isAdmin />);
+    fireEvent.click(await screen.findByRole("button", { name: /SAES-A-105/ }));
+    fireEvent.click(screen.getByRole("tab", { name: "Revisions" }));
+    expect(await screen.findByTestId("superseded-by-hidden")).toBeTruthy();
+    expect(screen.getByText(/a document you cannot open/)).toBeTruthy();
+    expect(screen.queryByLabelText("Superseded by")).toBeNull();
+  });
+
   it("does not offer the supersede control to a non-admin", async () => {
     mockApi({ revisions: [base] });
     render(<StandardsView isAdmin={false} />);

@@ -178,6 +178,8 @@ export interface DocumentRecord {
   project?: string | null;
   /** The document id that replaced this one. Null means this one is current. */
   superseded_by?: string | null;
+  /** rule 5: replaced by a document the caller cannot open; its id is left out. */
+  superseded_by_unreadable?: boolean;
   /** Derived from the latest review run. Absent only from an older backend. */
   review_status?: DocumentReviewStatus;
   /** When the newest COMPLETE review finished (one that did not stop early); null when there is none. Derived. */
@@ -339,6 +341,8 @@ export interface StandardSummary {
    *  equals the raw one, so there is nothing to show. */
   discipline_canonical?: string | null;
   superseded_by: string | null;
+  /** rule 5: replaced by a document the caller cannot open; its id is left out. */
+  superseded_by_unreadable?: boolean;
   /** Excluded from SELECTION for new reviews, and still fully readable and
    *  citable. Two different questions. */
   superseded: boolean;
@@ -2802,6 +2806,8 @@ export interface ApiError {
     | "uploader_only"
     // WP011: renaming a document needs the library editor permission
     | "editor_only"
+    // rule 5: a review that used a rule book the caller cannot open; its findings are not shown
+    | "rule_book_not_readable"
     // a review asked of a paper whose reading was stopped
     | "paper_stopped"
     // processing failed for an identifiable reason
@@ -2938,6 +2944,8 @@ export interface DocumentClassification {
   service?: string | null;
   transmittal_number?: string | null;
   superseded_by?: string | null;
+  /** rule 5: replaced by a document the caller cannot open; its id is left out. */
+  superseded_by_unreadable?: boolean;
 }
 
 /** Set ONE role on MANY documents.

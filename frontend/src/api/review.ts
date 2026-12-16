@@ -147,7 +147,7 @@ export const reviews = {
     if (params?.review_run_id) query.set("review_run_id", params.review_run_id);
     query.set("limit", String(limit));
     query.set("offset", String(offset));
-    return request<{ findings: ReviewFinding[]; total?: number }>(`/reviews/findings?${query.toString()}`);
+    return request<{ findings: ReviewFinding[]; total?: number; not_shown_line?: string | null }>(`/reviews/findings?${query.toString()}`);
   },
   /** EVERY finding for the filter: the server answers in pages, so this asks for each page and joins them. No row is lost. */
   list: async (params?: { document_id?: string; status?: string; review_run_id?: string }): Promise<Result<{ findings: ReviewFinding[] }>> => {

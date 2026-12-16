@@ -59,3 +59,11 @@ it("does not ask why for a finding outside a run, or one already rejected (#962)
   rerender(<ReviewWorkflowPanel findings={[{ ...finding, id: "f2", review_run_id: "run-1", approval_status: "rejected" as const }]} onUpdate={async () => undefined} />);
   expect(screen.queryByText(/Why rejected/)).not.toBeInTheDocument();
 });
+
+it("says how many findings of reviews it may not show were left out (rule 5, counted)", () => {
+  const line = "2 finding(s) from reviews that used rule books you cannot open are not shown.";
+  const { rerender } = render(<ReviewWorkflowPanel findings={[]} notShown={line} onUpdate={async () => undefined} />);
+  expect(screen.getByTestId("findings-not-shown")).toHaveTextContent(line);
+  rerender(<ReviewWorkflowPanel findings={[finding]} onUpdate={async () => undefined} />);
+  expect(screen.queryByTestId("findings-not-shown")).not.toBeInTheDocument();
+});

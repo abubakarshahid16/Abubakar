@@ -94,8 +94,9 @@ def test_a_side_with_no_cited_page_is_a_named_404(world, tmp_path):
 def test_the_standard_side_needs_the_standards_own_grant(world, tmp_path):
     finding = _reviewed(world, tmp_path)
     sub_only = _user("subonly", [world["sub"]])
-    assert _get(finding["id"], sub_only, side="submittal").status_code == 200
-    assert _get(finding["id"], sub_only, side="standard").status_code == 404
+    # #2277, the run gate: the finding's run used a book this reader cannot open, so neither side is served
+    assert _get(finding["id"], sub_only, side="submittal").status_code == 403
+    assert _get(finding["id"], sub_only, side="standard").status_code == 403
     stranger = _user("stranger", [])
     assert _get(finding["id"], stranger, side="submittal").status_code == 404
 
