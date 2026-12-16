@@ -41,6 +41,7 @@ from .. import document_kind as document_kind_mod
 from .. import extract as extract_mod
 from .. import fts_index as keyword_mod
 from .. import ingest as ingest_mod
+from .. import readable_refs
 from .. import reports as reports_mod
 from .. import review as review_mod
 from .. import submittal_review as submittal_review_mod
@@ -235,6 +236,7 @@ def list_documents(request: Request, response: Response,
         equipment_types=tuple(equipment_type or ()),
         projects=tuple(project or ()),
     )
+    readable_scope = scope  # what the caller may open: the filter below narrows the LIST, not what a row may name
     scope, metadata_filtered = classification_mod.restrict(scope, wanted)
     conn = connect()
     # Filtered IN THE QUERY, not after it. Selecting every document and
@@ -349,6 +351,8 @@ def list_documents(request: Request, response: Response,
             "pages_with_clause_headings", 0
         )
         out.append(doc)
+    # rule 5: a row may point at the paper that replaced it; one the caller may not open is counted, never named
+    readable_refs.hide_superseded(out + [d["classification"] for d in out], readable_scope.allowed_document_ids)
     response.headers["X-Total-Count"] = str(total)
     response.headers["X-Limit"] = str(limit)
     response.headers["X-Offset"] = str(offset)

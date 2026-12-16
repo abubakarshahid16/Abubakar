@@ -18,6 +18,7 @@ from .. import admin as admin_mod
 from .. import classification as classification_mod
 from .. import doc_router as doc_router_mod
 from .. import playbooks as playbooks_mod
+from .. import readable_refs
 from ..api_utils import reject_unknown_params, require_document
 from ..db import connect
 
@@ -78,7 +79,9 @@ def get_document_classification(
         return classification_mod.empty_record(document_id)
     # the header shows the stored equipment type exactly when a review uses it (one rule, read again here)
     used = classification_mod.equipment_type_used(document_id, row)
-    return {**row, "document_id": document_id, "equipment_type_used": used}
+    # rule 5: the paper that replaced this one is named only when the caller may open it
+    return readable_refs.hide_superseded(
+        [{**row, "document_id": document_id, "equipment_type_used": used}], scope.allowed_document_ids)[0]
 
 
 @router.put("/api/documents/{document_id}/classification",
@@ -114,7 +117,7 @@ def put_document_classification(
                   for name in classification_mod.METADATA_FIELDS},
         equipment_tags=body.equipment_tags)
     row = classification_mod.of_document(document_id) or {}
-    return {**row, "document_id": document_id}
+    return readable_refs.hide_superseded([{**row, "document_id": document_id}], scope.allowed_document_ids)[0]
 
 
 @router.post("/api/documents/{document_id}/playbook-review", response_model=schemas.PlaybookReport,
@@ -218,4 +221,4 @@ def put_document_kind(
         raise HTTPException(status_code=422, detail={
             "code": "unknown_document_kind", "message": str(exc)}) from exc
     row = classification_mod.of_document(document_id) or {}
-    return {**row, "document_id": document_id}
+    return readable_refs.hide_superseded([{**row, "document_id": document_id}], scope.allowed_document_ids)[0]

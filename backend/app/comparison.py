@@ -4407,16 +4407,20 @@ def record_engineer_code(
 
 def run_outcome(review_run_id: str, *, allowed_document_ids: frozenset[str],
                 run: dict | None = None) -> dict | None:
-    """The stored recommendation and decision for a run, under the caller's grants."""
+    """The stored recommendation and decision for a run, under the caller's grants: a rule book the caller may not
+    open is counted, never named (`readable_refs.outcome_for`; the stored outcome itself is never changed)."""
     if run is None or run.get("id") != review_run_id:
         ids = allowed_document_ids  # order 109: `run` is the row the caller read
         run = submittal_review.get_review_run(review_run_id, allowed_document_ids=ids)
     if run is None:
         return None
     try:
-        return json.loads(run.get("outcome_json") or "{}")
+        outcome = json.loads(run.get("outcome_json") or "{}")
     except (TypeError, ValueError):
         return {}
+    from . import readable_refs
+
+    return readable_refs.outcome_for(outcome, allowed_document_ids)
 
 
 def list_findings(review_run_id: str, *,

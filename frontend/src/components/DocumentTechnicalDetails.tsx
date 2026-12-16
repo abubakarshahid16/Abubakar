@@ -71,11 +71,13 @@ export function DocumentTechnicalDetails({ doc }: { doc: DocumentRecord }) {
           <Field label="Equipment type" value={doc.equipment_type} />
           <Field label="Project" value={doc.project} />
         </dl>
-        {doc.superseded_by && (
+        {(doc.superseded_by || doc.superseded_by_unreadable) && (
           // An alert, not a field: quoting a superseded revision is the
           // mistake this whole product exists to prevent.
           <p role="status" className="mt-2 text-xs text-warn-500">
-            Superseded by another document. Check before quoting it.
+            {doc.superseded_by
+              ? "Superseded by another document. Check before quoting it."
+              : "Superseded by a document you cannot open. Check before quoting it."}
           </p>
         )}
       </section>

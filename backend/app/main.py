@@ -1497,6 +1497,8 @@ def _run_summary(run: dict, scope: access.AccessScope) -> dict:
         # PF4 (#884): the clause coverage the run stored; null on an older run, never 0.
         "clause_coverage": outcome.get("clause_coverage"),
         "applicability": outcome.get("applicability"),
+        # rule 5: how many rule books this run used that the caller may not open (counted, never named; `readable_refs`)
+        "rule_books_not_readable": outcome.get("rule_books_not_readable") or 0,
         # P3: the background job running this review - progress and cancel.
         "job": job,
         # 2e: which standards came into or left scope since the previous run.

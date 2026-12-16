@@ -130,6 +130,8 @@ export interface ReviewRunSummary {
   coverage_pair?: RunCoveragePair | null;
   /** #453: how the requirements that stayed were decided (general, matching, kept because the equipment is unknown). Null for a run that predates it. */
   applicability?: RunApplicability | null;
+  /** rule 5: rule books this run used that the caller may not open. Their ids and names are left out of every field above (each shows "a rule book you cannot open"); this counts them (0 when none; null only from an older server). */
+  rule_books_not_readable?: number | null;
   /** P3: the job running this review: its state, named progress (step N of 3) and whether cancellation was requested. Null for a run made before reviews were queued. */
   job?: ReviewJobState | null;
   /** 2026-09-27: the AI engineering check's own outcome for this run - null when it never ran (off, or the Claude lane is off). NEVER silent when it did: `complete` is false and `plain` states the boundary (how many of how many, cut off by what) whenever a reply was truncated, only partially recovered after the one capped retry, or refused outright. */
