@@ -711,8 +711,8 @@ class SettingsExt(BaseModel):
     #: to this computer (`claude_only`, `claude_host.HostProvider`, the same send gate; no Claude API call, USD 0); when the app is
     #: away the work WAITS and says so, and goes on when it reconnects; the local model never answers in its place; "Local only" is
     #: refused before the start. The local model keeps only non-reasoning work (text and OCR extraction, search embeddings).
-    #: ON: THE WAY BACK: the AI on this computer may reason again, exactly as before this requirement, labelled "written by the AI on
-    #: this computer". Env: LOCAL_REASONING_ENABLED.
+    #: RETIRED (owner's newest requirement, 16 Dec 2026: no local reasoning fallback): ON has NO effect; it is still read so an old
+    #: .env loads, and `claude_only.local_allowed` logs "ignored: reasoning runs on the Claude app". Env: LOCAL_REASONING_ENABLED.
     local_reasoning_enabled: bool = False
     #: THE QUOTE SUPPORT READER (2 Dec 2026: a sent comment quoted the clause that states what it asked the contractor to state;
     #: code proves only that a quote stands on its page). On the connected Claude app lane only (USD 0), after the editor: each

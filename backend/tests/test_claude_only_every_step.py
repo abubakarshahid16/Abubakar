@@ -81,7 +81,7 @@ def _app_answer(req: dict) -> str:
 @pytest.fixture
 def app_lane(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "data_dir", tmp_path)
-    monkeypatch.setattr(settings, "local_reasoning_enabled", False)
+    monkeypatch.setattr(claude_only, "_LOCAL_FOR_TESTS", False)
     monkeypatch.setattr(settings, "aim_mcp_host_enabled", True)
     monkeypatch.setattr(settings, "chat_mcp_enabled", True)
     monkeypatch.setattr(settings, "answer_judge_enabled", True)

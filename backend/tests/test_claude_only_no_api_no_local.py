@@ -61,7 +61,7 @@ APP_STYLE_SCOPE = (
 def only(monkeypatch, tmp_path):
     """Claude-only reasoning on (the production default), the app lane on, the send gate stubbed (its own tests prove it)."""
     monkeypatch.setattr(settings, "data_dir", tmp_path)
-    monkeypatch.setattr(settings, "local_reasoning_enabled", False)
+    monkeypatch.setattr(claude_only, "_LOCAL_FOR_TESTS", False)
     monkeypatch.setattr(settings, "aim_mcp_host_enabled", True)
     monkeypatch.setattr(claude_spend, "_refuse_unapproved", lambda *a, **k: None)
     monkeypatch.setattr(claude_only, "POLL_SECONDS", 0.05)
@@ -533,3 +533,59 @@ def test_the_old_method_never_puts_its_api_reviewer_or_local_ai_on_the_plan(
 def test_httpx_is_untouched_by_this_guard():
     """The guard opens no socket of its own (socket containment keeps its own test)."""
     assert httpx.Client is reader_transport.httpx.Client
+
+
+# ------------------------------------------------------------------------------------------------------------- the retired switch
+
+
+def test_the_retired_switch_set_true_in_the_environment_changes_nothing(
+    only, monkeypatch
+):
+    """LOCAL_REASONING_ENABLED=true (environment and setting): every reasoning step still refuses the local model."""
+    from app import ai_task_runner, aim_review_gate
+    from app.config import Settings
+
+    monkeypatch.setenv("LOCAL_REASONING_ENABLED", "true")
+    assert Settings().local_reasoning_enabled is True  # an old .env still loads
+    monkeypatch.setattr(settings, "local_reasoning_enabled", True)
+    assert claude_only.local_allowed() is False and claude_only.on()
+    for provider in (
+        rp.get_provider("reasoning", step="s1"),
+        rp.claude_for_task("ollama", step="s2"),
+        rp.local_provider(timeout=5.0, step="s3"),
+        ai_task_runner.make_provider(),
+    ):
+        assert isinstance(provider, claude_host.HostProvider)
+    assert not rp.local_fallback_allowed() and not aim_review_gate.local_on()
+    assert isinstance(chat_model.provider(chat_model.LOCAL), rp.LocalOffProvider)
+    packet = rp.Packet(prompt="Invented.", num_ctx=1024, num_predict=10, step="s4")
+    with pytest.raises(rp.LocalReasoningOff):
+        rp.OllamaProvider().reason(packet)
+    with pytest.raises(rp.LocalReasoningOff):
+        analysis.ollama_generate("Write.", "Invented passages.")
+    plan = review_engine.decide(
+        "local", review_engine.Facts(kind="datasheet", mcp_host=True)
+    )
+    assert (
+        plan.refused
+        and plan.part(review_engine.AI_REVIEW).engine == review_engine.NOT_RUN
+    )
+
+
+def test_only_the_test_suite_can_reach_the_old_local_paths():
+    """The seam is False in the source; no module of the app (or a script) sets it; only tests/conftest.py does."""
+    source = (BACKEND / "app" / "claude_only.py").read_text(encoding="utf-8")
+    assert "\n_LOCAL_FOR_TESTS = False\n" in source
+    setters = [
+        p.relative_to(REPO).as_posix()
+        for p in [*(BACKEND / "app").rglob("*.py"), *(REPO / "scripts").rglob("*.py")]
+        if "_LOCAL_FOR_TESTS" in p.read_text(encoding="utf-8")
+        and p.name != "claude_only.py"
+    ]
+    assert setters == []
+    assert (
+        "local_reasoning_enabled"
+        not in source.split("def local_allowed", 1)[1]
+        .split("return", 1)[1]
+        .split("\n", 1)[0]
+    )

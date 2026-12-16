@@ -19,8 +19,9 @@ Guard tests: `backend/tests/test_claude_only_no_api_no_local.py` (walks every lo
 `claude_api` routes; the moved steps; the screens) and `backend/tests/test_claude_only_every_step.py` (every moved step end to
 end through the real `HostProvider` and its own reader, app-style answer).
 
-The way back `LOCAL_REASONING_ENABLED` (off by default) still restores the LOCAL engine for the steps that had one (an owner
-rollback of #2298). It never reopens the paid API.
+`LOCAL_REASONING_ENABLED` (the way back of #2298) is RETIRED: set true it has no effect and only logs "ignored: reasoning runs on
+the Claude app". Nothing in the running app can turn local reasoning or the paid API back on. The old local paths are reached only
+by the test suite, through the test seam `claude_only._LOCAL_FOR_TESTS` (set by `backend/tests/conftest.py` alone).
 
 ## Counts
 
@@ -48,7 +49,7 @@ anything is sent. Reach: **live** = reachable from the running app; **offline** 
 | book scope, MCP sizes | `aim_review.book_scope`, `aim_review.mcp_sizes` | app | live |
 | page-picture stage (`aim_page_pictures`) | `aim_review.pictures` | app (MOVED NOW; was the paid API) | live, behind `AIM_PAGE_PICTURES_ENABLED` |
 | Claude API model of the general review | `aim_review.engine.ClaudeModel` | refused (paid API); the plan refuses "APP_OFF" when the app lane is off | live only with the app lane off |
-| Local only (`aim_review.local_model`) | `aim_review.local_model._post` | refused (way back only) | live only with the way back |
+| Local only (`aim_review.local_model`) | `aim_review.local_model._post` | refused (reached only by the test suite) | not reachable in the running app |
 
 ### Old review method (way back `REVIEW_OLD_ENGINE_ENABLED`) and its steps
 
@@ -68,7 +69,7 @@ anything is sent. Reach: **live** = reachable from the running app; **offline** 
 | cross-paper meaning | `cross_doc_meaning` | app | live (off by default) |
 | finding re-check route | `claude_api.claude_recheck_findings` | app | live |
 | old AI reviewer (agent loop, rule review, re-read, general parts) | `agent_claude`, `agent_review_run`, `agent_review_request`, `agent_review_reread`, `agent_general_parts` | refused: the plan says "the old AI reviewer runs only on the paid Claude API, which is not used" | live only in the old method |
-| old AI reviewer on the local model | `agent_review_local`, `agent_local`, `agent_local_lead` | refused (way back only) | live only with the way back |
+| old AI reviewer on the local model | `agent_review_local`, `agent_local`, `agent_local_lead` | refused (reached only by the test suite) | not reachable in the running app |
 | standards choice route, datasheet reading route | `claude_api` select-standards, read-datasheet | refused, 409 with the plain sentence | live (old screens) |
 
 ### Chat, Analysis Hub, technical queries
@@ -108,7 +109,26 @@ anything is sent. Reach: **live** = reachable from the running app; **offline** 
 | `aim_review.local_model._probe` | readiness probe: a fixed tiny prompt, no document |
 | model lists, `/api/show`, `/api/ps`, `/api/tags` | engine status |
 
-## Remaining (refused in plain words, no Claude-app route yet) and why
+## REMAINING: the 11 refused steps, the product goal each blocks (next PR: a batch-to-queue adapter on the app lane)
+
+Product goals (CLAUDE.md): G1 review any contractor document and write a draft CRS; G2 TQ / CFC replies; G3 Claude-like chat;
+G4 understand newly uploaded standards and use them in later reviews; G5 keep all 11 menus, easy to use; G6 one common review method.
+
+| # | Refused step | Engine before | Reach | Product goal it blocks | What the next PR needs |
+|---|---|---|---|---|---|
+| 1 | Standards compiler (rule compilation of a new rule book) | paid API, Batches | admin job | G4 new standard understanding (rules compiled from a newly uploaded standard) | batch-to-queue adapter; rule-book text declared to the send gate outside a review |
+| 2 | Rule field naming | paid API, Batches | admin job | G4 (rules mapped to datasheet fields), and through it G1 value checks | the adapter of 1 |
+| 3 | Typed checks of rules | paid API, Batches | admin job | G4 (numeric/typed rules code can compare), G1 Pass/Fail by code | the adapter of 1 |
+| 4 | Material references | paid API, Batches | admin job | G4 (material rules), G1 material checks | the adapter of 1 |
+| 5 | Rule labels and second-model rule approval | paid API (`agent_claude._call`) | offline | G4 (rule approval status disclosed in reviews) | the adapter of 1, plus the blind sample judge on the app |
+| 6 | Standards converter | paid API (local variant refused) | offline | G4 (rule-book text into rules) | the adapter of 1 |
+| 7 | Figure reading of rule books | paid API, pictures | offline | G4 (figures, tables and formulas of a standard as rules) | the adapter of 1 with pictures (the app lane already carries pictures) |
+| 8 | Scope records, part scopes, reader score, rule box | paid API | offline | G4 (which part of a standard applies), G1 standard selection | the adapter of 1 |
+| 9 | Online search for rule books not held | paid API web-search tool | live, off by default | G1 (a missing standard disclosed with its public scope) | a search step on the app (the app has its own web search) or the market lane |
+| 10 | Old AI reviewer and the old `claude_api` select-standards / read-datasheet routes | paid API | live, old method only | none of the goals: the general review (G1, G6) does this work on the app | retire with the old method |
+| 11 | Offline local scripts (numeric limit naming, rule roles, document categories, benches) | local model | offline | G4 (numeric limits and rule roles), G5 (document categories in the library) | one app request and parse test each |
+
+## Remaining, in more detail (refused in plain words, no Claude-app route yet) and why
 
 1. **Old AI reviewer** (`agent_claude` loop with tools; the old method only). A multi-turn tool loop on the Claude API's message
    format; the general review replaced it and runs on the app. Refused in the plan before the start.

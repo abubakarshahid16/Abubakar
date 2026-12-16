@@ -15,8 +15,11 @@ WHEN THE APP IS AWAY the work WAITS (`wait_for_app`): the step registers itself 
 names only, never document text), the screen says so (`claude_connection.state_of` -> `waiting_words`), and the step goes on by
 itself when the app's heartbeat returns. A Stop is honoured while waiting. The local model never answers in its place.
 
-THE WAY BACK is one switch, `LOCAL_REASONING_ENABLED` (off by default): on, every step reasons exactly as before this requirement
-(the local model where its settings say so, "Local only" offered), and a local answer is labelled `LOCAL_LABEL`.
+NO WAY BACK IN THE RUNNING APP (owner's newest requirement and the planner's audit, 16 Dec 2026: "no paid API, local reasoning
+fallback or weakening ... is authorized"). The old switch `LOCAL_REASONING_ENABLED` is RETIRED: it is still read so an old .env
+loads, but it has no effect; set true, it only logs "ignored: reasoning runs on the Claude app". The local paths stay in the code
+only for the test suite, which reaches them through the test seam `_LOCAL_FOR_TESTS` (a module attribute, set by `tests/conftest.py`
+alone; no setting, environment value or route can set it).
 
 The local model keeps only NON-reasoning work: text and OCR extraction, search embeddings, picture-to-text where no reasoning is
 asked. Those paths do not read this module.
@@ -36,17 +39,17 @@ from .config import settings
 
 log = logging.getLogger(__name__)
 
-#: Shown when the review's "Local only" choice is asked for and the way back is off.
+#: Shown when the review's "Local only" choice is asked for: it is not offered (Claude-only reasoning, no way back in the app).
 LOCAL_CHOICE_OFF_WORDS = (
-    "Local only is the way back and is switched off: the owner asked that every AI step runs on Claude (the Claude app connected "
-    "to this computer). Choose Automatic or Claude."
+    "Local only is not offered: the owner asked that every AI step runs on Claude (the Claude app connected to this "
+    "computer). Choose Automatic or Claude."
 )
-#: Shown when any other step would need the local model to reason and the way back is off.
+#: Shown when any other step would need the local model to reason.
 LOCAL_OFF_WORDS = (
     "Not done: the AI on this computer does not write this any more; the owner asked that every AI step runs on Claude (the "
     "Claude app connected to this computer). Connect Claude, choose Claude, and ask again."
 )
-#: The label of an answer the local model wrote while the way back is on.
+#: The label of an answer the local model wrote (older records; the test suite's local paths).
 LOCAL_LABEL = "written by the AI on this computer"
 #: Shown while work waits for the Claude app (one sentence; the count is said beside it).
 WAITING_WORDS = (
@@ -96,9 +99,22 @@ def gave_up_words(seconds: float | None = None) -> str:
     return f"waited {span} for the Claude app; it did not connect"
 
 
+#: TEST SEAM ONLY: the test suite's old local paths (`tests/conftest.py` sets it for a test session). False in the running app,
+#: and nothing in the app, a setting or the environment changes it.
+_LOCAL_FOR_TESTS = False
+#: Said (once per process) when the retired switch is found set true.
+RETIRED_WORDS = "LOCAL_REASONING_ENABLED ignored: reasoning runs on the Claude app (the switch is retired, 16 Dec 2026)"
+_retired_said = False
+
+
 def local_allowed() -> bool:
-    """True: the way back is on (`LOCAL_REASONING_ENABLED`): the local model may reason, labelled."""
-    return bool(getattr(settings, "local_reasoning_enabled", False))
+    """False in the running app: the local model never reasons. The retired switch `LOCAL_REASONING_ENABLED` is ignored (logged
+    once); only the test seam `_LOCAL_FOR_TESTS` reaches the old local paths, for the test suite."""
+    global _retired_said
+    if getattr(settings, "local_reasoning_enabled", False) and not _retired_said:
+        _retired_said = True
+        log.warning(RETIRED_WORDS)
+    return bool(_LOCAL_FOR_TESTS)
 
 
 def on() -> bool:
@@ -108,7 +124,7 @@ def on() -> bool:
 
 def refuse_local(step: str | None = None) -> None:
     """Called first by a function that asks the LOCAL model to reason directly (not through a provider): under Claude-only it raises
-    `reasoning_provider.LocalReasoningOff` (screen words `LOCAL_OFF_WORDS`) before anything is asked; with the way back on, nothing."""
+    `reasoning_provider.LocalReasoningOff` (screen words `LOCAL_OFF_WORDS`) before anything is asked; through the test seam alone, nothing."""
     if on():
         from . import reasoning_provider as rp
 
@@ -270,7 +286,7 @@ def rule_check_words(app: bool) -> str:
 
 
 def local_refused(plan):
-    """The old method's plan for a Local only choice while the way back is off: refused before the start, said plainly."""
+    """The old method's plan for a Local only choice: refused before the start, said plainly."""
     from .review_engine import AI_REVIEW, NOT_RUN, RULE_CHECK, Part
 
     plan.refused, plan.refused_code = LOCAL_CHOICE_OFF_WORDS, "LOCAL_REASONING_OFF"
