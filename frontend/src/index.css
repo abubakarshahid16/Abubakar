@@ -601,6 +601,10 @@ table {
 .tight-targets :where(button, select, textarea, input, a, [role="button"]) { min-height: 32px; }
 .tight-targets-xs :where(button, a, [role="button"]) { min-height: 24px; }
 .tight-targets .kit-btn { min-height: 32px; }
+/* A NUMBER INSIDE A SENTENCE (owner, 17 Dec 2026: the reply letter's evidence numbers made some lines much taller than others). The
+   44px floor turned each small number into a 44px box that pushed its line apart. A target inside a sentence is WCAG 2.2's inline
+   exception (2.5.8), so this one opts out; it keeps its focus ring and its accessible name. */
+.inline-note-number { min-height: 0; }
 
 /* FULL-SCREEN BLOCK (W19): a chart or diagram scales (a Gantt or timeline lays itself out for the room the dialog offers through VisualFitContext, since its row labels sit beside the drawing); to the dialog (full width, no taller than the window); tables scroll in the dialog. */
 .fullscreen-block svg:not([data-testid="gantt-svg"]):not([data-testid="timeline-svg"]) { width: 100% !important; max-width: none !important; height: auto !important; max-height: calc(100dvh - 9rem); }

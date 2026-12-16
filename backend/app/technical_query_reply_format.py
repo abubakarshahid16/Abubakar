@@ -32,8 +32,10 @@ SCHEMA = {
     "required": ["evaluation", "resolution", "basis"],
     "properties": {
         "evaluation": {"type": "array", "items": {"type": "string"},
-                       "description": "The Company evaluation, one paragraph per item, opening with the answer in two or three "
-                                      "short sentences; a 'Numbers compared: ...' line is an item of its own."},
+                       "description": "The Company evaluation, one paragraph per item: its heading sentence "
+                                      "('<subject> \u2013 <standing>.'), COMPANY's position in one sentence, at most three "
+                                      "supporting sentences each citing one clause, then the contractor's action in one "
+                                      "sentence. A 'Numbers compared: ...' line is an item of its own."},
         "resolution": {"type": "array", "items": {"type": "string"},
                        "description": "Resolution / instruction: what the contractor shall do next, one to four short lines "
                                       "(an interface reply: the next steps between the two parties, never an instruction to our "
@@ -83,6 +85,24 @@ INSTRUCTION = (
     "In `stances`, give EVERY evaluation paragraph its stance (confirmed, confirmed_with_condition, not_yet_confirmed, not_accepted "
     "or information_only) and the [Sn] it rests on: a confirmation with no cited source is held for the engineer."
 )
+#: HOW EACH ITEM READS (owner, 17 Dec 2026: "hard to read for a manager and not senior-engineer writing"). Told to the app with the
+#: fields; the [Sn] citation, quote and stance rules above are unchanged. The letter view puts an item's heading sentence on its own
+#: line (`technical_query_letter.item_heading`) and labels a quote that stops short (`technical_query_letter.quote_cut_short`).
+WRITING = (
+    "\n\nHOW EACH EVALUATION ITEM READS (a senior engineer's letter a manager reads in one pass):\n"
+    "- Open the item with its heading sentence: '<subject in a few words> \u2013 <standing in one to four words>.' (for example "
+    "'Free height \u2013 not accepted.'), carrying the same [Sn] citation as the position it states.\n"
+    "- Then the answer first: ONE sentence stating COMPANY's position.\n"
+    "- Then at most two or three supporting sentences, each resting on ONE clause with its [Sn] citation. Do not recite every clause "
+    "found: name only the ones that decide the point.\n"
+    "- End with ONE sentence saying what the contractor shall do.\n"
+    "- No sentence longer than 30 words. No semicolons: write two sentences instead (the 'Numbers compared' line keeps its own "
+    "form).\n"
+    "- QUOTES: quote a whole clause or the exact operative words only (the requirement itself, with its value), introduced with a "
+    "colon (Clause 5.3 states: \"...\"). Never stop a quote in the middle of a phrase or on a word such as 'the', 'of', 'to' or "
+    "'before'. Prefer a paraphrase with the clause number to a long quote."
+)
+INSTRUCTION += WRITING
 
 
 class Unreadable(Exception):

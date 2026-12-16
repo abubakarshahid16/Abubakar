@@ -258,13 +258,34 @@ export function citedSplit(
 
 // ---------------------------------------------------------------------- the page read in ten seconds (owner, 26 Nov 2026 22:41)
 
-/** The subject's topic: the short title, else the subject, without mail prefixes and a trailing "Clarification". */
+/** A mail-subject slug in words (owner, 17 Dec 2026): hyphen-joined capitalised words become spaced words, a capitalised word in lower
+ *  case, an acronym kept, and a comma where a new acronym opens a second phrase ("HVAC-Room-Height-GIS-Substation" -> "HVAC room
+ *  height, GIS substation"). Anything else (spaces in it, a part in lower case) is left exactly as written. */
+export function slugWords(topic: string): string {
+  const t = topic.trim();
+  if (!/^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+$/.test(t)) return topic;
+  const parts = t.split("-");
+  if (!parts.every((p) => /^[A-Z0-9]/.test(p))) return topic;
+  const acronym = (p: string) => /^[A-Z]{2,}$/.test(p);
+  const caps = (p: string) => /[A-Z]/.test(p) && p.toUpperCase() === p;
+  return parts
+    .map((p, i) => {
+      const word = i === 0 || caps(p) ? p : p.toLowerCase();
+      const comma = i > 1 && acronym(p) && !caps(parts[i - 1]) && i < parts.length - 1;
+      return `${i ? (comma ? ", " : " ") : ""}${word}`;
+    })
+    .join("");
+}
+
+/** The subject's topic: the short title, else the subject, without mail prefixes and a trailing "Clarification"; a slug in words. */
 function topicOf(q: { title_short?: string | null; subject?: string | null }): string {
-  return (q.title_short || q.subject || "")
-    .replace(/_+/g, " ")
-    .replace(/^\s*((fw|fwd|re)\s*:\s*)+/i, "")
-    .replace(/[\s_-]*clarification\s*$/i, "")
-    .trim();
+  return slugWords(
+    (q.title_short || q.subject || "")
+      .replace(/_+/g, " ")
+      .replace(/^\s*((fw|fwd|re)\s*:\s*)+/i, "")
+      .replace(/[\s_-]*clarification\s*$/i, "")
+      .trim(),
+  );
 }
 
 /** ONE plain sentence on top: who asks, how many things, about what ("The contractor asks for 6 items about MP fuel gas tie-in
