@@ -3,8 +3,8 @@
   "kinds": {
     "team_comments": {
       "source": "aim_review_sheet.COMMENT_HEADERS",
-      "slots": {"No.": "no", "Severity": "tag", "Page": "page", "Title": "title", "We ask": "comment", "Rule says": "rule", "Paper says": "quote"},
-      "more": ["Basis", "Applies to", "Status", "Engineer decision", "Team note (AI process)", "Lines", "Field", "Shown label", "Comment", "Quote", "Standard", "Clause", "Source", "Item", "Note"]
+      "slots": {"No.": "no", "Severity": "tag", "Page": "page", "Title": "title", "We ask": "comment", "Rule says": "rule", "Paper says": "quote", "Standard": "standard", "Clause": "clause"},
+      "more": ["Basis", "Applies to", "Status", "Engineer decision", "Team note (AI process)", "Lines", "Field", "Shown label", "Comment", "Quote", "Source", "Item", "Note"]
     },
     "team_points": {
       "source": "aim_review_sheet.POINT_HEADERS",

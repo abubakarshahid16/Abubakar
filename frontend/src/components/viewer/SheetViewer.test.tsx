@@ -24,12 +24,12 @@ const VIEW = {
       name: "Comments",
       lines: [["Comments: 2 of 3 points"]],
       // the team file's own comment headers (aim_review_sheet.COMMENT_HEADERS, a subset)
-      headers: ["No.", "Severity", "Title", "Paper says", "Rule says", "We ask", "Page", "Status", "Lines"],
+      headers: ["No.", "Severity", "Title", "Paper says", "Rule says", "We ask", "Page", "Status", "Lines", "Standard", "Clause"],
       rows: [
-        [1, "Major", "Invented field", "Invented value 10 bar", "INV-STD-1 4.2: at least 12 bar", "Invented comment one", 2, "Open", "1"],
-        [2, "Minor", null, null, null, "Invented comment two", null, null, "2"],
+        [1, "Major", "Invented field", "Invented value 10 bar", "INV-STD-1 4.2: at least 12 bar", "Invented comment one", 2, "Open", "1", "INV-STD-1", "4.2"],
+        [2, "Minor", null, null, null, "Invented comment two", null, null, "2", null, null],
       ],
-      hidden: [8],
+      hidden: [8, 9, 10],
     },
     { name: "All points", lines: [], headers: ["No.", "Field"], rows: [[1, "Invented field A"], [2, "Invented field B"], [3, null]], hidden: [] },
   ],
@@ -58,6 +58,9 @@ describe("SheetViewer", () => {
     // a compact card: head line, comment, basis, what the paper says, the rest under More; each value the cell unchanged
     expect(within(rows[0]).getByText("1 · Major · page 2 · Invented field")).toBeInTheDocument();
     expect(within(rows[0]).getByText("Rule says: INV-STD-1 4.2: at least 12 bar")).toBeInTheDocument();
+    // the standard and clause come from the file's hidden cells, exact; a row whose two cells are empty has no Rule line
+    expect(within(rows[0]).getByText("Rule: INV-STD-1, clause 4.2")).toBeInTheDocument();
+    expect(within(rows[1]).queryByText(/^Rule:/)).toBeNull();
     expect(within(rows[0]).getByText("Paper says: Invented value 10 bar")).toBeInTheDocument();
     expect(within(rows[0]).getByText("More (1)")).toBeInTheDocument();
     expect(within(rows[0]).getByText("Open")).toBeInTheDocument(); // Status: not a slot, so under More with its header
@@ -67,6 +70,9 @@ describe("SheetViewer", () => {
     expect(within(rows[0]).queryByText("Lines")).toBeNull();
     fireEvent.click(screen.getByTestId("sheet-technical"));
     expect(within(screen.getAllByTestId("sheet-row")[0]).getByText("Lines")).toBeInTheDocument();
+    // the raw hidden columns are still there, under their own headers, once asked for
+    expect(within(screen.getAllByTestId("sheet-row")[0]).getByText("Standard")).toBeInTheDocument();
+    expect(within(screen.getAllByTestId("sheet-row")[0]).getByText("Clause")).toBeInTheDocument();
   });
 
   it("a sheet of an unknown layout gets no slots: every column is listed in the open, under its own header", async () => {

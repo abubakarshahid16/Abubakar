@@ -6,7 +6,7 @@
  * contractor copy before sign-off, a paper the reader may not open). Nothing here builds or changes a sheet.
  *
  * Layout: the first sheet's count sentence on top (said once: a tab's line repeating it is not drawn again), then one tab per sheet.
- * A table's row is a compact card ("1 · Major · page 2 · Field", the comment, Basis, Paper says, the rest under More), so a
+ * A table's row is a compact card ("1 · Major · page 2 · Field", the comment, Rule says, "Rule: standard, clause" (read from the hidden cells too), Paper says, the rest under More), so a
  * seven-column sheet stays readable on a phone. Every value is the file's cell, unchanged. The columns the file hides when it opens are hidden here too, one press away.
  */
 import { useCallback, useEffect, useState } from "react";
@@ -73,19 +73,22 @@ function slotsOf(headers: string[]): Partial<Record<Slot, number>> {
   return out;
 }
 
-/** One row as a compact card, like the review page's cards: "1 · Major · page 2 · Title", the comment, "Rule says", "Basis",
+/** One row as a compact card, like the review page's cards: "1 · Major · page 2 · Title", the comment, "Rule says", "Rule: standard, clause",
  *  "Paper says", and every other filled column under "More". Each value is the file's cell, unchanged. */
-function RowCard({ row, columns, slots }: { row: SheetCell[]; columns: { name: string; i: number }[]; slots: Partial<Record<Slot, number>> }) {
-  const shown = new Set(columns.map((c) => c.i));
-  const at = (slot: Slot) => slots[slot];
+function RowCard({ row, columns, slots, hidden }: {
+  row: SheetCell[]; columns: { name: string; i: number }[]; slots: Partial<Record<Slot, number>>;
+  /** the columns the file hides when it opens: a slot still reads its cell (every comment shows its standard and clause), and the raw
+   *  column stays under "Show the technical columns" */
+  hidden: Set<number>;
+}) {
   const cell = (slot: Slot) => {
-    const i = at(slot);
-    return i === undefined || !shown.has(i) ? "" : text(row[i] ?? null).trim();
+    const i = slots[slot];
+    return i === undefined ? "" : text(row[i] ?? null).trim();
   };
   const page = cell("page");
   const head = [cell("no"), cell("tag"), page && `page ${page}`, cell("where"), cell("title")].filter(Boolean);
   const basis = [cell("standard"), cell("clause") && `clause ${cell("clause")}`].filter(Boolean).join(", ");
-  const used = new Set(Object.values(slots));
+  const used = new Set(Object.values(slots).filter((i) => !hidden.has(i)));
   const rest = columns.filter((c) => !used.has(c.i) && filled(row[c.i] ?? null));
   const list = (
     <dl className="space-y-1">
@@ -102,7 +105,7 @@ function RowCard({ row, columns, slots }: { row: SheetCell[]; columns: { name: s
       {head.length > 0 && <p className="font-semibold text-slateish-100">{head.join(" · ")}</p>}
       {cell("comment") && <p className="whitespace-pre-wrap break-words text-slateish-100">{cell("comment")}</p>}
       {cell("rule") && <p className="whitespace-pre-wrap break-words text-slateish-300">Rule says: {cell("rule")}</p>}
-      {basis && <p className="text-slateish-300">Basis: {basis}</p>}
+      {basis && <p className="text-slateish-300">Rule: {basis}</p>}
       {cell("quote") && <p className="whitespace-pre-wrap break-words text-slateish-300">Paper says: {cell("quote")}</p>}
       {/* a sheet of an unknown layout has no slots: its columns are listed in the open, never folded away */}
       {rest.length > 0 && (used.size === 0 ? list : <Fold title={`More (${rest.length})`} testId="sheet-row-more">{list}</Fold>)}
@@ -119,6 +122,7 @@ function TabBody({ tab, countOnTop = false }: { tab: SheetTab; countOnTop?: bool
   const hidden = new Set(technical ? [] : tab.hidden);
   const columns = tab.headers.map((h, i) => ({ name: text(h) || `Column ${i + 1}`, i })).filter((c) => !hidden.has(c.i));
   const slots = slotsOf(tab.headers.map(text));
+  const fileHides = new Set(tab.hidden);
   return (
     <Stack gap={3}>
       {tab.lines.map((cells, i) => (countOnTop && saysTheCount(cells) ? null : <Line key={`l${i}`} cells={cells} />))}
@@ -134,7 +138,7 @@ function TabBody({ tab, countOnTop = false }: { tab: SheetTab; countOnTop?: bool
           </Row>
           {tab.rows.length === 0 ? <Small>No rows on this sheet.</Small> : (
             <ol className="space-y-2" aria-label={`Rows of ${tab.name}`}>
-              {tab.rows.slice(0, shown).map((row, r) => <RowCard key={r} row={row} columns={columns} slots={slots} />)}
+              {tab.rows.slice(0, shown).map((row, r) => <RowCard key={r} row={row} columns={columns} slots={slots} hidden={fileHides} />)}
             </ol>
           )}
           <ShowMore shown={Math.min(shown, tab.rows.length)} total={tab.rows.length} step={STEP} onMore={() => setShown((n) => n + STEP)} />
