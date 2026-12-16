@@ -45,7 +45,7 @@ def _waiting(conn, status: str, paper_id: str) -> str | None:
         return None
 
 
-def _rows(conn, allowed: frozenset[str], document_id: str | None = None) -> list:
+def _rows(conn, allowed: frozenset[str], document_id: str | None = None, scope=None) -> list:
     if not aim_review_store.has_tables(conn):
         return []
     where, args = ("", [])
@@ -55,7 +55,16 @@ def _rows(conn, allowed: frozenset[str], document_id: str | None = None) -> list
         f"SELECT * FROM {aim_review_store.RUNS}{where} ORDER BY created_at DESC, run_id DESC",
         args,
     ).fetchall()
-    return [r for r in rows if r["paper_document_id"] in allowed]
+    out = [r for r in rows if r["paper_document_id"] in allowed]
+    if scope is not None:  # a SEALED run of a deleted paper: listed for those who may open it (`sealed_access.may_see_in_list`)
+        from . import sealed_access
+
+        have = {r["run_id"] for r in out}
+        for r in rows:
+            if r["run_id"] not in have and r["run_id"] in sealed_access.deleted_paper_runs(conn, r["paper_document_id"]):
+                if sealed_access.may_see_in_list(scope, conn, r["run_id"]):
+                    out.append(r)
+    return out
 
 
 #: Load (goal 7, 20 users): a run's counts cost a build of its whole page (about 20 ms to 1 s per run), and the runs list asked for
@@ -193,13 +202,14 @@ def entries(
     document_id: str | None = None,
     *,
     newest_only: bool = False,
+    scope=None,
 ) -> list[dict]:
     """The general runs the caller may read, as rows of the runs list (`ReviewRunSummary`), newest first, each with its engine and
     whether it is its paper's FACE (`aim_review_face`: the newest finished Claude review, else the newest finished); `newest_only` keeps the
     face of each paper (the others are not even counted: reading a run's counts builds its whole page)."""
     from . import aim_review_face, review_jobs
 
-    rows = _rows(conn, allowed, document_id)
+    rows = _rows(conn, allowed, document_id, scope)
     meta = _meta(conn, rows)
     faces = aim_review_face.face_ids(list(meta.values()))
     out = []
@@ -289,6 +299,7 @@ def _sealed_row(conn, r, meta: dict, face: bool) -> dict:
         "last_signed_at": None,
         "general_signoff": None,
         "not_shown": shown["note"],
+        "sealed": True,
     }
 
 

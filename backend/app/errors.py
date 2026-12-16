@@ -105,6 +105,8 @@ RULE_BOOK_NOT_READABLE = "rule_book_not_readable"
 #: owner, 16 Dec 2026: a review run sealed because a document it rests on was deleted shows its frame only, and is read only
 #: (`sealed_access`).
 RECORD_SEALED = "record_sealed"
+#: a document a general review is using right now (its paper, a book on its list) is not deleted until the review ends.
+DOCUMENT_IN_REVIEW = "document_in_review"
 
 CLIENT_ERROR_CODES = frozenset(
     {NOT_FOUND, INVALID_PARAMETER, UNKNOWN_PARAMETER, CONFIRM_REQUIRED,
@@ -113,7 +115,7 @@ CLIENT_ERROR_CODES = frozenset(
      INVALID_RESET_TOKEN, WEAK_PASSWORD, ORPHANING_REFUSED, CODE_NOT_DECIDED,
      CRS_NOT_FINISHED, ISSUE_THROUGH_POST, SUPER_USER_ONLY, DECISION_CONFLICT, DECISION_ENGINEER_ONLY,
      UPLOAD_CHANGED, UPLOAD_INCOMPLETE, UPLOAD_BUSY, UPLOAD_LIMIT, READING_NOT_STOPPABLE,
-     UPLOADER_ONLY, PAPER_STOPPED, EDITOR_ONLY, RULE_BOOK_NOT_READABLE, RECORD_SEALED}
+     UPLOADER_ONLY, PAPER_STOPPED, EDITOR_ONLY, RULE_BOOK_NOT_READABLE, RECORD_SEALED, DOCUMENT_IN_REVIEW}
 )
 
 ALL_CODES = CLIENT_ERROR_CODES | {

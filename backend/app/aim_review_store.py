@@ -181,7 +181,7 @@ def _create(conn) -> None:
     add_column_if_missing(conn, RUNS, "derived_json", "TEXT")
     # the other papers on the list shown and what became of each (`aim_review.listed_papers`); null: an older run or the switch off
     add_column_if_missing(conn, RUNS, "listed_papers_json", "TEXT")
-    # when a saved checklist was retired because a rule book it names was deleted (`sealed_access.retire_checklists`, owner 16 Dec
+    # when a saved checklist was retired because a rule book it names was deleted (`sealed_delete.retire_checklists`, owner 16 Dec
     # 2026); null: never retired. A retired checklist has `current = 0` and is never reused.
     add_column_if_missing(conn, CHECKLISTS, "retired_at", "TEXT")
     # the canonical issue record (ARCHITECTURE-CONSOLIDATION step 2): additive, all nullable
@@ -381,6 +381,17 @@ def finish_run(conn, run_id: str, result: dict, now: str) -> None:
     status = str(result.get("status") or "")
     if status not in STATUSES:
         raise ValueError("unknown run status")
+    from . import sealed_delete
+
+    try:  # owner, 16 Dec 2026: a run whose paper is gone, or that is sealed, keeps no new text; its row only says it ended
+        sealed_delete.refuse_write(conn, run_id)
+    except sealed_delete.WriteRefused as exc:
+        with conn:
+            conn.execute(
+                f"UPDATE {RUNS} SET status = 'failed', stop_reason = ?, finished_at = ? WHERE run_id = ? AND status IN (?, ?)",
+                (str(exc), now, run_id, "queued", "running"),
+            )
+        raise
     rows = [
         _line_row(run_id, n, dict(line))
         for n, line in enumerate(result.get("lines") or [], start=1)

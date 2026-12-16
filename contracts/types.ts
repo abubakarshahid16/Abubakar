@@ -2810,6 +2810,8 @@ export interface ApiError {
     | "rule_book_not_readable"
     // a review sealed because a document it rests on was deleted: its frame only, read only
     | "record_sealed"
+    // a document a general review is using right now: deleted only when the review ends
+    | "document_in_review"
     // a review asked of a paper whose reading was stopped
     | "paper_stopped"
     // processing failed for an identifiable reason

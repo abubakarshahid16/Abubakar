@@ -56,6 +56,10 @@ def _full_schema() -> None:
     aim_review_store.ensure_schema()  # the general review's tables and the canonical issue record
     with connect() as conn:  # the picture, table and formula readings (lazily made by `document_parts`)
         document_parts.create_table(conn)
+    from app import aim_round2_store
+
+    with connect() as conn:  # CRS Round 2's copied comments (lazily made at a Round 2 start)
+        aim_round2_store.ensure(conn)
 
 
 def _tables(conn) -> list[str]:

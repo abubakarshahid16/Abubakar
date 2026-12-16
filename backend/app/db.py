@@ -653,19 +653,25 @@ CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_events(at DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_events(actor_user_id, at DESC);
 
 -- SEALED REVIEW RECORDS (owner, 16 Dec 2026: signed review records are never erased automatically; `sealed_access`). One row per
--- review run sealed by a document delete: which run, which deleted document caused it (its paper, or a rule book it rests on),
+-- review run sealed by a document delete: which run, which deleted document caused it (its paper, a rule book it rests on,
+-- or the earlier revision whose comments its Round 2 carried),
 -- when, and the delete's own audit row. Ids and dates only. APPEND-ONLY: a row is never deleted, and the one change ever
 -- allowed is `purged_at` going from NULL to a date (a purge needs the owner's approved list; it is not built).
 CREATE TABLE IF NOT EXISTS record_seals (
     id                INTEGER PRIMARY KEY AUTOINCREMENT,
     run_id            TEXT NOT NULL,
     cause_document_id TEXT NOT NULL,
-    cause             TEXT NOT NULL CHECK (cause IN ('paper', 'book')),
+    cause             TEXT NOT NULL CHECK (cause IN ('paper', 'book', 'earlier')),
     sealed_at         TEXT NOT NULL,
     delete_audit_id   INTEGER,
     purged_at         TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_record_seals_run ON record_seals(run_id);
+CREATE TRIGGER IF NOT EXISTS record_seals_never_replaced BEFORE INSERT ON record_seals
+WHEN NEW.id IS NOT NULL AND EXISTS (SELECT 1 FROM record_seals WHERE id = NEW.id)
+BEGIN
+    SELECT RAISE(ABORT, 'record_seals is append-only');
+END;
 CREATE TRIGGER IF NOT EXISTS record_seals_never_deleted BEFORE DELETE ON record_seals
 BEGIN
     SELECT RAISE(ABORT, 'record_seals is append-only');

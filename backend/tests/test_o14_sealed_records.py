@@ -100,7 +100,7 @@ def _aim(
             signoff = str(uuid.uuid4())
             conn.execute(
                 "INSERT INTO aim_signoffs (id, run_id, paper_document_id, signed_by, signed_at, review_code, statement,"
-                " counts_json, decisions_digest, team_sha256) VALUES (?, ?, ?, ?, ?, 'B', ?, '{}', 'd', ?)",
+                " counts_json, decisions_digest, team_sha256) VALUES (?, ?, ?, ?, ?, 'B', ?, ?, 'd', ?)",
                 (
                     signoff,
                     run_id,
@@ -108,6 +108,9 @@ def _aim(
                     signed_by,
                     stamp,
                     f"{SECRET} statement",
+                    json.dumps(
+                        {"points": 1, "in_file": 1, "not_issued": 0, "reasons": {}}
+                    ),
                     "a" * 64,
                 ),
             )
@@ -582,7 +585,7 @@ def test_the_runs_list_shows_a_sealed_run_as_its_frame_for_everyone(world):
         assert (
             row["equipment_tags"] == []
             and row["general_counts"] is None
-            and "sealed" in row["not_shown"]
+            and "sealed" in row["not_shown"].lower()
         )
     from app import aim_review_runs
 
@@ -601,7 +604,9 @@ def test_chat_database_tools_answer_a_sealed_review_with_its_frame_line(world):
     )
     _no_secret(json.dumps(got), "chat_db_tools.latest_review")
     assert (
-        got["found"] is True and "sealed" in got["note"] and "top_comments" not in got
+        got["found"] is True
+        and "sealed" in got["note"].lower()
+        and "top_comments" not in got
     )
 
 
@@ -658,7 +663,7 @@ def test_claude_is_refused_a_sealed_run_and_a_deleted_document(world):
         code, words = claude_approved.refusal()
     assert (
         code == claude_approved.NOT_APPROVED
-        and "sealed" in words
+        and "sealed" in words.lower()
         and SECRET not in words
     )
     _aim(paper="doc_std")
@@ -728,32 +733,87 @@ def test_the_mcp_server_never_hands_over_a_step_or_a_document_of_a_sealed_run(wo
 
 def test_every_aim_column_is_filed_exactly_once(world):
     """Every column of every `aim_` table is filed in `document_refs.AIM_COLUMNS` (erased, sealed or kept) exactly once, and no
-    filed column is gone: a column added later is decided before it ships."""
-    from app import aim_review_store
+    filed column is gone. The tables come from the SOURCE (`tests/schema_scan.py`: every module, a table made lazily included),
+    checked against the schema the store modules build: a table or column added later is decided before it ships."""
+    from app import aim_review_store, aim_round2_store
+    from tests import schema_scan
 
+    declared, unresolved = schema_scan.scan(schema_scan.app_sources())
+    assert not unresolved, f"table names the source scan cannot resolve: {unresolved}"
     conn = connect()
     aim_review_store.ensure_schema(conn)
-    tables = [
+    aim_round2_store.ensure(conn)
+    built = {
         r[0]
         for r in conn.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'aim\\_%' ESCAPE '\\'"
         )
-    ]
-    assert set(tables) == set(document_refs.AIM_COLUMNS), sorted(
-        set(tables) ^ set(document_refs.AIM_COLUMNS)
+    }
+    in_source = {t for t in declared if t.startswith("aim_")}
+    assert in_source <= built, (
+        f"aim tables the source makes that no test builds: {sorted(in_source - built)}"
     )
-    for table in tables:
-        have = [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
+    assert built == set(document_refs.AIM_COLUMNS), sorted(
+        built ^ set(document_refs.AIM_COLUMNS)
+    )
+    for table in sorted(built):
+        have = {
+            r[1] for r in conn.execute(f"PRAGMA table_info({table})")
+        } | declared.get(table, set())
         filed = [c for cols in document_refs.AIM_COLUMNS[table].values() for c in cols]
         assert sorted(filed) == sorted(set(filed)), f"{table}: a column filed twice"
-        assert set(have) == set(filed), (
-            f"{table}: not filed {sorted(set(have) - set(filed))}, gone {sorted(set(filed) - set(have))}"
+        assert have == set(filed), (
+            f"{table}: not filed {sorted(have - set(filed))}, gone {sorted(set(filed) - have)}"
         )
         for column in document_refs.aim_erased_columns(table):
             assert (
                 document_refs.REGISTRY[(table, column)][0]
                 == document_refs.ERASED_ON_DELETE
             )
+
+
+def _unfiled(sources: dict[str, str]) -> set[tuple[str, str]]:
+    from tests import schema_scan
+
+    declared, _ = schema_scan.scan(sources)
+    pattern = re.compile(document_refs.REFERENCE_COLUMN_PATTERN)
+    return {
+        (t, c)
+        for t, cols in declared.items()
+        if t not in document_refs.NOT_REFERENCES
+        for c in cols
+        if pattern.search(c) and (t, c) not in document_refs.REGISTRY
+    }
+
+
+def test_every_table_the_source_makes_with_a_document_column_is_filed_and_the_old_gaps_only_shrink():
+    """EVERY table any module declares (not only the ones a test schema builds): a column naming a document is filed in
+    `document_refs.REGISTRY`, or is one of the gaps found on 16 Dec 2026 (`NOT_YET_FILED`, which may only shrink)."""
+    from tests import schema_scan
+
+    unfiled = _unfiled(schema_scan.app_sources())
+    assert unfiled <= document_refs.NOT_YET_FILED, (
+        f"file these in app/document_refs.py: {sorted(unfiled - document_refs.NOT_YET_FILED)}"
+    )
+    assert document_refs.NOT_YET_FILED <= unfiled, (
+        f"now filed: remove from NOT_YET_FILED {sorted(document_refs.NOT_YET_FILED - unfiled)}"
+    )
+
+
+def test_a_new_lazily_made_table_naming_a_document_fails_the_ratchet_until_it_is_filed():
+    planted = {
+        "planted_store.py": 'TABLE = "planted_notes"\n'
+        'def ensure(conn):\n    conn.execute(f"""CREATE TABLE IF NOT EXISTS {TABLE} (\n        id TEXT PRIMARY KEY,\n'
+        '        source_document_id TEXT NOT NULL,\n        text TEXT\n    )""")\n'
+        '    conn.execute(f"ALTER TABLE {TABLE} ADD COLUMN later_document_id TEXT")\n',
+        "planted_other.py": "from .planted_store import TABLE\n"
+        'add_column_if_missing(conn, TABLE, "third_document_id", "TEXT")\n',
+    }
+    assert _unfiled(planted) == {
+        ("planted_notes", "source_document_id"),
+        ("planted_notes", "later_document_id"),
+        ("planted_notes", "third_document_id"),
+    }
 
 
 def test_every_module_that_reads_the_review_tables_is_listed_with_how_a_sealed_run_is_kept_from_it():
@@ -792,3 +852,316 @@ def test_every_module_that_reads_the_review_tables_is_listed_with_how_a_sealed_r
             assert "sealed_access" in (base / f"{name}.py").read_text(
                 encoding="utf-8"
             ), module
+
+
+# ------------------------------------------------------------------------------------------------- reviewers' round (16 Dec)
+
+
+def _round2(later_run: str, earlier_paper: str) -> None:
+    """A Round 2 record of `later_run` carrying one comment of `earlier_paper` (its words hold SECRET)."""
+    from app import aim_round2_store
+
+    conn = connect()
+    with conn:
+        aim_round2_store.record(
+            conn,
+            later_run,
+            {
+                "earlier_document_id": earlier_paper,
+                "earlier_run_id": "aim-earlier-000",
+                "signed": True,
+            },
+            [
+                {
+                    "earlier_n": 1,
+                    "field": f"{SECRET} r2 field",
+                    "comment": f"{SECRET} r2 comment",
+                    "paper_says": f"{SECRET} r2 says",
+                    "books": ["doc_std"],
+                }
+            ],
+            0,
+        )
+        conn.execute(
+            "UPDATE aim_round2_rows SET quote = ?, status = 'closed' WHERE run_id = ?",
+            (f"{SECRET} r2 quote", later_run),
+        )
+
+
+def _earlier_revision(tmp_path) -> None:
+    add_document("doc_old", "SUBMITTAL-A-001-rev0.pdf", tmp_path)
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO document_role_access (document_id, role_id, permission, granted_at) VALUES"
+            " ('doc_old', 'r_admin', 'read', ?)",
+            (now(),),
+        )
+
+
+def _round2_text(run_id: str) -> str:
+    return json.dumps(
+        [
+            dict(r)
+            for r in connect().execute(
+                "SELECT * FROM aim_round2_rows WHERE run_id = ?", (run_id,)
+            )
+        ]
+    )
+
+
+def test_round_2_copies_are_erased_with_an_unsigned_run_when_its_paper_is_deleted(
+    world,
+):
+    run_id = _aim()
+    _round2(run_id, "doc_std")
+    r = _delete(world, "doc_sub")
+    assert r.status_code == 200, r.text
+    _no_secret(_round2_text(run_id), "aim_round2_rows after the paper's delete")
+    assert (
+        connect()
+        .execute("SELECT COUNT(*) FROM aim_round2_rows WHERE run_id = ?", (run_id,))
+        .fetchone()[0]
+        == 1
+    )
+
+
+def test_a_deleted_earlier_revision_erases_its_copied_comments_in_an_unsigned_later_run(
+    world, tmp_path
+):
+    _earlier_revision(tmp_path)
+    run_id = _aim()
+    _round2(run_id, "doc_old")
+    r = _delete(world, "doc_old")
+    assert r.status_code == 200, r.text
+    _no_secret(
+        _round2_text(run_id), "aim_round2_rows after the earlier revision's delete"
+    )
+    assert not sealed_access.is_sealed(
+        connect(), run_id
+    )  # the later run's own review stays as it was
+    assert SECRET in json.dumps(
+        [
+            dict(x)
+            for x in connect().execute(
+                "SELECT * FROM aim_lines WHERE run_id = ?", (run_id,)
+            )
+        ]
+    )
+
+
+def test_a_deleted_earlier_revision_seals_a_signed_later_run_and_narrow_readers_get_the_plain_line(
+    world, tmp_path
+):
+    _earlier_revision(tmp_path)
+    run_id = _aim(signed_by="u_full")
+    _round2(run_id, "doc_old")
+    r = _delete(world, "doc_old")
+    assert r.status_code == 200, r.text
+    conn = connect()
+    assert [s["cause"] for s in sealed_access.seals_of(conn, run_id)] == ["earlier"]
+    assert SECRET in _round2_text(run_id)  # sealed, byte for byte
+    got = world.get("/api/reviews/papers/doc_sub/general", headers=h("u_sub"))
+    assert got.status_code == 403 and "earlier revision" in got.text, got.text[:300]
+    _no_secret(got.text, "GET general after the earlier revision's delete")
+    from app import aim_round2_sheet  # noqa: F401 - its rows are read only through the run's build, refused while sealed
+    from app import aim_review_store, aim_review_view
+
+    with pytest.raises(aim_review_view.Sealed):
+        aim_review_view.build(conn, aim_review_store.run(conn, run_id))
+
+
+def _start_running(paper="doc_sub", book="doc_std") -> str:
+    run_id = _aim(paper=paper, book=book)
+    with connect() as conn:
+        conn.execute(
+            "UPDATE aim_runs SET status = 'running', finished_at = NULL WHERE run_id = ?",
+            (run_id,),
+        )
+    return run_id
+
+
+def test_a_document_a_running_review_uses_is_not_deleted_paper_or_rule_book(world):
+    run_id = _start_running()
+    for doc in ("doc_sub", "doc_std"):
+        r = _delete(world, doc)
+        assert r.status_code == 409, r.text
+        assert "being reviewed now" in r.text and run_id in r.text
+        assert (
+            connect().execute("SELECT 1 FROM documents WHERE id = ?", (doc,)).fetchone()
+            is not None
+        )
+    with connect() as conn:
+        conn.execute("UPDATE aim_runs SET status = 'done' WHERE run_id = ?", (run_id,))
+    assert _delete(world, "doc_std").status_code == 200
+
+
+def test_a_book_only_on_the_list_shown_before_the_start_blocks_its_delete_while_queued(
+    world,
+):
+    run_id = _aim(book=None)
+    with connect() as conn:
+        conn.execute(
+            "UPDATE aim_runs SET status = 'queued', finished_at = NULL WHERE run_id = ?",
+            (run_id,),
+        )
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS review_shown_lists (run_id TEXT PRIMARY KEY, documents_json TEXT)"
+        )
+        conn.execute(
+            "INSERT INTO review_shown_lists (run_id, documents_json) VALUES (?, ?)",
+            (run_id, json.dumps([{"document_id": "doc_std"}])),
+        )
+    assert _delete(world, "doc_std").status_code == 409
+
+
+def test_a_run_whose_paper_or_book_went_mid_run_writes_nothing_more(world):
+    """Belt and braces: the run's end, the editor pass and Round 2's statuses refuse a run whose paper is gone or that is sealed."""
+    from app import (
+        aim_review_editor_pass,
+        aim_review_store,
+        aim_round2_store,
+        sealed_delete,
+    )
+
+    run_id = _start_running()
+    _round2(run_id, "doc_std")
+    _plant_seal(
+        run_id, "doc_std", "book"
+    )  # a rule book deleted mid-run (as if the refusal above had been missed)
+    conn = connect()
+    with pytest.raises(sealed_delete.WriteRefused):
+        aim_review_store.finish_run(
+            conn,
+            run_id,
+            {"status": "done", "lines": [{"label": "Pass", "comment": "NEW-TEXT"}]},
+            now(),
+        )
+    assert (
+        conn.execute(
+            "SELECT status FROM aim_runs WHERE run_id = ?", (run_id,)
+        ).fetchone()[0]
+        == "failed"
+    )
+    assert "NEW-TEXT" not in json.dumps(
+        [
+            dict(x)
+            for x in conn.execute("SELECT * FROM aim_lines WHERE run_id = ?", (run_id,))
+        ]
+    )
+    with pytest.raises(sealed_delete.WriteRefused):
+        aim_review_editor_pass._store(conn, run_id, {"groups": ["NEW-TEXT"]}, [])
+    aim_round2_store.keep(
+        conn,
+        run_id,
+        {"round2": {"rows": [{"n": 1, "status": "open", "quote": "NEW-TEXT"}]}},
+    )
+    assert "NEW-TEXT" not in json.dumps(
+        [
+            dict(x)
+            for x in conn.execute("SELECT * FROM aim_runs WHERE run_id = ?", (run_id,))
+        ]
+    )
+    assert "NEW-TEXT" not in _round2_text(run_id)
+    paper_gone = _start_running(paper="doc_std", book=None)
+    with connect() as c:
+        c.execute("PRAGMA foreign_keys = OFF")
+        c.execute(
+            "DELETE FROM documents WHERE id = 'doc_std'"
+        )  # the paper gone by another route
+    with pytest.raises(sealed_delete.WriteRefused):
+        aim_review_store.finish_run(
+            connect(), paper_gone, {"status": "done", "lines": []}, now()
+        )
+
+
+def test_a_seal_row_cannot_be_replaced_by_insert_or_replace(world):
+    run_id = _aim()
+    _plant_seal(run_id)
+    conn = connect()
+    [seal] = conn.execute(
+        "SELECT * FROM record_seals WHERE run_id = ?", (run_id,)
+    ).fetchall()
+    with pytest.raises(sqlite3.DatabaseError):
+        with conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO record_seals (id, run_id, cause_document_id, cause, sealed_at) VALUES (?, ?, ?, ?, ?)",
+                (seal["id"], "aim-other", "doc_other", "paper", now()),
+            )
+    assert dict(
+        conn.execute(
+            "SELECT * FROM record_seals WHERE id = ?", (seal["id"],)
+        ).fetchone()
+    ) == dict(seal)
+
+
+def _deleted_paper_signed_by(world, user="u_full") -> str:
+    run_id = _aim(signed_by=user, issued=True)
+    assert _delete(world, "doc_sub").status_code == 200
+    return run_id
+
+
+def test_an_administrator_opens_a_sealed_review_of_a_deleted_paper_with_one_audit_row(
+    world,
+):
+    run_id = _deleted_paper_signed_by(world)
+    r = world.get("/api/reviews/papers/doc_sub/general", headers=h("u_admin"))
+    assert r.status_code == 200 and SECRET in r.text, r.text[:300]
+    assert len(_audit_rows(sealed_access.AUDIT_ACTION)) == 1
+    live = world.get(f"/api/reviews/runs/{run_id}/live", headers=h("u_admin"))
+    assert live.status_code == 200, live.text[:300]
+    sheet = world.get(
+        "/api/reviews/papers/doc_sub/general/sheet?copy=contractor",
+        headers=h("u_admin"),
+    )
+    # the route resolves the deleted paper's sealed run (the invented sign-off's digest is not a real one, so the copy's own
+    # rule may answer 409; never "no document with that id")
+    assert sheet.status_code in (200, 409) and "no document" not in sheet.text, (
+        sheet.text[:300]
+    )
+    listed = world.get("/api/reviews/runs", headers=h("u_admin")).json()["runs"]
+    assert run_id in [x["review_run_id"] for x in listed]
+
+
+def test_the_signing_engineer_opens_a_sealed_review_of_a_deleted_paper(world):
+    run_id = _deleted_paper_signed_by(world, "u_sub")
+    r = world.get("/api/reviews/papers/doc_sub/general", headers=h("u_sub"))
+    assert r.status_code == 200 and SECRET in r.text, r.text[:300]
+    assert len(_audit_rows(sealed_access.AUDIT_ACTION)) == 1
+    assert run_id in [
+        x["review_run_id"]
+        for x in world.get("/api/reviews/runs", headers=h("u_sub")).json()["runs"]
+    ]
+
+
+def test_another_user_gets_the_plain_line_for_a_sealed_review_of_a_deleted_paper(world):
+    run_id = _deleted_paper_signed_by(world)
+    for user in ("u_sub", "u_none"):
+        r = world.get("/api/reviews/papers/doc_sub/general", headers=h(user))
+        assert r.status_code == 403, r.text[:300]
+        assert r.json()["detail"]["message"].startswith(
+            "Sealed: its paper was deleted on "
+        ), r.text[:300]
+        _no_secret(r.text, f"{user} GET general of a deleted paper")
+        r = world.get(f"/api/reviews/runs/{run_id}/live", headers=h(user))
+        assert r.status_code == 403 and "Sealed: its paper was deleted" in r.text
+        assert run_id not in [
+            x["review_run_id"]
+            for x in world.get("/api/reviews/runs", headers=h(user)).json()["runs"]
+        ]
+    assert _audit_rows(sealed_access.AUDIT_ACTION) == []
+
+
+def test_a_review_sealed_by_a_deleted_book_says_so_not_the_unreadable_book_line(world):
+    run_id = _aim(book="doc_std")
+    assert _delete(world, "doc_std").status_code == 200
+    r = world.get("/api/reviews/papers/doc_sub/general", headers=h("u_sub"))
+    assert (
+        r.status_code == 403 and "Sealed: a rule book it used was deleted on" in r.text
+    ), r.text[:300]
+    assert "you cannot open" not in r.text
+    row = next(
+        x
+        for x in world.get("/api/reviews/runs", headers=h("u_sub")).json()["runs"]
+        if x["review_run_id"] == run_id
+    )
+    assert row["not_shown"].startswith("Sealed: a rule book it used was deleted on")

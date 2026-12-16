@@ -13,8 +13,9 @@ WHEN A DOCUMENT IS DELETED (inside the delete's own transaction, `api/documents.
   * a saved checklist naming that book is RETIRED (`current = 0`, `retired_at`): it is never reused.
 
 WHO MAY READ A SEALED RUN: ONE function, `may_read(scope, run_id)` -> "full" | "frame". "full" needs the admin capability, or the
-engineer who signed it (`aim_signoffs.signed_by`) when they may also open the paper and every document the run used
-(`readable_refs.run_hidden`: a deleted document counts as hidden for a narrow caller); and the run not purged. Everyone else, and
+engineer who signed it (`aim_signoffs.signed_by`) when they may also open every document of the run that still exists (the paper
+too, unless it was deleted; `readable_refs.run_hidden` without deleted ids: they signed the record while those were there); and
+the run not purged. Everyone else, and
 every machine reader (chat, the learner, Claude through the API or MCP, a later review), gets the FRAME only (`frame`): ids, counts,
 dates, the review code, the checksums and "source deleted on <date>". Every "full" read writes ONE `audit_events` row
 `sealed.read` (ids only), once per request (`main.unreadable_book_gate`). A sealed run is read only: no decision or sign-off is
@@ -27,8 +28,6 @@ is not built: `purge` refuses every call.
 from __future__ import annotations
 
 import contextlib
-import json
-import re
 import sqlite3
 from contextvars import ContextVar
 from datetime import UTC, datetime
@@ -48,15 +47,18 @@ FRAME = "frame"
 PAPER = "paper"
 BOOK = "book"
 
-#: What a sealed run says where its content would stand. Counts and dates only.
-SEALED_LINE = "This review record is sealed: a document it rests on was deleted on {day}. Only an administrator can open it."
-REREVIEW_LINE = "A rule book this review used was deleted on {day}: re-review needed."
+EARLIER = "earlier"
+
+#: What a sealed run says where its content would stand, one plain line per cause. Dates only.
+OPEN_BY = "an administrator, or the engineer who signed it, can open it."
+CAUSE_LINES = {
+    PAPER: "Sealed: its paper was deleted on {day}; " + OPEN_BY,
+    BOOK: "Sealed: a rule book it used was deleted on {day}; " + OPEN_BY,
+    EARLIER: "Sealed: the earlier revision whose comments it carried was deleted on {day}; "
+    + OPEN_BY,
+}
+REREVIEW_LINE = "Re-review needed."
 SOURCE_DELETED = "source deleted on {day}"
-#: The delete confirmation's sentence (owner, 16 Dec 2026, risk 2 of the design).
-CONFIRM_LINE = (
-    "{cleared} unsigned review(s) will be cleared, {sealed} signed review(s) sealed"
-)
-CONFIRM_BOOK = ", {n} review(s) that used it as a rule book sealed (re-review needed)"
 PURGE_REFUSED = (
     "A purge of sealed review records needs the owner's approved list, a verified backup and one audit row. "
     "It is not built: nothing was removed."
@@ -184,8 +186,8 @@ def _paper(conn, run_id: str) -> str | None:
 def may_read(scope, run_id: str, conn=None, *, audit: bool = True) -> str:
     """THE ONE ACCESS RULE for a review run's text: "full" or "frame". A run that is not sealed: "full" (the run-level gate of
     `readable_refs` stays the rule for it). A sealed run: "full" only for the admin capability, or for the engineer who signed it
-    when they may open the paper and every document the run used (a deleted one counts as not openable), and only while not
-    purged; everyone else, and `MACHINE`, gets "frame". A "full" answer writes one `sealed.read` audit row (ids only) per run per
+    when they may open every document of the run that still exists (a deleted one, the paper included, does not count against the
+    signer), and only while not purged; everyone else, and `MACHINE`, gets "frame". A "full" answer writes one `sealed.read` audit row (ids only) per run per
     request, unless `audit` is False."""
     conn = conn or connect()
     if not is_sealed(conn, run_id):
@@ -211,9 +213,9 @@ def may_read(scope, run_id: str, conn=None, *, audit: bool = True) -> str:
             is not None
         )
         ok = (
-            exists
-            and paper in allowed
-            and not readable_refs.run_hidden(scope, [run_id], conn)
+            paper is not None
+            and (paper in allowed or not exists)
+            and not readable_refs.run_hidden(scope, [run_id], conn, count_deleted=False)
         )
     else:
         ok = False
@@ -401,206 +403,44 @@ def frame(conn, run_id: str) -> dict:
     out["source_deleted_at"] = day or None
     out["causes"] = sorted({s["cause"] for s in seals})
     out["re_review_needed"] = BOOK in out["causes"]
-    out["note"] = SEALED_LINE.format(day=day) + (
-        " " + REREVIEW_LINE.format(day=day) if out["re_review_needed"] else ""
-    )
+    lines = []
+    for cause in (PAPER, BOOK, EARLIER):
+        firsts = [s for s in seals if s["cause"] == cause]
+        if firsts:
+            on = _deleted_on(conn, [s["cause_document_id"] for s in firsts]) or day
+            lines.append(CAUSE_LINES[cause].format(day=on))
+    if out["re_review_needed"]:
+        lines.append(REREVIEW_LINE)
+    out["note"] = " ".join(lines) or CAUSE_LINES[PAPER].format(day=day)
     return out
 
 
-# --------------------------------------------------------------------------------------------------------------- on a delete
-
-#: The app's document id shape (`upload.py`), as a whole word inside stored text.
-_WORD = r"(?<![A-Za-z0-9_-]){}(?![A-Za-z0-9_-])"
-
-
-def _names(text, document_id: str) -> bool:
-    return (
-        bool(text)
-        and re.search(_WORD.format(re.escape(document_id)), str(text)) is not None
-    )
-
-
-def _signed_or_issued(conn, run_ids) -> set[str]:
-    out: set[str] = set()
-    ids = sorted(set(run_ids))
-    for table in ("aim_signoffs", "aim_issued_copies"):
-        if not _has(conn, table):
-            continue
-        for start in range(0, len(ids), 500):
-            chunk = ids[start : start + 500]
-            marks = ",".join("?" * len(chunk))
-            out.update(
-                r[0]
-                for r in conn.execute(
-                    f"SELECT DISTINCT run_id FROM {table} WHERE run_id IN ({marks})",
-                    chunk,
-                )
-            )
-    return out
-
-
-def plan(conn, document_id: str) -> dict:
-    """What deleting `document_id` does to the general reviews (read only): {"clear": unsigned runs of the paper, "seal_paper":
-    signed or issued runs of the paper, "seal_book": other runs resting on it, "checklists": saved checklists naming it}."""
-    empty = {"clear": [], "seal_paper": [], "seal_book": [], "checklists": []}
-    if not _has(conn, "aim_runs"):
-        return empty
-    papers = [
+def deleted_paper_runs(conn, document_id: str) -> list[str]:
+    """The SEALED runs of a paper that no longer exists (newest first): they are resolved from the run's own record, never from the
+    library, so an administrator or the signing engineer can still open them (`may_read`)."""
+    if not _has(conn, "aim_runs") or not _has(conn, "record_seals"):
+        return []
+    if (
+        conn.execute("SELECT 1 FROM documents WHERE id = ?", (document_id,)).fetchone()
+        is not None
+    ):
+        return []
+    return [
         r[0]
         for r in conn.execute(
-            "SELECT run_id FROM aim_runs WHERE paper_document_id = ? ORDER BY run_id",
+            "SELECT run_id FROM aim_runs WHERE paper_document_id = ? AND run_id IN (SELECT run_id FROM record_seals)"
+            " ORDER BY created_at DESC, run_id DESC",
             (document_id,),
         )
     ]
-    signed = _signed_or_issued(conn, papers)
-    like = f"%{document_id}%"
-    book: set[str] = set()
-    for row in conn.execute(
-        "SELECT run_id, books_json, not_held_json, unlisted_json, references_json, listed_papers_json FROM aim_runs"
-        " WHERE paper_document_id != ? AND (books_json LIKE ? OR not_held_json LIKE ? OR unlisted_json LIKE ?"
-        " OR references_json LIKE ? OR listed_papers_json LIKE ?)",
-        (document_id, like, like, like, like, like),
-    ):
-        if any(_names(row[c], document_id) for c in range(1, 6)):
-            book.add(row[0])
-    if _has(conn, "aim_lines"):
-        for row in conn.execute(
-            "SELECT DISTINCT run_id, book_document_id, named_books_json FROM aim_lines"
-            " WHERE book_document_id = ? OR named_books_json LIKE ?",
-            (document_id, like),
-        ):
-            if row[1] == document_id or _names(row[2], document_id):
-                book.add(row[0])
-    if _has(conn, "aim_issues"):
-        book.update(
-            r[0]
-            for r in conn.execute(
-                "SELECT DISTINCT run_id FROM aim_issues WHERE book_document_id = ?",
-                (document_id,),
-            )
-        )
-    checklists: list[tuple[str, str]] = []
-    if _has(conn, "aim_checklists"):
-        for row in conn.execute(
-            "SELECT key, sha256, books_json FROM aim_checklists WHERE books_json LIKE ?",
-            (like,),
-        ):
-            if _names(row[2], document_id):
-                checklists.append((row[0], row[1]))
-        for (
-            key,
-            sha,
-        ) in (
-            checklists
-        ):  # a run that reused a checklist written from the book rests on it too
-            book.update(
-                r[0]
-                for r in conn.execute(
-                    "SELECT run_id FROM aim_runs WHERE checklist_key = ? AND checklist_sha256 = ?",
-                    (key, sha),
-                )
-            )
-    book -= set(papers)
-    return {
-        "clear": sorted(set(papers) - signed),
-        "seal_paper": sorted(signed),
-        "seal_book": sorted(book),
-        "checklists": sorted(checklists),
-    }
 
 
-def confirm_words(conn, document_id: str) -> tuple[str, dict]:
-    """The delete confirmation's sentence and its counts: "N unsigned review(s) will be cleared, M signed review(s) sealed"."""
-    p = plan(conn, document_id)
-    counts = {
-        "reviews_cleared": len(p["clear"]),
-        "reviews_sealed": len(p["seal_paper"]),
-        "reviews_sealed_rule_book": len(p["seal_book"]),
-    }
-    words = CONFIRM_LINE.format(
-        cleared=counts["reviews_cleared"], sealed=counts["reviews_sealed"]
-    )
-    if counts["reviews_sealed_rule_book"]:
-        words += CONFIRM_BOOK.format(n=counts["reviews_sealed_rule_book"])
-    return words + ".", counts
-
-
-def _erased_json(value):
-    """A JSON column's erased form, in the shape its readers expect: an object says it was erased, a list is empty."""
-    from .document_refs import ERASED
-
-    try:
-        parsed = json.loads(value)
-    except (TypeError, ValueError):
-        return ERASED
-    if isinstance(parsed, dict):
-        return json.dumps({"erased": ERASED})
-    if isinstance(parsed, list):
-        return "[]"
-    return json.dumps(ERASED)
-
-
-def clear_unsigned(conn, run_ids) -> int:
-    """The text of each unsigned run of a deleted paper, erased in place (`document_refs.AIM_COLUMNS`, ERASED_ON_DELETE): every
-    row stays, with its ids, counts and dates. A column already null stays null. Returns the rows changed. Inside the delete's
-    transaction; commits nothing."""
-    from .document_refs import ERASED, aim_erased_columns
-
-    changed = 0
-    for run_id in run_ids:
-        for table in ("aim_runs", "aim_lines", "aim_comment_decisions", "aim_issues"):
-            if not _has(conn, table):
-                continue
-            have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
-            cols = [c for c in aim_erased_columns(table) if c in have]
-            if not cols:
-                continue
-            for row in conn.execute(
-                f"SELECT rowid, {', '.join(cols)} FROM {table} WHERE run_id = ?",
-                (run_id,),
-            ).fetchall():
-                sets = {}
-                for c in cols:
-                    value = row[c]
-                    if value is None:
-                        continue
-                    sets[c] = _erased_json(value) if c.endswith("_json") else ERASED
-                if sets:
-                    conn.execute(
-                        f"UPDATE {table} SET {', '.join(f'{c} = ?' for c in sets)} WHERE rowid = ?",
-                        (*sets.values(), row["rowid"]),
-                    )
-                    changed += 1
-    return changed
-
-
-def retire_checklists(conn, checklists) -> int:
-    """Each saved checklist naming a deleted book: `current = 0` and `retired_at`, so it is never reused. Commits nothing."""
-    now = _now()
-    n = 0
-    for key, sha in checklists:
-        n += max(
-            conn.execute(
-                "UPDATE aim_checklists SET current = 0, retired_at = COALESCE(retired_at, ?)"
-                " WHERE key = ? AND sha256 = ?",
-                (now, key, sha),
-            ).rowcount,
-            0,
-        )
-    return n
-
-
-def seal(conn, document_id: str, p: dict, delete_audit_id: int | None) -> int:
-    """One append-only `record_seals` row per sealed run, naming the delete's audit row. The run's rows (the issued file and
-    `team_sha256` included) are not touched. Inside the delete's transaction; commits nothing. Returns the rows written."""
-    now = _now()
-    rows = [(r, PAPER) for r in p["seal_paper"]] + [(r, BOOK) for r in p["seal_book"]]
-    for run_id, cause in rows:
-        conn.execute(
-            "INSERT INTO record_seals (run_id, cause_document_id, cause, sealed_at, delete_audit_id) VALUES (?,?,?,?,?)",
-            (run_id, document_id, cause, now, delete_audit_id),
-        )
-    return len(rows)
+def may_see_in_list(scope, conn, run_id: str) -> bool:
+    """A sealed run of a DELETED paper is listed only for those who may open it: an administrator or its signing engineer."""
+    if getattr(scope, "is_admin", False):
+        return True
+    user = getattr(scope, "user_id", None)
+    return bool(user) and str(user) in _signers(conn, run_id)
 
 
 def purge(*_args, **_kwargs):
@@ -682,6 +522,7 @@ READERS: dict[str, str] = {
     "scripts/nine_record_check": _SCRIPT,
     "scripts/run_crs_editor_pass": _SCRIPT,
     "scripts/verdict_path": _SCRIPT,
+    "sealed_delete": _WORK,
 }
 
 #: Gates that read no review table themselves but must ask this module (the same test checks each calls it).

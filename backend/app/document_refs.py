@@ -248,8 +248,11 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
     ("aim_issued_copies", "filename"): (
         SEALED_ON_DELETE, "the issued copy's file name; kept with the sealed copy"),
     # Text taken from the paper, in a run NOT signed and NOT issued: erased in place when the paper is deleted
-    # (`sealed_access.clear_unsigned`); in a signed or issued run the same columns are sealed instead. Added below from
+    # (`sealed_delete.clear_unsigned`); in a signed or issued run the same columns are sealed instead. Added below from
     # `AIM_COLUMNS` (its ERASED_ON_DELETE columns), so the two lists cannot disagree.
+    ("aim_round2_runs", "earlier_document_id"): (
+        SEALED_ON_DELETE, "the earlier revision whose comments a Round 2 run carried; deleting it erases those copies in an "
+                          "unsigned run and seals a signed one (`sealed_access`)"),
     # The seal record itself (`record_seals`): ids and dates only, never text.
     ("record_seals", "cause_document_id"): (
         KEPT, "id only: the deleted document that sealed a review run; the seal record outlives it by design"),
@@ -299,6 +302,24 @@ REFERENCE_COLUMN_PATTERN = r"(^|_)document_ids?$"
 
 #: Tables that are the document itself, not a reference to it.
 NOT_REFERENCES = frozenset({"documents"})
+
+#: Document-naming columns of tables made lazily by modules the registry test's schema never built, found by the SOURCE scan
+#: (`tests/schema_scan.py`) on 16 Dec 2026. They predate that scan and still need their delete action decided; this list may
+#: only SHRINK (`test_o14_sealed_records.py` fails on a new unfiled column and on an entry here that is now filed).
+NOT_YET_FILED = frozenset({
+    ("agent_review_answer", "submittal_document_id"), ("agent_review_rule", "standard_document_id"),
+    ("agent_review_role_read", "document_id"),
+    ("agent_review_run", "submittal_document_id"), ("compile_runs", "standard_document_id"),
+    ("compiled_rules", "standard_document_id"), ("correspondence_items", "document_id"),
+    ("datasheet_reader_runs", "document_id"), ("index_docs", "document_id"), ("ocr_box", "document_id"),
+    ("ocr_box_page", "document_id"), ("page_picture_reads", "document_id"), ("picture_reading_consent", "document_id"),
+    ("picture_reading_passes", "document_id"), ("pid_drawing_readings", "document_id"),
+    ("project_specification_mark", "spec_document_id"), ("project_specification_mark", "submittal_document_id"),
+    ("project_specification_run", "spec_document_id"), ("review_point_added", "paper_document_id"),
+    ("review_point_decision", "paper_document_id"), ("review_point_undo", "paper_document_id"),
+    ("rulebook_provenance", "standard_document_id"), ("rulebook_snapshot", "standard_document_id"),
+    ("standard_edition", "document_id"),
+})
 
 #: EVERY column of the general review's tables, filed by what a delete of its paper (or of a rule book it rests on) does to it
 #: (owner, 16 Dec 2026). `tests/test_o14_sealed_records.py` builds the schema and fails on an `aim_` column filed nowhere or twice,
@@ -350,6 +371,17 @@ AIM_COLUMNS: dict[str, dict[str, tuple[str, ...]]] = {
     "aim_issue_links": {
         KEPT: ("run_id", "line_no", "issue_id", "relation", "made_by", "reason", "made_at"),
     },
+    # CRS Round 2 (`aim_round2_store`): the earlier revision's comments copied into a later run. Erased in place with an unsigned
+    # run when its paper OR the earlier revision is deleted; sealed with a signed run (`sealed_delete.plan`).
+    "aim_round2_runs": {
+        SEALED_ON_DELETE: ("earlier_document_id",),
+        KEPT: ("run_id", "earlier_run_id", "earlier_revision", "how", "signed", "comments", "removed"),
+    },
+    "aim_round2_rows": {
+        ERASED_ON_DELETE: ("field", "title", "comment", "we_ask", "paper_says", "standard", "clause", "books_json", "numbers_json",
+                           "quote", "reason", "compared", "code_limit_json"),
+        KEPT: ("run_id", "n", "earlier_n", "earlier_page", "earlier_status", "status", "page"),
+    },
 }
 
 
@@ -360,7 +392,7 @@ def aim_erased_columns(table: str) -> tuple[str, ...]:
 
 REGISTRY.update({
     (table, column): (ERASED_ON_DELETE, "text written from the paper in a review that is not signed: erased in place when the "
-                                        "paper is deleted (`sealed_access.clear_unsigned`); in a signed run it is sealed instead")
+                                        "paper is deleted (`sealed_delete.clear_unsigned`); in a signed run it is sealed instead")
     for table in AIM_COLUMNS for column in aim_erased_columns(table)
 })
 
@@ -540,7 +572,7 @@ def record_document_deleted(conn: sqlite3.Connection, document_id: str,
          (actor or {}).get("id"),
          ((actor or {}).get("email") or "unauthenticated")[:200],
          document_id, f"rows_removed: {counts}"))
-    return int(cur.lastrowid)  # the seal rows of this delete name it (`sealed_access.seal`)
+    return int(cur.lastrowid)  # the seal rows of this delete name it (`sealed_delete.seal`)
 
 
 def forget_quotes(conn: sqlite3.Connection, document_id: str) -> int:

@@ -43,7 +43,7 @@ from .. import fts_index as keyword_mod
 from .. import ingest as ingest_mod
 from .. import readable_refs
 from .. import reports as reports_mod
-from .. import sealed_access
+from .. import sealed_access, sealed_delete
 from .. import review as review_mod
 from .. import submittal_review as submittal_review_mod
 from .. import table_consistency as table_consistency_mod
@@ -389,7 +389,7 @@ def delete_document(document_id: str, request: Request, confirm: bool = Query(Fa
     doc = require_document(document_id, scope)
     if not confirm:
         # owner, 16 Dec 2026: the confirmation says what happens to the general reviews (`sealed_access`): cleared or sealed
-        reviews_words, reviews = sealed_access.confirm_words(connect(), document_id)
+        reviews_words, reviews = sealed_delete.confirm_words(connect(), document_id)
         return JSONResponse(
             status_code=400,
             content={"detail": errors.safe_error(
@@ -400,6 +400,11 @@ def delete_document(document_id: str, request: Request, confirm: bool = Query(Fa
                   **reviews},
         )
 
+    # A general review running or queued for this document (its paper, a book on its list, its Round 2's earlier revision):
+    # refused first, so a review never writes text from a document that is gone (`sealed_delete.in_flight`)
+    if busy := sealed_delete.in_flight(connect(), document_id):
+        raise HTTPException(status_code=409, detail=errors.safe_error(
+            errors.DOCUMENT_IN_REVIEW, sealed_delete.IN_FLIGHT_WORDS, document_id=document_id) | {"review_run_ids": busy})
     # B38, BEFORE anything is removed: a refusal must leave the document whole.
     orphan_guard.check(
         "document_delete", requirement_where="standard_document_id = ?",
@@ -433,11 +438,12 @@ def delete_document(document_id: str, request: Request, confirm: bool = Query(Fa
         removed["document_parts"] = document_refs.forget_document_parts(conn, document_id)  # picture and table readings
         # owner, 16 Dec 2026 (`sealed_access`): an unsigned general review of this paper is cleared in place, a signed or issued
         # one is sealed, a review resting on it as a rule book is sealed, a saved checklist naming it is retired
-        sealing = sealed_access.plan(conn, document_id)
+        sealing = sealed_delete.plan(conn, document_id)
         removed["reviews_cleared"] = len(sealing["clear"])
-        removed["review_rows_cleared"] = sealed_access.clear_unsigned(conn, sealing["clear"])
-        removed["reviews_sealed"] = len(sealing["seal_paper"]) + len(sealing["seal_book"])
-        removed["checklists_retired"] = sealed_access.retire_checklists(conn, sealing["checklists"])
+        removed["review_rows_cleared"] = sealed_delete.clear_unsigned(conn, sealing["clear"])
+        removed["review_rows_cleared"] += sealed_delete.clear_earlier(conn, sealing["clear_earlier"])
+        removed["reviews_sealed"] = len(sealing["seal_paper"]) + len(sealing["seal_book"]) + len(sealing["seal_earlier"])
+        removed["checklists_retired"] = sealed_delete.retire_checklists(conn, sealing["checklists"])
         keyword_mod.delete_document_rows(conn, document_id)  # every keyword table, the labelled one too
         for table in ("chunk_vectors", "exclusions", "chunks", "pages", "jobs"):
             cur = conn.execute(f"DELETE FROM {table} WHERE document_id = ?", (document_id,))
@@ -446,7 +452,7 @@ def delete_document(document_id: str, request: Request, confirm: bool = Query(Fa
         removed["documents"] = cur.rowcount
         # The record of the delete commits with the delete (ids and counts only); the seal rows name it.
         audit_id = document_refs.record_document_deleted(conn, document_id, removed, actor=actor)
-        sealed_access.seal(conn, document_id, sealing, audit_id)
+        sealed_delete.seal(conn, document_id, sealing, audit_id)
 
     for path in [*report_paths, *citing_pdfs]:  # only now: the delete has committed
         path.unlink(missing_ok=True)

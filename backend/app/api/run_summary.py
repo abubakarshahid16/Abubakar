@@ -466,7 +466,7 @@ def list_review_runs(
         submittal_document_id=document_id,
     )
     # order 14: the general reviews of the papers the caller may read, merged in, newest first (their own numbers, not tiers)
-    general = aim_review_runs_mod.entries(connect(), scope.allowed_document_ids, document_id)
+    general = aim_review_runs_mod.entries(connect(), scope.allowed_document_ids, document_id, scope=scope)
     merged = sorted(
         [(str(r.get("created_at") or ""), str(r["id"]), r) for r in runs]
         + [(str(g.get("created_at") or ""), g["review_run_id"], g) for g in general],
@@ -488,7 +488,8 @@ def list_review_runs(
 
     def _row(rid: str, row: dict) -> dict:
         shown = row if "method" in row else main_mod._run_summary(row, scope)
-        return readable_refs.gated_row(shown, gated[rid]) if rid in gated else shown
+        # a sealed record keeps its own plain line (`sealed_access`), not the rule-5 count line
+        return readable_refs.gated_row(shown, gated[rid]) if rid in gated and not row.get("sealed") else shown
 
     return {
         "runs": [_row(rid, row) for _a, rid, row in page],

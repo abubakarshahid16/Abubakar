@@ -440,17 +440,21 @@ async def unreadable_book_gate(request: Request, call_next):
             resolve = request.app.dependency_overrides.get(access.current_scope, access.current_scope)
             scope = resolve(request) if inspect.signature(resolve).parameters else resolve()
             query, asked = dict(request.query_params), body if isinstance(body, dict) else None
-            n = readable_refs_mod.request_gate(scope, path, query, asked)
-            if n:
-                return n, None, frozenset()
-            # SEALED RECORDS (owner, 16 Dec 2026, `sealed_access`): a sealed run is its frame for everyone but an administrator or
-            # its signing engineer (one audit row per full read), and read only for everyone
+            # SEALED RECORDS FIRST (owner, 16 Dec 2026, `sealed_access`): a sealed run (its paper deleted or not) is its plain
+            # line for everyone but an administrator or its signing engineer (one audit row per full read), and read only
             conn = connect()
             runs = readable_refs_mod.request_runs(scope, path, query, asked)
             sealed = sealed_access_mod.sealed_ids(conn, runs)
             for run in sorted(sealed):
-                if request.method not in ("GET", "HEAD") or sealed_access_mod.may_read(scope, run, conn) != sealed_access_mod.FULL:
+                full = sealed_access_mod.may_read(scope, run, conn, audit=False) == sealed_access_mod.FULL
+                if request.method not in ("GET", "HEAD") or not full:
                     return 0, sealed_access_mod.frame(conn, run), frozenset()
+            # then rule 5 (#2277) for every other run of the request
+            n = readable_refs_mod.request_gate(scope, path, query, asked, skip=frozenset(sealed))
+            if n:
+                return n, None, frozenset()
+            for run in sorted(sealed):  # the full read is served: one audit row per run
+                sealed_access_mod.may_read(scope, run, conn)
             return 0, None, frozenset(sealed)
 
         with sealed_access_mod.request_context():

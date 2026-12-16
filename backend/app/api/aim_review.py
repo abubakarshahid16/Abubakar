@@ -134,6 +134,23 @@ def _not_found(document_id: str) -> HTTPException:
     )
 
 
+def _paper_access(document_id: str, scope, run_id: str | None = None) -> str | None:
+    """The read routes' access check: the paper's own (`require_document`), or, for a paper that was DELETED, its sealed run from
+    the run's own record, served only when this request was granted it in full (`main.unreadable_book_gate`, `sealed_access`:
+    an administrator or the signing engineer). Returns the run to show (the asked one, or the deleted paper's newest sealed run)."""
+    from .. import sealed_access
+
+    conn = connect()
+    gone = sealed_access.deleted_paper_runs(conn, document_id)
+    if not gone:
+        require_document(document_id, scope)
+        return run_id
+    chosen = run_id if run_id in gone else (None if run_id else gone[0])
+    if chosen is None or sealed_access.closed(conn, chosen):
+        raise _not_found(document_id)
+    return chosen
+
+
 def _not_finished(exc: aim_review_view.NotFinished) -> HTTPException:
     return HTTPException(
         status_code=409, detail=errors.safe_error(errors.CRS_NOT_FINISHED, str(exc))
@@ -152,7 +169,7 @@ def general_review(
     scope: access.AccessScope = Depends(access.current_scope),
 ):
     reject_unknown_params(request, {"run_id"})
-    require_document(document_id, scope)
+    run_id = _paper_access(document_id, scope, run_id)
     try:
         view = aim_review_view.served(connect(), document_id, scope, run_id)
     except aim_review_view.NotFinished as exc:
@@ -185,7 +202,7 @@ def review_live(
     run = aim_review_store.run(conn, run_id)
     if run is None or not aim_review_store.is_general(conn, run_id):
         raise _not_found(run_id)
-    require_document(run["paper_document_id"], scope)
+    _paper_access(run["paper_document_id"], scope, run_id)
     return aim_review_live.build(conn, run, scope)
 
 
@@ -206,7 +223,7 @@ def review_pages(
     run = aim_review_store.run(conn, run_id)
     if run is None or not aim_review_store.is_general(conn, run_id):
         raise _not_found(run_id)
-    require_document(run["paper_document_id"], scope)
+    _paper_access(run["paper_document_id"], scope, run_id)
     try:
         return aim_review_pages.build(conn, run, scope)
     except aim_review_view.NotFinished as exc:
@@ -231,7 +248,7 @@ def general_sheet(
     scope: access.AccessScope = Depends(access.current_scope),
 ):
     reject_unknown_params(request, {"run_id", "copy", "rough_draft_ok"})
-    require_document(document_id, scope)
+    run_id = _paper_access(document_id, scope, run_id)
     run = aim_review_view.resolve(connect(), document_id, run_id)
     if run is None:
         raise _not_found(document_id)
