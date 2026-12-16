@@ -136,7 +136,7 @@ def test_a_named_library_reply_becomes_a_labelled_source_and_comes_first_in_the_
                                                           "rank_score": 9.0}, row]}, frozenset({"d-old", "d-other"}), frozenset())  # fmt: skip
     assert [p["document_id"] for p in passages] == ["d-old", "d-other"]
     assert R.marks(found) == [
-        f"{R.MARK_START}s: 1 from the library given to the AI, to be confirmed as a ruling."
+        "Earlier reply: 1 from the library given to the AI, to be confirmed as a ruling."
     ]
 
 
@@ -153,8 +153,8 @@ def test_a_named_number_with_no_reply_held_is_said_and_one_out_of_reach_is_count
     found = _find(new, frozenset())  # the person may read neither
     assert found.passages == [] and found.not_held == [OLD] and found.hidden == 1
     lines = R.marks(found)
-    assert f"{R.MARK_START} referred to but not held: {OLD}. Ask for it." in lines
-    assert f"{R.MARK_START}s held that you may not read: 1. Not used." in lines
+    assert f"Earlier reply referred to but not held: {OLD}. Ask for it." in lines
+    assert "Earlier reply held that you may not read: 1. Not used." in lines
     assert not any("90008" in line for line in lines)  # rule 5: counted, never named
 
 
@@ -191,7 +191,7 @@ def test_a_named_query_record_gives_its_sent_reply_and_a_draft_is_never_a_ruling
     assert found.not_held == []
     lines = R.marks(found, records_given=True)
     assert lines == [
-        f"{R.MARK_START} {OLD} (mail, 2026-11-02), given to the AI: to be confirmed as a ruling."
+        f"Earlier reply {OLD} (mail, 2026-11-02), given to the AI: to be confirmed as a ruling."
     ]
 
 
@@ -274,7 +274,7 @@ def test_earlier_replies_on_the_same_subject_are_found_by_search_and_by_key_word
         (f"{PRE}TQ-90004", "same subject")
     ]
     assert (
-        f"{R.MARK_START}s on the same subject: {PRE}TQ-90004. Check they still apply."
+        f"Earlier reply on the same subject: {PRE}TQ-90004. Check it still applies."
         in R.marks(found)
     )
 
@@ -469,11 +469,11 @@ def test_the_evidence_job_keeps_the_named_earlier_reply_and_the_local_draft_read
     latest = tq.get(new["id"], "u1", True, False)["drafts"][-1]
     marks = json.loads(latest["unresolved_json"])
     assert (
-        f"{R.MARK_START}s: 1 from the library given to the AI, to be confirmed as a ruling."
+        "Earlier reply: 1 from the library given to the AI, to be confirmed as a ruling."
         in marks
     )
     assert (
-        f"{R.MARK_START}s: 1 from the library given to the AI, to be confirmed as a ruling."
+        "Earlier reply: 1 from the library given to the AI, to be confirmed as a ruling."
         in auto.stored_reply_marks(latest)
     )
 
@@ -551,7 +551,7 @@ def test_the_app_route_gives_the_named_earlier_reply_as_context_and_says_so(
         unresolved = json.loads(conn.execute("SELECT unresolved_json FROM query_drafts WHERE query_id=? ORDER BY version DESC",
                                              (item["id"],)).fetchone()[0])  # fmt: skip
     assert (
-        f"{R.MARK_START} {OLD} (mail, 2026-11-02), given to the AI: to be confirmed as a ruling."
+        f"Earlier reply {OLD} (mail, 2026-11-02), given to the AI: to be confirmed as a ruling."
         in unresolved
     )
 
@@ -842,3 +842,29 @@ def test_the_test_subject_pattern_is_linear_on_long_layout_text():
     assert not R._TEST_SUBJECT.search(
         "Test pressure clarification"
     )  # a subject that only starts with the word is a real reply
+
+
+def test_the_earlier_reply_lines_are_whole_sentences_for_one_and_for_many():
+    one = R.Found(
+        passages=[{}], records=[], not_held=["ZQ-TQ-90011"], hidden=1, benchmark_out=1
+    )
+    many = R.Found(
+        passages=[{}, {}],
+        records=[],
+        not_held=["ZQ-TQ-90011", "ZQ-TQ-90012"],
+        hidden=2,
+        benchmark_out=2,
+    )
+    assert R.marks(one) == [
+        "Earlier reply: 1 from the library given to the AI, to be confirmed as a ruling.",
+        "Earlier reply referred to but not held: ZQ-TQ-90011. Ask for it.",
+        "Earlier reply held that you may not read: 1. Not used.",
+        "Earlier reply held out by the benchmark: 1.",
+    ]
+    assert R.marks(many) == [
+        "Earlier replies: 2 from the library given to the AI, each to be confirmed as a ruling.",
+        "Earlier replies referred to but not held: ZQ-TQ-90011, ZQ-TQ-90012. Ask for them.",
+        "Earlier replies held that you may not read: 2. Not used.",
+        "Earlier replies held out by the benchmark: 2.",
+    ]
+    assert all(m.startswith(R.MARK_START) for m in R.marks(one) + R.marks(many))

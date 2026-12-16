@@ -55,7 +55,10 @@ PLACE_START = "Earlier reply to "
 #: Query statuses after an engineer approved the reply (the decision may also be read directly).
 _DECIDED = ("approved", "send_pending", "sent", "awaiting_confirmation", "resolved")
 #: The start of every line this module puts beside a draft (`technical_query_auto.stored_reply_marks` reads it back).
-MARK_START = "Earlier reply"
+#: Every line about earlier replies starts with one of these (whole words for one and for many); MARK_START is their common start,
+#: used to find the lines.
+ONE_START, MANY_START = "Earlier reply", "Earlier replies"
+MARK_START = "Earlier repl"
 #: The one wording for every earlier reply, wherever it is said (place, context, marks, the reply prompt): none is a ruling until an
 #: engineer confirms it (review A of #2268).
 TO_CONFIRM = "to be confirmed as a ruling"
@@ -674,7 +677,7 @@ def marks(
             "given to the AI" if records_given and r["text"] else "read it first"
         )
         out.append(
-            f"{MARK_START} {r['reference']} ({short[r['kind']]}{when}), {given_words}: {TO_CONFIRM}."
+            f"{ONE_START} {r['reference']} ({short[r['kind']]}{when}), {given_words}: {TO_CONFIRM}."
         )
     related = [
         r["reference"]
@@ -683,21 +686,27 @@ def marks(
     ]
     if related:
         out.append(
-            f"{MARK_START}s on the same subject: {', '.join(related)}. Check they still apply."
+            f"{ONE_START} on the same subject: {related[0]}. Check it still applies."
+            if len(related) == 1
+            else f"{MANY_START} on the same subject: {', '.join(related)}. Check they still apply."
         )
     replies = len(found.passages) if given is None else given
     if replies:
         out.append(
-            f"{MARK_START}s: {replies} from the library given to the AI, {TO_CONFIRM}{'s' if replies > 1 else ''}."
+            f"{ONE_START}: 1 from the library given to the AI, {TO_CONFIRM}."
+            if replies == 1
+            else f"{MANY_START}: {replies} from the library given to the AI, each {TO_CONFIRM}."
         )
     if found.not_held:
         out.append(
-            f"{MARK_START} referred to but not held: {', '.join(found.not_held)}. Ask for it."
+            f"{ONE_START if len(found.not_held) == 1 else MANY_START} referred to but not held: {', '.join(found.not_held)}. Ask for {'it' if len(found.not_held) == 1 else 'them'}."
         )
     if found.hidden:
         out.append(
-            f"{MARK_START}s held that you may not read: {found.hidden}. Not used."
+            f"{ONE_START if found.hidden == 1 else MANY_START} held that you may not read: {found.hidden}. Not used."
         )
     if found.benchmark_out:
-        out.append(f"{MARK_START}s held out by the benchmark: {found.benchmark_out}.")
+        out.append(
+            f"{ONE_START if found.benchmark_out == 1 else MANY_START} held out by the benchmark: {found.benchmark_out}."
+        )
     return out
