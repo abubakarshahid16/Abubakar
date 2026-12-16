@@ -293,8 +293,14 @@ def _prepare_and_draft(job_id: str, query_id: str, caller: dict, progress) -> bo
     # the proposed reply follows at once, written by the LOCAL model, so the query opens ready (owner, 26 Nov 2026 21:36); a draft that
     # cannot be written leaves its reason on the query and the job still ends done (the evidence is there)
     _set(job_id, label=DRAFTING_LABEL)
-    from . import technical_query_auto
+    from . import technical_query_app_draft, technical_query_auto
 
+    # CLAUDE ONLY (owner, 16 Dec 2026): while the Claude app lane is on, a NEW query's first reply waits on the app's own line, one at a
+    # time, and is written when the app can take it; an existing one is never re-drafted in bulk (technical_query_app_draft). The local
+    # AI below writes only with that lane switched off (the way back).
+    if technical_query_app_draft.after_preparation(row["query_id"], caller):
+        _set(job_id, state="done", label="done")
+        return True
     try:
         technical_query_auto.write_draft(row["query_id"], frozenset(caller["allowed"]), caller["user_id"], caller["is_admin"],
                                          caller["unrestricted"])  # fmt: skip
@@ -370,6 +376,9 @@ def recover_interrupted() -> int:
             f"UPDATE {TABLE} SET state='failed',error=?,label='stopped',updated_at=? WHERE state='running'",
             (INTERRUPTED_WORDS, technical_queries.now()),
         ).rowcount
+    from . import technical_query_app_draft  # a reply left waiting for the Claude app is queued for it again
+
+    technical_query_app_draft.recover()
     return int(changed or 0)
 
 

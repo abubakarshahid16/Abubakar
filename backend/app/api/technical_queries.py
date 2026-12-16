@@ -310,6 +310,10 @@ CLAUDE_NOT_WRITTEN = (
 CLAUDE_APP_NOTE = "written by the Claude app connected to this computer (no Claude API cost)"
 
 
+class _AppAway(Exception):
+    """The connected Claude app dropped during a Claude-only draft request: the reply waits for it."""
+
+
 def claude_draft_possible() -> bool:
     """A Claude draft can be asked for now: the Claude app is connected (MCP lane) or the Claude API lane is set for drafts."""
     from .. import claude_host
@@ -326,9 +330,13 @@ def _draft_engines() -> dict:
     from .. import claude_host, reasoning_provider
 
     via_app, app_why = claude_host.ready(claude_host.TECHNICAL_QUERY)
-    if via_app:  # the Claude app connected to this computer writes it (USD 0)
+    if claude_host.lane_on(claude_host.TECHNICAL_QUERY):
+        # CLAUDE ONLY (owner, 16 Dec 2026): the Claude app writes every reply; when it is away a press waits for it (`connected` False,
+        # `why` says why) and the AI on this computer is not offered (`local`); the way back is the lane's own switch
         minutes = settings.technical_query_agent_minutes if technical_query_agent.enabled() else None
-        return {"claude": {"available": True, "why": None, "via": "mcp", "note": CLAUDE_APP_NOTE, "look_minutes": minutes}}
+        return {"claude": {"available": True, "why": None if via_app else app_why, "via": "mcp", "note": CLAUDE_APP_NOTE,
+                           "look_minutes": minutes, "connected": bool(via_app)},
+                "local": {"available": False}, "claude_only": True}  # fmt: skip
     if claude_host.lane_on(claude_host.TECHNICAL_QUERY) and settings.technical_query_draft_engine.strip().lower() != "claude":
         return {"claude": {"available": False, "why": app_why}}
     if settings.technical_query_draft_engine.strip().lower() != "claude":
@@ -1229,11 +1237,33 @@ def generate_query_draft(
     engine = (body.engine if body else "local").strip().lower()
     if engine not in {"local", "claude"}:
         raise _refuse(409, f"The engine {engine!r} is not approved by the owner: only the local model and Claude can write a draft.")
-    if engine == "claude" and not claude_draft_possible():
+    from .. import claude_host, technical_query_app_draft
+
+    # CLAUDE ONLY (owner, 16 Dec 2026: "Claude-only reasoning is now an explicit owner requirement across the entire application"):
+    # while the Claude app lane is switched on, a reply is written by the Claude app only; the AI on this computer writes one only with
+    # that lane switched off (TECHNICAL_QUERY_MCP_ENABLED=false, the way back)
+    if engine == "local" and claude_host.lane_on(claude_host.TECHNICAL_QUERY):
+        raise _refuse(409, technical_query_app_draft.CLAUDE_ONLY_WORDS)
+    claude_only = engine == "claude" and claude_host.lane_on(claude_host.TECHNICAL_QUERY)
+
+    def wait_for_app():
+        """The app is away or answering a review step: a person's press waits on the app's line (written when the app can take it);
+        the line's own request is refused so the line waits. Never the paid API under Claude only (#2294 review A)."""
+        if technical_query_app_draft.on_line():
+            raise _refuse(503, technical_query_app_draft.APP_NOT_READY, errors.MODEL_UNAVAILABLE)
+        if technical_queries.get(query_id, *_visible(scope)) is None:
+            raise HTTPException(status_code=404, detail="technical query not found")
+        technical_query_app_draft.enqueue(query_id, technical_query_app_draft.caller_of(scope))
+        return _safe_item(technical_queries.get(query_id, *_visible(scope)), scope)
+
+    if claude_only and claude_host.state(claude_host.TECHNICAL_QUERY) != "ready":
+        return wait_for_app()
+    if engine == "claude" and not claude_only and not claude_draft_possible():
         raise _refuse(409, technical_queries.CLAUDE_DRAFT_OFF_WORDS)
-    from .. import claude_host
 
     via_app = engine == "claude" and claude_host.ready(claude_host.TECHNICAL_QUERY)[0]
+    if claude_only and (not via_app or claude_host.busy_with_review()):  # it dropped or got busy since the check above: still the app
+        return wait_for_app()
     if via_app and claude_host.busy_with_review():  # the draft would wait minutes behind a review step: say so now
         raise _refuse(409, claude_host.BUSY_WORDS)
     current = technical_queries.get(query_id, *_visible(scope))
@@ -1350,6 +1380,8 @@ def generate_query_draft(
         except (
             Exception
         ) as exc:  # model availability is an operational failure, not a 500 leak; it names the engine that was asked
+            if claude_only and claude_host.state(claude_host.TECHNICAL_QUERY) != "ready":
+                raise _AppAway from exc  # the app dropped during the request: the reply waits for it (below), never another engine
             raise _refuse(
                 503,
                 CLAUDE_NOT_WRITTEN if engine == "claude" else "the configured local drafting model is unavailable",
@@ -1365,11 +1397,21 @@ def generate_query_draft(
     # attempt is of that kind is the draft stopped with the last fault
     # ONE "being written" span over both attempts, so the background draft never races into the gap between them (review A of #2181)
     labelled = None
+    app_dropped = False
     with technical_query_jobs.drafting_now(query_id):
         for attempt in range(1 + technical_query_auto.FALSE_QUOTE_RETRIES):
-            result = write()
+            try:
+                result = write()
+            except _AppAway:
+                result = {"answer_type": "model_unavailable"}
             if via_app and result.get("answer_type") == "model_unavailable":  # the app did not answer: never blamed on the evidence
-                raise _refuse(503, claude_host.DID_NOT_ANSWER, errors.MODEL_UNAVAILABLE)
+                if claude_only and claude_host.state(claude_host.TECHNICAL_QUERY) != "ready":
+                    app_dropped = True
+                    break  # it dropped: the reply waits for the app (after this span), never another engine
+                from ..technical_query_reply_format import WORDS as UNREADABLE
+
+                said = UNREADABLE if result.get("reason") == UNREADABLE else claude_host.DID_NOT_ANSWER  # a format failure says so
+                raise _refuse(503, said, errors.MODEL_UNAVAILABLE)
             # Claude was asked and something else wrote it (the lane closed after the choice): never kept as if Claude had answered, never
             # silently replaced by the local model's reply (planner, 1 Dec 2026); nothing is saved and the page says so
             if engine == "claude" and result.get("answer") and not str(result.get("model") or "").lower().startswith("claude"):
@@ -1396,6 +1438,8 @@ def generate_query_draft(
                 if labelled is None:  # nothing could be kept (an empty reply): the reason is said
                     raise _refuse(409, fault)
                 result, citations, advice, fault = labelled
+    if app_dropped:
+        return wait_for_app()
     unresolved = [result.get("reason")] if result.get("reason") else []
     unresolved += investigated.marks() if investigated else []
     unresolved += technical_query_auto.reply_marks(result, advice, scope.allowed_document_ids)
@@ -1439,6 +1483,8 @@ def generate_query_draft(
         raise _refuse(409, f"{exc}. The reply that was written is not saved; it was written after the query moved on, so ask for it again if it is still needed.") from exc
     if item is None:
         raise HTTPException(status_code=404, detail="technical query not found")
+    if technical_query_app_draft.written(query_id):  # a reply waiting on the app's line is no longer waited for: this one stands
+        item = technical_queries.get(query_id, *_visible(scope)) or item
     return _safe_item(item, scope)
 
 

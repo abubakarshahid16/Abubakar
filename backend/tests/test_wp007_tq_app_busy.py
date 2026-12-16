@@ -35,23 +35,23 @@ def _ready(monkeypatch):
     return item, AccessScope("u1", frozenset({"d1"}), capabilities=REVIEWER)
 
 
-def test_a_claude_draft_is_refused_at_once_while_a_review_step_waits_for_the_app(
+def test_a_claude_draft_waits_on_the_app_line_while_a_review_step_waits_for_the_app(
     app_lane, monkeypatch
 ):
+    """Claude only (owner, 16 Dec 2026): a press while the app answers a review step is no longer refused; it waits on the app's line
+    (`technical_query_app_draft`) and nothing is asked of any model now."""
+    from app import technical_query_app_draft
+
     item, scope = _ready(monkeypatch)
     host_queue._write_atomic(
         app_lane / "requests" / "0001-review.json",
         {"id": "0001-review", "run_id": "run-x"},
     )
-    asked = []
+    asked, queued = [], []
     monkeypatch.setattr("app.answer.answer", lambda q, **k: asked.append(q))
-    with pytest.raises(HTTPException) as refused:
-        api.generate_query_draft(
-            item["id"], scope, api.GenerateDraftIn(engine="claude", document_ids=["d1"])
-        )
-    assert refused.value.status_code == 409 and "answering a review step now" in str(
-        refused.value.detail
-    )
+    monkeypatch.setattr(technical_query_app_draft, "enqueue", lambda qid, caller: queued.append(qid))
+    api.generate_query_draft(item["id"], scope, api.GenerateDraftIn(engine="claude", document_ids=["d1"]))
+    assert queued == [item["id"]]
     assert asked == []  # nothing was asked of any model
 
 

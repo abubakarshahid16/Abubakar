@@ -32,9 +32,71 @@ function Body({ lines }: { lines: string[] }) {
   return <>{out}</>;
 }
 
-/** The reply: each numbered answer a list item (its title in bold, its lines under it), the lead and closing paragraphs as paragraphs. */
+/** The proposed-position markers the reply prompt asks for: never shown raw (owner's live CFC, 16 Dec 2026); what they hold is shown in
+ *  a labelled box. A label written after a marker by an older check is part of the marker line. */
+const POSITION_START = /^\s*\[\[PROPOSED POSITION\]\]([^\n]*)$/;
+const POSITION_END = /^\s*\[\[END PROPOSED POSITION\]\]([^\n]*)$/;
+export const POSITION_BOX_TITLE = "Company position: engineer to confirm";
+/** How many points of the Basis section show before the rest are folded (owner's live CFC, 16 Dec 2026: "too long"). */
+export const BASIS_SHOWN = 3;
+
+/** The reply in parts: plain text, and the text between a pair of proposed-position markers. Nothing is dropped but the markers. */
+export function replyParts(answer: string): Array<{ position: boolean; text: string }> {
+  const parts: Array<{ position: boolean; text: string }> = [];
+  let current: { position: boolean; lines: string[] } = { position: false, lines: [] };
+  const close = () => { if (current.lines.join("").trim()) parts.push({ position: current.position, text: current.lines.join("\n") }); };
+  for (const line of (answer ?? "").replace(/\r/g, "").split("\n")) {
+    // a label an older check wrote after a marker ("(no source given ...)") is kept, inside the box (#2294 review A)
+    const start = POSITION_START.exec(line);
+    const end = start ? null : POSITION_END.exec(line);
+    if (start) { close(); current = { position: true, lines: start[1].trim() ? [start[1].trim()] : [] }; }
+    else if (end) { if (end[1].trim()) current.lines.push(end[1].trim()); close(); current = { position: false, lines: [] }; }
+    else current.lines.push(line);
+  }
+  close();
+  return parts;
+}
+
+/** A paragraph that is only a heading ("**Basis**", "Basis:"): its plain words. */
+function headingWords(text: string): string | null {
+  const t = text.trim();
+  if (/^\*\*[^*]+\*\*:?$/.test(t) || /^#{1,6}\s/.test(t)) return plainTitle(t.replace(/^#{1,6}\s+/, "")).replace(/:$/, "").trim();
+  return /^[A-Z][A-Za-z /]{1,40}:$/.test(t) ? t.replace(/:$/, "").trim() : null;
+}
+
+/** The reply: each numbered answer a list item (its title in bold, its lines under it), the lead and closing paragraphs as paragraphs;
+ *  a proposed position in its own labelled box; the Basis section's points after the third folded, never removed. */
 export function ReplyText({ answer }: { answer: string }) {
-  const blocks = replyBlocks(answer);
+  const parts = replyParts(answer);
+  return (
+    <div data-testid="reply-text" className="mt-2 text-sm text-slateish-300">
+      {parts.map((part, k) => part.position
+        ? <div key={k} data-testid="reply-position-box" className="mt-3 rounded border border-dashed border-ink-600 p-2"><p className="text-xs font-semibold text-slateish-200">{POSITION_BOX_TITLE}</p><ReplyBlocks answer={part.text} /></div>
+        : <ReplyBlocks key={k} answer={part.text} />)}
+    </div>
+  );
+}
+
+function ReplyBlocks({ answer }: { answer: string }) {
+  const all = replyBlocks(answer);
+  // the Basis section: from its heading to the next heading; its points after the third go into one fold
+  const start = all.findIndex((b) => b.kind === "para" && /^basis$/i.test(headingWords(b.text) ?? ""));
+  let end = all.length;
+  if (start >= 0) {
+    const next = all.findIndex((b, i) => i > start && b.kind === "para" && headingWords(b.text) !== null);
+    if (next > 0) end = next;
+  }
+  const folded = start >= 0 && end - start - 1 > BASIS_SHOWN ? all.slice(start + 1 + BASIS_SHOWN, end) : [];
+  const blocks = folded.length ? [...all.slice(0, start + 1 + BASIS_SHOWN)] : all;
+  const out = renderBlocks(blocks);
+  if (folded.length) {
+    out.push(<Fold key="basis-more" testId="basis-more" title={`Show ${folded.length} more basis point${folded.length === 1 ? "" : "s"}`}>{renderBlocks(folded)}</Fold>);
+    out.push(...renderBlocks(all.slice(end)).map((el, i) => <span key={`after-${i}`}>{el}</span>));
+  }
+  return <>{out}</>;
+}
+
+function renderBlocks(blocks: ReturnType<typeof replyBlocks>): ReactElement[] {
   const out: ReactElement[] = [];
   let items: ReactElement[] = [];
   let bullets: ReactElement[] = [];
@@ -62,7 +124,7 @@ export function ReplyText({ answer }: { answer: string }) {
     }
   });
   flush();
-  return <div data-testid="reply-text" className="mt-2 text-sm text-slateish-300">{out}</div>;
+  return out;
 }
 
 /** One plain sentence per cited document whose revision is not confirmed, with "How to confirm" folded under it. */

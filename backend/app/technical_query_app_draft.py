@@ -1,0 +1,233 @@
+"""TECHNICAL-QUERY REPLIES ARE WRITTEN BY CLAUDE, THROUGH THE CONNECTED CLAUDE APP, ONLY (owner, 16 Dec 2026: "Claude-only reasoning is
+now an explicit owner requirement across the entire application, not just TQ/CFC"; lead's decisions on #2294).
+
+While the Claude app lane is switched on (`claude_host.lane_on`), a reply is written by the Claude app and by nothing else:
+  * the FIRST reply of a NEW query (created within NEW_HOURS, never drafted) is queued here when its preparation ends, in the scope of
+    the person the preparation was asked by (exactly as their "Write the reply" press: `api.technical_queries.generate_query_draft`,
+    its consent record, send gate and checks). Never in bulk: an existing query is never handed to the app automatically
+    (`NOT_AUTOMATIC`: the page offers "Write the reply");
+  * a person's press while the app is away or answering a review step is queued here too, instead of being refused.
+The line writes ONE reply at a time, on its own thread (never the evidence thread: a look-through may take minutes), and only when the
+app is ready (`claude_host.state`); every request queues behind interactive work in the app's own queue. While a reply waits, the query
+says so (`WAITING_NOTE`, its draft note; the page words it as "not connected" when the app is away). When the app is back, the waiting
+replies are written by themselves. When the app answers but writes no reply (a refusal, no sources), the query says why
+(`NOT_WRITTEN`) and the page offers "Write this reply with Claude" again. The AI on this computer never writes a reply on this path.
+A server stop loses the line in memory: at the next start every query still waiting is queued again (`recover`), in the scope of the
+oldest active administrator (`technical_query_jobs.admin_scope`), as a query nobody owns is prepared.
+The way back: TECHNICAL_QUERY_MCP_ENABLED=false (or AIM_MCP_HOST_ENABLED=false): the lane is closed and the AI on this computer writes
+as before (`technical_query_auto.write_draft`), its replies labelled as its own.
+"""
+
+from __future__ import annotations
+
+import contextvars
+import logging
+import sqlite3
+import threading
+from datetime import UTC, datetime, timedelta
+
+from .db import connect
+
+log = logging.getLogger(__name__)
+
+#: A query this young (from its creation) with no draft yet is NEW: its first reply is written by the app by itself.
+NEW_HOURS = 24
+#: How long the line waits before it looks at the app again while it is away or busy (seconds).
+RETRY_SECONDS = 30
+#: The query's draft note while its reply waits for the app (`technical_query_auto` reads it as "waiting_app").
+from .technical_query_auto import _APP_WAITING as WAITING_NOTE  # noqa: E402 - one wording, shown by readiness as "waiting_app"
+
+#: Said when the AI on this computer is asked while the Claude app lane is on.
+CLAUDE_ONLY_WORDS = ("Replies are written by Claude, through the Claude app connected to this computer (owner's decision of 16 Dec "
+                     "2026). Press Write the reply: when the app is not connected, the reply waits and is written when it reconnects.")  # fmt: skip
+#: The line's own request when the app dropped or got busy since the line looked: the line waits and tries again.
+APP_NOT_READY = "The Claude app is not ready now (not connected, or answering a review step); the reply waits for it."
+#: The draft note of an existing query whose reply is not written by itself (never in bulk).
+NOT_AUTOMATIC = "Not written by itself: only a new query's first reply is. Press Write the reply: the Claude app writes it"
+#: The draft note when the app answered but wrote no reply; the reason follows.
+NOT_WRITTEN = "The Claude app did not write the reply"
+
+_lock = threading.Lock()
+_wake = threading.Event()
+_pending: dict[str, dict] = {}
+_thread: threading.Thread | None = None
+#: Set while this line itself asks the draft route (so a busy app never sends the request back onto the line it came from).
+_ON_LINE: contextvars.ContextVar[bool] = contextvars.ContextVar("tq_app_draft_on_line", default=False)
+
+
+def on_line() -> bool:
+    return _ON_LINE.get()
+
+
+def claude_only() -> bool:
+    """True while replies are written by the Claude app only (the app lane is switched on)."""
+    from . import claude_host
+
+    return claude_host.lane_on(claude_host.TECHNICAL_QUERY)
+
+
+def _new(query_id: str) -> bool:
+    with connect() as conn:
+        row = conn.execute("SELECT created_at FROM technical_queries WHERE id=?", (query_id,)).fetchone()
+        drafted = conn.execute("SELECT 1 FROM query_drafts WHERE query_id=? LIMIT 1", (query_id,)).fetchone()
+    if row is None or drafted is not None:
+        return False
+    try:
+        created = datetime.fromisoformat(str(row[0]).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=UTC)
+    return datetime.now(UTC) - created <= timedelta(hours=NEW_HOURS)
+
+
+def after_preparation(query_id: str, caller: dict) -> bool:
+    """When a preparation ends: True when this module took the reply (Claude only); False when the lane is off (the AI on this computer
+    writes it, the way back). A new query is queued; an existing one gets `NOT_AUTOMATIC` unless it already has a reply."""
+    if not claude_only():
+        return False
+    if caller.get("user_id") and _new(query_id):
+        enqueue(query_id, caller)
+        return True
+    # stored on a drafted query too: the start-up backlog then counts it as tried and never searches it again at every start
+    _note(query_id, NOT_AUTOMATIC)
+    return True
+
+
+def caller_of(scope) -> dict:
+    """The caller record of a person's press (the same shape the evidence job stores)."""
+    return {"allowed": sorted(scope.allowed_document_ids), "user_id": scope.user_id, "is_admin": bool(getattr(scope, "is_admin", False)),
+            "unrestricted": bool(scope.unrestricted)}  # fmt: skip
+
+
+def _note(query_id: str, note: str | None) -> None:
+    with connect() as conn:
+        conn.execute("UPDATE technical_queries SET draft_note=? WHERE id=?", (note, query_id))
+
+
+def enqueue(query_id: str, caller: dict) -> None:
+    """Put the query on the app's line and say so on the query (a newer request for the same query replaces a waiting one)."""
+    global _thread
+    _note(query_id, WAITING_NOTE)
+    with _lock:
+        _pending[str(query_id)] = dict(caller)
+        if _thread is None or not _thread.is_alive():
+            _thread = threading.Thread(target=_loop, name="tq-app-draft", daemon=True)
+            _thread.start()
+    _wake.set()
+
+
+def written(query_id: str) -> bool:
+    """A reply was just saved for this query (by a press or by this line): it leaves the line and this module's notes are cleared.
+    True when a note was cleared."""
+    with _lock:
+        _pending.pop(str(query_id), None)
+    with connect() as conn:
+        changed = conn.execute(
+            "UPDATE technical_queries SET draft_note=NULL WHERE id=? AND (draft_note=? OR draft_note=? OR draft_note LIKE ?)",
+            (query_id, WAITING_NOTE, NOT_AUTOMATIC, NOT_WRITTEN + "%"),
+        ).rowcount
+    return bool(changed)
+
+
+def waiting() -> list[str]:
+    with _lock:
+        return list(_pending)
+
+
+def _scope(caller: dict):
+    """The scope the person has NOW (their grants, read again), or the recorded one in development."""
+    from . import access
+
+    if caller.get("unrestricted"):
+        return access.AccessScope(user_id=caller["user_id"], allowed_document_ids=frozenset(caller.get("allowed") or ()),
+                                  unrestricted=True)  # fmt: skip
+    return access.scope_for_user(caller["user_id"])
+
+
+def _drafts(query_id: str) -> int:
+    with connect() as conn:
+        return int(conn.execute("SELECT COUNT(*) FROM query_drafts WHERE query_id=?", (query_id,)).fetchone()[0])
+
+
+def write(query_id: str, caller: dict) -> str:
+    """Write the query's reply with the app. Returns "claude" (a reply was written), "wait" (the app is away or busy: still queued),
+    "skipped" (a person is writing it now) or "not_written" (the app answered without a reply; the query says why)."""
+    from fastapi import HTTPException
+
+    from . import claude_host, technical_query_jobs
+    from .api import technical_queries as api
+
+    if technical_query_jobs.is_drafting(query_id):  # a person's own press is writing it now: theirs stands
+        _note(query_id, None)
+        return "skipped"
+    if not claude_only():  # switched off meanwhile (the way back): said, never left waiting
+        _note(query_id, NOT_AUTOMATIC)
+        return "not_written"
+    if claude_host.state(claude_host.TECHNICAL_QUERY) != "ready":
+        return "wait"
+    before = _drafts(query_id)
+    token = _ON_LINE.set(True)
+    try:
+        api.generate_query_draft(query_id, _scope(caller), api.GenerateDraftIn(engine="claude", document_ids=[]))
+    except HTTPException as exc:  # refused or not answered: the reason is said on the query (no document text in the log)
+        log.info("technical query: the Claude app wrote no reply (%s)", exc.status_code)
+        if claude_host.state(claude_host.TECHNICAL_QUERY) != "ready" or APP_NOT_READY in str(exc.detail):  # it went away: wait again
+            return "wait"
+        detail = exc.detail if isinstance(exc.detail, str) else (exc.detail or {}).get("message") if isinstance(exc.detail, dict) else None
+        _note(query_id, f"{NOT_WRITTEN}: {str(detail or 'no reason was given').rstrip('.')}")
+        return "not_written"
+    finally:
+        _ON_LINE.reset(token)
+    if _drafts(query_id) > before:
+        _note(query_id, None)
+        return "claude"
+    _note(query_id, f"{NOT_WRITTEN}: no reply came back")
+    return "not_written"
+
+
+def _loop() -> None:
+    while True:
+        with _lock:
+            item = next(iter(_pending.items()), None)
+            if item is not None:
+                del _pending[item[0]]
+        if item is None:
+            _wake.wait(RETRY_SECONDS)
+            _wake.clear()
+            continue
+        try:
+            outcome = write(*item)
+        except (sqlite3.Error, OSError, ValueError, RuntimeError) as exc:  # the line keeps going; the query says it was not written
+            log.warning("technical query: the app draft line failed (%s)", type(exc).__name__)
+            _note(item[0], f"{NOT_WRITTEN}: it failed ({type(exc).__name__}); press Write this reply with Claude")
+            continue
+        if outcome == "wait":  # back on the line, behind any newer request for the same query, and looked at again later
+            with _lock:
+                _pending.setdefault(item[0], item[1])
+            _wake.wait(RETRY_SECONDS)
+            _wake.clear()
+
+
+def recover() -> int:
+    """At server start: every query still waiting for the app is queued again (module note). Returns how many."""
+    from . import technical_query_jobs
+
+    try:
+        with connect() as conn:
+            ids = [r[0] for r in conn.execute("SELECT id FROM technical_queries WHERE draft_note=?", (WAITING_NOTE,))]
+    except sqlite3.OperationalError as exc:  # no technical-query table yet
+        log.info("technical query: waiting app drafts not recovered (%s)", type(exc).__name__)
+        return 0
+    if not ids:
+        return 0
+    scope = technical_query_jobs.admin_scope()
+    if scope is None or not claude_only():
+        for query_id in ids:
+            _note(query_id, NOT_AUTOMATIC)
+        return 0
+    caller = {"allowed": sorted(scope.readable_with_attachments), "user_id": scope.user_id, "is_admin": bool(scope.is_admin),
+              "unrestricted": bool(scope.unrestricted)}  # fmt: skip
+    for query_id in ids:
+        enqueue(query_id, caller)
+    return len(ids)

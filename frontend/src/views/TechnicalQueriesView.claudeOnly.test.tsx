@@ -1,0 +1,167 @@
+/**
+ * Round 2 of the owner's live CFC (16 Dec 2026), invented text only:
+ *  - CLAUDE ONLY: while the Claude app lane is on, no "AI on this computer" button; when the app is away a press waits and the page says
+ *    the reply will be written when it reconnects; a waiting reply is said, never offered again;
+ *  - "Claude is writing the reply…" from the press until the new reply lands, which replaces the old one in place without a reload;
+ *  - the proposed position in a labelled box, never its raw markers; the Basis folded after three points; the notes under the reply
+ *    one line with their list folded inside.
+ */
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { TechnicalQueriesView } from "./TechnicalQueriesView";
+import { BASIS_SHOWN, POSITION_BOX_TITLE, ReplyText, replyParts } from "./TechnicalQueryReadableParts";
+import { APP_WAITING_AWAY, appAway, claudeOnly, draftEngine, localOffered } from "./technicalQueryEngine";
+import { readyLine } from "./technicalQueryQuestion";
+
+const ONLY = { claude: { available: true, why: null, via: "mcp", note: "invented note", look_minutes: null, connected: true }, local: { available: false }, claude_only: true };
+const ONLY_AWAY = { ...ONLY, claude: { ...ONLY.claude, connected: false, why: "the Claude app is not connected to this computer" } };
+const localDraft = { id: "d1", version: 1, answer: "Invented local reply.", assumptions_json: "[]", unresolved_json: "[]", citations_json: "[]", model: "invented-small:9b", system: true };
+const appDraft = { id: "d2", version: 2, answer: "Invented reply by the app.", assumptions_json: "[]", unresolved_json: "[]", citations_json: "[]", model: "claude (through MCP) invented-app-model", system: true };
+const query = {
+  id: "q1", subject: "CFC-0042-ARC Invented room height", contractor_name: null, department: null, assignee_user_id: null,
+  proposed_question: "Please confirm the invented room height?", proposed_questions: [], status: "drafting", priority: "normal",
+  received_at: "2026-01-01T00:00:00Z", due_at: null, can_review: true, messages: [], decisions: [], evidence: [], drafts: [] as unknown[], draft_engines: ONLY,
+};
+
+const api = vi.hoisted(() => ({
+  saveQuestion: vi.fn(), classifyEvidence: vi.fn(), decide: vi.fn(), list: vi.fn(), get: vi.fn(), metrics: vi.fn(), mailboxes: vi.fn(),
+  assignees: vi.fn(), routingRules: vi.fn(), generateDraft: vi.fn(), createByHand: vi.fn(), completeGmail: vi.fn(), fileIntoLibrary: vi.fn(),
+  gmailLabels: vi.fn(), activateGmailLabel: vi.fn(), checkNow: vi.fn(), importAgain: vi.fn(), prepareAllPlan: vi.fn(), reopenOffers: vi.fn(), prepareAllStart: vi.fn(),
+  triage: vi.fn(), assign: vi.fn(), prepareEvidence: vi.fn(), stopInvestigation: vi.fn(), investigation: vi.fn(),
+}));
+const cls = vi.hoisted(() => ({ ofDocument: vi.fn(), confirm: vi.fn() }));
+vi.mock("../api/client", () => ({ technicalQueriesApi: api, classification: cls }));
+
+function open(data: Record<string, unknown> = {}) {
+  const q = { ...query, ...data };
+  api.list.mockResolvedValue({ ok: true, data: { items: [q] } });
+  api.get.mockResolvedValue({ ok: true, data: q });
+  api.generateDraft.mockResolvedValue({ ok: true, data: q });
+  render(<TechnicalQueriesView />);
+  return screen.findByText(q.subject as string, { selector: "h2" });
+}
+
+describe("Claude only, and a page that reads easily", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.metrics.mockResolvedValue({ ok: true, data: { total: 1 } });
+    api.mailboxes.mockResolvedValue({ ok: false, error: { message: "no" } });
+    api.assignees.mockResolvedValue({ ok: true, data: { items: [] } });
+    api.routingRules.mockResolvedValue({ ok: false, error: { message: "no" } });
+    api.investigation.mockResolvedValue({ ok: true, data: { running: false } });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("reads the server's Claude-only answer", () => {
+    expect(claudeOnly(ONLY)).toBe(true);
+    expect(localOffered(ONLY)).toBe(false);
+    expect(appAway(ONLY)).toBe(false);
+    expect(appAway(ONLY_AWAY)).toBe(true);
+    expect(localOffered({ claude: { available: false } })).toBe(true); // the way back: the lane is switched off
+  });
+
+  it("with the app away the press waits for it; the AI on this computer is never offered", async () => {
+    await open({ draft_engines: ONLY_AWAY });
+    const first = screen.getByTestId("first-reply");
+    expect(within(first).getByText(APP_WAITING_AWAY)).toBeTruthy();
+    expect(within(first).queryByRole("button", { name: /AI on this computer/ })).toBeNull();
+    fireEvent.click(within(first).getByRole("button", { name: "Write the reply" }));
+    await waitFor(() => expect(api.generateDraft).toHaveBeenCalledWith("q1", "claude", []));
+    expect(screen.queryByTestId("claude-writing")).toBeNull(); // it waits: never said to be writing
+    expect(screen.queryByRole("radio")).toBeNull();
+  });
+
+  it("a waiting reply is said in the ready line and not offered again", async () => {
+    const ready = { question: "Please confirm the invented room height?", evidence: "ready", draft: "waiting_app", draft_fresh: false, draft_note: APP_WAITING_AWAY, marks: [] };
+    expect(readyLine(ready as never)).toBe(APP_WAITING_AWAY);
+    await open({ ready });
+    expect((await screen.findByTestId("ready-line")).textContent).toBe(APP_WAITING_AWAY);
+    expect(screen.queryByTestId("first-reply")).toBeNull();
+  });
+
+  it("names the model from each draft's own record: the server's words, else the same words read from the stored model", async () => {
+    expect(draftEngine({ system: true, model: "claude (through MCP) claude-opus-5-5" })).toBe("Written by Claude (claude-opus-5-5) through the Claude app.");
+    expect(draftEngine({ system: true, model: "claude (through MCP)" })).toBe("Written by Claude (model not recorded) through the Claude app.");
+    expect(draftEngine({ system: true, model: "claude (through MCP; model not reported)" })).toBe("Written by Claude (model not recorded) through the Claude app.");
+    await open({ drafts: [{ ...appDraft, written_by: "Written by Claude (claude-invented-9) through the Claude app." }] });
+    expect(screen.getByTestId("draft-engine").textContent).toBe("Written by Claude (claude-invented-9) through the Claude app.");
+  });
+
+  it("a local reply stays readable with its label and a button to have Claude write it", async () => {
+    await open({ drafts: [localDraft] });
+    expect(screen.getByTestId("draft-engine").textContent).toContain("invented-small:9b");
+    expect(within(screen.getByTestId("claude-offer")).getByRole("button", { name: "Write this reply with Claude" })).toBeTruthy();
+  });
+
+  it("says Claude is writing until the new reply lands, then shows it in place without a reload", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await open({ drafts: [localDraft] });
+    api.generateDraft.mockResolvedValue({ ok: false, error: { message: "The request took too long." } }); // the long request ended
+    fireEvent.click(within(screen.getByTestId("claude-offer")).getByRole("button", { name: "Write this reply with Claude" }));
+    expect(await screen.findByTestId("claude-writing")).toBeTruthy();
+    api.get.mockResolvedValue({ ok: true, data: { ...query, drafts: [localDraft, appDraft] } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
+    await waitFor(() => expect(screen.getByTestId("reply-text").textContent).toContain("Invented reply by the app."));
+    expect(screen.queryByTestId("claude-writing")).toBeNull();
+  });
+
+  it("a reply built from the app's fields opens on the page: its headings, the numbers line, the basis and the position box", async () => {
+    // the shape `technical_query_reply_format.assemble` writes (invented text)
+    const answer = [
+      "**Company evaluation**", "COMPANY does not accept the invented reduced height [S1].", "",
+      "Numbers compared: 4.5 m (invented required) against 4.2 m (invented proposed); difference 0.3 m. (difference checked by code)", "",
+      "**Resolution / instruction**", "- The contractor shall revise the invented layout.", "Next step: submit the revised invented drawing.", "",
+      "**Basis**", "- Invented specification, clause 7.1 [S1].", "",
+      "[[PROPOSED POSITION]]", "Not accepted at any cost to COMPANY.", "Basis: engineering judgement", "[[END PROPOSED POSITION]]",
+    ].join("\n");
+    await open({ drafts: [{ ...appDraft, answer }] });
+    const text = (await screen.findByTestId("reply-text")).textContent ?? "";
+    for (const words of ["Company evaluation", "Resolution / instruction", "difference checked by code", "Next step: submit", "clause 7.1"]) {
+      expect(text).toContain(words);
+    }
+    expect(text).not.toContain("[[");
+    expect(within(screen.getByTestId("reply-position-box")).getByText(/Not accepted at any cost/)).toBeTruthy();
+  });
+
+  it("the proposed position shows in a labelled box, never as raw markers", () => {
+    const answer = "**Company evaluation**\nInvented answer.\n[[PROPOSED POSITION]]\nCOMPANY does not accept the invented extra cost.\n[[END PROPOSED POSITION]]\n**Basis**";
+    expect(replyParts(answer).map((p) => p.position)).toEqual([false, true, false]);
+    render(<ReplyText answer={answer} />);
+    const text = screen.getByTestId("reply-text").textContent ?? "";
+    expect(text).not.toContain("[[");
+    const box = screen.getByTestId("reply-position-box");
+    expect(within(box).getByText(POSITION_BOX_TITLE)).toBeTruthy();
+    expect(box.textContent).toContain("invented extra cost");
+  });
+
+  it("an older draft's label written after a marker is kept inside the box, never lost", () => {
+    const label = "(no source given for this - to be checked)";
+    const parts = replyParts(`Invented answer.\n[[PROPOSED POSITION]] ${label}\nCOMPANY does not accept the invented cost.\n[[END PROPOSED POSITION]] ${label}`);
+    expect(parts).toHaveLength(2);
+    expect(parts[1].position).toBe(true);
+    expect(parts[1].text.split("\n")).toEqual([label, "COMPANY does not accept the invented cost.", label]);
+    expect(parts.map((p) => p.text).join("\n")).not.toContain("[[");
+  });
+
+  it("the Basis shows three points and folds the rest, never removing one", () => {
+    const basis = Array.from({ length: 6 }, (_, i) => `- Invented clause ${i + 1} [S${i + 1}].`).join("\n");
+    render(<ReplyText answer={`**Company evaluation**\nInvented answer.\n\n**Basis**\n${basis}\n\n**Next step**\nInvented next step.`} />);
+    const more = screen.getByTestId("basis-more");
+    expect(more.tagName).toBe("DETAILS");
+    expect(within(more).getByText(`Show ${6 - BASIS_SHOWN} more basis points`)).toBeTruthy();
+    expect(within(more).getByText(/Invented clause 6/)).toBeTruthy();
+    expect(within(more).queryByText(/Invented clause 3/)).toBeNull();
+    expect(screen.getByText(/Invented clause 1/)).toBeTruthy();
+    expect(screen.getByText(/Invented next step/)).toBeTruthy(); // after the Basis: still shown
+  });
+
+  it("the notes under the reply are one line with their list folded inside", async () => {
+    const marks = ["Invented point one to check.", "Invented point two to check.", "Invented point three to check."];
+    await open({ drafts: [appDraft], ready: { question: "Please confirm the invented room height?", evidence: "ready", draft: "ready", draft_fresh: true, marks } });
+    const fold = await screen.findByTestId("decision-marks-fold");
+    expect(fold.tagName).toBe("DETAILS");
+    expect(within(fold).getByText("3 points to check before approval")).toBeTruthy();
+    expect(within(fold).getAllByTestId("question-mark").length).toBeGreaterThanOrEqual(3);
+  });
+});
