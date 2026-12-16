@@ -166,9 +166,13 @@ def _fragments_in_order(fragments: list[str], page: str, line_starts: tuple[int,
     quote itself carries one, and no stretch that a "..." skips holds a denial. Another place on the page that keeps them
     still confirms the quote. A quote with no ellipsis is one fragment: the exact rule above plus the denial check. The
     look back for a denial stops at the start of the fragment's printed line (`line_starts`): a "No" cell ending the row above
-    is that row's value, not a denial of this one."""
+    is that row's value, not a denial of this one. Only for a quote that starts like a row (capital letter or digit): a
+    wrapped sentence's denial at the end of the line above still counts."""
     patterns = [_pattern(f) for f in fragments]
     quote_denies = any(_DENIAL.search(f) for f in fragments)
+    # A quote that starts like a sheet row (capital letter or digit) stops its look-back at the line start; a wrapped
+    # sentence goes on in lower case ("shall not\nbe welded"), so its look-back crosses the line break.
+    row_like = bool(fragments) and (fragments[0][:1].isupper() or fragments[0][:1].isdigit())
 
     def rest(i: int, pos: int) -> bool:
         if i == len(patterns):
@@ -176,7 +180,8 @@ def _fragments_in_order(fragments: list[str], page: str, line_starts: tuple[int,
         for n, m in enumerate(patterns[i].finditer(page, pos)):
             if n >= _MAX_PLACES:
                 return False
-            line_at = line_starts[bisect.bisect_right(line_starts, m.start()) - 1] if line_starts else 0
+            line_at = (line_starts[bisect.bisect_right(line_starts, m.start()) - 1]
+                       if line_starts and row_like else 0)
             before = _DENIAL_BEFORE.search(page[max(0, line_at, m.start() - 12):m.start()])
             if i == 0 and not quote_denies and before and not (
                     before.group(0).strip().lower() == "no" and page[m.start():m.start() + 1].isdigit()):

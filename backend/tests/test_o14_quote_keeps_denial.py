@@ -70,3 +70,13 @@ def test_speed_denied_skip_with_repeated_pieces():
     t = min((lambda s: (ok("alpha beta gamma ... delta epsilon zeta", page), time.perf_counter() - s)[1])(time.perf_counter())
             for _ in range(3))
     assert t < 0.5
+
+
+def test_wrapped_sentence_keeps_the_denial_of_the_line_above():
+    """Prose wrapped mid-sentence: the denial ends the line above and the quote goes on in lower case (review A, #2274)."""
+    for page in ("Stress relief shall not\nbe carried out after the final hydrotest.",
+                 "Field joints shall never\nbe coated before test pressure is held.",
+                 "The vendor cannot\nbe released from the hold point without inspection.",
+                 "Final coating shall not\r\nbe applied before the holiday test."):
+        quote = page.split("\n", 1)[1].strip().rstrip(".")
+        assert not ok(quote, page), page
