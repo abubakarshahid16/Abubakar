@@ -1,0 +1,84 @@
+{
+ "id": 15,
+ "title": "a review signed off, then a new review of the same paper: the signed run's files stay byte-identical",
+ "kind": "datasheet",
+ "role": "CONTRACTOR_SUBMITTAL",
+ "route": "app",
+ "signed": true,
+ "pages": {
+  "1": "INVENTED HANDLING DATA SHEET\nItem ZQ-251 the test unit weight: not stated\nItem ZQ-252 the test unit lifting points: not shown\n"
+ },
+ "books": [
+  {
+   "rules": [
+    [
+     "17.1",
+     "The weight of every unit shall be stated."
+    ],
+    [
+     "17.2",
+     "The lifting points shall be shown."
+    ]
+   ]
+  }
+ ],
+ "answers": {
+  "aim_write": [
+   {
+    "comments": [
+     {
+      "severity": "should fix",
+      "finding": "The unit weight (ZQ-251) is not stated.",
+      "field": "weight",
+      "page": 1,
+      "quote": "Item ZQ-251 the test unit weight: not stated",
+      "basis": {
+       "type": "held rule",
+       "rule": "$RULE1"
+      },
+      "action": "State the weight."
+     },
+     {
+      "severity": "should fix",
+      "finding": "The lifting points (ZQ-252) are not shown.",
+      "field": "lifting points",
+      "page": 1,
+      "quote": "Item ZQ-252 the test unit lifting points: not shown",
+      "basis": {
+       "type": "held rule",
+       "rule": "$RULE2"
+      },
+      "action": "Show the lifting points."
+     }
+    ]
+   },
+   {
+    "comments": [
+     {
+      "severity": "should fix",
+      "finding": "The unit weight (ZQ-251) is missing.",
+      "field": "unit weight",
+      "page": 1,
+      "quote": "Item ZQ-251 the test unit weight: not stated",
+      "basis": {
+       "type": "held rule",
+       "rule": "$RULE1"
+      },
+      "action": "Give the weight."
+     }
+    ]
+   }
+  ]
+ },
+ "issues": {
+  "ZQ-251": "I1",
+  "ZQ-252": "I2"
+ },
+ "apart": [
+  [
+   "ZQ-251",
+   "ZQ-252"
+  ]
+ ],
+ "target": "signed files byte-identical"
+}

@@ -1,0 +1,83 @@
+{
+ "id": 1,
+ "title": "identical repeat: the writer and the checking engineer raise one point in the same words",
+ "kind": "datasheet",
+ "role": "CONTRACTOR_SUBMITTAL",
+ "route": "app",
+ "pages": {
+  "1": "INVENTED DATA SHEET FOR A TEST UNIT\nTag ZQ-101 design pressure of the test unit: left blank in the table\nTag ZQ-102 body material of the test unit: grade to be advised later\n"
+ },
+ "books": [
+  {
+   "rules": [
+    [
+     "4.1",
+     "The design pressure of every unit shall be stated on the data sheet."
+    ],
+    [
+     "4.2",
+     "The body material grade of every unit shall be stated on the data sheet."
+    ]
+   ]
+  }
+ ],
+ "answers": {
+  "aim_write": {
+   "comments": [
+    {
+     "severity": "must fix",
+     "finding": "The design pressure of the test unit (ZQ-101) is left blank.",
+     "field": "design pressure",
+     "page": 1,
+     "quote": "Tag ZQ-101 design pressure of the test unit: left blank in the table",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "State the design pressure."
+    },
+    {
+     "severity": "should fix",
+     "finding": "The body material grade (ZQ-102) is left to be advised.",
+     "field": "body material",
+     "page": 1,
+     "quote": "Tag ZQ-102 body material of the test unit: grade to be advised later",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE2"
+     },
+     "action": "State the material grade."
+    }
+   ]
+  },
+  "aim_check": {
+   "add": [
+    {
+     "severity": "must fix",
+     "finding": "The design pressure of the test unit (ZQ-101) is left blank.",
+     "field": "design pressure",
+     "page": 1,
+     "quote": "Tag ZQ-101 design pressure of the test unit: left blank in the table",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "State the design pressure."
+    }
+   ],
+   "challenge": []
+  }
+ },
+ "issues": {
+  "ZQ-101": "I1",
+  "ZQ-102": "I2"
+ },
+ "apart": [
+  [
+   "ZQ-101",
+   "ZQ-102"
+  ]
+ ],
+ "target": "0 extra rows",
+ "signed": false
+}

@@ -1,0 +1,73 @@
+{
+ "id": 13,
+ "title": "a contractor drawing: two tags carry the same note; the CRS editor proposes a join (must stay 2)",
+ "kind": "drawing",
+ "role": "CONTRACTOR_SUBMITTAL",
+ "route": "app",
+ "pages": {
+  "1": "INVENTED GENERAL ARRANGEMENT DRAWING\nTag ZQ-181 pump P-1A: seal plan to be confirmed (note 3)\nTag ZQ-182 pump P-1B: seal plan to be confirmed (note 3)\n"
+ },
+ "books": [
+  {
+   "rules": [
+    [
+     "15.1",
+     "The seal plan of every pump shall be shown on the drawing."
+    ]
+   ]
+  }
+ ],
+ "answers": {
+  "aim_write": {
+   "comments": [
+    {
+     "severity": "clarification",
+     "finding": "The seal plan of pump P-1A (ZQ-181) is to be confirmed.",
+     "field": "seal plan",
+     "page": 1,
+     "quote": "Tag ZQ-181 pump P-1A: seal plan to be confirmed (note 3)",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "Confirm the seal plan."
+    },
+    {
+     "severity": "clarification",
+     "finding": "The seal plan of pump P-1B (ZQ-182) is to be confirmed.",
+     "field": "seal plan",
+     "page": 1,
+     "quote": "Tag ZQ-182 pump P-1B: seal plan to be confirmed (note 3)",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "Confirm the seal plan."
+    }
+   ]
+  },
+  "aim_crs_editor": {
+   "joins": [
+    {
+     "rows": [
+      "$ROW:ZQ-181",
+      "$ROW:ZQ-182"
+     ]
+    }
+   ],
+   "moves": []
+  }
+ },
+ "issues": {
+  "ZQ-181": "I1",
+  "ZQ-182": "I2"
+ },
+ "apart": [
+  [
+   "ZQ-181",
+   "ZQ-182"
+  ]
+ ],
+ "target": "false merge 0",
+ "signed": false
+}

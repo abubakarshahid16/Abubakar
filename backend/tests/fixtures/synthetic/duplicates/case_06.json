@@ -1,0 +1,81 @@
+{
+ "id": 6,
+ "title": "one issue cited under two rule books (two comments, one per book)",
+ "kind": "datasheet",
+ "role": "CONTRACTOR_SUBMITTAL",
+ "route": "api",
+ "pages": {
+  "1": "INVENTED SHELL DATA SHEET\nShell ZQ-601 corrosion allowance: nil\nShell ZQ-602 design temperature: 120 degC\n"
+ },
+ "books": [
+  {
+   "rules": [
+    [
+     "3.2",
+     "A corrosion allowance shall be stated for every shell."
+    ]
+   ]
+  },
+  {
+   "rules": [
+    [
+     "9.4",
+     "The shell corrosion allowance shall not be nil."
+    ]
+   ]
+  }
+ ],
+ "answers": {
+  "aim_write": {
+   "comments": [
+    {
+     "severity": "must fix",
+     "finding": "The shell corrosion allowance (ZQ-601) is nil.",
+     "field": "corrosion allowance",
+     "page": 1,
+     "quote": "Shell ZQ-601 corrosion allowance: nil",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "State a corrosion allowance."
+    },
+    {
+     "severity": "must fix",
+     "finding": "A nil corrosion allowance for the shell (ZQ-601) is not accepted.",
+     "field": "corrosion allowance",
+     "page": 1,
+     "quote": "Shell ZQ-601 corrosion allowance: nil",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE2"
+     },
+     "action": "Add a corrosion allowance."
+    },
+    {
+     "severity": "clarification",
+     "finding": "Confirm the design temperature basis (ZQ-602).",
+     "field": "design temperature",
+     "page": 1,
+     "quote": "Shell ZQ-602 design temperature: 120 degC",
+     "basis": {
+      "type": "engineering knowledge"
+     },
+     "action": "Confirm the basis."
+    }
+   ]
+  }
+ },
+ "issues": {
+  "ZQ-601": "I1",
+  "ZQ-602": "I2"
+ },
+ "apart": [
+  [
+   "ZQ-601",
+   "ZQ-602"
+  ]
+ ],
+ "target": "0 extra rows",
+ "signed": false
+}

@@ -1,0 +1,83 @@
+{
+ "id": 12,
+ "title": "a contract on the API route; the checking engineer repeats one point reworded",
+ "kind": "contract",
+ "role": "CONTRACT_DOCUMENT",
+ "route": "api",
+ "pages": {
+  "1": "INVENTED SERVICE AGREEMENT\nClause ZQ-171 liquidated damages: rate to be agreed\nClause ZQ-172 the inspection notice period is not stated\n"
+ },
+ "books": [
+  {
+   "rules": [
+    [
+     "14.1",
+     "The agreement shall state the rate of liquidated damages."
+    ],
+    [
+     "14.2",
+     "The agreement shall state the inspection notice period."
+    ]
+   ]
+  }
+ ],
+ "answers": {
+  "aim_write": {
+   "comments": [
+    {
+     "severity": "must fix",
+     "finding": "The liquidated damages rate (ZQ-171) is left to agreement.",
+     "field": "liquidated damages",
+     "page": 1,
+     "quote": "Clause ZQ-171 liquidated damages: rate to be agreed",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "State the rate."
+    },
+    {
+     "severity": "should fix",
+     "finding": "The inspection notice period (ZQ-172) is not stated.",
+     "field": "inspection notice",
+     "page": 1,
+     "quote": "Clause ZQ-172 the inspection notice period is not stated",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE2"
+     },
+     "action": "State the period."
+    }
+   ]
+  },
+  "aim_check": {
+   "add": [
+    {
+     "severity": "must fix",
+     "finding": "The damages clause gives no rate (ZQ-171).",
+     "field": "damages rate",
+     "page": 1,
+     "quote": "Clause ZQ-171 liquidated damages: rate to be agreed",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "Give the rate."
+    }
+   ],
+   "challenge": []
+  }
+ },
+ "issues": {
+  "ZQ-171": "I1",
+  "ZQ-172": "I2"
+ },
+ "apart": [
+  [
+   "ZQ-171",
+   "ZQ-172"
+  ]
+ ],
+ "target": "0 extra rows",
+ "signed": false
+}

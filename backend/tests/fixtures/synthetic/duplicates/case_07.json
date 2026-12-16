@@ -1,0 +1,103 @@
+{
+ "id": 7,
+ "title": "same issue on two pages (the writer on one, the page pass on the other); the CRS editor proposes a join",
+ "kind": "contract",
+ "role": "CONTRACT_DOCUMENT",
+ "route": "app",
+ "pages": {
+  "1": "INVENTED SUPPLY AGREEMENT\nClause ZQ-701 the delivery period is left blank\n",
+  "2": "INVENTED SUPPLY AGREEMENT CONTINUED\nClause ZQ-703 the warranty period is stated in months without a start event\n",
+  "3": "INVENTED SCHEDULE OF DATES\nSchedule ZQ-702 delivery period: blank\n"
+ },
+ "books": [
+  {
+   "rules": [
+    [
+     "2.1",
+     "The agreement shall state the delivery period."
+    ],
+    [
+     "2.4",
+     "The warranty shall state the event that starts it."
+    ]
+   ]
+  }
+ ],
+ "answers": {
+  "aim_write": {
+   "comments": [
+    {
+     "severity": "must fix",
+     "finding": "The delivery period (ZQ-701) is left blank.",
+     "field": "delivery period",
+     "page": 1,
+     "quote": "Clause ZQ-701 the delivery period is left blank",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "State the delivery period."
+    },
+    {
+     "severity": "should fix",
+     "finding": "The warranty period (ZQ-703) has no start event.",
+     "field": "warranty",
+     "page": 2,
+     "quote": "Clause ZQ-703 the warranty period is stated in months without a start event",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE2"
+     },
+     "action": "Name the start event."
+    }
+   ]
+  },
+  "aim_check_pages": {
+   "comments": [
+    {
+     "severity": "must fix",
+     "finding": "The schedule leaves the delivery period blank (ZQ-702).",
+     "field": "delivery period",
+     "page": 3,
+     "quote": "Schedule ZQ-702 delivery period: blank",
+     "basis": {
+      "type": "held rule",
+      "rule": "$RULE1"
+     },
+     "action": "Fill in the delivery period."
+    }
+   ],
+   "pages": [
+    {
+     "page": 3,
+     "status": "raised",
+     "why": "delivery period"
+    }
+   ]
+  },
+  "aim_crs_editor": {
+   "joins": [
+    {
+     "rows": [
+      "$ROW:ZQ-701",
+      "$ROW:ZQ-702"
+     ]
+    }
+   ],
+   "moves": []
+  }
+ },
+ "issues": {
+  "ZQ-701": "I1",
+  "ZQ-702": "I1",
+  "ZQ-703": "I2"
+ },
+ "apart": [
+  [
+   "ZQ-701",
+   "ZQ-703"
+  ]
+ ],
+ "target": "possible repeat labelled",
+ "signed": false
+}
