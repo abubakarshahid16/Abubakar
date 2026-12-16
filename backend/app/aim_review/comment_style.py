@@ -80,7 +80,11 @@ def _text(value) -> str:
     if isinstance(value, (list, tuple)):
         return "; ".join(p for p in (_text(v) for v in value) if p)
     if isinstance(value, dict):
-        return "; ".join(p for p in (f"{k}: {_text(v)}" if _text(v) else "" for k, v in value.items()) if p)
+        return "; ".join(
+            p
+            for p in (f"{k}: {_text(v)}" if _text(v) else "" for k, v in value.items())
+            if p
+        )
     return str(value).strip()
 
 
