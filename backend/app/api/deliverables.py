@@ -298,7 +298,10 @@ def list_escalation_rules(
 @router.get("/api/management/report", response_class=FileResponse,
             responses={200: {"content": {"application/pdf": {}}, "description": "Management PDF"}})
 def management_report(scope: access.AccessScope = Depends(access.current_scope)):
-    path = deliverables_mod.render_management_report(allowed_document_ids=scope.allowed_document_ids)
+    from .. import management_figures
+
+    path = deliverables_mod.render_management_report(
+        allowed_document_ids=scope.allowed_document_ids, figures=management_figures.collect(scope))
     return FileResponse(path, media_type="application/pdf", filename="epc-management-report.pdf",
                         headers={"Cache-Control": "private, no-store"})
 
