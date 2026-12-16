@@ -5,7 +5,9 @@ export interface LetterPiece { t: string; n: number | null; flag: boolean }
 /** The evidence of one sentence of the letter (team only): rule 4's class, its sources with quotes and its check labels. */
 export interface LetterEvidence { n: number; sentence: string; class: string; class_words: string; flag: boolean; in_letter: boolean; after?: number | null; why?: string | null; checks: string[]; quotes?: string[]; sources: Array<{ label?: string | null; document?: string | null; source_kind?: string | null; page?: string | number | null; quote?: string | null; locator?: string | null; authority_words?: string | null }> }
 /** A reply in two layers (`technical_query_letter.split`): the letter a senior engineer signs and, beside it, its evidence. */
-export interface ReplyLetter { header: string | null; text: string; lines: LetterPiece[][]; evidence: LetterEvidence[]; flagged: number; checks?: string[] }
+export interface ReplyLetter { header: string | null; text: string; lines: LetterPiece[][]; evidence: LetterEvidence[]; flagged: number; checks?: string[];
+  /** Who asks whom, the frame the reply was written in ("Interface query from another project's contractor (read by the AI, to be checked)"; `technical_query_direction`); null for an older draft. */
+  direction?: string | null }
 
 export interface TechnicalQuery {
   id: string;

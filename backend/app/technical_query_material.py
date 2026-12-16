@@ -21,10 +21,15 @@ from . import merged_view, part_search
 #: The most characters of material one draft carries, and of it the most the e-mails may take (a long quoted thread never pushes
 #: the attachments out). A cut is always marked, never silent.
 MAX_CHARS, MAX_EMAIL_CHARS = 16_000, 4_000
+#: The material is never a SOURCE of a stated fact; it IS the basis of the QUESTIONS the reply asks the asking party (IQ benchmark
+#: diagnosis, 16 Dec 2026: the drawings showed what changed at the interface, and no impact question was asked).
 HEAD = (
-    "THE QUERY'S OWN MATERIAL (the contractor's e-mail and its attachments). It is given ONLY so you understand what is asked. "
-    "It is NOT a source: never cite it, never quote it, never present what the contractor states as verified or as the "
-    "COMPANY's position. Write the reply only from the numbered sources [S#]."
+    "THE QUERY'S OWN MATERIAL (the asking party's e-mail and its attachments, with what was read from their pictures). It is given "
+    "so you understand what is asked, and so you can judge the impact of what the asking party proposes. "
+    "It is NOT a source: never cite it, never quote it, never present what the asking party states as verified or as the "
+    "COMPANY's position. State facts only from the numbered sources [S#]. You MAY use what this material shows (equipment, "
+    "layouts, routing, conditions, the asking party's design stage), together with your general engineering knowledge, to write "
+    "the information required from the asking party: questions and requests for documents or values, never findings or verdicts."
 )
 _KIND = {
     "application/pdf": "PDF",

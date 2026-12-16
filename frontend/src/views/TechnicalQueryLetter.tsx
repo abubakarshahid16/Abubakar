@@ -77,6 +77,7 @@ export function LetterWithEvidence({ letter }: { letter: ReplyLetter }) {
   return (
     <div data-testid="reply-letter" className="mt-2">
       {letter.header && <p data-testid="letter-header" className="text-xs text-slateish-400">{letter.header}</p>}
+      {letter.direction && <p data-testid="letter-direction" className="text-xs font-semibold text-slateish-300">{letter.direction}</p>}
       {letter.flagged > 0 && <p data-testid="letter-flagged-count" className="mt-1 text-xs text-warn-500">{FLAGGED_WORDS(letter.flagged)}</p>}
       <div className="mt-2 grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="rounded border border-ink-700 p-3"><Letter letter={letter} active={active} onPick={pick} /></div>
