@@ -476,7 +476,9 @@ def _answers(
         "identity": _identity(ident),
         "books": _books_line(sel),
         "kinds": _dumps(list(ITEM_KINDS)),
-        "knowledge": (P.knowledge_ask() + P.kind_ask(ident.get("kind"))) if first else "",
+        "knowledge": (P.knowledge_ask() + P.kind_ask(ident.get("kind")))
+        if first
+        else "",
         "material": "\n".join(_material_line(r) for r in batch),
     }
     try:

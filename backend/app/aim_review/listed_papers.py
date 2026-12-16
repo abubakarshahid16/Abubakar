@@ -248,7 +248,7 @@ def pick_how(
 
 
 def not_read_words(name: str, given, held) -> str:
-    """"The other N pages of <name> were not read." (empty when nothing was left out or the counts are unknown)."""
+    """ "The other N pages of <name> were not read." (empty when nothing was left out or the counts are unknown)."""
     try:
         n = int(held) - int(given)
     except (TypeError, ValueError):

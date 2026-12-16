@@ -686,16 +686,25 @@ def _offered_schedules(
 
     offers: list = []
     if _is_contract(document_id):
-        offers += [(r.doc_id, r.name, references.WHY_OFFER) for r in references.plan_offers(conn, document_id, allowed)]
+        offers += [
+            (r.doc_id, r.name, references.WHY_OFFER)
+            for r in references.plan_offers(conn, document_id, allowed)
+        ]
         out["offered"] = []
     try:
-        cited, hidden = cited_papers.offers(conn, document_id, cited_papers.cited_names(conn, document_id), allowed)
+        cited, hidden = cited_papers.offers(
+            conn, document_id, cited_papers.cited_names(conn, document_id), allowed
+        )
     except Exception as exc:  # noqa: BLE001 - an offer is never a reason to offer no start at all
         log.warning("cited papers not worked out (%s)", type(exc).__name__)
         cited, hidden = [], 0
     out["not_readable"] = int(out.get("not_readable") or 0) + hidden
     have = {d for d, _n, _w in offers}
-    offers += [(o.doc_id, o.name, cited_papers.WHY_OFFER) for o in cited if o.doc_id not in have and o.doc_id not in seen]  # never one already listed
+    offers += [
+        (o.doc_id, o.name, cited_papers.WHY_OFFER)
+        for o in cited
+        if o.doc_id not in have and o.doc_id not in seen
+    ]  # never one already listed
     if not offers:
         return
     out.setdefault("offered", [])

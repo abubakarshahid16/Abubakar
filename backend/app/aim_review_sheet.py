@@ -66,7 +66,7 @@ def _confirm_words(model: dict) -> tuple[str, str]:
     """The confirmations' sheet title and first line. Under the one definition of issued (CRS output audit A9) a please-confirm
     question goes to the contractor; a review signed before it keeps the older words."""
     n = model["counts"].get("confirmations") or 0
-    asked = _words(model)["asked"]
+    asked = wording.of_model(model)["asked"]
     if issued_on(model):
         from .aim_review_contractor import team_where
 
@@ -78,11 +78,6 @@ def _confirm_words(model: dict) -> tuple[str, str]:
         f"Points the AI only asks {asked} to confirm (the value is stated and nothing is suspected): kept here, not sent; "
         f"every point is on the sheet {ALL_POINTS}."
     )
-
-
-def _words(model: dict) -> dict:
-    """The audience's words of the view (`aim_review_wording.audience_words`); a model without them says "the vendor" / "the contractor"."""
-    return model.get("audience_words") or wording.audience_words(wording.CONTRACTOR, "")
 
 
 def sheets(model: dict) -> tuple[str, ...]:
@@ -97,16 +92,12 @@ def issued_line(model: dict) -> str:
         from . import aim_review_contractor as C
 
         return C.issued_statement(C.counts_of(model), C.team_where(model))
-    counts = model["counts"]
-    return (
-        sent_statement(
-            counts["points"], counts["comments"], counts.get("confirmations") or 0, _words(model)["for"]
-        )
-        + "."
-    )
+    c = model["counts"]
+    n = (c["points"], c["comments"], c.get("confirmations") or 0)
+    return sent_statement(*n, wording.of_model(model)["for"]) + "."
 
 
-def sent_statement(points: int, comments: int, confirmations: int, whom: str = "the contractor") -> str:
+def sent_statement(points, comments, confirmations, whom="the contractor") -> str:
     """The first sheet's count of what is sent: "N points reviewed, M comments for the contractor, K confirmations not included". Nothing goes to the
     contractor before an engineer signs, so the words never claim anything was sent."""
     return f"{points} points reviewed, {comments} comments for {whom}, {confirmations} confirmations not included"
@@ -336,7 +327,7 @@ def comment_rows(model: dict, part: str = "comments") -> list[list]:
             else None
         )
         pages = p.get("pages") or ([p["page"]] if p["page"] is not None else [])
-        page = pages[0] if len(pages) == 1 else (", ".join(map(str, pages)) or wording.NO_PAGE)
+        page = wording.pages_cell(pages)
         said, c3 = cut(p.get("paper_says") or "")
         ask, c4 = cut(p.get("we_ask") or "")
         if c3 or (c4 and note is None):
@@ -494,7 +485,7 @@ def _summary(ws: Worksheet, model: dict) -> None:
             ),
         ),
         ("Kind of paper", model["identity"].get("kind")),
-        ("Equipment type", model["identity"].get("equipment_words") or wording.equipment_words(model["identity"].get("equipment_type"), model["identity"].get("kind"))),
+        ("Equipment type", wording.equipment_cell(model["identity"])),
         ("Subject", model["identity"].get("subject")),
         ("Method", model["method"]),
         # a run on the local model names the model its engine reported, with its rough-draft label (a Claude run: no row)
@@ -715,7 +706,7 @@ def _how(ws: Worksheet, model: dict) -> None:
     for call in model["calls"]:
         row += 1
         ok = call.get("ok")
-        app = wording.is_app_call(call)  # the Claude app lane: no cost, no token count reported
+        app = wording.is_app_call(call)  # the Claude app lane: no cost, no tokens
         for c, v in enumerate(
             (call.get("step"), call.get("model"), wording.APP_COST if app else call.get("usd"), call.get("seconds"),
              None if app else call.get("input_tokens"), None if app else call.get("output_tokens"), None if ok is None else ("yes" if ok else "no"), call.get("code")), 1,

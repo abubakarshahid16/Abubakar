@@ -230,7 +230,7 @@ write it all the same, with its quote, when you have one.
 #: but other conflicts were written as clarifications). With AIM_CONTRACT_DRAFTING_ENABLED on, said after the defect line.
 _DEFECT_LINE = 'Only a defect is a "must fix" or a "should fix".\n'
 CONFLICT_RULE = (
-    '  Two clauses of the paper that contradict each other, or a clause that contradicts a paper it cites, are a defect: at\n'
+    "  Two clauses of the paper that contradict each other, or a clause that contradicts a paper it cites, are a defect: at\n"
     '  least a "should fix", never a clarification.\n'
 )
 

@@ -228,7 +228,9 @@ def with_cited_not_held(conn, paper_id: str, cited, not_held: list[dict]) -> lis
     out = list(not_held or [])
     from .cited_papers import Held
 
-    held_paper = Held(conn, paper_id)  # a held schedule, attachment or specification the paper names (16 Dec 2026)
+    held_paper = Held(
+        conn, paper_id
+    )  # a held schedule, attachment or specification the paper names (16 Dec 2026)
     for c in [*(cited or []), *L.citation_evidence(conn, paper_id)]:
         if not isinstance(c, dict) or not c.get("verified"):
             continue
@@ -368,8 +370,12 @@ def family_only(text: str) -> bool:
     if len(words) != 1:
         return False
     word = words[0].upper()
-    bodies = {b.upper() for b in S.vocabulary().get("citation_bodies") or []} | _FAMILY_WORDS
+    bodies = {
+        b.upper() for b in S.vocabulary().get("citation_bodies") or []
+    } | _FAMILY_WORDS
     return word in bodies or (word.endswith("S") and word[:-1] in bodies)
+
+
 #: A reference with no space whose parts are joined by dashes, at least three parts ("99-AB-4567", "ABC-DAS-E-9912"): the shape of
 #: the project's own document numbers, never of a standard's name (a standard is written with a space, or with two parts; a
 #: body's own dashed form is read by `standard_ids`).

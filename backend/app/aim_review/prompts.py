@@ -561,11 +561,11 @@ THE COMMENTS:
 #: that differ, penalty and liability relations, conflicts with the attachments the paper cites, which revision governs). Asked of
 #: the checklist for a paper whose kind is "contract" only (`kind_ask`); the AI writes the items, code only labels them.
 CONTRACT_DRAFTING_ASK = (
-    "THIS IS A CONTRACT PAPER: ALSO include ONE item for each of these contract-drafting checks, labelled \"not from a held "
-    "standard\", carried_by HERE: (1) every review, approval, permission or acceptance by one party states a response time, "
+    'THIS IS A CONTRACT PAPER: ALSO include ONE item for each of these contract-drafting checks, labelled "not from a held '
+    'standard", carried_by HERE: (1) every review, approval, permission or acceptance by one party states a response time, '
     "a resubmission cycle and the acceptance criteria, and what happens to the schedule when it is late; (2) every obligation "
-    "meant to bind uses \"shall\" (or must), not \"should\", \"may\" or \"if acceptable\"; (3) no open-ended scope such as "
-    "\"as otherwise required\", \"as requested\" or \"or as directed\" without a change mechanism, a format or a limit; "
+    'meant to bind uses "shall" (or must), not "should", "may" or "if acceptable"; (3) no open-ended scope such as '
+    '"as otherwise required", "as requested" or "or as directed" without a change mechanism, a format or a limit; '
     "(4) every milestone, trigger date and end event (effective date, commencement, completion, turnover, acceptance) is "
     "defined and used the same way in every clause, and dates and durations agree; (5) every penalty, liquidated damage, "
     "back-charge or pass-through states how it relates to each party's own liability, caps and what happens when it is "
@@ -587,7 +587,10 @@ def contract_drafting(kind) -> bool:
     """The contract-drafting checks apply: a contract paper, with the way-back switch AIM_CONTRACT_DRAFTING_ENABLED on."""
     from app.config import settings
 
-    return bool(getattr(settings, "aim_contract_drafting_enabled", True)) and str(kind or "").strip().lower() == "contract"
+    return (
+        bool(getattr(settings, "aim_contract_drafting_enabled", True))
+        and str(kind or "").strip().lower() == "contract"
+    )
 
 
 def conditions_ask() -> str:

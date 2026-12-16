@@ -28,6 +28,7 @@ from __future__ import annotations
 import re
 
 from . import aim_review
+from . import aim_review_wording as wording
 from .aim_review import answered as _answered
 from .aim_review import formulas as _formulas
 from .aim_review import steps as _steps
@@ -344,19 +345,6 @@ def basis_of(p: dict) -> str:
     return BASIS_ADVICE if p.get("source") in ADVICE_SOURCES else BASIS_AI
 
 
-#: The AI's own severity words (`aim_review.comment_bar.SEVERITIES`) and the class each is shown as; "clarification" decides nothing.
-STORED_CLASS = {"must fix": MUST_FIX, "should fix": CHECK}
-
-
-def stored_severity(parts: list[str]) -> str:
-    """The stored severity word of a point ("severity: should fix" in its code note) when it names a fix, else ""."""
-    for x in parts:
-        head, _, tail = x.partition(":")
-        if head.strip() == "severity" and tail.strip().lower() in STORED_CLASS:
-            return tail.strip().lower()
-    return ""
-
-
 def point_class(p: dict) -> tuple[str, str]:
     """(class, basis) of ONE point under `RULE_CLASSES_V2`, by code from its recorded state only (the module says each class)."""
     parts = _parts(p.get("code_note"))
@@ -365,9 +353,8 @@ def point_class(p: dict) -> tuple[str, str]:
         return MUST_FIX, basis
     if p["missing"] if "missing" in p else _missing(p, parts):
         return MISSING, basis
-    stored = stored_severity(parts)
-    if stored:  # the AI's own severity as it was stored (label only; a value left open is still Missing, above)
-        return STORED_CLASS[stored], basis
+    if stored := wording.stored_class(parts):  # the AI's stored severity, a label
+        return stored, basis
     # code compared nothing on a reading: a question to clarify, never "Check a value"
     if p["from_reading"] if "from_reading" in p else from_reading(p.get("code_note")):
         return CLARIFY, BASIS_READING
@@ -490,42 +477,9 @@ def _places(members: list[dict]) -> list[dict]:
     return list(out.values())
 
 
-#: PAPER SAYS of a comment none of whose points quotes the paper (16 Dec 2026, all-kinds audit: issued rows had a blank cell): why.
-NO_QUOTE_WORDS = "no quote: the point is about something the paper does not state"
-#: ... and for points whose quote code could not use (not found on its page, or only the field's own label): said as such, never
-#: as the paper saying nothing.
-NO_USABLE_QUOTE_WORDS = "no quote shown: code did not find a usable quote on the page"
-
-
 def paper_says(members: list[dict]) -> str:
-    """PAPER SAYS: each distinct text once, with every page it stands on ("page 1, 2: <text>"), in first-seen order; for points none
-    of which quotes the paper, `NO_QUOTE_WORDS` (never a blank cell)."""
-    if members and not any(place_text(m) for m in members):
-        quoted = any(str(m.get("quote") or "").strip() for m in members)
-        return NO_USABLE_QUOTE_WORDS if quoted else NO_QUOTE_WORDS
-    seen: dict[str, list] = {}
-    for m in members:
-        text = place_text(m)
-        if not text:
-            continue
-        pages = seen.setdefault(text, [])
-        if m.get("page") is not None and m["page"] not in pages:
-            pages.append(m["page"])
-    if len(seen) == 1 and len(next(iter(seen.values()))) <= 1:
-        return next(
-            iter(seen)
-        )  # one text at one place: the card header already says the page
-    out = []
-    for text, pages in seen.items():
-        where = (
-            ""
-            if not pages
-            else ("page " if len(pages) == 1 else "pages ")
-            + ", ".join(map(str, pages))
-            + ": "
-        )
-        out.append(where + text)
-    return " | ".join(out)
+    """PAPER SAYS of the points (`aim_review_wording.paper_says`): their verified texts, else why there is none."""
+    return wording.paper_says(members, place_text)
 
 
 def proven(members: list[dict]) -> str:

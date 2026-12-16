@@ -67,7 +67,9 @@ def _not_judged(r):
 
 def _account(r) -> dict:
     (row,) = [
-        c for c in r.calls if c["step"] == FI.COVERAGE_STEP and c.get("code") == "coverage"
+        c
+        for c in r.calls
+        if c["step"] == FI.COVERAGE_STEP and c.get("code") == "coverage"
     ]
     return dict(p.rsplit(" ", 1) for p in row["note"].split("; "))
 
@@ -140,10 +142,19 @@ def test_an_item_still_not_reported_is_a_not_judged_line_never_sent_and_counted(
             r"^[WE]\d{3}$", ln["item_id"]
         )  # the checklist item's own id
     # an item the papers do not answer is not a failed step: one ok row says so (never "did not run")
-    assert not [c for c in r.calls if c["step"] == FI.COVERAGE_STEP and c.get("ok") is False]
-    said = [c for c in r.calls if c["step"] == FI.COVERAGE_STEP and "could not be judged" in str(c.get("code"))]
+    assert not [
+        c for c in r.calls if c["step"] == FI.COVERAGE_STEP and c.get("ok") is False
+    ]
+    said = [
+        c
+        for c in r.calls
+        if c["step"] == FI.COVERAGE_STEP and "could not be judged" in str(c.get("code"))
+    ]
     assert said and said[0]["ok"] is True
-    assert f"{len(nj)} checklist item" in said[0]["code"] and "the papers given do not answer them" in said[0]["code"]
+    assert (
+        f"{len(nj)} checklist item" in said[0]["code"]
+        and "the papers given do not answer them" in said[0]["code"]
+    )
 
 
 def test_a_comment_citing_an_item_accounts_for_it(aim_db):

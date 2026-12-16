@@ -27,7 +27,6 @@ from . import (
     sealed_access,
     tag_cross,
 )
-from . import aim_review_kind_label
 from . import aim_review_pages_no_point as no_point
 from . import aim_review_wording as wording
 from . import aim_review_to_confirm as to_confirm
@@ -137,12 +136,9 @@ def line_view(row: dict, n: int, hidden: bool = False) -> dict:
         "quote": row.get("quote") or "",
         "item_id": row.get("item_id") or "",
         "standard": row.get("standard") or "",
-        # one wording for a point with no held rule book behind it, and the page / source cells never blank (labels only)
-        "rule_book": wording.rule_book({**row, "named_books": _named_books(row)}, listed_papers.NOTE, hidden),
-        "page_words": wording.page_words(page),
         "clause": row.get("clause") or "",
         "source": row.get("source") or "",
-        "source_shown": wording.source_words(row.get("source")),
+        **wording.line_words(row, page, hidden, _named_books(row), listed_papers.NOTE),
         "topic": row.get("topic") or "",
         "code_note": "; ".join(
             x
@@ -698,6 +694,9 @@ def build(conn, run: dict, scope=None) -> dict:
     local = aim_review_local_view.engine_of(conn, run)
     books, hidden, carried = _books(conn, run, scope)
     unlisted = _json(run.get("unlisted_json"), [])
+    extra = wording.view_words(
+        conn, run, identity, status, steps_not_applied
+    )  # labels, never a block
     view = {
         "paper_document_id": run["paper_document_id"],
         "run_id": run["run_id"],
@@ -707,10 +706,6 @@ def build(conn, run: dict, scope=None) -> dict:
         "stop_reason": _blank(run.get("stop_reason")),
         # a stop for an account refusal says so in plain words, at the top of the page (never only the stop code)
         "stop_words": aim_review_gate.account_words(run.get("stop_reason")),
-        "identity": {
-            k: _blank(identity.get(k)) for k in ("kind", "equipment_type", "subject")
-        } | {"equipment_words": wording.equipment_words(identity.get("equipment_type"), identity.get("kind"))}
-        | aim_review_kind_label.of(conn, run["paper_document_id"], identity),
         # the measured score of this paper's kind ("below target" says so; a local run: not yet scored); None: no kind (piece G)
         "measured": aim_review_local_view.measured(identity, local),
         "engine": local,  # the local model the run's own calls name (never the setting); a Claude run: not local
@@ -743,17 +738,7 @@ def build(conn, run: dict, scope=None) -> dict:
             "sentence": UNLISTED_SENTENCE.format(n=len(unlisted)) if unlisted else None,
         },
         "checklist": _checklist(conn, run, points),
-        "calls": [c for c in wording.read_calls(_json(run.get("calls_json"), [])) if isinstance(c, dict)],
-        "steps_not_applied": steps_not_applied(wording.read_calls(_json(run.get("calls_json"), []))),
-        # checklist items the papers given do not answer: a label on a finished run, never a step that did not run
-        "items_not_judged": wording.not_judged_count(_json(run.get("calls_json"), [])),
-        "status_line": wording.status_words(status or "", wording.not_judged_count(_json(run.get("calls_json"), [])))
-        if wording.not_judged_count(_json(run.get("calls_json"), [])) else None,
-        "items_not_judged_words": wording.not_judged_code(wording.not_judged_count(_json(run.get("calls_json"), [])))
-        if wording.not_judged_count(_json(run.get("calls_json"), [])) else None,
-        "app_cost_words": wording.APP_COST,
-        # who the paper is for: a paper the COMPANY issued has no contractor (the sentences name its own audience)
-        **_audience(conn, run, identity),
+        **extra,  # identity, calls, checklist items not judged, the app's cost words, the paper's audience
         "pages_not_read": unread.from_calls(_json(run.get("calls_json"), [])),
         "pages_not_read_record": unread.record_state(_json(run.get("calls_json"), [])),
         "pages_without_points": no_point.pages(conn, run, points, rules),
@@ -766,19 +751,6 @@ def build(conn, run: dict, scope=None) -> dict:
 
     view["signoff"] = aim_review_signoff.status(conn, run, aim_review_contractor.attach_issued(view, rules, conn), bool(getattr(scope, "is_admin", False)))  # fmt: skip
     return aim_round2_sheet.attach(conn, run, aim_review_issue_join.attach(view), scope)  # CRS Round 2 only  # fmt: skip
-
-
-def _audience(conn, run: dict, identity: dict) -> dict:
-    """{"audience": "contractor" | "company", "audience_words": {...}}: decided here from the identity kind and the paper's role."""
-    from . import paper_issuer
-
-    issued = False
-    try:
-        issued = bool(paper_issuer.company_issued(conn, run["paper_document_id"]))
-    except Exception:  # noqa: BLE001 - a role that cannot be read leaves the default audience (a label, never a block)
-        issued = False
-    kind = wording.audience_of((identity or {}).get("kind"), issued)
-    return {"audience": kind, "audience_words": wording.audience_words(kind, paper_issuer.company())}
 
 
 def served(conn, paper_id: str, scope, run_id: str | None = None) -> dict | None:

@@ -4,6 +4,7 @@ carry tag, page and value; RULE SAYS gives the requirement in a few words. Inven
 from __future__ import annotations
 
 from app import aim_review_card as C
+from app import aim_review_wording as W
 
 
 def pt(n, field, page, quote, **kw):
@@ -49,14 +50,16 @@ def test_a_quote_that_is_only_the_field_label_is_left_out_never_replaced_by_a_su
         pt(1, "Effective area / Actual area (all sheets)", 2, "76   Effective area")
     ]
     # nothing of the paper is said; the cell says why, never blank (16 Dec 2026, all-kinds audit)
-    assert C.paper_says(members) == C.NO_USABLE_QUOTE_WORDS
+    assert C.paper_says(members) == W.NO_USABLE_QUOTE_WORDS
     assert C._places(members)[0]["value"] == ""
     assert "blank" not in str(C._places(members))
 
 
 def test_an_unverified_quote_is_never_said_as_the_paper_says():
     members = [pt(1, "Wall", 2, "Wall 12 mm", quote_unverified=True)]
-    assert C.paper_says(members) == C.NO_USABLE_QUOTE_WORDS  # never the unverified words; the cell says why (16 Dec 2026)
+    assert (
+        C.paper_says(members) == W.NO_USABLE_QUOTE_WORDS
+    )  # never the unverified words; the cell says why (16 Dec 2026)
 
 
 def test_a_quote_with_any_other_word_or_number_is_a_value():

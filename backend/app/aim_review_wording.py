@@ -146,3 +146,146 @@ def status_words(status: str, n_not_judged: int) -> str:
 def is_app_call(call: dict) -> bool:
     """A call answered through the connected Claude app (engine `claude_mcp`): no cost, and no token count is reported."""
     return call.get("engine") == APP_ENGINE or call.get("model") == APP_ENGINE
+
+
+# ------------------------------------------------------------------ the view's words, in one call each (`aim_review_view`)
+
+
+def line_words(row: dict, page, hidden: bool, named: list, listed_note: str) -> dict:
+    """A point's cells that are never blank: the rule book (one wording), the page words and the source shown."""
+    return {
+        "rule_book": rule_book({**row, "named_books": named}, listed_note, hidden),
+        "page_words": page_words(page),
+        "source_shown": source_words(row.get("source")),
+    }
+
+
+def identity_words(conn, paper_id: str, identity: dict) -> dict:
+    """The identity's added words: the equipment cell never blank, and the paper's one kind with its status
+    (`aim_review_kind_label`)."""
+    from . import aim_review_kind_label
+
+    return _equipment(identity) | aim_review_kind_label.of(conn, paper_id, identity)
+
+
+def _equipment(identity: dict) -> dict:
+    return {
+        "equipment_words": equipment_words(
+            identity.get("equipment_type"), identity.get("kind")
+        )
+    }
+
+
+def view_words(conn, run: dict, identity: dict, status, not_applied) -> dict:
+    """The run's label words: checklist items not judged (a label on a finished run, never a step that did not run), the Claude
+    app's cost words, and who the paper is for (a paper the COMPANY issued has no contractor)."""
+    import json
+
+    from . import paper_issuer
+
+    try:
+        calls = json.loads(run.get("calls_json") or "[]")
+    except (TypeError, ValueError):
+        calls = []
+    calls = calls if isinstance(calls, list) else []
+    n = not_judged_count(calls)
+    try:
+        issued = bool(paper_issuer.company_issued(conn, run["paper_document_id"]))
+    except Exception:  # noqa: BLE001 - a role that cannot be read leaves the default audience (a label, never a block)
+        issued = False
+    who = audience_of((identity or {}).get("kind"), issued)
+    read = read_calls(calls)  # an older run's not-judged row reads as the label it is
+    blank = (None, "")
+    return {
+        "identity": {
+            k: None if identity.get(k) in blank else identity.get(k)
+            for k in ("kind", "equipment_type", "subject")
+        }
+        | identity_words(conn, run["paper_document_id"], identity),
+        "calls": [c for c in read if isinstance(c, dict)],
+        "steps_not_applied": not_applied(read),
+        "items_not_judged": n,
+        "status_line": status_words(status or "", n) if n else None,
+        "items_not_judged_words": not_judged_code(n) if n else None,
+        "app_cost_words": APP_COST,
+        "audience": who,
+        "audience_words": audience_words(who, paper_issuer.company()),
+    }
+
+
+# ------------------------------------------------------------------ the card's words (`aim_review_card`)
+
+#: The AI's own stored severity words and the class each is shown as; "clarification" decides nothing (`aim_review_card.point_class`).
+STORED_CLASS = {"must fix": "Must fix", "should fix": "Check a value"}
+#: PAPER SAYS of a comment none of whose points quotes the paper (16 Dec 2026, all-kinds audit: issued rows had a blank cell): why.
+NO_QUOTE_WORDS = "no quote: the point is about something the paper does not state"
+#: ... and for points whose quote code could not use (not found on its page, or only the field's own label): never as the paper
+#: saying nothing.
+NO_USABLE_QUOTE_WORDS = "no quote shown: code did not find a usable quote on the page"
+
+
+def stored_class(parts) -> str:
+    """The class of the point's stored severity ("severity: should fix" in its code note) when it names a fix, else ""."""
+    for x in parts:
+        head, _, tail = str(x).partition(":")
+        if head.strip() == "severity" and tail.strip().lower() in STORED_CLASS:
+            return STORED_CLASS[tail.strip().lower()]
+    return ""
+
+
+def no_quote(members: list[dict], place_text) -> str:
+    """Why PAPER SAYS is empty for these points ("" when one of them quotes the paper, or there is no point)."""
+    if not members or any(place_text(m) for m in members):
+        return ""
+    quoted = any(str(m.get("quote") or "").strip() for m in members)
+    return NO_USABLE_QUOTE_WORDS if quoted else NO_QUOTE_WORDS
+
+
+def paper_says(members: list[dict], place_text) -> str:
+    """PAPER SAYS: each distinct text once, with every page it stands on ("page 1, 2: <text>"), in first-seen order; for points none
+    of which quotes the paper, why (`aim_review_wording.no_quote`): never a blank cell."""
+    if empty := no_quote(members, place_text):
+        return empty
+    seen: dict[str, list] = {}
+    for m in members:
+        text = place_text(m)
+        if not text:
+            continue
+        pages = seen.setdefault(text, [])
+        if m.get("page") is not None and m["page"] not in pages:
+            pages.append(m["page"])
+    if len(seen) == 1 and len(next(iter(seen.values()))) <= 1:
+        return next(
+            iter(seen)
+        )  # one text at one place: the card header already says the page
+    out = []
+    for text, pages in seen.items():
+        where = (
+            ""
+            if not pages
+            else ("page " if len(pages) == 1 else "pages ")
+            + ", ".join(map(str, pages))
+            + ": "
+        )
+        out.append(where + text)
+    return " | ".join(out)
+
+
+# ------------------------------------------------------------------ the Excel's cells (`aim_review_sheet`)
+
+
+def of_model(model: dict) -> dict:
+    """The audience's words of a view; a view without them says "the vendor" / "the contractor"."""
+    return model.get("audience_words") or audience_words(CONTRACTOR, "")
+
+
+def pages_cell(pages: list) -> object:
+    """The page cell of a comment row: its one page, its pages, or `NO_PAGE` (never blank)."""
+    return pages[0] if len(pages) == 1 else (", ".join(map(str, pages)) or NO_PAGE)
+
+
+def equipment_cell(identity: dict) -> str:
+    kind = identity.get("kind")
+    return identity.get("equipment_words") or equipment_words(
+        identity.get("equipment_type"), kind
+    )
