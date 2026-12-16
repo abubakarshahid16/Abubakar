@@ -421,3 +421,28 @@ def test_the_script_applies_a_review_row_only_with_its_own_flag(lib, tmp_path):
     assert mod.main([*base, "--approve-review-ids", "s1"]) == 0
     db.reset_connection()
     assert connect().execute("SELECT display_name FROM documents WHERE id = 's1'").fetchone()[0] == "Schedule M - Site Rules"
+
+
+# ------------------------------------------------------------ follow-up: one-word titles, stamps, same-line titles
+
+def test_a_single_capital_word_after_the_label_is_the_title():
+    f = N.find(["SCHEDULE “A” - APPENDIX 1\nINSURANCES\nRev 03\nbody"])
+    assert f.name == "Schedule A, Appendix 1 - Insurances - Rev 03" and f.review is False
+    assert N.find(["SCHEDULE B\nCONFIDENTIAL\nbody"]).title is None  # a marking, not a title
+    assert N.find(["SCHEDULE B\nSHORT\nbody"]).title is None  # under 6 letters
+    assert N.find(["SCHEDULE B\nrandomword\nbody"]).title is None  # not capitals
+
+
+def test_a_classification_stamp_is_never_a_title():
+    f = N.find(["SCHEDULE B\nClassified as Internal Use\nSITE RULES\nbody"])
+    assert f.name == "Schedule B - Site Rules"
+    assert N.find(["SCHEDULE B\nCompany Confidential\nbody"]).title is None
+    assert N.find(["SCHEDULE B\nSecurity Classification: Restricted Area\nbody"]).title is None
+    assert merged_names.from_page("Classified as Internal Use\nPump Installation Method\nbody") == "Pump Installation Method.pdf"
+
+
+def test_a_title_on_the_label_line_is_for_review_when_mixed_case(lib):
+    assert N.find(["SCHEDULE B - Site Rules\nbody"]).review is True
+    assert N.find(["SCHEDULE B - SITE RULES\nbody"]).review is False
+    _one(lib, "z1", "Part 1 - merged pages 1-2.pdf", "SCHEDULE B - Site Rules\nbody")
+    assert N.propose(lib, ["z1"])[0]["status"] == N.FOR_REVIEW
