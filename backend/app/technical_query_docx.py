@@ -197,11 +197,9 @@ NO_NUMBER = "(no number)"
 
 def _query_number(query: dict) -> str:
     """The query's own number, or NO_NUMBER: the internal id never reaches the letter (it means nothing to a contractor)."""
-    if query.get("ref_key"):
-        return str(query["ref_key"])
-    if query.get("ref_type") and query.get("ref_number"):
-        return f"{query['ref_type']}-{query['ref_number']}"
-    return NO_NUMBER
+    from .technical_query_subject import display_number
+
+    return query.get("ref_display") or display_number(query) or NO_NUMBER
 
 
 #: A name that ends like a file ("....pdf", "....docx"): never shown as a letter's subject as it stands.
@@ -267,6 +265,16 @@ def _document_names(ids: set[str]) -> dict[str, str]:
             f"SELECT id,{document_names.shown_sql('')} AS filename FROM documents WHERE id IN ({marks})", tuple(ids)
         ).fetchall()
     return {row["id"]: row["filename"] for row in rows}
+
+
+def no_evidence_line(citations: list) -> str:
+    """The Evidence line when the verified-source table is empty. It states what the draft cites: sources cited but none marked verified by
+    an engineer (the evidence state the table above lists) are said so; with nothing cited it says nothing is recorded. When some source IS
+    marked verified the table is printed instead, so no count of verified ones is needed here."""
+    n = sum(1 for c in citations if isinstance(c, dict))
+    if not n:
+        return "No verified source evidence is recorded. The engineer must resolve this before issue."
+    return f"{n} {'source' if n == 1 else 'sources'} cited; none marked verified by an engineer. The engineer must resolve this before issue."
 
 
 def _source_row(n: int, source: str, where: str, quote: str, check: str) -> list[str]:
@@ -376,7 +384,7 @@ def render(query: dict, output: Path | None = None) -> Path:
             body.append(_p(left_out))
     listed = [e for e in query.get("evidence") or [] if e.get("evidence_state", "verified") == "verified"]
     if not listed:
-        body.append(_p("No verified source evidence is recorded. The engineer must resolve this before issue."))
+        body.append(_p(no_evidence_line(citations)))
     else:
         body.append(_table(
             [head] + [
