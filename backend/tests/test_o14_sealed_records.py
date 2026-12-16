@@ -1398,3 +1398,19 @@ def test_the_admin_and_the_signer_download_the_files_of_a_deleted_papers_sealed_
             r = world.get(url + extra, headers=h(user))
             assert r.status_code == 403 and "Sealed: its paper was deleted on" in r.text, (user, extra, r.text[:300])
             _no_secret(r.text, f"{user} sheet{extra}")
+
+
+def test_the_same_issue_step_skips_a_run_sealed_at_its_end(world):
+    """A run sealed at its end (a rule book deleted while it ran) is never handed to the same-issue step: nothing sent or written."""
+    from app import aim_review_issues, aim_review_same_issue
+
+    run_id = _aim(book="doc_std")
+    with connect() as conn:
+        conn.execute(
+            "UPDATE aim_runs SET issue_record_version = ? WHERE run_id = ?", (aim_review_issues.ISSUE_RECORD, run_id)
+        )
+    _plant_seal(run_id, "doc_std", "book")
+    conn = connect()
+    before = conn.execute("SELECT calls_json FROM aim_runs WHERE run_id = ?", (run_id,)).fetchone()[0]
+    assert aim_review_same_issue.run_step(conn, run_id) == {"status": "skipped"}
+    assert conn.execute("SELECT calls_json FROM aim_runs WHERE run_id = ?", (run_id,)).fetchone()[0] == before
