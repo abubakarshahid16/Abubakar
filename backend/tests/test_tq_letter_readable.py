@@ -74,7 +74,14 @@ def test_the_word_letter_prints_an_item_heading_as_its_own_bold_paragraph():
 
 def test_quote_cut_short_rules():
     assert L.quote_cut_short(CUT)  # ends on "the"
-    assert L.quote_cut_short("invented words of", None)
+    assert L.quote_cut_short("the invented words of", None)
+    # a short complete quote is never cut (#2310 review A): under four words, or running to its source sentence's end
+    assert not L.quote_cut_short("Class A", None)
+    assert not L.quote_cut_short("Class A", "The invented pump shall be Class A rated.")
+    agreed = "The invented route shall be to be agreed upon. Other text."
+    assert not L.quote_cut_short("to be agreed upon", agreed)
+    assert not L.quote_cut_short("route shall be to be agreed upon.", agreed)
+    assert L.quote_cut_short("to be agreed upon", None)  # no source known: the function-word rule applies
     assert not L.quote_cut_short(WHOLE, PASSAGE)  # a whole sentence
     assert not L.quote_cut_short("not less than 3650 mm", PASSAGE)  # short exact operative words: never labelled for where it stops
     assert not L.quote_cut_short("", PASSAGE)
@@ -124,3 +131,35 @@ def test_an_app_style_answer_is_read_by_the_lanes_parser_and_lays_out_item_by_it
     heads = [line[0]["t"].strip() for line in out["lines"] if len(line) == 1 and line[0].get("head")]
     assert heads == ["Invented pit depth \u2013 clarified."]
     assert out["flagged"] == 0  # every sentence cites the source its stance rests on: nothing held
+
+
+# ------------------------------------------------------------------ #2310 review A
+
+
+def test_an_accepting_heading_with_no_citation_is_held_whatever_the_stance():
+    from app.answer import QUERY_POSITION_LABEL
+
+    for standing in ("accepted", "no objection", "agreed"):
+        para = f"Invented pit depth \u2013 {standing}. The invented route crosses the road [S2]."
+        for stance in ("not_accepted", "information_only", "not_yet_confirmed"):
+            held = F.held_paragraph(para, {"stance": stance, "sources": {2}}, False)
+            assert held.split("[S2]")[0].count(QUERY_POSITION_LABEL) == 1, (standing, stance)
+            assert held.count(QUERY_POSITION_LABEL) == 1  # the cited sentence is not held by it
+        cited = F.held_paragraph(f"Invented pit depth \u2013 {standing} [S2].", {"stance": "not_accepted", "sources": {2}}, False)
+        assert QUERY_POSITION_LABEL not in cited  # a heading citing its source is not held by this rule
+    for standing in ("not accepted", "clarified", "rejected"):
+        para = f"Invented pit depth \u2013 {standing}. The route crosses the road [S2]."
+        assert QUERY_POSITION_LABEL not in F.held_paragraph(para, {"stance": "not_accepted", "sources": {2}}, False), standing
+    assert L.heading_accepts("Invented pit depth \u2013 accepted.")
+    assert not L.heading_accepts("Invented pit depth \u2013 not accepted.")
+
+
+def test_a_bulleted_basis_line_keeps_its_bullet_and_is_never_a_heading():
+    from app.technical_query_docx import letter_xml
+
+    for line in ("- Invented Spec Z clause four \u2013 agreed.", "* Invented Spec Z \u2013 clarified.", "\u2022 Invented Spec Z \u2013 accepted."):
+        assert not L.item_heading(line), line
+    out = L.split(_draft("**Basis**\n- Invented Spec Z clause four \u2013 agreed [S2].\n"), EVIDENCE)
+    assert not any(p.get("head") for line in out["lines"] for p in line)
+    xml = letter_xml(out, team=False)
+    assert "ListBullet" in xml

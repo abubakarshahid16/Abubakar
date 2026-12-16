@@ -185,6 +185,7 @@ def held_paragraph(para: str, stance: dict | None, interface: bool) -> str:
         _with_query_label,
         structure_line,
     )
+    from .technical_query_letter import heading_accepts
 
     if _NUMBERS_LINE.match(para):
         return para
@@ -198,7 +199,10 @@ def held_paragraph(para: str, stance: dict | None, interface: bool) -> str:
         for seg in _segments(line) if line.strip() else [line]:
             words = bool(re.search(r"\w", seg)) and not structure_line(seg)
             cites = {int(n) for n in _CITE.findall(seg)}
-            hold = words and ((accepting and not cites & rests_on) or (interface and not cites and not _REQUEST.search(seg)))
+            hold = words and ((accepting and not cites & rests_on) or (interface and not cites and not _REQUEST.search(seg))
+                              # an item heading that ACCEPTS ("<subject> - accepted.") states a position: with no citation it is
+                              # held whatever stance the item was given (the most accepting reading wins; #2310 review A)
+                              or (not cites and heading_accepts(seg)))
             pieces.append(_with_query_label(seg, QUERY_POSITION_LABEL) if hold else seg)
         lines.append(" ".join(p for p in pieces if p))
     return "\n".join(lines)

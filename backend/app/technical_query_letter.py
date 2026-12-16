@@ -190,13 +190,35 @@ _ITEM_HEAD = re.compile(
 )
 
 
+#: A list line ("- ", "* ", "• "): a bullet (a Basis line) is never an item heading (#2310 review A).
+_BULLET_LINE = re.compile(r"[ \t]{0,8}[-*•][ \t]")
+#: A heading's standing that ACCEPTS ("accepted", "agreed", "no objection", "approved", "acceptable", "confirmed"), not negated.
+_ACCEPTING_STANDING = re.compile(r"\b(?:accepted|acceptable|agreed|approved|confirmed|no objection)\b", re.IGNORECASE)
+_NEGATED_STANDING = re.compile(r"\bnot\b|\bno\b(?![ \t]objection)|\brejected\b", re.IGNORECASE)
+
+
+def _heading_match(shown: str) -> re.Match | None:
+    text = (shown or "")[:200]  # a heading is short: never read further
+    if _BULLET_LINE.match(text):
+        return None
+    m = _ITEM_HEAD.match(text)
+    if not m or " - " in m.group("subj") or m.group("subj").startswith(("-", "•")):
+        return None
+    return m if len(m.group("subj").split()) <= 10 and 1 <= len(m.group("tail").split()) <= 4 else None
+
+
 def item_heading(shown: str) -> bool:
     """True for an item's heading sentence (`_ITEM_HEAD`): a subject of at most ten words with no " - " inside it, and a standing of at
-    most four words."""
-    m = _ITEM_HEAD.match(shown or "")
-    if not m or " - " in m.group("subj"):
-        return False
-    return len(m.group("subj").split()) <= 10 and 1 <= len(m.group("tail").split()) <= 4
+    most four words; never a bullet line."""
+    return _heading_match(shown) is not None
+
+
+def heading_accepts(text: str) -> bool:
+    """True for an item heading whose standing accepts ("Free height - accepted.", "- no objection.", "- agreed."): a stated
+    position, held like any accepting sentence when it cites nothing, whatever stance the item was given (the most accepting reading
+    wins, as in #2306)."""
+    m = _heading_match(text)
+    return bool(m) and bool(_ACCEPTING_STANDING.search(m.group("tail"))) and not _NEGATED_STANDING.search(m.group("tail"))
 
 
 #: A quote that stops short (owner, 17 Dec 2026: '... checked by the CONTRACTOR before starting the".'): the quote check passes because
@@ -211,31 +233,50 @@ _FUNCTION_WORDS = frozenset(
     "shall will must should may be is are was were been being not if when where while per via its their this these those our "
     "under over between without within during until unless whether such any each")
 )
-_QUOTE_END = re.compile(r"[\w'\u2019]+(?=[^\w'\u2019]*$)")
+#: A quote's last word, read on its last `_WORD_CAP` characters only, anchored at the end: linear on any text (#2310 review A: an
+#: unanchored search took 33 s on one 50,000-letter word).
+_WORD_CAP = 60
+_LAST_WORD = re.compile(r"[\w'\u2019]{1,60}$")
+#: How much of a quote is read (a quote is a few lines; a longer one is judged on this much), and of its passage, ten times that.
+CUT_CAP = 2000
+_CLOSERS = " \t\r\n\"'\u201c\u201d\u2018\u2019)]*_"
+_ENDS = ".;:!?"
+#: A quote shorter than this is never labelled for ending on a function word ("Class A").
+CUT_MIN_SHORT = 4
 
 
 def _plain(text: str) -> str:
-    return " ".join(re.sub(r"[“”\"]", " ", text or "").split()).lower()
+    return " ".join(text.replace("\u201c", " ").replace("\u201d", " ").replace('"', " ").split()).lower()
 
 
 def quote_cut_short(quote: str, passage: str | None = None) -> bool:
-    """True when the quoted words stop short: they end in a function word ("... before starting the"), or, when the source passage is
-    known, a quote of `CUT_MIN_WORDS` words or more stops inside the passage's sentence (more words follow it before any sentence or
-    clause end). A short quote of the exact operative words is never labelled for where it stops."""
-    words = (quote or "").strip()
-    last = _QUOTE_END.search(words)
+    """True when the quoted words stop short:
+      * they end in a function word ("... before starting the"), for a quote of `CUT_MIN_SHORT` words or more ("Class A" is whole);
+      * or, when the source passage is known, a quote of `CUT_MIN_WORDS` words or more stops inside the passage's sentence (more words
+        follow it before any sentence or clause end).
+    A quote that runs to its source sentence's end is never cut ("to be agreed upon" where the sentence ends so). A short quote of
+    the exact operative words is never labelled for where it stops. String operations and one anchored, bounded pattern only."""
+    words = (quote or "").strip()[:CUT_CAP]
+    body = words.rstrip(_CLOSERS)
+    ends_sentence = body[-1:] in _ENDS
+    body = body.rstrip(_ENDS + ",").rstrip(_CLOSERS)
+    last = _LAST_WORD.search(body[-_WORD_CAP:])
     if not last:
         return False
-    if last.group(0).lower() in _FUNCTION_WORDS:
+    count = len(words.split())
+    rest = None  # the source's words after the quote (None: the passage is unknown or the quote is not found in it)
+    if passage:
+        q, p = _plain(body).rstrip(" .,;:"), _plain(passage[: CUT_CAP * 10])
+        at = p.find(q) if q else -1
+        if at >= 0:
+            rest = p[at + len(q) :].lstrip()
+    if rest is not None and (not rest or rest[0] in _ENDS):
+        return False  # the quote runs to its sentence's end: whole
+    if count >= CUT_MIN_SHORT and last.group(0).lower() in _FUNCTION_WORDS:
         return True
-    if not passage or len(words.split()) < CUT_MIN_WORDS or re.search(r"[.;:!?]\W*$", words):
+    if rest is None or count < CUT_MIN_WORDS or ends_sentence:
         return False
-    q, p = _plain(words).rstrip(" .,;:"), _plain(passage)
-    at = p.find(q)
-    if at < 0:
-        return False
-    rest = p[at + len(q) :].lstrip()
-    return bool(rest) and not re.match(r"[.;:!?,)\]]", rest)
+    return rest[0] not in _ENDS + ",)]"
 
 
 def letter_words(segment: str, names: dict[str, str] | None = None, known: set[str] | None = None,
