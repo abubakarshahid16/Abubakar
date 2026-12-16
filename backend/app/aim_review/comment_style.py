@@ -84,6 +84,16 @@ def compose(finding, evidence=None, action=None) -> str:
     return "\n".join([p for p in (first, *rest) if p])
 
 
+def merged(finding: str, decision: dict) -> dict:
+    """The fields of a comment after an accepted merge (`focused._merge`): the writer's merged finding with its own evidence and
+    action, when it gave them; none given: empty (as before, no stale action of the target is kept)."""
+    return {
+        "finding": finding,
+        "evidence": _text(decision.get("evidence")),
+        "action": _text(decision.get("action")),
+    }
+
+
 def parts(text) -> list[str]:
     """The lines of a comment as `compose` laid them out; an older one-block comment is one part. Empty lines are skipped."""
     return [p.strip() for p in str(text or "").split("\n") if p.strip()]

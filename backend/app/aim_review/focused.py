@@ -302,9 +302,7 @@ def _shown_comment(c: dict) -> dict:
             "action",
         )
     }
-    # the shape of one comment (`comment_style`): its evidence shown only when the AI gave it
-    if c.get("evidence"):
-        shown["evidence"] = c["evidence"]
+    shown |= {"evidence": c["evidence"]} if c.get("evidence") else {}  # fmt: skip
     if (
         "bar" in c
     ):  # the comment bar is on: the checking engineer sees each comment's class
@@ -614,10 +612,8 @@ def _merge(c: dict, target: dict, d: dict) -> None:
     c["off"] = f"{MERGED_INTO} {target['id']}"
     target["absorbed"] += [c["id"], *c["absorbed"]]
     merged = str(d.get("comment") or "").strip()
-    if merged:  # the merged comment's own evidence and action, when the writer gave them (`comment_style`)
-        target["finding"] = merged
-        target["evidence"] = str(d.get("evidence") or "").strip()
-        target["action"] = str(d.get("action") or "").strip()
+    if merged:  # with its own evidence and action (`comment_style`)
+        target.update(CS.merged(merged, d))
     target["notes"].append(f"{MERGED} {c['id']}")
 
 
@@ -696,8 +692,7 @@ def line_of(c: dict, m: dict, paper, text, by: dict | None = None) -> dict:
         line["bar"] = c["bar"]
     off = f"{EDITED}: {c['off']}" if c["off"] else ""
     notes += FB.notes_of(c, m)  # a reference-practice basis said in the team note
-    # a team-note label only: the comment is kept whole and sent as written
-    long = CS.long_note(words, c["action"])
+    long = CS.long_note(words, c["action"])  # fmt: skip  # a team-note label only: the comment is kept whole and sent as written
     line["code"] = "; ".join(x for x in (off, f"severity: {c['severity']}", *c["notes"], *notes, long, line.get("code")) if x)  # fmt: skip
     if c.get(
         "other"
