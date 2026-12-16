@@ -113,9 +113,20 @@ def test_a_named_library_reply_becomes_a_labelled_source_and_comes_first_in_the_
     [row] = [e for e in item["evidence"] if e["document_id"] == "d-old"]
     assert (
         row["locator"].startswith(f"Earlier reply to {OLD} (")
-        and "not a ruling until confirmed" in row["locator"]
+        and "to be confirmed as a ruling" in row["locator"]
     )
     assert REPLY in row["exact_quote"]  # verbatim on its page, from the COMPANY heading
+    # a place kept from before (the general search's clause, or a signing since read again) is replaced when it is kept again
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE query_evidence SET locator='7.1 stale' WHERE id=?", (row["id"],)
+        )
+    R.prepare(new, frozenset({"d-old"}), unrestricted=False, visible=VIS, search=False)
+    with db.connect() as conn:
+        again = conn.execute(
+            "SELECT locator FROM query_evidence WHERE id=?", (row["id"],)
+        ).fetchone()[0]
+    assert again == row["locator"]
     assert (
         row["authority_words"] == "correspondence, not a signed reply"
     )  # an unsigned reply is never shown as a ruling
@@ -125,7 +136,7 @@ def test_a_named_library_reply_becomes_a_labelled_source_and_comes_first_in_the_
                                                           "rank_score": 9.0}, row]}, frozenset({"d-old", "d-other"}), frozenset())  # fmt: skip
     assert [p["document_id"] for p in passages] == ["d-old", "d-other"]
     assert R.marks(found) == [
-        f"{R.MARK_START}s: 1 earlier library reply given to the AI as sources."
+        f"{R.MARK_START}s: 1 from the library given to the AI, to be confirmed as a ruling."
     ]
 
 
@@ -142,7 +153,7 @@ def test_a_named_number_with_no_reply_held_is_said_and_one_out_of_reach_is_count
     found = _find(new, frozenset())  # the person may read neither
     assert found.passages == [] and found.not_held == [OLD] and found.hidden == 1
     lines = R.marks(found)
-    assert f"{R.MARK_START} referred but not held: {OLD}. Ask for it." in lines
+    assert f"{R.MARK_START} referred to but not held: {OLD}. Ask for it." in lines
     assert f"{R.MARK_START}s held that you may not read: 1. Not used." in lines
     assert not any("90008" in line for line in lines)  # rule 5: counted, never named
 
@@ -175,12 +186,12 @@ def test_a_named_query_record_gives_its_sent_reply_and_a_draft_is_never_a_ruling
     assert (
         "class 300" in text
         and "An invented draft answer" not in text
-        and "only a draft, not a ruling" in text
+        and "only a draft, not a reply" in text
     )
     assert found.not_held == []
     lines = R.marks(found, records_given=True)
     assert lines == [
-        f"{R.MARK_START} {OLD}: COMPANY reply sent by mail, 2026-11-02. Given to the AI."
+        f"{R.MARK_START} {OLD} (mail, 2026-11-02), given to the AI: to be confirmed as a ruling."
     ]
 
 
@@ -458,10 +469,11 @@ def test_the_evidence_job_keeps_the_named_earlier_reply_and_the_local_draft_read
     latest = tq.get(new["id"], "u1", True, False)["drafts"][-1]
     marks = json.loads(latest["unresolved_json"])
     assert (
-        f"{R.MARK_START}s: 1 earlier library reply given to the AI as sources." in marks
+        f"{R.MARK_START}s: 1 from the library given to the AI, to be confirmed as a ruling."
+        in marks
     )
     assert (
-        f"{R.MARK_START}s: 1 earlier library reply given to the AI as sources."
+        f"{R.MARK_START}s: 1 from the library given to the AI, to be confirmed as a ruling."
         in auto.stored_reply_marks(latest)
     )
 
@@ -489,17 +501,240 @@ def test_the_app_route_gives_the_named_earlier_reply_as_context_and_says_so(
             "UPDATE query_messages SET body = body || ? WHERE query_id=? AND is_inbound=1",
             (f"\nAs agreed under {OLD}.", item["id"]),
         )
+    # a second earlier query, its reply approved here citing a library paper ("note"): that paper is declared and recorded as a cited
+    # paper, never as this query's own attachment (review A of #2268)
+    other = _query(
+        "m-oth", f"{PRE}TQ-90005 - PIP_Invented", "Which invented drum store applies?"
+    )
+    approved = tq.add_draft(other["id"], "COMPANY confirms the invented shed [S1].", [], [], None, "u1", False, False, model="m",
+                            prompt_version=auto.SYSTEM_DRAFT, question="Which invented drum store applies?")  # fmt: skip
+    with db.connect() as conn:
+        did = approved["drafts"][-1]["id"]
+        conn.execute(
+            "UPDATE query_drafts SET citations_json=? WHERE id=?",
+            (json.dumps([{"document_id": "note"}]), did),
+        )
+        conn.execute("INSERT INTO query_decisions(id,query_id,draft_id,actor_user_id,decision,created_at) VALUES "
+                     "('dec9',?,?,'u1','approve','2026-11-03T00:00:00Z')", (other["id"], did))  # fmt: skip
+        conn.execute("UPDATE query_messages SET body = body || ? WHERE query_id=? AND is_inbound=1",
+                     (f"\nSee also {PRE}TQ-90005.", item["id"]))  # fmt: skip
+    from app import claude_approved
+
+    lanes: list = []
+    real_lane = claude_approved.technical_query_lane
+
+    def lane(ids, own_attachments=()):
+        lanes.append((frozenset(ids), frozenset(own_attachments)))
+        return real_lane(ids, own_attachments=own_attachments)
+
+    monkeypatch.setattr(claude_approved, "technical_query_lane", lane)
     app = App([[_finish([])], [_finish([])]])
     _out, sent = _route(monkeypatch, item, readable, app)
+    # the reply's own request declares "note" as a cited paper: carried and consented, never among the query's own attachments
+    assert any("note" in ids and "note" not in own for ids, own in lanes)
+    from app import technical_query_claude
+
+    with db.connect() as conn:
+        recorded = set()
+        for (ids,) in conn.execute(
+            f"SELECT document_ids_json FROM {technical_query_claude.TABLE} WHERE query_id=?",
+            (item["id"],),
+        ):
+            recorded |= set(json.loads(ids))
+    assert "note" in recorded
     assert (
         sent
-        and "EARLIER RULINGS IN THIS APP" in app.seen[0]["transcript"]
+        and "EARLIER REPLIES IN THIS APP" in app.seen[0]["transcript"]
         and "flush plan 53B" in app.seen[0]["transcript"]
     )
     with db.connect() as conn:
         unresolved = json.loads(conn.execute("SELECT unresolved_json FROM query_drafts WHERE query_id=? ORDER BY version DESC",
                                              (item["id"],)).fetchone()[0])  # fmt: skip
     assert (
-        f"{R.MARK_START} {OLD}: COMPANY reply sent by mail, 2026-11-02. Given to the AI."
+        f"{R.MARK_START} {OLD} (mail, 2026-11-02), given to the AI: to be confirmed as a ruling."
         in unresolved
     )
+
+
+# ---- review A of #2268: a second viewer who may not see the earlier query is shown neither the draft nor its lines
+
+
+def _written_with_earlier_query(monkeypatch) -> tuple[dict, dict]:
+    """A query (owner u1, assignee u2) whose system draft rests on an earlier query only u1 may see (an approved reply citing d-cite)."""
+    on(monkeypatch)
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO users(id,email,display_name,password_hash,created_at) VALUES ('u2','u2@example.test','V','x','x')"
+        )
+    _library_reply("d-old", f"{PRE}TQ-90003")
+    old = _query(
+        "m-old", f"{OLD} - PIP_Invented rating", "Which invented rating applies?"
+    )
+    draft = tq.add_draft(old["id"], "COMPANY confirms the invented rating [S1].", [], [], None, "u1", False, False, model="m",
+                         prompt_version=auto.SYSTEM_DRAFT, question="Which invented rating applies?")  # fmt: skip
+    with db.connect() as conn:
+        conn.execute("UPDATE query_drafts SET citations_json=? WHERE id=?",
+                     (json.dumps([{"document_id": "d-cite"}]), draft["drafts"][-1]["id"]))  # fmt: skip
+        conn.execute("INSERT INTO query_decisions(id,query_id,draft_id,actor_user_id,decision,created_at) VALUES "
+                     "('dec1',?,?,'u1','approve','2026-11-03T00:00:00Z')", (old["id"], draft["drafts"][-1]["id"]))  # fmt: skip
+    new = _query(
+        "m-new",
+        f"{PRE}TQ-90012 - PIP_Invented rating",
+        f"As agreed under {OLD} and {PRE}TQ-90003.",
+    )
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE technical_queries SET assignee_user_id='u2' WHERE id=?",
+            (new["id"],),
+        )
+    monkeypatch.setattr("app.search.search", lambda q, **k: {"hits": []})
+    tq.prepare_evidence(
+        new["id"], frozenset({"d-old", "d-cite"}), "u1", False, False, "u1"
+    )
+
+    def answer(question, *, evidence, **kwargs):
+        first = evidence[0]
+        return {"answer_type": "generated", "answer": "1. The earlier reply applies [S1].", "cited": [1], "model": "m",
+                "passages": [{"document_id": first["document_id"], "page_start": 1, "page_end": 1, "text": first["exact_quote"]}]}  # fmt: skip
+
+    monkeypatch.setattr("app.verified_passages.answer", answer)
+    assert (
+        auto.write_draft(new["id"], frozenset({"d-old", "d-cite"}), "u1", False, False)
+        is None
+    )
+    return new, old
+
+
+def test_a_viewer_who_may_not_see_the_earlier_query_sees_neither_the_draft_nor_its_lines(
+    monkeypatch,
+):
+    from app.access import AccessScope
+    from app.api import technical_queries as api
+
+    new, old = _written_with_earlier_query(monkeypatch)
+    latest = tq.get(new["id"], "u1", False, False)["drafts"][-1]
+    assert json.loads(latest["earlier_rulings_json"]) == {
+        "queries": [old["id"]],
+        "documents": ["d-cite"],
+    }  # ids only
+    caps = frozenset({tq.REVIEWER_CAPABILITY})
+    mine = api._safe_item(
+        tq.get(new["id"], "u1", False, False),
+        AccessScope("u1", frozenset({"d-old", "d-cite"}), capabilities=caps),
+    )
+    assert mine["drafts"] and not mine.get("earlier_rulings_hidden")
+    assert any(m.startswith(R.MARK_START) and OLD in m for m in mine["ready"]["marks"])
+    theirs = api._safe_item(
+        tq.get(new["id"], "u2", False, False),
+        AccessScope("u2", frozenset({"d-old", "d-cite"}), capabilities=caps),
+    )
+    assert (
+        theirs["drafts"] == []
+        and theirs["earlier_rulings_hidden"] == 1
+        and theirs["source_access_revoked"]
+    )
+    assert not any(str(m).startswith(R.MARK_START) for m in theirs["ready"]["marks"])
+    assert not any(
+        "2026-11-03" in str(m) for m in theirs["ready"]["marks"]
+    )  # the earlier reply's kind and date: not shown
+    # one who may see the earlier query but may not read the paper its reply cites: hidden too, counted
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE technical_queries SET assignee_user_id='u2' WHERE id=?",
+            (old["id"],),
+        )
+    cited = api._safe_item(
+        tq.get(new["id"], "u2", False, False),
+        AccessScope("u2", frozenset({"d-old"}), capabilities=caps),
+    )
+    assert cited["drafts"] == [] and cited["earlier_rulings_hidden"] == 1
+    import pytest
+    from fastapi import HTTPException
+
+    with pytest.raises(
+        HTTPException
+    ) as refused:  # the Word export is refused the same way
+        api.query_response_docx(
+            new["id"], AccessScope("u2", frozenset({"d-old"}), capabilities=caps)
+        )
+    assert refused.value.status_code == 403
+
+
+# ---- review B of #2268
+
+
+def test_a_test_send_read_back_into_the_thread_is_never_an_earlier_reply(monkeypatch):
+    on(monkeypatch)
+    old = _query("m-old", f"{OLD} - PIP_Invented", "Which invented rating applies?")
+    _sent_reply(old["id"], "COMPANY confirms the invented rating.")
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE query_messages SET subject='[TEST] Re: invented' WHERE is_inbound=0"
+        )
+    new = _query("m-new", f"{PRE}TQ-90012 - PIP_Invented", f"As agreed under {OLD}.")
+    [rec] = _find(new, unrestricted=True).records
+    assert rec["kind"] == "open" and rec["text"] is None
+    with (
+        db.connect() as conn
+    ):  # a mail to the very address it came from (the owner's own mailbox)
+        conn.execute("UPDATE query_messages SET subject='Re: invented', to_addresses=? WHERE is_inbound=0",
+                     (json.dumps(["Engineering@example.test"]),))  # fmt: skip
+    assert _find(new, unrestricted=True).records[0]["kind"] == "open"
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE query_messages SET to_addresses='[\"contractor@example.test\"]' WHERE is_inbound=0"
+        )
+    assert (
+        _find(new, unrestricted=True).records[0]["kind"] == "sent"
+    )  # a real reply counts
+
+
+def test_the_query_own_attached_form_is_never_counted_as_out_of_reach_in_the_draft_lines(
+    monkeypatch,
+):
+    on(monkeypatch)
+    _library_reply("d-att", OLD)  # the earlier form, attached to this query's own mail
+    new = _query("m-new", f"{PRE}TQ-90012 - PIP_Invented", f"As agreed under {OLD}.")
+    with db.connect() as conn:
+        message = conn.execute(
+            "SELECT id FROM query_messages WHERE query_id=?", (new["id"],)
+        ).fetchone()[0]
+        conn.execute(
+            "UPDATE query_attachments SET document_id='d-att' WHERE message_id=?",
+            (message,),
+        )
+    lines, _refs = auto.ruling_marks(new, frozenset(), False, [], "u1", False)
+    assert not any("may not read" in line for line in lines)
+
+
+def _row(eid: str, doc: str, quote: str, locator: str | None = None) -> dict:
+    return {"id": eid, "document_id": doc, "page_start": 1, "page_end": 1, "exact_quote": quote, "evidence_state": "proposed",
+            "supersession_state": "current", "found_for": None, "rank_score": None, "locator": locator}  # fmt: skip
+
+
+def test_each_earlier_reply_takes_one_place_and_its_place_is_read_now(monkeypatch):
+    on(monkeypatch)
+    for n in (1, 2, 3, 4):
+        _library_reply(f"d-r{n}", f"{PRE}TQ-9000{n}")
+    item = {"id": "q", "evidence": [_row("a", "d-r1", "first passage", f"Earlier reply to {PRE}TQ-90001 (signed on its form)"),
+                                    _row("b", "d-r1", "second passage"), _row("c", "d-r2", "x", "7.1"), _row("d", "d-r3", "y"),
+                                    _row("e", "d-other", "z", "4.2")],
+            "proposed_question": ""}  # fmt: skip
+    docs = [
+        e["document_id"]
+        for e in auto.draft_passages(item, frozenset(), frozenset(), unrestricted=True)
+    ]
+    assert (
+        docs[:3] == ["d-r1", "d-r2", "d-r3"] and docs.count("d-r1") == 2
+    )  # the second passage of d-r1 is among the rest
+    placed = auto.draft_passages(item, frozenset(), frozenset(), unrestricted=True)
+    first = next(p for p in placed if p["id"] == "a")
+    # the stale "signed" place is read again from the record (unsigned now); a reply found by the general search is placed too
+    assert (
+        "signing not proven" in first["locator"]
+        and "to be confirmed as a ruling" in first["locator"]
+    )
+    assert next(p for p in placed if p["id"] == "c")["locator"].startswith(
+        f"Earlier reply to {PRE}TQ-90002"
+    )
+    assert next(p for p in placed if p["id"] == "e")["locator"] == "4.2"

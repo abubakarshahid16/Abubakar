@@ -123,11 +123,22 @@ def draft_passages(
         ]
     # an earlier COMPANY reply found for this wording (technical_query_rulings: named by the request, or on the same subject) comes
     # first among the finds, so the draft can say whether an earlier ruling applies; at most RULING_PASSAGES, the rest stay for sources
-    from .technical_query_rulings import is_ruling_row
+    # (which rows are earlier replies, and their signing, read NOW: never from the place stored with the row; review A of #2268)
+    from .technical_query_rulings import is_ruling_row, placed, ruling_docs
 
-    rulings = [e for e in found if is_ruling_row(e)][:RULING_PASSAGES]
-    rest = [e for e in found if not is_ruling_row(e)]
-    return kept + (rulings + by_item(rest))[: max(0, (limit or MAX_DRAFT_PASSAGES) - len(kept))]
+    with connect() as conn:
+        docs = ruling_docs(conn)
+    # each earlier reply once, its first (best-placed) passage: the same reply found for two items, or by the subject search and by
+    # its number, never takes two of the RULING_PASSAGES places (review B of #2268); its other passages stay among the rest
+    rulings: list[dict[str, Any]] = []
+    for e in found:
+        if is_ruling_row(e, docs) and all(r["document_id"] != e["document_id"] for r in rulings):
+            rulings.append(e)
+    rulings = rulings[:RULING_PASSAGES]
+    taken = {id(e) for e in rulings}
+    rest = [e for e in found if id(e) not in taken]
+    picked = kept + (rulings + by_item(rest))[: max(0, (limit or MAX_DRAFT_PASSAGES) - len(kept))]
+    return [placed(e, docs) for e in picked]
 
 
 def app_passages(
@@ -761,29 +772,33 @@ def write_draft(
     )  # another held query the request names: read it before replying
     if named:
         unresolved.append(named)
-    unresolved += ruling_marks(item, allowed, unrestricted, passages, user_id, is_admin)
+    earlier_marks, earlier = ruling_marks(item, allowed, unrestricted, passages, user_id, is_admin)
+    unresolved += earlier_marks
     tq.add_draft(query_id, result["answer"], [], unresolved, None, user_id, is_admin, unrestricted, citations=citations,
-                 model=result.get("model"), prompt_version=SYSTEM_DRAFT, question=question)  # fmt: skip
+                 model=result.get("model"), prompt_version=SYSTEM_DRAFT, question=question, earlier_rulings=earlier)  # fmt: skip
     _note(query_id, None)
     return None
 
 
-def ruling_marks(item: dict[str, Any], allowed, unrestricted: bool, passages: list[dict[str, Any]], user_id, is_admin: bool) -> list[str]:
+def ruling_marks(item: dict[str, Any], allowed, unrestricted: bool, passages: list[dict[str, Any]], user_id,
+                 is_admin: bool) -> tuple[list[str], dict[str, list[str]]]:  # fmt: skip
     """The earlier-ruling lines beside a LOCAL draft (`technical_query_rulings.marks`): the earlier replies among its sources, the
     earlier query records found (read by the engineer: the local model is given library replies only), what the request names that is
-    not held. A fault here never stops a draft (logged by its class)."""
+    not held; and what the draft rests on, ids only (`technical_query_rulings.refs_of`), stored with it. A fault here never stops a
+    draft (logged by its class); the draft is then stored as resting on nothing earlier, and has no line about it."""
     from . import technical_queries as tq
     from . import technical_query_rulings as R
 
     try:
         with connect() as conn:
             found = R.find(conn, item, frozenset(allowed or ()), unrestricted=unrestricted, search=False,
-                           visible=tq._visible_where(user_id, is_admin, unrestricted))  # fmt: skip
+                           visible=tq._visible_where(user_id, is_admin, unrestricted),
+                           attachment_documents=tq.query_attachment_document_ids(conn))  # fmt: skip
     except Exception as exc:  # noqa: BLE001 - help for the engineer, never a reason to lose the draft
         log.info("technical query: earlier-ruling marks not made (%s)", type(exc).__name__)
-        return []
+        return [], {}
     given = sum(1 for p in passages if R.is_ruling_row(p))
-    return R.marks(found, given=given)
+    return R.marks(found, given=given), R.refs_of(found)
 
 
 def refresh(

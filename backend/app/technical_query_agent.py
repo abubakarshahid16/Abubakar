@@ -455,6 +455,7 @@ def investigate_for_draft(query_id: str, item: dict[str, Any], question: str, st
         material, own = technical_query_material.material(conn, query_id, allowed)
         if rulings is not None:  # the earlier query records (technical_query_rulings): context, never a source
             material = "\n\n".join(t for t in (material, technical_query_rulings.app_context(conn, rulings)) if t)
+            # the documents an approved earlier reply cites ride with every request (declared, recorded first) as cited papers
             own = own | frozenset(d for r in rulings.records if r["text"] for d in r.get("cites") or [])
     run = Investigation(query_id, question, allowed=allowed, attachment_documents=attachment_documents, own=own, material=material,
                         user_id=user_id, item=item,

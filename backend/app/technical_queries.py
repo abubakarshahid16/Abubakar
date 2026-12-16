@@ -302,6 +302,8 @@ def _ensure_schema() -> None:
             )
         if "question" not in draft_columns:  # the wording the draft answers
             conn.execute("ALTER TABLE query_drafts ADD COLUMN question TEXT")
+        if "earlier_rulings_json" not in draft_columns:  # what the draft rests on besides its sources: earlier query and document ids
+            conn.execute("ALTER TABLE query_drafts ADD COLUMN earlier_rulings_json TEXT NOT NULL DEFAULT '{}'")
         mailbox_columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(gmail_mailboxes)")
         }
@@ -1805,7 +1807,10 @@ def add_draft(
     model: str | None = None,
     prompt_version: str | None = None,
     question: str | None = None,
+    earlier_rulings: dict[str, list[str]] | None = None,
 ) -> dict[str, Any] | None:
+    """`earlier_rulings`: what the draft rests on besides its sources, ids only (`technical_query_rulings.refs_of`): the earlier query
+    records and the documents their replies cite; a viewer who may not see each is not shown the draft (`api._safe_item`)."""
     current = get(query_id, user_id, is_admin, unrestricted)
     if current is None:
         return None
@@ -1827,7 +1832,7 @@ def add_draft(
         ).fetchone()["v"]
         did = str(uuid.uuid4())
         conn.execute(
-            "INSERT INTO query_drafts(id,query_id,version,answer,assumptions_json,unresolved_json,citations_json,model,prompt_version,created_by,created_at,question) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO query_drafts(id,query_id,version,answer,assumptions_json,unresolved_json,citations_json,model,prompt_version,created_by,created_at,question,earlier_rulings_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 did,
                 query_id,
@@ -1841,6 +1846,7 @@ def add_draft(
                 actor_user_id,
                 now(),
                 question,
+                json.dumps(earlier_rulings or {}),
             ),
         )
         conn.execute(

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import uuid
 from pathlib import Path
 from typing import Any, Literal
@@ -396,6 +397,42 @@ def _claude_documents(item: dict, scope: access.AccessScope) -> dict:
     }
 
 
+def _earlier_rulings_hidden(item: dict, scope: access.AccessScope) -> int:
+    """How many earlier records the query's drafts rest on (`query_drafts.earlier_rulings_json`, ids only) that this viewer may not see:
+    an earlier query outside their view (owner, assignee or admin: `technical_queries._visible_where`) or a document it cites that
+    they may not read. 0 for an unrestricted viewer. A stored value that cannot be read counts as one (fails closed)."""
+    if scope.unrestricted:
+        return 0
+    queries: set[str] = set()
+    documents: set[str] = set()
+    unreadable = 0
+    for draft in item.get("drafts") or []:
+        try:
+            refs = json.loads(draft.get("earlier_rulings_json") or "{}") or {}
+            queries |= {str(q) for q in refs.get("queries") or []}
+            documents |= {str(d) for d in refs.get("documents") or []}
+        except (TypeError, ValueError, AttributeError):
+            unreadable += 1
+    hidden = unreadable + len(documents - frozenset(scope.allowed_document_ids))
+    if queries:
+        where, args = technical_queries._visible_where(*_visible(scope))
+        ids = sorted(queries)
+        clause = (" AND " if where else " WHERE ") + f"id IN ({','.join('?' * len(ids))})"
+        with connect() as conn:
+            seen = {r[0] for r in conn.execute("SELECT id FROM technical_queries" + where + clause, [*args, *ids])}
+        hidden += len(queries - seen)
+    return hidden
+
+
+def _without_earlier_marks(ready: dict | None) -> dict | None:
+    """The page's ready block without the lines about earlier replies (they name the earlier query, its kind and date)."""
+    if not ready:
+        return ready
+    from ..technical_query_rulings import MARK_START
+
+    return {**ready, "marks": [m for m in ready.get("marks") or [] if not str(m).startswith(MARK_START)]}
+
+
 def _safe_item(item: dict, scope: access.AccessScope) -> dict:
     """Hide source material retained after a document grant is revoked."""
     item = {
@@ -412,6 +449,10 @@ def _safe_item(item: dict, scope: access.AccessScope) -> dict:
     if scope.unrestricted:
         return item
     item = _hide_unreadable_attachment_text(item, scope)
+    hidden_earlier = _earlier_rulings_hidden(item, scope)
+    if hidden_earlier:  # a draft resting on an earlier query or paper this viewer may not see: hidden with its lines, counted
+        item = {**item, "drafts": [], "source_access_revoked": True, "earlier_rulings_hidden": hidden_earlier,
+                "ready": _without_earlier_marks(item.get("ready"))}  # fmt: skip
     inaccessible = {
         evidence["document_id"]
         for evidence in item.get("evidence", [])
@@ -1233,7 +1274,7 @@ def generate_query_draft(
         unreadable = {e["document_id"] for e in current.get("evidence", []) if e["evidence_state"] == "verified"
                       and e["document_id"] not in scope.allowed_document_ids}  # fmt: skip
         unread_standards = len(technical_query_contracts.standard_ids(frozenset(unreadable)))  # counted, never named
-    material, own = "", frozenset()
+    material, own, cited_earlier = "", frozenset(), frozenset()
     if via_app:  # the query's own e-mail and attachments, as context, to the connected Claude app only (owner, 1 Dec 2026)
         from .. import technical_query_material
 
@@ -1241,18 +1282,19 @@ def generate_query_draft(
             material, own = technical_query_material.material(conn, query_id, scope.allowed_document_ids)
             earlier = technical_query_rulings.app_context(conn, rulings)  # the earlier query records: context, never a source
         material = "\n\n".join(t for t in (material, earlier) if t)
-        # an approved earlier reply given as context carries the documents it cites: declared and recorded with the rest (rule 1)
-        own = own | frozenset(d for r in rulings.records if r["text"] for d in r.get("cites") or [])
+        # an approved earlier reply given as context carries the documents it cites: declared and recorded with the rest (rule 1), as
+        # cited library documents, never as this query's own attachments (review A of #2268)
+        cited_earlier = frozenset(d for r in rulings.records if r["text"] for d in r.get("cites") or [])
         from .. import technical_query_pictures  # pictures not read yet are read in the background for the next reply
 
         technical_query_pictures.enqueue(query_id, scope.allowed_document_ids, scope.user_id)
     if engine == "claude":
         with connect() as conn:  # the files sent are recorded BEFORE anything can be sent: ids only
-            technical_query_claude.record(conn, query_id, chosen | own, scope.user_id)
+            technical_query_claude.record(conn, query_id, chosen | own | cited_earlier, scope.user_id)
     from ..answer import app_passages_at_least, query_material, query_reply
 
     def lane():  # the query's own attachments AND an automatic selection go to the connected app only (claude_app_lane)
-        return claude_approved.technical_query_lane(chosen | own, own_attachments=own | (chosen if automatic else frozenset()))
+        return claude_approved.technical_query_lane(chosen | own | cited_earlier, own_attachments=own | (chosen if automatic else frozenset()))
 
     def write() -> dict:
         try:
@@ -1263,7 +1305,7 @@ def generate_query_draft(
                 lane(),
                 query_reply(),
                 app_passages_at_least(len(usable_evidence) if investigated else 0),
-                query_material(material, own),
+                query_material(material, own | cited_earlier),
             ):
                 return verified_passages.answer(
                     question,
@@ -1358,6 +1400,7 @@ def generate_query_draft(
             citations=citations,
             model=result.get("model"),
             question=question,
+            earlier_rulings=technical_query_rulings.refs_of(rulings),
         )
     except ValueError as exc:
         raise _refuse(409, f"{exc}. The reply that was written is not saved; it was written after the query moved on, so ask for it again if it is still needed.") from exc
@@ -1664,6 +1707,11 @@ def query_response_docx(
         raise HTTPException(
             status_code=403,
             detail="source access has changed; response must be reviewed again",
+        )
+    if _earlier_rulings_hidden(item, scope):
+        raise HTTPException(
+            status_code=403,
+            detail="the response rests on an earlier query or paper you may not see",
         )
     if not scope.unrestricted and _hide_unreadable_attachment_text(item, scope) is not item:
         raise HTTPException(

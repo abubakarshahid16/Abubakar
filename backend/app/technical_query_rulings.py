@@ -1,25 +1,31 @@
-"""EARLIER RULINGS FOR A QUERY'S REPLY (independent scorer, 16 Dec 2026: a query that refers to, or depends on, a ruling already given in
+"""EARLIER REPLIES FOR A QUERY'S REPLY (independent scorer, 16 Dec 2026: a query that refers to, or depends on, a ruling already given in
 another query or CFC was drafted without that earlier record, and the COMPANY replies already stored in the library for related queries
 were missed). Found by code; the AI uses them; code never writes a COMPANY position itself.
+
+ONE WORDING (review A of #2268): every earlier reply is an "earlier COMPANY reply (to be confirmed as a ruling)", a mail sent from the
+mailbox an "earlier reply sent by mail" (a mail may be an acknowledgement or a holding reply), and none is a ruling until an engineer
+confirms it; the place, the context, the lines beside the draft and the reply prompt (`answer._QUERY_REPLY_LEAD`) say the same.
 
 Two kinds of earlier record, each only when the person may read it (rule 5: a filter that only narrows; anything else is counted, never
 named):
   * A LIBRARY REPLY: a recognised TQ / CFC / IQ form in the library holding a written COMPANY reply (`correspondence_items`, state
     "approved" = signed, or "reply_unsigned" = written, signing not proven). Its reply area becomes a proposed source of the query
-    (`technical_queries.store_found`: verbatim on its page), so the reply can cite it and every existing check judges it; its place says
-    "Earlier reply to <number>" and whether its signing is proven, and `evidence_authority` labels an unsigned one "correspondence, not
-    a signed reply" (never a ruling until confirmed).
-  * A QUERY RECORD IN THIS APP: the earlier query the request names, when the person may see it: its reply SENT from the mailbox, or its
-    draft an engineer APPROVED (the latest decision). A draft nobody approved is never a ruling: it is said to be a draft, and its text is
-    never given. An approved draft that cites a document the person may not read is counted, never given. These are context for the
-    connected Claude app (`context_text`) and a line beside every draft (`marks`); they are not documents, so they are never S sources.
+    (`technical_queries.store_found`: verbatim on its page), so the reply can cite it and every existing check judges it. Whether a row
+    is such a reply, and its signing, are read NOW from `correspondence_items` (`ruling_docs`), never from the stored place;
+    `evidence_authority` labels an unsigned one "correspondence, not a signed reply".
+  * A QUERY RECORD IN THIS APP: the earlier query the request names, when the person may see it: its reply SENT from the mailbox (the
+    papers it relied on are not recorded: said), or its draft an engineer APPROVED (the latest decision). A draft nobody approved is
+    never a reply: it is said to be a draft, and its text is never given. An approved draft that cites a document the person may not
+    read is counted, never given. These are context for the connected Claude app (`context_text`) and a line beside every draft
+    (`marks`); they are not documents, so they are never S sources. The draft stores their ids and the documents they cite
+    (`refs_of`), and a viewer who may not see each of them is not shown that draft or its lines (`api.technical_queries._safe_item`).
 
 Found by: (a) EXPLICIT NUMBERS: every TQ / CFC / IQ number the request writes, in its wording, e-mails or attachments
 (`technical_query_refs.numbers_in`, the subject parser's
 own recogniser), other than the query's own; a bare number ("CFC-5") is read under the query's own prefix; (b) THE SAME SUBJECT: one
 search of the readable library replies for the query's wording (`search.search`, the evidence lane's relevance floor), and the earlier
 query records whose wording shares enough key words (`technical_query_match.score`). A number named but with no reply held is said:
-"referred ruling not held".
+"referred to but not held".
 
 BENCHMARKS (`correspondence_store.policy()` not "normal"): what the evidence job holds out is held out here too (the tested query's own
 number under any prefix, every correspondence item not proven dated before it, the held-out numbers under the strict policy, and the
@@ -31,6 +37,7 @@ Nothing here leaves the machine; nothing logs text.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from dataclasses import dataclass, field
 from typing import Any
@@ -48,7 +55,10 @@ PLACE_START = "Earlier reply to "
 #: Query statuses after an engineer approved the reply (the decision may also be read directly).
 _DECIDED = ("approved", "send_pending", "sent", "awaiting_confirmation", "resolved")
 #: The start of every line this module puts beside a draft (`technical_query_auto.stored_reply_marks` reads it back).
-MARK_START = "Earlier ruling"
+MARK_START = "Earlier reply"
+#: The one wording for every earlier reply, wherever it is said (place, context, marks, the reply prompt): none is a ruling until an
+#: engineer confirms it (review A of #2268).
+TO_CONFIRM = "to be confirmed as a ruling"
 
 
 @dataclass
@@ -152,17 +162,47 @@ def numbered_reply_ids(readable: frozenset[str], conn) -> frozenset[str]:
 def place(reference: str, state: str, date: str | None) -> str:
     """Where an earlier library reply is stored: its number, its date and whether its signing is proven (never a ruling until it is)."""
     when = f"dated {date}" if date else "date not read"
-    signed = (
-        "signed on its form"
-        if state == "approved"
-        else "signing not proven, not a ruling until confirmed"
+    signed = "signed on its form" if state == "approved" else "signing not proven"
+    return f"{PLACE_START}{reference} (earlier COMPANY reply, {when}; {signed}; {TO_CONFIRM})"
+
+
+def ruling_docs(conn) -> dict[str, dict[str, Any]]:
+    """The library documents holding a numbered earlier reply, read NOW (`reply_rows`): whether an evidence row is an earlier reply,
+    and its signing, are decided from this, never from the place stored with the row (review A of #2268: a stored place can be stale)."""
+    return reply_rows(conn)
+
+
+def is_ruling_row(
+    row: dict[str, Any], docs: dict[str, dict[str, Any]] | None = None
+) -> bool:
+    """An evidence row of a library document that holds a numbered earlier reply (as read now; `docs` from `ruling_docs`)."""
+    if docs is None:
+        from .db import connect
+
+        with connect() as conn:
+            docs = ruling_docs(conn)
+    return str(row.get("document_id")) in docs
+
+
+def placed(row: dict[str, Any], docs: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """The evidence row with its place as read NOW (number, date, signing), for the prompt; any other row unchanged."""
+    meta = docs.get(str(row.get("document_id")))
+    return (
+        {**row, "locator": place(meta["reference"], meta["state"], meta["date"])}
+        if meta
+        else row
     )
-    return f"{PLACE_START}{reference} ({when}; {signed})"
 
 
-def is_ruling_row(row: dict[str, Any]) -> bool:
-    """An evidence row stored by this module (its place)."""
-    return str(row.get("locator") or "").startswith(PLACE_START)
+def refs_of(found: Found) -> dict[str, list[str]]:
+    """What a draft written with `found` rests on, ids only, stored with it (`query_drafts.earlier_rulings_json`): the earlier query
+    records and the documents their replies cite. A viewer who may not see each of them is not shown the draft or its lines."""
+    return {
+        "queries": sorted({str(r["query_id"]) for r in found.records}),
+        "documents": sorted(
+            {str(d) for r in found.records for d in r.get("cites") or []}
+        ),
+    }
 
 
 def reply_passage(conn, document_id: str) -> dict[str, Any] | None:
@@ -281,13 +321,45 @@ def _search(question: str, within: frozenset[str]) -> list[dict]:
 # ------------------------------------------------------------------------------------------------ query records in this app
 
 
+#: A subject marked as a test ("[TEST] ...", "TEST: ...", "Re: [Test] ..."): the owner's own-mailbox test send.
+_TEST_SUBJECT = re.compile(r"^\s*(?:(?:re|fw|fwd|aw|wg)\s*:\s*)*[\[(]?\s*test\b|\[\s*test\b", re.IGNORECASE)
+
+
+def _test_send(conn, message) -> bool:
+    """A mail this app sent itself (a test send to the owner's own mailbox, read back into the thread), never an earlier reply: its
+    subject is marked as a test, it went to the very address it came from, or its provider id is one of this app's own sends."""
+    subject, sender, to, provider_id = message[2], message[3], message[4], message[5]
+    if _TEST_SUBJECT.search(str(subject or "")[:200]):
+        return True
+    try:
+        addresses = {str(a).strip().lower() for a in json.loads(to or "[]")}
+    except (TypeError, ValueError):
+        addresses = set()
+    if sender and str(sender).strip().lower() in addresses:
+        return True
+    if provider_id:
+        try:
+            return conn.execute("SELECT 1 FROM query_sends WHERE provider_message_id=? LIMIT 1", (provider_id,)).fetchone() is not None
+        except sqlite3.OperationalError:
+            return False
+    return False
+
+
 def _decided_reply(conn, query_id: str) -> dict[str, Any] | None:
     """The query's ruling: its latest reply sent from the mailbox, else the draft of its latest decision when that is an approval;
     {"kind": "sent" | "approved" | "draft", "date", "text", "cites"}; a draft nobody approved has no text."""
-    sent = conn.execute(
-        "SELECT body, COALESCE(sent_at, received_at) FROM query_messages WHERE query_id=? AND is_inbound=0 ORDER BY received_at DESC, rowid DESC LIMIT 1",
-        (query_id,),
-    ).fetchone()
+    sent = next(
+        (
+            m
+            for m in conn.execute(
+                "SELECT body, COALESCE(sent_at, received_at), subject, from_address, to_addresses, provider_message_id FROM query_messages"
+                " WHERE query_id=? AND is_inbound=0 ORDER BY received_at DESC, rowid DESC",
+                (query_id,),
+            )
+            if not _test_send(conn, m)
+        ),
+        None,
+    )
     if sent is not None:
         from .technical_query_mail import page_body
 
@@ -487,12 +559,15 @@ def store(conn, query_id: str, found: Found, question: str) -> int:
 
     terms, kept = key_terms(question), 0
     for p in found.passages:
-        if (
-            technical_queries.store_found(
-                conn, query_id, p, terms=terms, found_for=key(question)
+        stored = technical_queries.store_found(
+            conn, query_id, p, terms=terms, found_for=key(question)
+        )
+        if stored is not None:
+            # the place as read now: a passage kept earlier (by the general search, or before a re-reading) keeps no stale place
+            conn.execute(
+                "UPDATE query_evidence SET locator=? WHERE id=?",
+                (p["locator"], stored["evidence_id"]),
             )
-            is not None
-        ):
             kept += 1
     return kept
 
@@ -520,9 +595,9 @@ def prepare(item: dict[str, Any], allowed, *, unrestricted: bool, visible: tuple
 
 
 _KIND_WORDS = {
-    "sent": "COMPANY reply sent by mail",
-    "approved": "reply approved by an engineer here",
-    "draft": "only a draft, not a ruling",
+    "sent": f"earlier reply sent by mail ({TO_CONFIRM})",
+    "approved": f"earlier COMPANY reply ({TO_CONFIRM})",
+    "draft": "only a draft, not a reply",
     "open": "held here, not answered yet",
 }
 
@@ -540,13 +615,20 @@ def context_text(found: Found) -> str:
                 head + " (its text cites a document you may not read: not given)."
             )
         elif r["text"]:
-            lines.append(head + ":\n" + r["text"])
+            # a mail sent from the mailbox records no papers it relied on: said, so it is never read as resting on a source
+            unknown = (
+                " (sent by mail: the papers it relied on are not recorded)"
+                if r["kind"] == "sent"
+                else ""
+            )
+            lines.append(head + unknown + ":\n" + r["text"])
         else:
-            lines.append(head + " (no text given: a draft is never a ruling).")
+            lines.append(head + " (no text given: a draft is never a reply).")
     if not lines:
         return ""
-    return ("EARLIER RULINGS IN THIS APP (context, not an S source; a reply SENT or APPROVED is COMPANY's earlier ruling, a draft "
-            "is not; where one applies, say so and name its number):\n" + "\n".join(lines))  # fmt: skip
+    return (f"EARLIER REPLIES IN THIS APP (context, not an S source; each is an earlier COMPANY reply {TO_CONFIRM}, never a ruling "
+            "by itself; a draft is not a reply; where one bears on the request, name its number and say it is to be confirmed):\n"
+            + "\n".join(lines))  # fmt: skip
 
 
 def app_context(conn, found: Found) -> str:
@@ -563,22 +645,24 @@ def app_context(conn, found: Found) -> str:
 def marks(
     found: Found, *, given: int | None = None, records_given: bool = False
 ) -> list[str]:
-    """The lines beside a draft (each short): the earlier rulings found and whether the AI was given them, and what the request names
+    """The lines beside a draft (each short, each saying an earlier reply is to be confirmed as a ruling): the earlier replies found and whether the AI was given them, and what the request names
     that is not held. `given`: how many earlier library replies are among the draft's sources (None: as found); `records_given`: the
     query records went to the AI as context (the connected Claude app). A named query that is only a draft or still open is shown by
     the page's own list of named queries (`technical_query_refs`), not again here."""
     out = []
+    short = {
+        "sent": "mail",
+        "approved": "approved",
+    }  # the kind in one word: a mail sent, or a draft an engineer approved
     for r in found.records:
         if r["via"] != "named" or r["kind"] not in ("sent", "approved"):
             continue
         when = f", {str(r['date'])[:10]}" if r.get("date") else ""
         given_words = (
-            " Given to the AI."
-            if records_given and r["text"]
-            else " Read it before approving."
+            "given to the AI" if records_given and r["text"] else "read it first"
         )
         out.append(
-            f"{MARK_START} {r['reference']}: {_KIND_WORDS[r['kind']]}{when}.{given_words}"
+            f"{MARK_START} {r['reference']} ({short[r['kind']]}{when}), {given_words}: {TO_CONFIRM}."
         )
     related = [
         r["reference"]
@@ -592,11 +676,11 @@ def marks(
     replies = len(found.passages) if given is None else given
     if replies:
         out.append(
-            f"{MARK_START}s: {replies} earlier library repl{'y' if replies == 1 else 'ies'} given to the AI as sources."
+            f"{MARK_START}s: {replies} from the library given to the AI, {TO_CONFIRM}{'s' if replies > 1 else ''}."
         )
     if found.not_held:
         out.append(
-            f"{MARK_START} referred but not held: {', '.join(found.not_held)}. Ask for it."
+            f"{MARK_START} referred to but not held: {', '.join(found.not_held)}. Ask for it."
         )
     if found.hidden:
         out.append(
