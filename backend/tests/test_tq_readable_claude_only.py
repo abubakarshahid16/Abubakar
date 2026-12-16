@@ -329,25 +329,32 @@ def test_the_api_and_local_engines_are_never_sent_the_schema():
     assert chat_model._is_app(object()) is False
 
 
-def test_a_number_line_carries_one_label_saying_both_the_subtraction_and_the_figures():
-    """Code checks the subtraction, never where the figures come from: an unsourced figure keeps "to be checked" and its hold."""
+@pytest.mark.parametrize("label", [
+    "",  # an uncited line, or one whose label a cited part took away: code still says nothing about the figures
+    A.QUERY_NO_SOURCE_LABEL, A.QUERY_UNCONFIRMED, A.QUERY_QUOTE_LABEL, auto.QUOTE_LABEL, auto.SOURCE_LABEL,
+])
+@pytest.mark.parametrize("difference, own", [("0.3 m", "(difference worked out by code)"),
+                                              ("0.5 m", "(difference does not match: code gets 0.3 m - to be checked)")])
+def test_code_adds_only_its_arithmetic_and_never_touches_a_label_or_claims_the_figures(label, difference, own):
+    """Code checks the subtraction, never where the figures come from (#2294 review A): every label on the line stays, with its hold."""
+    from app import technical_query_numbers as numbers
+
+    line = f"Numbers compared: 4.5 m (invented required) against 4.2 m (invented proposed); difference {difference}" + (
+        f" {label}." if label else ".")
+    checked = numbers.check(line)[0]
+    assert checked == f"{line} {own}"  # the line as it was, every label kept, code's part appended
+    assert numbers.check(checked)[0] == checked  # labelled afresh: nothing lost, nothing doubled
+    assert "confirmed in the sources" not in checked.replace(A.QUERY_UNCONFIRMED, "")
+    if label:
+        assert auto._TO_BE_CHECKED.search(checked.replace(own, ""))  # the sentence check's hold stays
+
+
+def test_the_numbers_line_after_the_sentence_check_keeps_its_label():
     from app import technical_query_numbers as numbers
 
     line = "Numbers compared: 4.5 m (invented required) against 4.2 m (invented proposed); difference 0.3 m."
-    unsourced = numbers.check(_check(line))[0]
-    assert unsourced.endswith("(difference worked out by code; the figures themselves have no source given - to be checked)")
-    assert NS not in unsourced and auto._TO_BE_CHECKED.search(unsourced)  # one label, the hold kept
-    assert numbers.check(unsourced)[0] == unsourced  # labelled afresh: the same one label
-    wrong = numbers.check(_check(line.replace("0.3 m", "0.5 m")))[0]
-    assert "does not match" in wrong and "the figures themselves have no source given - to be checked" in wrong and NS not in wrong
-    # figures the sentence check confirmed (the line carries no label of its own): said so, no hold
-    confirmed = numbers.check(line)[0]
-    assert confirmed.endswith("(difference worked out by code; figures confirmed in the sources)")
-    assert not auto._TO_BE_CHECKED.search(confirmed)
-    unconfirmed = numbers.check(line.rstrip(".") + " " + A.QUERY_UNCONFIRMED + ".")[0]
-    assert "the figures themselves are not confirmed in the sources - to be checked" in unconfirmed and A.QUERY_UNCONFIRMED not in unconfirmed
-    odd = numbers.check(_check("Numbers compared: 4.5 zq (invented) against 4.2 m (invented); difference 0.3 m."))[0]
-    assert NS in odd and "difference" not in odd.split("0.3 m", 1)[1].replace(NS, "")  # code could not: the sentence label alone
+    checked = numbers.check(_check(line))[0]
+    assert NS in checked and checked.endswith(numbers.CHECKED)
 
 
 def test_the_checks_marks_are_a_team_note_never_the_contractor_letter(tmp_path, temp_storage):  # noqa: F811

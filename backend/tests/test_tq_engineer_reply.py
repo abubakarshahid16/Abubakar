@@ -65,9 +65,9 @@ def test_the_word_team_copy_names_the_model_and_the_contractor_letter_does_not(t
 
 def test_a_compared_difference_is_checked_by_code_and_a_wrong_one_is_labelled_to_be_checked():
     ok, counts = numbers.check("Numbers compared: 3,200 mm (free height on the drawing) against 3.65 m (vendor unit height); difference 450 mm.")
-    assert ok.endswith("(difference worked out by code; figures confirmed in the sources)") and counts["agree"] == 1
+    assert ok.endswith("(difference worked out by code)") and counts["agree"] == 1
     wrong, counts = numbers.check("Numbers compared: 3200 mm (a) against 3650 mm (b); difference 400 mm.")
-    assert "(difference does not match: code gets 450 mm - to be checked; figures confirmed in the sources)" in wrong and counts["differ"] == 1
+    assert "(difference does not match: code gets 450 mm - to be checked)" in wrong and counts["differ"] == 1
     assert numbers.marks(counts) == [numbers.MISMATCH_MARK]
     # the AI's words are never changed; a second pass relabels, never stacks labels
     again, _ = numbers.check(wrong)
