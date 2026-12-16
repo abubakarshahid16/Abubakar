@@ -15,7 +15,9 @@ CONTRACTOR, COMPANY_AUDIENCE = "contractor", "company"
 #: One wording for "no held rule book is behind this point" (the stored sources `not from a held standard` and
 #: `engineering knowledge (book not held)` say the same thing).
 NO_BOOK = "engineering knowledge, no held rule book"
-_NO_BOOK_SOURCES = frozenset({"not from a held standard", "engineering knowledge (book not held)"})
+_NO_BOOK_SOURCES = frozenset(
+    {"not from a held standard", "engineering knowledge (book not held)"}
+)
 NO_PAGE = "no page (checklist item)"
 EQUIPMENT_CONTRACT = "not applicable (contract paper)"
 EQUIPMENT_BLANK = "not named"
@@ -24,7 +26,9 @@ EQUIPMENT_BLANK = "not named"
 ITEM_STEP = "aim_item_coverage"
 OLD_FAILED_PREFIX = "checklist account not applied:"
 NOT_JUDGED_TAIL = "the papers given do not answer them"
-_OLD_RE = re.compile(re.escape(OLD_FAILED_PREFIX) + r"\s*(\d+) of \d+ checklist items? not judged")
+_OLD_RE = re.compile(
+    re.escape(OLD_FAILED_PREFIX) + r"\s*(\d+) of \d+ checklist items? not judged"
+)
 _NEW_RE = re.compile(r"(\d+) checklist items? could not be judged")
 
 #: The Claude app lane (MCP): usd 0 and no token count.
@@ -33,15 +37,27 @@ APP_COST = "USD 0 (Claude app, subscription); tokens not reported by the app"
 
 
 def audience_of(kind, company_issued: bool) -> str:
-    """"company" for a paper the COMPANY issued (its identity kind is a contract, or `paper_issuer.company_issued`), else "contractor"."""
-    return COMPANY_AUDIENCE if company_issued or str(kind or "").strip().lower() == CONTRACT_KIND else CONTRACTOR
+    """ "company" for a paper the COMPANY issued (its identity kind is a contract, or `paper_issuer.company_issued`), else "contractor"."""
+    return (
+        COMPANY_AUDIENCE
+        if company_issued or str(kind or "").strip().lower() == CONTRACT_KIND
+        else CONTRACTOR
+    )
 
 
 def audience_words(audience: str, company: str) -> dict:
     """The words the sentences use: who is asked to confirm, who the comments are for, and what the rows are called."""
     if audience == COMPANY_AUDIENCE:
-        return {"asked": f"the paper's author ({company})", "for": company, "rows": f"contract gaps for {company}"}
-    return {"asked": "the vendor", "for": "the contractor", "rows": "comments for the contractor"}
+        return {
+            "asked": f"the paper's author ({company})",
+            "for": company,
+            "rows": f"contract gaps for {company}",
+        }
+    return {
+        "asked": "the vendor",
+        "for": "the contractor",
+        "rows": "comments for the contractor",
+    }
 
 
 def rule_book(row: dict, listed_note: str, hidden: bool = False) -> str:
@@ -50,7 +66,11 @@ def rule_book(row: dict, listed_note: str, hidden: bool = False) -> str:
     standard = str(row.get("standard") or "").strip()
     if standard:
         return standard
-    names = [str(b.get("name") or "").strip() for b in row.get("named_books") or [] if isinstance(b, dict)]
+    names = [
+        str(b.get("name") or "").strip()
+        for b in row.get("named_books") or []
+        if isinstance(b, dict)
+    ]
     if listed_note in str(row.get("code_note") or "") and not hidden and any(names):
         return "contract paper: " + "; ".join(dict.fromkeys(n for n in names if n))
     return NO_BOOK
@@ -71,7 +91,11 @@ def equipment_words(equipment, kind) -> str:
     """The equipment-type cell: its value, else "not applicable (contract paper)" for a contract, else "not named"."""
     if equipment:
         return str(equipment)
-    return EQUIPMENT_CONTRACT if str(kind or "").strip().lower() == CONTRACT_KIND else EQUIPMENT_BLANK
+    return (
+        EQUIPMENT_CONTRACT
+        if str(kind or "").strip().lower() == CONTRACT_KIND
+        else EQUIPMENT_BLANK
+    )
 
 
 def not_judged_code(n: int) -> str:
@@ -85,10 +109,16 @@ def read_calls(calls) -> list[dict]:
     for c in calls if isinstance(calls, list) else []:
         found = (
             _OLD_RE.match(str(c.get("code") or ""))
-            if isinstance(c, dict) and c.get("step") == ITEM_STEP and c.get("ok") is False
+            if isinstance(c, dict)
+            and c.get("step") == ITEM_STEP
+            and c.get("ok") is False
             else None
         )
-        out.append({**c, "ok": True, "code": not_judged_code(int(found.group(1)))} if found else c)
+        out.append(
+            {**c, "ok": True, "code": not_judged_code(int(found.group(1)))}
+            if found
+            else c
+        )
     return out
 
 
@@ -96,7 +126,11 @@ def not_judged_count(calls) -> int:
     """How many checklist items the run could not judge (the sum over its not-judged rows, as `read_calls` serves them)."""
     total = 0
     for c in read_calls(calls):
-        if isinstance(c, dict) and c.get("step") == ITEM_STEP and c.get("ok") is not False:
+        if (
+            isinstance(c, dict)
+            and c.get("step") == ITEM_STEP
+            and c.get("ok") is not False
+        ):
             found = _NEW_RE.match(str(c.get("code") or ""))
             total += int(found.group(1)) if found else 0
     return total

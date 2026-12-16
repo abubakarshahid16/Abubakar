@@ -41,5 +41,7 @@ def of(conn, paper_id: str, identity: dict) -> dict:
     ]
     if any(not _agrees(kind, _fold(v)) for _n, v in shown):
         words = ", ".join(f"{n} {v}" for n, v in shown)
-        out["library_labels_note"] = f"library labels differ: {words}{'' if who else ' (guessed)'}"
+        out["library_labels_note"] = (
+            f"library labels differ: {words}{'' if who else ' (guessed)'}"
+        )
     return out

@@ -3,13 +3,13 @@ first sheet said four cited papers were "not held" while the library held them, 
 offered the held attachments the paper points to, so conflicts with them were not checked).
 
 WHAT IS MATCHED, BY CODE (no model, nothing sent, nothing written):
-  * a LABELLED name ("Schedule "G"", "SCHEDULE G, Attachment III", "Attachment IV", "Appendix 3") is read as its CHAIN of parts by
+  * a LABELLED name ("Schedule "W"", "SCHEDULE W, Attachment III", "Attachment IV", "Appendix 3") is read as its CHAIN of parts by
     the contract code's own label reader (`contract_checks.labels`), after common short forms are spelt out ("Att", "Atch",
     "Exh", "Sch", "Sched"). A held document IS that chain when its recorded title, or its file name without its sequence number,
     extension and revision tail, reads as exactly that chain (case, spacing, quotes, punctuation and a revision suffix do not
-    matter; "Schedule G Attachment III" is never "Schedule G"). A name that names only a lower part ("Attachment IV") belongs to
+    matter; "Schedule W Attachment III" is never "Schedule W"). A name that names only a lower part ("Attachment IV") belongs to
     the paper's own higher part when the paper's own title or file name says it is a part of one;
-  * an UNLABELLED name of two or more words ("Job Specification") is held when a held document's title or file name, with its
+  * an UNLABELLED name of two or more words ("Work Specification") is held when a held document's title or file name, with its
     labels, sequence number and revision tail taken away, is exactly that name (folded). Never a partial name, never shared words.
 Several held copies of one part (a Word and a PDF copy, two revisions) all count as held; the plan offers each, marked, and never
 chooses between them.
@@ -34,7 +34,7 @@ _SHORT = (
     (re.compile(r"\b(?:sch|sched)\b\.?", re.I), "Schedule"),
     (re.compile(r"\b(?:apx|appx)\b\.?", re.I), "Appendix"),
 )
-#: A file name's leading sequence number ("14b - ", "09 -  ").
+#: A file name's leading sequence number ("22c - ", "31 - ").
 _SEQUENCE = re.compile(r"^\s*\d+[a-z]?\s*[-_.]\s*", re.I)
 #: A revision tail ("- Rev 00", "_rev.2", "(Rev B)", "Revision 3").
 _REVISION = re.compile(r"[\s\-_(]*\brev(?:ision)?\b\.?\s*[0-9A-Z]{1,3}\)?\s*$", re.I)
@@ -69,7 +69,7 @@ def _stem(text: str) -> str:
 
 
 def _labels_of(text: str) -> list[tuple[str, str]]:
-    """The labelled parts of a text as (word, LABEL), label upper-cased (so "schedule g" reads as Schedule G)."""
+    """The labelled parts of a text as (word, LABEL), label upper-cased (so "schedule w" reads as Schedule W)."""
     spelt = _spelt(text)
     # the label reader takes capital labels only: upper-case the labels after a label word, never the label word itself
     spelt = re.sub(
@@ -81,7 +81,7 @@ def _labels_of(text: str) -> list[tuple[str, str]]:
 
 
 def chain(text: str) -> frozenset[Key]:
-    """The set of labelled parts a name or a title names ("SCHEDULE G - Att III" -> {schedule G, attachment III})."""
+    """The set of labelled parts a name or a title names ("SCHEDULE W - Att III" -> {schedule W, attachment III})."""
     return frozenset(_labels_of(text))
 
 
@@ -89,7 +89,9 @@ def _words(text: str) -> str:
     """The name's own words: labels, joiners, revision and sequence taken away, folded to letters and digits with single spaces."""
     spelt = _spelt(_stem(text))
     spelt = re.sub(
-        r"(?i)\b(" + "|".join(CC.LABEL_WORDS) + r")s?\b\s*[\"'“”]?\s*[A-Za-z0-9]{1,6}\b",
+        r"(?i)\b("
+        + "|".join(CC.LABEL_WORDS)
+        + r")s?\b\s*[\"'“”]?\s*[A-Za-z0-9]{1,6}\b",
         " ",
         spelt,
     )
@@ -102,7 +104,7 @@ def _depth(key: Key) -> int:
 
 
 def completed(cited: frozenset[Key], own: frozenset[Key]) -> frozenset[Key]:
-    """A cited chain that names only lower parts ("Attachment IV") takes the paper's own higher parts ("Schedule G") above them."""
+    """A cited chain that names only lower parts ("Attachment IV") takes the paper's own higher parts ("Schedule W") above them."""
     if not cited or not own:
         return cited
     top = min(_depth(k) for k in cited)
@@ -221,6 +223,8 @@ def cited_names(conn, paper_id: str) -> list[str]:
                 continue
             seen.add(full)
             out.append(
-                " ".join(f"{w.capitalize()} {lab}" for w, lab in sorted(full, key=_depth))
+                " ".join(
+                    f"{w.capitalize()} {lab}" for w, lab in sorted(full, key=_depth)
+                )
             )
     return out
