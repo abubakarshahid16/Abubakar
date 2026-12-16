@@ -867,6 +867,10 @@ class SettingsExt(BaseModel):
     #: page's summary to the reviewer as a labelled reading and names a drawing's pages with no lines "not read for connections".
     #: Local only, sends nothing. The way-back switch. Env: PID_GRAPH_ENABLED.
     pid_graph_enabled: bool = True
+    #: A drawing sheet whose text is drawn as lines (no text layer) is read for its lines with the words the LOCAL recogniser reads
+    #: from its picture (goal 11 step 2, 16 Dec 2026; `pid_graph_store.recognised_words`, the summary says so). The idle line
+    #: reader only, never a review. Local only, sends nothing. The way-back switch. Env: PID_OCR_WORDS_ENABLED.
+    pid_ocr_words_enabled: bool = True
     #: A P&ID page read as STRUCTURED ITEMS with where each stands (owner acceptance item 1, 7 Dec 2026; `pid_reading`): equipment,
     #: valves, instruments, line numbers and connections, each with its page and a box, read by code from the text layer and lines
     #: and, through the connected Claude app only (the library picture lane and its send gate, USD 0, never the Claude API), from the
