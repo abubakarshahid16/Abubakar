@@ -2,7 +2,9 @@
 were drafted without the COMPANY ruling another item of the same set already had):
 
   * another query's returned reply form is an earlier reply for EVERY caller of `technical_query_rulings.find` (the evidence job, the
-    local draft's lines, a draft with documents ticked), not only the app's own selection; this query's own attachment never is;
+    local draft's lines, a draft with documents ticked), not only the app's own selection, once it is filed into the library (an
+    unfiled one stays out of search and the draft says the number is not held); a lane that does not give it to the draft says so
+    beside it; this query's own attachment never is;
   * a request of several numbered items is matched ITEM BY ITEM (each item with its lead line), both for the library replies and for
     the earlier query records: held to the whole list's key words, an earlier query on one item's subject never matched.
 Readability and the benchmark hold-out are unchanged. Invented numbers and words only; no model, no network."""
@@ -35,15 +37,27 @@ def _attach(query_id: str, document_id: str) -> None:
 def test_another_querys_returned_reply_form_is_an_earlier_reply_for_every_caller_and_the_own_attachment_never(monkeypatch):
     on(monkeypatch)
     _library_reply("d-returned", OLD)
-    earlier = _query("m-old", f"{OLD} - PIP_Invented rating", "Which invented rating applies?")
-    _attach(earlier["id"], "d-returned")  # the earlier query's form, returned with COMPANY's reply filled in
+    earlier = _query("m-old", f"{PRE}TQ-90001 - PIP_Invented rating", "Which invented rating applies?")
+    _attach(earlier["id"], "d-returned")  # another query's mail carried the earlier form, returned with COMPANY's reply filled in
     new = _query("m-new", f"{PRE}TQ-90012 - PIP_Invented rating", f"Please confirm the invented rating, as agreed under {OLD}.")
+
+    def find(allowed=frozenset({"d-returned"})) -> R.Found:
+        with db.connect() as conn:
+            every_attachment = tq.query_attachment_document_ids(conn)  # as the evidence job and the local draft pass it
+            assert "d-returned" in every_attachment
+            return R.find(conn, new, allowed, unrestricted=False, visible=VIS, search=False, attachment_documents=every_attachment)
+
+    # nobody filed it into the library: it stays out of search until filed, and the draft says it is not held (review B of #2303)
+    unfiled = find()
+    assert unfiled.passages == [] and unfiled.not_held == [OLD]
+    assert any("referred to but not held" in line for line in R.marks(unfiled))
     with db.connect() as conn:
-        every_attachment = tq.query_attachment_document_ids(conn)  # as the evidence job and the local draft pass it
-        assert "d-returned" in every_attachment
-        found = R.find(conn, new, frozenset({"d-returned"}), unrestricted=False, visible=VIS, search=False,
-                       attachment_documents=every_attachment)  # fmt: skip
-    assert [p["document_id"] for p in found.passages] == ["d-returned"] and found.not_held == []
+        tq.mark_filed(conn, "d-returned", "u1")
+    found = find()
+    assert [p["document_id"] for p in found.passages] == ["d-returned"] and found.not_held == [] and found.forms == [OLD]
+    # a lane that does not give query attachments to the draft says it beside the draft; the connected Claude app is given it
+    line = f"Earlier reply held only as another query's returned form: {OLD}. Read it first, to be confirmed as a ruling."
+    assert line in R.marks(found, given=0) and line not in R.marks(found, records_given=True)
     # not readable by this person: never given
     with db.connect() as conn:
         hidden = R.find(conn, new, frozenset(), unrestricted=False, visible=VIS, search=False,

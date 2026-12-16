@@ -2,8 +2,10 @@
 defects, each fixed generally and pinned here with invented text only (no model, no network):
 
   1. no source mark of ANY form is left in the letter ("[S1, S3]", "(S1)", a mark with a quote mark inside its quote, an open mark);
-  2. no process line or note is left in it ("Numbers compared" in any form or inside a paragraph, a parenthesis naming the passages
-     searched or the library): they go to the team's evidence panel;
+     a mark the quote check never read as one HOLDS its sentence and its quote is never shown or counted as checked (review A of
+     #2303, B1); "(S355)", "zone (S2)" are the AI's words, never a mark (B3);
+  2. no process line is left in it ("Numbers compared" in any form or inside a paragraph): it goes to the team's evidence panel; a
+     parenthesis of the AI's own is never cut by word match (B2: the reply prompt forbids naming the passages or the library);
   3. taking labels out never leaves a lower-case start or a broken sentence (an invariant over many shapes);
   4. a correct, sourced sentence is not held: a false-quote label stands after the sentence whose quote failed (not the line's last
      one), a contractor's words quoted in a sentence that cites nothing are checked against the query, a label after a full stop
@@ -52,24 +54,51 @@ def test_every_form_of_source_mark_leaves_the_letter_and_stays_in_the_evidence(m
     assert "The invented pump is rated 16 barg." in out["text"]
     entry = next(e for e in out["evidence"] if "16 barg" in e["sentence"])
     assert entry["sources"] and entry["sources"][0]["label"] == "S1"
+    # never read by the quote check as a mark: the sentence is HELD, never classed verified (review A of #2303, B1)
+    assert entry["flag"] and entry["class"] == "unverified" and L.MARK_LABEL in entry["checks"] and not entry["quotes"]
 
 
-def test_a_mark_whose_quote_holds_a_quote_mark_or_is_left_open_leaves_no_raw_text():
-    nested = 'Clause 7.2 requires [S1 "a clear height of "not less than" 3650 mm"]. The door is wide.'
-    out = L.split(_draft(nested), EVIDENCE)
-    assert "[S1" not in out["text"] and "Clause 7.2 requires" in out["text"]  # its words kept in quotation marks (part of the sentence)
-    assert "“a clear height of not less than 3650 mm”" in out["text"]
-    opened = 'The door is wide. Clause 7.2 requires the height [S1 "clear height of not less than'
-    out = L.split(_draft(opened), EVIDENCE)
-    assert "[S1" not in out["text"] and "The door is wide." in out["text"]
+@pytest.mark.parametrize("answer", [
+    'Clause 7.2 requires [S1 "a clear height of "NOT MORE THAN" 3650 mm"]. The door is wide.',  # nested, invented inner words
+    'Clause 7.2 requires [S1 "a clear height of "not less than" 3650 mm"]. The door is wide.',  # nested, true words: still unchecked
+    'Clause 7.2 requires [S1, S3 "a clear height of 9999 mm"]. The door is wide.',
+    'Clause 7.2 requires [S1, p. 4 "a clear height of 9999 mm"]. The door is wide.',
+    'Clause 7.2 requires [S1 "a clear height of 9999 mm]. The door is wide.',  # quote never closed
+    'Clause 7.2 requires [S1 "not less than" 9999 "mm above finished floor"]. The door is wide.',
+    'The door is wide. Clause 7.2 requires [S1 "a clear height of 9999 mm',  # mark left open
+    'The door is wide. Clause 7.2 requires [S1 “a clear height of 9999 mm',
+])  # fmt: skip
+def test_a_malformed_mark_holds_its_sentence_and_never_shows_or_counts_its_quote_as_checked(answer):
+    out = L.split(_draft(answer), EVIDENCE)
+    assert "[S1" not in out["text"] and "“" not in out["text"] and '"' not in out["text"]
+    entry = next(e for e in out["evidence"] if e["sentence"].startswith("Clause 7.2"))
+    assert entry["flag"] and entry["class"] == "unverified" and not entry["quotes"] and L.MARK_LABEL in entry["checks"]
+    assert "a clear height of" in entry["sentence"] or "not less than" in entry["sentence"]  # the AI's words kept, plain
+    assert not next(e for e in out["evidence"] if e["sentence"] == "The door is wide.")["flag"]
 
 
-def test_a_mark_standing_as_the_subject_reads_as_its_documents_name():
+@pytest.mark.parametrize("text", ["The plate grade shall be EN 10025 (S355).", "Plates shall be (S275 or S355) only.",
+                                  "The site is in seismic zone (S2), not zone (S1).", "The design is case (S3)."])  # fmt: skip
+def test_round_brackets_that_name_a_grade_or_a_zone_are_the_ais_words_never_a_mark(text):
+    out = L.split(_draft(text), EVIDENCE)
+    assert out["text"] == text and not out["evidence"][0]["flag"]
+
+
+def test_a_mark_standing_as_the_subject_reads_as_its_documents_name_and_a_quoted_one_keeps_its_words():
     out = L.split(_draft("[S1] requires a clear height of 3,650 mm."), EVIDENCE)
     assert out["text"] == "Invented Schedule Q requires a clear height of 3,650 mm."
     # no name held for the source: the mark goes and the sentence still starts with a capital
     out = L.split(_draft("[S9] requires a clear height of 3,650 mm."), EVIDENCE)
     assert out["text"] == "Requires a clear height of 3,650 mm."
+    # a subject mark carrying a quote is never replaced: its words and figures stay (review A of #2303, B5), the quote untouched
+    out = L.split(_draft('[S1 "clear height of not less than 3650 mm"] requires the room to comply.'), EVIDENCE)
+    assert out["text"] == "“clear height of not less than 3650 mm” requires the room to comply."
+
+
+def test_a_quote_under_three_words_never_makes_a_sentence_verified():
+    out = L.split(_draft('The height shall [S1 "not"] be less than 3650 mm.'), EVIDENCE)
+    assert out["text"] == "The height shall not be less than 3650 mm."
+    assert out["evidence"][0]["class"] != "contract" and not out["evidence"][0]["quotes"]
 
 
 # ------------------------------------------------------------------ 2. no process line or note
@@ -96,15 +125,15 @@ def test_a_numbers_comparison_inside_a_paragraph_goes_to_the_panel_with_its_labe
     assert code["flag"] and any("does not match" in c for c in code["checks"])
 
 
-def test_a_parenthesis_naming_the_passages_searched_leaves_the_letter_and_is_kept_beside_it_without_holding():
-    answer = "The invented vendor data is not held (searched: the 24 passages given and the project library). The door is wide."
-    out = L.split(_draft(answer), EVIDENCE)
-    assert out["text"] == "The invented vendor data is not held. The door is wide."
-    entry = next(e for e in out["evidence"] if "vendor data" in e["sentence"])
-    assert any("24 passages given" in c for c in entry["checks"]) and not entry["flag"]
-    # an engineering parenthesis is the AI's own words: kept
-    kept = L.split(_draft("The flow passage (minimum 50 mm) stays clear."), EVIDENCE)
-    assert kept["text"] == "The flow passage (minimum 50 mm) stays clear."
+@pytest.mark.parametrize("text", ["Fire rating of 60 min applies to all rooms (except the library, which needs 120 min).",
+                                  "The internals are inspected (searched by the inspector at each shutdown).",
+                                  "The flow passage (minimum 50 mm) stays clear."])  # fmt: skip
+def test_a_parenthesis_of_the_ais_own_words_is_never_cut_by_word_match(text):
+    # review A of #2303 (B2): only code's own text leaves the letter; a note on what was searched is forbidden at the source instead
+    from app.answer import _QUERY_REPLY_LEAD
+
+    assert L.split(_draft(text), EVIDENCE)["text"] == text
+    assert "what was searched or the library" in _QUERY_REPLY_LEAD
 
 
 # ------------------------------------------------------------------ 3. whole sentences, capitalised: an invariant over many shapes
@@ -176,7 +205,7 @@ def test_a_false_quote_label_stands_after_its_own_sentence_not_the_lines_last():
     assert labelled == line.replace("twice” [S2].", f"twice” [S2]. {auto.QUOTE_LABEL}")
     out = L.split(_draft(labelled), EVIDENCE)
     flagged = [e["sentence"] for e in out["evidence"] if e["flag"]]
-    assert flagged == ["The contractor shall “verify all invented drawings twice”."]
+    assert flagged == ["The contractor shall verify all invented drawings twice."]  # a quote not found never keeps its quotation marks
 
 
 def test_the_contractors_own_words_quoted_in_a_sentence_that_cites_nothing_are_checked_against_the_query():
@@ -212,13 +241,13 @@ def test_an_app_style_answer_with_these_forms_becomes_a_clean_letter():
     app = ("I have drafted the reply.\n\n```json\n" + json.dumps({
         "evaluation": ["AI recommendation, to be checked: the invented room height is not accepted [S1, S3]. Numbers compared: 3200 mm "
                        "(drawing) against 3650 mm (required); difference 450 mm.",
-                       "The vendor data is not held (searched: the passages given and the library)."],
+                       "The vendor data is not held."],
         "resolution": ["Per [S2], the contractor shall verify the data and resubmit."], "next_step": None,
         "basis": ["Clause 7.2 of Schedule Q (S1)."], "position": None}) + "\n```\nTell me if you want changes.")  # fmt: skip
     stored, _ = numbers.check(fmt.assemble(app))
     out = L.split(_draft(stored), EVIDENCE)
     text = out["text"]
-    for word in ("[S", "(S1", "Numbers compared", "AI recommendation", "searched", "library", "I have drafted", "Tell me"):
+    for word in ("[S", "(S1", "Numbers compared", "AI recommendation", "I have drafted", "Tell me"):
         assert word not in text, (word, text)
     assert "The invented room height is not accepted." in text and "The contractor shall verify the data and resubmit." in text
 
@@ -229,10 +258,37 @@ def test_an_app_style_answer_with_these_forms_becomes_a_clean_letter():
 def test_the_new_patterns_read_once_on_50000_spaces():
     spaces = " " * 50_000
     started = time.perf_counter()
-    for pattern in (L._RECOMMENDATION, L._NUMBERS_LINE, L._BARE_LABEL, L._PROCESS, L._OTHER_MARK, L._PAREN_MARK, L._MARK_QUOTE,
-                    L._SUBJECT_MARK, L._LEAD_COMMA, L._FIRST_WORD, L._LEADING_LABEL):  # fmt: skip
+    for pattern in (L._RECOMMENDATION, L._NUMBERS_LINE, L._BARE_LABEL, L._OTHER_MARK, L._PAREN_MARK, L._MARK_QUOTE,
+                    L._SUBJECT_MARK, L._LEAD_COMMA, L._FIRST_WORD, L._LEADING_LABEL, L._NAME_BEFORE, L._ANY_MARK,
+                    L._QUOTE_MARKS):  # fmt: skip
         for text in (spaces + "x", "(" + spaces + "x", "[S1" + spaces + "x", "- " + spaces + "x", '"' + spaces + "x"):
             pattern.search(text)
     L.split(_draft(spaces + "x" + spaces + "[S1, S2" + spaces), EVIDENCE)
     auto.label_false_quotes('"' + spaces + 'x" [S1]' + spaces + ". y", {1: "x"})
     assert time.perf_counter() - started < 3.0
+
+
+# ------------------------------------------------------------------ review A of #2303 (B4): the AI's own check words hold the sentence
+
+
+@pytest.mark.parametrize("answer", ["The supplier shall not provide spares (unverified, needs confirmation). Done.",
+                                    "The supplier shall not provide spares - unverified, needs confirmation. Done.",
+                                    "The supplier shall not provide spares, needs confirmation. Done.",
+                                    "The supplier shall not provide spares, to be checked. Done."])  # fmt: skip
+def test_the_ais_own_check_words_leave_the_letter_only_together_with_holding_the_sentence(answer):
+    out = L.split(_draft(answer), EVIDENCE)
+    assert out["text"] == "The supplier shall not provide spares. Done."
+    entry = next(e for e in out["evidence"] if "spares" in e["sentence"])
+    assert entry["flag"] and entry["class"] == "unverified" and entry["checks"]
+
+
+def test_the_part_note_counts_what_the_quote_check_labels_no_source():
+    # a part note counts the sentences `answer.verify_claims` labels "no source given" (a figure, a code or a position with no
+    # citation); the letter reads the same rule (`_needs_source`), so its mapping cannot drift from the check that wrote the note
+    from app import answer
+
+    for sentence, labelled in (("The flow is 40 m3/h.", True), ("COMPANY accepts the invented change.", True),
+                               ("The seal is a double seal.", False)):  # fmt: skip
+        text = answer.verify_claims(sentence, [], label_failed=True)[0]
+        assert (answer.QUERY_NO_SOURCE_LABEL in text) is labelled, (sentence, text)
+        assert L._needs_source(sentence) is labelled, sentence

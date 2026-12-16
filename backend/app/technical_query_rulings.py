@@ -79,6 +79,9 @@ class Found:
         0  # named numbers held only where the person may not read: counted, never named
     )
     benchmark_out: int = 0  # held out by a benchmark: counted
+    #: the numbers of earlier replies held only as ANOTHER query's returned form (filed into the library): kept as sources of the query;
+    #: a lane that does not give query attachments to the draft says them beside it (`marks`), never silent (review B of #2303)
+    forms: list[str] = field(default_factory=list)
 
 
 # ------------------------------------------------------------------------------------------------ numbers the request names
@@ -573,8 +576,13 @@ def find(conn, item: dict[str, Any], allowed, *, unrestricted: bool, visible: tu
     refs = named_numbers(conn, item)
     # an earlier COMPANY reply returned as ANOTHER query's attachment is an earlier reply for every caller (the evidence job, the local
     # draft's lines, a draft with documents ticked), never only for the app's own selection (scorer, 16 Dec 2026: a ruling in the same
-    # query set did not reach a related item); this query's own attachments stay out, and readability and the benchmark still decide
-    attachment_documents = frozenset(attachment_documents) - earlier_reply_attachments(conn, item.get("id"))
+    # query set did not reach a related item); this query's own attachments stay out, an attachment nobody filed into the library stays
+    # out of search until it is filed (`technical_queries.unfiled_attachment_ids`; review B of #2303), and readability and the benchmark
+    # still decide
+    from .technical_queries import unfiled_attachment_ids
+
+    forms = earlier_reply_attachments(conn, item.get("id")) - unfiled_attachment_ids(conn)
+    attachment_documents = frozenset(attachment_documents) - forms
     readable = None if unrestricted else frozenset(str(d) for d in allowed)
     every = frozenset(reply_rows(conn))
     within = (
@@ -606,8 +614,9 @@ def find(conn, item: dict[str, Any], allowed, *, unrestricted: bool, visible: tu
         records=records,
         hidden=hidden + len(unreadable),
         benchmark_out=benchmark_out,
+        forms=sorted({str(p["reference"]) for p in passages if str(p.get("document_id")) in forms and p.get("reference")}),
     )
-    found.not_held = [ref for ref in refs if ref not in answered and ref not in held_named and ref not in unreadable
+    found.not_held =[ref for ref in refs if ref not in answered and ref not in held_named and ref not in unreadable
                       and not any((row["reference"] or "").upper() == ref for row in out_of_reach.values())]  # fmt: skip
     return found
 
@@ -743,6 +752,14 @@ def marks(
             f"{ONE_START}: 1 from the library given to the AI, {TO_CONFIRM}."
             if replies == 1
             else f"{MANY_START}: {replies} from the library given to the AI, each {TO_CONFIRM}."
+        )
+    if found.forms and not records_given:
+        # held only as another query's returned form: a lane that does not give query attachments to the draft says so (the
+        # connected Claude app is given it with the query's sources)
+        many = len(found.forms) > 1
+        out.append(
+            f"{MANY_START if many else ONE_START} held only as another query's returned form: {', '.join(found.forms)}. "
+            f"Read {'them' if many else 'it'} first, {TO_CONFIRM}."
         )
     if found.not_held:
         out.append(

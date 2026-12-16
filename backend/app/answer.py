@@ -782,7 +782,8 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
   never "What I'd do".
 - Never write process words in the reply: no "AI", "to be checked",
   "evidence", "source", "passage", "the documents searched", "verified",
-  "confidence" or notes on how the reply was made. Code keeps every citation and
+  "confidence" or notes on how the reply was made (no note naming the
+  passages given, what was searched or the library). Code keeps every citation and
   check beside the letter for the engineer; the letter carries only COMPANY's
   words.
 - Write it under three bold headings, in this order, never numbered:
