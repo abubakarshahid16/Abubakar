@@ -25,7 +25,7 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 #: A document number: three or more groups of letters / digits joined by "-", "_" or "/" ("ABC-1234-DW-0001", "12-345-678").
-_NUMBER = re.compile(r"(?<![A-Za-z0-9])[A-Za-z0-9]+(?:[-_/][A-Za-z0-9]+){2,}(?![A-Za-z0-9])")
+_DOCUMENT_NUMBER = re.compile(r"(?<![A-Za-z0-9])[A-Za-z0-9]+(?:[-_/][A-Za-z0-9]+){2,}(?![A-Za-z0-9])")
 #: A date written with separators is never a document number.
 _DATE = re.compile(r"^(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})$")
 #: Groups that mark a query's own reference (a TQ / CFC / RFI / IQ number), never a document's.
@@ -48,7 +48,7 @@ def numbers_in(texts: list[str]) -> list[str]:
     out: list[str] = []
     seen: set[str] = set()
     for text in texts:
-        for m in _NUMBER.finditer(text or ""):
+        for m in _DOCUMENT_NUMBER.finditer(text or ""):
             token = m.group(0).strip("-_/")
             key = norm(token)
             groups = {g.upper() for g in re.split(r"[-_/]", token)}
@@ -116,8 +116,8 @@ def _excluded(conn, item: dict[str, Any], attachment_documents) -> frozenset[str
     if correspondence_store.policy() != "normal":
         try:
             out |= frozenset(r[0] for r in conn.execute("SELECT document_id FROM correspondence_items").fetchall())
-        except sqlite3.OperationalError:  # no correspondence table: nothing more to hold out
-            pass
+        except sqlite3.OperationalError as exc:  # no correspondence table: nothing more to hold out
+            log.info("technical query: no correspondence table to hold out (%s)", type(exc).__name__)
     return out
 
 
