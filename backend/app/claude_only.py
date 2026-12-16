@@ -79,7 +79,10 @@ def refuse_local(step: str | None = None) -> None:
     if on():
         from . import reasoning_provider as rp
 
-        log.info("claude_only: the local model was not asked to reason (step %s)", step or "unnamed")
+        log.info(
+            "claude_only: the local model was not asked to reason (step %s)",
+            step or "unnamed",
+        )
         raise rp.LocalReasoningOff("local reasoning is switched off")
 
 
@@ -94,7 +97,12 @@ def app_provider(step: str | None = None):
     from . import claude_host
 
     # a review step's material can be long: the lane's longest wait for an answer (a request never stays on disk longer)
-    return claude_host.HostProvider(claude_host.REASONING, step=step, interactive=False, timeout=claude_host.MAX_TIMEOUT)
+    return claude_host.HostProvider(
+        claude_host.REASONING,
+        step=step,
+        interactive=False,
+        timeout=claude_host.MAX_TIMEOUT,
+    )
 
 
 # ------------------------------------------------------------------ who is waiting (files: the server and a review's child see them)
@@ -192,3 +200,58 @@ def _stopped(stop) -> bool:
     except Exception as exc:  # noqa: BLE001 - a Stop that cannot be read is not a Stop
         log.debug("claude_only: the Stop could not be read (%s)", type(exc).__name__)
         return False
+
+
+#: The rule check's AI steps under Claude-only reasoning (`review_engine._rule_check_on_claude`).
+RULE_CHECK_ON_APP = "its AI steps use the Claude app connected to this computer (Claude-only reasoning; no Claude API cost)"
+RULE_CHECK_ON_INSTALL = "its AI steps use Claude where this install sets them to"
+
+
+def rule_check_words(app: bool) -> str:
+    """Where the old method's rule check sends its AI steps (`review_engine.Facts.local_reasoning` is LOCAL_REASONING_ENABLED)."""
+    return RULE_CHECK_ON_APP if app else RULE_CHECK_ON_INSTALL
+
+
+def local_refused(plan):
+    """The old method's plan for a Local only choice while the way back is off: refused before the start, said plainly."""
+    from .review_engine import AI_REVIEW, NOT_RUN, RULE_CHECK, Part
+
+    plan.refused, plan.refused_code = LOCAL_CHOICE_OFF_WORDS, "LOCAL_REASONING_OFF"
+    plan.parts = [
+        Part(RULE_CHECK, NOT_RUN, "refused"),
+        Part(AI_REVIEW, NOT_RUN, LOCAL_CHOICE_OFF_WORDS),
+    ]
+    return plan
+
+
+def json_call(step: str, engine: str, shape: dict, cut_off: type[Exception]):
+    """A reader's model call on the connected Claude app: `(call, None)`, or `(None, note)` when the run bars this step. `call(prompt)`
+    sends one structured request (`shape`: json_schema, prompt_version, num_predict, num_ctx) through `app_provider` (the same
+    send gate; it waits while the app is away) and returns its text; an answer cut off raises `cut_off`. The call carries `.engine`
+    and `.model`. No stored answer is reused: an app answer is asked fresh, as on the Claude API."""
+    from . import local_engine_bar
+    from .reasoning_provider import Packet
+
+    if local_engine_bar.refuses(step):  # named here, so the CRS line names this reader
+        return None, local_engine_bar.NOTE
+    provider = app_provider(step)
+
+    def call(prompt: str) -> str:
+        response = provider.reason(
+            Packet(
+                prompt=prompt,
+                num_ctx=shape.get("num_ctx", 8192),
+                num_predict=shape["num_predict"],
+                temperature=0.0,
+                json_schema=shape["json_schema"],
+                step=step,
+                prompt_version=shape["prompt_version"],
+            )
+        )
+        if response.truncated:
+            raise cut_off(response.text)
+        return response.text
+
+    call.engine = engine
+    call.model = provider.requested_model
+    return call, None

@@ -265,32 +265,6 @@ def _ollama_call(packet_shape: dict | None = None):
     return call, None
 
 
-def _app_call(packet_shape: dict | None = None):
-    """CLAUDE-ONLY REASONING (owner, 16 Dec 2026): the reader on the Claude app connected to this computer (`claude_only.app_provider`,
-    the same send gate; it waits when the app is away). The same answer shape and the same cut-off rule as the local engine; no
-    stored answer is reused (an app answer is asked fresh, as on the Claude API)."""
-    from . import claude_only, local_engine_bar
-    from .reasoning_provider import Packet
-
-    if local_engine_bar.refuses(STEP):  # named here, so the CRS line names this reader
-        return None, local_engine_bar.NOTE
-    provider = claude_only.app_provider(STEP)
-    shape = {"json_schema": _SCHEMA, "prompt_version": PROMPT_VERSION,
-             "num_predict": OLLAMA_NUM_PREDICT, **(packet_shape or {})}
-
-    def call(prompt: str) -> str:
-        response = provider.reason(Packet(prompt=prompt, num_ctx=OLLAMA_NUM_CTX, num_predict=shape["num_predict"],
-                                          temperature=0.0, json_schema=shape["json_schema"], step=STEP,
-                                          prompt_version=shape["prompt_version"]))  # fmt: skip
-        if response.truncated:
-            raise AnswerCutOff(response.text)
-        return response.text
-
-    call.engine = CLAUDE
-    call.model = provider.requested_model
-    return call, None
-
-
 #: A model call handed in by the caller for the length of one `with
 #: using_model_call(...)` block - the offline benchmark's counted engine, or a
 #: test's fake - used in place of the configured engine. None (the default,
@@ -312,14 +286,10 @@ def using_model_call(model_call):
 
 
 def model_call_for(engine: str | None = None, packet_shape: dict | None = None):
-    """`(model_call, None)` for the engine, or `(None, reason)`.
-
-    `engine` defaults to the configured one. NEVER RAISES: an engine that is
-    off, unknown or unavailable is a reason the caller records, and the page
-    stays with the rule readers. The callable carries `.engine`.
-    `packet_shape` is handed to the local engine only (`_ollama_call`); the
-    Claude engine states the shape in the prompt and is checked in code.
-    """
+    """`(model_call, None)` for the engine, or `(None, reason)`. `engine` defaults to the configured one. NEVER RAISES: an engine
+    that is off, unknown or unavailable is a reason the caller records; the page stays with the rule readers. The callable carries
+    `.engine`. `packet_shape` goes to the local engine (`_ollama_call`) and the Claude app; the Claude API engine states the shape in
+    the prompt, checked in code. Claude-only reasoning (16 Dec 2026): ollama and claude both read through the connected Claude app."""
     name = (engine if engine is not None else engine_setting()).strip().lower()
     if name == OFF:
         return None, "DATASHEET_AI_READER is off"
@@ -329,9 +299,8 @@ def model_call_for(engine: str | None = None, packet_shape: dict | None = None):
     try:
         from . import claude_only
 
-        if claude_only.on() and name in (OLLAMA, CLAUDE):
-            # CLAUDE-ONLY REASONING (owner, 16 Dec 2026): either engine setting reads through the connected Claude app
-            return _app_call(packet_shape)
+        if name in (OLLAMA, CLAUDE) and claude_only.on():
+            return claude_only.json_call(STEP, CLAUDE, {"json_schema": _SCHEMA, "prompt_version": PROMPT_VERSION, "num_predict": OLLAMA_NUM_PREDICT, "num_ctx": OLLAMA_NUM_CTX, **(packet_shape or {})}, AnswerCutOff)  # fmt: skip
         if name == OLLAMA:
             return _ollama_call(packet_shape) if packet_shape else _ollama_call()
         if name == CLAUDE:

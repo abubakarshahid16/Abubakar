@@ -95,6 +95,7 @@ def ask_app_for_a_pair(prompt: str) -> tuple[str | None, str | None]:
     except (claude_spend.StopRun, claude_spend.BudgetExceeded):
         return None, comparison.MODEL_BUDGET
     except Exception as exc:  # noqa: BLE001 - refused, not connected, timed out: the pair stays unchosen
+        # logged and recorded by errors.fell_back (exception type only, never the prompt)
         return errors.fell_back(
             "comparison: the Claude app pair-choice call failed; the pair stays unchosen",
             exc,

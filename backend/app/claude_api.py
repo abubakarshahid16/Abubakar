@@ -167,8 +167,10 @@ def _local_recheck_call():
 
     from . import reasoning_provider as rp
     from .config import settings
-    # Claude-only reasoning (owner, 16 Dec 2026): the connected Claude app answers the re-check; the local model only with the way back
-    provider = rp.local_provider(timeout=float(settings.claude_recheck_local_timeout_s), step=STEP_RECHECK)
+    # Claude-only reasoning (16 Dec 2026): the connected Claude app answers the re-check; local only with the way back
+    provider = rp.local_provider(
+        timeout=float(settings.claude_recheck_local_timeout_s), step=STEP_RECHECK
+    )
     deadline = time.monotonic() + float(settings.claude_recheck_local_max_seconds)
 
     def model_call(prompt: str) -> str:

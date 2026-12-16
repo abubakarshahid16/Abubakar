@@ -255,11 +255,16 @@ class HostModel:
 
         if not claude_only.on():
             return False
-        def stop() -> bool:  # the caller's Stop, or Cancel pressed on this run's job (read only)
+
+        # the caller's Stop, or Cancel pressed on this run's job (read only)
+        def stop() -> bool:
             return self._stopped() or _run_cancelled(self.run_id)
 
-        with aim_review_child.waiting_on_app():  # the step's time limit does not count this wait (it has its own)
-            return claude_only.wait_for_app(self.root, step=step, feature="review", stop=stop)
+        # the step's time limit does not count this wait (it has its own)
+        with aim_review_child.waiting_on_app():
+            return claude_only.wait_for_app(
+                self.root, step=step, feature="review", stop=stop
+            )
 
     def _stopped(self) -> bool:
         try:
@@ -317,7 +322,8 @@ def _run_cancelled(run_id: str) -> bool:
 
         with connect() as conn:
             row = conn.execute(
-                "SELECT 1 FROM jobs WHERE review_run_id = ? AND cancel_requested = 1 LIMIT 1", (run_id,)
+                "SELECT 1 FROM jobs WHERE review_run_id = ? AND cancel_requested = 1 LIMIT 1",
+                (run_id,),
             ).fetchone()
         return row is not None
     except (sqlite3.Error, OSError) as exc:
