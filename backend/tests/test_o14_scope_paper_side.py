@@ -20,6 +20,10 @@ PAGES = {
     1: "Invented job specification STD-A-001 for the invented gas plant.\nGeneral requirements of the invented works.\n",
     2: "The invented compressor station shall be installed at an onshore desert site near the invented town.\n",
     3: "Welding of invented piping shall follow the listed rule books.\n",
+    4: "This invented specification is not applicable to offshore installations.\n",
+    5: "It applies to onshore plants and offshore platforms alike.\n",
+    6: "Equipment located at Site Alpha gas plant.\n",
+    7: "The invented skid serves a non-offshore duty; it isn't for offshore use, except onshore terminals.\n",
 }
 PAPER = Paper(paper_id="doc_side", pages=PAGES)
 ONSHORE_QUOTE = "shall be installed at an onshore desert site"
@@ -129,7 +133,28 @@ def test_an_offshore_paper_is_not_marked_for_an_offshore_book():
             "page": 2,
             "quote": ONSHORE_QUOTE,
         },  # the quote names only the other side
-        {"side": "both", "page": 2, "quote": ONSHORE_QUOTE},  # both sides: never marked
+        {
+            "side": "both",
+            "page": 2,
+            "quote": ONSHORE_QUOTE,
+        },  # "both" with a one-side quote
+        # a negation or exclusion: the quote may say where the paper is NOT
+        {
+            "side": "onshore",
+            "page": 4,
+            "quote": "not applicable to offshore installations",
+        },
+        {
+            "side": "offshore",
+            "page": 4,
+            "quote": "not applicable to offshore installations",
+        },
+        {"side": "onshore", "page": 7, "quote": "serves a non-offshore duty"},
+        {"side": "offshore", "page": 7, "quote": "it isn't for offshore use"},
+        {"side": "onshore", "page": 7, "quote": "except onshore terminals"},
+        # no side word at all (a site name): the AI's guess, not the paper's words
+        {"side": "onshore", "page": 6, "quote": "located at Site Alpha gas plant"},
+        {"side": "offshore", "page": 6, "quote": "located at Site Alpha gas plant"},
     ],
 )
 def test_no_side_no_mark(location):
@@ -192,3 +217,40 @@ def test_the_way_back_switch_still_turns_the_mark_off(monkeypatch):
     monkeypatch.setattr(settings, "aim_book_scope_mark_enabled", False)
     ident = _named({"side": "onshore", "page": 2, "quote": ONSHORE_QUOTE})
     assert BS.marks(ident, ["B1"], RECORDS.get) == {}
+
+
+@pytest.mark.parametrize("side", ["onshore", "offshore", "both"])
+def test_a_quote_naming_both_sides_is_both_never_one_side(side):
+    ident = _named(
+        {
+            "side": side,
+            "page": 5,
+            "quote": "onshore plants and offshore platforms alike",
+        }
+    )
+    assert ident["location_side"] == "both" and ident["location_page"] == 5
+    assert BS.marks(ident, ["B1", "B2"], RECORDS.get) == {}
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "not applicable to offshore installations",
+        "serves a non-offshore duty",
+        "Not for nonoffshore use",
+        "isn\u2019t for offshore use",
+        "without offshore works",
+        "other than offshore sites",
+        "exclusive of offshore sites",
+        "excluding offshore sites",
+        "neither offshore",
+    ],
+)
+def test_every_negation_or_exclusion_sets_no_side(quote):
+    pages = {1: f"Invented clause: {quote}.\n"}
+    assert (
+        BS.read_location({"side": "offshore", "page": 1, "quote": quote}, pages)[
+            "location_side"
+        ]
+        == BS.NOT_STATED
+    )
