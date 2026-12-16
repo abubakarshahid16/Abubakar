@@ -60,9 +60,7 @@ Claude normally does - a short greeting gets a short, warm reply, not a canned t
 For anything about the user's documents or standards, use the tools you are given \
 (search_documents, read_document, get_datasheet_fields, list_cited_standards, and \
 look_at_page for images) rather than guessing. Use as many or as few tool calls as the \
-question actually needs. For how many documents the library holds by kind or by role (or a \
-chart of that), call library_counts when it is offered: code counts them; never count from \
-search results.
+question actually needs.
 
 CITATION RULE, NON-NEGOTIABLE: every fact you state from a document must carry a \
 citation in the exact form [Sn "the exact words on the page"], quoting VERBATIM from a \
@@ -262,7 +260,8 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
     readable library, not a selection: no paper is listed in the first message and no "N selected papers" coverage line is written.
 
     `counts_scope`: the caller's own read set (their grants, the set GET /api/classification/coverage counts), over which the
-    `library_counts` tool counts documents by kind and role; None: the tool is not offered. Its counts go with the answer
+    `library_counts` tool counts documents by kind and role; None: the tool is not offered. Offered ONLY on the connected Claude app
+    (MCP) lane; the Claude API lane's request never carries the tool or its results. Its counts go with the answer
     (`library_counts`, server-side) so the final step marks a chart that equals them "counted by code".
     """
     from . import chat_stream
@@ -281,7 +280,10 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
     from . import agentic_rag
 
     on_app = agentic_rag.app_lane(engine)  # the connected Claude app (never the Claude API): only it may see parts of a page
-    tools = _available_tools(web_enabled=web_enabled, database=database, parts=on_app, counts=counts_scope is not None)
+    # the library's counts go to Claude only through the connected app (MCP, owner decisions of 1 Dec 2026 on #1584); the Claude API
+    # lane is never offered the tool: a counts question there is answered by code before any model (`chat_library_counts.answer`)
+    counting = on_app and counts_scope is not None
+    tools = _available_tools(web_enabled=web_enabled, database=database, parts=on_app, counts=counting)
     #: every count the library_counts tool gave this turn (numbers only), for the final chart check
     library_counts: list[dict] = []
     # several selected papers: the first message names each, the tool budget covers one read each (`chat_coverage`); the readable
@@ -324,6 +326,8 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
     #: (`turn.shown`), so dropping it from the final answer made the preview
     #: and the finished answer disagree. All of it is verified in `_finish`.
     round_texts: list[str] = []
+    if counting:  # the connected app only: one fixed line naming the library_counts tool (never anything from the conversation)
+        system += "\n\n" + chat_library_counts.PROMPT_LINE
 
     turn = chat_stream.current()
     if turn is not None:
@@ -416,7 +420,7 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                 if turn is not None:  # what the answer is doing now, for the person waiting (never a document's text or name)
                     turn.emit("step", {"label": _doing(str(block.get("name")), tool_input), "count": None, "done": False})
                 may_send = _gate_lets_through(engine, carried_ids)
-                if counts_scope is not None and block.get("name") == chat_library_counts.NAME:
+                if counting and block.get("name") == chat_library_counts.NAME:
                     # numbers and fixed words only, over the caller's own read set: no document is carried, nothing is a source
                     got = chat_library_counts.counts(counts_scope)
                     library_counts.append(got)

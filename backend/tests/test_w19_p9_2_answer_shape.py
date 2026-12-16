@@ -54,11 +54,11 @@ def shape(monkeypatch):
 # ------------------------------------------------------------------------------------------------------------ P0 the switch off
 
 #: sha256 of main's prompts (origin/main 5a9a6d2b + #2229 at d5554d11, production defaults): the switch off sends exactly these.
-#: 16 Dec 2026 (goal 8): claude_first, agentic and agentic_tools re-pinned for the library_counts tool and its one prompt line.
+#: 16 Dec 2026 (goal 8): agentic re-pinned for its one library_counts line (the tool itself is offered only on the connected app).
 MAIN = {
-    "claude_first": "db570ca42289519bfef7f580433826a9987feb43ef3c43d7187a54c4ef7fbc9c",
+    "claude_first": "0993504f0eec7f6fdcbfbc8f9bf5ca65995368bd7edd118174e4eff252d47dad",
     "agentic": "b2c3ec1d51a87874edd48dfffb5a28431ca00652d04a25854914b7b110506744",
-    "agentic_tools": "5adaa1f187af556c33f6bda324cbb8221e0c962779cc437eb788d6136cb8af3a",
+    "agentic_tools": "17b509acb5698eb33922256e87eb4caad2ad7ef8006557a7689e8f848d6d8ea0",
     "correction": "dedce8bbdf3e96a609c5c8f1b545dd1f8e3717dfc115465a69edefe17ede48bf",
     "synthesis": "de23021cc4ffeead11594eb5f2af67854320a9c9d6454a8b6678f163cb348f81",
     "rewrite_rules": "f05463e0825eabf2b1da2bc59b4734946e3b08897d74be6c9c9d570baccc4224",

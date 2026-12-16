@@ -558,6 +558,8 @@ class ChatInvestigation(agentic_rag.Loop):
 
     def offered_tools(self) -> tuple[dict, ...]:
         tools = super().offered_tools()
+        if not agentic_rag.app_lane(self.provider):  # the library's counts go only to the connected Claude app (MCP), never the API
+            tools = tuple(t for t in tools if t is not LIBRARY_COUNTS)
         return tuple(FINISH_VISUALS if t is FINISH else t for t in tools) if _shape_on() else tools
 
     def on_finish(self, inp: dict) -> None:

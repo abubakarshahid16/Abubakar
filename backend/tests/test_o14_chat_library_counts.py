@@ -211,15 +211,28 @@ def test_a6_the_tool_is_offered_on_the_claude_chat_lanes_and_carries_no_document
     assert "library_counts" in names
     assert "library_counts" not in [t["name"] for t in chat_claude_first._available_tools(web_enabled=False)]
     assert "library_counts" in [t["name"] for t in chat_agentic.TOOLS]
-    assert "library_counts" in chat_claude_first.system_prompt() and "library_counts" in chat_agentic.SYSTEM
+    assert "library_counts" not in chat_claude_first.system_prompt() and "library_counts" in chat_agentic.SYSTEM
     allowed = scope("u-narrow").allowed_document_ids
-    run = chat_agentic.ChatInvestigation("k", "q", readable=allowed, selected=None, provider=object(), counts_scope=allowed)
+    api = chat_agentic.ChatInvestigation("k", "q", readable=allowed, selected=None, provider=object(), counts_scope=allowed)
+    assert "library_counts" not in [t["name"] for t in api.offered_tools()]  # not the connected app: never offered
+    assert api.run_tool("library_counts", {}) == "unknown tool" and api.library_counts == []
+    run = chat_agentic.ChatInvestigation("k", "q", readable=allowed, selected=None, provider=_AppLane(), counts_scope=allowed)
+    assert "library_counts" in [t["name"] for t in run.offered_tools()]
     words = run.run_tool("library_counts", {})
     assert "documents you can open: 10" in words.lower()
     assert run.sources == [] and len(run.library_counts) == 1  # nothing became a source, the counts are kept for the check
 
 
-class _Engine:
+class _AppLane:
+    """Stands in for the connected Claude app's provider (`claude_host.HostProvider`) in `agentic_rag.app_lane`."""
+
+
+@pytest.fixture(autouse=True)
+def _app_lane_class(monkeypatch):
+    monkeypatch.setattr(claude_host, "HostProvider", _AppLane)
+
+
+class _Engine(_AppLane):
     """The Claude-first loop's provider, scripted: round 1 calls library_counts, round 2 answers with a chart of the counts."""
 
     def __init__(self, chart):
@@ -250,6 +263,7 @@ def test_a6_claude_first_calls_the_tool_and_its_chart_is_counted(monkeypatch):
                                       allowed_document_ids=frozenset(), web_enabled=False, preference="claude",
                                       counts_scope=allowed)
     assert result is not None and result["library_counts"][0]["documents"] == 10
+    assert "library_counts" in [t["name"] for t in engine.packets[0].tools] and LC.PROMPT_LINE in engine.packets[0].system
     second = engine.packets[1].messages[-1]["content"][0]
     assert second["type"] == "tool_result" and "documents you can open: 10" in second["content"][0]["text"].lower()
     assert "INV-FILE" not in json.dumps(engine.packets[1].messages)
@@ -360,3 +374,40 @@ def test_g_anything_else_is_still_left_out_with_its_reason(monkeypatch, item):
     done = _final(chat_visual_blocks.place_visuals("One schedule.", [GANTT, item]))
     assert "could not be read, so it was left out" in done["answer"]
     assert len([c for c in done["visual_checks"] if c.get("hash")]) == 1
+
+
+
+class _Api:
+    """The Claude API lane (not the connected app): asks for library_counts anyway, then answers."""
+
+    def __init__(self):
+        self.packets = []
+
+    def stream(self, packet, on_text, cancel=None):
+        from app import reasoning_provider as rp
+
+        self.packets.append(packet)
+        if len(self.packets) == 1:
+            blocks = ({"type": "tool_use", "id": "t1", "name": "library_counts", "input": {}},)
+            return rp.Response(text="", provider="claude", model_tag="claude-test", digest="d", prompt_sha256="p",
+                               content_blocks=blocks, finish_reason="tool_use", cost_usd=0.0)
+        return rp.Response(text="No counts here.", provider="claude", model_tag="claude-test", digest="d", prompt_sha256="p",
+                           finish_reason="stop", cost_usd=0.0)
+
+
+def test_a6_the_claude_api_lane_never_carries_the_tool_or_its_results(monkeypatch):
+    from app import reasoning_provider as rp
+
+    allowed = scope("u-admin").allowed_document_ids
+    engine = _Api()
+    monkeypatch.setattr(chat_claude_first, "wants_claude_first", lambda _p: True)
+    monkeypatch.setattr("app.chat_model.provider", lambda _p: engine)
+    monkeypatch.setattr(rp, "ClaudeProvider", _Api)
+    result = chat_claude_first.answer("chart my documents by kind, and which matter most", history="",
+                                      allowed_document_ids=frozenset(), web_enabled=False, preference="claude",
+                                      counts_scope=allowed)
+    assert result is not None and "library_counts" not in result
+    sent = json.dumps([{"system": p.system, "tools": p.tools, "messages": p.messages} for p in engine.packets])
+    for p in engine.packets:
+        assert "library_counts" not in [t["name"] for t in p.tools] and "library_counts" not in p.system
+    assert "COUNTED BY CODE" not in sent and "documents you can open" not in sent and str(len(DOCS)) + " " not in sent
