@@ -7,11 +7,15 @@ be read is None and the report says so; it is never printed as 0. Every figure i
 
 from __future__ import annotations
 
+import sqlite3
 from typing import Any
+
+from fastapi import HTTPException
 
 from . import access
 from . import technical_queries as tq
 
+_UNREADABLE = (KeyError, TypeError, ValueError, OSError, sqlite3.Error, HTTPException)
 BOUNDARY = "of the documents you may read"
 #: a query is WAITING for a person in these states (the dashboard's own At-a-glance rule), DRAFTED once a reply exists
 WAITING_STATES = ("awaiting_review", "approved", "send_pending")
@@ -33,7 +37,7 @@ def collect(scope: access.AccessScope) -> dict[str, Any]:
             "done": d["reviews_signed"],
             "papers_with_a_review": d["papers_with_a_review"],
         }
-    except Exception:  # noqa: BLE001 - a missing figure is said, never shown as 0
+    except _UNREADABLE:  # a missing figure is said, never shown as 0
         out["reviews"] = None
     try:
         m = tq.metrics(scope.user_id, scope.is_admin, scope.unrestricted)
@@ -45,7 +49,7 @@ def collect(scope: access.AccessScope) -> dict[str, Any]:
             "overdue": m.get("overdue"),
             "open_with_due_date": m.get("open_with_due_date"),
         }
-    except Exception:  # noqa: BLE001
+    except _UNREADABLE:
         out["queries"] = None
     try:
         s = deliverables_api.management_summary(scope)
@@ -56,7 +60,7 @@ def collect(scope: access.AccessScope) -> dict[str, Any]:
             "escalated": s["escalated_findings"],
         }
         out["deliverables"] = {"total": s["deliverables_total"], "overdue_alerts": s["overdue_alerts"]}
-    except Exception:  # noqa: BLE001
+    except _UNREADABLE:
         out["findings"] = None
         out["deliverables"] = None
     return out

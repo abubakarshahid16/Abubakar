@@ -135,7 +135,7 @@ def test_an_unreadable_figure_is_said_never_shown_as_zero(monkeypatch):
     from app import access, deliverables, main, management_figures
 
     def boom(s):
-        raise RuntimeError("x")
+        raise ValueError("x")
 
     monkeypatch.setattr(main, "review_dashboard_figures", boom)
     scope = access.AccessScope("u1", frozenset(), unrestricted=True)
