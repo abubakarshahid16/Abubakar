@@ -17,8 +17,9 @@ guard; the joined row is written by the same code as any joined row, from the li
   * WHAT CODE ACCEPTS (`check`): a group of offered line ids, each line in one group only, EVERY two lines of it an offered pair (a
     clique; never a chain) that passes `guard`: the same page or the same field; the same equipment tags code read; the same stored
     numbers; the same numbers WITH THEIR UNITS as code reads them in the comment and the action (case kept: 10 MPa is not 10 mPa;
-    10 bar g is not 10 bar a); the same number words; no pair of opposite words (`OPPOSITES`: maximum / minimum, missing /
-    present, stainless / carbon ...); and two comments never one or two words apart (such a word decides the meaning: shall / shall
+    10 bar g is not 10 bar a); the same number words; no pair of opposite words or phrases (`OPPOSITES`: maximum / minimum,
+    missing / present, upstream / downstream, normally open / normally closed, required / not required ...); no word negated
+    (not, no, without) on one line and stated plainly on the other (`negated`); and two comments never one or two words apart (such a word decides the meaning: shall / shall
     not, Two / Three). A guard only REFUSES (a missed join is weak, a false join wrong). Anything else is refused and counted.
   * WRITTEN: `ai_joined` links (`aim_review_issues.ai_join`, made by "ai", line numbers only) and one line of the run's calls with
     the counts. SHOWN: one row, the strongest class first, every line's own words, basis and rule beside it, the full "We ask"; the
@@ -56,24 +57,76 @@ UNKNOWN, TWICE, NOT_A_PAIR, DECIDED = (
     "a group touching a row an engineer decided meanwhile",
 )
 #: Guard refusals (`guard`), counted by reason, never with text.
-NOT_SAME_PLACE, TAGS, STORED_NUMBERS, NUMBERS, NUMBER_WORDS, OPPOSITE, NEAR = (
+NOT_SAME_PLACE, TAGS, STORED_NUMBERS, NUMBERS, NUMBER_WORDS, OPPOSITE, NEGATED, NEAR = (
     "neither the same page nor the same field",
     "different equipment tags",
     "different stored numbers",
     "different numbers or units in the comment or the action",
     "different number words",
     "opposite words",
+    "a word negated (not, no, without) on one line only",
     "sentences one or two words apart (such a word decides the meaning)",
 )
 
-#: Pairs of words of opposite meaning: two lines are never joined when one says the first and not the second and the other the
-#: second and not the first. A refusal list only (it can only stop a join).
+#: Pairs of words or phrases of opposite meaning (each side may list several spellings, words in lower case, a hyphen read as a
+#: space): two lines are never joined when one says the first side and not the second and the other the second and not the first.
+#: A longer phrase is read before the words inside it ("normally closed" is not also "closed", "counter clockwise" is not
+#: "clockwise", "not required" is not "required"). A refusal list only (it can only stop a join).
 OPPOSITES = (
     ("maximum", "minimum"), ("max", "min"), ("upper", "lower"), ("highest", "lowest"), ("high", "low"), ("missing", "present"),
     ("absent", "present"), ("inlet", "outlet"), ("open", "closed"), ("internal", "external"), ("inside", "outside"),
     ("positive", "negative"), ("stainless", "carbon"), ("increase", "decrease"), ("above", "below"), ("hot", "cold"),
     ("before", "after"), ("more", "less"), ("larger", "smaller"),
+    ("upstream", "downstream"), ("horizontal", "vertical"), ("left", "right"), ("supply", "return"),
+    ("suction", "discharge"), ("indoor", "outdoor"), ("primary", "secondary"), ("duty", "standby"),
+    ("clockwise", ("anticlockwise", "anti clockwise", "counterclockwise", "counter clockwise")),
+    ("normally open", "normally closed"), ("fail open", "fail closed"),
+    (("required", "shall", "must", "shall be provided", "is required"),
+     ("not required", "shall not", "must not", "need not", "not needed", "not to be provided", "is not required")),
 )  # fmt: skip
+#: The words that negate the word they stand before (`negated`), and the small words skipped to reach it ("not be", "no such").
+NEGATORS = frozenset({"not", "no", "without"})
+_SKIP = frozenset({"be", "been", "being", "a", "an", "the", "any", "such", "to"})
+#: The words that end the run a negation attaches to (verbs of being, prepositions, joining words).
+_JOIN = frozenset(
+    [
+        "is",
+        "are",
+        "was",
+        "were",
+        "be",
+        "been",
+        "has",
+        "have",
+        "had",
+        "shall",
+        "must",
+        "will",
+        "may",
+        "can",
+        "should",
+        "for",
+        "of",
+        "in",
+        "on",
+        "at",
+        "to",
+        "and",
+        "or",
+        "by",
+        "from",
+        "with",
+        "as",
+        "that",
+        "which",
+        "per",
+        "than",
+        "nor",
+        "but",
+        "if",
+    ]
+)
+_TOKEN = re.compile(r"[A-Za-z]+|[^\sA-Za-z]")
 NUMBER_WORD_SET = frozenset(
     [
         "zero",
@@ -162,6 +215,67 @@ def _words(text: str) -> set[str]:
     return {w.casefold() for w in _WORD.findall(str(text or ""))}
 
 
+def _lower_words(text: str) -> list[str]:
+    return [w.casefold() for w in _WORD.findall(str(text or ""))]
+
+
+def _phrases() -> list[tuple[tuple[str, ...], tuple[int, int]]]:
+    """Every spelling of every side of `OPPOSITES` as a word tuple, longest first, with its (pair, side)."""
+    out = []
+    for n, pair in enumerate(OPPOSITES):
+        for side, spellings in enumerate(pair):
+            for spelling in (spellings,) if isinstance(spellings, str) else spellings:
+                out.append((tuple(spelling.split()), (n, side)))
+    return sorted(out, key=lambda x: -len(x[0]))
+
+
+def said(text: str) -> set[tuple[int, int]]:
+    """The sides of `OPPOSITES` a text says, a longer phrase read first and its words then used up."""
+    words: list[str | None] = list(_lower_words(text))
+    out: set[tuple[int, int]] = set()
+    for phrase, where in _phrases():
+        k = len(phrase)
+        for i in range(len(words) - k + 1):
+            if tuple(words[i : i + k]) == phrase:
+                out.add(where)
+                words[i : i + k] = [None] * k
+    return out
+
+
+def negated(text: str) -> tuple[set[str], set[str]]:
+    """(the words a text negates, the words it states plainly). "not", "no" or "without" negates the word it attaches to: past
+    small words ("not be", "without the"), the last word of the run of words that follows, up to a joining word or a stop, at
+    most four words ("shall not be coated" negates coated, "no minimum hold time is" negates time, "without the gasket" gasket)."""
+    tokens = [t.casefold() for t in _TOKEN.findall(str(text or ""))]
+    neg: set[str] = set()
+    at: set[int] = set()
+    for i, w in enumerate(tokens):
+        if w not in NEGATORS:
+            continue
+        k = i + 1
+        while k < len(tokens) and tokens[k] in _SKIP:
+            k += 1
+        head = None
+        while (
+            k < len(tokens)
+            and k <= i + 6
+            and tokens[k].isalpha()
+            and tokens[k] not in _JOIN
+            and tokens[k] not in NEGATORS
+        ):
+            head = k
+            k += 1
+        if head is not None:
+            neg.add(tokens[head])
+            at.add(head)
+    plain = {
+        w
+        for i, w in enumerate(tokens)
+        if i not in at and w.isalpha() and w not in NEGATORS and w not in _SKIP
+    }
+    return neg, plain
+
+
 def _distance(a: list[str], b: list[str]) -> int:
     """Word-level edit distance (insert, delete, replace one word)."""
     prev = list(range(len(b) + 1))
@@ -202,11 +316,18 @@ def guard(a: dict, b: dict) -> str | None:
     wa, wb = _words(ta), _words(tb)
     if wa & NUMBER_WORD_SET != wb & NUMBER_WORD_SET:
         return NUMBER_WORDS
-    for x, y in OPPOSITES:
-        if (x in wa and y not in wa and y in wb and x not in wb) or (
-            y in wa and x not in wa and x in wb and y not in wb
+    pa, pb = said(ta), said(tb)
+    for n, _ in enumerate(OPPOSITES):
+        x, y = (n, 0), (n, 1)
+        if (x in pa and y not in pa and y in pb and x not in pb) or (
+            y in pa and x not in pa and x in pb and y not in pb
         ):
             return OPPOSITE
+    # a word one line only ever negates, and the other states plainly and never negates ("No temperature limits ... the maximum
+    # temperature" states the word plainly too, so it is not read as negated)
+    na, nb = negated(ta), negated(tb)
+    if (na[0] - na[1] - nb[0]) & nb[1] or (nb[0] - nb[1] - na[0]) & na[1]:
+        return NEGATED
     if near(
         a.get("comment"), b.get("comment")
     ):  # an action differing by its verb only ("State" / "Give") is a rewording
