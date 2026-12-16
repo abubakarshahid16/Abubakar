@@ -253,3 +253,55 @@ def test_o3_the_way_back_switch_and_a_review_ask_the_recogniser_nothing(library,
         assert S.current_pages(conn, "dwg-lines")[1].state == G.NOT_PID
     S.read_file(library / "dwg-lines.pdf", max_pages=S.REVIEW_PAGES)  # the review's own in-memory read
     assert asked == []
+
+
+def test_s4_a_page_past_the_measuring_cap_is_not_parsed_and_is_said_to_hold_too_many_drawn_items(monkeypatch):
+    doc = pymupdf.open()
+    page = doc.new_page(width=SHEET_W, height=SHEET_H)
+    shape = page.new_shape()
+    for i in range(3000):
+        shape.draw_line((20 + i % 1000, 20 + i // 10), (25 + i % 1000, 23 + i // 10))
+    shape.finish()
+    shape.commit()
+    page = doc.load_page(0)
+    assert DS.measure(page).note == "" and DS.measure(page).items >= 3000
+    monkeypatch.setattr(DS, "MAX_MEASURE_BYTES", 10_000)  # an invented low cap: this page is past it
+    monkeypatch.setattr(type(page), "get_cdrawings", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("parsed")))
+    f = DS.measure(page)
+    assert f.note.startswith("too many drawn items: ") and f.items >= 10_000 // DS.ITEM_BYTES
+    assert DS.decide(f) == DS.SHEET  # past the cap counts as drawn
+
+
+def test_o4_the_recogniser_waits_while_a_review_job_runs_or_waits_and_the_read_goes_on_from_that_page_after(library, monkeypatch):
+    _sheet(library / "twin.pdf", text=True)
+    words = _words_of(library / "twin.pdf")
+    _sheet(library / "dwg-lines.pdf", text=False)
+    from app import ocr
+
+    asked = []
+    monkeypatch.setattr(ocr, "page_lines", lambda *a: asked.append(a) or _lines_of(words))
+    monkeypatch.setattr(settings, "pid_ocr_words_enabled", True)
+    with db.connect() as conn:
+        conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at,page_count) "
+                     "VALUES ('dwg-lines','dwg-lines.pdf','sha-l',1,?,'ready','x',1)", (str(library / "dwg-lines.pdf"),))  # fmt: skip
+        busy = {"on": True}
+        monkeypatch.setattr(S, "review_waiting", lambda _conn: busy["on"])
+        assert S.read_document(conn, "dwg-lines", drawing=True)["state"] == S.READING
+        assert asked == [] and S.current_pages(conn, "dwg-lines") is None  # nothing recognised, no reading served yet
+        busy["on"] = False  # the review ended
+        assert S.read_document(conn, "dwg-lines", drawing=True)["state"] == G.READ
+        assert len(asked) == 1 and S.current_pages(conn, "dwg-lines")[1].words_from == G.OCR
+
+
+def test_o4_the_review_job_check_reads_the_jobs_table(library):
+    with db.connect() as conn:
+        assert S.review_waiting(conn) is False
+        conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at) "
+                     "VALUES ('paper-r','paper-r.pdf','sha-r',1,'paper-r.pdf','ready','x')")  # fmt: skip
+        conn.execute("INSERT INTO jobs(id,document_id,stage,state,started_at,updated_at,review_run_id) "
+                     "VALUES ('job-r','paper-r','review','queued','t','t','run-r')")  # fmt: skip
+        assert S.review_waiting(conn) is True  # a queued review job
+        conn.execute("UPDATE jobs SET state = 'running' WHERE id = 'job-r'")
+        assert S.review_waiting(conn) is True
+        conn.execute("UPDATE jobs SET state = 'done' WHERE id = 'job-r'")
+        assert S.review_waiting(conn) is False

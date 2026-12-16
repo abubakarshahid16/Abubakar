@@ -23,7 +23,9 @@ from app import (
     clause_review,
     clause_review_claude,
     document_refs,
+    drawing_tags,
     field_naming,
+    pid_graph_store,
     reading_state,
     standards_acquisition,
     technical_queries,
@@ -46,6 +48,9 @@ def _full_schema() -> None:
     reading_state._ensure_table(connect())
     technical_query_pictures.ensure_table(connect())
     technical_queries._ensure_schema()  # the technical-query tables (attachments, evidence, jobs, Gmail import)
+    with connect() as conn:  # goal 11: the drawing tag, sheet and line-reading tables (lazily made by their own modules)
+        drawing_tags.ensure(conn)
+        pid_graph_store.ensure(conn)
 
 
 def _tables(conn) -> list[str]:
@@ -179,3 +184,27 @@ def test_a_delete_removes_the_section_readers_notes(world):
     assert left == ["doc_keep"]
     detail = connect().execute("SELECT detail FROM audit_events WHERE action = 'document.deleted'").fetchone()[0]
     assert "contract_reading_notes=1" in detail
+
+
+def test_a_delete_removes_the_drawing_tags_sheets_and_line_readings_of_that_document_only(world):
+    """Goal 11: the drawing tables are derived rows of one document with no foreign key; the delete route removes them."""
+    conn = connect()
+    drawing_tags.ensure(conn)
+    pid_graph_store.ensure(conn)
+    with conn:
+        for doc in ("doc_sub", "doc_keep"):
+            conn.execute("INSERT INTO drawing_tags VALUES (?, 's', 1, 'P-901', 'P901', 'equipment', 0, 0, 1, 1, 'x')", (doc,))
+            conn.execute("INSERT INTO drawing_tag_reads VALUES (?, 's', 'v', 1, 0, 1, 'read', 't', 1)", (doc,))
+            conn.execute("INSERT INTO drawing_sheet_pages VALUES (?, 's', 1, 'sheet')", (doc,))
+            conn.execute("INSERT INTO pid_graph_reads(document_id,file_sha256,version,state,read_at) VALUES (?, 's', 'v', 'read', 't')",
+                         (doc,))
+            conn.execute("INSERT INTO pid_graph_pages(document_id,page_no,state) VALUES (?, 1, 'read')", (doc,))
+            conn.execute("INSERT INTO pid_graph_nodes VALUES (?, 1, 1, 'P-901', 'pump', 'circle', 0, 0, 1, 1)", (doc,))
+            conn.execute("INSERT INTO pid_graph_links VALUES (?, 1, 1, 'process line', '[1]', '[]')", (doc,))
+    r = world.delete("/api/documents/doc_sub?confirm=true", headers=h("u_admin"))
+    assert r.status_code == 200, r.text
+    for table in document_refs.DRAWING_TABLES:
+        left = [row[0] for row in connect().execute(f"SELECT document_id FROM {table}")]
+        assert left == ["doc_keep"], table
+    detail = connect().execute("SELECT detail FROM audit_events WHERE action = 'document.deleted'").fetchone()[0]
+    assert "drawing_rows=7" in detail

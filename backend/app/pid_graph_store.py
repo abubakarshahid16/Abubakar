@@ -143,6 +143,8 @@ def read_file(
                     raw = G.raw_page(pdf.load_page(n - 1))
                 if ocr_words is not None and _text_drawn_as_lines(raw):
                     words = ocr_words(n)
+                    if words is OCR_PAUSED:  # a review runs or waits: this page is read later, from here, with its words
+                        return INTERRUPTED, pages, n, total
                     if words:
                         raw["words"], raw["words_from"] = words, G.OCR
                 pages[n] = G.graph_of(raw, relaxed)
@@ -164,13 +166,30 @@ def ocr_enabled() -> bool:
     return bool(getattr(settings, "pid_ocr_words_enabled", True))
 
 
-def recognised_words(stored_path: str, sha256: str):
+#: What `ocr_words` gives while a review job runs or waits: the read stops before that page and goes on from it later.
+OCR_PAUSED = object()
+
+
+def review_waiting(conn) -> bool:
+    """A review job is queued, running or retrying (the review-job check `rule_second_import.review_running` uses)."""
+    from .rule_second_import import review_running
+
+    try:
+        return review_running(conn)
+    except sqlite3.Error:
+        return False
+
+
+def recognised_words(stored_path: str, sha256: str, paused=None):
     """`ocr_words` for `read_file`: one page's recognised lines (`ocr.page_lines`: the local recogniser in a child process, one
     page, nothing sent) cut into word boxes (`drawing_sheet.line_words`); None when the recogniser could not run (said as the
-    page's own state: no tag read, never a tag absent)."""
+    page's own state: no tag read, never a tag absent). `paused()` (a review job runs or waits): OCR_PAUSED, nothing recognised,
+    so the recogniser never competes with a review for the machine; the idle backfill goes on from that page later."""
     from . import drawing_sheet, ocr
 
     def words(page_no: int):
+        if paused is not None and paused():
+            return OCR_PAUSED
         try:
             return drawing_sheet.line_words(ocr.page_lines(stored_path, sha256, page_no))
         except ocr.PageLinesUnavailable as exc:
@@ -272,7 +291,7 @@ def read_document(
             from .aim_review.pid_pages import _drawing_paper
 
             drawing = _drawing_paper(conn, document_id)
-        ocr_words = recognised_words(doc["stored_path"], sha) if ocr_enabled() else None
+        ocr_words = recognised_words(doc["stored_path"], sha, paused=lambda: review_waiting(conn)) if ocr_enabled() else None
         state, pages, next_page, _total = read_file(stored_paths.local(doc["stored_path"]), start=start, should_stop=should_stop,
                                                     max_seconds=max_seconds, relaxed=relaxed,
                                                     only=None if drawing else drawing_tags.pages_to_read(conn, document_id),

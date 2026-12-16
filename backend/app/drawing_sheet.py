@@ -34,6 +34,10 @@ SOME_ITEMS = 100
 TITLE_ITEMS = 1000
 PICTURE_SHARE, SOME_PICTURE = 0.3, 0.1
 MIN_TEXT_CHARS = 20
+#: The drawn items are counted only on a page whose drawing instructions (its content stream and its drawn forms) are at most this
+#: many bytes (about 20 bytes an item: some 200,000 items), so the PDF lock is held well under a second; a larger page is not parsed
+#: and recorded "too many drawn items to count" with the estimate (bytes / ITEM_BYTES), and counts as drawn.
+MAX_MEASURE_BYTES, ITEM_BYTES = 4_000_000, 20
 SPARSE_WORDS = 400
 MIN_TAGS = 3
 
@@ -62,6 +66,8 @@ class Features:
     pid_words: bool = False
     title_fields: int = 0
     drawing_number: bool = False
+    #: "" when the items were counted; else "too many drawn items: N" (an estimate, not parsed: `MAX_MEASURE_BYTES`)
+    note: str = ""
 
 
 def _sheet_size(f: Features) -> bool:
@@ -70,7 +76,7 @@ def _sheet_size(f: Features) -> bool:
 
 def decide(f: Features) -> str | None:
     """The reason the page is a drawing sheet (`REASONS`), or None for a page that is no drawing."""
-    drawn = f.items >= DRAWN_ITEMS
+    drawn = f.items >= DRAWN_ITEMS or bool(f.note)  # a page too large to count is drawn
     picture = f.picture_share >= PICTURE_SHARE
     no_text = f.text_chars < MIN_TEXT_CHARS and (f.items >= SOME_ITEMS or picture or f.ocr_chars >= MIN_TEXT_CHARS)
     sparse = f.text_words <= SPARSE_WORDS
@@ -118,13 +124,31 @@ def measure(page, words: list | None = None, ocr_text: str = "") -> Features:
     width, height = _shown(page)
     both = f"{text}\n{ocr_text or ''}"
     candidate = max(width, height) >= SHEET_SIDE or width >= LANDSCAPE * height or len(words) <= SPARSE_WORDS
-    items = sum(len(p.get("items") or ()) for p in page.get_cdrawings()) if candidate else -1
+    items, note = -1, ""
+    if candidate:
+        size = _drawing_bytes(page)
+        if size > MAX_MEASURE_BYTES:
+            items = size // ITEM_BYTES
+            note = f"too many drawn items: {items}"
+        else:
+            items = sum(len(p.get("items") or ()) for p in page.get_cdrawings())
     return Features(
         width=width, height=height, items=items, picture_share=_picture_share(page), text_chars=len(text.strip()),
         text_words=len(words), ocr_chars=len(str(ocr_text or "").strip()), tags=max(_tags(text), _tags(ocr_text)),
         pid_words=bool(_PID_WORDS.search(both)), title_fields=title_fields(both),
-        drawing_number=bool(re.search(DRAWING_NUMBER, both.lower())),
+        drawing_number=bool(re.search(DRAWING_NUMBER, both.lower())), note=note,
     )  # fmt: skip
+
+
+def _drawing_bytes(page) -> int:
+    """The size of the page's drawing instructions: its content stream and the forms it draws (read as raw bytes, not parsed)."""
+    size = len(page.read_contents() or b"")
+    for xref, *_rest in page.get_xobjects():
+        try:
+            size += len(page.parent.xref_stream_raw(xref) or b"")
+        except Exception:  # noqa: BLE001 - a form that cannot be read adds nothing; the count is an estimate either way
+            continue
+    return size
 
 
 def line_words(lines: list) -> list[tuple]:
