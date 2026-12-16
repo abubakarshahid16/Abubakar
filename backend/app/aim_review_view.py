@@ -747,6 +747,9 @@ def build(conn, run: dict, scope=None) -> dict:
         "items_not_judged": wording.not_judged_count(_json(run.get("calls_json"), [])),
         "status_line": wording.status_words(status or "", wording.not_judged_count(_json(run.get("calls_json"), [])))
         if wording.not_judged_count(_json(run.get("calls_json"), [])) else None,
+        "items_not_judged_words": wording.not_judged_code(wording.not_judged_count(_json(run.get("calls_json"), [])))
+        if wording.not_judged_count(_json(run.get("calls_json"), [])) else None,
+        "app_cost_words": wording.APP_COST,
         # who the paper is for: a paper the COMPANY issued has no contractor (the sentences name its own audience)
         **_audience(conn, run, identity),
         "pages_not_read": unread.from_calls(_json(run.get("calls_json"), [])),

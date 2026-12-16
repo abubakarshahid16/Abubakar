@@ -55,7 +55,10 @@ export function stepName(step: string): string {
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : step;
 }
 
-export interface StepTotals { step: string; name: string; calls: number; models: string[]; seconds: number; usd: number | null }
+/** A call answered through the connected Claude app: subscription, no cost, and no count of its size is reported (the server says so in words). */
+export const isAppCall = (c: GeneralCall) => c.engine === "claude_mcp" || c.model === "claude_mcp";
+
+export interface StepTotals { step: string; name: string; calls: number; models: string[]; seconds: number; usd: number | null; app?: boolean }
 
 /** Run-record rows that are no call at all (code's own bookkeeping, e.g. the checking engineer's coverage list): never counted. */
 export const NOT_A_CALL = new Set(["aim_check_coverage"]);
@@ -66,6 +69,7 @@ export function totalsByStep(calls: GeneralCall[]): StepTotals[] {
   for (const c of calls) {
     if (NOT_A_CALL.has(c.step)) continue;
     const row = by.get(c.step) ?? { step: c.step, name: stepName(c.step), calls: 0, models: [], seconds: 0, usd: null };
+    row.app = (row.calls === 0 || row.app === true) && isAppCall(c);
     row.calls += 1;
     if (c.model && !row.models.includes(c.model)) row.models.push(c.model);
     row.seconds += typeof c.seconds === "number" && Number.isFinite(c.seconds) ? c.seconds : 0;
@@ -80,15 +84,18 @@ export function confirmationsLine(review: GeneralReview): string | null {
   const { comments, confirmations, comment_lines: inComments, confirmation_lines: inConfirmations } = review.counts;
   if (confirmations == null) return null;
   const pts = (n: number) => `${n} point${n === 1 ? "" : "s"}`;
-  const sent = `${comments} comment${comments === 1 ? "" : "s"} for the contractor${inComments != null ? ` (covering ${pts(inComments)})` : ""}`;
+  const whom = review.audience_words?.for ?? "the contractor";
+  const sent = `${comments} comment${comments === 1 ? "" : "s"} for ${whom}${inComments != null ? ` (covering ${pts(inComments)})` : ""}`;
   const held = `${confirmations} confirmation${confirmations === 1 ? "" : "s"} not included${inConfirmations != null ? ` (covering ${pts(inConfirmations)})` : ""}`;
-  const total = inComments != null && inConfirmations != null ? `; together ${pts(inComments + inConfirmations)} qualified for the contractor` : "";
+  const total = inComments != null && inConfirmations != null ? `; together ${pts(inComments + inConfirmations)} qualified for ${whom}` : "";
   return `${sent} and ${held}${total}. Every point stays under "Checked each point".`;
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const minutes = (s: number) => `${(Math.round((s / 60) * 10) / 10).toString()} min`;
-const bookOf = (l: GeneralLine) => [l.standard || "engineering knowledge", l.clause].filter(Boolean).join(", clause ");
+export const NO_BOOK = "engineering knowledge, no held rule book";
+/** The rule-book cell: the server's one wording (never blank), the older fallback for an answer without it. */
+const bookOf = (l: GeneralLine) => [l.standard || l.rule_book || NO_BOOK, l.clause].filter(Boolean).join(", clause ");
 
 /** How much to trust a point, from the label the server shows on it. Code decides this, never the wording of a comment. */
 export type TrustGroup = "code" | "ai_met" | "yours" | "dismissed";
@@ -131,6 +138,9 @@ type StepKey = "read" | "named" | "books" | "checks" | "second" | "counted";
 interface Step { key: StepKey; title: string; line: string; chip: string; chipWhy?: string }
 
 /** The six steps of the list: a title, one short line, one status word. Each word comes from the stored review, never a guess. */
+/** The steps that are a second look at the faults: the second reader, and the focused review's checking engineer with its resolve. */
+export const SECOND_LOOK_STEPS = ["aim_second_read", "aim_check", "aim_check_observations", "aim_resolve"];
+
 export function sixSteps(review: GeneralReview): Step[] {
   const notRead = (review.pages_not_read ?? []).length;
   const record = review.pages_not_read_record;
@@ -139,7 +149,8 @@ export function sixSteps(review: GeneralReview): Step[] {
   const named = namedRaw ? namedRaw.charAt(0).toUpperCase() + namedRaw.slice(1) : "";
   const missing = review.not_held.length;
   const byCode = review.counts.decided_by_code?.count ?? null;
-  const secondCalls = (review.calls ?? []).filter((c) => c.step === "aim_second_read").length;
+  const secondCalls = (review.calls ?? []).filter((c) => SECOND_LOOK_STEPS.includes(c.step) && c.ok !== false).length;
+  const secondFailed = (review.steps_not_applied ?? []).filter((x) => SECOND_LOOK_STEPS.includes(x.step));
   const differ = review.comments.filter((c) => c.readers).length;
   const notApplied = (review.steps_not_applied ?? []).length;
   const c = review.completeness;
@@ -158,7 +169,7 @@ export function sixSteps(review: GeneralReview): Step[] {
     },
     {
       key: "checks", title: "Checked each point",
-      line: `${plural(review.counts.points, "point")}${byCode != null ? `, ${byCode} compared by code` : ""}`,
+      line: `${plural(review.counts.points, "point")}${byCode != null ? `, ${byCode} compared by code` : ""}${review.items_not_judged_words ? `, ${review.items_not_judged_words}` : ""}`,
       // a review that stopped part way keeps the points it had: never "Done" (the page's own verdict says it stopped)
       chip: review.counts.points === 0 ? "Not recorded" : review.status === "stopped" ? "To check" : "Done",
       chipWhy: review.counts.points > 0 && review.status === "stopped" ? "The review stopped before it finished: more points may be missing" : undefined,
@@ -166,7 +177,7 @@ export function sixSteps(review: GeneralReview): Step[] {
     {
       key: "second", title: "Second look at the faults",
       // the steps that did not run are of every kind (not only the second look); their list is in this step's panel, so the line says so
-      line: `${secondCalls === 0 ? "No second look is recorded for this review" : differ > 0 ? `${plural(differ, "comment")} got a different answer` : "No comment got a different answer"}${notApplied > 0 ? `. ${plural(notApplied, "checking step")} of this review did not run: listed here` : ""}`,
+      line: `${secondCalls === 0 ? (secondFailed.length > 0 ? `No second look ran: ${secondFailed[0].why}` : "No second look is recorded for this review") : differ > 0 ? `${plural(differ, "comment")} got a different answer` : "No comment got a different answer"}${notApplied > 0 ? `. ${plural(notApplied, "checking step")} of this review did not run: listed here` : ""}`,
       chip: notApplied > 0 ? "To check" : secondCalls === 0 ? "Not recorded" : "Done",
       chipWhy: notApplied > 0 ? `${plural(notApplied, "checking step")} did not run` : undefined,
     },
@@ -223,7 +234,7 @@ const CHECKS_PAGE = 20;
 function PageCell({ line }: { line: GeneralLine }) {
   const sides = useOpenSides();
   const page = line.page;
-  if (page == null) return <>{""}</>;
+  if (page == null) return <span data-testid="no-page">{typeof line.page_words === "string" ? line.page_words : ""}</span>;
   if (!sides) return <>{page}</>;
   return <LinkButton tone="action" aria-label={`page ${page}`} onClick={() => sides.open({ paperId: sides.paperId, line, page })}>{page}</LinkButton>;
 }
@@ -258,7 +269,7 @@ function Checks({ points, group, onGroup }: { points: GeneralLine[]; group: Trus
             p.shown_label,
             <>{p.field || p.item_id}{p.topic ? <span className="block text-slateish-400">{p.topic}</span> : null}</>,
             <PageCell line={p} />,
-            <>{bookOf(p)}{p.source ? <span className="block text-slateish-400">{p.source}</span> : null}</>,
+            <>{bookOf(p)}{(p.source_shown ?? p.source) && (p.source_shown ?? p.source) !== bookOf(p) ? <span className="block text-slateish-400">{p.source_shown ?? p.source}</span> : null}</>,
             p.compared ? <>{p.compared}{p.compare_kind ? <span className="block text-slateish-400">{p.compare_kind}</span> : null}</> : <span className="text-slateish-400">nothing compared by code</span>,
             <>{p.comment}{p.quote ? <span className="block italic text-slateish-300">Paper: “{p.quote}”{p.quote_unverified ? " (code could not find this quote on the page)" : ""}</span> : null}</>,
           ],
@@ -272,7 +283,11 @@ function Checks({ points, group, onGroup }: { points: GeneralLine[]; group: Trus
 export function secondLookWords(calls: GeneralCall[]): string | null {
   const models = (step: string) => [...new Set(calls.filter((c) => c.step === step && c.model && c.model !== "code").map((c) => c.model))];
   const second = models("aim_second_read");
-  if (second.length === 0) return null;
+  if (second.length === 0) {
+    // the focused review's checking engineer looked again, and the writer resolved what was challenged
+    const looked = SECOND_LOOK_STEPS.slice(1).flatMap((s) => models(s));
+    return looked.length > 0 ? "A checking engineer (a second AI) looked again at each finding and the writer resolved what was challenged. It is still not a person." : null;
+  }
   const first = models("aim_judge");
   if (first.length === 0) return "We asked again about each fault. Which AI gave the first answer is not recorded, so this is not counted as a second reviewer.";
   const same = second.every((m) => first.includes(m));
@@ -321,7 +336,7 @@ function PanelNamed({ review }: { review: GeneralReview }) {
       <Part title="The result">
         <div className="flex flex-wrap gap-2">
           <Fact label="Type of paper" value={id.kind} />
-          <Fact label="Equipment or subject" value={id.equipment_type?.replace(/_/g, " ")} />
+          <Fact label="Equipment or subject" value={id.equipment_type?.replace(/_/g, " ") ?? id.equipment_words ?? (id.kind === "contract" ? "not applicable (contract paper)" : "not named")} />
           <Fact label="Subject in the paper's words" value={subjectFact(id.subject, review.paper_document_id)} />
         </div>
         {!id.kind && !id.equipment_type && !id.subject && <p className="text-slateish-300">This review did not record what the paper is.</p>}
@@ -529,7 +544,7 @@ function TimeAndCost({ review }: { review: GeneralReview }) {
                     <span title={s.models.join(", ")}>{[...new Set(s.models.map((m) => plainAi(m) ?? m))].join(", ")}</span>,
                     Math.round(s.seconds),
                     `${totalSeconds > 0 ? Math.round((s.seconds / totalSeconds) * 100) : 0}%`,
-                    s.usd != null ? s.usd.toFixed(3) : "",
+                    s.app ? (review.app_cost_words ?? "USD 0 (Claude app)") : s.usd != null ? s.usd.toFixed(3) : "",
                   ],
                 }))} />
             </>
