@@ -610,33 +610,25 @@ def _lost_knowledge(checklist: dict, sel: dict, run_id: str) -> bool:
 
 def _identity_record(ident: dict) -> dict:
     """What the run record keeps of S1's answer: kind, type, subject, service, verified scope and location side, and the standards read by name and page only."""
-    return (
-        {
-            # the standards S1 read on the paper, names and pages only (the run record shows what it found; no quote)
-            "cited": [
-                {"name": str(c.get("name") or ""), "page": c.get("page")}
-                for c in ident.get("cited") or []
-            ],
-            "cited_unverified": len(ident.get("cited_unverified") or []),
-        }
-        | {
-            k: ident.get(k)
-            for k in (
-                "kind",
-                "equipment_type",
-                "subject",
-                "subject_key",
-                "service",
-                "scope_quote",
-                "scope_page",
-            )
-        }
-        | {  # the verified location side (`book_scope.read_location`); absent from an identity named before it, so read as before
-            k: ident.get(k)
-            for k in ("location_side", "location_page", "location_quote")
-            if k in ident
-        }
-    )
+    return {
+        # the standards S1 read on the paper, names and pages only (the run record shows what it found; no quote)
+        "cited": [
+            {"name": str(c.get("name") or ""), "page": c.get("page")}
+            for c in ident.get("cited") or []
+        ],
+        "cited_unverified": len(ident.get("cited_unverified") or []),
+    } | {
+        k: ident.get(k)
+        for k in (
+            "kind",
+            "equipment_type",
+            "subject",
+            "subject_key",
+            "service",
+            "scope_quote",
+            "scope_page",
+        )
+    } | {k: ident[k] for k in ("location_side", "location_page", "location_quote") if k in ident}  # the verified location side (`book_scope.read_location`); absent before it  # fmt: skip
 
 
 def _checklist(
