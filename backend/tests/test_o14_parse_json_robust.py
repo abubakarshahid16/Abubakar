@@ -11,10 +11,11 @@ from app.aim_review.prompts import ANSWER_KEYS, parse_json
 KEYS = frozenset({"comments", "pages"})
 EMPTY = '{"comments": [], "pages": []}'
 REAL = json.dumps({"comments": [{"text": "Invented finding", "page": 3}], "pages": [3]})
+ASKED = "Reply with JSON only:\n" + EMPTY + "\nTHE PAPER: invented"
 
 
-def rp(text, keys=KEYS):
-    return parse_json(text, keys, robust=True)
+def rp(text, keys=KEYS, asked=ASKED):
+    return parse_json(text, keys, robust=True, asked=asked)
 
 
 def test_echoed_empty_example_then_real_unfenced():
@@ -49,9 +50,47 @@ def test_braces_in_prose():
     assert rp("Clause {3.1} and {not json} apply. " + REAL + " {tail")["comments"]
 
 
-def test_tie_goes_to_last():
-    a, b = '{"comments": ["a"]}', '{"comments": ["b"]}'
-    assert rp(a + " then " + b)["comments"] == ["b"]
+def test_brace_noise_does_not_hide_fenced_answer():
+    txt = "note " + "{x} " * 250 + '\n```json\n{"comments": [{"f": 1}]}\n```'
+    assert rp(txt) == {"comments": [{"f": 1}]}
+
+
+def test_first_wins_no_size_ranking():
+    a, b = '{"comments": ["a"]}', '{"comments": ["b", "c", "d"], "pages": [1]}'
+    assert rp(a + " then " + b)["comments"] == ["a"]
+
+
+def test_round2_empty_answer_not_replaced_by_example():
+    from app.aim_review import round2
+
+    asked = round2.TASK % {"comments": "{}"}
+    ex = round2.TASK.split("JSON only:\n")[1].split("\n\nTHE EARLIER")[0]
+    keys = ANSWER_KEYS["aim_round2"]
+    assert parse_json('{"checks": []}\n' + ex, keys, robust=True, asked=asked) == {
+        "checks": []
+    }
+    row = '{"checks": [{"n": 1, "status": "open", "page": 4, "quote": "q"}]}'
+    assert parse_json(ex + "\n" + row, keys, robust=True, asked=asked) == json.loads(
+        row
+    )
+    assert parse_json(row + "\n" + ex, keys, robust=True, asked=asked) == json.loads(
+        row
+    )
+
+
+def test_crs_editor_empty_with_echoed_example_either_order():
+    from app.aim_review import crs_editor
+
+    asked = crs_editor.TASK % {"rows": "x"}
+    ex = asked.split("only and no other words:\n")[1].split("\nTHE ROWS")[0]
+    keys = ANSWER_KEYS["aim_crs_editor"]
+    empty = '{"joins": [], "moves": []}'
+    for txt in (
+        empty + "\n" + ex,
+        ex + "\n" + empty,
+        "```json\n" + empty + "\n```\n" + ex,
+    ):
+        assert parse_json(txt, keys, robust=True, asked=asked) == json.loads(empty)
 
 
 def test_single_plain_answer_unchanged():
@@ -76,7 +115,7 @@ def test_every_step_with_app_style_answer(step):
     real = {k: [{"x": "invented"}] for k in keys}
     txt = f"Here is my answer, with shape {json.dumps(shape)} above.\n```json\n{json.dumps(real)}\n```\nLet me know if more is needed."
     assert rp(txt, keys) == real
-    assert host_model.parse_json(txt, keys, robust=True) == real
+    assert host_model.parse_json(txt, keys, robust=True, asked="") == real
 
 
 def _best_of_3(txt):

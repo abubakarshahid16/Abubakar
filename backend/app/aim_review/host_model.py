@@ -234,7 +234,9 @@ class HostModel:
         rec.output_tokens = (
             max(1, len(text) // 4) if text else 0
         )  # an estimate from the answer's length: the app reports none
-        out = parse_json(text, ANSWER_KEYS.get(step), robust=True)
+        out = parse_json(
+            text, ANSWER_KEYS.get(step), robust=True, asked=system + "\n" + prompt
+        )
         if out is None:
             rec.ok, rec.code = False, "no_json"
             self.meter.charge(rec)
