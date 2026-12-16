@@ -16,10 +16,10 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 from app import aim_review, db
-from app.aim_review import asks, book_names, cited_papers as CP
+from app.aim_review import asks, book_names, updates
+from app.aim_review import cited_papers as CP
 from app.aim_review import focused_prompts as FP
 from app.aim_review import prompts as P
-from app.aim_review import updates
 from app.config import settings
 from app.main import app
 from tests.test_g2_review_list import papers, real_roles  # noqa: F401 - fixtures
@@ -123,7 +123,9 @@ def test_held_cited_papers_are_held_whatever_the_suffix(real_roles):
             "doc_o14_hidden",
         }
         assert held.ids('SCHEDULE "W"') == ["doc_o14_parent"]
-        assert held.ids("Work Specification") == ["doc_o14_spec"]
+        # an unlabelled name never matches a labelled title: not held, the labelled title is near (review A of #2315)
+        assert held.ids("Work Specification") == []
+        assert held.near("Work Specification") == ["doc_o14_spec"]
         assert not held("Field Specification") and not held("Attachment IX")
         assert not held("Attachment XII")  # the paper itself
 
@@ -153,12 +155,181 @@ def test_the_plan_offers_each_held_cited_part_and_names_none_the_caller_may_not_
     assert all("SCHEDULE" not in t for t in docs.get("rule_books") or [])
 
 
+# ------------------------------------------------------------------ 1b. exact identity only; a near name is labelled (review A of #2315)
+
+#: (cited, held) pairs that are NOT the same paper but near it; tried both ways.
+NEAR_PAIRS = [
+    ("Schedule B", "Schedule B-1"),
+    ("Attachment 2", "Attachment 2.1"),
+    ("Appendix A", "Appendix A/1"),
+    ("Schedule B", "Schedule B Amendment 3"),
+    ("Schedule B", "Schedule B Part 2"),
+    ("Schedule B", "Draft Schedule B"),
+    ("Schedule B", "Schedule B (superseded)"),
+    ("Appendix A", "Appendix A (Part 2)"),
+    ("Work Specification", "31 - SCHEDULE K - Work Specification - Rev 02.pdf"),
+    ("Scope of Work", "Schedule B Scope of Work"),
+    ("Attachment 1 Appendix 2", "Appendix 2 Attachment 1"),
+    ("Schedule W Site Supplies", "Schedule W Spare Parts"),
+]
+#: (cited, held) pairs that are neither held nor near.
+APART_PAIRS = [
+    ("Att 2", "Attachment 12"),
+    ("Schedule W Att III", "Schedule W"),
+    ("Schedule B", "Schedule B1"),
+    ("Appendix I", "Appendix II"),
+    ("Annex 1", "Appendix 1"),
+    ("Work Specification", "Field Specification"),
+]
+#: (cited, held) pairs that ARE the same paper (spelling, quotes, short forms, sequence number, extension, revision tail).
+EXACT_PAIRS = [
+    (
+        "Schedule W Attachment VIII",
+        "22c - SCHEDULE W - Att VIII - Packing Rules - Rev 03.docx",
+    ),
+    ('SCHEDULE "W"', "SCHEDULE W - Site Supplies.pdf"),
+    ("Schedule B-1", "Schedule B-1 - Rev 2.pdf"),
+    ("Attachment 2.1", "Attachment 2.1.pdf"),
+    ("Schedule B Amendment 3", "Sched. B - Amendment 3 (Rev B)"),
+    ("Work Specification", "Work Specification - Rev 1.pdf"),
+]
+
+
+def test_only_an_exact_whole_name_is_held_and_a_near_one_is_labelled_not_held():
+    for a, b in NEAR_PAIRS:
+        for c, h in ((a, b), (b, a)):
+            cited, held = CP.name_of(c), CP.name_of(h)
+            assert not CP.exact(cited, held), (c, h)
+            assert CP.near(cited, held), (c, h)
+    for a, b in APART_PAIRS:
+        for c, h in ((a, b), (b, a)):
+            cited, held = CP.name_of(c), CP.name_of(h)
+            assert not CP.exact(cited, held) and not CP.near(cited, held), (c, h)
+    for a, b in EXACT_PAIRS:
+        for c, h in ((a, b), (b, a)):
+            assert CP.exact(CP.name_of(c), CP.name_of(h)), (c, h)
+    # a label's own suffix is part of it
+    assert CP.chain("Schedule B-1") == {("schedule", "B-1")}
+    assert CP.chain("Attachment 2.1") == {("attachment", "2.1")}
+    # a name longer than the cap is never exact
+    long = "Schedule B " + "x" * 300
+    assert not CP.exact(CP.name_of(long), CP.name_of(long))
+
+
+def _near_world(ids):
+    _world(ids)
+    _put(
+        "doc_o14_near",
+        "SCHEDULE W - Attachment IX Amendment 2.pdf",
+        "CONTRACT_DOCUMENT",
+    )
+    _put("doc_o14_near_hidden", "SCHEDULE W - Attachment IX-1.pdf", "CONTRACT_DOCUMENT")
+    _grant("doc_o14_near")
+    return ids
+
+
+def test_a_near_held_paper_is_not_held_and_named_only_when_readable(real_roles):
+    ids = _near_world(real_roles)
+    with db.connect() as conn:
+        held = CP.Held(conn, ids["contract"])
+        assert not held("Attachment IX") and held.ids("Attachment IX") == []
+        assert set(held.near("Attachment IX")) == {
+            "doc_o14_near",
+            "doc_o14_near_hidden",
+        }
+        assert (
+            held.near("Attachment VIII") == []
+        )  # an exact one is held: nothing near is said
+        titles, hidden = held.similar_titles("Attachment IX", {"doc_o14_near"})
+        assert titles == ["SCHEDULE W - Attachment IX Amendment 2.pdf"] and hidden == 1
+        said = book_names.similar_of(held, "Attachment IX", {"doc_o14_near"})["similar"]
+        assert (
+            "SCHEDULE W - Attachment IX Amendment 2.pdf" in said and "IX-1" not in said
+        )
+        assert (
+            said.endswith("engineer to check")
+            and "1 held paper(s) you may not open" in said
+        )
+        assert book_names.similar_of(held, "Attachment VIII", {"doc_o14_near"}) == {}
+        offered, hidden = CP.offers(
+            conn, ids["contract"], ["Schedule W Attachment IX"], {"doc_o14_near"}
+        )
+        assert [(o.doc_id, o.why) for o in offered] == [
+            ("doc_o14_near", CP.WHY_SIMILAR)
+        ]
+        assert CP.SIMILAR in offered[0].name and hidden == 1
+
+
+def test_the_cited_not_held_line_keeps_the_gap_and_says_a_similar_paper_is_held(
+    real_roles,
+):
+    from app import aim_review_to_confirm as TC
+
+    ids = _near_world(real_roles)
+    cited = [{"name": "Schedule W Attachment IX", "verified": True, "page": 3,
+              "quote": "packed per Schedule W Attachment IX and"}]  # fmt: skip
+    with db.connect() as conn:
+        out = book_names.with_cited_not_held(
+            conn, ids["contract"], cited, [], allowed={"doc_o14_near"}
+        )
+    assert [n["name"] for n in out] == ["Schedule W Attachment IX"]  # the gap stays
+    assert "Attachment IX Amendment 2" in out[0]["similar"]
+    pts = book_names.cited_points(out)
+    assert "the book is not held" in pts[0]["comment"]
+    assert "A similar paper is held: " in pts[0]["comment"]
+    rows = TC.cited_list([{**pts[0], "n": 1}])
+    assert rows[0]["similar"].startswith("a similar paper is held: ")
+    team = TC.cited_lines(rows, team=True)
+    assert any(
+        t.startswith(
+            "Cited by the paper, not held: Schedule W Attachment IX: a similar"
+        )
+        for t in team
+    )
+    assert not any(
+        "similar" in t for t in TC.cited_lines(rows)
+    )  # the issued files never name a library title
+
+
+def test_a_standard_whose_name_holds_form_stays_a_rule_book():
+    assert book_names.reference_kind("ISO 99999 Form and fit") == book_names.STANDARD
+    assert book_names.reference_kind("API 9999 forms") == book_names.STANDARD
+    assert book_names.reference_kind("Form QZ-12") == book_names.FORM
+
+
+def test_every_pattern_of_the_matcher_is_linear_on_long_texts():
+    import time
+
+    texts = [
+        "-" * 50_000,
+        " " * 50_000,
+        "a" * 50_000,
+        '"' * 50_000,
+        "schedule " * 6_000,
+        "rev " * 12_500,
+        ". " * 25_000,
+    ]
+    for base in texts:
+        for text in (base, base + "x"):
+            for pattern in CP.PATTERNS:
+                t0 = time.perf_counter()
+                pattern.sub(" ", text)
+                pattern.search(text)
+                took = time.perf_counter() - t0
+                assert took < 0.2, (pattern.pattern[:40], text[:12], took)
+            t0 = time.perf_counter()
+            CP.name_of(text)
+            CP.chain(text)
+            CP._stem(text)
+            assert time.perf_counter() - t0 < 0.2
+
+
 # ------------------------------------------------------------------ (a) family words and forms
 
 
 def test_a_family_without_a_number_and_a_form_are_no_missing_rule_book():
     assert (
-        book_names.reference_kind("XYZ’s") == book_names.FAMILY_ONLY
+        book_names.reference_kind("XYZ\u2019s") == book_names.FAMILY_ONLY
         or book_names.reference_kind("API's") == book_names.FAMILY_ONLY
     )
     assert book_names.reference_kind("API's") == book_names.FAMILY_ONLY

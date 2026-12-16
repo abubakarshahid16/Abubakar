@@ -701,7 +701,7 @@ def _offered_schedules(
     out["not_readable"] = int(out.get("not_readable") or 0) + hidden
     have = {d for d, _n, _w in offers}
     offers += [
-        (o.doc_id, o.name, cited_papers.WHY_OFFER)
+        (o.doc_id, o.name, o.why)  # a near paper: `cited_papers.WHY_SIMILAR`
         for o in cited
         if o.doc_id not in have and o.doc_id not in seen
     ]  # never one already listed
