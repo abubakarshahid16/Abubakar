@@ -336,3 +336,91 @@ def test_the_contractor_frame_still_forces_the_no_cost_sentence_exactly_as_on_ma
         prompt = A._fit(A._CHAT_LEAD)
     assert MAIN_COST_RULE in prompt
     assert "no cost or schedule sentence is then forced" not in prompt
+
+
+# ------------------------------------------------------------------ #2306 review A round 2: the stance per item, held by code
+
+LEAKS = [
+    "The relocation is noted. No objection is raised.",
+    "The other party may proceed with the relocation.",
+    "The contractor can proceed.",
+    "Proceed as proposed.",
+    "COMPANY has no comments on the relocation.",
+    "The new pipe rack location is acceptable.",
+]
+
+
+def _with_stance(sentence: str, stance: str | None, sources=()) -> str:
+    import json
+
+    obj = {"evaluation": [sentence], "resolution": [], "basis": []}
+    if stance is not None:
+        obj["stances"] = [{"paragraph": 1, "stance": stance, "sources": list(sources)}]
+    return _app(json.dumps(obj))
+
+
+@pytest.mark.parametrize("sentence", LEAKS)
+def test_a_confirmed_stance_with_no_source_is_held_whatever_its_wording(sentence):
+    for stance in ("confirmed", "confirmed_with_condition", None):  # None: no stance given is held as a confirmation
+        reply = F.assemble(_with_stance(sentence, stance), CONTRACTOR)
+        assert A.QUERY_POSITION_LABEL in reply, (stance, reply)
+        for words in sentence.split(". "):
+            assert words.rstrip(".") in reply  # code adds its label only
+        assert auto.approval_reasons({"answer": reply, "model": "claude (through MCP) invented"})
+
+
+@pytest.mark.parametrize("sentence", LEAKS)
+def test_the_same_words_under_a_not_yet_confirmed_stance_are_not_held_as_an_acceptance(sentence):
+    for stance in ("not_yet_confirmed", "not_accepted", "information_only"):
+        assert A.QUERY_POSITION_LABEL not in F.assemble(_with_stance(sentence, stance), CONTRACTOR)
+
+
+def test_a_confirmation_resting_on_a_cited_source_it_names_is_not_held_and_one_citing_another_is():
+    cited = 'The relocation is confirmed, as clause 4 allows it [S1 "An equivalent tie-in location may be agreed"].'
+    assert A.QUERY_POSITION_LABEL not in F.assemble(_with_stance(cited, "confirmed", [1]), CONTRACTOR)
+    both = cited + " The other party may proceed."
+    held = F.assemble(_with_stance(both, "confirmed", [2]), CONTRACTOR)  # the source it names is not the one cited
+    assert held.count(A.QUERY_POSITION_LABEL) == 1 and "may proceed (position with no source cited for it" in held
+
+
+def test_in_the_interface_frame_every_uncited_statement_is_held_but_a_request_or_question_is_not():
+    import json
+
+    obj = {"evaluation": ["The register numbering is noted. Please provide the latest layout. Is the pump reused?"],
+           "resolution": [], "basis": [], "stances": [{"paragraph": 1, "stance": "not_yet_confirmed", "sources": []}]}  # fmt: skip
+    reply = F.assemble(_app(json.dumps(obj)), IFACE)
+    assert "The register numbering is noted (position with no source cited for it - to be checked)." in reply
+    assert "Please provide the latest layout." in reply and "Is the pump reused?" in reply
+    assert reply.count(A.QUERY_POSITION_LABEL) == 1
+
+
+def test_the_stances_are_read_from_an_app_style_answer_by_the_review_steps_reader():
+    from app.aim_review.host_model import parse_json
+
+    text = ("Here is the reply.\n```json\n"
+            '{"evaluation": ["1. Item one."], "resolution": [], "basis": [], '
+            '"stances": [{"paragraph": 1, "stance": "not_yet_confirmed", "sources": [2]}, {"paragraph": "x", "stance": "confirmed"},'
+            ' {"paragraph": 2, "stance": "invented"}]}\n```\nAnything else?')  # fmt: skip
+    obj = parse_json(text, F.KEYS)
+    assert F.stances_of(obj) == {1: {"stance": "not_yet_confirmed", "sources": {2}}}  # unknown entries are left out (held)
+    assert "stances" in F.SCHEMA["required"] and F.SCHEMA["properties"]["stances"]["items"]["properties"]["stance"]["enum"] == list(F.STANCES)
+
+
+@pytest.mark.parametrize("sentence", [
+    "The contractor shall confirm that no change to the layout is required.",
+    "Please confirm the vendor will move the nozzle to the invented location.",
+    "The contractor shall confirm whether the alternative is acceptable.",
+    "COMPANY accepts no responsibility for the change.",
+    "COMPANY neither accepts nor approves a deviation from the invented datasheet.",
+])  # fmt: skip
+def test_the_word_list_does_not_hold_requests_and_refusals(sentence):
+    assert not A.accepts_proposal(sentence)
+
+
+def test_the_stance_patterns_read_once_on_long_runs():
+    for text in (" " * 50_000, "-" * 50_000 + "?", "please" + " " * 50_000, "is " + " " * 50_000 + "x"):
+        t0 = time.perf_counter()
+        F._REQUEST.search(text)
+        F._ITEM_PREFIX.match(text)
+        F.held_paragraph(text[:5000], None, True)
+        assert time.perf_counter() - t0 < 0.5

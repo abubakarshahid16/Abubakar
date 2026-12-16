@@ -1293,11 +1293,15 @@ _CHANGE_WORD = re.compile(r"\b(?:propos\w{0,6}|relocat\w{0,6}|deviat\w{0,6}|chan
                           re.IGNORECASE)
 #: A negation just before the acceptance word, within its clause ("is not confirmed", "not yet confirmed", "cannot be accepted",
 #: "is not acceptable", "does not agree", "has not been approved", "no longer accepted"). Read on the ≤40 characters before it only.
-_NEGATED = re.compile(r"\b(?:not|never|cannot|can't|won't|isn't|aren't|wasn't|doesn't|don't|no[ \t]{1,3}longer|nor)\b[^.;:,]{0,30}$",
+_NEGATED = re.compile(r"\b(?:not|never|cannot|can't|won't|isn't|aren't|wasn't|doesn't|don't|no[ \t]{1,3}longer|nor|neither)\b[^.;:,]{0,30}$",
                       re.IGNORECASE)
 #: A deferral, not an acceptance: "will be confirmed once / after / when / until ..." (a future acceptance tied to what is still owed).
 _FUTURE_BEFORE = re.compile(r"\b(?:will|shall|would|can|could|may|might)[ \t]{1,3}(?:only[ \t]{1,3})?be[ \t]{1,3}$", re.IGNORECASE)
 _DEFER_AFTER = re.compile(r"^[^.;]{0,60}?\b(?:once|after|until|when|upon|following)\b", re.IGNORECASE)
+#: A request to the other side, not an acceptance (#2306 review B): "shall / please / must / kindly / to confirm ...", or "... whether
+#: the alternative is acceptable". And "accepts no ..." is a refusal.
+_REQUEST_BEFORE = re.compile(r"\b(?:shall|please|must|kindly|to)[ \t]{1,3}(?:also[ \t]{1,3})?$|\bwhether\b[^.;:,]{0,30}$", re.IGNORECASE)
+_NO_AFTER = re.compile(r"^[ \t]{1,3}no\b", re.IGNORECASE)
 _ACCEPT_CAP = 2000
 
 
@@ -1311,7 +1315,7 @@ def accepts_proposal(segment: str) -> bool:
         return False
     for m in _ACCEPT_WORD.finditer(text):
         before = text[max(0, m.start() - 40): m.start()]
-        if _NEGATED.search(before):
+        if _NEGATED.search(before) or _REQUEST_BEFORE.search(before) or _NO_AFTER.match(text[m.end(): m.end() + 8]):
             continue
         if _FUTURE_BEFORE.search(before) and _DEFER_AFTER.search(text[m.end(): m.end() + 80]):
             continue

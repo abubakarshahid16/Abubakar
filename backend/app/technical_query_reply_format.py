@@ -52,15 +52,34 @@ SCHEMA = {
                                                 "relocation can be judged: one request per item, each a question or a request "
                                                 "for a document or value (never a verdict), from what the query's own "
                                                 "attachments show and general engineering knowledge; [] when nothing is needed."},
+        "stances": {"type": "array",
+                    "items": {"type": "object", "required": ["paragraph", "stance", "sources"],
+                              "properties": {"paragraph": {"type": "integer", "description": "1-based index into evaluation."},
+                                             "stance": {"type": "string", "enum": None},
+                                             "sources": {"type": "array", "items": {"type": "integer"},
+                                                         "description": "The n of each [Sn] the stance rests on, as cited IN "
+                                                                        "that paragraph; [] when none."}}},
+                    "description": "One entry for EVERY evaluation paragraph (a 'Numbers compared' line excepted): the stance it "
+                                   "takes on that item and the sources it rests on. confirmed / confirmed_with_condition only "
+                                   "with a cited source that allows it."},
     },
 }
-KEYS = frozenset(SCHEMA["required"])
+#: The stance each answered item takes (#2306 review A, round 2: a word list over the AI's wording leaks every round, so the AI SAYS
+#: its stance per item and code holds a confirmation that rests on no cited source).
+STANCES = ("confirmed", "confirmed_with_condition", "not_yet_confirmed", "not_accepted", "information_only")
+ACCEPTING = frozenset({"confirmed", "confirmed_with_condition"})
+SCHEMA["properties"]["stances"]["items"]["properties"]["stance"]["enum"] = list(STANCES)
+SCHEMA["required"].append("stances")
+#: The keys the reader looks for (the original three: an answer without `stances` is still read, and its items are held).
+KEYS = frozenset({"evaluation", "resolution", "basis"})
 
 #: Told to the app with the schema: the content rules stay the reply rules above; code writes the headings and marker lines.
 INSTRUCTION = (
     "\n\nREPLY FIELDS: give the reply as the JSON object below, nothing else. Write each field's content exactly as the rules above "
     "ask (its citations, exact quotes and 'AI recommendation, to be checked:' openings included), but do NOT write the bold "
-    "headings yourself: code adds them from the fields, and keeps every citation and check beside the letter, not in it."
+    "headings yourself: code adds them from the fields, and keeps every citation and check beside the letter, not in it. "
+    "In `stances`, give EVERY evaluation paragraph its stance (confirmed, confirmed_with_condition, not_yet_confirmed, not_accepted "
+    "or information_only) and the [Sn] it rests on: a confirmation with no cited source is held for the engineer."
 )
 
 
@@ -92,6 +111,68 @@ def _lines(value) -> list[str]:
     return [str(v).strip() for v in value if isinstance(v, (str, int, float)) and str(v).strip()]
 
 
+_CITE = re.compile(r"\[S(\d{1,3})\b")
+_ITEM_PREFIX = re.compile(r"^[ \t>\-•]{0,8}(?:\(?\d{1,3}[.)][ \t]{1,4})?")
+_NUMBERS_LINE = re.compile(r"^[ \t>*_\-•]{0,8}Numbers compared:", re.IGNORECASE)
+#: A request or question to the asking party (an interface reply may ask without a source): ends with "?", opens with a request word,
+#: or says something "is requested / is required". Anchored or bounded; read once on any run.
+_REQUEST = re.compile(
+    r"\?[ \t*_)\]]{0,8}$|^[ \t>*\-•\d.)]{0,12}(?:please|kindly|provide|submit|send|share|advise|clarify|confirm[ \t]{1,3}whether)\b"
+    r"|\b(?:is|are)[ \t]{1,3}(?:requested|required)\b",
+    re.IGNORECASE,
+)
+
+
+def stances_of(obj: dict) -> dict[int, dict]:
+    """{evaluation paragraph number (1-based): {"stance", "sources"}} from the answer's `stances`; an entry with an unknown stance or
+    paragraph is left out (its paragraph then has no stance: held as a confirmation with no source)."""
+    out: dict[int, dict] = {}
+    for entry in obj.get("stances") or [] if isinstance(obj.get("stances"), list) else []:
+        if not isinstance(entry, dict):
+            continue
+        stance = str(entry.get("stance") or "").strip().lower()
+        try:
+            n = int(entry.get("paragraph"))
+        except (TypeError, ValueError):
+            continue
+        if stance not in STANCES or n < 1:
+            continue
+        sources = {int(s) for s in entry.get("sources") or [] if isinstance(s, int) or (isinstance(s, str) and s.strip().isdigit())}
+        out[n] = {"stance": stance, "sources": sources}
+    return out
+
+
+def held_paragraph(para: str, stance: dict | None, interface: bool) -> str:
+    """The paragraph with the position label added after each sentence code HOLDS (the words never change):
+      * a stance of confirmed / confirmed_with_condition, or NO stance, whose paragraph cites none of the sources it names: each
+        sentence of it with no citation of its own (a cited sentence faces the quote check like any other);
+      * in the interface frame, also every sentence with no citation that is not a request or a question.
+    Code cannot judge whether a cited clause actually ALLOWS the change: that rests on the prompt and the engineer."""
+    from .answer import (
+        QUERY_POSITION_LABEL,
+        _segments,
+        _with_query_label,
+        structure_line,
+    )
+
+    if _NUMBERS_LINE.match(para):
+        return para
+    rests_on = (stance or {}).get("sources") or set()
+    accepting = stance is None or stance["stance"] in ACCEPTING
+    sourced = any(int(n) in rests_on for n in _CITE.findall(para))
+    lines = []
+    for whole in para.split("\n"):
+        prefix = _ITEM_PREFIX.match(whole).group(0)  # "2. " stays the line's number, never a sentence of its own
+        line = whole[len(prefix):]
+        pieces = [prefix.rstrip()] if prefix.strip() else []
+        for seg in _segments(line) if line.strip() else [line]:
+            uncited = not _CITE.search(seg) and bool(re.search(r"\w", seg)) and not structure_line(seg)
+            hold = uncited and ((accepting and not sourced) or (interface and not _REQUEST.search(seg)))
+            pieces.append(_with_query_label(seg, QUERY_POSITION_LABEL) if hold else seg)
+        lines.append(" ".join(p for p in pieces if p))
+    return "\n".join(lines)
+
+
 def _bullet(line: str) -> str:
     return line if line.lstrip().startswith(("- ", "* ", "• ")) else f"- {line}"
 
@@ -111,6 +192,9 @@ def assemble(text: str, direction: dict | None = None) -> str:
         raise Unreadable("no evaluation")
     interface = D.is_interface(direction)
     head_eval, head_res, head_basis = HEADINGS["interface" if interface else "contractor"]
+    # each item's stance, as the AI states it: a confirmation (or no stance) resting on no cited source is HELD (`held_paragraph`)
+    stances = stances_of(obj)
+    evaluation = [held_paragraph(para, stances.get(n), interface) for n, para in enumerate(evaluation, start=1)]
     out = [head_eval, *(p for para in evaluation for p in (para, ""))]
     # COMPANY's position on cost, schedule or a concession is part of the REPLY, under the resolution (owner, 16 Dec 2026: it appeared
     # only beside the reply as a proposal); what it rests on joins the basis. Code never writes it: these are the AI's own sentences,
