@@ -11,7 +11,9 @@ So the direction is decided first, and the reply frame is picked from it (`answe
     `technical_query_subject.REF`). TQ and CFC: the contractor's query to COMPANY. IQ: an interface query from another party.
   * ELSE BY THE AI, on the connected Claude app only (step `technical_query_direction`, inside the reply's own lane and send gate;
     `claude_host.HostProvider` asks the gate before the request and again after any wait for the app): it reads the query's own
-    words and answers ONE JSON object from fixed words (`SCHEMA`), read by the review steps' own reader (`host_model.parse_json`).
+    subject and question (nothing else, declared as carrying no document) and answers ONE JSON object from fixed words
+    (`SCHEMA`), read by the review steps' own reader (`host_model.parse_json`). A subject naming more than one reference is
+    never decided by a number guess.
     The way back: TECHNICAL_QUERY_DIRECTION_AI_ENABLED=false (`ai_enabled`): the number decides, else the contractor frame.
   * ELSE, or when that step fails, the contractor frame, as before, and the failure is said beside the draft (`FAILED_WORDS`): a
     failed AI step is disclosed and never changes the frame by itself.
@@ -68,7 +70,7 @@ SYSTEM = (
     "own contractor asks COMPANY for a ruling, clarification or approval. Words that only name an interface point inside a "
     "contractor's own query do not make it an interface query."
 )
-#: The most characters of the query's own words the step reads (its subject, question and the head of its material).
+#: The most characters of the query's own words the step reads (its subject and question only).
 MAX_CHARS = 6_000
 
 
@@ -85,8 +87,9 @@ def _type_from(query: dict[str, Any]) -> str | None:
         return stored
     from .technical_query_subject import REF
 
-    found = REF.search(str(query.get("subject") or "")[:500])
-    return found.group("type").upper() if found else None
+    # a subject naming MORE than one reference ("Re: IQ-1 reply to TQ-2") is never decided by a number guess: undecided (#2306 A)
+    found = list(REF.finditer(str(query.get("subject") or "")[:500]))
+    return found[0].group("type").upper() if len(found) == 1 else None
 
 
 def by_code(query: dict[str, Any]) -> dict[str, Any] | None:
@@ -120,14 +123,15 @@ def parse(text: str) -> dict[str, Any] | None:
             "by": BY_AI}
 
 
-def _prompt(query: dict[str, Any], material: str) -> str:
-    parts = [f"Subject: {query.get('subject') or ''}", f"Query:\n{query.get('extracted_question') or ''}"]
-    if material:
-        parts.append(f"The query's own e-mail and attachments (head):\n{material}")
-    return "\n\n".join(parts)[:MAX_CHARS]
+def _prompt(query: dict[str, Any]) -> str:
+    """ONLY the query's own words: its subject and the wording the system works from (no document, attachment or earlier reply)."""
+    from .technical_query_auto import working
+
+    question = working(query)[0] or query.get("extracted_question") or ""
+    return f"Subject: {query.get('subject') or ''}\n\nQuery:\n{question}"[:MAX_CHARS]
 
 
-def decide(query: dict[str, Any], *, ask=None, material: str = "") -> tuple[dict[str, Any], str | None]:
+def decide(query: dict[str, Any], *, ask=None) -> tuple[dict[str, Any], str | None]:
     """(the direction, a line to say beside the draft or None). Code first; else `ask(system, prompt) -> text` (the connected Claude
     app, inside the reply's lane; None when the app does not write this reply); else the contractor frame."""
     found = by_code(query)
@@ -136,7 +140,7 @@ def decide(query: dict[str, Any], *, ask=None, material: str = "") -> tuple[dict
     if ask is None:
         return default(), None
     try:
-        got = parse(ask(SYSTEM + "\n\nANSWER: ONE JSON object: " + json.dumps(SCHEMA), _prompt(query, material)))
+        got = parse(ask(SYSTEM + "\n\nANSWER: ONE JSON object: " + json.dumps(SCHEMA), _prompt(query)))
     except Exception as exc:  # noqa: BLE001 - logged by its class only; the frame stays the contractor's and the draft says so
         log.info("technical query: direction not read (%s)", type(exc).__name__)
         got = None

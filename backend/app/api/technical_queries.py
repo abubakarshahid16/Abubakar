@@ -1379,18 +1379,18 @@ def generate_query_draft(
         return claude_approved.technical_query_lane(chosen | own | cited_earlier, own_attachments=own | (chosen if automatic else frozenset()))
 
     # WHO ASKS WHOM, before the reply is written (`technical_query_direction`): by code from the query's type, else read by the connected
-    # Claude app (its own step, inside the reply's lane and send gate, carrying only this query's own attachments), else the contractor
-    # frame with the failure said beside the draft
+    # Claude app (its own step, inside the reply's lane and send gate, given ONLY the query's own subject and question: no document,
+    # no attachment, no earlier reply), else the contractor frame with the failure said beside the draft
     from .. import technical_query_direction
 
     def ask_direction(system: str, prompt: str) -> str:
         host = claude_host.HostProvider(claude_host.TECHNICAL_QUERY, step=technical_query_direction.STEP)
-        with lane(), claude_approved.carrying(own):
+        with lane(), claude_approved.carrying(()):  # declared: no document content (the query's own words only)
             return chat_model.generate(system, prompt, temperature=0.0, engine=host, timeout=300,
                                        json_schema=technical_query_direction.SCHEMA).get("response") or ""
 
     direction, direction_failed = technical_query_direction.decide(
-        current, ask=ask_direction if via_app and technical_query_direction.ai_enabled() else None, material=material)
+        current, ask=ask_direction if via_app and technical_query_direction.ai_enabled() else None)
 
     def write() -> dict:
         try:

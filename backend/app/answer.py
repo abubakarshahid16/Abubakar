@@ -844,9 +844,7 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
   contractor's cost.", "The request for a time extension is not accepted."),
   resting it on the contract clause that decides it, with its citation. Where no
   clause decides it, give it as AI recommendation, to be checked: with the
-  reason. Never leave it out and never put it anywhere but the reply. Where the
-  proposal itself is not accepted or not yet accepted (PROPOSALS below), say
-  that; no cost or schedule sentence is then forced.
+  reason. Never leave it out and never put it anywhere but the reply.
 """ + _PROPOSAL_RULE + """
 - CLAUSES THE CONTRACTOR CITES: where a code check given with the request, or
   the contract sources, show that a clause or sub-clause the contractor cites is
@@ -1251,7 +1249,12 @@ def _ends_in_lead_in(plain: str) -> bool:
 QUERY_QUOTE_LABEL = "(quote not confirmed in its source - to be checked)"
 QUERY_NO_SOURCE_LABEL = "(no source given for this - to be checked)"
 QUERY_UNCONFIRMED = "(not confirmed in the sources - to be checked)"
-QUERY_LABELS = (QUERY_QUOTE_LABEL, QUERY_NO_SOURCE_LABEL, QUERY_UNCONFIRMED)
+#: A sentence that ACCEPTS or CONFIRMS a proposal, relocation, deviation or change and cites nothing (`accepts_proposal`; any subject,
+#: active or passive): held, never rewritten (#2306 review A: "The relocation ... is confirmed." came back unlabelled).
+#: Its words hold "no source" so the clean letter flags and highlights it like every failed sentence (`technical_query_letter._FAILED`).
+QUERY_POSITION_LABEL = "(position with no source cited for it - to be checked)"
+POSITION_WHY = "accepts a proposal with no cited basis"
+QUERY_LABELS = (QUERY_QUOTE_LABEL, QUERY_NO_SOURCE_LABEL, QUERY_UNCONFIRMED, QUERY_POSITION_LABEL)
 #: The reasons whose label is QUERY_QUOTE_LABEL / QUERY_NO_SOURCE_LABEL (every other reason: QUERY_UNCONFIRMED).
 _QUOTE_REASONS = frozenset({"quoted words not found on the cited page", "quote from a page image not found"})
 _NO_SOURCE_REASONS = frozenset({"states a figure, code or abbreviation with no quoted source", "states COMPANY's position with no source"})
@@ -1279,10 +1282,49 @@ def _states_position(segment: str) -> bool:
     return bool(_POSITION.search(plain) or _BARE_POSITION.match(segment))
 
 
+#: An acceptance word: "confirm(s/ed)", "accept(s/ed)", "acceptable", "approve(s/d)", "agree(s/d)", "no objection". Word-bounded, no
+#: nested quantifier; looked for in at most `_ACCEPT_CAP` characters of a sentence.
+_ACCEPT_WORD = re.compile(r"\b(?:confirm(?:s|ed)?|accept(?:s|ed|able)?|approv(?:e|es|ed)|agree(?:s|d)?|no[ \t]{1,5}objections?)\b",
+                          re.IGNORECASE)
+#: What the sentence accepts is a proposal or a change: a proposal, relocation, deviation, change, modification, alternative,
+#: substitution, concession, waiver, move or re-routing (any subject; the noun anywhere in the sentence).
+_CHANGE_WORD = re.compile(r"\b(?:propos\w{0,6}|relocat\w{0,6}|deviat\w{0,6}|chang\w{0,3}|modif\w{0,9}|alternativ\w{0,2}|substitut\w{0,6}"
+                          r"|concession\w?|waiver\w?|mov(?:e|es|ed|ing)|re-?rout\w{0,5}|shift\w{0,3}|tie-?in\s{1,3}point\w?)\b",
+                          re.IGNORECASE)
+#: A negation just before the acceptance word, within its clause ("is not confirmed", "not yet confirmed", "cannot be accepted",
+#: "is not acceptable", "does not agree", "has not been approved", "no longer accepted"). Read on the ≤40 characters before it only.
+_NEGATED = re.compile(r"\b(?:not|never|cannot|can't|won't|isn't|aren't|wasn't|doesn't|don't|no[ \t]{1,3}longer|nor)\b[^.;:,]{0,30}$",
+                      re.IGNORECASE)
+#: A deferral, not an acceptance: "will be confirmed once / after / when / until ..." (a future acceptance tied to what is still owed).
+_FUTURE_BEFORE = re.compile(r"\b(?:will|shall|would|can|could|may|might)[ \t]{1,3}(?:only[ \t]{1,3})?be[ \t]{1,3}$", re.IGNORECASE)
+_DEFER_AFTER = re.compile(r"^[^.;]{0,60}?\b(?:once|after|until|when|upon|following)\b", re.IGNORECASE)
+_ACCEPT_CAP = 2000
+
+
+def accepts_proposal(segment: str) -> bool:
+    """The sentence ACCEPTS, CONFIRMS, APPROVES or AGREES TO a proposal, relocation, deviation or change, in any wording and with any
+    subject ("The relocation ... is confirmed.", "We confirm the proposed relocation.", "... has no objection to the change."): an
+    acceptance word that is not negated just before it ("is not confirmed", "not yet confirmed") and not a deferral ("will be confirmed
+    once ..."), in a sentence that names a proposal or change. Code reads only; it never rewrites the sentence."""
+    text = segment[:_ACCEPT_CAP].replace("*", "")
+    if not _CHANGE_WORD.search(text):
+        return False
+    for m in _ACCEPT_WORD.finditer(text):
+        before = text[max(0, m.start() - 40): m.start()]
+        if _NEGATED.search(before):
+            continue
+        if _FUTURE_BEFORE.search(before) and _DEFER_AFTER.search(text[m.end(): m.end() + 80]):
+            continue
+        return True
+    return False
+
+
 def query_label_for(why: str) -> str:
     """The one label a kept sentence of a query reply carries for the reason it failed."""
     if why in _QUOTE_REASONS:
         return QUERY_QUOTE_LABEL
+    if why == POSITION_WHY:
+        return QUERY_POSITION_LABEL
     return QUERY_NO_SOURCE_LABEL if why in _NO_SOURCE_REASONS else QUERY_UNCONFIRMED
 
 
@@ -1519,6 +1561,14 @@ def verify_claims(text: str, passages: list[dict], *,
                     kept_segments.append([segment, "plain", []])
                     lost_tail = False
                     continue
+                if query_labels and not _states_position(segment) and accepts_proposal(segment):
+                    # an acceptance of a proposal or change with no cited basis, whatever its subject or voice: kept, labelled, held
+                    total += 1
+                    kept = query_keep(segment, POSITION_WHY)
+                    if kept is not None:
+                        kept_segments.append([kept, "plain", []])
+                        lost_tail = False
+                        continue
                 if query_labels and not _states_position(segment) and structure_line(segment):
                     kept_segments.append([segment, "plain", []])  # a heading, a marker or a letter-head line: structure, no label
                     lost_tail = False

@@ -13,7 +13,7 @@ import time
 import pytest
 
 from app import answer as A
-from app import chat_model, claude_app_lane, claude_host, db
+from app import chat_model, claude_approved, claude_host, db
 from app import technical_queries as tq
 from app import technical_query_auto as auto
 from app import technical_query_direction as D
@@ -215,7 +215,7 @@ def test_the_route_asks_the_app_in_its_own_step_inside_the_replys_lane_and_store
         engine = kw.get("engine")
         if getattr(engine, "_step", None) != D.STEP:
             return {"response": ""}  # another step (the source check): nothing to say
-        asked.append({"engine": engine, "own": claude_app_lane._ATTACHMENTS.get(), "schema": kw.get("json_schema"),
+        asked.append({"engine": engine, "carried": claude_approved.carried(), "schema": kw.get("json_schema"),
                       "prompt": prompt})  # fmt: skip
         return {"response": 'Here it is.\n```json\n{"direction": "interface", "asking_party": "another_project"}\n```'}
 
@@ -224,7 +224,8 @@ def test_the_route_asks_the_app_in_its_own_step_inside_the_replys_lane_and_store
     api.generate_query_draft(item["id"], scope, api.GenerateDraftIn(engine="claude", document_ids=["d1"]))
     assert len(asked) == 1 and isinstance(asked[0]["engine"], claude_host.HostProvider)
     assert asked[0]["engine"].feature == claude_host.TECHNICAL_QUERY and asked[0]["schema"] is D.SCHEMA
-    assert asked[0]["own"] == frozenset({"att1"})  # inside the reply's own lane: only this query's own attachment
+    # only the query's own words: declared as carrying no document (no attachment, no earlier reply), nothing of the material
+    assert asked[0]["carried"] == frozenset() and "Invented attachment page" not in asked[0]["prompt"]
     assert frames == [{"direction": D.INTERFACE, "type": None, "party": "another_project", "by": D.BY_AI}]
     assert seen["material"]  # the reply still reads its material as before
     got = tq.get(item["id"], "u1", True, False)
@@ -245,3 +246,93 @@ def test_with_the_way_back_switch_off_the_app_is_not_asked_and_the_contractor_fr
     assert D.stored(draft["direction_json"]) == D.default()
     with db.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM query_drafts WHERE direction_json LIKE '%interface%'").fetchone()[0] == 0
+
+
+# ------------------------------------------------------------------ #2306 review: a subject with more than one reference
+
+
+def test_a_subject_naming_more_than_one_reference_is_never_decided_by_a_number_guess():
+    query = {"subject": "Re: PRJ-ABC-COM-IQ-0001 reply to PRJ-ABC-COM-TQ-0002"}
+    assert D.by_code(query) is None
+    assert D.decide(query, ask=None) == (D.default(), None)  # the contractor frame, its cost sentence kept
+    assert D.by_code({**query, "ref_type": "IQ"})["direction"] == D.INTERFACE  # a stored type still decides
+
+
+# ------------------------------------------------------------------ #2306 review: an acceptance of a proposal is held in code
+
+AP = [{"text": "Invented interface agreement clause 4. An equivalent tie-in location may be agreed by both parties in writing.",
+       "document_id": "d1", "page_start": 1, "page_end": 1}]  # fmt: skip
+
+
+def _checked(sentence: str) -> str:
+    clean, _v, _c, _r = A.verify_claims(sentence, AP, question="IQ-90012", dropped=[], label_failed=True)
+    return clean
+
+
+@pytest.mark.parametrize("sentence", [
+    "The relocation of the two invented tie-in points is confirmed.",
+    "We confirm the proposed relocation.",
+    "The relocation proposed by the other party is accepted.",
+    "The proposed change to the invented header is acceptable.",
+    "The receiving side has no objection to the relocation.",
+    "The relocation is accepted on condition that the interface agreement is updated.",
+    "We agree to the proposed rerouting of the invented line.",
+    "The deviation is approved.",
+    "**2. The move of the invented tie-in point is confirmed.**",
+])  # fmt: skip
+def test_an_uncited_acceptance_of_a_proposal_in_any_wording_is_held_with_its_label_and_its_words_kept(sentence):
+    assert A.accepts_proposal(sentence)
+    out = _checked(sentence)
+    assert A.QUERY_POSITION_LABEL in out or A.QUERY_NO_SOURCE_LABEL in out  # held either way (a bare decision: its older label)
+    words = sentence.replace("*", "").rstrip(".")
+    assert words in out.replace("*", "")  # code appends its label only; it never rewrites the sentence
+    assert auto.approval_reasons({"answer": out, "model": "claude (through MCP) invented"})
+    letter = L.split({"answer": out, "model": "claude (through MCP) invented", "citations_json": "[]"})
+    assert letter["flagged"] >= 1 and "to be checked" not in letter["text"]  # highlighted in the letter, label kept in the evidence
+
+
+@pytest.mark.parametrize("sentence", [
+    "The relocation of the two invented tie-in points is not confirmed.",
+    "The relocation is not yet confirmed until the information listed is received.",
+    "The proposed relocation cannot be accepted.",
+    "The proposed change is not acceptable.",
+    "The proposed change is unacceptable.",
+    "The relocation will be confirmed once the information below is received.",
+    "The register numbering is confirmed.",  # an administrative confirmation, no proposal or change named
+])  # fmt: skip
+def test_a_refusal_a_deferral_or_a_plain_confirmation_is_not_held_as_an_acceptance(sentence):
+    assert not A.accepts_proposal(sentence)
+    assert A.QUERY_POSITION_LABEL not in _checked(sentence)
+
+
+def test_an_acceptance_that_cites_an_allowing_clause_stays_unheld():
+    out = _checked('The relocation is confirmed, as clause 4 allows it [S1 "An equivalent tie-in location may be agreed"].')
+    assert A.QUERY_POSITION_LABEL not in out and "[S1" in out
+
+
+def test_the_acceptance_patterns_read_once_on_long_runs():
+    for text in ("relocation " + " " * 50_000 + "confirmed", "not " * 12_000 + "relocation confirmed",
+                 "proposal" + "x" * 50_000, ("will be " * 6_000) + "confirmed once relocation"):  # fmt: skip
+        t0 = time.perf_counter()
+        A.accepts_proposal(text)
+        assert time.perf_counter() - t0 < 0.5
+
+
+# ------------------------------------------------------------------ #2306 review B: the contractor frame's cost rule is unchanged
+
+MAIN_COST_RULE = """- COST, SCHEDULE AND ENTITLEMENT: when the contractor raises extra cost, time,
+  a concession, a deviation, a waiver or a change to scope or design, state
+  COMPANY's position on it IN the reply, as a sentence of the letter (for
+  example "This is at no cost or schedule impact to COMPANY.", "This is at the
+  contractor's cost.", "The request for a time extension is not accepted."),
+  resting it on the contract clause that decides it, with its citation. Where no
+  clause decides it, give it as AI recommendation, to be checked: with the
+  reason. Never leave it out and never put it anywhere but the reply.
+"""
+
+
+def test_the_contractor_frame_still_forces_the_no_cost_sentence_exactly_as_on_main():
+    with A.query_reply(CONTRACTOR):
+        prompt = A._fit(A._CHAT_LEAD)
+    assert MAIN_COST_RULE in prompt
+    assert "no cost or schedule sentence is then forced" not in prompt
