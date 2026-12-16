@@ -288,7 +288,11 @@ def _library(
                 answered.add(ref)
     if search and question.strip() and rows:
         seen = {o["document_id"] for o in out}
-        for hit in _search(question, frozenset(rows) - seen):
+        # the whole request, then each of its numbered items with its lead line, taken in turn (`subject_texts`): a ruling on ONE item's
+        # subject is found though the whole list's wording dilutes it (scorer, 16 Dec 2026: two related items drafted without it)
+        lists = [_search(text, frozenset(rows) - seen) for text in subject_texts(question)]
+        turns = [h[rank] for rank in range(max((len(h) for h in lists), default=0)) for h in lists if rank < len(h)]
+        for hit in turns:
             doc = str(hit.get("document_id"))
             if (
                 doc in seen
@@ -308,6 +312,16 @@ def _library(
                     }
                 )
     return out, answered
+
+
+def subject_texts(question: str) -> list[str]:
+    """What the same subject is looked for by: the whole request, then, for a request of several numbered items, each item with the
+    request's lead line (`technical_query_items`, as the evidence search does: an item's own subject is never diluted by the rest)."""
+    from .technical_query_items import MAX_ITEMS, items_of, lead_of
+
+    items = items_of(question)
+    lead = lead_of(question) if items else ""
+    return [question, *(f"{lead} {it}".strip() for it in items[:MAX_ITEMS])]
 
 
 def _meta(row: dict[str, Any]) -> dict[str, Any]:
@@ -518,9 +532,10 @@ def _records(conn, item: dict[str, Any], refs: list[str], allowed: frozenset[str
                 continue
             if len(out) < MAX_RECORDS:
                 take(r, "named")
-    terms = technical_query_match.key_terms(question)
-    if terms and len(out) < MAX_RECORDS:
-        need = technical_query_match.required(len(terms))
+    # the whole request's key words, and each numbered item's (`subject_texts`): an earlier query on one item's subject matches that
+    # item's words; held to the whole list's words it never could (half of 40 terms; scorer, 16 Dec 2026)
+    term_sets = [t for t in (technical_query_match.key_terms(text) for text in subject_texts(question)) if t]
+    if term_sets and len(out) < MAX_RECORDS:
         scored = []
         for r in rows:
             if (
@@ -529,9 +544,14 @@ def _records(conn, item: dict[str, Any], refs: list[str], allowed: frozenset[str
                 or (r[1] or "").upper() in refs
             ):
                 continue
-            sc = technical_query_match.score(terms, f"{r[4] or ''}\n{r[5] or ''}")
-            if sc["count"] >= max(need, 2):
-                scored.append((sc["count"], r))
+            text = f"{r[4] or ''}\n{r[5] or ''}"
+            best = 0
+            for terms in term_sets:
+                sc = technical_query_match.score(terms, text)
+                if sc["count"] >= max(technical_query_match.required(len(terms)), 2):
+                    best = max(best, sc["count"])
+            if best:
+                scored.append((best, r))
         for _count, r in sorted(scored, key=lambda x: -x[0]):
             if len(out) >= MAX_RECORDS:
                 break
@@ -551,6 +571,10 @@ def find(conn, item: dict[str, Any], allowed, *, unrestricted: bool, visible: tu
     question, _source = working(item)
     held = _held_out(item)
     refs = named_numbers(conn, item)
+    # an earlier COMPANY reply returned as ANOTHER query's attachment is an earlier reply for every caller (the evidence job, the local
+    # draft's lines, a draft with documents ticked), never only for the app's own selection (scorer, 16 Dec 2026: a ruling in the same
+    # query set did not reach a related item); this query's own attachments stay out, and readability and the benchmark still decide
+    attachment_documents = frozenset(attachment_documents) - earlier_reply_attachments(conn, item.get("id"))
     readable = None if unrestricted else frozenset(str(d) for d in allowed)
     every = frozenset(reply_rows(conn))
     within = (

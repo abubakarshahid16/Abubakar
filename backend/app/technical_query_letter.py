@@ -20,6 +20,12 @@ difference code gets otherwise, a cost or schedule position with no source, an A
 it HIGHLIGHTED in the letter and marked in the evidence; it never disappears. A heading or a letter-head line carries an entry only
 when the checks labelled it (a pure heading or address line is structure: `answer.structure_line`). A "Numbers compared:" line and a
 part's evidence note are process lines: they leave the letter and are kept in full in the evidence, keyed to the sentence before them.
+POLISHED (independent score of seven real clean letters, 16 Dec 2026: 0 sendable as written). No source mark of any form stays in the
+letter ("[S1, S3]", "(S1)", a mark whose quote holds a quote mark, a mark left open, a mark cut by a full stop inside it); no process line
+or note (a "Numbers compared" line in any form or inside a paragraph, a parenthesis naming the passages searched or the library: kept with
+the sentence's evidence, never holding it); taking a label, an opening or a mark off the front of a sentence leaves it starting with a
+capital, and a mark that was the sentence's subject reads as the cited document's name; a label standing after a full stop labels the
+sentence before it; a part's evidence note never marks a cited sentence. An unsourced claim is still marked, exactly as before.
 Text handling on this computer only; nothing is sent anywhere.
 """
 
@@ -51,8 +57,43 @@ _LABEL = re.compile(
     r"clause not checked|source not given to the AI)[^()\n]{0,300}?\)",
     re.IGNORECASE,
 )
-_RECOMMENDATION = re.compile(r"\bAI[ \t]++recommendation[ \t,]*+to[ \t]++be[ \t]++checked[ \t]*+:?[ \t]*+", re.IGNORECASE)
-_NUMBERS_LINE = re.compile(r"^[ \t>*_\-•]{0,8}+Numbers compared:", re.IGNORECASE)
+#: The AI-recommendation opening in any form the AI writes it ("AI recommendation, to be checked:", "AI recommendation (to be checked) -",
+#: "**AI recommendation:**", "**AI recommendation**:"): it leaves the letter; the sentence is marked as a recommendation.
+_RECOMMENDATION = re.compile(
+    r"(?:\*\*[ \t]*+AI[ \t]++recommendation\b[^*\n]{0,40}?\*\*[ \t]*+[:\-\u2013\u2014]?"
+    r"|\bAI[ \t]++recommendation\b(?:[ \t,]*+\(?[ \t]*+to[ \t]++be[ \t]++checked[ \t]*+\)?)?[ \t]*+[:\-\u2013\u2014]?)[ \t]*+",
+    re.IGNORECASE)  # fmt: skip
+#: A "Numbers compared" line in any form the AI writes it (numbered, bold, a dash instead of the colon): a process line.
+_NUMBERS_LINE = re.compile(r"^[ \t>*_\-•]{0,8}+(?:\d{1,3}[.)][ \t]++)?(?:\*\*|__)?[ \t]*+Numbers[ \t]++compared\b", re.IGNORECASE)
+#: A check label written bare at the end of a sentence (" - to be checked.", ", needs confirmation"): only the label goes. It starts
+#: only at the first space of a run, so it reads any run of spaces once.
+_BARE_LABEL = re.compile(
+    r"(?<![ \t])[ \t]*+[-\u2013\u2014,;:][ \t]*+(?:unverified,[ \t]*+)?(?:to[ \t]++be[ \t]++checked|needs[ \t]++confirmation)"
+    r"(?=[ \t]*+(?:[.;:!?)]|$))", re.IGNORECASE)  # fmt: skip
+#: A parenthesis about how the reply was made, not what it says ("(searched: the 24 passages given and the library)"): it leaves the
+#: letter and is kept with the sentence's evidence (scorer, 16 Dec 2026).
+_PROCESS = re.compile(
+    r"[ \t]?\((?=[^()\n]{0,300}\))[^()\n]{0,300}?\b(?:searched|search(?:ing)?[ \t]++(?:of|in|the|for)|librar(?:y|ies)"
+    r"|passages?[ \t]++(?:given|searched|held|reviewed|provided|supplied)|(?:given|supplied|provided)[ \t]++passages?)\b"
+    r"[^()\n]{0,300}?\)", re.IGNORECASE)  # fmt: skip
+#: Every other form of a source mark a model writes: several in one bracket ("[S1, S3]", "[S1-S3]", "[S1; p. 4]"), a quote with a
+#: quote mark inside it ('[S1 "words "inner" words"]'), a mark left open at the end of a line, or one in round brackets ("(S1)",
+#: "(see S2, p. 4)"). Bounded runs: linear on any text.
+_OTHER_MARK = re.compile(r"\[[ \t]{0,3}S\d{1,3}(?!\w)[^\[\]\n]{0,600}\]|\[S\d{1,3}[ \t]{0,3}[:,]?[ \t]{0,3}[\"“][^\[\]\n]{0,600}$")
+_PAREN_MARK = re.compile(
+    r"[ \t]?\((?:[ \t]{0,3}(?:see|source|sources|ref\.?)[ \t:]{1,3})?[ \t]{0,3}S\d{1,3}"
+    r"(?:[ \t]{0,3}(?:[,;&/\u2013\-]|and)[ \t]{0,3}S?\d{1,3}){0,20}"
+    r"(?:[ \t]{0,3},?[ \t]{0,3}(?:p\.|pp\.|page|pages)[ \t]{0,3}\d{1,4}(?:[ \t]{0,3}[\u2013\-][ \t]{0,3}\d{1,4})?)?[ \t]{0,3}\)",
+    re.IGNORECASE)  # fmt: skip
+_MARK_LABELS = re.compile(r"S(\d{1,3})")
+_MARK_QUOTE = re.compile(r"[\"“]([^\n]{3,600})[\"”]|[\"“]([^\n]{3,600})$")
+#: A source mark standing as a sentence's subject ("[S1] requires ..."): read as the cited document's name when the page has it.
+_SUBJECT_MARK = re.compile(r"^([ \t*_]*+)\[S(\d{1,3})[^\[\]\n]{0,600}\][ \t]++(?=[a-z])")
+#: A lead-in left with nothing to lead at the start of a sentence ("Per [S1], the ...", "In [S2], ..."): it goes with the mark.
+_LEAD_COMMA = re.compile(r"^([ \t*_]*+)(?:per|from|under|in|see|by|as[ \t]++per)[ \t]*+\x00[ \t]*+,[ \t]*+", re.IGNORECASE)
+_FIRST_WORD = re.compile(r"[^\W\d_][\w'\u2019-]*+")
+#: A piece of a line that opens with a check label: the label belongs to the sentence BEFORE it (a label always follows what it labels).
+_LEADING_LABEL = re.compile(r"^[ \t]*+(?:" + _LABEL.pattern.replace("[ \\t]?", "", 1) + r")", re.IGNORECASE)
 #: A marker TOKEN ("[[END PROPOSED POSITION]]"): only the token leaves the letter; any words beside it on its line stay and are classed
 #: (#2301 review A: a sentence sharing a line with a marker was lost). A marker-ONLY line is `answer._MARKER_LINE`.
 _MARKER_TOKEN = re.compile(r"[ \t]?\[\[[A-Z][A-Z ]{2,40}\]\][ \t]?")
@@ -93,38 +134,120 @@ def _lead_in() -> re.Pattern:
 def _tidy(text: str) -> str:
     from . import answer_sections as AS
 
+    text = _LEAD_COMMA.sub(r"\1", text)
     text = _lead_in().sub(AS._GONE, text).replace(AS._GONE, "")
     text = AS._EMPTY_BRACKETS.sub("", text)
     text = AS._EMPTY_BOLD.sub("", text)
     text = AS._BOLD_TAIL.sub("**", text)
     text = AS._DOUBLE_SPACE.sub(" ", text)
     text = AS._SPACE_PUNCT.sub(r"\1", text)
+    text = AS._DANGLING_CONJ.sub("", text)
     text = AS._REPEAT_SEP.sub(r"\1", text)
     text = AS._SEP_BEFORE_END.sub("", text)
+    text = AS._SEP_AT_START.sub(lambda m: m.group(1) + (" " if m.group(1).strip() else ""), text)
     return AS._SPACE_PUNCT.sub(r"\1", AS._DOUBLE_SPACE.sub(" ", text)).rstrip()
 
 
-def letter_words(segment: str) -> tuple[str, list[str], list[dict[str, Any]]]:
-    """(the segment as the letter shows it, the check labels taken out of it, its citations {label, quote}). Only process words go."""
+def _capitalised(original: str, shown: str) -> str:
+    """`shown` with its first word capitalised when code took words off the front of the sentence (a label, an AI-recommendation
+    opening, a source mark, a lead-in): a letter sentence never starts in lower case because of code. A sentence the AI itself began
+    in lower case ("e.g. ..."), and a word with a capital inside it ("pH"), stay as written."""
+    plain_shown = shown.replace("*", " ")
+    first = _FIRST_WORD.search(plain_shown)
+    if not first:
+        return shown
+    word = first.group(0)
+    if not word[0].islower() or any(c.isupper() for c in word):
+        return shown
+    original_first = _FIRST_WORD.search(original.replace("*", " "))
+    if original_first and original_first.group(0) == word:
+        return shown  # the AI's own first word: untouched
+    at = first.start()
+    return shown[:at] + word[0].upper() + shown[at + 1 :]
+
+
+def letter_words(segment: str, names: dict[str, str] | None = None) -> tuple[str, list[str], list[dict[str, Any]], list[str]]:
+    """(the segment as the letter shows it, the check labels taken out of it, its citations {label, quote}, the process notes taken out
+    of it). Only process words go: every form of source mark (`_OTHER_MARK`, `_PAREN_MARK`), every check label (in brackets or bare),
+    the AI-recommendation opening and a note on how the reply was made. A mark standing as the sentence's subject reads as the cited
+    document's name (`names`, by label) when the page has one; a sentence code took words off the front of starts with a capital."""
     from . import answer_sections as AS
     from .answer import _QUOTED_CITATION
 
+    segment = segment.replace(_HELD, " ")  # a sentence break kept inside a mark while the line was split (`_protect`)
     labels = [m.group(0).strip() for m in _LABEL.finditer(segment)]
     text = _LABEL.sub("", segment)
     if _RECOMMENDATION.search(text):
         labels.append("AI recommendation, to be checked")
-        text = _RECOMMENDATION.sub("", text, count=1)
+        text = _RECOMMENDATION.sub("", text)
+    labels += [m.group(0).strip(" \t-\u2013\u2014,;:") for m in _BARE_LABEL.finditer(text)]
+    text = _BARE_LABEL.sub("", text)
+    notes = [m.group(0).strip() for m in _PROCESS.finditer(text)]
+    text = _PROCESS.sub("", text)
     cites: list[dict[str, Any]] = []
+    subject = _SUBJECT_MARK.match(text)
+    if subject and (names or {}).get(f"S{subject.group(2)}"):
+        cites.append({"label": f"S{subject.group(2)}", "quote": None})
+        text = f"{subject.group(1)}{names[f'S{subject.group(2)}']} " + text[subject.end() :]
+
+    def shown(quote: str, before: str) -> str:
+        # the quote's words stay in the letter, in quotation marks, when they are part of the sentence or say what the sentence
+        # does not ("Clause 7.2 requires [S1 "a clear height of 3650 mm"]."): taking them out left a broken sentence
+        if quote and (AS._in_grammar(before) or _quote_lost(quote, segment)):
+            return f"“{quote}”"
+        return AS._GONE
 
     def drop(m: re.Match) -> str:
         quote = " ".join((m.group(2) or "").split())
         cites.append({"label": f"S{m.group(1)}", "quote": quote or None})
-        if quote and AS._in_grammar(text[: m.start()]):
-            return f"“{quote}”"
-        return AS._GONE
+        return shown(quote, text[: m.start()])
 
-    text = _tidy(_QUOTED_CITATION.sub(drop, text))
-    return text, labels, cites
+    def drop_other(m: re.Match) -> str:
+        inside = m.group(0)
+        q = _MARK_QUOTE.search(inside)
+        quote = " ".join(((q.group(1) or q.group(2)) if q else "").replace("”", " ").replace('"', " ").split())
+        for k, n in enumerate(list(dict.fromkeys(_MARK_LABELS.findall(inside)))[:20]):
+            cites.append({"label": f"S{n}", "quote": (quote or None) if k == 0 else None})
+        return shown(quote, text[: m.start()])
+
+    text = _QUOTED_CITATION.sub(drop, text)
+    if "S" in text:
+        text = _OTHER_MARK.sub(drop_other, text)
+        text = _PAREN_MARK.sub(lambda m: (drop_other(m), AS._GONE)[1], text)
+    return _capitalised(segment, _tidy(text).lstrip(" \t")), labels, cites, notes
+
+
+#: Kept in place of a space after a full stop INSIDE a source mark while a line is split into sentences ("[S1, p. 4]", a quote of
+#: two sentences): the mark is never cut in two (a raw mark with its quote was left in a letter, 16 Dec 2026).
+_HELD = "\x01"
+_ANY_MARK = re.compile(r"\[[ \t]{0,3}S\d{1,3}(?!\w)[^\[\]\n]{0,600}\]|\([ \t]{0,3}(?:see[ \t]{1,3})?S\d{1,3}(?!\w)[^()\n]{0,80}\)",
+                       re.IGNORECASE)  # fmt: skip
+_BREAK_INSIDE = re.compile(r"(?<=[.!?])[ \t]++")
+
+
+def _protect(line: str) -> str:
+    """`line` with every space after a full stop inside a source mark held (`_HELD`), so the sentence split never cuts a mark."""
+    if "S" not in line:
+        return line
+    return _ANY_MARK.sub(lambda m: _BREAK_INSIDE.sub(_HELD, m.group(0)), line)
+
+
+_FIGURE_WORD = re.compile(r"[a-z0-9]+(?:\.[0-9]+)*")
+
+
+def _quote_lost(quote: str, segment: str) -> bool:
+    """The quote says what the rest of its sentence does not (`answer._shown_citation`'s own rule: a figure of the quote missing from
+    the sentence, or most of its words), so taking it out would lose what the sentence states. Thousands separators are ignored."""
+    from .answer import _QUOTED_CITATION
+
+    def words(text: str) -> list[str]:
+        return _FIGURE_WORD.findall(re.sub(r"(?<=\d),(?=\d{3})", "", text.lower()))
+
+    rest = set(words(_OTHER_MARK.sub(" ", _QUOTED_CITATION.sub(" ", segment))))
+    said = [w for w in words(quote) if len(w) > 2 or any(c.isdigit() for c in w)]
+    figures = [w for w in said if any(c.isdigit() for c in w)]
+    missing = [w for w in said if w not in rest]
+    return any(f not in rest for f in figures) if figures else len(missing) * 2 > len(said)
 
 
 def _class(cites: list[dict[str, Any]], rows: dict[str, dict[str, Any]], labels: list[str], recommended: bool,
@@ -156,8 +279,42 @@ def _cost_unsourced(segment: str) -> bool:
     return bool(raises_cost(bare) and RC._COST_POSITION.search(bare) and not RC._LABEL.search(segment))
 
 
-PART_WHY = "The part's evidence note could not be matched to its sentences: the whole part is marked."
+PART_WHY = ("The part's evidence note could not be matched to its sentences: every sentence of the part with no source of its own "
+            "is marked.")  # fmt: skip
 COST_WHY = "A cost or schedule position with no source of its own: the engineer confirms it or adds its clause."
+_EXTENSION = re.compile(r"\.(?:pdf|docx?|xlsx?|txt|msg|eml)$", re.IGNORECASE)
+
+
+def _needs_source(segment: str) -> bool:
+    """The sentence states what a source must back (a figure, a code, a clause number or a position): what the quote check labels
+    "no source given" when it cites nothing (`answer.verify_claims`), so what a part's evidence note counts."""
+    from .answer import _states_position
+    from .answer_structure import checkable
+
+    bare = re.sub(r"^[\s>*#\-\d.)]+", "", _LABEL.sub("", segment))
+    return bool(_states_position(segment) or checkable(bare))
+
+
+def _relabel(entry: dict[str, Any], labels: list[str]) -> None:
+    """Check labels found after a sentence (a label standing alone, or opening the next piece) added to that sentence's entry."""
+    entry["checks"].extend(labels)
+    if any(lab.startswith("AI recommendation") for lab in labels) and entry["class"] != "recommendation":
+        entry["class"], entry["why"] = "recommendation", "An AI recommendation: the engineer confirms or changes it."
+    elif any(_FAILED.search(lab) for lab in labels) and entry["class"] != "recommendation":
+        entry["class"] = "unverified"
+        entry["why"] = entry["why"] or "A check failed on this sentence: see the checks."
+    entry["class_words"] = CLASS_WORDS[entry["class"]]
+    entry["flag"] = entry["class"] in ("unverified", "recommendation")
+
+
+def _numbers_entry(text: str, line: int) -> dict[str, Any]:
+    """A "Numbers compared" line: kept only in the evidence panel, with every label on it (code's arithmetic and any check)."""
+    labels = [m.group(0).strip() for m in _LABEL.finditer(text)]
+    words = _LABEL.sub("", text).strip(" \t*_-•>")
+    failed = any(_FAILED.search(lab) for lab in labels)
+    return {"n": 0, "sentence": words, "class": "unverified" if failed else "code",
+            "class_words": CLASS_WORDS["unverified" if failed else "code"], "sources": [], "checks": labels, "flag": failed,
+            "in_letter": False, "line": line, "why": "A check failed on this line: see the checks." if failed else None}  # fmt: skip
 
 
 def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
@@ -183,6 +340,9 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
             "quote": c.get("exact_quote"), "authority": row.get("authority"), "authority_words": row.get("authority_words"),
             "document": row.get("source_name"), "source_kind": row.get("source_kind"), "locator": row.get("locator"),
         }  # fmt: skip
+    # the cited document's name, for a mark that stands as a sentence's subject ("[S1] requires ..." reads "<name> requires ...")
+    names = {label: _EXTENSION.sub("", str(r["document"])).strip() for label, r in rows.items()
+             if isinstance(r.get("document"), str) and r["document"].strip()}  # fmt: skip
     from .answer import _MARKER_LINE
 
     lines_out: list[list[dict[str, Any]]] = []
@@ -207,22 +367,39 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
             continue  # a process line (its words are on the entries of its part) or a marker-only line: never in the letter
         line = _MARKER_TOKEN.sub(" ", line).rstrip() if "[[" in line else line  # only the marker token goes; the words stay
         if _NUMBERS_LINE.match(line):
-            labels = [m.group(0).strip() for m in _LABEL.finditer(line)]
-            words = _LABEL.sub("", line).strip(" \t*_-\u2022>")
-            failed = any(_FAILED.search(lab) for lab in labels)
-            entries.append({"n": 0, "sentence": words, "class": "unverified" if failed else "code",
-                            "class_words": CLASS_WORDS["unverified" if failed else "code"], "sources": [], "checks": labels,
-                            "flag": failed, "in_letter": False, "line": i,
-                            "why": "A check failed on this line: see the checks." if failed else None})  # fmt: skip
+            entries.append(_numbers_entry(line, i))
             continue
         pieces: list[dict[str, Any]] = []
         prefix = _LIST_PREFIX.match(line).group(0) if line.strip() else ""
-        for k, segment in enumerate(_segments(line[len(prefix):]) if line.strip() else []):
-            shown, labels, cites = letter_words(segment)
-            if k == 0 and prefix:
-                shown = prefix + shown.lstrip()
+        segments = _segments(_protect(line[len(prefix):])) if line.strip() else []
+        pending: list[str] = []  # labels of a piece with no words and no sentence before it on the line: they open the next one
+        for k, segment in enumerate(segments):
+            if _NUMBERS_LINE.match(segment):  # a comparison written inside a paragraph: it and its labels go to the panel
+                entries.append(_numbers_entry(" ".join(segments[k:]), i))
+                break
+            # a check label that opens a piece labels the sentence BEFORE it on this line (a label always follows what it labels)
+            moved: list[str] = []
+            lead = _LEADING_LABEL.match(segment)
+            while lead and pieces and isinstance(pieces[-1]["n"], dict):
+                moved.append(lead.group(0).strip())
+                segment = segment[lead.end() :]
+                lead = _LEADING_LABEL.match(segment)
+            if moved:
+                _relabel(pieces[-1]["n"], moved)
+                pieces[-1]["flag"] = pieces[-1]["n"]["flag"]
+            shown, labels, cites, notes = letter_words(segment, names)
+            if pending:  # "**AI recommendation:** the contractor shall ...": the opening was a piece of its own
+                labels, pending = pending + labels, []
+                shown = _capitalised("", shown)
             if not _WORD.search(_LIST_PREFIX.sub("", shown.replace("*", ""))):
-                continue  # only citation marks or a label were in it
+                if labels and pieces and isinstance(pieces[-1]["n"], dict):  # a label standing alone: the sentence before it
+                    _relabel(pieces[-1]["n"], labels)
+                    pieces[-1]["flag"] = pieces[-1]["n"]["flag"]
+                elif labels:
+                    pending = labels
+                continue  # only citation marks or a label were in it; the line's list number waits for its first sentence
+            if prefix and not pieces:
+                shown = prefix + shown.lstrip()
             recommended = any(lab.startswith("AI recommendation") for lab in labels)
             cost = _cost_unsourced(segment)
             if not labels and not cost and structure_line(segment):
@@ -236,20 +413,26 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
                    else "A check failed on this sentence: see the checks." if flag else None)  # fmt: skip
             entry = {"n": 0, "sentence": shown.strip(), "class": cls, "class_words": CLASS_WORDS[cls],
                      "sources": [rows.get(c["label"]) or {"label": c["label"], "quote": c.get("quote")} for c in cites],
-                     "quotes": [c["quote"] for c in cites if c.get("quote")], "checks": list(labels), "flag": flag,
-                     "in_letter": True, "why": why, "line": i, "cited": bool(cites)}  # fmt: skip
+                     "quotes": [c["quote"] for c in cites if c.get("quote")], "checks": list(labels) + notes, "flag": flag,
+                     "in_letter": True, "why": why, "line": i, "cited": bool(cites),
+                     "needs_source": not cites and _needs_source(segment)}  # fmt: skip
             entries.append(entry)
             pieces.append({"t": shown, "n": entry, "flag": flag})
         lines_out.append(pieces)
-    # a part's evidence note: it rests on the part's statements with no source of their own; when their count matches the note's,
-    # exactly those are marked; else the whole part is, and the panel says so (#2301 review B)
+    # a part's evidence note: it rests on the part's statements with no source of their own, never on a cited one (the note is written
+    # only for a part whose every quote was found: `group_part_labels`). The statements the note counts are those that state a figure,
+    # a code or a position with no source (what the quote check labelled before grouping); when their count matches the note's,
+    # exactly those are marked; else every statement of the part with no source of its own is, and the panel says so. A cited
+    # sentence is never marked by the note (scorer, 16 Dec 2026: correct, sourced sentences were held by it).
     for note_line in sorted(set(note_at.values())):
         note = raw_lines[note_line].strip()
         part = [e for e in entries if note_at.get(e["line"]) == note_line and e["in_letter"]]
         uncited = [e for e in part if not e["cited"] and e["class"] not in ("recommendation",)]
+        claims = [e for e in uncited if e["needs_source"]]
         count = _PART_COUNT.search(note)
-        mapped = bool(count) and int(count.group(1)) == len(uncited)
-        for e in uncited if mapped else part:
+        n = int(count.group(1)) if count else -1
+        marked, mapped = (claims, True) if n == len(claims) else (uncited, n == len(uncited))
+        for e in marked:
             e["checks"].append(note)
             if e["class"] not in ("unverified", "recommendation"):
                 e["class"], e["class_words"] = "unverified", CLASS_WORDS["unverified"]
@@ -279,6 +462,7 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
     for e in entries:
         e.pop("line", None)
         e.pop("cited", None)
+        e.pop("needs_source", None)
     # blank runs folded to one paragraph break
     tidy: list[list[dict[str, Any]]] = []
     for pieces in lines_out:
