@@ -29,6 +29,12 @@ Dispositions:
   holds_document_text  The row stays and still holds text taken from the
                        document. Listed so it is not forgotten; each one names
                        the issue that decides it.
+  sealed_on_delete     The row stays BYTE FOR BYTE as part of a sealed review
+                       record (owner, 16 Dec 2026): a signed or issued general
+                       review, or a review resting on a deleted rule book. Its
+                       text is read only through `sealed_access.may_read`;
+                       a seal row (`record_seals`) is written inside the
+                       delete's transaction.
   fk_restrict          The foreign key REFUSES the delete while such a row
                        exists: `DELETE FROM documents` raises, the delete's
                        transaction rolls back and the document and its rows
@@ -51,6 +57,7 @@ DELETED_BY_ROUTE = "deleted_by_route"
 KEPT = "kept_by_design"
 HOLDS_TEXT = "holds_document_text"
 ERASED_ON_DELETE = "erased_on_delete"
+SEALED_ON_DELETE = "sealed_on_delete"
 
 DISPOSITIONS = frozenset(
     {
@@ -61,6 +68,7 @@ DISPOSITIONS = frozenset(
         KEPT,
         HOLDS_TEXT,
         ERASED_ON_DELETE,
+        SEALED_ON_DELETE,
     }
 )
 
@@ -220,22 +228,31 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
     # type, discipline, originator, status, date, revision link): old and new value, who, when; it generalises the rename history
     ("document_field_history", "document_id"): (
         HOLDS_TEXT, "the history of a document's register fields; append-only by design, like the rename history"),
-    # The general review (`aim_review_store`): no foreign key and the delete route does not touch these tables, so a deleted paper's
-    # or rule book's general reviews stay with the quotes, comments and actions taken from it. Filed 16 Dec 2026 with the canonical
-    # issue record (ARCHITECTURE-CONSOLIDATION step 2); what a delete should do to them is open on R1 (deleting review records of real
-    # data is the owner's decision).
+    # The general review (`aim_review_store`), owner decision of 16 Dec 2026 (DOCUMENT-DELETION-RETENTION-DESIGN): a signed or
+    # issued review is SEALED, never erased; an unsigned review of a deleted paper has its text ERASED in place (ids, counts and
+    # dates stay); a review resting on a deleted rule book is sealed. Every column of these tables is filed in `AIM_COLUMNS` below.
     ("aim_runs", "paper_document_id"): (
-        HOLDS_TEXT, "the paper a general review ran on; the run keeps what the AI named of it (kind, equipment) after a delete"),
+        SEALED_ON_DELETE, "the paper a general review ran on; a signed run is sealed with it, an unsigned run keeps the id only"),
     ("aim_lines", "book_document_id"): (
-        HOLDS_TEXT, "the rule book a review line rests on; the line keeps its quote and comment, taken from the paper"),
+        SEALED_ON_DELETE, "the rule book a review line rests on; deleting that book seals the run (`sealed_access`)"),
     ("aim_comment_decisions", "paper_document_id"): (
-        HOLDS_TEXT, "an engineer's decision on a comment, append-only; an edited decision keeps the comment's words"),
+        SEALED_ON_DELETE, "an engineer's decision on a comment, append-only; sealed with a signed run, its words erased in a draft"),
     ("aim_signoffs", "paper_document_id"): (
-        HOLDS_TEXT, "an engineer's sign-off of a review, append-only; its record must outlive the paper it signed"),
+        SEALED_ON_DELETE, "an engineer's sign-off of a review, append-only; its record must outlive the paper it signed (sealed)"),
     ("aim_issues", "source_document_id"): (
-        HOLDS_TEXT, "the paper an issue of the canonical issue record was found on; the issue keeps its corrective action words"),
+        SEALED_ON_DELETE, "the paper an issue was found on; sealed with a signed run, its action words erased in a draft"),
     ("aim_issues", "book_document_id"): (
-        HOLDS_TEXT, "the rule book an issue's requirement key names; the issue row keeps its action words and clause"),
+        SEALED_ON_DELETE, "the rule book an issue's requirement key names; deleting that book seals the run"),
+    ("aim_issued_copies", "content"): (
+        SEALED_ON_DELETE, "the contractor copy issued at a sign-off, byte for byte; never touched, so its sha256 still proves it"),
+    ("aim_issued_copies", "filename"): (
+        SEALED_ON_DELETE, "the issued copy's file name; kept with the sealed copy"),
+    # Text taken from the paper, in a run NOT signed and NOT issued: erased in place when the paper is deleted
+    # (`sealed_access.clear_unsigned`); in a signed or issued run the same columns are sealed instead. Added below from
+    # `AIM_COLUMNS` (its ERASED_ON_DELETE columns), so the two lists cannot disagree.
+    # The seal record itself (`record_seals`): ids and dates only, never text.
+    ("record_seals", "cause_document_id"): (
+        KEPT, "id only: the deleted document that sealed a review run; the seal record outlives it by design"),
     # #437: removed by the delete route (`field_naming.forget_document`), so a
     # quote no longer outlives its document. Its own section because it is a
     # side table with no foreign key, like the keyword rows.
@@ -263,6 +280,12 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
     ("pid_graph_nodes", "document_id"): (DELETED_BY_ROUTE, "symbols with tag text read from the document (`forget_drawing_rows`)"),
     ("pid_graph_links", "document_id"): (DELETED_BY_ROUTE, "connections with line numbers read from the document (`forget_drawing_rows`)"),
     # OCR text of a Word file's pictures, keyed by file hash with no foreign key.
+    # The picture, table and formula readings of a document (`document_parts`), no foreign key: removed by the delete route
+    # (`forget_document_parts`). Keyed by document id, so a second document holding the same file keeps its own rows.
+    ("document_parts", "document_id"): (
+        DELETED_BY_ROUTE, "picture, table and formula readings of the document; the delete route removes them (`forget_document_parts`)"),
+    ("document_parts", "text"): (
+        DELETED_BY_ROUTE, "text read from the document's pictures and tables; goes with its row (`forget_document_parts`)"),
     ("word_picture_readings", "text"): (
         DELETED_BY_ROUTE,
         "OCR text from the document's pictures; `erase_document_text`"
@@ -276,6 +299,70 @@ REFERENCE_COLUMN_PATTERN = r"(^|_)document_ids?$"
 
 #: Tables that are the document itself, not a reference to it.
 NOT_REFERENCES = frozenset({"documents"})
+
+#: EVERY column of the general review's tables, filed by what a delete of its paper (or of a rule book it rests on) does to it
+#: (owner, 16 Dec 2026). `tests/test_o14_sealed_records.py` builds the schema and fails on an `aim_` column filed nowhere or twice,
+#: so a column added later is decided before it ships.
+#:   ERASED_ON_DELETE  text written from the paper: erased in place in a run that is not signed or issued (paper deleted);
+#:                     sealed with a signed or issued run.
+#:   SEALED_ON_DELETE  kept byte for byte; in a sealed run read only through `sealed_access.may_read`.
+#:   KEPT              ids, counts, dates, fixed words, checksums and money: no document text.
+AIM_COLUMNS: dict[str, dict[str, tuple[str, ...]]] = {
+    "aim_runs": {
+        ERASED_ON_DELETE: ("identity_json", "answered_json", "editor_json", "derived_json"),
+        SEALED_ON_DELETE: ("paper_document_id", "books_json", "not_held_json", "unlisted_json", "references_json",
+                           "listed_papers_json"),
+        KEPT: ("run_id", "status", "method_version", "checklist_key", "checklist_sha256", "checklist_reused", "usd", "seconds",
+               "calls_json", "completeness_json", "stop_reason", "created_at", "finished_at", "grouping_version",
+               "issue_record_version"),
+    },
+    "aim_lines": {
+        ERASED_ON_DELETE: ("field", "quote", "quote_unverified", "comment", "ask", "action", "subject_tag", "code_note",
+                           "numbers_json", "code_compare_json"),
+        SEALED_ON_DELETE: ("label", "standard", "book_document_id", "clause", "source", "topic", "named_books_json"),
+        KEPT: ("run_id", "line_no", "item_id", "shown_label", "page", "deferred", "requirement_item_id", "producer"),
+    },
+    "aim_checklists": {
+        # written from the rule books only, never from a paper: retired (current = 0, retired_at) when a book it names is deleted
+        SEALED_ON_DELETE: ("body_json", "books_json"),
+        KEPT: ("key", "sha256", "current", "kind", "equipment_type", "subject_key", "built_from", "items", "made_at", "made_by_run",
+               "usd", "retired_at"),
+    },
+    "aim_comment_decisions": {
+        ERASED_ON_DELETE: ("text", "original", "reason"),
+        SEALED_ON_DELETE: ("paper_document_id",),
+        KEPT: ("id", "run_id", "comment_key", "part", "state", "decided_by", "decided_at", "issue_id"),
+    },
+    "aim_signoffs": {
+        SEALED_ON_DELETE: ("paper_document_id", "statement"),
+        KEPT: ("id", "run_id", "signed_by", "signed_at", "review_code", "counts_json", "decisions_digest", "team_sha256"),
+    },
+    "aim_issued_copies": {
+        SEALED_ON_DELETE: ("content", "filename"),
+        KEPT: ("id", "run_id", "signoff_id", "sha256", "issued_by", "issued_at"),
+    },
+    "aim_issues": {
+        ERASED_ON_DELETE: ("action", "subject_tag"),
+        SEALED_ON_DELETE: ("book_document_id", "clause", "source_document_id", "source_revision"),
+        KEPT: ("run_id", "issue_id", "requirement_item_id", "page", "deviation", "evidence_lines_json", "applicability", "status",
+               "decision_key", "made_by", "made_at"),
+    },
+    "aim_issue_links": {
+        KEPT: ("run_id", "line_no", "issue_id", "relation", "made_by", "reason", "made_at"),
+    },
+}
+
+
+def aim_erased_columns(table: str) -> tuple[str, ...]:
+    """The columns of `table` erased in place in a review that is not signed when its paper is deleted."""
+    return AIM_COLUMNS.get(table, {}).get(ERASED_ON_DELETE, ())
+
+
+REGISTRY.update({
+    (table, column): (ERASED_ON_DELETE, "text written from the paper in a review that is not signed: erased in place when the "
+                                        "paper is deleted (`sealed_access.clear_unsigned`); in a signed run it is sealed instead")
+    for table in AIM_COLUMNS for column in aim_erased_columns(table)
+})
 
 #: Files, not rows. `reports.on_document_deleted` unlinks report files and
 #: the page-image cache and stored PDF are removed by the route. The review
@@ -435,7 +522,7 @@ def forget_picture_readings(
 
 def record_document_deleted(conn: sqlite3.Connection, document_id: str,
                             rows_removed: dict[str, int], *,
-                            actor: dict | None = None) -> None:
+                            actor: dict | None = None) -> int:
     """One audit row for a delete, written inside the delete's transaction.
 
     The row and the delete commit together or not at all, so a deleted document
@@ -444,7 +531,7 @@ def record_document_deleted(conn: sqlite3.Connection, document_id: str,
     because the audit table is the one most likely to be exported.
     """
     counts = " ".join(f"{t}={n}" for t, n in sorted(rows_removed.items()))
-    conn.execute(
+    cur = conn.execute(
         """INSERT INTO audit_events
                (at, actor_user_id, actor_username, action,
                 resource_type, resource_id, outcome, detail)
@@ -453,6 +540,7 @@ def record_document_deleted(conn: sqlite3.Connection, document_id: str,
          (actor or {}).get("id"),
          ((actor or {}).get("email") or "unauthenticated")[:200],
          document_id, f"rows_removed: {counts}"))
+    return int(cur.lastrowid)  # the seal rows of this delete name it (`sealed_access.seal`)
 
 
 def forget_quotes(conn: sqlite3.Connection, document_id: str) -> int:
@@ -479,6 +567,15 @@ def forget_drawing_rows(conn: sqlite3.Connection, document_id: str) -> int:
     have = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     return sum(max(conn.execute(f"DELETE FROM {t} WHERE document_id = ?", (document_id,)).rowcount, 0)
                for t in DRAWING_TABLES if t in have)
+
+
+def forget_document_parts(conn: sqlite3.Connection, document_id: str) -> int:
+    """The document's picture, table and formula readings (`document_parts`) go with it: no foreign key, inside the delete's
+    transaction. Rows are keyed by document id, so another document holding the same file keeps its own readings. A table not made
+    yet is passed over. Returns the rows removed."""
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'document_parts'").fetchone() is None:
+        return 0
+    return max(conn.execute("DELETE FROM document_parts WHERE document_id = ?", (document_id,)).rowcount, 0)
 
 
 def forget_reading_notes(conn: sqlite3.Connection, document_id: str) -> int:

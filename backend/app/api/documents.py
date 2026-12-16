@@ -43,6 +43,7 @@ from .. import fts_index as keyword_mod
 from .. import ingest as ingest_mod
 from .. import readable_refs
 from .. import reports as reports_mod
+from .. import sealed_access
 from .. import review as review_mod
 from .. import submittal_review as submittal_review_mod
 from .. import table_consistency as table_consistency_mod
@@ -387,13 +388,16 @@ def delete_document(document_id: str, request: Request, confirm: bool = Query(Fa
     reject_unknown_params(request, {"confirm", "acknowledge_orphaned_findings"})
     doc = require_document(document_id, scope)
     if not confirm:
+        # owner, 16 Dec 2026: the confirmation says what happens to the general reviews (`sealed_access`): cleared or sealed
+        reviews_words, reviews = sealed_access.confirm_words(connect(), document_id)
         return JSONResponse(
             status_code=400,
             content={"detail": errors.safe_error(
                 errors.CONFIRM_REQUIRED,
-                "pass confirm=true to delete; this cannot be undone",
+                f"pass confirm=true to delete; this cannot be undone. {reviews_words}",
                 document_id=document_id,
-            )} | {"filename": doc["filename"], "retrievable_chunks": doc["chunk_count"]},
+            )} | {"filename": doc["filename"], "retrievable_chunks": doc["chunk_count"], "reviews_words": reviews_words,
+                  **reviews},
         )
 
     # B38, BEFORE anything is removed: a refusal must leave the document whole.
@@ -426,14 +430,23 @@ def delete_document(document_id: str, request: Request, confirm: bool = Query(Fa
         removed["canonical_field_names"] = document_refs.forget_quotes(conn, document_id)  # #437, before the chunk cascade
         removed["contract_reading_notes"] = document_refs.forget_reading_notes(conn, document_id)  # W19 section reader
         removed["drawing_rows"] = document_refs.forget_drawing_rows(conn, document_id)  # goal 11: tags, sheets, line readings
+        removed["document_parts"] = document_refs.forget_document_parts(conn, document_id)  # picture and table readings
+        # owner, 16 Dec 2026 (`sealed_access`): an unsigned general review of this paper is cleared in place, a signed or issued
+        # one is sealed, a review resting on it as a rule book is sealed, a saved checklist naming it is retired
+        sealing = sealed_access.plan(conn, document_id)
+        removed["reviews_cleared"] = len(sealing["clear"])
+        removed["review_rows_cleared"] = sealed_access.clear_unsigned(conn, sealing["clear"])
+        removed["reviews_sealed"] = len(sealing["seal_paper"]) + len(sealing["seal_book"])
+        removed["checklists_retired"] = sealed_access.retire_checklists(conn, sealing["checklists"])
         keyword_mod.delete_document_rows(conn, document_id)  # every keyword table, the labelled one too
         for table in ("chunk_vectors", "exclusions", "chunks", "pages", "jobs"):
             cur = conn.execute(f"DELETE FROM {table} WHERE document_id = ?", (document_id,))
             removed[table] = cur.rowcount
         cur = conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
         removed["documents"] = cur.rowcount
-        # The record of the delete commits with the delete (ids and counts only).
-        document_refs.record_document_deleted(conn, document_id, removed, actor=actor)
+        # The record of the delete commits with the delete (ids and counts only); the seal rows name it.
+        audit_id = document_refs.record_document_deleted(conn, document_id, removed, actor=actor)
+        sealed_access.seal(conn, document_id, sealing, audit_id)
 
     for path in [*report_paths, *citing_pdfs]:  # only now: the delete has committed
         path.unlink(missing_ok=True)

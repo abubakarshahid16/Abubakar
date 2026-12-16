@@ -70,10 +70,16 @@ def rejections(conn, run: dict, scope=None) -> dict[tuple[str, str, str], dict]:
         " ORDER BY created_at DESC LIMIT ?",
         (run["run_id"], run.get("created_at") or "", MAX_EARLIER * 5),
     ).fetchall()
+    from . import sealed_access
+
     out: dict[tuple[str, str, str], dict] = {}
     read = 0
+    # owner, 16 Dec 2026: a SEALED review never teaches a later one (its reasons are sealed text), whoever is reading
+    sealed = sealed_access.frames(sealed_access.MACHINE, [r["run_id"] for r in earlier], conn)
     for row in earlier:
         old = dict(row)
+        if old["run_id"] in sealed:
+            continue
         if _kind(old) != kind or not _may_read(scope, old["paper_document_id"]):
             continue
         decided = conn.execute(

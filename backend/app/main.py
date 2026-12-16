@@ -12,6 +12,7 @@ from . import agent_review_open_points as agent_open_points_mod
 from . import aim_review_dashboard as aim_review_dashboard_mod
 from . import aim_review_store as aim_review_store_mod
 from . import readable_refs as readable_refs_mod
+from . import sealed_access as sealed_access_mod
 from . import document_names as document_names_mod
 from . import review_model_setting as review_model_setting_mod
 from . import chat as chat_mod
@@ -432,18 +433,37 @@ async def unreadable_book_gate(request: Request, call_next):
                 except ValueError:
                     body = None
 
-        def _count() -> int:
+        def _count() -> tuple[int, dict | None, frozenset[str]]:
             # the scope the route will get: `current_scope`, or what a test put in its place
             import inspect
 
             resolve = request.app.dependency_overrides.get(access.current_scope, access.current_scope)
             scope = resolve(request) if inspect.signature(resolve).parameters else resolve()
-            return readable_refs_mod.request_gate(scope, path, dict(request.query_params), body if isinstance(body, dict) else None)
+            query, asked = dict(request.query_params), body if isinstance(body, dict) else None
+            n = readable_refs_mod.request_gate(scope, path, query, asked)
+            if n:
+                return n, None, frozenset()
+            # SEALED RECORDS (owner, 16 Dec 2026, `sealed_access`): a sealed run is its frame for everyone but an administrator or
+            # its signing engineer (one audit row per full read), and read only for everyone
+            conn = connect()
+            runs = readable_refs_mod.request_runs(scope, path, query, asked)
+            sealed = sealed_access_mod.sealed_ids(conn, runs)
+            for run in sorted(sealed):
+                if request.method not in ("GET", "HEAD") or sealed_access_mod.may_read(scope, run, conn) != sealed_access_mod.FULL:
+                    return 0, sealed_access_mod.frame(conn, run), frozenset()
+            return 0, None, frozenset(sealed)
 
-        n = await run_in_threadpool(_count)
-        if n:
-            return JSONResponse(status_code=403, content={"detail": errors.safe_error(
-                errors.RULE_BOOK_NOT_READABLE, readable_refs_mod.gate_line(n))})
+        with sealed_access_mod.request_context():
+            n, sealed_frame, full = await run_in_threadpool(_count)
+            if n:
+                return JSONResponse(status_code=403, content={"detail": errors.safe_error(
+                    errors.RULE_BOOK_NOT_READABLE, readable_refs_mod.gate_line(n))})
+            if sealed_frame is not None:
+                return JSONResponse(status_code=403, content={"detail": errors.safe_error(
+                    errors.RECORD_SEALED, sealed_frame["note"]) | {"frame": sealed_frame}})
+            if full:
+                with sealed_access_mod.granted(full):
+                    return await call_next(request)
     return await call_next(request)
 
 

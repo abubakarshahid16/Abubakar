@@ -646,6 +646,41 @@ def _unfiled_attachments(ids) -> frozenset[str]:
         return frozenset()
 
 
+#: What a request of a sealed review, or one carrying a deleted document, is refused with (ids only).
+SEALED_RUN_WORDS = "review run {run} is a sealed record (a document it rests on was deleted), so nothing of it is sent"
+DELETED_WORDS = "{n} of {of} document(s) in this prompt were deleted (ids: {ids}), so nothing is sent"
+
+
+def _sealed_stop() -> tuple[str, str] | None:
+    """A request of a SEALED review run (`sealed_access`), or one carrying a document the app's delete recorded, is refused on
+    every lane (API and the connected Claude app), whatever any list says: sealed text never goes to Claude."""
+    import sqlite3
+
+    from . import sealed_access
+    from .db import connect
+
+    try:
+        conn = connect()
+        run = review_run()
+        if run and sealed_access.may_read(sealed_access.MACHINE, run, conn) == sealed_access.FRAME:
+            return NOT_APPROVED, SEALED_RUN_WORDS.format(run=run)
+        ids = carried() or frozenset()
+        if not ids:
+            return None
+        marks = ",".join("?" * len(ids))
+        gone = {r[0] for r in conn.execute(
+            f"SELECT DISTINCT resource_id FROM audit_events WHERE action = 'document.deleted' AND resource_id IN ({marks})",
+            sorted(ids))}
+        gone -= {r[0] for r in conn.execute(f"SELECT id FROM documents WHERE id IN ({marks})", sorted(ids))}
+    except sqlite3.OperationalError as exc:
+        if "no such table" in str(exc):
+            return None  # a bare database: no seal and no recorded delete exist
+        raise
+    if gone:
+        return NOT_APPROVED, DELETED_WORDS.format(n=len(gone), of=len(ids), ids=", ".join(sorted(gone)))
+    return None
+
+
 def refusal() -> tuple[str, str] | None:
     """`(code, reason)` when the Claude call about to be reserved must not leave, else None. Ids only in the reason - never a file name.
     FIRST, before every other question and whatever the list says: a run whose plan keeps it on this computer
@@ -656,6 +691,8 @@ def refusal() -> tuple[str, str] | None:
         return review_engine.BARRED_CODE, review_engine.BARRED_WORDS
     if (bound := chat_continuation.api_refusal()) is not None:
         return bound
+    if (sealed := _sealed_stop()) is not None:  # owner, 16 Dec 2026: sealed text and deleted documents never leave
+        return sealed
     ids = carried()
     if ids:  # before the guard and the consent below: a block wins over both
         stopped = _block_stop(ids)

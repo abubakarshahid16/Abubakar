@@ -652,6 +652,32 @@ CREATE TABLE IF NOT EXISTS audit_events (
 CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_events(at DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_events(actor_user_id, at DESC);
 
+-- SEALED REVIEW RECORDS (owner, 16 Dec 2026: signed review records are never erased automatically; `sealed_access`). One row per
+-- review run sealed by a document delete: which run, which deleted document caused it (its paper, or a rule book it rests on),
+-- when, and the delete's own audit row. Ids and dates only. APPEND-ONLY: a row is never deleted, and the one change ever
+-- allowed is `purged_at` going from NULL to a date (a purge needs the owner's approved list; it is not built).
+CREATE TABLE IF NOT EXISTS record_seals (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id            TEXT NOT NULL,
+    cause_document_id TEXT NOT NULL,
+    cause             TEXT NOT NULL CHECK (cause IN ('paper', 'book')),
+    sealed_at         TEXT NOT NULL,
+    delete_audit_id   INTEGER,
+    purged_at         TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_record_seals_run ON record_seals(run_id);
+CREATE TRIGGER IF NOT EXISTS record_seals_never_deleted BEFORE DELETE ON record_seals
+BEGIN
+    SELECT RAISE(ABORT, 'record_seals is append-only');
+END;
+CREATE TRIGGER IF NOT EXISTS record_seals_never_rewritten BEFORE UPDATE ON record_seals
+WHEN NOT (OLD.purged_at IS NULL AND NEW.purged_at IS NOT NULL AND NEW.id = OLD.id AND NEW.run_id = OLD.run_id
+          AND NEW.cause_document_id = OLD.cause_document_id AND NEW.cause = OLD.cause AND NEW.sealed_at = OLD.sealed_at
+          AND NEW.delete_audit_id IS OLD.delete_audit_id)
+BEGIN
+    SELECT RAISE(ABORT, 'record_seals is append-only');
+END;
+
 -- PROJECT FACTS (owner order W19 section 9): dates and notes a PERSON confirmed (owner, provisional or engineer), kept APART from
 -- what a contract paper says. scope_id is the id of the contract document that anchors the collection (the app has no separate
 -- project table); who may read a fact is who may read that document (intersection, never union). Rows are never updated except

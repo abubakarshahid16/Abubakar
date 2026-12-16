@@ -96,6 +96,12 @@ _WHAT_TO_DO_SUBMITTAL = (
 #: `ON DELETE CASCADE` (review.py) - so deleting the submittal itself, not
 #: just a standard it was checked against, silently destroyed every CRS
 #: finding ever recorded about it until this guard.
+#: owner, 16 Dec 2026 (DOCUMENT-DELETION-RETENTION-DESIGN, risk 3): the older review engine deletes its runs and findings by cascade;
+#: while a finding an engineer made their own exists (`review.UNDECIDED_SQL` is false for it), that delete is refused, even
+#: acknowledged, until the general review's seal (`sealed_access`) is ported to it.
+ENGINEER = "engineer"
+_ENGINEER_WHY = "Nothing was removed."
+
 _KINDS = {
     "requirements": ("this standard's requirements", _WHAT_TO_DO),
     "submittal": ("this submittal", _WHAT_TO_DO_SUBMITTAL),
@@ -120,6 +126,13 @@ class OrphaningRefused(RuntimeError):
         self.kind = kind
         cite = "cites" if findings == 1 else "cite"
         plural = "" if findings == 1 else "s"
+        if kind == ENGINEER:
+            carry = "carries" if findings == 1 else "carry"
+            super().__init__(
+                f"{_BLOCKED.get(action, 'This change is blocked')} because "
+                f"{findings} review finding{plural} of this submittal {carry} an engineer's decision, and the older review "
+                f"would delete {'it' if findings == 1 else 'them'} with it. {_ENGINEER_WHY}")
+            return
         what, advice = _KINDS[kind]
         super().__init__(
             f"{_BLOCKED.get(action, 'This change is blocked')} because "
@@ -208,8 +221,26 @@ def check_submittal_delete(action: str, *, document_id: str, acknowledge: bool,
     `standard_requirements` - there is no `requirement_where` fragment to
     write for it.
     """
+    owned = engineer_findings_of_document(document_id)
+    if owned:  # never acknowledged away (owner, 16 Dec 2026): the engineer's decisions would be deleted by the cascade
+        _record(action, document_id, owned, actor, outcome="refused")
+        raise OrphaningRefused(action, document_id, owned, ENGINEER)
     return _decide(action, findings_citing_document(document_id),
                    document_id, acknowledge, actor, kind="submittal")
+
+
+def engineer_findings_of_document(document_id: str) -> int:
+    """How many review findings of this submittal (the older review engine) an engineer made their own: confirmed, approved or
+    rejected, given a disposition or re-worded (`review.UNDECIDED_SQL` false). A database that never ran a review: 0."""
+    from .review import UNDECIDED_SQL
+
+    try:
+        return connect().execute(
+            f"SELECT COUNT(*) FROM review_findings WHERE document_id = ? AND NOT {UNDECIDED_SQL}", (document_id,)).fetchone()[0]
+    except sqlite3.OperationalError as exc:
+        if "no such table" in str(exc):
+            return 0
+        raise
 
 
 def record_facts_superseded(conn: sqlite3.Connection, action: str,

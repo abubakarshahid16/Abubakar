@@ -106,6 +106,7 @@ SOURCES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("aim_runs", "run_id", ("books_json", "not_held_json", "unlisted_json", "identity_json", "references_json",
                             "listed_papers_json")),
     ("aim_lines", "run_id", ("book_document_id", "standard", "named_books_json")),
+    ("aim_issues", "run_id", ("book_document_id",)),
     ("review_shown_lists", "run_id", ("documents_json",)),
     ("review_claude_consent", "run_id", ("documents_json",)),
     ("agent_review_role_read", "run_id", ("document_id",)),
@@ -153,6 +154,8 @@ NOT_SCANNED: dict[str, str] = {
     "aim_comment_decisions": "engineer decisions, shown only through gated routes",
     "aim_signoffs": "sign-off records",
     "aim_issued_copies": "issued files, served only through gated routes",
+    "aim_issue_links": "which line belongs to which issue: ids and fixed words (the issue's book is read from aim_issues)",
+    "record_seals": "seal records of runs (`sealed_access`): ids and dates only, never text",
 }
 
 
@@ -542,6 +545,51 @@ def request_gate(scope, path: str, query: dict, body: dict | None = None) -> int
     return n
 
 
+@_fresh_database(list)
+def request_runs(scope, path: str, query: dict, body: dict | None = None) -> list[str]:
+    """The review runs one request reads, by the same reading of its path, query and body as `request_gate`: a run asked by id
+    (`review_run_id` / `run_id`), the run in the path, a finding's run, and the runs a paper route shows (`shown_paper_runs`; every
+    run of the paper for a route not known there). Only runs of a paper the caller may read (else the route answers its own 404).
+    For the SEALED-record gate (`sealed_access`, `main.unreadable_book_gate`)."""
+    if not path.startswith("/api/reviews/"):
+        return []
+    conn = connect()
+    allowed = scope.allowed_document_ids or frozenset()
+    unrestricted = not is_narrow(scope)
+    runs: list[str] = []
+    asked = None
+    for source in (query, body or {}):
+        for key in ("review_run_id", "run_id"):
+            value = source.get(key) if isinstance(source, dict) else None
+            if isinstance(value, str) and value:
+                asked = asked or value
+                runs.append(value)
+    m = _RUN_PATH.match(path)
+    if m:
+        runs.append(m.group(1))
+    m = _FINDING_PATH.match(path)
+    if m:
+        with contextlib.suppress(sqlite3.OperationalError):
+            row = conn.execute("SELECT review_run_id FROM review_findings WHERE id = ?", (m.group(1),)).fetchone()
+            if row and row["review_run_id"]:
+                runs.append(row["review_run_id"])
+    m = _PAPER_PATH.match(path)
+    if m:
+        paper = m.group(1)
+        if unrestricted or paper in allowed:
+            shown = shown_paper_runs(conn, paper, m.group(2), asked)
+            runs += _paper_runs(conn, paper) if shown is None else shown
+    out = []
+    for run in dict.fromkeys(runs):
+        paper = _paper_of(conn, run)
+        if paper is None or not (unrestricted or paper in allowed):
+            continue
+        # a run of a deleted paper is served by no route (its readers refuse it: `aim_review_view.Sealed`), so it is never granted
+        if conn.execute("SELECT 1 FROM documents WHERE id = ?", (paper,)).fetchone() is not None:
+            out.append(run)
+    return out
+
+
 #: What a gated row keeps: its frame and counts, nothing written from the books. A count the row does not hold is null
 #: (renders as nothing, never 0).
 _FRAME = ("review_run_id", "submittal_document_id", "submittal_filename", "method", "status", "created_at", "completed_at",
@@ -574,6 +622,7 @@ READERS: dict[str, str] = {
     "aim_review_child": _WORK,
     "aim_review_completeness": _ROUTE,
     "aim_review_history": "paper history: a gated run is its frame only (`api/aim_history`)",
+    "aim_review_issues": "the canonical issue record: written from a run's lines, read only through a run's routes (gated by path)",
     "aim_review_live": _ROUTE,
     "aim_review_runs": "run rows: gated rows reduced by `gated_row` (runs list, dashboard); chat drops them (chat_records)",
     "aim_review_store": "storage; its readers are listed here",
@@ -614,6 +663,7 @@ READERS: dict[str, str] = {
     "review_shown": _WORK + " (the list shown before a start)",
     "risks": "risk register: fixed wording and counts per paper, no finding text",
     "run_record": _WORK,
+    "sealed_access": "sealed review records: a sealed run's frame (ids, counts, dates), the delete's plan and erase; serves no text",
     "spec_kit": _WORK,
     "standards_compiler": _WORK,
     "structured_search": "structured search: leaves gated runs' findings out (`gated_runs`)",

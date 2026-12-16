@@ -51,6 +51,11 @@ class NotFinished(Exception):
     """The run is queued or running (or failed with nothing stored): there is nothing to count yet."""
 
 
+class Sealed(NotFinished):
+    """The run is a SEALED record (`sealed_access`: a document it rests on was deleted) and this request was not granted it in
+    full: nothing of its text is built. A NotFinished, so every reader that already treats "nothing to show" gracefully does."""
+
+
 def _json(text, default):
     try:
         got = json.loads(text) if text else default
@@ -677,6 +682,10 @@ def build(conn, run: dict, scope=None) -> dict:
     status = _SHOWN_STATUS.get(str(run.get("status") or ""))
     if status is None:
         raise NotFinished(NOT_FINISHED_WORDS)
+    from . import sealed_access
+
+    if sealed_access.closed(conn, run["run_id"]):  # owner, 16 Dec 2026: a sealed record's text only for a request granted in full
+        raise Sealed(sealed_access.frame(conn, run["run_id"])["note"])
     rows = aim_review_store.lines(conn, run["run_id"])
     rules = aim_review_signoff.card_rules(conn, run["run_id"])
     # a cited book not held is listed, not a point (a signed review: as signed); a garbled reading or an unrelated held clause is

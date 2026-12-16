@@ -23,6 +23,7 @@ from app import (
     aim_review_store,
     clause_review,
     clause_review_claude,
+    document_parts,
     document_refs,
     drawing_tags,
     field_naming,
@@ -53,6 +54,8 @@ def _full_schema() -> None:
         drawing_tags.ensure(conn)
         pid_graph_store.ensure(conn)
     aim_review_store.ensure_schema()  # the general review's tables and the canonical issue record
+    with connect() as conn:  # the picture, table and formula readings (lazily made by `document_parts`)
+        document_parts.create_table(conn)
 
 
 def _tables(conn) -> list[str]:

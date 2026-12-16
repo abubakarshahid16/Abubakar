@@ -181,6 +181,9 @@ def _create(conn) -> None:
     add_column_if_missing(conn, RUNS, "derived_json", "TEXT")
     # the other papers on the list shown and what became of each (`aim_review.listed_papers`); null: an older run or the switch off
     add_column_if_missing(conn, RUNS, "listed_papers_json", "TEXT")
+    # when a saved checklist was retired because a rule book it names was deleted (`sealed_access.retire_checklists`, owner 16 Dec
+    # 2026); null: never retired. A retired checklist has `current = 0` and is never reused.
+    add_column_if_missing(conn, CHECKLISTS, "retired_at", "TEXT")
     # the canonical issue record (ARCHITECTURE-CONSOLIDATION step 2): additive, all nullable
     from . import aim_review_issues
 
@@ -674,8 +677,8 @@ class DbChecklistStore:
                 f"SELECT 1 FROM {CHECKLISTS} WHERE key = ? AND sha256 = ?",
                 (key, digest),
             ).fetchone():
-                conn.execute(
-                    f"UPDATE {CHECKLISTS} SET current = 1 WHERE key = ? AND sha256 = ?",
+                conn.execute(  # a checklist retired because a book it names was deleted is never made current again
+                    f"UPDATE {CHECKLISTS} SET current = 1 WHERE key = ? AND sha256 = ? AND retired_at IS NULL",
                     (key, digest),
                 )
             else:

@@ -66,6 +66,9 @@ export interface DocumentActions {
   /** WP008: stop an accepted split that has not finished. */
   onWithdrawSplit?: (doc: DocumentRecord) => void;
   onDelete: (doc: DocumentRecord) => void;
+  /** Owner, 16 Dec 2026: before a delete is confirmed, the server's sentence of what happens to the reviews ("N unsigned
+   *  review(s) will be cleared, M signed review(s) sealed"). Absent or null: nothing is shown. */
+  onDeletePreview?: (doc: DocumentRecord) => Promise<string | null>;
   /** "Stop reading this document" (owner order of 2 Dec 2026). Absent: the button is not shown. */
   onStopReading?: (doc: DocumentRecord) => void;
   /** Read a stopped document again, from where it stopped. */
@@ -132,7 +135,14 @@ export function DocumentCard({
   selected?: boolean;
   onToggleSelected?: (id: string) => void;
 }) {
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [confirmingDelete, setConfirmingDeleteState] = useState(false);
+  const [deleteNote, setDeleteNote] = useState<string | null>(null);
+  // asking to delete fetches what happens to the reviews; cancelling or confirming clears it
+  const setConfirmingDelete = (on: boolean) => {
+    setConfirmingDeleteState(on);
+    setDeleteNote(null);
+    if (on && actions.onDeletePreview) void actions.onDeletePreview(doc).then(setDeleteNote, () => setDeleteNote(null));
+  };
   const [showStages, setShowStages] = useState(false);
   // WP008: a combined file split into its documents is kept as the original and never read in again; its documents are.
   const splitFile = doc.status === "split_into_parts";
@@ -366,6 +376,7 @@ export function DocumentCard({
               )}
               {confirmingDelete ? (
                 <>
+                  {deleteNote && <p className="text-xs text-slateish-400" data-testid="delete-reviews-note">{deleteNote}</p>}
                   <Action label="Confirm delete" onClick={() => { setConfirmingDelete(false); actions.onDelete(doc); }} danger />
                   <Action label="Cancel" onClick={() => setConfirmingDelete(false)} />
                 </>
@@ -415,6 +426,7 @@ export function DocumentCard({
           )}
           {confirmingDelete ? (
             <>
+              {deleteNote && <p className="text-xs text-slateish-400" data-testid="delete-reviews-note">{deleteNote}</p>}
               <Action
                 label="Confirm delete"
                 onClick={() => {

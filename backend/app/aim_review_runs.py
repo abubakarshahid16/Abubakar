@@ -204,10 +204,17 @@ def entries(
     faces = aim_review_face.face_ids(list(meta.values()))
     out = []
     sigs = _signatures(conn, [str(r["run_id"]) for r in rows if str(r["status"]) in ENDED_WITH_LINES])
+    from . import sealed_access
+
+    # owner, 16 Dec 2026: a SEALED run is listed as its frame for everyone (a list never reads a sealed record in full)
+    sealed = sealed_access.frames(sealed_access.MACHINE, [str(r["run_id"]) for r in rows], conn)
     for r in rows:
         if newest_only and str(r["run_id"]) not in faces:
             continue
         run_id, status = str(r["run_id"]), str(r["status"])
+        if run_id in sealed:
+            out.append(_sealed_row(conn, r, meta[run_id], run_id in faces))
+            continue
         doc = conn.execute(
             f"SELECT {document_names.shown_sql('')} AS filename FROM documents WHERE id = ?", (r["paper_document_id"],)
         ).fetchone()
@@ -251,6 +258,38 @@ def entries(
             }
         )
     return out
+
+
+def _sealed_row(conn, r, meta: dict, face: bool) -> dict:
+    """A sealed run's row in the runs list: its frame (`sealed_access.frame`), nothing read from its text (no equipment, no counts
+    built from its lines). Null renders as nothing."""
+    from . import aim_review_face, sealed_access
+
+    shown = sealed_access.frame(conn, str(r["run_id"]))
+    doc = conn.execute(  # the paper's own shown name (the list holds only papers the caller may read), never the run's text
+        f"SELECT {document_names.shown_sql('')} AS filename FROM documents WHERE id = ?", (r["paper_document_id"],)
+    ).fetchone()
+    return {
+        "review_run_id": str(r["run_id"]),
+        "submittal_document_id": r["paper_document_id"],
+        "submittal_filename": doc["filename"] if doc else None,
+        "status": STATUS_SHOWN.get(str(r["status"]), str(r["status"])),
+        "created_at": r["created_at"],
+        "completed_at": r["finished_at"],
+        "waiting_reason": None,
+        "method": GENERAL,
+        "equipment_tags": [],
+        "general_counts": None,
+        "failure_reason": None,
+        "job": None,
+        "engine": meta["engine"],
+        "engine_words": aim_review_face.engine_words(meta["engine"]),
+        "face": face,
+        "newer_note": None,
+        "last_signed_at": None,
+        "general_signoff": None,
+        "not_shown": shown["note"],
+    }
 
 
 def counts_for(conn, run_ids: list[str], allowed: frozenset[str]) -> dict[str, dict]:

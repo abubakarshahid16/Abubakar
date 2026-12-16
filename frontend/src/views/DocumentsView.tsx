@@ -503,6 +503,7 @@ export function DocumentsView({
         if (r.ok) setDrawer({ kind: "none" });
         return r;
       }),
+    onDeletePreview: (doc) => api.deletePreview(doc.id),
   };
 
   // Nothing ticked = no filter = show everything. Ticking narrows what is on
