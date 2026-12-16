@@ -494,20 +494,33 @@ def deviation_kind(line: dict) -> str:
         return "question"
     if shown == FAIL_BY_CODE:
         return "value"
-    return {"Not met": "not met", "AI opinion": "concern", "Met": "met", "Does not apply": "does not apply"}.get(
-        str(line.get("label") or ""), "question"
-    )
+    return {
+        "Not met": "not met",
+        "AI opinion": "concern",
+        "Met": "met",
+        "Does not apply": "does not apply",
+    }.get(str(line.get("label") or ""), "question")
 
 
 def _taken_off(code_note: str) -> bool:
     from .aim_review import EDITED
 
-    return any(part.strip().startswith(EDITED) for part in str(code_note or "").split(";"))
+    return any(
+        part.strip().startswith(EDITED) for part in str(code_note or "").split(";")
+    )
 
 
-def issue_id_of(run_id: str, line_no: int, book: str | None, requirement: str | None, clause: str | None) -> str:
+def issue_id_of(
+    run_id: str,
+    line_no: int,
+    book: str | None,
+    requirement: str | None,
+    clause: str | None,
+) -> str:
     """hash(run, lead line, requirement key): unique to its run and lead line, so never reused."""
-    key = "\x1f".join((run_id, str(line_no), book or "", requirement or "", clause or ""))
+    key = "\x1f".join(
+        (run_id, str(line_no), book or "", requirement or "", clause or "")
+    )
     return "iss-" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:20]
 
 
@@ -526,7 +539,8 @@ def _subject_tag(tags: list[str], quote: str, field: str) -> str:
 def _revision(conn, paper_id: str) -> str | None:
     try:
         row = conn.execute(
-            "SELECT revision FROM document_classification WHERE document_id = ?", (paper_id,)
+            "SELECT revision FROM document_classification WHERE document_id = ?",
+            (paper_id,),
         ).fetchone()
     except Exception:  # noqa: BLE001 - an older database without the column: no revision recorded
         return None
@@ -539,9 +553,12 @@ def _keep_issue_record(conn, run_id: str, lines: list, now: str) -> None:
     and row are stored as before (the record is then absent, never half written)."""
     try:
         row = conn.execute(
-            f"SELECT paper_document_id, issue_record_version FROM {RUNS} WHERE run_id = ?", (run_id,)
+            f"SELECT paper_document_id, issue_record_version FROM {RUNS} WHERE run_id = ?",
+            (run_id,),
         ).fetchone()
-        signed = conn.execute(f"SELECT 1 FROM {SIGNOFFS} WHERE run_id = ? LIMIT 1", (run_id,)).fetchone()
+        signed = conn.execute(
+            f"SELECT 1 FROM {SIGNOFFS} WHERE run_id = ? LIMIT 1", (run_id,)
+        ).fetchone()
     except Exception:  # noqa: BLE001 - a database made before the marker column: an older run, left as it was
         return
     if row is None or row[1] != ISSUE_RECORD or signed:
@@ -553,10 +570,14 @@ def _keep_issue_record(conn, run_id: str, lines: list, now: str) -> None:
     except Exception as exc:  # noqa: BLE001 - the record never stops a review's store; logged by its class only
         conn.execute("ROLLBACK TO SAVEPOINT aim_issue_record")
         conn.execute("RELEASE SAVEPOINT aim_issue_record")
-        logging.getLogger(__name__).warning("issue record not written (%s)", type(exc).__name__)
+        logging.getLogger(__name__).warning(
+            "issue record not written (%s)", type(exc).__name__
+        )
 
 
-def _write_issue_record(conn, run_id: str, paper_id: str, lines: list, now: str) -> None:
+def _write_issue_record(
+    conn, run_id: str, paper_id: str, lines: list, now: str
+) -> None:
     from .aim_review.contract_reqs import tags_of
 
     try:
@@ -572,14 +593,18 @@ def _write_issue_record(conn, run_id: str, paper_id: str, lines: list, now: str)
     for n, line in enumerate(lines, start=1):
         line, kept = dict(line), stored[n]
         requirement = str(line.get("requirement_item_id") or "") or None
-        producer = line.get("producer") if line.get("producer") in PRODUCERS else "other"
+        producer = (
+            line.get("producer") if line.get("producer") in PRODUCERS else "other"
+        )
         action = str(line.get("action") or "").strip() or None
         tag = _subject_tag(tags, kept["quote"] or "", kept["field"] or "") or None
         conn.execute(
             f"UPDATE {LINES} SET requirement_item_id = ?, producer = ?, action = ?, subject_tag = ? WHERE run_id = ? AND line_no = ?",
             (requirement, producer, action, tag, run_id, n),
         )
-        issue = issue_id_of(run_id, n, kept["book_document_id"], requirement, kept["clause"])
+        issue = issue_id_of(
+            run_id, n, kept["book_document_id"], requirement, kept["clause"]
+        )
         kind = deviation_kind(kept)
         conn.execute(
             f"INSERT INTO {ISSUES} (run_id, issue_id, requirement_item_id, book_document_id, clause, source_document_id, source_revision,"
@@ -602,7 +627,13 @@ def issue_fields(conn, run_id: str) -> list[dict]:
     if not has_tables(conn):
         return []
     cols = ", ".join(ISSUE_LINE_COLUMNS)
-    return [dict(r) for r in conn.execute(f"SELECT line_no, {cols} FROM {LINES} WHERE run_id = ? ORDER BY line_no", (run_id,))]
+    return [
+        dict(r)
+        for r in conn.execute(
+            f"SELECT line_no, {cols} FROM {LINES} WHERE run_id = ? ORDER BY line_no",
+            (run_id,),
+        )
+    ]
 
 
 def issues(conn, run_id: str) -> list[dict]:
@@ -610,11 +641,17 @@ def issues(conn, run_id: str) -> list[dict]:
     if not has_tables(conn):
         return []
     links: dict[str, list[dict]] = {}
-    for r in conn.execute(f"SELECT * FROM {ISSUE_LINKS} WHERE run_id = ? ORDER BY rowid", (run_id,)):
+    for r in conn.execute(
+        f"SELECT * FROM {ISSUE_LINKS} WHERE run_id = ? ORDER BY rowid", (run_id,)
+    ):
         d = dict(r)
-        links.setdefault(d.pop("issue_id"), []).append({k: v for k, v in d.items() if k != "run_id"})
+        links.setdefault(d.pop("issue_id"), []).append(
+            {k: v for k, v in d.items() if k != "run_id"}
+        )
     out = []
-    for r in conn.execute(f"SELECT * FROM {ISSUES} WHERE run_id = ? ORDER BY rowid", (run_id,)):
+    for r in conn.execute(
+        f"SELECT * FROM {ISSUES} WHERE run_id = ? ORDER BY rowid", (run_id,)
+    ):
         d = dict(r)
         d["evidence_lines"] = _json_of(d.pop("evidence_lines_json")) or []
         d["links"] = links.get(d["issue_id"], [])

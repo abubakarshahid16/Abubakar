@@ -644,7 +644,13 @@ def _item_for(c: dict, m: dict) -> tuple[dict, list[str]]:
 def producer_of(c: dict) -> str:
     """A comment no step tagged (the observations' group Question): the writer for a W id, the checking engineer for an E id, else code."""
     cid = str(c.get("id") or "")
-    return "writer" if cid.startswith("W") else "checker" if cid.startswith("E") else "code"
+    return (
+        "writer"
+        if cid.startswith("W")
+        else "checker"
+        if cid.startswith("E")
+        else "code"
+    )
 
 
 def line_of(c: dict, m: dict, paper, text) -> dict:
@@ -657,7 +663,9 @@ def line_of(c: dict, m: dict, paper, text) -> dict:
 
     it, notes = _item_for(c, m)
     contract = _kind_of_item(it) == "contract" if it.get("id") else False
-    requirement = str(it.get("id") or "") or None  # the checklist item's id, before the line takes the comment's id (D9)
+    requirement = (
+        str(it.get("id") or "") or None
+    )  # the checklist item's id, before the line takes the comment's id (D9)
     it = {**it, "id": c["id"], "topic": it.get("topic") or c["field"]}
     words = c["finding"] + (
         " " + c["action"] if c["action"] and c["action"] not in c["finding"] else ""
@@ -776,13 +784,18 @@ def review(
     live = FI.live_of(every)  # a comment taken off, or re-based onto another item, no longer accounts for an item  # fmt: skip
     say(90, "verify quotes and clauses")
     state.decided += [
-        {**line_of(c, m, paper, text), "producer": made_by.get(c["id"]) or producer_of(c)}
+        {
+            **line_of(c, m, paper, text),
+            "producer": made_by.get(c["id"]) or producer_of(c),
+        }
         for c in every
     ]
     # every checklist item judged, or on All points as "not judged (<why>)": never a judgement that silently disappears
     state.decided += [
         {**ln, "producer": "code"}
-        for ln in FI.not_judged_lines(m, items_seen, paper, bool(state.stop_reason), live)
+        for ln in FI.not_judged_lines(
+            m, items_seen, paper, bool(state.stop_reason), live
+        )
     ]
     FI.record(mdl.meter, m, items_seen, live)
     state.decided += [
