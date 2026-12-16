@@ -40,6 +40,10 @@ describe("a comment joined from several lines of one point", () => {
   it("the page says in one plain line how many lines were joined into how many comments", () => {
     expect(joinsSentence({ lines: 3, issues: 1 })).toBe("3 lines were the same point and are joined into 1 comment.");
     expect(joinsSentence({ lines: 5, issues: 2 })).toBe("5 lines were the same point and are joined into 2 comments.");
+    // the AI's joins (step 4) are counted apart
+    expect(joinsSentence({ lines: 5, issues: 2, ai_lines: 2, ai_issues: 1 })).toBe(
+      "5 lines were the same point and are joined into 2 comments; the AI judged 2 of these lines the same point (1 comment, to be checked).",
+    );
     render(<GeneralResults review={review({ issue_joins: { lines: 3, issues: 1, words: "x" } })} howTab={null} onViewPage={() => undefined} />);
     expect(screen.getByTestId("general-joins")).toHaveTextContent("3 lines were the same point and are joined into 1 comment.");
   });
@@ -68,6 +72,9 @@ describe("a comment joined from several lines of one point", () => {
     expect(joinedLines(r, joinedRow).map((p) => p.n)).toEqual([1, 3, 4]);
     expect(joinedLines(r, plainRow)).toEqual([]);
     expect(joinedLines(r, { ...joinedRow, lines: [1] })).toEqual([]);
+    // a row the AI judged one point (step 4) is a joined card too
+    const byAi = { ...joinedRow, issue_flags: ["joined: the AI judged these the same point (to be checked)"] };
+    expect(joinedLines(r, byAi).map((p) => p.n)).toEqual([1, 3, 4]);
     expect(joinedLines({ ...r, points: undefined } as unknown as GeneralReview, joinedRow)).toEqual([]);
   });
 });

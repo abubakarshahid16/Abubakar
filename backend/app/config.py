@@ -600,6 +600,12 @@ class Settings(SettingsExt, BaseSettings):
     #: attached to the row asking them); code checks each and writes every word from the rows' own (a signed review keeps what it was
     #: signed with). ON; this is the way back. Env: CRS_EDITOR_PASS_ENABLED.
     crs_editor_pass_enabled: bool = True
+    #: Duplicate-comment step 4 (planner, 16 Dec 2026; `aim_review_same_issue`): at the end of a general review answered by the
+    #: connected Claude app (never the Claude API, never the local model), the pairs of lines code flagged as possible repeats go to the
+    #: AI, which says which are one decision; code joins a group only when every pair of it was flagged and passes code's guards (page
+    #: or field, numbers and units, tags, opposite words, a near-identical sentence), from the lines' own words. ON; this is the way
+    #: back (off: no call, and an unsigned review shows its AI joins apart again). Env: AIM_AI_SAME_ISSUE_ENABLED.
+    aim_ai_same_issue_enabled: bool = True
     #: AI-first output (owner decision of 7 Dec 2026, "AI-first engineering review"; `aim_review_ai_first`, card rule `ai_first_output`):
     #: each AI line's own label, words and grouping reach the page, the team file and the client sheet unchanged; code's checks (a quote
     #: not found, a clause number not confirmed, the two readers differing, asks nothing, a reading in doubt) are FLAGS in the team

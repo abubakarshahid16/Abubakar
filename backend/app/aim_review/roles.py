@@ -79,6 +79,7 @@ ROLE_OF_STEP = {
     "aim_quote_support_retry": 6,
     "aim_edit": 9,
     "aim_crs_editor": 9,  # the CRS editor pass groups the client rows (it writes no words; `crs_editor`)
+    "aim_same_issue_groups": 9,  # the AI says which flagged lines are one point; code joins (`aim_review_same_issue`)
 }
 CODE_ROLES = (7, 8)  # roles that make no call: code's own work, recorded as counts
 ROLES, CALLS, READS = (

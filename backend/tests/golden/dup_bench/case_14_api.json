@@ -502,6 +502,16 @@
       "yes"
      ],
      [
+      "aim_same_issue_groups",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "no",
+      "aim_same_issue_groups not applied: the Claude app was not connected"
+     ],
+     [
       "aim_crs_editor",
       "code",
       0,
@@ -573,7 +583,7 @@
      ],
      [
       "Steps that did not run",
-      "The check that each comment's quote shows its claim did not run on this sheet (not the connected Claude app lane): a quote only shows where the point is on the paper; an engineer checks that it supports the comment. The editor pass of the client comment sheet did not run (the editor pass runs only on the connected Claude app (no paid call), and this review was not answered by it): every row is as the review drafted it (rows asking the same thing are not joined)."
+      "The check that each comment's quote shows its claim did not run on this sheet (not the connected Claude app lane): a quote only shows where the point is on the paper; an engineer checks that it supports the comment. Repeats not grouped: the Claude app was not connected. A point raised twice in other words stays two rows; the team file flags the later one for the engineer. The editor pass of the client comment sheet did not run (the editor pass runs only on the connected Claude app (no paid call), and this review was not answered by it): every row is as the review drafted it (rows asking the same thing are not joined)."
      ],
      [],
      [
@@ -780,6 +790,16 @@
     "seconds": "<masked>",
     "step": "aim_derived",
     "usd": 0.00012
+   },
+   {
+    "code": "aim_same_issue_groups not applied: the Claude app was not connected",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": false,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_same_issue_groups",
+    "usd": 0.0
    },
    {
     "code": "aim_crs_editor not applied: the editor pass runs only on the connected Claude app (no paid call), and this review was not answered by it",
@@ -1429,6 +1449,12 @@
     "sentence": "The check that each comment's quote shows its claim did not run on this sheet (not the connected Claude app lane): a quote only shows where the point is on the paper; an engineer checks that it supports the comment.",
     "step": "aim_quote_support",
     "why": "not the connected Claude app lane"
+   },
+   {
+    "count": 1,
+    "sentence": "Repeats not grouped: the Claude app was not connected. A point raised twice in other words stays two rows; the team file flags the later one for the engineer.",
+    "step": "aim_same_issue_groups",
+    "why": "the Claude app was not connected"
    },
    {
     "count": 1,

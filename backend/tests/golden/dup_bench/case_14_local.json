@@ -500,6 +500,16 @@
       385,
       10,
       "yes"
+     ],
+     [
+      "aim_same_issue_groups",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "no",
+      "aim_same_issue_groups not applied: a Local only review sends nothing to Claude"
      ]
     ],
     "Summary": [
@@ -567,7 +577,7 @@
      ],
      [
       "Steps that did not run",
-      "1 knowledge item was not attacked (no held rule). The check that each comment's quote shows its claim did not run on this sheet (not the connected Claude app lane): a quote only shows where the point is on the paper; an engineer checks that it supports the comment."
+      "1 knowledge item was not attacked (no held rule). The check that each comment's quote shows its claim did not run on this sheet (not the connected Claude app lane): a quote only shows where the point is on the paper; an engineer checks that it supports the comment. Repeats not grouped: a Local only review sends nothing to Claude. A point raised twice in other words stays two rows; the team file flags the later one for the engineer."
      ],
      [],
      [
@@ -780,6 +790,16 @@
     "output_tokens": 10,
     "seconds": "<masked>",
     "step": "aim_derived",
+    "usd": 0.0
+   },
+   {
+    "code": "aim_same_issue_groups not applied: a Local only review sends nothing to Claude",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": false,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_same_issue_groups",
     "usd": 0.0
    }
   ],
@@ -1421,6 +1441,12 @@
     "sentence": "The check that each comment's quote shows its claim did not run on this sheet (not the connected Claude app lane): a quote only shows where the point is on the paper; an engineer checks that it supports the comment.",
     "step": "aim_quote_support",
     "why": "not the connected Claude app lane"
+   },
+   {
+    "count": 1,
+    "sentence": "Repeats not grouped: a Local only review sends nothing to Claude. A point raised twice in other words stays two rows; the team file flags the later one for the engineer.",
+    "step": "aim_same_issue_groups",
+    "why": "a Local only review sends nothing to Claude"
    }
   ],
   "stop_reason": null,

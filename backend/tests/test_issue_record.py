@@ -306,8 +306,16 @@ def test_every_new_run_carries_the_record_one_issue_per_line(runs):
         )
         assert owns == list(range(1, n + 1)), cid
         assert all(
-            lk["relation"] in ("own", "exact", "proposed_same", "kept_apart")
-            and lk["made_by"] == "code"
+            (
+                lk["relation"] in ("own", "exact", "proposed_same", "kept_apart")
+                and lk["made_by"] == "code"
+            )
+            # step 4 (`aim_review_same_issue`, the connected app only): a flagged pair the AI judged one point, made by "ai"
+            or (
+                lk["relation"] == "ai_joined"
+                and lk["made_by"] == "ai"
+                and case["route"] in ("app", "all")
+            )
             for x in record["issues"]
             for lk in x["links"]
         ), cid
