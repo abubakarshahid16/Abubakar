@@ -514,11 +514,13 @@ def rows_after(rows_before: int, changes: list[dict]) -> int:
 def _store(conn, run_id: str, rec: dict, calls: list[dict], settle=None) -> None:
     """The record and the run's call lines, in ONE write that holds the database's write lock from its first read (`settle`, given
     the record, runs inside it and returns more call lines: no decision or sign-off can land between its check and the write)."""
+    from . import sealed_delete
     from .aim_review_store import RUNS
 
     with conn:
         if not conn.in_transaction:
             conn.execute("BEGIN IMMEDIATE")
+        sealed_delete.refuse_write(conn, run_id)  # a run whose paper is gone, or sealed
         if settle is not None:
             calls = [*calls, *settle(rec)]
         row = conn.execute(

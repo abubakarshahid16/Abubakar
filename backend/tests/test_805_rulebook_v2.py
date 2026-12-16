@@ -918,6 +918,8 @@ _OURS = {
     "rulebook_v2_book.py",
     "rulebook_v2_ingest.py",
     "rulebook_v2_schema.py",
+    "document_derived.py",  # a rule book's delete is refused while the approved rule book cites it (reads only)
+    "document_refs.py",  # the delete registry names the tables
 }
 _V1_WRITE = re.compile(
     r"(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|UPDATE|DELETE\s+FROM)\s+standard_requirements\b"

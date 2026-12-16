@@ -463,6 +463,8 @@ def test_no_module_that_decides_a_verdict_reads_the_compiled_rules():
         "rule_field_naming.py",
         "rule_typed_check.py",
         "rulebook_v2_signed.py",
+        "document_derived.py",  # a rule book's delete: removes held rules, retires decided ones; decides no verdict
+        "document_refs.py",  # the delete registry names the table
     }
 
 

@@ -22,16 +22,19 @@ from fastapi.responses import JSONResponse
 
 from .. import (
     access,
+    document_derived,
     document_names,
     document_refs,
     errors,
     merged_split,
     merged_state,
     merged_view,
+    ocr_box_import,
     orphan_guard,
-    reading_control as reading_control_mod,
+    readable_refs,
     reading_state,
     schemas,
+    sealed_delete,
     stored_paths,
 )
 from .. import admin as admin_mod
@@ -41,7 +44,9 @@ from .. import document_kind as document_kind_mod
 from .. import extract as extract_mod
 from .. import fts_index as keyword_mod
 from .. import ingest as ingest_mod
-from .. import readable_refs
+from .. import (
+    reading_control as reading_control_mod,
+)
 from .. import reports as reports_mod
 from .. import review as review_mod
 from .. import submittal_review as submittal_review_mod
@@ -359,6 +364,14 @@ def list_documents(request: Request, response: Response,
     return out
 
 
+def _refuse_in_flight(conn, document_id: str) -> None:
+    """A general review running or queued for this document (its paper, a book on its list, its Round 2's earlier revision):
+    409, nothing removed (`sealed_delete.in_flight`)."""
+    if busy := sealed_delete.in_flight(conn, document_id):
+        raise HTTPException(status_code=409, detail=errors.safe_error(
+            errors.DOCUMENT_IN_REVIEW, sealed_delete.IN_FLIGHT_WORDS, document_id=document_id) | {"review_run_ids": busy})
+
+
 @router.delete("/api/documents/{document_id}", response_model=schemas.DeletedDocument,
                responses={**schemas.ERRORS_400, **schemas.ERRORS_404, **schemas.ERRORS_422})
 def delete_document(document_id: str, request: Request, confirm: bool = Query(False),
@@ -387,15 +400,21 @@ def delete_document(document_id: str, request: Request, confirm: bool = Query(Fa
     reject_unknown_params(request, {"confirm", "acknowledge_orphaned_findings"})
     doc = require_document(document_id, scope)
     if not confirm:
+        # owner, 16 Dec 2026: the confirmation says what happens to the general reviews (`sealed_access`): cleared or sealed
+        reviews_words, reviews = sealed_delete.confirm_words(connect(), document_id)
         return JSONResponse(
             status_code=400,
             content={"detail": errors.safe_error(
                 errors.CONFIRM_REQUIRED,
-                "pass confirm=true to delete; this cannot be undone",
+                f"pass confirm=true to delete; this cannot be undone. {reviews_words}",
                 document_id=document_id,
-            )} | {"filename": doc["filename"], "retrievable_chunks": doc["chunk_count"]},
+            )} | {"filename": doc["filename"], "retrievable_chunks": doc["chunk_count"], "reviews_words": reviews_words,
+                  **reviews},
         )
 
+    _refuse_in_flight(connect(), document_id)  # asked again inside the delete's own write lock, below
+    if rules := document_derived.refusal(connect(), document_id):  # rules a person decided on are never erased
+        raise HTTPException(status_code=409, detail=errors.safe_error(errors.ORPHANING_REFUSED, rules, document_id=document_id))
     # B38, BEFORE anything is removed: a refusal must leave the document whole.
     orphan_guard.check(
         "document_delete", requirement_where="standard_document_id = ?",
@@ -419,21 +438,37 @@ def delete_document(document_id: str, request: Request, confirm: bool = Query(Fa
     # The keyword tables' schema step runs a script, and a script COMMITS whatever the transaction already holds: it runs
     # before the transaction, so a refused delete rolls back everything (the erased text included).
     keyword_mod.ensure_schema(conn)
+    ocr_box_import.allow_delete_after_document(conn)  # schema only: an OCR box may go once its document is gone
     with conn:
+        if not conn.in_transaction:  # the write lock first: no review starts between the in-flight check and the delete
+            conn.execute("BEGIN IMMEDIATE")
+        _refuse_in_flight(conn, document_id)
         reports_mod.suppress_reports_citing(conn, document_id)
         removed.update(document_refs.erase_document_text(  # #436: its copied text goes too
             conn, document_id, doc["filename"], actor=actor))
         removed["canonical_field_names"] = document_refs.forget_quotes(conn, document_id)  # #437, before the chunk cascade
         removed["contract_reading_notes"] = document_refs.forget_reading_notes(conn, document_id)  # W19 section reader
         removed["drawing_rows"] = document_refs.forget_drawing_rows(conn, document_id)  # goal 11: tags, sheets, line readings
+        removed["document_parts"] = document_refs.forget_document_parts(conn, document_id)  # picture and table readings
+        # owner, 16 Dec 2026 (`sealed_access`): an unsigned general review of this paper is cleared in place, a signed or issued
+        # one is sealed, a review resting on it as a rule book is sealed, a saved checklist naming it is retired
+        sealing = sealed_delete.plan(conn, document_id)
+        removed["reviews_cleared"] = len(sealing["clear"])
+        removed["review_rows_cleared"] = sealed_delete.clear_unsigned(conn, sealing["clear"])
+        removed["review_rows_cleared"] += sealed_delete.clear_earlier(conn, sealing["clear_earlier"])
+        removed["reviews_sealed"] = len(sealing["seal_paper"]) + len(sealing["seal_book"]) + len(sealing["seal_earlier"])
+        removed["checklists_retired"] = sealed_delete.retire_checklists(conn, sealing["checklists"])
+        removed.update(document_derived.forget(conn, document_id))  # the older tables' text (owner, 16 Dec 2026)
         keyword_mod.delete_document_rows(conn, document_id)  # every keyword table, the labelled one too
         for table in ("chunk_vectors", "exclusions", "chunks", "pages", "jobs"):
             cur = conn.execute(f"DELETE FROM {table} WHERE document_id = ?", (document_id,))
             removed[table] = cur.rowcount
         cur = conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
         removed["documents"] = cur.rowcount
-        # The record of the delete commits with the delete (ids and counts only).
-        document_refs.record_document_deleted(conn, document_id, removed, actor=actor)
+        removed["ocr_box"] = document_derived.forget_ocr_boxes(conn, document_id)
+        # The record of the delete commits with the delete (ids and counts only); the seal rows name it.
+        audit_id = document_refs.record_document_deleted(conn, document_id, removed, actor=actor)
+        sealed_delete.seal(conn, document_id, sealing, audit_id)
 
     for path in [*report_paths, *citing_pdfs]:  # only now: the delete has committed
         path.unlink(missing_ok=True)

@@ -69,10 +69,12 @@ _STATEMENTS = (
     """CREATE TRIGGER IF NOT EXISTS ocr_box_no_update BEFORE UPDATE ON ocr_box
         BEGIN SELECT RAISE(ABORT, 'ocr_box: rows are append-only'); END""",
     """CREATE TRIGGER IF NOT EXISTS ocr_box_no_delete BEFORE DELETE ON ocr_box
+        WHEN EXISTS (SELECT 1 FROM documents WHERE id = OLD.document_id)
         BEGIN SELECT RAISE(ABORT, 'ocr_box: rows are append-only'); END""",
     """CREATE TRIGGER IF NOT EXISTS ocr_box_page_no_update BEFORE UPDATE ON ocr_box_page
         BEGIN SELECT RAISE(ABORT, 'ocr_box_page: rows are append-only'); END""",
     """CREATE TRIGGER IF NOT EXISTS ocr_box_page_no_delete BEFORE DELETE ON ocr_box_page
+        WHEN EXISTS (SELECT 1 FROM documents WHERE id = OLD.document_id)
         BEGIN SELECT RAISE(ABORT, 'ocr_box_page: rows are append-only'); END""",
 )
 _PAGE_COLUMNS = (
@@ -88,6 +90,34 @@ _PAGE_COLUMNS = (
 
 class BoxSchemaError(RuntimeError):
     """An `ocr_box_page` table of an older shape is already there; it is not altered."""
+
+
+#: The delete triggers: append-only while the document exists; its rows go only once the app's delete removed the document
+#: (owner, 16 Dec 2026, `document_derived.forget_ocr_boxes`).
+_DELETE_TRIGGERS = tuple(s for s in _STATEMENTS if "_no_delete" in s)
+
+
+def allow_delete_after_document(conn: sqlite3.Connection) -> None:
+    """A database made before that rule keeps the older delete triggers (never deletable): they are replaced, schema only, nothing
+    else touched. Called by the delete route BEFORE its transaction. A table not made here is passed over."""
+    rows = conn.execute(
+        "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name IN ('ocr_box_no_delete', 'ocr_box_page_no_delete')"
+    ).fetchall()
+    stale = [r[0] for r in rows if "OLD.document_id" not in (r[1] or "")]
+    if not stale:
+        return
+    if conn.in_transaction:
+        conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for name in stale:
+            conn.execute(f"DROP TRIGGER IF EXISTS {name}")
+        for statement in _DELETE_TRIGGERS:
+            conn.execute(statement)
+    except BaseException:
+        conn.rollback()
+        raise
+    conn.commit()
 
 
 def create_tables(conn: sqlite3.Connection) -> None:

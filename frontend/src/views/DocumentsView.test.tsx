@@ -203,6 +203,9 @@ function mockApi(docs: DocumentRecord[], over: Record<string, unknown> = {}) {
       });
     }
 
+    if (method === "DELETE" && url.includes("confirm=true") && over.deleteRefusal) {
+      return jsonResponse({ detail: { code: "orphaning_refused", message: over.deleteRefusal } }, 409);
+    }
     if (url.includes("/classification/vocabulary")) {
       return jsonResponse(over.vocabulary ?? defaultVocabulary);
     }
@@ -415,6 +418,15 @@ describe("B2 documents list", () => {
     expect(screen.getByRole("button", { name: /confirm delete/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
     expect(screen.queryByRole("button", { name: /confirm delete/i })).not.toBeInTheDocument();
+  });
+
+  it("shows the server's sentence when a delete is refused, not a bare 'failed'", async () => {
+    const words = "This rule book cannot be deleted: 2 approved rule(s) rest on it. An administrator must retire those rules first; nothing was removed.";
+    mockApi([makeDoc()], { deleteRefusal: words });
+    renderDocuments();
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: /confirm delete/i }));
+    expect(await screen.findByText(`Delete refused: ${words}`)).toBeInTheDocument();
   });
 
   it("shows an empty state rather than a blank screen", async () => {

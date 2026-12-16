@@ -259,6 +259,10 @@ def latest_review(input: dict, *, allowed: frozenset[str]) -> dict:
     gated = readable_refs.run_hidden(readable_refs._Grants(allowed), [face["review_run_id"]], conn)
     if gated:
         return {"found": True, "note": readable_refs.gate_line(gated[face["review_run_id"]])}
+    from . import sealed_access  # owner, 16 Dec 2026: chat never gets a sealed record's text, whoever asks
+
+    if sealed_access.may_read(sealed_access.MACHINE, face["review_run_id"], conn) == sealed_access.FRAME:
+        return {"found": True, "note": sealed_access.frame(conn, face["review_run_id"])["note"]}
     view = aim_review_view.build(conn, run, _Viewer(allowed))
     hidden_names = withheld_names(conn)
     comments = [

@@ -458,12 +458,14 @@ export function DocumentsView({
   );
 
   const run = useCallback(
-    async (doc: DocumentRecord, label: string, call: () => Promise<{ ok: boolean }>) => {
+    async (doc: DocumentRecord, label: string, call: () => Promise<{ ok: boolean; error?: { message?: string } }>) => {
       setBusy(doc.id);
       setNotice(`${label} ${doc.filename}…`);
       const result = await call();
       setBusy(null);
-      setNotice(result.ok ? `${label} finished for ${doc.filename}` : `${label} failed`);
+      // a refusal's own sentence (e.g. why a delete was refused and what to do) is the notice, not a bare "failed"
+      const why = !result.ok ? result.error?.message?.trim() : "";
+      setNotice(result.ok ? `${label} finished for ${doc.filename}` : why ? `${label} refused: ${why}` : `${label} failed`);
       void refresh();
     },
     [refresh],
@@ -503,6 +505,7 @@ export function DocumentsView({
         if (r.ok) setDrawer({ kind: "none" });
         return r;
       }),
+    onDeletePreview: (doc) => api.deletePreview(doc.id),
   };
 
   // Nothing ticked = no filter = show everything. Ticking narrows what is on
