@@ -73,12 +73,15 @@ _OPENERS = re.compile(
 
 
 def _text(value) -> str:
-    """A part as plain text. A list the AI returned (several quotes) is joined with "; ", never printed as a Python list."""
+    """A part as plain text. A list the AI returned (several quotes) is joined with "; "; a dict as "key: value; key: value" so it
+    stays clear which value is the paper's and which the rule's. Never a Python repr. 0 and False are kept, only None is empty."""
+    if value is None:
+        return ""
     if isinstance(value, (list, tuple)):
         return "; ".join(p for p in (_text(v) for v in value) if p)
     if isinstance(value, dict):
-        return "; ".join(p for p in (_text(v) for v in value.values()) if p)
-    return str(value or "").strip()
+        return "; ".join(p for p in (f"{k}: {_text(v)}" if _text(v) else "" for k, v in value.items()) if p)
+    return str(value).strip()
 
 
 def compose(finding, evidence=None, action=None) -> str:

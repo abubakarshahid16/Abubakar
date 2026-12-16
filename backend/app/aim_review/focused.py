@@ -243,8 +243,8 @@ def comment_of(raw, cid: str) -> dict | None:
         "id": cid, "severity": sev if sev in SEVERITIES else CLARIFY, "finding": finding, "field": str(raw.get("field") or ""),
         "page": _page(raw.get("page")), "quote": str(raw.get("quote") or ""),
         "basis": {k: str(basis.get(k) or "") for k in BASIS_KEYS},
-        "action": str(raw.get("action") or "").strip(),
-        "evidence": str(raw.get("evidence") or "").strip(),  # the shape of one comment (`comment_style`)
+        "action": CS._text(raw.get("action")),
+        "evidence": CS._text(raw.get("evidence")),  # the shape of one comment (`comment_style`)
         "numbers": raw.get("numbers") if isinstance(raw.get("numbers"), dict) else None,
         "notes": [], "absorbed": [], "off": "",
         **({"bar": CB.bar_of(raw.get("bar"))} if CB.on() else {}),

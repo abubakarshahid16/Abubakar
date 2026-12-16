@@ -190,3 +190,12 @@ def test_an_evidence_list_is_plain_joined_text_not_a_python_list():
     assert "[" not in text and "'" not in text
     assert text.split("\n") == ["The rating is wrong.", "page 3 says 150 psi; page 4 says 300 psi", "Confirm the rating."]
     assert CS.compose("A.", None, ["x", "y"]) == "A.\nx; y"
+
+
+def test_comment_of_reads_list_dict_and_zero_parts_as_plain_text():
+    got = FOC.comment_of({"finding": "Rating differs.", "evidence": ["p3: 150", "p4: 300"], "action": {"paper": "150 psi", "rule": 0}}, "c1")
+    assert got["evidence"] == "p3: 150; p4: 300"
+    assert got["action"] == "paper: 150 psi; rule: 0"
+    assert "[" not in got["evidence"] + got["action"] and "{" not in got["action"]
+    assert FOC.comment_of({"finding": "X.", "evidence": 0}, "c2")["evidence"] == "0"
+    assert FOC.comment_of({"finding": "X.", "evidence": None}, "c3")["evidence"] == ""
