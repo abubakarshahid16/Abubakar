@@ -20,7 +20,7 @@ const chip =
 /** The answer's text with its source markers removed, for the clipboard. */
 export function plainText(text: string): string {
   return text
-    .replace(/\s*\[S\d+(?:\s*,\s*S?\d+)*(?:\s+"[^"\n]*")?\]/g, "")
+    .replace(/\s{0,3}\[S\d+(?:\s*,\s*S?\d+)*(?:\s{0,3}[:,]?\s{0,3}["“][^"”\n\]]*["”]\s{0,3})?\]/g, "")
     .replace(/\*\*([^*\n]+)\*\*/g, "$1")
     .trim();
 }
