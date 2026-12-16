@@ -108,7 +108,7 @@ def test_the_planted_pairs_of_2289_never_join_even_when_the_ai_proposes_them():
         "10 bar g vs 10 bar a": ("Set at 10 bar g.", "Set at 10 bar a.", A.NUMBERS),
         "missing vs present": ("The invented item is missing.", "The invented item is present.", A.OPPOSITE),
         "Two vs Three": ("Two invented supports are shown.", "Three invented supports are shown.", A.NUMBER_WORDS),
-        "shall vs shall not": ("The invented part shall be coated.", "The invented part shall not be coated.", A.NEAR),
+        "shall vs shall not": ("The invented part shall be coated.", "The invented part shall not be coated.", A.OPPOSITE),
         "10 bar vs 10 barg": ("State the invented value, 10 bar.", "State the invented value, 10 barg.", A.NUMBERS),
         "12 vs 13": ("The invented count is 12 in the table.", "Thirteen? The invented count is 13 per the list.", A.NUMBERS),
         "one word changed": ("The invented valve body is cast.", "The invented valve body is forged.", A.NEAR),
@@ -118,6 +118,165 @@ def test_the_planted_pairs_of_2289_never_join_even_when_the_ai_proposes_them():
             _line(1, comment=x), _line(2, producer="checker", comment=y)
         )
         assert groups == [] and refused == {reason: 1}, (why, refused)
+
+
+def _far(x: str, y: str) -> tuple[str, str]:
+    """Two sentences more than two words apart, so the one-or-two-words guard cannot be what refuses them."""
+    return (
+        f"For the invented item (ZQ-990) the drawing shows {x}.",
+        f"Please confirm on the invented sheet that the item (ZQ-990) is {y} as noted.",
+    )
+
+
+def test_4b_opposite_words_and_phrases_never_join_even_when_the_ai_proposes_them():
+    pairs = [
+        ("the support shall be provided", "the support is not required"),
+        ("the support is required", "the support is not required"),
+        ("the coating shall be applied", "the coating shall not be applied here"),
+        ("the coating must be applied", "the coating must not be applied"),
+        ("the valve upstream", "the valve downstream"),
+        ("rotation clockwise", "rotation anticlockwise"),
+        ("rotation clockwise", "rotation counter-clockwise"),
+        ("rotation clockwise", "rotation counterclockwise"),
+        ("a horizontal mounting", "a vertical mounting"),
+        ("the left nozzle", "the right nozzle"),
+        ("the valve open", "the valve closed"),
+        ("the valve normally open", "the valve normally closed"),
+        ("the valve fail open", "the valve fail closed"),
+        ("the supply header", "the return header"),
+        ("the suction line", "the discharge line"),
+        ("the hot side", "the cold side"),
+        ("the high alarm", "the low alarm"),
+        ("the item above grade", "the item below grade"),
+        ("the internal lining", "the external lining"),
+        ("an indoor panel", "an outdoor panel"),
+        ("the primary seal", "the secondary seal"),
+        ("the duty pump", "the standby pump"),
+    ]
+    for x, y in pairs:
+        a, b = _far(x, y)
+        assert A.near(a, b) is False, (x, y)
+        for one, two in ((a, b), (b, a)):
+            groups, refused = _check(
+                _line(1, comment=one), _line(2, producer="checker", comment=two)
+            )
+            assert groups == [] and refused == {A.OPPOSITE: 1}, (x, y, refused)
+
+
+def test_4b_a_longer_phrase_is_read_before_the_words_inside_it():
+    assert A.said("normally closed") == {
+        (A.OPPOSITES.index(("normally open", "normally closed")), 1)
+    }
+    assert A.said("turn it counter-clockwise") & {(A.OPPOSITES.index(("clockwise", ("anticlockwise", "anti clockwise",
+        "counterclockwise", "counter clockwise"))), 0)} == set()  # fmt: skip
+    # the same side on both lines is no reason to refuse
+    a, b = _far("the valve normally closed", "the valve normally closed, tagged")
+    assert _check(_line(1, comment=a), _line(2, producer="checker", comment=b)) == (
+        [[1, 2]],
+        {},
+    )
+
+
+def test_4b_a_word_negated_on_one_line_only_never_joins():
+    planted = [
+        (
+            "The invented flange is given without the gasket.",
+            "The gasket of the invented flange is given on the sheet.",
+        ),
+        (
+            "No gasket is stated for the invented flange.",
+            "The gasket stated for the invented flange is unclear.",
+        ),
+        (
+            "The invented drain is not shown on the sketch.",
+            "Please confirm the invented drain shown on the sketch.",
+        ),
+    ]
+    for x, y in planted:
+        for one, two in ((x, y), (y, x)):
+            groups, refused = _check(
+                _line(1, comment=one), _line(2, producer="checker", comment=two)
+            )
+            assert groups == [] and refused == {A.NEGATED: 1}, (one, two, refused)
+    # never, cannot / can't, the n't forms (straight and curly apostrophe), lacks
+    more = [
+        (
+            "The invented relief valve was never tested at the shop.",
+            "The invented relief valve was tested at the shop, per the list.",
+        ),
+        (
+            "The invented flange rating isn't specified on the sheet.",
+            "The invented flange rating is specified on the sheet as noted.",
+        ),
+        (
+            "The invented flange rating isn\u2019t specified on the sheet.",
+            "The invented flange rating is specified on the sheet as noted.",
+        ),
+        (
+            "The invented cover cannot be removed in service.",
+            "Please confirm the invented cover can be removed in service.",
+        ),
+        (
+            "The invented cover can't be removed in service.",
+            "Please confirm the invented cover can be removed in service.",
+        ),
+        (
+            "The invented cover can\u2019t be removed in service.",
+            "Please confirm the invented cover can be removed in service.",
+        ),
+        (
+            "The invented nozzle doesn't show the drain.",
+            "The invented nozzle does show the drain, as drawn.",
+        ),
+        (
+            "The invented skid lacks a drip tray.",
+            "The invented skid has a drip tray as drawn on the sheet.",
+        ),
+    ]
+    for x, y in more:
+        for one, two in ((x, y), (y, x)):
+            groups, refused = _check(
+                _line(1, comment=one), _line(2, producer="checker", comment=two)
+            )
+            assert groups == [] and refused == {A.NEGATED: 1}, (one, two, refused)
+    for x, y in [
+        (
+            "The invented coating is absent on the sheet.",
+            "Please confirm the invented coating present as drawn.",
+        ),
+        (
+            "None of the invented supports are shown.",
+            "Some of the invented supports are shown on the other sheet.",
+        ),
+    ]:
+        for one, two in ((x, y), (y, x)):
+            groups, refused = _check(
+                _line(1, comment=one), _line(2, producer="checker", comment=two)
+            )
+            assert groups == [] and refused == {A.OPPOSITE: 1}, (one, two, refused)
+    # a shortened negative and its long form are the same point and still join
+    a = _line(1, comment="The invented drain isn't shown on the sketch at all.")
+    b = _line(
+        2, producer="checker", comment="Please note: the invented drain is not shown."
+    )
+    assert _check(a, b) == ([[1, 2]], {})
+    # "No" before a word the other line does not use is a rewording: the accepted pair still joins
+    assert A.negated("No figure is given for the invented value (ZQ-990).")[0] == {
+        "figure"
+    }
+    assert _check(_line(1), _line(2, producer="checker", field="invented value limits",
+                  comment="No figure is given for the invented value (ZQ-990).", action="Give the value.")) == ([[1, 2]], {})  # fmt: skip
+    # "No" attaches to the head of the words after it, not to a describing word before it
+    assert A.negated("No minimum hold time is defined for the invented step.")[0] == {
+        "time"
+    }
+    assert A.negated("The invented part shall not be coated.")[0] == {"coated"}
+    # the same word negated on both lines is no reason to refuse
+    a = _line(1, comment="The invented drain is not shown on the sketch at all.")
+    b = _line(
+        2, producer="checker", comment="Please note: the invented drain is not shown."
+    )
+    assert _check(a, b) == ([[1, 2]], {})
 
 
 def test_each_other_guard_refuses():
