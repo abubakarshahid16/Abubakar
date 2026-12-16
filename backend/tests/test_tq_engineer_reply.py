@@ -22,7 +22,7 @@ from app.technical_query_writer import written_by
 from .test_technical_queries import envelope, hold_contract, temp_storage  # noqa: F401 - the fixture is used by name
 
 DRAWING = "INV-1234-DW-0001"
-CALC = "INV-1234-CA-0007"
+CALC = "INV-91-CA-0007"
 
 
 # ------------------------------------------------------------------ which model wrote it

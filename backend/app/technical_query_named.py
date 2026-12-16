@@ -3,7 +3,7 @@ the calculation it was about, and the evidence search never opened either; the r
 sources about other subjects).
 
 A contractor's TQ or CFC names the papers it is about by their numbers: "drawing ABC-1234-DW-0001 shows ...", "calculation
-XYZ-55-CA-0007 gives ...". Code reads those numbers from the query's own words (subject, question, the e-mail's question and the
+ABC-91-CA-0007 gives ...". Code reads those numbers from the query's own words (subject, question, the e-mail's question and the
 pages of its attached form), matches them to held documents the person may read (by the recorded document number, the standard's
 identifier or the file name), and searches THOSE documents first for the question. Their best passages are listed before the general
 search's, are always handed to the draft (as the form's own clause citations are), and each says why it is there ("the query names
