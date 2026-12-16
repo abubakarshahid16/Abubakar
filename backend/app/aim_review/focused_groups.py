@@ -118,22 +118,120 @@ def comments_for(comments: list[dict], m: dict, items: dict, first: bool) -> lis
     ]
 
 
-def held_for(held: list[dict], shown: list[dict], asked: set[str]) -> list[dict]:
-    """The writer's observations a request answers: off the lane every one (as before); on the lane those among the comments it
-    shows that no earlier group of this part asked (each once; `asked` is updated)."""
-    if not on():
-        return held
-    ids = {c["id"] for c in shown}
-    got = [c for c in held if c["id"] in ids and c["id"] not in asked]
-    asked |= {c["id"] for c in got}
-    return got
+def in_groups(held: list[dict]) -> list[dict]:
+    """The writer's observations a checking-engineer request answers: off the lane every one (as before); on the lane none (they
+    are asked in their own step after the groups, `observations`)."""
+    return [] if on() else held
 
 
-def all_asked(held: list[dict], asked: set[str]) -> None:
-    """On the lane, after every group of a part: each observation was asked (raises otherwise: never one left unseen)."""
-    left = [c["id"] for c in held if c["id"] not in asked]
-    if on() and left:
-        raise ValueError(f"{len(left)} observations not asked by any group")
+def note_unchecked(failed: dict, checked: set, note) -> None:
+    """A comment shown to a failed group and checked by no other: noted not checked, once (`note`: `focused._not_checked`)."""
+    for cid, (c, code) in failed.items():
+        if cid not in checked:
+            note([c], code)
+
+
+OBS_MOST = 30
+OBS_TASK = """TASK - YOU ARE THE CHECKING ENGINEER. %(part)s
+THE PAPER: %(identity)s
+
+The writer kept the comments below off the author's sheet as OBSERVATIONS. THE RULES they cite:
+%(rules)s
+
+THE OBSERVATIONS:
+%(comments)s
+
+%(ask)s
+Reply with ONE JSON object only: {"observations": [<observation answer>, ...]}
+"""
+
+
+def _obs_batches(
+    paper, parts, m: dict, held: list[dict]
+) -> list[tuple[int, list[dict]]]:
+    """(part, observations) batches: each observation in the first part that holds its page (else the first part), at most
+    `OBS_MOST` a batch and within the request size; checked: every observation in exactly one batch."""
+    from .focused import _dumps, _shown_comment
+
+    by_part: dict[int, list[dict]] = {}
+    for c in held:
+        k = next((k for k, win in enumerate(parts) if c.get("page") in win), 0)
+        by_part.setdefault(k, []).append(c)
+    out = []
+    for k, cs in sorted(by_part.items()):
+        room = max(
+            REQUEST_CHARS - fixed_chars(paper, parts, k, m) - TASK_ROOM, RULES_FLOOR
+        )
+        cur, size = [], 0
+        for c in cs:
+            n = len(_dumps(_shown_comment(c))) + sum(
+                item_chars(m, i) for i in _cites(c, m)
+            )
+            if cur and (len(cur) >= OBS_MOST or size + n > room):
+                out.append((k, cur))
+                cur, size = [], 0
+            cur.append(c)
+            size += n
+        out.append((k, cur))
+    ids = [c["id"] for _k, b in out for c in b]
+    if sorted(ids) != sorted(c["id"] for c in held) or len(set(ids)) != len(ids):
+        raise ValueError("observation batches do not cover the observations")
+    return out
+
+
+def _cites(c: dict, m: dict) -> list[str]:
+    from .focused_items import cited
+
+    return [i for i in m["items"] if i in cited(c, m)]
+
+
+def observations(
+    state, mdl, paper, m: dict, parts, held: list[dict], lead: str, cancelled=None
+) -> None:
+    """On the app's lane only: the writer's observations answered in their own step, after every checker group: each batch shows
+    the observation comments themselves, the rules of the items they cite and the paper part of their page. An answer counts only
+    for an observation of its own batch (by id, `comment_bar.record_answers`). A failed or stopped batch, and an observation its
+    batch left unanswered, is marked failed (`comment_bar.failed`: it stays held and is listed), never issued unchecked."""
+    if not on() or not held:
+        return
+    from . import comment_bar as CB
+    from . import faults
+    from . import focused as F
+    from . import focused_prompts as FP
+    from .engine import StepFailed
+
+    bad = 0
+    for k, batch in _obs_batches(paper, parts, m, held):
+        if state.stop_reason or F._stopped(state, cancelled):
+            CB.failed(batch)
+            continue
+        ask = FP.OBS_CHECK.replace("5. ", "", 1) % {
+            "ids": ", ".join(c["id"] for c in batch)
+        }
+        prompt = OBS_TASK % {
+            "part": F._part_line(paper, parts, k), "identity": F._identity(state),
+            "rules": F._rules_text({**m, "items": {i: m["items"][i] for c in batch for i in _cites(c, m)}}),
+            "comments": "\n".join(F._dumps(F._shown_comment(c)) for c in batch), "ask": ask,
+        }  # fmt: skip
+        try:
+            out = F._ask(mdl, F.STEP_CHECK, lead, F._cached(paper, parts, k) + F._listed_in(m), prompt, m["carries"], F.CHECK_MAX_TOKENS)  # fmt: skip
+        except StepFailed as exc:
+            if exc.stops_run:
+                state.stop(str(exc))
+            faults.record(
+                F.STEP_CHECK,
+                "the writer's observations",
+                f"{len(batch)} observations not answered: {F._code(exc)}",
+            )
+            CB.failed(batch)
+            continue
+        bad += CB.record_answers(
+            *F._rows(out, "observations"), batch, "checker", F.safe
+        )
+        CB.failed(
+            [c for c in batch if "obs_answer" not in c]
+        )  # left unanswered: stays held, listed
+    F._unread(F.STEP_CHECK, "checking engineer (observations)", bad)
 
 
 def dedupe(challenges: list[dict]) -> list[dict]:

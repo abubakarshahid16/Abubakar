@@ -418,17 +418,16 @@ def check(
     adds: list[dict] = []
     challenges: list[dict] = []
     bad = 0
-    # the writer's observations: answered once each (none: the request as before)
+    # the writer's observations: answered once each (none: the request as before); on the app's lane in their own step after the
+    # groups (`focused_groups.observations`), never inside a group's request
     held = CB.held_of(comments, "W")
+    obs = FG.in_groups(held)
     done, checked, failed = (
         False,
         set(),
         {},
     )  # lane: comment ids a group checked; a failed group's, noted once at the end
     for k in range(len(parts)):
-        asked: set[str] = (
-            set()
-        )  # lane: each observation asked once a part, by the group that shows its comment
 
         def said() -> str:
             return "\n".join(_dumps(_shown_comment(c)) for c in comments + adds) or "(none)"  # fmt: skip
@@ -439,10 +438,9 @@ def check(
                 done = True
                 break
             # the generic checks in the first group only; a group's checker sees (and may challenge) only the comments on its own
-            # items, and answers only their observations (`focused_groups`; off the lane: all, as before)
+            # items (`focused_groups.comments_for`; off the lane: all, as before)
             mg, first = FG.view(m, items), g == 0
             shown = FG.comments_for(comments + adds, m, items, first)
-            obs = FG.held_for(held, shown, asked)
             prompt = FP.with_observations(FP.check_task(), [c["id"] for c in obs]) % {
                 "part": _part_line(paper, parts, k) + line, "identity": _identity(state), "books": _books_text(m),
                 "rules": _rules_text(mg), "coverage": _coverage_text(mg), "generic": FB.generic_text() if first else FG.GENERIC_ELSEWHERE,
@@ -456,13 +454,7 @@ def check(
                     state.stop(str(exc))
                 elif line:  # one group of several on the app's lane: said, its items left for the sweep, its comments noted
                     FG.failed(g, items, _code(exc), STEP_CHECK)
-                    failed.update(
-                        {
-                            c["id"]: (c, _code(exc))
-                            for c in shown
-                            if c["id"] not in failed
-                        }
-                    )
+                    failed.update({c["id"]: (c, _code(exc)) for c in shown if c["id"] not in failed})  # fmt: skip
                     continue
                 _not_checked(comments + adds, _code(exc))
                 done = True
@@ -471,13 +463,12 @@ def check(
             checked |= {c["id"] for c in shown}
         if done:
             break
-        FG.all_asked(held, asked)
-    for (
-        cid,
-        (c, code),
-    ) in failed.items():  # a comment no group checked: once, after every group (another may have checked it)
-        if cid not in checked:
-            _not_checked([c], code)
+    FG.note_unchecked(
+        failed, checked, _not_checked
+    )  # a comment no group checked: once, after every group
+    FG.observations(
+        state, mdl, paper, m, parts, held, lead, cancelled
+    )  # the app's lane: the observations' own step
     _unread(STEP_CHECK, "checking engineer", bad)
     return adds, challenges
 

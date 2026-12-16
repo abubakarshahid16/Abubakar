@@ -65,8 +65,12 @@ class _Model:
         self.writer = writer or (lambda n: [])
         self.challenge_all = challenge_all
 
+    fail_obs: set[int] = frozenset()  # observation requests (1-based) that fail
+
     def ask(self, *, step, model, system, cached, prompt, carries, max_tokens, **_kw):
         self.asked.append({"step": step, "cached": cached or "", "prompt": prompt})
+        if OBS_MARK in prompt and len(_obs_requests(self)) in self.fail_obs:
+            raise StepFailed(f"{step}: no_json invented failure")
         if len([a for a in self.asked if a["step"] == step]) in self.fail.get(
             step, set()
         ):
@@ -96,12 +100,18 @@ class _Model:
 
 
 def _comment_ids(prompt: str) -> list[str]:
-    shown = (
-        prompt.split("\nTHE COMMENTS:\n", 1)[-1]
-        if "\nTHE COMMENTS:\n" in prompt
-        else ""
+    mark = next(
+        (x for x in ("\nTHE COMMENTS:\n", "\nTHE OBSERVATIONS:\n") if x in prompt), None
     )
+    shown = prompt.split(mark, 1)[-1] if mark else ""
     return re.findall(r'"id": "(W\d{3})"', shown)
+
+
+OBS_MARK = "\nTHE OBSERVATIONS:\n"
+
+
+def _obs_requests(model) -> list[dict]:
+    return [a for a in model.asked if OBS_MARK in a["prompt"]]
 
 
 def _obs_ids(prompt: str) -> list[str]:
@@ -386,14 +396,8 @@ def _observations(n: int) -> list[dict]:
     return got
 
 
-def test_with_the_bar_on_each_observation_is_asked_once_by_a_group_that_shows_it(
-    bar_on,
-):
-    from app.aim_review import comment_bar as CB
-
-    m, comments = _m(600), _observations(70)
-    assert CB.check_on() and len(CB.held_of(comments, "W")) == 70
-    model, state = _Model(), _State()
+def _check_obs(m, comments, model):
+    state = _State()
     with host_model.host_run():
         FOC.check(
             state,
@@ -407,19 +411,69 @@ def test_with_the_bar_on_each_observation_is_asked_once_by_a_group_that_shows_it
             {},
             {},
         )
-    checks = _requests(model, FOC.STEP_CHECK)
-    assert len(checks) >= 4
+    groups = [
+        a for a in _requests(model, FOC.STEP_CHECK) if OBS_MARK not in a["prompt"]
+    ]
+    return groups, _obs_requests(model)
+
+
+def test_with_the_bar_on_the_observations_are_asked_in_their_own_step_each_once_with_its_comment(
+    bar_on,
+):
+    from app.aim_review import comment_bar as CB
+
+    m, comments = _m(600), _observations(70)
+    assert CB.check_on() and len(CB.held_of(comments, "W")) == 70
+    groups, obs = _check_obs(m, comments, _Model())
+    assert len(groups) >= 4 and all(
+        not _obs_ids(a["prompt"]) for a in groups
+    )  # no group asks an observation
     asked = []
-    for a in checks:
-        obs = _obs_ids(a["prompt"])
-        assert set(obs) <= set(
-            _comment_ids(a["prompt"])
-        )  # every observation asked is shown in that request
-        asked += obs
-    assert sorted(asked) == sorted(c["id"] for c in comments)  # each once
+    for a in obs:
+        ids = _obs_ids(a["prompt"])
+        assert len(ids) <= FG.OBS_MOST and ids == _comment_ids(
+            a["prompt"]
+        )  # each shown with its own comment
+        assert len(a["cached"]) + len(a["prompt"]) <= FG.REQUEST_CHARS
+        asked += ids
+    assert (
+        sorted(asked) == sorted(c["id"] for c in comments) and len(obs) == 3
+    )  # each once, 70 in batches of 30
+    assert all(c.get("obs_answer", {}).get("answer") == "keep" for c in comments)
+
+
+def test_an_observation_on_items_of_two_groups_is_answered_though_one_group_failed(
+    bar_on,
+):
+    m = _m(600)
+    obs = FOC.comment_of(_cmt(1, "C001, C560") | {"bar": "editorial"}, "W001")
+    _groups, asked = _check_obs(m, [obs], _Model(fail={FOC.STEP_CHECK: {1}}))
+    assert (
+        len(asked) == 1
+        and obs.get("obs_answer", {}).get("answer") == "keep"
+        and not obs.get("obs_failed")
+    )
+
+
+def test_a_failed_observation_batch_keeps_exactly_its_observations_held_and_listed(
+    bar_on,
+):
+    from app.aim_review import comment_bar as CB
+
+    m, comments = _m(600), _observations(70)
+    model = _Model()
+    model.fail_obs = {2}
+    _groups, obs = _check_obs(m, comments, model)
+    lost = set(_obs_ids(obs[1]["prompt"]))
+    assert lost and {c["id"] for c in comments if c.get("obs_failed")} == lost
     assert all(
-        c.get("obs_answer", {}).get("answer") == "keep" for c in comments
-    )  # every one answered by one that saw it
+        c.get("obs_answer", {}).get("answer") == "keep"
+        for c in comments
+        if c["id"] not in lost
+    )
+    assert all(
+        CB.route(c) == "failed" for c in comments if c["id"] in lost
+    )  # stays held, listed
 
 
 def test_with_the_bar_on_a_comment_checked_by_another_group_is_not_noted_and_a_lost_one_is_noted_once(
