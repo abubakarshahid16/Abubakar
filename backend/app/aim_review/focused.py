@@ -778,5 +778,7 @@ def review(
         SUP.s4d_support(
             mdl, paper, state.decided, lead
         )  # app lane only: marks or holds, one correction retry
-        asks.mark(state.decided, (state.identity or {}).get("kind"))  # an editorial point of a contract or specification is issued
+        asks.mark(
+            state.decided, (state.identity or {}).get("kind")
+        )  # an editorial point of a contract or specification is issued
         contract_code.add_lines(conn, state, paper, allowed_books)

@@ -94,7 +94,9 @@ differently. Never join two different points of one clause.
 """
 #: Told on a datasheet-like paper (as before).
 FIELDS_NOTE = ""
-FIELDS_RULE = "Code joins only rows that share a page and have exactly\n   the same fields."
+FIELDS_RULE = (
+    "Code joins only rows that share a page and have exactly\n   the same fields."
+)
 WRITTEN_RULE = "Code joins only rows that share a page."
 
 
@@ -126,7 +128,11 @@ def shown(rows: list[dict]) -> str:
 def prompt(rows: list[dict], kind=None) -> str:
     """The editor's request: on a written paper (`written`) it is told the same point may stand under two names."""
     free = written(kind)
-    return TASK % {"rows": shown(rows), "written": WRITTEN_NOTE if free else FIELDS_NOTE, "rule": WRITTEN_RULE if free else FIELDS_RULE}
+    return TASK % {
+        "rows": shown(rows),
+        "written": WRITTEN_NOTE if free else FIELDS_NOTE,
+        "rule": WRITTEN_RULE if free else FIELDS_RULE,
+    }
 
 
 def ask(model, rows: list[dict], carries: set[str], model_name: str, kind=None) -> dict:
@@ -193,7 +199,9 @@ def _fields(row: dict) -> frozenset[str]:
     return frozenset(field_key(f) for f in row["fields"])
 
 
-def _join(prop, by_id: dict, used: set, held=None, free: bool = False) -> tuple[dict | None, str | None]:
+def _join(
+    prop, by_id: dict, used: set, held=None, free: bool = False
+) -> tuple[dict | None, str | None]:
     ids = prop.get("rows") if isinstance(prop, dict) else None
     if (
         not isinstance(ids, list)
@@ -212,7 +220,9 @@ def _join(prop, by_id: dict, used: set, held=None, free: bool = False) -> tuple[
     # only rows of the IDENTICAL set of fields (three review rounds found ways for rows of different fields to pass a line or an
     # anchor rule: REVIEW.md, change the design; a missed join is WEAK, a false one WRONG)
     # on a written paper (`free`, `WRITTEN_JOIN`) the fields are the reviewers' own names of a place: not compared
-    if any(not _fields(r) or (not free and _fields(r) != _fields(rows[0])) for r in rows):
+    if any(
+        not _fields(r) or (not free and _fields(r) != _fields(rows[0])) for r in rows
+    ):
         return None, FIELDS
     if not _paged(rows):
         return None, NO_PAGE

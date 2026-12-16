@@ -622,7 +622,14 @@ def run_pass(
 
 
 def _asked(
-    host, run_id: str, paper: str, rows: list[dict], scope, rec: dict, cancelled, kind=None
+    host,
+    run_id: str,
+    paper: str,
+    rows: list[dict],
+    scope,
+    rec: dict,
+    cancelled,
+    kind=None,
 ):
     """(the answer, why it failed or None, the run's call lines, the rows offered) of the ONE editor call, made under the run's own
     lane (the app's API bar and host run, the run's stored list and its Stop). Only the rows every document of which the send gate

@@ -298,7 +298,9 @@ def mark_checklist(conn, state, checklist, allowed=()):
     if (
         not on()
         and not ai
-        and not BS.marks(getattr(state, "identity", None), [str(b.get("book") or "") for b in books])
+        and not BS.marks(
+            getattr(state, "identity", None), [str(b.get("book") or "") for b in books]
+        )
     ):  # the way back: a mark saved while the switch was on is dropped, so every reader sees main's checklist
         if not any(b.get("other_owner") for b in books):
             return checklist
@@ -321,7 +323,12 @@ def mark_checklist(conn, state, checklist, allowed=()):
     except Exception as exc:  # noqa: BLE001 - no book is marked
         log.info("book owner not read for the checklist (%s)", type(exc).__name__)
         other, by_ai = frozenset(), {}
-    by_ai = _with_scope(by_ai, other, getattr(state, "identity", None), [str(b.get("book") or "") for b in books])
+    by_ai = _with_scope(
+        by_ai,
+        other,
+        getattr(state, "identity", None),
+        [str(b.get("book") or "") for b in books],
+    )
     out = []
     for b in books:
         b = {k: v for k, v in b.items() if k not in ("other_owner", BY)}
@@ -360,7 +367,9 @@ def run_marks(conn, state, allowed=()) -> dict[str, str]:
     out = dict.fromkeys(code, "")
     ai = BJ.marks(getattr(state, "identity", None))
     if not ai:
-        return _with_scope(out, (), getattr(state, "identity", None), state.books - state.reference_ids)
+        return _with_scope(
+            out, (), getattr(state, "identity", None), state.books - state.reference_ids
+        )
     try:
         by_id = {
             e["id"]: e
@@ -372,7 +381,12 @@ def run_marks(conn, state, allowed=()) -> dict[str, str]:
     except Exception as exc:  # noqa: BLE001 - the code's marks only
         log.info("governing judgement not read for the run (%s)", type(exc).__name__)
         extra = {}
-    return _with_scope(out | extra, (), getattr(state, "identity", None), state.books - state.reference_ids)
+    return _with_scope(
+        out | extra,
+        (),
+        getattr(state, "identity", None),
+        state.books - state.reference_ids,
+    )
 
 
 def _with_scope(marks: dict, other, identity, book_ids) -> dict:
@@ -380,7 +394,9 @@ def _with_scope(marks: dict, other, identity, book_ids) -> dict:
     from . import book_scope
 
     taken = set(marks) | set(other or ())
-    scope = book_scope.marks(identity, sorted(b for b in book_ids or () if b and b not in taken))
+    scope = book_scope.marks(
+        identity, sorted(b for b in book_ids or () if b and b not in taken)
+    )
     return {**marks, **scope} if scope else marks
 
 
@@ -409,7 +425,6 @@ def mark_plan(conn, paper_id, books: list[dict], by_id, allowed=()) -> list[dict
     """PLAN TIME: the listed books (`{"id", "why"}`), each one marked (`other_owner_ids`) given `other_owner` True, from the paper's and its
     contract parts' citations read by code (the last ended review's S1 names too). Reads only."""
     from . import book_judgement as BJ
-
     from . import book_scope as BS
 
     if not (on() or BJ.on() or BS.on()) or not books:
@@ -433,7 +448,9 @@ def mark_plan(conn, paper_id, books: list[dict], by_id, allowed=()) -> list[dict
         # the last ended review's AI judgement (`book_judgement`), on top of the code's mark, never in place of it
         ai = BJ.marks(ident)
         by_ai = BJ.applicable(ai, by_id, cited | cited_ids(conn, paper_id, by_id), other) if ai else {}  # fmt: skip
-        by_ai = _with_scope(by_ai, other, ident, [b["id"] for b in books])  # a book of the other scope (`book_scope`)
+        by_ai = _with_scope(
+            by_ai, other, ident, [b["id"] for b in books]
+        )  # a book of the other scope (`book_scope`)
         # the AI's reason as THIS caller may see it (the last run may be another user's): one naming an unreadable book is hidden
         said = BJ.said_for(conn, run, ident, allowed, books, by_ai)
     except Exception as exc:  # noqa: BLE001 - nothing is marked on the plan
