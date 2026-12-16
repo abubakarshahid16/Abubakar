@@ -33,12 +33,12 @@ def test_the_writer_label_follows_the_run_record_never_the_setting(monkeypatch):
 
     # the settings say Claude writes drafts; the run recorded the local model: the label says the local model
     monkeypatch.setattr(settings, "technical_query_draft_engine", "claude", raising=False)
-    assert written_by({"system": True, "model": "invented-small:9b"}) == "Written by the AI on this computer, invented-small:9b (nothing was sent)."
+    assert written_by({"system": True, "model": "invented-small:9b"}) == "Written by the AI on this computer (invented-small:9b)."
     assert written_by({"system": True, "model": "claude (through MCP) invented-app-model"}) == (
-        "Written by Claude (invented-app-model) through the Claude app connected to this computer (no API cost).")
-    assert written_by({"system": True, "model": "claude (through MCP)"}).startswith("Written by Claude (model not recorded by the Claude app)")
-    assert written_by({"system": True, "model": "claude-invented-5"}) == "Written by Claude (claude-invented-5), through the Claude API (paid credit)."
-    assert written_by({"system": True, "model": None}) == "Written by an AI (its name was not recorded)."
+        "Written by Claude (invented-app-model) through the Claude app.")
+    assert written_by({"system": True, "model": "claude (through MCP)"}).startswith("Written by Claude (model not recorded) through the Claude app")
+    assert written_by({"system": True, "model": "claude-invented-5"}) == "Written by Claude (claude-invented-5) through the Claude API."
+    assert written_by({"system": True, "model": None}) == "Written by an AI (model not recorded)."
     assert written_by({"system": False, "model": None}) == "Written by an engineer."
     assert written_by(None) is None
 

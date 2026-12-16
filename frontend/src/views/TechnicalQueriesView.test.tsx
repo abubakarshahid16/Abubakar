@@ -604,10 +604,10 @@ describe("Technical Queries screen", () => {
     const made = await screen.findByTestId("how-made");
     expect(made.tagName).toBe("DETAILS");
     expect((made as HTMLDetailsElement).open).toBe(false);
-    expect(within(made).getAllByTestId("how-made-line").map((l) => l.textContent)).toContain("Written by the AI on this computer, invented-small:9b (nothing was sent).");
+    expect(within(made).getAllByTestId("how-made-line").map((l) => l.textContent)).toContain("Written by the AI on this computer (invented-small:9b).");
     // and beside the reply, in plain sight, which engine wrote it, without the model's file name (owner's second reviewer, 1 Dec 2026)
     const engine = screen.getByTestId("draft-engine");
-    expect(engine.textContent).toBe("Written by the AI on this computer, invented-small:9b (nothing was sent).");
+    expect(engine.textContent).toBe("Written by the AI on this computer (invented-small:9b).");
     expect(engine.closest("[data-testid=team-notes]")).toBeNull();
     cleanup();
     // an old reply whose rewrite stopped: no engine line (it would read as the author of a live reply)

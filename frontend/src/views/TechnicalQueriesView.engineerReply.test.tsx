@@ -83,14 +83,14 @@ describe("the reply a company engineer would sign", () => {
 
   it("a reply the AI on this computer wrote names it and offers Claude's reply while the app is connected", async () => {
     await open({ drafts: [appDraft, localDraft] });
-    expect(screen.getByTestId("draft-engine").textContent).toBe("Written by the AI on this computer, invented-small:9b (nothing was sent).");
+    expect(screen.getByTestId("draft-engine").textContent).toBe("Written by the AI on this computer (invented-small:9b).");
     const offer = screen.getByTestId("claude-offer");
     fireEvent.click(within(offer).getByRole("button", { name: "Write this reply with Claude" }));
     await waitFor(() => expect(api.generateDraft).toHaveBeenCalledWith("q1", "claude", []));
     // the earlier reply names the model ITS run recorded, not the current engine
     const earlier = screen.getByTestId("earlier-replies");
     expect(within(earlier).getByTestId("earlier-engine").textContent).toBe(
-      "Written by Claude (invented-app-model) through the Claude app connected to this computer (no API cost).");
+      "Written by Claude (invented-app-model) through the Claude app.");
   });
 
   it("the label follows the run record, not the configured engine: a local reply under a connected app still says local", async () => {

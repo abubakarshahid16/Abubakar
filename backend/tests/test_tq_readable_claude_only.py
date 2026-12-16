@@ -195,3 +195,19 @@ def test_a_restart_queues_the_waiting_replies_again(monkeypatch, temp_storage): 
     queued: list = []
     monkeypatch.setattr(app_draft, "enqueue", lambda q, caller: queued.append((q, caller["user_id"])))
     assert app_draft.recover() == 1 and queued == [(qid, "u1")]
+
+
+# ------------------------------------------------------------------ which model wrote each reply, from its own record (model_words)
+
+
+def test_every_draft_carries_the_model_from_its_own_record_in_the_review_wording(temp_storage):  # noqa: F811
+    from app.technical_queries import get
+
+    qid = _query()
+    with db.connect() as conn:
+        conn.execute("INSERT INTO query_drafts(id,query_id,version,answer,model,created_at) VALUES "
+                     "('old',?,1,'Invented older reply.','claude (through MCP)','2026-12-01'),"
+                     "('new',?,2,'Invented reply.','claude (through MCP) claude-invented-9','2026-12-16')", (qid, qid))  # fmt: skip
+    drafts = {d["id"]: d["written_by"] for d in get(qid, "u1", True, True)["drafts"]}
+    assert drafts["new"] == "Written by Claude (claude-invented-9) through the Claude app."
+    assert drafts["old"] == "Written by Claude (model not recorded) through the Claude app."

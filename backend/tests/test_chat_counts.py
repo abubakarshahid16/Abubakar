@@ -373,9 +373,13 @@ def test_w_every_answer_names_its_engine_from_the_servers_record_and_a_reopened_
     [
         ({"model": "inv-local:9b", "provider": "ollama"}, "local", "the AI on this computer (inv-local:9b)"),
         ({"model": "claude (through MCP) inv-model", "provider": "claude"}, "claude_app",
-         "Claude, through the Claude app on this computer (inv-model)"),
-        ({"model": "claude (through MCP)", "provider": "claude"}, "claude_app", "Claude, through the Claude app on this computer"),
-        ({"model": "claude-inv-1", "provider": "claude"}, "claude_api", "Claude, through the Claude API (claude-inv-1)"),
+         "Claude (inv-model) through the Claude app"),
+        ({"model": "claude (through MCP)", "provider": "claude"}, "claude_app", "Claude (model not recorded) through the Claude app"),
+        ({"model": "claude (through MCP; model not reported)", "provider": "claude"}, "claude_app",
+         "Claude (model not recorded) through the Claude app"),
+        ({"model": "claude-inv-1", "provider": "claude"}, "claude_api", "Claude (claude-inv-1) through the Claude API"),
+        ({"provider": "claude"}, "claude_api", "Claude (model not recorded)"),
+        ({"answer_type": "generated", "provider": "ollama"}, "local", "the AI on this computer (model not recorded)"),
         ({"provider": "ollama"}, "code", "code, from your library's records (no AI)"),
     ],
 )

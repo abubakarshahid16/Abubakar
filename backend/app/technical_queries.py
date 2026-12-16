@@ -448,6 +448,41 @@ def _quote_on_pages(conn, document_id: str, start: int, end: int, quote: str) ->
     return wanted in pages
 
 
+def quote_span(conn, document_id: str, start: int | None, end: int | None, quote: str | None) -> tuple[int | None, int | None]:
+    """The pages the quote check actually matched: the page the quote's first word is on and the page its last word is on, found in
+    the same squashed text across the passage's pages that `_quote_on_pages` reads. A quote that runs from page N onto page N+1 gives
+    (N, N+1); one that sits wholly on N+1 gives (N+1, N+1). The stored pages are returned when the quote is not found by that exact
+    reading (nothing is guessed) or the passage is one page."""
+    if start is None or end is None or end <= start:
+        return start, end
+    wanted = _squash(quote)
+    if not wanted:
+        return start, end
+    joined, bounds = "", []  # bounds: (first offset of the page's text, page number)
+    for row in _source_pages(conn, document_id, start, end):
+        bounds.append((len(joined), row["page_no"]))
+        joined += _squash(_page_text(row)) + " "
+    # on word boundaries, as the quote check reads it ("10 bar at inlet" is not in "110 bar at inlet")
+    edge_l = r"(?<![A-Za-z0-9])" if wanted[0].isalnum() else ""
+    edge_r = r"(?![A-Za-z0-9])" if wanted[-1].isalnum() else ""
+    found = re.search(edge_l + re.escape(wanted) + edge_r, joined)
+    if found is None:
+        return start, end
+    at = found.start()
+
+    def page_at(offset: int) -> int:
+        return [p for first, p in bounds if first <= offset][-1]
+
+    return page_at(at), page_at(at + len(wanted) - 1)
+
+
+def pages_words(first: int | None, last: int | None = None) -> str:
+    """"page 12" or "pages 12-13": where a quote stands, from the pages the quote check matched."""
+    if first is None:
+        return "page unknown"
+    return f"pages {first}-{last}" if last is not None and last > first else f"page {first}"
+
+
 def _reading_still_there(conn, document_id: str, page, quote: str) -> bool:
     """Are the words of an AI-reading quote (after its label line) still in the document's CURRENT stored reading of that page?"""
     from . import part_search
@@ -996,6 +1031,11 @@ def get(
             row["source_kind"], row["source_name"] = _tqc.source_of(
                 conn, row["document_id"]
             )
+            # the pages the quote check matched (a quote may run onto the next page, or sit wholly on it), read now, never stored
+            row["quote_page_start"], row["quote_page_end"] = quote_span(
+                conn, row["document_id"], row.get("page_start"), row.get("page_end"), row.get("exact_quote")
+            )
+            row["pages_label"] = pages_words(row["quote_page_start"], row["quote_page_end"])
         from . import evidence_authority as _ea
 
         # what each source IS (owner, 2 Dec 2026, corrective action 2): a contract requirement, a standard, an approved COMPANY
@@ -1014,6 +1054,10 @@ def get(
             row["for_current_question"] = now_key is not None and row.get("found_for") == now_key  # no wording: nothing is "for" it
         for draft in result["drafts"]:
             draft["system"] = bool(draft.get("model"))  # written by a model, not typed by an engineer
+            # who wrote it, from its own record, in the one wording reviews and chat use (`technical_query_writer`, `model_words`)
+            from . import technical_query_writer
+
+            draft["written_by"] = technical_query_writer.written_by(draft)
         _mark_draft_currency(result["drafts"], _auto.working(result)[0])
         result["decisions"] = [
             dict(r)

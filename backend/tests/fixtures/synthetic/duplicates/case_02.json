@@ -66,6 +66,16 @@
     }
    ],
    "challenge": []
+  },
+  "aim_same_issue_groups": {
+   "same_issue_groups": [
+    {
+     "lines": [
+      "$LINE:ZQ-201#1",
+      "$LINE:ZQ-201#2"
+     ]
+    }
+   ]
   }
  },
  "issues": {

@@ -379,7 +379,7 @@ function AnswerCardBody({
     <div className="surface-card accent-edge rounded-[var(--radius-md)] border border-info-500/30 bg-info-500/[0.05] p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Label tone="generated">
-          Written by the AI{view.model ? ` · ${view.model}` : ""} — not the document's words
+          Written by {view.engine?.words ?? "the AI"} — not the document's words
         </Label>
         {view.seconds != null && (
           <span className="font-mono text-xs text-slateish-500">

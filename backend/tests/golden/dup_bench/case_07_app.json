@@ -395,12 +395,31 @@
       "yes"
      ],
      [
+      "aim_same_issue_groups",
+      "invented-host-model",
+      0,
+      "<masked>",
+      0,
+      22,
+      "yes"
+     ],
+     [
+      "aim_same_issue_groups",
+      "code",
+      0,
+      "<masked>",
+      0,
+      0,
+      "yes",
+      "same-issue groups applied: 1 flagged pairs asked, 0 groups of 0 lines joined; 0 refused or not offered by code"
+     ],
+     [
       "aim_crs_editor",
       "invented-host-model",
       0,
       "<masked>",
       0,
-      34,
+      40,
       "yes"
      ],
      [
@@ -452,6 +471,10 @@
      [
       "Model by step",
       "name: invented-host-model; checklist: invented-host-model; attack: invented-host-model; writer: invented-host-model; checking engineer: invented-host-model; checking engineer, pages no comment reached: invented-host-model; figures the paper derives: invented-host-model"
+     ],
+     [
+      "Written by",
+      "Written by Claude (invented-host-model) through the Claude app. Steps: name — Claude (invented-host-model) through the Claude app; checklist — Claude (invented-host-model) through the Claude app; attack — Claude (invented-host-model) through the Claude app; writer — Claude (invented-host-model) through the Claude app; checking engineer — Claude (invented-host-model) through the Claude app; checking engineer, pages no comment reached — Claude (invented-host-model) through the Claude app; figures the paper derives — Claude (invented-host-model) through the Claude app; numbers and quotes — code."
      ],
      [
       "Measured score of this kind",
@@ -738,7 +761,29 @@
     "model": "invented-host-model",
     "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
     "ok": true,
-    "output_tokens": 34,
+    "output_tokens": 22,
+    "seconds": "<masked>",
+    "step": "aim_same_issue_groups",
+    "usd": 0.0
+   },
+   {
+    "code": "same-issue groups applied: 1 flagged pairs asked, 0 groups of 0 lines joined; 0 refused or not offered by code",
+    "input_tokens": 0,
+    "model": "code",
+    "ok": true,
+    "output_tokens": 0,
+    "seconds": "<masked>",
+    "step": "aim_same_issue_groups",
+    "usd": 0.0
+   },
+   {
+    "code": "",
+    "engine": "claude_mcp",
+    "input_tokens": 0,
+    "model": "invented-host-model",
+    "note": "answered by the Claude app through MCP: no Claude API call, USD 0",
+    "ok": true,
+    "output_tokens": 40,
     "seconds": "<masked>",
     "step": "aim_crs_editor",
     "usd": 0.0
@@ -1111,7 +1156,40 @@
    },
    "local": false,
    "models": [],
-   "sentence": null
+   "sentence": null,
+   "written_by": {
+    "sentence": "Written by Claude (invented-host-model) through the Claude app. Steps: name — Claude (invented-host-model) through the Claude app; checklist — Claude (invented-host-model) through the Claude app; attack — Claude (invented-host-model) through the Claude app; writer — Claude (invented-host-model) through the Claude app; checking engineer — Claude (invented-host-model) through the Claude app; checking engineer, pages no comment reached — Claude (invented-host-model) through the Claude app; figures the paper derives — Claude (invented-host-model) through the Claude app; numbers and quotes — code.",
+    "steps": [
+     {
+      "step": "name",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "checklist",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "attack",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "writer",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "checking engineer",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "checking engineer, pages no comment reached",
+      "words": "Claude (invented-host-model) through the Claude app"
+     },
+     {
+      "step": "figures the paper derives",
+      "words": "Claude (invented-host-model) through the Claude app"
+     }
+    ]
+   }
   },
   "finished_at": "<masked>",
   "identity": {

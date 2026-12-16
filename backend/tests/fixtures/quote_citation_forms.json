@@ -1,0 +1,13 @@
+{
+  "note": "Invented examples. Every form a chat answer may write a source quote in; the server (answer._QUOTED_CITATION, lift_quote_before_marker) and the screen (Markdown.tsx parseCitation) must read the same source number and quote.",
+  "forms": [
+    {"text": "The relief valve is set at 10 bar [S2 \"set pressure of 10 bar\"]", "n": [2], "quote": "set pressure of 10 bar"},
+    {"text": "The relief valve is set at 10 bar [S2: \"set pressure of 10 bar\"]", "n": [2], "quote": "set pressure of 10 bar"},
+    {"text": "The relief valve is set at 10 bar [S2, \"set pressure of 10 bar\"]", "n": [2], "quote": "set pressure of 10 bar"},
+    {"text": "The relief valve is set at 10 bar [S2 “set pressure of 10 bar”]", "n": [2], "quote": "set pressure of 10 bar"},
+    {"text": "The relief valve is set at 10 bar [S2 \"set pressure of 10 bar\" ]", "n": [2], "quote": "set pressure of 10 bar"},
+    {"text": "The relief valve is set at 10 bar [S2]", "n": [2], "quote": null},
+    {"text": "The relief valve is set at 10 bar \"set pressure of 10 bar\" [S2]", "n": [2], "quote": "set pressure of 10 bar", "lifted": true},
+    {"text": "The relief valve is set at 10 bar “set pressure of 10 bar.” [S2]", "n": [2], "quote": "set pressure of 10 bar", "lifted": true}
+  ]
+}

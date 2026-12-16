@@ -27,6 +27,12 @@ bara, missing vs present, two vs three. The AI-proposed grouping is the next ste
     issues" (`shown_joins`, `attach`).
 
 No model call, no network, no new switch: the record is written only for runs that recorded it when they started (`issue-1`).
+
+STEP 4 (`aim_review_same_issue`, the connected Claude app only): the pairs this module flags (`pairs`: possibly the same, the same
+requirement and field on another page, two rule books) go to the AI, which says which lines are the SAME decision for the contractor;
+code joins a group only when every pair of it was flagged here and passes code's guards, as `ai_joined` links. Such a row is shown as
+any joined row (its lines' own words, the strongest class first, each line with its own basis and rule) and carries `AI_JOINED`
+instead of `JOINED`; `shown_joins` counts the two kinds apart.
 """
 
 from __future__ import annotations
@@ -37,6 +43,8 @@ import re
 ISSUE_FLAGS = "issue_flags"
 #: The team flag on a joined row (never in the contractor's words).
 JOINED = "joined by code: one point raised word for word on several lines (the same quote, field, class, action and sentence), each line kept; to be checked"
+#: The team flag on a row whose lines the AI judged one point (`aim_review_same_issue`, step 4; code's guards passed, never word for word).
+AI_JOINED = "joined: the AI judged these the same point (to be checked)"
 #: The team flag on a row that may repeat another row but is not the same point word for word (not joined).
 POSSIBLE = "possibly the same as row with line {n}: engineer to confirm"
 #: The team flag on a row of the same field and page as another row under another rule book (not joined, no claim either way).
@@ -154,8 +162,6 @@ def plan(
     """([(the line numbers of one joined issue, ascending, its reason)], [(line, the lead line of the earlier issue, kind)] of the
     pairs kept apart: "possible" / "page" (`POSSIBLE`) and "books" (`TWO_BOOKS`)). Deterministic, in `line_no` order: a line joins
     the FIRST group every member of which it joins; a group of one line is not listed."""
-    from .aim_review_one_finding import field_of
-
     rows = sorted((d for d in lines if candidate(d)), key=lambda d: int(d["line_no"]))
     groups: list[list[dict]] = []
     for line in rows:
@@ -177,21 +183,49 @@ def plan(
             m = int(other["line_no"])
             if m >= n or lead_of[m] == lead_of[n]:
                 continue
-            got = same_issue(other, line)
-            kind = got[0] if got is not None else None
-            if kind is None and other.get("page") != line.get("page"):
-                req = requirement_of(line)
-                if (
-                    req is not None
-                    and requirement_of(other) == req
-                    and field_of(line)
-                    and field_of(other) == field_of(line)
-                ):
-                    kind = "page"
+            kind = flag_kind(other, line)
             if kind in APART:
                 apart.append((n, lead_of[m], kind))
                 break
     return joined, apart
+
+
+def flag_kind(other: dict, line: dict) -> str | None:
+    """ "possible" / "page" / "books" when code flags `line` as a possible repeat of the earlier `other` (`plan`); "join" for the
+    same point word for word; None otherwise."""
+    from .aim_review_one_finding import field_of
+
+    got = same_issue(other, line)
+    kind = got[0] if got is not None else None
+    if kind is None and other.get("page") != line.get("page"):
+        req = requirement_of(line)
+        if (
+            req is not None
+            and requirement_of(other) == req
+            and field_of(line)
+            and field_of(other) == field_of(line)
+        ):
+            kind = "page"
+    return kind
+
+
+def pairs(lines: list[dict], groups: list[list[int]]) -> list[tuple[int, int, str]]:
+    """EVERY pair (earlier line, later line, kind) of candidate lines code flags as a possible repeat ("possible", "page", "books";
+    `flag_kind`), in line order, leaving out two lines already in one joined issue (`groups`). The pairs the AI step is asked about
+    (`aim_review_same_issue`); a pair not listed here is never joined by it."""
+    rows = sorted((d for d in lines if candidate(d)), key=lambda d: int(d["line_no"]))
+    group_of = {n: i for i, g in enumerate(groups) for n in g}
+    out = []
+    for i, a in enumerate(rows):
+        na = int(a["line_no"])
+        for b in rows[i + 1 :]:
+            nb = int(b["line_no"])
+            if na in group_of and group_of.get(nb) == group_of[na]:
+                continue
+            kind = flag_kind(a, b)
+            if kind in APART:
+                out.append((na, nb, kind))
+    return out
 
 
 # ------------------------------------------------------------------ read side
@@ -212,6 +246,9 @@ def apply(rows: list[dict], points: list[dict], joins: dict) -> list[dict]:
     from .aim_review_view import _same_point
 
     groups = joins.get("groups") or []
+    by_ai = set(
+        joins.get("by_ai") or ()
+    )  # the joined issues the AI judged one point (step 4): their own team flag
     flagged = {
         n: (other, TWO_BOOKS if kind == "books" else POSSIBLE)
         for n, (other, kind) in (joins.get("apart") or {}).items()
@@ -244,9 +281,10 @@ def apply(rows: list[dict], points: list[dict], joins: dict) -> list[dict]:
             if len(quoted) == 1:  # one statement quoted by every line: its words once
                 row["quote"] = next(iter(quoted))[1]
             row["comment"] = joined_comment(members)
+            how = AI_JOINED if groups[key[1]][0] in by_ai else JOINED
             row[ISSUE_FLAGS] = list(
                 dict.fromkeys(
-                    [*(f for r in group for f in r.get(ISSUE_FLAGS) or []), JOINED]
+                    [*(f for r in group for f in r.get(ISSUE_FLAGS) or []), how]
                 )
             )
         out.append(row)
@@ -287,18 +325,34 @@ def joined_comment(members: list[dict]) -> str:
 
 
 def shown_joins(rows: list[dict]) -> dict | None:
-    """{"lines", "issues", "words"} of the rows shown joined by the issue record (`JOINED`): "N lines joined into M issues", for the
-    page and the files' first sheets; None when no row is (a run made before the record, or nothing joined)."""
-    joined = [r for r in rows if JOINED in (r.get(ISSUE_FLAGS) or [])]
-    if not joined:
+    """{"lines", "issues", "words"} of the rows shown joined by the issue record: "N lines joined into M issues", for the page and
+    the files' first sheets; when the AI judged some of them one point (`AI_JOINED`, step 4) also "ai_lines" / "ai_issues", and the
+    words count code's joins and the AI's apart. None when no row is (a run made before the record, or nothing joined)."""
+
+    def count(flag: str) -> tuple[int, int]:
+        joined = [r for r in rows if flag in (r.get(ISSUE_FLAGS) or [])]
+        return sum(len(r.get("lines") or [r["n"]]) for r in joined), len(joined)
+
+    (code_lines, code_issues), (ai_lines, ai_issues) = count(JOINED), count(AI_JOINED)
+    if not code_issues and not ai_issues:
         return None
-    lines = sum(len(r.get("lines") or [r["n"]]) for r in joined)
-    issues = len(joined)
-    words = (
-        f"{lines} lines joined into {issues} issue{'' if issues == 1 else 's'} by code (the same point raised word for word more"
-        " than once); each joined row lists every line, and every line stays on All points"
+    lines, issues = code_lines + ai_lines, code_issues + ai_issues
+    tail = "each joined row lists every line, and every line stays on All points"
+    if not ai_issues:
+        words = (
+            f"{lines} lines joined into {issues} issue{'' if issues == 1 else 's'} by code (the same point raised word for word more"
+            f" than once); {tail}"
+        )
+        return {"lines": lines, "issues": issues, "words": words}
+    said = [f"{code_lines} lines joined into {code_issues} issue{'' if code_issues == 1 else 's'} by code (the same point raised"
+            " word for word more than once)"] if code_issues else []  # fmt: skip
+    said.append(
+        f"{ai_lines} lines joined into {ai_issues} issue{'' if ai_issues == 1 else 's'} where the AI judged them the same point"
+        " (code checked the page or field, the numbers and units, and that every two lines were a pair it had flagged; to be"
+        " checked)"
     )
-    return {"lines": lines, "issues": issues, "words": words}
+    return {"lines": lines, "issues": issues, "ai_lines": ai_lines, "ai_issues": ai_issues,
+            "words": "; ".join(said) + f"; {tail}"}  # fmt: skip
 
 
 def attach(view: dict) -> dict:

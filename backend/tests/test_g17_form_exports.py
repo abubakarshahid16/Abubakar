@@ -96,7 +96,7 @@ def test_signature_block_and_numbered_sources_table(tmp_path, monkeypatch):
     assert [r[0] for r in sign[1:]] == ["Prepared", "Checked", "Approved"] and all(not any(r[1:]) for r in sign[1:])
     src = [t for t in tables if t[0][0] == "No."]
     assert len(src) == 2 and src[0][1][0] == "1" and "SYN-SPEC-001.pdf" in src[0][1][1] and src[0][1][2] == "page 4"
-    assert "clause 5.2, p4" in src[1][1][2] and "verified; current" in src[1][1][3]
+    assert "clause 5.2, page 4" in src[1][1][2] and "verified; current" in src[1][1][3]
 
 
 def test_an_approved_reply_carries_no_draft_words(tmp_path, monkeypatch):

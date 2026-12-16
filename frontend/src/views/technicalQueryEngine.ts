@@ -1,30 +1,34 @@
 // Kept apart from technicalQueryQuestion.ts (which the first page load carries): only the query page, loaded on demand, needs these.
 import { currentSources } from "./technicalQueryQuestion";
 
-/** Which engine wrote the reply, in plain sight beside it and never naming a model file (owner's second reviewer, 1 Dec 2026: the
- *  screen must say whether Claude or the AI on this computer answered; the model's own name stays in the "How this was made" fold). */
 /** The model name the connected Claude app reported, after the server's `claude_host.MODEL_PREFIX` ("claude (through MCP) <name>"). */
 const MCP_PREFIX = /^claude \(through mcp\)\s*/i;
-export const NOT_RECORDED = "its name was not recorded";
-/** The Claude app gave no name for itself with its answer (owner's wording, 16 Dec 2026). */
-export const APP_NOT_RECORDED = "model not recorded by the Claude app";
+/** A record without a model name (an older draft, or an app that reported none): the words reviews and chat use (`model_words`). */
+export const NOT_RECORDED = "model not recorded";
+const SAFE_NAME = /^[A-Za-z0-9._:-]+(?: [A-Za-z0-9._:-]+)*$/;
 
-/** WHICH MODEL WROTE IT, from the draft's own run record (`model`, what the step actually ran), never from a setting (owner, 16 Dec
- *  2026: "every answer must show which model generated it"). The same words as the server's `technical_query_writer.written_by`,
- *  which the team copy of the Word reply prints. */
-export function draftEngine(d: { system?: boolean | null; model?: string | null } | null | undefined): string | null {
+/** The model name as shown, by the server's `model_words.safe_name` rule; anything else is "model not recorded". */
+function safeName(name: string | null | undefined): string {
+  const n = (name ?? "").trim();
+  return !n || n.length > 60 || !SAFE_NAME.test(n) || "=+-@".includes(n[0]) || /not (?:reported|recorded)/i.test(n) ? NOT_RECORDED : n;
+}
+
+/** WHICH MODEL WROTE IT, from the draft's own run record, never from a setting (owner, 16 Dec 2026: "every answer must show which
+ *  model generated it"). The server's sentence (`written_by`, `technical_query_writer` through `model_words`: the same words reviews
+ *  and chat use) is shown when it is sent; this mirror reads the stored `model` the same way for a draft without it. */
+export function draftEngine(d: { system?: boolean | null; model?: string | null; written_by?: string | null } | null | undefined): string | null {
   if (!d) return null;
+  if (d.written_by) return d.written_by;
   if (d.system === false) return "Written by an engineer.";
   if (d.system !== true) return null;
   const model = (d.model ?? "").trim();
   if (!model) return `Written by an AI (${NOT_RECORDED}).`;
-  if (/through mcp/i.test(model)) {
-    // the exact name the app reported (lead's wording, 16 Dec 2026); a tag that is not the plain prefix + name has none
-    const name = MCP_PREFIX.test(model) && !/^claude \(through mcp\)\S/i.test(model) ? model.replace(MCP_PREFIX, "").trim() : "";
-    return `Written by Claude (${name || APP_NOT_RECORDED}) through the Claude app connected to this computer (no API cost).`;
+  if (/\(through mcp/i.test(model)) {
+    const name = MCP_PREFIX.test(model) ? model.replace(MCP_PREFIX, "").trim() : "";
+    return `Written by Claude (${safeName(name)}) through the Claude app.`;
   }
-  if (/claude/i.test(model)) return `Written by Claude (${model}), through the Claude API (paid credit).`;
-  return `Written by the AI on this computer, ${model} (nothing was sent).`;
+  if (/claude/i.test(model)) return `Written by Claude (${safeName(model)}) through the Claude API.`;
+  return `Written by the AI on this computer (${safeName(model)}).`;
 }
 
 /** Who wrote a draft, for the "How this was made" fold: the same run-record words as `draftEngine`. */

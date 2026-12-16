@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TechnicalQueriesView } from "./TechnicalQueriesView";
 import { BASIS_SHOWN, POSITION_BOX_TITLE, ReplyText, replyParts } from "./TechnicalQueryReadableParts";
-import { APP_WAITING_AWAY, appAway, claudeOnly, localOffered } from "./technicalQueryEngine";
+import { APP_WAITING_AWAY, appAway, claudeOnly, draftEngine, localOffered } from "./technicalQueryEngine";
 import { readyLine } from "./technicalQueryQuestion";
 
 const ONLY = { claude: { available: true, why: null, via: "mcp", note: "invented note", look_minutes: null, connected: true }, local: { available: false }, claude_only: true };
@@ -78,6 +78,14 @@ describe("Claude only, and a page that reads easily", () => {
     await open({ ready });
     expect((await screen.findByTestId("ready-line")).textContent).toBe(APP_WAITING_AWAY);
     expect(screen.queryByTestId("first-reply")).toBeNull();
+  });
+
+  it("names the model from each draft's own record: the server's words, else the same words read from the stored model", async () => {
+    expect(draftEngine({ system: true, model: "claude (through MCP) claude-opus-5-5" })).toBe("Written by Claude (claude-opus-5-5) through the Claude app.");
+    expect(draftEngine({ system: true, model: "claude (through MCP)" })).toBe("Written by Claude (model not recorded) through the Claude app.");
+    expect(draftEngine({ system: true, model: "claude (through MCP; model not reported)" })).toBe("Written by Claude (model not recorded) through the Claude app.");
+    await open({ drafts: [{ ...appDraft, written_by: "Written by Claude (claude-invented-9) through the Claude app." }] });
+    expect(screen.getByTestId("draft-engine").textContent).toBe("Written by Claude (claude-invented-9) through the Claude app.");
   });
 
   it("a local reply stays readable with its label and a button to have Claude write it", async () => {

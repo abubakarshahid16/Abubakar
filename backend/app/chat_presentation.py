@@ -223,21 +223,26 @@ def _engine(result: dict) -> str:
 #: says so.
 ENGINE_CODE, ENGINE_LOCAL, ENGINE_CLAUDE_APP, ENGINE_CLAUDE_API = "code", "local", "claude_app", "claude_api"
 ENGINE_CODE_WORDS = "code, from your library's records (no AI)"
-_APP_MARK = "(through MCP)"  # `claude_host.MODEL_PREFIX`: the Claude app connected to this computer, USD 0
+_APP_MARK = "(through MCP"  # `claude_host.MODEL_PREFIX`: the Claude app connected to this computer, USD 0
 
 
 def engine(result: dict) -> dict:
     """{kind, model, words}: the engine that wrote this answer, from the server's own record of the call."""
+    from . import model_words
+
     model = str(result.get("model") or "").strip()
     if not model:
+        # a record that holds no model: a generated answer says "model not recorded"; a count or quotation no model wrote says code
+        if result.get("provider") == "claude":
+            return {"kind": ENGINE_CLAUDE_API, "model": None, "words": f"Claude ({model_words.NOT_RECORDED})"}
+        if result.get("answer_type") == "generated":
+            return {"kind": ENGINE_LOCAL, "model": None, "words": model_words.words(model_words.LOCAL, None)}
         return {"kind": ENGINE_CODE, "model": None, "words": ENGINE_CODE_WORDS}
     if _APP_MARK in model:
-        rest = model.split(_APP_MARK, 1)[1].strip()
-        return {"kind": ENGINE_CLAUDE_APP, "model": model,
-                "words": "Claude, through the Claude app on this computer" + (f" ({rest})" if rest else "")}
+        return {"kind": ENGINE_CLAUDE_APP, "model": model, "words": model_words.words(model_words.APP, model_words.app_model_name(model))}
     if result.get("provider") == "claude" or model.lower().startswith("claude"):
-        return {"kind": ENGINE_CLAUDE_API, "model": model, "words": f"Claude, through the Claude API ({model})"}
-    return {"kind": ENGINE_LOCAL, "model": model, "words": f"the AI on this computer ({model})"}
+        return {"kind": ENGINE_CLAUDE_API, "model": model, "words": model_words.words(model_words.API, model)}
+    return {"kind": ENGINE_LOCAL, "model": model, "words": model_words.words(model_words.LOCAL, model)}
 
 
 def _comparison_line(result: dict) -> str | None:

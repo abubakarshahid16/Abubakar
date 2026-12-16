@@ -332,8 +332,10 @@ def _done(conn, job_id: str, run_id: str, result: dict, editor=None) -> str:
     aim_review_store.finish_run(conn, run_id, result, _now())
     _roles_end(run_id, result)
     if editor is not None:
-        from . import aim_review_editor_pass
+        from . import aim_review_editor_pass, aim_review_same_issue
 
+        # duplicate step 4: the AI says which flagged lines are one point, code joins (before the editor pass sees the rows)
+        aim_review_same_issue.at_end(conn, run_id, *editor)
         aim_review_editor_pass.at_end(conn, run_id, *editor)
     aim_round2_store.keep(conn, run_id, result)  # CRS Round 2: each earlier status
     aim_review_completeness.record_after_run(run_id)
