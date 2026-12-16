@@ -259,12 +259,15 @@ def has_verified_quote(line: dict) -> bool:
 
 def reason_of(line: dict, kind=None) -> tuple[str, str]:
     """(note, reason): the observation note of an AI observation (it holds the line off the sheet), else code's quote label (it
-    never holds), else ("", ""). On a contract or specification (`issues_editorial`) an "editorial" bar is not an observation: its
-    label (`EDITORIAL_ISSUED`) never holds the line."""
+    never holds), else ("", ""). On a contract or specification (`issues_editorial`) an "editorial" bar is not an observation: it is
+    issued, with code's quote label when its quote was not found, else its own label (`EDITORIAL_ISSUED`); neither holds the line."""
     from . import OBSERVATION, QUOTE_NOT_FOUND
 
     bar = bar_of(line.get("bar"))
     if bar == FP.BAR_EDITORIAL and issues_editorial(kind):
+        # issued like any other row: code's quote check and its label apply exactly as for a defect (review of #2273)
+        if not has_verified_quote(line):
+            return QUOTE_NOT_FOUND, NO_QUOTE_REASON
         return EDITORIAL_ISSUED, EDITORIAL_ISSUED_REASON
     why = REASONS.get(bar)
     if why:

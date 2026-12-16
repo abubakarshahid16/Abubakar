@@ -28,6 +28,12 @@ PAIRS: tuple[tuple[str, str], ...] = (("onshore", "offshore"),)
 #: Every mark this module makes starts with this (the value kept as `book_owner.BY`).
 SCOPE = "scope differs"
 _WORD = {w: re.compile(rf"(?<![a-z]){w}(?![a-z])") for pair in PAIRS for w in pair}
+#: A scope word negated ("non-offshore", "not offshore", "other than offshore") names nothing: blanked before the words are read.
+_NEGATED = re.compile(
+    r"(?:\bnon[-\s]?|\bnot\s+|\bno\s+|\bexcept\s+|\bexcluding\s+|\bother\s+than\s+)(?:"
+    + "|".join(_WORD)
+    + r")(?![a-z])"
+)
 
 
 def on() -> bool:
@@ -38,7 +44,7 @@ def on() -> bool:
 
 def _sides(texts) -> set[str]:
     """The scope words of `PAIRS` standing as whole words in these texts (case folded)."""
-    text = " ".join(str(t or "") for t in texts).lower()
+    text = _NEGATED.sub(" ", " ".join(str(t or "") for t in texts).lower())
     return {w for w, rx in _WORD.items() if rx.search(text)}
 
 

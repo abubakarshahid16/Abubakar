@@ -52,6 +52,8 @@ PAPER_REFUSED = "gate_closed"
 #: the review lane for the whole step limit of a review (`aim_mcp_host_timeout_seconds`).
 EDITOR_SECONDS = 300.0
 EDITED = "Edited by the review's editor pass"
+#: The team note of a join of rows whose field names differ (`crs_editor.WRITTEN_JOIN`): the AI decided they are one point.
+FREE_WORDS = "joined by the AI, to be checked"
 KEPT_HIDDEN = "it names a rule book you may not open"
 
 
@@ -125,8 +127,8 @@ def _parts_of(text: str) -> set[str]:
 
 def joined_words(rows: list[dict], by_n: dict, rules=()) -> dict:
     """The words of rows joined into one (the kept row first): the kept row's own words, then each other row's own words WHOLE after
-    "Also:" (`_with_also`). The kept row's title and lead (every row of a join has the same fields). No word is written that a row
-    did not hold."""
+    "Also:" (`_with_also`). The kept row's title and lead; on a written paper the rows may hold differently named fields
+    (`crs_editor.WRITTEN_JOIN`) and each other row's words stay whole after "Also:". No word is written that a row did not hold."""
     words = [own_words(r, by_n, rules) for r in rows]
     return {
         "title": words[0]["title"],
@@ -333,7 +335,11 @@ def _apply(
         return out
     taken = {id(present[f]) for f in froms}
     new = {part: [r for r in rs if id(r) not in taken] for part, rs in out.items()}
-    facts = {"kind": ch["kind"], "from": [list(k) for _p, k in froms]}
+    facts = {
+        "kind": ch["kind"],
+        "from": [list(k) for _p, k in froms],
+        **({"free": True} if ch.get("free") else {}),
+    }
     for m in rows:
         members = [by_n[n] for n in m["lines"]]
         r = (
@@ -352,7 +358,11 @@ def _keep_decided_words(conn, run: dict, stored: dict, out: dict, by_n: dict) ->
     if not edited:
         return
     for ch in stored.get("changes") or []:
-        facts = {"kind": ch.get("kind"), "from": [list(k) for _p, k in _froms(ch)]}
+        facts = {
+            "kind": ch.get("kind"),
+            "from": [list(k) for _p, k in _froms(ch)],
+            **({"free": True} if ch.get("free") else {}),
+        }
         for m in ch.get("made") or []:
             key = tuple(sorted(m["lines"]))
             if key not in edited.get(m["part"], set()):
@@ -379,6 +389,10 @@ def team_words(p: dict) -> str | None:
         "move": f"points of a list of blank values were attached to the row already asking them (rows covering points {froms}); "
         "the row's own words are unchanged",
     }.get(str(facts.get("kind")), "rows were grouped")
+    if facts.get(
+        "free"
+    ):  # rows of differently named fields on a written paper (`crs_editor.WRITTEN_JOIN`)
+        did += f" ({FREE_WORDS})"
     if facts.get("kept"):
         return f"{EDITED}: {did}; its words are as drafted ({facts['kept']})."
     return f"{EDITED}: {did}."

@@ -24,15 +24,16 @@ breaks a rule is ignored (the rows stay as drafted) and counted:
 
 No rewrite and no split by the pass.
 
-ON A WRITTEN PAPER (a contract, a specification, a procedure ...: any kind that is not datasheet-like, `kind_words.is_datasheet_like`;
+ON A WRITTEN PAPER (`WRITTEN_KINDS`: a contract, a specification, a procedure, a study;
 16 Dec 2026, independent score of a live contract review: 5 of 18 WEAK rows were one point issued twice, by the writer and by the
 checking engineer, under two names of the same place, and the field rule refused 3 of the 5 joins the editor would have asked for):
 a row's "field" is the reviewer's own free name for the place in the paper ("6.3.4 vs 9.1.10 key personnel" and "6.3.4 removal of
 key personnel"), never a value field of the paper, so two names of one point never match as written and the field rule cannot tell
 anything. There a join the AI proposes is accepted WITHOUT the identical-fields rule (`WRITTEN_JOIN`); every other check stays (one
 class family, no value compared by code, the rows share a page, no generic field, each row once). Code still decides nothing by the
-rows' words: it only applies the AI's grouping, and every point keeps its own field and words (`joined_words`). A datasheet, or a
-paper of unknown kind, keeps the identical-fields rule as before.
+rows' words: it only applies the AI's grouping, and every point keeps its own field and words (`joined_words`). On such a join
+EVERY pair of rows shares a page (no chain across pages), and the row carries the team note "joined by the AI, to be checked" (never
+in the comment's words). Every other kind (a datasheet, "other", a drawing, a calculation, unknown) keeps the identical-fields rule.
 """
 
 from __future__ import annotations
@@ -100,11 +101,16 @@ FIELDS_RULE = (
 WRITTEN_RULE = "Code joins only rows that share a page."
 
 
-def written(kind) -> bool:
-    """A paper whose rows' fields are the reviewer's own free names (any kind that is not datasheet-like, `kind_words`)."""
-    from app.kind_words import is_datasheet_like
+#: The kinds whose rows' fields are the reviewers' own free names for a place in running text (a clause, a step): a CLOSED list
+#: (review of #2273). A contract, a specification and a procedure are prose; "study" is the same prose (a HAZOP or a report: its
+#: findings are named by section). Every other kind ("other", a drawing, a calculation, a datasheet, unknown) keeps the
+#: identical-fields rule: its fields may be value fields of the paper.
+WRITTEN_KINDS = frozenset({"contract", "specification", "procedure", "study"})
 
-    return not is_datasheet_like(kind)
+
+def written(kind) -> bool:
+    """A paper whose rows' fields are the reviewers' own free names (`WRITTEN_KINDS`, the paper's recorded kind)."""
+    return str(kind or "").strip().lower() in WRITTEN_KINDS
 
 
 # ------------------------------------------------------------------ the call
@@ -224,7 +230,7 @@ def _join(
         not _fields(r) or (not free and _fields(r) != _fields(rows[0])) for r in rows
     ):
         return None, FIELDS
-    if not _paged(rows):
+    if not _paged(rows, every_pair=free):
         return None, NO_PAGE
     # a field many rows of the sheet hold (notes, a heading) says nothing about the decision: never joined on it
     if any((held or {}).get(f, 0) >= GENERIC_AT for r in rows for f in _fields(r)):
@@ -232,12 +238,24 @@ def _join(
     # the kept row (its words first): the first comment named, else the first row named
     part = target_part(rows)
     rows.sort(key=lambda r: r["part"] != part)
-    return {"kind": "join", "part": part, "from": [r["key"] for r in rows], "from_parts": [r["part"] for r in rows],
-            "lines": sorted(n for r in rows for n in r["key"])}, None  # fmt: skip
+    change = {"kind": "join", "part": part, "from": [r["key"] for r in rows], "from_parts": [r["part"] for r in rows],
+              "lines": sorted(n for r in rows for n in r["key"])}  # fmt: skip
+    if free and any(_fields(r) != _fields(rows[0]) for r in rows):
+        change["free"] = (
+            True  # joined under `WRITTEN_JOIN`: the team note says so (`aim_review_editor_pass.team_words`)
+        )
+    return change, None
 
 
-def _paged(rows: list[dict]) -> bool:
-    """Every row shares at least one page with another row of the group (both routes; never a join across pages)."""
+def _paged(rows: list[dict], every_pair: bool = False) -> bool:
+    """Every row shares at least one page with another row of the group (both routes; never a join across pages). `every_pair` (a
+    written paper's join, `WRITTEN_JOIN`): EVERY pair of rows shares a page, so no chain 3 -> 3/4 -> 4 joins rows of two pages."""
+    if every_pair:
+        return all(
+            set(r["pages"]) & set(o["pages"])
+            for i, r in enumerate(rows)
+            for o in rows[i + 1 :]
+        )
     return all(
         any(set(r["pages"]) & set(o["pages"]) for o in rows if o is not r) for r in rows
     )

@@ -56,7 +56,9 @@ def test_on_a_written_paper_an_ai_join_of_one_point_under_two_field_names_is_app
     assert refused == {} and [c["lines"] for c in changes] == [[1, 2]]
 
 
-@pytest.mark.parametrize("kind", [None, "", "datasheet"])
+@pytest.mark.parametrize(
+    "kind", [None, "", "datasheet", "other", "drawing", "calculation"]
+)
 def test_on_a_datasheet_or_an_unknown_kind_rows_of_different_fields_still_never_join(
     kind,
 ):
@@ -176,7 +178,9 @@ def test_a_scope_mark_adds_to_the_other_marks_and_never_replaces_one(monkeypatch
     monkeypatch.setattr(
         BS,
         "marks",
-        lambda identity, ids, record_of=None: dict.fromkeys(ids, "scope differs: offshore book, onshore paper"),
+        lambda identity, ids, record_of=None: dict.fromkeys(
+            ids, "scope differs: offshore book, onshore paper"
+        ),
     )
     out = BO._with_scope(
         {"B9": BJ.REFERENCE}, {"B8"}, ONSHORE_PAPER, ["B1", "B8", "B9"]
@@ -230,3 +234,95 @@ def test_every_other_observation_bar_is_held_as_before_on_a_contract(bar):
     from app.aim_review import OBSERVATION
 
     assert CB.reason_of(_decided(bar), "contract")[0] == OBSERVATION
+
+
+# ------------------------------------------------------------------ review of #2273 (reviewer A)
+
+
+def test_a_same_page_join_of_two_points_of_one_clause_is_applied_when_the_ai_proposes_it_but_marked_and_kept_whole():
+    """AI-first: code does not judge the words. A join of '7.2 invented test pressure' and '7.2 invented hold time' that the AI
+    proposes is applied, but the row says it was joined by the AI, to be checked, and both requests stay whole."""
+    from app import aim_review_editor_pass as EP
+
+    a = _row(
+        1, "7.2 invented test pressure", request="State the invented test pressure."
+    )
+    b = _row(2, "7.2 invented hold time", request="State the invented hold time.")
+    changes, refused = E.checked(
+        _app_answer({"joins": [{"rows": ["R1", "R2"]}], "moves": []}),
+        [a, b],
+        None,
+        "procedure",
+    )
+    assert refused == {} and changes[0]["free"] is True
+    note = EP.team_words({"editor": {"kind": "join", "from": [[1], [2]], "free": True}})
+    assert EP.FREE_WORDS in note
+    assert EP.FREE_WORDS not in EP._with_also(
+        [a["request"], b["request"]]
+    )  # never in the comment's words
+    assert (
+        EP._with_also([a["request"], b["request"]])
+        == "State the invented test pressure.\nAlso: State the invented hold time."
+    )
+
+
+def test_a_join_of_identical_fields_carries_no_ai_mark():
+    same = _row(2, WRITER["fields"][0])
+    changes, _ = E.checked(
+        _app_answer({"joins": [{"rows": ["R1", "R2"]}], "moves": []}),
+        [WRITER, same],
+        None,
+        "contract",
+    )
+    assert "free" not in changes[0]
+
+
+def test_a_chain_across_pages_is_refused_on_a_written_paper():
+    rows = [
+        _row(1, "3.1 invented a", 3),
+        _row(2, "3.2 invented b", 3, pages=[3, 4]),
+        _row(3, "4.1 invented c", 4),
+    ]
+    answer = _app_answer({"joins": [{"rows": ["R1", "R2", "R3"]}], "moves": []})
+    assert E.checked(answer, rows, None, "contract") == ([], {E.NO_PAGE: 1})
+
+
+def test_an_editorial_point_whose_quote_code_did_not_find_is_issued_and_flagged():
+    from app.aim_review import OBSERVATION, QUOTE_NOT_FOUND
+
+    line = {
+        "bar": FP.BAR_EDITORIAL,
+        "quote": "",
+        "quote_unverified": "invented misspelt word",
+    }
+    note, why = CB.reason_of(line, "contract")
+    assert note == QUOTE_NOT_FOUND and why == CB.NO_QUOTE_REASON and note != OBSERVATION
+
+
+@pytest.mark.parametrize(
+    "term",
+    [
+        "invented non-offshore yard",
+        "invented non offshore yard",
+        "not offshore invented works",
+        "invented works other than offshore",
+    ],
+)
+def test_a_negated_scope_word_names_nothing(term):
+    assert BS.book_sides({"covered_equipment": [{"term": term, "quote": ""}]}) == set()
+    assert (
+        BS.marks(
+            ONSHORE_PAPER, ["X"], {"X": {"covered_equipment": [{"term": term}]}}.get
+        )
+        == {}
+    )
+
+
+def test_a_book_listing_both_scopes_in_separate_terms_is_never_marked():
+    rec = {
+        "covered_equipment": [
+            {"term": "invented offshore jackets"},
+            {"term": "invented onshore plant"},
+        ]
+    }
+    assert BS.marks(ONSHORE_PAPER, ["X"], {"X": rec}.get) == {}
