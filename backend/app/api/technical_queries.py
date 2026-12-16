@@ -1280,7 +1280,11 @@ def generate_query_draft(
     # the connected Claude app with nothing ticked: the best sources found for this question, chosen by the app's own rules (owner and
     # planner, 1 Dec 2026, goal-first direction: no mandatory manual source selection); ticks, when given, still narrow it
     automatic = via_app and not picked
-    from .. import technical_query_clause_exists, technical_query_design_duty, technical_query_rulings
+    from .. import (
+        technical_query_clause_exists,
+        technical_query_design_duty,
+        technical_query_rulings,
+    )
 
     if automatic:  # an earlier COMPANY reply returned as another query's attachment is an earlier reply, never left out (owner, 16 Dec)
         with connect() as conn:

@@ -35,7 +35,7 @@ def test_the_reply_prompt_asks_for_the_position_in_the_reply_and_the_next_step()
     # the next step is now said in every point (the letter's third part) rather than on a "Next step:" line
     assert "What the contractor shall do next" in prompt
     assert "Never ask the contractor for the information the contractor's own query asks COMPANY for" in prompt
-    assert "a source about another subject" in prompt
+    assert "A source about another subject" in prompt
     assert P.START not in " ".join(A._fit(A.SYSTEM_PROMPT).split())  # chat's prompt is unchanged
 
 

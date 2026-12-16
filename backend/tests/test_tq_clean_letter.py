@@ -20,7 +20,9 @@ import pytest
 
 from app import technical_query_letter as L
 
-from .test_technical_queries import temp_storage  # noqa: F401 - the fixture is used by name
+from .test_technical_queries import (
+    temp_storage,  # noqa: F401 - the fixture is used by name
+)
 
 QUOTE = "clear height of not less than 3650 mm above finished floor"
 ANSWER = (
@@ -275,3 +277,37 @@ def test_the_letter_lists_the_code_checks_for_its_evidence_panel():
 def test_each_check_label_leaves_the_letter_and_flags_its_sentence(label):
     out = L.split(_draft(f"The invented flange is class 300 {label}."), EVIDENCE)
     assert out["text"] == "The invented flange is class 300." and out["evidence"][0]["flag"]
+
+
+# ------------------------------------------------------------------ the app's named fields, end to end into the two layers
+
+
+APP_ANSWER = (
+    "I have drafted the reply below.\n\n```json\n"
+    + json.dumps({
+        "evaluation": ["COMPANY does not accept the invented reduced free height. Clause 7.2 of Schedule Q requires a clear height of "
+                       f'3,650 mm [S1 "{QUOTE}"], against 3,200 mm on the drawing.',
+                       "Numbers compared: 3200 mm (free height on the drawing) against 3650 mm (required clear height); difference 450 mm."],
+        "resolution": ["The contractor shall revise the invented room layout and resubmit the drawing."],
+        "next_step": None,
+        "basis": ["Clause 7.2 of Schedule Q [S1]."],
+        "position": {"proposal": "The revision is at no cost or schedule impact to COMPANY.", "basis": "Clause 7.2 of Schedule Q [S1]."},
+    })
+    + "\n```\n\nLet me know if you want changes."
+)
+
+
+def test_an_app_style_answer_becomes_a_clean_letter_with_the_position_in_it():
+    from app import technical_query_numbers as numbers
+    from app import technical_query_reply_format as fmt
+
+    stored, _counts = numbers.check(fmt.assemble(APP_ANSWER))  # as the route stores it: the difference labelled by code
+    out = L.split(_draft(stored), EVIDENCE)
+    text = out["text"]
+    assert "I have drafted" not in text and "Let me know" not in text and "[S1" not in text and "Numbers compared" not in text
+    assert "The revision is at no cost or schedule impact to COMPANY." in text  # the position is in the letter, not beside it
+    assert text.index("**Resolution / instruction**") < text.index("no cost or schedule impact")
+    code = next(e for e in out["evidence"] if e["class"] == "code")
+    assert "(difference checked by code)" in code["checks"] and not code["flag"]
+    cost = next(e for e in out["evidence"] if "no cost or schedule impact" in e["sentence"])
+    assert cost["flag"] and cost["why"] == L.COST_WHY  # no source of its own in its sentence: highlighted for the engineer

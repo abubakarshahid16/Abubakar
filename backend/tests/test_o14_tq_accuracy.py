@@ -419,7 +419,7 @@ def test_the_reply_rule_asks_for_a_position_per_request_and_the_earlier_ruling()
     from app import answer as A
 
     with A.query_reply():
-        fitted = A._fit(A.SYSTEM_PROMPT)
+        fitted = " ".join(A._fit(A.SYSTEM_PROMPT).split())  # read as words: the rule's line breaks are layout
     assert (
         "COMPANY's decision or position first" in fitted  # the letter's first part (owner, 16 Dec 2026)
         and "never guess a position" in fitted

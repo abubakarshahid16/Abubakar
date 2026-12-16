@@ -6,8 +6,9 @@ reply in that form was refused as "evidence insufficient". Guessing which lines 
 
 At the source instead: on the app lane a query reply is ASKED for as ONE JSON object with named fields (`SCHEMA`), the answer is
 decoded by the lane's own reader (`aim_review.prompts.parse_json`, the one every review step uses: the fenced block when there is
-one, else the first object holding the step's keys), and ONLY the fields are taken. Code then writes the reply's headings and the
-proposed-position marker lines around them (`assemble`). Text outside the object never reaches the draft. An answer with no such
+one, else the first object holding the step's keys), and ONLY the fields are taken. Code then writes the reply's headings and puts
+COMPANY's position (when there is one) into the reply under the
+resolution (`assemble`; owner, 16 Dec 2026). Text outside the object never reaches the draft. An answer with no such
 object is a format failure (`Unreadable`), said as `WORDS`; it is never blamed on the evidence.
 
 Only the app lane uses this. The Claude API and the local model (both behind the way-back switch) keep their free-text reply.
@@ -34,8 +35,9 @@ SCHEMA = {
                   "description": "Basis: one item per source relied on, most important first, with its citation."},
         "position": {"type": ["object", "null"],
                      "properties": {"proposal": {"type": "string"}, "basis": {"type": "string"}},
-                     "description": "Only when the contractor asks for a concession, deviation, waiver, extra cost or time, or a "
-                                    "change: the proposed COMPANY position (one or two sentences) and its basis; else null."},
+                     "description": "Only when the contractor raises a concession, deviation, waiver, extra cost or time, or a "
+                                    "change: COMPANY's position on it as one or two sentences of the reply (code puts them IN the "
+                                    "reply, under the resolution) and the clause it rests on with its citation; else null."},
     },
 }
 KEYS = frozenset(SCHEMA["required"])
@@ -43,8 +45,8 @@ KEYS = frozenset(SCHEMA["required"])
 #: Told to the app with the schema: the content rules stay the reply rules above; code writes the headings and marker lines.
 INSTRUCTION = (
     "\n\nREPLY FIELDS: give the reply as the JSON object below, nothing else. Write each field's content exactly as the rules above "
-    "ask (its citations, exact quotes, 'AI recommendation, to be checked:' and 'Not found in the documents searched.' lines "
-    "included), but do NOT write the bold headings or the [[PROPOSED POSITION]] lines yourself: code adds them from the fields."
+    "ask (its citations, exact quotes and 'AI recommendation, to be checked:' openings included), but do NOT write the bold "
+    "headings yourself: code adds them from the fields, and keeps every citation and check beside the letter, not in it."
 )
 
 
@@ -75,19 +77,20 @@ def assemble(text: str) -> str:
     if not evaluation:
         raise Unreadable("no evaluation")
     out = ["**Company evaluation**", *(p for para in evaluation for p in (para, ""))]
-    resolution = _lines(obj.get("resolution"))
-    step = _lines(obj.get("next_step"))
-    if resolution or step:
-        out += ["**Resolution / instruction**", *(_bullet(r) for r in resolution)]
-        out += [s if s.lower().startswith("next step:") else f"Next step: {s}" for s in step]
-        out.append("")
-    basis = _lines(obj.get("basis"))
-    if basis:
-        out += ["**Basis**", *(_bullet(b) for b in basis), ""]
+    # COMPANY's position on cost, schedule or a concession is part of the REPLY, under the resolution (owner, 16 Dec 2026: it appeared
+    # only beside the reply as a proposal); what it rests on joins the basis. Code never writes it: these are the AI's own sentences,
+    # checked like every other sentence (an unsourced one is labelled and highlighted, `technical_query_letter`)
     position = obj.get("position")
+    proposal, why = ([], [])
     if isinstance(position, dict):
         proposal, why = _lines(position.get("proposal")), _lines(position.get("basis"))
-        if proposal:
-            out += ["[[PROPOSED POSITION]]", *proposal,
-                    *(w if w.lower().startswith("basis:") else f"Basis: {w}" for w in why), "[[END PROPOSED POSITION]]"]
+    resolution = _lines(obj.get("resolution"))
+    step = _lines(obj.get("next_step"))
+    if resolution or step or proposal:
+        out += ["**Resolution / instruction**", *(_bullet(r) for r in resolution), *proposal]
+        out += [s if s.lower().startswith("next step:") else f"Next step: {s}" for s in step]
+        out.append("")
+    basis = _lines(obj.get("basis")) + ([w[len("basis:"):].strip() if w.lower().startswith("basis:") else w for w in why] if proposal else [])
+    if basis:
+        out += ["**Basis**", *(_bullet(b) for b in basis), ""]
     return "\n".join(out).strip()
