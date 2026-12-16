@@ -2228,14 +2228,17 @@ def answer(
         given = verified_passages._GIVEN.get()
         limit = max(gate_candidates(), len(given)) if given else gate_candidates()
     token = _PREFERENCE.set(model)
-    try:
-        result = _answer(question, tier, document_id, limit,
-                         allowed_document_ids=allowed_document_ids, progress_id=progress_id,
-                         history=history, soft_identifiers=tuple(soft_identifiers),
-                         label_weak_matches=label_weak_matches)
-    finally:
-        _PREFERENCE.reset(token)
-    verdict = answerability.assess(question, result, allowed_document_ids=allowed_document_ids)
+    # one answer judges many passages against ONE question and scope: its corpus facts are read once (`lexical.reuse`), not once per
+    # passage (a technical-query draft spent 26 to 28 minutes per attempt re-reading them, TQ benchmark r8b, 16 Dec 2026)
+    with lexical.reuse():
+        try:
+            result = _answer(question, tier, document_id, limit,
+                             allowed_document_ids=allowed_document_ids, progress_id=progress_id,
+                             history=history, soft_identifiers=tuple(soft_identifiers),
+                             label_weak_matches=label_weak_matches)
+        finally:
+            _PREFERENCE.reset(token)
+        verdict = answerability.assess(question, result, allowed_document_ids=allowed_document_ids)
     result["answerability"] = answerability.judge(
         question, result, verdict, answerability.judge_provider())
     return result
