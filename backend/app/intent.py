@@ -679,6 +679,17 @@ _WHOLE_DOCUMENT = re.compile(
     r"|(?:tell\s+me\s+about|describe)\s+(?:this|that|the)\s+(?:document|paper|file|pdf)"
     r")\W*$",
     re.IGNORECASE)
+#: A summary verb whose object is ONLY the picked document ("summarise it", "summarize this document", "give me a summary of the
+#: paper", "an overview of this file in one page"): anchored, so "summarise clause 5.2", "summarize the hydrotest requirements" or
+#: "a summary of section 4 requirements" (a part of the paper) stay passage questions (review of #2287).
+_WHOLE_DOCUMENT_SUMMARY = re.compile(
+    r"^\W*(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:"
+    r"summari[sz]e|recap|digest"
+    r"|(?:give|write|create|make|provide|prepare)(?:\s+me)?\s+(?:a|an)(?:\s+(?:short|brief|quick|detailed))?\s+(?:summary|overview)\s+of"
+    r"|(?:a\s+)?(?:short\s+|brief\s+)?(?:summary|overview)\s+of"
+    r")\s+(?:it|this(?:\s+(?:document|paper|file|pdf|one))?|that(?:\s+(?:document|paper|file|pdf|one))?|the\s+(?:document|paper|file|pdf))"
+    r"(?:\s+(?:briefly|in\s+(?:one|two|\d+)\s+(?:pages?|paragraphs?|words)))?\W*$",
+    re.IGNORECASE)
 _COLLECTION_SCOPE = re.compile(
     r"\b(?:all|these|those|selected|uploaded|documents|files|pdfs|them|both)\b",
     re.IGNORECASE)
@@ -692,11 +703,12 @@ def is_collection_summary(message: str, *, selected_document_count: int = 0) -> 
     documents". Keep noun mentions ("what does the summary section say?") out
     of the summary route, even when several documents happen to be selected.
     """
-    if selected_document_count == 1 and (_WHOLE_DOCUMENT.search(message) or _COLLECTION_SUMMARY_ACTION.search(message)):
-        # ONE picked document and a question about the whole of it ("what is this document about", "summarise it"): the whole
-        # document is read, never a passage search for the words "document" and "about", which no passage answers (live walk of
-        # release d17e373a, 16 Dec 2026: "nothing found that answers this" for a picked paper on Local)
-        return True
+    if selected_document_count == 1:
+        # ONE picked document: only a question about the WHOLE of it ("what is this document about", "summarise it") reads the whole
+        # document, never a passage search for the words "document" and "about", which no passage answers (live walk of release
+        # d17e373a, 16 Dec 2026: "nothing found that answers this" for a picked paper on Local). Anything else, a summary of a part
+        # included, stays the normal answer (review of #2287).
+        return bool(_WHOLE_DOCUMENT.search(message) or _WHOLE_DOCUMENT_SUMMARY.search(message))
     if not _COLLECTION_SUMMARY.search(message):
         return False
     if selected_document_count >= 2:

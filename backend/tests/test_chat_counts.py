@@ -319,39 +319,40 @@ def test_r_a_whole_library_count_phrased_with_of_still_counts(question, subject)
     assert chat_counts.asked(question).subjects == (subject,)
 
 
-# ------------------------------------------------------------------ live walk of release d17e373a: how the answer is written is no content
+# ------------------------------------------------------------------ live walk of release d17e373a: code never guesses the kind meant
 
 
 @pytest.mark.parametrize(
     "question",
     [
-        "How many standards and contract documents do we hold? Answer in one sentence.",
-        "how many standards and contracts do we hold, briefly",
-        "how many standards and contracts do we have? just the numbers",
-        "how many standards and contracts are there, in one line",
+        "how many documents with one figure",  # review of #2287: words beside the noun are content, never stripped
+        "how many drawings with two figures",
+        "how many contract documents with 2 lines",
+        "how many standards with one line",
+        "how many standards and contracts do we hold? answer in one sentence",
     ],
 )
-def test_w_answer_format_words_never_drop_a_named_kind(question, library):
-    """'Answer in one sentence' was read as content: the count went to the documents with the standards alone. Both library counts
-    now take the format words out, and every kind named is counted."""
-    from app import corpus
-
-    assert chat_counts.asked(question).subjects == ("standards", "contracts")
-    if "hold" not in question:  # the library count keeps "hold" as content ("list the contracts we hold" stays Claude's tool)
-        assert corpus.inventory_question(question) == ["COMPANY_STANDARD", "CONTRACT_DOCUMENT"]
-    text = count(question, library)
-    assert "standards you may open" in text and "contract documents you may open" in text
-
-
-@pytest.mark.parametrize(
-    "question",
-    ["how many standards are in this contract, in one sentence", "how many documents were uploaded today, briefly",
-     "how many standards cover hydrotesting, in one line"],
-)  # fmt: skip
-def test_w_format_words_never_hide_a_narrowing_or_content(question):
+def test_w_a_count_with_more_words_is_no_whole_library_count(question):
+    """The count trigger stays strict: a question with words beyond the count is answered normally, never as a library total."""
     from app import corpus
 
     assert chat_counts.asked(question) is None and corpus.inventory_question(question) is None
+
+
+def test_w_a_content_question_naming_several_kinds_gets_no_count_of_the_first_kind(library, monkeypatch):
+    """Live walk: 'how many standards and contract documents do we hold? Answer in one sentence.' was answered with the standards'
+    count alone, the first kind named. Such a question now goes to the normal answer with no code count beside it."""
+    from app import answer as answer_mod
+
+    asked = []
+    monkeypatch.setattr(answer_mod, "_answer_from_documents",
+                        lambda *a, **k: asked.append(a[0]) or {"answer_type": "generated", "answer": "invented"})  # fmt: skip
+    q = "how many standards and contracts do we hold? answer in one sentence"
+    out = answer_mod.answer(q, allowed_document_ids=library)
+    assert asked == [q] and "corpus" not in out
+    # one kind with content keeps its count beside the documents' answer, as before
+    out = answer_mod.answer("how many standards cover hydrotesting", allowed_document_ids=library)
+    assert out["corpus"]["role"] == "COMPANY_STANDARD" and out["corpus"]["qualified"] is True
 
 
 def test_w_every_answer_names_its_engine_from_the_servers_record_and_a_reopened_turn_keeps_it(library):
@@ -390,13 +391,3 @@ def test_w_contract_documents_is_one_kind_not_every_document():
 
     assert corpus.named_roles("how many standards and contract documents") == ["COMPANY_STANDARD", "CONTRACT_DOCUMENT"]
     assert corpus.named_roles("how many documents and standards") == [None, "COMPANY_STANDARD"]
-
-
-def test_w_a_content_question_naming_two_kinds_states_both_counts(library, monkeypatch):
-    """The documents half aside, the library's half of a content question counts every kind it names, never the first only."""
-    from app import answer as answer_mod
-
-    monkeypatch.setattr(answer_mod, "_answer_from_documents", lambda *a, **k: {"answer_type": "insufficient_evidence"})
-    out = answer_mod.answer("how many standards and contracts mention hydrotesting", allowed_document_ids=library)
-    roles = [b["role"] for b in out["corpus"]["breakdown"]]
-    assert roles == ["COMPANY_STANDARD", "CONTRACT_DOCUMENT"] and out["corpus"]["qualified"] is True

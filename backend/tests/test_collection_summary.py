@@ -504,6 +504,9 @@ def test_one_picked_document_and_a_whole_document_question_reads_the_whole_docum
 @pytest.mark.parametrize("question", [
     "What does this document say about the design pressure?", "what is the flange rating in this document",
     "What does the summary section say?", "explain it",
+    # review of #2287: a summary of a PART of the paper stays the normal answer
+    "summarise clause 5.2", "summarize the hydrotest requirements", "summary of the pressure ratings",
+    "give me a summary of section 4 requirements", "summarize these documents", "summarize all the requirements",
 ])  # fmt: skip
 def test_one_picked_document_and_a_question_with_its_own_subject_stays_a_passage_question(question):
     assert not intent.is_collection_summary(question, selected_document_count=1)
