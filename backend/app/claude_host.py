@@ -549,11 +549,8 @@ def _structured(text: str, keys) -> str:
     answer keys, as for every review step. No such object: the text as written (the caller's schema check then says malformed)."""
     from .aim_review.prompts import parse_json
 
-    try:
-        json.loads(text)
-        return text  # already one JSON value: as it is
-    except ValueError:
-        pass
+    if (text or "").lstrip()[:1] in ("{", "["):  # already one JSON object or list (the caller's schema check reads it): as it is
+        return text
     wanted = frozenset(k for k in keys or () if k != TEXT_KEY) or None
     found = parse_json(text, wanted)
     return json.dumps(found, ensure_ascii=False) if found is not None else text
