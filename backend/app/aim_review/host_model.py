@@ -39,12 +39,17 @@ from pathlib import Path
 from .engine import CallRecord, Meter, StepFailed
 from .host_queue import (  # noqa: F401 - the queue's two sides share one home; re-exported for the callers of this module
     ALIVE_SECONDS,
+    PRIORITY_INTERACTIVE,
+    _read,
     _write_atomic,
+    handed_at,
     host_alive,
     next_request,
     pending,
+    priority_of,
     submit_answer,
     touch_alive,
+    working,
     write_images,
 )
 from .prompts import ANSWER_KEYS, parse_json
@@ -210,9 +215,9 @@ class HostModel:
             with (
                 aim_review_child.waiting_on_app()
             ):  # the step's time limit does not count this wait (it has its own)
-                body = self._wait(answer, t0)
-        finally:  # the step's material and its pictures never stay on disk after the call
-            for f in (request, answer, *pictures):
+                body = self._wait(answer, t0, rid)
+        finally:  # the step's material, its pictures and its handed-over marker never stay on disk after the call
+            for f in (request, answer, *pictures, self.root / "handed" / f"{rid}.json"):
                 f.unlink(missing_ok=True)
         if body is None:
             self._fail(
@@ -255,17 +260,51 @@ class HostModel:
             log.debug("the Stop could not be read (%s)", type(exc).__name__)
             return False
 
-    def _wait(self, answer: Path, t0: float) -> dict | None:
-        while time.time() - t0 < self.timeout and not self._stopped():
-            if answer.exists():
+    def _wait(self, answer: Path, t0: float, rid: str = "") -> dict | None:
+        """The answer, or None at the time limit T (`self.timeout`).
+        * Once the app is handed the step, the step has a full T from that moment, whenever it came.
+        * Before that, it waits T from when it was written. If at T it waits behind another request (the app works on one, or a
+          person's chat question is ahead of it: `host_queue.PRIORITY_INTERACTIVE`), that wait is not the step's: it keeps waiting,
+          and keeps that extension even while the app is between two requests, up to 2T from when it was written.
+        * So the longest a step can take is 3T (2T in the queue, then T once handed over). Chat priority yields to a step that has
+          waited `host_queue.YIELD_SECONDS`, or after `MAX_CHAT_STREAK` chats in a row, so a steady run of chats cannot hold it.
+        * A step the app is never handed while nothing is ahead of it has T from when it was written, as before."""
+        extended = False
+        while not self._stopped():
+            if answer.exists():  # an answer that came is taken, even at the limit
                 try:
                     body = json.loads(answer.read_text(encoding="utf-8"))
                 except (OSError, ValueError):
-                    time.sleep(POLL_SECONDS)  # being written
-                    continue
-                return body if isinstance(body, dict) else {"text": body}
+                    body = None  # being written
+                if body is not None:
+                    return body if isinstance(body, dict) else {"text": body}
+            now = time.time()
+            handed = handed_at(self.root, rid) if rid else None
+            if handed:
+                if now >= handed + self.timeout:
+                    break
+            elif now - t0 >= self.timeout:
+                if not extended and (
+                    working(self.root, now) is not None or _ahead_of(self.root, rid)
+                ):
+                    extended = True
+                if not extended or now - t0 >= 2 * self.timeout:
+                    break
             time.sleep(POLL_SECONDS)
         return None
+
+
+def _ahead_of(root: Path, rid: str) -> bool:
+    """A person's chat question waits in the queue ahead of this step."""
+    for other in pending(root):
+        if other == rid:
+            return False
+        if (
+            priority_of(_read(Path(root) / "requests" / f"{other}.json"))
+            >= PRIORITY_INTERACTIVE
+        ):
+            return True
+    return False
 
 
 def host_of(mdl):

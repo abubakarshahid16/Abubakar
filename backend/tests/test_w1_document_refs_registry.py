@@ -20,6 +20,7 @@ import re
 
 from app import (
     ai_requirement_chunks,
+    aim_review_store,
     clause_review,
     clause_review_claude,
     document_refs,
@@ -51,6 +52,7 @@ def _full_schema() -> None:
     with connect() as conn:  # goal 11: the drawing tag, sheet and line-reading tables (lazily made by their own modules)
         drawing_tags.ensure(conn)
         pid_graph_store.ensure(conn)
+    aim_review_store.ensure_schema()  # the general review's tables and the canonical issue record
 
 
 def _tables(conn) -> list[str]:

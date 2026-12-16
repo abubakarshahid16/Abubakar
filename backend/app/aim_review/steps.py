@@ -18,6 +18,7 @@ from . import (
     STATED_NOT_VERIFIED,
     calc_flags,
 )
+from . import book_scope as BS
 from . import code_numbers as CN
 from . import disciplines as D
 from . import items as I
@@ -86,17 +87,13 @@ def paper_block(paper, only: list[int] | None = None) -> str:
 
 def s1_identify(model, paper, known: list[str], lead: str) -> dict:
     types = "\n".join(f"{t['id']}: {t['name']}" for t in L.taxonomy())
+    task = P.S1_TASK % {"kinds": _dumps(list(L.KINDS)), "types": types, "known": _dumps(known or [])} + (P.S1_LOCATION if BS.asks_location() else "")  # fmt: skip
     out = model.ask(
         step="aim_identify",
         model=lead,
         system="",
         cached=paper_block(paper),
-        prompt=P.S1_TASK
-        % {
-            "kinds": _dumps(list(L.KINDS)),
-            "types": types,
-            "known": _dumps(known or []),
-        },
+        prompt=task,
         carries={paper.paper_id},
         max_tokens=6000,
         effort="low",
@@ -138,6 +135,7 @@ def s1_identify(model, paper, known: list[str], lead: str) -> dict:
         "subject": str(out.get("subject") or "")[:200],
         "subject_key": key,
         "service": str(out.get("service") or "")[:400],
+        **BS.read_location(out.get("location"), paper.pages),
         "evidence": ev,
         "evidence_verified": sum(1 for e in ev if e["verified"]),
         "cited": cited,

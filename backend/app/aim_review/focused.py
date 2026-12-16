@@ -641,16 +641,31 @@ def _item_for(c: dict, m: dict) -> tuple[dict, list[str]]:
     return base, [BASIS_NOT_FOUND]
 
 
-def line_of(c: dict, m: dict, paper, text) -> dict:
+def producers(comments: list[dict], adds: list[dict], checked: int) -> dict[str, str]:
+    """Who wrote each comment so far (issue record): the writer, the checker's first `checked` adds, the sweep's after them."""
+    by = {c["id"]: "checker" if k < checked else "sweep" for k, c in enumerate(adds)}
+    return {c["id"]: "writer" for c in comments} | by
+
+
+def producer_of(c: dict, by: dict | None) -> str:
+    """`by`'s word; an E id added after `by` was made is the page pass's; the observations' group (X001): code."""
+    cid = str(c.get("id") or "")
+    first = {"W": "writer", "E": "page pass" if by else "checker"}
+    return (by or {}).get(cid) or first.get(cid[:1], "code")
+
+
+def line_of(c: dict, m: dict, paper, text, by: dict | None = None) -> dict:
     """The decided line of one comment, by `steps._decide` (the quote verified on its page, a value left open a Question, code's
     calculations as notes) and the clause checked in its book. The AI's label is only AI opinion or Question. A comment removed or
-    merged after the checking engineer's challenge is kept, its note `EDITED` (All points only, never sent)."""
+    merged after the checking engineer's challenge is kept, its note `EDITED` (All points only, never sent). The issue record's keys
+    (`aim_review_issues`): the checklist item's id before the line takes the comment's (D9), who wrote it (`by`), its action."""
     from . import calc_flags
     from . import contract_reqs as CR
     from . import steps as S
 
     it, notes = _item_for(c, m)
     contract = _kind_of_item(it) == "contract" if it.get("id") else False
+    record = {"requirement_item_id": it.get("id"), "producer": producer_of(c, by)}
     it = {**it, "id": c["id"], "topic": it.get("topic") or c["field"]}
     words = c["finding"] + (
         " " + c["action"] if c["action"] and c["action"] not in c["finding"] else ""
@@ -683,7 +698,7 @@ def line_of(c: dict, m: dict, paper, text) -> dict:
 
         cite(line, c["other"], m.get("listed"), c["numbers"])
     _clause(line, str(it.get("rule_quote") or ""), text)
-    return line
+    return {**line, **record, "action": c["action"]}
 
 
 def _clause(line: dict, rule_quote: str, text) -> None:
@@ -744,12 +759,12 @@ def review(
         FB.record_coverage(
             mdl.meter, seen
         )  # every generic check reported, or a failed step
-    FI.by_basis(
-        comments + adds, m, items_seen
-    )  # a comment that cites an item's rule accounts for it
+    checked = len(adds)  # the checker's adds; the sweep's follow (issue record)
+    FI.by_basis(comments + adds, m, items_seen)  # a comment that cites an item's rule accounts for it  # fmt: skip
     if FI.missing(m, items_seen, FI.live_of(comments + adds)) and not state.stop_reason:
         say(70, "checklist items not yet judged")
         adds += FI.sweep(state, mdl, paper, m, parts, comments + adds, lead, len(adds), cancelled, items_seen)  # fmt: skip
+    by = producers(comments, adds, checked)  # any later E id: the page pass's
     adds += (pp := PP.run(state, mdl, paper, m, comments + adds, lead, len(adds), cancelled))[0]  # lane: pages no comment names  # fmt: skip
     challenges = FG.dedupe(
         challenges + FB.rebase_requests(comments + adds, m)
@@ -762,7 +777,7 @@ def review(
     FI.by_basis(every, m, items_seen)  # again after the resolution: a re-based comment accounts for its new rule  # fmt: skip
     live = FI.live_of(every)  # a comment taken off, or re-based onto another item, no longer accounts for an item  # fmt: skip
     say(90, "verify quotes and clauses")
-    state.decided += [line_of(c, m, paper, text) for c in every]
+    state.decided += [line_of(c, m, paper, text, by) for c in every]
     # every checklist item judged, or on All points as "not judged (<why>)": never a judgement that silently disappears
     state.decided += FI.not_judged_lines(
         m, items_seen, paper, bool(state.stop_reason), live

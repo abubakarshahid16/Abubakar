@@ -12,8 +12,14 @@ removed and nothing is blocked: the mark rides the existing "see also" mark of `
 the writer and the checking engineer see it beside the book and its rules, a comment whose only basis is the book is flagged in its team
 note (`focused_basis`), the run record keeps it, the plan says it and the sheet's basis line says it (`words`). A book the paper itself
 cites is marked too: the paper citing a book of the other scope is the point to be raised, not a reason to trust the basis.
-No model, no network, no write, no document text: the words are built from the closed table only. Way back:
-AIM_BOOK_SCOPE_MARK_ENABLED=false (no mark; every run, plan and sheet as before).
+A RUN WITH S1's "location" (16 Dec 2026, independent score of release af20da95: an onshore paper whose S1 "service" was empty and
+whose subject named no side got nothing although 11 lines rested on an offshore-only book; two review rounds then showed that code
+cannot judge a quote's meaning by word lists): S1 answers the paper's location (onshore / offshore / both / not stated) with a page and
+a quote; code only proves the quote is on the paper (`read_location`). Such a run gets NO book mark from this module: each line resting on
+a book whose verified scope names only the other side gets one line in its team note (`team_notes`, head `AI_READING`) with the AI's
+side, page and quote shown for the engineer to judge. Never the comment's text, label or verdict; never a contractor or client file. A
+run recorded before the field (no "location_side") is marked as before.
+No model, no network, no write. Way back: AIM_BOOK_SCOPE_MARK_ENABLED=false (no mark and no note; every run, plan and sheet as before).
 """
 
 from __future__ import annotations
@@ -54,6 +60,120 @@ def book_sides(record) -> set[str]:
         return set()
     rows = [r for r in record.get("covered_equipment") or [] if isinstance(r, dict)]
     return _sides([r.get("term") for r in rows] + [r.get("quote") for r in rows])
+
+
+#: The sides S1's "location" may give (the AI's own word); anything else is "not stated".
+SIDES = ("onshore", "offshore", "both")
+NOT_STATED = "not stated"
+
+
+def asks_location() -> bool:
+    """S1 asks the paper's location only on the connected Claude app's lane (where live reviews run) with the switch on: the Claude
+    API and the local model send S1 exactly as main and keep the older rule (service and subject; no "location_side")."""
+    from .host_model import in_host_run
+
+    return on() and in_host_run()
+
+
+def read_location(answer, pages: dict) -> dict:
+    """The run identity's fields from S1's "location" answer: `location_side` (the AI's own onshore / offshore / both, or "not
+    stated"), and the page and quote code found it on. Code judges nothing of the quote's meaning (REVIEW.md: code cannot prove what a
+    sentence means); it only proves the quote is on the paper (the hinted page first, then any page). Not found: "not stated" with no
+    page and no quote."""
+    if not asks_location():
+        return {}  # not asked (switch off, or the API or local lane): nothing is recorded, the run as before
+    none = {"location_side": NOT_STATED, "location_page": None, "location_quote": ""}
+    if not isinstance(answer, dict):
+        return none
+    side = str(answer.get("side") or "").strip().lower()
+    quote = str(answer.get("quote") or "").strip()
+    if side not in SIDES or not quote:
+        return none
+    from .verify import find_page
+
+    page = answer.get("page")
+    hint = page if isinstance(page, int) and not isinstance(page, bool) else None
+    try:
+        found = find_page(quote, pages or {}, hint)
+    except Exception as exc:  # noqa: BLE001 - not verified: no side
+        log.info("location quote not checked (%s)", type(exc).__name__)
+        return none
+    if found is None:
+        return none
+    return {
+        "location_side": side,
+        "location_page": found,
+        "location_quote": quote,  # whole: shortened only with a mark (`team_note`)
+    }
+
+
+#: The longest quote the team note shows whole; a longer one is shortened WITH a mark naming its page.
+QUOTE_AT_MOST = 300
+#: The head of the team note (`team_notes`): an AI reading, never a code finding.
+AI_READING = "AI reading, to be checked"
+
+
+def team_note(identity, book_side: str, book_name: str) -> str | None:
+    """The team-note line for a point resting on a rule book whose verified scope record names only `book_side`, when the AI read
+    this paper's location as only the other side with a quote code found on the paper; None otherwise. The quote is shown so the
+    engineer judges it (the note's parts are joined by "; ", so a semicolon in the quote is shown as a comma)."""
+    ident = identity if isinstance(identity, dict) else {}
+    side, page = str(ident.get("location_side") or ""), ident.get("location_page")
+    quote = str(ident.get("location_quote") or "").replace(";", ",").strip()
+    if side not in ("onshore", "offshore") or not isinstance(page, int) or not quote:
+        return None
+    if (
+        len(quote) > QUOTE_AT_MOST
+    ):  # never cut without a visible mark (owner's completeness rule); "; " would split the note
+        quote = (
+            quote[:QUOTE_AT_MOST].rstrip()
+            + f" [quote shortened, full quote on page {page}]"
+        )
+    if not any({side, book_side} == set(pair) for pair in PAIRS):
+        return None
+    return (
+        f'{AI_READING}: this paper\'s scope reads {side} (page {page}: "{quote}"), rule book {book_name or "(unnamed)"} applies '
+        f"to {book_side}. Use as basis, to be confirmed."
+    )
+
+
+def team_notes(lines: list[dict], identity, record_of=None) -> list[dict]:
+    """The run's lines, each resting on a book whose verified scope record names only one side (`book_sides`) given `team_note` in its
+    code note (the team file's note; never the comment, the label, the verdict or a contractor or client file). Only for a run
+    whose identity holds the verified location (`read_location`); the lines unchanged when the switch is off or on any fault."""
+    ident = identity if isinstance(identity, dict) else {}
+    if not on() or "location_side" not in ident or not lines:
+        return lines
+    if record_of is None:
+        from app import applicability
+
+        def record_of(bid):
+            got = applicability.scope_record(bid)
+            return got[0] if got else None
+
+    from .verify import _whole_notes
+
+    whole, sides = _whole_notes(), {}
+    try:
+        for ln in lines:
+            bid = str(ln.get("book_document_id") or "")
+            if not bid or ln.get("code_note") in whole:
+                continue  # a note that is the line's whole content (not judged, ...) is never extended
+            if bid not in sides:
+                sides[bid] = book_sides(record_of(bid))
+            only = sides[bid]
+            note = (
+                team_note(ident, next(iter(only)), str(ln.get("standard") or ""))
+                if len(only) == 1
+                else None
+            )
+            if note:
+                ln["code_note"] = "; ".join(
+                    x for x in (ln.get("code_note") or "", note) if x
+                )
+    except Exception as exc:  # noqa: BLE001 - the notes made so far stay; nothing else changes
+        log.info("book scope team note not made (%s)", type(exc).__name__)
+    return lines
 
 
 def paper_sides(identity) -> set[str]:
@@ -101,8 +221,8 @@ def marks(identity, book_ids, record_of=None) -> dict[str, str]:
     """{book id: mark} for the books among `book_ids` whose verified scope is the other side of the paper's (`differs`). {} when the
     switch is off, the paper names no scope word, or on any fault. `record_of`: id -> the book's scope record (default
     `applicability.scope_record`)."""
-    if not on():
-        return {}
+    if not on() or (isinstance(identity, dict) and "location_side" in identity):
+        return {}  # a run with S1's location: its scope reading is a team note only (`team_notes`), never a book mark
     paper = paper_sides(identity)
     if not paper:
         return {}

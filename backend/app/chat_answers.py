@@ -175,15 +175,24 @@ def derived_document_ids(previous: dict | None) -> list[str]:
 
 
 def rewrite(previous: dict | None, *, styles: list[str], history: str, preference: str | None,
-            question: str, extra: str = "", kind: str = "rewrite") -> dict:
+            question: str, extra: str = "", kind: str = "rewrite", app_lane: bool = False) -> dict:
     """Re-render the previous answer. A document answer keeps its sources and
-    its rewritten claims are checked against them exactly as a fresh answer's."""
+    its rewritten claims are checked against them exactly as a fresh answer's.
+    Its text is read for the model only through `chat_model.previous_text` (`app_lane`: the turn is bound to the connected Claude
+    app): the library's counts are reworked by no model on another lane; the person is told so plainly."""
     timer = Timer()
     base = _base(question, kind)
     if previous is None or not (previous.get("text") or "").strip():
         return {**base, "answer_type": "guidance", "reason": None,
                 "answer": "There is no earlier answer in this conversation to rework yet - ask a question first.",
                 "seconds": timer.seconds()}
+    text = chat_model.previous_text(previous, app_lane=app_lane)
+    if text is None:
+        return {**base, "answer_type": "guidance", "reason": None, "rewrite_of": previous["id"],
+                "answer": (COUNTS_NOT_REWORKED if chat_model.counted_answer(previous) else
+                           "That answer cannot be reworked here; ask the question again."),
+                "seconds": timer.seconds()}
+    previous = {**previous, "text": text}
     how = " and ".join(p for p in (instruction(styles, _shaped(preference)), extra) if p) or "more clearly"
     previous, cut = _within_budget(previous)
     passages = _previous_passages(previous)
@@ -240,6 +249,12 @@ def rewrite(previous: dict | None, *, styles: list[str], history: str, preferenc
     if cut:
         result["notices"] = [*(result.get("notices") or []), cut]
     return result
+
+
+#: A rework of the library's counts outside the connected Claude app: no model reads them there (CLAUDE.md rule 1).
+COUNTS_NOT_REWORKED = ("That answer is the library's counts, worked out by code. It is not given to an AI model to rework here. "
+                       "Ask for the counts again in the form you want, for example \"documents by kind\" or \"a chart of the "
+                       "documents by role\".")
 
 
 #: W19: the most characters of the previous answer a rework sends as its object (its sources go whole, as before).
