@@ -411,7 +411,10 @@ export function historyWords(decisions: Array<{ decision: string; comment?: stri
 
 /** The short tag a query is known by ("CFC-7"), from the number read in its subject, exactly as written there (review of #1938: leading
  *  zeros are kept, so CFC-7 and CFC-007 never look like one query); null when the subject carries none. */
-export function queryTag(q: { ref_type?: string | null; ref_number?: string | null }): string | null {
+export function queryTag(q: { ref_type?: string | null; ref_number?: string | null; ref_display?: string | null }): string | null {
+  // the server's one number (`ref_display`, the same the Word letter prints) cut to its type and running number; only without it the stored parts
+  const shown = /(?:TQ|CFC|IQ)(?:-[A-Za-z])?-\d+$/i.exec(q.ref_display ?? "");
+  if (shown) return shown[0].toUpperCase();
   if (!q.ref_type || !q.ref_number) return null;
   return `${q.ref_type}-${q.ref_number}`;
 }
@@ -488,7 +491,7 @@ export const MAILBOX_STALE_MS = 2 * 60 * 60 * 1000;
 
 /** The mailbox in one small chip: connected (with when it was last checked), importing, waiting for a label, not connected, or a problem. */
 export function mailboxChip(
-  mailboxes: Array<{ connection_state: string; checking_on?: boolean; last_checked_at?: string | null; import_job?: { state: string; kind: string; done: number; total: number; error?: string | null } | null }>,
+  mailboxes: Array<{ connection_state: string; last_checked_at?: string | null; import_job?: { state: string; kind: string; done: number; total: number; error?: string | null } | null }>,
   canManage: boolean, now = Date.now(),
 ): { words: string; tone: "ok" | "wait" | "problem" } | null {
   if (mailboxes.some((m) => m.connection_state === "error" || m.connection_state === "revoked")) return { words: "Mailbox problem", tone: "problem" };
@@ -501,8 +504,6 @@ export function mailboxChip(
     // The mailbox is checked every few minutes (every 15 at most while Google fails): a last check this old means the checks are
     // failing, so the chip says so instead of "connected" (walk of 6 Dec 2026: "checked on 3 Dec" read as fine for three days).
     const checkedAt = active.last_checked_at ? Date.parse(active.last_checked_at) : NaN;
-    // With the feature's own switch off nothing checks the mailbox, so an old check is not a fault: said as it is, not as a problem.
-    if (ago && !Number.isNaN(checkedAt) && now - checkedAt > MAILBOX_STALE_MS && active.checking_on === false) return { words: `Mailbox checking is switched off · last checked ${ago}`, tone: "wait" };
     if (ago && !Number.isNaN(checkedAt) && now - checkedAt > MAILBOX_STALE_MS) return { words: `Mailbox problem · last checked ${ago}`, tone: "problem" };
     return { words: ago ? `Mailbox connected · checked ${ago}` : "Mailbox connected · not checked yet", tone: "ok" };
   }

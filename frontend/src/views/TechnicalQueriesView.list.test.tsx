@@ -180,6 +180,10 @@ describe("the list page's words", () => {
     expect(queryTag({ ref_type: "TQ", ref_number: "00012" })).toBe("TQ-00012"); // kept as written: CFC-7 and CFC-007 are not one query
     expect(queryTag({ ref_type: "CFC", ref_number: "7" })).toBe("CFC-7");
     expect(queryTag({ ref_type: null, ref_number: null })).toBeNull();
+    // the server's number wins, so screen and letter agree (stored number "78", subject "00078"; an IQ letter kept)
+    expect(queryTag({ ref_type: "TQ", ref_number: "78", ref_display: "PRJ-CTR-CMP-TQ-00078" })).toBe("TQ-00078");
+    expect(queryTag({ ref_type: "IQ", ref_number: "5", ref_display: "PRJ-CTR-CMP-IQ-A-0005" })).toBe("IQ-A-0005");
+    expect(queryTag({ ref_type: "TQ", ref_number: "12", ref_display: null })).toBe("TQ-12");
   });
   it("puts every status in one of a few plain chips", () => {
     expect(statusChip("awaiting_review").words).toBe("Waiting for approval");
@@ -209,9 +213,8 @@ describe("the list page's words", () => {
     const stale = mailboxChip([{ connection_state: "active", last_checked_at: "2026-01-07T09:00:00Z" }], true, now);
     expect(stale?.tone).toBe("problem");
     expect(stale?.words).toBe("Mailbox problem · last checked on 7 Jan");
-    // the same old check with the feature's switch off is no problem: nothing checks while it is off
-    const off = mailboxChip([{ connection_state: "active", checking_on: false, last_checked_at: "2026-01-07T09:00:00Z" }], true, now);
-    expect(off).toEqual({ words: "Mailbox checking is switched off · last checked on 7 Jan", tone: "wait" });
+    // a withdrawn Google grant is a real problem (live walk of 16 Dec 2026): the chip says so
+    expect(mailboxChip([{ connection_state: "revoked" }], true)?.tone).toBe("problem");
     const fresh = mailboxChip([{ connection_state: "active", last_checked_at: "2026-01-10T11:00:00Z" }], true, now);
     expect(fresh).toEqual({ words: "Mailbox connected · checked 1 h ago", tone: "ok" });
   });

@@ -595,9 +595,7 @@ def gmail_mailboxes(scope: access.AccessScope = Depends(access.current_scope)):
             f"SELECT id,email,label_id,connection_state,{checked} FROM gmail_mailboxes WHERE owner_user_id=? ORDER BY email",
             (scope.user_id,),
         ).fetchall()
-        # checking_on: the feature's own switch; with it off nothing polls the mailbox, so an old "last checked" is no fault
-        on = technical_queries.enabled()
-        items = [{**dict(row), "import_job": gmail_import_jobs.latest(conn, row["id"]), "checking_on": on} for row in rows]
+        items = [{**dict(row), "import_job": gmail_import_jobs.latest(conn, row["id"])} for row in rows]
     return {"items": items}
 
 

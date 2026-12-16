@@ -621,7 +621,7 @@ def chart_series(figures: dict | None, items: list[dict], stamp: str = "") -> li
     if (r := figures.get("reviews")) is not None:
         add("Document reviews", lambda: ([("Running", int(r["running"])), ("Awaiting decision", int(r["awaiting_decision"])),
                                           ("Signed", int(r["done"]))], ""),
-            (f"Newest review (general or rule-check) of each of {r['papers_with_a_review']} papers with a review; counts {boundary}."
+            (f"Newest review (general or rule-check) of each of {r['papers_with_a_review']} paper{'' if r['papers_with_a_review'] == 1 else 's'} with a review; counts {boundary}."
              if r.get("papers_with_a_review") is not None else f"Newest review of each paper; counts {boundary}."))
     if (q := figures.get("queries")) is not None:
         add("Technical queries and CFCs", lambda: ([("Waiting", int(q["waiting"])), ("Drafted", int(q["drafted"])),
@@ -663,6 +663,19 @@ def chart_png(title: str, bars: list[tuple[str, int]]) -> bytes:
         return page.get_pixmap(matrix=pymupdf.Matrix(3, 3)).tobytes("png")
     finally:
         doc.close()
+
+
+@pdf_guard.guarded
+def _box_text(page, rect, text: str, *, fontsize: float, fontname: str, color, align: int = 0) -> None:
+    """Text in a box, never silently cut: `insert_textbox` answers a negative number when the text did not fit, so the size is reduced
+    step by step; at the smallest size the text is written as wrapped lines below the box instead of being dropped."""
+    size = fontsize
+    while size >= 5:
+        if page.insert_textbox(rect, text, fontsize=size, fontname=fontname, color=color, align=align) >= 0:
+            return
+        size -= 1
+    for k, part in enumerate(_wrap(text, rect.width, 5, fontname)):
+        page.insert_text((rect.x0, rect.y0 + 6 + 6 * k), part, fontsize=5, fontname=fontname, color=color)
 
 
 @pdf_guard.guarded
@@ -723,7 +736,11 @@ def render_management_report(*, allowed_document_ids: frozenset[str] | None = No
             y += 6
             page.insert_text((48, y), label, fontsize=11, fontname="hebo")
         elif not value:
-            page.insert_text((48, y), label, fontsize=8.5, fontname="heit", color=(0.3, 0.35, 0.4))
+            for k, part in enumerate(_wrap(label, 500, 8.5, "heit")):
+                if k:
+                    y += 11
+                    room(11)
+                page.insert_text((48, y), part, fontsize=8.5, fontname="heit", color=(0.3, 0.35, 0.4))
         else:
             page.insert_text((48, y), label, fontsize=10, fontname="helv")
             wrapped = _wrap(value, 548 - 330)  # a long value is wrapped inside the page width, never run off its edge
@@ -736,9 +753,11 @@ def render_management_report(*, allowed_document_ids: frozenset[str] | None = No
     # the figures: a picture per chart, two to a row; a chart with nothing to draw says so in its place
     y += 6
     charts = chart_series(figures, items, stamp)
-    row_h = CHART_H + 34  # the picture, then its own boundary line under it (selectable text)
+    note_lines = [_wrap(c["note"], CHART_W, 7, "heit") for c in charts]  # the boundary line under a picture, every word kept
+    row_h = CHART_H + 8
     for n, chart in enumerate(charts):
         if n % 2 == 0:
+            row_h = CHART_H + 8 + 9 * max(len(note_lines[m]) for m in range(n, min(n + 2, len(charts))))
             room(row_h)
         x = 48 if n % 2 == 0 else 48 + CHART_W + 20
         box = pymupdf.Rect(x, y, x + CHART_W, y + CHART_H)
@@ -752,10 +771,10 @@ def render_management_report(*, allowed_document_ids: frozenset[str] | None = No
         if why:
             page.draw_rect(box, color=(0.8, 0.82, 0.85), width=0.6)
             page.insert_text((x + 6, y + 14), chart["title"], fontsize=9, fontname="hebo")
-            page.insert_textbox(pymupdf.Rect(x + 6, y + 60, x + CHART_W - 6, y + 100), f"{NO_DATA} ({why}).", fontsize=9, fontname="heit",
-                                color=(0.3, 0.35, 0.4), align=1)
-        page.insert_textbox(pymupdf.Rect(x, y + CHART_H + 2, x + CHART_W, y + row_h - 2), chart["note"], fontsize=7, fontname="heit",
-                            color=(0.3, 0.35, 0.4))
+            _box_text(page, pymupdf.Rect(x + 6, y + 60, x + CHART_W - 6, y + 100), f"{NO_DATA} ({why}).", fontsize=9, fontname="heit",
+                      color=(0.3, 0.35, 0.4), align=1)
+        for k, part in enumerate(note_lines[n]):
+            page.insert_text((x, y + CHART_H + 10 + 9 * k), part, fontsize=7, fontname="heit", color=(0.3, 0.35, 0.4))
         if n % 2 == 1:
             y += row_h
     if len(charts) % 2 == 1:
@@ -772,15 +791,19 @@ def render_management_report(*, allowed_document_ids: frozenset[str] | None = No
         "",
         "Management control summary. Engineering findings remain evidence-linked in the submittal review report.",
     ]
-    room(140)
-    page.insert_textbox(pymupdf.Rect(48, y, 548, y + 140), "\n".join(lines), fontsize=11, fontname="helv", lineheight=1.45)
-    y += 150
+    for line in lines:  # every line wrapped to the page width; a new page when the page is full, nothing dropped
+        for part in _wrap(line, 500, 11) if line else [""]:
+            room(18)
+            y += 16
+            page.insert_text((48, y), part, fontsize=11, fontname="helv")
+    y += 12
     for alert in alerts_now:
-        room(38)
-        page.insert_textbox(pymupdf.Rect(48, y, 548, y + 32),
-                            f"{alert['wbs_code']} · {alert['title']} · {alert['days_overdue']} days overdue · escalation {alert['escalation_level']}",
-                            fontsize=9, fontname="helv", color=(0.55, 0.18, 0.02))
-        y += 38
+        text = f"{alert['wbs_code']} · {alert['title']} · {alert['days_overdue']} days overdue · escalation {alert['escalation_level']}"
+        for part in _wrap(text, 500, 9):
+            room(14)
+            page.insert_text((48, y), part, fontsize=9, fontname="helv", color=(0.55, 0.18, 0.02))
+            y += 12
+        y += 6
     total = len(pdf)
     for n, pg in enumerate(pdf, start=1):
         pg.insert_text((48, 818), f"RAG Intelligence System · management report · {stamp}", fontsize=8, fontname="helv", color=(0.4, 0.4, 0.4))

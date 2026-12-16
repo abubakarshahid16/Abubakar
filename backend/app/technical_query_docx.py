@@ -267,19 +267,14 @@ def _document_names(ids: set[str]) -> dict[str, str]:
     return {row["id"]: row["filename"] for row in rows}
 
 
-def no_evidence_line(citations: list, evidence: list) -> str:
-    """The Evidence line when no verified source is listed. It states what the draft actually cites: sources cited but none verified by the
-    quote check are said so; with nothing cited it says nothing is recorded."""
-    cited = [c for c in citations if isinstance(c, dict)]
-    if not cited:
+def no_evidence_line(citations: list) -> str:
+    """The Evidence line when the verified-source table is empty. It states what the draft cites: sources cited but none marked verified by
+    an engineer (the evidence state the table above lists) are said so; with nothing cited it says nothing is recorded. When some source IS
+    marked verified the table is printed instead, so no count of verified ones is needed here."""
+    n = sum(1 for c in citations if isinstance(c, dict))
+    if not n:
         return "No verified source evidence is recorded. The engineer must resolve this before issue."
-    verified = {e.get("id") for e in evidence if e.get("evidence_state", "verified") == "verified"}
-    n_ok = sum(1 for c in cited if c.get("evidence_id") in verified)
-    n = len(cited)
-    noun = "source" if n == 1 else "sources"
-    if n_ok == 0:
-        return f"{n} {noun} cited; none verified by the quote check. The engineer must resolve this before issue."
-    return f"{n} {noun} cited; {n_ok} verified by the quote check. The engineer must check the rest before issue."
+    return f"{n} {'source' if n == 1 else 'sources'} cited; none marked verified by an engineer. The engineer must resolve this before issue."
 
 
 def _source_row(n: int, source: str, where: str, quote: str, check: str) -> list[str]:
@@ -389,7 +384,7 @@ def render(query: dict, output: Path | None = None) -> Path:
             body.append(_p(left_out))
     listed = [e for e in query.get("evidence") or [] if e.get("evidence_state", "verified") == "verified"]
     if not listed:
-        body.append(_p(no_evidence_line(citations, query.get("evidence") or [])))
+        body.append(_p(no_evidence_line(citations)))
     else:
         body.append(_table(
             [head] + [

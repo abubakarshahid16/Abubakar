@@ -30,16 +30,67 @@ def test_number_fallbacks_and_other_number_in_subject():
     assert display_number(other) == "A-B-C-TQ-5"
 
 
+def test_letter_segment_and_prefix_suffix_cases():
+    iq = {"subject": "PRJ-CTR-CMP-IQ-A-0005 - x", "ref_key": "PRJ-CTR-CMP-IQ-5", "ref_type": "IQ", "ref_number": "5"}
+    assert display_number(iq) == "PRJ-CTR-CMP-IQ-A-0005"  # the letter is kept as written
+    # same running number, other prefix: never shown for this query
+    assert display_number({"subject": "OTHER-CTR-CMP-TQ-0078", "ref_key": "PRJ-CTR-CMP-TQ-78"}) == "PRJ-CTR-CMP-TQ-78"
+    # the subject's number is a longer number that ends like the stored one (TQ-178 vs TQ-78)
+    assert display_number({"subject": "PRJ-CTR-CMP-TQ-0178", "ref_key": "PRJ-CTR-CMP-TQ-78"}) == "PRJ-CTR-CMP-TQ-78"
+    # a list row carries no key: type and number must agree
+    assert display_number({"subject": "PRJ-TQ-0078", "ref_type": "TQ", "ref_number": "78"}) == "PRJ-TQ-0078"
+    assert display_number({"subject": "PRJ-TQ-0079", "ref_type": "TQ", "ref_number": "78"}) == "TQ-78"
+
+
 def test_evidence_line_follows_the_cited_sources():
-    assert no_evidence_line([], []).startswith("No verified source evidence is recorded")
+    assert no_evidence_line([]).startswith("No verified source evidence is recorded")
     cited = [{"evidence_id": f"e{i}"} for i in range(4)]
-    assert no_evidence_line(cited, []).startswith("4 sources cited; none verified by the quote check")
-    assert no_evidence_line(cited[:1], [{"id": "e0", "evidence_state": "unverified"}]).startswith("1 source cited; none verified by the quote check")
-    assert no_evidence_line(cited, [{"id": "e1", "evidence_state": "verified"}]).startswith("4 sources cited; 1 verified by the quote check")
+    assert no_evidence_line(cited).startswith("4 sources cited; none marked verified by an engineer")
+    assert no_evidence_line(cited[:1]).startswith("1 source cited; none marked verified by an engineer")
+
+
+def test_text_box_never_drops_text():
+    @pdf_guard.guarded
+    def draw():
+        doc = pymupdf.open()
+        try:
+            page = doc.new_page()
+            text = "word " * 120 + "END"
+            deliverables._box_text(page, pymupdf.Rect(50, 50, 200, 80), text, fontsize=9, fontname="helv", color=(0, 0, 0))
+            return page.get_text()
+        finally:
+            doc.close()
+
+    got = draw()
+    assert got.count("word") == 120 and "END" in got
+
+
+def test_long_alert_line_is_kept(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    monkeypatch.setattr(settings, "db_path", tmp_path / "t.sqlite")
+    db.reset_connection()
+    db.init_db()
+    deliverables.create(
+        {"wbs_code": "9.9", "title": "Invented long title " * 12 + "ENDMARK", "deliverable_type": "report",
+         "due_date": "2020-01-01", "status": "under_review"}, created_by="owner-1",
+    )
+    path = deliverables.render_management_report()
+
+    @pdf_guard.guarded
+    def read():
+        doc = pymupdf.open(path)
+        try:
+            return " ".join(page.get_text() for page in doc)
+        finally:
+            doc.close()
+
+    text = read()
+    db.reset_connection()
+    assert "ENDMARK" in text
 
 
 def test_long_boundary_row_is_wrapped_inside_the_page(tmp_path, monkeypatch):
-    boundary = "the latest rule-check review of each of 6 papers, the papers with a rule-check review (general reviews hold no findings), and findings that belong to no run; earlier runs are not counted"
+    boundary = "the latest rule-check review of each of 6 papers, the papers with a rule-check review (points of general reviews are not counted here), and findings that belong to no run; earlier runs are not counted"
     figures = {
         "boundary": "of the documents you may read",
         "reviews": None,
@@ -80,4 +131,4 @@ def test_boundary_sentence_states_its_rule():
     import inspect
 
     source = inspect.getsource(api.management_summary)
-    assert "rule-check review" in source and "general reviews hold no findings" in source
+    assert "rule-check review" in source and "points of general reviews are not counted here" in source
