@@ -274,6 +274,9 @@ def _first_sheet_lines(view: dict, cells: list[str]) -> list[str]:
     from .aim_review_to_confirm import first_sheet
 
     want = Counter(words for _label, words in first_sheet(view, team=True))
+    since = (view.get("since_run_end") or {}).get("sentence")
+    if since:  # the counts changed since the review ended: said, never silent
+        want[since] = 1
     return [
         f"the first sheet does not say: {words.split(':', 1)[0]} ({n - cells.count(words)} missing)"
         for words, n in want.items()
@@ -310,8 +313,87 @@ def _sentence(rep: dict) -> str:
     return " ".join(parts)
 
 
+#: COUNTS SINCE THE REVIEW ENDED (real-paper baseline of 22 Dec 2026: two files rebuilt with 41 + 2 and 75 + 7 rows at the end of
+#: the review held 40 + 17 and 107 + 21 later). The page and the file are built at read time under the rules in force for an
+#: unsigned review, so they can differ from the count stored when the review ended; such a difference is SAID, on the first sheet
+#: and in the page's answer, never silent (a label, not a refusal: owner, 6 Dec 2026, goals first). Page = database = file is still
+#: the hard rule above.
+SINCE_RUN_END = (
+    "Counts changed since the review ended: at its end ({at}) the file counted {was_points} points, {was_comments} comments and "
+    "{was_confirmations} to confirm; rebuilt now it counts {points} points, {comments} comments and {confirmations} to confirm, "
+    "the rows of this file. {why}"
+)
+WHY_RULES = "The review's rules changed since it ended ({changes})."
+WHY_NOT_RECORDED = "The rules it was counted under were not recorded at its end; the rules or the code that builds the rows changed since."
+WHY_CODE = "Its rules are the same; the code that builds the rows changed since."
+
+
+def _counts_now(view: dict) -> dict:
+    c = view["counts"]
+    return {
+        "points": c["points"],
+        "comments": c["comments"],
+        "confirmations": c.get("confirmations") or 0,
+    }
+
+
+def since_run_end(conn, run: dict, view: dict) -> dict | None:
+    """{was, now, at, sentence} when the counts stored at the end of the review (`record_after_run`) differ from the counts rebuilt
+    now; None when they agree, nothing was stored (a review still ending, a failed count) or the review is signed."""
+    from . import aim_review_signoff
+
+    if (view.get("signoff") or {}).get("state") == "signed":
+        return None  # a signed review's file is the one the engineer signed: kept byte for byte
+    stored = run.get("completeness")
+    if not isinstance(stored, dict) or not all(
+        isinstance(stored.get(k), int) for k in ("page", "comments")
+    ):
+        return None
+    was = {
+        "points": stored["page"],
+        "comments": stored["comments"],
+        "confirmations": stored.get("confirmations") or 0,
+    }
+    now = _counts_now(view)
+    if was == now:
+        return None
+    rules_then = stored.get("rules")
+    if isinstance(rules_then, list):
+        rules_now = list(aim_review_signoff.card_rules(conn, run["run_id"]))
+        added = [r for r in rules_now if r not in rules_then]
+        removed = [r for r in rules_then if r not in rules_now]
+        changes = "; ".join(
+            x
+            for x in (
+                added and "added: " + ", ".join(added),
+                removed and "removed: " + ", ".join(removed),
+            )
+            if x
+        )
+        why = WHY_RULES.format(changes=changes) if changes else WHY_CODE
+    else:
+        why = WHY_NOT_RECORDED
+    return {
+        "was": was,
+        "now": now,
+        "at": str(stored.get("checked_at") or "")[:10] or None,
+        "sentence": SINCE_RUN_END.format(
+            at=str(stored.get("checked_at") or "")[:10] or "date not recorded",
+            **{f"was_{k}": v for k, v in was.items()},
+            **now,
+            why=why,
+        ),
+    }
+
+
 def checked(conn, run: dict, view: dict) -> tuple[bytes, dict]:
     """(the workbook of this run as built, the counted report). The rows are read back from the built bytes."""
+    since = since_run_end(conn, run, view)
+    view.pop("since_run_end", None)
+    if (
+        since
+    ):  # only when the counts changed: a file and an answer that agree keep their bytes
+        view["since_run_end"] = since
     data = aim_review_sheet.build(view)
     wb = load_workbook(BytesIO(data))
     points_rows = _table(wb, aim_review_sheet.ALL_POINTS)
@@ -353,6 +435,7 @@ def checked(conn, run: dict, view: dict) -> tuple[bytes, dict]:
         "rejected_before_rows": len(before_rows),
         "cut_cells_marked": marked + marked_c + marked_b,
         "problems": problems,
+        **({"since_run_end": since} if since else {}),
         "checked_at": datetime.now(UTC).isoformat(timespec="seconds"),
     }
     aim_round2_sheet.extend_report(rep, wb, view, conn)  # CRS Round 2: adds problems
@@ -420,6 +503,10 @@ def record_after_run(run_id: str) -> dict | None:
     try:
         report = verify(run_id, access.unrestricted_scope())
         conn = connect()
+        # the rules the file was counted under, so a later rebuild can say what changed (`since_run_end`)
+        from . import aim_review_signoff
+
+        report["rules"] = list(aim_review_signoff.card_rules(conn, run_id))
         # the one writer (piece D)
         aim_review_store.set_completeness(conn, run_id, report)
         if not report["ok"] and not report.get("nothing_to_compare"):

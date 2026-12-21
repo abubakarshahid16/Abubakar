@@ -40,6 +40,8 @@ COMMENTS = "Comments"
 ALL_POINTS = "All points"
 CONFIRMATIONS = "Confirmations (not sent)"
 HOW = "How it was reviewed"
+#: The first-sheet label of the counts that changed since the review ended (`aim_review_completeness.since_run_end`).
+SINCE_LABEL = "Since the review ended"
 #: Team only, and only when the learner moved a comment (`aim_review_learner`, switch off by default): a comment an engineer
 #: rejected before on the same rule and kind of paper, with its note.
 REJECTED_BEFORE = "Rejected before"
@@ -735,6 +737,11 @@ def build(model: dict) -> bytes:
     ):
         _put(summary, r, 1, label).font = Font(bold=True)
         _put(summary, r, 2, value)
+    since = (model.get("since_run_end") or {}).get("sentence")
+    if since:  # the counts changed since the review ended (`aim_review_completeness.since_run_end`): said, never silent
+        r = summary.max_row + 1
+        _put(summary, r, 1, SINCE_LABEL).font = Font(bold=True)
+        _put(summary, r, 2, since)
     ws = wb.create_sheet(COMMENTS)
     _head(
         ws,
