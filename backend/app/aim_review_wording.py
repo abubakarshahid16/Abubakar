@@ -26,11 +26,16 @@ EQUIPMENT_BLANK = "not named"
 #: The step name and the code of a checklist item the papers do not answer (`aim_review.focused_items.record`).
 ITEM_STEP = "aim_item_coverage"
 OLD_FAILED_PREFIX = "checklist account not applied:"
-NOT_JUDGED_TAIL = "the papers given do not answer them"
+#: The neutral words of unjudged items: code does not know why (a failed sweep, an item nobody accounted for, a stop, or the AI's
+#: own "cannot judge"), so each item says its own why on All points (review A2 of #2315).
+NOT_JUDGED_TAIL = "each says why on All points"
 _OLD_RE = re.compile(
-    re.escape(OLD_FAILED_PREFIX) + r"\s*(\d+) of \d+ checklist items? not judged"
+    "^"
+    + re.escape(OLD_FAILED_PREFIX)
+    + r"\s*+(\d++) of \d++ checklist items? not judged"
 )
-_NEW_RE = re.compile(r"(\d+) checklist items? could not be judged")
+#: The ok row an earlier build of #2315 wrote (never installed); read for its count only, anchored.
+_NEW_RE = re.compile(r"^(\d++) checklist items? could not be judged")
 
 #: The Claude app lane (MCP): usd 0 and no token count.
 APP_ENGINE = "claude_mcp"
@@ -100,39 +105,22 @@ def equipment_words(equipment, kind) -> str:
 
 
 def not_judged_code(n: int) -> str:
-    return f"{n} checklist item{'' if n == 1 else 's'} could not be judged: {NOT_JUDGED_TAIL}"
+    return f"{n} checklist item{'' if n == 1 else 's'} not judged; {NOT_JUDGED_TAIL}"
 
 
 def read_calls(calls) -> list[dict]:
-    """The run's calls as served: the old FAILED row of an unjudged checklist item ("checklist account not applied: N of M ...")
-    reads as the new note (ok, the new sentence), so an old run reads like a new one."""
-    out = []
-    for c in calls if isinstance(calls, list) else []:
-        found = (
-            _OLD_RE.match(str(c.get("code") or ""))
-            if isinstance(c, dict)
-            and c.get("step") == ITEM_STEP
-            and c.get("ok") is False
-            else None
-        )
-        out.append(
-            {**c, "ok": True, "code": not_judged_code(int(found.group(1)))}
-            if found
-            else c
-        )
-    return out
+    """The run's calls as stored: a stored failed row is never rewritten (review A2 of #2315)."""
+    return [c for c in calls] if isinstance(calls, list) else []
 
 
 def not_judged_count(calls) -> int:
-    """How many checklist items the run could not judge (the sum over its not-judged rows, as `read_calls` serves them)."""
+    """How many checklist items the run did not judge: the sum over its account rows (the failed "N of M checklist items not
+    judged" row, and the ok row of an earlier build), whatever the cause."""
     total = 0
     for c in read_calls(calls):
-        if (
-            isinstance(c, dict)
-            and c.get("step") == ITEM_STEP
-            and c.get("ok") is not False
-        ):
-            found = _NEW_RE.match(str(c.get("code") or ""))
+        if isinstance(c, dict) and c.get("step") == ITEM_STEP:
+            text = str(c.get("code") or "")
+            found = _OLD_RE.match(text) or _NEW_RE.match(text)
             total += int(found.group(1)) if found else 0
     return total
 

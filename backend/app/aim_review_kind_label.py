@@ -15,7 +15,8 @@ def _fold(text) -> str:
 
 
 def _agrees(kind: str, label: str) -> bool:
-    return kind == label or kind in label or label in kind
+    # whole words only (review A2 of #2315: "contract" is not "subcontract")
+    return kind == label or f" {kind} " in f" {label} " or f" {label} " in f" {kind} "
 
 
 def of(conn, paper_id: str, identity: dict) -> dict:

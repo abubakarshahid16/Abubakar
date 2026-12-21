@@ -216,9 +216,7 @@ def _reference_only(conn, paper_id, saved, lib, cited, allowed, ident) -> set[st
 WHY_CITED_NOT_HELD = "cited by the paper; not held"
 
 
-def with_cited_not_held(
-    conn, paper_id: str, cited, not_held: list[dict]
-) -> list[dict]:
+def with_cited_not_held(conn, paper_id: str, cited, not_held: list[dict]) -> list[dict]:
     """The run's not-held list, plus each standard the paper ITSELF cites that no held document answers (18 Nov 2026: a paper
     citing a book with a new numbering three times never named it "cited, not held": the not-held list came only from the type's
     tables and the book choice, which never sees the paper). A cited name counts only when S1's quote naming it was found by code

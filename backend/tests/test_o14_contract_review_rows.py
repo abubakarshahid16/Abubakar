@@ -199,6 +199,12 @@ def test_kind_label_status_and_note():
         "kind_status": "confirmed by An Engineer",
         "library_labels_note": None,
     }
+    assert (
+        KL.of(_kdb("subcontract plan", None, "An Engineer"), "p", {"kind": "contract"})[
+            "kind_status"
+        ]
+        == KL.DECIDED
+    )
     # a person confirmed another type: the review's kind is still the AI's decision
     other = KL.of(_kdb("procedure", None, "An Engineer"), "p", {"kind": "datasheet"})
     assert other["kind_status"] == KL.DECIDED

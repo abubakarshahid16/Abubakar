@@ -299,16 +299,19 @@ def counts(m: dict, seen: dict, live: dict) -> dict[str, int]:
 
 
 def record(meter, m: dict, seen: dict, live: dict) -> dict[str, int]:
-    """The account in the run record (one row of the run's calls, counts only) and, when any item was not judged, one more ok row
-    saying the papers given do not answer it (never "did not run"). Returns the counts."""
+    """The account in the run record (one row of the run's calls, counts only) and, when any item was not judged, a failed step
+    ("Steps that did not run" says it in plain words; review A2 of #2315: code does not know why an item went unjudged, a failed
+    sweep, an item nobody accounted for or a stop, so it never says the papers do not answer it). Returns the counts."""
+    from . import faults
     from .engine import CallRecord
 
     n = counts(m, seen, live)
     note = "; ".join(f"{k} {v}" for k, v in n.items())
     meter.calls.append(CallRecord(step=COVERAGE_STEP, model="code", prompt_chars=0, code="coverage", note=note))  # fmt: skip
     if n["not_judged"]:
-        # an item the papers do not answer is not a step that failed: one ok row says so (a label, never "did not run")
-        from app.aim_review_wording import not_judged_code
-
-        meter.calls.append(CallRecord(step=COVERAGE_STEP, model="code", prompt_chars=0, ok=True, code=not_judged_code(n["not_judged"])))  # fmt: skip
+        faults.record(
+            COVERAGE_STEP,
+            "checklist account",
+            f"{n['not_judged']} of {n['items']} checklist items not judged",
+        )
     return n

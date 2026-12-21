@@ -16,10 +16,10 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 from app import aim_review, db
-from app.aim_review import asks, book_names, cited_papers as CP
+from app.aim_review import asks, book_names, updates
+from app.aim_review import cited_papers as CP
 from app.aim_review import focused_prompts as FP
 from app.aim_review import prompts as P
-from app.aim_review import updates
 from app.config import settings
 from app.main import app
 from tests.test_g2_review_list import papers, real_roles  # noqa: F401 - fixtures
@@ -38,7 +38,10 @@ NOT_HELD = [
     ("Schedule B", "Schedule B\u00b9"),  # superscript
     ("Schedule B", "Schedule B \u2161"),  # a Roman-numeral character
     ("Attachment 2", "Attachment 2 \u0645\u0644\u062d\u0642"),  # an Arabic word ending
-    ("Schedule W Attachment III", "Schedule Q Attachment III"),  # the same label chain of another project
+    (
+        "Schedule W Attachment III",
+        "Schedule Q Attachment III",
+    ),  # the same label chain of another project
     ("Schedule B", "Schedule B-1"),
     ("Attachment 2", "Attachment 2.1"),
     ("Schedule B", "Schedule B Amendment 3"),
@@ -52,8 +55,12 @@ def test_only_the_whole_name_is_held_and_every_near_name_is_not():
         assert CP.norm(cited) != CP.norm(held), (cited, held)
         assert CP.norm(held) != CP.norm(cited)
     # the same whole name: case, spacing and compatibility forms only
-    assert CP.norm("SCHEDULE  w\tAttachment III") == CP.norm("schedule W attachment iii")
-    assert CP.norm("Schedule B\uff11") == CP.norm("Schedule B1")  # NFKC: the same characters
+    assert CP.norm("SCHEDULE  w\tAttachment III") == CP.norm(
+        "schedule W attachment iii"
+    )
+    assert CP.norm("Schedule B\uff11") == CP.norm(
+        "Schedule B1"
+    )  # NFKC: the same characters
     assert CP.norm("x" * (CP.CAP + 1)) == ""  # an over-long name is never matched
 
 
@@ -114,11 +121,21 @@ def _world(ids):
     _pages(ids["contract"], PAPER_TEXT)
     _put("doc_o14_att4", "Attachment VIII.docx")
     _put("doc_o14_att4b", "x-08.pdf", "CONTRACT_DOCUMENT", "attachment  viii")
-    _put("doc_o14_near", "SCHEDULE W - Attachment VIII - Packing Rules.pdf", "CONTRACT_DOCUMENT")
+    _put(
+        "doc_o14_near",
+        "SCHEDULE W - Attachment VIII - Packing Rules.pdf",
+        "CONTRACT_DOCUMENT",
+    )
     _put("doc_o14_hidden", "ATTACHMENT VIII.pdf", "CONTRACT_DOCUMENT")
-    _put("doc_o14_other", "Invented Pump Datasheet - Attachment 1 - Rev 0.pdf", "CONTRACT_DOCUMENT")
+    _put(
+        "doc_o14_other",
+        "Invented Pump Datasheet - Attachment 1 - Rev 0.pdf",
+        "CONTRACT_DOCUMENT",
+    )
     _put("doc_o14_spec", "31-k.pdf", "CONTRACT_DOCUMENT", "Work Specification")
-    _grant("doc_o14_att4", "doc_o14_att4b", "doc_o14_near", "doc_o14_spec", "doc_o14_other")
+    _grant(
+        "doc_o14_att4", "doc_o14_att4b", "doc_o14_near", "doc_o14_spec", "doc_o14_other"
+    )
     return ids
 
 
@@ -126,9 +143,15 @@ def test_a_cited_paper_is_held_only_by_its_whole_name(real_roles):
     ids = _world(real_roles)
     with db.connect() as conn:
         held = CP.Held(conn, ids["contract"])
-        assert set(held.ids("Attachment VIII")) == {"doc_o14_att4", "doc_o14_att4b", "doc_o14_hidden"}  # whole name, any case
+        assert set(held.ids("Attachment VIII")) == {
+            "doc_o14_att4",
+            "doc_o14_att4b",
+            "doc_o14_hidden",
+        }  # whole name, any case
         assert held.ids("Work Specification") == ["doc_o14_spec"]  # the recorded title
-        assert not held("SCHEDULE W - Attachment VIII")  # not a whole name of any held paper
+        assert not held(
+            "SCHEDULE W - Attachment VIII"
+        )  # not a whole name of any held paper
         assert not held("Attachment 1")  # inside another paper's title: not held
         assert not held("Attachment XII")  # the paper itself
 
@@ -146,10 +169,16 @@ def test_the_plan_offers_each_held_cited_part_and_names_none_the_caller_may_not_
     docs = r.json()["documents"]
     offered = {o["id"]: o for o in docs.get("offered") or []}
     assert {"doc_o14_att4", "doc_o14_att4b"} <= set(offered)
-    assert "doc_o14_hidden" not in offered and "doc_o14_hidden" not in r.text  # not readable: counted, never named
+    assert (
+        "doc_o14_hidden" not in offered and "doc_o14_hidden" not in r.text
+    )  # not readable: counted, never named
     assert "doc_o14_near" not in offered  # a near name is never offered
-    assert all(not o["ticked"] for o in offered.values())  # an offer is never sent until ticked
-    assert CP.SEVERAL in offered["doc_o14_att4"]["part"]  # two readable copies: the engineer chooses
+    assert all(
+        not o["ticked"] for o in offered.values()
+    )  # an offer is never sent until ticked
+    assert (
+        CP.SEVERAL in offered["doc_o14_att4"]["part"]
+    )  # two readable copies: the engineer chooses
     assert all("SCHEDULE" not in t for t in docs.get("rule_books") or [])
 
 
