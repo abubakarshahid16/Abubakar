@@ -383,7 +383,15 @@ def test_a_library_class_or_an_undecided_kind_against_the_review_fails(world):
             (PAPER, NOW),
         )
         conn.commit()
-    assert by_id(run_audit())["kind_consistent"]["status"] == aim_review_audit.FAIL
+    # a kind merely awaiting an engineer is INFO; an empty kind in any other state is WARN
+    assert by_id(run_audit())["kind_consistent"]["status"] == aim_review_audit.INFO
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE document_kinds SET state = 'unknown' WHERE document_id = ?",
+            (PAPER,),
+        )
+        conn.commit()
+    assert by_id(run_audit())["kind_consistent"]["status"] == aim_review_audit.WARN
 
 
 def test_a_downloaded_file_with_a_missing_row_fails(world):
@@ -1099,7 +1107,7 @@ def test_a_shared_quote_for_different_subjects_is_to_look_at_not_a_fail(world):
     _no_held_not_held()
     lines = clean_lines()
     lines[1].update(page=1, quote=QUOTES[1], clause="9.9", field="Another invented field", topic="another invented topic",
-                    comment="Please state the other invented value with its basis.")  # fmt: skip
+                    comment="Give the mill certificate for the invented casting.")  # fmt: skip
     make(lines)
     c = by_id(run_audit())["same_finding_twice"]
     assert c["status"] == aim_review_audit.WARN, c["words"]
@@ -1193,3 +1201,162 @@ def test_the_points_reviewed_pattern_is_linear():
     assert (
         aim_review_audit._POINTS_REVIEWED.search("12 points reviewed").group(1) == "12"
     )
+
+
+# ------------------------------------------------------------------ round 4 (review A3): one test per fix
+
+
+def test_a_held_book_used_that_gave_no_point_is_to_look_at(world):
+    _no_held_not_held()
+    make(
+        books=[
+            {"id": BOOK, "why": "governs the equipment type"},
+            {"id": OTHER, "why": "in the saved checklist"},
+        ]
+    )
+    c = by_id(run_audit())["books_used_gave_no_point"]
+    assert c["status"] == aim_review_audit.WARN and c["evidence"]["documents"] == [
+        OTHER
+    ]
+
+
+def test_a_stored_checklist_no_line_carries_is_a_warning_not_cannot(world):
+    _no_held_not_held()
+    lines = [{**ln, "requirement_item_id": None} for ln in clean_lines()]
+    make(lines)
+    checks = by_id(run_audit())
+    c = checks["checklist_items_judged"]
+    assert c["status"] == aim_review_audit.WARN and c["evidence"]["untraced"] == 3
+    assert checks["completed_says_gaps"]["status"] == aim_review_audit.CANNOT
+
+
+def test_an_issued_row_asking_for_the_paper_itself_as_not_held_and_a_grade_fail(world):
+    _no_held_not_held()
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO document_classification (document_id, suggested_by, title) VALUES (?, 'test', 'Invented Schedule Q')",
+            (PAPER,),
+        )
+        conn.commit()
+    lines = clean_lines()
+    lines[0]["comment"] = (
+        "Provide Invented Schedule Q, not held, so the terms can be checked."
+    )
+    make(
+        lines,
+        not_held=[{"name": "INV 999 Gr B7", "why": "cited by the paper; not held"}],
+    )
+    checks = by_id(run_audit())
+    assert (
+        checks["not_held_is_the_paper"]["status"] == aim_review_audit.FAIL
+        and checks["not_held_is_the_paper"]["evidence"]["rows"]
+    )
+    assert "material grade" in checks["not_held_names"]["words"]
+
+
+def test_a_shared_quote_and_section_heading_is_not_a_repeat_but_the_same_ask_is(world):
+    _no_held_not_held()
+    lines = clean_lines()
+    lines[1].update(page=1, quote=QUOTES[1], field="Invented field 1", clause="9.9",
+                    comment="Give the mill certificate for the invented casting.")  # fmt: skip
+    make(lines)
+    assert (
+        by_id(run_audit())["same_finding_twice"]["status"] == aim_review_audit.WARN
+    )  # one heading, two findings
+    lines[1].update(
+        field="Another heading",
+        comment="Please state the invented value 1 with its basis and its unit.",
+    )
+    _relines(lines)
+    assert (
+        by_id(run_audit())["same_finding_twice"]["status"] == aim_review_audit.FAIL
+    )  # two headings, one finding
+
+
+def test_a_scope_of_work_class_on_a_contract_is_no_contradiction(world):
+    _no_held_not_held()
+    make(identity={"kind": "contract"})
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO document_classification (document_id, suggested_by, doc_class) VALUES (?, 'test', 'SCOPE OF WORK')",
+            (PAPER,),
+        )
+        conn.execute(
+            "UPDATE document_kinds SET kind = 'contract' WHERE document_id = ?",
+            (PAPER,),
+        )
+        conn.commit()
+    assert by_id(run_audit())["kind_consistent"]["status"] == aim_review_audit.PASS
+
+
+def test_the_first_sheet_reads_this_file_only():
+    text = (
+        "9 points reviewed, 9 in this file, as 9 comments. 7 in the contractor's file."
+    )
+    assert sorted(
+        {int(x.group(1)) for x in aim_review_audit._IN_FILE.finditer(text)}
+    ) == [9]
+
+
+def test_no_listed_record_is_cannot_and_a_failed_library_lookup_is_cannot(
+    world, monkeypatch
+):
+    from app.aim_review import library as L
+
+    make()
+    checks = by_id(run_audit())
+    assert checks["listed_paper_no_pages"]["status"] == aim_review_audit.CANNOT
+
+    def boom(*_a, **_k):
+        raise RuntimeError("lookup failed")
+
+    monkeypatch.setattr(L, "library", boom)
+    assert by_id(run_audit())["not_held_is_held"]["status"] == aim_review_audit.CANNOT
+
+
+def test_a_refused_pages_read_is_cannot_never_none_read(world, monkeypatch):
+    from app import aim_review_pages
+
+    _no_held_not_held()
+    make()
+
+    def boom(*_a, **_k):
+        raise RuntimeError("not authorized")
+
+    monkeypatch.setattr(aim_review_pages, "build", boom)
+    c = by_id(run_audit())["pages_read"]
+    assert c["status"] == aim_review_audit.CANNOT
+
+
+def test_a_group_that_raises_is_cannot_and_the_audit_runs_on(world, monkeypatch):
+    _no_held_not_held()
+    make()
+
+    def boom(*_a, **_k):
+        raise RuntimeError("lookup failed")
+
+    monkeypatch.setattr(aim_review_audit, "_record", boom)
+    got = run_audit()
+    assert any(
+        c["group"] == "how" and c["status"] == aim_review_audit.CANNOT
+        for c in got["checks"]
+    )
+    assert by_id(got)["rows_per_tab"]["status"] == aim_review_audit.PASS
+
+
+def test_a_not_held_name_matching_only_a_contract_paper_is_a_warning(world):
+    make()  # the library's "INV-PUB-999-Part-2.pdf" made a contract paper: the match does not know the project
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO document_classification (document_id, suggested_by, document_role) VALUES (?, 'test', 'CONTRACT_DOCUMENT')",
+            (OTHER,),
+        )
+        conn.commit()
+    assert by_id(run_audit())["not_held_is_held"]["status"] == aim_review_audit.WARN
+
+
+def test_a_paper_named_by_its_short_name_in_a_not_held_ask():
+    key = aim_review_audit._short_name("SCHEDULE Q INVENTED SPEC.pdf")
+    assert key == ["schedule", "q"]
+    assert aim_review_audit._says("Schedules Q are named but not held; please provide them.", key)
+    assert not aim_review_audit._says("Schedule R is not held.", key)
