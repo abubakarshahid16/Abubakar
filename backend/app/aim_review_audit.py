@@ -215,6 +215,16 @@ def _check(
             "evidence": {k: (_ids(v) if isinstance(v, (list, tuple, set, frozenset)) else v) for k, v in evidence.items()}}  # fmt: skip
 
 
+def _lookup(failed: list[str], what: str, read):
+    """`read()`, or None with `what` added to `failed` when it raised: the check then says CANNOT CHECK, never PASS."""
+    try:
+        return read()
+    except Exception as exc:  # noqa: BLE001 - logged and recorded in `failed`; the check says what it could not read
+        log.warning("review audit: a lookup could not run (%s)", type(exc).__name__)
+        failed.append(f"{what} ({type(exc).__name__})")
+        return None
+
+
 def _company(conn, run: dict) -> tuple[str | None, bool]:
     """(the COMPANY that issued the paper or None, whether that could be read): a failed lookup is never "a contractor's paper"."""
     try:
@@ -392,27 +402,17 @@ def _name(conn, run: dict, view: dict) -> list[dict]:
     problems, warn = [], []
     if stored and norm(stored) != norm(shown):
         problems.append(f"shown as {shown}, stored as {stored}")
-    role = doc_class = kind_row = None
     failed: list[str] = []
-    try:
-        got = conn.execute("SELECT document_role, doc_class FROM document_classification WHERE document_id = ?", (paper,)).fetchone()  # fmt: skip
-        role, doc_class = (
-            (got["document_role"], got["doc_class"]) if got else (None, None)
-        )
-    except Exception as exc:  # noqa: BLE001 - the check says what it could not read (CANNOT CHECK), never PASS
-        failed.append(f"the library's role and class ({type(exc).__name__})")
-    try:
-        kind_row = conn.execute(
-            "SELECT kind, state, confirmed_by FROM document_kinds WHERE document_id = ?",
-            (paper,),
-        ).fetchone()
-    except Exception as exc:  # noqa: BLE001
-        failed.append(f"the library's kind ({type(exc).__name__})")
-    contract = None
-    try:
-        contract = paper_issuer.contract_part(conn, paper)
-    except Exception as exc:  # noqa: BLE001
-        failed.append(f"whether it is a part of a contract ({type(exc).__name__})")
+    got = _lookup(failed, "the library's role and class", lambda: conn.execute(
+        "SELECT document_role, doc_class FROM document_classification WHERE document_id = ?", (paper,)).fetchone())  # fmt: skip
+    role, doc_class = (got["document_role"], got["doc_class"]) if got else (None, None)
+    kind_row = _lookup(failed, "the library's kind", lambda: conn.execute(
+        "SELECT kind, state, confirmed_by FROM document_kinds WHERE document_id = ?", (paper,)).fetchone())  # fmt: skip
+    contract = _lookup(
+        failed,
+        "whether it is a part of a contract",
+        lambda: paper_issuer.contract_part(conn, paper),
+    )
     if contract and norm(shown) != norm(paper_issuer.CONTRACT_KIND):
         problems.append(
             f"the app decides it is a part of a contract ({contract}) but the review names it {shown}"
