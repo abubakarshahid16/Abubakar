@@ -67,17 +67,14 @@ def provider_for(model: str, send=None, step: str = COMPILE) -> ClaudeProvider:
 
 
 def lane_closed() -> tuple[str | None, str]:
-    """(code, why) when a standards job cannot run now, else (None, ""). Under Claude-only reasoning the question is the app lane
-    (`AIM_MCP_HOST_ENABLED`); the egress flags and the key of the paid API are not asked (it is never used)."""
-    if claude_only.on():
-        return (
-            (None, "")
-            if claude_only.lane_on()
-            else ("APP_OFF", claude_only.SWITCHED_OFF_WORDS)
-        )
-    from . import reasoning_provider
-
-    return reasoning_provider.claude_unavailable_for_task("claude")
+    """(code, why) when a standards job cannot run on the Claude app now, else (None, ""): the app lane (`AIM_MCP_HOST_ENABLED`);
+    the egress flags and the key of the paid API are not asked (it is never used). Only for Claude-only reasoning: the older
+    paid-API question stays with its caller (`scripts/compile_standards.py`)."""
+    return (
+        (None, "")
+        if claude_only.lane_on()
+        else ("APP_OFF", claude_only.SWITCHED_OFF_WORDS)
+    )
 
 
 def progress_words(n: int, total: int, *, waiting: bool) -> str:
