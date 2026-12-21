@@ -477,8 +477,7 @@ export function AdminView(props: AdminViewProps) {
           <p className="font-medium text-warn-500">Some people will find nothing yet</p>
           <p className="mt-1 text-slateish-300">{summary.join(" ")}</p>
           <p className="mt-2 text-slateish-400">
-            Each of these looks like broken search to the person it affects: they sign in
-            successfully and find nothing.
+            They can sign in, but search will find nothing for them.
           </p>
         </section>
       )}

@@ -197,3 +197,39 @@ describe("readability: the summary card says each engine once (owner, 17 Dec 202
     expect(screen.getByRole("tablist").className).toContain("flex-nowrap");
   });
 });
+
+describe("readability round 3: the summary card (owner, 22 Dec 2026)", () => {
+  const local = { step: "invented picture reader", words: "the AI on this computer (invented-vision:7b)" };
+  const withLocal = () => mockReview({ engine: { local: false, written_by: { sentence: "Written by invented.", steps: [
+    { step: "name", words: "Claude (claude-opus-5-5) through the Claude app" }, { step: "judge", words: "Claude (claude-opus-5-5) through the Claude app" }, local,
+  ] } } } as Partial<GeneralReview>);
+
+  it("verdict, ONE status line that names every engine, ONE Download menu, ONE warning row", () => {
+    mountResults(withLocal());
+    const card = screen.getByTestId("general-mark");
+    expect(screen.getByTestId("general-status-line")).toHaveTextContent(
+      "AI draft, to be checked by an engineer. Nothing is signed or sent yet. Written by Claude Opus 5.5 through the Claude app. Invented picture reader: the AI on this computer (invented-vision:7b).");
+    const menu = within(card).getByTestId("general-download-menu");
+    expect(menu.tagName).toBe("DETAILS");
+    expect(within(menu).getByTestId("general-download")).toBeInTheDocument();
+    expect(within(menu).getByTestId("general-crs")).toBeInTheDocument();
+    expect(within(card).getAllByTestId("general-warning-row")).toHaveLength(1);
+    expect(within(card).queryByTestId("general-issued")).toBeNull(); // on the How it was made tab now
+  });
+
+  it("the How it was made tab holds which AI did each step (each line opens with a capital) and the contractor counts", () => {
+    mountResults(withLocal());
+    fireEvent.click(screen.getByRole("tab", { name: "How it was made" }));
+    const steps = screen.getByTestId("general-written-by-steps");
+    expect(steps).toHaveTextContent("The AI on this computer (invented-vision:7b) (1 step): invented picture reader.");
+    expect(screen.getByTestId("general-issued")).toHaveTextContent("45 points reviewed. 4 rows for the contractor copy, after sign-off.");
+    expect(screen.getByTestId("general-issued-sentence")).toHaveTextContent("45 points reviewed. 15 in the contractor's file. 30 not issued.");
+  });
+
+  it("a phone has a sign-off bar at the foot of the screen and a fade at the edge of the tab row", () => {
+    mountResults(mockReview());
+    expect(screen.getByTestId("sign-sticky").className).toContain("lg:hidden");
+    expect(screen.getByTestId("sign-sticky")).toHaveTextContent("10 comments and items still to decide");
+    expect(screen.getByTestId("tabs-fade")).toHaveAttribute("aria-hidden", "true");
+  });
+});

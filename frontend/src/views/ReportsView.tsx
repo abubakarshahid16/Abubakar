@@ -60,8 +60,7 @@ export function ReportsView({
       <header>
         {NEW_LOOK ? <h2 className="text-xl font-semibold text-slateish-200">Chat and analysis reports</h2> : <h1 className="text-xl font-semibold text-slateish-200">Chat and analysis reports</h1>}
         <p className="mt-1 text-sm text-slateish-400">
-          These are saved from Chat and from the Analysis Hub, and are separate from the review files above. Each report holds one question and its answer, with the quoted sources and their documents.
-          It stays as it was when it was made.
+          Saved from Chat and the Analysis Hub. Each report keeps one question, its answer and its quoted sources, as they were when saved.
         </p>
       </header>
 

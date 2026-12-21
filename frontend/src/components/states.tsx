@@ -51,7 +51,7 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="rounded-lg border border-dashed border-ink-600 bg-ink-850/60 p-10 text-center">
+    <div className="rounded-lg bg-ink-850/60 px-4 py-5 text-center">{/* readability round 3: a quiet empty state, no dashed box */}
       <p className="text-slateish-300">{title}</p>
       {hint && <p className="mt-1 text-sm text-slateish-400">{hint}</p>}
       {action && <div className="mt-4 flex justify-center">{action}</div>}

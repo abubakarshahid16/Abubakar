@@ -72,7 +72,7 @@ export function Stat({
   if (NEW_LOOK) {
     const late = tone === "late";
     return (
-      <div className={`rounded-[var(--radius-md)] px-5 py-4 ${late ? "bg-pill-fail-bg text-pill-fail-fg" : "bg-ink-800 shadow-[var(--shadow-resting)]"}`}>
+      <div className={`dash-stat rounded-[var(--radius-md)] px-5 py-4 ${late ? "bg-pill-fail-bg text-pill-fail-fg" : "bg-ink-800 shadow-[var(--shadow-resting)]"}`}>
         <p className={`text-sm font-semibold ${late ? "" : "text-slateish-400"}`}>{label}</p>
         {measured ? (
           <p className={`mt-1 font-[family-name:var(--font-heading)] text-[2.5rem] font-bold leading-none ${late ? "" : tone === "warn" ? "text-warn-500" : "text-slateish-100"}`}>

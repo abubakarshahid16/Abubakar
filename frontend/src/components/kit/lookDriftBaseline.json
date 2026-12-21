@@ -581,7 +581,7 @@
  },
  "components/states.tsx": {
   "table": 0,
-  "card": 4,
+  "card": 3,
   "notice": 4
  },
  "components/Uploader.tsx": {

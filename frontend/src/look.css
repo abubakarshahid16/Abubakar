@@ -286,3 +286,10 @@
 :root[data-look="new"] .aurora-field {
   background: none;
 }
+
+/* READABILITY round 3 (owner, 22 Dec 2026: "messy, boxes in boxes"): a figure inside a card is a quiet tinted block, not a second
+   bordered card (the late figure keeps its inverted red) */
+:root[data-look="new"] main section .dash-stat:not(.bg-pill-fail-bg) {
+  box-shadow: none;
+  background-color: var(--color-ink-900);
+}

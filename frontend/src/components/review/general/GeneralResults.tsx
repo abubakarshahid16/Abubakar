@@ -221,6 +221,15 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
   const [problem, setProblem] = useState<string | null>(null);
   // which file waits for the rough draft's OK: the team file or the client's comment sheet; null when none waits
   const [askRough, setAskRough] = useState<"team" | "crs" | null>(null);
+  // the phone's sign-off bar hides while the sign-off box itself is on screen (round 3); a browser without the observer keeps the bar
+  const [signBoxSeen, setSignBoxSeen] = useState(false);
+  useEffect(() => {
+    const box = document.getElementById("general-sign-off");
+    if (!box || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([e]) => setSignBoxSeen(e.isIntersecting));
+    io.observe(box);
+    return () => io.disconnect();
+  }, [openTab, review.run_id]);
   const [signoff, setSignoff] = useState(review.signoff ?? null);
   // a rough draft from the local model that no engineer has signed: its file is given only after an explicit OK (lead-5, 27 Nov 2026)
   const roughUnsigned = review.engine?.local === true && signoff?.state !== "signed";
@@ -430,11 +439,11 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
       )}
       {/* SIGN OFF WITHIN REACH ON A PHONE (readability round 3): the sign-off box sits above a long list; a bar at the foot of the screen
           takes the engineer back to it. Wide screens show the box beside the summary, so no bar. */}
-      {tab === "comments" && signoff && !signed && !cannotSignOff(review, signoff) && (
-        <div data-testid="sign-sticky" className="sticky bottom-0 z-10 -mx-1 flex items-center justify-between gap-3 border-t border-ink-600 bg-ink-800 px-3 py-2 lg:hidden">
+      {tab === "comments" && signoff && !signed && !signBoxSeen && !cannotSignOff(review, signoff) && (
+        <div data-testid="sign-sticky" className="sticky bottom-0 z-10 -mx-1 flex flex-nowrap items-center justify-between gap-3 border-t border-ink-600 bg-ink-800 px-3 py-2 lg:hidden">
           <span className="kit-meta">{signoff.undecided_count > 0 ? `${signoff.undecided_count} comments and items still to decide` : "Ready to sign off"}</span>
           <Button variant="primary" size="sm" onClick={() => document.getElementById("general-sign-off")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
-            Go to sign off
+            Sign off
           </Button>
         </div>
       )}
