@@ -564,12 +564,14 @@ export function DocumentsView({
       <div aria-hidden className="aurora-b" />
       <header>
         <h1 className="text-xl font-semibold text-slateish-200">Documents</h1>
-        <p className="mt-1 text-sm text-slateish-400">
-          Add documents to the library and check that each one was read.
-        </p>
-        {NEW_LOOK && (
-          <p data-testid="documents-summary" className="mt-1 text-sm text-slateish-200">
-            Upload a contractor document, a standard or a contract first; then find any document in the list below.
+        {/* ONE LEAD LINE in the new look (owner, 22 Dec 2026: two stacked sentences said the same job twice) */}
+        {NEW_LOOK ? (
+          <p data-testid="documents-summary" className="mt-1 text-base text-slateish-300">
+            Upload contractor documents, standards and contracts. Each one is read so it can be searched and reviewed.
+          </p>
+        ) : (
+          <p className="mt-1 text-sm text-slateish-400">
+            Add documents to the library and check that each one was read.
           </p>
         )}
       </header>
@@ -651,12 +653,14 @@ export function DocumentsView({
       )}
 
       {register !== "off" && (
-        <section aria-labelledby="register-heading" className="space-y-3">
-          <h2 id="register-heading" className="sr-only">Document register</h2>
+        <section aria-label="Document register" className="space-y-3">
+          {/* SAID ONCE (walk of 22 Dec 2026: "Document register / Register / Document cards" read as three headings): one small choice of
+              how the same documents are shown; the section is named to a screen reader by its own label */}
           {register === "on" && (
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" aria-pressed={view === "register"} onClick={() => setView("register")}>Register</Button>
-              <Button size="sm" aria-pressed={view === "cards"} onClick={() => setView("cards")}>Document cards</Button>
+            <div role="group" aria-label="Show the documents as" className="flex flex-wrap items-center gap-2" data-testid="documents-view-choice">
+              <span className="text-sm text-slateish-300" aria-hidden="true">Show as</span>
+              <Button size="sm" aria-pressed={view === "register"} onClick={() => setView("register")}>Table</Button>
+              <Button size="sm" aria-pressed={view === "cards"} onClick={() => setView("cards")}>Cards</Button>
             </div>
           )}
           {view === "register" && (
@@ -824,7 +828,7 @@ export function DocumentsView({
                     <p className="text-sm text-slateish-300" data-testid="shared-discipline">
                       {sharedDiscipline
                         ? `All ${filtered.length.toLocaleString("en-US")} documents listed here belong to ${sharedDiscipline}.`
-                        : `No discipline holds any of the ${filtered.length.toLocaleString("en-US")} documents listed here: only an administrator can open them.`}
+                        : `No team can open these ${filtered.length.toLocaleString("en-US")} documents yet. Only an administrator can.`}
                     </p>
                   )}
                   {groups
@@ -945,7 +949,7 @@ export function DocumentsView({
               />
             )}
             <section aria-label="Edit details">
-              <h4 className="mb-2 text-xs font-medium opacity-80">Edit details</h4>
+              <h4 className="mb-3 text-base font-semibold text-slateish-100">Edit details</h4>
               <MetadataEditorForDocument
                 documentId={drawer.doc.id}
                 canEdit={isAdmin}
@@ -984,7 +988,7 @@ function MetadataEditorForDocument({
     return () => { cancelled = true; };
   }, [documentId]);
 
-  if (!loaded) return <p className="text-xs opacity-70">Loading details…</p>;
+  if (!loaded) return <p className="text-sm text-slateish-300">Loading details…</p>;
   return (
     <MetadataEditor
       documentId={documentId}

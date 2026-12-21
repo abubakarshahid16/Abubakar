@@ -13,6 +13,7 @@ import {
   REGISTER_FIELDS,
   registerPage,
   type RegisterField,
+  type RegisterFlag,
   type RegisterPage,
   type RegisterRow,
   type RegisterSort,
@@ -44,6 +45,12 @@ export function buttonWords(label: string, count: number, hidden: number): strin
   return hidden > 0 ? `${label} ${count}, ${hidden} more hidden by your team filter` : `${label} ${count}`;
 }
 
+/** A quiet mark for an empty cell (walk of 22 Dec 2026: "could not be read" / "not on this kind of paper" repeated in most cells of
+ *  correspondence rows). The two facts stay apart: a dash is a value this kind of paper does not carry, a question mark one that is
+ *  on the paper but could not be read. The legend above the table says so in words; each mark carries its words as hidden text (a
+ *  screen reader reads them, a copy of the cell takes them) and its reason on pointing. A value is never filled in. */
+export const EMPTY_MARK: Record<RegisterFlag["state"], string> = { not_applicable: "–", not_read: "?", not_yet: "…" };
+
 /** The Type cell: the recorded type, else the kind the one decision gave, marked as such (so the cell, the filter and the sort agree). */
 export function typeCell(row: { type: string | null; type_words: string }): string | null {
   if (row.type) return row.type_words;
@@ -56,8 +63,34 @@ function Cell({ row, field }: { row: RegisterRow; field: RegisterField }) {
   if (value) {
     return <span title={row.where[field] ? readFrom(row.where[field]) : undefined}>{value}</span>;
   }
-  if (flag) return <span title={flag.seen ? `${flag.why} (seen: ${flag.seen})` : flag.why}><Tag>{field === "type" ? `Unknown, ${flag.words}` : flag.words}</Tag></span>;
+  if (flag) {
+    const why = flag.seen ? `${flag.why} (seen: ${flag.seen})` : flag.why;
+    // the Type cell says "Unknown" in plain words; the reason it is unknown is its hidden text and its pointer text
+    if (field === "type") {
+      return (
+        <span className="text-slateish-300" title={`Unknown, ${flag.words}: ${why}`} data-testid="empty-mark" data-state={flag.state}>
+          Unknown<span className="sr-only">, {flag.words}</span>
+        </span>
+      );
+    }
+    return (
+      <span className="text-slateish-300" title={`${flag.words}: ${why}`} data-testid="empty-mark" data-state={flag.state}>
+        <span aria-hidden="true">{EMPTY_MARK[flag.state] ?? "?"}</span><span className="sr-only">{flag.words}</span>
+      </span>
+    );
+  }
   return <span />;
+}
+
+/** The one legend line for the marks the shown rows use (null when no cell is empty). */
+export function legendWords(rows: RegisterRow[]): string | null {
+  const used = new Set<string>();
+  for (const r of rows) for (const f of Object.values(r.flags)) if (f) used.add(f.state);
+  const parts: string[] = [];
+  if (used.has("not_applicable")) parts.push("– not on this kind of paper (a query or a letter has no revision or status)");
+  if (used.has("not_read")) parts.push("? on the paper but could not be read");
+  if (used.has("not_yet")) parts.push("… not read yet");
+  return parts.length ? `In the table: ${parts.join("; ")}. Point at a mark for the reason. Nothing is filled in.` : null;
 }
 
 export function RegisterTable({
@@ -120,7 +153,7 @@ export function RegisterTable({
   const shownTo = page.offset + page.rows.length;
 
   return (
-    <Stack gap={3} label="Document register">
+    <Stack gap={3}>
       <Row gap={2} label="Document types">
         {page.buttons.map((b) => (
           <Button key={b.id} size="sm" aria-pressed={button === b.id} onClick={() => choose(b.id)}
@@ -164,7 +197,8 @@ export function RegisterTable({
       {failed && <Notice tone="problem">{failed}</Notice>}
       {page.rows.length === 0 ? (
         <Notice tone="quiet">No document matches these choices.</Notice>
-      ) : (
+      ) : (<>
+        {legendWords(page.rows) ? <p className="text-sm text-slateish-300" data-testid="register-legend">{legendWords(page.rows)}</p> : null}
         <Table
           caption="Document register"
           columns={["Number", "Title", "Revision", "Type", "Discipline", "Originator", "Status", "Date", "Current", ""]}
@@ -191,7 +225,7 @@ export function RegisterTable({
             ],
           }))}
         />
-      )}
+      </>)}
       <Row gap={3} label="Pages">
         <Small>Showing {shownFrom} to {shownTo} of {page.total}.</Small>
         <Button size="sm" variant="secondary" disabled={page.offset === 0} onClick={() => setOffset(Math.max(0, page.offset - PAGE))}>

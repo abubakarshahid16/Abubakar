@@ -58,7 +58,7 @@ export function DrawingPicturesPanel({ doc, isAdmin }: { doc: DocumentRecord; is
   return (
     <section aria-label="Drawing pages read as pictures">
       <Stack gap={3}>
-        <h4 className="text-xs font-medium opacity-80">Drawing pages read as pictures</h4>
+        <h4 className="text-base font-semibold text-slateish-100">Drawing pages read as pictures</h4>
         {problem ? <Notice tone="warn">{problem}</Notice> : null}
         {status === null && !problem ? <Small>Counting the drawing pages...</Small> : null}
         {status !== null ? (
@@ -73,10 +73,10 @@ export function DrawingPicturesPanel({ doc, isAdmin }: { doc: DocumentRecord; is
               <Small key={r.reason}>{`${r.pages} not read: ${r.reason}`}</Small>
             ))}
             {status.pid_pages > 0 ? (
-              <Small>{`Pages that are piping and instrument drawings: ${status.pid_pages}. With their items and connections read: ${status.pid_read}.`}</Small>
+              <Small>{`${status.pid_pages} page${status.pid_pages === 1 ? " is a piping drawing" : "s are piping drawings"} (P&ID). ${status.pid_read} of them read with their items and connections.`}</Small>
             ) : null}
             {!status.app_connected && status.can_start && !running ? (
-              <Small>The Claude app is not connected, so nothing can be read until it is.</Small>
+              <Small>The Claude app is not connected. Connect it to read these drawings.</Small>
             ) : null}
             {running && !status.app_connected ? (
               <Small>Waiting for the Claude app. Reading starts when it is connected.</Small>

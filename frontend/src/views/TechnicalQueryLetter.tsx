@@ -54,12 +54,12 @@ function Letter({ letter, active, onPick }: { letter: ReplyLetter; active: numbe
 function Entry({ e, active }: { e: LetterEvidence; active: boolean }) {
   return (
     <li id={`letter-evidence-${e.n}`} data-testid={e.flag ? "evidence-flagged" : "evidence-entry"}
-      className={`rounded border border-ink-700 p-2${active ? " ring-1 ring-ink-500" : ""}`}>
+      className={`border-t border-ink-700 pt-2 first:border-t-0 first:pt-0${active ? " rounded ring-1 ring-ink-500" : ""}`}>
       <p className="text-xs"><span className="mr-1 font-semibold text-slateish-200">{e.n}.</span>
         {e.flag && <span className="mr-1 font-semibold text-warn-500">Check:</span>}
         <span className={e.flag ? "font-semibold text-warn-500" : "text-slateish-300"}>{e.class_words}</span>
         {!e.in_letter && <span className="ml-1 text-slateish-500">(not in the letter{e.after ? `; it stands under sentence ${e.after}` : ""})</span>}</p>
-      <p className="mt-1 text-xs text-slateish-400">{e.sentence}</p>
+      <p className="mt-1 text-xs text-slateish-300">{e.sentence}</p>
       {e.sources.map((s, k) => (
         <p key={k} className="mt-1 text-xs text-slateish-300">
           {[s.label, s.source_kind && s.document ? `${s.source_kind}: ${s.document}` : s.document, s.page ? `page ${s.page}` : null].filter(Boolean).join(", ")}
@@ -81,17 +81,21 @@ export function LetterWithEvidence({ letter }: { letter: ReplyLetter }) {
   };
   return (
     <div data-testid="reply-letter" className="mt-2">
-      {letter.header && <p data-testid="letter-header" className="text-xs text-slateish-400">{letter.header}</p>}
-      {letter.direction && <p data-testid="letter-direction" className="text-xs font-semibold text-slateish-300">{letter.direction}</p>}
-      {letter.flagged > 0 && <p data-testid="letter-flagged-count" className="mt-1 text-xs text-warn-500">{FLAGGED_WORDS(letter.flagged)}</p>}
-      <div className="mt-2 grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div className="rounded border border-ink-700 p-3"><Letter letter={letter} active={active} onPick={pick} /></div>
-        <aside data-testid="evidence-panel" aria-label={EVIDENCE_TITLE} className="max-h-[32rem] overflow-y-auto rounded border border-dashed border-ink-600 p-2">
-          <p className="text-xs font-semibold text-slateish-200">{EVIDENCE_TITLE}</p>
+      {/* READABILITY (owner, 22 Dec 2026): no box around the letter and none around each evidence entry; one rule parts the letter
+          from its evidence (beside it on a wide screen, under it on a narrow one) */}
+      <div className="space-y-1">
+        {letter.direction && <p data-testid="letter-direction" className="text-sm font-semibold text-slateish-200">{letter.direction}</p>}
+        {letter.header && <p data-testid="letter-header" className="text-sm text-slateish-300">{letter.header}</p>}
+        {letter.flagged > 0 && <p data-testid="letter-flagged-count" className="text-sm font-semibold text-warn-500">{FLAGGED_WORDS(letter.flagged)}</p>}
+      </div>
+      <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <div className="min-w-0"><Letter letter={letter} active={active} onPick={pick} /></div>
+        <aside data-testid="evidence-panel" aria-label={EVIDENCE_TITLE} className="max-h-[32rem] min-w-0 overflow-y-auto border-t border-ink-700 pt-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
+          <p className="text-sm font-semibold text-slateish-200">{EVIDENCE_TITLE}</p>
           {letter.checks?.length ? (
             <div data-testid="evidence-checks" className="mt-1">{letter.checks.map((c) => <p key={c} className="text-xs text-slateish-300">{c}</p>)}</div>
           ) : null}
-          <ol className="mt-2 space-y-2">{letter.evidence.map((e) => <Entry key={e.n} e={e} active={e.n === active} />)}</ol>
+          <ol className="mt-3 space-y-3">{letter.evidence.map((e) => <Entry key={e.n} e={e} active={e.n === active} />)}</ol>
         </aside>
       </div>
     </div>

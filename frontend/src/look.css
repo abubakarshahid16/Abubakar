@@ -152,7 +152,9 @@
 }
 
 /* Controls: 44-48px tall, 12px radius (buttons and inputs of every page; chips keep their own small size). */
-:root[data-look="new"] main button:not([role="tab"]):not([aria-label="Close"]):not(.kit-btn):not(.kit-tile):not(.kit-link):not(.kit-row-btn):not(.kit-chip-btn),
+/* .inline-note-number: the small evidence number inside a sentence of a reply (WCAG 2.5.8 inline exception, index.css); a 40px box
+   pushed every line that carried one apart (readability pass 2, 22 Dec 2026) */
+:root[data-look="new"] main button:not([role="tab"]):not([aria-label="Close"]):not(.kit-btn):not(.kit-tile):not(.kit-link):not(.kit-row-btn):not(.kit-chip-btn):not(.inline-note-number),
 :root[data-look="new"] main select:not(.kit-select),
 :root[data-look="new"] main input:not([type="checkbox"]):not([type="radio"]):not(.kit-input),
 :root[data-look="new"] main textarea {
