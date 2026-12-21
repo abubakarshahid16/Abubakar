@@ -15,8 +15,11 @@ row, in the source line the AI reads, and as a mark beside a reply that cites it
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 NEWEST = "newest"
 OLDER = "older"
@@ -71,7 +74,8 @@ def _part_keys(conn, document_id: str, facts: dict[str, Any]) -> set[tuple]:
         keys.add(("title", title))
     try:
         parts = CC.package_part([(1, _page_one(conn, document_id))])
-    except Exception:  # noqa: BLE001 - a page that cannot be read gives no part key; the other keys stand
+    except Exception as exc:  # noqa: BLE001 - a page that cannot be read gives no part key; the other keys stand
+        log.info("revision check: page 1 not read for its part (%s)", type(exc).__name__)
         parts = []
     if parts:
         keys.add(("part", tuple(sorted(str(p) for p in parts))))
