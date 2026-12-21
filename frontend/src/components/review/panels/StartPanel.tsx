@@ -15,7 +15,6 @@ import { Button } from "../../kit/Kit";
 const CHOICES: { value: Engine; label: string }[] = [
   { value: "automatic", label: "Automatic" },
   { value: "claude", label: "Claude" },
-  { value: "local", label: "Local only" },
 ];
 
 /** "21 documents will be sent, 28 will not": the counts the lists below spell out, said before the buttons are reached. */
@@ -55,14 +54,13 @@ export function StartPanel({ submittalId, starting, onStart, onCancel }: {
 
   const failed = loaded.kind === "failed";
   const plan = loaded.kind === "ready" ? loaded.plan : null;
-  // A plan that could not be loaded offers Local only and nothing else; a refused plan offers no start.
-  const choices = failed ? CHOICES.filter((c) => c.value === "local") : CHOICES;
+  // A plan that could not be loaded offers no start (Claude-only: there is no local fallback); a refused plan offers no start.
+  const choices = failed ? [] : CHOICES;
   const listUnreadable = plan?.documents.unreadable === true;
-  const chosen: Engine = failed ? "local" : engine;
-  const canStart = !starting && (chosen === "local" ? true : plan !== null && !plan.refused && !listUnreadable);
+  const chosen: Engine = engine;
+  const canStart = !starting && plan !== null && !plan.refused && !listUnreadable;
 
   function start() {
-    if (chosen === "local") return onStart("local", []);
     if (plan) onStart(chosen, plan.documents.leaving.map((d) => d.id), ...(ticked.length ? [ticked] : []));
   }
 
@@ -110,7 +108,7 @@ export function StartPanel({ submittalId, starting, onStart, onCancel }: {
       {loaded.kind === "loading" && <p className="text-slateish-300" aria-live="polite">Working out what would run…</p>}
       {failed && (
         <p role="alert" className="text-danger-500">
-          The plan could not be loaded, so Claude is not offered. Local only keeps everything on this Mac.
+          The plan could not be loaded, so the review cannot start. Try again.
         </p>
       )}
       {plan && (

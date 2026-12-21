@@ -15,9 +15,9 @@ const row = (over: Partial<GlanceRow>): GlanceRow => ({
 
 describe("the Dashboard after the design audit", () => {
   it("says which AI answers and when it is not running; its model file name only under Technical detail (owner, 27 Nov 2026)", () => {
-    expect(answersLine({ answer_model: "invented:9b", answer_model_reachable: true })).toBe("Answers: the AI on this computer. Its name is under Technical detail.");
+    expect(answersLine({ answer_model: "invented:9b", answer_model_reachable: true })).toBe("Answers: Claude, through the Claude app. This computer only reads and searches; its name is under Technical detail.");
     expect(answersLine({ answer_model: "invented:9b", answer_model_reachable: false })).toBe(
-      "Answers: the AI on this computer, not running right now.");
+      "Answers: Claude, through the Claude app. The reading and search program on this computer is not running right now.");
     expect(answersLine({ answer_model: "", answer_model_reachable: false })).toBe("Answers: no AI is set up on this computer.");
   });
 
@@ -55,7 +55,7 @@ describe("the Dashboard after the design audit", () => {
     // a manager reads what it means; only an administrator is pointed at the technical detail (owner, 7 Dec 2026)
     const ai = plainWarningFor(aiWarning);
     expect(ai).toBe("Some review steps use a different AI than planned. An administrator can check this.");
-    expect(plainWarningFor(aiWarning, true)).toBe("Some review steps used a different AI than the one you chose. See Technical detail for which.");
+    expect(plainWarningFor(aiWarning, true)).toBe("Some review steps ran on a different AI than the one that was set. Which one is under Technical detail.");
     expect(ai + plainWarningFor(aiWarning, true)).not.toMatch(/tiny|invented|:\d+b/);
     // a shape the words were not written for keeps its own meaning (an older "OCR is not implemented" is not "not read yet")
     expect(plainWarningFor({ code: "needs_ocr", message: "23 page(s) have no extractable text. OCR is detected but NOT implemented." }))

@@ -75,11 +75,6 @@ describe("Review all while the general review is on", () => {
     else expect(screen.getByTestId("review-each-line")).toHaveTextContent(REVIEW_EACH_LINE);
     expect(REVIEW_EACH_LINE).toBe("Each document is reviewed on its own with the Review button.");
   });
-  it("is unchanged with the earlier engine (prop left out)", () => {
-    show();
-    expect(screen.getByRole("button", { name: /Review all not reviewed \(2 of the contractor documents listed here\)/ })).toBeInTheDocument();
-    expect(screen.queryByTestId("review-each-line")).toBeNull();
-  });
 });
 
 describe("a start that fails says why and keeps the paper marked", () => {

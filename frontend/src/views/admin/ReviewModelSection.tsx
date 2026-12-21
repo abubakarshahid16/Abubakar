@@ -13,7 +13,6 @@ import { request } from "../../api/core";
 import { InfoFold } from "../../components/look/LookParts";
 import { formatWhen } from "../../format/when";
 import { NEW_LOOK } from "../../look";
-import { Button } from "../../components/kit/Kit";
 
 export interface ReviewModelOption {
   name: string;
@@ -50,97 +49,31 @@ const isOptions = (b: unknown): boolean =>
   && typeof (b as ReviewModelOptions).stored === "object" && (b as ReviewModelOptions).stored !== null;
 
 export const reviewModelApi = {
-  load: () => request<ReviewModelOptions>("/admin/review-model", undefined, isOptions),
-  save: (choice: { default: string | null; steps: Record<string, string> }) =>
-    request<{ stored: ReviewModelOptions["stored"] }>("/admin/review-model", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(choice),
-    }),
+  load: () => request<ReviewModelOptions>("/admin/review-model", undefined, isOptions)
 };
 
 export function ReviewModelSection({ api = reviewModelApi }: { api?: typeof reviewModelApi }) {
   const [options, setOptions] = useState<ReviewModelOptions | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-  const [choice, setChoice] = useState<{ default: string; steps: Record<string, string> }>({ default: "", steps: {} });
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
     const r = await api.load();
     if (!r.ok) { setFailure(r.error.message); return; }
     setFailure(null);
     setOptions(r.data);
-    setChoice({ default: r.data.stored.default ?? "", steps: { ...r.data.stored.steps } });
   }, [api]);
   useEffect(() => { void load(); }, [load]);
 
-  async function save() {
-    setBusy(true); setMessage(null);
-    const steps = Object.fromEntries(Object.entries(choice.steps).filter(([, m]) => m));
-    const r = await api.save({ default: choice.default || null, steps });
-    setBusy(false);
-    if (!r.ok) { setMessage({ error: true, text: r.error.message }); return; }
-    setMessage({ error: false, text: "Saved. The next Local only review uses it." });
-    await load();
-  }
-
-  const choosable = (options?.local ?? []).filter((m) => m.selectable);
-  // a saved model that is no longer offered (removed, too large) stays visible in its picker, so the screen never hides it
-  const pick = (value: string, onChange: (v: string) => void, label: string, empty: string) => (
-    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} disabled={busy}
-      className="w-full min-w-0 max-w-full rounded-[var(--radius-xs)] border border-ink-500 bg-ink-900 px-2 py-1 text-sm">
-      <option value="">{empty}</option>
-      {choosable.map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}
-      {value && !choosable.some((m) => m.name === value) && <option value={value}>{value} (saved earlier; cannot be chosen now)</option>}
-    </select>
-  );
-
+  // CLAUDE ONLY (owner, 16 Dec 2026): no local model is chosen for a review; the list shows Claude's models as scored.
   const lists = options && (
-    <>
-      <div className="space-y-1">
-        <h3 className="text-xs font-semibold text-slateish-300">Claude (the main reviewer)</h3>
-        <ul className="space-y-0.5 text-xs text-slateish-300">
-          {options.claude.map((m) => (
-            <li key={m.name}><span className="font-mono">{m.name}</span>: {m.used_for}; {m.score_words}. {m.why}.</li>
-          ))}
-        </ul>
-      </div>
-      <div className="space-y-1">
-        <h3 className="text-xs font-semibold text-slateish-300">AIs on this computer</h3>
-        {options.engine_down && <p role="note" className="text-xs text-warn-500">{options.engine_down_words}.</p>}
-        <ul className="space-y-0.5 text-xs text-slateish-300">
-          {options.local.map((m) => (
-            <li key={m.name} data-testid="review-model-local">
-              <span className="font-mono">{m.name}</span>{m.is_default ? " (default)" : ""}: {m.score_words}; {m.price_words}
-              {m.measured ? `; ${m.measured}` : ""}
-              {m.selectable ? "" : `; cannot be chosen: ${m.why}`}
-            </li>
-          ))}
-        </ul>
-      </div>
-    </>
-  );
-  const steps = options && options.steps.map((s) => (
-    <span key={s} className="contents">
-      <span className="text-slateish-300">{s}</span>
-      {pick(choice.steps[s] ?? "", (v) => setChoice((c) => ({ ...c, steps: { ...c.steps, [s]: v } })),
-        `Local model for ${s}`, "the default")}
-    </span>
-  ));
-  const pickers = options && (
-    <div className="grid gap-2 text-sm sm:grid-cols-[10rem_minmax(0,1fr)]">
-      <span className="text-slateish-300">Default AI on this computer</span>
-      {pick(choice.default, (v) => setChoice((c) => ({ ...c, default: v })), "Default local model",
-        `the answer model (${options.answer_model})`)}
-      {!NEW_LOOK && steps}
+    <div className="space-y-1">
+      <h3 className="text-xs font-semibold text-slateish-300">Claude (the reviewer)</h3>
+      <ul className="space-y-0.5 text-xs text-slateish-300">
+        {options.claude.map((m) => (
+          <li key={m.name}><span className="font-mono">{m.name}</span>: {m.used_for}; {m.score_words}. {m.why}.</li>
+        ))}
+      </ul>
     </div>
-  );
-  // under the new look the per-step choices (internal step names) are folded: the default is the one choice most need
-  const stepsFold = NEW_LOOK && options && options.steps.length > 0 && (
-    <InfoFold title="One AI per step (advanced)">
-      <div className="grid gap-2 text-sm sm:grid-cols-[10rem_minmax(0,1fr)]">{steps}</div>
-    </InfoFold>
   );
 
   return (
@@ -150,41 +83,9 @@ export function ReviewModelSection({ api = reviewModelApi }: { api?: typeof revi
       {options && (
         <>
           <p data-testid="review-model-plain" className="text-sm text-slateish-200">
-            Every review is written by Claude through the Claude app. Local only runs no AI review.
+            Every review is written by Claude through the Claude app. There is no other AI to choose. When the app is away, the review waits for it.
           </p>
-          {(() => {
-            const usedBy = <p className="text-xs text-slateish-300">{options.used_by}</p>;
-            const fellBack = options.answer_model_why && (
-              <p role="note" data-testid="review-model-fell-back" className="text-xs text-warn-500">{options.answer_model_why}.</p>
-            );
-            const saveRow = (
-              <div className="flex items-center gap-3">
-                <Button variant="primary" size="sm" onClick={() => void save()} disabled={busy}>
-                  Save
-                </Button>
-                {options.stored.set_at && (
-                  <span className="text-xs text-slateish-400">Last saved {formatWhen(options.stored.set_at)}</span>
-                )}
-              </div>
-            );
-            // the new look: model names and setting names are technical detail, folded (owner's rule, H's live walk 27 Nov 2026:
-            // six were open on the page); the plain sentence above says what the choice is
-            return NEW_LOOK ? (
-              <>
-              {/* a WARNING stays outside the fold, without the model name (H's read of #1998): the AI chosen is not the one in use */}
-              {options.answer_model_why && (
-                <p role="note" data-testid="review-model-fell-back-plain" className="text-sm text-warn-500">
-                  The local AI you chose is not the one in use. The details are below.
-                </p>
-              )}
-              <InfoFold title="Details: local AI settings (technical)">
-                <div className="space-y-3">{usedBy}{fellBack}{pickers}{stepsFold}<InfoFold title="Every AI and how it was measured">{lists}</InfoFold>{saveRow}</div>
-              </InfoFold>
-              </>
-            ) : (
-              <>{usedBy}{fellBack}{lists}{pickers}{saveRow}</>
-            );
-          })()}
+          {NEW_LOOK ? <InfoFold title="Every AI and how it was measured">{lists}</InfoFold> : lists}
           {(options.history ?? []).length === 0 && options.history_since && (
             <p data-testid="review-model-no-history" className="text-xs text-slateish-400">
               No change recorded since {formatWhen(options.history_since)}{options.history_since_update ? ` (${options.history_since_update})` : ""}.
@@ -203,8 +104,6 @@ export function ReviewModelSection({ api = reviewModelApi }: { api?: typeof revi
               </ul>
             </div>
           )}
-          {message && <p role={message.error ? "alert" : "status"}
-            className={`text-xs ${message.error ? "text-danger-500" : "text-slateish-300"}`}>{message.text}</p>}
         </>
       )}
     </section>

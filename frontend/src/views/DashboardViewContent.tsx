@@ -30,8 +30,8 @@ export function answersLine(models: { answer_model: string; answer_model_reachab
   const name = (models.answer_model || "").trim();
   if (!name) return "Answers: no AI is set up on this computer.";
   return models.answer_model_reachable
-    ? "Answers: the AI on this computer. Its name is under Technical detail."
-    : "Answers: the AI on this computer, not running right now.";
+    ? "Answers: Claude, through the Claude app. This computer only reads and searches; its name is under Technical detail."
+    : "Answers: Claude, through the Claude app. The reading and search program on this computer is not running right now.";
 }
 
 export function DashboardView({

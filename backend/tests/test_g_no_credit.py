@@ -32,7 +32,7 @@ from tests.test_aim_sheet_rule import (  # noqa: F401 - fixtures
 )
 from tests.test_crs_endpoint import temp_db  # noqa: F401 - fixture
 
-NO_CREDIT = "The AI account has no credit left, so the Claude steps cannot run. Choose Local only, or ask the owner to add credit."
+NO_CREDIT = "The AI account has no credit left, so the Claude steps cannot run. Ask the owner to add credit, then try again."
 
 
 class RefusedModel:

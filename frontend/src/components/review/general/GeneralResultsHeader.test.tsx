@@ -72,7 +72,7 @@ describe("GeneralResults header", () => {
   });
 
   it("a review that stopped because the Claude account has no credit says so at the top in plain words, not only a stop code", () => {
-    const words = "The AI account has no credit left, so the Claude steps cannot run. Choose Local only, or ask the owner to add credit.";
+    const words = "The AI account has no credit left, so the Claude steps cannot run. Ask the owner to add credit, then try again.";
     mount(review({ status: "stopped", stop_reason: "aim_judge: stop account_no_credit", stop_words: words }));
     const top = screen.getByTestId("general-account-stop");
     expect(top).toHaveTextContent("This review did not finish.");
@@ -87,9 +87,9 @@ describe("GeneralResults header", () => {
     expect(screen.getByTestId("general-stopped")).not.toHaveTextContent("run_cap");
   });
 
-  it("a stop because the document is too long for the AI on this computer says what to do (R3)", () => {
+  it("a stop because the document is too long for an earlier AI on this computer says what to do (R3)", () => {
     mount(review({ status: "stopped", stop_reason: "aim_identify: local_too_long (the prompt does not fit the local model's window)" }));
-    expect(screen.getByTestId("general-stopped")).toHaveTextContent("Run the review with Claude, or split the file.");
+    expect(screen.getByTestId("general-stopped")).toHaveTextContent("Run the review again with Claude, or split the file.");
     expect(screen.getByTestId("general-stopped")).not.toHaveTextContent("local_too_long");
   });
 });
