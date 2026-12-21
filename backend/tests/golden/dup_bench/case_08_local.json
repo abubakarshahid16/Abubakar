@@ -65,14 +65,14 @@
       1,
       "doc_dupb08p.pdf",
       "p1 · +Fx",
-      "Recommendation: The nozzle force in +Fx (ZQ-801) is above the allowable. Reduce the load in +Fx.\nBasis: doc-dupb08b1 cl. 10.2 (contract applicability to be confirmed)",
+      "Recommendation: The nozzle force in +Fx (ZQ-801) is above the allowable.\nReduce the load in +Fx.\nBasis: doc-dupb08b1 cl. 10.2 (contract applicability to be confirmed)",
       "AI, to be checked"
      ],
      [
       2,
       "doc_dupb08p.pdf",
       "p1 · -Fx",
-      "Recommendation: The nozzle force in -Fx (ZQ-802) is above the allowable. Reduce the load in -Fx.\nBasis: doc-dupb08b1 cl. 10.2 (contract applicability to be confirmed)",
+      "Recommendation: The nozzle force in -Fx (ZQ-802) is above the allowable.\nReduce the load in -Fx.\nBasis: doc-dupb08b1 cl. 10.2 (contract applicability to be confirmed)",
       "AI, to be checked"
      ]
     ]
@@ -117,7 +117,7 @@
       1,
       "AI opinion",
       "fake 0",
-      "The nozzle force in +Fx (ZQ-801) is above the allowable. Reduce the load in +Fx.",
+      "The nozzle force in +Fx (ZQ-801) is above the allowable.\nReduce the load in +Fx.",
       "Load case +Fx ZQ-801 nozzle force 12 kN: above the allowable",
       null,
       "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
@@ -136,7 +136,7 @@
       1,
       "AI opinion",
       "fake 0",
-      "The nozzle force in -Fx (ZQ-802) is above the allowable. Reduce the load in -Fx.",
+      "The nozzle force in -Fx (ZQ-802) is above the allowable.\nReduce the load in -Fx.",
       "Load case -Fx ZQ-802 nozzle force 15 kN: above the allowable",
       null,
       "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
@@ -190,7 +190,7 @@
       "fake 0",
       "Load case +Fx ZQ-801 nozzle force 12 kN: above the allowable",
       "fake 0 (doc-dupb08b1 clause 10.2)",
-      "The nozzle force in +Fx (ZQ-801) is above the allowable. Reduce the load in +Fx.",
+      "The nozzle force in +Fx (ZQ-801) is above the allowable.\nReduce the load in +Fx.",
       "p1 · +Fx",
       1,
       "AI, to be checked",
@@ -199,7 +199,7 @@
       "1",
       "+Fx",
       "AI opinion",
-      "The nozzle force in +Fx (ZQ-801) is above the allowable. Reduce the load in +Fx.",
+      "The nozzle force in +Fx (ZQ-801) is above the allowable.\nReduce the load in +Fx.",
       "Load case +Fx ZQ-801 nozzle force 12 kN: above the allowable",
       "doc-dupb08b1",
       "10.2",
@@ -213,7 +213,7 @@
       "fake 0",
       "Load case -Fx ZQ-802 nozzle force 15 kN: above the allowable",
       "fake 0 (doc-dupb08b1 clause 10.2)",
-      "The nozzle force in -Fx (ZQ-802) is above the allowable. Reduce the load in -Fx.",
+      "The nozzle force in -Fx (ZQ-802) is above the allowable.\nReduce the load in -Fx.",
       "p1 · -Fx",
       1,
       "AI, to be checked",
@@ -222,7 +222,7 @@
       "2",
       "-Fx",
       "AI opinion",
-      "The nozzle force in -Fx (ZQ-802) is above the allowable. Reduce the load in -Fx.",
+      "The nozzle force in -Fx (ZQ-802) is above the allowable.\nReduce the load in -Fx.",
       "Load case -Fx ZQ-802 nozzle force 15 kN: above the allowable",
       "doc-dupb08b1",
       "10.2",
@@ -369,7 +369,7 @@
       "invented-local-model",
       0,
       "<masked>",
-      1039,
+      1158,
       10,
       "yes"
      ],
@@ -378,7 +378,7 @@
       "invented-local-model",
       0,
       "<masked>",
-      1537,
+      1653,
       10,
       "yes"
      ],
@@ -677,7 +677,7 @@
    {
     "code": "",
     "engine": "local",
-    "input_tokens": 1039,
+    "input_tokens": 1158,
     "model": "invented-local-model",
     "note": "window 32768 tokens",
     "ok": true,
@@ -689,7 +689,7 @@
    {
     "code": "",
     "engine": "local",
-    "input_tokens": 1537,
+    "input_tokens": 1653,
     "model": "invented-local-model",
     "note": "window 32768 tokens",
     "ok": true,
@@ -803,7 +803,7 @@
     "book_document_id": "doc_dupb08b1",
     "clause": "10.2",
     "code_note": "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
-    "comment": "The nozzle force in +Fx (ZQ-801) is above the allowable. Reduce the load in +Fx.",
+    "comment": "The nozzle force in +Fx (ZQ-801) is above the allowable.\nReduce the load in +Fx.",
     "compare_kind": "",
     "compare_result": "",
     "compared": "",
@@ -841,7 +841,7 @@
     "standard": "doc-dupb08b1",
     "title": "fake 0",
     "topic": "fake 0",
-    "we_ask": "The nozzle force in +Fx (ZQ-801) is above the allowable. Reduce the load in +Fx."
+    "we_ask": "The nozzle force in +Fx (ZQ-801) is above the allowable.\nReduce the load in +Fx."
    },
    {
     "ai_first_output": true,
@@ -871,7 +871,7 @@
     "book_document_id": "doc_dupb08b1",
     "clause": "10.2",
     "code_note": "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
-    "comment": "The nozzle force in -Fx (ZQ-802) is above the allowable. Reduce the load in -Fx.",
+    "comment": "The nozzle force in -Fx (ZQ-802) is above the allowable.\nReduce the load in -Fx.",
     "compare_kind": "",
     "compare_result": "",
     "compared": "",
@@ -909,7 +909,7 @@
     "standard": "doc-dupb08b1",
     "title": "fake 0",
     "topic": "fake 0",
-    "we_ask": "The nozzle force in -Fx (ZQ-802) is above the allowable. Reduce the load in -Fx."
+    "we_ask": "The nozzle force in -Fx (ZQ-802) is above the allowable.\nReduce the load in -Fx."
    }
   ],
   "company_issued": false,
@@ -1097,7 +1097,7 @@
     "book_document_id": "doc_dupb08b1",
     "clause": "10.2",
     "code_note": "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
-    "comment": "The nozzle force in +Fx (ZQ-801) is above the allowable. Reduce the load in +Fx.",
+    "comment": "The nozzle force in +Fx (ZQ-801) is above the allowable.\nReduce the load in +Fx.",
     "compare_kind": "",
     "compare_result": "",
     "compared": "",
@@ -1129,7 +1129,7 @@
     "book_document_id": "doc_dupb08b1",
     "clause": "10.2",
     "code_note": "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
-    "comment": "The nozzle force in -Fx (ZQ-802) is above the allowable. Reduce the load in -Fx.",
+    "comment": "The nozzle force in -Fx (ZQ-802) is above the allowable.\nReduce the load in -Fx.",
     "compare_kind": "",
     "compare_result": "",
     "compared": "",
