@@ -69,6 +69,38 @@ def _squash(text: str | None) -> str:
     return " ".join((text or "").split()).casefold()
 
 
+#: A leading item mark ("1.", "(b)", "ii)", "-") and the end punctuation of a request: not part of what the request says.
+_LEADING_MARK = re.compile(r"^(?:\(?(?:\d{1,2}|[a-h]|ix|iv|v?i{1,3}|v|x|xi{1,2})[.)]|[-•*])\s+")
+#: Requests at least this long are compared by containment too (shorter ones only when equal: "Yes" is inside many requests).
+_CONTAINED_MIN = 15
+
+
+def _item_key(text: str | None) -> str:
+    """What a request says, for telling two copies of one request apart: its words folded, its leading item mark and its end
+    punctuation left out (the AI's "1. Invented point" and the page's "Invented point." are one item; the live read of 22 Dec 2026:
+    three items listed twice as six)."""
+    return _LEADING_MARK.sub("", _squash(text), count=1).rstrip(" .;:?!")
+
+
+def _merge(out: list[dict[str, Any]], item: dict[str, Any], *, replace: bool = True) -> bool:
+    """Add `item` to `out` unless it is a request already listed (equal, or inside a listed one); a listed request that is a cut part
+    of `item` is replaced by `item` in its place (the whole request is kept, never its cut part), unless `replace` is False (then
+    `item` is simply not added). True when `item` was added."""
+    key = _item_key(item.get("question"))
+    if not key:
+        return False
+    for n, kept in enumerate(out):
+        have = _item_key(kept.get("question"))
+        if key == have or (len(key) >= _CONTAINED_MIN and key in have):
+            return False
+        if len(have) >= _CONTAINED_MIN and have in key and not kept.get("lead") and not item.get("lead"):
+            if replace:
+                out[n] = {**kept, **item}
+            return False
+    out.append(item)
+    return True
+
+
 def _ask(page_text: str) -> list[str]:
     """The model's list for one page. Raises when the model cannot answer."""
     from . import reasoning_provider as rp
@@ -124,7 +156,6 @@ def from_pages(
     """`(proposals, note)`. A proposal is `{"question", "filename", "page"}`; the note is "" when something was proposed, else why not:
     `MODEL_UNAVAILABLE`, `NONE_FOUND` or `NOT_ON_PAGE` (the pages are then shown to the engineer as they are)."""
     out: list[dict[str, Any]] = []
-    seen: set[str] = set()
     listed = 0
     for n, part in enumerate(context, 1):
         if progress:
@@ -146,22 +177,25 @@ def from_pages(
         listed += len(found)
         for item in tidy(found[:MAX_PER_PAGE], page_text):
             key = _squash(item["question"])
-            if (
-                key and key in printed and key not in seen
-            ):  # only words that stand on the page as printed
-                seen.add(key)
+            if key and key in printed:  # only words that stand on the page as printed; a request already listed is listed once
                 # checked on its FULL words above; only what is kept and shown is cut (a paragraph a request points back at can be long)
-                out.append({**item, "question": _capped(item["question"]), "filename": part.get("filename"), "page": part.get("page")})
+                _merge(out, {**item, "question": _capped(item["question"]), "filename": part.get("filename"), "page": part.get("page")})
         # a request that refers to the page's numbered list ("each item above", "the following positions") brings the items with
         # it, as printed (lead-4's blind test, 27 Nov 2026: the model lists only the closing request, never the items it refers to)
         if any(_REFERS_TO_LIST.search(q) for q in found):
             for item in page_items(page_text):
-                key = _squash(item)
-                if key and key not in seen:
-                    seen.add(key)
-                    out.append({"question": item, "filename": part.get("filename"), "page": part.get("page")})
+                _merge(out, {"question": item, "filename": part.get("filename"), "page": part.get("page")})
         if len(out) >= MAX_TOTAL:
             return out[:MAX_TOTAL], ""
+    # THE FORM'S OWN REQUEST SECTION, read by code over ALL its pages (live read of 22 Dec 2026: the real ask was on page 2 and was never
+    # proposed; a request kept only its last sentence): each numbered item and each asking paragraph of the section, as printed, that the
+    # list does not hold yet (never in place of a request the AI listed). Nothing listed at all: the form's question field is the
+    # fallback, as before (`form_question`, which also reads the pages of a form joined)
+    if out:
+        for item in section_requests(context):
+            _merge(out, item, replace=False)
+            if len(out) >= MAX_TOTAL:
+                return out[:MAX_TOTAL], ""
     if out or not any(str(part.get("text") or "").strip() for part in context):
         return out, ""
     return out, NOT_ON_PAGE if listed else NONE_FOUND
@@ -222,16 +256,157 @@ def tidy(found: list[str], page_text: str) -> list[dict[str, Any]]:
     a request that points back at the text above it is replaced by that text as printed; a form's answer-choice cell is dropped.
     Everything kept still stands on the page word for word (the caller checks it)."""
     out: list[dict[str, Any]] = []
+    content = [_item_key(f) for f in found if f.strip() and not hollow(f) and len(_item_key(f)) >= _CONTAINED_MIN]
     for question in found:
         q = question.strip()
         if not q or _ANSWER_CHOICE.match(q):
             continue
-        if _POINTS_BACK.search(q):
+        empty = hollow(q)
+        if _POINTS_BACK.search(q) or empty:
             above = _paragraph_above(q, page_text)
+            # a HOLLOW request ("Please approve the above proposal.") whose words above are already listed adds nothing: dropped
+            if empty and above and any(c in _item_key(above) for c in content):
+                continue
             if above:
                 out.append({"question": above})
                 continue
+            if empty and content:  # nothing above it, and the page's real requests are listed: it carries no content of its own
+                continue
         out.append({"question": q, "lead": True} if _LEAD_IN.search(q) else {"question": q})
+    return out
+
+
+#: The words a HOLLOW request is made of: asking, politeness, pointing and the two parties. A request of these words only says nothing
+#: of its own ("Please approve the above proposal.", "Kindly review and confirm the same."): the live read of 22 Dec 2026 found queries
+#: whose whole question was such a line.
+_HOLLOW_WORDS = frozenset(
+    """please kindly request requests requested requesting confirm confirms confirmed confirmation approve approves approved approval
+    review reviewed advise clarify clarification accept acceptance agree agreement comment comments note noted the a an above below
+    same this that these those such said aforementioned abovementioned mentioned attached enclosed proposal proposals proposed
+    understanding approach point points item items matter query is are be to of on for with and or our your their its it we us company
+    contractor hereby may can could would will shall sought favour favor receive grateful appreciate appreciated if as per in from by
+    at your earliest convenience requested herein thereof""".split()
+)
+#: A hollow request asks something (a line of pointing words alone is no request at all).
+_ASKS = re.compile(r"\b(?:approv\w*|confirm\w*|review\w*|advis\w*|clarif\w*|accept\w*|agree\w*|comment\w*)\b", re.IGNORECASE)
+_WORDS = re.compile(r"[^\W\d_]+")
+
+
+def hollow(line: str) -> bool:
+    """True for a request that only asks and points, with no subject of its own: every word is a `_HOLLOW_WORDS` word and one of them
+    asks. A lead-in line (ending ":") is never hollow: it introduces the items below it."""
+    text = (line or "").strip()
+    if not text or _LEAD_IN.search(text) or not _ASKS.search(text):
+        return False
+    return all(w in _HOLLOW_WORDS for w in _WORDS.findall(text.casefold()))
+
+
+#: An asking paragraph of a form's request section (an unnumbered request): a question mark, or a word that asks.
+_ASKING = re.compile(r"\?|\b(?:confirm|clarify|advise|approve|accept|agree|whether|indicate|specify|instruct)\w*\b", re.IGNORECASE)
+
+
+def _file_pages(context: list[dict[str, Any]]) -> list[tuple[Any, list[tuple[Any, str]]]]:
+    """The attachments' pages grouped by file, in reading order: [(filename, [(page, text)])]."""
+    files: dict[Any, list[tuple[Any, str]]] = {}
+    for part in context:
+        text = str(part.get("text") or "")
+        if text.strip():
+            files.setdefault(part.get("filename"), []).append((part.get("page"), text))
+    return list(files.items())
+
+
+def _section_bodies(lines: list[str]) -> list[list[str]]:
+    """Every request SECTION of a form's text (`form_question`'s reading, all of them, not only the first): a label standing alone
+    ("Question", a heading naming the clarification) gives its lines up to the next section heading; a field with its text on the same
+    line ("Question: ...") gives that text up to the next field or a blank line. A references block first is skipped."""
+    out: list[list[str]] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        field = _FIELD.match(line)
+        heading = i >= TITLE_LINES and len(line.split()) <= 6 and _SECTION_LABEL.match(line.strip())
+        if field and field.group(2).lower() == "query" and not field.group("sep"):
+            field = None
+        if not field and not heading:
+            i += 1
+            continue
+        rest = field.group("rest").strip() if field else ""
+        body: list[str] = [rest] if rest else []
+        j = i + 1
+        while j < len(lines):
+            following = lines[j]
+            if rest and (_NEXT_FIELD.match(following) or not following.strip()):
+                break
+            if not rest and (_SECTION_END.match(following) or (j > i + 1 and len(following.split()) <= 6
+                                                              and _SECTION_LABEL.match(following.strip()))):
+                break
+            body.append(following)
+            j += 1
+        if not rest:
+            filled = [n for n, b in enumerate(body) if b.strip()]
+            if filled and _REFERENCES.match(body[filled[0]]):
+                blank = next((n for n in range(filled[0] + 1, len(body)) if not body[n].strip()), None)
+                body = body[blank:] if blank is not None else body
+        if any(b.strip() for b in body):
+            out.append(body)
+        i = max(j, i + 1)
+    return out
+
+
+def _page_of(question: str, pages: list[tuple[Any, str]]) -> Any:
+    """The page a request starts on: the first page holding its first words as printed (else the first page)."""
+    head = " ".join(_squash(question).split()[:8])
+    return next((p for p, text in pages if head and head in _squash(text)), pages[0][0] if pages else None)
+
+
+def section_requests(context: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The requests of each attached form's request section(s), read by code over ALL the form's pages joined (a section that runs onto
+    page 2 is read whole): each numbered item as printed, else each asking paragraph. `{"question", "filename", "page"}`; every one
+    stands on the form as printed. No model, nothing sent."""
+    from .technical_query_items import items_of
+
+    out: list[dict[str, Any]] = []
+    for filename, pages in _file_pages(context):
+        joined = "\n".join(text for _p, text in pages)
+        for body in _section_bodies(joined.splitlines()):
+            text = "\n".join(body)
+            found = items_of(text)
+            if not found:
+                found = [" ".join(p.split()) for p in _BLANK.split(text) if p.strip() and _ASKING.search(p)]
+            for q in found:
+                if len(_WORDS.findall(q)) >= 4 and not hollow(q):
+                    out.append({"question": _capped(q), "filename": filename, "page": _page_of(q, pages)})
+    return out
+
+
+def reading_notes(context: list[dict[str, Any]], proposals: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Plain lines for the engineer when the proposed question was read from fewer pages of a form than ask something (a page with a
+    question mark or a request section), or is short beside the form's request sections: `attachment_reading` entries, shown on the
+    query. Code only; the boundary is the form's own pages."""
+    out: list[dict[str, Any]] = []
+    for filename, pages in _file_pages(context):
+        used = sorted({p.get("page") for p in proposals if p.get("filename") == filename and p.get("page") is not None})
+        asking = sorted({page for page, text in pages if "?" in text}
+                        | {r["page"] for r in section_requests([{"filename": filename, "page": p, "text": t} for p, t in pages])
+                           if r.get("page") is not None})  # fmt: skip
+        missed = [p for p in asking if p not in used]
+        name = filename or "the attached form"
+        if missed and len(pages) > 1:
+            also = ("page " if len(missed) == 1 else "pages ") + ", ".join(str(p) for p in missed)
+            asks = "asks" if len(missed) == 1 else "ask"
+            if used:
+                read = f"page {used[0]} only" if len(used) == 1 else "pages " + ", ".join(str(p) for p in used)
+                line = f"The question was read from {read} of {name}; {also} also {asks} something. Read the form before you reply."
+            else:
+                line = f"The question was not taken from {name}; its {also} {asks} something. Read the form before you reply."
+            out.append({"filename": f"{name} (question)", "pages_read": 0, "page_count": None, "line": line})
+            continue
+        asked = sum(len(_WORDS.findall(" ".join(b))) for b in _section_bodies("\n".join(t for _p, t in pages).splitlines()))
+        given = sum(len(_WORDS.findall(str(p.get("question") or ""))) for p in proposals if p.get("filename") == filename)
+        if asked >= 40 and given * 4 < asked:
+            out.append({"filename": f"{name} (question)", "pages_read": 0, "page_count": None,
+                        "line": f"The question shown is short beside the request section of {name} ({given} of its {asked} words). "
+                                "Read the form before you reply."})
     return out
 
 
@@ -278,8 +453,9 @@ def form_question(context: list[dict[str, Any]]) -> str:
     heading, "Question") gives its whole section, blank lines included, up to the next section heading (lead-4, 26 Nov 2026: the real
     forms hold a section of numbered requests with no question mark). Longer than MAX_FIELD: cut with a visible mark. Used when the model
     proposed no question and the mail itself asks nothing: the question is never taken from the mail's introduction."""
-    for part in context:
-        lines = str(part.get("text") or "").splitlines()
+    # the pages of one form are read JOINED, in order: a question section running onto page 2 is read whole (live read, 22 Dec 2026)
+    for _filename, pages in _file_pages(context):
+        lines = "\n".join(text for _page, text in pages).splitlines()
         for i, line in enumerate(lines):
             field = _FIELD.match(line)
             heading = (

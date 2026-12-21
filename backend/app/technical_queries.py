@@ -1409,12 +1409,17 @@ def propose_question(email_question: str, proposals: list[dict[str, Any]] | None
     fault). When the email asks nothing, a lead-in makes the list read as a question (owner, 26 Nov 2026 21:29, item 2): "About <the
     query's title>, the contractor asks for the following:". No attachment page is copied in bulk (F4), and no label or file name. It is a
     proposal, not an answer to anything."""
+    from .technical_query_questions import _CONTAINED_MIN, _item_key
+
     own = (email_question or "").strip()
     said = _squash(own).casefold()
     extra: list[tuple[str, bool]] = []  # (words, is a lead-in line): a lead-in is shown unnumbered above the items it introduces
     for p in proposals or []:
         q = (p.get("question") or "").strip()
-        if q and _squash(q).casefold() not in said and _squash(q).casefold() not in {_squash(e).casefold() for e, _ in extra}:
+        k = _item_key(q)
+        # each request once: one the e-mail already says, or one listed already (equal, or inside a longer copy), is not listed again
+        # (live read of 22 Dec 2026: three items listed twice as six)
+        if q and k and k not in said and not any(k == _item_key(e) or (len(k) >= _CONTAINED_MIN and k in _item_key(e)) for e, _ in extra):
             extra.append((q, bool(p.get("lead"))))
     while extra and extra[-1][1]:  # a lead-in with nothing after it introduces nothing: it is a request after all
         extra[-1] = (extra[-1][0], False)
@@ -1653,6 +1658,9 @@ def prepare_evidence(
     pages_sent = [{**c, "document_id": d} for c, d in zip(context, page_docs, strict=True)]
     technical_query_questions.record_consent(query_id, pages_sent, actor_user_id or user_id)  # before anything goes to the Claude app
     proposals, proposal_note = technical_query_questions.from_pages(pages_sent, progress)
+    # a question read from fewer pages of the form than ask something, or short beside its request section, is said on the query
+    # (live read of 22 Dec 2026: the real ask was on page 2)
+    reading += technical_query_questions.reading_notes(context, proposals)
     # when the mail asks nothing, the attached form's own question field: never the mail's introduction (lead-4, 26 Nov 2026)
     fallback = "" if proposals else technical_query_questions.form_question(context)
     proposal = propose_question(email_question or fallback, proposals, current.get("title_short") or current.get("subject"))
