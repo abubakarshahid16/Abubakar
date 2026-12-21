@@ -35,8 +35,8 @@ function leftOut(boundary: string): string | null {
   if (!m || (!m[1] && !m[2])) return null;
   return [m[1] ? "The CRS template is not counted." : "", m[2] ? `${m[2].replace(/^; /, "")}.`.replace(/^./, (c) => c.toUpperCase()) : ""].filter(Boolean).join(" ");
 }
-/** The Submittals group is the papers whose ROLE is contractor submittal, whatever their kind: the Documents page counts those under their kind. */
-const SUBMITTALS_NOTE = "Papers whose role is contractor submittal, whatever their kind (a datasheet, a procedure, a study). The Documents page counts them under their kind.";
+/** The Submittals group is the papers whose ROLE is contractor submittal, whatever sort of paper they are: the Documents page counts those under their kind. */
+const SUBMITTALS_NOTE = "Papers whose role is contractor submittal, whatever sort of paper they are (a datasheet, a procedure, a study). The Documents page counts them under that sort.";
 
 export function PaperPicker({ chosen, onChoose, onLoaded }: {
   chosen: string;
@@ -118,9 +118,9 @@ export function PaperPicker({ chosen, onChoose, onLoaded }: {
                     {group.name} ({count})
                   </LinkButton>
                 )}
-                {group.name === "Submittals" && group.count > 0 && <InfoTip label="What Submittals holds">{SUBMITTALS_NOTE}</InfoTip>}
                 {open && items.length > 0 && (
                   <Stack gap={2} label={group.name}>
+                    {group.name === "Submittals" && <Small>{SUBMITTALS_NOTE}</Small>}
                     {items.slice(0, limit).map((item) => (
                       <RowButton key={item.id} selected={item.id === chosen} first={item.name} second={secondLine(item)}
                         onClick={() => onChoose(item.id === chosen ? null : item)} />
