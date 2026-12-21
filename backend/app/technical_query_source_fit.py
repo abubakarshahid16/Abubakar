@@ -135,8 +135,16 @@ def marks(answer: str, sources: dict[int, str], app=None) -> list[str]:
     """The marks beside a reply: its sources that the AI could not show saying their sentence's claim, and a "Source check not run"
     label for every sentence no AI judged. `app`: the connected Claude app, asked once for what the local AI did not answer (see the
     module text); None: the local AI only."""
+    return judge(answer, sources, app)[0]
+
+
+def judge(answer: str, sources: dict[int, str], app=None) -> tuple[list[str], list[str]]:
+    """(`marks`, the sentences of `answer` whose cited source an AI could NOT show saying them, as they stand in the reply). The
+    sentences are the reply's own words, for the label that keeps them out of the letter as fact (`technical_query_unsupported`);
+    a sentence no AI judged is not among them (it carries the "not run" mark instead)."""
     weak: list[int] = []
     items: list[tuple[str, str, list[int]]] = []
+    said: list[str] = []
     past = 0
     for line in (answer or "").split("\n"):
         for sentence in _SENTENCE.split(line):
@@ -153,6 +161,7 @@ def marks(answer: str, sources: dict[int, str], app=None) -> list[str]:
                 past += 1
                 continue
             items.append((claim, source, tags))
+            said.append(sentence)
     results: list[bool | None] = []
     local_away = False
     for claim, source, _tags in items:  # the local AI first; once it has not answered, it is not asked again for this reply
@@ -162,9 +171,11 @@ def marks(answer: str, sources: dict[int, str], app=None) -> list[str]:
     if waiting and app is not None:
         for i, shown in zip(waiting, _app_shown(app, [items[i] for i in waiting]), strict=True):
             results[i] = shown
-    for (_claim, _source, tags), shown in zip(items, results, strict=True):
+    unsupported: list[str] = []
+    for (_claim, _source, tags), shown, sentence in zip(items, results, said, strict=True):
         if shown is False:
             weak += [n for n in tags if n not in weak]
+            unsupported.append(sentence)
     out = []
     if weak:
         out.append(MARK.format(tags=" and ".join(f"source {n}" for n in weak)))
@@ -172,4 +183,4 @@ def marks(answer: str, sources: dict[int, str], app=None) -> list[str]:
         out.append(NOT_CHECKED)
     if past:
         out.append(PAST_LIMIT.format(n=past, limit=MAX_JUDGED))
-    return out
+    return out, unsupported

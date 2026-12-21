@@ -601,6 +601,12 @@ RECOMMENDATION_REASON = (
     "words, or change it."
 )
 MARKED_REASON = "A point is still marked to be checked."
+#: The holds of `technical_query_unsupported`'s labels (a sentence kept out of the letter as fact until an engineer edits or removes it).
+UNSUPPORTED_REASON = ("A sentence of this reply is not supported by its source (labelled “not supported by its source: edit or "
+                      "remove”).")
+POSITION_REASON = ("A COMPANY position in this reply has no source (labelled “COMPANY position with no source”): an engineer "
+                   "confirms or removes it.")
+ABBREVIATION_REASON = "An abbreviation in this reply is given a meaning no source holds (labelled “meaning of ... not found”)."
 #: A cost or schedule position the AI wrote with no source of its own (kept in the reply, highlighted): held on its own (#2301 review A).
 COST_REASON = "A cost or schedule position in this AI reply has no source of its own: confirm it with its clause, or change it."
 #: A clause number left unchecked by the quote check ("(clause not checked)"): held on its own.
@@ -643,8 +649,19 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
         out.append(SUSPECT_REASON)
     if _AI_RECOMMENDATION_LOOSE.search(answer):
         out.append(RECOMMENDATION_REASON)
+    # a sentence the source check found unsupported, a COMPANY position with no source, an abbreviation meaning no source holds: each
+    # labelled in place (technical_query_unsupported) and held here until an engineer edits or removes it (live read, 22 Dec 2026)
+    from . import technical_query_unsupported as US
+
+    own_labels = (US.UNSUPPORTED_LOOSE, US.POSITION_LOOSE, US.ABBREVIATION_LOOSE)
+    for pattern, reason in zip(own_labels, (UNSUPPORTED_REASON, POSITION_REASON, ABBREVIATION_REASON), strict=True):
+        if pattern.search(answer):
+            out.append(reason)
+    rest = _SOURCE_LABEL_LOOSE.sub(" ", answer)
+    for pattern in own_labels:
+        rest = pattern.sub(" ", rest)
     # any "to be checked" left, in any form: a hold, said plainly (the source-not-given label has its own hold: `approval_hold`)
-    if _TO_BE_CHECKED.search(_SOURCE_LABEL_LOOSE.sub(" ", answer)):
+    if _TO_BE_CHECKED.search(rest):
         out.append(MARKED_REASON)
     if _CLAUSE_LABEL_LOOSE.search(answer):
         out.append(CLAUSE_REASON)
@@ -962,11 +979,9 @@ def write_draft(
     unresolved += reply_marks(
         result, advice, allowed
     )  # the advice is for the engineer only, never part of the reply
-    from .technical_query_source_fit import marks as fit_marks
-
-    unresolved += fit_marks(
-        result["answer"], seen_sources(result)
-    )  # a source that may not say its sentence: pointed at, never stopped
+    # a source that may not say its sentence: pointed at, and the sentence labelled in place, never kept in the letter as fact
+    result, kept_out = unsupported_labelled(result, item, question)
+    unresolved += kept_out
     from .technical_query_refs import mark as refs_mark
 
     named = refs_mark(
@@ -980,6 +995,26 @@ def write_draft(
                  model=result.get("model"), prompt_version=SYSTEM_DRAFT, question=question, earlier_rulings=earlier, direction=direction)  # fmt: skip
     _note(query_id, None)
     return None
+
+
+def known_texts(item: dict[str, Any], question: str, result: dict[str, Any]) -> list[str]:
+    """What a reply's words may rest on besides its sources: the query's own words (its question, its e-mail's question, its form's
+    pages) and the passages the reply was given."""
+    texts = [question or "", str(item.get("extracted_question") or ""), str(item.get("proposed_question") or "")]
+    texts += [str(c.get("text") or "") for c in item.get("attachment_context") or [] if isinstance(c, dict)]
+    return texts + list(seen_sources(result).values())
+
+
+def unsupported_labelled(result: dict[str, Any], item: dict[str, Any], question: str, app=None) -> tuple[dict[str, Any], list[str]]:
+    """(the result with every sentence the source check found unsupported, every COMPANY position with no source and every abbreviation
+    meaning no source holds LABELLED in its reply, the marks beside it: the source check's own and the labels' count). ONE home for the
+    system draft and the generate-draft route (`technical_query_unsupported`; live read of 22 Dec 2026)."""
+    from . import technical_query_unsupported as US
+    from .technical_query_source_fit import judge
+
+    fit, unsupported = judge(result.get("answer") or "", seen_sources(result), app=app)
+    text, kept_out = US.label(result.get("answer") or "", unsupported, known_texts(item, question, result))
+    return {**result, "answer": text}, fit + kept_out
 
 
 def ruling_marks(item: dict[str, Any], allowed, unrestricted: bool, passages: list[dict[str, Any]], user_id,
@@ -1134,11 +1169,12 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
     from .technical_query_design_duty import MARK_START as DESIGN_MARK_START
     from .technical_query_revisions import MARK_START as REVISION_MARK_START
     from .technical_query_rulings import MARK_START as RULING_MARK_START
+    from .technical_query_unsupported import MARK_START as KEPT_OUT_MARK_START
 
     starts = (*_OLD_MARK_STARTS, *_UNKNOWN_SOURCE_STARTS, BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.COST_KEPT_MARK, CLAUSE_MARK_START,
               DESIGN_MARK_START, RC.REMOVED_MARK, RC.UNCONFIRMED_MARK, RECOMMENDATION_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
               RC.MID_SENTENCE_MARK, fit_start, NOT_RUN, OLDER_NOT_CHECKED, *MARK_STARTS, RULING_MARK_START,
-              REVISION_MARK_START)  # fmt: skip
+              REVISION_MARK_START, KEPT_OUT_MARK_START)  # fmt: skip
     return [m for m in stored if isinstance(m, str) and m.startswith(starts)]
 
 

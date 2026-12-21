@@ -1475,11 +1475,12 @@ def generate_query_draft(
     unresolved += [direction_failed] if direction_failed else []
     unresolved += investigated.marks() if investigated else []
     unresolved += technical_query_auto.reply_marks(result, advice, scope.allowed_document_ids)
-    from ..technical_query_source_fit import marks as fit_marks
-
     # the check that each source says its sentence never rests on the local AI alone: a reply the connected Claude app wrote may be
-    # checked by the same app, through the same gate and the same consent as the reply (USD 0, never the Claude API); else labelled
-    unresolved += fit_marks(result["answer"], technical_query_auto.seen_sources(result), app=_source_check_app(via_app, result, lane))
+    # checked by the same app, through the same gate and the same consent as the reply (USD 0, never the Claude API); else labelled.
+    # A sentence it finds unsupported, a COMPANY position with no source and an abbreviation meaning no source holds are LABELLED in the
+    # reply (never kept in the letter as fact) and hold approval (technical_query_unsupported; live read of 22 Dec 2026)
+    result, kept_out = technical_query_auto.unsupported_labelled(result, current, question, app=_source_check_app(via_app, result, lane))
+    unresolved += kept_out
     unresolved += technical_query_auto.marks(current, {c["evidence_id"] for c in citations})
     # as the system draft says them: a numbered request the reply leaves unanswered, and another held query the request names
     gap = technical_query_auto.unanswered_mark(result["answer"], question)
