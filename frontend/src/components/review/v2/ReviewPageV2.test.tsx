@@ -167,20 +167,17 @@ describe("1 the header", () => {
     mount(); await loaded();
     const group = screen.getByRole("radiogroup");
     const radios = within(group).getAllByRole("radio");
-    expect(radios.map((r) => r.textContent)).toEqual(["Automatic", "Claude", "Local only"]);
+    expect(radios.map((r) => r.textContent)).toEqual(["Automatic", "Claude"]);
     expect(radios[0]).toHaveAttribute("aria-checked", "true");
     expect(screen.getAllByRole("button", { name: "Review" })).toHaveLength(1);
     expect(screen.queryByText(/Start AI review|Review again/)).toBeNull();
   });
-  it("starts with the chosen engine and opens the new review", async () => {
-    api.start.mockResolvedValue(ok({ review_run_id: "run-new" }));
-    const { props } = mount(); await loaded();
+  it("asks for the plan of the chosen engine; the local model is not a choice", async () => {
+    mount(); await loaded();
     await screen.findByTestId("v2-engine-line");
-    fireEvent.click(screen.getByRole("radio", { name: "Local only" }));
-    await waitFor(() => expect(api.plan).toHaveBeenLastCalledWith("doc1", "local"));
-    fireEvent.click(screen.getByRole("button", { name: "Review" }));
-    await waitFor(() => expect(api.start).toHaveBeenCalledWith("doc1", "local", []));
-    await waitFor(() => expect(props.onOpenRun).toHaveBeenCalledWith("run-new"));
+    fireEvent.click(screen.getByRole("radio", { name: "Claude" }));
+    await waitFor(() => expect(api.plan).toHaveBeenLastCalledWith("doc1", "claude"));
+    expect(screen.queryByRole("radio", { name: "Local only" })).toBeNull();
   });
   it("a non-admin is told who can start a review", async () => {
     mount({ isAdmin: false }); await loaded();
@@ -200,17 +197,6 @@ describe("2 the engine line", () => {
     // H1: a note beside a null cost now says the cost was NOT READ, so "no earlier review" has no note either
     expect(costWords(plan({ cost: { ...plan().cost, last_review_usd: null, last_review_note: null } }))).toBe("Cost: limit USD 30");
     expect(costWords(plan({ text_leaves: false, cost: { ...plan().cost, at_most_usd: null } }))).toBeNull();
-  });
-  it("Local only says the AI review will not run and nothing leaves", async () => {
-    api.plan.mockResolvedValue(ok(plan({
-      choice: "local", text_leaves: false, cost: { ...plan().cost, at_most_usd: null },
-      parts: [{ name: "rule_check", engine: "local", why: "z" }, { name: "ai_review", engine: "not_run", why: "The AI review needs Claude and will not run; the rule check runs on this computer" }],
-    })));
-    mount(); await loaded();
-    const line = await screen.findByTestId("v2-engine-line");
-    expect(line).toHaveTextContent("Reviewed by: this computer. No text leaves this computer.");
-    expect(line).toHaveTextContent("The AI review will not run: the rule check runs on this computer.");
-    expect(line).not.toHaveTextContent("Cost:");
   });
   it("an engine the install does not allow is a plain sentence and no Review button press", async () => {
     api.plan.mockResolvedValue(ok(plan({ refused: "Claude cannot be used for this paper: the connection to Claude is closed on this install (flags or key)", text_leaves: false })));
@@ -684,18 +670,16 @@ describe("11 the list of documents that leave, before the start (owner, 12 Nov 2
     expect(api.start).not.toHaveBeenCalled();
   });
 
-  it("fails closed: when the plan cannot be loaded, no Claude start is offered, and Local only starts at once with no list", async () => {
+  it("fails closed: when the plan cannot be loaded, no start is offered and the local model is never offered instead", async () => {
     api.plan.mockResolvedValue({ ok: false, error: { message: "plan failed" } });
     api.start.mockResolvedValue(ok({ review_run_id: "run-new" }));
     mount(); await loaded();
-    expect(await screen.findByTestId("v2-failed-closed")).toHaveTextContent("Claude is not offered");
+    expect(await screen.findByTestId("v2-failed-closed")).toHaveTextContent("Try again");
     expect(screen.getByRole("button", { name: "Review" })).toBeDisabled();
     fireEvent.click(screen.getByRole("radio", { name: "Claude" }));
     expect(screen.getByRole("button", { name: "Review" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("radio", { name: "Local only" }));
-    expect(screen.getByRole("button", { name: "Review" })).toBeEnabled();
-    fireEvent.click(screen.getByRole("button", { name: "Review" }));
-    await waitFor(() => expect(api.start).toHaveBeenCalledWith("doc1", "local", []));
+    expect(screen.queryByRole("radio", { name: "Local only" })).toBeNull();
+    expect(api.start).not.toHaveBeenCalled();
   });
 
   it("fails closed when the plan gives no list of documents (an older server) or says it could not work it out", async () => {
@@ -703,21 +687,6 @@ describe("11 the list of documents that leave, before the start (owner, 12 Nov 2
     mount(); await loaded();
     expect(await screen.findByTestId("v2-no-list")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Review" })).toBeDisabled();
-  });
-
-  it("Local only says nothing leaves this Mac and starts without a step", async () => {
-    api.plan.mockResolvedValue(ok(plan({
-      choice: "local", text_leaves: false, cost: { ...plan().cost, at_most_usd: null },
-      parts: [{ name: "rule_check", engine: "local", why: "z" }, { name: "ai_review", engine: "not_run", why: "x" }],
-      documents: { paper: false, rule_books: [], rule_books_note: null, leaving: [], not_sent: [], not_readable: 0 },
-    })));
-    api.start.mockResolvedValue(ok({ review_run_id: "run-new" }));
-    mount(); await loaded();
-    fireEvent.click(screen.getByRole("radio", { name: "Local only" }));
-    expect(await screen.findByText("Nothing leaves this Mac.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Review" }));
-    expect(screen.queryByTestId("v2-prestart")).toBeNull();
-    await waitFor(() => expect(api.start).toHaveBeenCalledWith("doc1", "local", []));
   });
 
   it("a contract on the list shows the one plain line before Start when Claude was chosen, and not on Automatic", async () => {

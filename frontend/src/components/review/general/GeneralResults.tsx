@@ -138,7 +138,7 @@ function WrittenBySteps({ engine }: { engine: GeneralReview["engine"] }) {
 /** A stop reason the server sends as a code, in words (H's review of the owner's file, R3: "aim_identify: local_too_long (...)" was
  *  shown raw). A code not known here points to where the details are. */
 export function stopSentence(reason: string): string {
-  if (/too_long|window/i.test(reason)) return "The AI on this computer could not read this long document in one go. Run the review with Claude, or split the file.";
+  if (/too_long|window/i.test(reason)) return "An earlier version of the AI on this computer could not read this long document in one go. Run the review again with Claude, or split the file.";
   // a reason already in words ("the spend limit was reached") is said as it is; only a code ("run_cap: ...") points to the details
   if (/\b[a-z]+_[a-z_]+\b/.test(reason)) return "The reason is under \u201cHow it was made\u201d.";
   const words = reason.trim().replace(/\.$/, "");
@@ -353,7 +353,7 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
             {askRough && (
               <div data-testid="general-rough-confirm">
                 <Notice tone="warn">
-                  This is a rough draft by the AI on this computer. It is not scored as reliable. Check every comment before you use the file.
+                  This is a rough draft written by the AI on this computer (earlier version). It is not scored as reliable. Check every comment before you use the file.
                   <div className="mt-2 flex flex-wrap gap-2">
                     <Button variant="secondary" size="sm" onClick={() => void download(askRough, true)} data-testid="general-rough-ok">I will check every comment. Download</Button>
                     <LinkButton tone="action" onClick={() => setAskRough(null)}>Cancel</LinkButton>

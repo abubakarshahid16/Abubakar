@@ -220,6 +220,11 @@ def available_models() -> dict:
         {"id": LOCAL, "label": "The AI on this computer", "model": answer_model_choice.name(),
          "available": True, "reason": _local_review_note()},
     ]
+    from . import claude_only
+
+    if claude_only.on():  # Claude-only reasoning (owner, 16 Dec 2026): the AI on this computer is not offered; Claude is the one choice
+        models = [m for m in models if m["id"] != LOCAL]
+        return {"default": CLAUDE, "models": models}
     # The connected app (USD 0) is pre-selected (owner C.1, 6 Dec); the paid API lane is pre-selected only when the server's own
     # engine is Claude. What a request may carry is unchanged: chat's own per-request selection and gates (rule 1).
     return {"default": CLAUDE if (via_app or api_default) and ok else LOCAL,

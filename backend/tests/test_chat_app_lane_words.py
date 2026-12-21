@@ -222,3 +222,13 @@ def test_w4_an_answer_with_no_quote_says_it_is_the_apps_own_wording():
         chat_agentic.NO_QUOTE
         == "This answer quotes no document; it is the Claude app's own wording, not checked against the pages."
     )
+
+
+def test_claude_only_chat_picker_offers_no_local_model_and_defaults_to_claude(monkeypatch):
+    """Claude-only reasoning (owner, 16 Dec 2026): the picker never lists the AI on this computer."""
+    from app import chat_model, claude_only
+
+    monkeypatch.setattr(claude_only, "_LOCAL_FOR_TESTS", False)
+    out = chat_model.available_models()
+    assert [m["id"] for m in out["models"]] == ["claude"]
+    assert out["default"] == "claude"

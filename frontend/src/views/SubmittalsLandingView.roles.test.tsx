@@ -63,11 +63,4 @@ describe("G3: Review all is not offered while the general review is on", () => {
     else expect(await screen.findByTestId("review-each-line")).toHaveTextContent("Each document is reviewed on its own with the Review button.");
     expect(screen.queryByRole("button", { name: /Review all not reviewed/ })).toBeNull();
   });
-  it("earlier engine (no exclusion): the button is as before", async () => {
-    sw = { enabled: false, review_roles: ["CONTRACTOR_SUBMITTAL"] };
-    documents.mockResolvedValue({ ok: true, data: [paper] });
-    render(<SubmittalsLandingView onOpenRun={vi.fn()} workspace isAdmin />);
-    expect(await screen.findByRole("button", { name: /Review all not reviewed \(1 of the contractor documents listed here\)/ })).toBeInTheDocument();
-    expect(screen.queryByTestId("review-each-line")).toBeNull();
-  });
 });

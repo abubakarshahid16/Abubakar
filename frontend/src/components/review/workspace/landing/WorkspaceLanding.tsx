@@ -30,16 +30,12 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { reviewPlan } from "../../../../api/reviewPlan";
 import type { DocumentRecord, ReviewRunSummary } from "../../../../types/api";
 import type { ReadyCounts } from "../../inbox/inboxState";
 import type { WorkspaceTab } from "../contract";
 import { NewReviewDropZone } from "../NewReviewDropZone";
 import { useViewMode } from "../useViewMode";
 import { ViewModeSwitch } from "../ViewModeSwitch";
-import { truncationNote } from "../../reviewFormat";
-import { startRefusal } from "../newReview";
-import { watchRun } from "../reviewWatch";
 import { AllReviewsList } from "./AllReviewsList";
 import { LandingDocumentRow } from "./LandingDocumentRow";
 import { useAgentSwitch } from "../../agent/useAgentSwitch";
@@ -88,14 +84,8 @@ export const REVIEW_EACH_LINE = "Each document is reviewed on its own with the R
 export const NOT_ADMIN_LANDING_MESSAGE =
   "Only an administrator can start a review. You can open any review listed below.";
 
-interface BatchResult {
-  asked: number;
-  queued: number;
-  refused: { filename: string; message: string }[];
-}
-
 export function WorkspaceLanding({
-  documents, runs, submittalsTotal, isAdmin, onOpenRun, onOpenRunTab, onReload,
+  documents, runs, isAdmin, onOpenRun, onOpenRunTab, onReload,
   loadReadyCounts = defaultLoadReadyCounts, generalReviewOn = false, loading = false, documentsLoading = false,
 }: {
   /** The reviews list has not arrived yet: the page frame is drawn at once and the list says it is loading. */
@@ -130,10 +120,6 @@ export function WorkspaceLanding({
   // a new search or the other list starts again from the first page
   useEffect(() => setLimit(LANDING_PAGE), [query, showAll]);
   const [counts, setCounts] = useState<Record<string, ReadyCounts | null>>({});
-  const [batch, setBatch] = useState<BatchResult | null>(null);
-  const [batching, setBatching] = useState(false);
-  /** L7: "Review all" asks once before it starts anything. */
-  const [confirmAll, setConfirmAll] = useState(false);
   const asked = useRef(new Set<string>());
   // Simple view folds the flat "All reviews" list away (one press opens it).
   useEffect(() => {
@@ -149,9 +135,6 @@ export function WorkspaceLanding({
   const pageRows = shownRows.slice(0, limit);
   const pageItems = shownItems.slice(0, limit);
   const notReviewed = rows.filter((row) => row.state.kind === "not_reviewed");
-  /** Rule 4: the not-reviewed count comes from the contractor documents
-   *  list, which may be cut short; say so where that count is shown. */
-  const documentsCut = truncationNote(documents.length, submittalsTotal, "papers");
   const anyCountKnown = Object.values(counts).some((c) => c !== null);
   // The same rule as the count lines themselves: the rows show theirs only in
   // Detailed view (LandingDocumentRow `simple`); the flat list always does.
@@ -174,31 +157,6 @@ export function WorkspaceLanding({
       () => setCounts((prev) => ({ ...prev, ...nulls() })),
     );
   }, [loadReadyCounts, wantedKey]);
-
-  /** L7: queue a review of every document never reviewed, one request each,
-   *  in list order; each queued review is watched (L6). A refusal is named
-   *  per document in plain words, never retried silently. Nothing opens. */
-  async function reviewAll() {
-    setConfirmAll(false);
-    if (!mayStart || batching) return;
-    setBatching(true);
-    setBatch(null);
-    const refused: BatchResult["refused"] = [];
-    let queued = 0;
-    for (const target of notReviewed) {
-      // "Review all" runs on THIS COMPUTER only: nothing leaves, so no list is needed. A paper's own page chooses Claude.
-      const result = await reviewPlan.start(target.documentId, "local", []);
-      if (result.ok) {
-        queued += 1;
-        watchRun(result.data.review_run_id, result.data.submittal_filename ?? target.filename);
-      } else {
-        refused.push({ filename: target.filename, message: (await startRefusal(result)).message });
-      }
-    }
-    setBatch({ asked: notReviewed.length, queued, refused });
-    setBatching(false);
-    await onReload();
-  }
 
   return (
     <div className="space-y-6">
@@ -237,59 +195,6 @@ export function WorkspaceLanding({
 
       {mayStart && notReviewed.length > 0 && generalReviewOn && !NEW_LOOK && (
         <p className="text-sm text-slateish-300" data-testid="review-each-line">{REVIEW_EACH_LINE}</p>
-      )}
-      {mayStart && notReviewed.length > 0 && !generalReviewOn && (
-        <div className="flex flex-wrap items-center gap-3 text-sm text-slateish-300">
-          {confirmAll && !batching ? (
-            <span role="group" aria-label="Start all the reviews?" className="flex flex-wrap items-center gap-2 text-slateish-200">
-              <span data-testid="review-all-question">
-                Start {notReviewed.length.toLocaleString("en-US")} review{notReviewed.length === 1 ? "" : "s"}? They run one after another, on this computer only: nothing is sent to Claude. Open a paper to choose Claude and see what will be sent.
-              </span>
-              <Button variant="primary" size="sm"
-               
-                onClick={() => void reviewAll()}
-              >
-                Yes
-              </Button>
-              <Button variant="secondary" size="sm"
-               
-                onClick={() => setConfirmAll(false)}
-              >
-                Cancel
-              </Button>
-            </span>
-          ) : (
-            <>
-              <Button variant="secondary" size="sm"
-               
-                disabled={batching}
-                onClick={() => setConfirmAll(true)}
-              >
-                {batching
-                  ? "Queuing reviews…"
-                  : `Review all not reviewed (${notReviewed.length.toLocaleString("en-US")} of the contractor documents listed here)`}
-              </Button>
-              <span className="text-xs text-slateish-400">
-                Each runs in the background, one at a time. You get a notice when each one is ready.
-              </span>
-              {documentsCut && (
-                <span className="basis-full text-xs text-slateish-400" data-testid="review-all-cut-note">
-                  {documentsCut} Documents not listed are not counted or started.
-                </span>
-              )}
-            </>
-          )}
-        </div>
-      )}
-      {batch && (
-        <div role="status" className="rounded-[var(--radius-md)] border border-ink-700 bg-ink-850 px-4 py-3 text-sm text-slateish-200">
-          <p>Waiting to start: {batch.queued} of {batch.asked} reviews asked for.</p>
-          {batch.refused.length > 0 && (
-            <ul className="mt-1 list-disc pl-5 text-danger-500">
-              {batch.refused.map((r) => <li key={r.filename}>{r.filename}: {r.message}</li>)}
-            </ul>
-          )}
-        </div>
       )}
 
       <section aria-labelledby="landing-list-title" className="space-y-3 pb-20" data-testid="landing-list">

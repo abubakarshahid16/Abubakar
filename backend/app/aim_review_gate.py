@@ -178,8 +178,8 @@ def strong_model() -> str:
 
 #: A review that STOPPED because the Claude account itself cannot answer says so in plain words, at the top of its page and in its file:
 #: never as a generic failure (the stop codes are `agent_claude.ACCOUNT_STOPS`).
-NO_CREDIT_WORDS = "The AI account has no credit left, so the Claude steps cannot run. Choose Local only, or ask the owner to add credit."
-USAGE_LIMIT_WORDS = "The AI account's usage limit is reached, so the Claude steps cannot run until it resets. Choose Local only, or ask the owner to raise the limit."
+NO_CREDIT_WORDS = "The AI account has no credit left, so the Claude steps cannot run. Ask the owner to add credit, then try again."
+USAGE_LIMIT_WORDS = "The AI account's usage limit is reached, so the Claude steps cannot run until it resets. Try again after it resets, or ask the owner to raise the limit."
 ACCOUNT_WORDS = {
     "account_no_credit": NO_CREDIT_WORDS,
     "account_usage_limit": USAGE_LIMIT_WORDS,

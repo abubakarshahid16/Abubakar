@@ -186,9 +186,9 @@ describe("the model being down never looks like the model refusing", () => {
     renderCard(unavailable, () => {});
 
     const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent(/AI on this computer is not running/i);
-    expect(alert).toHaveTextContent("Ask whoever runs the app to start the AI"); // no server command on a screen (owner, 27 Nov 2026)
-    expect(alert).toHaveTextContent(/The problem is the computer, not your question/i);
+    expect(alert).toHaveTextContent(/Waiting for the Claude app/i);
+    expect(alert).toHaveTextContent("Open the Claude app on this computer and try again"); // no server command on a screen (owner, 27 Nov 2026)
+    expect(alert).toHaveTextContent(/The problem is the connection, not your question/i);
   });
 
   it("does not raise an alert, or offer a command, for a refusal", () => {
@@ -234,8 +234,8 @@ describe("a failed answer names the engine that failed", () => {
     );
 
     const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent(/AI on this computer is not running/i);
-    expect(alert).toHaveTextContent("Ask whoever runs the app to start the AI"); // no server command on a screen (owner, 27 Nov 2026)
+    expect(alert).toHaveTextContent(/Waiting for the Claude app/i);
+    expect(alert).toHaveTextContent("Open the Claude app on this computer and try again"); // no server command on a screen (owner, 27 Nov 2026)
     expect(alert).not.toHaveTextContent(/Claude did not answer/i);
   });
 });
@@ -303,7 +303,7 @@ describe("an absent reason renders as nothing, never as a placeholder", () => {
 
     const text = screen.getByRole("alert").textContent ?? "";
     expect(text).not.toMatch(/null|undefined/i);
-    expect(text).toMatch(/The AI on this computer did not answer\./);
+    expect(text).toMatch(/Waiting for the Claude app\./);
   });
 
   it("does not run two sentences together without a full stop", () => {
@@ -568,5 +568,20 @@ describe("a generated answer says which AI wrote it, from the answer's own recor
   it("an older answer with no engine record keeps the plain label", () => {
     render(<AnswerCard view={generated({ model: null, engine: null })} onSelectSource={() => {}} activeSource={null} />);
     expect(screen.getByText(/Written by the AI — not the document/)).toBeInTheDocument();
+  });
+});
+
+// CLAUDE ONLY (owner, 16 Dec 2026): with the Claude app away, no card offers the AI on this computer in its place; it says it is
+// waiting for the Claude app and what to do.
+describe("with the Claude app away, no card offers the AI on this computer", () => {
+  it.each([
+    ["claude", "the Claude app is not connected"],
+    ["ollama", "the local answer model could not be reached (ConnectError)"],
+  ])("a failed plain-language version (provider %s) says waiting for the Claude app and offers no local choice", (provider, reason) => {
+    renderCard(refusal({ answer_type: "model_unavailable", reason, considered: [], provider } as Partial<UpgradeFailure>), () => {});
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toMatch(/Claude app/);
+    expect(alert.textContent).not.toMatch(/choose the AI on this computer|with the AI on this computer|start the AI/i);
+    expect(screen.queryByRole("button", { name: /AI on this computer/i })).toBeNull();
   });
 });
