@@ -12,6 +12,8 @@ first (a comment takes its most severe point). Each is decided by CODE from the 
                            reader, a failed or skipped second read, or an older run with no reader mark is never enough), no
                            provisional figure, no mark that the answer may be in a part not read, and NO number at stake (a number
                            code did not prove is "Check a value"). Basis "AI judgment, to be checked".
+  "Should fix"             the AI's own stored "should fix" (card rule `RULE_STORED_SEVERITY`, under which a stored "must fix" is
+                           "Must fix" and a class shown lower carries a visible flag; a review signed before it never shows it).
   "Check a value"          a number is at stake (`number_at_stake`): the judge's numbers holding a digit, a comparison code ran or
                            tried, a provisional figure, or a number with a unit in the verified paper quote (the app's unit reader;
                            "in" counts as inches only when no word follows it).
@@ -35,6 +37,7 @@ from .aim_review import steps as _steps
 from .aim_review.always import TOPIC as ALWAYS_TOPIC
 from .aim_review.fail_words import PAIRED_MARK
 from .aim_review_gate import AI_MARK
+from .aim_review_quotes import as_advice
 from .aim_review_store import FAIL_BY_CODE, PASS_BY_CODE
 
 MUST_FIX, CHECK, MISSING, CLARIFY, RECOMMEND, CONFIRM = (
@@ -45,8 +48,10 @@ MUST_FIX, CHECK, MISSING, CLARIFY, RECOMMEND, CONFIRM = (
     "Recommendation",
     "Please confirm",
 )
+#: The AI's own stored "should fix" (`RULE_STORED_SEVERITY`; a review signed before it never shows it).
+SHOULD_FIX = "Should fix"
 #: Most severe first: the order of the summary tiles and of a comment's points.
-SEVERITIES = (MUST_FIX, CHECK, MISSING, CLARIFY, RECOMMEND, CONFIRM)
+SEVERITIES = (MUST_FIX, SHOULD_FIX, CHECK, MISSING, CLARIFY, RECOMMEND, CONFIRM)
 #: The classes of a review signed before `RULE_CLASSES_V2` (it keeps them).
 SEVERITIES_V1 = (MUST_FIX, CHECK, MISSING, CONFIRM)
 #: THE BASIS of a card, shown beside its class: how the finding is known (decided by code from the point's state).
@@ -137,6 +142,9 @@ RULE_EDITOR_PASS = "crs_editor_pass"
 #: or hold the AI's content (`AI_FIRST_BYPASSES`) are not in force. Only while its way-back switch is on (CRS_AI_FIRST_ENABLED); a
 #: review signed before it keeps its files byte for byte.
 RULE_AI_FIRST = "ai_first_output"
+#: THE AI'S STORED SEVERITY (reviewer A of #2315, finding 4): a stored "must fix" is "Must fix", a stored "should fix" "Should fix"
+#: (`point_class`, `aim_review_ai_first.severity_of`); a class shown lower carries a visible flag; a picture reading keeps its basis.
+RULE_STORED_SEVERITY = "stored_severity"
 #: A comment's own card words (`aim_review_one_finding`): {"title", "we_ask"} in place of the lead line's.
 OWN_WORDS = "card_words"
 CARD_RULES = (
@@ -152,6 +160,7 @@ CARD_RULES = (
     RULE_ISSUED_ONE_COUNT,
     RULE_HELD_QUALITY,
     RULE_EDITOR_PASS,
+    RULE_STORED_SEVERITY,
 )
 #: The card rules whose effect is code rewriting, regrouping or holding the AI's content: never in force with `RULE_AI_FIRST`.
 AI_FIRST_BYPASSES = (
@@ -278,7 +287,9 @@ def class_facts(row: dict, numbers, compare_kind: str) -> dict:
     (`aim_review_view.line_view`), so every viewer sees the same class: {"number_at_stake", "has_clause", "missing"}."""
     quote = place_text(row)
     reading = from_reading(row.get("code_note"))
+    stored = wording.stored_word(_parts(row.get("code_note")))
     return {
+        **({"stored_severity": stored} if stored else {}),
         "number_at_stake": not reading
         and not by_label()
         and stake_of(numbers, compare_kind, quote, row.get("code_note")),
@@ -345,16 +356,29 @@ def basis_of(p: dict) -> str:
     return BASIS_ADVICE if p.get("source") in ADVICE_SOURCES else BASIS_AI
 
 
-def point_class(p: dict) -> tuple[str, str]:
-    """(class, basis) of ONE point under `RULE_CLASSES_V2`, by code from its recorded state only (the module says each class)."""
+stored_of = wording.stored_of
+
+
+def point_basis(p: dict) -> str:
+    """`basis_of`, but a point read from a picture is "AI reading of the picture" whatever its class (#2129), unless code compared it."""
+    reading = p.get("from_reading", from_reading(p.get("code_note")))
+    if reading and p.get("shown_label") not in BY_CODE:
+        return BASIS_READING
+    return basis_of(p)
+
+
+def point_class(p: dict, stored: bool = False) -> tuple[str, str]:
+    """(class, basis) of ONE point under `RULE_CLASSES_V2`, by code from its recorded state only (the module says each class). `stored`
+    (`RULE_STORED_SEVERITY`): the basis rule runs apart from the class, and the AI's stored severity is the class (never against code's
+    own Pass)."""
     parts = _parts(p.get("code_note"))
-    basis = basis_of(p)
+    basis = point_basis(p) if stored else basis_of(p)
     if p.get("shown_label") == FAIL_BY_CODE and not _provisional(parts):
         return MUST_FIX, basis
     if p["missing"] if "missing" in p else _missing(p, parts):
         return MISSING, basis
-    if stored := wording.stored_class(parts):  # the AI's stored severity, a label
-        return stored, basis
+    if stored and stored_of(p) and p.get("shown_label") != PASS_BY_CODE:
+        return wording.STORED_CLASS[stored_of(p)], basis
     # code compared nothing on a reading: a question to clarify, never "Check a value"
     if p["from_reading"] if "from_reading" in p else from_reading(p.get("code_note")):
         return CLARIFY, BASIS_READING
@@ -371,7 +395,9 @@ def point_severity(p: dict, rules: tuple[str, ...] | None = None) -> str:
     """The class of ONE point, by code from its recorded state only, under the card `rules` that apply (`rules_in_force` when none
     is given): the six classes, or a signed review's four."""
     rules = rules_in_force() if rules is None else rules
-    return point_class(p)[0] if RULE_CLASSES_V2 in rules else _severity_v1(p)
+    if RULE_CLASSES_V2 not in rules:
+        return _severity_v1(p)
+    return point_class(p, RULE_STORED_SEVERITY in rules)[0]
 
 
 def title(p: dict) -> str:
@@ -550,88 +576,17 @@ def _rules_said(first: dict, members: list[dict], lead) -> str:
     return "; ".join(dict.fromkeys(r for r in map(rule_says, [first, *members]) if r))
 
 
-def _class_of(first: dict, members: list[dict], v2: bool) -> tuple[str, str | None]:
+def _class_of(
+    first: dict, members: list[dict], v2: bool, stored: bool = False
+) -> tuple[str, str | None]:
     """(class, basis) of a comment: its most severe point's, the lead point first on a tie. A signed review's four classes carry
     no basis."""
     if not v2:
         return min(map(_severity_v1, members), key=SEVERITIES.index), None
     ordered = [first, *(m for m in members if m is not first)]
-    return min(map(point_class, ordered), key=lambda c: SEVERITIES.index(c[0]))
-
-
-#: The word of an obligation, outside quotation marks (a quote of the paper or a book keeps its own words).
-_SHALL = re.compile(r"\b(S|s)hall\b")
-#: The typographic quotation marks, by code point: double and single curly, low double, double and single angle, prime marks.
-_LDQ, _RDQ, _LSQ, _RSQ, _LOW = (
-    chr(0x201C),
-    chr(0x201D),
-    chr(0x2018),
-    chr(0x2019),
-    chr(0x201E),
-)
-_LAQ, _RAQ, _LSAQ, _RSAQ, _PRIMES = (
-    chr(0xAB),
-    chr(0xBB),
-    chr(0x2039),
-    chr(0x203A),
-    chr(0x2032) + chr(0x2033),
-)
-#: Every quotation form: its opening mark and the marks that may close it (straight double and single, curly double and single,
-#: low double closed by a curly one, double and single angle).
-_CLOSES = {
-    '"': '"',
-    "'": "'",
-    _LDQ: _RDQ,
-    _LSQ: _RSQ,
-    _LOW: _LDQ + _RDQ,
-    _LAQ: _RAQ,
-    _LSAQ: _RSAQ,
-}
-_STRAY_CLOSERS = _RDQ + _RSQ + _RAQ + _RSAQ
-#: An apostrophe inside a word ("contractor's", the same with a curly one) is no quotation mark.
-_APOSTROPHE = re.compile(r"(?<=[A-Za-z])['" + _RSQ + r"](?=[A-Za-z])")
-#: An inch or foot mark after a figure (2", 3') makes the pairing of quotation marks unreliable.
-_MEASURE_MARK = re.compile(r"\d\s?[\"'" + _PRIMES + "]")
-
-
-def _quoted_spans(text: str) -> list[tuple[int, int]] | None:
-    """The [start, end) of every quoted span, or None when the marks do not pair (then nothing may be rewritten)."""
-    if _MEASURE_MARK.search(text):
-        return None
-    plain = _APOSTROPHE.sub("a", text)  # same length: positions stay
-    spans, i = [], 0
-    while i < len(plain):
-        ch = plain[i]
-        if ch in _STRAY_CLOSERS:
-            return None  # a closing mark with no opening one
-        if ch in _CLOSES:
-            end = next(
-                (j for j in range(i + 1, len(plain)) if plain[j] in _CLOSES[ch]), None
-            )
-            if end is None:
-                return None  # an opening mark that never closes
-            spans.append((i, end + 1))
-            i = end + 1
-            continue
-        i += 1
-    return spans
-
-
-def as_advice(text: str) -> str:
-    """A Recommendation's ask is advice: "shall" OUTSIDE every quotation becomes "should" (no held rule book requires it). A quote
-    keeps its own words; when the quotation marks do not pair (or an inch or foot mark is present), nothing is rewritten."""
-    text = text or ""
-    spans = _quoted_spans(text)
-    if spans is None:
-        return text
-    out, at = [], 0
-    for start, end in [*spans, (len(text), len(text))]:
-        out += [
-            _SHALL.sub(lambda m: m.group(1) + "hould", text[at:start]),
-            text[start:end],
-        ]
-        at = end
-    return "".join(out)
+    return min(
+        (point_class(m, stored) for m in ordered), key=lambda c: SEVERITIES.index(c[0])
+    )
 
 
 def card(
@@ -653,12 +608,15 @@ def card(
     unshown = (
         RULE_VALUE_NOT_SHOWN in rules and not confirmation and value_not_shown(members)
     )
-    severity, basis = _class_of(first, members, v2)
+    stored = RULE_STORED_SEVERITY in rules
+    severity, basis = _class_of(first, members, v2, stored)
     if confirmation:
         severity, basis = CONFIRM, (basis_of(first) if v2 else None)
         # the AI's own reading, never a question to the contractor (`aim_review_to_confirm`)
         if comment.get("to_confirm") and v2:
             basis = BASIS_ADVICE if first.get("source") in ADVICE_SOURCES else BASIS_AI
+        if stored and v2 and point_basis(first) == BASIS_READING:
+            basis = BASIS_READING  # a picture reading keeps its basis (#2129)
     elif unshown:
         severity, basis = MISSING, (BASIS_QUESTION if v2 else None)
     own = comment.get(OWN_WORDS) or {}
@@ -720,17 +678,22 @@ def add(
 
         for p in [*points, *comments, *confirmations]:
             p["comment"] = paper_issuer.address(p.get("comment") or "")
-    if RULE_AI_FIRST in rules:  # the AI's own words and class (`aim_review_ai_first`)
-        from . import aim_review_ai_first
+    from . import aim_review_ai_first as AF
 
-        return aim_review_ai_first.add(comments, confirmations, points, rules)
+    if RULE_AI_FIRST in rules:  # the AI's own words and class (`aim_review_ai_first`)
+        return AF.add(comments, confirmations, points, rules)
     by_n = {p["n"]: p for p in points}
-    counts = dict.fromkeys(SEVERITIES if RULE_CLASSES_V2 in rules else SEVERITIES_V1, 0)
+    counts = dict.fromkeys(AF.classes(rules), 0)
     for group, confirm in ((comments, False), (confirmations, True)):
         for c in group:
             members = [by_n[n] for n in sorted(c.get("lines") or [c["n"]]) if n in by_n]
             c.update(card(c, members or [c], confirm, rules))
             counts[c["severity"]] += 1
+            # a class lower than the AI's own stored severity is flagged, never a silent drop
+            if RULE_STORED_SEVERITY in rules and (
+                low := AF.lower_than_stored(members or [c], c["severity"])
+            ):
+                c["flags"] = low
     return counts
 
 

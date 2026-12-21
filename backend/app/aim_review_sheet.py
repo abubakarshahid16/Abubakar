@@ -240,6 +240,7 @@ def applies_text(places) -> str | None:
 #: One colour per class, in the classes' order (most severe first; `aim_review_card.SEVERITIES`).
 SEVERITY_FILLS = {
     "Must fix": "F8D7D3",
+    "Should fix": "F9DFC4",
     "Check a value": "FCE8B2",
     "Missing information": "D6E4F8",
     "Clarification question": "E4DDF4",

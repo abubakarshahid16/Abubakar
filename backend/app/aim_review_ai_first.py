@@ -23,7 +23,9 @@ byte (its sign-off recorded the rules it was signed under). Applied at read time
   * THE AI'S OWN WORDS AND CLASS (`add`): "We ask" is the line's own comment (a joined row: every line's own words, each once); no
     template, no "shall" made "should", no sentence put before it (a paper COMPANY issued is still headed and worded for COMPANY,
     who answers it; an AI Met or Does not apply waiting for the engineer is worded as before, `aim_review_to_confirm.ask`). The class
-    is the AI's own label as it stands, one for one (`severity_of`): never raised or lowered by code's reading of the content.
+    is the AI's own label as it stands, one for one (`severity_of`): never raised or lowered by code's reading of the content. Under
+    card rule `K.RULE_STORED_SEVERITY` the AI's own stored severity ("must fix", "should fix") is the class; a row shown lower (a
+    value left open, a point to confirm, code's own Pass) says so in a visible flag (`lower_than_stored`).
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ from collections import Counter
 
 from . import aim_review
 from . import aim_review_card as K
+from . import aim_review_wording as wording
 from .aim_review import comment_bar as CB
 from .aim_review.clause_flag import TABLE_ONLY, table_only
 from .aim_review.verify import CLAUSE_NOT_FOUND
@@ -386,26 +389,67 @@ def groups(conn, run: dict, points: list[dict], rules) -> tuple[list[dict], list
 # ------------------------------------------------------------------ the AI's own words and class
 
 
-def severity_of(p: dict) -> str:
+def severity_of(p: dict, stored: bool = False) -> str:
     """The class of ONE point from the AI's own label, one for one: a value the AI marked left open, "Missing information"; the AI's
     "Not met", "Must fix"; its opinion, "Recommendation"; any other (a Question), "Clarification question". Never from the content's
     words, never from code's reading of it, and never from code's own calculation (a calculation is a flag for the checking engineer,
-    the numbers lane's team note, not a class)."""
+    the numbers lane's team note, not a class). `stored` (card rule `K.RULE_STORED_SEVERITY`): the AI's OWN stored severity comes
+    first: "must fix" is "Must fix", "should fix" "Should fix" (never against code's own Pass; a lower class is flagged by `card`)."""
     if p.get("deferred") or p.get("ask") == "open":
         return K.MISSING
+    passed = p.get("shown_label") == K.PASS_BY_CODE
+    if stored and (word := K.stored_of(p)) and not passed:
+        return wording.STORED_CLASS[word]
+    if stored and passed and p.get("label") == "Not met":
+        return K.CLARIFY  # never "Must fix / Verified by code" against code's own Pass: the readers differ, a question
     return {"Not met": K.MUST_FIX, "AI opinion": K.RECOMMEND}.get(
         str(p.get("label") or ""), K.CLARIFY
     )
+
+
+def classes(rules) -> tuple[str, ...]:
+    """The tiles of a review shown with the earlier rules (`aim_review_card.add`): the six classes, "Should fix" under
+    `K.RULE_STORED_SEVERITY`, or a signed review's four."""
+    shown = K.SEVERITIES if K.RULE_CLASSES_V2 in rules else K.SEVERITIES_V1
+    return tuple(c for c in shown if c != K.SHOULD_FIX or K.RULE_STORED_SEVERITY in rules)
+
+
+def lower_than_stored(members: list[dict], shown: str) -> list[str]:
+    """The visible flag of each point the AI rated more severe (its stored severity) than the row's shown class (card rule
+    `K.RULE_STORED_SEVERITY`): never a silent drop."""
+    out = []
+    for m in members:
+        word = K.stored_of(m)
+        rank = K.SEVERITIES.index
+        if word and shown in K.SEVERITIES and rank(shown) > rank(wording.STORED_CLASS[word]):
+            out.append(
+                wording.LOWER_THAN_STORED.format(
+                    stored=word, shown=shown, reason=_lower_reason(m, shown)
+                )
+            )
+    return list(dict.fromkeys(out))
+
+
+def _lower_reason(m: dict, shown: str) -> str:
+    if shown == K.CONFIRM:
+        return "it is a point for the engineer to confirm"
+    if shown == K.MISSING:
+        left_open = m.get("deferred") or m.get("ask") == "open"
+        return "the value is left open" if left_open else "the value was found on no page"
+    if m.get("shown_label") == K.PASS_BY_CODE:
+        return "code's own comparison passed"
+    return "of its recorded state"
 
 
 def card(c: dict, members: list[dict], confirmation: bool, rules) -> dict:
     """The card fields of one row with the AI's own words (see the module); the flags of its lines, each once."""
     lead = c.get("joined_lead")
     first = next((m for m in members if m["n"] == lead), members[0])
+    stored = K.RULE_STORED_SEVERITY in rules
     severity = (
         K.CONFIRM
         if confirmation
-        else min((severity_of(m) for m in members), key=K.SEVERITIES.index)
+        else min((severity_of(m, stored) for m in members), key=K.SEVERITIES.index)
     )
     own = c.get(K.OWN_WORDS) or {}
     ask = own.get("we_ask") or (
@@ -424,6 +468,8 @@ def card(c: dict, members: list[dict], confirmation: bool, rules) -> dict:
         basis = (
             K.BASIS_ADVICE if first.get("source") in K.ADVICE_SOURCES else K.BASIS_AI
         )
+    if stored and K.point_basis(first) == K.BASIS_READING:
+        basis = K.BASIS_READING  # a picture reading keeps its basis, whatever the class (#2129)
     company = K.RULE_COMPANY_WORDS in rules
     if company:
         # a paper COMPANY issued is answered by COMPANY, never the contractor (`paper_issuer.headed`, kept: who answers is the
@@ -439,6 +485,8 @@ def card(c: dict, members: list[dict], confirmation: bool, rules) -> dict:
         flags.append(VALUE_NOT_SHOWN)
     if not str(ask or "").strip():
         flags.append(NO_WORDS)
+    if stored:  # a class lower than the AI's own stored severity is said, never a silent drop
+        flags += [f for f in lower_than_stored(members, severity) if f not in flags]
     return {
         "severity": severity,
         "basis": basis,
@@ -464,7 +512,8 @@ def add(
 ) -> dict[str, int]:
     """Every comment and confirmation gets its card fields (in place); the count per class."""
     by_n = {p["n"]: p for p in points}
-    counts = dict.fromkeys(K.SEVERITIES, 0)
+    stored = K.RULE_STORED_SEVERITY in rules
+    counts = dict.fromkeys((s for s in K.SEVERITIES if s != K.SHOULD_FIX or stored), 0)
     for group, confirm in ((comments, False), (confirmations, True)):
         for c in group:
             if not c.get(

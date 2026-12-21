@@ -105,7 +105,7 @@ export interface CommentDecision {
 
 /** The classes of a comment, most severe first (decided by code on the server; a review signed before 2 Dec 2026 keeps the first
  *  three and "Please confirm"). */
-export type Severity = "Must fix" | "Check a value" | "Missing information" | "Clarification question" | "Recommendation" | "Please confirm";
+export type Severity = "Must fix" | "Should fix" | "Check a value" | "Missing information" | "Clarification question" | "Recommendation" | "Please confirm";
 
 /** One model or code call of the run, as the server recorded it. `usd` null: the cost of this call was not read. */
 export interface GeneralCall {

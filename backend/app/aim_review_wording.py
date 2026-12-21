@@ -217,8 +217,11 @@ def view_words(conn, run: dict, identity: dict, status, not_applied) -> dict:
 
 # ------------------------------------------------------------------ the card's words (`aim_review_card`)
 
-#: The AI's own stored severity words and the class each is shown as; "clarification" decides nothing (`aim_review_card.point_class`).
-STORED_CLASS = {"must fix": "Must fix", "should fix": "Check a value"}
+#: The AI's own stored severity words and the class each is shown as; "clarification" decides nothing (`aim_review_card.point_class`,
+#: `aim_review_ai_first.severity_of`; only under card rule `aim_review_card.RULE_STORED_SEVERITY`).
+STORED_CLASS = {"must fix": "Must fix", "should fix": "Should fix"}
+#: The visible flag of a row shown in a class lower than the AI's own stored severity (`aim_review_ai_first`): never a silent drop.
+LOWER_THAN_STORED = "the AI rated this {stored}; shown as {shown} because {reason}"
 #: PAPER SAYS of a comment none of whose points quotes the paper (16 Dec 2026, all-kinds audit: issued rows had a blank cell): why.
 NO_QUOTE_WORDS = "no quote: the point is about something the paper does not state"
 #: ... and for points whose quote code could not use (not found on its page, or only the field's own label): never as the paper
@@ -226,13 +229,27 @@ NO_QUOTE_WORDS = "no quote: the point is about something the paper does not stat
 NO_USABLE_QUOTE_WORDS = "no quote shown: code did not find a usable quote on the page"
 
 
-def stored_class(parts) -> str:
-    """The class of the point's stored severity ("severity: should fix" in its code note) when it names a fix, else ""."""
+def stored_word(parts) -> str:
+    """The point's stored severity word when it names a fix ("must fix" or "should fix", from "severity: ..." in its code note),
+    else ""."""
     for x in parts:
         head, _, tail = str(x).partition(":")
         if head.strip() == "severity" and tail.strip().lower() in STORED_CLASS:
-            return STORED_CLASS[tail.strip().lower()]
+            return tail.strip().lower()
     return ""
+
+
+def stored_of(p: dict) -> str:
+    """A point's stored severity word (`stored_word`), read from the STORED line (`aim_review_card.class_facts`, the same for every
+    viewer) when it has it, else from its code note."""
+    if "stored_severity" in p:
+        return str(p["stored_severity"] or "")
+    return stored_word(x.strip() for x in str(p.get("code_note") or "").split(";"))
+
+
+def stored_class(parts) -> str:
+    """The class of the point's stored severity (`stored_word`) when it names a fix, else ""."""
+    return STORED_CLASS.get(stored_word(parts), "")
 
 
 def no_quote(members: list[dict], place_text) -> str:

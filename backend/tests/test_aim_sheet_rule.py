@@ -147,7 +147,7 @@ def test_the_page_json_has_the_contract_shape(world):
         "points": 6, "comments": 3, "confirmations": 2, "comment_lines": 3, "confirmation_lines": 2,
         # by code's own verdict: line 1 is shown "Fail, compared by code" (Must fix); the others hold no number at stake (a Question
         # and an AI opinion whose quote code did not find): clarification questions (the six classes, corrective action 5, 2 Dec 2026)
-        "by_severity": {"Must fix": 1, "Check a value": 0, "Missing information": 0, "Clarification question": 2,
+        "by_severity": {"Must fix": 1, "Should fix": 0, "Check a value": 0, "Missing information": 0, "Clarification question": 2,
                         "Recommendation": 0, "Please confirm": 2},
         "to_confirm": {"not_apply": 1, "met": 1, "accepted": 0, "rejected": 0, "waiting": 2},
         "not_sent": {"edited": 0, "answered": 0},
@@ -1651,6 +1651,7 @@ def test_the_severity_of_a_card_is_decided_by_code_never_by_its_words(world):
                    6: "Missing information", 7: "Missing information", 8: "Please confirm"}  # fmt: skip
     assert body["counts"]["by_severity"] == {
         "Must fix": 1,
+        "Should fix": 0,
         "Check a value": 2,
         "Missing information": 3,
         "Clarification question": 1,

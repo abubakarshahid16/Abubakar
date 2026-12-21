@@ -7,15 +7,18 @@ from tests.test_crs_classes_v2 import _nm
 
 
 def test_a_stored_should_fix_is_shown_as_a_fix_never_a_clarification():
-    assert C.point_class(_nm(code_note="severity: should fix; invented note"))[0] == C.CHECK
-    assert C.point_class(_nm(code_note="severity: must fix"))[0] == C.MUST_FIX
+    """Under card rule `RULE_STORED_SEVERITY` (reviewer A of #2315, finding 4) the AI's stored severity is the class."""
+    assert C.point_class(_nm(code_note="severity: should fix; invented note"), True)[0] == C.SHOULD_FIX
+    assert C.point_class(_nm(code_note="severity: must fix"), True)[0] == C.MUST_FIX
     # no stored severity (or "clarification"): the class is decided as before
-    assert C.point_class(_nm(code_note="severity: clarification"))[0] == C.point_class(_nm())[0]
+    assert C.point_class(_nm(code_note="severity: clarification"), True)[0] == C.point_class(_nm())[0]
+    # without the rule (a review signed before it) the stored severity decides nothing
+    assert C.point_class(_nm(code_note="severity: should fix"))[0] == C.point_class(_nm())[0]
 
 
 def test_a_value_left_open_stays_missing_whatever_the_severity():
     p = _nm(code_note="severity: should fix", deferred=True)
-    assert C.point_class(p)[0] == C.MISSING
+    assert C.point_class(p, True)[0] == C.MISSING
 
 
 def test_old_failed_row_of_unjudged_items_reads_as_a_label():

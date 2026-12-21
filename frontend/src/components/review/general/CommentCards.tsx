@@ -24,11 +24,13 @@ import { useViewLine } from "../sides";
 /** Below this width (of the tiles themselves) the counts are one row of small chips. */
 const TILES_BELOW_PX = 640;
 
-export const SEVERITIES: Severity[] = ["Must fix", "Check a value", "Missing information", "Clarification question", "Recommendation", "Please confirm"];
+export const SEVERITIES: Severity[] = ["Must fix", "Should fix", "Check a value", "Missing information", "Clarification question", "Recommendation", "Please confirm"];
 
 /** Text label always shown beside the colour (colour is never the only signal). */
 const TONE: Record<Severity, { badge: string; edge: string }> = {
   "Must fix": { badge: "border-pill-fail-border bg-pill-fail-bg text-pill-fail-fg", edge: "border-l-pill-fail-border" },
+  // the AI's own stored "should fix": the fail edge, the softer review badge (its text label always shown)
+  "Should fix": { badge: "border-pill-fail-border bg-pill-review-bg text-pill-review-fg", edge: "border-l-pill-fail-border" },
   "Check a value": { badge: "border-pill-review-border bg-pill-review-bg text-pill-review-fg", edge: "border-l-pill-review-border" },
   "Missing information": { badge: "border-pill-cond-border bg-pill-cond-bg text-pill-cond-fg", edge: "border-l-pill-cond-border" },
   "Clarification question": { badge: "border-signal-400 bg-ink-700 text-slateish-100", edge: "border-l-signal-400" },
