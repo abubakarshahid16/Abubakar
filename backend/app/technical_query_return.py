@@ -48,6 +48,18 @@ log = logging.getLogger(__name__)
 #: The label every produced file carries until an engineer approves (owner, 22 Dec 2026).
 DRAFT_LABEL = "AI draft, to be checked by an engineer"
 DRAFT_TOP = f"{DRAFT_LABEL}. Not for sending until an engineer approves it."
+
+
+def draft_label() -> str:
+    """THE ONE HOME of the words every produced file carries until an engineer approves (the approval-modes work may swap them)."""
+    return DRAFT_LABEL
+
+
+def draft_top() -> str:
+    """The first line of a draft file."""
+    return f"{draft_label()}. Not for sending until an engineer approves it."
+
+
 #: The heading of the section added when no answer place is found with certainty.
 APPENDED_HEADING = "COMPANY reply"
 WORD_MEDIA = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -61,6 +73,8 @@ _REPLY_WORDS = frozenset({"reply", "replies", "response", "responses", "answer",
 #: The asking side: such a word BEFORE the reply word makes it the contractor's own field ("Contractor's reply").
 _ASKING_SIDE = frozenset({"contractor", "contractors", "vendor", "vendors", "supplier", "suppliers", "subcontractor", "bidder",
                           "tenderer", "manufacturer", "seller", "originator", "sender"})
+#: The owner's side: who writes the answer.
+_OWNER_SIDE = frozenset({"company", "client", "owner", "employer", "purchaser", "engineer", "consultant", "pmc"})
 #: Owner-side and joining words a reply label may hold around its reply word.
 _ALLOWED = frozenset({"company", "client", "owner", "employer", "purchaser", "engineer", "consultant", "pmc", "by", "from", "of",
                       "to", "the", "and", "or", "comments", "comment", "remarks", "technical", "query", "queries", "tq", "cfc",
@@ -68,16 +82,27 @@ _ALLOWED = frozenset({"company", "client", "owner", "employer", "purchaser", "en
 _TOKEN = re.compile(r"[A-Za-z0-9]{1,40}")
 _CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
 _TRAILER = re.compile(r"[\s:.\-\u2013\u2014_*]{0,20}$")
+#: A leading item number a form puts before its label: "2.", "2.0", "3)", "Section 3 -" (reviewer B of #2325: "2. Company Response").
+_LEAD_NUMBER = re.compile(r"^[ \t]{0,5}(?:section[ \t]{1,3})?\d{1,3}(?:\.\d{1,3}){0,3}[.)]?[ \t]{0,5}[-\u2013\u2014:]?[ \t]{0,5}",
+                          re.IGNORECASE)
+#: A trailing bracket after the label: "(Rev 1)", "(to be completed by Company)".
+_TRAIL_BRACKET = re.compile(r"[ \t]{0,5}\([^()]{0,60}\)[ \t:.]{0,5}$")
+#: A word right after the reply word that makes the line a name or date box, not the answer box ("Response by", "Reply date").
+_NAME_BOX = frozenset({"by", "from", "date", "dated", "no", "number", "ref", "reference", "name", "sign", "signature", "signed",
+                       "required", "due", "status", "time"})
 
 
 def is_reply_label(text: str) -> bool:
     """A short line that names the place for COMPANY's reply: at most 8 words, a reply word, only owner-side or joining words around
     it (or ONE all-capital name of 2 to 8 letters before the reply word, an organisation's short name), and no asking-side word
-    before the reply word. A date, number, status, name or signature field never matches (its word is not allowed)."""
+    before the reply word. A leading item number ("2.", "2.0") and a trailing bracket ("(Rev 1)") are read past. A date, number,
+    status, name or signature field never matches, nor a name box such as "Response by" / "Reply date" (`_NAME_BOX`)."""
     raw = str(text or "")[:200]
     if not raw.strip() or len(raw) > 120:
         return False
-    raw = _TRAILER.sub("", raw.replace("\u2019", "'").replace("'s", " s"))
+    raw = raw.replace("\u2019", "'")
+    raw = _TRAIL_BRACKET.sub("", _TRAILER.sub("", raw))
+    raw = _TRAILER.sub("", _LEAD_NUMBER.sub("", raw)).replace("'s", " s")
     tokens = _TOKEN.findall(_CAMEL.sub(" ", raw))
     if not 1 <= len(tokens) <= 8:
         return False
@@ -85,6 +110,9 @@ def is_reply_label(text: str) -> bool:
     at = next((i for i, t in enumerate(low) if t in _REPLY_WORDS), None)
     if at is None or any(t in _ASKING_SIDE for t in low[:at]):
         return False
+    after = low[at + 1] if at + 1 < len(low) else None
+    if after in _NAME_BOX and not (after in {"by", "from"} and at + 2 < len(low) and low[at + 2] in _OWNER_SIDE):
+        return False  # "Response by" is a name box; "Response by COMPANY" still names the answer
     unknown = [i for i, t in enumerate(low) if t not in _ALLOWED]
     if not unknown:
         return True
@@ -103,7 +131,11 @@ def _short(text: str, n: int = 40) -> str:
 
 _BULLET = re.compile(r"^\s{0,8}[-*+•]\s+(.*\S)\s*$")
 _NUMBERED = re.compile(r"^\s{0,8}(\d{1,3})[.)]\s+(.*\S)\s*$")
-_HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$")
+# The heading's opening marks only; its words are cut with str.strip/rstrip, never by a pattern with two open-ended runs (reviewer A
+# of #2325: the old `(.*?)\s*#*\s*$` took 45 s on '# ' + 50,000 '#' + 'x').
+_HEADING = re.compile(r"[ \t]{0,3}#{1,6}[ \t]")
+#: The longest reply line the line patterns look at; a longer line is kept as plain words.
+_LINE_CAP = 4000
 _RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
 
 
@@ -149,12 +181,14 @@ def reply_paragraphs(query: dict[str, Any], draft: dict[str, Any]) -> list[Para]
     out: list[Para] = []
     for pieces in lines:
         lead = str((pieces[0].get("t") if pieces else "") or "")
-        if not pieces or _RULE.match(lead) or not "".join(str(p.get("t") or "") for p in pieces).strip():
+        if not pieces or (len(lead) <= _LINE_CAP and _RULE.match(lead)) or not "".join(str(p.get("t") or "") for p in pieces).strip():
             continue
         para = Para()
         bold = bool(len(pieces) == 1 and pieces[0].get("head"))
-        if m := _HEADING.match(lead):
-            lead, bold = m.group(1), True
+        if len(lead) > _LINE_CAP:
+            pass  # too long to be a heading, bullet or numbered line: kept as plain words
+        elif m := _HEADING.match(lead):
+            lead, bold = lead[m.end() :].strip().rstrip("#").strip(), True
         elif m := _BULLET.match(lead):
             lead, para.prefix = m.group(1), "• "
         elif m := _NUMBERED.match(lead):
@@ -178,6 +212,18 @@ _RPR_IN_PPR = re.compile(r"<w:rPr(?:\s[^<>]{0,400})?>(?:(?!</w:rPr>).){0,20000}?
 _GRID_SPAN = re.compile(r"<w:gridSpan\s[^<>]{0,100}w:val=\"(\d{1,3})\"")
 _VMERGE = re.compile(r"<w:vMerge(?P<a>[^<>]{0,100})/?>")
 _NOT_EMPTY_MARKS = ("<w:drawing", "<w:pict", "<w:object", "<w:fldChar", "<w:fldSimple", "<w:sdt", "<w:sym", "<w:tbl>", "<w:tbl ")
+#: Contractor markup an otherwise empty paragraph may hold (a tracked deletion or insertion, a comment, a bookmark, a permission
+#: range, a move): such a paragraph still counts as space for the answer, but it is KEPT, after the answer (reviewer A of #2325).
+_KEEP_MARKS = ("<w:del ", "<w:del>", "<w:ins ", "<w:ins>", "<w:commentRange", "<w:commentReference", "<w:bookmarkStart",
+               "<w:bookmarkEnd", "<w:permStart", "<w:permEnd", "<w:moveFrom", "<w:moveTo")
+#: A box that holds only a placeholder ("Pending", "TBA", "N/A", "-") is NOT empty: the contractor's words are never replaced, so
+#: such a form gets the headed section instead, and the screen says why (reviewer B of #2325).
+_PLACEHOLDER = re.compile(r"(?:pending|tba|tbc|tbd|n/?a|nil|none|open|later|awaited|to follow|to be advised|[-\u2013\u2014.?_x]{1,40})",
+                          re.IGNORECASE)
+_NUMPR = re.compile(r"<w:numPr\s{0,5}/>|<w:numPr(?:\s[^<>]{0,200})?>(?:(?!</w:numPr>).){0,2000}?</w:numPr>", re.DOTALL)
+_PSTYLE = re.compile(r"<w:pStyle\s[^<>]{0,200}w:val=\"([^\"<>]{1,200})\"[^<>]{0,100}/>")
+_STYLE_DEF = re.compile(r"<w:style\s[^<>]{0,300}w:styleId=\"([^\"<>]{1,200})\"[^<>]{0,300}>((?:(?!</w:style>).){0,20000}?)</w:style>",
+                        re.DOTALL)
 _CHECKBOX = re.compile(r"w14:checkbox|FORMCHECKBOX|[☐☑☒]")
 _BODY_OPEN = re.compile(r"<w:body(?:\s[^<>]{0,400})?>")
 _BODY_SECT = re.compile(r"<w:sectPr(?:\s[^<>]{0,400})?>(?:(?!<w:sectPr).){0,40000}?</w:sectPr>\s{0,20}</w:body>", re.DOTALL)
@@ -257,12 +303,32 @@ def _empty_para(xml: str, p: Node) -> bool:
 
 @dataclass
 class Place:
-    """Where the answer goes: the span of empty paragraphs it replaces (or an insert point), the paragraph to copy the look from."""
+    """Where the answer goes: the span of empty paragraphs it replaces (or an insert point), the paragraph to copy the look from, and
+    the paragraphs in that span that hold contractor markup (kept, after the answer)."""
 
     start: int
     end: int
     model: str | None
     where: str
+    keep: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Found:
+    """What the locator found: the places, how many headers stand over several answer rows, the answer boxes that already hold a
+    placeholder ("Pending"), and whether the form has tick boxes."""
+
+    places: list[Place] = field(default_factory=list)
+    several: int = 0
+    placeholders: list[tuple[str, str]] = field(default_factory=list)
+    ticks: bool = False
+
+
+def _place(xml: str, paras: list[Node], where: str) -> Place:
+    keep = [xml[p.start : p.end] for p in paras if any(m in xml[p.start : p.end] for m in _KEEP_MARKS)]
+    plain = [p for p in paras if xml[p.start : p.end] not in keep]
+    model = xml[plain[0].start : plain[0].end] if plain else None
+    return Place(paras[0].start, paras[-1].end, model, where, keep)
 
 
 def _grid_cells(xml: str, row: Node) -> list[tuple[int, Node]]:
@@ -273,10 +339,25 @@ def _grid_cells(xml: str, row: Node) -> list[tuple[int, Node]]:
     return out
 
 
-def _places_in_table(xml: str, table: Node, number: int) -> tuple[list[Place], int]:
-    """The answer places a table offers, and how many headers stand over several answer rows (never guessed)."""
-    found: list[Place] = []
-    several = 0
+def _placeholder(cell: Node) -> str | None:
+    text = " ".join(cell.text().split())
+    return text if text and _PLACEHOLDER.fullmatch(text[:60]) else None
+
+
+def _header_row(grid: list[list[tuple[int, Node]]], i: int) -> bool:
+    """A row of column headings: the table's first row (or the first after a row of another layout), every cell holding a short
+    heading and none a placeholder. Only under such a heading is the box BELOW ever the answer box (reviewer B of #2325)."""
+    layout = [c for c, _n in grid[i]]
+    if i > 0 and [c for c, _n in grid[i - 1]] == layout:
+        return False
+    cells = [n for _c, n in grid[i]]
+    return len(cells) >= 2 and all(n.text().strip() and len(n.text().strip()) <= 80 and not _placeholder(n) for n in cells)
+
+
+def _places_in_table(xml: str, table: Node, number: int, found: Found) -> None:
+    """The answer places a table offers. Beside a row label: the empty box to its right. A label alone in its box: the blank lines
+    under it in the same box. A column heading: the box DIRECTLY below, only when exactly one row of the same layout stands under the
+    heading row (one row per item, filled or not, is never guessed). A box holding only a placeholder is never used."""
     rows = _kids(table, "tr")
     grid = [_grid_cells(xml, r) for r in rows]
     for i, cells in enumerate(grid):
@@ -287,41 +368,46 @@ def _places_in_table(xml: str, table: Node, number: int) -> tuple[list[Place], i
             label = _short(paras[0].text())
             right = cells[k + 1][1] if k + 1 < len(cells) else None
             where = f"table {number}, row {i + 1}"
-            if right is not None and _empty_cell(xml, right):
-                ps = _kids(right, "p")
-                found.append(Place(ps[0].start, ps[-1].end, xml[ps[0].start : ps[0].end], f"{where}, the box beside '{label}'"))
+            if right is not None and not _header_row(grid, i):
+                if _empty_cell(xml, right):
+                    found.places.append(_place(xml, _kids(right, "p"), f"{where}, the box beside '{label}'"))
+                elif held := _placeholder(right):
+                    found.placeholders.append((label, held))
                 continue
             blanks = paras[1:]
-            if blanks and all(_empty_para(xml, p) for p in blanks) and right is None:
-                found.append(Place(blanks[0].start, blanks[-1].end, xml[blanks[0].start : blanks[0].end],
-                                   f"{where}, under '{label}' in the same box"))
+            if right is None and blanks and all(_empty_para(xml, p) for p in blanks):
+                found.places.append(_place(xml, blanks, f"{where}, under '{label}' in the same box"))
                 continue
-            below = [(j, c) for j in range(i + 1, len(grid)) for (cc, c) in grid[j] if cc == col and _empty_cell(xml, c)]
-            if len(below) == 1:
-                j, c = below[0]
-                ps = _kids(c, "p")
-                found.append(Place(ps[0].start, ps[-1].end, xml[ps[0].start : ps[0].end],
-                                   f"table {number}, row {j + 1}, the box under '{label}'"))
-            elif len(below) > 1:
-                several += 1
-    return found, several
+            if not _header_row(grid, i):
+                continue
+            layout = [c for c, _n in cells]
+            under = []
+            for j in range(i + 1, len(grid)):
+                if [c for c, _n in grid[j]] != layout:
+                    break
+                under.append(j)
+            if len(under) > 1:
+                found.several += 1
+            elif len(under) == 1:
+                below = next(n for c, n in grid[under[0]] if c == col)
+                if _empty_cell(xml, below):
+                    found.places.append(_place(xml, _kids(below, "p"), f"table {number}, row {under[0] + 1}, the box under '{label}'"))
+                elif held := _placeholder(below):
+                    found.placeholders.append((label, held))
 
 
-def locate_word(xml: str) -> tuple[list[Place], int, bool]:
-    """(places, headers over several answer rows, the form has tick boxes)."""
+def locate_word(xml: str) -> Found:
+    """Every answer place the form offers, the headers over several answer rows, the placeholder-filled answer boxes, tick boxes."""
     roots = _tree(xml)
-    places: list[Place] = []
-    several = 0
+    found = Found(ticks=bool(_CHECKBOX.search(xml)))
     tables = 0
 
     def walk(nodes: list[Node], body: bool) -> None:
-        nonlocal several, tables
+        nonlocal tables
         for idx, node in enumerate(nodes):
             if node.kind == "tbl":
                 tables += 1
-                got, more = _places_in_table(xml, node, tables)
-                places.extend(got)
-                several += more
+                _places_in_table(xml, node, tables, found)
                 for row in _kids(node, "tr"):
                     for cell in _kids(row, "tc"):
                         walk(_kids(cell, "tbl"), False)
@@ -334,15 +420,14 @@ def locate_word(xml: str) -> tuple[list[Place], int, bool]:
                     break
                 label = _short(node.text())
                 if after:
-                    places.append(Place(after[0].start, after[-1].end, xml[after[0].start : after[0].end],
-                                        f"under the heading '{label}'"))
+                    found.places.append(_place(xml, after, f"under the heading '{label}'"))
                 elif idx == len(nodes) - 1:
-                    places.append(Place(node.end, node.end, None, f"under the heading '{label}'"))
+                    found.places.append(Place(node.end, node.end, None, f"under the heading '{label}'"))
             elif node.kind == "sdt":
                 walk(node.children, body)
 
     walk(roots, True)
-    return places, several, bool(_CHECKBOX.search(xml))
+    return found
 
 
 def _xml_text(text: str) -> str:
@@ -356,17 +441,30 @@ def _run_xml(text: str, rpr: str, bold: bool, highlight: bool) -> str:
     return f'<w:r>{rpr}<w:t xml:space="preserve">{_xml_text(text)}</w:t></w:r>'
 
 
-def _paras_xml(paras: list[Para], model: str | None, draft: bool, heading: str | None) -> str:
+def _numbered_styles(src: zipfile.ZipFile) -> set[str]:
+    """The paragraph styles that number their paragraphs (a list style): the answer never takes one (reviewer B of #2325, form i)."""
+    try:
+        styles = src.read("word/styles.xml").decode("utf-8", "replace")
+    except KeyError:
+        return set()
+    return {m.group(1) for m in _STYLE_DEF.finditer(styles) if "<w:numPr" in m.group(2)}
+
+
+def _paras_xml(paras: list[Para], model: str | None, draft: bool, heading: str | None, numbered: set[str] | frozenset = frozenset()) -> str:
+    """The reply's paragraphs in the model paragraph's look, without its list numbering (the reply carries its own numbers)."""
     ppr = rpr = ""
     if model and (m := _PPR.search(model)):
-        ppr = m.group(0)
+        ppr = _NUMPR.sub("", m.group(0))
+        style = _PSTYLE.search(ppr)
+        if style and style.group(1) in numbered:
+            ppr = ppr.replace(style.group(0), "")
         if r := _RPR_IN_PPR.search(ppr):
             rpr = r.group(0)
     out: list[str] = []
     if heading:
         out.append(f"<w:p>{ppr}{_run_xml(heading, rpr, True, False)}</w:p>")
     if draft:
-        out.append(f"<w:p>{ppr}{_run_xml(DRAFT_LABEL, rpr, True, True)}</w:p>")
+        out.append(f"<w:p>{ppr}{_run_xml(draft_label(), rpr, True, True)}</w:p>")
     for para in paras:
         runs = (_run_xml(para.prefix, rpr, False, False) if para.prefix else "") + "".join(
             _run_xml(t, rpr, b, draft and held) for t, b, held in para.runs if t
@@ -379,40 +477,71 @@ class FormError(Exception):
     """The form cannot be written into; the message is the plain reason shown on screen."""
 
 
-def fill_word(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, dict[str, Any]]:
-    """The contractor's .docx with the reply written in; (new bytes, what was done). Only word/document.xml changes."""
+#: Bounds on a Word package, checked from its directory BEFORE anything is unpacked (reviewer A of #2325: a 306 KB file that
+#: unpacks to 300 MB). A Word form is a few MB; anything past these is refused and the reply letter is used instead.
+MAX_WORD_ENTRIES = 2000
+MAX_WORD_UNPACKED = 80 * 1024 * 1024
+MAX_WORD_XML = 16 * 1024 * 1024
+MAX_WORD_RATIO = 200
+
+
+def open_word(data: bytes) -> zipfile.ZipFile:
+    """The Word package, opened only when its directory is within bounds (entries, total unpacked size, document size, packing
+    ratio); FormError with a plain reason otherwise. Nothing is unpacked before the check."""
     try:
         src = zipfile.ZipFile(io.BytesIO(data))
+        infos = src.infolist()
+    except (zipfile.BadZipFile, OSError, ValueError) as exc:
+        raise FormError("the Word file could not be opened (it may be damaged or locked)") from exc
+    too_big = FormError("the Word file is too large, or packed in an unusual way, to be opened safely")
+    if len(infos) > MAX_WORD_ENTRIES or sum(i.file_size for i in infos) > MAX_WORD_UNPACKED:
+        raise too_big
+    for info in infos:
+        if info.file_size > 1024 * 1024 and info.file_size > MAX_WORD_RATIO * max(info.compress_size, 1):
+            raise too_big
+        if info.filename == "word/document.xml" and info.file_size > MAX_WORD_XML:
+            raise too_big
+    return src
+
+
+def fill_word(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, dict[str, Any]]:
+    """The contractor's .docx with the reply written in; (new bytes, what was done). Only word/document.xml changes."""
+    src = open_word(data)
+    try:
         xml = src.read("word/document.xml").decode("utf-8")
-    except (zipfile.BadZipFile, KeyError, UnicodeDecodeError, OSError) as exc:
+    except (zipfile.BadZipFile, KeyError, UnicodeDecodeError, OSError, RuntimeError) as exc:
         raise FormError("the Word file could not be opened (it may be damaged or locked)") from exc
     if f'"{_W_NS}"' not in xml[:4000] or not _BODY_OPEN.search(xml):
         raise FormError("the Word file is in a form this app cannot write into")
-    places, several, ticks = locate_word(xml)
-    if len(places) == 1:
-        place = places[0]
-        new = xml[: place.start] + _paras_xml(paras, place.model, draft, None) + xml[place.end :]
+    found = locate_word(xml)
+    numbered = _numbered_styles(src)
+    if len(found.places) == 1 and not found.placeholders:
+        place = found.places[0]
+        new = xml[: place.start] + _paras_xml(paras, place.model, draft, None, numbered) + "".join(place.keep) + xml[place.end :]
         done = {"placed": "in_form", "where": f"the contractor's Word form, {place.where}"}
     else:
         tail = _BODY_SECT.search(xml)
         at = tail.start() if tail else xml.rindex("</w:body>")
         new = xml[:at] + _paras_xml(paras, None, draft, APPENDED_HEADING) + xml[at:]
         done = {"placed": "appended", "where": f"the end of the contractor's Word form, under a new heading '{APPENDED_HEADING}'",
-                "why": _why_appended(len(places), several)}
+                "why": _why_appended(len(found.places), found.several, found.placeholders)}
     if draft:
         body = _BODY_OPEN.search(new)
-        top = f'<w:p><w:r><w:rPr><w:b/><w:color w:val="B91C1C"/></w:rPr><w:t xml:space="preserve">{_xml_text(DRAFT_TOP)}</w:t></w:r></w:p>'
+        top = f'<w:p><w:r><w:rPr><w:b/><w:color w:val="B91C1C"/></w:rPr><w:t xml:space="preserve">{_xml_text(draft_top())}</w:t></w:r></w:p>'
         new = new[: body.end()] + top + new[body.end() :]
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as dst:
         for info in src.infolist():
             body_bytes = new.encode("utf-8") if info.filename == "word/document.xml" else src.read(info.filename)
             dst.writestr(info, body_bytes)
-    done["ticks"] = ticks
+    done["ticks"] = found.ticks
     return out.getvalue(), done
 
 
-def _why_appended(found: int, several: int) -> str:
+def _why_appended(found: int, several: int, placeholders: list[tuple[str, str]] | None = None) -> str:
+    if placeholders:
+        label, held = placeholders[0]
+        return f"the answer box for '{label}' already holds '{_short(held, 20)}', and the contractor's words are never replaced"
     if found > 1:
         return f"the form has {found} places that could hold the answer, so none was guessed"
     if several:
@@ -430,7 +559,7 @@ _MARGIN = 40
 def _html_paras(paras: list[Para], draft: bool, heading: str | None, size: float) -> str:
     parts = [f"<p style='font-weight:bold;font-size:{size + 3}pt;margin:0 0 6pt 0'>{_xml_text(heading)}</p>"] if heading else []
     if draft:
-        parts.append(f"<p style='font-weight:bold;color:#B91C1C;margin:0 0 4pt 0'>{_xml_text(DRAFT_LABEL)}</p>")
+        parts.append(f"<p style='font-weight:bold;color:#B91C1C;margin:0 0 4pt 0'>{_xml_text(draft_label())}</p>")
     for para in paras:
         runs = _xml_text(para.prefix) + "".join(
             (f"<b>{_xml_text(t)}</b>" if b else _xml_text(t)) for t, b, _held in para.runs if t
@@ -439,8 +568,19 @@ def _html_paras(paras: list[Para], draft: bool, heading: str | None, size: float
     return f"<div style='font-family:sans-serif;font-size:{size}pt;line-height:1.25'>{''.join(parts)}</div>"
 
 
-def _pdf_field(doc, paras: list[Para], draft: bool):
-    """The one empty text field named as a reply label, filled; None when there is not exactly one."""
+def _fill_widget(w, paras: list[Para]) -> None:
+    """The reply into a fillable text field: the same words before and after approval (the draft mark is on the page, not in the
+    field), so the engineer approves the layout that is sent."""
+    import pymupdf
+
+    w.field_flags |= pymupdf.PDF_TX_FIELD_IS_MULTILINE
+    w.text_fontsize = 0
+    w.field_value = "\n".join(p.text() for p in paras)
+    w.update()
+
+
+def _pdf_field(doc, paras: list[Para]):
+    """The one empty text field NAMED as a reply label, filled; None when there is not exactly one."""
     import pymupdf
 
     hits = []
@@ -452,13 +592,26 @@ def _pdf_field(doc, paras: list[Para], draft: bool):
     if len(hits) != 1:
         return None, len(hits)
     number, w = hits[0]
-    text = "\n".join(([DRAFT_LABEL] if draft else []) + [p.text() for p in paras])
-    w.field_flags |= pymupdf.PDF_TX_FIELD_IS_MULTILINE
-    w.text_fontsize = 0
-    w.field_value = text
-    w.update()
+    _fill_widget(w, paras)
     return {"placed": "in_form", "where": f"the form field '{_short(w.field_label or w.field_name)}' on page {number + 1} of the "
             "contractor's PDF"}, 1
+
+
+def _field_at_label(page, label):
+    """The fillable text fields that start just under the printed label (overlapping it sideways) or right beside it on its line: a
+    field with a machine name ("field_1") under a printed "COMPANY RESPONSE" (reviewer B of #2325, form j2)."""
+    import pymupdf
+
+    out = []
+    for w in page.widgets() or []:
+        if w.field_type != pymupdf.PDF_WIDGET_TYPE_TEXT:
+            continue
+        r = w.rect
+        under = label.y1 - 2 <= r.y0 <= label.y1 + 40 and r.x0 < label.x1 and r.x1 > label.x0
+        beside = r.x0 >= label.x1 - 2 and r.y0 < label.y1 and r.y1 > label.y0
+        if under or beside:
+            out.append(w)
+    return out
 
 
 def _label_lines(doc) -> list[tuple[int, Any, str]]:
@@ -481,6 +634,7 @@ def _free_area(page, label) -> Any:
     right_edge = page.rect.x1 - _MARGIN
     blocks = [pymupdf.Rect(b[:4]) for b in page.get_text("blocks")]
     pictures = [pymupdf.Rect(i["bbox"]) for i in page.get_image_info()]
+    pictures += [pymupdf.Rect(w.rect) for w in page.widgets() or []]  # a form field is never free space (reviewer B of #2325, j2)
     rules: list[Any] = []
     for d in page.get_drawings():
         for item in d.get("items", []):
@@ -516,8 +670,60 @@ def _free_area(page, label) -> Any:
     return None
 
 
+#: Bounds on a contractor PDF (reviewer A of #2325): pages read for labels, and the largest page side drawn as a picture.
+MAX_PDF_PAGES = 200
+#: The longest side of a page picture in pixels: a huge page is drawn smaller, never as a picture of gigabytes.
+MAX_PICTURE_PX = 2000
+
+
+def _content_rects(page) -> list[Any]:
+    """Everything printed on the page: text blocks, pictures, drawings and form fields."""
+    import pymupdf
+
+    rects = [pymupdf.Rect(b[:4]) for b in page.get_text("blocks")]
+    rects += [pymupdf.Rect(i["bbox"]) for i in page.get_image_info()]
+    rects += [pymupdf.Rect(d["rect"]) for d in page.get_drawings() if d.get("rect") is not None]
+    rects += [pymupdf.Rect(w.rect) for w in page.widgets() or []]
+    return [r for r in rects if not r.is_empty or r.width or r.height]
+
+
+def _draft_band(page) -> Any:
+    """A free band at the top or the bottom of the page for the draft line, never over the contractor's own print (reviewer B of
+    #2325: 8 of 9 forms print a header in the top band); None when neither band is free."""
+    import pymupdf
+
+    rects = _content_rects(page)
+    top = min((r.y0 for r in rects), default=page.rect.y1)
+    bottom = max((r.y1 for r in rects), default=page.rect.y0)
+    if top - page.rect.y0 >= 16:
+        return pymupdf.Rect(_MARGIN, page.rect.y0 + 2, page.rect.x1 - _MARGIN, min(top - 2, page.rect.y0 + 30))
+    if page.rect.y1 - bottom >= 16:
+        return pymupdf.Rect(_MARGIN, max(bottom + 2, page.rect.y1 - 30), page.rect.x1 - _MARGIN, page.rect.y1 - 2)
+    return None
+
+
+def _draft_mark(doc, first_added: int | None) -> str:
+    """The red draft line on page 1 in a free band; else in the top margin of the first added page (outside its text area); else on
+    a short added last page. Says where, for the screen."""
+    import pymupdf
+
+    line = f"<p style='font-family:sans-serif;font-size:8pt;font-weight:bold;color:#B91C1C'>{_xml_text(draft_top())}</p>"
+    band = _draft_band(doc[0])
+    if band is not None and doc[0].insert_htmlbox(band, line)[0] >= 0:
+        return "page 1"
+    if first_added is not None:
+        page = doc[first_added]
+        page.insert_htmlbox(pymupdf.Rect(56, 20, page.rect.width - 56, 50), line)
+        return f"page {first_added + 1}"
+    last = doc[-1].rect
+    page = doc.new_page(width=last.width, height=last.height)
+    page.insert_htmlbox(pymupdf.Rect(56, 56, last.width - 56, 120), line)
+    return f"an added last page (page {doc.page_count})"
+
+
 def fill_pdf(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, dict[str, Any]]:
-    """The contractor's PDF with the reply written in; (new bytes, what was done)."""
+    """The contractor's PDF with the reply written in; (new bytes, what was done). The place and the type size are chosen from the
+    reply alone, so the draft and the approved file put the answer in the same place; the draft line goes on a free band."""
     import pymupdf
 
     with pdf_guard.held():
@@ -530,36 +736,49 @@ def fill_pdf(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, dict[s
                 raise FormError("the PDF is locked with a password")
             if doc.page_count == 0:
                 raise FormError("the PDF has no pages")
-            done, fields = _pdf_field(doc, paras, draft)
+            if doc.page_count > MAX_PDF_PAGES:
+                raise FormError(f"the PDF has more than {MAX_PDF_PAGES} pages")
+            first_new = 0
+            done, fields = _pdf_field(doc, paras)
             why = "the form has more than one fillable answer field, so none was guessed" if fields > 1 else None
             if done is None and not why:
                 labels = _label_lines(doc)
                 if len(labels) == 1:
                     number, rect, text = labels[0]
                     page = doc[number]
-                    area = _free_area(page, rect)
-                    if area is not None:
-                        for size in (10, 9, 8, MIN_PT):
-                            spare, _scale = page.insert_htmlbox(area, _html_paras(paras, draft, None, size), scale_low=1)
-                            if spare >= 0:
-                                done = {"placed": "in_form", "where": f"the contractor's PDF, page {number + 1}, in the empty space "
-                                        f"{'under' if area.y0 > rect.y1 else 'beside'} '{_short(text)}'"}
-                                break
-                        if done is None:
-                            why = "the answer is longer than the space on the form"
+                    near = _field_at_label(page, rect)
+                    if len(near) == 1 and not str(near[0].field_value or "").strip():
+                        _fill_widget(near[0], paras)
+                        done = {"placed": "in_form", "where": f"the contractor's PDF, page {number + 1}, the form field under "
+                                f"'{_short(text)}'"}
+                    elif near:
+                        why = "the answer place on the form is a form field that is already filled or not alone"
                     else:
-                        why = "no empty answer space was found on the form with certainty"
+                        area = _free_area(page, rect)
+                        if area is not None:
+                            for size in (10, 9, 8, MIN_PT):
+                                probe = pymupdf.open()
+                                trial = probe.new_page(width=page.rect.width, height=page.rect.height)
+                                spare, _scale = trial.insert_htmlbox(area, _html_paras(paras, False, None, size), scale_low=1)
+                                probe.close()
+                                if spare >= 0:
+                                    page.insert_htmlbox(area, _html_paras(paras, False, None, size), scale_low=1)
+                                    done = {"placed": "in_form", "where": f"the contractor's PDF, page {number + 1}, in the empty space "
+                                            f"{'under' if area.y0 > rect.y1 else 'beside'} '{_short(text)}'"}
+                                    break
+                            if done is None:
+                                why = "the answer is longer than the space on the form"
+                        else:
+                            why = "no empty answer space was found on the form with certainty"
                 elif len(labels) > 1:
                     why = f"the form has {len(labels)} places that could hold the answer, so none was guessed"
             if done is None:
                 first_new = doc.page_count + 1
-                _append_pages(doc, paras, draft)
+                _append_pages(doc, paras)
                 done = {"placed": "appended", "where": f"a new last page (page {first_new}) of the contractor's PDF",
                         "why": why or "no answer box was found on the form with certainty"}
             if draft:
-                top = doc[0]
-                top.insert_htmlbox(pymupdf.Rect(_MARGIN, 6, top.rect.x1 - _MARGIN, 30),
-                                   f"<p style='font-family:sans-serif;font-size:9pt;font-weight:bold;color:#B91C1C'>{_xml_text(DRAFT_TOP)}</p>")
+                done["draft_mark"] = _draft_mark(doc, first_new - 1 if done["placed"] == "appended" else None)
             done["ticks"] = any(w.field_type in (pymupdf.PDF_WIDGET_TYPE_CHECKBOX, pymupdf.PDF_WIDGET_TYPE_RADIOBUTTON)
                                 for page in doc for w in (page.widgets() or []))
             return doc.tobytes(garbage=0, deflate=True), done
@@ -568,11 +787,13 @@ def fill_pdf(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, dict[s
 
 
 @pdf_guard.guarded
-def _append_pages(doc, paras: list[Para], draft: bool) -> None:
+def _append_pages(doc, paras: list[Para]) -> None:
+    """The headed reply section on new last pages, laid out the same for the draft and the approved file (the draft line goes in
+    the top margin of the first added page, outside the text area)."""
     import pymupdf
 
     last = doc[-1].rect
-    story = pymupdf.Story(html=_html_paras(paras, draft, APPENDED_HEADING, 10))
+    story = pymupdf.Story(html=_html_paras(paras, False, APPENDED_HEADING, 10))
     buf = io.BytesIO()
     writer = pymupdf.DocumentWriter(buf)
     where = pymupdf.Rect(56, 56, last.width - 56, last.height - 56)
@@ -602,19 +823,37 @@ def _kind_of(attachment: dict[str, Any]) -> str | None:
     return None
 
 
+def _blocked(document_ids: set[str]) -> frozenset[str]:
+    """The documents the owner's block list (or the register's name block) holds back; all of them when the list cannot be read."""
+    from . import claude_approved
+
+    ids = frozenset(d for d in document_ids if d)
+    if not ids:
+        return frozenset()
+    try:
+        return claude_approved._blocked_ids(claude_approved._hashes_of(ids))
+    except claude_approved.BlockListUnreadable:
+        return ids
+
+
 def choices(query: dict[str, Any], may_read) -> list[dict[str, Any]]:
-    """The query's own Word and PDF attachments the caller may open, Word first, in the order the mail brought them."""
-    out = []
+    """The query's own Word and PDF attachments the caller may open, that the static safety check passed as CLEAN (any other state:
+    flagged, unreadable, not scanned, pending, is never opened here; reviewer A of #2325) and that no block list holds back; Word
+    first, in the order the mail brought them."""
+    from .attachment_safety import CLEAN
+
+    found = []
     for message in query.get("messages") or []:
         for a in message.get("attachments") or []:
             kind = _kind_of(a)
             if kind is None or not a.get("document_id") or not may_read(a["document_id"]):
                 continue
-            if str(a.get("scan_status") or "") in {"flagged", "unchecked"}:
+            if a.get("scan_status") != CLEAN:
                 continue
-            out.append({"attachment_id": a["id"], "document_id": a["document_id"], "filename": a.get("filename"), "kind": kind})
+            found.append({"attachment_id": a["id"], "document_id": a["document_id"], "filename": a.get("filename"), "kind": kind})
+    held = _blocked({c["document_id"] for c in found})
     order = {"word": 0, "pdf": 1, "old_word": 2}
-    return sorted(out, key=lambda c: order[c["kind"]])
+    return sorted((c for c in found if c["document_id"] not in held), key=lambda c: order[c["kind"]])
 
 
 def _stored_bytes(document_id: str) -> bytes | None:
@@ -639,15 +878,44 @@ def _safe_stem(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9._ -]{1,50}", "_", stem)[:80].strip() or "form"
 
 
-def build(query: dict[str, Any], may_read, attachment_id: str | None = None) -> dict[str, Any]:
-    """Make (or reuse) the returned document for the query's latest draft. The caller has already passed the query's access checks
-    and may read every attachment offered (`may_read`). Returns what the screen shows and the file's path."""
+#: The decisions that settle a reply version: the latest of them says whether the latest reply is approved.
+_SETTLING = {"approve", "request_changes", "reject"}
+
+
+def is_approved_version(query: dict[str, Any]) -> bool:
+    """THE ONE CHECK that the reply on the page is the approved one (reviewer A of #2325): the query's status is an approved one
+    AND the latest settling decision is an 'approve' naming the LATEST reply version. A query closed without a decision (an answered
+    mail closing it), a reply typed or written after the approval, or an approval taken back is NOT approved: its file stays a
+    labelled draft and no reply email is made. The approval-modes work extends this one function (approvals per reply version)."""
     from .technical_query_docx import APPROVED_STATES
 
+    drafts = query.get("drafts") or []
+    if not drafts or query.get("status") not in APPROVED_STATES:
+        return False
+    settling = [d for d in query.get("decisions") or [] if d.get("decision") in _SETTLING]
+    return bool(settling) and settling[-1].get("decision") == "approve" and settling[-1].get("draft_id") == drafts[-1].get("id")
+
+
+def _letter(query: dict[str, Any], draft: dict[str, Any], approved: bool) -> Path:
+    """The app's own reply letter, in its OWN file (never the shared response.docx path), approved only when this version is."""
+    from . import technical_query_docx
+
+    shown = dict(query)
+    if not approved:
+        shown["status"] = "awaiting_review"  # the letter's own draft title and marks, whatever the stored status says
+    viewer = hashlib.sha256(json.dumps(query.get("off_subject_mark"), sort_keys=True, default=str).encode()).hexdigest()[:12]
+    target = _folder() / f"{query['id']}-{draft['id']}-letter-{viewer}{'-approved' if approved else '-draft'}.docx"
+    return technical_query_docx.render(shown, target)
+
+
+def build(query: dict[str, Any], may_read, attachment_id: str | None = None) -> dict[str, Any]:
+    """Make (or reuse) the returned document for the query's latest draft. The caller has already passed the query's access checks
+    and may read every attachment offered (`may_read`). Returns what the screen shows, the file's path and the reply's paragraphs
+    (`paras`, made once per request)."""
     draft = (query.get("drafts") or [None])[-1]
     if draft is None:
         raise ValueError("a reply is needed before the contractor's document can be made")
-    approved = query.get("status") in APPROVED_STATES
+    approved = is_approved_version(query)
     offered = choices(query, may_read)
     picked = next((c for c in offered if c["attachment_id"] == attachment_id), None) if attachment_id else None
     if attachment_id and picked is None:
@@ -656,15 +924,16 @@ def build(query: dict[str, Any], may_read, attachment_id: str | None = None) -> 
     paras = reply_paragraphs(query, draft)
     base = {
         "approved": approved,
-        "label": None if approved else DRAFT_LABEL,
+        "label": None if approved else draft_label(),
         "choices": [{k: c[k] for k in ("attachment_id", "filename", "kind")} for c in offered],
         "draft_id": draft["id"],
+        "paras": paras,
     }
     why = None
     if picked is None:
         why = "the query has no Word or PDF attachment you may open"
     elif picked["kind"] == "old_word":
-        why = "the form is an old Word file (.doc); the app can write only into .docx Word files and PDFs"
+        why = "the form is in the older Word format (.doc); the app can write only into newer Word files (.docx) and PDFs"
     else:
         data = _stored_bytes(picked["document_id"])
         if data is None:
@@ -688,9 +957,7 @@ def build(query: dict[str, Any], may_read, attachment_id: str | None = None) -> 
                         "ticks": bool(done.get("ticks")), "fallback": None}
             except FormError as exc:
                 why = str(exc)
-    from . import technical_query_docx
-
-    path = technical_query_docx.render(query)
+    path = _letter(query, draft, approved)
     log.info("technical query: returned document is the generated letter (no usable form)")
     return {**base, "kind": "letter", "attachment_id": picked["attachment_id"] if picked else None,
             "filename": f"technical-query-{query['id']}{'' if approved else '-DRAFT'}.docx", "path": str(path),
@@ -715,12 +982,12 @@ def sentence(result: dict[str, Any]) -> str:
 def _pdf_pages(data: bytes) -> tuple[list[str], int]:
     import base64
 
-
     pages: list[str] = []
     with pdf_guard.open_pdf(stream=data, filetype="pdf") as doc:
         total = doc.page_count
         for page in doc.pages(0, min(total, MAX_VIEW_PAGES)):
-            png = page.get_pixmap(dpi=110).tobytes("png")
+            side = max(page.rect.width, page.rect.height, 1)
+            png = page.get_pixmap(dpi=max(10, min(110, int(MAX_PICTURE_PX * 72 / side)))).tobytes("png")
             pages.append("data:image/png;base64," + base64.b64encode(png).decode("ascii"))
     return pages, total
 
@@ -749,7 +1016,10 @@ def _word_to_pdf(data: bytes) -> bytes | None:
 
 def _word_text_html(data: bytes) -> str:
     """A plain view of the Word file's words (paragraphs and table rows), for a computer without the converter."""
-    xml = zipfile.ZipFile(io.BytesIO(data)).read("word/document.xml").decode("utf-8")
+    try:
+        xml = open_word(data).read("word/document.xml").decode("utf-8", "replace")
+    except (FormError, KeyError, zipfile.BadZipFile, OSError, RuntimeError):
+        return "<p>The Word file's words cannot be shown here. Download it to read it.</p>"
     parts: list[str] = []
 
     def walk(nodes: list[Node]) -> None:
@@ -771,7 +1041,8 @@ def view(result: dict[str, Any]) -> dict[str, Any]:
     """Pictures of the produced file's pages (cached beside it), or for a Word file on a computer with no converter its words."""
     path = Path(result["path"])
     data = path.read_bytes()
-    cache = path.with_suffix(path.suffix + ".view.json")
+    stamp = hashlib.sha256(data + bytes([bool(result.get("approved"))])).hexdigest()[:16]
+    cache = path.with_suffix(f"{path.suffix}.{stamp}.view.json")
     if cache.is_file():
         try:
             return json.loads(cache.read_text())
@@ -799,6 +1070,8 @@ _RE_PREFIX = re.compile(r"^(?:[ \t]{0,5}(?:re|aw|fw|fwd)[ \t]{0,3}:[ \t]{0,5}){1
 #: How to use the reply email, in one plain line for the screen.
 EMAIL_HOW = ("Open the file in your mail program (Outlook, Apple Mail or Thunderbird), check it and press Send there. "
              "Using Gmail in the browser: copy the reply text and attach the downloaded document.")
+#: Where the reply email's address comes from, in the screen's words (reviewer A of #2325: say what the code does).
+EMAIL_TO_FROM = "the sender of the latest email received on this query"
 _PLAIN_ADDRESS = re.compile(r"[^@\s<>,;\"()\[\]]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}")
 
 
@@ -816,6 +1089,22 @@ def _address(raw: Any) -> str | None:
     return found[0]
 
 
+def email_people(query: dict[str, Any]) -> dict[str, Any]:
+    """Who the reply email is for, from the stored received mail only: To = the sender of the LATEST email received on this query
+    (the screen says so and shows the address); `cc` = the plain addresses that email was copied to, shown on screen and NEVER put on
+    the reply (the engineer adds them in the mail program if needed)."""
+    inbound = [m for m in query.get("messages") or [] if m.get("is_inbound", 1)]
+    last = inbound[-1] if inbound else {}
+    raw = last.get("cc_addresses") or []
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raw = [raw]
+    cc = [a for a in (_address(x) for x in list(raw)[:20]) if a]
+    return {"to": _address(last.get("from_address")), "cc": cc}
+
+
 def reply_text(paras: list[Para], attached: str) -> str:
     """The plain body: a greeting, the approved answer's paragraphs, and a line about the attachment."""
     body = "\n\n".join(p.text().strip() for p in paras if p.text().strip())
@@ -830,13 +1119,11 @@ def reply_email(query: dict[str, Any], result: dict[str, Any]) -> tuple[bytes, d
     from email.message import EmailMessage
     from email.utils import formatdate
 
-    from .technical_query_docx import APPROVED_STATES
-
-    if query.get("status") not in APPROVED_STATES or not result.get("approved"):
+    if not is_approved_version(query) or not result.get("approved"):
         raise ValueError("the reply email is made only after an engineer approves the reply")
     inbound = [m for m in query.get("messages") or [] if m.get("is_inbound", 1)]
-    last = inbound[-1] if inbound else {}
-    to = _address(last.get("from_address"))
+    people = email_people(query)
+    to = people["to"]
     subject = _RE_PREFIX.sub("", _header((inbound[0] if inbound else {}).get("subject") or query.get("subject"), 250))
     ids = [_header(m.get("internet_message_id"), 260) for m in inbound]
     ids = [i for i in ids if _MESSAGE_ID.fullmatch(i)]
@@ -850,8 +1137,9 @@ def reply_email(query: dict[str, Any], result: dict[str, Any]) -> tuple[bytes, d
     if ids:
         message["In-Reply-To"] = ids[-1]
         message["References"] = " ".join(ids[-20:])
-    message.set_content(reply_text(reply_paragraphs(query, draft), "letter" if result["kind"] == "letter" else "form"))
+    paras = result.get("paras") or reply_paragraphs(query, draft)
+    message.set_content(reply_text(paras, "letter" if result["kind"] == "letter" else "form"))
     subtype = "pdf" if result["kind"] == "pdf" else WORD_MEDIA.split("/", 1)[1]
     message.add_attachment(Path(result["path"]).read_bytes(), maintype="application", subtype=subtype,
                            filename=_header(result["filename"], 120))
-    return message.as_bytes(), {"to": to, "had_cc": bool(last.get("cc_addresses"))}
+    return message.as_bytes(), {"to": to, "had_cc": bool(people["cc"])}

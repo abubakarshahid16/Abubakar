@@ -265,7 +265,7 @@ describe("report download: failure produces a message and no file", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("No file came back for this report");
-    expect(alert).toHaveTextContent("Nothing has been saved.");
+    expect(alert).toHaveTextContent("Nothing was saved.");
     // Existence is not asserted in either direction.
     expect(alert.textContent).not.toMatch(/no report with that id/i);
     expect(alert.textContent).not.toMatch(/does not exist|never existed/i);
@@ -331,7 +331,7 @@ describe("report download: failure produces a message and no file", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Cannot reach the app's server");
-    expect(alert).toHaveTextContent("Nothing has been saved.");
+    expect(alert).toHaveTextContent("Nothing was saved.");
     expect(clicked).toEqual([]);
     expect(createdUrls).toEqual([]);
   });

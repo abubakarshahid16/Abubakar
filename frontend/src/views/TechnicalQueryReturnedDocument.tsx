@@ -14,6 +14,12 @@ type Load = { state: "loading" } | { state: "off" } | { state: "ready"; doc: Ret
 
 const KIND_WORDS: Record<ReturnedDocument["kind"], string> = { word: "Word file", pdf: "PDF", letter: "reply letter (Word file)" };
 
+/** The download button's own words: what the file is, never a bare "Download" (review B of #2325). */
+export function downloadWords(kind: ReturnedDocument["kind"]): string {
+  if (kind === "letter") return "Download the reply letter (Word)";
+  return `Download the form with the reply (${kind === "pdf" ? "PDF" : "Word"})`;
+}
+
 /** Is the server's "switched off" answer (the way-back switch): then nothing is shown and the reply letter stays as before. */
 function switchedOff(message: string): boolean {
   return /switched off/i.test(message);
@@ -37,11 +43,14 @@ export function ReturnedDocumentViewer({ queryId, attachmentId, title, downloadH
         {view.state === "refused" && <p role="alert" className="text-danger-500">{view.message}</p>}
         {view.state === "ready" && <>
           <Row gap={2}>
-            <ButtonLink href={downloadHref} download data-testid="returned-viewer-download">Download</ButtonLink>
+            <ButtonLink href={downloadHref} download data-testid="returned-viewer-download">Download this file</ButtonLink>
             {view.view.note && <p data-testid="returned-viewer-note">{view.view.note}</p>}
           </Row>
-          {view.view.pages.map((src, i) => <img key={i} src={src} alt={`Page ${i + 1}`} data-testid="returned-page"
-            className="w-full bg-white shadow" />)}
+          {/* on a phone a page keeps a readable width and scrolls sideways, never shrinks to 390 pixels */}
+          {view.view.pages.length > 0 && <div className="overflow-x-auto" data-testid="returned-pages">
+            {view.view.pages.map((src, i) => <img key={i} src={src} alt={`Page ${i + 1}`} data-testid="returned-page"
+              className="mb-3 w-full min-w-[40rem] max-w-none bg-white shadow" />)}
+          </div>}
           {view.view.html !== null && <iframe title={title} sandbox="" data-testid="returned-frame"
             srcDoc={reportPage({ html: view.view.html, css: "body{font:16px/1.5 sans-serif;color:#111}table{border-collapse:collapse}td{border:1px solid #999;padding:4px 8px;vertical-align:top}", report_id: "", recreated: false })}
             className="min-h-[70vh] w-full flex-1 bg-white" />}
@@ -51,7 +60,11 @@ export function ReturnedDocumentViewer({ queryId, attachmentId, title, downloadH
   );
 }
 
-export function TechnicalQueryReturnedDocument({ queryId, status, draftId }: { queryId: string; status: string; draftId: string | null }) {
+export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKind }: {
+  queryId: string; status: string; draftId: string | null;
+  /** Tells the page which file this block offers (null: none), so the page shows ONE main download, not two. */
+  onKind?: (kind: ReturnedDocument["kind"] | null) => void;
+}) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [attachmentId, setAttachmentId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -68,6 +81,8 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId }: { q
     });
     return () => { live = false; };
   }, [queryId, attachmentId, status, draftId]);
+  const shownKind = load.state === "ready" ? load.doc.kind : null;
+  useEffect(() => { onKind?.(shownKind); }, [onKind, shownKind]);
 
   if (load.state === "off") return null;
   return (
@@ -89,16 +104,20 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId }: { q
           </div>}
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Button onClick={() => setOpen(true)} data-testid="returned-open">Open the {KIND_WORDS[doc.kind]}</Button>
-            <ButtonLink href={fileHref} download data-testid="returned-download">Download</ButtonLink>
+            <ButtonLink variant={doc.approved ? "primary" : undefined} href={fileHref} download data-testid="returned-download">{downloadWords(doc.kind)}</ButtonLink>
           </div>
           <div className="mt-4" data-testid="reply-email">
             {doc.email_ready ? <>
               <div className="flex flex-wrap items-center gap-2">
-                <ButtonLink variant="primary" href={returnedFileHref(queryId, doc.attachment_id, "email")} download data-testid="reply-email-open">Open the reply email</ButtonLink>
+                <ButtonLink href={returnedFileHref(queryId, doc.attachment_id, "email")} download data-testid="reply-email-open">Open the reply email</ButtonLink>
                 {doc.reply_text && <Button data-testid="reply-copy" onClick={() => { void navigator.clipboard?.writeText(doc.reply_text ?? "").then(() => setCopied(true)); }}>{copied ? "Copied" : "Copy the reply text"}</Button>}
               </div>
               <p className="mt-2">{doc.email_how} Nothing is sent until you press Send in your mail program.</p>
-              <p className="mt-1 text-sm text-slateish-300">The email goes to the person who sent the query, with no copy to anyone; add people in your mail program if needed.</p>
+              <p className="mt-1" data-testid="reply-email-to">{doc.email_to
+                ? <>The email goes to <strong>{doc.email_to}</strong>, {doc.email_to_from}, with no copy to anyone.</>
+                : <>The email has no address: {doc.email_to_from} has none the app can use. Type it in your mail program.</>}</p>
+              {doc.email_cc.length > 0 && <p className="mt-1" data-testid="reply-email-cc">
+                The original email had a Cc to {doc.email_cc.join(", ")}. Add them yourself if needed.</p>}
             </> : <p data-testid="reply-email-why">{doc.email_why_not}</p>}
           </div>
           {open && <ReturnedDocumentViewer queryId={queryId} attachmentId={doc.attachment_id} downloadHref={fileHref}

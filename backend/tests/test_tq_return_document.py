@@ -125,11 +125,15 @@ def test_the_answer_takes_the_cells_own_look():
 
 
 def test_two_similar_forms_each_find_their_own_place():
-    # form B: the label is a header and the answer box is the cell under it
-    form_b = tbl(tr(tc(p("Query")), tc(p("Reply by COMPANY"))), tr(tc(p("Is a lighter grade allowed?")), tc(p())),
-                 tr(tc(p("Signature")), tc(p("Date"))))
+    # form B: the label is a column heading and the answer box is the ONE cell directly under it
+    form_b = tbl(tr(tc(p("Query")), tc(p("Reply by COMPANY"))), tr(tc(p("Is a lighter grade allowed?")), tc(p())))
     _out_b, done_b = R.fill_word(docx(form_b), ANSWER, draft=False)
     assert done_b["placed"] == "in_form" and "row 2, the box under 'Reply by COMPANY'" in done_b["where"]
+    # the same heading with a second row of the same layout under it (a signature row, or a second item): never guessed
+    form_b2 = tbl(tr(tc(p("Query")), tc(p("Reply by COMPANY"))), tr(tc(p("Is a lighter grade allowed?")), tc(p())),
+                  tr(tc(p("Signature")), tc(p("Date"))))
+    _out, done = R.fill_word(docx(form_b2), ANSWER, draft=False)
+    assert done["placed"] == "appended" and "one answer row per item" in done["why"]
     # form C: one full-width box holding the label with blank lines under it
     form_c = tbl(tr(tc(p("Query: Is a lighter grade allowed?"))), tr(tc(p("COMPANY RESPONSE:"), p(), p(), p())))
     out_c, done_c = R.fill_word(docx(form_c), ANSWER, draft=False)
@@ -253,8 +257,9 @@ def test_pdf_without_an_answer_place_gets_a_new_last_page():
     out, done = R.fill_pdf(src, ANSWER, draft=True)
     text = _text(out)
     assert done["placed"] == "appended" and done["where"] == "a new last page (page 2) of the contractor's PDF"
-    assert len(text) == 2 and text[1].startswith(R.APPENDED_HEADING) and R.DRAFT_LABEL in text[1]
-    assert R.DRAFT_TOP.split(".")[0] in text[0]  # the draft label on page 1 too
+    assert len(text) == 2 and text[1].startswith(R.APPENDED_HEADING)
+    # the draft line once, on page 1's free band; the added page is laid out exactly as the approved one
+    assert R.DRAFT_TOP.split(".")[0] in text[0] and R.DRAFT_LABEL not in text[1] and done["draft_mark"] == "page 1"
 
 
 def test_pdf_label_with_no_room_goes_to_a_new_page():

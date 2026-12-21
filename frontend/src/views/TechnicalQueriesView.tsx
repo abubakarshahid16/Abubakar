@@ -125,6 +125,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   const [selected, setSelected] = useState<TechnicalQuery | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // which file the returned-document block offers: with the contractor's form shown, the older letter is only a separate extra
+  const [returnedKind, setReturnedKind] = useState<string | null>(null);
   const [editedAnswer, setEditedAnswer] = useState("");
   const redoRef = useRef<HTMLDetailsElement>(null);
   const [questionDraft, setQuestionDraft] = useState("");
@@ -772,7 +774,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
           {/* the Claude app's look-through, beside the reply it is writing (never only inside the closed Redo fold) */}
           {claudeWriting?.id === selected.id && <LookThrough queryId={selected.id} />}
           {/* THE REPLY INSIDE THE CONTRACTOR'S OWN DOCUMENT (owner, 22 Dec 2026): a labelled draft before approval, the copy to send after */}
-          {selected.drafts?.length ? <TechnicalQueryReturnedDocument queryId={selected.id} status={selected.status} draftId={selected.drafts[selected.drafts.length - 1]?.id ?? null} /> : null}
+          {selected.drafts?.length ? <TechnicalQueryReturnedDocument queryId={selected.id} status={selected.status} draftId={selected.drafts[selected.drafts.length - 1]?.id ?? null} onKind={setReturnedKind} /> : null}
           {replySources}
           {/* THE DECISION FIRST (owner, 27 Nov 2026 00:02: "it is difficult to understand these buttons"): the one coloured button is the
               decision (Approve, or Send back with a note); writing the reply again is quiet, in the Redo fold, and says it replaces the reply.
@@ -815,9 +817,9 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             const whyNot = wordReplyWhyNot(selected);
             return <div className="mt-4" data-testid="word-reply">
               <div className="flex flex-wrap items-center gap-2">
-                {whyNot
-                  ? <Button variant="secondary" size="sm" disabled aria-describedby="word-reply-hint">Download the reply as a Word file</Button>
-                  : <ButtonLink variant="secondary" size="sm" href={`/api/technical-queries/${selected.id}/response.docx`}>Download the reply as a Word file</ButtonLink>}
+                {returnedKind === "letter" ? null : whyNot
+                  ? <Button variant="secondary" size="sm" disabled aria-describedby="word-reply-hint">{returnedKind ? "Reply letter (separate)" : "Download the reply as a Word file"}</Button>
+                  : <ButtonLink variant="secondary" size="sm" data-testid="word-reply-letter" href={`/api/technical-queries/${selected.id}/response.docx`}>{returnedKind ? "Reply letter (separate)" : "Download the reply as a Word file"}</ButtonLink>}
                 {["approved", "sent", "awaiting_confirmation"].includes(selected.status) && selected.can_review ? <Button variant="secondary" size="sm" disabled={busy} onClick={() => act(() => technicalQueriesApi.confirmResolution(selected.id))}>Mark as answered</Button> : null}
               </div>
               <p id="word-reply-hint" className="mt-1 text-base text-slateish-200">{whyNot ? `${whyNot} ` : ""}{decisionFor(selected).kind === "decide" ? "" : SEND_YOURSELF}{["approved", "sent", "awaiting_confirmation"].includes(selected.status) && selected.can_review ? " After you have sent it, press Mark as answered." : ""}</p>

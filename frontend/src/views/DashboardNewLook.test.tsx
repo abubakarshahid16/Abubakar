@@ -26,8 +26,8 @@ describe("the new look on the Dashboard (owner's notes)", () => {
   });
 
   it("a short line stays in sight, and a late count is the inverted red tile", () => {
-    render(<Stat label="Overdue" value={3} hint="requires follow-up" tone="late" />);
-    expect(screen.getByText("requires follow-up").closest("details")).toBeNull();
+    render(<Stat label="Overdue" value={3} hint="need chasing" tone="late" />);
+    expect(screen.getByText("need chasing").closest("details")).toBeNull();
     expect(screen.getByText("3").closest("div")!.className).toMatch(/bg-pill-fail-bg/);
   });
 

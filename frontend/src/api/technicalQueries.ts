@@ -202,6 +202,12 @@ export type ReturnedDocument = {
   email_why_not: string | null;
   email_how: string;
   reply_text: string | null;
+  /** The reply email's one address: the sender of the latest email received on this query (null: none usable). */
+  email_to: string | null;
+  /** Where that address comes from, in plain words. */
+  email_to_from: string;
+  /** Who the latest received email was copied to: shown, never put on the reply. */
+  email_cc: string[];
 };
 export type ReturnedDocumentView = { pages: string[]; total_pages: number; html: string | null; note: string | null };
 
