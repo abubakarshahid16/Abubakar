@@ -531,4 +531,16 @@ export const reports = {
    *  handed to the reader. */
   download: (id: string): Promise<DownloadResult> =>
     downloadReport(`/reports/${encodeURIComponent(id)}/download`, `rag-intelligence-report-${id}.pdf`),
+  /** "Open": the HTML the report's PDF is drawn from, with the PDF's CSS. Same access check as the download (404 for a report the
+   *  reader may not see). Shown in a sandboxed frame. */
+  view: (id: string) =>
+    request<ReportView>(`/reports/${encodeURIComponent(id)}/view`, undefined,
+      (b) => typeof b === "object" && b !== null && typeof (b as { html?: unknown }).html === "string"),
 };
+
+export interface ReportView {
+  report_id: string;
+  html: string;
+  css: string;
+  recreated: boolean;
+}

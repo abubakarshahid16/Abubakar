@@ -10,6 +10,7 @@
  * one (NotReportable) and a button that fails every time is worse than none.
  */
 import { useState } from "react";
+import { ReportViewer } from "../viewer/ReportViewer";
 
 const quiet =
   "rounded-[var(--radius-sm)] px-2 py-1 text-xs text-slateish-400 motion-safe:transition-colors hover:bg-ink-800 hover:text-slateish-200 disabled:opacity-50";
@@ -33,6 +34,7 @@ export function AnswerActions({
   savingReport,
   reportNotice,
   reportSaved = false,
+  savedReportId,
   onOpenReports,
   disabled,
   feedback = null,
@@ -46,6 +48,8 @@ export function AnswerActions({
   reportNotice?: string | null;
   /** the answer has been saved to CRS & Reports */
   reportSaved?: boolean;
+  /** the saved report's id: "Open the report" shows it here, in the app (owner, 17 Dec 2026) */
+  savedReportId?: string;
   onOpenReports?: () => void;
   disabled?: boolean;
   /** the reader's own "Was this right?", if they have answered it */
@@ -53,6 +57,7 @@ export function AnswerActions({
   onFeedback?: (helpful: boolean) => Promise<boolean>;
 }) {
   const [copied, setCopied] = useState<"ok" | "failed" | null>(null);
+  const [reading, setReading] = useState(false);
   const [rated, setRated] = useState<boolean | null>(feedback);
   const [rateFailed, setRateFailed] = useState(false);
   const rate = async (helpful: boolean) => {
@@ -129,6 +134,19 @@ export function AnswerActions({
         <p className="mt-1 text-xs text-slateish-300" role="status">
           <span aria-hidden className="text-signal-400">✓ </span>
           Saved to CRS &amp; Reports
+          {savedReportId && (
+            <>
+              {" · "}
+              <button
+                type="button"
+                onClick={() => setReading(true)}
+                data-testid="chat-report-open"
+                className="min-h-0 text-signal-400 underline decoration-signal-500/40 underline-offset-2 hover:text-signal-300"
+              >
+                Read it here
+              </button>
+            </>
+          )}
           {onOpenReports && (
             <>
               {" · "}
@@ -143,6 +161,7 @@ export function AnswerActions({
           )}
         </p>
       )}
+      {reading && savedReportId && <ReportViewer reportId={savedReportId} title="Saved report" onClose={() => setReading(false)} />}
       {reportNotice && (
         <p className="mt-1 text-xs text-warn-500" role="status">
           {reportNotice}

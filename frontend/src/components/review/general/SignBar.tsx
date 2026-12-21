@@ -12,11 +12,14 @@
 import { useState } from "react";
 
 import { type GeneralReview, type SignoffRefusal, type SignoffStatus, downloadGeneralSheet, generalReview } from "../../../api/generalReview";
+import { OpenSheet } from "../../viewer/SheetViewer";
 import { dayTimeWords } from "../workspace/landing/dateWords";
 import { Button } from "../../kit/Kit";
 
-export function SignBar({ review, signoff, onStatus, onChanged }: {
+export function SignBar({ review, signoff, onStatus, onChanged, countShownAbove = false }: {
   review: GeneralReview; signoff: SignoffStatus; onStatus: (s: SignoffStatus) => void; onChanged: () => void;
+  /** The page above already says how many need a decision (the summary card's verdict): the box does not say it again. */
+  countShownAbove?: boolean;
 }) {
   const [code, setCode] = useState("");
   const [statement, setStatement] = useState("");
@@ -67,7 +70,7 @@ export function SignBar({ review, signoff, onStatus, onChanged }: {
       {todo > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           {/* the count keeps its split (comments apart from items to confirm, rule 4); the button names the same number */}
-          <p data-testid="sign-undecided" className="text-sm font-semibold text-slateish-100">{todoWords} need{todo === 1 ? "s" : ""} your decision.</p>
+          {!countShownAbove && <p data-testid="sign-undecided" className="text-sm font-semibold text-slateish-100">{todoWords} need{todo === 1 ? "s" : ""} your decision.</p>}
           {/* a rough draft from the local model is decided one by one: the server refuses a bulk accept, and none is offered */}
           {signoff.may_sign && signoff.bulk_accept !== false && (
             <Button variant="secondary" size="sm" disabled={busy} onClick={() => void acceptRest()} title={`Accept the ${todoWords} still open, as written`} data-testid="sign-accept-all">
@@ -91,9 +94,11 @@ export function SignBar({ review, signoff, onStatus, onChanged }: {
           <input value={statement} onChange={(e) => setStatement(e.target.value)} maxLength={300}
             className="mt-1 block w-full rounded-[var(--radius-sm)] border border-ink-500 bg-ink-850 px-2 py-1 text-sm text-slateish-100" />
         </label>
-        <Button variant="primary" size="sm" disabled={busy || todo > 0 || !code} onClick={() => void sign()} data-testid="sign-button">
+        <Button variant="primary" size="md" disabled={busy || todo > 0 || !code} onClick={() => void sign()} data-testid="sign-button">
           {signoff.state === "changed" ? "Sign off again" : "Sign off"}
         </Button>
+        {/* a primary button that is off says why, in one short line (readability pass, 17 Dec 2026) */}
+        {(todo > 0 || !code) && <p data-testid="sign-why-off" className="w-full text-xs text-slateish-300">{todo > 0 ? "Decide every item first, then choose a review code." : "Choose a review code to sign."}</p>}
       </div>}
     </div>
   );
@@ -114,7 +119,13 @@ export function SignBar({ review, signoff, onStatus, onChanged }: {
               </div>
             )
             : <p data-testid="sign-copy-statement" className="text-xs text-slateish-300">Contractor copy: {signed.copy_statement}.</p>}
-          {signoff.may_sign && !signoff.no_contractor_copy && <Button variant="secondary" size="sm" onClick={() => void download()} data-testid="contractor-download">Download the contractor copy</Button>}
+          {signoff.may_sign && !signoff.no_contractor_copy && (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" size="sm" onClick={() => void download()} data-testid="contractor-download">Download the contractor copy</Button>
+              {/* "Open": the copy kept at the sign-off, shown in the app (owner, 17 Dec 2026) */}
+              <OpenSheet documentId={review.paper_document_id} runId={review.run_id} copy="contractor" title="Contractor copy" label="Open the contractor copy" testId="contractor-open" />
+            </div>
+          )}
           {!signoff.may_sign && <p data-testid="sign-super-user" className="text-xs text-slateish-300">{signoff.may_sign_words}</p>}
         </div>
       )}
@@ -136,11 +147,11 @@ export function SignBar({ review, signoff, onStatus, onChanged }: {
               </details>
             </>
           ) : (
-            <p>The contractor copy comes after you sign. It holds only the comments you accept or edit.</p>
+            <p>After you sign, the contractor copy holds the comments you accept or edit.</p>
           )}
+          <p data-testid="sign-again-note" className="text-xs text-slateish-300">If you change a decision after signing, you sign again.</p>
         </div>
       )}
-      {signoff.state === "not_signed" && <p data-testid="sign-again-note" className="text-xs text-slateish-300">If you change a decision after signing, you sign again.</p>}
       {signoff.state !== "signed" && controls}
       {refusal && (
         <div role="alert" data-testid="sign-refusal" className="space-y-1 text-sm text-danger-500">

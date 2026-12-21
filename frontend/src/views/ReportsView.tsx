@@ -20,6 +20,7 @@ import { EmptyState, Spinner } from "../components/states";
 import type { ReportRecord, ReportVerification } from "../types/api";
 import { NEW_LOOK } from "../look";
 import { Button, Notice, Tag } from "../components/kit/Kit";
+import { OpenReport } from "../components/viewer/ReportViewer";
 
 const nf = new Intl.NumberFormat("en-GB");
 
@@ -203,6 +204,10 @@ function ReportRow({
             >
               {report.recreation_available ? "Download recreated copy" : "Download"}
             </Button>
+          )}
+          {/* "Open": the same report, shown in the app (owner, 17 Dec 2026); it needs only the saved sources, not the PDF file */}
+          {(report.file_available !== false || report.recreation_available) && (
+            <OpenReport reportId={report.id} title={displayQuestion(report.question) || "Saved report"} onDownload={() => onDownload(report.id)} />
           )}
           <Button variant="secondary" size="sm"
            
