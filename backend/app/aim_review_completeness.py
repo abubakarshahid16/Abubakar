@@ -317,10 +317,12 @@ def _sentence(rep: dict) -> str:
 #: the hard rule above.
 SINCE_RUN_END = (
     "Counts changed since the review ended: at its end ({at}) the file counted {was_points} points, {was_comments} comments and "
-    "{was_confirmations} to confirm; rebuilt now it counts {points} points, {comments} comments and {confirmations} to confirm, "
-    "the rows of this file. {why}"
+    "{was_confirm}; this file holds {points} points, {comments} comments and {confirmations} to confirm. {why}"
 )
-WHY_RULES = "The review's rules changed since it ended ({changes})."
+#: A count the run-end record does not hold (null is never 0).
+NOT_RECORDED = "a number to confirm that was not recorded"
+#: The rule names stay in the page's answer (`rules_added`, `rules_removed`); the sentence says only how many.
+WHY_RULES = "The rules that build the sheet changed since it ended ({changes})."
 WHY_NOT_RECORDED = "The rules it was counted under were not recorded at its end; the rules or the code that builds the rows changed since."
 WHY_CODE = "Its rules are the same; the code that builds the rows changed since."
 
@@ -346,25 +348,26 @@ def since_run_end(conn, run: dict, view: dict) -> dict | None:
         isinstance(stored.get(k), int) for k in ("page", "comments")
     ):
         return None
+    # a count the record does not hold is "not recorded" (null is never 0) and is never counted as a difference
     was = {
         "points": stored["page"],
         "comments": stored["comments"],
-        "confirmations": stored.get("confirmations") or 0,
+        "confirmations": stored.get("confirmations")
+        if isinstance(stored.get("confirmations"), int)
+        else None,
     }
     now = _counts_now(view)
-    if was == now:
+    if all(v is None or v == now[k] for k, v in was.items()):
         return None
     rules_then = stored.get("rules")
+    added = removed = None
     if isinstance(rules_then, list):
         rules_now = list(aim_review_signoff.card_rules(conn, run["run_id"]))
         added = [r for r in rules_now if r not in rules_then]
         removed = [r for r in rules_then if r not in rules_now]
-        changes = "; ".join(
-            x
-            for x in (
-                added and "added: " + ", ".join(added),
-                removed and "removed: " + ", ".join(removed),
-            )
+        changes = ", ".join(
+            f"{len(x)} {word}"
+            for x, word in ((added, "added"), (removed, "removed"))
             if x
         )
         why = WHY_RULES.format(changes=changes) if changes else WHY_CODE
@@ -373,14 +376,41 @@ def since_run_end(conn, run: dict, view: dict) -> dict | None:
     return {
         "was": was,
         "now": now,
+        "rules_added": added,
+        "rules_removed": removed,
         "at": str(stored.get("checked_at") or "")[:10] or None,
         "sentence": SINCE_RUN_END.format(
             at=str(stored.get("checked_at") or "")[:10] or "date not recorded",
-            **{f"was_{k}": v for k, v in was.items()},
+            was_points=was["points"],
+            was_comments=was["comments"],
+            was_confirm=NOT_RECORDED
+            if was["confirmations"] is None
+            else f"{was['confirmations']} to confirm",
             **now,
             why=why,
         ),
     }
+
+
+#: A signed review is shown and downloaded exactly as signed; an issued row that had no words when signed is said in the page's
+#: answer, never by changing the signed file (its bytes are sealed at sign-off).
+SIGNED_WITHOUT_WORDS = (
+    "{n} row(s) had no words when signed (row {rows}); kept as signed."
+)
+
+
+def _signed_without_words(view: dict) -> dict:
+    from . import paper_issuer
+
+    if (view.get("signoff") or {}).get("state") != "signed":
+        return {}
+    blank = {"", paper_issuer.headed("").strip()}
+    rows = [*(view.get("comments") or []), *(view.get("confirmations") or [])]
+    empty = sorted(c["n"] for c in rows if str(c.get("we_ask") or "").strip() in blank)
+    if not empty:
+        return {}
+    words = SIGNED_WITHOUT_WORDS.format(n=len(empty), rows=", ".join(map(str, empty)))
+    return {"signed_without_words": {"rows": empty, "sentence": words}}
 
 
 def checked(conn, run: dict, view: dict) -> tuple[bytes, dict]:
@@ -433,6 +463,7 @@ def checked(conn, run: dict, view: dict) -> tuple[bytes, dict]:
         "cut_cells_marked": marked + marked_c + marked_b,
         "problems": problems,
         **({"since_run_end": since} if since else {}),
+        **_signed_without_words(view),
         "checked_at": datetime.now(UTC).isoformat(timespec="seconds"),
     }
     aim_round2_sheet.extend_report(rep, wb, view, conn)  # CRS Round 2: adds problems

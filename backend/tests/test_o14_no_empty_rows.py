@@ -176,24 +176,69 @@ def test_a_company_heading_alone_is_no_request(temp_db, on):
     _complete(v)
 
 
-def test_the_book_name_in_an_item_s_check_is_masked_for_a_viewer_who_may_not_open_the_book(
-    temp_db, on
+class _NoBook:
+    """A viewer who may open the paper and every book but `BOOK`."""
+
+    is_admin = False
+
+    def may_read(self, doc_id):
+        return doc_id != BOOK
+
+
+OTHER = "doc_inv_other_book"
+#: Pieces of a hidden book an item's words may carry: a revision suffix, a clause and a value (reviewer A of #2322, F1).
+LEAKS = ("Rev3", "7.4.2", "42 kPa", "Std Secret 55")
+
+
+@pytest.mark.parametrize(
+    "check, own_book",
+    [
+        # the point's own book is hidden; the name carries a revision suffix the name swap missed
+        (
+            "Check per STD-SECRET-55Rev3 clause 7.4.2 that the invented rate is at most 42 kPa",
+            BOOK,
+        ),
+        # the same book spelled another way
+        (
+            "Check per Std Secret 55 (the referenced standard) that the invented rate is at most 42 kPa",
+            BOOK,
+        ),
+        # the point's own book is readable; the item rests on ANOTHER book of the run the viewer may not open
+        (
+            "Check per Std Secret 55 clause 7.4.2 that the invented rate is at most 42 kPa",
+            OTHER,
+        ),
+    ],
+)
+def test_a_viewer_who_may_not_open_every_book_gets_a_fixed_sentence_same_row_same_counts(
+    temp_db, on, check, own_book
 ):
-    secret = "STD-SECRET-55"
-
-    class _NoBook:
-        is_admin = False
-
-        def may_read(self, doc_id):
-            return doc_id != BOOK
-
-    _make(
-        [_confirm_empty(1, standard=secret)],
-        items=[{"id": "C01", "what_to_check": f"Check per {secret} the invented rate"}],
+    _doc(OTHER, "invented-other-book.pdf")
+    _doc(PAPER, "invented-paper.pdf")
+    _doc(BOOK, "invented-book.pdf")
+    make_run(
+        lines=[
+            _confirm_empty(1, standard="STD-INV-OWN", book_document_id=own_book),
+            _q(2),
+        ],
+        books=[BOOK, OTHER],
     )
-    row = _row(_view(_NoBook()), 1)
-    assert secret not in row["we_ask"] and AF.ITEM_WORDS in row["flags"]
-    assert secret in _row(_view(), 1)["we_ask"]  # the same row for a reader of the book
+    _checklist([{"id": "C01", "what_to_check": check}])
+    hidden, reader = _view(_NoBook()), _view()
+    row = _row(hidden, 1)
+    assert row["we_ask"] == AF.WITHHELD_ASK and AF.ITEM_WORDS in row["flags"]
+    served = json.dumps(hidden, default=str)
+    assert check not in served and not any(
+        x in served for x in LEAKS
+    )  # withheld whole, never by swapping names
+    assert (
+        _row(reader, 1)["we_ask"] == f"{AF.ITEM_ASK} {check}"
+    )  # a reader of every book sees the item's words
+    assert (len(hidden["comments"]), len(hidden["confirmations"])) == (
+        len(reader["comments"]),
+        len(reader["confirmations"]),
+    )
+    assert C.counts_of(hidden) == C.counts_of(reader)
 
 
 def _accept(row: dict) -> None:
@@ -297,9 +342,12 @@ def test_counts_that_changed_since_the_review_ended_are_said_on_the_first_sheet_
     since = rep["since_run_end"]
     assert since["was"] == {"points": 3, "comments": 2, "confirmations": 0}
     assert since["now"] == {"points": 3, "comments": 2, "confirmations": 1}
+    assert since["at"] == "2026-12-06" and "(1 added)" in since["sentence"]
+    assert since["rules_added"] == [K.RULE_AI_FIRST] and since["rules_removed"] == []
     assert (
-        since["at"] == "2026-12-06" and f"added: {K.RULE_AI_FIRST}" in since["sentence"]
-    )
+        K.RULE_AI_FIRST not in since["sentence"]
+    )  # no internal rule name in the words
+    assert "the rows of this file" not in since["sentence"]
     assert since["sentence"] in cells and TC.SINCE_LABEL in cells  # the file says it
     assert v["since_run_end"] == since  # the page's answer says it
     assert rep["ok"]  # a label, not a refusal; page = database = file still holds
@@ -311,6 +359,25 @@ def test_a_run_end_record_without_its_rules_says_they_were_not_recorded(temp_db,
     _v, rep, cells = _checked()
     assert aim_review_completeness.WHY_NOT_RECORDED in rep["since_run_end"]["sentence"]
     assert rep["since_run_end"]["sentence"] in cells
+
+
+def test_a_count_the_run_end_record_does_not_hold_is_not_recorded_never_zero(
+    temp_db, on
+):
+    _make([_q(1), _confirm_empty(2)], items=[{"id": "C02", "what_to_check": CHECK}])
+    rules = list(aim_review_signoff.card_rules(db.connect(), RUN))
+    _stored(page=2, comments=1, checked_at="2026-12-06T21:56:27+00:00", rules=rules)
+    _v, rep, _cells_now = _checked()
+    assert rep.get("since_run_end") is None  # a missing count is not a difference
+    _stored(page=2, comments=0, checked_at="2026-12-06T21:56:27+00:00", rules=rules)
+    _v, rep, cells = _checked()
+    since = rep["since_run_end"]
+    assert since["was"]["confirmations"] is None  # null, never 0
+    assert (
+        aim_review_completeness.NOT_RECORDED in since["sentence"]
+        and "and 0 to confirm;" not in since["sentence"]
+    )
+    assert since["sentence"] in cells
 
 
 def test_same_counts_or_no_record_say_nothing(temp_db, on):
@@ -351,3 +418,99 @@ def test_wordless_reads_the_line_s_own_comment(comment):
             "quote": "",
         }
     )
+
+
+# ------------------------------------------------------------------------------------------------ signed reviews (reviewer B of #2322)
+
+from tests.test_g_signoff import CODE, client  # noqa: E402
+from tests.test_o14_ai_first import _files  # noqa: E402
+
+BASE = f"/api/reviews/papers/{PAPER}/general"
+ASK = f"{AF.ITEM_ASK} {CHECK}"
+
+
+def _sign(c) -> None:
+    assert c.post(f"{BASE}/accept-rest", json={"run_id": RUN}).status_code == 200
+    r = c.post(f"{BASE}/signoff", json={"run_id": RUN, "review_code": CODE})
+    assert r.status_code == 200, r.text
+
+
+def test_signed_after_the_fix_the_row_keeps_the_item_s_words_in_the_team_file_and_the_contractor_copy(
+    temp_db, on
+):
+    _make([_q(1), _confirm_empty(2)], items=[{"id": "C02", "what_to_check": CHECK}])
+    c = client(PAPER, BOOK)
+    _sign(c)
+    row = _row(_view(), 2)
+    assert row["we_ask"] == ASK and row.get("decision")
+    team, _crs, copy = _files(c)
+    assert ASK in team and ASK in copy
+    _no_empty_row(_view())
+    _complete(_view())
+    rep = aim_review_completeness.checked(
+        db.connect(), aim_review_store.run(db.connect(), RUN), _view()
+    )[1]
+    assert "signed_without_words" not in rep
+
+
+def test_decided_then_signed_the_row_keeps_the_words_it_was_decided_on(temp_db, on):
+    _make([_q(1), _confirm_empty(2)], items=[{"id": "C02", "what_to_check": CHECK}])
+    _accept(_row(_view(), 2))
+    c = client(PAPER, BOOK)
+    _sign(c)
+    assert _row(_view(), 2)["we_ask"] == ASK
+    assert ASK in _files(c)[2]
+
+
+def _bytes(c) -> dict[str, str]:
+    """Each downloaded file's bytes, hashed without its creation date (docProps/core.xml)."""
+    import hashlib
+    import io
+    import zipfile
+
+    got = {}
+    for name, path, params in (
+        ("team", f"{BASE}/sheet", {"run_id": RUN}),
+        ("crs", f"{BASE}/sheet", {"run_id": RUN, "copy": "crs"}),
+        ("copy", f"{BASE}/sheet", {"run_id": RUN, "copy": "contractor"}),
+    ):
+        r = c.get(path, params=params)
+        if r.status_code != 200:
+            got[name] = f"status {r.status_code}"
+            continue
+        z, h = zipfile.ZipFile(io.BytesIO(r.content)), hashlib.sha256()
+        for n in sorted(x for x in z.namelist() if x != "docProps/core.xml"):
+            h.update(n.encode() + z.read(n))
+        got[name] = h.hexdigest()
+    return got
+
+
+@pytest.mark.parametrize("company", [False, True])
+def test_signed_before_the_fix_every_file_keeps_its_bytes_and_the_page_says_the_row_had_no_words(
+    temp_db, on, monkeypatch, company
+):
+    _make([_q(1), _confirm_empty(2)], items=[{"id": "C02", "what_to_check": CHECK}])
+    if company:
+        _role(PAPER, "CONTRACT_DOCUMENT")
+        _mark_per_issue()
+    fixed = K.rules_in_force
+    before = lambda ai_first=None: tuple(  # noqa: E731 - the rules in force before the fix
+        r for r in fixed(ai_first) if r != K.RULE_NO_EMPTY_ROWS
+    )
+    monkeypatch.setattr(K, "rules_in_force", before)
+    c = client(PAPER, BOOK)
+    _sign(c)
+    signed = _bytes(c)
+    monkeypatch.setattr(K, "rules_in_force", fixed)
+    assert (
+        _bytes(c) == signed
+    )  # team file, comment sheet and contractor copy: byte for byte as signed
+    v = _view()
+    row = _row(v, 2)
+    assert AF.ITEM_WORDS not in row["flags"] and CHECK not in str(row["we_ask"])
+    rep = aim_review_completeness.checked(
+        db.connect(), aim_review_store.run(db.connect(), RUN), v
+    )[1]
+    assert rep["ok"] and rep["signed_without_words"]["rows"] == [
+        row["n"]
+    ]  # said on the page, not in the sealed file

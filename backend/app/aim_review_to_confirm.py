@@ -128,15 +128,17 @@ def not_held_of(run: dict, decided: dict | None = None) -> list[dict]:
     ]
 
 
-def split_lines(conn, run: dict, rows: list[dict], points: list[dict], rules):
+def split_lines(
+    conn, run: dict, rows: list[dict], points: list[dict], rules, scope=None
+):
     """(the review's points, the cited-not-held list, the reading-quality rule's decisions or None): `split`, then, under
     `aim_review_held_quality.RULE`, each point's reading and clause subject decided on the STORED lines `rows` and labelled, and
-    each cited name read off a garbled reading said as not readable."""
+    each cited name read off a garbled reading said as not readable. `scope`: the viewer (AI-first: what the viewer may open)."""
     from . import aim_review_ai_first as AF
     from . import aim_review_held_quality as HQ
 
     if AF.on(rules):  # the AI's lines as written, code's checks as flags
-        return AF.points(conn, run, rows, points, rules)
+        return AF.points(conn, run, rows, points, rules, scope)
     points, cited = split(points, rules)
     if not HQ.on(rules):
         return points, cited, None
