@@ -215,10 +215,10 @@ describe("what the reader needs while waiting", () => {
     await openIngestion();
 
     expect(
-      await screen.findByText(/Searchable by keyword — questions can be asked now/),
+      await screen.findByText(/Ready for keyword search/),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Fully ready — a question need not use the document's own words/),
+      screen.getByText(/Fully ready, also for questions in your own words/),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/You can ask questions about this document now/),

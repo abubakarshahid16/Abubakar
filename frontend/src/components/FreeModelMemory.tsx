@@ -43,7 +43,7 @@ export function FreeModelMemory() {
       {result && (
         <p role="status" className="mt-2 text-sm text-slateish-300">
           {!result.reachable
-            ? "Ollama could not be reached, so nothing was asked."
+            ? "The local AI is not running. Nothing was checked."
             : result.freed.length === 0 && result.still_loaded.length === 0
               ? "No model was loaded."
               : [

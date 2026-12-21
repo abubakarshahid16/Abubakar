@@ -84,7 +84,7 @@ describe("Vector search tile", () => {
   it("counts stale vectors that need re-embedding", () => {
     renderTile({ ...ACTIVE, stale_vectors: 1200 });
     const tile = screen.getByText("Vector search").parentElement as HTMLElement;
-    expect(tile.textContent).toMatch(/1,?200 stale vectors need re-embedding/);
+    expect(tile.textContent).toMatch(/1,?200 passages need to be read again for search/);
   });
 
   it("renders nothing for a backend that does not report the block", () => {

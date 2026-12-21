@@ -41,7 +41,7 @@ describe("the Deliverables panels are independent", () => {
     expect(await screen.findByText("Pump datasheet")).toBeInTheDocument();
     expect(screen.queryByText("Loading deliverables…")).toBeNull();
     // The slow panel has its own spinner, not a screen-wide one.
-    expect(screen.getByText("Loading the risk register…")).toBeInTheDocument();
+    expect(screen.getByText("Loading risks…")).toBeInTheDocument();
   });
 
   it("renders the WBS register while the expected-deliverables panel never answers", async () => {
@@ -59,13 +59,13 @@ describe("the Deliverables panels are independent", () => {
     render(<DeliverablesView />);
     expect(await screen.findByText("Pump datasheet")).toBeInTheDocument();
     expect(await screen.findByText("the risk register broke")).toBeInTheDocument();
-    expect(await screen.findByText("The risk register could not be loaded.")).toBeInTheDocument();
+    expect(await screen.findByText("Risks did not load. Reload to try again.")).toBeInTheDocument();
   });
 
   it("treats a request that throws as that panel's failure, not the screen's", async () => {
     risksList.mockImplementation(() => Promise.reject(new Error("socket closed")));
     render(<DeliverablesView />);
     expect(await screen.findByText("Pump datasheet")).toBeInTheDocument();
-    expect(await screen.findByText("The risk register could not be loaded.")).toBeInTheDocument();
+    expect(await screen.findByText("Risks did not load. Reload to try again.")).toBeInTheDocument();
   });
 });

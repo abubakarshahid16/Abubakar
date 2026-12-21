@@ -102,7 +102,7 @@ describe("ReportsView: verification", () => {
     await user.click(screen.getByRole("button", { name: "Verify" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/1 cited document has changed since this report was made/);
-    expect(screen.queryByText(/No cited document has changed/)).toBeNull();
+    expect(screen.queryByText(/All cited documents are unchanged/)).toBeNull();
   });
 
   it("a PDF that is only missing from this computer is said so, never called changed, and raises no alert (H's read of #1979)", async () => {
@@ -118,14 +118,14 @@ describe("ReportsView: verification", () => {
     const user = userEvent.setup();
     renderView([makeReport()], { onVerify: vi.fn(async () => ({ ...intact, file_intact: false })) });
     await user.click(screen.getByRole("button", { name: "Verify" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("PDF changed since it was made: do not rely on it.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("PDF changed since it was saved. Do not rely on it.");
   });
 
   it("an intact report with no drift is a status, not an alert", async () => {
     const user = userEvent.setup();
     renderView([makeReport()]);
     await user.click(screen.getByRole("button", { name: "Verify" }));
-    expect(await screen.findByText(/No cited document has changed/)).toBeInTheDocument();
+    expect(await screen.findByText(/All cited documents are unchanged/)).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
@@ -175,7 +175,7 @@ describe("V1: one date format and a plain word for a document with no passage", 
     const doc = makeReport().documents[0];
     renderView([makeReport({ documents: [{ ...doc, passages_cited: 0 }] })]);
     expect(screen.queryByText(/\b0 quoted parts?\b/)).toBeNull();
-    expect(screen.getByText(/no part of it is quoted in this report/)).toBeInTheDocument();
+    expect(screen.getByText(/listed, but not quoted here/)).toBeInTheDocument();
   });
 
   it("still counts passages when there are some", () => {

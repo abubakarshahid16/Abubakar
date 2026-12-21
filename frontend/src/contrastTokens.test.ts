@@ -114,6 +114,12 @@ describe("readability: text tokens in both looks and both themes", () => {
     }
   });
 
+  it("labels stand apart from secondary text (round 3: new dark had them 1.02 : 1 apart)", () => {
+    for (const [label, theme] of looks) {
+      expect(contrast(theme["slateish-300"], theme["slateish-400"]), `${label}: secondary vs label`).toBeGreaterThanOrEqual(1.2);
+    }
+  });
+
   it("the check catches a grey sentence colour (planted)", () => {
     const planted = { ...light, "slateish-300": parseHex("#6b7280") }; // 4.8 : 1 on white: AA, but too grey for a sentence
     expect(textContrastFailures(planted, "planted").length).toBeGreaterThan(0);
