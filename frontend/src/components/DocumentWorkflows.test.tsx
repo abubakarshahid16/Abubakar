@@ -251,6 +251,13 @@ describe("technical details", () => {
     expect(container.querySelector("[class*='text-[11px]']")).toBeNull();
   });
 
+  it("a count of pages read as pictures says what it counts: N of ALL the pages (review A of #2323)", () => {
+    render(<DocumentTechnicalDetails doc={{ ...doc, page_count: 46, needs_ocr_pages: 3, recognised_pages: 3, equation_pages: 2 }} />);
+    expect(screen.getByText("Pages read as pictures").nextSibling?.textContent).toBe("3 of 46 pages");
+    expect(screen.queryByText("Scanned pages read")).toBeNull();
+    expect(screen.getByText("Pages mostly equations (not readable as text)")).toBeTruthy();
+  });
+
   it("says a document has not been reviewed rather than leaving it blank", () => {
     render(<DocumentTechnicalDetails doc={doc} />);
     expect(screen.getByText("Not reviewed")).toBeTruthy();

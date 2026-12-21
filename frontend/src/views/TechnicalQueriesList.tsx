@@ -132,7 +132,10 @@ export function TechnicalQueriesList(props: {
 /** The setup advice every query shares, said once: above the list in the classic look (a box), under it in the new look (quiet lines). */
 function setupNotes(noContractor: number, nobodyAll: boolean, total: number, isAdmin?: boolean): ReactNode {
   const contractor = noContractor > 0 && isAdmin ? (
-    <span data-testid="no-contractor-note">{noContractor === total ? `None of the ${total}` : `${noContractor} of the ${total}`} quer{total === 1 ? "y has" : noContractor === total ? "ies has" : "ies have"} a contractor yet. Add the contractor&rsquo;s code once, under More, &ldquo;Rules for who it goes to&rdquo;. Every query with that code then gets its contractor.</span>
+    <span data-testid="no-contractor-note">{noContractor === total
+      ? `None of the ${total} quer${total === 1 ? "y has" : "ies has"} a contractor yet.`
+      // "3 of the 6 have NO contractor" (review A of #2323: the older "have a contractor yet" said the opposite of the count)
+      : `${noContractor} of the ${total} queries ${noContractor === 1 ? "has" : "have"} no contractor yet.`} Add the contractor&rsquo;s code once, under More, &ldquo;Rules for who it goes to&rdquo;. Every query with that code then gets its contractor.</span>
   ) : null;
   const nobody = nobodyAll ? <span data-testid="nobody-assigned-note">Nobody is assigned to any of these {total} queries yet.</span> : null;
   if (!contractor && !nobody) return null;

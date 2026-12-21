@@ -61,14 +61,15 @@ describe("the query screen order and its one notes fold", () => {
     api.get.mockResolvedValue({ ok: true, data: { ...base, drafts: [draft("d1", 1)], ready: ready() } });
     render(<TechnicalQueriesView queryId="q1" />);
     await screen.findByTestId("reply-source");
+    // every part is awaited: the question and the folds may render a moment after the sources (review A of #2323: flaky when read at once)
     for (const id of ["more-actions", "tq-folded-evidence", "who-it-goes-to", "tq-folded-email-question", "tq-folded-mail", "review-history"]) {
-      const fold = screen.getByTestId(id) as HTMLDetailsElement;
+      const fold = (await screen.findByTestId(id)) as HTMLDetailsElement;
       expect(fold.open).toBe(false); // still folded, nothing removed
       expect(fold.className).toContain("border-t");
       expect(fold.className).not.toMatch(/\brounded border\b/);
     }
     expect(screen.getByTestId("reply-source").querySelector(".kit-card")).toBeNull();
-    expect(screen.getByTestId("question-readable").className).not.toMatch(/\bborder\b/);
+    expect((await screen.findByTestId("question-readable")).className).not.toMatch(/\bborder\b/);
   });
 
   it("an older reply is labelled and folded; only the newest is the current reply", async () => {

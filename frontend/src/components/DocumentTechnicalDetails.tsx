@@ -130,9 +130,9 @@ export function DocumentTechnicalDetails({ doc }: { doc: DocumentRecord }) {
           <Field label="Scanned pages to read as pictures" value={doc.needs_ocr_pages} />
           {/* A COUNT, never a badge: 12 of 546 is not "OCR'd". */}
           {doc.recognised_pages > 0 && doc.page_count ? (
-            <Field label="Scanned pages read" value={`${doc.recognised_pages} of ${doc.page_count}`} />
+            <Field label="Pages read as pictures" value={`${doc.recognised_pages} of ${doc.page_count} pages`} />
           ) : null}
-          <Field label="Pages mostly equations" value={doc.equation_pages || null} />
+          <Field label="Pages mostly equations (not readable as text)" value={doc.equation_pages || null} />
           <Field label="Pages left out of search" value={doc.pages_excluded || null} />
           <Field label="Uploaded" value={formatWhen(doc.uploaded_at)} />
           <Field label="Finished reading" value={formatWhen(doc.indexed_at)} />

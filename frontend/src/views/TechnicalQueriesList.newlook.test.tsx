@@ -54,6 +54,15 @@ describe("the query list, new look", () => {
     expect(within(notes).getByTestId("nobody-assigned-note").textContent).toBe("Nobody is assigned to any of these 3 queries yet.");
     expect(notes.querySelector(".kit-notice")).toBeNull();
   });
+
+  it("says how many have NO contractor when some have one (review A of #2323)", () => {
+    const some = items.map((q, i) => (i === 1 ? { ...q, contractor_name: "Invented Builders" } : q)) as TechnicalQuery[];
+    const { unmount } = show({ items: some });
+    expect(screen.getByTestId("no-contractor-note").textContent).toMatch(/^2 of the 3 queries have no contractor yet\./);
+    unmount();
+    show({ items: some.map((q, i) => (i === 2 ? { ...q, contractor_name: "Invented Builders" } : q)) as TechnicalQuery[] });
+    expect(screen.getByTestId("no-contractor-note").textContent).toMatch(/^1 of the 3 queries has no contractor yet\./);
+  });
 });
 
 describe("withoutOwnNumber", () => {
@@ -64,5 +73,30 @@ describe("withoutOwnNumber", () => {
     expect(withoutOwnNumber("Invented seal TQ-800", "TQ-80")).toBe("Invented seal TQ-800");
     expect(withoutOwnNumber("Invented seal", null)).toBe("Invented seal");
     expect(listSubject({ subject: "90000-ABC-TQ-00080", ref_type: "TQ", ref_number: "80" })).toBe("");
+  });
+
+  // review A of #2323 (23 Dec 2026): the first strip took any hyphen-joined words, and another query's number, as a project prefix
+  it.each([
+    ["Hot-Oil-Pump-TQ-00080", "Hot-Oil-Pump"],
+    ["Seal-gas-TQ-80 clarification", "Seal-gas clarification"],
+    ["TQ-79-TQ-80 combined answer", "TQ-79 combined answer"],
+    ["Item 2-TQ-80 per line 3", "Item 2 per line 3"],
+    ["Pump (TQ-80) seal", "Pump seal"],
+    ["Pump TQ-80.", "Pump."],
+    ["TQ-80A pump", "TQ-80A pump"],
+    ["Reply to TQ-81 and TQ-80", "Reply to TQ-81 and"],
+    ["Pump seal TQ-80 clarification", "Pump seal clarification"],
+    ["CFC-80 pump flange", "CFC-80 pump flange"],
+    ["Answer to 90000-ABC-TQ-00079, follow-up 90000-ABC-TQ-00080", "Answer to 90000-ABC-TQ-00079, follow-up"],
+    ["Invented-Hot-Oil-90000-ABC-TQ-00080", "Invented-Hot-Oil"],
+    ["TQ-80 - Invented seal", "Invented seal"],
+    ["", ""],
+  ])("%s -> %s", (subject, shown) => expect(withoutOwnNumber(subject, "TQ-80")).toBe(shown));
+
+  it("keeps a smaller or larger number with the same digits, and a subject of words is never emptied", () => {
+    expect(withoutOwnNumber("Compressor TQ-1 and TQ-10", "TQ-1")).toBe("Compressor and TQ-10");
+    expect(withoutOwnNumber("Compressor TQ-10", "TQ-1")).toBe("Compressor TQ-10");
+    // a file-name subject reads as its words, the number said once by the row (main showed "Hot oil pump TQ-00080")
+    expect(listSubject({ subject: "Hot-Oil-Pump-TQ-00080.pdf", ref_type: "TQ", ref_number: "80" })).toBe("Hot oil pump");
   });
 });

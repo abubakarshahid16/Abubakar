@@ -351,7 +351,7 @@ export function DocumentCard({
               <span className="font-semibold text-slateish-200">
                 {nf.format(doc.pages_excluded ?? 0)} page{(doc.pages_excluded ?? 0) === 1 ? "" : "s"} left out of search
               </span>
-              {" "}on purpose: contents pages and front matter. No numbered clause was among them.{" "}
+              {" "}on purpose: contents pages, front matter and the like. No numbered clause was among them.{" "}
               <LinkButton onClick={() => actions.onExcluded(doc)}>See which pages, and why</LinkButton>
             </p>
           )}
