@@ -17,8 +17,8 @@
   font-family: "Inter", "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-heading: "Space Grotesk", "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   /* Type: body 15-17px, line height 1.5; headings tight and bold. */
-  --t-xs: 0.8125rem;
-  --t-sm: 0.875rem;
+  --t-xs: 0.875rem;
+  --t-sm: 0.9375rem;
   --t-md: 1rem;
   --t-lg: 1.375rem;
   --t-xl: 2.0625rem;
@@ -50,10 +50,12 @@
   --color-ink-600: #e2e6ec; /* card border */
   --color-ink-500: #9aa4b2; /* control outline, secondary button border */
 
-  --color-slateish-100: #111827; /* headings */
+  --color-slateish-100: #0b1220; /* headings */
   --color-slateish-200: #111827; /* body */
-  --color-slateish-300: #4b5563; /* secondary: never lighter on white */
-  --color-slateish-400: #4b5563;
+  /* READABILITY (owner, 17 Dec 2026: "grey text is hard to read"): sentences drawn in the secondary colour are near-black too
+     (14.7 : 1 on a card); labels and captions dark grey (10.3 and 7.6 : 1). Checked by src/contrastTokens.test.ts. */
+  --color-slateish-300: #1f2937;
+  --color-slateish-400: #374151;
   --color-slateish-500: #4b5563;
 
   --color-signal-500: #0b7a75; /* the one action colour */
@@ -90,7 +92,7 @@
 
   --color-slateish-100: #f3f6fa;
   --color-slateish-200: #e2e8f0;
-  --color-slateish-300: #b8c3d3;
+  --color-slateish-300: #d3dbe6; /* readability, 17 Dec 2026: sentences near-white */
   --color-slateish-400: #b8c3d3;
   --color-slateish-500: #a9b4c4;
 
@@ -184,7 +186,7 @@
 }
 :root[data-look="new"] main h3,
 :root[data-look="new"] main h3[class] {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
 }
 :root[data-look="new"] .aurora-a,
@@ -232,11 +234,12 @@
   color: #2bafa6;
 }
 
-/* ONE TYPE SCALE OF FIVE (owner, 26 Nov 2026: 12/13/14/15/16/18/20/22/34/40 were in use): 13 small, 15 body, 18 sub-heading,
-   22 heading, 34 page title and big numbers. Every size class of the pages maps onto it. */
-:root[data-look="new"] body { font-size: 15px; }
-:root[data-look="new"] .text-xs, :root[data-look="new"] .text-\[11px\], :root[data-look="new"] .text-\[12px\], :root[data-look="new"] .text-\[13px\] { font-size: 13px; }
-:root[data-look="new"] .text-sm, :root[data-look="new"] .text-base, :root[data-look="new"] .text-\[14px\], :root[data-look="new"] .text-\[15px\], :root[data-look="new"] .text-\[0\.95rem\] { font-size: 15px; }
+/* ONE TYPE SCALE OF FIVE (owner, 26 Nov 2026: 12/13/14/15/16/18/20/22/34/40 were in use): 14 small caption, 16 body, 18 sub-heading,
+   22 heading, 34 page title and big numbers. Every size class of the pages maps onto it. READABILITY (owner, 17 Dec 2026: "text is
+   small and grey"): body 16px (was 15), captions 14px (was 13), line height 1.5. */
+:root[data-look="new"] body { font-size: 16px; line-height: 1.5; }
+:root[data-look="new"] .text-xs, :root[data-look="new"] .text-\[11px\], :root[data-look="new"] .text-\[12px\], :root[data-look="new"] .text-\[13px\] { font-size: 14px; }
+:root[data-look="new"] .text-sm, :root[data-look="new"] .text-base, :root[data-look="new"] .text-\[14px\], :root[data-look="new"] .text-\[15px\], :root[data-look="new"] .text-\[0\.95rem\] { font-size: 16px; line-height: 1.5; }
 :root[data-look="new"] .text-lg, :root[data-look="new"] .text-\[1\.35rem\] { font-size: 18px; }
 :root[data-look="new"] .text-xl, :root[data-look="new"] .text-2xl { font-size: 22px; }
 :root[data-look="new"] .text-3xl, :root[data-look="new"] .text-4xl, :root[data-look="new"] .text-5xl, :root[data-look="new"] .text-\[2\.5rem\], :root[data-look="new"] .text-\[2\.6rem\] { font-size: 34px; }
