@@ -216,33 +216,14 @@ def _reference_only(conn, paper_id, saved, lib, cited, allowed, ident) -> set[st
 WHY_CITED_NOT_HELD = "cited by the paper; not held"
 
 
-#: The label a "not held" line carries when a held paper is near the cited name without being it (review A of #2315; goals first:
-#: the gap stays, labelled). A near paper the caller may not read is counted, never named (rule 5).
-SIMILAR_WORDS = "a similar paper is held: {titles} - engineer to check"
-SIMILAR_HIDDEN = "{n} held paper(s) you may not open"
-
-
-def similar_of(held_paper, name: str, allowed) -> dict:
-    """{"similar": the label} when a held paper is near the cited name (`cited_papers.Held.near`); {} otherwise. Titles only of
-    the papers in `allowed` (the caller's readable set; None: the run's, `standard_ids.readable`); the rest counted."""
-    if allowed is None:
-        from app import standard_ids
-
-        allowed = standard_ids.readable()
-    titles, hidden = held_paper.similar_titles(name, allowed)
-    said = [*titles, *([SIMILAR_HIDDEN.format(n=hidden)] if hidden else [])]
-    return {"similar": SIMILAR_WORDS.format(titles="; ".join(said))} if said else {}
-
-
 def with_cited_not_held(
-    conn, paper_id: str, cited, not_held: list[dict], allowed=None
+    conn, paper_id: str, cited, not_held: list[dict]
 ) -> list[dict]:
     """The run's not-held list, plus each standard the paper ITSELF cites that no held document answers (18 Nov 2026: a paper
     citing a book with a new numbering three times never named it "cited, not held": the not-held list came only from the type's
     tables and the book choice, which never sees the paper). A cited name counts only when S1's quote naming it was found by code
     on its page (`verified`) AND the name stands in that quote (no name-shape rule: the paper's own words decide); it is said once.
-    A held paper NEAR the name but not it (`cited_papers`: "Schedule B-1" for "Schedule B") keeps it "not held", labelled
-    `SIMILAR_WORDS` (`similar_of`; `allowed`: the caller's readable set, None: the run's)."""
+    A held paper counts only when its whole name IS the cited name (`cited_papers`); no other paper is ever named here."""
     lib = L.library(conn, exclude=frozenset({str(paper_id)}))
     have = {
         L._fold(str(n.get("name") or "")) for n in not_held or [] if isinstance(n, dict)
@@ -272,8 +253,7 @@ def with_cited_not_held(
             continue
         page = c.get("page") if isinstance(c.get("page"), int) else None
         out.append({"name": name, "why": WHY_CITED_NOT_HELD, "source": "the paper cites it (read on the paper, verified)",
-                    "page": page, "quote": str(c.get("quote") or ""),  # whole (a verified quote)
-                    **similar_of(held_paper, name, allowed)})  # fmt: skip
+                    "page": page, "quote": str(c.get("quote") or "")})  # whole (a verified quote)  # fmt: skip
         have.add(folded)
     return out
 
@@ -303,8 +283,6 @@ def cited_points(not_held: list[dict]) -> list[dict]:
             if kind in (FAMILY_ONLY, FORM)
             else f"Cited by the paper{where}; the book is not held, so its requirements were not checked."
         )
-        if nh.get("similar"):
-            said = f"{said} {nh['similar'][:1].upper()}{nh['similar'][1:]}."
         out.append({"item_id": f"CNH{n:02d}", "label": "Question", "field": nh["name"], "page": page, "quote": nh.get("quote") or "",
                     "comment": said,
                     "standard": nh["name"], "source": "cited by the paper (book not held)", "topic": f"Cited standard {nh['name']}",

@@ -240,32 +240,14 @@ def cited_list(placeholders: list[dict]) -> list[dict]:
                 "words": CITED_WORDS.format(name=name)
                 if kind == book_names.STANDARD and (numbered(name) or not name)
                 else None,
-                "similar": similar_said(p.get("comment")),
             }
         )
     return out
 
 
-def similar_said(comment) -> str | None:
-    """The "a similar paper is held: <title> - engineer to check" label `book_names.cited_points` put in a placeholder's comment
-    (review A of #2315: a near paper is never "held"; the gap stays, labelled); None when there is none."""
-    text = str(comment or "")
-    at = text.lower().find(SIMILAR_START)
-    if at < 0:
-        return None
-    said = text[at:].rstrip(". ")
-    return said[:1].lower() + said[1:]
-
-
-#: How the near-paper label starts (`book_names.SIMILAR_WORDS`, its first letter raised in a comment).
-SIMILAR_START = book_names.SIMILAR_WORDS.split(":", 1)[0].lower()
-#: The team file's line of a cited paper not held while a similar one is (the title is the team's own library, never issued).
-SIMILAR_LINE = "Cited by the paper, not held: {name}: {similar}"
-
-
-def cited_lines(cited: list[dict], *, team: bool = False) -> list[str]:
+def cited_lines(cited: list[dict]) -> list[str]:
     """The first-sheet lines of the cited books not held: one per numbered name, then one line of every name with no number (each
-    said once, in line order); the team file adds one line per name a similar held paper stands near (`SIMILAR_LINE`)."""
+    said once, in line order)."""
     std = [
         c for c in cited if c.get("kind", book_names.STANDARD) == book_names.STANDARD
     ]
@@ -281,16 +263,10 @@ def cited_lines(cited: list[dict], *, team: bool = False) -> list[str]:
         names = list(dict.fromkeys(c["name"] for c in cited if c.get("kind") == kind))
         if names:
             apart.append(template.format(n=len(names), names=", ".join(names)))
-    similar = [
-        SIMILAR_LINE.format(name=c["name"], similar=c["similar"])
-        for c in cited
-        if team and c.get("similar")
-    ]
     return (
         [c["words"] for c in cited if c.get("words")]
         + ([BARE_WORDS.format(names=", ".join(bare))] if bare else [])
         + apart
-        + list(dict.fromkeys(similar))
     )
 
 
@@ -494,10 +470,7 @@ def knowledge_points(view: dict) -> int:
 def first_sheet(view: dict, *, team: bool) -> list[tuple[str, str]]:
     """(label, value) lines every file's first sheet adds: each cited standard not held, the to-confirm counts, and (team file) the
     points checked with engineering knowledge. [] for a review with none (a signed older review: nothing is added)."""
-    out = [
-        ("Not checked", w)
-        for w in cited_lines(view.get("cited_not_held") or [], team=team)
-    ]
+    out = [("Not checked", w) for w in cited_lines(view.get("cited_not_held") or [])]
     words = team_words(view) if team else issued_words(view)
     if words:
         out.append(("To confirm", words))
