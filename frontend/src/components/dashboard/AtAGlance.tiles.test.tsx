@@ -20,7 +20,7 @@ describe("the tiles' words", () => {
   it("says how many items wait, in one plain headline; an unknown figure is said, never 0", () => {
     expect(waitingHeadline([row({ waiting: 16 }), row({ waiting: 25 })])).toBe("41 items are waiting for a decision");
     expect(waitingHeadline([row({ waiting: 1 })])).toBe("1 item is waiting for a decision");
-    expect(waitingHeadline([row({ waiting: 4 }), row({ waiting: null })])).toBe("4 items are waiting for a decision (some figures could not be loaded)");
+    expect(waitingHeadline([row({ waiting: 4 }), row({ waiting: null })])).toBe("4 items are waiting for a decision (some figures are missing, reload to try again)");
   });
   it("never leaves a dash where nothing can be late", () => {
     expect(lateWords(row({ lateStatus: "no_due_dates" }))).toBe("no due dates set");

@@ -195,12 +195,12 @@ function DocumentProgress({ doc }: { doc: DocumentRecord }) {
           detail={doc.chunk_count_total > 0 ? nf.format(doc.chunk_count_total) : undefined}
         />
         <Step
-          label="Searchable by keyword — questions can be asked now"
+          label="Ready for keyword search"
           done={answerable}
           current={doc.status === "indexing_keyword"}
         />
         <Step
-          label="Fully ready — a question need not use the document's own words"
+          label="Fully ready, also for questions in your own words"
           done={doc.status === "ready"}
           current={doc.status === "partially_searchable"}
           detail={
@@ -439,7 +439,7 @@ function WatchedFolderPanel() {
   return (
     <Section
       title="Watched folder"
-      hint="Documents dropped into this folder are read without anyone uploading them."
+      hint="Files placed in this folder are read automatically."
     >
       <div className="rounded-[var(--radius-md)] border border-ink-700 bg-ink-850 p-3">
         {/* Reachability is rendered in ONE direction only.
@@ -612,7 +612,7 @@ export function IngestionView({
   const boundary = cutOff
     ? documentTotal !== null
       ? `The groups below cover the newest ${documents.length} of ${documentTotal} documents you can open.`
-      : `The groups below cover the newest ${LIST_MAX} documents you can open; there may be more.`
+      : `Showing the newest ${LIST_MAX} documents you can open. There may be more.`
     : null;
   const currentName =
     documents.find((d) => d.id === activeWorker?.current_document)?.filename ??
@@ -684,7 +684,7 @@ export function IngestionView({
       {inProgress.length > 0 && (
         <Section
           title="In progress"
-          hint="A document can be searched before it is fully read. Both moments are shown."
+          hint="Search works before reading finishes. Both times are shown."
         >
           <div className="space-y-2">
             {inProgress.map((d) => (
@@ -698,7 +698,7 @@ export function IngestionView({
         <Section title="In progress">
           <EmptyState
             title="Nothing is being processed"
-            hint="Upload a document on the Documents screen. You can then watch it arrive here, page by page. This page says when it can be searched, and when it is finished."
+            hint="Upload a document on the Documents page. You can then watch it arrive here, page by page, and see when it can be searched."
           />
         </Section>
       )}
@@ -716,7 +716,7 @@ export function IngestionView({
       <Section
         title="How fast documents are read"
         fold
-        hint="The middle time of the runs timed on this computer. A step never timed shows nothing, not zero."
+        hint="Typical time on this computer. A blank means not yet timed."
       >
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
           {Object.entries(metrics.throughput).map(([stage, t]) => (
@@ -727,7 +727,7 @@ export function IngestionView({
               hint={
                 t
                   ? `median of ${t.samples} run${t.samples === 1 ? "" : "s"} · best ${t.best}`
-                  : "no run has been timed long enough to measure"
+                  : "not enough data yet"
               }
             />
           ))}
@@ -735,7 +735,7 @@ export function IngestionView({
       </Section>
 
       {splitFiles.length > 0 && (
-        <Section title="Split into separate documents" fold hint="Each combined file is kept as it came. The documents in it are read on their own.">
+        <Section title="Split into separate documents" fold hint="Combined files are kept whole. Each document inside is read separately.">
           <ul className="space-y-1">
             {splitFiles.map((d) => (
               <li key={d.id} className="text-xs text-slateish-400">

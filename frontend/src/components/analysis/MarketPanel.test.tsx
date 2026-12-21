@@ -390,7 +390,7 @@ describe("MarketPanel: the exact payload is shown before anything is sent", () =
     expect(searchMock).not.toHaveBeenCalled();
     expect(
       within(panel()).getByText(
-        "Nothing was sent. What would be sent was never shown, and this panel does not send what it cannot show.",
+        "Nothing was sent. We never send text we cannot show you first.",
       ),
     ).toBeInTheDocument();
   });
@@ -407,8 +407,7 @@ describe("MarketPanel: nothing safe survived", () => {
 
     expect(
       await within(dialog).findByText(
-        "No safe search phrase could be formed from what you typed, so no search is possible. " +
-          "The text you typed will not be sent in its place, and nothing has been sent.",
+        "Your text cannot be searched safely, so nothing was sent.",
       ),
     ).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Confirm and send" })).toBeDisabled();
@@ -516,8 +515,7 @@ describe("MarketPanel: the fallback is visible", () => {
     expect(within(p).getByText("Tried and did not answer: web")).toBeInTheDocument();
     expect(
       within(p).getByText(
-        "One or more public sources did not answer. Each row shown names the source " +
-          "that gave it. They are background only, not proof that the project complies.",
+        "Some sources did not answer. Each row names its source. Results are background, not proof.",
       ),
     ).toBeInTheDocument();
   });
@@ -667,8 +665,7 @@ describe("MarketPanel: the offline sample presentation", () => {
     render(<MarketPanel findings={FINDINGS} egress={OFFLINE} />);
     expect(
       within(panel()).getByText(
-        "Public web findings cannot prove internal project compliance. Snippets are a first look only. " +
-          "The last column says whether the page was read.",
+        "Web results do not prove the project complies. Treat snippets as a first look. The last column shows if the page was read.",
       ),
     ).toBeInTheDocument();
   });
