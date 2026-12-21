@@ -320,3 +320,7 @@ def test_unbilled_is_true_only_for_provably_unbilled_failures():
     assert not reader_transport.unbilled(httpx.ReadTimeout("slow"))
     assert not reader_transport.unbilled(reader_transport.TransportRefused("big", sent=True))
     assert not reader_transport.unbilled(RuntimeError("anything else"))
+
+
+# Claude-only reasoning (16 Dec 2026): these tests drive the paid API's own wire handling; the refusal is lifted for them only.
+pytestmark = pytest.mark.usefixtures("paid_api_wire")

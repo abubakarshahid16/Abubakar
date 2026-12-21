@@ -68,7 +68,7 @@ def _host(root, answer, stop, seen=None):
 def only(monkeypatch, tmp_path):
     """Claude-only reasoning on (the production default), the MCP lane on, the send gate stubbed (its own tests prove it)."""
     monkeypatch.setattr(settings, "data_dir", tmp_path)
-    monkeypatch.setattr(settings, "local_reasoning_enabled", False)
+    monkeypatch.setattr(claude_only, "_LOCAL_FOR_TESTS", False)
     monkeypatch.setattr(settings, "aim_mcp_host_enabled", True)
     monkeypatch.setattr(claude_spend, "_refuse_unapproved", lambda *a, **k: None)
     monkeypatch.setattr(claude_only, "POLL_SECONDS", 0.05)
@@ -108,8 +108,8 @@ def test_every_provider_factory_gives_the_connected_app(only):
     assert not rp.local_fallback_allowed()
 
 
-def test_the_way_back_restores_the_local_engine(only, monkeypatch):
-    monkeypatch.setattr(settings, "local_reasoning_enabled", True)
+def test_the_test_seam_alone_reaches_the_old_local_engine(only, monkeypatch):
+    monkeypatch.setattr(claude_only, "_LOCAL_FOR_TESTS", True)
     assert isinstance(rp.get_provider("reasoning"), rp.OllamaProvider)
     assert isinstance(rp.local_provider(timeout=5.0), rp.OllamaProvider)
     assert rp.claude_for_task("ollama") is None
@@ -347,7 +347,7 @@ def test_the_general_review_step_waits_for_the_app_and_goes_on(only, monkeypatch
 def test_the_general_review_step_with_the_way_back_on_stops_at_once_as_before(
     only, monkeypatch
 ):
-    monkeypatch.setattr(settings, "local_reasoning_enabled", True)
+    monkeypatch.setattr(claude_only, "_LOCAL_FOR_TESTS", True)
     monkeypatch.setattr(host_model, "gate_refusal", lambda carries: None)
     model = host_model.HostModel(root=only, timeout=5)
     with pytest.raises(Exception, match="host_not_connected"):
@@ -452,7 +452,7 @@ def test_the_datasheet_reader_and_the_matcher_ask_the_app(only, monkeypatch):
 
 def test_an_app_refusal_does_not_suggest_the_local_ai(only, monkeypatch):
     assert "AI on this computer" not in claude_app_lane.not_allowed_words()
-    monkeypatch.setattr(settings, "local_reasoning_enabled", True)
+    monkeypatch.setattr(claude_only, "_LOCAL_FOR_TESTS", True)
     assert claude_app_lane.not_allowed_words() == claude_app_lane.NOT_ALLOWED_WORDS
 
 

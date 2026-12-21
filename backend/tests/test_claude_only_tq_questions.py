@@ -44,7 +44,7 @@ def _app(lane, seen):
 
 
 def _claude_only(monkeypatch):
-    monkeypatch.setattr(settings, "local_reasoning_enabled", False)
+    monkeypatch.setattr(claude_only, "_LOCAL_FOR_TESTS", False)
     monkeypatch.setattr(claude_only, "POLL_SECONDS", 0.05)
 
 

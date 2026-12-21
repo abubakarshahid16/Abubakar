@@ -5,16 +5,22 @@ from __future__ import annotations
 
 #: The shape of one comment, shared by the writer and the checking engineer's additions.
 COMMENT_SHAPE = """{"severity": "must fix" | "should fix" | "clarification",
- "finding": "<what is wrong, in one or two plain sentences>",
+ "finding": "<ONE issue in ONE sentence of at most 30 words: what is wrong and where>",
  "field": "<the field, row, section or note it is about>",
  "page": <page number>,
  "quote": "<a SHORT verbatim quote copied exactly from that page, the words the finding rests on>",
  "basis": {"type": "held rule" | "engineering knowledge" | "contract", "rule": "<rule id from THE RULES, when one applies>",
            "book": "<book alias, when a held book>", "clause": "<clause, when a held book>",
            "see_also": "<alias of a reference-practice book, only BESIDE a governing basis, optional>"},
- "action": "<what the author must do: revise, state, correct, confirm ...>",
+ "evidence": "<optional, at most 25 words: the paper's value against the rule's or the other paper's value>",
+ "action": "<ONE imperative sentence of at most 20 words: what the author must do (revise, state, correct, confirm ...)>",
  "numbers": null | {"paper_value": "...", "paper_unit": "...", "operator": "<=|>=|<|>|==|!=", "rule_value": "...",
-                    "rule_unit": "...", "arithmetic": "<the arithmetic you did, written out>"}}"""
+                    "rule_unit": "...", "arithmetic": "<the arithmetic you did, written out>"}}
+HOW A COMMENT IS WRITTEN (as a senior client engineer writes one on a comment sheet): ONE issue per comment; two issues are two
+comments, each with its own page and quote. "finding": one sentence, at most 30 words. "evidence": only when it helps, at most
+25 words. "action": one imperative sentence, at most 20 words. No lists in brackets: name at most 3 items, otherwise write "see
+page N". Plain words only: never a rule id, an item id, a comment id or a word about this review's own steps in these three
+texts."""
 
 WRITE_TASK = """TASK - REVIEW THE PAPER AS A SENIOR ENGINEER OF THE CLIENT. %(part)s
 THE PAPER: %(identity)s
@@ -36,7 +42,7 @@ Write ONLY the comments a senior client engineer would really raise before appro
 - physically implausible values: show the arithmetic in "numbers";
 - non-compliance with a rule above that applies to this paper (cite its rule id, book alias and clause);
 - missing information that matters for this stage of the paper. All blank, "by vendor", "later" or "to be advised" entries of
-  ONE kind go into ONE comment that names them together; never one comment per blank field;
+  ONE kind go into ONE comment (name at most 3 of them, then "see page N"); never one comment per blank field;
 - a requirement or definition stated two different ways;
 - genuine clarification questions.
 Do NOT write a comment to say something complies, is correct or is acceptable. Do not repeat a finding. A finding that rests on
@@ -131,7 +137,8 @@ where each comment is
 RESOLVE_TASK = """TASK - RESOLVE THE CHECKING ENGINEER'S CHALLENGES. You wrote THE COMMENTS below on the paper above (the pages
 the challenged comments name). The checking engineer challenged some of them. For EACH challenge decide: "accept" (it is right)
 or "reject" (your comment stands), with a one-sentence reason. For an accepted "merge" you may give "comment": the one merged
-finding in your own words.
+finding in your own words (ONE issue, one sentence of at most 30 words), with its "evidence" (optional, at most 25 words) and
+"action" (one imperative sentence, at most 20 words).
 THE PAPER: %(identity)s
 
 THE COMMENTS:
@@ -141,7 +148,7 @@ THE CHALLENGES (numbered):
 %(challenges)s
 %(rebase)s
 Reply with ONE JSON object only: {"decisions": [{"n": <challenge number>, "decision": "accept" | "reject",
-"reason": "...", "comment": "<only for an accepted merge, optional>", "basis": <only for an accepted re-base: the new basis>}, ...]}
+"reason": "...", "comment": "<only for an accepted merge, optional>", "evidence": "<optional>", "action": "<optional>", "basis": <only for an accepted re-base: the new basis>}, ...]}
 """
 
 #: One row of the item account (`focused_items`): the checking engineer's and the item sweep's answer for ONE checklist item.
@@ -198,7 +205,7 @@ BAR_CHECKLIST, BAR_OWNER, BAR_EDITORIAL, BAR_NOT_RAISED = (
 BARS = (BAR_DEFECT, BAR_NEEDED, BAR_CHECKLIST, BAR_OWNER, BAR_EDITORIAL, BAR_NOT_RAISED)
 
 #: The comment's shape with its bar (added after the severity line when the bar is on).
-_SHAPE_ANCHOR = ' "finding": "<what is wrong, in one or two plain sentences>",\n'
+_SHAPE_ANCHOR = ' "finding": "<ONE issue in ONE sentence of at most 30 words: what is wrong and where>",\n'
 BAR_SHAPE_LINE = (
     ' "bar": "defect" | "needed question" | "checklist item, no defect found" | "owner\'s own setting" | "editorial" | '
     '"not raised",\n'

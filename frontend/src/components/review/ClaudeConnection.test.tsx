@@ -69,6 +69,17 @@ describe("ClaudeConnection: is Claude connected to this computer", () => {
     expect(screen.queryByText(/Waiting for the Claude app/)).toBeNull();
   });
 
+  it("Claude-only reasoning: the engine of the AI steps is said (Claude app with its model, or waiting), never local", async () => {
+    get.mockResolvedValue(answer({ connected: true, engine_words: "Claude app (invented-model-1)" }));
+    const { unmount } = render(<ClaudeConnection />);
+    expect(await screen.findByText("AI steps: Claude app (invented-model-1)")).toBeInTheDocument();
+    unmount();
+    get.mockResolvedValue(answer({ engine_words: "waiting for the Claude app" }));
+    render(<ClaudeConnection />);
+    expect(await screen.findByText("AI steps: waiting for the Claude app")).toBeInTheDocument();
+    expect(screen.queryByText(/local/i)).toBeNull();
+  });
+
   it("a review's place in the Claude app's line is asked for that run and shown", async () => {
     const place = "Claude app: 3 requests ahead of this review's next step.";
     get.mockResolvedValue(answer({ place_words: place }));

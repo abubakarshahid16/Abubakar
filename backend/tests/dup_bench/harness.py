@@ -221,6 +221,11 @@ def world(tmp: Path, case: dict, route: str):
     p.set(settings, "claude_spend_log", tmp / "spend.jsonl")
     p.set(settings, "aim_mcp_host_enabled", route == "app")
     p.set(host_model, "POLL_SECONDS", 0.005)
+    from app import claude_only
+
+    # the bench's recorded routes (the app, and the API route with a recorded fake answer, never a real call) as the suite knew
+    # them: the old paths through the test seam (the switch LOCAL_REASONING_ENABLED is retired, 16 Dec 2026)
+    p.set(claude_only, "_LOCAL_FOR_TESTS", True)
     for name in (
         LIVE_SWITCHES
     ):  # the review as the app runs it (the test session pins these off)

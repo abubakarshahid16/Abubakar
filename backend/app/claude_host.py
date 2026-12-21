@@ -249,6 +249,8 @@ class HostProvider(rp.ClaudeProvider):
     `isinstance(provider, ClaudeProvider)` (the quote checks of the Claude lane) treats it as Claude, which it is."""
 
     name = rp.CLAUDE
+    #: the tag of the last answer that named its model (`MODEL_PREFIX` + name), else of the last answer; None before any answer
+    model_tag: str | None = None
 
     def __init__(self, feature: str, *, step: str | None = None, root: Path | None = None, timeout: float | None = None,
                  interactive: bool | None = None) -> None:  # fmt: skip
@@ -351,6 +353,11 @@ class HostProvider(rp.ClaudeProvider):
             )
         model = str(body.get("host_model") or "").strip()[:80]
         model_tag = f"{MODEL_PREFIX} {model}".strip() if model else MODEL_PREFIX
+        if model or not self.model_tag:
+            # the model this provider's answers named, for the callers that store the answer of a whole loop under the provider
+            # (`chat_agentic`, `chat_contracts`): before, they read a `model_tag` this class never had, and 17 of 20 chat answers
+            # said "model not recorded" (MR scoring of ce58353c, 16 Dec 2026)
+            self.model_tag = model_tag
         if talk:
             text, calls = tool_answer(
                 body.get("text"),

@@ -19,6 +19,7 @@ from app import (
     ai_task_runner,
     answerability,
     claude_api,
+    claude_approved,
     claude_only,
     claude_spend,
     clause_review,
@@ -81,13 +82,14 @@ def _app_answer(req: dict) -> str:
 @pytest.fixture
 def app_lane(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "data_dir", tmp_path)
-    monkeypatch.setattr(settings, "local_reasoning_enabled", False)
+    monkeypatch.setattr(claude_only, "_LOCAL_FOR_TESTS", False)
     monkeypatch.setattr(settings, "aim_mcp_host_enabled", True)
     monkeypatch.setattr(settings, "chat_mcp_enabled", True)
     monkeypatch.setattr(settings, "answer_judge_enabled", True)
     monkeypatch.setattr(
         claude_spend, "_refuse_unapproved", lambda *a, **k: None
-    )  # the send gate has its own tests
+    )  # the send gate: its own tests, and the REAL gate for the moved steps in test_claude_only_real_gate.py
+    monkeypatch.setattr(claude_approved, "carried_hashes", lambda: {})
     monkeypatch.setattr(claude_only, "POLL_SECONDS", 0.05)
     monkeypatch.setattr(ai_task_runner, "cached_answer", lambda key: None)
     monkeypatch.setattr(ai_task_runner, "store_answer", lambda *a, **k: None)
@@ -265,6 +267,37 @@ def _tq_questions():
     )
 
 
+def _rule_equipment_scope():
+    import types
+
+    from app import rule_equipment_scope
+
+    vocab = types.SimpleNamespace(kind={"x": "equipment"})
+    # the app's minimal answer names no type: the code then leaves the clause unknown (its checks are its own test's)
+    return rule_equipment_scope.ask_local_model(
+        {
+            "requirement_text": "The invented x shall run.",
+            "standard_document_id": "inv-book",
+        },
+        vocab=vocab,
+    )
+
+
+def _vision_reader():
+    from app import vision_reader
+
+    provider, why = vision_reader.provider()
+    assert why is None, why
+    image = rp.PageImage(
+        media_type="image/png", data="aW52ZW50ZWQ=", width=10, height=10
+    )
+    kind, fields = vision_reader.parse(
+        provider.reason(vision_reader.packet_for(image, 1)).text
+    )
+    assert kind is not None and isinstance(fields, list), kind
+    return fields
+
+
 #: (the step, what runs it end to end, the step name the app must be handed)
 STEPS = [
     ("matcher", _matcher, match_claude.MATCH_STEP),
@@ -285,6 +318,8 @@ STEPS = [
     ("applicability scope reasoning", _applicability, "scope-reasoning-decide"),
     ("chat intent step", _chat_intent, "chat"),
     ("technical query question proposing", _tq_questions, "technical_query_questions"),
+    ("rule clause equipment scope", _rule_equipment_scope, "rule_equipment_scope"),
+    ("page picture reader", _vision_reader, "b4-vision"),
 ]
 
 

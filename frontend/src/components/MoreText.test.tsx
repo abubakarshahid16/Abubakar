@@ -24,9 +24,8 @@ describe("Analysis header", () => {
     expect(evidence.closest("[hidden]")).not.toBeNull();
     expect(screen.getByRole("button", { name: "More" })).toBeInTheDocument();
   });
-  it("keeps the sample-data market rule visible without opening More", () => {
+  it("no longer carries the market notice at the top (it sits in the market panel, walk W3)", () => {
     render(<AnalysisHeader />);
-    const market = screen.getByText(/Market prices shown here are sample data/); // everyday words (owner, 26 Nov 2026)
-    expect(market.closest("[hidden]")).toBeNull();
+    expect(screen.queryByText(/Market prices shown here are sample data/)).toBeNull();
   });
 });

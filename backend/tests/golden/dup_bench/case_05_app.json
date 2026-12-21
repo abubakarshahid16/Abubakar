@@ -65,7 +65,7 @@
       1,
       "doc_dupb05p.pdf",
       "p1 · nozzle N1",
-      "Recommendation: Nozzle N1 wall thickness (ZQ-501) is below the stated minimum. Increase the wall thickness.\nAlso: Nozzle N1 flange rating (ZQ-502) is not stated. State the rating.\nBasis: doc-dupb05b1 cl. 8.1 (contract applicability to be confirmed)",
+      "Recommendation: Nozzle N1 wall thickness (ZQ-501) is below the stated minimum.\nIncrease the wall thickness.\nAlso: Nozzle N1 flange rating (ZQ-502) is not stated.\nState the rating.\nBasis: doc-dupb05b1 cl. 8.1 (contract applicability to be confirmed)",
       "AI, to be checked"
      ]
     ]
@@ -110,7 +110,7 @@
       1,
       "AI opinion",
       "fake 0",
-      "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum. Increase the wall thickness.",
+      "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum.\nIncrease the wall thickness.",
       "Nozzle N1 ZQ-501 wall thickness 3 mm, below the stated minimum",
       null,
       "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
@@ -129,7 +129,7 @@
       1,
       "AI opinion",
       "fake 0",
-      "Nozzle N1 flange rating (ZQ-502) is not stated. State the rating.",
+      "Nozzle N1 flange rating (ZQ-502) is not stated.\nState the rating.",
       "Nozzle N1 ZQ-502 flange rating: not stated",
       null,
       "severity: should fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
@@ -183,7 +183,7 @@
       "fake 0",
       "page 1: Nozzle N1 ZQ-501 wall thickness 3 mm, below the stated minimum | page 1: Nozzle N1 ZQ-502 flange rating: not stated",
       "fake 0 (doc-dupb05b1 clause 8.1)",
-      "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum. Increase the wall thickness.\nAlso: Nozzle N1 flange rating (ZQ-502) is not stated. State the rating.",
+      "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum.\nIncrease the wall thickness.\nAlso: Nozzle N1 flange rating (ZQ-502) is not stated.\nState the rating.",
       "p1 · nozzle N1",
       1,
       "AI, to be checked",
@@ -192,7 +192,7 @@
       "1, 2",
       "nozzle N1",
       "AI opinion",
-      "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum. Increase the wall thickness.\nThe same point at 1 more place: nozzle N1 (page 1) [rule: doc-dupb05b1 clause 8.1]: Nozzle N1 flange rating (ZQ-502) is not stated. State the rating. (quote: \"Nozzle N1 ZQ-502 flange rating: not stated\")",
+      "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum.\nIncrease the wall thickness.\nThe same point at 1 more place: nozzle N1 (page 1) [rule: doc-dupb05b1 clause 8.1]: Nozzle N1 flange rating (ZQ-502) is not stated.\nState the rating. (quote: \"Nozzle N1 ZQ-502 flange rating: not stated\")",
       "page 1: Nozzle N1 ZQ-501 wall thickness 3 mm, below the stated minimum | page 1: Nozzle N1 ZQ-502 flange rating: not stated",
       "doc-dupb05b1",
       "8.1",
@@ -819,11 +819,11 @@
     "book_document_id": "doc_dupb05b1",
     "card_words": {
      "title": "fake 0",
-     "we_ask": "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum. Increase the wall thickness.\nAlso: Nozzle N1 flange rating (ZQ-502) is not stated. State the rating."
+     "we_ask": "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum.\nIncrease the wall thickness.\nAlso: Nozzle N1 flange rating (ZQ-502) is not stated.\nState the rating."
     },
     "clause": "8.1",
     "code_note": "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point; severity: should fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
-    "comment": "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum. Increase the wall thickness.\nThe same point at 1 more place: nozzle N1 (page 1) [rule: doc-dupb05b1 clause 8.1]: Nozzle N1 flange rating (ZQ-502) is not stated. State the rating. (quote: \"Nozzle N1 ZQ-502 flange rating: not stated\")",
+    "comment": "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum.\nIncrease the wall thickness.\nThe same point at 1 more place: nozzle N1 (page 1) [rule: doc-dupb05b1 clause 8.1]: Nozzle N1 flange rating (ZQ-502) is not stated.\nState the rating. (quote: \"Nozzle N1 ZQ-502 flange rating: not stated\")",
     "compare_kind": "",
     "compare_result": "",
     "compared": "",
@@ -874,7 +874,7 @@
     "standard": "doc-dupb05b1",
     "title": "fake 0",
     "topic": "fake 0",
-    "we_ask": "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum. Increase the wall thickness.\nAlso: Nozzle N1 flange rating (ZQ-502) is not stated. State the rating."
+    "we_ask": "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum.\nIncrease the wall thickness.\nAlso: Nozzle N1 flange rating (ZQ-502) is not stated.\nState the rating."
    }
   ],
   "company_issued": false,
@@ -1065,7 +1065,7 @@
     "book_document_id": "doc_dupb05b1",
     "clause": "8.1",
     "code_note": "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
-    "comment": "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum. Increase the wall thickness.",
+    "comment": "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum.\nIncrease the wall thickness.",
     "compare_kind": "",
     "compare_result": "",
     "compared": "",
@@ -1097,7 +1097,7 @@
     "book_document_id": "doc_dupb05b1",
     "clause": "8.1",
     "code_note": "severity: should fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
-    "comment": "Nozzle N1 flange rating (ZQ-502) is not stated. State the rating.",
+    "comment": "Nozzle N1 flange rating (ZQ-502) is not stated.\nState the rating.",
     "compare_kind": "",
     "compare_result": "",
     "compared": "",

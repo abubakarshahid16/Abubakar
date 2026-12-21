@@ -14,10 +14,14 @@ import { InfoFold } from "../../components/look/LookParts";
 import { Button, Table } from "../../components/kit/Kit";
 
 export interface LibraryHealth {
-  of_documents: number;
-  stale_vector_documents: number;
-  stale_vectors: number;
-  re_embed_queue: { queued: number; running: number; done: number; poisoned: number };
+  /** True while the server works the counts out in the background: the counts below are then null and the page asks again. */
+  counting?: boolean;
+  /** The plain reason the last count failed and when it is tried again; the page stops asking by itself and offers Try again. */
+  count_error?: string | null;
+  of_documents: number | null;
+  stale_vector_documents: number | null;
+  stale_vectors: number | null;
+  re_embed_queue: { queued: number; running: number; done: number; poisoned: number } | null;
   kind_not_routed: number | null;
   kind_needs_engineer: number | null;
   kind_suggested: number | null;
@@ -32,13 +36,14 @@ export interface LibraryHealth {
     done_this_run: number;
     last_reason: string | null;
     passes: { done: number; refused: number; not_eligible: number; not_read: number };
-    waiting: number;
+    waiting: number | null;
   };
 }
 
 const isHealth = (b: unknown): boolean =>
-  typeof b === "object" && b !== null && typeof (b as LibraryHealth).of_documents === "number"
-  && typeof (b as LibraryHealth).re_embed_queue === "object" && typeof (b as LibraryHealth).classify === "object";
+  typeof b === "object" && b !== null && typeof (b as LibraryHealth).classify === "object";
+
+export const COUNTING_POLL_MS = 2000;
 
 const post = { method: "POST", headers: { "Content-Type": "application/json" } };
 
@@ -50,7 +55,8 @@ export const libraryHealthApi = {
 };
 
 /** "N of M documents"; null (not read) renders as nothing. */
-const of = (n: number | null, total: number): string => (n === null ? "" : `${n.toLocaleString()} of ${total.toLocaleString()}`);
+const of = (n: number | null, total: number | null): string =>
+  n == null || total == null ? "" : `${n.toLocaleString()} of ${total.toLocaleString()}`;
 
 export function LibraryHealthSection({ api = libraryHealthApi }: { api?: typeof libraryHealthApi }) {
   const [health, setHealth] = useState<LibraryHealth | null>(null);
@@ -63,6 +69,13 @@ export function LibraryHealthSection({ api = libraryHealthApi }: { api?: typeof 
     if (r.ok) { setHealth(r.data); setFailure(null); } else setFailure(r.error.message);
   }, [api]);
   useEffect(() => { void load(); }, [load]);
+  // while the server is still counting, ask again every 2 seconds (the answer itself is immediate)
+  const counting = health?.counting === true && !health?.count_error;
+  useEffect(() => {
+    if (!counting) return;
+    const t = setTimeout(() => void load(), COUNTING_POLL_MS);
+    return () => clearTimeout(t);
+  }, [counting, health, load]);
 
   async function reEmbed() {
     setBusy(true);
@@ -84,10 +97,11 @@ export function LibraryHealthSection({ api = libraryHealthApi }: { api?: typeof 
   }
 
   const total = health?.of_documents ?? 0;
-  const rows = health === null ? [] : [
+  const q = health?.re_embed_queue ?? null;
+  const rows = health === null || health.of_documents == null ? [] : [
     { key: "stale", cells: ["Out of date for search by meaning (found by words only)", of(health.stale_vector_documents, total)] },
-    { key: "queue", cells: ["Waiting to be updated", `${health.re_embed_queue.queued + health.re_embed_queue.running}`] },
-    { key: "failed", cells: ["Could not be updated", `${health.re_embed_queue.poisoned}`] },
+    { key: "queue", cells: ["Waiting to be updated", `${q ? q.queued + q.running : ""}`] },
+    { key: "failed", cells: ["Could not be updated", q ? `${q.poisoned}` : ""] },
     { key: "not-routed", cells: ["No kind yet", of(health.kind_not_routed, total)] },
     { key: "engineer", cells: ["Kind waiting for an engineer", of(health.kind_needs_engineer, total)] },
     { key: "subjects", cells: ["No subject (system or facility)", of(health.no_subjects, total)] },
@@ -96,7 +110,7 @@ export function LibraryHealthSection({ api = libraryHealthApi }: { api?: typeof 
     { key: "discipline", cells: ["No discipline", of(health.no_discipline, total)] },
     { key: "family", cells: ["No standard family", of(health.no_standard_family, total)] },
   ];
-  const title = health === null ? "Library health"
+  const title = health === null || health.of_documents == null ? "Library health"
     : `Library health (${health.stale_vector_documents} out of date, ${health.kind_needs_engineer ?? 0} waiting for an engineer)`;
 
   return (
@@ -107,13 +121,25 @@ export function LibraryHealthSection({ api = libraryHealthApi }: { api?: typeof 
           Counts of every document held. Values written by the Claude app are suggestions until an engineer confirms them.
         </p>
         {failure && <p role="alert" className="mt-2 text-xs text-warn-500">The library health could not be loaded: {failure}</p>}
-        {health !== null && (
+        {health?.count_error && (
+          <div role="alert" data-testid="library-health-count-error" className="mt-2 space-y-1 text-xs text-warn-500">
+            <p>{health.count_error}</p>
+            <Button size="sm" onClick={() => void load()}>Try again</Button>
+          </div>
+        )}
+        {health !== null && health.of_documents == null && !health.count_error && (
+          <p role="status" data-testid="library-health-counting" className="mt-2 text-xs text-slateish-300">
+            Counting the library. This can take a few minutes; the numbers appear here by themselves.
+          </p>
+        )}
+        {health !== null && health.of_documents != null && (
           <div className="mt-2 space-y-2">
+            {counting && <p role="status" className="text-xs text-slateish-400">Counting again; these numbers may be a minute old.</p>}
             <Table caption="Library health counts" numeric={["Documents"]} columns={["What", "Documents"]} rows={rows} />
             <p className="text-xs text-slateish-400" data-testid="library-classify-progress">
               {health.classify.running
                 ? `Classification running: ${health.classify.done_this_run} done in this run.`
-                : `Classification: ${health.classify.passes.done} done, ${health.classify.passes.not_read} not read yet, ${health.classify.waiting} waiting.`}
+                : `Classification: ${health.classify.passes.done} done, ${health.classify.passes.not_read} not read yet${health.classify.waiting === null ? "" : `, ${health.classify.waiting} waiting`}.`}
               {!health.classify.running && health.classify.last_reason ? ` Last run: ${health.classify.last_reason}.` : ""}
             </p>
             <div className="flex flex-wrap gap-2">

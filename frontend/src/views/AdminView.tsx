@@ -401,11 +401,11 @@ export function AdminView(props: AdminViewProps) {
   const [summaryFailure, setSummaryFailure] = useState<string | null>(null);
   useEffect(() => {
     void reviews.baselineRules().then((result) => {
-      if (result.ok) setBaselineRules(result.data.rules ?? []);
+      if (result.ok) setBaselineRules(Array.isArray(result.data?.rules) ? result.data.rules : []);
       else setBaselineFailure(result.error.message);
     });
     void management.summarySchedule().then((result) => {
-      if (result.ok) setSummarySchedule(result.data.schedule ?? "disabled");
+      if (result.ok) setSummarySchedule(result.data?.schedule ?? "disabled");
       else setSummaryFailure(result.error.message);
     });
   }, []);

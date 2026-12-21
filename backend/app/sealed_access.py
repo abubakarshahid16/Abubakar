@@ -524,6 +524,7 @@ READERS: dict[str, str] = {
     "submittal_review": _WORK + " (leaves general runs out)",
     "scripts/aim_numeric_replay": _SCRIPT,
     "scripts/crs_classes_replay": _SCRIPT,
+    "scripts/comment_style_stats": _SCRIPT,
     "scripts/crs_count_check": _SCRIPT,
     "scripts/ds_compare_replay": _SCRIPT,
     "scripts/mcp_review_server": "CALLS sealed_access: a sealed run's steps and documents are never handed to the Claude app",
