@@ -394,12 +394,12 @@ def since_run_end(conn, run: dict, view: dict) -> dict | None:
 
 #: A signed review is shown and downloaded exactly as signed; an issued row that had no words when signed is said in the page's
 #: answer, never by changing the signed file (its bytes are sealed at sign-off).
-SIGNED_WITHOUT_WORDS = (
+NO_WORDS_AT_APPROVAL = (
     "{n} row(s) had no words when signed (row {rows}); kept as signed."
 )
 
 
-def _signed_without_words(view: dict) -> dict:
+def _no_words_at_approval(view: dict) -> dict:
     from . import paper_issuer
 
     if (view.get("signoff") or {}).get("state") != "signed":
@@ -409,7 +409,7 @@ def _signed_without_words(view: dict) -> dict:
     empty = sorted(c["n"] for c in rows if str(c.get("we_ask") or "").strip() in blank)
     if not empty:
         return {}
-    words = SIGNED_WITHOUT_WORDS.format(n=len(empty), rows=", ".join(map(str, empty)))
+    words = NO_WORDS_AT_APPROVAL.format(n=len(empty), rows=", ".join(map(str, empty)))
     return {"signed_without_words": {"rows": empty, "sentence": words}}
 
 
@@ -463,7 +463,7 @@ def checked(conn, run: dict, view: dict) -> tuple[bytes, dict]:
         "cut_cells_marked": marked + marked_c + marked_b,
         "problems": problems,
         **({"since_run_end": since} if since else {}),
-        **_signed_without_words(view),
+        **_no_words_at_approval(view),
         "checked_at": datetime.now(UTC).isoformat(timespec="seconds"),
     }
     aim_round2_sheet.extend_report(rep, wb, view, conn)  # CRS Round 2: adds problems
