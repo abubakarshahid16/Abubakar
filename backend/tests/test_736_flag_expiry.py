@@ -50,12 +50,12 @@ def test_a_permanent_flag_never_expires_but_needs_a_reason():
     assert "states why it stays a switch" in found
 
 
-def test_a_window_longer_than_14_days_is_refused():
-    row = ROLL.replace("2026-10-15", "2026-10-16")
+def test_a_window_longer_than_30_days_is_refused():
+    row = ROLL.replace("2026-10-15", "2026-11-01")
     (found,) = _load().problems(
         date(2026, 10, 2), HEAD + row, {"new_path_enabled": "False"}
     )
-    assert "window is 15 days" in found
+    assert "window is 31 days" in found
 
 
 def test_missing_extra_and_changed_defaults_are_named():

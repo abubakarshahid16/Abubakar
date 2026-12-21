@@ -125,7 +125,7 @@ def test_each_recorded_step_reaches_the_page_and_the_file_in_plain_words(step):
             "step": step,
             "model": "code",
             "ok": False,
-            "code": f"invented not applied: RuntimeError",
+            "code": "invented not applied: RuntimeError",
         }
     ]
     (shown,) = aim_review_view.steps_not_applied(calls)
