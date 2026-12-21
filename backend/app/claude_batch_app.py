@@ -25,6 +25,7 @@ from __future__ import annotations
 import logging
 
 from . import claude_only
+from .aim_review_gate import AI_MARK
 from .claude_batch_store import (
     APP_SEND,
     _answered_elsewhere,
@@ -44,8 +45,8 @@ MATERIAL_REFERENCE = "material-reference"
 STEPS = frozenset({COMPILE, FIELD_NAMING, TYPED_CHECK, MATERIAL_REFERENCE})
 #: An answer the job could not use is asked once more; then it is kept as it is and the job's own reader counts it.
 TRIES = 2
-#: Said in a report when the app route answered (the label every rule from it carries until an engineer signs).
-LABEL = "AI, to be checked"
+#: The label every rule from the app route carries until an engineer signs (its one home: `aim_review_gate.AI_MARK`).
+LABEL = AI_MARK
 
 
 def on_app(provider) -> bool:
