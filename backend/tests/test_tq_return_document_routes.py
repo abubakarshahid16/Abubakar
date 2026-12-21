@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from app import access, db
 from app import technical_query_return as R
+from app.attachment_safety import CLEAN
 from app.config import settings
 from app.main import app
 
@@ -28,7 +29,10 @@ HOSTILE_SUBJECT = "Re: RE: TQ-90012 pump seal\r\nBcc: someone@evil.test\r\nX-Inj
 
 
 def _seed(tmp_path, *, status="approved", form: bytes | None = None, filename="TQ-90012 form.docx", sender="Ann Contractor <ann@contractor.test>",
-          subject="TQ-90012 pump seal plan", query_id="q1", owner="u1"):
+          subject="TQ-90012 pump seal plan", query_id="q1", owner="u1", scan=CLEAN, decided: bool | None = None):
+    """An invented query. `scan`: the attachment's REAL safety-check state (attachment_safety); `decided`: an 'approve' decision
+    on the latest reply is recorded (by default whenever the status is an approved one, as the app's own approval writes it)."""
+    decided = status in {"approved", "sent", "awaiting_confirmation", "resolved"} if decided is None else decided
     stored = tmp_path / f"{query_id}-{filename}"
     if form is not None:
         stored.write_bytes(form)
@@ -45,13 +49,16 @@ def _seed(tmp_path, *, status="approved", form: bytes | None = None, filename="T
              '["copy@contractor.test"]', subject, "Please see the attached query form.", NOW, NOW))
         if form is not None or filename:
             conn.execute("INSERT INTO query_attachments(id,message_id,filename,media_type,size_bytes,scan_status,document_id,created_at) "
-                         "VALUES (?,?,?,?,?,'clean',?,?)",
-                         (f"a-{query_id}", f"m-{query_id}", filename, "application/octet-stream", len(form or b""), f"form-{query_id}", NOW))
+                         "VALUES (?,?,?,?,?,?,?,?)",
+                         (f"a-{query_id}", f"m-{query_id}", filename, "application/octet-stream", len(form or b""), scan, f"form-{query_id}", NOW))
         conn.execute("INSERT INTO query_evidence(id,query_id,document_id,page_start,exact_quote,quote_hash,created_at) VALUES (?,?,?,?,?,?,?)",
                      (f"e-{query_id}", query_id, "lib-1", 3, "Plan 53B shall be used.", "h", NOW))
         conn.execute("INSERT INTO query_drafts(id,query_id,version,answer,citations_json,created_at) VALUES (?,?,?,?,?,?)",
                       (f"d-{query_id}", query_id, 1, ANSWER,
                        f'[{{"label":"S1","document_id":"lib-1","page":3,"exact_quote":"Plan 53B shall be used.","evidence_id":"e-{query_id}"}}]', NOW))
+        if decided:
+            conn.execute("INSERT INTO query_decisions(id,query_id,draft_id,actor_user_id,decision,comment,created_at) VALUES (?,?,?,?,?,?,?)",
+                         (f"dec-{query_id}", query_id, f"d-{query_id}", None, "approve", None, NOW))
 
 
 @pytest.fixture
@@ -195,3 +202,76 @@ def test_the_way_back_switch_turns_it_off(tmp_path, client, monkeypatch):
     got = client.get("/api/technical-queries/q1/returned-document")
     assert got.status_code == 404 and "switched off" in got.json()["detail"]["message"]
     assert client.get("/api/technical-queries/q1/response.docx").status_code == 200  # the letter is unchanged
+
+
+# ---------------------------------------------------------------- review A of #2325: approval of THIS reply version, block list, who
+
+
+def _decide(query_id, decision, draft_id, at):
+    with db.connect() as conn:
+        conn.execute("INSERT INTO query_decisions(id,query_id,draft_id,actor_user_id,decision,comment,created_at) VALUES (?,?,?,?,?,?,?)",
+                     (f"dec-{decision}-{at}", query_id, draft_id, None, decision, None, at))
+
+
+def _new_draft(query_id, at):
+    with db.connect() as conn:
+        conn.execute("INSERT INTO query_drafts(id,query_id,version,answer,citations_json,created_at) VALUES (?,?,?,?,?,?)",
+                     ("d-new", query_id, 2, "Newer words nobody approved.", "[]", at))
+
+
+def test_a_reply_typed_after_the_approval_is_not_approved(tmp_path, client):
+    _seed(tmp_path, form=docx(FORM_A))
+    _new_draft("q1", "2026-12-02T00:00:00Z")
+    body = client.get("/api/technical-queries/q1/returned-document").json()
+    assert not body["approved"] and body["filename"].endswith("-DRAFT.docx") and body["reply_text"] is None
+    assert client.get("/api/technical-queries/q1/reply-email.eml").status_code == 409
+
+
+def test_approval_taken_back_is_not_approved_and_a_close_after_approval_still_is(tmp_path, client):
+    _seed(tmp_path, form=docx(FORM_A), status="resolved")  # approved, then closed: still the approved reply
+    assert client.get("/api/technical-queries/q1/returned-document").json()["approved"]
+    _decide("q1", "close", "d-q1", "2026-12-02T00:00:00Z")
+    assert client.get("/api/technical-queries/q1/returned-document").json()["approved"]
+    _decide("q1", "request_changes", "d-q1", "2026-12-03T00:00:00Z")
+    body = client.get("/api/technical-queries/q1/returned-document").json()
+    assert not body["approved"] and body["label"] == R.draft_label()
+
+
+def test_is_approved_version_is_the_one_check():
+    base = {"status": "approved", "drafts": [{"id": "d1"}, {"id": "d2"}]}
+    assert R.is_approved_version({**base, "decisions": [{"decision": "approve", "draft_id": "d2"}]})
+    assert not R.is_approved_version({**base, "decisions": [{"decision": "approve", "draft_id": "d1"}]})
+    assert not R.is_approved_version({**base, "decisions": []})
+    assert not R.is_approved_version({**base, "status": "awaiting_review", "decisions": [{"decision": "approve", "draft_id": "d2"}]})
+    assert R.is_approved_version({**base, "decisions": [{"decision": "approve", "draft_id": "d2"}, {"decision": "close", "draft_id": None}]})
+    assert not R.is_approved_version({**base, "decisions": [{"decision": "approve", "draft_id": "d2"},
+                                                            {"decision": "reject", "draft_id": "d2"}]})
+
+
+def test_a_form_on_the_block_list_is_never_opened(tmp_path, client):
+    import json
+
+    _seed(tmp_path, form=docx(FORM_A))
+    (settings.data_dir / "claude_blocked_hashes.json").write_text(json.dumps({"blocked_names": ["TQ-90012 form"]}))
+    body = client.get("/api/technical-queries/q1/returned-document").json()
+    assert body["kind"] == "letter" and body["choices"] == []
+    (settings.data_dir / "claude_blocked_hashes.json").write_text("{ not json")  # unreadable: everything held back
+    assert client.get("/api/technical-queries/q1/returned-document").json()["choices"] == []
+
+
+def test_the_screen_gets_the_address_where_it_came_from_and_the_cc_names(tmp_path, client):
+    _seed(tmp_path, form=docx(FORM_A))
+    body = client.get("/api/technical-queries/q1/returned-document").json()
+    assert body["email_to"] == "ann@contractor.test" and body["email_cc"] == ["copy@contractor.test"]
+    assert body["email_to_from"] == "the sender of the latest email received on this query"
+    msg = email.message_from_bytes(client.get("/api/technical-queries/q1/reply-email.eml").content, policy=policy.default)
+    assert msg["Cc"] is None  # shown on screen, never put on the reply
+
+
+def test_the_letter_fallback_is_its_own_file_not_the_shared_response_docx(tmp_path, client):
+    _seed(tmp_path, form=None, filename="")
+    item = client.get("/api/technical-queries/q1/returned-document").json()
+    assert item["kind"] == "letter"
+    made = list((settings.data_dir / "query_returns").glob("q1-d-q1-letter-*-approved.docx"))
+    assert len(made) == 1
+    assert not list((settings.data_dir / "query_responses").glob("*")) if (settings.data_dir / "query_responses").exists() else True
