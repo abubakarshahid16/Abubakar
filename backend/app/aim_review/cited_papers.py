@@ -4,7 +4,7 @@ first sheet said cited papers were "not held" while the library held them; the p
 ONE RULE, BY CODE (lead's decision of 22 Dec 2026 on review A2 of #2315, after three rounds of label-chain and near-match rules each
 let a different paper count as held and hid a real gap): a cited paper is HELD only when its WHOLE name, normalised, EQUALS a held
 document's whole name, normalised (its recorded title, its file name, or its file name without the extension). Normalised means
-only: Unicode NFKC, casefold, whitespace collapsed. Nothing else: no label chain, no short forms, no words allowed on either side,
+only: Unicode NFKC (`word_fold.fold_compat`), casefold, whitespace collapsed. Nothing else: no label chain, no short forms, no words allowed on either side,
 no near match. Anything else is "cited, not held", and no other paper's title is ever shown beside it.
 
 PRIVACY (CLAUDE.md rules 1 and 5). `Held` reads the WHOLE library and answers yes or no only: an unreadable held paper is never
@@ -16,10 +16,10 @@ contract paper.
 from __future__ import annotations
 
 import re
-import unicodedata
 from dataclasses import dataclass
 
 from app import contract_checks as CC
+from app.word_fold import fold_compat
 
 #: A name longer than this is never matched (no comparison here ever reads more).
 CAP = 200
@@ -38,7 +38,9 @@ def norm(text) -> str:
     raw = str(text or "")
     if len(raw) > CAP:
         return ""
-    return " ".join(unicodedata.normalize("NFKC", raw).casefold().split())
+    # the app's one compatibility fold (NFKC character by character, invisible characters dropped; the package never
+    # calls NFKC itself, `test_aim_method_general`), then casefold and single spaces
+    return " ".join(fold_compat(raw, lower=False, decompose=False).casefold().split())
 
 
 def _names(title, filename) -> set[str]:
