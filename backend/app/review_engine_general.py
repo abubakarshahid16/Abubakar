@@ -11,7 +11,7 @@ import logging
 import sqlite3
 from dataclasses import replace
 
-from . import aim_round2, review_leaving
+from . import aim_round2, claude_only, review_leaving
 from .aim_review import parts, pictures
 from .review_engine import (
     AI_REVIEW,
@@ -128,6 +128,9 @@ def _general_blocker(f: Facts) -> tuple[str, str] | None:
             "CLAUDE_NOT_SET",
             "Claude is not switched on for the AI review on this install",
         )
+    if not f.mcp_host and not f.local_reasoning:
+        # CLAUDE-ONLY REASONING, NO PAID API (owner, 16 Dec 2026): without the Claude app lane there is no engine for the AI review
+        return "APP_OFF", claude_only.APP_LANE_OFF_WORDS
     if not f.mcp_host and not f.lane_open:
         return (
             "LANE_CLOSED",

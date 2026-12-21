@@ -378,7 +378,9 @@ def test_w_every_answer_names_its_engine_from_the_servers_record_and_a_reopened_
         ({"model": "claude (through MCP; model not reported)", "provider": "claude"}, "claude_app",
          "Claude (model not recorded) through the Claude app"),
         ({"model": "claude-inv-1", "provider": "claude"}, "claude_api", "Claude (claude-inv-1) through the Claude API"),
-        ({"provider": "claude"}, "claude_api", "Claude (model not recorded)"),
+        # no model and no lane in the record: no lane is claimed (MR23, 16 Dec 2026: this read as the paid API when the app ran)
+        ({"provider": "claude"}, "claude", "Claude (model not recorded; route not recorded)"),
+        ({"provider": "claude", "lane": "claude_app"}, "claude_app", "Claude (model not recorded) through the Claude app"),
         ({"answer_type": "generated", "provider": "ollama"}, "local", "the AI on this computer (model not recorded)"),
         ({"provider": "ollama"}, "code", "code, from your library's records (no AI)"),
     ],

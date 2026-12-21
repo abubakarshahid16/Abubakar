@@ -14,9 +14,14 @@ import { useEffect, useMemo, useState } from "react";
 
 import { type CommentDecision, type DecisionState, type GeneralLine, type GeneralReview, type Severity, generalReview } from "../../../api/generalReview";
 import { joinedLines } from "./joined";
+import { CommentText } from "./CommentText";
+import { draftMark, splitAsk, useNarrow, withoutCompanyHead } from "./plainCard";
 import { dayTimeWords } from "../workspace/landing/dateWords";
-import { Button, LinkButton, ShowMore, Small, Tag, Tiles } from "../../kit/Kit";
+import { Button, LinkButton, ShowMore, Tag, Tiles } from "../../kit/Kit";
 import { useViewLine } from "../sides";
+
+/** Below this width (of the tiles themselves) the counts are one row of small chips. */
+const TILES_BELOW_PX = 640;
 
 export const SEVERITIES: Severity[] = ["Must fix", "Check a value", "Missing information", "Clarification question", "Recommendation", "Please confirm"];
 
@@ -130,6 +135,21 @@ function DecisionBar({ line, decision, onDecide, signed = false }: { line: Gener
   );
 }
 
+/** The comment text in plain layout (owner, 17 Dec 2026): the finding in normal weight, then the request on its own "Asked:" line.
+ *  The stored text is only CUT at its own request sentence (`splitAsk`), never reworded. On a company-issued paper the code's head
+ *  ("Contract gap for COMPANY:") is said as "Asked of your company:"; the stored text, head included, is under the card's Details. */
+export function AskText({ text, company = false, testId = "card-ask" }: { text: string; company?: boolean; testId?: string }) {
+  const { body } = company ? withoutCompanyHead(text) : { body: text };
+  const { finding, asked } = splitAsk(body);
+  const label = company ? "Asked of your company:" : "Asked:";
+  return (
+    <div data-testid={testId} className="space-y-1 text-sm text-slateish-100">
+      {finding && <p data-testid="card-finding" className="whitespace-pre-line">{company && !asked ? <span className="font-semibold">For your company: </span> : null}<CommentText text={finding} /></p>}
+      {asked && <p data-testid="card-asked" className="whitespace-pre-line"><span className="font-semibold">{label} </span><CommentText text={asked} /></p>}
+    </div>
+  );
+}
+
 export function CommentCard({ line, mark, onViewPage, decision, onDecide, signed = false, joined = [] }: {
   line: GeneralLine; mark: string; onViewPage: (page: number) => void; decision?: CommentDecision | null; onDecide?: DecideFn; signed?: boolean;
   /** The points of a comment joined from several lines of one point (`joinedLines`): each listed with its page. */
@@ -143,103 +163,34 @@ export function CommentCard({ line, mark, onViewPage, decision, onDecide, signed
   const shownPlaces = allChips ? places : places.slice(0, CHIPS_SHOWN);
   // every member's quote with ITS OWN page (older runs carry one quote on the place: it goes with the place's page)
   const quotes = places.flatMap((a) => (a.quotes && a.quotes.length > 0 ? a.quotes : a.quote ? [{ page: a.page ?? null, quote: a.quote }] : []));
+  const company = line.audience === "company";
+  const headCut = company && !!line.we_ask && withoutCompanyHead(line.we_ask).head !== "";
+  // "Basis" when the comment rests on no held rule book (engineering knowledge): "Rule says" would claim a rule that is not held
+  const ruleLabel = line.standard ? "Rule says" : "Basis";
+  const where = pagesWords(line) || line.field;
   return (
     <li data-testid="general-row" data-severity={sev} className={`space-y-3 rounded-[var(--radius-md)] border border-ink-600 border-l-4 bg-ink-800 p-4 ${tone.edge}`}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="text-xs text-slateish-300">Comment {line.n}{pagesWords(line) || line.field ? ` · ${pagesWords(line) || line.field}` : ""}</p>
-          <h3 data-testid="card-title" className="text-base font-semibold text-slateish-100">{line.title}</h3>
-          {/* one issue of a grouped comment: shown with its group, decided on its own */}
-          {line.issue_group && <p data-testid="card-group" className="text-xs text-slateish-300">Part {line.issue_group.index} of {line.issue_group.of} of one grouped comment. Each part is accepted or rejected on its own.</p>}
-        </div>
-        <span className="flex flex-wrap items-center gap-1.5">
-          {/* how the finding is known, beside its class (null on a review signed before it: nothing is drawn) */}
-          {line.basis && <Tag testId="card-basis">{line.basis}</Tag>}
-          <span data-testid="card-severity" className={`rounded-full border px-3 py-0.5 text-xs font-semibold ${tone.badge}`}>{sev}</span>
-        </span>
+      {/* a small header: which comment, where, and ONE type chip (owner, 17 Dec 2026: five labels said the same thing) */}
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-xs text-slateish-300">Comment {line.n}{where ? ` · ${where}` : ""}</p>
+        <span data-testid="card-severity" className={`ml-auto rounded-full border px-3 py-0.5 text-xs font-semibold ${tone.badge}`}>{sev}</span>
       </div>
-      {/* the answer first: what we ask, then what the paper says and what the rule says (owner's picture, 28 Nov 2026) */}
-      {/* a paper the COMPANY issued: its ask opens with "Contract gap for COMPANY", never "We ask" (no contractor answers it) */}
-      {line.we_ask && <p data-testid="card-ask" className="text-sm font-semibold text-slateish-100">{line.audience !== "company" && <span>We ask: </span>}<span className="whitespace-pre-line">{line.we_ask}</span></p>}
+      {/* the title is the checklist item that was CHECKED, not the conclusion (it can read the other way from the finding) */}
+      {line.title && <h3 data-testid="card-title" className="text-sm text-slateish-300"><span className="text-slateish-400">Checked: </span><span className="font-semibold text-slateish-100">{line.title}</span></h3>}
+      {/* one issue of a grouped comment: shown with its group, decided on its own */}
+      {line.issue_group && <p data-testid="card-group" className="text-xs text-slateish-300">Part {line.issue_group.index} of {line.issue_group.of} of one grouped comment. Each part is accepted or rejected on its own.</p>}
+      {line.we_ask && <AskText text={line.we_ask} company={company} />}
       <dl className="space-y-1">
         <Part label="Paper says">{line.paper_says ?? ""}</Part>
-        <Part label="Rule says">{line.rule_says ?? ""}</Part>
+        <Part label={ruleLabel}>{line.rule_says ?? ""}</Part>
       </dl>
-      {places.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <em className="mr-1 not-italic text-slateish-400">Applies to</em>
-          {shownPlaces.map((a, i) => {
-            const name = a.tag || a.field;
-            const value = a.value ? clip(a.value) : "";
-            const label = [name, value].filter(Boolean).join(" · ");
-            const pages = a.pages && a.pages.length > 0 ? a.pages : a.page != null ? [a.page] : [];
-            const title = (p: number) => `Open page ${p}${a.field ? `: ${a.field}` : ""}${a.value ? `: ${a.value}` : ""}`;
-            const cls = "rounded-[var(--radius-sm)] border border-ink-500 px-2 py-0.5 text-slateish-200";
-            if (pages.length === 1) {
-              return <button key={i} type="button" aria-label={`page ${pages[0]}`} title={title(pages[0])} onClick={() => view(line, pages[0])}
-                className={`${cls} hover:bg-ink-700`}>{[name, `p${pages[0]}`, value].filter(Boolean).join(" · ")}</button>;
-            }
-            if (pages.length === 0) return <span key={i} className={cls}>{label}</span>;
-            // one chip per field: its name once, then a button per page
-            return (
-              <span key={i} className={`${cls} inline-flex flex-wrap items-center gap-1`} data-testid="chip-field">
-                <span>{label}</span>
-                {pages.map((p) => (
-                  <Button variant="secondary" key={p} aria-label={`page ${p}`} title={title(p)} onClick={() => view(line, p)}>p{p}</Button>
-                ))}
-              </span>
-            );
-          })}
-          {places.length > CHIPS_SHOWN && (
-            <LinkButton tone="action" onClick={() => setAllChips((v) => !v)}>
-              {allChips ? "show fewer" : `+${places.length - CHIPS_SHOWN} more`}
-            </LinkButton>
-          )}
-        </div>
-      )}
-      {joined.length > 1 && (
-        <div data-testid="card-joined" className="space-y-1 text-xs text-slateish-300">
-          <p>The same point was raised on {joined.length} lines; this one comment covers all of them:</p>
-          <ul className="flex flex-wrap gap-1.5">
-            {joined.map((m) => (
-              <li key={m.n} data-testid="card-joined-line">
-                {m.page != null ? (
-                  <Button variant="secondary" aria-label={`line ${m.n}, page ${m.page}`} onClick={() => view(line, m.page as number)}>
-                    {[`Line ${m.n}`, m.field, `p${m.page}`].filter(Boolean).join(" · ")}
-                  </Button>
-                ) : (
-                  <span className="kit-chip">{[`Line ${m.n}`, m.field, "no page"].filter(Boolean).join(" · ")}</span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {(quotes.length > 0 || line.comment) && (
-        <details data-testid="card-evidence" className="text-sm text-slateish-300">
-          <summary className="cursor-pointer">Show the source text{quotes.length > 0 ? ` (${quotes.length} quote${quotes.length === 1 ? "" : "s"})` : ""}</summary>
-          <div className="mt-2 space-y-2">
-            {line.comment && <p data-testid="card-comment" className="whitespace-pre-line text-slateish-200">{line.comment}</p>}
-            {quotes.map((a, i) => (
-              <blockquote key={i} className="border-l-2 border-ink-500 pl-3 text-xs text-slateish-300" data-testid="card-quote">
-                {a.page != null ? <span className="mr-2 text-slateish-400">page {a.page}</span> : null}{a.quote}
-              </blockquote>
-            ))}
-            {line.quote_unverified && <p className="text-xs text-slateish-400">(code could not find this quote on the page)</p>}
-          </div>
-        </details>
-      )}
       <div className="flex flex-wrap items-center gap-2 text-xs text-slateish-400">
         <span data-testid="card-mark" className="rounded-[var(--radius-sm)] border border-dashed border-ink-500 px-2 py-0.5">
-          {mark}{line.proven && line.proven !== mark ? ` · ${line.proven}` : ""}
+          {draftMark(mark)}{line.proven && line.proven !== mark ? ` · ${line.proven}` : ""}
         </span>
-        {line.shown_label && <span className="rounded-[var(--radius-sm)] border border-ink-600 px-2 py-0.5">{line.shown_label}</span>}
         {line.paired && (
-          <span data-testid="card-paired" className="rounded-[var(--radius-sm)] border border-ink-600 px-2 py-0.5">Values paired by the AI; compared by code</span>
+          <span data-testid="card-paired" className="rounded-[var(--radius-sm)] border border-ink-600 px-2 py-0.5">Values paired by the AI. Compared by code.</span>
         )}
-        {line.cut?.map((c, i) => (
-          <span key={i} data-testid="card-cut" className="rounded-[var(--radius-sm)] border border-ink-600 px-2 py-0.5">Part answered on page {(c.pages ?? [c.page]).join(", ")} taken out. Before: {c.before}</span>
-        ))}
         {line.readers && (
           <span data-testid="card-readers" className="rounded-[var(--radius-sm)] border border-ink-600 px-2 py-0.5"
             title={[line.readers.first && `First reader: ${line.readers.first}`, line.readers.second && `Second reader: ${line.readers.second}`, line.readers.reason].filter(Boolean).join(". ")}>
@@ -247,6 +198,80 @@ export function CommentCard({ line, mark, onViewPage, decision, onDecide, signed
           </span>
         )}
       </div>
+      {/* everything else is one click away under Details: where it applies, the source text, the other labels. Nothing is dropped. */}
+      <details data-testid="card-evidence" className="text-sm text-slateish-300">
+        <summary className="cursor-pointer">Details{quotes.length > 0 ? ` · ${quotes.length} quote${quotes.length === 1 ? "" : "s"}` : ""}</summary>
+        <div className="mt-2 space-y-2">
+          {places.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <em className="mr-1 not-italic text-slateish-400">Applies to</em>
+              {shownPlaces.map((a, i) => {
+                const name = a.tag || a.field;
+                const value = a.value ? clip(a.value) : "";
+                const label = [name, value].filter(Boolean).join(" · ");
+                const pages = a.pages && a.pages.length > 0 ? a.pages : a.page != null ? [a.page] : [];
+                const title = (p: number) => `Open page ${p}${a.field ? `: ${a.field}` : ""}${a.value ? `: ${a.value}` : ""}`;
+                const cls = "rounded-[var(--radius-sm)] border border-ink-500 px-2 py-0.5 text-slateish-200";
+                if (pages.length === 1) {
+                  return <button key={i} type="button" aria-label={`page ${pages[0]}`} title={title(pages[0])} onClick={() => view(line, pages[0])}
+                    className={`${cls} hover:bg-ink-700`}>{[name, `p${pages[0]}`, value].filter(Boolean).join(" · ")}</button>;
+                }
+                if (pages.length === 0) return <span key={i} className={cls}>{label}</span>;
+                // one chip per field: its name once, then a button per page
+                return (
+                  <span key={i} className={`${cls} inline-flex flex-wrap items-center gap-1`} data-testid="chip-field">
+                    <span>{label}</span>
+                    {pages.map((p) => (
+                      <Button variant="secondary" key={p} aria-label={`page ${p}`} title={title(p)} onClick={() => view(line, p)}>p{p}</Button>
+                    ))}
+                  </span>
+                );
+              })}
+              {places.length > CHIPS_SHOWN && (
+                <LinkButton tone="action" onClick={() => setAllChips((v) => !v)}>
+                  {allChips ? "show fewer" : `+${places.length - CHIPS_SHOWN} more`}
+                </LinkButton>
+              )}
+            </div>
+          )}
+          {joined.length > 1 && (
+            <div data-testid="card-joined" className="space-y-1 text-xs text-slateish-300">
+              <p>The same point was raised on {joined.length} lines. This one comment covers all of them:</p>
+              <ul className="flex flex-wrap gap-1.5">
+                {joined.map((m) => (
+                  <li key={m.n} data-testid="card-joined-line">
+                    {m.page != null ? (
+                      <Button variant="secondary" aria-label={`line ${m.n}, page ${m.page}`} onClick={() => view(line, m.page as number)}>
+                        {[`Line ${m.n}`, m.field, `p${m.page}`].filter(Boolean).join(" · ")}
+                      </Button>
+                    ) : (
+                      <span className="kit-chip">{[`Line ${m.n}`, m.field, "no page"].filter(Boolean).join(" · ")}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {line.comment && <CommentText as="p" testId="card-comment" className="text-slateish-200" text={line.comment} />}
+          {quotes.map((a, i) => (
+            <blockquote key={i} className="border-l-2 border-ink-500 pl-3 text-xs text-slateish-300" data-testid="card-quote">
+              {a.page != null ? <span className="mr-2 text-slateish-400">page {a.page}</span> : null}{a.quote}
+            </blockquote>
+          ))}
+          {line.quote_unverified && <p className="text-xs text-slateish-400">Code could not find this quote on the page.</p>}
+          {headCut && <p data-testid="card-stored-ask" className="text-xs text-slateish-400">Stored text: {line.we_ask}</p>}
+          {(line.basis || line.shown_label) && (
+            <p className="flex flex-wrap gap-1.5 text-xs">
+              {/* how the finding is known (null on a review signed before it: nothing is drawn) */}
+              {line.basis && <Tag testId="card-basis">{line.basis}</Tag>}
+              {line.shown_label && <span data-testid="card-shown-label" className="rounded-[var(--radius-sm)] border border-ink-600 px-2 py-0.5">{line.shown_label}</span>}
+            </p>
+          )}
+          {line.cut?.map((c, i) => (
+            <p key={i} data-testid="card-cut" className="text-xs">Part answered on page {(c.pages ?? [c.page]).join(", ")} taken out. Before: {c.before}</p>
+          ))}
+        </div>
+      </details>
       {onDecide && <DecisionBar line={line} decision={decision ?? line.decision} onDecide={onDecide} signed={signed} />}
     </li>
   );
@@ -262,21 +287,43 @@ export function SeverityTiles({ counts, active, onPick, kinds = SEVERITIES, boun
   /** The review takes the one definition of issued (CRS output audit A9): a please-confirm question is issued, never "not sent". */
   issued?: boolean;
 }) {
+  const [ref, narrow] = useNarrow(TILES_BELOW_PX);
+  const [allChips, setAllChips] = useState(false);
   if (!counts) return null;
+  const drawn = kinds.filter((s) => counts[s] != null);
+  const word = (s: Severity) => `${s}${s === "Please confirm" && !issued ? ", not sent" : ""}`;
+  // what was counted (every count states its boundary, rule 4): a short visible caption under the counts, on a phone too
+  const counted = boundary ? `Counted: the comments of ${boundary}.` : undefined;
+  // a zero is folded behind "show all" on a narrow screen, never dropped: one press shows it
+  const zeros = drawn.filter((s) => counts[s] === 0 && active !== s).length;
+  const chips = allChips ? drawn : drawn.filter((s) => counts[s] !== 0 || active === s);
   return (
-    <>
-    {/* one even row from the kit's tile grid (H's audit #58, 27 Nov 2026: each box was as wide as its own words) */}
-    <Tiles label="How many comments of each kind of problem" testId="severity-tiles">
-      {kinds.filter((s) => counts[s] != null).map((s) => (
-        <button key={s} type="button" aria-pressed={active === s} onClick={() => onPick(active === s ? null : s)}
-          className={`rounded-[var(--radius-md)] border px-3 py-2 text-left ${active === s ? "border-signal-400" : "border-ink-600"} bg-ink-800`}>
-          <b className="block text-xl text-slateish-100">{counts[s]}</b>
-          <span className="text-xs text-slateish-300">{s}{s === "Please confirm" && !issued ? " (not sent)" : ""}</span>
-        </button>
-      ))}
-    </Tiles>
-    {boundary && <div data-testid="severity-tiles-boundary"><Small>Counted over the comments of {boundary}.</Small></div>}
-    </>
+    <div ref={ref}>
+    {narrow ? (
+      // a phone: one compact row of small chips (owner, 17 Dec 2026: five stacked tiles, most of them 0, took a whole screen)
+      <div role="group" aria-label="Comments by type. Press one to show only those." data-testid="severity-tiles" className="flex flex-wrap items-center gap-1.5 text-xs">
+        {chips.map((s) => (
+          <button key={s} type="button" aria-pressed={active === s} onClick={() => onPick(active === s ? null : s)}
+            className={`kit-chip ${active === s ? "kit-chip--info" : "kit-chip--plain"}`}>
+            {counts[s]} {word(s).toLowerCase()}
+          </button>
+        ))}
+        {zeros > 0 && <LinkButton tone="action" size="sm" onClick={() => setAllChips((v) => !v)}>{allChips ? "hide zeros" : "show all"}</LinkButton>}
+      </div>
+    ) : (
+      // one even row from the kit's tile grid (H's audit #58, 27 Nov 2026: each box was as wide as its own words)
+      <Tiles label="Comments by type. Press one to show only those." testId="severity-tiles">
+        {drawn.map((s) => (
+          <button key={s} type="button" aria-pressed={active === s} onClick={() => onPick(active === s ? null : s)}
+            className={`rounded-[var(--radius-md)] border px-3 py-2 text-left ${active === s ? "border-signal-400" : "border-ink-600"} bg-ink-800`}>
+            <b className="block text-xl text-slateish-100">{counts[s]}</b>
+            <span className="text-xs text-slateish-300">{word(s)}</span>
+          </button>
+        ))}
+      </Tiles>
+    )}
+    {counted && <p data-testid="severity-tiles-boundary" className="mt-1 text-xs text-slateish-400">{counted}</p>}
+    </div>
   );
 }
 
@@ -311,14 +358,24 @@ export function CommentCards({ review, mark, onViewPage, renderPlain, onDecided,
   const shown = review.comments.filter((c) => (severity == null || c.severity === severity) && (page == null || (c.applies_to ?? []).some((a) => a.page === page)));
   const confirmations = review.confirmations ?? [];
   const anyCard = review.comments.some(hasCard);
+  const issued = review.counts.issued;
+  // who says yes to a point to confirm: the company on a paper the company issued, else the vendor
+  const company = !!review.signoff?.no_contractor_copy || confirmations.some((l) => l.audience === "company");
   if (part === "confirmations") {
     return (
       <div className="space-y-3" data-testid="general-confirmations">
-        <p className="text-sm text-slateish-200">
-          {review.counts.issued
-            ? `To confirm (${confirmations.length}): the value is stated and nothing is suspected; the vendor is asked to confirm it in a please-confirm row. ${review.counts.issued.sentence}`
-            : `Points to confirm, not sent (${confirmations.length}): the value is stated and nothing is suspected; the vendor is only asked to confirm it.`}
+        {/* one line that says what this tab is, by the paper's audience; the counts on a second short line; the server's full
+            sentence, word for word, under Details (owner, 17 Dec 2026: "one long paragraph mixing a definition and 8 counts") */}
+        <p data-testid="confirm-intro" className="text-sm text-slateish-100">
+          To confirm: {confirmations.length} value{confirmations.length === 1 ? "" : "s"} the paper states that need{confirmations.length === 1 ? "s" : ""} a yes from {company ? "your company" : "the vendor"}.
+          {review.counts.issued ? "" : " Not sent."}
         </p>
+        {issued && (
+          <div data-testid="confirm-counts" className="text-xs text-slateish-300">
+            <p>{issued.points} points checked: {issued.in_file} in the file, {issued.not_issued} not in the file.</p>
+            <details><summary className="cursor-pointer">Details</summary>{issued.sentence}</details>
+          </div>
+        )}
         {confirmations.length === 0 && <p className="text-sm text-slateish-300">This review has no points to confirm.</p>}
         <ul className="space-y-3">
           {confirmations.map((l) => hasCard(l)

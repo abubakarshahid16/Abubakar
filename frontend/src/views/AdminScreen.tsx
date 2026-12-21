@@ -164,6 +164,8 @@ function explain(r: Extract<AdminResult<unknown>, { ok: false }>, consequence: s
 
 /** Three conditions, never collapsed into one: unreachable backend, unbuilt
  *  route, rejected request. */
+const MALFORMED: LoadFailure = { kind: "failed", code: "malformed", message: "The answer could not be read. Try again." };
+
 function toFailure(r: Extract<AdminResult<unknown>, { ok: false }>): LoadFailure {
   if (r.disconnected) return { kind: "offline" };
   if (r.error.code === "not_found") return { kind: "missing" };
@@ -202,26 +204,29 @@ export function AdminScreen({
     // Each section keeps its own outcome. One dead route must not blank the
     // other two, and a failure must never leave a stale list on screen
     // looking live.
-    if (u.ok) {
+    // an answer that is not the list it should be is a failed load of this section, never a blank page
+    if (u.ok && Array.isArray((u.data as { users?: unknown } | null)?.users)) {
       setUsers(u.data.users);
       setUsersFailure(null);
     } else {
       setUsers(null);
-      setUsersFailure(toFailure(u));
+      setUsersFailure(u.ok ? MALFORMED : toFailure(u));
     }
-    if (d.ok) {
+    // an answer that is not the list it should be is a failed load of this section, never a blank page
+    if (d.ok && Array.isArray((d.data as { disciplines?: unknown } | null)?.disciplines)) {
       setDisciplines(d.data.disciplines);
       setDisciplinesFailure(null);
     } else {
       setDisciplines(null);
-      setDisciplinesFailure(toFailure(d));
+      setDisciplinesFailure(d.ok ? MALFORMED : toFailure(d));
     }
-    if (g.ok) {
+    // an answer that is not the list it should be is a failed load of this section, never a blank page
+    if (g.ok && Array.isArray((g.data as { documents?: unknown } | null)?.documents)) {
       setDocuments(g.data.documents);
       setDocumentsFailure(null);
     } else {
       setDocuments(null);
-      setDocumentsFailure(toFailure(g));
+      setDocumentsFailure(g.ok ? MALFORMED : toFailure(g));
     }
   }, [api]);
 

@@ -159,6 +159,10 @@ class LocalSecondOpinion:
         return current == str(self.url).rstrip("/") + "/api/chat"
 
     def second_opinion(self, finding: dict, evidence: dict, **_kw) -> dict:
+        from app import claude_only
+
+        if claude_only.on():  # Claude-only reasoning (owner, 16 Dec 2026): the local model gives no second opinion
+            return _result(None, "local_reasoning_off")
         if not self._url_matches():
             return _result(None, "url_mismatch")
         try:

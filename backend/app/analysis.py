@@ -936,13 +936,25 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
                 "cited_documents": 0, "target_words": None,
                 "actual_words": None, "documents": []}
 
+    #: the lane that REALLY answered (or was asked), never a claim of one that did not run (MR23, 16 Dec 2026: a summary with no
+    #: model recorded read as the paid API although the Claude app was asked): "claude_app" or "claude_api" once Claude is chosen
+    lane: dict[str, str | None] = {"lane": None}
+
     def refused(reason: str, *, provider: str = "ollama") -> dict:
-        return {"question": question, "answer_type": "insufficient_evidence",
-                "answer": None, "reason": reason, "passages": [], "cited": [],
-                "summary_coverage": boundary, "provider": provider,
-                "notices": [reason], "retrieval_mode": "collection",
-                "reranked": False, "candidates_considered": 0,
-                "seconds": time.monotonic() - started, "timings": {}}
+        out = {"question": question, "answer_type": "insufficient_evidence",
+               "answer": None, "reason": reason, "passages": [], "cited": [],
+               "summary_coverage": boundary, "provider": provider,
+               "notices": [reason], "retrieval_mode": "collection",
+               "reranked": False, "candidates_considered": 0,
+               "seconds": time.monotonic() - started, "timings": {}}
+        if provider == "claude" and lane["lane"]:
+            out["lane"] = lane["lane"]
+            named = next((m for m in reversed(actual_models) if m), None)
+            if named or lane["lane"] == "claude_app":
+                out["model"] = named or _app_tag()
+        return out
+
+    actual_models: list[str] = []
 
     if not selected or selected != document_ids:
         return refused("No readable documents were selected for this summary.")
@@ -1050,13 +1062,18 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
 
     turn = chat_stream.current()
 
+    seen: list[str] = []
+
     def stage(_name: str, document: str | None) -> None:
+        # progress document by document ("Summarizing document 3 of 12"), then the overview
+        if document and document not in seen:
+            seen.append(document)
         if turn is not None:
-            turn.emit("step", {"label": "Summarizing document" if document else "Writing the one-page overview",
-                               "count": None, "done": False})
+            label = (f"Summarizing document {seen.index(document) + 1} of {len(selected)}" if document
+                     else "Writing the one-page overview")
+            turn.emit("step", {"label": label, "count": None, "done": False})
 
     actual_provider = "ollama"
-    actual_models: list[str] = []
     local_note = None
     writer = generate
     if writer is None and model == "claude":
@@ -1074,6 +1091,9 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
                 provider = chat_model.provider(chat_model.CLAUDE)
                 if isinstance(provider, reasoning_provider.ClaudeProvider):
                     actual_provider = "claude"
+                    from .claude_host import HostProvider
+
+                    lane["lane"] = "claude_app" if isinstance(provider, HostProvider) else "claude_api"
 
                     def writer(system: str, prompt: str) -> synthesis.Generation:
                         with claude_approved.per_request_consent(ids):
@@ -1130,15 +1150,24 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
     if summary.refusal:
         if chat_stream.cancelled():  # the reader pressed Stop: say so, never "the model returned nothing usable"
             return {**refused("the reader stopped the summary", provider=actual_provider), "answer_type": "cancelled"}
-        why = summary.refusal
-        if actual_provider == "claude" and why.startswith("the collection summary reached its local work limit"):
-            # the limit is the summary's own (requests and minutes), and on Claude the requests go to the Claude app (review A6)
-            why = (f"the summary reached its limit of {synthesis.COLLECTION_MAX_CALLS} requests to the Claude app or "
-                   f"{synthesis.COLLECTION_MAX_SECONDS // 60} minutes before every document was read")
-        return {**refused(why, provider=actual_provider), "answer_type": "insufficient_evidence"}
-    # Completion of all map/reduce stages means all selected documents entered
-    # the run; it does not imply they survived into the final cited prose.
-    boundary["processed"] = len(selected) - len(nothing_read)
+        why = _limit_words(summary.refusal, actual_provider)
+        result = {**refused(why, provider=actual_provider), "answer_type": "insufficient_evidence"}
+        unread_docs = [e for e in summary.document_status if e["state"] == synthesis.NOT_PROCESSED]
+        if unread_docs:  # each selected document named with why it was not processed (the caller may read every one of them)
+            result["notices"] = [*result["notices"], "Not processed: " + "; ".join(
+                f"{e['filename']} ({_limit_words(e.get('why') or 'not read', actual_provider)})" for e in unread_docs) + "."]
+        return result
+    # What each document came to (read whole, read in part, not processed and why): a large selection is read document by
+    # document and what was read is kept (MR23, 16 Dec 2026).
+    states_by_id = {str(e["document_id"]): e for e in summary.document_status}
+    for doc in boundary["documents"]:
+        state = states_by_id.get(doc["document_id"])
+        if state is not None:
+            doc["summary_state"] = state["state"]
+            doc["pages_not_summarised"] = list(state.get("pages_not_read") or [])
+            doc["summary_why"] = state.get("why")
+    done = [e for e in summary.document_status if e["state"] != synthesis.NOT_PROCESSED]
+    boundary["processed"] = len(done) if summary.document_status else len(selected) - len(nothing_read)
     ledger = {str(item["evidence_id"]): {**item, "text": item["exact_span"]}
               for item in evidence}
     summary, originals = synthesis.original_citations(summary, ledger)
@@ -1151,7 +1180,7 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
 
     actual_words = len(_CITATION.sub(" ", summary.text).split())
     boundary["actual_words"] = actual_words
-    if actual_words > int(target_words * 1.25) + 25:
+    if actual_words > int(target_words * 1.25) + 25 and not summary.overview_missing:
         return refused("The model exceeded the requested length; no unverified "
                        "truncation was shown.", provider=actual_provider)
 
@@ -1165,11 +1194,35 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
             "text_source": source.get("text_source") or "extracted",
             "ocr_min_conf": source.get("ocr_min_conf"),
         })
-    boundary["cited_documents"] = len({p["document_id"] for p in passages})
-    if boundary["cited_documents"] != len(selected) - len(nothing_read):
-        return refused("The draft omitted citations to some selected documents. "
-                       "It was not shown as a complete collection summary.",
-                       provider=actual_provider)
+    cited_ids = {p["document_id"] for p in passages}
+    boundary["cited_documents"] = len(cited_ids)
+    names = {d["document_id"]: d.get("filename") or d["document_id"] for d in boundary["documents"]}
+    partial_notices: list[str] = []
+    if summary.overview_missing:
+        partial_notices.append(f"Partial result: {_limit_words(summary.overview_missing, actual_provider)}. Shown instead: the notes written on each document "
+                               "that was read, each checked against its page.")
+    not_processed = [e for e in summary.document_status if e["state"] == synthesis.NOT_PROCESSED]
+    if not_processed:
+        partial_notices.append(
+            f"Partial summary: {boundary['processed']} of {len(selected)} selected documents were processed. Not processed: "
+            + "; ".join(f"{names.get(str(e['document_id']), e['filename'])} "
+                        f"({_limit_words(e.get('why') or 'not read', actual_provider)})" for e in not_processed)
+            + ".")
+    in_part = [e for e in summary.document_status if e["state"] == synthesis.PARTLY]
+    if in_part:
+        partial_notices.append(
+            "Read in part (the rest of these pages was not summarised): "
+            + "; ".join(f"{names.get(str(e['document_id']), e['filename'])}: pages {_page_ranges(e['pages_not_read'])} not read"
+                        + (f" ({e['why']})" if e.get("why") else "") for e in in_part)
+            + ".")
+    processed_ids = {str(e["document_id"]) for e in done} if summary.document_status else set(names) - {
+        d["document_id"] for d in nothing_read}
+    uncited = [d for d in processed_ids if d not in cited_ids]
+    if uncited:  # read, but no point of it stands in the summary: said, never a refusal of what does stand (owner, 6 Dec 2026)
+        partial_notices.append(
+            f"{len(uncited)} processed document(s) have no point in this summary: "
+            + "; ".join(str(names.get(d, d)) for d in sorted(uncited)) + ".")
+    boundary["complete"] = not partial_notices
     excluded_pages = sum(len(doc["pages_excluded"]) for doc in boundary["documents"])
     excluded_label = "page" if excluded_pages == 1 else "pages"
     excluded_verb = "was" if excluded_pages == 1 else "were"
@@ -1193,17 +1246,35 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
             "cited": list(range(1, len(passages) + 1)),
             "summary_coverage": boundary, "provider": actual_provider,
             "model": (actual_models[-1] if actual_models and actual_models[-1]
-                      else answer_model_choice.name()), "truncated": False,
+                      else _app_tag() if lane["lane"] == "claude_app" else answer_model_choice.name()), "truncated": False,
+            **({"lane": lane["lane"]} if lane["lane"] else {}),
             "retrieval_mode": "collection", "reranked": False,
             "candidates_considered": len(evidence), "timings": {},
-            "notices": [f"Summarized searchable content from {len(selected)} selected "
-                        f"documents and {len(evidence)} readable chunks. "
+            "notices": [(f"Summarized searchable content from {len(selected)} selected "
+                         if boundary["processed"] == len(selected) else
+                         f"Summarized searchable content from {boundary['processed']} of {len(selected)} selected ")
+                        + f"documents ({len(evidence)} readable chunks in all). "
                         f"{excluded_pages} intentionally excluded {excluded_label} "
                         f"{excluded_verb} not used."
                         f"{coverage_notice}{length_notice}{citation_notice}"]
-                       + ([unread_notice] if unread_notice else []) + partly_notices,
+                       + partial_notices + ([unread_notice] if unread_notice else []) + partly_notices,
             "seconds": time.monotonic() - started,
             **({"provider_note": local_note} if local_note else {})}
+
+
+def _limit_words(words: str, provider: str) -> str:
+    """The summary's own work limit in the Claude app's terms when Claude answered (review A6): requests and minutes."""
+    if provider == "claude" and synthesis.LIMIT_WORDS in words:
+        return words.replace(synthesis.LIMIT_WORDS, (
+            f"the summary reached its limit of {synthesis.COLLECTION_MAX_CALLS} requests to the Claude app or "
+            f"{synthesis.COLLECTION_MAX_SECONDS // 60} minutes before every document was read"))
+    return words
+
+
+def _app_tag() -> str:
+    from .claude_host import MODEL_PREFIX
+
+    return MODEL_PREFIX
 
 
 class ModelUnavailable(Exception):

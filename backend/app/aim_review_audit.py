@@ -60,6 +60,10 @@ BOOKKEEPING_STEPS = frozenset(
     }
 )
 APP_ENGINE, LOCAL_ENGINE = "claude_mcp", "local"
+#: The steps of a review that look again at its findings: the second reader, the checking engineer (attack, check, observations,
+#: items, pages, resolve) and the quote-support reader.
+CHECKING_STEPS = frozenset({"aim_second_read", "aim_attack", "aim_check", "aim_check_observations", "aim_check_items",
+                            "aim_check_pages", "aim_resolve", "aim_quote_support"})  # fmt: skip
 #: The words a cost row must carry when the connected app does not report its tokens.
 NOT_REPORTED = "not reported by the app"
 
@@ -68,6 +72,7 @@ _AUDIENCE = re.compile(
     r"\b(vendors?|contractors?|suppliers?|manufacturers?|subcontractors?)\b",
     re.IGNORECASE,
 )
+_VENDOR = re.compile(r"\b(vendors?|suppliers?|manufacturers?)\b", re.IGNORECASE)
 #: An issued row whose own words say there is nothing to fix (owner's audit of a real CRS, 16 Dec 2026). A flag, never a verdict.
 _NO_DEFECT = re.compile(
     r"\b(no defect|not a defect|covered elsewhere|covered (?:in|by) (?:another|other|a separate)|already covered|"
@@ -81,6 +86,19 @@ _FAMILY = frozenset({"api", "asme", "ansi", "iso", "nace", "saes", "samss", "sai
                      "hi", "aramco", "institute", "en", "bs", "din", "iec", "ieee", "astm", "aws", "nfpa", "tema", "mss", "ul"})  # fmt: skip
 _EXT = re.compile(r"\.(pdf|docx?|xlsx?|txt|md)$", re.IGNORECASE)
 _POINTS_REVIEWED = re.compile(r"(\d+) points? reviewed")
+#: The library's class (`document_classification.doc_class`, a chip) as a review kind, where the two name the same thing.
+_LISTED_BOOKS = re.compile(r"Of the (\d+) rule books? listed")
+#: A point's stored source that labels a basis other than a held rule book (engineering knowledge, judgement, practice, a contract).
+_LABELLED_BASIS = re.compile(
+    r"knowledge|judg|practice|contract|not from a held standard|listed paper|cross.document",
+    re.IGNORECASE,
+)
+#: Stored severity of the focused review (`aim_review.focused`), carried in the line's code note.
+_STORED_SEVERITY = re.compile(
+    r"(?:^|;\s*)severity: (must fix|should fix|clarification)\b"
+)
+_CLASS_KIND = {"datasheet": "datasheet", "specification": "specification", "scopeofwork": "specification", "calculation": "calculation",
+               "procedure": "procedure", "contract": "contract", "drawing": "drawing", "pid": "drawing", "hazopreport": "hazop"}  # fmt: skip
 
 
 # ------------------------------------------------------------------ small helpers
@@ -103,6 +121,74 @@ def _same_name(a, b) -> bool:
     return (
         len(short) >= 6 and any(c.isdigit() for c in short) and long_.startswith(short)
     )
+
+
+_REV_TOKEN = re.compile(r"^(?:rev\d*|r\d+|\d{1,2})$")
+_ID_TOKEN = re.compile(r"^(?:[a-z]|[ivx]{1,5}|[a-z]*\d[a-z0-9]*)$")
+
+
+#: A word after a matched name that makes the title a PART of the named document ("Section Q Attachment IV" is not "Section Q").
+_PART_WORDS = frozenset(
+    {
+        "attachment",
+        "attachments",
+        "att",
+        "attch",
+        "attchment",
+        "exhibit",
+        "appendix",
+        "annex",
+        "addendum",
+        "part",
+        "pt",
+    }
+)
+
+
+def _tokens(text) -> list[str]:
+    """A name as words: lower case, possessive and file extension dropped, curly quotes and punctuation as spaces."""
+    t = _EXT.sub("", str(text or "").strip().lower())
+    t = re.sub(r"['\u2019]s\b", "", t)
+    return re.findall(r"[a-z0-9]+", t)
+
+
+def _names_doc(name, title) -> bool:
+    """Does a cited NAME name a held document's TITLE (file name, shown name, title or number)? Folded equality (`_same_name`), or
+    the name's words (two or more) standing together in the title's words, when the name holds an identifier (a single letter, a
+    roman numeral, a number: "Section K", "Attachment IX") or the title ENDS with them (revision words aside: "Work Description"
+    in "Section J Work Description Rev 06"). A bare description with no identifier matches only a title's end."""
+    if _same_name(name, title):
+        return True
+    n, t = _tokens(name), _tokens(title)
+    if len(n) < 2 or len(t) < len(n):
+        return False
+    while t and _REV_TOKEN.match(t[-1]) and len(t) > len(n):
+        t = t[:-1]
+    ident = any(_ID_TOKEN.match(w) for w in n)
+    for i in range(len(t) - len(n) + 1):
+        after = t[i + len(n)] if i + len(n) < len(t) else ""
+        if t[i : i + len(n)] == n and (ident or not after) and after not in _PART_WORDS:
+            return True
+    return False
+
+
+def _listed(run: dict) -> list[dict]:
+    """The run's own record of the papers listed beside the paper (`listed_papers_json`): id, pages held and given, per paper."""
+    rows = run.get("listed_papers")
+    rows = rows if isinstance(rows, list) else _json(run.get("listed_papers_json"), [])
+    return [r for r in rows or [] if isinstance(r, dict) and r.get("id")]
+
+
+def _plan(conn, run: dict) -> dict | None:
+    """The plan shown before the start (`review_engine_choice.plan_json`), or None for a review that stored none."""
+    with contextlib.suppress(Exception):
+        row = conn.execute(
+            "SELECT plan_json FROM review_engine_choice WHERE run_id = ?",
+            (run["run_id"],),
+        ).fetchone()
+        got = _json(row["plan_json"], None) if row else None
+        return got if isinstance(got, dict) else None
+    return None
 
 
 def _ids(values) -> list:
@@ -174,6 +260,27 @@ def _pages(conn, run: dict, view: dict, scope) -> list[dict]:
             )
         ]
     t = pages["totals"]
+    # the Pages screen counts only Comments: a page that holds an issued please-confirm row must not read "no comment comes from it"
+    from .aim_review_to_confirm import waiting
+
+    apart = {id(c) for c in waiting(view)}
+    by_n = {p["n"]: p for p in view["points"]}
+    asked: set = set()
+    for c in view.get("confirmations") or []:
+        if id(c) in apart:
+            continue
+        for n in c.get("lines") or [c.get("n")]:
+            pg = (by_n.get(n) or {}).get("page")
+            if isinstance(pg, int):
+                asked.add(pg)
+    silent = sorted(
+        p_["page"]
+        for p_ in pages["pages"]
+        if not p_.get("comments") and p_["page"] in asked
+    )
+    out.append(_check("pages_screen_rows", g, "The Pages screen counts every issued row", FAIL if silent else PASS,
+                      f"{_plural(len(silent), 'page')} read 'no comment comes from it' on the Pages screen, though each holds an issued "
+                      "please-confirm row." if silent else "Every page that holds an issued row says so on the Pages screen.", pages=silent))  # fmt: skip
     listed = {
         int(i["where"].split()[1])
         for i in unread.from_calls(view.get("calls") or [])
@@ -224,14 +331,18 @@ def _pages(conn, run: dict, view: dict, scope) -> list[dict]:
     )
     out.append(_check("pages_with_points", g, "Pages points come from", INFO,
                       f"Points come from {_plural(len(cited), 'page')} of {last}.", pages=sorted(cited)))  # fmt: skip
-    listed_papers = view.get("listed_papers")
-    if listed_papers:
-        short = [p for p in listed_papers.get("papers") or [] if isinstance(p.get("pages_given"), int)
-                 and isinstance(p.get("pages_held"), int) and p["pages_given"] < p["pages_held"]]  # fmt: skip
-        out.append(_check("supporting_pages_given", g, "Pages of the other papers given", WARN if short else PASS,
-                          "; ".join(f"{p.get('name')}: {p['pages_given']} of {p['pages_held']} pages given" for p in short)
-                          or "Every other paper used was given whole.",
-                          documents=[p.get("id") for p in short]))  # fmt: skip
+    record = _listed(run)
+    if record:
+        short = [p for p in record if isinstance(p.get("pages_given"), int) and isinstance(p.get("pages_held"), int)
+                 and 0 < p["pages_given"] < p["pages_held"]]  # fmt: skip
+        named = [str(p["id"]) for p in short if _may_read(scope, str(p["id"]))]
+        out.append(_check("supporting_pages_given", g, "Pages of the other papers given", FAIL if short else PASS,
+                          f"{_plural(len(short), 'paper')} on the list shown before the start {'was' if len(short) == 1 else 'were'} given "
+                          f"only part of {'its' if len(short) == 1 else 'their'} pages ("
+                          + ", ".join(f"{p['pages_given']} of {p['pages_held']}" for p in short)
+                          + "): the pages left out were not read for this review." if short
+                          else f"Each of the {_plural(len(record), 'other paper')} listed was given whole (or not at all: see below).",
+                          documents=named, not_named=len(short) - len(named)))  # fmt: skip
     return out
 
 
@@ -261,12 +372,15 @@ def _name(conn, run: dict, view: dict) -> list[dict]:
     problems, warn = [], []
     if stored and norm(stored) != norm(shown):
         problems.append(f"shown as {shown}, stored as {stored}")
-    role = kind_row = None
+    role = doc_class = kind_row = None
     with contextlib.suppress(Exception):
-        role = (conn.execute("SELECT document_role FROM document_classification WHERE document_id = ?", (paper,)).fetchone() or {"document_role": None})["document_role"]  # fmt: skip
+        got = conn.execute("SELECT document_role, doc_class FROM document_classification WHERE document_id = ?", (paper,)).fetchone()  # fmt: skip
+        role, doc_class = (
+            (got["document_role"], got["doc_class"]) if got else (None, None)
+        )
     with contextlib.suppress(Exception):
         kind_row = conn.execute(
-            "SELECT kind, confirmed_by FROM document_kinds WHERE document_id = ?",
+            "SELECT kind, state, confirmed_by FROM document_kinds WHERE document_id = ?",
             (paper,),
         ).fetchone()
     contract = None
@@ -282,22 +396,49 @@ def _name(conn, run: dict, view: dict) -> list[dict]:
         problems.append(
             "its role is a contractor submittal but the review names it a contract"
         )
-    if (
-        kind_row is not None
-        and kind_row["kind"]
-        and norm(kind_row["kind"]) != norm(shown)
-    ):
-        (problems if kind_row["confirmed_by"] else warn).append(
-            f"the library's {'engineer-confirmed' if kind_row['confirmed_by'] else 'automatic'} kind is {kind_row['kind']}"
+    cls_kind = _CLASS_KIND.get(norm(doc_class))
+    if cls_kind and cls_kind != norm(shown):
+        problems.append(
+            f"the library's class is {doc_class}, the review names it {shown}"
         )
+    if kind_row is not None:
+        if kind_row["kind"] and norm(kind_row["kind"]) != norm(shown):
+            problems.append(
+                f"the library's {'engineer-confirmed' if kind_row['confirmed_by'] else 'automatic'} kind is {kind_row['kind']}"
+            )
+        elif not kind_row["kind"]:
+            problems.append(
+                f"the library's kind is empty ({kind_row['state'] or 'not decided'})"
+            )
     status = FAIL if problems else WARN if warn else PASS
     out.append(_check("kind_consistent", g, "One kind everywhere", status,
-                      "; ".join(problems + warn) or f"The review, the run record, the role and the library agree on {shown}.",
-                      role=role, library_kind=kind_row["kind"] if kind_row is not None else None))  # fmt: skip
+                      "; ".join(problems + warn) or f"The review, the run record, the role, the class and the library agree on {shown}.",
+                      role=role, library_class=doc_class, library_kind=kind_row["kind"] if kind_row is not None else None))  # fmt: skip
+    plan = _plan(conn, run)
+    if isinstance(plan, dict) and plan.get("kind"):
+        same = norm(plan["kind"]) == norm(shown)
+        out.append(_check("plan_kind", g, "The plan before the start names the same kind", PASS if same else FAIL,
+                          f"The plan shown before the start says {plan['kind']}" + (" (a guess)" if plan.get("kind_guess") else "")
+                          + (", as the review." if same else f"; the review says {shown}."), plan_kind=plan["kind"]))  # fmt: skip
+    else:
+        out.append(_check("plan_kind", g, "The plan before the start names the same kind", CANNOT, "No plan is stored for this review."))  # fmt: skip
     return out
 
 
 # ------------------------------------------------------------------ rule books
+
+
+def _repeat(a: str, b: str) -> bool:
+    """One book named twice: equal when folded, or one name plus a part ("INV-X-027" and "INV-X-027 Pt. 1&2"). A dash number is a
+    different book ("INV 70001" and "INV 70001-1" are not repeats)."""
+    x, y = norm(a), norm(b)
+    if not x or not y:
+        return False
+    short, long_ = (x, y) if len(x) <= len(y) else (y, x)
+    return x == y or (
+        long_.startswith(short)
+        and re.match(r"(?:pt|part)", long_[len(short) :]) is not None
+    )
 
 
 def _junk_name(name: str) -> str | None:
@@ -311,6 +452,10 @@ def _junk_name(name: str) -> str | None:
         not words or all(w in _FAMILY for w in words)
     ):
         return "a bare family word, no number"
+    if not any(c.isdigit() for c in text) and not any(
+        _ID_TOKEN.match(w) for w in _tokens(text)
+    ):
+        return "a description with no number, not a rule book's name"
     return None
 
 
@@ -335,10 +480,128 @@ def _held_matches(conn, run: dict, names: list[str]) -> dict[str, list[str]]:
             if e is not None:
                 hits.append(str(e["id"]))
         for r in rows:
-            if r["id"] not in hits and any(_same_name(name, v) for v in (r["filename"], r["display_name"], r["title"], r["document_number"]) if v):  # fmt: skip
+            if r["id"] not in hits and any(_names_doc(name, v) for v in (r["filename"], r["display_name"], r["title"], r["document_number"]) if v):  # fmt: skip
                 hits.append(str(r["id"]))
         if hits:
             out[name] = hits
+    return out
+
+
+def _cited(conn, run: dict, view: dict, scope, withheld: list) -> list[dict]:
+    """The names the paper cites (`identity_json.cited`): each one accounted for on some list; each held one offered on the plan
+    shown before the start; and the plan and the result calling the listed documents by the same name and number."""
+    g = "books"
+    out = []
+    paper = str(run["paper_document_id"])
+    ident = _json(run.get("identity_json"), {}) or {}
+    cited = [
+        str(c.get("name") if isinstance(c, dict) else c or "").strip()
+        for c in ident.get("cited") or []
+    ]
+    cited = [c for c in cited if c]
+    listed = _listed(run)
+    accounted = [
+        str(n.get("name") or "")
+        for n in view.get("not_held") or []
+        if isinstance(n, dict)
+    ]
+    accounted += [
+        str(n.get("name") or "")
+        for n in view.get("project_documents_cited") or []
+        if isinstance(n, dict)
+    ]
+    for key in ("unlisted", "references"):
+        rows = (
+            run.get(key)
+            if isinstance(run.get(key), list)
+            else _json(run.get(f"{key}_json"), [])
+        )
+        accounted += [
+            str(r.get("name") or r.get("title") or "")
+            for r in rows or []
+            if isinstance(r, dict)
+        ]
+    accounted += [
+        str(b.get("title") or "")
+        for b in view.get("books") or []
+        if isinstance(b, dict)
+    ]
+    accounted += [str(r.get("name") or "") for r in listed]
+    accounted = [a for a in accounted if a.strip()]
+    gone = [
+        c
+        for c in cited
+        if not any(_names_doc(c, a) or _names_doc(a, c) for a in accounted)
+    ]
+    if not cited:
+        out.append(_check("cited_accounted", g, "Every name the paper cites is on a list", CANNOT if not ident else PASS,
+                          "The review stored no names the paper cites." if not ident else "The paper cites no other document."))  # fmt: skip
+    else:
+        out.append(_check("cited_accounted", g, "Every name the paper cites is on a list", FAIL if gone else PASS,
+                          f"{len(gone)} of the {len(cited)} names the paper cites appear on no list (not held, project papers, listed, "
+                          "rule books used, references): they vanished." if gone
+                          else f"Each of the {len(cited)} names the paper cites is on a list.", count=len(gone)))  # fmt: skip
+    plan = _plan(conn, run)
+    leaving = {
+        str(d.get("id"))
+        for d in ((plan or {}).get("documents") or {}).get("leaving") or []
+        if isinstance(d, dict)
+    }
+    if plan is None or not cited:
+        out.append(_check("plan_offers_cited_held", g, "The plan offered the held papers the paper cites", CANNOT if plan is None else PASS,
+                          "No plan is stored for this review." if plan is None else "The paper cites no other document."))  # fmt: skip
+    else:
+        held = {}
+        with contextlib.suppress(Exception):
+            held = _held_matches(conn, run, cited)
+        # a cited name is offered when ANY held document answering it was on the plan; else its first match is the evidence
+        lost = [
+            ids
+            for ids in held.values()
+            if paper not in ids and not any(i in leaving for i in ids)
+        ]
+        missed = sorted({ids[0] for ids in lost})
+        named = [i for i in missed if _may_read(scope, i)]
+        withheld.extend(i for i in missed if i not in named)
+        out.append(_check("plan_offers_cited_held", g, "The plan offered the held papers the paper cites", FAIL if missed else PASS,
+                          f"{_plural(len(lost), 'name')} the paper cites {'answers' if len(lost) == 1 else 'answer'} a held document that was "
+                          "not on the plan shown before the start, so the review could not use it." if missed
+                          else "Every held document the paper cites was on the plan shown before the start.",
+                          documents=named, not_named=len(missed) - len(named)))  # fmt: skip
+    said = (
+        view.get("documents_listed")
+        if isinstance(view.get("documents_listed"), dict)
+        else None
+    )
+    if plan is None or said is None:
+        out.append(_check("plan_result_same_words", g, "The plan and the result count the same rule books", CANNOT,
+                          "No plan or no result sentence about the listed documents is stored."))  # fmt: skip
+    else:
+        docs = plan.get("documents") or {}
+        books = sum(
+            1
+            for d in docs.get("leaving") or []
+            if isinstance(d, dict) and str(d.get("kind")) == "rule book"
+        )
+        told = docs.get("rule_books_count")
+        sentence = str(said.get("sentence") or "")
+        m = _LISTED_BOOKS.search(sentence)
+        problems = []
+        if books and not m:
+            problems.append(
+                f"the plan lists {books} rule books; the result calls the listed documents 'other documents'"
+            )
+        elif m and int(m.group(1)) != books:
+            problems.append(
+                f"the plan lists {books} rule books; the result says {m.group(1)} rule books were listed"
+            )
+        if isinstance(told, int) and told and m and int(m.group(1)) == 0:
+            problems.append(
+                f"the plan counts {told} rule books that leave; the result says 0 rule books were listed"
+            )
+        out.append(_check("plan_result_same_words", g, "The plan and the result count the same rule books", FAIL if problems else PASS,
+                          "; ".join(problems) + "." if problems else "The plan and the result count the same rule books.",
+                          plan_rule_books=books, plan_says=told))  # fmt: skip
     return out
 
 
@@ -382,6 +645,13 @@ def _books(conn, run: dict, view: dict, scope, withheld: list) -> list[dict]:
         if isinstance(n, dict)
     ]
     junk = [(n, why) for n in names if (why := _junk_name(n))]
+    seen: list[str] = []
+    for n in (
+        names
+    ):  # the same book named twice ("API 520" and "API 520 Part 1" stand as one book)
+        if any(_repeat(n, m) for m in seen) and not any(n == j for j, _ in junk):
+            junk.append((n, "a repeat of a name already on the list"))
+        seen.append(n)
     out.append(_check("not_held_names", g, "Names of rule books not held", FAIL if junk else PASS,
                       "; ".join(f"'{n}' is {why}" for n, why in junk) if junk
                       else f"{_plural(len(names), 'name')} of books not held, each a rule book's name.", names=[n for n, _ in junk]))  # fmt: skip
@@ -392,11 +662,7 @@ def _books(conn, run: dict, view: dict, scope, withheld: list) -> list[dict]:
         out.append(_check("not_held_is_held", g, "A book called not held that is held", CANNOT, f"The library lookup failed ({type(exc).__name__})."))  # fmt: skip
         held = None
     if held is not None:
-        listed = {
-            str(p.get("id"))
-            for p in (view.get("listed_papers") or {}).get("papers") or []
-            if p.get("id")
-        }
+        listed = {str(p["id"]) for p in _listed(run)}
         found, hidden = [], 0
         for name, ids in held.items():
             readable = [i for i in ids if _may_read(scope, i)]
@@ -499,7 +765,7 @@ def _points(conn, run: dict, view: dict, rules) -> list[dict]:
                       f"{_plural(len(no_page), 'point')} have no page and no note saying why." if no_page
                       else "Every point has its page, or a note saying why not.", points=no_page))  # fmt: skip
     no_basis = [p["n"] for p in points if not str(p.get("standard") or "").strip()
-                and not re.search(r"knowledge|judg|practice|contract", str(p.get("source") or ""), re.IGNORECASE)]  # fmt: skip
+                and not _LABELLED_BASIS.search(str(p.get("source") or ""))]  # fmt: skip
     out.append(_check("point_basis", g, "Every point has a rule book or labelled knowledge", FAIL if no_basis else PASS,
                       f"{_plural(len(no_basis), 'point')} name no rule book and are not labelled as engineering knowledge."
                       if no_basis else "Every point names its rule book or is labelled engineering knowledge.", points=no_basis))  # fmt: skip
@@ -608,12 +874,60 @@ def _severity(view: dict, rules) -> list[dict]:
         problems.append(
             f"{_plural(len(rows_off), 'comment')} shown in another class than the AI's own label gives"
         )
+    downgraded = []
+    by_point = {p["n"]: p for p in view["points"]}
+    for c in view.get("comments") or []:
+        stored = [m.group(1) for n in (c.get("lines") or [c["n"]]) if n in by_point
+                  for m in [_STORED_SEVERITY.search(str(by_point[n].get("code_note") or ""))] if m]  # fmt: skip
+        if not stored:
+            continue
+        top = (
+            "must fix"
+            if "must fix" in stored
+            else "should fix"
+            if "should fix" in stored
+            else None
+        )
+        shown = c.get("severity")
+        if (top == "must fix" and shown != K.MUST_FIX) or (
+            top == "should fix" and shown in (K.RECOMMEND, K.CLARIFY)
+        ):
+            downgraded.append({"comment": c["n"], "stored": top, "shown": shown})
+    if downgraded:
+        problems.append(
+            f"{_plural(len(downgraded), 'comment')} stored as a defect (must fix or should fix) shown and exported as "
+            + " or ".join(sorted({str(d["shown"]) for d in downgraded}))
+        )
+    rows_off += downgraded
     return [_check("severity_stored_shown", "points", "Severity stored = severity shown", FAIL if problems else PASS,
                    "; ".join(problems) or f"The {len(rows)} rows' classes match the tiles"
                    + (" and the AI's own labels." if K.RULE_AI_FIRST in (rules or ()) else "."), rows=rows_off)]  # fmt: skip
 
 
+def _coverage(view: dict) -> dict | None:
+    """The run's own account of its checklist (`focused_items.record`: "items N; raised R; no_defect D; not_applicable A; not_judged
+    K"), or None for a review that kept none."""
+    from .aim_review.focused_items import COVERAGE_STEP
+
+    for c in view.get("calls") or []:
+        if (
+            isinstance(c, dict)
+            and c.get("step") == COVERAGE_STEP
+            and c.get("code") == "coverage"
+        ):
+            got = {
+                k: int(v)
+                for k, v in re.findall(r"(\w+) (\d+)", str(c.get("note") or ""))
+            }
+            if "items" in got:
+                return got
+    return None
+
+
 def _checklist(conn, run: dict, view: dict) -> list[dict]:
+    from .aim_review import NOT_JUDGED
+    from .aim_review.focused_items import COVERAGE_STEP
+
     g = "points"
     body = None
     key, sha = run.get("checklist_key"), run.get("checklist_sha256")
@@ -624,28 +938,67 @@ def _checklist(conn, run: dict, view: dict) -> list[dict]:
                 (key, sha),
             ).fetchone()
             body = _json(row["body_json"], None) if row else None
-    if not isinstance(body, dict):
-        return [_check("checklist_items_judged", g, "Every item on the list of checks answered", CANNOT, "The list of checks this review used is not stored."),
-                _check("dropped_with_reason", g, "Items set aside say why", CANNOT, "The list of checks this review used is not stored.")]  # fmt: skip
-    items = [
-        it for it in body.get("items") or [] if isinstance(it, dict) and it.get("id")
-    ]
-    judged = {p.get("item_id") for p in view["points"]} | {
-        r.get("item_id") for r in aim_review_store.lines(conn, run["run_id"])
+    items = (
+        [
+            it["id"]
+            for it in (body or {}).get("items") or []
+            if isinstance(it, dict) and it.get("id")
+        ]
+        if isinstance(body, dict)
+        else []
+    )
+    account = _coverage(view)
+    out = []
+    if account is not None:
+        k, n = account.get("not_judged", 0), account["items"]
+        lines = [p for p in view["points"] if NOT_JUDGED in {x.strip().split(":", 1)[0].strip() for x in str(p.get("code_note") or "").split(";")}
+                 or _NJ_GROUP.match(str(p.get("comment") or ""))]  # fmt: skip
+        on_page = sum(_items_in(p) for p in lines)
+        status = PASS if not k else FAIL if on_page < k else WARN
+        out.append(_check("checklist_items_judged", g, "Every item on the list of checks answered", status,
+                          f"The review's own account: {n} items; {account.get('raised', 0)} raised, {account.get('no_defect', 0)} no defect, "
+                          f"{account.get('not_applicable', 0)} not applicable, {k} not judged"
+                          + ("." if not k else f" ({on_page} of them on All points as not judged, left for the engineer)."),
+                          items=n, not_judged=k, on_all_points=on_page))  # fmt: skip
+    else:
+        stored = {r["requirement_item_id"] for r in conn.execute(
+            f"SELECT requirement_item_id FROM {aim_review_store.LINES} WHERE run_id = ?", (run["run_id"],)) if r["requirement_item_id"]}  # fmt: skip
+        if not items or not stored:
+            out.append(_check("checklist_items_judged", g, "Every item on the list of checks answered", CANNOT,
+                              "This review kept no account of its checklist items (an older review)."))  # fmt: skip
+        else:
+            unjudged = [i for i in items if i not in stored]
+            out.append(_check("checklist_items_judged", g, "Every item on the list of checks answered", FAIL if unjudged else PASS,
+                              f"{len(unjudged)} of {len(items)} items on the list of checks have no line." if unjudged
+                              else f"All {len(items)} items on the list of checks have their line.", items=unjudged, total=len(items)))  # fmt: skip
+    if account is not None and items:
+        same = account["items"] == len(items)
+        out.append(_check("checklist_size", g, "One checklist size everywhere", PASS if same else FAIL,
+                          f"The checklist holds {len(items)} items (screen and file); the review's account counts {account['items']}"
+                          + ("." if same else ": the two numbers stand in one file with no word on the difference."),
+                          stored=len(items), account=account["items"]))  # fmt: skip
+    else:
+        out.append(_check("checklist_size", g, "One checklist size everywhere", CANNOT, "No checklist or no account of it is stored."))  # fmt: skip
+    shown_failed = {
+        s_["step"] for s_ in view.get("steps_not_applied") or [] if isinstance(s_, dict)
     }
-    unjudged = [it["id"] for it in items if it["id"] not in judged]
-    dropped = [d for d in body.get("dropped") or [] if isinstance(d, dict)]
+    out.append(_check("items_left_not_a_failed_step", "how", "Items left for the engineer are not called a step that did not run",
+                      FAIL if COVERAGE_STEP in shown_failed else PASS,
+                      "The items left for the engineer are listed under 'steps that did not run' (the step ran; items were left)."
+                      if COVERAGE_STEP in shown_failed else "No item left for the engineer is shown as a step that did not run."))  # fmt: skip
+    dropped = (
+        [d for d in (body or {}).get("dropped") or [] if isinstance(d, dict)]
+        if isinstance(body, dict)
+        else []
+    )
     no_why = [
         i for i, d in enumerate(dropped, 1) if not str(d.get("why") or "").strip()
     ]
-    return [
-        _check("checklist_items_judged", g, "Every item on the list of checks answered", FAIL if unjudged else PASS,
-               f"{len(unjudged)} of {len(items)} items on the list of checks have no point (not answered, not listed)." if unjudged
-               else f"All {len(items)} items on the list of checks were answered.", items=unjudged, total=len(items)),
-        _check("dropped_with_reason", g, "Items set aside say why", FAIL if no_why else PASS,
-               f"{len(no_why)} of {len(dropped)} items set aside carry no reason." if no_why
-               else f"{_plural(len(dropped), 'item')} set aside, each with its reason.", set_aside=len(dropped), without_reason=no_why),
-    ]  # fmt: skip
+    out.append(_check("dropped_with_reason", g, "Items set aside say why", CANNOT if not isinstance(body, dict) else FAIL if no_why else PASS,
+                      "The list of checks this review used is not stored." if not isinstance(body, dict)
+                      else f"{len(no_why)} of {len(dropped)} items set aside carry no reason." if no_why
+                      else f"{_plural(len(dropped), 'item')} set aside, each with its reason.", set_aside=len(dropped), without_reason=no_why))  # fmt: skip
+    return out
 
 
 def _quote_support(view: dict) -> dict:
@@ -714,11 +1067,16 @@ def _comments(conn, run: dict, view: dict) -> list[dict]:
     with contextlib.suppress(Exception):
         company = paper_issuer.company_issued(conn, run["paper_document_id"])
     if company:
-        wrong = [f"{part} {c['n']}" for part, c in _issued_rows(view)
+        contract = norm((view.get("identity") or {}).get("kind")) == norm(
+            paper_issuer.CONTRACT_KIND
+        )
+        # on a contract the parties (contractor, vendors, suppliers) are named by the contract itself: the rows may name them
+        wrong = [] if contract else [f"{part} {c['n']}" for part, c in _issued_rows(view)
                  if _AUDIENCE.search(" ".join(_outside_quotes(c.get(f) or "") for f in ("title", "we_ask", "comment", "ask")))]  # fmt: skip
         out.append(_check("audience_words", g, "Words fit who answers the paper", FAIL if wrong else PASS,
                           f"The COMPANY issued this paper ({company}), but {_plural(len(wrong), 'row')} address a vendor or contractor."
-                          if wrong else "The COMPANY issued this paper and no row addresses a vendor or contractor.", rows=wrong))  # fmt: skip
+                          if wrong else "A contract: the rows may name the parties it names." if contract
+                          else "The COMPANY issued this paper and no row addresses a vendor or contractor.", rows=wrong))  # fmt: skip
     else:
         out.append(
             _check(
@@ -766,6 +1124,52 @@ def _lane(call: dict) -> str:
     return "other"
 
 
+def _record(conn, run: dict, view: dict) -> dict:
+    """The run record (`review_runs`: model and outcome) against what the run's own steps and lines say."""
+    row = None
+    with contextlib.suppress(Exception):
+        row = conn.execute(
+            "SELECT model_name, outcome_json FROM review_runs WHERE id = ?",
+            (run["run_id"],),
+        ).fetchone()
+    if row is None:
+        return _check(
+            "run_record_true",
+            "how",
+            "The run record says what ran",
+            CANNOT,
+            "No run record is stored.",
+        )
+    outcome = _json(row["outcome_json"], {}) or {}
+    calls = [c for c in view.get("calls") or [] if isinstance(c, dict)]
+    app = sorted(
+        {str(c.get("model") or "") for c in calls if c.get("engine") == APP_ENGINE}
+    )
+    reasoning = [c for c in calls if _lane(c) not in ("code", "")]
+    models = {str(c.get("model") or "") for c in reasoning}
+    problems = []
+    named = outcome.get("answer_model")
+    if named and reasoning and named not in models:
+        problems.append(
+            f"it names {named} as the model, but no reasoning step ran on it"
+        )
+    steps = (
+        (outcome.get("engine_ran") or {}).get("claude_steps")
+        if isinstance(outcome.get("engine_ran"), dict)
+        else None
+    )
+    if steps is not None and not steps and app:
+        problems.append(
+            f"it lists no Claude step, but {_plural(sum(1 for c in calls if c.get('engine') == APP_ENGINE), 'step')} ran on the connected Claude app"
+        )
+    n = outcome.get("points")
+    if isinstance(n, int) and n != len(view["points"]):
+        problems.append(f"it counts {n} points; the review holds {len(view['points'])}")
+    return _check("run_record_true", "how", "The run record says what ran", FAIL if problems else PASS,
+                  "The run record (review list): " + "; ".join(problems) + "." if problems else "The run record agrees with the steps and the points.",
+                  record_model=named, record_points=n, steps_on_app=len([c for c in calls if c.get("engine") == APP_ENGINE]))  # fmt: skip
+
+
 def _how(view: dict, run: dict) -> list[dict]:
     g = "how"
     calls = [c for c in view.get("calls") or [] if isinstance(c, dict)]
@@ -792,30 +1196,28 @@ def _how(view: dict, run: dict) -> list[dict]:
         if TWO_READERS_AGREE in str(p.get("code_note") or "")
         or READERS_DIFFER in str(p.get("code_note") or "")
     ]
-    second_calls = [c for c in calls if c.get("step") == "aim_second_read"]
-    if not offered and not marked:
-        out.append(
-            _check(
-                "second_look",
-                g,
-                "The second look at faults",
-                PASS,
-                "No finding needed a second look (none the AI alone decided).",
-            )
-        )
-    elif not second_calls and not marked:
+    checking = [
+        c for c in calls if c.get("step") in CHECKING_STEPS and c.get("ok") is not False
+    ]
+    ran = sorted({str(c.get("step")) for c in checking})
+    if not offered and not marked and not checking:
+        out.append(_check("second_look", g, "The second look at faults", PASS, "No finding needed a second look (none the AI alone decided)."))  # fmt: skip
+    elif not checking and not marked:
         out.append(_check("second_look", g, "The second look at faults", FAIL,
-                          f"{_plural(len(offered), 'finding')} the AI alone decided, but no second-look record is stored.",
+                          f"{_plural(len(offered), 'finding')} the AI alone decided, and no checking step ran.",
                           points=[p["n"] for p in offered]))  # fmt: skip
     else:
-        not_applied = any(c.get("ok") is False for c in second_calls)
-        unmarked = [p["n"] for p in offered if p not in marked]
-        status = PASS if not unmarked or not_applied else WARN
-        out.append(_check("second_look", g, "The second look at faults", status,
-                          f"{len(marked)} findings carry the second reader's mark"
-                          + (f"; {len(unmarked)} offered findings carry none" if unmarked else "")
-                          + ("; the step did not run on part of the sheet and says so" if not_applied else "") + ".",
-                          points_without_mark=unmarked))  # fmt: skip
+        out.append(_check("second_look", g, "The second look at faults", PASS,
+                          f"Checking steps that ran: {', '.join(ran) or 'none'}; {len(marked)} findings carry the second reader's mark.",
+                          steps=ran))  # fmt: skip
+    # the page's own sentence (HowReviewMade.tsx): it counts only the second reader's step
+    if checking and not any(c.get("step") == "aim_second_read" for c in calls):
+        out.append(_check("second_look_shown", g, "The page tells the second look truly", FAIL,
+                          f"The page says 'No second look is recorded for this review', though {_plural(len(ran), 'checking step')} ran "
+                          f"({', '.join(ran)}): it counts only the second reader's step.", steps=ran))  # fmt: skip
+    else:
+        out.append(_check("second_look_shown", g, "The page tells the second look truly", PASS,
+                          "The page's second-look sentence rests on the steps that ran."))  # fmt: skip
     lanes: dict[str, set] = {}
     for c in calls:
         lanes.setdefault(_lane(c), set()).add(str(c.get("step") or ""))
@@ -906,6 +1308,21 @@ def _crs(conn, run: dict, view: dict, data: bytes | None, given: bool) -> list[d
     out.append(_check("first_sheet_statement", g, "The first sheet states the counts",
                       PASS if m and int(m.group(1)) == len(points) else FAIL,
                       f"{src}: '{m.group(0)}' for {len(points)} points." if m else f"{src}: the first sheet states no 'N points reviewed'."))  # fmt: skip
+    clash = [
+        f"'{x.group(0)}'"
+        for x in _AS_COMMENTS.finditer(summary_text)
+        if int(x.group(1)) != int(x.group(2))
+    ]
+    files = sorted({int(x.group(1)) for x in _IN_FILE.finditer(summary_text)})
+    if len(files) > 1:
+        clash.append(
+            "the first sheet gives "
+            + " and ".join(str(n) for n in files)
+            + " as the rows in the file"
+        )
+    out.append(_check("first_sheet_consistent", g, "The first sheet's lines agree with each other", FAIL if clash else PASS,
+                      f"{src}: " + "; ".join(clash) + ": a reader cannot tell how many rows the file holds." if clash
+                      else f"{src}: the first sheet's count lines agree.", lines=len(clash)))  # fmt: skip
     confirm_name = aim_review_sheet.confirm_sheet(view)
     tabs = (
         (aim_review_sheet.COMMENTS, len(comments)),
@@ -925,7 +1342,14 @@ def _crs(conn, run: dict, view: dict, data: bytes | None, given: bool) -> list[d
             continue
         head, rows = _table(wb[name])
         for r in rows:
-            for col in ("Severity", "We ask", "Page", "Standard"):
+            why_no_book = any(
+                _KNOWLEDGE_ROW.search(str(r[head.index(c)] or ""))
+                for c in ("Rule says", "Basis")
+                if c in head
+            )
+            for col in ("Severity", "We ask", "Page", "Standard", "Paper says"):
+                if col == "Standard" and why_no_book:
+                    continue
                 if col in head and _blank(r[head.index(col)]):
                     blanks.append(f"{name} row {r[0]}: {col}")
     eq_row = (
@@ -940,11 +1364,15 @@ def _crs(conn, run: dict, view: dict, data: bytes | None, given: bool) -> list[d
         if aim_review_sheet.SUMMARY in wb.sheetnames
         else None
     )
-    if eq_row is not None and _blank(eq_row[1] if len(eq_row) > 1 else None):
+    if (
+        eq_row is not None
+        and _blank(eq_row[1] if len(eq_row) > 1 else None)
+        and str((view.get("identity") or {}).get("equipment_type") or "").strip()
+    ):
         blanks.append("Summary: Equipment type")
     out.append(_check("cells_filled", g, "No blank cell where a reader needs a value", FAIL if blanks else PASS,
                       f"{src}: {_plural(len(blanks), 'blank cell')} with no word saying why." if blanks
-                      else f"{src}: every issued row has its class, ask, page and standard; the Summary names the equipment type.",
+                      else f"{src}: every issued row has its class, ask, page, the paper's words and its standard (or says why none).",
                       cells=blanks))  # fmt: skip
     if aim_review_sheet.ALL_POINTS in wb.sheetnames:
         head, rows = _table(wb[aim_review_sheet.ALL_POINTS])
@@ -972,16 +1400,15 @@ def _crs(conn, run: dict, view: dict, data: bytes | None, given: bool) -> list[d
                           f"{src}: {_plural(len(whole), 'row')} on All points carry the cut mark." if whole
                           else f"{src}: no text on All points is cut.", points=whole))  # fmt: skip
     failed_steps = [s["step"] for s in view.get("steps_not_applied") or []]
-    unjudged = 0
-    with contextlib.suppress(Exception):
-        unjudged = len(
-            next(
+    unjudged = (_coverage(view) or {}).get("not_judged", 0)
+    if _coverage(view) is None:  # an older review: the items with no line of their own
+        with contextlib.suppress(Exception):
+            got = next(
                 c
                 for c in _checklist(conn, run, view)
                 if c["id"] == "checklist_items_judged"
             )["evidence"].get("items")
-            or []
-        )
+            unjudged = len(got) if isinstance(got, list) else 0
     if view.get("status") == "completed" and (failed_steps or unjudged):
         says = (
             ("did not run" in summary_text or "not applied" in summary_text)
@@ -995,6 +1422,17 @@ def _crs(conn, run: dict, view: dict, data: bytes | None, given: bool) -> list[d
     else:
         out.append(_check("completed_says_gaps", g, "A completed review says what it did not do", PASS,
                           "Nothing left undone to state." if view.get("status") == "completed" else f"The review is {view.get('status')}: its Summary says so."))  # fmt: skip
+    company = None
+    with contextlib.suppress(Exception):
+        company = paper_issuer.company_issued(conn, run["paper_document_id"])
+    if company and confirm_name in wb.sheetnames:
+        head_text = " ".join(
+            str(c) for r in _cells(wb[confirm_name])[:3] for c in r if c is not None
+        )
+        vendor = bool(_VENDOR.search(head_text))
+        out.append(_check("confirm_sheet_audience", g, "The To-confirm sheet's header fits who answers", FAIL if vendor else PASS,
+                          f"{src}: the COMPANY issued this paper, but the header of {confirm_name} asks the vendor." if vendor
+                          else f"{src}: the header of {confirm_name} does not address a vendor."))  # fmt: skip
     out.append(_app_tokens(view, wb, src))
     out.append(_issued_counts(view, wb, src))
     return out
@@ -1022,7 +1460,9 @@ def _app_tokens(view: dict, wb, src: str) -> dict:
         else ""
     )
     ok = NOT_REPORTED in text
-    return _check("app_tokens_reported", "crs", "Cost columns for the connected Claude app", PASS if ok else FAIL,
+    # the app lane records no input tokens by design (`host_model`: the app reports none; output is an estimate from the answer's
+    # length), so a 0 there is an unknown shown as a number: a WARN for the file's wording, not a failed review
+    return _check("app_tokens_reported", "crs", "Cost columns for the connected Claude app", PASS if ok else WARN,
                   f"{src}: {_plural(len(zero), 'call')} on the connected Claude app show 0 tokens"
                   + ("; the file says the app does not report them." if ok else f" without saying '{NOT_REPORTED}'."),
                   steps=sorted(set(zero)))  # fmt: skip
@@ -1062,6 +1502,13 @@ def _client_crs(ws, view: dict, src: str, headers: list[str]) -> list[dict]:
 _NJ_GROUP = re.compile(r"^(\d+) checklist items not judged")
 _OUTSIDE = re.compile(
     r"outside (?:the )?pages? (\d+)\s*(?:to|-|\u2013)\s*(\d+)", re.IGNORECASE
+)
+_EDITED = re.compile(r"(?:^|;\s*)(?:edited|merged with)\b", re.IGNORECASE)
+_KNOWLEDGE_ROW = re.compile(r"engineering (?:knowledge|advice)", re.IGNORECASE)
+_LISTED_QUOTE = "listed paper quote verified"
+_AS_COMMENTS = re.compile(r"\b(\d+) in this file, as (\d+) comments")
+_IN_FILE = re.compile(
+    r"\b(\d+) in (?:this|the internal|the contractor's|the client's) file"
 )
 _RAISED_NO_COMMENT = re.compile(r"reported raised", re.IGNORECASE)
 _COVERED_BY = re.compile(r"(?:^|; )(K\d+) (?:covered|added) by ([WE]\d{3})\b")
@@ -1125,7 +1572,7 @@ def _issued_counts(view: dict, wb, src: str) -> dict:
         waiting(view)
     )  # rows waiting for the engineer: on the sheet, counted as not issued by the sentence
     explained = sentence is not None and off == ["confirmations"] and sentence["confirmations"] + held == tile["confirmations"] == sheet["confirmations"]  # fmt: skip
-    return _check("issued_counts_agree", "crs", "Issued rows: tile = sentence = sheet", WARN if explained else FAIL if off else PASS,
+    return _check("issued_counts_agree", "crs", "Issued rows: tile = sentence = sheet", FAIL if explained or off else PASS,
                   f"{src}: {words}" + ("" if sentence else " (no issued sentence on the first sheet to compare)")
                   + (f"; the difference is {_plural(held, 'row')} waiting for the engineer: on the sheet, counted as not issued"
                      if explained else "") + ".", waiting_rows=held, **sides)  # fmt: skip
@@ -1197,14 +1644,12 @@ def _all_kinds(conn, run: dict, view: dict, scope, withheld: list) -> list[dict]
                       f"{_plural(len(wrong_range), 'item')} left unanswered as outside a page range, though the review read pages outside it."
                       if wrong_range else "No item is left as outside a page range that was read.", points=wrong_range))  # fmt: skip
     # a paper on the list shown before the start given 0 pages
-    zero = [
-        p
-        for p in (view.get("listed_papers") or {}).get("papers") or []
-        if p.get("pages_given") == 0
-    ]
+    zero = [str(p["id"]) for p in _listed(run) if p.get("pages_given") == 0]
+    zero_named = [i for i in zero if _may_read(scope, i)]
+    withheld.extend(i for i in zero if i not in zero_named)
     out.append(_check("listed_paper_no_pages", "pages", "Papers on the list given no page", FAIL if zero else PASS,
                       f"{_plural(len(zero), 'paper')} on the list shown before the start given 0 pages."
-                      if zero else "No paper on the list was given 0 pages.", documents=[p.get("id") for p in zero]))  # fmt: skip
+                      if zero else "No paper on the list was given 0 pages.", documents=zero_named, not_named=len(zero) - len(zero_named)))  # fmt: skip
     # two issued rows with the same finding (same clause and same subject)
     keys: dict[tuple, list[str]] = {}
     for part, c in _issued_rows(view):
@@ -1213,9 +1658,48 @@ def _all_kinds(conn, run: dict, view: dict, scope, withheld: list) -> list[dict]
                 (norm(c.get("standard")), norm(c["clause"]), norm(c["field"])), []
             ).append(f"{part} {c['n']}")
     same = [v for v in keys.values() if len(v) > 1]
-    out.append(_check("same_finding_twice", "comments", "The same finding issued twice", WARN if same else PASS,
-                      f"{_plural(len(same), 'finding')} issued more than once (same clause, same subject)." if same
-                      else "No finding is issued twice.", groups=same))  # fmt: skip
+    by_n = {p["n"]: p for p in points}
+    where: dict[tuple, set] = {}
+    for part, c in _issued_rows(view):
+        if id(c) in held:
+            continue
+        for n in c.get("lines") or [c.get("n")]:
+            p = by_n.get(n) or {}
+            q = norm(p.get("quote"))
+            if len(q) >= 12 and isinstance(p.get("page"), int):
+                where.setdefault((p["page"], q), set()).add(f"{part} {c['n']}")
+    twice = [sorted(v) for v in where.values() if len(v) > 1]
+    out.append(_check("same_finding_twice", "comments", "The same finding issued twice", FAIL if twice else WARN if same else PASS,
+                      (f"{_plural(len(twice), 'finding')} issued in two rows (the same quote of the same page)." if twice else "")
+                      + (f" {_plural(len(same), 'group')} of rows share a clause and a subject." if same else "")
+                      or "No finding is issued twice.", groups=twice + same))  # fmt: skip
+    # a point kept off as "no comment raised" that the checking engineer removed or merged (that is dropping, not "no comment")
+    inside = {int(x) for group in (view.get("comments") or [], view.get("confirmations") or [], view.get("rejected_before") or [])
+              for c in group for x in (c.get("lines") or [c["n"]])}  # fmt: skip
+    from .aim_review import calc_flags, comment_bar
+
+    edited = [p["n"] for p in points if p["n"] not in inside and not calc_flags.is_flag(p)
+              and not comment_bar.is_observation(p.get("code_note")) and not aim_review_contractor._not_judged(p)
+              and _EDITED.search(str(p.get("code_note") or ""))]  # fmt: skip
+    out.append(_check("not_issued_reason_true", "points", "Points kept off the sheet carry the true reason", FAIL if edited else PASS,
+                      f"{_plural(len(edited), 'point')} counted 'with no comment raised by the review', though the checking engineer removed or "
+                      "merged them (the record says edited)." if edited else "No point removed or merged by the checking engineer is "
+                      "counted as 'no comment raised'.", points=edited))  # fmt: skip
+    # the basis of each issued row: "engineering knowledge" on a row that rests on a code-verified quote of a listed paper
+    knowledge = []
+    for part, c in _issued_rows(view):
+        says = " ".join(str(c.get(f) or "") for f in ("rule_says", "basis"))
+        if not _KNOWLEDGE_ROW.search(says):
+            continue
+        if any(
+            _LISTED_QUOTE in str((by_n.get(n) or {}).get("code_note") or "")
+            for n in c.get("lines") or [c.get("n")]
+        ):
+            knowledge.append(f"{part} {c['n']}")
+    out.append(_check("basis_matches_evidence", "comments", "Each row's basis is its evidence", FAIL if knowledge else PASS,
+                      f"{_plural(len(knowledge), 'issued row')} say 'engineering knowledge, no held rule book', though they rest on a quote "
+                      "of a listed paper that code verified." if knowledge
+                      else "No issued row calls a verified listed-paper quote engineering knowledge.", rows=knowledge))  # fmt: skip
     # the contract-gap heading on a paper that is not a contract
     contract = None
     with contextlib.suppress(Exception):
@@ -1269,7 +1753,11 @@ def _all_kinds(conn, run: dict, view: dict, scope, withheld: list) -> list[dict]
             idle.append(str(b.get("id")))
     named = [i for i in idle if _may_read(scope, i)]
     withheld.extend(i for i in idle if i not in named)
-    out.append(_check("books_by_kind_unused", "books", "Books picked by kind that gave nothing", WARN if idle else PASS,
+    total = len([b for b in _json(run.get("books_json"), []) if isinstance(b, dict)])
+    most = (
+        len(idle) >= 5 and 2 * len(idle) > total
+    )  # most of the books sent were picked by kind alone and gave nothing
+    out.append(_check("books_by_kind_unused", "books", "Books picked by kind that gave nothing", FAIL if most else WARN if idle else PASS,
                       f"{_plural(len(idle), 'rule book')} picked only by the paper's kind, with no subject match and no point."
                       if idle else "Every book picked by kind matches the subject or gave a point.",
                       documents=named, count=len(idle)))  # fmt: skip
@@ -1293,9 +1781,11 @@ def audit(conn, run: dict, scope=None, xlsx: bytes | None = None) -> dict:
     checks += _pages(conn, run, view, scope)
     checks += _name(conn, run, view)
     checks += _books(conn, run, view, scope, withheld)
+    checks += _cited(conn, run, view, scope, withheld)
     checks += _points(conn, run, view, rules)
     checks += _comments(conn, run, view)
     checks += _how(view, run)
+    checks.append(_record(conn, run, view))
     checks += _all_kinds(conn, run, view, scope, withheld)
     data, report = None, None
     try:

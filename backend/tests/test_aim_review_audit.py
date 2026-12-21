@@ -39,7 +39,7 @@ def _line(i: int, label: str, shown: str, **over) -> dict:
         "item_id": f"C{i:02d}", "label": label, "shown_label": shown, "field": f"Invented field {i}", "page": i,
         "quote": QUOTES[i], "quote_unverified": "", "comment": f"Please state the invented value {i} with its basis.",
         "standard": "INV-STD 100", "book_document_id": BOOK, "clause": f"4.{i}", "source": "held standard", "topic": "invented topic",
-        "code_note": None, "numbers_json": None, "code_compare_json": None, "ask": "concern",
+        "code_note": None, "numbers_json": None, "code_compare_json": None, "ask": "concern", "requirement_item_id": f"C{i:02d}",
     }  # fmt: skip
     return {**base, **over}
 
@@ -48,7 +48,9 @@ def clean_lines() -> list[dict]:
     return [
         _line(1, "Question", "Question"),
         _line(2, "AI opinion", "AI opinion", code_note=TWO_READERS_AGREE),
-        _line(3, "Question", "Question", ask="confirm"),  # a please-confirm question
+        _line(
+            3, "Question", "Question"
+        ),  # every row a comment: the first sheet's "as N comments" is then true (see 6.3)
     ]
 
 
@@ -61,7 +63,14 @@ CALLS = [
 
 
 def make(
-    lines=None, *, calls=None, not_held=None, books=None, identity=None, checklist=None
+    lines=None,
+    *,
+    calls=None,
+    not_held=None,
+    books=None,
+    identity=None,
+    checklist=None,
+    listed=None,
 ) -> None:
     aim_review_store.ensure_schema()
     lines = clean_lines() if lines is None else lines
@@ -86,12 +95,13 @@ def make(
         conn.execute(
             f"INSERT INTO {aim_review_store.RUNS} (run_id, paper_document_id, status, method_version, identity_json, checklist_key,"
             " checklist_sha256, checklist_reused, books_json, not_held_json, unlisted_json, usd, seconds, calls_json, stop_reason,"
-            " created_at, finished_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " created_at, finished_at, listed_papers_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (RUN, PAPER, "done", "aim-1",
              json.dumps(identity or {"kind": "datasheet", "equipment_type": "relief_valve", "subject": "invented valve"}),
              "inv-key", "sha-inv", 0, json.dumps(books if books is not None else [{"id": BOOK, "why": "governs the equipment type"}]),
              json.dumps(not_held if not_held is not None else [{"name": "INV-PUB 999 Part 2", "why": "cited by the paper; not held"}]),
-             "[]", 0.0, 12.5, json.dumps(CALLS if calls is None else calls), None, NOW, NOW),
+             "[]", 0.0, 12.5, json.dumps(CALLS if calls is None else calls), None, NOW, NOW,
+             None if listed is None else json.dumps(listed)),
         )  # fmt: skip
         for no, ln in enumerate(lines, 1):
             cols = ["run_id", "line_no", *ln]
@@ -327,7 +337,9 @@ def test_local_reasoning_and_zero_app_tokens_fail(world):
     calls[3] = {**calls[3], "input_tokens": 0}
     make(calls=calls)
     got = run_audit()
-    assert {"model_per_step", "app_tokens_reported"} <= failing(got)
+    assert "model_per_step" in failing(got)
+    # the app reports no input tokens by design: a 0 there is worded in the file or WARNed, never a failed review
+    assert by_id(got)["app_tokens_reported"]["status"] == aim_review_audit.WARN
 
 
 def test_a_contradicting_kind_fails(world):
@@ -339,7 +351,34 @@ def test_a_contradicting_kind_fails(world):
             (PAPER, NOW),
         )
         conn.commit()
-    assert by_id(run_audit())["kind_consistent"]["status"] == aim_review_audit.WARN
+    assert by_id(run_audit())["kind_consistent"]["status"] == aim_review_audit.FAIL
+
+
+def test_a_library_class_or_an_undecided_kind_against_the_review_fails(world):
+    _no_held_not_held()
+    make()
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO document_classification (document_id, suggested_by, doc_class) VALUES (?, 'test', 'CALCULATION')",
+            (PAPER,),
+        )
+        conn.commit()
+    c = by_id(run_audit())["kind_consistent"]
+    assert (
+        c["status"] == aim_review_audit.FAIL
+        and c["evidence"]["library_class"] == "CALCULATION"
+    )
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE document_classification SET doc_class = 'DATASHEET' WHERE document_id = ?",
+            (PAPER,),
+        )
+        conn.execute(
+            "INSERT INTO document_kinds (document_id, kind, state, routed_at) VALUES (?, NULL, 'needs_engineer', ?)",
+            (PAPER, NOW),
+        )
+        conn.commit()
+    assert by_id(run_audit())["kind_consistent"]["status"] == aim_review_audit.FAIL
 
 
 def test_a_downloaded_file_with_a_missing_row_fails(world):
@@ -469,10 +508,10 @@ def test_a_must_check_item_covered_only_by_a_point_not_issued_fails(world):
     assert c["status"] == aim_review_audit.FAIL and c["evidence"]["items"] == [
         "K1 by W003"
     ]
-    # the waiting row sits on the To-confirm sheet but the issued sentence leaves it out: said, as a row to look at
+    # the waiting row sits on the To-confirm sheet but the issued sentence leaves it out: the counts disagree (all-kinds 4.2)
     counted = checks["issued_counts_agree"]
     assert (
-        counted["status"] == aim_review_audit.WARN
+        counted["status"] == aim_review_audit.FAIL
         and counted["evidence"]["waiting_rows"] == 1
     )
 
@@ -499,18 +538,19 @@ def test_an_item_left_outside_a_page_range_that_was_read_fails(world):
     )
 
 
-def test_a_listed_paper_given_no_page_fails(world, monkeypatch):
-    from app.aim_review import listed_papers
-
+def test_a_listed_paper_given_no_page_or_part_of_its_pages_fails_with_its_id(world):
     _no_held_not_held()
-    make()
-    monkeypatch.setattr(
-        listed_papers, "view_entry",
-        lambda conn, run, scope: {"listed_papers": {"papers": [{"id": "doc_inv_x", "name": "x", "pages_given": 0, "pages_held": 4}]}},
-    )  # fmt: skip
-    assert (
-        by_id(run_audit())["listed_paper_no_pages"]["status"] == aim_review_audit.FAIL
-    )
+    _doc("doc_inv_x", "INV-SCHEDULE-X.pdf")
+    _doc("doc_inv_y", "INV-SCHEDULE-Y.pdf")
+    make(listed=[{"id": "doc_inv_x", "name": "x", "pages_given": 0, "pages_held": 4},
+                 {"id": "doc_inv_y", "name": "y", "pages_given": 3, "pages_held": 40}])  # fmt: skip
+    checks = by_id(run_audit())
+    assert checks["listed_paper_no_pages"]["status"] == aim_review_audit.FAIL
+    assert checks["listed_paper_no_pages"]["evidence"]["documents"] == [
+        "doc_inv_x"
+    ]  # the id, never None
+    assert checks["supporting_pages_given"]["status"] == aim_review_audit.FAIL
+    assert checks["supporting_pages_given"]["evidence"]["documents"] == ["doc_inv_y"]
 
 
 def test_the_same_finding_twice_and_contract_wording_on_a_datasheet(world):
@@ -523,6 +563,21 @@ def test_the_same_finding_twice_and_contract_wording_on_a_datasheet(world):
     make(lines)
     checks = by_id(run_audit())
     assert checks["same_finding_twice"]["status"] == aim_review_audit.WARN
+    assert checks["contract_gap_on_contract_only"]["status"] == aim_review_audit.FAIL
+
+
+def test_the_same_quote_of_the_same_page_in_two_issued_rows_fails(world):
+    from app import paper_issuer
+
+    _no_held_not_held()
+    lines = clean_lines()
+    lines[1].update(
+        page=1, quote=QUOTES[1], clause="9.9", field="Another invented field"
+    )
+    lines[0]["comment"] = f"{paper_issuer.contract_gap()}: state the invented value."
+    make(lines)
+    checks = by_id(run_audit())
+    assert checks["same_finding_twice"]["status"] == aim_review_audit.FAIL
     assert checks["contract_gap_on_contract_only"]["status"] == aim_review_audit.FAIL
 
 
@@ -555,3 +610,239 @@ def test_issued_counts_that_differ_between_tile_and_sheet_fail(world):
     got = run_audit(out.getvalue())
     assert by_id(got)["issued_counts_agree"]["status"] == aim_review_audit.FAIL
     assert by_id(run_audit())["issued_counts_agree"]["status"] == aim_review_audit.PASS
+
+
+# ------------------------------------------------------------------ the reviewer's measured misses (review A of #2308, 17 Dec 2026)
+
+
+def _confirm_line(i: int, **over) -> dict:
+    return _line(i, "Question", "Question", ask="confirm", **over)
+
+
+def test_a_defect_stored_as_should_fix_shown_as_advice_fails(world):
+    _no_held_not_held()
+    lines = clean_lines()
+    lines[1]["code_note"] = (
+        f"severity: should fix; {TWO_READERS_AGREE}"  # stored a defect, labelled AI opinion -> Recommendation
+    )
+    make(lines)
+    c = by_id(run_audit())["severity_stored_shown"]
+    assert (
+        c["status"] == aim_review_audit.FAIL
+        and c["evidence"]["rows"][-1]["stored"] == "should fix"
+    )
+
+
+def test_a_please_confirm_row_breaks_the_first_sheet_line_and_the_pages_screen(world):
+    _no_held_not_held()
+    lines = clean_lines()
+    lines[2] = _confirm_line(3)  # page 3 holds only a please-confirm row
+    make(lines)
+    checks = by_id(run_audit())
+    assert (
+        checks["first_sheet_consistent"]["status"] == aim_review_audit.FAIL
+    )  # "3 in this file, as 2 comments"
+    assert checks["pages_screen_rows"]["status"] == aim_review_audit.FAIL
+    assert checks["pages_screen_rows"]["evidence"]["pages"] == [3]
+
+
+def test_checking_steps_that_ran_are_a_second_look_and_the_page_must_say_so(world):
+    _no_held_not_held()
+    calls = [c for c in CALLS if c["step"] != "aim_second_read"]
+    calls.append(
+        {
+            "step": "aim_check",
+            "model": "claude-inv",
+            "usd": 0,
+            "output_tokens": 5,
+            "ok": True,
+            "engine": "claude_mcp",
+        }
+    )
+    lines = clean_lines()
+    lines[1]["code_note"] = None
+    make(lines, calls=calls)
+    checks = by_id(run_audit())
+    assert (
+        checks["second_look"]["status"] == aim_review_audit.PASS
+    )  # the checking engineer looked again
+    assert (
+        checks["second_look_shown"]["status"] == aim_review_audit.FAIL
+    )  # the page says no second look
+
+
+def test_a_run_record_naming_another_model_and_another_count_fails(world):
+    _no_held_not_held()
+    make()
+    with db.connect() as conn:
+        outcome = {
+            "answer_model": "inv-local-9b",
+            "engine_ran": {"claude_steps": []},
+            "points": 7,
+        }
+        conn.execute(
+            "UPDATE review_runs SET outcome_json = ? WHERE id = ?",
+            (json.dumps(outcome), RUN),
+        )
+        conn.commit()
+    c = by_id(run_audit())["run_record_true"]
+    assert c["status"] == aim_review_audit.FAIL and c["evidence"]["record_points"] == 7
+    with db.connect() as conn:
+        outcome = {
+            "answer_model": "claude-inv",
+            "engine_ran": {"claude_steps": ["aim_judge"]},
+            "points": 3,
+        }
+        conn.execute(
+            "UPDATE review_runs SET outcome_json = ? WHERE id = ?",
+            (json.dumps(outcome), RUN),
+        )
+        conn.commit()
+    assert by_id(run_audit())["run_record_true"]["status"] == aim_review_audit.PASS
+
+
+def test_the_checklist_account_size_and_items_left_shown_as_a_failed_step(world):
+    _no_held_not_held()
+    lines = clean_lines()
+    lines[2].update(
+        code_note="not_judged", comment="not judged (Nobody judged this item)"
+    )
+    coverage = {"step": "aim_item_coverage", "model": "code", "code": "coverage", "ok": True,
+                "note": "items 5; raised 2; no_defect 2; not_applicable 0; not_judged 1"}  # fmt: skip
+    failed = {
+        "step": "aim_item_coverage",
+        "model": "code",
+        "ok": False,
+        "code": "checklist account not applied: 1 of 5 checklist items not judged",
+    }  # the shape `faults.record` writes
+    make(lines, calls=[*CALLS, coverage, failed])
+    checks = by_id(run_audit())
+    judged = checks["checklist_items_judged"]
+    assert (
+        judged["status"] == aim_review_audit.WARN
+        and judged["evidence"]["not_judged"] == 1
+    )  # said and on All points
+    assert (
+        checks["checklist_size"]["status"] == aim_review_audit.FAIL
+    )  # 3 stored, 5 in the account
+    assert (
+        checks["items_left_not_a_failed_step"]["status"] == aim_review_audit.FAIL
+    )  # the step ran; items were left
+
+
+def test_a_cited_held_schedule_called_not_held_vanished_and_left_off_the_plan(world):
+    from app import review_engine
+
+    _no_held_not_held()
+    _doc("doc_inv_sched_k", "Schedule K - Invented Materials and Tools.pdf")
+    _doc("doc_inv_sched_k_att", "Schedule K Attachment IV.pdf")
+    identity = {"kind": "datasheet", "equipment_type": "relief_valve", "subject": "invented valve",
+                "cited": [{"name": "Schedule K", "page": 1}, {"name": "Invented Drawing Index ZZ-77", "page": 2}]}  # fmt: skip
+    make(
+        not_held=[{"name": "Schedule K", "why": "cited by the paper; not held"}],
+        identity=identity,
+    )
+    with db.connect() as conn:
+        plan = {"choice": "claude", "kind": "datasheet", "kind_guess": False,
+                "documents": {"leaving": [{"id": PAPER, "kind": "paper"}, {"id": BOOK, "kind": "rule book"}], "rule_books_count": 1}}  # fmt: skip
+        review_engine.record_in(
+            conn, RUN, plan, None, then_ai=False, bar_claude=False, now=NOW
+        )
+        conn.commit()
+    checks = by_id(run_audit())
+    held = checks["not_held_is_held"]
+    assert held["status"] == aim_review_audit.FAIL
+    assert held["evidence"]["matches"][0]["documents"] == [
+        "doc_inv_sched_k"
+    ]  # the schedule, never its attachment
+    assert (
+        checks["cited_accounted"]["status"] == aim_review_audit.FAIL
+        and checks["cited_accounted"]["evidence"]["count"] == 1
+    )
+    offered = checks["plan_offers_cited_held"]
+    assert offered["status"] == aim_review_audit.FAIL and offered["evidence"][
+        "documents"
+    ] == ["doc_inv_sched_k"]
+    assert checks["plan_kind"]["status"] == aim_review_audit.PASS
+
+
+def test_the_plan_and_the_result_naming_rule_books_differently_and_another_kind(world):
+    from app import review_engine
+
+    _no_held_not_held()
+    make()
+    with db.connect() as conn:
+        plan = {"choice": "claude", "kind": "other", "kind_guess": True,
+                "documents": {"leaving": [{"id": PAPER, "kind": "paper"}, {"id": BOOK, "kind": "rule book"}], "rule_books_count": 1}}  # fmt: skip
+        review_engine.record_in(
+            conn, RUN, plan, None, then_ai=False, bar_claude=False, now=NOW
+        )
+        conn.commit()
+    checks = by_id(run_audit())
+    assert checks["plan_kind"]["status"] == aim_review_audit.FAIL
+    assert (
+        checks["plan_result_same_words"]["status"] == aim_review_audit.FAIL
+    )  # 1 rule book planned, "other documents" after
+
+
+def test_a_removed_point_called_no_comment_and_knowledge_on_a_verified_listed_quote_fail(
+    world,
+):
+    _no_held_not_held()
+    lines = clean_lines()
+    lines.append(_line(3, "Question", "Question", item_id="C04", requirement_item_id="C04", ask="",
+                       code_note="edited: removed after the checking engineer's challenge"))  # fmt: skip
+    lines[0].update(standard="", book_document_id=None, clause="", source="engineering knowledge",
+                    code_note="cross_document: listed paper quote verified by code")  # fmt: skip
+    make(lines)
+    checks = by_id(run_audit())
+    assert checks["not_issued_reason_true"]["status"] == aim_review_audit.FAIL
+    assert checks["not_issued_reason_true"]["evidence"]["points"] == [4]
+    assert checks["basis_matches_evidence"]["status"] == aim_review_audit.FAIL
+
+
+def test_a_blank_paper_says_cell_fails_and_a_knowledge_row_may_leave_standard_blank(
+    world,
+):
+    _no_held_not_held()
+    lines = clean_lines()
+    lines[0].update(
+        standard="", book_document_id=None, clause="", source="engineering knowledge"
+    )
+    make(lines)
+    checks = by_id(run_audit())
+    assert (
+        checks["cells_filled"]["status"] == aim_review_audit.PASS
+    )  # the row says why it names no standard
+    wb = load_workbook(io.BytesIO(aim_review_completeness.file_or_refuse(RUN, None)))
+    ws = wb["Comments"]
+    head = [
+        c.value
+        for c in ws[next(r for r in range(1, 12) if ws.cell(r, 1).value == "No.")]
+    ]
+    row = next(r for r in range(1, ws.max_row + 1) if ws.cell(r, 1).value == 1)
+    ws.cell(row, head.index("Paper says") + 1).value = None
+    out = io.BytesIO()
+    wb.save(out)
+    got = by_id(run_audit(out.getvalue()))["cells_filled"]
+    assert got["status"] == aim_review_audit.FAIL and any(
+        "Paper says" in c for c in got["evidence"]["cells"]
+    )
+
+
+def test_the_names_match_rules():
+    m = aim_review_audit._names_doc
+    assert m("Schedule K", "Schedule K - Invented Materials.pdf")
+    assert not m("Schedule K", "Schedule K Attachment IV.pdf")  # a part of it, not it
+    assert m("Attachment IV", "Schedule K Attachment IV.pdf")
+    assert m(
+        "Work Description", "07 Section J Work Description Rev 06.pdf"
+    )  # the title ends with it
+    assert not m(
+        "Project Specification", "Project Specification Index of Drawings.pdf"
+    )  # a description mid-title
+    assert not m("INVS's", "INVS-X-100.pdf")
+    rep = aim_review_audit._repeat
+    assert rep("INV-MP-027", "INV-MP-027 Pt. 1&2") and not rep(
+        "INV 70001", "INV 70001-1"
+    )

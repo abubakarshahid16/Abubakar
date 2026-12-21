@@ -1,6 +1,6 @@
 """The standing REVIEW AUDIT of one finished general review (owner, 16 Dec 2026). READ ONLY.
 
-    python scripts/review_audit.py <run id> [--xlsx <downloaded team or client CRS>] [--db <COPY of the database>] [--out <folder>]
+    python scripts/review_audit.py <run id> [--xlsx <downloaded team or client CRS>] [--db <database file>] [--out <folder>]
 
 Part 1, what code decides (`app.aim_review_audit`): every check PASS / FAIL / WARN / CANNOT CHECK / INFO with its evidence ids, printed
 as one line per check and written as `audit.json`. Exit 0 when nothing failed, 1 when a check failed, 2 when the run is not found
@@ -11,8 +11,8 @@ issued row; the text of each page a point cites) for an independent AI assessor,
 THE PACK HOLDS DOCUMENT TEXT: the folder defaults to backend/data/review_audit/<run> (git-ignored); never commit it, never paste it
 into GitHub, a log or an outside report.
 
-The connection is set to query only (`PRAGMA query_only`): this process cannot write the database it reads. A live database is
-refused by the app's own guard unless this process may open it; use --db with a copy (`F_live_snapshot.py`)."""
+READ ONLY BY CONSTRUCTION: the database is opened as `file:<path>?mode=ro` with `PRAGMA query_only`, so SQLite itself refuses any
+write; the live database may be read this way while the server runs (never copy a running database: a copy crashed live once)."""
 
 from __future__ import annotations
 
@@ -25,6 +25,27 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "backend"))
 
 
+def open_read_only(db, path: Path):
+    """The database as `file:...?mode=ro` with `PRAGMA query_only`, made this thread's connection (`db.connect()` returns it), so
+    every reader of the app uses it and no write can happen. The app's live-write guard is for writers; this opens none."""
+    import sqlite3
+
+    if not path.is_file():
+        raise SystemExit(f"no database file at {path}")
+    uri = f"{path.resolve().as_uri()}?mode=ro"  # read only: SQLite refuses every write on this connection
+    conn = sqlite3.connect(  # mode=ro
+        uri,
+        uri=True,
+        timeout=30.0,
+        factory=db.SchemaRetryConnection,
+    )
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA query_only = ON")
+    conn.execute("PRAGMA busy_timeout = 30000")
+    db._local.conn = conn
+    return conn
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("run_id")
@@ -33,7 +54,8 @@ def main(argv: list[str] | None = None) -> int:
         help="a downloaded CRS file of this run (team file or the client's seven-column sheet)",
     )
     ap.add_argument(
-        "--db", help="a COPY of the database (default: the app's own setting)"
+        "--db",
+        help="the database file, opened read-only (default: the app's own setting)",
     )
     ap.add_argument(
         "--out",
@@ -48,10 +70,7 @@ def main(argv: list[str] | None = None) -> int:
     settings.startup_warmup = False
     from app import access, aim_review_audit, aim_review_store, aim_review_view, db
 
-    conn = db.connect()
-    conn.execute(
-        "PRAGMA query_only = ON"
-    )  # read only, enforced by SQLite for this process
+    conn = open_read_only(db, Path(settings.db_path))
     scope = access.unrestricted_scope()
     run = aim_review_store.run(conn, args.run_id)
     if run is None or not aim_review_store.is_general(conn, args.run_id):

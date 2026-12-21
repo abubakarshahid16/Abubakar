@@ -127,6 +127,10 @@ def state_of(data_dir=None, now: float | None = None, *, run_id: str | None = No
         "waiting": len(waiting),
         "waiting_words": claude_only.waiting_words(folder) if waiting else None,
         "place_words": _place(folder, run_id, user_id),
+        # Claude-only reasoning: which engine answers the AI steps now ("Claude app (<model>)" / "waiting for the Claude app")
+        "engine_words": claude_only.engine_words(
+            enabled=enabled, connected=connected, model=host_queue.last_model(folder)
+        ),
     }
 
 

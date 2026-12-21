@@ -180,6 +180,105 @@ def _capitalised(original: str, shown: str) -> str:
 _QUOTE_MARKS = re.compile(r"[\"“”]")
 
 
+#: READABLE LETTER (owner, 17 Dec 2026: "the whole Company evaluation is one paragraph"; item headings ran inline with the sentences).
+#: An item's heading sentence: "<subject> - <its standing in one to four words>." ("Free height - clarified.", "2. Cable route -
+#: not accepted."), read as the letter shows it (its source mark, if any, already gone to the evidence). It opens its own line in the letter (`head`); its words and its evidence entry are unchanged.
+#: Bounded runs, one dash between subject and standing (a dash inside the subject is never a heading): linear on any text.
+_ITEM_HEAD = re.compile(
+    r"^[ \t*_]{0,4}(?:\d{1,3}[.)][ \t]{1,4})?(?P<subj>[^\s.;:?!\[\]\u201c\u201d\"\u2013\u2014*][^.;:?!\[\]\u201c\u201d\"\u2013\u2014*]{0,90}?)"
+    r"[ \t]{1,4}[\u2013\u2014-][ \t]{1,4}(?P<tail>[A-Za-z][A-Za-z ]{0,40}?)[ \t]{0,4}[.:]?[ \t*_]{0,4}$"
+)
+
+
+#: A list line ("- ", "* ", "• "): a bullet (a Basis line) is never an item heading (#2310 review A).
+_BULLET_LINE = re.compile(r"[ \t]{0,8}[-*•][ \t]")
+#: A heading's standing that ACCEPTS ("accepted", "agreed", "no objection", "approved", "acceptable", "confirmed"), not negated.
+_ACCEPTING_STANDING = re.compile(r"\b(?:accepted|acceptable|agreed|approved|confirmed|no objection)\b", re.IGNORECASE)
+_NEGATED_STANDING = re.compile(r"\bnot\b|\bno\b(?![ \t]objection)|\brejected\b", re.IGNORECASE)
+
+
+def _heading_match(shown: str) -> re.Match | None:
+    text = (shown or "")[:200]  # a heading is short: never read further
+    if _BULLET_LINE.match(text):
+        return None
+    m = _ITEM_HEAD.match(text)
+    if not m or " - " in m.group("subj") or m.group("subj").startswith(("-", "•")):
+        return None
+    return m if len(m.group("subj").split()) <= 10 and 1 <= len(m.group("tail").split()) <= 4 else None
+
+
+def item_heading(shown: str) -> bool:
+    """True for an item's heading sentence (`_ITEM_HEAD`): a subject of at most ten words with no " - " inside it, and a standing of at
+    most four words; never a bullet line."""
+    return _heading_match(shown) is not None
+
+
+def heading_accepts(text: str) -> bool:
+    """True for an item heading whose standing accepts ("Free height - accepted.", "- no objection.", "- agreed."): a stated
+    position, held like any accepting sentence when it cites nothing, whatever stance the item was given (the most accepting reading
+    wins, as in #2306)."""
+    m = _heading_match(text)
+    return bool(m) and bool(_ACCEPTING_STANDING.search(m.group("tail"))) and not _NEGATED_STANDING.search(m.group("tail"))
+
+
+#: A quote that stops short (owner, 17 Dec 2026: '... checked by the CONTRACTOR before starting the".'): the quote check passes because
+#: the fragment IS on the page, so code says so beside it. A quote ending in one of these words, or a long quote (`CUT_MIN_WORDS`) that
+#: stops inside its source's sentence, is labelled `CUT_LABEL` in the evidence and its sentence carries the wavy mark. The AI's words are
+#: never rewritten.
+CUT_LABEL = "Quote cut short - see source"
+CUT_WHY = "A quotation in this sentence stops mid-sentence: read the source before signing."
+CUT_MIN_WORDS = 8
+_FUNCTION_WORDS = frozenset(
+    re.findall(r"[a-z]+", "the a an of to and or nor but by for with before after from in on at as into onto upon than that which who whose whom "
+    "shall will must should may be is are was were been being not if when where while per via its their this these those our "
+    "under over between without within during until unless whether such any each")
+)
+#: A quote's last word, read on its last `_WORD_CAP` characters only, anchored at the end: linear on any text (#2310 review A: an
+#: unanchored search took 33 s on one 50,000-letter word).
+_WORD_CAP = 60
+_LAST_WORD = re.compile(r"[\w'\u2019]{1,60}$")
+#: How much of a quote is read (a quote is a few lines; a longer one is judged on this much), and of its passage, ten times that.
+CUT_CAP = 2000
+_CLOSERS = " \t\r\n\"'\u201c\u201d\u2018\u2019)]*_"
+_ENDS = ".;:!?"
+#: A quote shorter than this is never labelled for ending on a function word ("Class A").
+CUT_MIN_SHORT = 4
+
+
+def _plain(text: str) -> str:
+    return " ".join(text.replace("\u201c", " ").replace("\u201d", " ").replace('"', " ").split()).lower()
+
+
+def quote_cut_short(quote: str, passage: str | None = None) -> bool:
+    """True when the quoted words stop short:
+      * they end in a function word ("... before starting the"), for a quote of `CUT_MIN_SHORT` words or more ("Class A" is whole);
+      * or, when the source passage is known, a quote of `CUT_MIN_WORDS` words or more stops inside the passage's sentence (more words
+        follow it before any sentence or clause end).
+    A quote that runs to its source sentence's end is never cut ("to be agreed upon" where the sentence ends so). A short quote of
+    the exact operative words is never labelled for where it stops. String operations and one anchored, bounded pattern only."""
+    words = (quote or "").strip()[:CUT_CAP]
+    body = words.rstrip(_CLOSERS)
+    ends_sentence = body[-1:] in _ENDS
+    body = body.rstrip(_ENDS + ",").rstrip(_CLOSERS)
+    last = _LAST_WORD.search(body[-_WORD_CAP:])
+    if not last:
+        return False
+    count = len(words.split())
+    rest = None  # the source's words after the quote (None: the passage is unknown or the quote is not found in it)
+    if passage:
+        q, p = _plain(body).rstrip(" .,;:"), _plain(passage[: CUT_CAP * 10])
+        at = p.find(q) if q else -1
+        if at >= 0:
+            rest = p[at + len(q) :].lstrip()
+    if rest is not None and (not rest or rest[0] in _ENDS):
+        return False  # the quote runs to its sentence's end: whole
+    if count >= CUT_MIN_SHORT and last.group(0).lower() in _FUNCTION_WORDS:
+        return True
+    if rest is None or count < CUT_MIN_WORDS or ends_sentence:
+        return False
+    return rest[0] not in _ENDS + ",)]"
+
+
 def letter_words(segment: str, names: dict[str, str] | None = None, known: set[str] | None = None,
                  after: list[str] | None = None) -> tuple[str, list[str], list[dict[str, Any]], list[str]]:  # fmt: skip
     """(the segment as the letter shows it, the check labels taken out of it, its citations {label, quote}, the process notes taken out
@@ -374,8 +473,11 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
         citations = []
     by_id = {e.get("id"): e for e in evidence or []}
     rows: dict[str, dict[str, Any]] = {}
+    passages: dict[str, str] = {}  # each source's own passage, read only to see where a quote of it stops (`quote_cut_short`)
     for c in citations:
         row = by_id.get(c.get("evidence_id")) or {}
+        if isinstance(row.get("exact_quote"), str):
+            passages[str(c.get("label"))] = row["exact_quote"]
         rows[str(c.get("label"))] = {
             "label": c.get("label"), "document_id": c.get("document_id"), "page": c.get("pages") or c.get("page"),
             "quote": c.get("exact_quote"), "authority": row.get("authority"), "authority_words": row.get("authority_words"),
@@ -461,14 +563,28 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
             flag = cls in ("unverified", "recommendation")
             why = (COST_WHY if cost else "An AI recommendation: the engineer confirms or changes it." if recommended
                    else "A check failed on this sentence: see the checks." if flag else None)  # fmt: skip
+            # a quote that stops short is said beside it and its sentence is marked; its class and words stay as they are
+            cut = [c for c in cites if c.get("quote") and quote_cut_short(c["quote"], passages.get(c["label"]))]
+            if cut:
+                labels = [*labels, *(f"{CUT_LABEL} ({c['label']}: “{c['quote']}”)" for c in cut)]
+                flag, why = True, why or CUT_WHY
             entry = {"n": 0, "sentence": shown.strip(), "class": cls, "class_words": CLASS_WORDS[cls],
                      "sources": [rows.get(c["label"]) or {"label": c["label"], "quote": c.get("quote")} for c in cites],
                      "quotes": [c["quote"] for c in cites if c.get("quote")], "checks": list(labels) + notes, "flag": flag,
                      "in_letter": True, "why": why, "line": i, "cited": bool(cites),
                      "needs_source": not cites and _needs_source(segment)}  # fmt: skip
             entries.append(entry)
-            pieces.append({"t": shown, "n": entry, "flag": flag})
-        lines_out.append(pieces)
+            pieces.append({"t": shown, "n": entry, "flag": flag, **({"head": True} if item_heading(shown) else {})})
+        # an item's heading sentence stands on its own line, its sentences under it (owner, 17 Dec 2026: one run-on paragraph)
+        start = 0
+        for k, piece in enumerate(pieces):
+            if piece.get("head") and len(pieces) > 1:
+                if pieces[start:k]:
+                    lines_out.append(pieces[start:k])
+                lines_out.append([piece])
+                start = k + 1
+        if start < len(pieces) or not pieces:
+            lines_out.append(pieces[start:])
     # a part's evidence note: it rests on the part's statements with no source of their own, never on a cited one (the note is written
     # only for a part whose every quote was found: `group_part_labels`). The statements the note counts are those that state a figure,
     # a code or a position with no source (what the quote check labelled before grouping); when their count matches the note's,

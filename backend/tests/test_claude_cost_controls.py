@@ -1120,3 +1120,7 @@ def test_the_route_reports_this_runs_step_and_the_day(monkeypatch, sent):
     assert body["step_boundary"] == "this review run"
     assert body["cap_per_run_usd"] == 15.0 and 0 < body["run_usd"] < 1
     assert body["cap_per_day_usd"] == 100.0 and body["today_usd"] > 4.5
+
+
+# Claude-only reasoning (16 Dec 2026): these tests drive the paid API's own wire handling; the refusal is lifted for them only.
+pytestmark = pytest.mark.usefixtures("paid_api_wire")

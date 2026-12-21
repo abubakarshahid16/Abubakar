@@ -279,10 +279,16 @@ class LocalModel:
             )
 
     def _post(self, step: str, body: dict, rec) -> dict:
-        from app import local_model_gate, model_transport, worker_review
+        from app import claude_only, local_model_gate, model_transport, worker_review
 
         from .engine import StepFailed
 
+        if claude_only.on():  # Claude-only reasoning (owner, 16 Dec 2026): a review step is never written locally (way back only)
+            rec.seconds, rec.ok, rec.code = 0.0, False, "local_reasoning_off"
+            self.meter.charge(rec)
+            raise StepFailed(
+                f"{step}: stop local_reasoning_off ({claude_only.LOCAL_OFF_WORDS})"
+            )
         t0 = time.time()
         try:
             with worker_review.keep_beating():  # a long local call is activity

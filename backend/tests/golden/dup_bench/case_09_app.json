@@ -65,14 +65,14 @@
       1,
       "doc_dupb09p.pdf",
       "p1 · rated values",
-      "Please confirm: Rated speed (ZQ-901), rated power (ZQ-902) and rated current (ZQ-903) are blank. Fill in the blank values.\nBasis: engineering practice; not stated as a contract requirement",
+      "Please confirm: Rated speed (ZQ-901), rated power (ZQ-902) and rated current (ZQ-903) are blank.\nFill in the blank values.\nBasis: engineering practice; not stated as a contract requirement",
       "AI, to be checked"
      ],
      [
       2,
       "doc_dupb09p.pdf",
       "p1 · rated power",
-      "Please confirm: The rated power (ZQ-902) is blank. State the rated power.\nBasis: engineering practice; not stated as a contract requirement",
+      "Please confirm: The rated power (ZQ-902) is blank.\nState the rated power.\nBasis: engineering practice; not stated as a contract requirement",
       "AI, to be checked"
      ]
     ]
@@ -117,7 +117,7 @@
       1,
       "Question",
       "fake knowledge",
-      "Rated speed (ZQ-901), rated power (ZQ-902) and rated current (ZQ-903) are blank. Fill in the blank values.",
+      "Rated speed (ZQ-901), rated power (ZQ-902) and rated current (ZQ-903) are blank.\nFill in the blank values.",
       "Field ZQ-901 rated speed: blank",
       null,
       "severity: clarification; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
@@ -136,7 +136,7 @@
       1,
       "Question",
       "fake knowledge",
-      "The rated power (ZQ-902) is blank. State the rated power.",
+      "The rated power (ZQ-902) is blank.\nState the rated power.",
       "Field ZQ-902 rated power: blank",
       null,
       "severity: clarification; added by the checking engineer; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
@@ -530,7 +530,7 @@
       "fake knowledge",
       "Field ZQ-901 rated speed: blank",
       "Engineering knowledge (no held rule book)",
-      "Rated speed (ZQ-901), rated power (ZQ-902) and rated current (ZQ-903) are blank. Fill in the blank values.",
+      "Rated speed (ZQ-901), rated power (ZQ-902) and rated current (ZQ-903) are blank.\nFill in the blank values.",
       "p1 · rated values",
       1,
       "AI, to be checked",
@@ -539,7 +539,7 @@
       "1",
       "rated values",
       "Question",
-      "Rated speed (ZQ-901), rated power (ZQ-902) and rated current (ZQ-903) are blank. Fill in the blank values.",
+      "Rated speed (ZQ-901), rated power (ZQ-902) and rated current (ZQ-903) are blank.\nFill in the blank values.",
       "Field ZQ-901 rated speed: blank",
       null,
       null,
@@ -553,7 +553,7 @@
       "fake knowledge",
       "Field ZQ-902 rated power: blank",
       "Engineering knowledge (no held rule book)",
-      "The rated power (ZQ-902) is blank. State the rated power.",
+      "The rated power (ZQ-902) is blank.\nState the rated power.",
       "p1 · rated power",
       1,
       "AI, to be checked",
@@ -562,7 +562,7 @@
       "2",
       "rated power",
       "Question",
-      "The rated power (ZQ-902) is blank. State the rated power.",
+      "The rated power (ZQ-902) is blank.\nState the rated power.",
       "Field ZQ-902 rated power: blank",
       null,
       null,
@@ -820,7 +820,7 @@
     "book_document_id": null,
     "clause": "",
     "code_note": "severity: clarification; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
-    "comment": "Rated speed (ZQ-901), rated power (ZQ-902) and rated current (ZQ-903) are blank. Fill in the blank values.",
+    "comment": "Rated speed (ZQ-901), rated power (ZQ-902) and rated current (ZQ-903) are blank.\nFill in the blank values.",
     "compare_kind": "",
     "compare_result": "",
     "compared": "",
@@ -858,7 +858,7 @@
     "standard": "",
     "title": "fake knowledge",
     "topic": "fake knowledge",
-    "we_ask": "Rated speed (ZQ-901), rated power (ZQ-902) and rated current (ZQ-903) are blank. Fill in the blank values."
+    "we_ask": "Rated speed (ZQ-901), rated power (ZQ-902) and rated current (ZQ-903) are blank.\nFill in the blank values."
    },
    {
     "ai_first_output": true,
@@ -888,7 +888,7 @@
     "book_document_id": null,
     "clause": "",
     "code_note": "severity: clarification; added by the checking engineer; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
-    "comment": "The rated power (ZQ-902) is blank. State the rated power.",
+    "comment": "The rated power (ZQ-902) is blank.\nState the rated power.",
     "compare_kind": "",
     "compare_result": "",
     "compared": "",
@@ -926,7 +926,7 @@
     "standard": "",
     "title": "fake knowledge",
     "topic": "fake knowledge",
-    "we_ask": "The rated power (ZQ-902) is blank. State the rated power."
+    "we_ask": "The rated power (ZQ-902) is blank.\nState the rated power."
    }
   ],
   "cost": {
@@ -1086,7 +1086,7 @@
     "book_document_id": null,
     "clause": "",
     "code_note": "severity: clarification; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
-    "comment": "Rated speed (ZQ-901), rated power (ZQ-902) and rated current (ZQ-903) are blank. Fill in the blank values.",
+    "comment": "Rated speed (ZQ-901), rated power (ZQ-902) and rated current (ZQ-903) are blank.\nFill in the blank values.",
     "compare_kind": "",
     "compare_result": "",
     "compared": "",
@@ -1118,7 +1118,7 @@
     "book_document_id": null,
     "clause": "",
     "code_note": "severity: clarification; added by the checking engineer; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
-    "comment": "The rated power (ZQ-902) is blank. State the rated power.",
+    "comment": "The rated power (ZQ-902) is blank.\nState the rated power.",
     "compare_kind": "",
     "compare_result": "",
     "compared": "",

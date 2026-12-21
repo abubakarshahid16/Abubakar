@@ -26,7 +26,9 @@ def temp_storage(tmp_path, monkeypatch):
     db.init_db()
     fts_index.ensure_schema()
     vector_store.reset()
+    library_health.reset()
     yield
+    library_health.reset()
     vector_store.reset()
     db.reset_connection()
 
@@ -220,9 +222,163 @@ def test_the_administration_route_counts_and_queues(fake_model):
 
     _add("stale1", 2, BARE_TAG)
     _add("good", 1, embedding_tag())
+    library_health.reset()
     client = TestClient(app)
-    body = client.get("/api/admin/library-health").json()
+    body = _wait_counted(client)
     assert body["of_documents"] == 2 and body["stale_vector_documents"] == 1 and body["stale_vectors"] == 2
     assert body["kind_not_routed"] == 2 and body["kind_needs_engineer"] == 0
     queued = client.post("/api/admin/library-health/re-embed").json()
     assert queued["stale_documents"] == 1 and queued["queued"] + queued["already_queued"] == 1
+
+
+def _wait_counted(client, tries: int = 100) -> dict:
+    import time
+
+    for _ in range(tries):
+        body = client.get("/api/admin/library-health").json()
+        if not body["counting"]:
+            return body
+        time.sleep(0.05)
+    raise AssertionError("the count never finished")
+
+
+def test_the_route_answers_at_once_while_a_slow_count_runs_in_the_background(fake_model, monkeypatch):
+    """W1 (walk 17 Dec): the route never waits for the count. A count that takes seconds must not delay the answer."""
+    import threading
+    import time
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    library_health.reset()
+    gate = threading.Event()
+    real = library_health.counts
+
+    def slow(conn=None):
+        gate.wait(5)
+        return real(conn)
+
+    monkeypatch.setattr(library_health, "counts", slow)
+    _add("good", 1, embedding_tag())
+    client = TestClient(app)
+    t0 = time.perf_counter()
+    first = client.get("/api/admin/library-health").json()
+    assert time.perf_counter() - t0 < 1.0
+    assert first["counting"] is True and first["of_documents"] is None and first["stale_vectors"] is None
+    gate.set()
+    done = _wait_counted(client)
+    assert done["of_documents"] == 1 and done["stale_vectors"] == 0
+    t0 = time.perf_counter()
+    again = client.get("/api/admin/library-health").json()
+    assert time.perf_counter() - t0 < 1.0 and again["of_documents"] == 1
+
+
+def test_a_realistic_library_is_answered_in_under_a_second(fake_model):
+    """600 invented documents, 30,000 invented small vectors: the first answer is immediate and the counts follow."""
+    import time
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    library_health.reset()
+    conn = connect()
+    stamp = "2026-12-16T00:00:00Z"
+    blob = b"\0" * 64
+    with conn:
+        for d in range(600):
+            conn.execute(
+                "INSERT INTO documents (id, filename, sha256, size_bytes, stored_path, status, uploaded_at, chunk_count)"
+                " VALUES (?, ?, ?, 1, 'p', 'ready', ?, 50)", (f"d{d}", f"d{d}.pdf", f"d{d}", stamp))
+            conn.executemany(
+                "INSERT INTO chunks (id, document_id, filename, ordinal, page_start, page_end, kind, section, text,"
+                " token_count, content_hash, retrievable) VALUES (?, ?, 'a.pdf', ?, 1, 1, 'prose', 'h', 'invented', 4, ?, 1)",
+                [(f"d{d}:{i}", f"d{d}", i, f"d{d}:{i}") for i in range(50)])
+            conn.executemany(
+                "INSERT INTO chunk_vectors (chunk_id, document_id, dim, vector, model, created_at) VALUES (?, ?, 1, ?, ?, ?)",
+                [(f"d{d}:{i}", f"d{d}", blob, BARE_TAG, stamp) for i in range(50)])
+    client = TestClient(app)
+    t0 = time.perf_counter()
+    first = client.get("/api/admin/library-health").json()
+    assert time.perf_counter() - t0 < 1.0
+    done = _wait_counted(client, tries=400)
+    assert done["of_documents"] == 600 and done["stale_vectors"] == 30000 and done["stale_vector_documents"] == 600
+    assert first["counting"] is True or first["of_documents"] == 600
+
+
+def test_a_failing_count_starts_one_thread_per_minute_and_says_why(monkeypatch):
+    """Review A: 30 polls of a count that keeps failing start ONE count; the page then gets a plain message, not "counting" for ever."""
+    import time
+
+    library_health.reset()
+    starts = []
+
+    def boom():
+        starts.append(1)
+        raise RuntimeError("invented failure with private words")
+
+    t = 1000.0
+    for _ in range(30):
+        library_health.cached(boom, now=t)
+        t += 0.1
+    deadline = time.time() + 3
+    while time.time() < deadline and library_health._cache["running"]:
+        time.sleep(0.02)
+    for _ in range(30):
+        library_health.cached(boom, now=t)
+        t += 0.1
+    assert len(starts) == 1
+    assert library_health._cache["failed"]["reason"] == "RuntimeError"
+    library_health.cached(boom, now=t + 61)  # the floor has passed: one more
+    deadline = time.time() + 3
+    while time.time() < deadline and len(starts) < 2:
+        time.sleep(0.02)
+    assert len(starts) == 2
+
+
+def test_the_route_shows_the_failure_message_and_stops_counting(monkeypatch):
+    import time
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    library_health.reset()
+    monkeypatch.setattr(library_health, "counts", lambda conn=None: (_ for _ in ()).throw(ValueError("x")))
+    client = TestClient(app)
+    first = client.get("/api/admin/library-health").json()
+    assert first["counting"] is True
+    deadline = time.time() + 3
+    body = first
+    while time.time() < deadline and body["counting"]:
+        time.sleep(0.05)
+        body = client.get("/api/admin/library-health").json()
+    assert body["counting"] is False and "could not be counted (ValueError)" in body["count_error"]
+    assert "tried again at" in body["count_error"] and "x" not in body["count_error"].split("(ValueError)")[1][:3]
+
+
+def test_a_count_started_before_an_action_is_not_stored(fake_model):
+    """Review A: forget() bumps the generation; a count that started before it stores nothing."""
+    import threading
+    import time
+
+    library_health.reset()
+    release = threading.Event()
+
+    def slow():
+        release.wait(3)
+        return {"of_documents": 99}
+
+    library_health.cached(slow, now=1.0)
+    library_health.forget()  # an action of the page while the count runs
+    release.set()
+    deadline = time.time() + 3
+    while time.time() < deadline and library_health._cache["running"]:
+        time.sleep(0.02)
+    assert library_health._cache["value"] is None
+    value, _, _ = library_health.cached(lambda: {"of_documents": 1}, now=2.0)  # the dropped count left the floor open
+    deadline = time.time() + 3
+    while time.time() < deadline and library_health._cache["value"] is None:
+        time.sleep(0.02)
+    assert library_health._cache["value"] == {"of_documents": 1}
