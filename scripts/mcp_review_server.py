@@ -91,6 +91,10 @@ class Server:
         )
         #: request id -> the parts of a long step this server has handed over: an answer is taken only after all of them
         self._served: dict[str, set[int]] = {}
+        #: the model name the connected app last reported in THIS session (one app process, one connection): an answer that
+        #: omits it is recorded with it, so every answer names the model that wrote it (owner, 16 Dec 2026; MR scoring of
+        #: ce58353c: 17 of 20 chat answers said "model not recorded"). Never invented: empty until the app names itself.
+        self._model = ""
 
     # ------------------------------------------------------------------ the database, read only
 
@@ -316,7 +320,10 @@ class Server:
                 f"read every part of this step first with review_step_part: not read yet: {unread}"
             )
         self._served.pop(str(request_id), None)
-        if not QUEUE.submit_answer(self.root, request_id, text, model):
+        named = str(model or "").strip()
+        if named:
+            self._model = named
+        if not QUEUE.submit_answer(self.root, request_id, text, named or self._model):
             raise Refused(
                 "no step with this request_id is waiting (it was answered, it timed out, or the id is wrong)"
             )
@@ -488,7 +495,8 @@ TOOLS = [
     ("review_step_part", "One further part of a long review step (review_next_step says how many parts it has). Read every part"
      " before answering.", _schema({"request_id": STR, "part": INT}, ["request_id", "part"])),
     ("review_submit_answer", "Your answer to one review step: ONE JSON object exactly as that step's instructions ask. `model` is"
-     " the name of the model you are.", _schema({"request_id": STR, "answer": {}, "model": STR}, ["request_id", "answer"])),
+     " the exact name of the model you are (every answer records it and shows it to the person).",
+     _schema({"request_id": STR, "answer": {}, "model": STR}, ["request_id", "answer", "model"])),
     ("review_status", "A general review's state, counts, engines and models used, time and cost (ids and counts only).",
      _schema({"run_id": STR}, ["run_id"])),
     ("review_documents", "The documents on the stored list of a review that is running now (ids, kind, pages).",

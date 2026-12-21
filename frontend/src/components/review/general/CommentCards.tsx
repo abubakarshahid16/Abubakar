@@ -14,6 +14,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { type CommentDecision, type DecisionState, type GeneralLine, type GeneralReview, type Severity, generalReview } from "../../../api/generalReview";
 import { joinedLines } from "./joined";
+import { CommentText } from "./CommentText";
 import { draftMark, splitAsk, useNarrow, withoutCompanyHead } from "./plainCard";
 import { dayTimeWords } from "../workspace/landing/dateWords";
 import { Button, LinkButton, ShowMore, Tag, Tiles } from "../../kit/Kit";
@@ -143,8 +144,8 @@ export function AskText({ text, company = false, testId = "card-ask" }: { text: 
   const label = company ? "Asked of your company:" : "Asked:";
   return (
     <div data-testid={testId} className="space-y-1 text-sm text-slateish-100">
-      {finding && <p data-testid="card-finding" className="whitespace-pre-line">{company && !asked ? <span className="font-semibold">For your company: </span> : null}{finding}</p>}
-      {asked && <p data-testid="card-asked" className="whitespace-pre-line"><span className="font-semibold">{label} </span>{asked}</p>}
+      {finding && <p data-testid="card-finding" className="whitespace-pre-line">{company && !asked ? <span className="font-semibold">For your company: </span> : null}<CommentText text={finding} /></p>}
+      {asked && <p data-testid="card-asked" className="whitespace-pre-line"><span className="font-semibold">{label} </span><CommentText text={asked} /></p>}
     </div>
   );
 }
@@ -251,7 +252,7 @@ export function CommentCard({ line, mark, onViewPage, decision, onDecide, signed
               </ul>
             </div>
           )}
-          {line.comment && <p data-testid="card-comment" className="whitespace-pre-line text-slateish-200">{line.comment}</p>}
+          {line.comment && <CommentText as="p" testId="card-comment" className="text-slateish-200" text={line.comment} />}
           {quotes.map((a, i) => (
             <blockquote key={i} className="border-l-2 border-ink-500 pl-3 text-xs text-slateish-300" data-testid="card-quote">
               {a.page != null ? <span className="mr-2 text-slateish-400">page {a.page}</span> : null}{a.quote}
