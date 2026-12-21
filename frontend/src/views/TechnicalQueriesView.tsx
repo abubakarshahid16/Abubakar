@@ -16,6 +16,7 @@ import { TechnicalQueryReopenNotice } from "./TechnicalQueryReopenNotice";
 import { LookThrough } from "./TechnicalQueryLookThrough";
 import { MadeFold, ReplyText, RevisionLines } from "./TechnicalQueryReadableParts";
 import { LetterWithEvidence } from "./TechnicalQueryLetter";
+import { TechnicalQueryReturnedDocument } from "./TechnicalQueryReturnedDocument";
 import { splitMarks } from "./technicalQueryReadable";
 import { attachmentsRead, importDoneWords, isInlinePicture, notReadWhy, peopleLine, prepareAllWords, proposalNoteWords, type PrepareAll } from "../api/technicalQueries";
 import { technicalQueriesApi, type GmailLabel, type RoutingRule, type RoutingRuleType, type Result, type TechnicalQuery, type TechnicalQueryAssignee, type TechnicalQueryMailbox } from "../api/client";
@@ -798,6 +799,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
           {teamNotes.length > 0 && <Fold title={`Notes for the team (${teamNotes.length})`} testId="team-notes">
             {teamNotes.map((note) => <div key={note.key} className="mt-2 text-xs text-slateish-300">{note.node}</div>)}
           </Fold>}
+          {/* THE REPLY INSIDE THE CONTRACTOR'S OWN DOCUMENT (owner, 22 Dec 2026): a labelled draft before approval, the copy to send after */}
+          {selected.drafts?.length ? <TechnicalQueryReturnedDocument queryId={selected.id} status={selected.status} draftId={selected.drafts[selected.drafts.length - 1]?.id ?? null} /> : null}
           {/* THE WORD REPLY (owner, 27 Nov 2026 00:02): what it is, in one line, and why it cannot be downloaded yet */}
           {selected.drafts?.length || ["approved", "sent", "awaiting_confirmation"].includes(selected.status) ? (() => {
             const whyNot = wordReplyWhyNot(selected);

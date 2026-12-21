@@ -1,0 +1,76 @@
+/** The reply inside the contractor's own document (owner, 22 Dec 2026). Invented values only. */
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { TechnicalQueryReturnedDocument } from "./TechnicalQueryReturnedDocument";
+
+const api = vi.hoisted(() => ({ returnedDocument: vi.fn(), returnedDocumentView: vi.fn() }));
+vi.mock("../api/client", async (orig) => ({ ...(await orig<typeof import("../api/client")>()), technicalQueriesApi: api }));
+
+const DRAFT = {
+  kind: "word", approved: false, label: "AI draft, to be checked by an engineer", filename: "TQ-90012 form-DRAFT.docx",
+  sentence: "Written into: the contractor's Word form, table 1, row 4, the box beside 'Company response'.", placed: "in_form",
+  fallback: null, attachment_id: "a1", choices: [{ attachment_id: "a1", filename: "TQ-90012 form.docx", kind: "word" }],
+  email_ready: false, email_why_not: "The reply email is made after an engineer approves the reply.",
+  email_how: "Open the file in your mail program (Outlook, Apple Mail or Thunderbird), check it and press Send there.", reply_text: null,
+};
+const APPROVED = { ...DRAFT, approved: true, label: null, filename: "TQ-90012 form.docx", email_ready: true, email_why_not: null,
+  reply_text: "Dear Sir or Madam,\n\nCOMPANY accepts plan 53B.\n\nPlease see the attached form.\n" };
+
+describe("the reply inside the contractor's own document", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("before approval: the draft label, where the answer was written, open and download, and no email", async () => {
+    api.returnedDocument.mockResolvedValue({ ok: true, data: DRAFT });
+    render(<TechnicalQueryReturnedDocument queryId="q1" status="awaiting_review" draftId="d1" />);
+    expect(await screen.findByTestId("returned-label")).toHaveTextContent("AI draft, to be checked by an engineer. Not for sending");
+    expect(screen.getByTestId("returned-sentence")).toHaveTextContent("table 1, row 4, the box beside 'Company response'");
+    expect(screen.getByTestId("returned-download").getAttribute("href")).toBe("/api/technical-queries/q1/returned-document/file?attachment_id=a1");
+    expect(screen.queryByTestId("reply-email-open")).toBeNull();
+    expect(screen.getByTestId("reply-email-why")).toHaveTextContent("after an engineer approves");
+    expect(screen.queryByTestId("returned-choice")).toBeNull();  // one form: nothing to choose
+  });
+
+  it("after approval: the one primary action opens the reply email; the text can be copied; nothing is sent", async () => {
+    api.returnedDocument.mockResolvedValue({ ok: true, data: APPROVED });
+    const write = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText: write } });
+    render(<TechnicalQueryReturnedDocument queryId="q1" status="approved" draftId="d1" />);
+    const email = await screen.findByTestId("reply-email-open");
+    expect(email.getAttribute("href")).toBe("/api/technical-queries/q1/reply-email.eml?attachment_id=a1");
+    expect(email.className).toContain("kit-btn--primary");
+    expect(screen.queryByTestId("returned-label")).toBeNull();
+    expect(screen.getByTestId("reply-email")).toHaveTextContent("The app sends no email");
+    fireEvent.click(screen.getByTestId("reply-copy"));
+    await waitFor(() => expect(write).toHaveBeenCalledWith(APPROVED.reply_text));
+    expect(await screen.findByText("Copied")).toBeInTheDocument();
+  });
+
+  it("opens the document's pages in the app", async () => {
+    api.returnedDocument.mockResolvedValue({ ok: true, data: APPROVED });
+    api.returnedDocumentView.mockResolvedValue({ ok: true, data: { pages: ["data:image/png;base64,AAAA", "data:image/png;base64,BBBB"], total_pages: 2, html: null, note: null } });
+    render(<TechnicalQueryReturnedDocument queryId="q1" status="approved" draftId="d1" />);
+    fireEvent.click(await screen.findByTestId("returned-open"));
+    expect(await screen.findAllByTestId("returned-page")).toHaveLength(2);
+    expect(screen.getByAltText("Page 1")).toBeInTheDocument();
+  });
+
+  it("several forms: the engineer picks one", async () => {
+    api.returnedDocument.mockResolvedValue({ ok: true, data: { ...DRAFT, choices: [...DRAFT.choices, { attachment_id: "a2", filename: "drawing.pdf", kind: "pdf" }] } });
+    render(<TechnicalQueryReturnedDocument queryId="q1" status="awaiting_review" draftId="d1" />);
+    fireEvent.change(await screen.findByTestId("returned-choice"), { target: { value: "a2" } });
+    await waitFor(() => expect(api.returnedDocument).toHaveBeenLastCalledWith("q1", "a2"));
+  });
+
+  it("the way-back switch off: nothing is shown", async () => {
+    api.returnedDocument.mockResolvedValue({ ok: false, error: { message: "the reply in the contractor's own form is switched off on this computer; use the reply letter" } });
+    const { container } = render(<TechnicalQueryReturnedDocument queryId="q1" status="approved" draftId="d1" />);
+    await waitFor(() => expect(container.querySelector("[data-testid=returned-document]")).toBeNull());
+  });
+
+  it("a refusal is said in words", async () => {
+    api.returnedDocument.mockResolvedValue({ ok: false, error: { message: "the response quotes an attachment you may not read" } });
+    render(<TechnicalQueryReturnedDocument queryId="q1" status="approved" draftId="d1" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("you may not read");
+  });
+});
