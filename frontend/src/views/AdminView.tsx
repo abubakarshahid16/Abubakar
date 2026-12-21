@@ -679,10 +679,10 @@ export function AdminView(props: AdminViewProps) {
                 <p className="flex flex-wrap items-center gap-2 text-sm text-slateish-200">
                   {doc.filename}
                   {doc.warning === "no_discipline_can_see_this" && (
-                    <StatusChip word="Visible to nobody" why="Give a discipline access below. Until then nobody can find this document in search." testId="admin-visible-to-nobody" />
+                    <StatusChip word="Visible to nobody" why="No team can see this yet. Give a team access below." testId="admin-visible-to-nobody" />
                   )}
                   {doc.warning === "query_attachment_unfiled" && (
-                    <StatusChip word="Attached to a query" why="Kept out of the library on purpose. It is seen on its own query; file it from there to share it." testId="admin-query-attachment" />
+                    <StatusChip word="Attached to a query" why="Not in the library by design. Open its query to file and share it." testId="admin-query-attachment" />
                   )}
                 </p>
 

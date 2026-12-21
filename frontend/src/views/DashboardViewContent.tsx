@@ -199,7 +199,7 @@ export function DashboardView({
       {/* THE MANAGEMENT REPORT (goal 17): the same figures as above, with their boundary, a time stamp and page numbers, as a PDF for the team */}
       <p className="mt-2 text-xs">
         <a className="font-medium text-signal-400 hover:underline" href="/api/management/report" download="epc-management-report.pdf" data-testid="download-management-report">Download report (PDF)</a>
-        <span className="ml-2 text-slateish-500">Team copy, AI, to be checked. Counts the documents you may read.</span>
+        <span className="ml-2 text-slateish-500">Draft for the team. Counts only documents you can open.</span>
       </p>
 
       {onOpenReview && onOpenDocuments && (
@@ -240,14 +240,14 @@ export function DashboardView({
             )}
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
-            <Stat label="Deliverables" value={delivery.deliverables_total} hint="registered in WBS" />
+            <Stat label="Deliverables" value={delivery.deliverables_total} hint="in the project list" />
             {/* NOT THE AI SUBMITTAL FINDINGS. This counts the WBS
                 register's own review findings, a different table and a
                 different feature. Labelled "Review findings" beside the
                 submittal reviewer, a five-figure total reads as five
                 figures of problems that reviewer found - which it is not. */}
-            <Stat label="WBS review findings" value={delivery.review_findings_total} hint={delivery.findings_boundary || "from the project register, not AI submittal review"} />
-            <Stat label="Overdue" value={delivery.overdue_alerts} hint="requires follow-up" tone={delivery.overdue_alerts ? (NEW_LOOK ? "late" : "warn") : "good"} />
+            <Stat label="Findings in the project list" value={delivery.review_findings_total} hint={delivery.findings_boundary || "from the project list, not the AI review"} />
+            <Stat label="Overdue" value={delivery.overdue_alerts} hint="need chasing" tone={delivery.overdue_alerts ? (NEW_LOOK ? "late" : "warn") : "good"} />
             <Stat label="Approved" value={delivery.deliverables_by_status?.approved ?? 0} hint="current revisions" tone="good" />
           </div>
         </section>
@@ -301,7 +301,7 @@ export function DashboardView({
                   corpus.chunks_total,
                 )} parts of pages can be found by a question.${
                   (corpus.chunks_searchable_labelled ?? 0) > 0
-                    ? ` ${nf.format(corpus.chunks_searchable_labelled ?? 0)} more are contents pages, headers and short pieces: a search finds them too and shows them apart, saying what they are.`
+                    ? ` ${nf.format(corpus.chunks_searchable_labelled ?? 0)} more are contents pages and headers. Search finds them and labels them.`
                     : ""
                 } The rest are repeated copies and scans — each listed below with the reason it was left out.`
           }

@@ -168,6 +168,7 @@ describe("readability: the summary card says each engine once (owner, 17 Dec 202
     const line = screen.getByTestId("general-written-by").textContent ?? "";
     expect(line).toBe("Written by Claude Opus 5.5 through the Claude app. Numbers and quotes checked by code.");
     expect(line.match(/Claude Opus/g)).toHaveLength(1);
+    fireEvent.click(screen.getByRole("tab", { name: "How it was made" })); // round 3: which AI did each step is on that tab
     const fold = screen.getByTestId("general-written-by-steps");
     expect(fold).toHaveTextContent("Claude Opus 5.5 through the Claude app (9 steps): invented step 1, invented step 2, invented step 3");
     expect(fold).toHaveTextContent("invented step 9.");

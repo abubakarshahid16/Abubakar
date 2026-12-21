@@ -99,7 +99,7 @@ export function RegisterRecordPanel({ documentId, onChanged }: { documentId: str
       />
       {rec.row.state_words && <Small>{rec.row.state_words}.</Small>}
       {rec.history.length === 0 ? (
-        <Small>No change has been recorded yet.</Small>
+        <Small>No changes yet.</Small>
       ) : (
         <Table
           caption="Changes"

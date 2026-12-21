@@ -55,7 +55,7 @@ describe("the Dashboard after the design audit", () => {
     // a manager reads what it means; only an administrator is pointed at the technical detail (owner, 7 Dec 2026)
     const ai = plainWarningFor(aiWarning);
     expect(ai).toBe("Some review steps use a different AI than planned. An administrator can check this.");
-    expect(plainWarningFor(aiWarning, true)).toBe("Some review steps run on a different AI on this computer than the one that was set. Which one is under Technical detail.");
+    expect(plainWarningFor(aiWarning, true)).toBe("Some review steps used a different AI than the one you chose. See Technical detail for which.");
     expect(ai + plainWarningFor(aiWarning, true)).not.toMatch(/tiny|invented|:\d+b/);
     // a shape the words were not written for keeps its own meaning (an older "OCR is not implemented" is not "not read yet")
     expect(plainWarningFor({ code: "needs_ocr", message: "23 page(s) have no extractable text. OCR is detected but NOT implemented." }))

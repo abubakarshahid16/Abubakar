@@ -49,15 +49,14 @@ function wordingFor(failure: DownloadFailure): { title: string; detail: string }
       return {
         title: "No file came back for this report",
         detail:
-          "The report was removed, or you can no longer open it. This page cannot tell which. " +
-          "Nothing has been saved.",
+          "This report is not available. It may be removed, or you may no longer have access. Nothing was saved.",
       };
     case "server":
       return { title: "The download failed", detail: `${failure.message} Nothing has been saved.` };
     case "network":
       return {
         title: "Cannot reach the app's server",
-        detail: `${failure.detail} The download never left this browser. Nothing has been saved.`,
+        detail: `${failure.detail} Nothing was saved. Try again.`,
       };
   }
 }
@@ -150,7 +149,7 @@ export function ReportsScreen({ isAdmin }: { isAdmin?: boolean } = {}) {
 
   return (
     <div className="space-y-4">
-      {NEW_LOOK && <PageHeader title="CRS & Reports" lead="Every finished review with its CRS files, and your chat and analysis reports." />}
+      {NEW_LOOK && <PageHeader title="CRS & Reports" lead="Finished reviews with their CRS files, plus your chat and analysis reports." />}
       {/* C.11: the register of reviews and their CRS files, on the page named after them; the chat and analysis reports follow, in their own section. */}
       <ReviewCrsList isAdmin={isAdmin} />
       {downloadState.state === "failed" && (
@@ -180,7 +179,7 @@ export function ReportsScreen({ isAdmin }: { isAdmin?: boolean } = {}) {
           </p>
           <p className="mt-1 text-slateish-300">
             {loadError}. This is not an empty list
-            {reports !== null ? "; the reports already shown are unchanged" : ""}.{" "}
+            {reports !== null ? ". Reports already shown are still correct" : ""}.{" "}
             <button type="button" onClick={() => void load()} className="font-medium underline">
               Try again
             </button>

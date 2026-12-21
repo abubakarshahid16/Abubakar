@@ -349,7 +349,7 @@ export function Throughput({ stage, data }: { stage: string; data: StageThroughp
       <Stat
         label={label}
         value={null}
-        hint="no run has been timed long enough to measure"
+        hint="not enough data yet"
       />
     );
   }

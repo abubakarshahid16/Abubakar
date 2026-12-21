@@ -93,8 +93,9 @@
   --color-slateish-100: #f3f6fa;
   --color-slateish-200: #e2e8f0;
   --color-slateish-300: #bac5d4; /* readability, 17 Dec 2026: secondary text light grey, still AAA */
-  --color-slateish-400: #b8c3d3;
-  --color-slateish-500: #a9b4c4;
+  /* round 3: labels one clear step below secondary text (1.38 : 1 apart; were 1.02), still 5.8 : 1 or more on every dark surface */
+  --color-slateish-400: #9aa8bc;
+  --color-slateish-500: #9aa8bc;
 
   --color-signal-500: #0b7a75;
   --color-signal-400: #2bafa6; /* was #0e8a84: 3.9-4.5 on the dark grounds; now 6.0-7.0 (owner's contrast audit, 26 Nov 2026) */

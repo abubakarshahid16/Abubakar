@@ -54,7 +54,8 @@ describe("GeneralResults header", () => {
       { where: "page 7", why: "no_text", sentence: "Page 7 was not read: it has no text, or almost none (fewer than 20 characters), and no picture reading came back." },
       { where: "picture 2", why: "picture_not_read", sentence: "Picture 2 was not read: no picture reading came back." },
     ] }));
-    expect(screen.getByTestId("general-pages-pointer")).toHaveTextContent("2 parts of this paper were not read. See which");  // visible (E5)
+    expect(screen.getByTestId("general-pages-pointer")).toHaveTextContent("2 parts of this paper were not read.");  // visible (E5)
+    expect(screen.getByTestId("general-warning-row")).toHaveTextContent("2 parts of this paper were not read. See which");
     openHow();
     expect(screen.getByTestId("how-summary")).toHaveTextContent("2 parts of this paper were not read.");
     fireEvent.click(screen.getByRole("button", { name: /Read the paper/ }));
