@@ -7,7 +7,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TechnicalQueriesView } from "./TechnicalQueriesView";
-import { APP_AWAY, defaultEngine, sourceWhy, writtenLocally } from "./technicalQueryEngine";
+import { APP_AWAY, sourceWhy, writtenLocally } from "./technicalQueryEngine";
 
 const APP = { claude: { available: true, why: null, via: "mcp", note: "invented note", look_minutes: null } };
 const AWAY = { claude: { available: false, why: "the Claude app is not connected to this computer (Settings, Connect Claude)" } };
@@ -55,11 +55,8 @@ describe("the reply a company engineer would sign", () => {
     api.investigation.mockResolvedValue({ ok: true, data: { running: false } });
   });
 
-  it("the default engine follows the server: the Claude app when it is connected now, never the local model", () => {
-    expect(defaultEngine(APP)).toBe("claude");
-    expect(defaultEngine(AWAY)).toBe("claude"); // never the local model, even with the app away
-    expect(defaultEngine({ claude: { available: true, via: null } })).toBe("claude");
-    expect(defaultEngine(null)).toBe("claude");
+
+  it("a reply is written by the local model only when its own record says so", () => {
     expect(writtenLocally({ system: true, model: "invented-small:9b" })).toBe(true);
     expect(writtenLocally({ system: true, model: "claude (through MCP) x" })).toBe(false);
     expect(writtenLocally({ system: false, model: null })).toBe(false);

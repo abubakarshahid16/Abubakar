@@ -71,7 +71,7 @@ describe("GeneralResults header", () => {
   });
 
   it("a review that stopped because the Claude account has no credit says so at the top in plain words, not only a stop code", () => {
-    const words = "The AI account has no credit left, so the Claude steps cannot run. Choose Local only, or ask the owner to add credit.";
+    const words = "The AI account has no credit left, so the Claude steps cannot run. Ask the owner to add credit, then try again.";
     mount(review({ status: "stopped", stop_reason: "aim_judge: stop account_no_credit", stop_words: words }));
     const top = screen.getByTestId("general-account-stop");
     expect(top).toHaveTextContent("This review did not finish.");

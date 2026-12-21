@@ -77,17 +77,6 @@ describe("StartPanel: held Schedules the paper cites", () => {
     expect(onStart).toHaveBeenLastCalledWith("automatic", ["doc_1", "doc_2", "doc_s"], ["doc_s"]);
   });
 
-  it("offers nothing when Local only is chosen (nothing leaves, so nothing is compared)", async () => {
-    plan.mockImplementation(async (_id: string, engine: string) => ({
-      ok: true,
-      data: engine === "local" ? localPlan : { ...claudePlan, documents: { ...claudePlan.documents, offered: [{ ...OFFER, ticked: false }] } },
-    }));
-    panel();
-    await screen.findByRole("checkbox", { name: "Compare Schedule C" });
-    await userEvent.click(screen.getByRole("radio", { name: "Local only" }));
-    await screen.findByText("Text leaves this Mac: no");
-    expect(screen.queryByRole("checkbox", { name: "Compare Schedule C" })).toBeNull();
-  });
 });
 
 describe("StartPanel", () => {
@@ -127,14 +116,6 @@ describe("StartPanel", () => {
     expect(screen.getByText("Supply contract.pdf")).toBeInTheDocument();
   });
 
-  it("says no counts when nothing leaves (Local only)", async () => {
-    panel();
-    await screen.findByText("Text leaves this Mac: yes");
-    await userEvent.click(screen.getByLabelText("Local only"));
-    await screen.findByText("Text leaves this Mac: no");
-    expect(screen.queryByTestId("start-counts")).toBeNull();
-  });
-
   it("shows, before Start, the plan's own lines: the pictures of the paper that will go as images are listed", async () => {
     const line = "Pictures inside this paper that the connected Claude will read as images: 2 (pictures 1, 2). They go with the paper.";
     plan.mockResolvedValue({ ok: true, data: { ...claudePlan, notes: [line] } });
@@ -143,26 +124,14 @@ describe("StartPanel", () => {
     expect(screen.getAllByTestId("start-plan-note")).toHaveLength(1);
   });
 
-  it("says nothing leaves for Local only and starts with an empty list", async () => {
-    const onStart = panel();
-    await screen.findByText("Text leaves this Mac: yes");
-    await userEvent.click(screen.getByRole("radio", { name: "Local only" }));
-    expect(await screen.findByText("Text leaves this Mac: no")).toBeInTheDocument();
-    expect(screen.getByText("Nothing leaves this Mac.")).toBeInTheDocument();
-    expect(screen.getByText(/No cost/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Start review" }));
-    expect(onStart).toHaveBeenCalledWith("local", []);
-  });
-
-  it("fails closed: with no plan, only Local only is offered and no Claude start is possible", async () => {
+  it("fails closed: with no plan nothing is offered, no start is possible and the local model is never offered instead", async () => {
     plan.mockResolvedValue({ ok: false, error: { message: "boom" } });
     const onStart = panel();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Claude is not offered");
-    expect(screen.queryByRole("radio", { name: "Claude" })).toBeNull();
-    expect(screen.queryByRole("radio", { name: "Automatic" })).toBeNull();
-    expect(screen.getByRole("radio", { name: "Local only" })).toBeChecked();
-    await userEvent.click(screen.getByRole("button", { name: "Start review" }));
-    expect(onStart).toHaveBeenCalledWith("local", []);
+    expect(await screen.findByRole("alert")).toHaveTextContent("could not be loaded");
+    expect(screen.getByRole("alert")).toHaveTextContent("Try again");
+    expect(screen.queryByRole("radio", { name: "Local only" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Start review" })).toBeDisabled();
+    expect(onStart).not.toHaveBeenCalled();
   });
 
   it("offers no start when the plan refuses, and when the list could not be worked out", async () => {
@@ -210,19 +179,5 @@ describe("StartPanel", () => {
     await screen.findByText("Text leaves this Mac: yes");
     await userEvent.click(screen.getByRole("radio", { name: "Claude" }));
     expect(await screen.findByText(/Treat every line as a draft\. Internal copy only\./)).toBeInTheDocument();
-  });
-});
-
-describe("Claude on this computer, on the pre-start panel", () => {
-  const on = { ok: true, data: { enabled: true, connected: false, state: "disconnected", words: "Claude is disconnected. Press Connect Claude.", since: null } };
-
-  it("says whether Claude is connected when the plan sends text, and nothing for Local only", async () => {
-    connection.mockResolvedValue(on);
-    panel();
-    expect(await screen.findByText("Claude is disconnected. Press Connect Claude.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Connect Claude" })).toBeTruthy();
-    await userEvent.click(screen.getByLabelText("Local only"));
-    await screen.findByText("Text leaves this Mac: no");
-    expect(screen.queryByTestId("claude-connection")).toBeNull();
   });
 });

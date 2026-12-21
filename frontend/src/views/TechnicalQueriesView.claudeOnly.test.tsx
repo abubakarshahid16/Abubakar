@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TechnicalQueriesView } from "./TechnicalQueriesView";
 import { BASIS_SHOWN, POSITION_BOX_TITLE, ReplyText, replyParts } from "./TechnicalQueryReadableParts";
-import { APP_AWAY, APP_WAITING_AWAY, appAway, claudeOnly, draftEngine } from "./technicalQueryEngine";
+import { APP_AWAY, appAway, draftEngine } from "./technicalQueryEngine";
 import { readyLine } from "./technicalQueryQuestion";
 
 const ONLY = { claude: { available: true, why: null, via: "mcp", note: "invented note", look_minutes: null, connected: true }, local: { available: false }, claude_only: true };
@@ -54,10 +54,8 @@ describe("Claude only, and a page that reads easily", () => {
   afterEach(() => vi.useRealTimers());
 
   it("reads the server's Claude-only answer", () => {
-    expect(claudeOnly(ONLY)).toBe(true);
     expect(appAway(ONLY)).toBe(false);
     expect(appAway(ONLY_AWAY)).toBe(true);
-    expect(claudeOnly({ claude: { available: false } })).toBe(true); // no way back: the AI on this computer is never offered
   });
 
   it("with the app away the press waits for it; the AI on this computer is never offered", async () => {
@@ -72,6 +70,7 @@ describe("Claude only, and a page that reads easily", () => {
   });
 
   it("a waiting reply is said in the ready line and not offered again", async () => {
+    const APP_WAITING_AWAY = "Waiting for the Claude app: it is not connected. The reply will be written when it reconnects.";
     const ready = { question: "Please confirm the invented room height?", evidence: "ready", draft: "waiting_app", draft_fresh: false, draft_note: APP_WAITING_AWAY, marks: [] };
     expect(readyLine(ready as never)).toBe(APP_WAITING_AWAY);
     await open({ ready });

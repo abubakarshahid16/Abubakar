@@ -305,7 +305,7 @@ _CLAUDE_WHY = {
 #: Said beside the Claude choice when the Claude app connected to this computer writes the draft.
 CLAUDE_NOT_WRITTEN = (
     "Claude was asked but did not answer, so it did not write this reply; nothing was saved and no other AI's reply was put "
-    "in its place. Ask again, or choose the AI on this computer"
+    "in its place. Waiting for the Claude app. Open the Claude app on this computer and try again"
 )
 CLAUDE_APP_NOTE = "written by the Claude app connected to this computer (no Claude API cost)"
 

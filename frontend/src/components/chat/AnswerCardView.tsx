@@ -199,7 +199,7 @@ function AnswerCardBody({
           {sourcesOf(view).length > 0
             ? "The quoted answer above still stands. Only the explanation needs the AI."
             : "No answer was written for this question."}{" "}
-          Open the Claude app on this computer and press Retry.
+          Open the Claude app on this computer and press Try again.
         </p>
       </div>
     );

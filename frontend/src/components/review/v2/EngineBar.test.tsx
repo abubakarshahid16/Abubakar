@@ -38,15 +38,6 @@ describe("EngineBar with the general review (order 14)", () => {
     expect(screen.getByTestId("v2-engine-line").textContent).toContain("1 rule book");
   });
 
-  it("shows the Local-only sentence once and offers no start", async () => {
-    render(<EngineBar documentId="p1" isAdmin onStarted={() => {}} />);
-    await waitFor(() => screen.getByTestId("v2-engine-line"));
-    fireEvent.click(screen.getByRole("radio", { name: "Local only" }));
-    await waitFor(() => expect(screen.getByTestId("v2-engine-line").textContent).toContain(LOCAL_WORDS));
-    expect(screen.getByTestId("v2-engine-line").textContent?.split(LOCAL_WORDS).length).toBe(2);
-    expect(screen.getByRole("button", { name: "Review" })).toBeDisabled();
-    expect(start).not.toHaveBeenCalled();
-  });
 });
 
 describe("EngineBar: held Schedules the paper cites", () => {
@@ -75,16 +66,6 @@ describe("EngineBar: held Schedules the paper cites", () => {
     await waitFor(() => expect(start).toHaveBeenCalledWith("p1", "automatic", ["p1", "b1", "s1"], ["s1"]));
   });
 
-  it("offers nothing under Local only and forgets a tick when the engine changes", async () => {
-    plan.mockImplementation(async (_d: string, e: string, ticked: string[] = []) => withOffer(e, ticked));
-    render(<EngineBar documentId="p1" isAdmin onStarted={() => {}} />);
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Compare Schedule C" }));
-    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Compare Schedule C" })).toBeChecked());
-    fireEvent.click(screen.getByRole("radio", { name: "Local only" }));
-    await waitFor(() => expect(screen.queryByRole("checkbox", { name: "Compare Schedule C" })).toBeNull());
-    fireEvent.click(screen.getByRole("radio", { name: "Claude" }));
-    expect((await screen.findByRole("checkbox", { name: "Compare Schedule C" }))).not.toBeChecked();
-  });
 });
 
 describe("EngineBar with no paper to plan for", () => {

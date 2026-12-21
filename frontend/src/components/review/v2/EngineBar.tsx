@@ -97,12 +97,12 @@ export function EngineBar({ documentId, isAdmin, onStarted }: {
       {plan.state === "error" && <p role="alert" className="text-right text-xs text-warn-500">{plan.message}</p>}
       {failedClosed && (
         <p role="alert" data-testid="v2-failed-closed" className="text-right text-xs text-warn-500">
-          The plan could not be loaded, so Claude is not offered. Choose Local only to review on this computer.
+          The plan could not be loaded, so the review cannot start. Try again.
         </p>
       )}
       {ready && !listKnown && !local && (
         <p role="alert" data-testid="v2-no-list" className="text-right text-xs text-warn-500">
-          The documents that would leave this computer could not be worked out, so Claude is not offered. Choose Local only to review on this computer.
+          The documents that would leave this computer could not be worked out, so the review cannot start. Try again.
         </p>
       )}
       {ready && (

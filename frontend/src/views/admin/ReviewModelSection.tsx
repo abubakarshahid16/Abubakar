@@ -49,13 +49,7 @@ const isOptions = (b: unknown): boolean =>
   && typeof (b as ReviewModelOptions).stored === "object" && (b as ReviewModelOptions).stored !== null;
 
 export const reviewModelApi = {
-  load: () => request<ReviewModelOptions>("/admin/review-model", undefined, isOptions),
-  save: (choice: { default: string | null; steps: Record<string, string> }) =>
-    request<{ stored: ReviewModelOptions["stored"] }>("/admin/review-model", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(choice),
-    }),
+  load: () => request<ReviewModelOptions>("/admin/review-model", undefined, isOptions)
 };
 
 export function ReviewModelSection({ api = reviewModelApi }: { api?: typeof reviewModelApi }) {

@@ -17,7 +17,7 @@ import { Button, Fold, LinkButton, Notice, Row, ShowMore, Small, Stack } from ".
 
 const STEP = 50;
 
-const ROUGH_WORDS = "This review is a rough draft by the AI on this computer. Check every comment before you use it.";
+const ROUGH_WORDS = "This review is a rough draft by the AI on this computer (earlier version). Check every comment before you use it.";
 
 type Load =
   | { state: "loading" }

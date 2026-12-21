@@ -1,5 +1,5 @@
 import { InfoFold } from "../components/look/LookParts";
-import { APP_AWAY, TOP_SOURCES, appAway, defaultEngine, draftAuthor, draftEngine, querySteps, sourceWhy, writtenLocally, type DraftEngineChoice } from "./technicalQueryEngine";
+import { APP_AWAY, TOP_SOURCES, appAway, draftAuthor, draftEngine, querySteps, sourceWhy, writtenLocally } from "./technicalQueryEngine";
 import { LIST_FOUND, itemSourcesLine, splitDrafts, statusNote, groupByItem, leadParagraphs, matchWords, pageHeaderSplit, replyBeingRewritten, mailboxChip, problemChips, quickMatch, approvalHold, type QuickView, askWords, boldSplit, decisionFor, fromSubjectHint, historyWords, markedPieces, shortQuote, wordReplyWhyNot, plainMark, citedSplit, currentSources, honestMarks, plainStatus, queryHeadline, sharedSource, notInText, readableLines, readyLine, staleSources, startingText, withRequest } from "./technicalQueryQuestion";
 import { classification } from "../api/client";
 import { confirmBody } from "../components/classification/metadataBody";
@@ -154,7 +154,6 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   const [labelId, setLabelId] = useState("");
   const returnedOnce = useRef(false); // StrictMode runs an effect twice in development: the one-time code is posted once
   const [gmailReturn, setGmailReturn] = useState<"working" | "connected" | "admin_must_allow" | null>(null);
-  const [engine, setEngine] = useState<DraftEngineChoice>("claude");
   /** The question is shown as a short summary first (about three lines); "Show the full question" opens it (nothing is removed). */
   const [questionOpen, setQuestionOpen] = useState(false);
   /** "Send back with a note": the note box is open, and what it says. */
@@ -199,12 +198,6 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
     setEditingQuestion(false);
     setQuestionOpen(false);
   }, [selected?.id, selected?.confirmed_question, selected?.proposed_question, selected?.proposed_questions, selected?.extracted_question, selected?.extracted_question_main]);
-
-  // THE CLAUDE APP WRITES THE REPLY BY DEFAULT when the server says it is connected now (owner, 16 Dec 2026); never the local model,
-  // and the page says the app is away (never a silent fall back)
-  useEffect(() => {
-    setEngine(defaultEngine(selected?.draft_engines));
-  }, [selected?.id, selected?.draft_engines?.claude?.available, selected?.draft_engines?.claude?.via]);
 
   useEffect(() => {
     try {
@@ -831,7 +824,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             {(() => {
               return <p data-testid="claude-only" className="mt-3 text-xs text-slateish-300">Claude writes the reply, through the Claude app on this computer (no API cost; it reads what you tick, or the best sources found).{appAway(selected.draft_engines) ? ` ${APP_AWAY}` : ""}</p>;
             })()}
-            {engine === "claude" && <fieldset className="mt-2 w-full rounded border border-ink-700 p-2 text-xs text-slateish-300" aria-label="Documents Claude may read for this query"><legend className="px-1">Contract documents Claude may read for this one query</legend>
+            {<fieldset className="mt-2 w-full rounded border border-ink-700 p-2 text-xs text-slateish-300" aria-label="Documents Claude may read for this query"><legend className="px-1">Contract documents Claude may read for this one query</legend>
               {/* the server's own list (claude_documents, the draft route's rule): nothing is offered that the server would refuse */}
               {(selected.claude_documents?.contracts ?? []).map(({ document_id: documentId, name }) => <label key={documentId} className="mr-4 inline-flex items-center gap-1"><input type="checkbox" checked={claudeDocs.includes(documentId)} onChange={(event) => setClaudeDocs((current) => event.target.checked ? [...current, documentId] : current.filter((d) => d !== documentId))} />{name}</label>)}
               {!(selected.claude_documents?.contracts ?? []).length && <p data-testid="claude-no-contract" className="text-slateish-400">{selected.draft_engines?.claude?.via === "mcp" ? "No contract kept yet. Tick nothing and the Claude app uses the best sources kept or found for this question, from any library document you may open." : "No kept contract document of a confirmed revision yet: keep a source first."}</p>}
@@ -843,7 +836,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             <div className="mt-2">
               <Button variant="secondary" size="sm" disabled={busy} onClick={() => writeWithClaude(claudeDocs)}>{appAway(selected.draft_engines) ? "Retry: write the reply again" : "Write the reply again"}</Button>
               <p className="mt-1 text-xs text-slateish-400">The Claude app writes a new reply. It replaces the one above.</p>
-              {engine === "claude" && selected.draft_engines?.claude?.look_minutes && !claudeDocs.length ? <p data-testid="look-first" className="mt-1 text-xs text-slateish-400">With nothing ticked, the Claude app first looks through the documents (up to {selected.draft_engines.claude.look_minutes} minutes), then writes the reply.</p> : null}            </div>
+              {selected.draft_engines?.claude?.look_minutes && !claudeDocs.length ? <p data-testid="look-first" className="mt-1 text-xs text-slateish-400">With nothing ticked, the Claude app first looks through the documents (up to {selected.draft_engines.claude.look_minutes} minutes), then writes the reply.</p> : null}            </div>
             {/* not on the happy path (owner, 26 Nov 2026): the sources are found by themselves; this is for a query with none yet, or
                 when the ask was edited since they were found */}
             {!searching && !refreshing && (!(selected.evidence?.length) || questionEdited || staleSources(selected) || selected.ready?.evidence_fresh === false || selected.ready?.evidence === "failed") && <div className="mt-2">

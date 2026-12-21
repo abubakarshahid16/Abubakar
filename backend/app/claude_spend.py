@@ -480,8 +480,8 @@ class Reservation:
 #: What the reader is told when #806 S3 stopped a Claude answer. One wording,
 #: in every chat path; ids are in the bracket, never a file name.
 NOT_APPROVED_WORDS = ("a document this answer needs is not approved for the cloud model, so nothing "
-                      "was sent to it and no answer was generated; choose the Local model to answer "
-                      "from this document")
+                      "was sent to it and no answer was generated; ask the owner to approve "
+                      "the document, or pick another one")
 
 
 def refusal_words(exc: BaseException, cap_words: str) -> str:
