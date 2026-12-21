@@ -60,6 +60,14 @@ export function TechnicalQueriesList(props: {
       {chip ? (() => { const m = mailboxWords(chip.words); return (
         <div>
           <ChipButton word={m.word} detail={m.detail} expanded={props.mailboxOpen} controls="mailbox-panel" onClick={props.onToggleMailbox} testId="mailbox-chip" />
+          {/* what the problem means and what to do, in words (walk of 22 Dec 2026: "Mailbox problem" alone explained nothing) */}
+          {m.word === "Mailbox problem" && !props.mailboxOpen ? (
+            <p className="mt-1 text-sm text-slateish-300" data-testid="mailbox-problem-help">
+              {props.isAdmin
+                ? "New e-mails are not coming in. Press it to see why and connect the mailbox again."
+                : "New e-mails are not coming in. An administrator connects the mailbox again; the queries already here can still be answered."}
+            </p>
+          ) : null}
           {props.mailboxOpen ? <div id="mailbox-panel" data-testid="mailbox-panel">{props.panels.mailbox}</div> : null}
         </div>
       ); })() : null}
@@ -82,10 +90,9 @@ export function TechnicalQueriesList(props: {
       </div>
       {props.panels.handForm}
       {props.panels.filters}
-      {/* a problem every query shares is said ONCE above the list, never as a chip on every row (H's audit, 27 Nov 2026, (d)) */}
-      {noContractor > 0 && props.isAdmin ? <Notice tone="warn"><span data-testid="no-contractor-note">{noContractor === items.length ? `None of the ${items.length}` : `${noContractor} of the ${items.length}`} quer{items.length === 1 ? "y has" : noContractor === items.length ? "ies has" : "ies have"} a contractor yet. Add the contractor&rsquo;s code once, under More, &ldquo;Rules for who it goes to&rdquo;. Every query with that code then gets its contractor.</span></Notice> : null}
-      {/* the same said-once rule (H's gate on #1971: "Nobody assigned" on every one of 34 rows) */}
-      {nobodyAll ? <Small><span data-testid="nobody-assigned-note">Nobody is assigned to any of these {items.length} queries yet.</span></Small> : null}
+      {/* a problem every query shares is said ONCE, never as a chip on every row (H's audit, 27 Nov 2026, (d)); setup advice sits
+          UNDER the list as quiet lines, not as boxes above the work (walk of 22 Dec 2026) */}
+      {!NEW_LOOK ? setupNotes(noContractor, nobodyAll, items.length, props.isAdmin) : null}
       <div className="kit-stack kit-gap-2" aria-label="Technical query list">
         {items.length === 0 ? <Small>{props.importing ? "The import is running: queries appear here as their messages arrive." : "No technical queries have been imported."}</Small> : null}
         {items.length > 0 && quick && shown.length === 0 ? <Small>None right now.</Small> : null}
@@ -95,10 +102,18 @@ export function TechnicalQueriesList(props: {
           // the subject as words: underscores read as spaces; scan noise says it cannot be read (stored text is not changed)
           const own = listSubject(item);
           const title = own ? subjectView(own).text || own : "";
+          // a discipline code that only repeats the query's type ("TQ" beside "TQ-80") is not said again
+          const discipline = item.discipline_code && item.discipline_code.toUpperCase() !== (item.ref_type ?? "").toUpperCase() ? item.discipline_code : null;
+          // SUBJECT FIRST, NUMBER SMALL (walk of 22 Dec 2026): in the new look a row with a subject leads with it and says its number
+          // small on the second line; a row with no subject leads with its number
+          const numberSmall = NEW_LOOK && Boolean(title);
           return (
             <RowButton key={item.id} selected={props.selectedId === item.id} onClick={() => props.onOpen(item.id)}
-              first={<>{tag ? <Tag testId="query-tag">{tag}</Tag> : null}{item.discipline_code ? <Tag>{item.discipline_code}</Tag> : null}{title ? <OneLine title={title} lines={NEW_LOOK ? 2 : 1}>{title}</OneLine> : null}</>}
-              second={(common === null || statusChip(item.status, item.waiting_on_person).words !== common || item.contractor_name || who || item.due_at) ? <>
+              first={numberSmall ? <OneLine title={title} lines={2}>{title}</OneLine>
+                : <>{tag ? <Tag testId="query-tag">{tag}</Tag> : null}{discipline ? <Tag>{discipline}</Tag> : null}{title ? <OneLine title={title} lines={NEW_LOOK ? 2 : 1}>{title}</OneLine> : null}</>}
+              second={((numberSmall && (tag || discipline)) || common === null || statusChip(item.status, item.waiting_on_person).words !== common || item.contractor_name || who || item.due_at) ? <>
+                {numberSmall && tag ? <span data-testid="query-tag" className="tabular-nums">{tag}</span> : null}
+                {numberSmall && discipline ? <span>{discipline}</span> : null}
                 {common === null || statusChip(item.status, item.waiting_on_person).words !== common ? <StatusChip word={statusChip(item.status, item.waiting_on_person).words} testId="status-chip" /> : null}
                 {item.contractor_name || who ? <span>{[item.contractor_name, who].filter(Boolean).join(" · ")}</span> : null}
                 {item.due_at ? <span>due {formatWhen(item.due_at).split(",")[0]}</span> : null}
@@ -109,7 +124,24 @@ export function TechnicalQueriesList(props: {
           );
         })}
       </div>
+      {NEW_LOOK ? setupNotes(noContractor, nobodyAll, items.length, props.isAdmin) : null}
     </Stack>
+  );
+}
+
+/** The setup advice every query shares, said once: above the list in the classic look (a box), under it in the new look (quiet lines). */
+function setupNotes(noContractor: number, nobodyAll: boolean, total: number, isAdmin?: boolean): ReactNode {
+  const contractor = noContractor > 0 && isAdmin ? (
+    <span data-testid="no-contractor-note">{noContractor === total ? `None of the ${total}` : `${noContractor} of the ${total}`} quer{total === 1 ? "y has" : noContractor === total ? "ies has" : "ies have"} a contractor yet. Add the contractor&rsquo;s code once, under More, &ldquo;Rules for who it goes to&rdquo;. Every query with that code then gets its contractor.</span>
+  ) : null;
+  const nobody = nobodyAll ? <span data-testid="nobody-assigned-note">Nobody is assigned to any of these {total} queries yet.</span> : null;
+  if (!contractor && !nobody) return null;
+  if (!NEW_LOOK) return <>{contractor ? <Notice tone="warn">{contractor}</Notice> : null}{nobody ? <Small>{nobody}</Small> : null}</>;
+  return (
+    <div className="space-y-1 border-t border-ink-700 pt-3 text-sm text-slateish-300" data-testid="list-setup-notes">
+      {nobody ? <p>{nobody}</p> : null}
+      {contractor ? <p>{contractor}</p> : null}
+    </div>
   );
 }
 

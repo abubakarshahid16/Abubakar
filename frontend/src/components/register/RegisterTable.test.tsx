@@ -7,7 +7,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { RegisterRow } from "../../api/register";
-import { RegisterTable, buttonWords } from "./RegisterTable";
+import { EMPTY_MARK, RegisterTable, buttonWords, legendWords } from "./RegisterTable";
 
 const BUTTONS = [["all", "All"], ["contract", "Contract"], ["drawing", "Drawing"], ["other", "Other"]] as const;
 
@@ -89,8 +89,23 @@ it("each button's number is the number of rows its list shows, with and without 
 it("a value that could not be read is shown as such, never filled in", async () => {
   render(<RegisterTable onOpen={() => {}} onDetails={() => {}} />);
   await screen.findByTestId("register-button-all");
-  expect((await screen.findAllByText("could not be read")).length).toBeGreaterThan(0);
-  expect(screen.getByText("Unknown, could not be read")).toBeInTheDocument();
+  // a quiet mark per cell, its words said to a screen reader and on pointing, and once in words in the legend (walk of 22 Dec 2026)
+  expect((await screen.findAllByLabelText("could not be read")).length).toBeGreaterThan(0);
+  expect(screen.getByLabelText("Unknown, could not be read")).toBeInTheDocument();
+  for (const mark of screen.getAllByTestId("empty-mark")) {
+    expect(mark.textContent).toMatch(/\?$/);
+    expect(mark.getAttribute("title")).toMatch(/could not be read: .+/);
+  }
+  expect(screen.getByTestId("register-legend").textContent).toContain("? on the paper but could not be read");
+  expect(screen.getByTestId("register-legend").textContent).toContain("Nothing is filled in.");
+  expect(screen.queryAllByText("could not be read")).toHaveLength(0); // not repeated in every cell
+});
+
+it("a field this kind of paper does not carry is a dash, never 'could not be read'", () => {
+  const row = { flags: { revision: { state: "not_applicable", words: "not on this kind of paper", why: "a query has no revision" } } } as unknown as RegisterRow;
+  expect(legendWords([row])).toBe("In the table: – not on this kind of paper (a query or a letter has no revision or status). Point at a mark for the reason. Nothing is filled in.");
+  expect(EMPTY_MARK.not_applicable).not.toBe(EMPTY_MARK.not_read);
+  expect(legendWords([{ flags: {} } as unknown as RegisterRow])).toBeNull();
 });
 
 it("W18: each row has a Review button that hands over that row's document, and none when the page gave no way to review", async () => {

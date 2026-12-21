@@ -643,12 +643,14 @@ export function DocumentsView({
       )}
 
       {register !== "off" && (
-        <section aria-labelledby="register-heading" className="space-y-3">
-          <h2 id="register-heading" className="sr-only">Document register</h2>
+        <section aria-label="Document register" className="space-y-3">
+          {/* SAID ONCE (walk of 22 Dec 2026: "Document register / Register / Document cards" read as three headings): one small choice of
+              how the same documents are shown; the section is named to a screen reader by its own label */}
           {register === "on" && (
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" aria-pressed={view === "register"} onClick={() => setView("register")}>Register</Button>
-              <Button size="sm" aria-pressed={view === "cards"} onClick={() => setView("cards")}>Document cards</Button>
+            <div role="group" aria-label="Show the documents as" className="flex flex-wrap items-center gap-2" data-testid="documents-view-choice">
+              <span className="text-sm text-slateish-300" aria-hidden="true">Show as</span>
+              <Button size="sm" aria-pressed={view === "register"} onClick={() => setView("register")}>Table</Button>
+              <Button size="sm" aria-pressed={view === "cards"} onClick={() => setView("cards")}>Cards</Button>
             </div>
           )}
           {view === "register" && (

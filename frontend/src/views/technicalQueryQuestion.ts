@@ -447,15 +447,27 @@ const FILE_NAME_SUBJECT = /\.(pdf|docx?|xlsx?|pptx?|txt|msg|eml|png|jpe?g|tiff?|
 /** A leading query number ("TQ-00012 -", "CFC 7:") before a file name: the row shows the number as its own tag. */
 const LEADING_NUMBER = /^(?:TQ|CFC|IQ)\s*[-\u2013]?\s*\d+\s*[-\u2013:]?\s*/i;
 
+/** A subject without the query's OWN number, which the row already shows (walk of 22 Dec 2026: rows read "TQ-80 / 10850-...-TQ-00080").
+ *  Only the number that is this query's tag goes (same type, same running number, any leading zeros, with or without the project
+ *  prefix); another query's number in the subject stays. Stored text is not changed. */
+export function withoutOwnNumber(subject: string, tag: string | null): string {
+  const m = tag ? /^(TQ|CFC|IQ)((?:-[A-Z])?)-(\d+)$/i.exec(tag) : null;
+  if (!m) return subject;
+  const n = String(Number(m[3]));
+  const own = new RegExp(`(?:^|(?<=[\\s(\\[]))(?:[A-Z0-9]+-)*${m[1]}${m[2].replace("-", "[-\\s]?")}[-\\s]?0*${n}(?![0-9])\\s*[-\\u2013:)\\]]?\\s*`, "gi");
+  return subject.replace(own, " ").replace(/\s+/g, " ").trim();
+}
+
 /** What a list row shows as the query's subject: its own subject; a subject that is only a file name ("TQ-000NN - Hot_Oil_Pump_Rev2.pdf")
  *  shows the file name's WORDS (no number, no extension, separators as spaces), because for most imported queries it is the only
  *  description held (owner, 7 Dec 2026: rows must not be empty). "" when nothing is left: the row then shows the query number alone, or
  *  "No subject" with no number. Stored text is not changed. */
-export function listSubject(q: { subject: string; title_short?: string | null; ref_type?: string | null; ref_number?: string | null }): string {
+export function listSubject(q: { subject: string; title_short?: string | null; ref_type?: string | null; ref_number?: string | null; ref_display?: string | null }): string {
   const raw = (q.title_short ?? q.subject ?? "").trim();
   let words = FILE_NAME_SUBJECT.test(raw)
     ? raw.replace(FILE_NAME_SUBJECT, "").replace(LEADING_NUMBER, "").replace(/[_]+/g, " ").replace(/\s+/g, " ").trim()
     : raw;
+  words = withoutOwnNumber(words, queryTag(q));
   words = slugWords(words);
   if (!words || !/[A-Za-z]{2,}/.test(words)) return queryTag(q) ? "" : "No subject";
   return words;
