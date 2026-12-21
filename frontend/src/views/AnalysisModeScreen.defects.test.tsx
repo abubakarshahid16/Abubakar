@@ -125,7 +125,7 @@ describe("removed sentences: the disclosure is never empty", () => {
     // And not one empty bullet is on screen.
     expect(within(disclosure()).queryAllByRole("listitem")).toHaveLength(0);
     expect(
-      screen.getByText(/2 of them were reported without the removed text/),
+      screen.getByText(/2 removed sentences cannot be shown/),
     ).toBeInTheDocument();
   });
 
@@ -160,7 +160,7 @@ describe("removed sentences: the disclosure is never empty", () => {
     expect(screen.getByText(/2 sentences were removed from this summary/)).toBeInTheDocument();
     expect(within(disclosure()).queryAllByRole("listitem")).toHaveLength(0);
     expect(
-      screen.getByText(/2 of them were reported without the removed text/),
+      screen.getByText(/2 removed sentences cannot be shown/),
     ).toBeInTheDocument();
   });
 
@@ -179,7 +179,7 @@ describe("removed sentences: the disclosure is never empty", () => {
     expect(items).toHaveLength(1);
     expect(items[0]).toHaveTextContent("It also mandates quarterly review.");
     expect(
-      screen.getByText(/One of them was reported without the removed text/),
+      screen.getByText(/One removed sentence cannot be shown/),
     ).toBeInTheDocument();
   });
 });
