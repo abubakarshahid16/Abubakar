@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TechnicalQueriesView } from "./TechnicalQueriesView";
 import { BASIS_SHOWN, POSITION_BOX_TITLE, ReplyText, replyParts } from "./TechnicalQueryReadableParts";
-import { APP_WAITING_AWAY, appAway, claudeOnly, draftEngine, localOffered } from "./technicalQueryEngine";
+import { APP_AWAY, APP_WAITING_AWAY, appAway, claudeOnly, draftEngine } from "./technicalQueryEngine";
 import { readyLine } from "./technicalQueryQuestion";
 
 const ONLY = { claude: { available: true, why: null, via: "mcp", note: "invented note", look_minutes: null, connected: true }, local: { available: false }, claude_only: true };
@@ -55,18 +55,17 @@ describe("Claude only, and a page that reads easily", () => {
 
   it("reads the server's Claude-only answer", () => {
     expect(claudeOnly(ONLY)).toBe(true);
-    expect(localOffered(ONLY)).toBe(false);
     expect(appAway(ONLY)).toBe(false);
     expect(appAway(ONLY_AWAY)).toBe(true);
-    expect(localOffered({ claude: { available: false } })).toBe(true); // the way back: the lane is switched off
+    expect(claudeOnly({ claude: { available: false } })).toBe(true); // no way back: the AI on this computer is never offered
   });
 
   it("with the app away the press waits for it; the AI on this computer is never offered", async () => {
     await open({ draft_engines: ONLY_AWAY });
     const first = screen.getByTestId("first-reply");
-    expect(within(first).getByText(APP_WAITING_AWAY)).toBeTruthy();
+    expect(within(first).getByText(APP_AWAY)).toBeTruthy();
     expect(within(first).queryByRole("button", { name: /AI on this computer/ })).toBeNull();
-    fireEvent.click(within(first).getByRole("button", { name: "Write the reply" }));
+    fireEvent.click(within(first).getByRole("button", { name: "Retry: write the reply" }));
     await waitFor(() => expect(api.generateDraft).toHaveBeenCalledWith("q1", "claude", []));
     expect(screen.queryByTestId("claude-writing")).toBeNull(); // it waits: never said to be writing
     expect(screen.queryByRole("radio")).toBeNull();

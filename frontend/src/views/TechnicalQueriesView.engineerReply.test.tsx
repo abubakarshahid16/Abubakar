@@ -55,11 +55,11 @@ describe("the reply a company engineer would sign", () => {
     api.investigation.mockResolvedValue({ ok: true, data: { running: false } });
   });
 
-  it("the default engine follows the server: the Claude app when it is connected now, else the local model", () => {
+  it("the default engine follows the server: the Claude app when it is connected now, never the local model", () => {
     expect(defaultEngine(APP)).toBe("claude");
-    expect(defaultEngine(AWAY)).toBe("local");
-    expect(defaultEngine({ claude: { available: true, via: null } })).toBe("local"); // the paid API lane is never the default
-    expect(defaultEngine(null)).toBe("local");
+    expect(defaultEngine(AWAY)).toBe("claude"); // never the local model, even with the app away
+    expect(defaultEngine({ claude: { available: true, via: null } })).toBe("claude");
+    expect(defaultEngine(null)).toBe("claude");
     expect(writtenLocally({ system: true, model: "invented-small:9b" })).toBe(true);
     expect(writtenLocally({ system: true, model: "claude (through MCP) x" })).toBe(false);
     expect(writtenLocally({ system: false, model: null })).toBe(false);
@@ -73,17 +73,19 @@ describe("the reply a company engineer would sign", () => {
     expect(screen.queryByTestId("claude-away")).toBeNull();
   });
 
-  it("when the app is away it says so plainly and offers the local model by name, never silently", async () => {
+  it("when the app is away it says so plainly, offers a Retry for the Claude app and never the local model", async () => {
     await open({ draft_engines: AWAY });
     const first = screen.getByTestId("first-reply");
-    expect(within(first).getByTestId("claude-away").textContent).toContain(APP_AWAY.replace(/\.$/, ""));
-    fireEvent.click(within(first).getByRole("button", { name: "Write the reply with the AI on this computer" }));
-    await waitFor(() => expect(api.generateDraft).toHaveBeenCalledWith("q1", "local", []));
+    expect(first.textContent).toContain(APP_AWAY);
+    expect(within(first).queryByRole("button", { name: /AI on this computer/ })).toBeNull();
+    fireEvent.click(within(first).getByRole("button", { name: "Retry: write the reply" }));
+    await waitFor(() => expect(api.generateDraft).toHaveBeenCalledWith("q1", "claude", []));
+    expect(api.generateDraft).not.toHaveBeenCalledWith("q1", "local", expect.anything());
   });
 
   it("a reply the AI on this computer wrote names it and offers Claude's reply while the app is connected", async () => {
     await open({ drafts: [appDraft, localDraft] });
-    expect(screen.getByTestId("draft-engine").textContent).toBe("Written by the AI on this computer (invented-small:9b).");
+    expect(screen.getByTestId("draft-engine").textContent).toBe("Written by the AI on this computer (earlier version, invented-small:9b).");
     const offer = screen.getByTestId("claude-offer");
     fireEvent.click(within(offer).getByRole("button", { name: "Write this reply with Claude" }));
     await waitFor(() => expect(api.generateDraft).toHaveBeenCalledWith("q1", "claude", []));

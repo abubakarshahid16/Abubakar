@@ -28,7 +28,7 @@ export function draftEngine(d: { system?: boolean | null; model?: string | null;
     return `Written by Claude (${safeName(name)}) through the Claude app.`;
   }
   if (/claude/i.test(model)) return `Written by Claude (${safeName(model)}) through the Claude API.`;
-  return `Written by the AI on this computer (${safeName(model)}).`;
+  return `Written by the AI on this computer (earlier version, ${safeName(model)}).`;
 }
 
 /** Who wrote a draft, for the "How this was made" fold: the same run-record words as `draftEngine`. */
@@ -45,9 +45,8 @@ export function writtenLocally(d: { system?: boolean | null; model?: string | nu
 export type DraftEngineChoice = "local" | "claude";
 /** THE ENGINE A REPLY IS WRITTEN WITH BY DEFAULT (owner, 16 Dec 2026: "we decided Claude writes replies"): the connected Claude app
  *  when the server says it is there now (`draft_engines.claude.via === "mcp"` and available), else the local model. */
-export function defaultEngine(engines: { claude?: { available?: boolean | null; via?: string | null } | null } | null | undefined): DraftEngineChoice {
-  const claude = engines?.claude;
-  return claude?.available && claude.via === "mcp" ? "claude" : "local";
+export function defaultEngine(_engines?: unknown): DraftEngineChoice {
+  return "claude";
 }
 
 /** How many sources the reply cites are shown open by default; the rest are folded with their count (owner, 16 Dec 2026). */
@@ -63,25 +62,20 @@ export function sourceWhy(e: { named_number?: string | null; item_no?: number | 
 }
 
 /** Said in plain words when the Claude app is not there to write the reply (never a silent fall back to the local model). */
-export const APP_AWAY = "The Claude app is not connected: reconnect it, or write this reply with the AI on this computer.";
+export const APP_AWAY = "Waiting for the Claude app. Open the Claude app on this computer and try again.";
 /** CLAUDE ONLY (owner, 16 Dec 2026): the reply waits for the Claude app while it is away; it is written when the app reconnects. */
 export const APP_WAITING_AWAY = "Waiting for the Claude app: it is not connected. The reply will be written when it reconnects.";
 
 type Engines = { claude?: { available?: boolean | null; via?: string | null; connected?: boolean | null } | null; local?: { available?: boolean | null } | null; claude_only?: boolean | null } | null | undefined;
 
-/** Replies are written by the Claude app only (its lane is on): the AI on this computer is not offered. */
-export function claudeOnly(engines: Engines): boolean {
-  return Boolean(engines?.claude_only);
-}
-
-/** The AI on this computer may be offered: only with the Claude app lane switched off (the way back). */
-export function localOffered(engines: Engines): boolean {
-  return !claudeOnly(engines) && engines?.local?.available !== false;
+/** Replies are written by the Claude app only (owner, 16 Dec 2026): the AI on this computer is never offered. */
+export function claudeOnly(_engines?: Engines): boolean {
+  return true;
 }
 
 /** The Claude app lane is on but the app is not connected now: a press waits for it. */
 export function appAway(engines: Engines): boolean {
-  return claudeOnly(engines) && engines?.claude?.connected === false;
+  return engines?.claude?.connected === false || (engines?.claude?.via !== "mcp" && engines?.claude?.available === false);
 }
 
 export type StepState = "done" | "working" | "todo" | "stale" | "warn";
