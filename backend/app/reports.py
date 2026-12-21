@@ -721,6 +721,29 @@ def recreate(report_id: str, scope: access.AccessScope) -> bytes:
     return render(snapshot)
 
 
+class SnapshotChanged(Exception):
+    """The saved evidence of a report no longer matches its checksum: the screen cannot show it as the report."""
+
+
+def view(report_id: str, scope: access.AccessScope) -> dict:
+    """The report as the app shows it ("Open"; owner, 17 Dec 2026): the HTML the PDF is drawn from (`render` draws `to_html` of the
+    saved snapshot), with the PDF's own CSS. Same access check as the download (`_require`: owner AND every cited document still
+    readable; a report the caller may not see is not found). When the PDF is not on this computer the download gives a recreated
+    copy, and this view says the same on top. Nothing is logged."""
+    row = _require(report_id, scope)
+    if _sha(row["snapshot_json"].encode("utf-8")) != row["snapshot_sha256"]:
+        raise SnapshotChanged(report_id)
+    snapshot = json.loads(row["snapshot_json"])
+    html = to_html(snapshot)
+    recreated = not _file_present(row)
+    if recreated:
+        html = (
+            '<p class="approval">RECREATED COPY FROM SAVED EVIDENCE. '
+            "The original PDF is unavailable. The evidence dates below are those of the saved report.</p>"
+        ) + html
+    return {"report_id": report_id, "html": html, "css": CSS, "recreated": recreated}
+
+
 def verify(report_id: str, scope: access.AccessScope) -> dict:
     """Is the file the one issued, is the snapshot intact, did the evidence move?
 
