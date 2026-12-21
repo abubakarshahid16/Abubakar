@@ -360,7 +360,7 @@ def _client_crs(document_id: str, run: dict, scope) -> tuple[bytes, str]:
 
 
 ROUGH_DRAFT_CONFIRM = (
-    "This review is a rough draft by the AI on this computer, not scored as reliable. Confirm that you will check every "
+    "This review is a rough draft by the AI on this computer (earlier version), not scored as reliable. Confirm that you will check every "
     "comment, then download it."
 )
 

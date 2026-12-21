@@ -33,7 +33,7 @@ describe("the team file of a rough draft from the local model", () => {
   it("asks first, and downloads only after 'I will check every comment'", async () => {
     render(<GeneralResults review={review({ engine: { local: true } })} howTab={null} onViewPage={() => undefined} />);
     press();
-    expect(screen.getByTestId("general-rough-confirm")).toHaveTextContent("rough draft by the AI on this computer");
+    expect(screen.getByTestId("general-rough-confirm")).toHaveTextContent("rough draft written by the AI on this computer (earlier version)");
     expect(sheet).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("general-rough-ok"));
     await waitFor(() => expect(sheet).toHaveBeenCalledWith("doc_inv", "run_inv", "team", true));

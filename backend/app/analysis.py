@@ -1140,7 +1140,7 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
         if actual_provider != "claude" or not stopped:
             raise
         reason = ("Claude stopped before the full summary was complete. "
-                  "No partial answer is shown; retry locally or shorten the request.")
+                  "No partial answer is shown; try again, or shorten the request.")
         result = refused(reason, provider="claude")
         result["answer_type"] = "model_unavailable"
         cost = getattr(exc, "cost_usd", None)

@@ -37,8 +37,8 @@ export function plainWarningFor(warning: Pick<MetricWarning, "code" | "message">
           : "Some review steps cannot run yet. An administrator can check this.";
       }
       return /They run on /.test(warning.message)
-        ? "Some review steps run on a different AI on this computer than the one that was set. Which one is under Technical detail."
-        : "Some review steps cannot run, because their AI is not on this computer. The details are under Technical detail.";
+        ? "Some review steps ran on a different AI than the one that was set. Which one is under Technical detail."
+        : "Some review steps cannot run yet: they are waiting for the Claude app. The details are under Technical detail.";
   }
   return plainWarning(warning.message);
 }

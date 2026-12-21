@@ -6,7 +6,7 @@
 import { request, type Result } from "./core";
 
 export type EngineChoice = "automatic" | "claude" | "local";
-export const ENGINE_CHOICES: readonly EngineChoice[] = ["automatic", "claude", "local"];
+export const ENGINE_CHOICES: readonly ("automatic" | "claude")[] = ["automatic", "claude"];
 
 export interface PlanPart { name: "rule_check" | "ai_review"; engine: "claude" | "local" | "not_run"; why: string }
 export interface ReviewPlan {
