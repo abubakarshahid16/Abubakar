@@ -85,6 +85,8 @@ ASKS_KNOWLEDGE = {
     DERIVED: ASKS[DERIVED],
 }
 REASON = "The review's reason:"
+#: The team file's first-sheet label of the counts that changed since the review ended.
+SINCE_LABEL = "Since the review ended"
 #: Said in place of the reason when the review gave none; such a point is listed after every other confirmation (`add`).
 NO_REASON = "no reason given"
 #: A to-confirm point no engineer accepted yet: never in a file for the contractor or the client (counted, with this reason).
@@ -126,15 +128,17 @@ def not_held_of(run: dict, decided: dict | None = None) -> list[dict]:
     ]
 
 
-def split_lines(conn, run: dict, rows: list[dict], points: list[dict], rules):
+def split_lines(
+    conn, run: dict, rows: list[dict], points: list[dict], rules, scope=None
+):
     """(the review's points, the cited-not-held list, the reading-quality rule's decisions or None): `split`, then, under
     `aim_review_held_quality.RULE`, each point's reading and clause subject decided on the STORED lines `rows` and labelled, and
-    each cited name read off a garbled reading said as not readable."""
+    each cited name read off a garbled reading said as not readable. `scope`: the viewer (AI-first: what the viewer may open)."""
     from . import aim_review_ai_first as AF
     from . import aim_review_held_quality as HQ
 
     if AF.on(rules):  # the AI's lines as written, code's checks as flags
-        return AF.points(conn, run, rows, points, rules)
+        return AF.points(conn, run, rows, points, rules, scope)
     points, cited = split(points, rules)
     if not HQ.on(rules):
         return points, cited, None
@@ -444,6 +448,11 @@ def first_sheet(view: dict, *, team: bool) -> list[tuple[str, str]]:
         team and isinstance(joined, dict) and joined.get("words")
     ):  # the issue record's joins (`aim_review_issue_join.shown_joins`)
         out.append(("Joined", joined["words"]))
+    since = (view.get("since_run_end") or {}).get("sentence")
+    if (
+        team and since
+    ):  # counts changed since the review ended (`aim_review_completeness.since_run_end`): said, never silent
+        out.append((SINCE_LABEL, since))
     k = knowledge_points(view)
     if (
         team and k and view.get("cited_not_held") is not None

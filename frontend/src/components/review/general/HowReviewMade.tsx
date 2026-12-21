@@ -19,6 +19,7 @@ import { useOpenSides } from "../sides";
 import { useNarrow } from "./plainCard";
 import { NavLink } from "../../NavLink";
 import { subjectView } from "../../../format/plainWords";
+import { ReviewAuditBlock } from "./ReviewAuditBlock";
 
 /** The completeness result in words. Three counts of 0 compared nothing: never "all three agree" (REVIEW.md: 0 == 0 is not a pass;
  *  H's one-real-file pass, 27 Nov 2026, R5). */
@@ -677,6 +678,7 @@ export function HowReviewMade({ review, onOpenTab }: {
       {open == null && <p className="text-xs text-slateish-300">Click a step to see what was done and the proof.</p>}
 
       <TimeAndCost review={review} />
+      {review.run_id && <ReviewAuditBlock runId={review.run_id} />}
     </div>
   );
 }
