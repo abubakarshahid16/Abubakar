@@ -824,6 +824,89 @@ def prepare_all_start(scope: access.AccessScope = Depends(access.current_scope))
     )
 
 
+class RedraftIn(BaseModel):
+    cap: int | None = Field(default=None, ge=1, le=100)
+
+
+class RedraftItemOut(BaseModel):
+    query_id: str
+    state: str
+    words: str
+    previous_draft_id: str | None = None
+    new_draft_id: str | None = None
+
+
+class RedraftRunOut(BaseModel):
+    id: str
+    state: str
+    cap: int
+    total: int
+    counts: dict[str, int]
+    words: str
+    note: str | None = None
+    created_at: str
+    updated_at: str
+    items: list[RedraftItemOut]
+
+
+class RedraftOut(BaseModel):
+    run: RedraftRunOut | None = None
+    candidates: int
+    max_per_run: int
+    app: str | None = None
+
+
+def _redraft_admin(scope: access.AccessScope, *, write: bool) -> None:
+    if write:
+        _require_identity_to_write(scope)
+    if not scope.is_admin or not scope.user_id:
+        raise _refuse(403, "an administrator is required")
+
+
+@router.get("/api/technical-queries/redraft-local", response_model=RedraftOut)
+def redraft_local_status(scope: access.AccessScope = Depends(access.current_scope)):
+    """"Redraft replies written by the local model on the Claude app": the latest run (counts and query ids only), how many replies a
+    new run would take, and whether the Claude app can write now. Reads only."""
+    _redraft_admin(scope, write=False)
+    from .. import technical_query_redraft
+
+    return technical_query_redraft.status()
+
+
+@router.post("/api/technical-queries/redraft-local", response_model=RedraftOut)
+def redraft_local_start(body: RedraftIn | None = None, scope: access.AccessScope = Depends(access.current_scope)):
+    """Start a run: one query at a time, its sources found again, its reply written by the Claude app (never the local model); the
+    earlier reply is kept as an earlier version."""
+    _redraft_admin(scope, write=True)
+    from .. import technical_query_app_draft, technical_query_redraft
+
+    caller = {**technical_query_app_draft.caller_of(scope), "allowed": sorted(scope.readable_with_attachments)}
+    try:
+        return technical_query_redraft.start(caller, (body.cap if body else None))
+    except ValueError as exc:
+        raise _refuse(409, str(exc)) from exc
+
+
+@router.post("/api/technical-queries/redraft-local/resume", response_model=RedraftOut)
+def redraft_local_resume(scope: access.AccessScope = Depends(access.current_scope)):
+    _redraft_admin(scope, write=True)
+    from .. import technical_query_app_draft, technical_query_redraft
+
+    caller = {**technical_query_app_draft.caller_of(scope), "allowed": sorted(scope.readable_with_attachments)}
+    try:
+        return technical_query_redraft.resume(caller)
+    except ValueError as exc:
+        raise _refuse(409, str(exc)) from exc
+
+
+@router.post("/api/technical-queries/redraft-local/cancel", response_model=RedraftOut)
+def redraft_local_cancel(scope: access.AccessScope = Depends(access.current_scope)):
+    _redraft_admin(scope, write=True)
+    from .. import technical_query_redraft
+
+    return technical_query_redraft.cancel()
+
+
 class StatusCountsOut(BaseModel):
     mailboxes: list[dict[str, Any]]
     boundary: str

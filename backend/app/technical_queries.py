@@ -211,6 +211,9 @@ def _ensure_schema() -> None:
         from . import technical_query_pictures
 
         technical_query_pictures.ensure_table(conn)  # the attachment-picture pass record (ids and counts only)
+        from . import technical_query_redraft
+
+        technical_query_redraft.create_tables(conn)  # the administrator's "redraft on the Claude app" runs (ids and counts only)
         columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(technical_queries)")
         }
