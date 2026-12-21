@@ -21,6 +21,11 @@ import {
 import { Button, Fold, Notice, Row, SelectField, Small, Stack, StatusChip, Table, Tag, TextField } from "../kit/Kit";
 
 const PAGE = 100;
+/** "Read from the file name", and "Read from the document's role" (a place that already starts with "the" is not given a second one). */
+export function readFrom(where: string): string {
+  return `Read from ${/^the\s/i.test(where) ? "" : "the "}${where}`;
+}
+
 export const COLUMN_WORDS: Record<RegisterField | "state", string> = {
   number: "Number",
   title: "Title",
@@ -42,22 +47,35 @@ export function buttonWords(label: string, count: number, hidden: number): strin
 
 /** A quiet mark for an empty cell (walk of 22 Dec 2026: "could not be read" / "not on this kind of paper" repeated in most cells of
  *  correspondence rows). The two facts stay apart: a dash is a value this kind of paper does not carry, a question mark one that is
- *  on the paper but could not be read. The legend above the table says so in words; each mark says its words to a screen reader and
- *  its reason on pointing. A value is never filled in. */
+ *  on the paper but could not be read. The legend above the table says so in words; each mark carries its words as hidden text (a
+ *  screen reader reads them, a copy of the cell takes them) and its reason on pointing. A value is never filled in. */
 export const EMPTY_MARK: Record<RegisterFlag["state"], string> = { not_applicable: "–", not_read: "?", not_yet: "…" };
 
+/** The Type cell: the recorded type, else the kind the one decision gave, marked as such (so the cell, the filter and the sort agree). */
+export function typeCell(row: { type: string | null; type_words: string }): string | null {
+  if (row.type) return row.type_words;
+  return row.type_words && row.type_words !== "Unknown" ? `${row.type_words} (read from the paper)` : null;
+}
+
 function Cell({ row, field }: { row: RegisterRow; field: RegisterField }) {
-  const value = field === "type" ? (row.type ? row.type_words : null) : row[field];
+  const value = field === "type" ? typeCell(row) : row[field];
   const flag = row.flags[field];
   if (value) {
-    return <span title={row.where[field] ? `Read from the ${row.where[field]}` : undefined}>{value}</span>;
+    return <span title={row.where[field] ? readFrom(row.where[field]) : undefined}>{value}</span>;
   }
   if (flag) {
-    const words = field === "type" ? `Unknown, ${flag.words}` : flag.words;
     const why = flag.seen ? `${flag.why} (seen: ${flag.seen})` : flag.why;
+    // the Type cell says "Unknown" in plain words; the reason it is unknown is its hidden text and its pointer text
+    if (field === "type") {
+      return (
+        <span className="text-slateish-300" title={`Unknown, ${flag.words}: ${why}`} data-testid="empty-mark" data-state={flag.state}>
+          Unknown<span className="sr-only">, {flag.words}</span>
+        </span>
+      );
+    }
     return (
-      <span className="text-slateish-300" title={`${words}: ${why}`} aria-label={words} role="img" data-testid="empty-mark" data-state={flag.state}>
-        {field === "type" ? "Unknown " : ""}{EMPTY_MARK[flag.state] ?? "?"}
+      <span className="text-slateish-300" title={`${flag.words}: ${why}`} data-testid="empty-mark" data-state={flag.state}>
+        <span aria-hidden="true">{EMPTY_MARK[flag.state] ?? "?"}</span><span className="sr-only">{flag.words}</span>
       </span>
     );
   }

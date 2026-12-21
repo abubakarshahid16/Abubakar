@@ -89,16 +89,28 @@ it("each button's number is the number of rows its list shows, with and without 
 it("a value that could not be read is shown as such, never filled in", async () => {
   render(<RegisterTable onOpen={() => {}} onDetails={() => {}} />);
   await screen.findByTestId("register-button-all");
-  // a quiet mark per cell, its words said to a screen reader and on pointing, and once in words in the legend (walk of 22 Dec 2026)
-  expect((await screen.findAllByLabelText("could not be read")).length).toBeGreaterThan(0);
-  expect(screen.getByLabelText("Unknown, could not be read")).toBeInTheDocument();
-  for (const mark of screen.getAllByTestId("empty-mark")) {
-    expect(mark.textContent).toMatch(/\?$/);
-    expect(mark.getAttribute("title")).toMatch(/could not be read: .+/);
+  // a quiet mark per cell; its words are hidden text (read aloud, copied with the cell) and its reason is on pointing; the legend says
+  // the marks once in words (walk of 22 Dec 2026)
+  const marks = await screen.findAllByTestId("empty-mark");
+  const plain = marks.filter((m) => m.dataset.state === "not_read" && !m.textContent!.startsWith("Unknown"));
+  expect(plain.length).toBeGreaterThan(0);
+  for (const mark of plain) {
+    expect(mark.querySelector("[aria-hidden=true]")!.textContent).toBe("?"); // what is seen
+    expect(mark.querySelector(".sr-only")!.textContent).toBe("could not be read"); // what is read aloud and copied
+    expect(mark.getAttribute("title")).toMatch(/^could not be read: .+/);
   }
+  // the Type cell in plain words, never "Unknown ?"
+  const type = marks.find((m) => m.textContent!.startsWith("Unknown"))!;
+  expect(type.textContent).toBe("Unknown, could not be read");
+  expect(type.querySelector(".sr-only")!.textContent).toBe(", could not be read");
+  expect(type.textContent).not.toContain("?");
   expect(screen.getByTestId("register-legend").textContent).toContain("? on the paper but could not be read");
   expect(screen.getByTestId("register-legend").textContent).toContain("Nothing is filled in.");
-  expect(screen.queryAllByText("could not be read")).toHaveLength(0); // not repeated in every cell
+  // the words are not shown in every cell: outside the hidden text, no cell says them
+  for (const cell of screen.getAllByRole("cell")) {
+    const shown = [...cell.querySelectorAll("*")].filter((e) => !e.closest(".sr-only") && e.children.length === 0).map((e) => e.textContent).join(" ");
+    expect(shown).not.toContain("could not be read");
+  }
 });
 
 it("a field this kind of paper does not carry is a dash, never 'could not be read'", () => {

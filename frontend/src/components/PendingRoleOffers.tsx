@@ -35,7 +35,8 @@ export function offerWords(g: PendingRoleGroup): string {
   return `${what}${guess}. Suggested role: ${role}.`;
 }
 
-export function PendingRoleOffers({ onDone }: { onDone?: () => void }) {
+/** `onDone` is told which papers got which role, so the page can update every count and card that shows a role. */
+export function PendingRoleOffers({ onDone }: { onDone?: (documentIds: string[], role: DocumentRole) => void }) {
   const [offers, setOffers] = useState<PendingRoleSuggestions | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,7 +53,7 @@ export function PendingRoleOffers({ onDone }: { onDone?: () => void }) {
     setBusy(false);
     if (r.ok && failed.length === 0) {
       await load();
-      onDone?.();
+      onDone?.(g.document_ids, g.role as DocumentRole);
     } else {
       setError("The role was not set for every paper. Nothing was changed silently; try again.");
     }
