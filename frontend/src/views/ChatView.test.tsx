@@ -326,7 +326,7 @@ describe("chat navigation", () => {
     // and the footer says honestly where the question goes - and makes no
     // machine-wide promise: other lanes (market, email) may be on (#482)
     await userEvent.click(screen.getByRole("button", { name: "Who answers and what is sent" }));
-    expect(screen.getByText(/AI on this computer writes these answers\. Your question is not sent to Claude/i)).toBeInTheDocument();
+    expect(screen.getByText(/AI on this computer \(earlier version\)\. Your question is not sent to Claude/i)).toBeInTheDocument();
     expect(screen.queryByText(/nothing you type leaves this machine/i)).toBeNull();
   });
 
@@ -848,7 +848,7 @@ describe("insufficient evidence", () => {
     await userEvent.click(await screen.findByRole("button", { name: /^what is the NDFT/ }));
 
     expect(
-      await screen.findByText(/The AI on this computer is not running/i),
+      await screen.findByText(/Waiting for the Claude app/i),
     ).toBeInTheDocument();
     expect(screen.queryByText(/The sources found do not answer this/i)).toBeNull();
   });
@@ -879,7 +879,7 @@ describe("insufficient evidence", () => {
     await userEvent.click(await screen.findByRole("button", { name: /^what is the NDFT/ }));
 
     expect(await screen.findByText(/Claude could not answer/i)).toBeInTheDocument();
-    expect(screen.queryByText(/The AI on this computer is not running/i)).toBeNull();
+    expect(screen.queryByText(/Waiting for the Claude app/i)).toBeNull();
     expect(screen.queryByText("ollama serve")).toBeNull();
   });
 
@@ -1759,9 +1759,9 @@ describe("a refused plain-language upgrade", () => {
     );
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(/AI on this computer is not running/i);
-    expect(alert).toHaveTextContent("Ask whoever runs the app to start the AI"); // no server command on a screen
-    expect(alert).toHaveTextContent(/The problem is the computer, not your question/i);
+    expect(alert).toHaveTextContent(/Waiting for the Claude app/i);
+    expect(alert).toHaveTextContent("Open the Claude app on this computer and try again"); // no server command on a screen
+    expect(alert).toHaveTextContent(/The problem is the connection, not your question/i);
 
     // not the refusal wording, and not the page-level one either
     expect(screen.queryByText(/cited no supplied source/i)).toBeNull();
