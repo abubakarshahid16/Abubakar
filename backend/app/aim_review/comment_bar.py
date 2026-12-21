@@ -54,6 +54,13 @@ def issues_editorial(kind) -> bool:
 CHECKER_NO_DEFECT_REASON = "the checking engineer found no defect stated: held on All points, for the engineer to decide"
 
 
+def _no_defect_route() -> bool:
+    """The checker's no-defect route runs only with AIM_CONTRACT_DRAFTING_ENABLED (it changes what a Claude review issues)."""
+    from .prompts import drafting_on
+
+    return drafting_on()
+
+
 def _code_failed(line: dict) -> bool:
     """Code itself compared a value and it failed: an AI's "no defect" never holds such a line."""
     got = line.get("code_compare")
@@ -285,7 +292,11 @@ def reason_of(line: dict, kind=None) -> tuple[str, str]:
     why = REASONS.get(bar)
     if why:
         return OBSERVATION, why
-    if CHECKER_NO_DEFECT in checker_flags(line.get("code")) and not _code_failed(line):
+    if (
+        _no_defect_route()
+        and CHECKER_NO_DEFECT in checker_flags(line.get("code"))
+        and not _code_failed(line)
+    ):
         return OBSERVATION, CHECKER_NO_DEFECT_REASON
     if not has_verified_quote(line):
         return QUOTE_NOT_FOUND, NO_QUOTE_REASON

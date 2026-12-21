@@ -70,7 +70,7 @@
       1,
       "doc_dupb01p.pdf",
       "p1 · design pressure",
-      "Recommendation: The design pressure of the test unit (ZQ-101) is left blank.\nState the design pressure.\nBasis: doc-dupb01b1 cl. 4.1 (contract applicability to be confirmed)",
+      "Must fix: The design pressure of the test unit (ZQ-101) is left blank.\nState the design pressure.\nBasis: doc-dupb01b1 cl. 4.1 (contract applicability to be confirmed)",
       "AI, to be checked"
      ],
      [
@@ -210,7 +210,7 @@
      ],
      [
       1,
-      "Recommendation",
+      "Must fix",
       "AI judgment, to be checked",
       "fake 0",
       "Tag ZQ-101 design pressure of the test unit: left blank in the table",
@@ -243,7 +243,7 @@
       1,
       "AI, to be checked",
       null,
-      null,
+      "Flags: the AI rated this should fix; shown as Missing information because the value is left open.",
       "2",
       "body material",
       "Question",
@@ -337,10 +337,10 @@
      [
       "aim_identify",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      72,
+      null,
+      null,
       "yes"
      ],
      [
@@ -356,46 +356,46 @@
      [
       "aim_select",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      48,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_checklist",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      263,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_attack",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      25,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_write",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      199,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_check",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      295,
+      null,
+      null,
       "yes"
      ],
      [
@@ -431,10 +431,10 @@
      [
       "aim_quote_support",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      20,
+      null,
+      null,
       "yes"
      ],
      [
@@ -450,19 +450,19 @@
      [
       "aim_derived",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      26,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_crs_editor",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      23,
+      null,
+      null,
       "yes"
      ],
      [
@@ -501,7 +501,8 @@
       "datasheet"
      ],
      [
-      "Equipment type"
+      "Equipment type",
+      "not named"
      ],
      [
       "Subject",
@@ -525,7 +526,7 @@
      ],
      [
       "Comments by severity",
-      "Must fix 0 · Check a value 0 · Missing information 1 · Clarification question 0 · Recommendation 1 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
+      "Must fix 1 · Should fix 0 · Check a value 0 · Missing information 1 · Clarification question 0 · Recommendation 0 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
      ],
      [
       "Decided by code",
@@ -576,7 +577,7 @@
      [],
      [
       "Cost of this review (USD)",
-      0
+      "USD 0 (Claude app, subscription); tokens not reported by the app"
      ],
      [],
      [
@@ -628,6 +629,13 @@
   }
  },
  "page": {
+  "app_cost_words": "USD 0 (Claude app, subscription); tokens not reported by the app",
+  "audience": "contractor",
+  "audience_words": {
+   "asked": "the vendor",
+   "for": "the contractor",
+   "rows": "comments for the contractor"
+  },
   "books": [
    {
     "id": "doc_dupb01b1",
@@ -837,6 +845,7 @@
    "books_gave_points",
    "issued_one_count_client_v2",
    "crs_editor_pass",
+   "stored_severity",
    "ai_first_output",
    "ai_first_numbers"
   ],
@@ -906,6 +915,7 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "pages": [
      1
     ],
@@ -915,12 +925,15 @@
     "quote": "Tag ZQ-101 design pressure of the test unit: left blank in the table",
     "quote_unverified": false,
     "readers": null,
+    "rule_book": "doc-dupb01b1",
     "rule_says": "fake 0 (doc-dupb01b1 clause 4.1)",
     "same_point_as": null,
-    "severity": "Recommendation",
+    "severity": "Must fix",
     "shown_label": "AI opinion",
     "source": "held standard",
+    "source_shown": "held standard",
     "standard": "doc-dupb01b1",
+    "stored_severity": "must fix",
     "title": "fake 0",
     "topic": "fake 0",
     "we_ask": "The design pressure of the test unit (ZQ-101) is left blank.\nState the design pressure."
@@ -961,7 +974,9 @@
     "decision": null,
     "deferred": true,
     "field": "body material",
-    "flags": [],
+    "flags": [
+     "the AI rated this should fix; shown as Missing information because the value is left open"
+    ],
     "from_reading": false,
     "has_clause": true,
     "item_id": "W002",
@@ -974,6 +989,7 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "pages": [
      1
     ],
@@ -983,12 +999,15 @@
     "quote": "Tag ZQ-102 body material of the test unit: grade to be advised later",
     "quote_unverified": false,
     "readers": null,
+    "rule_book": "doc-dupb01b1",
     "rule_says": "fake 1 (doc-dupb01b1 clause 4.2)",
     "same_point_as": null,
     "severity": "Missing information",
     "shown_label": "Question",
     "source": "held standard",
+    "source_shown": "held standard",
     "standard": "doc-dupb01b1",
+    "stored_severity": "should fix",
     "title": "fake 1",
     "topic": "fake 1",
     "we_ask": "The body material grade (ZQ-102) is left to be advised.\nState the material grade."
@@ -1033,9 +1052,10 @@
     "Check a value": 0,
     "Clarification question": 0,
     "Missing information": 1,
-    "Must fix": 0,
+    "Must fix": 1,
     "Please confirm": 0,
-    "Recommendation": 1
+    "Recommendation": 0,
+    "Should fix": 0
    },
    "by_shown_label": {
     "AI opinion": 2,
@@ -1156,7 +1176,10 @@
   "finished_at": "<masked>",
   "identity": {
    "equipment_type": null,
+   "equipment_words": "not named",
    "kind": "datasheet",
+   "kind_status": "decided by the review's AI, to be checked",
+   "library_labels_note": "library labels differ: role CONTRACTOR_SUBMITTAL (guessed)",
    "subject": "fake subject"
   },
   "is_latest": true,
@@ -1165,6 +1188,8 @@
    "lines": 2,
    "words": "2 lines joined into 1 issue by code (the same point raised word for word more than once); each joined row lists every line, and every line stays on All points"
   },
+  "items_not_judged": 0,
+  "items_not_judged_words": null,
   "mark": "AI, to be checked",
   "measured": {
    "found": null,
@@ -1203,13 +1228,17 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Tag ZQ-101 design pressure of the test unit: left blank in the table",
     "quote_unverified": false,
     "readers": null,
+    "rule_book": "doc-dupb01b1",
     "same_point_as": null,
     "shown_label": "AI opinion",
     "source": "held standard",
+    "source_shown": "held standard",
     "standard": "doc-dupb01b1",
+    "stored_severity": "must fix",
     "topic": "fake 0"
    },
    {
@@ -1235,13 +1264,17 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Tag ZQ-102 body material of the test unit: grade to be advised later",
     "quote_unverified": false,
     "readers": null,
+    "rule_book": "doc-dupb01b1",
     "same_point_as": null,
     "shown_label": "Question",
     "source": "held standard",
+    "source_shown": "held standard",
     "standard": "doc-dupb01b1",
+    "stored_severity": "should fix",
     "topic": "fake 1"
    },
    {
@@ -1267,13 +1300,17 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Tag ZQ-101 design pressure of the test unit: left blank in the table",
     "quote_unverified": false,
     "readers": null,
+    "rule_book": "doc-dupb01b1",
     "same_point_as": null,
     "shown_label": "AI opinion",
     "source": "held standard",
+    "source_shown": "held standard",
     "standard": "doc-dupb01b1",
+    "stored_severity": "must fix",
     "topic": "fake 0"
    }
   ],
@@ -1326,6 +1363,7 @@
    "undecided_count": 2
   },
   "status": "completed",
+  "status_line": null,
   "steps_not_applied": [
    {
     "count": 1,

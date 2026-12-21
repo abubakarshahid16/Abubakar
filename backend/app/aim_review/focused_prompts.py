@@ -244,9 +244,9 @@ CONFLICT_RULE = (
 
 def bar_rules() -> str:
     """BAR_RULES, with the conflict rule when AIM_CONTRACT_DRAFTING_ENABLED is on (every kind: a contradiction is a defect)."""
-    from app.config import settings
+    from .prompts import drafting_on
 
-    if not getattr(settings, "aim_contract_drafting_enabled", True):
+    if not drafting_on():
         return BAR_RULES
     return BAR_RULES.replace(_DEFECT_LINE, _DEFECT_LINE + CONFLICT_RULE, 1)
 

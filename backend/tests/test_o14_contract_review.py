@@ -392,7 +392,12 @@ def test_a_point_the_checker_removed_is_held_for_the_engineer_on_every_kind():
     assert not aim_review.sendable(old)  # an older run stays as it was stored
 
 
-def test_an_editorial_point_with_an_action_asks_something():
+def test_an_editorial_point_with_an_action_asks_something(monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(
+        settings, "aim_contract_drafting_enabled", True
+    )  # off by default (review of #2315)
     line = {
         "label": "Question",
         "ask": "confirm",

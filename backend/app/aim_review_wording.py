@@ -308,3 +308,22 @@ def equipment_cell(identity: dict) -> str:
     return identity.get("equipment_words") or equipment_words(
         identity.get("equipment_type"), kind
     )
+
+
+def cost_cell(calls, usd):
+    """The run's cost as the Summary says it, from the same source as the How sheet's step rows: a run whose every AI call went
+    through the connected Claude app is `APP_COST` (USD 0, whatever number was stored); any other run its stored USD (null stays
+    empty, never 0)."""
+    ai = [
+        c
+        for c in calls or []
+        if isinstance(c, dict) and c.get("model") not in (None, "", "code")
+    ]
+    if ai and all(is_app_call(c) for c in ai):
+        return APP_COST
+    return None if usd is None else round(float(usd), 4)
+
+
+def removed_words(p: dict) -> list[str]:
+    """The team note's sentences of the checker's reasons on a row held as `aim_review_to_confirm.CHECKER`."""
+    return [f"{x[:1].upper()}{x[1:]}." for x in p.get("removed") or ()]

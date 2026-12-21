@@ -36,7 +36,13 @@ def of(conn, paper_id: str, identity: dict) -> dict:
         )
         row = None
     who = str((row["confirmed_by"] if row else "") or "").strip()
-    out["kind_status"] = f"confirmed by {who}" if who else DECIDED
+    # "confirmed" only when the type the person confirmed IS the review's kind (review A of #2315: else the AI's guess reads as human)
+    same = row is not None and any(
+        _agrees(kind, _fold(row[col]))
+        for col in ("document_role", "doc_class")
+        if row[col]
+    )
+    out["kind_status"] = f"confirmed by {who}" if who and same else DECIDED
     if row is None:
         return out
     shown = [

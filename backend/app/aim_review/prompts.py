@@ -587,10 +587,15 @@ def contract_drafting(kind) -> bool:
     """The contract-drafting checks apply: a contract paper, with the way-back switch AIM_CONTRACT_DRAFTING_ENABLED on."""
     from app.config import settings
 
-    return (
-        bool(getattr(settings, "aim_contract_drafting_enabled", True))
-        and str(kind or "").strip().lower() == "contract"
-    )
+    return drafting_on() and str(kind or "").strip().lower() == "contract"
+
+
+def drafting_on() -> bool:
+    """AIM_CONTRACT_DRAFTING_ENABLED (off by default): every change of what a Claude review writes that #2315 brought (the contract
+    checklist, the conflict sentence of the bar, an action as the ask, the checker's no-defect route) runs only with it on."""
+    from app.config import settings
+
+    return bool(getattr(settings, "aim_contract_drafting_enabled", False))
 
 
 def conditions_ask() -> str:

@@ -114,9 +114,9 @@
       "Vessel ZQ-401 hydrotest pressure: to be confirmed",
       null,
       "severity: must fix; merged with W002; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "concern",
       "yes",
       null,
@@ -133,9 +133,9 @@
       "Vessel ZQ-402 hydrotest hold time: to be confirmed",
       null,
       "edited: merged into W001; severity: must fix; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "concern",
       "yes",
       null,
@@ -188,15 +188,15 @@
       1,
       "AI, to be checked",
       null,
-      null,
+      "Flags: the AI rated this must fix; shown as Missing information because the value is left open.",
       "1",
       "hydrotest pressure",
       "Question",
       "The hydrotest pressure (ZQ-401) and hold time (ZQ-402) are left to be confirmed.",
       "Vessel ZQ-401 hydrotest pressure: to be confirmed",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "W001"
      ]
     ],
@@ -282,46 +282,46 @@
      [
       "aim_identify",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      73,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_checklist",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      102,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_attack",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      29,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_write",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      182,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_check",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      206,
+      null,
+      null,
       "yes"
      ],
      [
@@ -337,10 +337,10 @@
      [
       "aim_resolve",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      67,
+      null,
+      null,
       "yes"
      ],
      [
@@ -366,19 +366,19 @@
      [
       "aim_derived",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      19,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_crs_editor",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      25,
+      null,
+      null,
       "yes"
      ],
      [
@@ -417,7 +417,8 @@
       "specification"
      ],
      [
-      "Equipment type"
+      "Equipment type",
+      "not named"
      ],
      [
       "Subject",
@@ -441,7 +442,7 @@
      ],
      [
       "Comments by severity",
-      "Must fix 0 · Check a value 0 · Missing information 1 · Clarification question 0 · Recommendation 0 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
+      "Must fix 0 · Should fix 0 · Check a value 0 · Missing information 1 · Clarification question 0 · Recommendation 0 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
      ],
      [
       "Decided by code",
@@ -487,7 +488,7 @@
      [],
      [
       "Cost of this review (USD)",
-      0
+      "USD 0 (Claude app, subscription); tokens not reported by the app"
      ],
      [],
      [
@@ -535,6 +536,13 @@
   }
  },
  "page": {
+  "app_cost_words": "USD 0 (Claude app, subscription); tokens not reported by the app",
+  "audience": "contractor",
+  "audience_words": {
+   "asked": "the vendor",
+   "for": "the contractor",
+   "rows": "comments for the contractor"
+  },
   "books": [],
   "books_not_readable": 0,
   "calls": [
@@ -706,6 +714,7 @@
    "books_gave_points",
    "issued_one_count_client_v2",
    "crs_editor_pass",
+   "stored_severity",
    "ai_first_output",
    "ai_first_numbers"
   ],
@@ -755,7 +764,9 @@
     "decision": null,
     "deferred": true,
     "field": "hydrotest pressure",
-    "flags": [],
+    "flags": [
+     "the AI rated this must fix; shown as Missing information because the value is left open"
+    ],
     "from_reading": false,
     "has_clause": false,
     "item_id": "W001",
@@ -768,6 +779,7 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "pages": [
      1
     ],
@@ -777,12 +789,15 @@
     "quote": "Vessel ZQ-401 hydrotest pressure: to be confirmed",
     "quote_unverified": false,
     "readers": null,
+    "rule_book": "engineering knowledge, no held rule book",
     "rule_says": "Engineering knowledge (no held rule book)",
     "same_point_as": null,
     "severity": "Missing information",
     "shown_label": "Question",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "must fix",
     "title": "fake knowledge",
     "topic": "fake knowledge",
     "we_ask": "The hydrotest pressure (ZQ-401) and hold time (ZQ-402) are left to be confirmed."
@@ -829,7 +844,8 @@
     "Missing information": 1,
     "Must fix": 0,
     "Please confirm": 0,
-    "Recommendation": 0
+    "Recommendation": 0,
+    "Should fix": 0
    },
    "by_shown_label": {
     "Question": 2
@@ -950,10 +966,15 @@
   "finished_at": "<masked>",
   "identity": {
    "equipment_type": null,
+   "equipment_words": "not named",
    "kind": "specification",
+   "kind_status": "decided by the review's AI, to be checked",
+   "library_labels_note": "library labels differ: role CONTRACTOR_SUBMITTAL (guessed)",
    "subject": "fake subject"
   },
   "is_latest": true,
+  "items_not_judged": 0,
+  "items_not_judged_words": null,
   "mark": "AI, to be checked",
   "measured": {
    "found": null,
@@ -992,13 +1013,17 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Vessel ZQ-401 hydrotest pressure: to be confirmed",
     "quote_unverified": false,
     "readers": null,
+    "rule_book": "engineering knowledge, no held rule book",
     "same_point_as": null,
     "shown_label": "Question",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "must fix",
     "topic": "fake knowledge"
    },
    {
@@ -1024,13 +1049,17 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Vessel ZQ-402 hydrotest hold time: to be confirmed",
     "quote_unverified": false,
     "readers": null,
+    "rule_book": "engineering knowledge, no held rule book",
     "same_point_as": null,
     "shown_label": "Question",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "must fix",
     "topic": "fake knowledge"
    }
   ],
@@ -1078,6 +1107,7 @@
    "undecided_count": 1
   },
   "status": "completed",
+  "status_line": null,
   "steps_not_applied": [],
   "stop_reason": null,
   "stop_words": null,

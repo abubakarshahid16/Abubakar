@@ -72,14 +72,14 @@
       2,
       "doc_dupb14p.pdf",
       "p1 · inlet size",
-      "Recommendation: The inlet size (ZQ-192) equals the outlet size.\nConfirm the sizes.\nBasis: engineering practice; not stated as a contract requirement",
+      "Should fix: The inlet size (ZQ-192) equals the outlet size.\nConfirm the sizes.\nBasis: engineering practice; not stated as a contract requirement",
       "AI, to be checked"
      ],
      [
       3,
       "doc_dupb14p.pdf",
       "p1 · outlet size",
-      "Recommendation: The outlet size (ZQ-193) is not larger than the inlet.\nIncrease the outlet size.\nBasis: engineering practice; not stated as a contract requirement",
+      "Should fix: The outlet size (ZQ-193) is not larger than the inlet.\nIncrease the outlet size.\nBasis: engineering practice; not stated as a contract requirement",
       "AI, to be checked"
      ],
      [
@@ -135,9 +135,9 @@
       "Line ZQ-191 relief valve set pressure: by vendor",
       null,
       "severity: must fix; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "concern",
       "yes",
       null,
@@ -154,9 +154,9 @@
       "Line ZQ-192 relief valve inlet size: 2 inch",
       null,
       "severity: should fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       null,
       null,
       null,
@@ -173,9 +173,9 @@
       "Line ZQ-193 relief valve outlet size: 2 inch",
       null,
       "severity: should fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       null,
       null,
       null,
@@ -192,9 +192,9 @@
       "Line ZQ-191 relief valve set pressure: by vendor",
       null,
       "severity: must fix; added by the checking engineer; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "concern",
       "yes",
       null,
@@ -247,20 +247,20 @@
       1,
       "AI, to be checked",
       null,
-      null,
+      "Flags: the AI rated this must fix; shown as Missing information because the value is left open.",
       "1",
       "set pressure",
       "Question",
       "The set pressure (ZQ-191) is left to the vendor.\nState the set pressure.",
       "Line ZQ-191 relief valve set pressure: by vendor",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "W001"
      ],
      [
       2,
-      "Recommendation",
+      "Should fix",
       "Engineering advice, no held rule book",
       "inlet size",
       "Line ZQ-192 relief valve inlet size: 2 inch",
@@ -276,14 +276,14 @@
       "AI opinion",
       "The inlet size (ZQ-192) equals the outlet size.\nConfirm the sizes.",
       "Line ZQ-192 relief valve inlet size: 2 inch",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "W002"
      ],
      [
       3,
-      "Recommendation",
+      "Should fix",
       "Engineering advice, no held rule book",
       "outlet size",
       "Line ZQ-193 relief valve outlet size: 2 inch",
@@ -299,9 +299,9 @@
       "AI opinion",
       "The outlet size (ZQ-193) is not larger than the inlet.\nIncrease the outlet size.",
       "Line ZQ-193 relief valve outlet size: 2 inch",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "W003"
      ],
      [
@@ -316,15 +316,15 @@
       1,
       "AI, to be checked",
       null,
-      "Flags: possibly the same as row with line 1: engineer to confirm.",
+      "Flags: possibly the same as row with line 1: engineer to confirm; the AI rated this must fix; shown as Missing information because the value is left open.",
       "4",
       "relief valve set pressure",
       "Question",
       "No set pressure is given for the relief valve (ZQ-191).\nGive the set pressure.",
       "Line ZQ-191 relief valve set pressure: by vendor",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "E001"
      ]
     ],
@@ -547,7 +547,8 @@
       "datasheet"
      ],
      [
-      "Equipment type"
+      "Equipment type",
+      "not named"
      ],
      [
       "Subject",
@@ -571,7 +572,7 @@
      ],
      [
       "Comments by severity",
-      "Must fix 0 · Check a value 0 · Missing information 2 · Clarification question 0 · Recommendation 2 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
+      "Must fix 0 · Should fix 2 · Check a value 0 · Missing information 2 · Clarification question 0 · Recommendation 0 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
      ],
      [
       "Decided by code",
@@ -669,6 +670,13 @@
   }
  },
  "page": {
+  "app_cost_words": "USD 0 (Claude app, subscription); tokens not reported by the app",
+  "audience": "contractor",
+  "audience_words": {
+   "asked": "the vendor",
+   "for": "the contractor",
+   "rows": "comments for the contractor"
+  },
   "books": [],
   "books_not_readable": 0,
   "calls": [
@@ -824,6 +832,7 @@
    "books_gave_points",
    "issued_one_count_client_v2",
    "crs_editor_pass",
+   "stored_severity",
    "ai_first_output",
    "ai_first_numbers"
   ],
@@ -873,7 +882,9 @@
     "decision": null,
     "deferred": true,
     "field": "set pressure",
-    "flags": [],
+    "flags": [
+     "the AI rated this must fix; shown as Missing information because the value is left open"
+    ],
     "from_reading": false,
     "has_clause": false,
     "item_id": "W001",
@@ -886,6 +897,7 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "pages": [
      1
     ],
@@ -895,12 +907,15 @@
     "quote": "Line ZQ-191 relief valve set pressure: by vendor",
     "quote_unverified": false,
     "readers": null,
+    "rule_book": "engineering knowledge, no held rule book",
     "rule_says": "Engineering knowledge (no held rule book)",
     "same_point_as": null,
     "severity": "Missing information",
     "shown_label": "Question",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "must fix",
     "title": "fake knowledge",
     "topic": "fake knowledge",
     "we_ask": "The set pressure (ZQ-191) is left to the vendor.\nState the set pressure."
@@ -954,6 +969,7 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "pages": [
      1
     ],
@@ -963,12 +979,15 @@
     "quote": "Line ZQ-192 relief valve inlet size: 2 inch",
     "quote_unverified": false,
     "readers": null,
+    "rule_book": "engineering knowledge, no held rule book",
     "rule_says": "Engineering knowledge (no held rule book)",
     "same_point_as": null,
-    "severity": "Recommendation",
+    "severity": "Should fix",
     "shown_label": "AI opinion",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "should fix",
     "title": "inlet size",
     "topic": "inlet size",
     "we_ask": "The inlet size (ZQ-192) equals the outlet size.\nConfirm the sizes."
@@ -1022,6 +1041,7 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "pages": [
      1
     ],
@@ -1031,12 +1051,15 @@
     "quote": "Line ZQ-193 relief valve outlet size: 2 inch",
     "quote_unverified": false,
     "readers": null,
+    "rule_book": "engineering knowledge, no held rule book",
     "rule_says": "Engineering knowledge (no held rule book)",
     "same_point_as": null,
-    "severity": "Recommendation",
+    "severity": "Should fix",
     "shown_label": "AI opinion",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "should fix",
     "title": "outlet size",
     "topic": "outlet size",
     "we_ask": "The outlet size (ZQ-193) is not larger than the inlet.\nIncrease the outlet size."
@@ -1078,7 +1101,8 @@
     "deferred": true,
     "field": "relief valve set pressure",
     "flags": [
-     "possibly the same as row with line 1: engineer to confirm"
+     "possibly the same as row with line 1: engineer to confirm",
+     "the AI rated this must fix; shown as Missing information because the value is left open"
     ],
     "from_reading": false,
     "has_clause": false,
@@ -1095,6 +1119,7 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "pages": [
      1
     ],
@@ -1104,12 +1129,15 @@
     "quote": "Line ZQ-191 relief valve set pressure: by vendor",
     "quote_unverified": false,
     "readers": null,
+    "rule_book": "engineering knowledge, no held rule book",
     "rule_says": "Engineering knowledge (no held rule book)",
     "same_point_as": null,
     "severity": "Missing information",
     "shown_label": "Question",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "must fix",
     "title": "fake knowledge",
     "topic": "fake knowledge",
     "we_ask": "No set pressure is given for the relief valve (ZQ-191).\nGive the set pressure."
@@ -1156,7 +1184,8 @@
     "Missing information": 2,
     "Must fix": 0,
     "Please confirm": 0,
-    "Recommendation": 2
+    "Recommendation": 0,
+    "Should fix": 2
    },
    "by_shown_label": {
     "AI opinion": 2,
@@ -1269,10 +1298,15 @@
   "finished_at": "<masked>",
   "identity": {
    "equipment_type": null,
+   "equipment_words": "not named",
    "kind": "datasheet",
+   "kind_status": "decided by the review's AI, to be checked",
+   "library_labels_note": "library labels differ: role CONTRACTOR_SUBMITTAL (guessed)",
    "subject": "fake subject"
   },
   "is_latest": true,
+  "items_not_judged": 0,
+  "items_not_judged_words": null,
   "mark": "AI, to be checked",
   "measured": {
    "found": null,
@@ -1311,13 +1345,17 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Line ZQ-191 relief valve set pressure: by vendor",
     "quote_unverified": false,
     "readers": null,
+    "rule_book": "engineering knowledge, no held rule book",
     "same_point_as": null,
     "shown_label": "Question",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "must fix",
     "topic": "fake knowledge"
    },
    {
@@ -1343,13 +1381,17 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Line ZQ-192 relief valve inlet size: 2 inch",
     "quote_unverified": false,
     "readers": null,
+    "rule_book": "engineering knowledge, no held rule book",
     "same_point_as": null,
     "shown_label": "AI opinion",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "should fix",
     "topic": "inlet size"
    },
    {
@@ -1375,13 +1417,17 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Line ZQ-193 relief valve outlet size: 2 inch",
     "quote_unverified": false,
     "readers": null,
+    "rule_book": "engineering knowledge, no held rule book",
     "same_point_as": null,
     "shown_label": "AI opinion",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "should fix",
     "topic": "outlet size"
    },
    {
@@ -1407,13 +1453,17 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Line ZQ-191 relief valve set pressure: by vendor",
     "quote_unverified": false,
     "readers": null,
+    "rule_book": "engineering knowledge, no held rule book",
     "same_point_as": null,
     "shown_label": "Question",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "must fix",
     "topic": "fake knowledge"
    }
   ],
@@ -1476,6 +1526,7 @@
    "undecided_count": 4
   },
   "status": "completed",
+  "status_line": null,
   "steps_not_applied": [
    {
     "count": 1,

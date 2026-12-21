@@ -103,7 +103,18 @@ def test_partly_note_becomes_a_flag_and_keeps_the_note():
 
 
 # ---------------------------------------------------------------- (i) checker says no defect
-def test_checker_no_defect_holds_as_observation_for_new_runs():
+def test_checker_no_defect_holds_as_observation_for_new_runs(monkeypatch):
+    from app.config import settings
+
+    line0 = {
+        "bar": "needed question",
+        "quote": "q",
+        "code": f"{CB.CHECKER_NO_DEFECT} - reason",
+    }
+    # off by default (review of #2315): the route as before
+    monkeypatch.setattr(settings, "aim_contract_drafting_enabled", False)
+    assert CB.reason_of(line0)[1] != CB.CHECKER_NO_DEFECT_REASON
+    monkeypatch.setattr(settings, "aim_contract_drafting_enabled", True)
     line = {
         "bar": "needed question",
         "quote": "q",
@@ -122,6 +133,7 @@ def test_mark_keeps_it_off_issued_rows_but_counted(monkeypatch):
     from app.config import settings
 
     monkeypatch.setattr(settings, "aim_comment_bar_enabled", True, raising=False)
+    monkeypatch.setattr(settings, "aim_contract_drafting_enabled", True)
 
     d = {
         "label": "Question",
@@ -187,6 +199,9 @@ def test_kind_label_status_and_note():
         "kind_status": "confirmed by An Engineer",
         "library_labels_note": None,
     }
+    # a person confirmed another type: the review's kind is still the AI's decision
+    other = KL.of(_kdb("procedure", None, "An Engineer"), "p", {"kind": "datasheet"})
+    assert other["kind_status"] == KL.DECIDED
     assert KL.of(_kdb("x", "y"), "p", {"kind": None}) == {
         "kind_status": None,
         "library_labels_note": None,
@@ -195,3 +210,70 @@ def test_kind_label_status_and_note():
         KL.of(_kdb("x", "y"), "missing", {"kind": "datasheet"})["library_labels_note"]
         is None
     )
+
+
+# ------------------------------------------------------------------ a point the checker removed waits; never issued by default
+
+
+def _held_view(decision=None):
+    from app import aim_review as A
+    from app import aim_review_to_confirm as TC
+
+    removed = {"n": 1, "page": 2, "label": "Question", "shown_label": "Question", "code_note": f"{A.CHECKER_REMOVED}: not a real problem",
+               "comment": "Invented point.", "we_ask": "Please state the invented value."}  # fmt: skip
+    plain = {"n": 2, "page": 3, "label": "Question", "shown_label": "Question", "code_note": "", "comment": "Another invented point."}  # fmt: skip
+    confirmations = [{**removed, "lines": [1], "pages": [2]}]
+    comments = [{**plain, "lines": [2], "pages": [3]}]
+    confirmations = TC.add([removed, plain], confirmations, (TC.RULE,))
+    if decision:
+        confirmations[0]["decision"] = decision
+    return {
+        "counts": {"points": 2},
+        "points": [removed, plain],
+        "comments": comments,
+        "confirmations": confirmations,
+    }
+
+
+def test_a_checker_removed_point_waits_and_is_counted_not_issued():
+    from app import aim_review_contractor as C
+    from app import aim_review_sheet as S
+    from app import aim_review_to_confirm as TC
+
+    view = _held_view()
+    held = view["confirmations"][0]
+    assert held["to_confirm"] == TC.CHECKER and held["removed"]
+    mine, _rejected = C._issued(view)
+    assert [c["n"] for _p, c in mine] == [
+        2
+    ]  # the removed point is in no file for the contractor
+    got = C.counts_of(view)
+    assert (
+        got["points"] == 2 and got["in_file"] == 1 and got["not_issued"] == 1
+    )  # N = M + K
+    assert got["reasons"] == {TC.REASON_CHECKER: 1} and got["confirmations"] == 0
+    assert f"1 not issued: 1 {TC.REASON_CHECKER}" in C.issued_statement(got)
+    # the writer's own ask stays; the checker's reason is in the team note
+    assert (
+        TC.ask(TC.CHECKER, "Please state the invented value.")
+        == "Please state the invented value."
+    )
+    assert "Removed by the checker: not a real problem." in (S.team_note(held) or "")
+    # an engineer's accept issues it as written
+    accepted = _held_view({"state": "accept"})
+    assert C.counts_of(accepted)["in_file"] == 2
+
+
+def test_an_app_run_says_usd_0_on_the_summary_whatever_was_stored():
+    from app import aim_review_wording as W
+
+    app = [
+        {"step": "aim_write", "engine": W.APP_ENGINE, "model": W.APP_ENGINE},
+        {"step": "x", "model": "code"},
+    ]
+    assert W.cost_cell(app, 0.51) == W.APP_COST
+    assert (
+        W.cost_cell([{"step": "aim_write", "model": "an-api-model"}, *app], 0.51)
+        == 0.51
+    )
+    assert W.cost_cell([], None) is None

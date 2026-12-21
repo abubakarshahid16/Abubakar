@@ -77,14 +77,14 @@
       2,
       "doc_dupb03p.pdf",
       "p1 · gauge calibration",
-      "Recommendation: The gauge calibration status is not named for the reading (ZQ-303).\nName the calibration status.\nBasis: engineering practice; not stated as a contract requirement",
+      "Should fix: The gauge calibration status is not named for the reading (ZQ-303).\nName the calibration status.\nBasis: engineering practice; not stated as a contract requirement",
       "AI, to be checked"
      ],
      [
       3,
       "doc_dupb03p.pdf",
       "p2 · hold period",
-      "Recommendation: The summary does not state the hold period of the pressure test (ZQ-302).\nState the hold period.\nBasis: engineering practice; not stated as a contract requirement",
+      "Must fix: The summary does not state the hold period of the pressure test (ZQ-302).\nState the hold period.\nBasis: engineering practice; not stated as a contract requirement",
       "AI, to be checked"
      ]
     ]
@@ -134,9 +134,9 @@
       "Step ZQ-301 hold the test pressure for the period given by the supervisor",
       null,
       "severity: must fix; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "concern",
       "yes",
       null,
@@ -153,9 +153,9 @@
       "Step ZQ-303 record the gauge reading at the end of the test",
       null,
       "severity: should fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "engineering knowledge (book not held) · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       null,
       null,
       null,
@@ -172,9 +172,9 @@
       "Step ZQ-301 hold the test pressure for the period given by the supervisor",
       null,
       "severity: must fix; added by the checking engineer; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "concern",
       "yes",
       null,
@@ -191,9 +191,9 @@
       "Summary ZQ-302: hold period of the pressure test not stated",
       null,
       "severity: must fix; added by the page pass; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       null,
       null,
       null,
@@ -246,20 +246,20 @@
       1,
       "AI, to be checked",
       null,
-      "Flags: joined: the AI judged these the same point (to be checked).",
+      "Flags: joined: the AI judged these the same point (to be checked); the AI rated this must fix; shown as Missing information because the value is left open.",
       "1, 3",
       "hold period; hold time",
       "Question",
       "The hold period of the pressure test (ZQ-301) is left to the supervisor.\nState the minimum hold period.\nThe same point at 1 more place: hold time (page 1): No minimum hold time is defined for the pressure test step (ZQ-301).\nDefine the hold time. (quote: \"Step ZQ-301 hold the test pressure for the period given by the supervisor\")",
       "Step ZQ-301 hold the test pressure for the period given by the supervisor",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "W001"
      ],
      [
       2,
-      "Recommendation",
+      "Should fix",
       "Engineering advice, no held rule book",
       "fake knowledge item",
       "Step ZQ-303 record the gauge reading at the end of the test",
@@ -275,14 +275,14 @@
       "AI opinion",
       "The gauge calibration status is not named for the reading (ZQ-303).\nName the calibration status.",
       "Step ZQ-303 record the gauge reading at the end of the test",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "engineering knowledge (book not held) · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "W002"
      ],
      [
       4,
-      "Recommendation",
+      "Must fix",
       "Engineering advice, no held rule book",
       "fake knowledge",
       "Summary ZQ-302: hold period of the pressure test not stated",
@@ -298,9 +298,9 @@
       "AI opinion",
       "The summary does not state the hold period of the pressure test (ZQ-302).\nState the hold period.",
       "Summary ZQ-302: hold period of the pressure test not stated",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "E002"
      ]
     ],
@@ -386,10 +386,10 @@
      [
       "aim_identify",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      71,
+      null,
+      null,
       "yes"
      ],
      [
@@ -405,46 +405,46 @@
      [
       "aim_checklist",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      102,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_checklist_knowledge",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      82,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_attack",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      25,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_write",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      206,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_check",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      281,
+      null,
+      null,
       "yes"
      ],
      [
@@ -460,10 +460,10 @@
      [
       "aim_check_pages",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      127,
+      null,
+      null,
       "yes"
      ],
      [
@@ -489,10 +489,10 @@
      [
       "aim_quote_support",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      26,
+      null,
+      null,
       "yes"
      ],
      [
@@ -508,19 +508,19 @@
      [
       "aim_derived",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      24,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_same_issue_groups",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      34,
+      null,
+      null,
       "yes"
      ],
      [
@@ -536,10 +536,10 @@
      [
       "aim_crs_editor",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      25,
+      null,
+      null,
       "yes"
      ],
      [
@@ -578,7 +578,8 @@
       "procedure"
      ],
      [
-      "Equipment type"
+      "Equipment type",
+      "not named"
      ],
      [
       "Subject",
@@ -602,7 +603,7 @@
      ],
      [
       "Comments by severity",
-      "Must fix 0 · Check a value 0 · Missing information 1 · Clarification question 0 · Recommendation 2 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
+      "Must fix 1 · Should fix 1 · Check a value 0 · Missing information 1 · Clarification question 0 · Recommendation 0 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
      ],
      [
       "Decided by code",
@@ -677,7 +678,7 @@
      [],
      [
       "Cost of this review (USD)",
-      0
+      "USD 0 (Claude app, subscription); tokens not reported by the app"
      ],
      [],
      [
@@ -733,6 +734,13 @@
   }
  },
  "page": {
+  "app_cost_words": "USD 0 (Claude app, subscription); tokens not reported by the app",
+  "audience": "contractor",
+  "audience_words": {
+   "asked": "the vendor",
+   "for": "the contractor",
+   "rows": "comments for the contractor"
+  },
   "books": [],
   "books_not_readable": 0,
   "calls": [
@@ -970,6 +978,7 @@
    "books_gave_points",
    "issued_one_count_client_v2",
    "crs_editor_pass",
+   "stored_severity",
    "ai_first_output",
    "ai_first_numbers"
   ],
@@ -1036,7 +1045,8 @@
     "deferred": true,
     "field": "hold period; hold time",
     "flags": [
-     "joined: the AI judged these the same point (to be checked)"
+     "joined: the AI judged these the same point (to be checked)",
+     "the AI rated this must fix; shown as Missing information because the value is left open"
     ],
     "from_reading": false,
     "has_clause": false,
@@ -1055,6 +1065,7 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "pages": [
      1
     ],
@@ -1064,12 +1075,15 @@
     "quote": "Step ZQ-301 hold the test pressure for the period given by the supervisor",
     "quote_unverified": false,
     "readers": null,
+    "rule_book": "engineering knowledge, no held rule book",
     "rule_says": "Engineering knowledge (no held rule book)",
     "same_point_as": null,
     "severity": "Missing information",
     "shown_label": "Question",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "must fix",
     "title": "fake knowledge",
     "topic": "fake knowledge",
     "we_ask": "The hold period of the pressure test (ZQ-301) is left to the supervisor.\nState the minimum hold period.\nAlso: No minimum hold time is defined for the pressure test step (ZQ-301).\nDefine the hold time."
@@ -1123,6 +1137,7 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "pages": [
      1
     ],
@@ -1132,12 +1147,15 @@
     "quote": "Step ZQ-303 record the gauge reading at the end of the test",
     "quote_unverified": false,
     "readers": null,
+    "rule_book": "engineering knowledge, no held rule book",
     "rule_says": "Engineering knowledge (no held rule book)",
     "same_point_as": null,
-    "severity": "Recommendation",
+    "severity": "Should fix",
     "shown_label": "AI opinion",
     "source": "engineering knowledge (book not held)",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "should fix",
     "title": "fake knowledge item",
     "topic": "fake knowledge item",
     "we_ask": "The gauge calibration status is not named for the reading (ZQ-303).\nName the calibration status."
@@ -1196,6 +1214,7 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 2,
+    "page_words": 2,
     "pages": [
      2
     ],
@@ -1205,12 +1224,15 @@
     "quote": "Summary ZQ-302: hold period of the pressure test not stated",
     "quote_unverified": false,
     "readers": null,
+    "rule_book": "engineering knowledge, no held rule book",
     "rule_says": "Engineering knowledge (no held rule book)",
     "same_point_as": null,
-    "severity": "Recommendation",
+    "severity": "Must fix",
     "shown_label": "AI opinion",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "must fix",
     "title": "fake knowledge",
     "topic": "fake knowledge",
     "we_ask": "The summary does not state the hold period of the pressure test (ZQ-302).\nState the hold period."
@@ -1255,9 +1277,10 @@
     "Check a value": 0,
     "Clarification question": 0,
     "Missing information": 1,
-    "Must fix": 0,
+    "Must fix": 1,
     "Please confirm": 0,
-    "Recommendation": 2
+    "Recommendation": 0,
+    "Should fix": 1
    },
    "by_shown_label": {
     "AI opinion": 2,
@@ -1377,7 +1400,10 @@
   "finished_at": "<masked>",
   "identity": {
    "equipment_type": null,
+   "equipment_words": "not named",
    "kind": "procedure",
+   "kind_status": "decided by the review's AI, to be checked",
+   "library_labels_note": "library labels differ: role CONTRACTOR_SUBMITTAL (guessed)",
    "subject": "fake subject"
   },
   "is_latest": true,
@@ -1388,6 +1414,8 @@
    "lines": 2,
    "words": "2 lines joined into 1 issue where the AI judged them the same point (code checked the page or field, the numbers and units, and that every two lines were a pair it had flagged; to be checked); each joined row lists every line, and every line stays on All points"
   },
+  "items_not_judged": 0,
+  "items_not_judged_words": null,
   "mark": "AI, to be checked",
   "measured": {
    "found": null,
@@ -1455,13 +1483,17 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Step ZQ-301 hold the test pressure for the period given by the supervisor",
     "quote_unverified": false,
     "readers": null,
+    "rule_book": "engineering knowledge, no held rule book",
     "same_point_as": null,
     "shown_label": "Question",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "must fix",
     "topic": "fake knowledge"
    },
    {
@@ -1487,13 +1519,17 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Step ZQ-303 record the gauge reading at the end of the test",
     "quote_unverified": false,
     "readers": null,
+    "rule_book": "engineering knowledge, no held rule book",
     "same_point_as": null,
     "shown_label": "AI opinion",
     "source": "engineering knowledge (book not held)",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "should fix",
     "topic": "fake knowledge item"
    },
    {
@@ -1519,13 +1555,17 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Step ZQ-301 hold the test pressure for the period given by the supervisor",
     "quote_unverified": false,
     "readers": null,
+    "rule_book": "engineering knowledge, no held rule book",
     "same_point_as": null,
     "shown_label": "Question",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "must fix",
     "topic": "fake knowledge"
    },
    {
@@ -1551,13 +1591,17 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 2,
+    "page_words": 2,
     "quote": "Summary ZQ-302: hold period of the pressure test not stated",
     "quote_unverified": false,
     "readers": null,
+    "rule_book": "engineering knowledge, no held rule book",
     "same_point_as": null,
     "shown_label": "AI opinion",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "must fix",
     "topic": "fake knowledge"
    }
   ],
@@ -1615,6 +1659,7 @@
    "undecided_count": 3
   },
   "status": "completed",
+  "status_line": null,
   "steps_not_applied": [
    {
     "count": 1,
