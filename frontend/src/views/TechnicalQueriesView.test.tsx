@@ -190,7 +190,6 @@ describe("Technical Queries screen", () => {
     await screen.findByText("Coating question", { selector: "h2" });
     expect(screen.queryByText("Send approved response")).toBeNull();
     expect(screen.getByText(/The app sends no email/)).toBeTruthy(); // the owner has not approved sending (27 Nov wording)
-    fireEvent.click(screen.getByLabelText(/^Claude \(paid, better/)); // "Who writes the reply" (owner, 27 Nov 2026)
     fireEvent.click(screen.getByLabelText("contract-1"));
     fireEvent.click(screen.getByText("Write the reply again"));
     await waitFor(() => expect(api.generateDraft).toHaveBeenCalledWith("q1", "claude", ["contract-1"]));
@@ -200,7 +199,6 @@ describe("Technical Queries screen", () => {
     api.get.mockResolvedValue({ ok: true, data: { ...query, confirmed_question: "What applies?" } });
     render(<TechnicalQueriesView />);
     await screen.findByText("Coating question", { selector: "h2" });
-    fireEvent.click(screen.getByLabelText(/^Claude \(paid, better/)); // "Who writes the reply" (owner, 27 Nov 2026)
     fireEvent.click(screen.getByText("Write the reply again"));
     await waitFor(() => expect(api.generateDraft).toHaveBeenCalledWith("q1", "claude", []));
     expect((await screen.findByRole("alert")).textContent).toContain("not enabled on this server");
@@ -604,10 +602,10 @@ describe("Technical Queries screen", () => {
     const made = await screen.findByTestId("how-made");
     expect(made.tagName).toBe("DETAILS");
     expect((made as HTMLDetailsElement).open).toBe(false);
-    expect(within(made).getAllByTestId("how-made-line").map((l) => l.textContent)).toContain("Written by the AI on this computer (invented-small:9b).");
+    expect(within(made).getAllByTestId("how-made-line").map((l) => l.textContent)).toContain("Written by the AI on this computer (earlier version, invented-small:9b).");
     // and beside the reply, in plain sight, which engine wrote it, without the model's file name (owner's second reviewer, 1 Dec 2026)
     const engine = screen.getByTestId("draft-engine");
-    expect(engine.textContent).toBe("Written by the AI on this computer (invented-small:9b).");
+    expect(engine.textContent).toBe("Written by the AI on this computer (earlier version, invented-small:9b).");
     expect(engine.closest("[data-testid=team-notes]")).toBeNull();
     cleanup();
     // an old reply whose rewrite stopped: no engine line (it would read as the author of a live reply)

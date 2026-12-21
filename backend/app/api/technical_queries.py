@@ -305,7 +305,7 @@ _CLAUDE_WHY = {
 #: Said beside the Claude choice when the Claude app connected to this computer writes the draft.
 CLAUDE_NOT_WRITTEN = (
     "Claude was asked but did not answer, so it did not write this reply; nothing was saved and no other AI's reply was put "
-    "in its place. Ask again, or choose the AI on this computer"
+    "in its place. Waiting for the Claude app. Open the Claude app on this computer and try again"
 )
 CLAUDE_APP_NOTE = "written by the Claude app connected to this computer (no Claude API cost)"
 
@@ -1264,8 +1264,6 @@ def generate_query_draft(
     via_app = engine == "claude" and claude_host.ready(claude_host.TECHNICAL_QUERY)[0]
     if claude_only and (not via_app or claude_host.busy_with_review()):  # it dropped or got busy since the check above: still the app
         return wait_for_app()
-    if via_app and claude_host.busy_with_review():  # the draft would wait minutes behind a review step: say so now
-        raise _refuse(409, claude_host.BUSY_WORDS)
     current = technical_queries.get(query_id, *_visible(scope))
     if current is None:
         raise HTTPException(status_code=404, detail="technical query not found")

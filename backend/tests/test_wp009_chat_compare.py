@@ -422,7 +422,7 @@ def test_r_a6_no_paid_api_for_a_comparison_and_a_plain_sentence_when_the_app_is_
     monkeypatch.setattr(rp.ClaudeProvider, "reason", lambda *a, **k: pytest.fail("no paid API call"))
     result = cdc.compare("compare these", ids, allowed_document_ids=ids, model="claude")
     assert result["answer_type"] == "model_unavailable"
-    assert "The Claude app is not connected" in result["reason"] and "The AI on this computer" in result["reason"]
+    assert "The Claude app is not connected" in result["reason"] and "Waiting for the Claude app" in result["reason"]
 
 
 def test_r_a6_a_host_timeout_says_the_time_limit(monkeypatch):

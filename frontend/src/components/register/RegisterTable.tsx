@@ -20,6 +20,11 @@ import {
 import { Button, Fold, Notice, Row, SelectField, Small, Stack, StatusChip, Table, Tag, TextField } from "../kit/Kit";
 
 const PAGE = 100;
+/** "Read from the file name", and "Read from the document's role" (a place that already starts with "the" is not given a second one). */
+export function readFrom(where: string): string {
+  return `Read from ${/^the\s/i.test(where) ? "" : "the "}${where}`;
+}
+
 export const COLUMN_WORDS: Record<RegisterField | "state", string> = {
   number: "Number",
   title: "Title",
@@ -39,11 +44,17 @@ export function buttonWords(label: string, count: number, hidden: number): strin
   return hidden > 0 ? `${label} ${count}, ${hidden} more hidden by your team filter` : `${label} ${count}`;
 }
 
+/** The Type cell: the recorded type, else the kind the one decision gave, marked as such (so the cell, the filter and the sort agree). */
+export function typeCell(row: { type: string | null; type_words: string }): string | null {
+  if (row.type) return row.type_words;
+  return row.type_words && row.type_words !== "Unknown" ? `${row.type_words} (read from the paper)` : null;
+}
+
 function Cell({ row, field }: { row: RegisterRow; field: RegisterField }) {
-  const value = field === "type" ? (row.type ? row.type_words : null) : row[field];
+  const value = field === "type" ? typeCell(row) : row[field];
   const flag = row.flags[field];
   if (value) {
-    return <span title={row.where[field] ? `Read from the ${row.where[field]}` : undefined}>{value}</span>;
+    return <span title={row.where[field] ? readFrom(row.where[field]) : undefined}>{value}</span>;
   }
   if (flag) return <span title={flag.seen ? `${flag.why} (seen: ${flag.seen})` : flag.why}><Tag>{field === "type" ? `Unknown, ${flag.words}` : flag.words}</Tag></span>;
   return <span />;

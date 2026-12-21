@@ -10,12 +10,13 @@
  * while a review is still going, "Show more" that copes with reviews started while the page is open, a rough draft's files ask for the
  * reader's word first, and the contractor copy is not drawn for a reader who may not download it.
  */
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
 import { reviews as reviewsApi } from "../api/client";
 import { downloadGeneralSheetWithCode, type SheetCopy } from "../api/generalReview";
 import { oldCrsDownloadOffered } from "../api/reviewPoints";
 import { formatWhen } from "../format/when";
+import { OpenSheet } from "../components/viewer/SheetViewer";
 import { runStatusLabel } from "../components/review/reviewFormat";
 import type { ReviewRunSummary } from "../types/api";
 import { Button, Notice, Row, SectionTitle, ShowMore, Small, Stack, StatusChip, Table, TextField } from "../components/kit/Kit";
@@ -40,7 +41,7 @@ export const NARROW_PX = 900;
 
 /** The server's own sentence for a rough draft (`ROUGH_DRAFT_CONFIRM`), shown before the file of an unsigned rough draft is given. */
 export const ROUGH_DRAFT_WORDS =
-  "This review is a rough draft by the AI on this computer, not scored as reliable. Confirm that you will check every comment, then download it.";
+  "This review is a rough draft by the AI on this computer (earlier version), not scored as reliable. Confirm that you will check every comment, then download it.";
 
 /** A sentence without its closing full stop, so it can sit inside another sentence without a double stop. */
 export const noStop = (text: string) => text.trim().replace(/[.\s]+$/, "");
@@ -290,9 +291,16 @@ export function ReviewCrsList({ isAdmin }: {
         {list.length > 0 ? (
           <Row gap={2}>
             {list.map((f) => (
-              <Button key={f.copy} size="sm" disabled={busy !== null} aria-label={`${f.label} of ${name}`} onClick={() => press(run, f.copy)}>
-                {f.label}
-              </Button>
+              <Fragment key={f.copy}>
+                <Button size="sm" disabled={busy !== null} aria-label={`${f.label} of ${name}`} onClick={() => press(run, f.copy)}>
+                  {f.label}
+                </Button>
+                {/* "Open": the same file, shown in the app (owner, 17 Dec 2026); the older engine's file has no viewer */}
+                {f.copy !== "older" && (
+                  <OpenSheet documentId={run.submittal_document_id} runId={run.review_run_id} copy={f.copy} title={`${f.label}: ${name}`}
+                    ariaLabel={`Open ${f.label} of ${name}`} disabled={busy !== null} />
+                )}
+              </Fragment>
             ))}
           </Row>
         ) : <Small>{noFileWords(run, olderOffered)}</Small>}

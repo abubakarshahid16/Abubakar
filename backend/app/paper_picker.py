@@ -32,16 +32,19 @@ def picker(scope, exclude_roles: tuple[str, ...] = ()) -> dict:
             LEFT JOIN document_classification c ON c.document_id = d.id
             ORDER BY d.uploaded_at DESC, d.id"""
     ).fetchall()
-    enumerate_ids = (not scope.unrestricted) or bool(scope.query_attachment_ids)
     allowed = scope.allowed_document_ids
     skip = frozenset(exclude_roles)
     # THE ONE KIND HOME (C.6): the group follows the kind the register, the Dashboard and Chat's counts use, computed once per call from the
     # caller's own ids, so the picker can never put a paper in a group the other counts would not.
     kind_of = document_register_list.kinds(allowed)
+    # THE ONE BOUNDARY (17 Dec 2026): the Documents page counts the library less the merged files kept as the original (their parts are
+    # the documents); the picker counted them too and said 2 more. The same set now, and the sentence says what it leaves out.
+    counted = document_register_list.library_ids(allowed)
+    kept = len(allowed) - len(counted)
     buckets: dict[str, list[dict]] = {g: [] for g in GROUPS}
     for r in rows:
-        if enumerate_ids and r["id"] not in allowed:
-            continue  # intersection only: a paper outside the caller's access is not here, not counted, not named
+        if r["id"] not in counted:
+            continue  # intersection only: a paper outside the caller's access is not here, not counted, not named; nor a merged original
         if r["role"] in skip:
             continue
         group = document_register_list.picker_group_of(kind_of.get(r["id"]), r["role"])
@@ -54,7 +57,8 @@ def picker(scope, exclude_roles: tuple[str, ...] = ()) -> dict:
         "groups": groups,
         "total": total,
         "boundary": f"{total:,} document{'s' if total != 1 else ''} you may open"
-        + (", not counting the CRS template" if skip else ""),
+        + (", not counting the CRS template" if skip else "")
+        + (f"; {kept} merged file{'' if kept == 1 else 's'} kept as the original {'is' if kept == 1 else 'are'} left out (the parts are listed)" if kept else ""),
     }
 
 

@@ -840,7 +840,7 @@ def _declaring_the_conversation(fn):
 #: The notice of a Claude-mode turn whose document tools had no documents to read (planner 19 Nov 02:05).
 NO_DOCUMENTS_NOTICE = (
     "No documents were given to search, so this answer does not come from your documents. Choose documents with @, "
-    "or use the local model to search the whole library."
+    "or open the Claude app on this computer, which searches the whole library."
 )
 #: The same notice when the Claude app is connected (owner's corrective action 1, 2 Dec 2026): a question about the documents is
 #: read by the app over the documents the person may open, so the local model is not the only way to search them.

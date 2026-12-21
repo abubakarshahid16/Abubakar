@@ -49,7 +49,7 @@ function pick(got: Record<string, ReadyCounts | null>, ids: string[]): Record<st
 
 export function InboxList(
   {
-    documents, runs, submittalsTotal, onReview, onOpenRun, onReviewAll, reviewingAll, startingDocumentId,
+    documents, runs, submittalsTotal, onReview, onOpenRun, startingDocumentId,
     loadReadyCounts,
   }: {
     documents: DocumentRecord[];
@@ -58,8 +58,6 @@ export function InboxList(
     onReview: (documentId: string) => void;
     onOpenRun?: (runId: string) => void;
     /** Order 95 piece 3: queue a review of every document never reviewed. */
-    onReviewAll?: (targets: { documentId: string; filename: string }[]) => void;
-    reviewingAll?: boolean;
     startingDocumentId: string | null;
     /** #1114 / order 117 item 5: the Ready runs' counts, many in one call;
      *  null for a run whose counts could not be read, and then the row says
@@ -88,7 +86,6 @@ export function InboxList(
       () => setCounts((prev) => ({ ...prev, ...pick({}, ids) })),
     );
   }, [loadReadyCounts, wantedKey]);
-  const notReviewed = rows.filter((row) => row.state.kind === "not_reviewed");
   const boundary = truncationNote(documents.length, submittalsTotal, "papers");
 
   if (rows.length === 0) {
@@ -132,21 +129,6 @@ export function InboxList(
           );
         })}
       </div>
-      {onReviewAll && notReviewed.length > 0 && (
-        <p className="flex flex-wrap items-center gap-3 text-sm text-slateish-300">
-          <Button variant="secondary" size="sm"
-           
-            disabled={reviewingAll}
-            onClick={() => onReviewAll(notReviewed.map((row) => ({ documentId: row.documentId, filename: row.filename })))}
-          >
-            {reviewingAll ? "Queuing reviews…" : `Review all not reviewed (${notReviewed.length})`}
-          </Button>
-          <span className="text-xs text-slateish-400">
-            Each runs in the background, one at a time, on this computer only (nothing is sent to Claude; open a paper to choose Claude and see what will be sent); this list shows where each stands.
-            New datasheets are uploaded on the Documents page, several at once.
-          </span>
-        </p>
-      )}
       {shown.length === 0 && (
         <p className="text-sm text-slateish-300" data-testid="inbox-empty">
           No document listed here is in this group.

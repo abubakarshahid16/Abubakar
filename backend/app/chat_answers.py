@@ -312,7 +312,7 @@ def small_talk(kind: str, *, examples: list[str], model: str | None = None) -> d
            "no paid API." if app else
            "Answers are written by Claude: your question and the passages it needs are sent to it, "
            "within the spending caps set for this system." if ok else
-           "Answers are written by the local model on this machine; nothing you type leaves it.")
+           "Waiting for the Claude app. Open the Claude app on this computer and try again; nothing you type leaves it until then.")
     return {**_base("", kind), "answer_type": "guidance",
             "answer": intent_mod.small_talk_reply(kind, provider_line=who),
             "reason": None, "examples": examples, "seconds": 0.0}

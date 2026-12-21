@@ -27,6 +27,7 @@ from openpyxl.styles import Alignment, Font
 from . import aim_review_decisions as D
 from . import aim_review_to_confirm as TC
 from . import aim_review_view
+from .aim_review_ai_first import NOT_ISSUED, NOT_ISSUED_NO_WORDS
 from .aim_review_card import VALUE_NOT_SHOWN
 from .aim_review_gate import AI_MARK
 from .aim_review_sheet import (
@@ -69,6 +70,9 @@ REASON_REJECTED_BEFORE = "rejected before by an engineer on the same rule"
 #: AI-first numbers: a calculation code made from values it read itself is a line of its own for the checking engineer, never issued
 #: (`aim_review.calc_flags`): counted under this reason, so M + K = N.
 REASON_CALC_FLAG = "calculation flag for the checking engineer"
+#: A sent point with no words from the AI and none from its checklist item (`aim_review_ai_first.NOT_ISSUED`): never an empty row,
+#: kept on All points and counted here, so M + K = N (real-paper baseline of 22 Dec 2026). Outward: "internal checks".
+REASON_NO_WORDS = NOT_ISSUED_NO_WORDS
 #: The same points as a file for the contractor or the client counts them (`outward`): the team's wording stays in the team file.
 REASON_INTERNAL_CHECKS = "internal checks"
 #: What a contractor file must never carry: ids, the AI mark, model names, recorded code notes. A hit names the comment.
@@ -337,6 +341,8 @@ def _no_comment_reasons(view: dict, total: int) -> dict:
                 if p.get("shown_label") == PASS_BY_CODE
                 else REASON_NOT_JUDGED
                 if _not_judged(p)
+                else REASON_NO_WORDS
+                if p.get(NOT_ISSUED)
                 else REASON_NO_COMMENT_RAISED
             ] += 1
     return dict(out) if sum(out.values()) == total else {REASON_NOT_COMMENT: total}
@@ -360,7 +366,7 @@ def outward(reasons: dict) -> dict:
     for k, v in reasons.items():
         out[
             REASON_INTERNAL_CHECKS
-            if k == REASON_CALC_FLAG
+            if k in (REASON_CALC_FLAG, REASON_NO_WORDS)
             else REASON_NO_COMMENT_RAISED
             if k == REASON_OBSERVATION
             else k

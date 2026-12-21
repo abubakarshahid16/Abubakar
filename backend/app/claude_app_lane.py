@@ -28,8 +28,8 @@ _CHAT: ContextVar[frozenset[str]] = ContextVar(
 #: the person may open may be read, so only a blocked or unfiled file, or one outside their access, is refused; never "the cloud".
 NOT_ALLOWED_WORDS = (
     "a document this answer needs may not be read by the Claude app on this computer (it is blocked, not filed into "
-    "the library, or outside what you may open), so nothing was handed to it; choose the AI on this computer to answer "
-    "from this document"
+    "the library, or outside what you may open), so nothing was handed to it; ask an administrator to file or "
+    "unblock the document, or pick another one"
 )
 
 

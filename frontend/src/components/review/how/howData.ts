@@ -21,7 +21,7 @@ export const NOT_RECORDED = "not recorded"; // said in full once above the list 
  *  name itself stays in the run's technical record and as a hover note. */
 export function plainAi(model: string | null | undefined): string | null {
   if (!model) return null;
-  return /claude|opus|sonnet|haiku|anthropic/i.test(model) ? "Claude" : "the AI on this computer";
+  return /claude|opus|sonnet|haiku|anthropic/i.test(model) ? "Claude" : "the AI on this computer (earlier version)";
 }
 
 /** The wording for a field the runs list does not send to this page at all

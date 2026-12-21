@@ -125,7 +125,8 @@ export function ChatView({
   const [progress, setProgress] = useState<Progress | null>(null);
   const [savingReport, setSavingReport] = useState<string | null>(null);
   const [reportNotice, setReportNotice] = useState<Record<string, string>>({});
-  const [reportSaved, setReportSaved] = useState<Record<string, boolean>>({});
+  // the saved report's id per message ("" when the answer did not carry it), so the reader can open it here
+  const [reportSaved, setReportSaved] = useState<Record<string, string>>({});
   const [evidence, setEvidence] = useState<{ messageId: string; index: number } | null>(null);
   const [models, setModels] = useState<ChatModels | null>(null);
   const [model, setModel] = useState<ModelChoice | null>(null);
@@ -477,7 +478,7 @@ export function ChatView({
     setSavingReport(null);
     if (r.ok) {
       // "Saved to CRS & Reports · Open" - the screen the reader knows it by.
-      setReportSaved((s) => ({ ...s, [messageId]: true }));
+      setReportSaved((s) => ({ ...s, [messageId]: typeof r.data?.id === "string" ? r.data.id : "" }));
       return;
     }
     // The route refuses a message that cites nothing. Saying so is the point.
@@ -581,7 +582,7 @@ export function ChatView({
     : model === "claude"
       ? "Claude receives this question and only the documents you selected for this request. With no selected documents, no document content leaves this computer. Anthropic may keep requests for up to 30 days, with some exceptions."
       : model === "local"
-        ? "The AI on this computer writes these answers. Your question is not sent to Claude."
+        ? "Answered by the AI on this computer (earlier version). Your question is not sent to Claude."
         : null;
   const footer = (
     <p className="tight-targets-xs mt-0.5 text-center text-xs leading-4 text-slateish-500" data-testid="chat-footer">
@@ -742,7 +743,8 @@ export function ChatView({
             }
             savingReport={savingReport === m.id}
             reportNotice={reportNotice[m.id] || null}
-            reportSaved={Boolean(reportSaved[m.id])}
+            reportSaved={reportSaved[m.id] !== undefined}
+            savedReportId={reportSaved[m.id] || undefined}
             onOpenReports={onNavigate ? () => onNavigate("reports") : undefined}
             upgradeFailure={upgradeFailureFor(m.id)}
             onAsk={(t) => void send(t)}

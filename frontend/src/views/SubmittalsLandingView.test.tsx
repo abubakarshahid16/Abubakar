@@ -219,30 +219,6 @@ describe("SubmittalsLandingView", () => {
     render(<SubmittalsLandingView onOpenRun={vi.fn()} onOpenInbox={vi.fn()} />);
     expect(await screen.findByRole("button", { name: "Try the new inbox" })).toBeInTheDocument();
   });
-  it("queues a review of every document never reviewed, reports each refusal by name, and opens nothing", async () => {
-    documents.mockResolvedValue({ ok: true, data: [
-      { id: "a", filename: "a.pdf" }, { id: "b", filename: "b.pdf" }, { id: "c", filename: "c.pdf" },
-    ] });
-    reviewRuns.mockResolvedValue({ ok: true, data: { runs: [{
-      review_run_id: "run-c", submittal_document_id: "c", submittal_filename: "c.pdf",
-      equipment_tags: [], status: "completed", created_at: "2026-10-01T00:00:00Z",
-      standards_in_scope: 1, findings_total: 0, by_status: {},
-    }] } });
-    startReviewRun
-      .mockResolvedValueOnce({ ok: true, data: { review_run_id: "run-a" } })
-      .mockResolvedValueOnce({ ok: false, error: { message: "a review of this submittal is already running" } });
-    const onOpenRun = vi.fn();
-    render(<SubmittalsLandingView inbox onOpenRun={onOpenRun} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Review all not reviewed (2)" }));
-    const status = await screen.findByRole("status");
-    expect(status).toHaveTextContent("Waiting to start: 1 of 2 reviews asked for.");
-    expect(status).toHaveTextContent("b.pdf: a review of this submittal is already running");
-    // "Review all" runs on this computer only: Local only, no list needed
-    expect(startReviewRun.mock.calls.map((call) => call.slice(0, 3))).toEqual([["a", "local", []], ["b", "local", []]]);
-    expect(onOpenRun).not.toHaveBeenCalled();
-    expect(reviewRuns).toHaveBeenCalledTimes(2);
-  });
-
   it("order 117 item 5: the inbox asks for every Ready row's counts in one request, never the full summary", async () => {
     documents.mockResolvedValue({ ok: true, data: [
       { id: "a", filename: "a.pdf" }, { id: "b", filename: "b.pdf" }, { id: "c", filename: "c.pdf" },
