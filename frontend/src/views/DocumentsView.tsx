@@ -588,7 +588,17 @@ export function DocumentsView({
         </>
       )}
 
-      <PendingRoleOffers onDone={() => void refresh()} />
+      <PendingRoleOffers
+        onDone={(ids, role) => {
+          // a role set here moves every count at once: the cards, the list and the register's buttons and Type column
+          for (const id of ids) {
+            const current = classificationsRef.current[id];
+            if (current) setOneClassification(id, { ...current, document_role: role });
+          }
+          setRegisterRefresh((n) => n + 1);
+          void refresh();
+        }}
+      />
 
       {notice && (
         <p role="status" aria-live="polite" className="text-xs text-slateish-400">

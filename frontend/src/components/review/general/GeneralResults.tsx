@@ -79,22 +79,57 @@ export function writtenByShort(w: WrittenByAnswer): string | null {
   return head ? head[0] : null;
 }
 
-function WrittenBy({ engine }: { engine: GeneralReview["engine"] }) {
-  const w: WrittenByAnswer = engine?.written_by;
+/** A model id in everyday words: "Claude (claude-opus-5-5)" -> "Claude Opus 5.5" (the same model, said the way the owner says it).
+ *  Only that exact id pattern is renamed; any other engine's words are kept as the server wrote them. */
+export function engineWords(words: string): string {
+  return words.replace(/\bClaude \(claude-(opus|sonnet|haiku|fable)-(\d+)-(\d+)\)/gi,
+    (_m, fam: string, major: string, minor: string) => `Claude ${fam.charAt(0).toUpperCase()}${fam.slice(1).toLowerCase()} ${major}.${minor}`);
+}
+
+/** READABILITY (owner, 17 Dec 2026: the "Written by" paragraph repeated one engine nine times). Each engine is said ONCE: the engine
+ *  most AI steps used opens the line, and every OTHER engine is named on the same visible line with its steps (a step on the computer's
+ *  own model is never silent). The fold lists every step name, grouped under its engine, and the steps done by code. */
+type EngineGroup = { words: string; steps: string[] };
+export function writtenBySummary(w: WrittenByAnswer): { line: string; groups: EngineGroup[]; codeSteps: string[] } | null {
   if (!w?.sentence) return null;
-  const short = writtenByShort(w);
+  const steps = w.steps ?? [];
+  const codeSteps = steps.filter((s) => s.words === "code").map((s) => s.step);
+  const groups: EngineGroup[] = [];
+  for (const s of steps.filter((x) => x.words && x.words !== "code")) {
+    const g = groups.find((x) => x.words === s.words);
+    if (g) g.steps.push(s.step); else groups.push({ words: s.words, steps: [s.step] });
+  }
+  if (groups.length === 0) {
+    const short = writtenByShort(w);
+    return short ? { line: `${engineWords(short)} Numbers and quotes checked by code.`, groups, codeSteps } : null;
+  }
+  groups.sort((a, b) => b.steps.length - a.steps.length); // stable: equal counts keep the server's order
+  const [main, ...others] = groups;
+  const rest = others.map((g) => {
+    const named = g.steps.join(", ");
+    return ` ${named.charAt(0).toUpperCase()}${named.slice(1)}: ${engineWords(g.words)}.`;
+  }).join("");
+  return { line: `Written by ${engineWords(main.words)}.${rest} Numbers and quotes checked by code.`, groups, codeSteps };
+}
+
+function WrittenBy({ engine }: { engine: GeneralReview["engine"] }) {
+  const sum = writtenBySummary(engine?.written_by);
+  if (!sum) return null;
+  return <p data-testid="general-written-by" className="text-sm text-slateish-300"><span data-testid="general-written-by-short">{sum.line}</span></p>;
+}
+
+/** Under the card's "Which AI did each step" fold: every step by name, grouped under the engine that did it (each engine said once). */
+function WrittenBySteps({ engine }: { engine: GeneralReview["engine"] }) {
+  const w: WrittenByAnswer = engine?.written_by;
+  const sum = writtenBySummary(w);
+  if (!w?.sentence || !sum) return null;
+  if (sum.groups.length === 0) return <p data-testid="general-written-by-sentence">{w.sentence}</p>;
   return (
-    <div data-testid="general-written-by" className="text-sm text-slateish-300">
-      {short ? <p data-testid="general-written-by-short">{short}</p> : null}
-      <details className="text-xs"><summary className="cursor-pointer">{short ? "Steps and the AI for each" : "Which AI wrote this"}</summary>
-        {(w.steps ?? []).length > 0 ? (
-          <ul data-testid="general-written-by-steps" className="mt-1 list-disc pl-5">
-            {(w.steps ?? []).map((s) => <li key={`${s.step}-${s.words}`}>{s.step}: {s.words}</li>)}
-            <li>numbers and quotes: code</li>
-          </ul>
-        ) : <span data-testid="general-written-by-sentence" className="mt-1 block">{w.sentence}</span>}
-      </details>
-    </div>
+    <ul data-testid="general-written-by-steps" className="list-disc space-y-1 pl-5">
+      {sum.groups.map((g) => <li key={g.words}>{engineWords(g.words)} ({g.steps.length} step{g.steps.length === 1 ? "" : "s"}): {g.steps.join(", ")}.</li>)}
+      {sum.codeSteps.length > 0 && <li>Code: {sum.codeSteps.join(", ")}.</li>}
+      <li>Numbers and quotes: checked by code.</li>
+    </ul>
   );
 }
 
@@ -126,9 +161,9 @@ export function verdict(review: GeneralReview, signoff: GeneralReview["signoff"]
     const comments = (signoff.undecided ?? []).filter((u) => u.part === "comment").length;
     if (todo > 0 && confirm > 0 && comments + confirm === todo) {
       const c = comments ? `${comments} comment${comments === 1 ? "" : "s"} and ` : "";
-      return `Draft ready: ${c}${confirm} item${confirm === 1 ? "" : "s"} to confirm need${todo === 1 ? "s" : ""} your decision.`; // items: one can cover several points
+      return `${c}${confirm} item${confirm === 1 ? "" : "s"} to confirm need${todo === 1 ? "s" : ""} your decision.`; // items: one can cover several points
     }
-    if (todo > 0) return `Draft ready: ${todo} comment${todo === 1 ? "" : "s"} need${todo === 1 ? "s" : ""} your decision.`;
+    if (todo > 0) return `${todo} comment${todo === 1 ? "" : "s"} need${todo === 1 ? "s" : ""} your decision.`;
     return "All comments are decided. Ready to sign off.";
   }
   return `${n} comment${n === 1 ? "" : "s"} to check. ${review.counts.points} points reviewed.`;
@@ -247,24 +282,26 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
           carry one short line, so their own content starts at the top. */}
       {tab === "comments" ? (
         <div className="grid gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <div role="note" data-testid="general-mark" className="kit-card space-y-2">
+          {/* READABILITY (owner, 17 Dec 2026): ONE summary card. The answer first and large, then one short line per fact; the method
+              (which AI did which step, the counts in full) under ONE "Which AI did each step" fold, named apart from the "How it was made" tab. */}
+          <div role="note" data-testid="general-mark" className="kit-card space-y-3">
             <StatusChip word={signed ? "Signed off" : mark} />
-            <p data-testid="general-verdict" className="text-lg font-semibold text-slateish-100">{verdict(review, signoff)}</p>
-            <p className="text-sm text-slateish-300">
-              {internal ? (signed ? "This page is your team's full list. This paper has no contractor copy."
-                : "AI draft for your team. Nothing is signed yet.")
-                : signed ? "The contractor copy is in the sign-off box. This page is still your team's full list."
-                : "AI draft for your team. Nothing is signed or sent to the contractor yet."}
-            </p>
-            {/* what goes to the contractor: the one count the team file and the client sheet state (CRS output audit A9). Said short;
-                the server's full sentence, every reason with its count, one click away under Details */}
-            {!internal && review.counts.issued && (
-              <div data-testid="general-issued" className="text-sm text-slateish-300">
-                <p>{review.counts.issued.points} points reviewed. {review.counts.issued.rows} row{review.counts.issued.rows === 1 ? " is" : "s are"} ready for the contractor copy, after sign-off.</p>
-                <details className="text-xs"><summary className="cursor-pointer">Details of the counts</summary>{review.counts.issued.sentence}</details>
-              </div>
-            )}
-            <WrittenBy engine={review.engine} />
+            <p data-testid="general-verdict" className="text-2xl font-semibold leading-snug text-slateish-100">{verdict(review, signoff)}</p>
+            <div className="max-w-[70ch] space-y-1">
+              <p data-testid="general-draft-line" className="text-sm text-slateish-200">
+                {internal ? (signed ? "Your team's full list. This paper has no contractor copy."
+                  : "AI draft, to be checked by an engineer. Nothing is signed yet.")
+                  : signed ? "Your team's full list. The contractor copy is in the sign-off box."
+                  : "AI draft, to be checked by an engineer. Nothing is signed or sent yet."}
+              </p>
+              <WrittenBy engine={review.engine} />
+              {/* what goes to the contractor: the one count the team file and the client sheet state (CRS output audit A9). Said short;
+                  the server's full sentence, every reason with its count, under the fold below */}
+              {!internal && review.counts.issued && (
+                <p data-testid="general-issued" className="text-sm text-slateish-300">
+                  {review.counts.issued.points} points reviewed. {review.counts.issued.rows} row{review.counts.issued.rows === 1 ? "" : "s"} for the contractor copy, after sign-off.
+                </p>
+              )}
             {review.issue_joins && review.issue_joins.lines > 0 && <p data-testid="general-joins" className="text-sm text-slateish-300">{joinsSentence(review.issue_joins)}</p>}
             {stepsOff > 0 && (
               <p data-testid="general-steps-pointer" className="text-sm text-pill-review-fg">
@@ -283,9 +320,19 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
                 {review.pages_without_points.sentence}
               </p>
             )}
+            </div>
+            {(review.engine?.written_by?.sentence || (!internal && review.counts.issued)) && (
+              <details data-testid="general-how-made" className="text-sm text-slateish-300">
+                <summary className="cursor-pointer text-slateish-200">Which AI did each step</summary>
+                <div className="mt-2 space-y-2">
+                  <WrittenBySteps engine={review.engine} />
+                  {!internal && review.counts.issued && <p data-testid="general-issued-sentence">{review.counts.issued.sentence}</p>}
+                </div>
+              </details>
+            )}
             {/* three counts of 0: there is no file to give out, so no button that can only be refused (H on #1981) */}
             {!review.completeness?.nothing_to_compare && (
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3 pt-1">
                 <Button variant="secondary" size="sm" onClick={() => void download()} data-testid="general-download">
                   Download team copy
                 </Button>
@@ -301,7 +348,6 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
                 {!internal && (
                   <OpenSheet documentId={review.paper_document_id} runId={review.run_id} copy="crs" title="Client comment sheet" label="Open the client sheet" testId="general-crs-open" />
                 )}
-                {!signed && !internal && <span className="text-xs text-slateish-300">The contractor copy comes after sign-off.</span>}
               </div>
             )}
             {askRough && (
@@ -317,7 +363,7 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
             )}
             {problem && <p role="alert" data-testid="general-download-problem" className="text-sm text-danger-500">{problem}</p>}
           </div>
-          {signoff && !cannotSignOff(review, signoff) && <SignBar review={review} signoff={signoff} onStatus={setSignoff} onChanged={() => { if (onReload) void onReload(); else void refreshSignoff(); }} />}
+          {signoff && !cannotSignOff(review, signoff) && <SignBar countShownAbove review={review} signoff={signoff} onStatus={setSignoff} onChanged={() => { if (onReload) void onReload(); else void refreshSignoff(); }} />}
         </div>
       ) : (
         <p data-testid="general-mark-short" className="flex flex-wrap items-center gap-2 text-sm text-slateish-200">
@@ -343,11 +389,11 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
         </div>
       ))}
 
-      {/* the tabs wrap on a narrow screen instead of cutting the last one off (owner, 17 Dec 2026, at 527 px) */}
-      <div role="tablist" aria-label="Review" className="flex flex-wrap gap-1 border-b border-ink-600">
+      {/* ONE row of tabs (readability pass, 17 Dec 2026): on a narrow screen the row scrolls sideways, every tab reachable, never cut off and never two rows */}
+      <div role="tablist" aria-label="Review" className="-mx-1 flex flex-nowrap gap-1 overflow-x-auto border-b border-ink-600 px-1">
         {tabs.map(({ key, label }) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
-            className={`whitespace-nowrap px-4 py-2 text-sm ${tab === key ? "border-b-2 border-signal-400 text-slateish-100" : "text-slateish-300 hover:text-slateish-100"}`}>
+            className={`shrink-0 whitespace-nowrap px-3 py-2 text-sm sm:px-4 ${tab === key ? "border-b-2 border-signal-400 text-slateish-100" : "text-slateish-300 hover:text-slateish-100"}`}>
             {label}
           </button>
         ))}
