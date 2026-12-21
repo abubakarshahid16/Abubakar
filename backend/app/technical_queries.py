@@ -1798,8 +1798,11 @@ def store_found(conn, query_id: str, passage: dict[str, Any], *, terms: list[str
     Returns {"evidence_id", "score", "quote"}, or None when nothing of it stands on its pages. The caller checks read access."""
     import hashlib
 
-    from . import technical_query_match
+    from . import technical_query_entries, technical_query_match
 
+    # a passage of a clarification record is kept WHOLE, with COMPANY's answer (live read of 22 Dec 2026: a passage cut before the answer
+    # made the bidder's request read as the ruling)
+    passage = technical_query_entries.widened(conn, passage)
     quote = _verbatim_quote(conn, passage["document_id"], passage["page_start"], passage["page_end"], (passage.get("text") or "").strip())
     if not quote:
         return None

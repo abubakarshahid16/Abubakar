@@ -131,26 +131,56 @@ def titles(texts: list[str]) -> dict[str, set[str]]:
     return out
 
 
-def cited_standard_refs(texts: list[str], named: list[str] | None = None) -> list[tuple[str, str | None]]:
+def cited_standard_refs(texts: list[str], named: list[str] | None = None, *, body: bool = False,
+                        families: frozenset[str] = frozenset()) -> list[tuple[str, str | None]]:  # fmt: skip
     """(standard as the form names it, clause or None) for each standard the form's reference lines cite AND, from 2 Dec 2026, each one
     the request's own sentences name (`named`: the question; a held standard named in the question was never looked up by name, the
     blind CFC benchmark's held-but-missed case). One standard on a line: a clause on that line is its own. Several on one line: each is
     searched first with no clause guessed (such a line used to be skipped). The owner, 26 Nov 2026: query evidence includes the
-    standards we hold."""
-    from .standard_ids import cited_standards
-
+    standards we hold. `body` (22 Dec 2026): every other line of the form too, after the reference lines and the question (at most
+    MAX_NAMED_STANDARDS in all); `families`: the company-standard families of the readable held books, so a company standard named in
+    the form is read only for a family the library holds."""
     lines = reference_lines(texts) + [ln.strip() for t in (named or []) for ln in str(t or "").splitlines() if ln.strip()]
+    if body:  # then every other line of the form: a rule book named in its body (live read of 22 Dec 2026: 5 of 12 missed so)
+        lines += [ln.strip() for t in texts for ln in str(t or "").splitlines() if ln.strip()]
     out: list[tuple[str, str | None]] = []
-    for line in lines:
-        names = cited_standards(line)
+    named_at = len(reference_lines(texts)) + sum(1 for t in (named or []) for ln in str(t or "").splitlines() if ln.strip())
+    for n, line in enumerate(lines):
+        names = _names_on(line, families)
         if len(names) == 1:
             refs = [(names[0], c) for c in CLAUSE.findall(line)] or [(names[0], None)]
         else:
             refs = [(name, None) for name in names]
         for ref in refs:
-            if ref not in out:
-                out.append(ref)
-    return out[:MAX_CITED]
+            # a body line adds a book not named yet (or a clause of one); a bare repeat of a book already listed adds nothing
+            if ref in out or (n >= named_at and ref[1] is None and any(_same_name(ref[0], o[0]) for o in out)):
+                continue
+            out.append(ref)
+    return out[: MAX_NAMED_STANDARDS if body else MAX_CITED]
+
+
+#: With the form's body read too, at most this many named rule books (and clauses of them) are looked up first.
+MAX_NAMED_STANDARDS = 8
+
+
+def _names_on(line: str, families: frozenset[str] = frozenset()) -> list[str]:
+    """The standards a line names: the public families (`standard_ids.cited_standards`) and the company standards whose FAMILY a
+    readable held book has (`standard_ids.company_citations`; never by a name's shape alone), each once."""
+    from .standard_ids import cited_standards, company_citations, flat_key
+
+    names = cited_standards(line)
+    seen = {flat_key(n) for n in names}
+    for name, _start, _end in company_citations(line, families) if families else []:
+        if flat_key(name) not in seen:
+            seen.add(flat_key(name))
+            names.append(name)
+    return names
+
+
+def _same_name(a: str, b: str) -> bool:
+    from .standard_ids import flat_key
+
+    return flat_key(a) == flat_key(b)
 
 
 # ------------------------------------------------------------------ 3 which contract (builder A)
@@ -341,20 +371,30 @@ def _every_part_line(c: dict, titled: bool = True) -> str:
 # ------------------------------------------------------------------ the step (builders A and C)
 
 
+#: Said for a rule book the query names that no held book the caller may read answers (a book the caller may not read is never named
+#: or told apart: the same words).
+NOT_HELD = "named in the query, not held among the standards you may read"
+
+
 def _standards_first(
     texts: list[str], standards: list[dict], question: str, search_one, named: str | None = None
 ) -> tuple[list[dict], list[str]]:
     """The standards the form's reference lines cite, looked up in the held standards the caller may read (`standards`: library
     entries; `applicability.find_standard`, the app's one lookup): the cited clause by its heading, else that standard searched first."""
-    from . import applicability
+    from . import applicability, standard_ids
+    from .aim_review import library as L
 
     hits: list[dict] = []
     said: list[str] = []
-    for name, clause in cited_standard_refs(texts, [named] if named else None):
+    # the company families of the books the caller may read (never a family held only in a book the caller may not open)
+    families = frozenset(f for e in standards if (f := standard_ids.company_family(L.identifier_of(e))))
+    # every rule book NAMED in the query (its reference lines, its question, and the body of its form), resolved against the held
+    # books the caller may read by the app's one lookup (`applicability.find_standard`): held, it is looked up first; not held, said
+    for name, clause in cited_standard_refs(texts, [named] if named else None, body=True, families=families):
         where = f"{name} clause {clause}" if clause else name
         entry = applicability.find_standard(standards, name)
         if entry is None:
-            said.append(f"{where}: not held among the standards you may read")
+            said.append(f"{where}: {NOT_HELD}")
             continue
         doc = entry["id"]
         if not clause:
