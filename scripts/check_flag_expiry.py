@@ -32,7 +32,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTER = ROOT / "docs" / "flags.md"
-MAX_DAYS = 30
+MAX_DAYS = 14
 KINDS = ("permanent", "rollout")
 _ROW = re.compile(r"^\|\s*`([a-z0-9_]+)`\s*\|(.*)$")
 
