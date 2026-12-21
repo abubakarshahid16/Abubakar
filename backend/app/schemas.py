@@ -3574,6 +3574,14 @@ class EscalationRuleList(ListPage):
     rules: list[EscalationRule]
 
 
+class ReportViewOut(BaseModel):
+    """`GET /api/reports/{id}/view`: the HTML the report's PDF is drawn from, with the PDF's CSS (shown in a sandboxed frame)."""
+    report_id: str
+    html: str
+    css: str
+    recreated: bool
+
+
 class ReportVerification(BaseModel):
     report_id: str
     snapshot_intact: bool

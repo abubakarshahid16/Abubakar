@@ -79,6 +79,7 @@ export function AssistantAnswer({
   savingReport,
   reportNotice,
   reportSaved,
+  savedReportId,
   onOpenReports,
   upgradeFailure,
   onAsk,
@@ -106,6 +107,8 @@ export function AssistantAnswer({
   savingReport?: boolean;
   reportNotice?: string | null;
   reportSaved?: boolean;
+  /** the saved report's id, so it can be opened here */
+  savedReportId?: string;
   onOpenReports?: () => void;
   upgradeFailure?: UpgradeFailure | null;
   /** send a follow-up in the reader's name */
@@ -217,6 +220,7 @@ export function AssistantAnswer({
           savingReport={savingReport}
           reportNotice={reportNotice}
           reportSaved={reportSaved}
+          savedReportId={savedReportId}
           onOpenReports={onOpenReports}
           disabled={busy}
           feedback={m.feedback ?? null}
