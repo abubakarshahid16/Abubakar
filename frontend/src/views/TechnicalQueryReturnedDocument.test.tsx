@@ -40,7 +40,7 @@ describe("the reply inside the contractor's own document", () => {
     expect(email.getAttribute("href")).toBe("/api/technical-queries/q1/reply-email.eml?attachment_id=a1");
     expect(email.className).toContain("kit-btn--primary");
     expect(screen.queryByTestId("returned-label")).toBeNull();
-    expect(screen.getByTestId("reply-email")).toHaveTextContent("The app sends no email");
+    expect(screen.getByTestId("reply-email")).toHaveTextContent("Nothing is sent until you press Send");
     fireEvent.click(screen.getByTestId("reply-copy"));
     await waitFor(() => expect(write).toHaveBeenCalledWith(APPROVED.reply_text));
     expect(await screen.findByText("Copied")).toBeInTheDocument();

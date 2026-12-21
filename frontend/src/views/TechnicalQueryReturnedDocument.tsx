@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { returnedFileHref, technicalQueriesApi, type ReturnedDocument, type ReturnedDocumentView } from "../api/client";
 import { FullscreenDialog } from "../components/chat/FullscreenDialog";
 import { reportPage } from "../components/viewer/ReportViewer";
-import { Button, ButtonLink, Notice, Row, SelectField, Small } from "../components/kit/Kit";
+import { Button, ButtonLink, Notice, Row, SelectField } from "../components/kit/Kit";
 
 type Load = { state: "loading" } | { state: "off" } | { state: "ready"; doc: ReturnedDocument } | { state: "refused"; message: string };
 
@@ -97,8 +97,8 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId }: { q
                 <ButtonLink variant="primary" href={returnedFileHref(queryId, doc.attachment_id, "email")} download data-testid="reply-email-open">Open the reply email</ButtonLink>
                 {doc.reply_text && <Button data-testid="reply-copy" onClick={() => { void navigator.clipboard?.writeText(doc.reply_text ?? "").then(() => setCopied(true)); }}>{copied ? "Copied" : "Copy the reply text"}</Button>}
               </div>
-              <p className="mt-2">{doc.email_how} The app sends no email; nothing is sent until you press Send.</p>
-              <Small>The email goes to the person who sent the query, with no copy to anyone; add people in your mail program if needed.</Small>
+              <p className="mt-2">{doc.email_how} Nothing is sent until you press Send in your mail program.</p>
+              <p className="mt-1 text-sm text-slateish-300">The email goes to the person who sent the query, with no copy to anyone; add people in your mail program if needed.</p>
             </> : <p data-testid="reply-email-why">{doc.email_why_not}</p>}
           </div>
           {open && <ReturnedDocumentViewer queryId={queryId} attachmentId={doc.attachment_id} downloadHref={fileHref}

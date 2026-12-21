@@ -121,8 +121,8 @@ describe("Technical Queries screen", () => {
     expect(screen.queryByTestId("evidence-top-score")).toBeNull(); // the raw relevance score is not shown (Q1)
     expect(screen.getByText(/suggested, not kept yet/)).toBeTruthy(); // the source's states in words (Q2)
     expect(screen.getByText(/Open source, 6\.1 Painting, page 4/)).toBeTruthy();
-    expect(screen.getByTestId("evidence-match").textContent).toBe("Few words in common with the question"); // plain words (owner, 27 Nov 2026)
-    expect(screen.getByTestId("evidence-match").getAttribute("title")).toBe("1 of 5 of the question's key words"); // the counts, one hover away
+    expect(screen.getByTestId("evidence-match").textContent).toBe("Matches the question only a little"); // plain words (owner, 22 Dec 2026)
+    expect(screen.getByTestId("evidence-match").getAttribute("title")).toBeNull(); // no key-word arithmetic, not even on hover
     // the owner asked for "weak match" in plain words (live walk, 27 Nov 2026 01:15); "not covered" is still never said from a count
     expect(container.textContent).not.toMatch(/not covered/i);
   });
@@ -187,9 +187,9 @@ describe("Technical Queries screen", () => {
       claude_documents: { contracts: [{ document_id: "contract-1", name: "contract-1" }], standards: [], waiting_revision: 0 } } });
     api.generateDraft.mockResolvedValue({ ok: true, data: query });
     render(<TechnicalQueriesView />);
-    await screen.findByText("Coating question", { selector: "h2" });
+    await waitFor(() => expect(screen.getByTestId("query-headline").textContent).toContain("Coating question"));
     expect(screen.queryByText("Send approved response")).toBeNull();
-    expect(screen.getByText(/The app sends no email/)).toBeTruthy(); // the owner has not approved sending (27 Nov wording)
+    expect(screen.getByText(/The app does not send email\. Download the Word file and send it yourself\./)).toBeTruthy(); // the owner has not approved sending (one status sentence, 22 Dec 2026)
     fireEvent.click(screen.getByLabelText("contract-1"));
     fireEvent.click(screen.getByText("Write the reply again"));
     await waitFor(() => expect(api.generateDraft).toHaveBeenCalledWith("q1", "claude", ["contract-1"]));
@@ -198,7 +198,7 @@ describe("Technical Queries screen", () => {
   it("shows the server's refusal when Claude is chosen for the draft", async () => {
     api.get.mockResolvedValue({ ok: true, data: { ...query, confirmed_question: "What applies?" } });
     render(<TechnicalQueriesView />);
-    await screen.findByText("Coating question", { selector: "h2" });
+    await waitFor(() => expect(screen.getByTestId("query-headline").textContent).toContain("Coating question"));
     fireEvent.click(screen.getByText("Write the reply again"));
     await waitFor(() => expect(api.generateDraft).toHaveBeenCalledWith("q1", "claude", []));
     expect((await screen.findByRole("alert")).textContent).toContain("not enabled on this server");
@@ -531,8 +531,8 @@ describe("Technical Queries screen", () => {
     const mail = screen.getByTestId("tq-folded-mail");
     const history = screen.getByTestId("review-history");
     const before = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    // owner, 16 Dec 2026: the answer first, then the contractor's question as a short summary, then the sources
-    const order = [headline, reply, question, sources, more, evidence, who, email, mail, history];
+    // owner, 22 Dec 2026: what the contractor asks, then the reply, then the sources it stands on, then everything else folded
+    const order = [headline, question, reply, sources, more, evidence, who, email, mail, history];
     expect(order.slice(1).map((part, i) => before(order[i], part))).toEqual(order.slice(1).map(() => true));
     for (const part of [more, evidence, who, email, mail, history]) {
       expect(part.tagName).toBe("DETAILS");
@@ -680,7 +680,7 @@ describe("Technical Queries screen", () => {
     api.decide.mockResolvedValue({ ok: true, data: { ...drafted, status: "approved" } });
     render(<TechnicalQueriesView queryId="q1" />);
     const box = await screen.findByTestId("approve-once");
-    expect(box.textContent).toContain("Approving keeps the 1 source the reply cites. It rejects the other 1.");
+    expect(box.textContent).toContain("Approving keeps the 1 source the reply cites and rejects the other 1. The app does not send email. Download the Word file and send it yourself.");
     expect(within(screen.getByTestId("reply-sources")).getByText("Invented quote e1.")).toBeTruthy();
     fireEvent.click(within(box).getByRole("button", { name: "Approve the reply" }));
     await waitFor(() => expect(api.decide).toHaveBeenCalledWith("q1", "approve", "d1"));

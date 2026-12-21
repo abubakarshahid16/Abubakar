@@ -32,6 +32,19 @@ describe("LetterWithEvidence", () => {
     expect(screen.getByTestId("letter-header").textContent).toBe(LETTER.header);
   });
 
+  it("folds the team-only evidence under the letter, closed, with its count; a sentence's number opens it; a failed sentence stays marked", () => {
+    render(<LetterWithEvidence letter={LETTER} />);
+    const panel = screen.getByTestId("evidence-panel") as HTMLDetailsElement;
+    expect(panel.tagName).toBe("DETAILS");
+    expect(panel.open).toBe(false); // closed by default (owner, 22 Dec 2026)
+    expect(panel.querySelector("summary")?.textContent).toBe(`${EVIDENCE_TITLE} (3)`);
+    // the honest marks stay in sight outside the fold: the wavy line in the letter and the count above it
+    expect(screen.getByTestId("letter-flagged").closest("details")).toBeNull();
+    expect(screen.getByTestId("letter-flagged-count").closest("details")).toBeNull();
+    fireEvent.click(screen.getAllByTestId("evidence-number")[1]);
+    expect(panel.open).toBe(true);
+  });
+
   it("shows the clean letter with its one header line and no process words", () => {
     render(<LetterWithEvidence letter={LETTER} />);
     expect(screen.getByTestId("letter-header").textContent).toBe(LETTER.header);
@@ -73,7 +86,7 @@ describe("LetterWithEvidence", () => {
     expect(heading.textContent).toContain("Invented pit depth – clarified.");
     expect(heading.className).toContain("font-semibold");
     expect(heading.nextElementSibling?.textContent).toContain("COMPANY confirms the depth.");
-    expect(screen.getByTestId("letter-text").className).toContain("leading-6");
+    expect(screen.getByTestId("letter-text").className).toContain("leading-7"); // 16px text on a fixed line height (owner, 22 Dec 2026)
     for (const n of screen.getAllByTestId("evidence-number")) {
       expect(n.className).not.toContain("align-super");
       expect(n.className).toContain("leading-none");

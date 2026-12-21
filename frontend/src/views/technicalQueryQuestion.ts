@@ -388,6 +388,9 @@ export function markedPieces(text: string, words: string[]): Array<{ text: strin
 }
 
 /** The decision under the reply, in the words a reviewer would say, and the one line of what happens next. */
+/** The one status sentence about sending (owner, 22 Dec 2026): the app sends no email; the engineer sends the Word file. */
+export const SEND_YOURSELF = "The app does not send email. Download the Word file and send it yourself.";
+
 export type Decision = { kind: "decide" | "no_role" | "none"; hint: string };
 export function decisionFor(q: { status: string; can_review?: boolean; drafts?: Array<{ for_earlier_wording?: boolean | null }> | null; ready?: { draft_old?: boolean | null } | null }): Decision {
   if (q.status !== "awaiting_review" || !q.drafts?.length) return { kind: "none", hint: "" };
@@ -396,7 +399,7 @@ export function decisionFor(q: { status: string; can_review?: boolean; drafts?: 
   // an old reply (written before today's checks, its rewrite stopped) is never offered for approval (H's read of #2020)
   if (q.ready?.draft_old) return { kind: "none", hint: "" };
   if (!q.can_review) return { kind: "no_role", hint: "Approving needs the query reviewer role. Ask an administrator to give it to you." };
-  return { kind: "decide", hint: "Approve means the reply is ready to send. The app does not send it. Download it as a Word file and send it yourself." };
+  return { kind: "decide", hint: SEND_YOURSELF };
 }
 
 /** Why approval is held now, in one line, or null. The server refuses to approve a reply with a quote not in its source, a quote check
@@ -608,11 +611,12 @@ export function countLine(items: Array<{ status: string; needs_person?: number |
 
 /** A passage's match in plain words (owner's live walk, 27 Nov 2026 01:15: "8 of 22 key words" reads as machine talk); the counts stay
  *  one hover away, so nothing is hidden. Null when the passage carries no count. */
-export function matchWords(e: { match_count?: number | null; match_terms?: number | null; match_ok?: number | null }): { words: string; counts: string } | null {
+export function matchWords(e: { match_count?: number | null; match_terms?: number | null; match_ok?: number | null }): { words: string } | null {
   if (!e.match_terms) return null;
-  const counts = `${e.match_count ?? 0} of ${e.match_terms} of the question's key words`;
-  const ok = e.match_ok ?? ((e.match_count ?? 0) * 2 >= e.match_terms ? 1 : 0);
-  return { words: ok ? "Many words in common with the question" : "Few words in common with the question", counts };
+  // in plain words, no arithmetic (owner, 22 Dec 2026): code compares the shared words, so it can say closely / partly / only a little
+  const share = (e.match_count ?? 0) / e.match_terms;
+  const ok = e.match_ok ?? (share >= 0.5 ? 1 : 0);
+  return { words: !ok ? "Matches the question only a little" : share >= 0.75 ? "Matches the question closely" : "Matches the question partly" };
 }
 
 /** While the sources or the reply are being prepared again, the reply on screen is the OLD one (owner's live walk, 27 Nov 2026 01:15);

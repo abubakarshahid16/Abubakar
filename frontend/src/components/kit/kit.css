@@ -222,6 +222,12 @@
 .kit-fold__title { cursor: pointer; font-weight: 600; color: var(--color-slateish-200); }
 .kit-fold__body { margin-top: var(--kit-space-2); display: flex; flex-direction: column; gap: var(--kit-space-1); }
 
+/* ---- a page that reads at 16px (owner, 22 Dec 2026, the technical query page: "no text-xs anywhere on this page"): inside it no kit
+   part is under 14px; a fold's title reads as body text. Opt-in by the class on the page's own section. ---- */
+.kit-readable .kit-fold { font-size: 16px; }
+.kit-readable .kit-chip { font-size: 14px; }
+.kit-readable .kit-btn--sm, :root[data-look="new"] main .kit-readable button.kit-btn--sm, :root[data-look="new"] main .kit-readable a.kit-btn--sm { font-size: 14px; }
+
 /* two kit buttons side by side in running text keep the scale's gap (a row with its own gap adds none) (H's gate: "Edit" and "Confirm") */
 .kit-btn + .kit-btn { margin-inline-start: var(--kit-space-2); }
 .kit-row > .kit-btn + .kit-btn, [class*="gap-"] > .kit-btn + .kit-btn { margin-inline-start: 0; }

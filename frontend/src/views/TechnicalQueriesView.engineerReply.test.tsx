@@ -42,7 +42,7 @@ function open(data: Record<string, unknown> = {}) {
   api.get.mockResolvedValue({ ok: true, data: q });
   api.generateDraft.mockResolvedValue({ ok: true, data: q });
   render(<TechnicalQueriesView />);
-  return screen.findByText(q.subject as string, { selector: "h2" });
+  return screen.findByTestId("query-headline"); // the subject is in the one heading sentence (owner, 22 Dec 2026)
 }
 
 describe("the reply a company engineer would sign", () => {
@@ -55,6 +55,14 @@ describe("the reply a company engineer would sign", () => {
     api.investigation.mockResolvedValue({ ok: true, data: { running: false } });
   });
 
+
+  it("a short question is shown whole, with no fold and no toggle (owner, 22 Dec 2026)", async () => {
+    await open({ drafts: [localDraft], proposed_question: "1. Invented request about the invented room height?" });
+    const readable = await screen.findByTestId("question-readable");
+    expect(readable.getAttribute("data-folded")).toBe("false");
+    expect(readable.className).not.toMatch(/max-h-/);
+    expect(screen.queryByTestId("question-toggle")).toBeNull();
+  });
 
   it("a reply is written by the local model only when its own record says so", () => {
     expect(writtenLocally({ system: true, model: "invented-small:9b" })).toBe(true);
@@ -98,12 +106,13 @@ describe("the reply a company engineer would sign", () => {
     expect(screen.getByTestId("draft-engine").textContent).not.toMatch(/Claude/);
   });
 
-  it("answer first; the question is a short summary that opens in full; the reply's sources are the top five with why, the rest folded", async () => {
+  it("the ask first (owner, 22 Dec 2026), then the reply; a long question folds with its line count and opens in full; the reply's sources are the top five with why, the rest folded", async () => {
     await open({ drafts: [localDraft] });
     const reply = screen.getByRole("heading", { name: /^Proposed reply/ });
     const question = screen.getByRole("heading", { name: "What the contractor is asking" });
-    expect(reply.compareDocumentPosition(question) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(question.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const readable = await screen.findByTestId("question-readable");
+    expect(screen.getByTestId("question-toggle").textContent).toBe("Show the full question (12 lines)");
     expect(readable.getAttribute("data-folded")).toBe("true");
     expect(within(readable).getByText(/Invented request number 12/)).toBeTruthy(); // folded, never removed
     fireEvent.click(screen.getByTestId("question-toggle"));
@@ -115,7 +124,7 @@ describe("the reply a company engineer would sign", () => {
     expect(within(more).getAllByTestId("reply-source")).toHaveLength(2);
     const why = within(screen.getByTestId("reply-sources")).getAllByTestId("source-why").map((n) => n.textContent);
     expect(why[0]).toBe("Why: the query names this document (INV-1234-DW-0001).");
-    expect(why[1]).toBe("Why: found by the search (contract document); it holds 2 of the question's 4 key words.");
+    expect(why[1]).toBe("Why: found by the search (contract document)."); // no key-word arithmetic (owner, 22 Dec 2026)
   });
 
   it("says why a source is there in one line", () => {

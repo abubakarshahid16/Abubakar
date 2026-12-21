@@ -30,14 +30,14 @@ beforeEach(() => {
 });
 
 describe("the query screen order and its one notes fold", () => {
-  it("shows the reply, then the question, then the sources; every system note is inside one closed fold with its count", async () => {
+  it("shows the question, then the reply, then the sources (owner, 22 Dec 2026); every system note is inside one closed fold with its count", async () => {
     api.get.mockResolvedValue({ ok: true, data: { ...base, drafts: [draft("d1", 1)], ready: ready() } });
     render(<TechnicalQueriesView queryId="q1" />);
     const question = await screen.findByRole("heading", { name: "What the contractor is asking" });
     const reply = screen.getByRole("heading", { name: /^Proposed reply/ });
     const sources = screen.getByRole("heading", { name: "What the contract or standard says" });
     const before = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    expect(before(reply, question) && before(question, sources)).toBe(true); // the answer first (owner, 16 Dec 2026)
+    expect(before(question, reply) && before(reply, sources)).toBe(true); // ask, reply, sources, then approve (owner, 22 Dec 2026)
     // each source shows its name, its clause and its page
     expect(within(screen.getByTestId("reply-source")).getByText(/Invented contract \(contract\), Clause 7\.1, page 4/)).toBeTruthy();
     const notes = screen.getByTestId("team-notes") as HTMLDetailsElement;

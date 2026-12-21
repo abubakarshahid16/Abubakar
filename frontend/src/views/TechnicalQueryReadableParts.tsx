@@ -69,9 +69,9 @@ function headingWords(text: string): string | null {
 export function ReplyText({ answer }: { answer: string }) {
   const parts = replyParts(answer);
   return (
-    <div data-testid="reply-text" className="mt-2 text-sm text-slateish-300">
+    <div data-testid="reply-text" className="mt-2 text-base text-slateish-100">
       {parts.map((part, k) => part.position
-        ? <div key={k} data-testid="reply-position-box" className="mt-3 rounded border border-dashed border-ink-600 p-2"><p className="text-xs font-semibold text-slateish-200">{POSITION_BOX_TITLE}</p><ReplyBlocks answer={part.text} /></div>
+        ? <div key={k} data-testid="reply-position-box" className="mt-3 rounded border border-dashed border-ink-600 p-2"><p className="text-sm font-semibold text-slateish-200">{POSITION_BOX_TITLE}</p><ReplyBlocks answer={part.text} /></div>
         : <ReplyBlocks key={k} answer={part.text} />)}
     </div>
   );

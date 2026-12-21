@@ -37,7 +37,7 @@ function open(data: Record<string, unknown> = {}) {
   api.list.mockResolvedValue({ ok: true, data: { items: [q] } });
   api.get.mockResolvedValue({ ok: true, data: q });
   render(<TechnicalQueriesView />);
-  return screen.findByText(q.subject as string, { selector: "h2" });
+  return screen.findByTestId("query-headline"); // the subject is in the one heading sentence (owner, 22 Dec 2026)
 }
 
 describe("the query page's lower half", () => {
@@ -59,7 +59,7 @@ describe("the query page's lower half", () => {
     const filled = within(decision).getAllByRole("button").filter((b) => b.className.includes("kit-btn--primary"));
     expect(filled.map((b) => b.textContent)).toEqual(["Approve the reply"]);
     expect(within(decision).getByRole("button", { name: "Send back with a note" })).toBeTruthy();
-    expect(screen.getByTestId("decision-hint").textContent).toMatch(/The app does not send it/);
+    expect(screen.getByTestId("decision-hint").textContent).toMatch(/The app does not send email/);
     // blue means "needs your action" (owner, 27 Nov 2026 12:32): the decision is the one tinted area; the panel's notes read quiet
     expect(decision.className).toContain("kit-action-area");
     expect(decision.closest("section")?.className).toContain("kit-quiet-notes");
@@ -259,10 +259,10 @@ describe("the owner's live walk (27 Nov 2026 01:15)", () => {
     expect(replyBeingRewritten({ evidence: "ready", draft: "ready" })).toBe(false);
     expect(replyBeingRewritten(null)).toBe(false);
   });
-  it("says a passage's match in plain words, the counts one hover away", () => {
-    expect(matchWords({ match_count: 8, match_terms: 22, match_ok: 0 })).toEqual({ words: "Few words in common with the question", counts: "8 of 22 of the question's key words" });
-    expect(matchWords({ match_count: 4, match_terms: 6, match_ok: 1 })?.words).toBe("Many words in common with the question");
-    expect(matchWords({ match_count: 3, match_terms: 4 })?.words).toBe("Many words in common with the question");
+  it("says a passage's match in plain words, closely / partly / only a little, with no key-word arithmetic (owner, 22 Dec 2026)", () => {
+    expect(matchWords({ match_count: 8, match_terms: 22, match_ok: 0 })).toEqual({ words: "Matches the question only a little" });
+    expect(matchWords({ match_count: 4, match_terms: 6, match_ok: 1 })?.words).toBe("Matches the question partly");
+    expect(matchWords({ match_count: 3, match_terms: 4 })?.words).toBe("Matches the question closely");
     expect(matchWords({})).toBeNull();
   });
 });
