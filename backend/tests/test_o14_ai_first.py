@@ -673,8 +673,9 @@ def test_a_line_the_ai_wrote_no_request_for_is_still_sent_flagged(temp_db, on):
     _make([_q(1, comment="", ask="concern"), _q(2)])
     v = _view()
     row = _row(v, 1)
-    assert row in v["comments"] and AF.NO_WORDS in row["flags"]
-    assert row["we_ask"] == ""  # no template sentence stands in for the AI's missing words
+    # never an empty row (22 Dec 2026 baseline): its checklist item's own words, flagged as the AI's, to be checked
+    assert row in v["comments"] and AF.ITEM_WORDS in row["flags"]
+    assert row["we_ask"] == f"{AF.ITEM_ASK} invented topic"
     _complete(v)
 
 

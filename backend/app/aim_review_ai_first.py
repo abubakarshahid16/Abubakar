@@ -57,6 +57,22 @@ READING = "the page reading may be garbled"
 JUDGMENT = "the cited clause may be about something else"
 VALUE_NOT_SHOWN = "no code-verified quote shows the stated value"
 NO_WORDS = "the AI wrote no request for this row"
+#: AN ISSUED ROW IS NEVER EMPTY (real-paper baseline of 22 Dec 2026: 33 issued rows had no words). A sent point whose AI comment has
+#: no words (`asks.has_no_words`, or only code's absence filler with no field, page or quote: `asks.only_code_filler`) was held by
+#: the `no_ask` mark; the AI-first flagging made that mark a flag and the point went out as an empty row. Now such a point is issued
+#: with its CHECKLIST ITEM's own words (what to check, else the item's topic) after `ITEM_ASK`, with its page and quote, flagged
+#: `ITEM_WORDS`; with no item words either, it is not issued and is counted under `NOT_ISSUED_NO_WORDS` (M + K = N). In force under the
+#: card rule `aim_review_card.RULE_NO_EMPTY_ROWS` only: a review signed before it keeps its files byte for byte.
+ITEM_ASK = "Please confirm this check:"
+#: Said in place of the item's words to a viewer who may not open every rule book of the run (`_may_open_every_book`): same row.
+WITHHELD = "withheld"
+WITHHELD_ASK = "Please confirm this check (details withheld: it rests on a rule book you may not open)."
+ITEM_WORDS = "AI, to be checked: the AI wrote no words for this point; the row shows its checklist item's own words"
+#: The point's key holding its item's words (set by `_no_words`, read by `card`).
+ITEM_KEY = "item_words"
+#: The point's key and reason of a point with no words from the AI or its checklist item: kept on All points, never issued.
+NOT_ISSUED = "not_issued"
+NOT_ISSUED_NO_WORDS = "no words from the review or its checklist item"
 
 
 def on(rules) -> bool:
@@ -139,8 +155,93 @@ def _table_clauses(conn, rows: list[dict], points: list[dict]) -> None:
             _flag(p, TABLE_ONLY)
 
 
-def points(conn, run: dict, rows: list[dict], points: list[dict], rules):
-    """(the points as the AI wrote them, the cited-not-held list, the reading-quality decisions): see the module."""
+def wordless(p: dict) -> bool:
+    """The line's own AI comment holds no words (`asks.has_no_words`), or only code's absence filler with no field, page or quote
+    (`asks.only_code_filler`): the same two tests that set its `no_ask` mark when the review ended. `_no_words` reads it on the
+    STORED line, so it is the same for every viewer."""
+    from .aim_review.asks import has_no_words, only_code_filler
+
+    return has_no_words(p) or only_code_filler(p)
+
+
+def _item_words(item: dict | None, line: dict) -> str:
+    """The checklist item's own words for a point the AI gave none: its "what to check", else its topic (never the generic topic of
+    an always-on item)."""
+    words = " ".join(str((item or {}).get("what_to_check") or "").split())
+    if not words:
+        topic = " ".join(str(line.get("topic") or "").split())
+        words = "" if topic.strip().lower() == K.ALWAYS_TOPIC else topic
+    return words
+
+
+def _may_open_every_book(conn, run: dict, rows: list[dict], items: dict, scope) -> bool:
+    """The viewer may open EVERY rule book of the run, by id (REVIEW.md #2277 / #2216: AI text written from a book is withheld whole
+    from a viewer who may not open it, never by swapping names): the run's list, each line's own and named books, and each checklist
+    item's book. A book no longer held counts as one not opened. No viewer (`scope` None: the app's own counting): every book."""
+    if scope is None:
+        return True
+    from .aim_review_view import _json, _named_books
+
+    ids = {
+        str(b.get("id") or "") if isinstance(b, dict) else str(b or "")
+        for b in _json(run.get("books_json"), [])
+    }
+    for r in rows:
+        ids.add(str(r.get("book_document_id") or ""))
+        ids |= {str(b.get("id") or "") for b in _named_books(r)}
+    ids |= {str(it.get("book_id") or "") for it in items.values()}
+    for doc_id in sorted(ids - {""}):
+        held = conn.execute(
+            "SELECT 1 FROM documents WHERE id = ?", (doc_id,)
+        ).fetchone()
+        if held is None or not scope.may_read(doc_id):
+            return False
+    return True
+
+
+def _no_words(
+    conn, run: dict, rows: list[dict], points: list[dict], scope=None
+) -> None:
+    """Each sent point whose STORED AI comment has no words (`wordless`; not a to-confirm point, which has its own ask) gets its
+    checklist item's words (`ITEM_KEY`; `card` uses them and flags `ITEM_WORDS`), or `WITHHELD` for a viewer who may not open every
+    book of the run (`_may_open_every_book`): the same row and the same counts. With no item words, its `no_ask` mark is put back (not
+    sent, kept on All points) and it is counted as not issued (`NOT_ISSUED`), unless an engineer already decided it: a decision is
+    never taken off its row. Decided on the stored item and line, the same for every viewer."""
+    from . import aim_review_held_quality as HQ
+    from .aim_review_signed_groups import _signed_groups
+    from .aim_review_to_confirm import kind as to_confirm_kind
+
+    def stored(p: dict) -> dict:
+        return rows[p["n"] - 1] if 0 < p["n"] <= len(rows) else p
+
+    empty = [
+        p
+        for p in points
+        if aim_review.sendable(p) and wordless(stored(p)) and to_confirm_kind(p) is None
+    ]
+    if not empty:
+        return
+    decided = {
+        n
+        for groups in _signed_groups(conn, run["run_id"]).values()
+        for lines in groups
+        for n in lines
+    }
+    items = HQ.items_of(conn, run)
+    open_all = _may_open_every_book(conn, run, rows, items, scope)
+    for p in empty:
+        words = _item_words(items.get(str(p.get("item_id") or "")), stored(p))
+        if words:
+            p[ITEM_KEY] = words if open_all else WITHHELD
+        elif p["n"] not in decided:  # a decided row keeps its row, as it was decided
+            mark = f"{aim_review.NO_ASK}: {NOT_ISSUED_NO_WORDS}"
+            p["code_note"] = "; ".join(x for x in (p.get("code_note"), mark) if x)
+            p[NOT_ISSUED] = NOT_ISSUED_NO_WORDS
+
+
+def points(conn, run: dict, rows: list[dict], points: list[dict], rules, scope=None):
+    """(the points as the AI wrote them, the cited-not-held list, the reading-quality decisions): see the module. `scope`: the viewer
+    (`_no_words`)."""
     from . import aim_review_held_quality as HQ
     from . import aim_review_to_confirm as TC
 
@@ -154,6 +255,10 @@ def points(conn, run: dict, rows: list[dict], points: list[dict], rules):
         ):  # the checker challenged the writer's bar, or an observation was routed: a flag
             _flag(p, words)
     _table_clauses(conn, rows, points)
+    if K.RULE_NO_EMPTY_ROWS in tuple(
+        rules or ()
+    ):  # a review signed before the rule keeps its files byte for byte
+        _no_words(conn, run, rows, points, scope)
     decided = HQ.decide(conn, run, rows)
     for p in points:
         if p["n"] in decided["reading"] or p["n"] in decided.get("noted", ()):
@@ -378,6 +483,27 @@ def card(c: dict, members: list[dict], confirmation: bool, rules) -> dict:
         else K.joined_ask(first, members, once=True)
     )
     basis = K.basis_of(first)
+    given = list(dict.fromkeys(m[ITEM_KEY] for m in members if m.get(ITEM_KEY)))
+    # the AI wrote no words for ANY line of this row (`_no_words` set each one's item words): its checklist item's own words,
+    # flagged; code's absence filler, if it was all a line said, is kept after them; withheld whole from a viewer who may not open
+    # every book of the run
+    item_row = (
+        not own.get("we_ask") and bool(given) and all(m.get(ITEM_KEY) for m in members)
+    )
+    if item_row:
+        from .aim_review.steps import NOT_ON_ANY_PAGE_WORDS
+
+        filler = any(
+            str(m.get("comment") or "").strip() == NOT_ON_ANY_PAGE_WORDS
+            for m in members
+        )
+        ask = (
+            WITHHELD_ASK
+            if WITHHELD in given
+            else f"{ITEM_ASK} {'; '.join(given)}"
+            + (f" ({NOT_ON_ANY_PAGE_WORDS})" if filler else "")
+        )
+        basis = K.BASIS_AI
     if confirmation and c.get("to_confirm"):
         # the AI's own Met or Does not apply, for the engineer to confirm: worded as before (`aim_review_to_confirm.ask`, an item
         # from engineering knowledge as advice), the AI's reason whole
@@ -388,6 +514,10 @@ def card(c: dict, members: list[dict], confirmation: bool, rules) -> dict:
         basis = (
             K.BASIS_ADVICE if first.get("source") in K.ADVICE_SOURCES else K.BASIS_AI
         )
+    # under the rule, read BEFORE a COMPANY heading: a heading alone is no request (the 22 Dec baseline); a review signed before
+    # the rule reads it after, as it was signed (its file keeps its bytes)
+    early = K.RULE_NO_EMPTY_ROWS in rules
+    asks_nothing = early and not str(ask or "").strip()
     company = K.RULE_COMPANY_WORDS in rules
     if company:
         # a paper COMPANY issued is answered by COMPANY, never the contractor (`paper_issuer.headed`, kept: who answers is the
@@ -401,7 +531,9 @@ def card(c: dict, members: list[dict], confirmation: bool, rules) -> dict:
     flags += [f for f in c.get("issue_flags") or [] if f not in flags]
     if not confirmation and K.value_not_shown(members):
         flags.append(VALUE_NOT_SHOWN)
-    if not str(ask or "").strip():
+    if item_row:  # the row asks the item's check: its lines' "asks nothing" flag gives way to the flag that says why
+        flags = [f for f in flags if f != FLAGGED[aim_review.NO_ASK]] + [ITEM_WORDS]
+    if asks_nothing if early else not str(ask or "").strip():
         flags.append(NO_WORDS)
     return {
         "severity": severity,
