@@ -12,6 +12,7 @@
 import { useState } from "react";
 
 import { type GeneralReview, type SignoffRefusal, type SignoffStatus, downloadGeneralSheet, generalReview } from "../../../api/generalReview";
+import { OpenSheet } from "../../viewer/SheetViewer";
 import { dayTimeWords } from "../workspace/landing/dateWords";
 import { Button } from "../../kit/Kit";
 
@@ -114,7 +115,13 @@ export function SignBar({ review, signoff, onStatus, onChanged }: {
               </div>
             )
             : <p data-testid="sign-copy-statement" className="text-xs text-slateish-300">Contractor copy: {signed.copy_statement}.</p>}
-          {signoff.may_sign && !signoff.no_contractor_copy && <Button variant="secondary" size="sm" onClick={() => void download()} data-testid="contractor-download">Download the contractor copy</Button>}
+          {signoff.may_sign && !signoff.no_contractor_copy && (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" size="sm" onClick={() => void download()} data-testid="contractor-download">Download the contractor copy</Button>
+              {/* "Open": the copy kept at the sign-off, shown in the app (owner, 17 Dec 2026) */}
+              <OpenSheet documentId={review.paper_document_id} runId={review.run_id} copy="contractor" title="Contractor copy" label="Open the contractor copy" testId="contractor-open" />
+            </div>
+          )}
           {!signoff.may_sign && <p data-testid="sign-super-user" className="text-xs text-slateish-300">{signoff.may_sign_words}</p>}
         </div>
       )}

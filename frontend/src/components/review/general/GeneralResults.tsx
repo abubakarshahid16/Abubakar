@@ -12,6 +12,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 
 import { type GeneralLine, type GeneralReview, downloadGeneralSheet, generalReview } from "../../../api/generalReview";
+import { OpenSheet } from "../../viewer/SheetViewer";
 import { joinsSentence } from "./joined";
 import { AskText, CommentCards } from "./CommentCards";
 import { draftMark } from "./plainCard";
@@ -288,12 +289,17 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
                 <Button variant="secondary" size="sm" onClick={() => void download()} data-testid="general-download">
                   Download team copy
                 </Button>
+                {/* "Open": the same file, shown in the app (owner, 17 Dec 2026) */}
+                <OpenSheet documentId={review.paper_document_id} runId={review.run_id} copy="team" title="CRS for your team" label="Open the team copy" testId="general-open" />
                 {/* the client's seven-column comment sheet; a paper the company issued has the team file only */}
                 {!internal && (
                   <Button variant="secondary" size="sm" onClick={() => void download("crs")} data-testid="general-crs">
                     {/* "team draft" until the server says the review is signed (its sign-off state), never by this page alone */}
                     {signed ? "Download client format" : "Download client format (team draft)"}
                   </Button>
+                )}
+                {!internal && (
+                  <OpenSheet documentId={review.paper_document_id} runId={review.run_id} copy="crs" title="Client comment sheet" label="Open the client sheet" testId="general-crs-open" />
                 )}
                 {!signed && !internal && <span className="text-xs text-slateish-300">The contractor copy comes after sign-off.</span>}
               </div>

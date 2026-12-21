@@ -125,7 +125,8 @@ export function ChatView({
   const [progress, setProgress] = useState<Progress | null>(null);
   const [savingReport, setSavingReport] = useState<string | null>(null);
   const [reportNotice, setReportNotice] = useState<Record<string, string>>({});
-  const [reportSaved, setReportSaved] = useState<Record<string, boolean>>({});
+  // the saved report's id per message ("" when the answer did not carry it), so the reader can open it here
+  const [reportSaved, setReportSaved] = useState<Record<string, string>>({});
   const [evidence, setEvidence] = useState<{ messageId: string; index: number } | null>(null);
   const [models, setModels] = useState<ChatModels | null>(null);
   const [model, setModel] = useState<ModelChoice | null>(null);
@@ -477,7 +478,7 @@ export function ChatView({
     setSavingReport(null);
     if (r.ok) {
       // "Saved to CRS & Reports · Open" - the screen the reader knows it by.
-      setReportSaved((s) => ({ ...s, [messageId]: true }));
+      setReportSaved((s) => ({ ...s, [messageId]: typeof r.data?.id === "string" ? r.data.id : "" }));
       return;
     }
     // The route refuses a message that cites nothing. Saying so is the point.
@@ -742,7 +743,8 @@ export function ChatView({
             }
             savingReport={savingReport === m.id}
             reportNotice={reportNotice[m.id] || null}
-            reportSaved={Boolean(reportSaved[m.id])}
+            reportSaved={reportSaved[m.id] !== undefined}
+            savedReportId={reportSaved[m.id] || undefined}
             onOpenReports={onNavigate ? () => onNavigate("reports") : undefined}
             upgradeFailure={upgradeFailureFor(m.id)}
             onAsk={(t) => void send(t)}

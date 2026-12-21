@@ -686,6 +686,8 @@ describe("citations", () => {
     });
     // the screen the reader knows it by, and a way there
     expect(await screen.findByText(/Saved to CRS & Reports/)).toBeInTheDocument();
+    // the saved report can be read here, in the app, when its id came back (owner, 17 Dec 2026)
+    expect(screen.getByTestId("chat-report-open")).toHaveTextContent("Read it here");
     await userEvent.click(screen.getByRole("button", { name: "Open" }));
     const nav = screen.getByRole("navigation", { name: "Main" });
     await waitFor(() =>

@@ -642,7 +642,7 @@ MUTATIONS: tuple[Mutation, ...] = (
         id="M1015", phase=86, runner="vitest",
         description='a saved report is not reported as saved',
         path=FRONTEND_SRC / 'views' / 'ChatView.tsx',
-        anchor='      setReportSaved((s) => ({ ...s, [messageId]: true }));\n',
+        anchor='      setReportSaved((s) => ({ ...s, [messageId]: typeof r.data?.id === "string" ? r.data.id : "" }));\n',
         replacement='',
         target="src/views/ChatView.test.tsx",
         keyword='offers report generation',
