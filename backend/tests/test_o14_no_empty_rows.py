@@ -12,7 +12,6 @@ import pytest
 from app import (
     aim_review,
     aim_review_completeness,
-    aim_review_sheet,
     aim_review_signoff,
     aim_review_store,
     db,
@@ -21,6 +20,7 @@ from app import aim_review_ai_first as AF
 from app import aim_review_card as K
 from app import aim_review_contractor as C
 from app import aim_review_decisions as D
+from app import aim_review_to_confirm as TC
 from app.aim_review.always import TOPIC as ALWAYS_TOPIC
 from app.aim_review.asks import NO_WORDS_REASON
 from app.aim_review.steps import NOT_ON_ANY_PAGE_WORDS
@@ -300,9 +300,7 @@ def test_counts_that_changed_since_the_review_ended_are_said_on_the_first_sheet_
     assert (
         since["at"] == "2026-12-06" and f"added: {K.RULE_AI_FIRST}" in since["sentence"]
     )
-    assert (
-        since["sentence"] in cells and aim_review_sheet.SINCE_LABEL in cells
-    )  # the file says it
+    assert since["sentence"] in cells and TC.SINCE_LABEL in cells  # the file says it
     assert v["since_run_end"] == since  # the page's answer says it
     assert rep["ok"]  # a label, not a refusal; page = database = file still holds
 
@@ -318,9 +316,7 @@ def test_a_run_end_record_without_its_rules_says_they_were_not_recorded(temp_db,
 def test_same_counts_or_no_record_say_nothing(temp_db, on):
     _make([_q(1), _q(2)])
     _v, rep, cells = _checked()
-    assert (
-        rep.get("since_run_end") is None and aim_review_sheet.SINCE_LABEL not in cells
-    )
+    assert rep.get("since_run_end") is None and TC.SINCE_LABEL not in cells
     _stored(
         page=2,
         comments=2,
@@ -329,9 +325,7 @@ def test_same_counts_or_no_record_say_nothing(temp_db, on):
         rules=[],
     )
     _v, rep, cells = _checked()
-    assert (
-        rep.get("since_run_end") is None and aim_review_sheet.SINCE_LABEL not in cells
-    )
+    assert rep.get("since_run_end") is None and TC.SINCE_LABEL not in cells
 
 
 def test_the_run_end_record_keeps_the_rules_it_was_counted_under(temp_db, on):

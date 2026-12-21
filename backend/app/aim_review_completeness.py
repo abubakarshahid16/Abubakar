@@ -274,9 +274,6 @@ def _first_sheet_lines(view: dict, cells: list[str]) -> list[str]:
     from .aim_review_to_confirm import first_sheet
 
     want = Counter(words for _label, words in first_sheet(view, team=True))
-    since = (view.get("since_run_end") or {}).get("sentence")
-    if since:  # the counts changed since the review ended: said, never silent
-        want[since] = 1
     return [
         f"the first sheet does not say: {words.split(':', 1)[0]} ({n - cells.count(words)} missing)"
         for words, n in want.items()

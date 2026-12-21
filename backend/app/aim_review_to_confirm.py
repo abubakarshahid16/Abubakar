@@ -85,6 +85,8 @@ ASKS_KNOWLEDGE = {
     DERIVED: ASKS[DERIVED],
 }
 REASON = "The review's reason:"
+#: The team file's first-sheet label of the counts that changed since the review ended.
+SINCE_LABEL = "Since the review ended"
 #: Said in place of the reason when the review gave none; such a point is listed after every other confirmation (`add`).
 NO_REASON = "no reason given"
 #: A to-confirm point no engineer accepted yet: never in a file for the contractor or the client (counted, with this reason).
@@ -444,6 +446,11 @@ def first_sheet(view: dict, *, team: bool) -> list[tuple[str, str]]:
         team and isinstance(joined, dict) and joined.get("words")
     ):  # the issue record's joins (`aim_review_issue_join.shown_joins`)
         out.append(("Joined", joined["words"]))
+    since = (view.get("since_run_end") or {}).get("sentence")
+    if (
+        team and since
+    ):  # counts changed since the review ended (`aim_review_completeness.since_run_end`): said, never silent
+        out.append((SINCE_LABEL, since))
     k = knowledge_points(view)
     if (
         team and k and view.get("cited_not_held") is not None
