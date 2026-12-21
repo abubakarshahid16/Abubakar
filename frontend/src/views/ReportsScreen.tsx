@@ -49,7 +49,7 @@ function wordingFor(failure: DownloadFailure): { title: string; detail: string }
       return {
         title: "No file came back for this report",
         detail:
-          "This report is not available. It may be removed, or you may no longer have access. Nothing was saved.",
+          "This report could not be opened. It may have been removed, or you may no longer have access. Nothing was saved.",
       };
     case "server":
       return { title: "The download failed", detail: `${failure.message} Nothing has been saved.` };
