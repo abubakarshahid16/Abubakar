@@ -20,6 +20,18 @@ const LETTER: ReplyLetter = {
 };
 
 describe("LetterWithEvidence", () => {
+  it("readability (22 Dec 2026): no box around the letter or around each evidence entry; the flagged count and the header stay in sight", () => {
+    render(<LetterWithEvidence letter={LETTER} />);
+    const letterBox = screen.getByTestId("letter-text").parentElement!;
+    expect(letterBox.className).not.toMatch(/\bborder\b|\brounded\b/);
+    for (const entry of [...screen.getAllByTestId("evidence-entry"), ...screen.getAllByTestId("evidence-flagged")]) {
+      expect(entry.className).not.toMatch(/\brounded border\b/);
+    }
+    expect(screen.getByTestId("evidence-panel").className).not.toMatch(/border-dashed/);
+    expect(screen.getByTestId("letter-flagged-count").textContent).toBe(FLAGGED_WORDS(1));
+    expect(screen.getByTestId("letter-header").textContent).toBe(LETTER.header);
+  });
+
   it("shows the clean letter with its one header line and no process words", () => {
     render(<LetterWithEvidence letter={LETTER} />);
     expect(screen.getByTestId("letter-header").textContent).toBe(LETTER.header);

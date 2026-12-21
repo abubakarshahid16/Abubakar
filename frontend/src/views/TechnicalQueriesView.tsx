@@ -11,7 +11,7 @@ import { REFS_MARK, TechnicalQueryCrossRefs } from "./TechnicalQueryCrossRefs";
 import { TechnicalQueryPosition, withPositionLine } from "./TechnicalQueryPosition";
 
 import { TechnicalQueriesList } from "./TechnicalQueriesList";
-import { Button, ButtonLink, Card, Fold, LinkButton, Notice, StatusChip } from "../components/kit/Kit";
+import { Button, ButtonLink, Fold, LinkButton, Notice, StatusChip } from "../components/kit/Kit";
 import { TechnicalQueryReopenNotice } from "./TechnicalQueryReopenNotice";
 import { LookThrough } from "./TechnicalQueryLookThrough";
 import { MadeFold, ReplyText, RevisionLines } from "./TechnicalQueryReadableParts";
@@ -483,8 +483,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   // what "Confirm source document" does, said once per page, beside its first button (builder A's walk, 27 Nov 2026: up to 4 times on one query)
   let hintSaid = false;
   const hintOnce = () => (hintSaid ? false : (hintSaid = true));
-  const renderEvidence = (evidence: EvidenceRow) => <blockquote key={evidence.id} className="mt-2 border-l-2 border-signal-500 pl-3 text-sm text-slateish-300">{evidence.exact_quote}<footer className="mt-1 text-xs text-slateish-500"><a className={`underline ${evidence.locator ? "" : "whitespace-nowrap"}`} href={`/api/documents/${encodeURIComponent(evidence.document_id)}/original${(evidence.quote_page_start ?? evidence.page_start) ? `#page=${evidence.quote_page_start ?? evidence.page_start}` : ""}`} title={`Open ${evidence.source_name || "the source document"}, ${evidenceWords(evidence)}`} target="_blank" rel="noreferrer">{evidence.source_name || evidence.source_kind ? <span data-testid="evidence-source">{sourceLinkLabel(evidence.source_name, evidence.source_kind)}</span> : sourceLinkLabel()}, {evidence.locator ? `${evidence.locator}, ` : ""}{evidenceWords(evidence).replace(" ", "\u00a0")}</a>{evidence.authority_words ? <> · <span data-testid="evidence-authority">{evidence.authority_words}</span></> : null}{evidence.not_given_to_draft ? <> · <span data-testid="evidence-not-given">not given to the draft (not on the question's subject, by a word check)</span></> : null}{matchWords(evidence) ? <> · <span data-testid="evidence-match" title={matchWords(evidence)!.counts}>{matchWords(evidence)!.words}</span></> : null} · {SOURCE_STATE_WORDS[evidence.evidence_state] ?? evidence.evidence_state.replaceAll("_", " ")} · {REVISION_WORDS[evidence.supersession_state] ?? evidence.supersession_state.replaceAll("_", " ")}{evidence.supersession_state === "unknown" && ["verified", "proposed", "needs_review", "conflicting", "ambiguous"].includes(evidence.evidence_state) ? (confirmOnce(evidence.document_id) ? <span data-testid="evidence-needs-confirm" className="block text-warn-500">{evidence.evidence_state === "verified" ? (isAdmin ? "It is used in a reply once its document is confirmed." : "It is used in a reply once its document is confirmed under Documents, Details.") : (isAdmin ? "To use it in a reply: keep it, and confirm its document." : "To use it in a reply: keep it, and confirm its document under Documents, Details.")}{isAdmin && <><Button variant="secondary" size="sm" data-testid="confirm-source" disabled={busy} onClick={() => confirmSource(evidence.document_id)}>Confirm source document</Button>{hintOnce() && <span data-testid="confirm-source-hint" className="ml-2 text-slateish-400">{CONFIRM_SOURCE_HINT}</span>}</>}</span> : <span data-testid="evidence-needs-confirm-again" className="block text-slateish-400">Its document is not confirmed yet (see above).</span>) : null}</footer>
-              {(evidence.evidence_state === "needs_review" || evidence.evidence_state === "proposed") && <div className="mt-2 text-xs text-warn-500"><p>{evidence.evidence_state === "proposed" ? "Found by the search. The words are on that page, but nobody has checked they answer the question. Keep or reject it before the reply uses it." : "This quote is from the contractor's own file. A reviewer decides before the reply is approved."}</p>
+  const renderEvidence = (evidence: EvidenceRow) => <blockquote key={evidence.id} className="mt-2 border-l-2 border-signal-500 pl-3 text-sm text-slateish-300">{evidence.exact_quote}<footer className="mt-1 text-xs text-slateish-500"><a className={`underline ${evidence.locator ? "" : "whitespace-nowrap"}`} href={`/api/documents/${encodeURIComponent(evidence.document_id)}/original${(evidence.quote_page_start ?? evidence.page_start) ? `#page=${evidence.quote_page_start ?? evidence.page_start}` : ""}`} title={`Open ${evidence.source_name || "the source document"}, ${evidenceWords(evidence)}`} target="_blank" rel="noreferrer">{evidence.source_name || evidence.source_kind ? <span data-testid="evidence-source">{sourceLinkLabel(evidence.source_name, evidence.source_kind)}</span> : sourceLinkLabel()}, {evidence.locator ? `${evidence.locator}, ` : ""}{evidenceWords(evidence).replace(" ", "\u00a0")}</a>{evidence.authority_words ? <> · <span data-testid="evidence-authority">{evidence.authority_words}</span></> : null}{evidence.not_given_to_draft ? <> · <span data-testid="evidence-not-given">not used for the reply: a word check found it is about a different subject</span></> : null}{matchWords(evidence) ? <> · <span data-testid="evidence-match" title={matchWords(evidence)!.counts}>{matchWords(evidence)!.words}</span></> : null} · {SOURCE_STATE_WORDS[evidence.evidence_state] ?? evidence.evidence_state.replaceAll("_", " ")} · {REVISION_WORDS[evidence.supersession_state] ?? evidence.supersession_state.replaceAll("_", " ")}{evidence.supersession_state === "unknown" && ["verified", "proposed", "needs_review", "conflicting", "ambiguous"].includes(evidence.evidence_state) ? (confirmOnce(evidence.document_id) ? <span data-testid="evidence-needs-confirm" className="block text-warn-500">{evidence.evidence_state === "verified" ? (isAdmin ? "It is used in a reply once its document is confirmed." : "It is used in a reply once its document is confirmed under Documents, Details.") : (isAdmin ? "To use it in a reply: keep it, and confirm its document." : "To use it in a reply: keep it, and confirm its document under Documents, Details.")}{isAdmin && <><Button variant="secondary" size="sm" data-testid="confirm-source" disabled={busy} onClick={() => confirmSource(evidence.document_id)}>Confirm source document</Button>{hintOnce() && <span data-testid="confirm-source-hint" className="ml-2 text-slateish-400">{CONFIRM_SOURCE_HINT}</span>}</>}</span> : <span data-testid="evidence-needs-confirm-again" className="block text-slateish-400">Its document is not confirmed yet (see above).</span>) : null}</footer>
+              {(evidence.evidence_state === "needs_review" || evidence.evidence_state === "proposed") && <div className="mt-2 text-xs text-warn-500"><p>{evidence.evidence_state === "proposed" ? "Found by the search. Nobody has checked yet that it answers the question. Keep or reject it before the reply uses it." : "This quote is from the contractor's own file. A reviewer decides before the reply is approved."}</p>
                 {selected!.can_review ? <div className="mt-1 flex gap-2"><Button variant="secondary" size="sm" disabled={busy} onClick={() => act(() => technicalQueriesApi.classifyEvidence(selected!.id, evidence.id, "verified", evidence.supersession_state))}>Keep</Button><Button variant="secondary" size="sm" disabled={busy} onClick={() => act(() => technicalQueriesApi.classifyEvidence(selected!.id, evidence.id, "rejected", evidence.supersession_state))}>Reject</Button></div> : <p className="mt-1">Only a reviewer can decide.</p>}</div>}
             </blockquote>;
 
@@ -497,17 +497,17 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
     .filter((e): e is NonNullable<typeof e> => Boolean(e) && e!.supersession_state === "unknown").map((e) => e.source_name || "the source document"))];
   const noSource = selected ? currentSources(selected.evidence).length === 0 : false;
   const itemLine = selected ? itemSourcesLine(selected.item_sources) : null;
-  const citeItem = (citation: (typeof replyCites)[number]) => { const e = (citation as { evidence_id?: string }).evidence_id ? replyEvidence.get((citation as { evidence_id?: string }).evidence_id!) : undefined; const confirm = Boolean(e && e.supersession_state === "unknown" && isAdmin && confirmOnce(e.document_id)); return <li key={citation.label} data-testid="reply-source"><Card>
+  const citeItem = (citation: (typeof replyCites)[number]) => { const e = (citation as { evidence_id?: string }).evidence_id ? replyEvidence.get((citation as { evidence_id?: string }).evidence_id!) : undefined; const confirm = Boolean(e && e.supersession_state === "unknown" && isAdmin && confirmOnce(e.document_id)); return <li key={citation.label} data-testid="reply-source" className="border-l-2 border-ink-500 pl-4">
               <Quote text={citation.exact_quote} words={askWords(questionDraft)} />
               <p className="mt-2 text-xs text-slateish-400">[{citation.label}] {e?.source_name || e?.source_kind ? `${sourceLinkLabel(e?.source_name, e?.source_kind)}, ` : ""}{e?.locator ? `${e.locator}, ` : ""}{citeWords(citation, e)}{e?.authority_words ? <span data-testid="citation-authority"> · {e.authority_words}</span> : null}</p>
               {sourceWhy(e) && <p data-testid="source-why" className="mt-1 text-xs text-slateish-400">{sourceWhy(e)}</p>}
               <div className="mt-2">{confirm
                 ? <><Button variant="secondary" size="sm" data-testid="confirm-source" disabled={busy} onClick={() => confirmSource(e!.document_id)}>Confirm source document</Button>{hintOnce() && <span data-testid="confirm-source-hint" className="mt-1 block text-xs text-slateish-400">{CONFIRM_SOURCE_HINT}</span>}</>
                 : <ButtonLink variant="secondary" size="sm" href={`/api/documents/${encodeURIComponent(citation.document_id)}/original#page=${citation.page}`} title={"Open " + (e?.source_name || "the source document") + ", " + citeWords(citation, e)} target="_blank" rel="noreferrer">Open page {citation.page}</ButtonLink>}</div>
-            </Card></li>; };
+            </li>; };
   const replySources = selected && (
     <>
-          <h3 className="mt-6 text-sm font-semibold text-slateish-200">What the contract or standard says</h3>
+          <h3 className="mt-8 text-base font-semibold text-slateish-100">What the contract or standard says</h3>
           {/* THE CONTRACTOR'S OWN CITATIONS, with the sources (they are evidence, not a system note) */}
           {selected.ready?.cited?.length ? <div data-testid="contractor-cites" className="mt-2 text-sm">
             <p className="font-semibold text-slateish-200">What the contractor&rsquo;s form cites</p>
@@ -515,14 +515,14 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
           </div> : null}
           {itemLine && <p data-testid="item-sources" className="mt-1 text-xs text-slateish-300">{itemLine}</p>}
           {!replyCites.length ? <p className="mt-1 text-sm text-slateish-400" data-testid="no-source-line">{!noSource ? "No reply uses a source yet. All sources found are listed below." : "No source found yet. A reply has nothing to rest on."}</p>
-            : <><ul data-testid="reply-sources" className="mt-2 space-y-3">{replyCites.slice(0, TOP_SOURCES).map(citeItem)}</ul>{replyCites.length > TOP_SOURCES && <details data-testid="reply-sources-more" className="mt-2"><summary className="cursor-pointer text-xs font-semibold text-signal-300">{replyCites.length - TOP_SOURCES} more source{replyCites.length - TOP_SOURCES === 1 ? "" : "s"} the reply cites</summary><ul className="mt-2 space-y-3">{replyCites.slice(TOP_SOURCES).map(citeItem)}</ul></details>}</>}
+            : <><ul data-testid="reply-sources" className="mt-3 space-y-6">{replyCites.slice(0, TOP_SOURCES).map(citeItem)}</ul>{replyCites.length > TOP_SOURCES && <details data-testid="reply-sources-more" className="mt-2"><summary className="cursor-pointer text-xs font-semibold text-signal-300">{replyCites.length - TOP_SOURCES} more source{replyCites.length - TOP_SOURCES === 1 ? "" : "s"} the reply cites</summary><ul className="mt-3 space-y-6">{replyCites.slice(TOP_SOURCES).map(citeItem)}</ul></details>}</>}
     </>
   );
   const { current, earlier } = splitDrafts(selected?.drafts);
   const evidenceBlock = selected && (
     <>
-          <details className="mt-6 rounded border border-ink-700 p-2" data-testid="tq-folded-evidence">
-            <summary className="cursor-pointer text-sm font-semibold text-slateish-200">All sources found for this question ({currentEvidence.length}): keep or reject each</summary>
+          <details className="mt-6 border-t border-ink-700 pt-3" data-testid="tq-folded-evidence">
+            <summary className="cursor-pointer text-base font-semibold text-slateish-100">All sources found for this question ({currentEvidence.length}): keep or reject each</summary>
             {/* the best quote's raw relevance score is not shown (H's review of the owner's file, Q1): a negative number reads as nothing */}
             {/* BY REQUEST (builder A's search per numbered item, 27 Nov 2026): each request's sources under it, the rest "For the whole request" */}
             {currentEvidence.length ? groupByItem(currentEvidence, selected.ready?.items).map((group) => group.title === null
@@ -550,11 +550,15 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
     if (selected.evidence_coverage?.line) teamNotes.push({ key: "coverage", node: <p data-testid="evidence-coverage">{selected.evidence_coverage.line}</p> });
     selected.attachment_reading?.forEach((part) => teamNotes.push({ key: `read-${part.filename}`, node: <p data-testid="attachment-reading">{part.line}</p> }));
     if (selected.attachment_text_hidden) teamNotes.push({ key: "hidden", node: <p className="text-warn-500">The attached file&rsquo;s text is hidden: you cannot open that file.</p> });
-    const made = [...marks.made, ...(draftAuthor(selected.drafts?.at(-1)) ? [draftAuthor(selected.drafts?.at(-1))!] : [])];
+    // THE MODEL NAMED ONCE (owner, 22 Dec 2026): when the reply shows who wrote it (the line beside it, or the letter's own header),
+    // the fold does not say it again; otherwise (an old or earlier-wording reply) it is said here, one click away
+    const authorShown = Boolean(current && !selected.ready?.draft_old && !replyBeingRewritten(selected.ready) && !current.for_earlier_wording
+      && (current.letter?.header || draftEngine(current)));
+    const made = [...marks.made, ...(!authorShown && draftAuthor(selected.drafts?.at(-1)) ? [draftAuthor(selected.drafts?.at(-1))!] : [])];
     if (made.length) teamNotes.push({ key: "made", node: <MadeFold lines={made} /> });
   }
   return (
-    <div ref={topRef} className="mx-auto grid w-full min-w-0 gap-5 px-4 py-6 xl:grid-cols-[20rem_minmax(0,1fr)]" aria-labelledby="technical-queries-title" role="region">
+    <div ref={topRef} className="mx-auto grid w-full min-w-0 gap-5 px-2 py-6 sm:px-4 xl:grid-cols-[20rem_minmax(0,1fr)]" aria-labelledby="technical-queries-title" role="region">
       <section className="min-w-0 [overflow-wrap:anywhere]">
         {/* THE LIST COLUMN, built only from the shared kit (TechnicalQueriesList.tsx, R1); the page's own panels come in as they were */}
         <TechnicalQueriesList isAdmin={isAdmin} chip={mailboxChip(mailboxes, canManageGmail)} mailboxOpen={mailboxOpen} onToggleMailbox={() => setMailboxOpen((open) => !open)}
@@ -617,7 +621,13 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
           {prepareAll && !prepareAll.asking && <p role="status" className="mt-1" data-testid="prepare-all-progress">{prepareAll.plan.waiting_or_running > 0 ? `Finding sources in the background: ${prepareAll.plan.waiting_or_running} still to do.` : "Every query has been searched."}</p>}
         </div>}
           {rules !== null && <details className="rounded border border-ink-700 p-2 text-xs text-slateish-300"><summary className="cursor-pointer">Rules for who it goes to ({rules.length})</summary>
-            <p className="mt-2 text-slateish-400">Set each rule once. A contractor code in the query number sets the contractor. A discipline code sets the department. If the number has no code, the sender's email address or domain is used. A rule fills only empty fields, for new and existing queries. A public email domain cannot be used; an exact address can.</p>
+            <p className="mt-2 text-slateish-300">Set each rule once. It fills only empty fields, on new and existing queries.</p>
+            <ul data-testid="rule-help" className="mt-1 list-disc space-y-0.5 pl-5 text-slateish-300">
+              <li>A contractor code in the query number sets the contractor.</li>
+              <li>A discipline code sets the department.</li>
+              <li>With no code, the sender&rsquo;s address or company domain is used.</li>
+              <li>A public email domain cannot be used; an exact address can.</li>
+            </ul>
             <ul className="mt-2 space-y-1">{rules.map((rule) => <li key={rule.id} className="flex items-center justify-between gap-2"><span>{RULE_WORDS[rule.match_type] ?? rule.match_type} {rule.match_value} → {rule.contractor_name || "—"} / {rule.department || "—"}</span><Button variant="secondary" size="sm" onClick={() => void technicalQueriesApi.deleteRoutingRule(rule.id).then((result) => { if (result.ok) setRules(result.data.items); else setError(result.error.message); })}>Remove</Button></li>)}</ul>
             <div className="mt-2 space-y-1">
               <select aria-label="Rule type" value={ruleType} onChange={(event) => setRuleType(event.target.value as RoutingRuleType)} className="w-full rounded border border-ink-600 bg-ink-900 p-1.5">{(Object.keys(RULE_WORDS) as RoutingRuleType[]).map((type) => <option key={type} value={type}>{RULE_WORDS[type]}</option>)}</select>
@@ -674,11 +684,11 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
       </section>
       {/* min-w-0 + wrapping anywhere: a long unbroken line in a mail (a link, a disclaimer) can never widen the page past the window */}
       {/* kit-quiet-notes: the notes in this panel read quiet; the blue is the decision's own area (owner, 27 Nov 2026 12:32) */}
-      <section ref={detailRef} className="kit-quiet-notes min-w-0 overflow-x-hidden rounded border border-ink-700 bg-ink-850 p-5 [overflow-wrap:anywhere]">
+      <section ref={detailRef} className="kit-quiet-notes min-w-0 overflow-x-hidden rounded border border-ink-700 bg-ink-850 px-4 py-5 sm:p-6 [overflow-wrap:anywhere]">
         {!selected ? <p className="text-sm text-slateish-500">Choose a query to see its email and history.</p> : <>
           {/* READ IN TEN SECONDS (owner, 26 Nov 2026 22:41): one plain sentence first, then where it stands as four marks */}
           <p data-testid="query-headline" className="text-xl font-semibold leading-snug text-slateish-100">{queryHeadline(selected, questionDraft)}</p>
-          <h2 className="mt-1 text-sm font-medium text-slateish-400">{subjectView(selected.subject).text || selected.subject}</h2>
+          <h2 className="mt-1 text-sm font-medium text-slateish-300">{subjectView(selected.subject).text || selected.subject}</h2>
           <p data-testid="query-status" className="mt-1 text-sm text-slateish-300">{plainStatus(selected.status, selected.priority, selected.waiting_on_person)}</p>
           {statusNote(selected) && <p data-testid="status-note" className="mt-1 text-sm text-warn-500">{statusNote(selected)}</p>}
           <ol data-testid="query-summary" aria-label="Where this query stands" className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
@@ -687,7 +697,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
           {selected.source_access_revoked && <p role="alert" className="mt-3 text-sm text-warn-500">Access to a source changed. A reviewer must check the reply before it shows again.</p>}
           {/* ANSWER FIRST (owner's G9 "easy to use", E5, 26 Nov 2026): the question, the proposed response and the decisions
               come first; the email, its attachments and the evidence are folded below. Reorder only: the same parts, words and actions. */}
-          <h3 className="mt-6 text-sm font-semibold text-slateish-200">Proposed reply{selected.status !== "approved" && selected.drafts?.length ? <span className="ml-2"><StatusChip word="AI, to be checked" testId="ai-to-check" /></span> : null}</h3>
+          <h3 className="mt-6 flex flex-wrap items-center gap-x-2 gap-y-1 text-base font-semibold text-slateish-100">Proposed reply{selected.status !== "approved" && selected.drafts?.length ? <span><StatusChip word="AI, to be checked" testId="ai-to-check" /></span> : null}</h3>
           {readyLine(selected.ready) && <p role="status" data-testid="ready-line" className="mt-1 text-xs text-slateish-300">{readyLine(selected.ready)}</p>}
           {/* who wrote the reply, Claude or the AI on this computer, in plain sight beside it (owner's second reviewer, 1 Dec 2026) */}
           {/* only beside a reply shown as the current one: an old, being-rewritten or earlier-wording reply is not the live reply */}
@@ -703,17 +713,17 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
           {current && selected.ready?.unfinished?.length ? <div data-testid="reply-unfinished" className="mt-2"><Notice tone="warn" title="This reply may be missing points">{selected.ready.unfinished.map((line) => <p key={line}>{line}</p>)}</Notice></div> : null}
           {/* THE OLD REPLY WHILE IT IS REWRITTEN (owner's live walk, 27 Nov 2026 01:15): greyed and said, never shown as the current one */}
           {current ? (selected.ready?.draft_old
-            ? <div data-testid="reply-old" className="mt-2 rounded border border-dashed border-ink-600 p-2"><p className="text-xs font-semibold text-slateish-200">Old reply, written before today&rsquo;s checks. It is not the reply to send: press Write the reply again (under Redo), or write the reply yourself.</p><p className="mt-1 whitespace-pre-wrap text-sm text-slateish-400">{current.answer}</p></div>
+            ? <div data-testid="reply-old" className="mt-2 border-l-2 border-dashed border-ink-500 pl-3"><p className="text-sm font-semibold text-pill-review-fg">Old reply, written before today&rsquo;s checks: do not send it. Press Redo, then Write the reply again, or write it yourself.</p><p className="mt-1 whitespace-pre-wrap text-sm text-slateish-400">{current.answer}</p></div>
             : replyBeingRewritten(selected.ready)
-            ? <div data-testid="reply-being-rewritten" className="mt-2 rounded border border-dashed border-ink-600 p-2"><p className="text-xs font-semibold text-slateish-200">Old reply. A new one is being written and will replace it.</p><p className="mt-1 whitespace-pre-wrap text-sm text-slateish-400">{current.answer}</p></div>
+            ? <div data-testid="reply-being-rewritten" className="mt-2 border-l-2 border-dashed border-ink-500 pl-3"><p className="text-sm font-semibold text-slateish-200">Old reply. A new one is being written and will replace it.</p><p className="mt-1 whitespace-pre-wrap text-sm text-slateish-400">{current.answer}</p></div>
             : current.for_earlier_wording
-            ? <p data-testid="reply-earlier-wording" className="mt-2 text-sm text-slateish-300">There is no reply for the question as it reads now. The only reply was written for an earlier wording of the question; it is kept under &ldquo;Earlier replies&rdquo; below.</p>
+            ? <p data-testid="reply-earlier-wording" className="mt-2 text-sm text-slateish-300">No reply for the question as it reads now. The old reply is under &ldquo;Earlier replies&rdquo; below.</p>
             : current.letter ? <LetterWithEvidence letter={current.letter} /> : <ReplyText answer={current.answer} />) : readyLine(selected.ready) ? null : <p className="mt-2 text-sm text-slateish-500" data-testid="no-reply-line">No reply has been written yet.</p>}
           {/* COMPANY's usual cost / schedule sentence, OFFERED (lead-4's final design): the engineer adds it to their own reply, never the code */}
           {selected.drafts?.length ? <TechnicalQueryPosition position={selected.ready?.position} canEdit={EDITABLE.includes(selected.status)}
             onAdd={(line) => { setEditedAnswer((current) => withPositionLine(current || selected.drafts?.at(-1)?.answer || "", line)); if (redoRef.current) redoRef.current.open = true; window.setTimeout(() => document.getElementById("technical-query-answer")?.focus(), 0); }} /> : null}
           {!selected.drafts?.length && !searching && selected.ready?.draft !== "waiting_app" && <div className="mt-3" data-testid="first-reply">{defaultEngine(selected.draft_engines) === "claude"
-            ? <><Button variant="secondary" disabled={busy} onClick={() => writeWithClaude()}>Write the reply</Button><p className="mt-1 text-xs text-slateish-400">{appAway(selected.draft_engines) ? APP_WAITING_AWAY : "The Claude app connected to this computer writes the reply from the best sources found (no API cost)."}</p></>
+            ? <><Button variant="secondary" disabled={busy} onClick={() => writeWithClaude()}>Write the reply</Button><p className="mt-1 text-sm text-slateish-300">{appAway(selected.draft_engines) ? APP_WAITING_AWAY : "Claude writes the reply from the best sources found, at no extra cost."}</p></>
             : <>{selected.draft_engines?.claude?.via !== "mcp" && <p data-testid="claude-away" className="mb-1 text-xs text-warn-500">{APP_AWAY}{selected.draft_engines?.claude?.why ? ` (${selected.draft_engines.claude.why.replace(/\.$/, "")}.)` : ""}</p>}<Button variant="secondary" disabled={busy} onClick={() => act(() => technicalQueriesApi.generateDraft(selected.id, "local", []))}>Write the reply with the AI on this computer</Button><p className="mt-1 text-xs text-slateish-400">The AI on this computer writes a reply from the sources found. Nothing is sent.</p></>}</div>}
           {/* the Claude app's look-through, beside the reply it is writing (never only inside the closed Redo fold) */}
           {claudeWriting?.id === selected.id && <LookThrough queryId={selected.id} />}
@@ -740,7 +750,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
               <p data-testid="decision-hint" className="mt-1 text-xs text-slateish-400">{decision.hint}</p>
               {split.citesNone && currentSources(selected.evidence).length > 0 && <p data-testid="cites-none" className="mt-1 text-xs text-slateish-400">The reply cites none of the sources found, so approving keeps or rejects none of them.</p>}
               {split.keep.length + split.reject.length > 0 && <p className="mt-1 text-xs text-slateish-400">Approving keeps the {split.keep.length} source{split.keep.length === 1 ? "" : "s"} the reply cites. It rejects the other {split.reject.length}. Change any of them first under &ldquo;All sources found&rdquo;.</p>}
-              {sendingBack && <div data-testid="send-back" className="mt-2 rounded border border-ink-700 p-2">
+              {sendingBack && <div data-testid="send-back" className="mt-3">
                 <label htmlFor="technical-query-send-back" className="block text-xs text-slateish-300">What should change in the reply?</label>
                 <textarea id="technical-query-send-back" value={backNote} onChange={(event) => setBackNote(event.target.value)} rows={3} className="mt-1 w-full rounded border border-ink-600 bg-ink-900 p-2 text-sm text-slateish-100" />
                 <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -756,11 +766,12 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
               the sources it stands on */}
           {/* WHAT THE CONTRACTOR IS ASKING (owner, 26 Nov 2026 21:29 and 21:36): one readable ask, already filled, with where each
               request was found; edit only if a line is wrong; confirming is a check, it sends nothing. Honest marks, never a gate. */}
-          <h3 className="mt-6 text-sm font-semibold text-slateish-200">What the contractor is asking</h3>
+          <h3 className="mt-8 text-base font-semibold text-slateish-100">What the contractor is asking</h3>
           {selected.confirmed_question && <p className="mt-1 text-xs text-slateish-400">Checked by an engineer{selected.confirmed_question_at ? ` on ${formatWhen(selected.confirmed_question_at)}` : ""}.</p>}
           {!selected.confirmed_question && !questionDraft.trim() && <p data-testid="no-question-line" className="mt-1 text-sm text-slateish-300">No question was found. Type it below.</p>}
           {!editingQuestion && questionDraft.trim() ? (
-            <div data-testid="question-readable" data-folded={questionOpen ? "false" : "true"} className={`mt-2 rounded border border-ink-700 p-3 text-sm text-slateish-100${questionOpen ? "" : " max-h-[6rem] overflow-hidden"}`}>
+            // no box (owner, 22 Dec 2026); folded, the last line fades out above "Show the full question", so the cut is visible
+            <div data-testid="question-readable" data-folded={questionOpen ? "false" : "true"} className={`mt-2 text-base text-slateish-100${questionOpen ? "" : " max-h-[7.5rem] overflow-hidden [mask-image:linear-gradient(to_bottom,black_70%,transparent)]"}`}>
               {(() => {
                 const lines = readableLines(questionDraft, selected.proposed_questions);
                 const lead = lines.filter((l) => l.kind === "lead");
@@ -794,20 +805,22 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             {selected.ready && questionDraft.trim() && questionDraft.trim() !== selected.ready.question.trim() && <Button variant="secondary" size="sm" disabled={busy} onClick={saveQuestion}>Save and find the sources again</Button>}
             <Button variant="secondary" size="sm" disabled={busy || !selected.can_review || !questionDraft.trim() || questionDraft.trim() === (selected.confirmed_question || "")} title={selected.can_review ? undefined : "Only a qualified reviewer can confirm the question"} onClick={confirmQuestion}>Confirm</Button>
             <p className="mt-1 text-xs text-slateish-400">Confirm means you checked it. Nothing is sent.</p>
-            <InfoFold title="About checking the question" className="mt-1 text-xs">Confirm means you checked this is the contractor's question. Nothing is sent. Confirm is optional: approving the reply also records the question. If you edit it, the sources are found again and the reply is written again.</InfoFold>
+            <InfoFold title="About checking the question" className="mt-1 text-xs">Confirm is optional: approving the reply also records the question. Editing the question finds new sources and writes the reply again.</InfoFold>
             {!selected.can_review && <p className="mt-1 text-xs text-slateish-500">Only a reviewer can confirm the question.</p>}
           </div>}
           {/* ORDER (owner's Part 3, item 2): the question, then the proposed reply and its decision, then the sources it stands on */}
           {replySources}
           {/* EARLIER REPLIES: every older draft, and one written for an earlier wording, labelled and folded away; never the current reply */}
+          <div className="mt-6 space-y-2">
           {(earlier.length > 0 || (current && current.for_earlier_wording)) && <Fold title={`Earlier replies (${earlier.length + (current && current.for_earlier_wording ? 1 : 0)})`} testId="earlier-replies">
-            {current && current.for_earlier_wording && <div data-testid="earlier-reply" className="mt-2 rounded border border-ink-700 p-2"><p className="text-xs font-semibold text-slateish-200">Written for an earlier wording of the question</p>{draftEngine(current) && <p data-testid="earlier-engine" className="text-xs text-slateish-400">{draftEngine(current)}</p>}<p className="mt-1 text-xs text-slateish-400">{EARLIER_DRAFT_QUOTES}</p><p className="mt-1 whitespace-pre-wrap text-sm text-slateish-400">{current.answer}</p></div>}
-            {earlier.map(({ draft, label }) => <div key={draft.id} data-testid="earlier-reply" className="mt-2 rounded border border-ink-700 p-2"><p className="text-xs font-semibold text-slateish-200">{label}</p>{draftEngine(draft) && <p data-testid="earlier-engine" className="text-xs text-slateish-400">{draftEngine(draft)}</p>}<p className="mt-1 text-xs text-slateish-400">{EARLIER_DRAFT_QUOTES}</p><p className="mt-1 whitespace-pre-wrap text-sm text-slateish-400">{draft.answer}</p></div>)}
+            {current && current.for_earlier_wording && <div data-testid="earlier-reply" className="mt-3 border-l-2 border-ink-600 pl-4"><p className="text-xs font-semibold text-slateish-200">Written for an earlier wording of the question</p>{draftEngine(current) && <p data-testid="earlier-engine" className="text-xs text-slateish-400">{draftEngine(current)}</p>}<p className="mt-1 text-xs text-slateish-400">{EARLIER_DRAFT_QUOTES}</p><p className="mt-1 whitespace-pre-wrap text-sm text-slateish-400">{current.answer}</p></div>}
+            {earlier.map(({ draft, label }) => <div key={draft.id} data-testid="earlier-reply" className="mt-3 border-l-2 border-ink-600 pl-4"><p className="text-xs font-semibold text-slateish-200">{label}</p>{draftEngine(draft) && <p data-testid="earlier-engine" className="text-xs text-slateish-400">{draftEngine(draft)}</p>}<p className="mt-1 text-xs text-slateish-400">{EARLIER_DRAFT_QUOTES}</p><p className="mt-1 whitespace-pre-wrap text-sm text-slateish-400">{draft.answer}</p></div>)}
           </Fold>}
           {/* ONE FOLD FOR EVERYTHING THE SYSTEM NOTES (WP007) */}
           {teamNotes.length > 0 && <Fold title={`Notes for the team (${teamNotes.length})`} testId="team-notes">
             {teamNotes.map((note) => <div key={note.key} className="mt-2 text-xs text-slateish-300">{note.node}</div>)}
           </Fold>}
+          </div>
           {/* THE WORD REPLY (owner, 27 Nov 2026 00:02): what it is, in one line, and why it cannot be downloaded yet */}
           {selected.drafts?.length || ["approved", "sent", "awaiting_confirmation"].includes(selected.status) ? (() => {
             const whyNot = wordReplyWhyNot(selected);
@@ -822,8 +835,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             </div>;
           })() : null}
           {/* REDO, folded and quiet (owner, 27 Nov 2026 00:02): each line says what it does and that it replaces the reply above */}
-          <details ref={redoRef} data-testid="more-actions" className="mt-4 rounded border border-ink-700 p-2">
-            <summary className="cursor-pointer text-sm font-semibold text-slateish-200">Redo: change the reply or write it again</summary>
+          <details ref={redoRef} data-testid="more-actions" className="mt-6 border-t border-ink-700 pt-3">
+            <summary className="cursor-pointer text-base font-semibold text-slateish-100">Redo: change the reply or write it again</summary>
             <p className="mt-1 text-xs text-slateish-400">Each of these replaces the reply above. Nothing is sent.</p>
           {EDITABLE.includes(selected.status) && <div className="mt-3">
             <label htmlFor="technical-query-answer" className="block text-sm text-slateish-300">Write the reply yourself</label>
@@ -835,20 +848,21 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
               const claude = selected.draft_engines?.claude;
               const claudeWhy = claude && !claude.available ? (claude.why || "it cannot be used on this computer now") : null;
               // CLAUDE ONLY (owner, 16 Dec 2026): no choice is offered; the AI on this computer only with the app lane switched off
-              if (claudeOnly(selected.draft_engines)) return <p data-testid="claude-only" className="mt-3 text-xs text-slateish-300">Claude writes the reply, through the Claude app on this computer (no API cost; it reads what you tick, or the best sources found).{appAway(selected.draft_engines) ? ` ${APP_WAITING_AWAY}` : ""}</p>;
+              // the model that wrote the reply is named once, beside the reply; here only who writes the new one
+              if (claudeOnly(selected.draft_engines)) return <p data-testid="claude-only" className="mt-3 text-sm text-slateish-300">Claude writes the new reply, at no extra cost.{appAway(selected.draft_engines) ? ` ${APP_WAITING_AWAY}` : ""}</p>;
               return <fieldset className="mt-3 text-xs text-slateish-300" aria-label="Who writes the reply"><legend className="font-semibold text-slateish-200">Who writes the reply</legend>
                 <label className="mt-1 flex items-center gap-2"><input type="radio" name="tq-engine" value="local" checked={engine === "local"} onChange={() => setEngine("local")} />The AI on this computer (free)</label>
-                <label className="mt-1 grid grid-cols-[auto_1fr] items-center gap-x-2"><input type="radio" name="tq-engine" value="claude" checked={engine === "claude"} disabled={Boolean(claudeWhy)} onChange={() => setEngine("claude")} /><span>{claude?.via === "mcp" ? "Claude, through the Claude app on this computer (no API cost; it reads what you tick, or the best sources found)" : "Claude (paid, better: only the documents you tick go to Claude)"}</span>{claudeWhy && <span data-testid="claude-why" className="col-start-2 text-slateish-400">Not available now: {claudeWhy.replace(/\.$/, "")}.</span>}</label>
+                <label className="mt-1 grid grid-cols-[auto_1fr] items-center gap-x-2"><input type="radio" name="tq-engine" value="claude" checked={engine === "claude"} disabled={Boolean(claudeWhy)} onChange={() => setEngine("claude")} /><span>{claude?.via === "mcp" ? "Claude, through the Claude app on this computer (no extra cost)" : "Claude (paid, better: only the documents you tick go to Claude)"}</span>{claudeWhy && <span data-testid="claude-why" className="col-start-2 text-slateish-400">Not available now: {claudeWhy.replace(/\.$/, "")}.</span>}</label>
               </fieldset>;
             })()}
             {engine === "claude" && <fieldset className="mt-2 w-full rounded border border-ink-700 p-2 text-xs text-slateish-300" aria-label="Documents Claude may read for this query"><legend className="px-1">Contract documents Claude may read for this one query</legend>
               {/* the server's own list (claude_documents, the draft route's rule): nothing is offered that the server would refuse */}
               {(selected.claude_documents?.contracts ?? []).map(({ document_id: documentId, name }) => <label key={documentId} className="mr-4 inline-flex items-center gap-1"><input type="checkbox" checked={claudeDocs.includes(documentId)} onChange={(event) => setClaudeDocs((current) => event.target.checked ? [...current, documentId] : current.filter((d) => d !== documentId))} />{name}</label>)}
-              {!(selected.claude_documents?.contracts ?? []).length && <p data-testid="claude-no-contract" className="text-slateish-400">{selected.draft_engines?.claude?.via === "mcp" ? "No contract kept yet. Tick nothing and the Claude app uses the best sources kept or found for this question, from any library document you may open." : "No kept contract document of a confirmed revision yet: keep a source first."}</p>}
+              {!(selected.claude_documents?.contracts ?? []).length && <p data-testid="claude-no-contract" className="text-slateish-400">{selected.draft_engines?.claude?.via === "mcp" ? "No contract kept yet. With nothing ticked, Claude picks the best sources you can open." : "No kept contract document of a confirmed revision yet: keep a source first."}</p>}
               {(selected.claude_documents?.standards ?? []).length > 0 && <p data-testid="claude-standards" className="mt-1 text-slateish-400">Kept standards that go with it: {(selected.claude_documents?.standards ?? []).map((s) => s.name).join("; ")}.</p>}
               {(selected.claude_documents?.waiting_revision ?? 0) > 0 && <p data-testid="claude-docs-waiting" className="mt-1 text-slateish-400">{selected.claude_documents!.waiting_revision} kept document{selected.claude_documents!.waiting_revision === 1 ? " waits" : "s wait"} for an administrator to confirm the latest revision (Confirm source document, under the source).</p>}
               <p data-testid="claude-sends" className="mt-1 text-slateish-400">{selected.draft_engines?.claude?.via === "mcp"
-                ? "When you press Write the reply again, the Claude app gets the ticked documents and the kept standards. With nothing ticked, it gets the best sources kept or found for this question, from any library document you may open. It also gets the question, and may read the query's e-mail and its attached files you may open, only to understand it."
+                ? "When you press Write the reply again, Claude gets the documents you ticked and the kept standards. With nothing ticked, it picks the best sources you can open. It also gets the question, and may read the query's e-mail and its attached files you may open, only to understand it."
                 : "When you press Write the reply again, Claude gets the ticked documents, the kept standards and this query's question. Nothing else is sent."}</p></fieldset>}
             <div className="mt-2">
               <Button variant="secondary" size="sm" disabled={busy} onClick={() => (engine === "claude" ? writeWithClaude(claudeDocs) : act(() => technicalQueriesApi.generateDraft(selected.id, engine, [])))}>Write the reply again</Button>
@@ -873,8 +887,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
           {selected.evidence_job?.state === "failed" && <p role="alert" className="mt-3 text-xs text-warn-500">The sources could not be found: {selected.evidence_job.error}</p>}
           {evidenceBlock}
           {/* WHO HANDLES IT (owner, 27 Nov 2026 00:02): one form and one Save; an empty field says what the subject holds */}
-          <details data-testid="who-it-goes-to" className="mt-6 rounded border border-ink-700 p-2"><summary className="cursor-pointer text-sm font-semibold text-slateish-200">Who handles it: contractor, department, person, due date</summary>
-          <div className="mt-2 grid gap-2 rounded border border-ink-700 p-3 sm:grid-cols-2" aria-label="Who handles it">
+          <details data-testid="who-it-goes-to" className="mt-6 border-t border-ink-700 pt-3"><summary className="cursor-pointer text-base font-semibold text-slateish-100">Who handles it: contractor, department, person, due date</summary>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2" aria-label="Who handles it">
             <label className="text-xs text-slateish-300">Contractor<input value={triageContractor} onChange={(event) => setTriageContractor(event.target.value)} placeholder={selected.contractor_code ? `code ${selected.contractor_code} in the subject` : "not named in the subject"} className="mt-1 w-full rounded border border-ink-600 bg-ink-900 p-2 text-sm" /></label>
             <label className="text-xs text-slateish-300">Department<input value={triageDepartment} onChange={(event) => setTriageDepartment(event.target.value)} placeholder={selected.discipline_code ? `discipline ${selected.discipline_code} in the subject` : "not named in the subject"} className="mt-1 w-full rounded border border-ink-600 bg-ink-900 p-2 text-sm" /></label>
             {(!triageContractor.trim() || !triageDepartment.trim()) && fromSubjectHint(selected) && <p data-testid="from-subject" className="text-xs text-slateish-400 sm:col-span-2">{fromSubjectHint(selected)}</p>}
@@ -888,23 +902,23 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             </div>
           </div>
           </details>
-          <details className="mt-6 rounded border border-ink-700 p-2" data-testid="tq-folded-email-question">
-            <summary className="cursor-pointer text-sm font-semibold text-slateish-200">Show the question as written in the email</summary>
+          <details className="mt-6 border-t border-ink-700 pt-3" data-testid="tq-folded-email-question">
+            <summary className="cursor-pointer text-base font-semibold text-slateish-100">Show the question as written in the email</summary>
             <p className="mt-2 whitespace-pre-wrap text-sm text-slateish-300">{(selected.extracted_question_main ?? selected.extracted_question) || selected.email_question_note || "Not stated in the email text."}</p>
             <Folded text={selected.extracted_question_folded} />
             {selected.attachment_context?.length ? <>
               <h3 className="mt-6 text-sm font-semibold text-slateish-200">Text of the attached files</h3>
-              {selected.attachment_context.map((part) => <div key={`${part.filename}-${part.page}`} className="mt-2 rounded border border-ink-700 p-2 text-sm text-slateish-300"><p className="text-xs text-slateish-500">{part.filename}, page {part.page}</p><p className="mt-1 whitespace-pre-wrap">{part.text}</p></div>)}
+              {selected.attachment_context.map((part) => <div key={`${part.filename}-${part.page}`} className="mt-3 border-l-2 border-ink-600 pl-4 text-sm text-slateish-300"><p className="text-xs text-slateish-400">{part.filename}, page {part.page}</p><p className="mt-1 whitespace-pre-wrap">{part.text}</p></div>)}
             </> : null}
           </details>
-          <details className="mt-6 rounded border border-ink-700 p-2" data-testid="tq-folded-mail">
-            <summary className="cursor-pointer text-sm font-semibold text-slateish-200">Show the original email and its files</summary>
+          <details className="mt-6 border-t border-ink-700 pt-3" data-testid="tq-folded-mail">
+            <summary className="cursor-pointer text-base font-semibold text-slateish-100">Show the original email and its files</summary>
             {(() => {
               const read = attachmentsRead(selected.messages);
               return read && <div className="mt-2 text-xs text-slateish-300" data-testid="attachments-read"><p>{read.line}.</p>
                 {read.notRead.length > 0 && <ul className="mt-1 list-disc pl-5 text-warn-500">{read.notRead.map((item, index) => <li key={`${item.filename}-${index}`}>{item.filename}: {item.why}</li>)}</ul>}</div>;
             })()}
-            {selected.messages?.map((message, index) => <article key={`${message.received_at}-${index}`} className="mt-3 rounded border border-ink-700 p-3 text-sm text-slateish-300">
+            {selected.messages?.map((message, index) => <article key={`${message.received_at}-${index}`} className="mt-4 border-l-2 border-ink-600 pl-4 text-sm text-slateish-300">
               {(message.is_inbound === 0 || message.is_inbound === false) && <p className="mb-1 inline-block rounded border border-signal-500 px-1 text-xs text-signal-300" data-testid="sent-by-us">Sent by us</p>}
               <p>From: {message.from_address}</p>{(({ lines, folded }) => <>{lines.map((line) => <p key={line} data-testid="mail-people">{line}</p>)}{folded && <details className="text-xs text-slateish-500"><summary className="cursor-pointer">show everyone</summary><p className="whitespace-pre-wrap">{folded}</p></details>}</>)(peopleLine(message.to_addresses, message.cc_addresses))}
               <p>Received: {formatWhen(message.received_at)}</p>
@@ -916,7 +930,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
               </li>)}</ul>}
             </article>)}
           </details>
-          <details data-testid="review-history" className="mt-6 rounded border border-ink-700 p-2"><summary className="cursor-pointer text-sm font-semibold text-slateish-200">Approvals and notes</summary>
+          <details data-testid="review-history" className="mt-6 border-t border-ink-700 pt-3"><summary className="cursor-pointer text-base font-semibold text-slateish-100">Approvals and notes</summary>
           {historyWords(selected.decisions).map((line, index) => <p key={`${index}-${line}`} className="mt-2 text-sm text-slateish-300">{line}</p>)}
           </details>
         </>}

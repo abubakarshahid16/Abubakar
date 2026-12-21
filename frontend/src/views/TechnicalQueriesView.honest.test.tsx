@@ -43,7 +43,10 @@ describe("the query screen order and its one notes fold", () => {
     const notes = screen.getByTestId("team-notes") as HTMLDetailsElement;
     expect(notes.open).toBe(false);
     expect(within(notes).getByText(/^Notes for the team \(\d+\)$/)).toBeTruthy();
-    for (const id of ["attachment-reading", "evidence-coverage", "how-made"]) expect(within(notes).getAllByTestId(id).length).toBeGreaterThan(0);
+    for (const id of ["attachment-reading", "evidence-coverage"]) expect(within(notes).getAllByTestId(id).length).toBeGreaterThan(0);
+    // who wrote the reply is said once, beside it, and not again inside the notes (owner, 22 Dec 2026: the model named once)
+    expect(screen.getByTestId("draft-engine").closest("[data-testid=team-notes]")).toBeNull();
+    expect(screen.getAllByText("Written by the AI on this computer (invented-small:9b).")).toHaveLength(1);
     // reviewer B, F7: the marks a decision depends on stay beside the decision, outside the closed fold
     for (const node of screen.getAllByTestId("question-mark")) expect(node.closest("[data-testid=team-notes]")).toBeNull();
     expect(screen.getAllByTestId("team-notes")).toHaveLength(1);
@@ -52,6 +55,20 @@ describe("the query screen order and its one notes fold", () => {
     // the note count is the number of notes in it
     const count = Number(/\((\d+)\)/.exec(within(notes).getByText(/^Notes for the team/).textContent ?? "")![1]);
     expect(notes.querySelectorAll(".kit-fold__body > div")).toHaveLength(count);
+  });
+
+  it("readability (22 Dec 2026): the folds under the reply are headings with one rule above, not stacked boxes; sources are not cards", async () => {
+    api.get.mockResolvedValue({ ok: true, data: { ...base, drafts: [draft("d1", 1)], ready: ready() } });
+    render(<TechnicalQueriesView queryId="q1" />);
+    await screen.findByTestId("reply-source");
+    for (const id of ["more-actions", "tq-folded-evidence", "who-it-goes-to", "tq-folded-email-question", "tq-folded-mail", "review-history"]) {
+      const fold = screen.getByTestId(id) as HTMLDetailsElement;
+      expect(fold.open).toBe(false); // still folded, nothing removed
+      expect(fold.className).toContain("border-t");
+      expect(fold.className).not.toMatch(/\brounded border\b/);
+    }
+    expect(screen.getByTestId("reply-source").querySelector(".kit-card")).toBeNull();
+    expect(screen.getByTestId("question-readable").className).not.toMatch(/\bborder\b/);
   });
 
   it("an older reply is labelled and folded; only the newest is the current reply", async () => {

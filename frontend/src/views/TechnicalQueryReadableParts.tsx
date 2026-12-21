@@ -141,8 +141,8 @@ export function RevisionLines({ documents, isAdmin }: { documents: string[]; isA
           </>}
       <Fold title="How to confirm" testId="revision-how">
         {isAdmin
-          ? "Press “Confirm source document” on its source below, once you have checked it is the current revision. Or open it under Documents, then Details, and save its details."
-          : "An administrator confirms it: under Documents, its Details, saved with its revision. Until then a reviewer checks the revision by hand."}
+          ? "Check it is the current revision, then press “Confirm source document” on its source below. Or save it under Documents, Details."
+          : "An administrator confirms it under Documents, Details. Until then, a reviewer checks the revision by hand."}
       </Fold>
     </div>
   );

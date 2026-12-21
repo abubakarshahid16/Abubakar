@@ -40,6 +40,17 @@ describe("DocumentKindChip", () => {
     expect(screen.getByTestId("kind-chip")).toHaveTextContent(/^Procedure$/);
   });
 
+  it("a confirmed kind in the same words as the confirmed type beside it is not said twice; a guess always is (22 Dec 2026)", () => {
+    const { unmount } = render(<DocumentKindChip classification={make({ document_kind: "datasheet", document_kind_state: "confirmed" })} kinds={KINDS} sameAs="Datasheet" />);
+    expect(screen.queryByTestId("kind-chip")).toBeNull();
+    unmount();
+    const { unmount: second } = render(<DocumentKindChip classification={make({ document_kind: "procedure", document_kind_state: "confirmed" })} kinds={KINDS} sameAs="Datasheet" />);
+    expect(screen.getByTestId("kind-chip")).toHaveTextContent(/^Procedure$/);
+    second();
+    render(<DocumentKindChip classification={make({ document_kind: "datasheet", document_kind_state: "suggested" })} kinds={KINDS} sameAs="Datasheet" />);
+    expect(screen.getByTestId("kind-chip")).toHaveTextContent(/Datasheet\? .*guessed, not confirmed/);
+  });
+
   it("offers no control to a non-admin", () => {
     render(<DocumentKindChip classification={make({ document_kind: "datasheet", document_kind_state: "suggested" })} kinds={KINDS} onConfirm={() => {}} />);
     expect(screen.queryByRole("button")).toBeNull();
