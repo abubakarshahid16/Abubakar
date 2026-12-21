@@ -108,6 +108,12 @@ describe("readability: text tokens in both looks and both themes", () => {
     expect(looks.flatMap(([label, theme]) => textContrastFailures(theme, label))).toEqual([]);
   });
 
+  it("headings stand apart from secondary text (review of #2321: 1.28 : 1 apart read as one wall of text)", () => {
+    for (const [label, theme] of looks) {
+      expect(contrast(theme["slateish-100"], theme["slateish-300"]), `${label}: heading vs secondary`).toBeGreaterThanOrEqual(1.5);
+    }
+  });
+
   it("the check catches a grey sentence colour (planted)", () => {
     const planted = { ...light, "slateish-300": parseHex("#6b7280") }; // 4.8 : 1 on white: AA, but too grey for a sentence
     expect(textContrastFailures(planted, "planted").length).toBeGreaterThan(0);

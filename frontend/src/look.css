@@ -52,10 +52,10 @@
 
   --color-slateish-100: #0b1220; /* headings */
   --color-slateish-200: #111827; /* body */
-  /* READABILITY (owner, 17 Dec 2026: "grey text is hard to read"): sentences drawn in the secondary colour are near-black too
-     (14.7 : 1 on a card); labels and captions dark grey (10.3 and 7.6 : 1). Checked by src/contrastTokens.test.ts. */
-  --color-slateish-300: #1f2937;
-  --color-slateish-400: #374151;
+  /* READABILITY (owner, 17 Dec 2026: "grey text is hard to read"): secondary text dark grey #374151 (10.3 : 1 on a card, AAA), labels
+     and captions #4b5563 (7.6 : 1); headings and body near-black. Checked by src/contrastTokens.test.ts. */
+  --color-slateish-300: #374151;
+  --color-slateish-400: #4b5563;
   --color-slateish-500: #4b5563;
 
   --color-signal-500: #0b7a75; /* the one action colour */
@@ -92,7 +92,7 @@
 
   --color-slateish-100: #f3f6fa;
   --color-slateish-200: #e2e8f0;
-  --color-slateish-300: #d3dbe6; /* readability, 17 Dec 2026: sentences near-white */
+  --color-slateish-300: #bac5d4; /* readability, 17 Dec 2026: secondary text light grey, still AAA */
   --color-slateish-400: #b8c3d3;
   --color-slateish-500: #a9b4c4;
 
@@ -186,7 +186,7 @@
 }
 :root[data-look="new"] main h3,
 :root[data-look="new"] main h3[class] {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 600;
 }
 :root[data-look="new"] .aurora-a,
@@ -229,17 +229,20 @@
   color: #ffffff;
 }
 /* in dark, teal used as TEXT reads at least 6 : 1 (the filled button keeps its ground) */
-:root[data-look="new"][data-theme="dark"] main .text-signal-500,
-:root[data-look="new"][data-theme="dark"] main .text-signal-400 {
+/* READABILITY (17 Dec 2026, review of #2321): outside the main area too (headers, dialogs, popovers), never in the side menu, which
+   keeps its own light teal on its dark ground */
+:root[data-look="new"][data-theme="dark"] .text-signal-500:not(#sidebar-nav *),
+:root[data-look="new"][data-theme="dark"] .text-signal-400:not(#sidebar-nav *) {
   color: #2bafa6;
 }
 
 /* ONE TYPE SCALE OF FIVE (owner, 26 Nov 2026: 12/13/14/15/16/18/20/22/34/40 were in use): 14 small caption, 16 body, 18 sub-heading,
    22 heading, 34 page title and big numbers. Every size class of the pages maps onto it. READABILITY (owner, 17 Dec 2026: "text is
-   small and grey"): body 16px (was 15), captions 14px (was 13), line height 1.5. */
+   small and grey"): body 16px (was 15), secondary text (text-sm) 15px, captions 14px (was 13), sub-headings 17px. */
 :root[data-look="new"] body { font-size: 16px; line-height: 1.5; }
 :root[data-look="new"] .text-xs, :root[data-look="new"] .text-\[11px\], :root[data-look="new"] .text-\[12px\], :root[data-look="new"] .text-\[13px\] { font-size: 14px; }
-:root[data-look="new"] .text-sm, :root[data-look="new"] .text-base, :root[data-look="new"] .text-\[14px\], :root[data-look="new"] .text-\[15px\], :root[data-look="new"] .text-\[0\.95rem\] { font-size: 16px; line-height: 1.5; }
+:root[data-look="new"] .text-sm, :root[data-look="new"] .text-\[14px\], :root[data-look="new"] .text-\[15px\], :root[data-look="new"] .text-\[0\.95rem\] { font-size: 15px; line-height: 1.55; }
+:root[data-look="new"] .text-base { font-size: 16px; line-height: 1.5; }
 :root[data-look="new"] .text-lg, :root[data-look="new"] .text-\[1\.35rem\] { font-size: 18px; }
 :root[data-look="new"] .text-xl, :root[data-look="new"] .text-2xl { font-size: 22px; }
 :root[data-look="new"] .text-3xl, :root[data-look="new"] .text-4xl, :root[data-look="new"] .text-5xl, :root[data-look="new"] .text-\[2\.5rem\], :root[data-look="new"] .text-\[2\.6rem\] { font-size: 34px; }
@@ -267,13 +270,15 @@
 :root[data-look="new"] main button:disabled,
 :root[data-look="new"] main button[aria-disabled="true"] {
   opacity: 1;
-  background-color: var(--color-ink-800);
-  border-color: var(--color-ink-600);
+  /* readability pass (17 Dec 2026): a flat grey fill and a dashed edge, so "off" never looks like the outlined secondary button */
+  background-color: var(--color-ink-700);
+  border-color: var(--color-ink-500);
+  border-style: dashed;
   color: var(--color-slateish-400);
   box-shadow: none;
   cursor: not-allowed;
 }
-:root[data-look="new"]:not([data-theme="dark"]) main .text-signal-500 { color: #0a6460; }
+:root[data-look="new"]:not([data-theme="dark"]) .text-signal-500:not(#sidebar-nav *) { color: #0a6460; } /* 5.9 : 1 or more, inside and outside main */
 
 /* H's audit 72: the aurora field's faint backdrop wash drew a tint band behind the header of four pages only (Dashboard,
    Documents, Analysis, Reports) and ended at an arbitrary height. The new look hides the aurora already; the wash goes too. */

@@ -69,7 +69,8 @@
 .kit-btn--danger, :root[data-look="new"] main button.kit-btn--danger { background: var(--color-ink-800); color: var(--kit-late-tone-fg); border-color: var(--kit-late-bd); }
 .kit-btn--danger:hover:not(:disabled) { background: var(--kit-late-bg); }
 .kit-btn:disabled, :root[data-look="new"] main button.kit-btn:disabled {
-  background: var(--color-ink-800); color: var(--color-slateish-400); border-color: var(--color-ink-600); cursor: not-allowed;
+  /* off is a flat grey fill with a dashed edge: never mistaken for the outlined secondary or the filled primary (readability pass) */
+  background: var(--color-ink-700); color: var(--color-slateish-400); border-color: var(--color-ink-500); border-style: dashed; cursor: not-allowed;
 }
 .kit-btn:focus-visible, .kit-tile:focus-visible, .kit-input:focus-visible, .kit-select:focus-visible { outline: 2px solid var(--kit-primary-bg); outline-offset: 2px; }
 
