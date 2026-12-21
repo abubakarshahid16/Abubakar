@@ -172,13 +172,14 @@ def test_a_generic_ask_the_writer_let_through_is_flagged_by_the_checker_and_stay
 ):
     r, _m = _run(aim_db, WRITER, _check(DISAGREE))
     w2 = _ai(r)["W002"]
-    # 16 Dec 2026 (owner): a point the checker finds to state no defect is held on All points as an observation, labelled, with the
-    # checker's label kept; it is no longer an issued Question (old reviews keep the rows they were issued with)
-    assert w2["label"] == "Question"  # the AI's label is unchanged
-    assert not aim_review.sendable(w2)
-    assert CB.is_observation(w2["code_note"])
-    assert CB.CHECKER_NO_DEFECT_REASON in w2["code_note"]
+    assert (
+        aim_review.sendable(w2) and w2["label"] == "Question"
+    )  # not moved: still sent, as the writer classed it
+    assert not CB.is_observation(w2["code_note"])
     assert CB.checker_flags(w2["code_note"]) == [CB.CHECKER_NO_DEFECT]
+    p = {"code_note": w2["code_note"]}
+    aim_review_ai_first._reflag(p)  # the label is never read as a hold
+    assert aim_review.sendable({"label": w2["label"], "code_note": p["code_note"]})
 
 
 def test_the_checker_agreeing_changes_nothing(aim_db, focused, bar, bar_check):
@@ -302,10 +303,22 @@ def test_the_page_flags_the_disagreed_and_routed_points_and_issues_the_routed_ob
     }
     assert not any(f in labels for p in off["points"] for f in p.get("flags") or [])
     sent = lambda v: {by["item_id"] for k in ("comments", "confirmations") for c in v[k] for n in c["lines"] for by in v["points"] if by["n"] == n}  # noqa: E731  # fmt: skip
-    # the checker's no-defect point W002 is held on All points (16 Dec 2026), still counted there; the rest as before
-    assert sent(on) == (sent(off) | {"W001", "W004"}) - {"W002"} and not {"W001", "W004"} & sent(off)
-    assert "W002" in sent(off)
+    assert sent(on) == sent(off) | {"W001", "W004"} and not {"W001", "W004"} & sent(off)
     assert [p["n"] for p in on["points"]] == [
         p["n"] for p in off["points"]
     ]  # nothing deleted
     assert on["counts"]["comments"] == off["counts"]["comments"] + 2
+
+
+def test_with_the_drafting_switch_on_a_no_defect_point_is_held_as_an_observation(
+    aim_db, focused, bar, bar_check, monkeypatch
+):
+    # AIM_CONTRACT_DRAFTING_ENABLED (off by default, #2315): the checker's no-defect point is held on All points, labelled
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "aim_contract_drafting_enabled", True)
+    r, _m = _run(aim_db, WRITER, _check(DISAGREE))
+    w2 = _ai(r)["W002"]
+    assert w2["label"] == "Question" and not aim_review.sendable(w2)
+    assert CB.is_observation(w2["code_note"])
+    assert CB.CHECKER_NO_DEFECT_REASON in w2["code_note"]
