@@ -66,6 +66,14 @@ describe("EngineBar: held Schedules the paper cites", () => {
     await waitFor(() => expect(start).toHaveBeenCalledWith("p1", "automatic", ["p1", "b1", "s1"], ["s1"]));
   });
 
+  it("forgets a tick when the engine changes", async () => {
+    plan.mockImplementation(async (_d: string, e: string, ticked: string[] = []) => withOffer(e, ticked));
+    render(<EngineBar documentId="p1" isAdmin onStarted={() => {}} />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Compare Schedule C" }));
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Compare Schedule C" })).toBeChecked());
+    fireEvent.click(screen.getByRole("radio", { name: "Claude" }));
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Compare Schedule C" })).not.toBeChecked());
+  });
 });
 
 describe("EngineBar with no paper to plan for", () => {

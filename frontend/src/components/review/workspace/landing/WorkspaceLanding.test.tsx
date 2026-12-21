@@ -289,25 +289,6 @@ describe("WorkspaceLanding: All reviews and Review all (L5, L7)", () => {
     expect(onOpenRun).toHaveBeenCalledWith("run-0");
   });
 
-  it("L7: Review all not reviewed queues each, watches each, reports refusals, and re-reads the list", async () => {
-    const docs = [...DOCS, doc("doc-5", "Compressor sheet.pdf")];
-    startReviewRun.mockImplementation(async (id: string) => (id === "doc-5"
-      ? { ok: false, disconnected: false, error: { code: "conflict", message: "A review is already queued or running (run-x)." } }
-      : { ok: true, data: { review_run_id: `run-${id}`, submittal_filename: null } }));
-    const { onReload, onOpenRun } = renderLanding({ documents: docs });
-    await userEvent.click(screen.getByRole("button", { name: "Review all not reviewed (2 of the contractor documents listed here)" }));
-    // Asks once before anything starts.
-    expect(screen.getByTestId("review-all-question")).toHaveTextContent("Start 2 reviews? They run one after another, on this computer only: nothing is sent to Claude.");
-    expect(startReviewRun).not.toHaveBeenCalled();
-    await userEvent.click(within(screen.getByRole("group", { name: "Start all the reviews?" })).getByRole("button", { name: "Yes" }));
-    expect(await screen.findByText("Waiting to start: 1 of 2 reviews asked for.")).toBeInTheDocument();
-    expect(screen.getByText(/Compressor sheet.pdf: A review of this document is already running./)).toBeInTheDocument();
-    expect(watchRun).toHaveBeenCalledTimes(1);
-    expect(watchRun).toHaveBeenCalledWith("run-doc-4", "Heat exchanger sheet.pdf");
-    expect(startReviewRun.mock.calls.every((c) => c[1] === "local" && Array.isArray(c[2]) && c[2].length === 0)).toBe(true);
-    expect(onReload).toHaveBeenCalled();
-    expect(onOpenRun).not.toHaveBeenCalled();
-  });
 });
 
 describe("WorkspaceLanding: every count states its boundary (rule 4)", () => {
@@ -315,20 +296,6 @@ describe("WorkspaceLanding: every count states its boundary (rule 4)", () => {
     renderLanding();
     expect(screen.getByRole("button", { name: "All reviews you may open (4)" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "All reviews (4)" })).toBeNull();
-  });
-
-  it("Review all not reviewed counts the contractor documents listed here, and says when that list is cut short", () => {
-    renderLanding({ submittalsTotal: 9 });
-    expect(screen.getByRole("button", { name: "Review all not reviewed (1 of the contractor documents listed here)" })).toBeInTheDocument();
-    expect(screen.getByTestId("review-all-cut-note")).toHaveTextContent(
-      "Showing the newest 4 of 9 papers. Older ones are not listed here. Documents not listed are not counted or started.",
-    );
-  });
-
-  it("no cut-short note by Review all when every contractor document is listed", () => {
-    renderLanding({ submittalsTotal: 4 });
-    expect(screen.getByRole("button", { name: /Review all not reviewed/ })).toBeInTheDocument();
-    expect(screen.queryByTestId("review-all-cut-note")).toBeNull();
   });
 
   it("one note near the list says what the Found by the review counts hold, and that removed findings are left out", async () => {
@@ -367,17 +334,6 @@ describe("WorkspaceLanding: every count states its boundary (rule 4)", () => {
     expect(screen.getAllByTestId("all-reviews-row")).toHaveLength(4);
     expect(screen.queryByText(/Found by the review/)).toBeNull();
     expect(screen.queryByText(/\b0 findings?\b|0 needing/)).toBeNull();
-  });
-});
-
-describe("WorkspaceLanding: Review all asks once (L7)", () => {
-  it("Cancel starts nothing and brings the button back", async () => {
-    renderLanding();
-    await userEvent.click(screen.getByRole("button", { name: "Review all not reviewed (1 of the contractor documents listed here)" }));
-    expect(screen.getByTestId("review-all-question")).toHaveTextContent("Start 1 review? They run one after another, on this computer only: nothing is sent to Claude.");
-    await userEvent.click(within(screen.getByRole("group", { name: "Start all the reviews?" })).getByRole("button", { name: "Cancel" }));
-    expect(startReviewRun).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Review all not reviewed (1 of the contractor documents listed here)" })).toBeInTheDocument();
   });
 });
 

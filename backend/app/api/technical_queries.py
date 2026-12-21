@@ -1264,8 +1264,6 @@ def generate_query_draft(
     via_app = engine == "claude" and claude_host.ready(claude_host.TECHNICAL_QUERY)[0]
     if claude_only and (not via_app or claude_host.busy_with_review()):  # it dropped or got busy since the check above: still the app
         return wait_for_app()
-    if via_app and claude_host.busy_with_review():  # the draft would wait minutes behind a review step: say so now
-        raise _refuse(409, claude_host.BUSY_WORDS)
     current = technical_queries.get(query_id, *_visible(scope))
     if current is None:
         raise HTTPException(status_code=404, detail="technical query not found")

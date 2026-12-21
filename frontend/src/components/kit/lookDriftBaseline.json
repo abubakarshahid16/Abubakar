@@ -531,7 +531,7 @@
  },
  "components/review/workspace/landing/WorkspaceLanding.tsx": {
   "table": 0,
-  "card": 4,
+  "card": 3,
   "notice": 0
  },
  "components/review/workspace/LeaveConfirm.tsx": {
@@ -711,7 +711,7 @@
  },
  "views/SubmittalsLandingView.tsx": {
   "table": 0,
-  "card": 1,
+  "card": 0,
   "notice": 3
  },
  "views/TechnicalQueriesView.tsx": {

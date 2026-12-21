@@ -181,3 +181,14 @@ describe("StartPanel", () => {
     expect(await screen.findByText(/Treat every line as a draft\. Internal copy only\./)).toBeInTheDocument();
   });
 });
+
+describe("Claude on this computer, on the pre-start panel", () => {
+  const on = { ok: true, data: { enabled: true, connected: false, state: "disconnected", words: "Claude is disconnected. Press Connect Claude.", since: null } };
+
+  it("says whether Claude is connected when the plan sends text", async () => {
+    connection.mockResolvedValue(on);
+    panel();
+    expect(await screen.findByText("Claude is disconnected. Press Connect Claude.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Connect Claude" })).toBeTruthy();
+  });
+});
