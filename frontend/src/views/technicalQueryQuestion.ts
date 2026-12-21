@@ -448,53 +448,36 @@ const FILE_NAME_SUBJECT = /\.(pdf|docx?|xlsx?|pptx?|txt|msg|eml|png|jpe?g|tiff?|
 const LEADING_NUMBER = /^(?:TQ|CFC|IQ)\s*[-\u2013]?\s*\d+\s*[-\u2013:]?\s*/i;
 
 /** A subject without the query's OWN number, which the row already shows (walk of 22 Dec 2026: rows read "TQ-80 / 10850-...-TQ-00080").
- *  Only the number that is this query's tag goes (same type, same running number, any leading zeros, with or without the project
- *  prefix); another query's number in the subject stays. Stored text is not changed. */
+ *  SIMPLE BY DESIGN (review A of #2323, round 3: guessing a project prefix ate words twice): only the exact own-number token goes (its
+ *  type, any letter series, any leading zeros: "TQ-00080" for TQ-80; never "TQ-800", "TQ-80A", or TQ-10 for TQ-1), with the ONE
+ *  joining hyphen, bracket pair or separator next to it. Nothing before it is ever removed, whatever its case, so a project prefix
+ *  stays ("90000-ABC-TQ-00080" shows "90000-ABC"). When no letter or digit would be left, the subject is kept whole. Stored text is
+ *  not changed. */
 export function withoutOwnNumber(subject: string, tag: string | null): string {
   const m = tag ? /^(TQ|CFC|IQ)(-[A-Z])?-(\d+)$/i.exec(tag) : null;
   if (!m) return subject;
   const n = String(Number(m[3]));
-  const sub = m[2] ? `[-\\s]?${m[2].slice(1)}` : "";
-  // the number itself: its type, any letter series, any leading zeros, and nothing more after it ("TQ-800", "TQ-80A" are not it)
-  const core = new RegExp(`${m[1]}${sub}[-\\s]?0*${n}(?![0-9A-Za-z])`, "gi");
-  const TYPE = /^(?:TQ|CFC|IQ)$/i;
-  // a project prefix part is a CODE: capitals and digits only, with a digit or two capitals or more (never a word like "Pump" or "gas")
-  const codePart = (p: string) => /^[A-Z0-9]+$/.test(p) && (/\d/.test(p) || p.length >= 2);
+  const series = m[2] ? `[-\\s]?${m[2].slice(1)}` : "";
+  const own = new RegExp(`${m[1]}${series}[-\\s]?0*${n}(?![0-9A-Za-z])`, "gi");
   let out = subject;
-  for (const hit of [...subject.matchAll(core)].reverse()) {
+  for (const hit of [...subject.matchAll(own)].reverse()) {
     let start = hit.index!;
     let end = start + hit[0].length;
-    const before = subject.slice(0, start);
-    const prev = before.slice(-1);
-    if (prev && !/[\s([\-]/.test(prev)) continue; // inside another word ("XTQ-80")
-    if (prev === "-") {
-      // walk back over the hyphen-joined parts before the number; never past a word, never into another query's number ("TQ-79-")
-      const tokenStart = before.search(/\S*$/);
-      const parts = before.slice(tokenStart, -1).split("-");
-      let k = 0;
-      for (let i = parts.length - 1; i >= 0; i--) {
-        const p = parts[i];
-        if (!codePart(p) || TYPE.test(p) || (/^\d+$/.test(p) && i > 0 && TYPE.test(parts[i - 1]))) break;
-        k++;
-      }
-      if (k >= 2) {
-        // a project prefix of two code parts or more ("90000-ABC-"): it goes with the number
-        const kept = parts.slice(0, parts.length - k);
-        start = tokenStart + (kept.length ? kept.join("-").length : 0); // the hyphen before the prefix goes too
-      } else {
-        start -= 1; // only the joining hyphen goes ("Seal-gas-TQ-80" -> "Seal-gas")
-      }
+    const prev = subject[start - 1] ?? "";
+    if (/[0-9A-Za-z]/.test(prev)) continue; // inside another word or number ("XTQ-80")
+    let join = " ";
+    if (/[([]/.test(prev) && /[)\]]/.test(subject[end] ?? "")) { start -= 1; end += 1; } // "(TQ-80)"
+    else if (prev === "-" && subject[end] === "-") { end += 1; join = ""; } // between two parts: one hyphen stays ("Pump-TQ-80-Rev2" -> "Pump-Rev2")
+    else if (prev === "-") start -= 1; // the one joining hyphen ("Seal-gas-TQ-80" -> "Seal-gas")
+    else {
+      const after = /^\s*[-–:](?=\s|$)/.exec(subject.slice(end)); // the one separator after ("TQ-80 - subject", "TQ-80: subject")
+      if (after) end += after[0].length;
     }
-    // a bracket round the number goes with it; a separator after it goes ("TQ-80 - subject", "TQ-80: subject", "TQ-80-Rev2")
-    if (/[([]/.test(subject[start - 1] ?? "") && /[)\]]/.test(subject[end] ?? "")) { start -= 1; end += 1; }
-    const after = /^(?:\s*[-–:](?=\s|$)|-)/.exec(subject.slice(end));
-    if (after) end += after[0].length;
-    out = `${out.slice(0, start)} ${out.slice(end)}`;
+    out = `${out.slice(0, start)}${join}${out.slice(end)}`;
   }
-  out = out.replace(/\s+/g, " ").replace(/\s+([.,;:!?)\]])/g, "$1").replace(/^[\s\-–:,]+|[\s\-–:,]+$/g, "").trim();
-  // a subject of real words never comes back empty (rows must not be empty, owner 7 Dec 2026); a subject that was only the number does
-  if (!/[A-Za-z]{2,}/.test(out.replace(/\b(?:TQ|CFC|IQ)\b/gi, "")) && /[a-z]/.test(subject)) return subject;
-  return out;
+  out = out.replace(/\s+/g, " ").replace(/\s+([.,;:!?)\]])/g, "$1").trim();
+  // never empty (rows must not be empty, owner 7 Dec 2026), whatever the case of the letters
+  return /[0-9A-Za-z]/.test(out) ? out : subject;
 }
 
 /** What a list row shows as the query's subject: its own subject; a subject that is only a file name ("TQ-000NN - Hot_Oil_Pump_Rev2.pdf")

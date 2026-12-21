@@ -28,12 +28,15 @@ describe("the query list, new look", () => {
   it("leads a row with its subject and says the number small on the second line; a row with no subject leads with its number", () => {
     show();
     const [first, second, third] = within(screen.getByLabelText("Technical query list")).getAllByRole("button");
-    // the subject was only the query's own number: the row shows the number once, and no "TQ" discipline beside "TQ-80"
-    expect(first.textContent).toBe("TQ-80");
+    // the own number goes from the subject, the project prefix before it stays (round 3: nothing before the number is guessed away);
+    // no "TQ" discipline beside "TQ-80"
+    expect(first.querySelector(".kit-row-btn__first")?.textContent).toBe("90000-ABC-DEF");
+    expect(within(first).getByTestId("query-tag").textContent).toBe("TQ-80");
+    expect(first.textContent).not.toMatch(/TQ-00080|\bTQ\b(?!-)/);
     expect(second.querySelector(".kit-row-btn__first")?.textContent).toBe("Invented coating question");
     expect(within(second).getByTestId("query-tag").closest(".kit-row-btn__second")).toBeTruthy();
     expect(second.textContent).toContain("PRO");
-    expect(third.querySelector(".kit-row-btn__first")?.textContent).toBe("Invented pump seal");
+    expect(third.querySelector(".kit-row-btn__first")?.textContent).toBe("90000-ABC-DEF - Invented pump seal");
     expect(within(third).getByTestId("query-tag").textContent).toBe("TQ-81");
   });
 
@@ -66,17 +69,23 @@ describe("the query list, new look", () => {
 });
 
 describe("withoutOwnNumber", () => {
-  it("drops only the query's own number, with or without its project prefix and zeros", () => {
-    expect(withoutOwnNumber("90000-ABC-TQ-00080 - Invented seal", "TQ-80")).toBe("Invented seal");
+  it("drops only the query's own number token with its zeros; a project prefix before it stays (accepted in review round 3)", () => {
+    expect(withoutOwnNumber("90000-ABC-TQ-00080 - Invented seal", "TQ-80")).toBe("90000-ABC - Invented seal");
     expect(withoutOwnNumber("TQ 80: Invented seal", "TQ-80")).toBe("Invented seal");
     expect(withoutOwnNumber("Invented seal, see TQ-00081", "TQ-80")).toBe("Invented seal, see TQ-00081"); // another query's number stays
     expect(withoutOwnNumber("Invented seal TQ-800", "TQ-80")).toBe("Invented seal TQ-800");
     expect(withoutOwnNumber("Invented seal", null)).toBe("Invented seal");
-    expect(listSubject({ subject: "90000-ABC-TQ-00080", ref_type: "TQ", ref_number: "80" })).toBe("");
+    expect(listSubject({ subject: "90000-ABC-TQ-00080", ref_type: "TQ", ref_number: "80" })).toBe("90000-ABC");
+    // nothing left would be an empty row: the subject is kept whole (owner, 7 Dec 2026)
+    expect(withoutOwnNumber("TQ-00080", "TQ-80")).toBe("TQ-00080");
+    expect(withoutOwnNumber("(TQ-80)", "TQ-80")).toBe("(TQ-80)");
   });
 
-  // review A of #2323 (23 Dec 2026): the first strip took any hyphen-joined words, and another query's number, as a project prefix
+  // review A of #2323 (23 Dec 2026), round 3: nothing before the number is removed, whatever its case
   it.each([
+    ["HOT-OIL-PUMP-TQ-00080", "HOT-OIL-PUMP"],
+    ["SEAL-GAS-TQ-00080 FLANGE RATING", "SEAL-GAS FLANGE RATING"],
+    ["PUMP-SKID-TQ-80 seal", "PUMP-SKID seal"],
     ["Hot-Oil-Pump-TQ-00080", "Hot-Oil-Pump"],
     ["Seal-gas-TQ-80 clarification", "Seal-gas clarification"],
     ["TQ-79-TQ-80 combined answer", "TQ-79 combined answer"],
@@ -87,8 +96,10 @@ describe("withoutOwnNumber", () => {
     ["Reply to TQ-81 and TQ-80", "Reply to TQ-81 and"],
     ["Pump seal TQ-80 clarification", "Pump seal clarification"],
     ["CFC-80 pump flange", "CFC-80 pump flange"],
-    ["Answer to 90000-ABC-TQ-00079, follow-up 90000-ABC-TQ-00080", "Answer to 90000-ABC-TQ-00079, follow-up"],
-    ["Invented-Hot-Oil-90000-ABC-TQ-00080", "Invented-Hot-Oil"],
+    ["Answer to 90000-ABC-TQ-00079, follow-up 90000-ABC-TQ-00080", "Answer to 90000-ABC-TQ-00079, follow-up 90000-ABC"],
+    ["Invented-Hot-Oil-90000-ABC-TQ-00080", "Invented-Hot-Oil-90000-ABC"],
+    ["XTQ-80 pump", "XTQ-80 pump"],
+    ["Pump-TQ-80-Rev2", "Pump-Rev2"],
     ["TQ-80 - Invented seal", "Invented seal"],
     ["", ""],
   ])("%s -> %s", (subject, shown) => expect(withoutOwnNumber(subject, "TQ-80")).toBe(shown));
@@ -98,5 +109,6 @@ describe("withoutOwnNumber", () => {
     expect(withoutOwnNumber("Compressor TQ-10", "TQ-1")).toBe("Compressor TQ-10");
     // a file-name subject reads as its words, the number said once by the row (main showed "Hot oil pump TQ-00080")
     expect(listSubject({ subject: "Hot-Oil-Pump-TQ-00080.pdf", ref_type: "TQ", ref_number: "80" })).toBe("Hot oil pump");
+    expect(listSubject({ subject: "HOT-OIL-PUMP-TQ-00080.pdf", ref_type: "TQ", ref_number: "80" })).toBe("HOT-OIL-PUMP"); // never empty
   });
 });
