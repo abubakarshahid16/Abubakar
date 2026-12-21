@@ -20,7 +20,7 @@ import { SignBar } from "./SignBar";
 import { HowReviewMade } from "./HowReviewMade";
 import { MeasuredBadge } from "./MeasuredBadge";
 import { useViewLine } from "../sides";
-import { Button, LinkButton, Notice, ShowMore, StatusChip } from "../../kit/Kit";
+import { Button, LinkButton, MoreMenu, Notice, ShowMore, StatusChip } from "../../kit/Kit";
 import { formatDay } from "../../../format/when";
 import { reviewChips } from "../../../format/reviewChips";
 
@@ -115,10 +115,13 @@ export function writtenBySummary(w: WrittenByAnswer): { line: string; groups: En
 function WrittenBy({ engine }: { engine: GeneralReview["engine"] }) {
   const sum = writtenBySummary(engine?.written_by);
   if (!sum) return null;
-  return <p data-testid="general-written-by" className="text-sm text-slateish-300"><span data-testid="general-written-by-short">{sum.line}</span></p>;
+  return <span data-testid="general-written-by"><span data-testid="general-written-by-short">{sum.line}</span></span>;
 }
 
-/** Under the card's "Which AI did each step" fold: every step by name, grouped under the engine that did it (each engine said once). */
+/** A line that opens with a capital letter ("the AI on this computer" -> "The AI on this computer"). */
+const capital = (x: string) => `${x.charAt(0).toUpperCase()}${x.slice(1)}`;
+
+/** On the "How it was made" tab, under "Which AI did each step": every step by name, grouped under the engine that did it (each engine said once). */
 function WrittenBySteps({ engine }: { engine: GeneralReview["engine"] }) {
   const w: WrittenByAnswer = engine?.written_by;
   const sum = writtenBySummary(w);
@@ -126,7 +129,7 @@ function WrittenBySteps({ engine }: { engine: GeneralReview["engine"] }) {
   if (sum.groups.length === 0) return <p data-testid="general-written-by-sentence">{w.sentence}</p>;
   return (
     <ul data-testid="general-written-by-steps" className="list-disc space-y-1 pl-5">
-      {sum.groups.map((g) => <li key={g.words}>{engineWords(g.words)} ({g.steps.length} step{g.steps.length === 1 ? "" : "s"}): {g.steps.join(", ")}.</li>)}
+      {sum.groups.map((g) => <li key={g.words}>{capital(engineWords(g.words))} ({g.steps.length} step{g.steps.length === 1 ? "" : "s"}): {g.steps.join(", ")}.</li>)}
       {sum.codeSteps.length > 0 && <li>Code: {sum.codeSteps.join(", ")}.</li>}
       <li>Numbers and quotes: checked by code.</li>
     </ul>
@@ -143,6 +146,17 @@ export function stopSentence(reason: string): string {
   if (/\b[a-z]+_[a-z_]+\b/.test(reason)) return "The reason is under \u201cHow it was made\u201d.";
   const words = reason.trim().replace(/\.$/, "");
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
+}
+
+/** The undecided count with its split kept (rule 4): "10 comments and 2 items to confirm", correct plurals; null when the server's
+ *  list does not add up to its count (then the caller says "N items"). Shared by the verdict and the phone's sign-off bar. */
+export function undecidedSplit(signoff: NonNullable<GeneralReview["signoff"]>): string | null {
+  const todo = signoff.undecided_count;
+  const confirm = (signoff.undecided ?? []).filter((u) => u.part === "confirmation").length;
+  const comments = (signoff.undecided ?? []).filter((u) => u.part === "comment").length;
+  if (comments + confirm !== todo) return null;
+  return [comments ? `${comments} comment${comments === 1 ? "" : "s"}` : "", confirm ? `${confirm} item${confirm === 1 ? "" : "s"} to confirm` : ""]
+    .filter(Boolean).join(" and ");
 }
 
 export function verdict(review: GeneralReview, signoff: GeneralReview["signoff"] | null): string {
@@ -218,6 +232,15 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
   const [problem, setProblem] = useState<string | null>(null);
   // which file waits for the rough draft's OK: the team file or the client's comment sheet; null when none waits
   const [askRough, setAskRough] = useState<"team" | "crs" | null>(null);
+  // the phone's sign-off bar hides while the sign-off box itself is on screen (round 3); a browser without the observer keeps the bar
+  const [signBoxSeen, setSignBoxSeen] = useState(false);
+  useEffect(() => {
+    const box = document.getElementById("general-sign-off");
+    if (!box || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([e]) => setSignBoxSeen(e.isIntersecting));
+    io.observe(box);
+    return () => io.disconnect();
+  }, [openTab, review.run_id]);
   const [signoff, setSignoff] = useState(review.signoff ?? null);
   // a rough draft from the local model that no engineer has signed: its file is given only after an explicit OK (lead-5, 27 Nov 2026)
   const roughUnsigned = review.engine?.local === true && signoff?.state !== "signed";
@@ -282,74 +305,58 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
           carry one short line, so their own content starts at the top. */}
       {tab === "comments" ? (
         <div className="grid gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          {/* READABILITY (owner, 17 Dec 2026): ONE summary card. The answer first and large, then one short line per fact; the method
-              (which AI did which step, the counts in full) under ONE "Which AI did each step" fold, named apart from the "How it was made" tab. */}
+          {/* READABILITY round 3 (owner, 22 Dec 2026): the card is the verdict, ONE status line and ONE Download menu. What did not run
+              or was not read is ONE warning row (one click to the details). Which AI did each step and the contractor counts in full
+              are on the "How it was made" tab; the engines are still named on the status line (a local step is never silent). */}
           <div role="note" data-testid="general-mark" className="kit-card space-y-3">
             <StatusChip word={signed ? "Signed off" : mark} />
             <p data-testid="general-verdict" className="text-2xl font-semibold leading-snug text-slateish-100">{verdict(review, signoff)}</p>
-            <div className="max-w-[70ch] space-y-1">
-              <p data-testid="general-draft-line" className="text-sm text-slateish-200">
+            <p data-testid="general-status-line" className="kit-meta max-w-[70ch]">
+              <span data-testid="general-draft-line" className="text-slateish-200">
                 {internal ? (signed ? "Your team's full list. This paper has no contractor copy."
                   : "AI draft, to be checked by an engineer. Nothing is signed yet.")
                   : signed ? "Your team's full list. The contractor copy is in the sign-off box."
                   : "AI draft, to be checked by an engineer. Nothing is signed or sent yet."}
-              </p>
+              </span>{" "}
               <WrittenBy engine={review.engine} />
-              {review.status_line && <p data-testid="general-status-line" className="text-sm text-slateish-300">{review.status_line}</p>}
-              {/* what goes to the contractor: the one count the team file and the client sheet state (CRS output audit A9). Said short;
-                  the server's full sentence, every reason with its count, under the fold below */}
-              {!internal && review.counts.issued && (
-                <p data-testid="general-issued" className="text-sm text-slateish-300">
-                  {review.counts.issued.points} points reviewed. {review.counts.issued.rows} row{review.counts.issued.rows === 1 ? "" : "s"} for the contractor copy, after sign-off.
-                </p>
-              )}
-            {review.issue_joins && review.issue_joins.lines > 0 && <p data-testid="general-joins" className="text-sm text-slateish-300">{joinsSentence(review.issue_joins)}</p>}
-            {stepsOff > 0 && (
-              <p data-testid="general-steps-pointer" className="text-sm text-pill-review-fg">
-                {stepsOff} step{stepsOff === 1 ? "" : "s"} of the review did not run.{" "}
-                <LinkButton tone="inherit" onClick={() => setTab("how")}>See why</LinkButton>
+            </p>
+            {/* the server's run sentence (e.g. checklist items not judged) joins the ONE warning row, never a second status line */}
+            {(stepsOff > 0 || partsOff > 0 || review.pages_without_points || review.status_line) && (
+              <p data-testid="general-warning-row" className="kit-meta max-w-[70ch] !text-pill-review-fg">
+                {review.status_line && <span data-testid="general-run-words">{review.status_line.charAt(0).toUpperCase() + review.status_line.slice(1)}. </span>}
+                {stepsOff > 0 && <span data-testid="general-steps-pointer">{stepsOff} step{stepsOff === 1 ? "" : "s"} of the review did not run. </span>}
+                {partsOff > 0 && <span data-testid="general-pages-pointer">{partsOff} part{partsOff === 1 ? "" : "s"} of this paper {partsOff === 1 ? "was" : "were"} not read. </span>}
+                {review.pages_without_points && <span data-testid="general-pages-without-points">{review.pages_without_points.sentence} </span>}
+                <LinkButton tone="inherit" onClick={() => setTab("how")}>{stepsOff > 0 ? "See why" : "See which"}</LinkButton>
               </p>
             )}
-            {partsOff > 0 && (
-              <p data-testid="general-pages-pointer" className="text-sm text-pill-review-fg">
-                {partsOff} part{partsOff === 1 ? "" : "s"} of this paper {partsOff === 1 ? "was" : "were"} not read.{" "}
-                <LinkButton tone="inherit" onClick={() => setTab("how")}>See which</LinkButton>
+            {!internal && review.counts.issued && (
+              <p data-testid="general-issued" className="kit-meta max-w-[70ch]">
+                {review.counts.issued.rows} row{review.counts.issued.rows === 1 ? "" : "s"} for the contractor copy, after sign-off.{" "}
+                <LinkButton tone="inherit" onClick={() => setTab("how")}>See the counts</LinkButton>
               </p>
-            )}
-            {review.pages_without_points && (
-              <p data-testid="general-pages-without-points" className="text-sm text-pill-review-fg">
-                {review.pages_without_points.sentence}
-              </p>
-            )}
-            </div>
-            {(review.engine?.written_by?.sentence || (!internal && review.counts.issued)) && (
-              <details data-testid="general-how-made" className="text-sm text-slateish-300">
-                <summary className="cursor-pointer text-slateish-200">Which AI did each step</summary>
-                <div className="mt-2 space-y-2">
-                  <WrittenBySteps engine={review.engine} />
-                  {!internal && review.counts.issued && <p data-testid="general-issued-sentence">{review.counts.issued.sentence}</p>}
-                </div>
-              </details>
             )}
             {/* three counts of 0: there is no file to give out, so no button that can only be refused (H on #1981) */}
             {!review.completeness?.nothing_to_compare && (
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <Button variant="secondary" size="sm" onClick={() => void download()} data-testid="general-download">
-                  Download team copy
-                </Button>
-                {/* "Open": the same file, shown in the app (owner, 17 Dec 2026) */}
-                <OpenSheet documentId={review.paper_document_id} runId={review.run_id} copy="team" title="CRS for your team" label="Open the team copy" testId="general-open" />
-                {/* the client's seven-column comment sheet; a paper the company issued has the team file only */}
-                {!internal && (
-                  <Button variant="secondary" size="sm" onClick={() => void download("crs")} data-testid="general-crs">
-                    {/* "team draft" until the server says the review is signed (its sign-off state), never by this page alone */}
-                    {signed ? "Download client format" : "Download client format (team draft)"}
+              <MoreMenu label="Download" testId="general-download-menu">
+                <div className="flex flex-col items-stretch gap-2">
+                  <Button variant="secondary" size="sm" onClick={() => void download()} data-testid="general-download">
+                    Download team copy
                   </Button>
-                )}
-                {!internal && (
-                  <OpenSheet documentId={review.paper_document_id} runId={review.run_id} copy="crs" title="Client comment sheet" label="Open the client sheet" testId="general-crs-open" />
-                )}
-              </div>
+                  {/* "Open": the same file, shown in the app (owner, 17 Dec 2026) */}
+                  <OpenSheet documentId={review.paper_document_id} runId={review.run_id} copy="team" title="CRS for your team" label="Open the team copy" testId="general-open" />
+                  {/* the client's seven-column comment sheet; a paper the company issued has the team file only */}
+                  {!internal && (
+                    <Button variant="secondary" size="sm" onClick={() => void download("crs")} data-testid="general-crs">
+                      {/* "team draft" until the server says the review is signed (its sign-off state), never by this page alone */}
+                      {signed ? "Download client format" : "Download client format (team draft)"}
+                    </Button>
+                  )}
+                  {!internal && (
+                    <OpenSheet documentId={review.paper_document_id} runId={review.run_id} copy="crs" title="Client comment sheet" label="Open the client sheet" testId="general-crs-open" />
+                  )}
+                </div>
+              </MoreMenu>
             )}
             {askRough && (
               <div data-testid="general-rough-confirm">
@@ -364,7 +371,7 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
             )}
             {problem && <p role="alert" data-testid="general-download-problem" className="text-sm text-danger-500">{problem}</p>}
           </div>
-          {signoff && !cannotSignOff(review, signoff) && <SignBar countShownAbove review={review} signoff={signoff} onStatus={setSignoff} onChanged={() => { if (onReload) void onReload(); else void refreshSignoff(); }} />}
+          {signoff && !cannotSignOff(review, signoff) && <div id="general-sign-off"><SignBar countShownAbove review={review} signoff={signoff} onStatus={setSignoff} onChanged={() => { if (onReload) void onReload(); else void refreshSignoff(); }} /></div>}
         </div>
       ) : (
         <p data-testid="general-mark-short" className="flex flex-wrap items-center gap-2 text-sm text-slateish-200">
@@ -391,13 +398,17 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
       ))}
 
       {/* ONE row of tabs (readability pass, 17 Dec 2026): on a narrow screen the row scrolls sideways, every tab reachable, never cut off and never two rows */}
-      <div role="tablist" aria-label="Review" className="-mx-1 flex flex-nowrap gap-1 overflow-x-auto border-b border-ink-600 px-1">
+      <div className="relative">
+      <div role="tablist" aria-label="Review" className="-mx-1 flex flex-nowrap gap-1 overflow-x-auto border-b border-ink-600 px-1 pr-8 sm:pr-1">
         {tabs.map(({ key, label }) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
             className={`shrink-0 whitespace-nowrap px-3 py-2 text-sm sm:px-4 ${tab === key ? "border-b-2 border-signal-400 text-slateish-100" : "text-slateish-300 hover:text-slateish-100"}`}>
             {label}
           </button>
         ))}
+      </div>
+      <span aria-hidden="true" data-testid="tabs-fade" className="pointer-events-none absolute inset-y-0 right-0 w-10 sm:hidden"
+        style={{ background: "linear-gradient(to left, var(--color-ink-900), transparent)" }} />
       </div>
 
       {/* the comments and the points to confirm stay in the page while another tab is open, so a decision just made is still shown */}
@@ -430,8 +441,43 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
 
       {tab === "how" && (
         <div data-testid="general-how" className="space-y-3 text-sm text-slateish-200">
+          {review.engine?.written_by?.sentence && (
+            <section data-testid="general-how-made" aria-label="Which AI did each step" className="kit-card space-y-2">
+              <h3 className="font-semibold text-slateish-100">Which AI did each step</h3>
+              <WrittenBySteps engine={review.engine} />
+            </section>
+          )}
+          {((!internal && review.counts.issued) || (review.issue_joins && review.issue_joins.lines > 0)) && (
+            <section data-testid="general-contractor-counts" aria-label="What goes to the contractor" className="kit-card space-y-2">
+              <h3 className="font-semibold text-slateish-100">What goes to the contractor</h3>
+              {!internal && review.counts.issued && <p data-testid="general-issued-sentence">{review.counts.issued.sentence}</p>}
+              {review.issue_joins && review.issue_joins.lines > 0 && <p data-testid="general-joins" className="kit-meta">{joinsSentence(review.issue_joins)}</p>}
+            </section>
+          )}
+          {/* S3: "See which" from the card's warning row must land on the pages themselves */}
+          {review.pages_without_points && review.pages_without_points.pages.length > 0 && (
+            <section data-testid="general-pages-without-points-list" aria-label="Pages with no points" className="kit-card space-y-1">
+              <h3 className="font-semibold text-slateish-100">Pages with no points</h3>
+              <p>{review.pages_without_points.sentence}</p>
+              <p className="kit-meta">Page{review.pages_without_points.pages.length === 1 ? "" : "s"} {review.pages_without_points.pages.join(", ")}.</p>
+            </section>
+          )}
           <HowReviewMade review={review} onOpenTab={(t) => setTab(t)} />
           {howTab}
+        </div>
+      )}
+      {/* SIGN OFF WITHIN REACH ON A PHONE (readability round 3): the sign-off box sits above a long list; a bar at the foot of the screen
+          takes the engineer back to it. Wide screens show the box beside the summary, so no bar. */}
+      {tab === "comments" && signoff && !signed && !signBoxSeen && !cannotSignOff(review, signoff) && (
+        <div data-testid="sign-sticky" className="sticky bottom-0 z-10 -mx-1 flex flex-nowrap items-center justify-between gap-3 border-t border-ink-600 bg-ink-800 px-3 py-2 lg:hidden">
+          <span data-testid="sign-sticky-count" className="kit-meta">
+            {signoff.undecided_count > 0
+              ? `${undecidedSplit(signoff) ?? `${signoff.undecided_count} item${signoff.undecided_count === 1 ? "" : "s"}`} still to decide`
+              : "Ready to sign off"}
+          </span>
+          <Button variant="primary" size="sm" onClick={() => document.getElementById("general-sign-off")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+            Go to sign off
+          </Button>
         </div>
       )}
     </div>

@@ -44,7 +44,7 @@ SEVERAL = "held more than once: choose the copy that governs"
 
 
 def norm(text) -> str:
-    """The whole name as compared: NFKC, casefold, whitespace collapsed; "" for an empty or over-long name (never matched)."""
+    """The whole name as compared: the app's fold (word_fold.fold_compat), casefold, spaces collapsed; "" if empty or over-long."""
     raw = str(text or "")
     if len(raw) > CAP:
         return ""

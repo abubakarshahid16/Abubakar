@@ -148,7 +148,7 @@ describe("P2 - the tally line counts what is there and claims nothing more", () 
     expect(group).toHaveTextContent("2 facets beyond the requirement, not checked");
     expect(within(group).getAllByRole("listitem")).toHaveLength(2);
     expect(within(group).getAllByText("Beyond requirement, not checked")).toHaveLength(2);
-    expect(within(group).getAllByText(/no clause of the baseline asks for it, so it was not checked/)).toHaveLength(2);
+    expect(within(group).getAllByText(/the baseline has no matching clause\. Not checked/)).toHaveLength(2);
     // the main list holds the compared facet; the group's rows follow it in the DOM
     expect(facetOrder()).toEqual(["a", "extra", "extra-2"]);
   });

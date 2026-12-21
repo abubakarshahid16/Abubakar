@@ -165,7 +165,7 @@ describe("the library list", () => {
     render(<StandardsView />);
     if (NEW_LOOK) {
       // said once above the list, not on every row (owner, 27 Nov 2026): no "Active" chip, and the in-force line is there
-      expect(await screen.findByTestId("standards-in-force")).toHaveTextContent("Every standard here is in force unless it is marked Superseded.");
+      expect(await screen.findByTestId("standards-in-force")).toHaveTextContent("Standards here are current unless marked Superseded.");
       expect(screen.queryByText("Active")).toBeNull();
     } else {
       expect(await screen.findByText("Active")).toBeTruthy();
@@ -212,7 +212,7 @@ describe("the requirements tab", () => {
     mockApi({ requirements: [requirement] });
     render(<StandardsView />);
     fireEvent.click(await screen.findByRole("button", { name: /SAES-A-105/ }));
-    expect(await screen.findByText("To confirm")).toHaveAttribute("title", "Read by the app, not yet confirmed by an engineer");
+    expect(await screen.findByText("To confirm")).toHaveAttribute("title", "Not yet confirmed by an engineer");
     expect(screen.getByText("5.3.3")).toBeTruthy();
     expect(screen.getByText(/page 9/)).toBeTruthy();
   });

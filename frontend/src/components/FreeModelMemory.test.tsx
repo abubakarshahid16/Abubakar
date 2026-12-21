@@ -44,7 +44,7 @@ describe("FreeModelMemory", () => {
     answer(200, { reachable: false, freed: [], still_loaded: [] });
     render(<FreeModelMemory />);
     fireEvent.click(screen.getByRole("button", { name: "Free model memory" }));
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("could not be reached"));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("The local AI is not running"));
   });
 
   it("shows the server's refusal", async () => {
