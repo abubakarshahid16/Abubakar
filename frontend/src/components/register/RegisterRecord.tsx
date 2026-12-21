@@ -13,10 +13,10 @@ import {
   type RegisterRecord as Record_,
 } from "../../api/register";
 import { Button, Notice, Row, SelectField, Small, Stack, Table, Tag, TextField } from "../kit/Kit";
-import { COLUMN_WORDS, readFrom } from "./RegisterTable";
+import { COLUMN_WORDS, readFrom, typeCell } from "./RegisterTable";
 
 function shown(rec: Record_, field: RegisterField): string | null {
-  if (field === "type") return rec.row.type ? rec.row.type_words : null;
+  if (field === "type") return typeCell(rec.row);
   return rec.row[field];
 }
 

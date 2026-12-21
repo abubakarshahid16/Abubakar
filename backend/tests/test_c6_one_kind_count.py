@@ -191,3 +191,16 @@ def test_the_type_column_and_the_tab_say_one_thing_and_the_picker_counts_the_doc
     page = next(b["count"] for b in L.listing(scope)["buttons"] if b["id"] == "all")
     assert picked["total"] == page == 14
     assert "1 merged file kept as the original is left out" in picked["boundary"]
+
+
+def test_the_documents_button_equals_the_review_headers_contract_reading_for_contract_role_papers(library):
+    """The Documents button and the review header's "contract document?" reading (`paper_issuer.contract_parts`) agree for every
+    paper whose role is contract document and whose register type repeats it (a guess never moves it; an engineer's kind does)."""
+    from app import paper_issuer
+
+    ids = ["c1", "cd2", "cd3", "cp1"]
+    with db.connect() as conn:
+        header = paper_issuer.contract_parts(conn, ids)
+    kinds = L.kinds(library)
+    for i in ids:
+        assert (kinds[i] == "contract") == (i in header), i

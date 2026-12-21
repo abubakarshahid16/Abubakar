@@ -395,7 +395,8 @@ _TYPE_ECHOES_ROLE = {"CONTRACT_DOCUMENT": "contract", "COMPANY_STANDARD": "stand
 
 def type_of(register_kind: str | None, recorded: dict | None, role: str | None = None) -> str | None:
     """The type a document's kind is decided from: a kind an engineer CONFIRMED (`document_kinds`), else the type the register reader
-    recorded (unless that type only repeats the role and the kind reader read the paper), else the kind the kind reader suggested.
+    recorded (a type that only repeats the role an administrator set is kept over the kind reader's UNCONFIRMED guess), else the kind
+    the kind reader suggested.
     One rule, so a confirmed kind can never show one way here and another there."""
     recorded = recorded or {}
     if recorded.get("kind") and recorded.get("confirmed_by"):
