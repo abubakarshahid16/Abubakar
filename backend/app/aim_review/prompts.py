@@ -585,8 +585,6 @@ def kind_ask(kind) -> str:
 
 def contract_drafting(kind) -> bool:
     """The contract-drafting checks apply: a contract paper, with the way-back switch AIM_CONTRACT_DRAFTING_ENABLED on."""
-    from app.config import settings
-
     return drafting_on() and str(kind or "").strip().lower() == "contract"
 
 
