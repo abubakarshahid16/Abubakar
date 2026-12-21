@@ -679,7 +679,7 @@ def build(conn, run: dict, scope=None) -> dict:
     rules = aim_review_signoff.card_rules(conn, run["run_id"])
     # a cited book not held is listed, not a point (a signed review: as signed); a garbled reading or an unrelated held clause is
     # labelled (`aim_review_held_quality`); a "not judged" Question stays a point; one point's lines make ONE comment, with its card
-    points, cited, decided = to_confirm.split_lines(conn, run, rows, [line_view(r, i, book_hidden(conn, r, scope)) for i, r in enumerate(rows, 1)], rules)  # fmt: skip
+    points, cited, decided = to_confirm.split_lines(conn, run, rows, [line_view(r, i, book_hidden(conn, r, scope)) for i, r in enumerate(rows, 1)], rules, scope)  # fmt: skip
     comments, confirmations = signed_groups(conn, run, points, rules)
     by_severity = aim_review_card.add(comments, confirmations, points, rules)
     to_confirm.attach_decisions(conn, run, comments, confirmations, points, rules)
