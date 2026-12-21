@@ -3,15 +3,18 @@ replies, sentences the source check had flagged stayed in the reply; the flag sa
 unsupported sentence is labelled, never silently kept as fact).
 
 After a reply is written and checked, three kinds of sentence are LABELLED IN PLACE (the AI's words are never moved, cut or rewritten;
-code only adds a label after them):
+code only adds a label right after the sentence):
   * a sentence whose cited source an AI could not show saying it (`technical_query_source_fit.judge`): UNSUPPORTED_LABEL;
-  * a sentence stating COMPANY's position ("COMPANY confirms ...", "COMPANY does not accept ...") with no source of its own: code never
-    asserts COMPANY's position, an engineer confirms it (POSITION_LABEL);
+  * a sentence stating COMPANY's position ("COMPANY confirms ...", "Company does not accept ...") with no source of its own nor on a
+    source sentence right after it ("See [S1]."): code never asserts COMPANY's position, an engineer confirms it (POSITION_LABEL). A
+    request ("COMPANY requires the CONTRACTOR to state ...") is not a position;
   * an abbreviation given a meaning ("ABC (Alpha Beta Charlie)" or "Alpha Beta Charlie (ABC)") that no source the reply was given, nor
-    the query's own words, holds: an invented meaning credited to a source (ABBREVIATION_LABEL).
-Each label holds approval until an engineer edits or removes the sentence and the label (`technical_query_auto.approval_reasons`), and
-the letter view shows the sentence highlighted, never as plain fact (`technical_query_letter`: a label ending "to be checked" flags
-its sentence). Text handling on this computer only; nothing is sent.
+    the query's own words, holds: the AI's own expansion, to be checked (ABBREVIATION_LABEL; never called unsupported).
+ALL THREE ARE FOUND ON THE UNLABELLED REPLY and every label is inserted in ONE pass by offset (review A of #2329: labels added first
+made the next sentence look labelled). A sentence counts as already labelled only when its label stands RIGHT AFTER it.
+Each label holds approval, naming its sentence, until an engineer resolves it with one click and a recorded reason (`resolve`), or edits
+the reply; the letter view shows the sentence flagged, never as plain fact (`technical_query_letter`). Text handling on this computer
+only; nothing is sent.
 """
 
 from __future__ import annotations
@@ -20,21 +23,41 @@ import re
 
 UNSUPPORTED_LABEL = "(not supported by its source: edit or remove - to be checked)"
 POSITION_LABEL = "(COMPANY position with no source: an engineer confirms or removes it - to be checked)"
-ABBREVIATION_LABEL = "(meaning of {abbr} not found in the sources - to be checked)"
+ABBREVIATION_LABEL = "(meaning of {abbr}: the AI's expansion, not in the sources - to be checked)"
 #: The start of the mark beside a reply that holds any of these labels (read back by its start).
 MARK_START = "Kept out of the letter as fact: "
+
+UNSUPPORTED = "unsupported"
+POSITION = "position"
+ABBREVIATION = "abbreviation"
 
 #: The labels as a person may retype them (any case, spacing, dash): each holds approval.
 UNSUPPORTED_LOOSE = re.compile(r"\(\s*not\s+supported\s+by\s+its\s+source\b[^()\n]{0,80}\)", re.IGNORECASE)
 POSITION_LOOSE = re.compile(r"\(\s*COMPANY\s+position\s+with\s+no\s+source\b[^()\n]{0,80}\)", re.IGNORECASE)
-ABBREVIATION_LOOSE = re.compile(r"\(\s*meaning\s+of\s+[^()\n]{1,20}\s+not\s+found\s+in\s+the\s+sources\b[^()\n]{0,40}\)", re.IGNORECASE)
+ABBREVIATION_LOOSE = re.compile(r"\(\s*meaning\s+of\s+[^()\n]{1,20}?(?::\s*the\s+AI.s\s+expansion|\s+not\s+found\s+in\s+the\s+sources)\b[^()\n]{0,60}\)",
+                                re.IGNORECASE)  # fmt: skip
+LOOSE = {UNSUPPORTED: UNSUPPORTED_LOOSE, POSITION: POSITION_LOOSE, ABBREVIATION: ABBREVIATION_LOOSE}
 
 #: "ABC (Alpha Beta Charlie)" and "Alpha Beta Charlie (ABC)": an abbreviation of 2 to 8 capitals and a meaning of 2 to 7 words.
 _ABBR_FIRST = re.compile(r"\b([A-Z][A-Z0-9&]{1,7})[ \t]{0,2}\([ \t]{0,2}([A-Za-z][A-Za-z'’-]{0,30}(?:[ \t][A-Za-z][A-Za-z'’-]{0,30}){1,6})[ \t]{0,2}\)")
 _ABBR_LAST = re.compile(r"\b([A-Z][a-z'’-]{0,30}(?:[ \t][A-Za-z][a-z'’-]{0,30}){1,6})[ \t]{0,2}\([ \t]{0,2}([A-Z][A-Z0-9&]{1,7})[ \t]{0,2}\)")
 _TAG = re.compile(r"\[S\d{1,4}")
 _QUOTED = re.compile(r'["“][^"“”\n]{0,600}["”]')
-_LABELLED = re.compile(r"to\s+be\s+checked", re.IGNORECASE)
+#: A sentence ends at ". " / "! " / "? ", also when the end is inside bold (".** ") - as the reply checks split it.
+_SENTENCE_END = re.compile(r"(?<=[.!?])[ \t]++|(?<=[.!?]\*\*)[ \t]++")
+#: Any of this module's labels, or another "... to be checked" label, standing at a point (spaces first).
+_LABEL_AT = re.compile(r"[ \t]{0,3}\([^()\n]{0,200}?to\s+be\s+checked[ \t]{0,3}\)", re.IGNORECASE)
+#: COMPANY's position (any case of "Company"), never inside a quotation.
+_POSITION = re.compile(
+    r"\b(?:COMPANY|Company)\s+(?:hereby\s+)?(?:confirms|accepts|agrees|approves|requires|rejects|finds|considers|has\s+no\s+objection|"
+    r"does\s+not\s+(?:accept|agree|approve|object)|cannot\s+accept|is\s+not\s+in\s+agreement)\b"
+)
+#: "COMPANY requires the CONTRACTOR to state ...": a request to the other party, not COMPANY's position on it.
+_REQUEST = re.compile(r"\b(?:COMPANY|Company)\s+(?:hereby\s+)?requires\s+(?:the\s+)?(?:CONTRACTOR|Contractor|contractor|Vendor|vendor|VENDOR|"
+                      r"Supplier|supplier|SUPPLIER|Bidder|bidder|BIDDER|Seller|seller|SELLER|Manufacturer|manufacturer)\s+to\b")  # fmt: skip
+#: A sentence that only points at the source of the one before ("See [S1].", "Refer to [S2].", "[S1]").
+_SOURCE_LEAD = re.compile(r"^[ \t*(]{0,4}(?:(?:see|refer(?:\s+to)?|ref\.?|reference|source|as\s+per|per|cf\.?)\b[^.\n]{0,40}?)?\[S\d{1,4}",
+                          re.IGNORECASE)  # fmt: skip
 #: Short connecting words of a meaning ("Fire and Gas") that carry no initial.
 _SMALL = frozenset({"and", "of", "the", "for", "in", "to", "on", "or", "a", "an", "&"})
 
@@ -43,43 +66,63 @@ def _squash(text: str) -> str:
     return " ".join((text or "").split()).casefold()
 
 
-def _insert_after(answer: str, sentences: list[str], label: str) -> tuple[str, int]:
-    """`answer` with `label` after each of `sentences` (found in order, each once); (the text, how many were labelled)."""
-    spots: list[int] = []
+def sentences(answer: str) -> list[tuple[int, int]]:
+    """(start, end) of each sentence of `answer`, a label that opens it skipped (a label belongs to the sentence BEFORE it)."""
+    out: list[tuple[int, int]] = []
     at = 0
-    for sentence in sentences:
-        s = sentence.rstrip()
-        if not s:
+    for line in (answer or "").split("\n"):
+        start = 0
+        bounds = [m for m in _SENTENCE_END.finditer(line)]
+        for piece_end, next_start in [(m.start(), m.end()) for m in bounds] + [(len(line), len(line))]:
+            s, e = start, piece_end
+            while True:  # labels that open the piece belong to the sentence before
+                lab = _LABEL_AT.match(line, s)
+                if lab is None or lab.end() > e:
+                    break
+                s = lab.end()
+                while s < e and line[s] in " \t":
+                    s += 1
+            if line[s:e].strip():
+                out.append((at + s, at + e))
+            start = next_start
+        at += len(line) + 1
+    return out
+
+
+def _labels_after(answer: str, end: int) -> list[str]:
+    """The labels standing right after a sentence that ends at `end`, one after another."""
+    out = []
+    lab = _LABEL_AT.match(answer, end)
+    while lab is not None:
+        out.append(lab.group(0).strip())
+        lab = _LABEL_AT.match(answer, lab.end())
+    return out
+
+
+def _labelled_right_after(answer: str, end: int, pattern: re.Pattern[str]) -> bool:
+    return any(pattern.fullmatch(lab) for lab in _labels_after(answer, end))
+
+
+def _is_position(sentence: str) -> bool:
+    plain = _QUOTED.sub(" ", sentence)
+    if not _POSITION.search(plain) or _TAG.search(sentence):
+        return False
+    return not (_REQUEST.search(plain) and not _POSITION.search(_REQUEST.sub(" ", plain)))
+
+
+def positions_without_source(answer: str) -> list[tuple[int, int]]:
+    """The spans of the sentences that state COMPANY's position with no source of their own and no source sentence right after them
+    in the same line, not already labelled."""
+    spans = sentences(answer)
+    out = []
+    for n, (s, e) in enumerate(spans):
+        if not _is_position(answer[s:e]) or _labelled_right_after(answer, e, POSITION_LOOSE):
             continue
-        found = answer.find(s, at)
-        if found < 0:
-            found = answer.find(s)
-        if found < 0:
-            continue
-        end = found + len(s)
-        if _LABELLED.search(answer[end : end + 120].split("\n", 1)[0][:120]) and answer[end : end + 3].lstrip().startswith("("):
-            at = end
-            continue  # already labelled
-        spots.append(end)
-        at = end
-    for end in sorted(set(spots), reverse=True):
-        answer = answer[:end] + " " + label + answer[end:]
-    return answer, len(set(spots))
-
-
-def _sentences(answer: str) -> list[str]:
-    from .technical_query_reply_checks import _SENTENCE
-
-    return [s for line in (answer or "").split("\n") for s in _SENTENCE.split(line) if s.strip()]
-
-
-def positions_without_source(answer: str) -> list[str]:
-    """The sentences that state COMPANY's position and cite no source, as they stand in the reply (a quoted COMPANY sentence, or one
-    already labelled, is not one)."""
-    from .technical_query_reply_checks import _POSITION
-
-    return [s for s in _sentences(answer)
-            if _POSITION.search(_QUOTED.sub(" ", s)) and not _TAG.search(s) and not _LABELLED.search(s)]  # fmt: skip
+        nxt = spans[n + 1] if n + 1 < len(spans) else None
+        if nxt is not None and "\n" not in answer[e:nxt[0]] and _SOURCE_LEAD.match(answer[nxt[0]:nxt[1]]):
+            continue  # "COMPANY accepts the deviation. See [S1]."
+        out.append((s, e))
+    return out
 
 
 def _initials_fit(abbr: str, meaning: str) -> bool:
@@ -101,8 +144,8 @@ def _meaning_before(abbr: str, words_before: str) -> str | None:
 
 
 def invented_meanings(answer: str, known: list[str]) -> list[tuple[str, int]]:
-    """(abbreviation, the end of its meaning in `answer`) for each meaning the reply gives an abbreviation that none of `known` (the
-    sources the reply was given, the query's own words) holds."""
+    """(abbreviation, the offset in `answer` where its meaning ends) for each meaning the reply gives an abbreviation that none of `known`
+    (the sources the reply was given, the query's own words) holds."""
     seen = _squash(" \n ".join(known))
     out: list[tuple[str, int]] = []
     for pattern, abbr_at, meaning_at in ((_ABBR_FIRST, 1, 2), (_ABBR_LAST, 2, 1)):
@@ -112,27 +155,147 @@ def invented_meanings(answer: str, known: list[str]) -> list[tuple[str, int]]:
                 meaning = _meaning_before(abbr, meaning) or ""
             if not meaning or not _initials_fit(abbr, meaning) or _squash(meaning) in seen:
                 continue
-            if _LABELLED.search(answer[m.end() : m.end() + 80].split("\n", 1)[0]):
-                continue
             out.append((abbr, m.end()))
     return out
 
 
+def _sentence_end_of(spans: list[tuple[int, int]], at: int) -> int | None:
+    for s, e in spans:
+        if s <= at <= e:
+            return e
+    return None
+
+
 def label(answer: str, unsupported: list[str], known: list[str]) -> tuple[str, list[str]]:
-    """(the reply with every unsupported sentence, unsourced COMPANY position and invented meaning labelled in place, the marks beside
-    it). Never a word of the AI's taken out or changed."""
-    text, n_unsupported = _insert_after(answer or "", unsupported, UNSUPPORTED_LABEL)
-    text, n_positions = _insert_after(text, positions_without_source(text), POSITION_LABEL)
-    meanings = invented_meanings(text, known)
-    for abbr, end in sorted(meanings, key=lambda m: m[1], reverse=True):
-        text = text[:end] + " " + ABBREVIATION_LABEL.format(abbr=abbr) + text[end:]
+    """(the reply with every unsupported sentence, unsourced COMPANY position and AI expansion of an abbreviation labelled right after
+    its sentence, the marks beside it). Everything is found on the reply AS GIVEN; the labels go in in one pass. Never a word of the
+    AI's taken out or changed."""
+    text = answer or ""
+    spans = sentences(text)
+    adds: dict[int, list[str]] = {}
+
+    def add(end: int, words: str) -> None:
+        if words not in adds.setdefault(end, []):
+            adds[end].append(words)
+
+    n_unsupported = 0
+    at = 0
+    for sentence in unsupported:
+        s = (sentence or "").strip()
+        if not s:
+            continue
+        found = text.find(s, at)
+        if found < 0:
+            found = text.find(s)
+        if found < 0:
+            continue
+        end = _sentence_end_of(spans, found + len(s) - 1) or found + len(s)
+        at = end
+        if _labelled_right_after(text, end, UNSUPPORTED_LOOSE) or UNSUPPORTED_LABEL in adds.get(end, []):
+            continue
+        add(end, UNSUPPORTED_LABEL)
+        n_unsupported += 1
+    positions = positions_without_source(text)
+    for _s, end in positions:
+        add(end, POSITION_LABEL)
+    n_meanings = 0
+    for abbr, at_meaning in invented_meanings(text, known):
+        end = _sentence_end_of(spans, at_meaning - 1)
+        if end is None:
+            continue
+        words = ABBREVIATION_LABEL.format(abbr=abbr)
+        if any(ABBREVIATION_LOOSE.fullmatch(lab) and abbr in lab for lab in _labels_after(text, end)):
+            continue
+        if words not in adds.get(end, []):
+            add(end, words)
+            n_meanings += 1
+    for end in sorted(adds, reverse=True):
+        text = text[:end] + "".join(" " + w for w in adds[end]) + text[end:]
     parts = []
     if n_unsupported:
         parts.append(f"{n_unsupported} sentence{'s' if n_unsupported != 1 else ''} whose source does not say {'them' if n_unsupported != 1 else 'it'}")
-    if n_positions:
-        parts.append(f"{n_positions} COMPANY position{'s' if n_positions != 1 else ''} with no source")
-    if meanings:
-        parts.append(f"{len(meanings)} abbreviation meaning{'s' if len(meanings) != 1 else ''} not found in the sources")
-    marks = [MARK_START + "; ".join(parts) + ". Each is labelled in the reply: edit or remove it, then remove its label, before "
-             "approval."] if parts else []
+    if positions:
+        parts.append(f"{len(positions)} COMPANY position{'s' if len(positions) != 1 else ''} with no source")
+    if n_meanings:
+        parts.append(f"{n_meanings} abbreviation meaning{'s' if n_meanings != 1 else ''} written by the AI, not in the sources")
+    marks = [MARK_START + "; ".join(parts) + ". Each is labelled in the reply: confirm it, remove it or edit it before approval."] if parts else []
     return text, marks
+
+
+# ---------------------------------------------------------------- the holds, each named by its sentence, and one-click resolutions
+
+_ANY_OWN_LABEL = re.compile("|".join(f"(?:{p.pattern})" for p in LOOSE.values()), re.IGNORECASE)
+
+
+def holds(answer: str) -> list[dict]:
+    """Every label of this module standing in `answer`, in order: {"n": 1.., "kind", "sentence" (the reply's own words before it, tags
+    kept), "start"/"end" of the sentence, "label_start"/"label_end"}."""
+    text = answer or ""
+    out: list[dict] = []
+    for m in _ANY_OWN_LABEL.finditer(text):
+        kind = next(k for k, p in LOOSE.items() if p.fullmatch(m.group(0)))
+        s = m.start()
+        while s > 0 and text[s - 1] in " \t":
+            s -= 1
+        line_start = text.rfind("\n", 0, s) + 1
+        start = line_start
+        for b in _SENTENCE_END.finditer(text, line_start, s):
+            if b.end() < s:
+                start = b.end()
+        while True:  # labels before the sentence (of the sentence before) are not its words
+            lab = _LABEL_AT.match(text, start)
+            if lab is None or lab.end() > s:
+                break
+            start = lab.end()
+            while start < s and text[start] in " \t":
+                start += 1
+        out.append({"n": len(out) + 1, "kind": kind, "sentence": text[start:s].strip(), "start": start, "end": s,
+                    "label_start": m.start(), "label_end": m.end()})  # fmt: skip
+    return out
+
+
+def named(sentence: str, limit: int = 120) -> str:
+    """The sentence as an approval reason names it: tags out, one line, cut with a visible mark."""
+    plain = " ".join(re.sub(r"\[S\d{1,4}\]", " ", sentence).split()).replace(" .", ".")
+    return plain if len(plain) <= limit else plain[: limit - 1].rstrip() + "…"
+
+
+#: The one-click resolutions: the action and the kinds it may resolve.
+CONFIRMED = "confirmed_with_source"
+REMOVE = "remove_sentence"
+IS_REQUEST = "is_request"
+ACTIONS = {CONFIRMED: {UNSUPPORTED, POSITION, ABBREVIATION}, REMOVE: {UNSUPPORTED, POSITION, ABBREVIATION}, IS_REQUEST: {POSITION}}
+
+
+#: The buttons' words, per action (the page shows only the ones that fit the point).
+ACTION_WORDS = {CONFIRMED: "Confirmed with this source", REMOVE: "Remove sentence",
+                IS_REQUEST: "This is a request, not a COMPANY position"}  # fmt: skip
+
+
+def shown(answer: str) -> list[dict]:
+    """The holds as the page lists them: {"n", "kind", "sentence" (named), "actions": [{"action", "words"}]}; no offsets."""
+    return [{"n": h["n"], "kind": h["kind"], "sentence": named(h["sentence"]),
+             "actions": [{"action": a, "words": ACTION_WORDS[a]} for a, kinds in ACTIONS.items() if h["kind"] in kinds]}
+            for h in holds(answer)]  # fmt: skip
+
+
+def resolve(answer: str, n: int, action: str) -> str:
+    """`answer` with hold `n` resolved: CONFIRMED and IS_REQUEST take its label out (the engineer's recorded decision stands for it);
+    REMOVE takes the sentence and its label out. Raises ValueError (plain words) for a hold that is not there or an action that does
+    not fit it."""
+    found = [h for h in holds(answer) if h["n"] == n]
+    if not found:
+        raise ValueError("that point is no longer marked in this reply")
+    hold = found[0]
+    if hold["kind"] not in ACTIONS.get(action, set()):
+        raise ValueError("this choice does not fit that point")
+    text = answer
+    if action == REMOVE:
+        cut_from, cut_to = hold["start"], hold["label_end"]
+        while cut_to < len(text) and text[cut_to] in " \t":
+            cut_to += 1
+        return (text[:cut_from] + text[cut_to:]).rstrip(" \t")
+    cut_from = hold["label_start"]
+    while cut_from > 0 and text[cut_from - 1] in " \t":
+        cut_from -= 1
+    return text[:cut_from] + text[hold["label_end"] :]

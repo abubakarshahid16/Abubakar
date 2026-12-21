@@ -602,11 +602,11 @@ RECOMMENDATION_REASON = (
 )
 MARKED_REASON = "A point is still marked to be checked."
 #: The holds of `technical_query_unsupported`'s labels (a sentence kept out of the letter as fact until an engineer edits or removes it).
-UNSUPPORTED_REASON = ("A sentence of this reply is not supported by its source (labelled “not supported by its source: edit or "
-                      "remove”).")
-POSITION_REASON = ("A COMPANY position in this reply has no source (labelled “COMPANY position with no source”): an engineer "
-                   "confirms or removes it.")
-ABBREVIATION_REASON = "An abbreviation in this reply is given a meaning no source holds (labelled “meaning of ... not found”)."
+UNSUPPORTED_REASON = "A sentence of this reply is not supported by its source"
+POSITION_REASON = "A COMPANY position in this reply has no source: an engineer confirms it, marks it a request, or removes it"
+ABBREVIATION_REASON = "An abbreviation in this reply is given a meaning the AI wrote, not one found in the sources"
+#: Each held sentence is named: "<reason>. Point N: “<sentence>”." (review of #2329: the reason must say WHICH sentence).
+_HELD_SENTENCE = "{reason}. Point {n}: “{sentence}”."
 #: A cost or schedule position the AI wrote with no source of its own (kept in the reply, highlighted): held on its own (#2301 review A).
 COST_REASON = "A cost or schedule position in this AI reply has no source of its own: confirm it with its clause, or change it."
 #: A clause number left unchecked by the quote check ("(clause not checked)"): held on its own.
@@ -653,12 +653,11 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
     # labelled in place (technical_query_unsupported) and held here until an engineer edits or removes it (live read, 22 Dec 2026)
     from . import technical_query_unsupported as US
 
-    own_labels = (US.UNSUPPORTED_LOOSE, US.POSITION_LOOSE, US.ABBREVIATION_LOOSE)
-    for pattern, reason in zip(own_labels, (UNSUPPORTED_REASON, POSITION_REASON, ABBREVIATION_REASON), strict=True):
-        if pattern.search(answer):
-            out.append(reason)
+    reason_of = {US.UNSUPPORTED: UNSUPPORTED_REASON, US.POSITION: POSITION_REASON, US.ABBREVIATION: ABBREVIATION_REASON}
+    for hold in US.holds(answer):
+        out.append(_HELD_SENTENCE.format(reason=reason_of[hold["kind"]], n=hold["n"], sentence=US.named(hold["sentence"])))
     rest = _SOURCE_LABEL_LOOSE.sub(" ", answer)
-    for pattern in own_labels:
+    for pattern in US.LOOSE.values():
         rest = pattern.sub(" ", rest)
     # any "to be checked" left, in any form: a hold, said plainly (the source-not-given label has its own hold: `approval_hold`)
     if _TO_BE_CHECKED.search(rest):
@@ -669,6 +668,18 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
     if draft.get("model") and RC.split_unsourced_cost(answer)[1]:
         out.append(COST_REASON)
     return out
+
+
+def letter_may_be_released(query: dict[str, Any] | None) -> bool:
+    """THE ONE CHECK a download or release of the clean reply letter calls (#2328's Optional mode included): False while the query's
+    latest reply holds anything (`approval_hold`, `approval_reasons`: a sentence not supported by its source, a COMPANY position with no
+    source, an AI expansion, a quote not found, any "to be checked"). The clean letter takes those labels out, so a letter released
+    with a hold standing would show unverified sentences as plain fact (review A of #2329)."""
+    drafts = (query or {}).get("drafts") or []
+    if not drafts:
+        return False
+    latest = drafts[-1]
+    return approval_hold(latest) is None and not approval_reasons(latest, query)
 
 
 def approval_refusal(draft: dict[str, Any] | None, item: dict[str, Any] | None = None) -> str | None:

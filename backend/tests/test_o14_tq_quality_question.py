@@ -75,7 +75,8 @@ def test_a_hollow_request_is_replaced_by_what_it_points_at_or_dropped_when_that_
     assert not Q.hollow("Please confirm the invented drain line may run below grade.")
     assert not Q.hollow("CONTRACTOR requests COMPANY confirmation on the following two points:")  # a lead-in, never hollow
     got = Q.tidy(["Please approve the above proposal."], page)
-    assert got == [{"question": "CONTRACTOR proposes to route the invented drain line below grade with a sealed invented pit."}]
+    assert got == [{"question": "CONTRACTOR proposes to route the invented drain line below grade with a sealed invented pit.",
+                    "from_above": True}]  # fmt: skip
     # the proposal is already listed: the hollow line adds nothing and is dropped
     listed = "CONTRACTOR proposes to route the invented drain line below grade with a sealed invented pit."
     assert Q.tidy([listed, "Please approve the above proposal."], page) == [{"question": listed}]
@@ -100,11 +101,94 @@ def test_a_question_read_from_page_1_only_is_said_on_the_query():
                                                            {"filename": "invented-form.pdf", "page": 2, "question": page_2}]) == []
 
 
+# ------------------------------------------------------------------ review A and B of #2329 (invented forms D1, D4, D6, D10, F1)
+
+
+def _listed(monkeypatch, page: str, model_list: list[str]) -> list[str]:
+    monkeypatch.setattr(Q, "_ask", lambda text: list(model_list))
+    out, _note = Q.from_pages(_ctx(page))
+    return [p["question"] for p in out]
+
+
+def test_d1_two_numbered_items_where_one_extends_the_other_are_both_kept(monkeypatch):
+    page = ("Question\n1. Confirm the invented design pressure of the shell.\n"
+            "2. Confirm the invented design pressure of the shell and of the jacket at the invented upset case.\n")
+    got = _listed(monkeypatch, page, ["1. Confirm the invented design pressure of the shell.",
+                                      "2. Confirm the invented design pressure of the shell and of the jacket at the invented upset case."])
+    assert len(got) == 2
+    # the AI dropped the marks: the page prints each as its own item, so still two
+    got = _listed(monkeypatch, page, ["Confirm the invented design pressure of the shell.",
+                                      "Confirm the invented design pressure of the shell and of the jacket at the invented upset case."])
+    assert len(got) == 2
+
+
+def test_d4_roman_items_where_ii_extends_i_are_both_kept(monkeypatch):
+    page = ("Question\ni) Advise the invented mu pump speed for the invented duty.\n"
+            "ii) Advise the invented mu pump speed for the invented duty at the invented turndown.\n")
+    got = _listed(monkeypatch, page, ["i) Advise the invented mu pump speed for the invented duty."])
+    assert sum("mu pump speed" in g for g in got) == 2  # ii) read from the section is added, never swallowed by i)
+
+
+def test_d10_a_lead_in_and_two_near_identical_items_are_three_lines(monkeypatch):
+    page = ("Question\nCONTRACTOR requests COMPANY confirmation on the following:\n"
+            "1. The invented mu pump speed shall be 2950 rpm.\n2. The invented mu pump speed shall be 2950 rpm at the invented rated flow.\n")
+    got = _listed(monkeypatch, page, ["CONTRACTOR requests COMPANY confirmation on the following:",
+                                      "1. The invented mu pump speed shall be 2950 rpm.",
+                                      "2. The invented mu pump speed shall be 2950 rpm at the invented rated flow."])
+    assert len(got) == 3
+
+
+def test_a_cut_copy_of_one_item_is_still_replaced_by_the_whole_item(monkeypatch):
+    page = ("Question\n1. The invented heater is proposed with an invented shell of the invented grade. Please confirm the invented "
+            "grade is acceptable for the invented duty.\n")
+    got = _listed(monkeypatch, page, ["Please confirm the invented grade is acceptable for the invented duty.",
+                                      "1. The invented heater is proposed with an invented shell of the invented grade. Please confirm "
+                                      "the invented grade is acceptable for the invented duty."])
+    assert len(got) == 1 and got[0].startswith("1. The invented heater")
+
+
+def test_d6_a_hollow_line_that_points_at_nothing_is_never_replaced_by_the_header_above():
+    page = "INVENTED QUERY FORM\nQuery No: ZQ-001\nDate: invented\nSubject: invented\n\nPlease review and confirm.\n"
+    assert Q.tidy(["Please review and confirm."], page) == [{"question": "Please review and confirm."}]
+    # a pointing hollow line whose paragraph above is the header: kept as it is, never the header
+    assert Q.tidy(["Please review and confirm the above."], page) == [{"question": "Please review and confirm the above."}]
+
+
+def test_f1_the_section_paragraph_is_never_added_twice_beside_the_hollow_lines_replacement(monkeypatch):
+    para = ("The invented contractor proposes to replace the invented gate valves with invented ball valves of the same invented "
+            "rating in the invented utility service.")
+    page = f"INVENTED FORM\ninvented\ninvented\n\nQuery\n{para}\n\nKindly review and confirm the same.\n"
+    got = _listed(monkeypatch, page, ["Kindly review and confirm the same."])
+    assert sum("ball valves" in g for g in got) == 1
+    assert not any(g.startswith("Query") for g in got)  # the section label is not glued in front
+
+
+def test_q11_a_request_cut_to_its_last_sentence_is_put_back_whole(monkeypatch):
+    para = ("The invented contractor proposes an invented bolt grade for the invented flanges of the invented cooling water "
+            "header, as the specified invented grade is not available within the invented schedule.")
+    page = f"INVENTED FORM\ninvented\ninvented\n\nQuery\n{para}\n\nPlease confirm this is acceptable.\n"
+    assert Q.hollow("Please confirm this is acceptable.")
+    got = _listed(monkeypatch, page, ["Please confirm this is acceptable."])
+    assert any("invented bolt grade" in g for g in got) and "Please confirm this is acceptable." not in got
+
+
+def test_a_request_of_the_section_that_could_not_be_placed_is_said():
+    page = ("Question\n1. Confirm the invented design pressure of the invented shell.\n"
+            "2. Advise the invented test medium for the invented jacket.\n")
+    notes = Q.reading_notes(_ctx(page), [{"filename": "invented-form.pdf", "page": 1,
+                                          "question": "1. Confirm the invented design pressure of the invented shell."}])
+    assert [n["line"] for n in notes] == ["1 request of the request section of invented-form.pdf is not in the question shown (page 1). "
+                                          "Read the form before you reply."]
+
+
 def test_new_patterns_read_long_runs_once():
     hostile = " " * 50_000 + "x"
     started = time.perf_counter()
     Q.hollow(hostile)
     Q._item_key(hostile)
+    Q.item_lines([hostile, "1." + hostile, "(" + hostile])
+    Q._paragraph_above("Please confirm the above.", ("Label: " + hostile + "\n") * 3 + "\n\nPlease confirm the above.")
+    Q._header([hostile, "a:" + hostile])
     Q.section_requests([{"filename": "f", "page": 1, "text": hostile}])
     Q.section_requests([{"filename": "f", "page": 1, "text": "Invented\nInvented\nInvented\nQuestion\n" + hostile}])
     Q.reading_notes([{"filename": "f", "page": 1, "text": hostile}, {"filename": "f", "page": 2, "text": hostile + "?"}], [])

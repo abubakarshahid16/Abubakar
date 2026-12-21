@@ -78,6 +78,7 @@ def enqueue(
     *,
     start_thread: bool = True,
     automatic: bool = False,
+    no_local_draft: bool = False,
 ) -> str:
     """Queue the preparation; one active job per query (the same one is returned while it is queued or running). `start_thread=False`
     (the automatic preparation after an import) only queues it: the app's one job thread, started with the app, takes it in turn."""
@@ -98,6 +99,8 @@ def enqueue(
         }
         if automatic:  # queued by the system itself, no person asked (`prepare_unowned`): its history says so
             caller["auto"] = True
+        if no_local_draft:  # the redraft on the Claude app (`technical_query_redraft`): the AI on this computer never writes its reply
+            caller["no_local_draft"] = True
         conn.execute(
             f"INSERT INTO {TABLE}(id,query_id,state,label,caller_json,created_at,updated_at,question_rules) "
             "VALUES (?,?,'queued','queued',?,?,?,?)",
@@ -299,6 +302,9 @@ def _prepare_and_draft(job_id: str, query_id: str, caller: dict, progress) -> bo
     # time, and is written when the app can take it; an existing one is never re-drafted in bulk (technical_query_app_draft). The local
     # AI below writes only with that lane switched off (the way back).
     if technical_query_app_draft.after_preparation(row["query_id"], caller):
+        _set(job_id, state="done", label="done")
+        return True
+    if caller.get("no_local_draft"):  # the lane was switched off meanwhile: a redraft never falls back to the AI on this computer
         _set(job_id, state="done", label="done")
         return True
     try:

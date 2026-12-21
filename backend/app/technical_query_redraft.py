@@ -4,12 +4,15 @@ stored replies; owner, 16 Dec 2026: every reasoning step on Claude, through the 
 An administrator's action, never automatic (nothing here runs at install or at server start). One run takes up to `MAX_PER_RUN`
 queries whose LATEST reply was written by a model on this computer (a model name that is not Claude's), that no engineer approved or
 closed, and that have no reply by the Claude app; then, ONE QUERY AT A TIME:
-  1. the query's sources are found again (the evidence job: the question read from every page, the rule books the form names, a
-     clarification entry whole, the newest revision first), as "Find the sources" does;
+  1. the query's sources are found again (the evidence job, which never writes a reply for a redraft: `no_local_draft`);
   2. the reply is written by the Claude app through its existing line (`technical_query_app_draft.write`: the same route, consent
      record, gate and checks as a person's "Write the reply"); the earlier reply stays as an earlier version (`add_draft` adds one).
-The AI on this computer never writes a reply here. When the Claude app is not ready, the run stops at that query and says
-`WAITING_WORDS`; Resume continues from there. Cancel stops after the query in hand. A server stop leaves the run "stopped" (Resume).
+SCOPE (rule 5, review A of #2329): a query with an assigned engineer is prepared and written in what BOTH the pressing administrator and
+that engineer may read (intersection, never wider), so the new reply is never hidden from that engineer; a query nobody is assigned to
+is written in the administrator's own scope (said per query).
+The AI on this computer never writes a reply here. When the Claude app is not ready (before or after the sources are found), the query
+is not written, it goes back to the state it had, and the run stops saying `WAITING_WORDS`; Resume continues. Cancel stops after the
+query in hand. A server stop leaves the run "stopped": Resume (or a new run) first puts back any query the stop left half done.
 The run keeps ids and counts only (no subject, no text); the query keeps its own notes.
 """
 
@@ -37,16 +40,19 @@ WAITING_WORDS = "Waiting for the Claude app. Open the Claude app on this compute
 LANE_OFF_WORDS = ("Replies are not written by the Claude app now (its switch is off), so nothing was redrafted. The AI on this "
                   "computer never redrafts them.")  # fmt: skip
 STOPPED_WORDS = "Stopped when the server stopped. Press Resume to go on."
+ADMIN_SCOPE_WORDS = "written in your own access: no engineer is assigned to this query"
 ITEM_WORDS = {
     "queued": "waiting its turn",
     "preparing": "finding its sources again",
     "writing": "the Claude app is writing the reply",
     "redrafted": "redrafted by the Claude app; the earlier reply is kept as an earlier version",
     "skipped": "skipped",
-    "not_written": "the Claude app did not write a reply; the query says why",
+    "not_written": "not written; the query is back as it was",
     "waiting_app": "waiting for the Claude app",
     "cancelled": "not done: the run was cancelled",
 }
+#: A query this run is working on now (a server stop here leaves it half done: `_repair`).
+_IN_HAND = ("preparing", "writing")
 
 _lock = threading.Lock()
 _thread: threading.Thread | None = None
@@ -68,11 +74,13 @@ def create_tables(conn) -> None:
             query_id TEXT NOT NULL REFERENCES technical_queries(id) ON DELETE CASCADE,
             position INTEGER NOT NULL,
             state TEXT NOT NULL CHECK(state IN ('queued','preparing','writing','redrafted','skipped','not_written','waiting_app','cancelled')),
-            reason TEXT, previous_draft_id TEXT, new_draft_id TEXT, updated_at TEXT NOT NULL,
+            reason TEXT, previous_draft_id TEXT, new_draft_id TEXT, prev_status TEXT, updated_at TEXT NOT NULL,
             PRIMARY KEY(run_id, query_id)
         );
         """
     )
+    if "prev_status" not in {r[1] for r in conn.execute(f"PRAGMA table_info({ITEMS})")}:  # a table made before this column
+        conn.execute(f"ALTER TABLE {ITEMS} ADD COLUMN prev_status TEXT")
 
 
 def _now() -> str:
@@ -85,17 +93,14 @@ def _have_tables(conn) -> bool:
     return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (RUNS,)).fetchone() is not None
 
 
-_LATEST = ("SELECT d.{col} FROM query_drafts d WHERE d.query_id=q.id ORDER BY d.version DESC LIMIT 1")
-#: A reply written by Claude (the Claude app's "claude (through MCP) ..." or the Claude API's model id).
-_CLAUDE = "lower(coalesce(d2.model,'')) LIKE 'claude%'"
+_LATEST_MODEL = "(SELECT d.model FROM query_drafts d WHERE d.query_id=q.id ORDER BY d.version DESC LIMIT 1)"
 
 
 def _eligible_sql() -> str:
-    latest_model = _LATEST.format(col="model")
     return (
-        f"SELECT q.id FROM technical_queries q WHERE q.status IN ('drafting','awaiting_review','changes_requested') "
-        f"AND ({latest_model}) IS NOT NULL AND lower(({latest_model})) NOT LIKE 'claude%' "
-        f"AND NOT EXISTS (SELECT 1 FROM query_drafts d2 WHERE d2.query_id=q.id AND {_CLAUDE}) "
+        "SELECT q.id FROM technical_queries q WHERE q.status IN ('drafting','awaiting_review','changes_requested') "
+        f"AND {_LATEST_MODEL} IS NOT NULL AND lower({_LATEST_MODEL}) NOT LIKE 'claude%' "
+        "AND NOT EXISTS (SELECT 1 FROM query_drafts d2 WHERE d2.query_id=q.id AND lower(coalesce(d2.model,'')) LIKE 'claude%') "
         "AND NOT EXISTS (SELECT 1 FROM query_decisions x WHERE x.query_id=q.id AND x.decision IN ('approve','close')) "
     )
 
@@ -137,18 +142,42 @@ def _set_item(run_id: str, query_id: str, state: str, reason: str | None = None,
                      (state, reason, _now(), *fields.values(), run_id, query_id))  # fmt: skip
 
 
+def _put_back(query_id: str, prev_status: str | None, previous_draft_id: str | None) -> None:
+    """A query this run touched and that got no new reply goes back to the state it had (awaiting review, changes requested, ...)."""
+    if not prev_status:
+        return
+    with connect() as conn:
+        if _latest_draft_id(conn, query_id) != previous_draft_id:
+            return  # a reply was written meanwhile: it stands, and its own state with it
+        conn.execute("UPDATE technical_queries SET status=? WHERE id=? AND status='drafting'", (prev_status, query_id))
+
+
+def _repair(conn_run_id: str | None = None) -> int:
+    """Put back every query a server stop left half done (its item still "preparing" or "writing" while no run is going): its state as
+    it was, the item queued again. Returns how many."""
+    with connect() as conn:
+        if not _have_tables(conn):
+            return 0
+        rows = conn.execute(f"SELECT run_id, query_id, prev_status, previous_draft_id FROM {ITEMS} WHERE state IN ('preparing','writing')"
+                            + (" AND run_id=?" if conn_run_id else ""), ((conn_run_id,) if conn_run_id else ())).fetchall()  # fmt: skip
+    for row in rows:
+        _put_back(row["query_id"], row["prev_status"], row["previous_draft_id"])
+        _set_item(row["run_id"], row["query_id"], "queued")
+    return len(rows)
+
+
 def running() -> bool:
     return _thread is not None and _thread.is_alive()
 
 
 def status() -> dict[str, Any]:
     """The latest run in counts and query ids (no subject, no text), what a new run would take, and whether the app can write now.
-    Reads only."""
+    Reads only. The counts add up to the run's total."""
     with connect() as conn:
         waiting_now = len(candidates(conn))
-        if not _have_tables(conn):
-            return {"run": None, "candidates": waiting_now, "max_per_run": MAX_PER_RUN, "app": _app_words()}
-        run = conn.execute(f"SELECT id,state,cap,created_at,updated_at FROM {RUNS} ORDER BY created_at DESC, rowid DESC LIMIT 1").fetchone()
+        run = None
+        if _have_tables(conn):
+            run = conn.execute(f"SELECT id,state,cap,created_at,updated_at FROM {RUNS} ORDER BY created_at DESC, rowid DESC LIMIT 1").fetchone()
         if run is None:
             return {"run": None, "candidates": waiting_now, "max_per_run": MAX_PER_RUN, "app": _app_words()}
         items = [dict(r) for r in conn.execute(f"SELECT query_id,state,reason,previous_draft_id,new_draft_id FROM {ITEMS} WHERE run_id=? "
@@ -157,17 +186,24 @@ def status() -> dict[str, Any]:
     if state == "running" and not running():  # this server never ran it (it stopped meanwhile)
         state = "stopped"
     counts = {k: sum(1 for i in items if i["state"] == k) for k in ITEM_WORDS}
-    total, done = len(items), counts["redrafted"]
-    waiting_app = counts["waiting_app"] + (counts["queued"] if state == "waiting_app" else 0)
-    words = f"{done} of {total} redrafted, {waiting_app} waiting for the Claude app"
-    if counts["skipped"] or counts["not_written"]:
-        words += f", {counts['skipped']} skipped, {counts['not_written']} not written"
+    total = len(items)
+    in_hand = counts["preparing"] + counts["writing"]
+    to_do = counts["queued"] + counts["waiting_app"] + counts["cancelled"]
+    parts = [f"{counts['redrafted']} of {total} redrafted"]
+    if in_hand:
+        parts.append(f"{in_hand} in hand")
+    if to_do:
+        parts.append(f"{to_do} still to do" + (" (waiting for the Claude app)" if state == "waiting_app" else ""))
+    if counts["skipped"]:
+        parts.append(f"{counts['skipped']} skipped")
+    if counts["not_written"]:
+        parts.append(f"{counts['not_written']} not written")
     note = {"waiting_app": WAITING_WORDS, "stopped": STOPPED_WORDS}.get(state)
     for i in items:
         i["words"] = ITEM_WORDS[i["state"]] + (f" ({i['reason']})" if i.get("reason") else "")
         i.pop("reason", None)
-    return {"run": {"id": run["id"], "state": state, "cap": run["cap"], "total": total, "counts": counts, "words": words, "note": note,
-                    "created_at": run["created_at"], "updated_at": run["updated_at"], "items": items},
+    return {"run": {"id": run["id"], "state": state, "cap": run["cap"], "total": total, "counts": counts, "words": ", ".join(parts),
+                    "note": note, "created_at": run["created_at"], "updated_at": run["updated_at"], "items": items},
             "candidates": waiting_now, "max_per_run": MAX_PER_RUN, "app": _app_words()}  # fmt: skip
 
 
@@ -182,6 +218,7 @@ def start(caller: dict, cap: int | None = None) -> dict[str, Any]:
     with _lock:
         if running():
             raise ValueError("A redraft run is going already. Cancel it or wait for it to end.")
+        _repair()
         with connect() as conn:
             ids = candidates(conn)[:take]
             if not ids:
@@ -199,7 +236,7 @@ def start(caller: dict, cap: int | None = None) -> dict[str, Any]:
 
 def resume(caller: dict) -> dict[str, Any]:
     """Go on with the latest run that waited for the app, was stopped by a server stop, or was cancelled before its end; in the
-    pressing administrator's scope."""
+    pressing administrator's scope. A query a stop left half done is put back first."""
     from . import technical_query_app_draft
 
     if not technical_query_app_draft.claude_only():
@@ -207,14 +244,17 @@ def resume(caller: dict) -> dict[str, Any]:
     with _lock:
         if running():
             raise ValueError("A redraft run is going already.")
+        _repair()
         with connect() as conn:
             if not _have_tables(conn):
                 raise ValueError("There is no redraft run to resume.")
             run = conn.execute(f"SELECT id FROM {RUNS} ORDER BY created_at DESC, rowid DESC LIMIT 1").fetchone()
             if run is None:
                 raise ValueError("There is no redraft run to resume.")
-            left = conn.execute(f"UPDATE {ITEMS} SET state='queued', reason=NULL, updated_at=? WHERE run_id=? "
-                                "AND state IN ('queued','preparing','writing','waiting_app','cancelled')", (_now(), run[0])).rowcount  # fmt: skip
+            # the queries still to do, and one that was not written only because the app went away meanwhile
+            left = conn.execute(f"UPDATE {ITEMS} SET state='queued', reason=NULL, updated_at=? WHERE run_id=? AND (state IN "
+                                "('queued','waiting_app','cancelled') OR (state='not_written' AND reason IN (?,?)))",
+                                (_now(), run[0], WAITING_WORDS, LANE_OFF_WORDS)).rowcount  # fmt: skip
             if not left:
                 raise ValueError("Every query of the last run is finished. Start a new run.")
             conn.execute(f"UPDATE {RUNS} SET state='running', caller_json=?, updated_at=? WHERE id=?", (json.dumps(caller), _now(), run[0]))
@@ -243,13 +283,30 @@ def _launch(run_id: str) -> None:
     _thread.start()
 
 
+def caller_for(query_id: str, caller: dict) -> tuple[dict, str | None]:
+    """(the scope this query is redrafted in, a note or None): what both the pressing administrator and the query's assigned engineer
+    may read (rule 5: intersection only), else the administrator's own scope, said."""
+    from . import access
+
+    with connect() as conn:
+        row = conn.execute("SELECT assignee_user_id FROM technical_queries WHERE id=?", (query_id,)).fetchone()
+    assignee = row[0] if row else None
+    if not assignee or assignee == caller.get("user_id") or caller.get("unrestricted"):
+        return dict(caller), (None if assignee else ADMIN_SCOPE_WORDS)
+    theirs = access.scope_for_user(assignee).readable_with_attachments
+    within = sorted(set(caller.get("allowed") or ()) & set(theirs))
+    return {**caller, "allowed": within, "within": within}, None
+
+
 def _prepare(query_id: str, caller: dict) -> str | None:
-    """Find the query's sources again with the one evidence job (as "Find the sources"); None when done, else why not."""
+    """Find the query's sources again with the one evidence job (as "Find the sources"), which never writes a local reply for this
+    run; None when done, else why not."""
     from . import technical_query_jobs as J
 
     with connect() as conn:  # a query awaiting review goes back to drafting first, so the job may prepare it (as `queue_all`)
         conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=? AND status='awaiting_review'", (query_id,))
-    job_id = J.enqueue(query_id, frozenset(caller["allowed"]), caller["user_id"], caller["is_admin"], caller["unrestricted"])
+    job_id = J.enqueue(query_id, frozenset(caller["allowed"]), caller["user_id"], caller["is_admin"], caller["unrestricted"],
+                       no_local_draft=True)  # fmt: skip
     waited = 0.0
     while waited < PREPARE_WAIT:
         with connect() as conn:
@@ -264,17 +321,56 @@ def _prepare(query_id: str, caller: dict) -> str | None:
     return "finding its sources took longer than 30 minutes"
 
 
-def _back_to_review(query_id: str) -> None:
-    """A query this run moved to drafting and that got no new reply goes back to awaiting review (its earlier reply stands)."""
+def _one(run_id: str, query_id: str, caller: dict) -> str | None:
+    """One query, to its end. Returns "waiting_app" (the run stops), "cancelled", or None (go on)."""
+    from . import technical_query_app_draft
+
     with connect() as conn:
-        conn.execute("UPDATE technical_queries SET status='awaiting_review' WHERE id=? AND status='drafting' "
-                     "AND EXISTS (SELECT 1 FROM query_drafts WHERE query_id=?)", (query_id, query_id))  # fmt: skip
+        if not still_eligible(conn, query_id):
+            _set_item(run_id, query_id, "skipped", "an engineer approved it or a reply by Claude exists now")
+            return None
+        prev = conn.execute("SELECT status FROM technical_queries WHERE id=?", (query_id,)).fetchone()[0]
+        before = _latest_draft_id(conn, query_id)
+    if _app_words():  # never the local model: the run waits for the app (Resume)
+        _set_item(run_id, query_id, "waiting_app")
+        return "waiting_app"
+    mine, scope_note = caller_for(query_id, caller)
+    _set_item(run_id, query_id, "preparing", scope_note, prev_status=prev, previous_draft_id=before)
+    try:
+        why = _prepare(query_id, mine)
+    except Exception as exc:  # noqa: BLE001 - the run goes on; logged by type, no text
+        log.warning("redraft: preparation failed (%s)", type(exc).__name__)
+        why = "its sources could not be found again"
+    if why:
+        _put_back(query_id, prev, before)
+        _set_item(run_id, query_id, "cancelled" if why == "cancelled" else "not_written", None if why == "cancelled" else why)
+        return "cancelled" if why == "cancelled" else None
+    away = _app_words()
+    if away:  # the app went away (or its switch went off) while the sources were found: this query is not written, said
+        _put_back(query_id, prev, before)
+        _set_item(run_id, query_id, "not_written", WAITING_WORDS if away == WAITING_WORDS else LANE_OFF_WORDS)
+        return "waiting_app"
+    _set_item(run_id, query_id, "writing", scope_note)
+    try:
+        outcome = technical_query_app_draft.write(query_id, mine)
+    except Exception as exc:  # noqa: BLE001 - the run goes on; the query says it was not written
+        log.warning("redraft: the Claude app line failed (%s)", type(exc).__name__)
+        outcome = "not_written"
+    if outcome == "claude":
+        with connect() as conn:
+            _set_item(run_id, query_id, "redrafted", scope_note, new_draft_id=_latest_draft_id(conn, query_id))
+        return None
+    _put_back(query_id, prev, before)
+    if outcome == "wait":
+        _set_item(run_id, query_id, "not_written", WAITING_WORDS)
+        return "waiting_app"
+    _set_item(run_id, query_id, "skipped" if outcome == "skipped" else "not_written",
+              "a person is writing its reply now" if outcome == "skipped" else "the Claude app wrote no reply; the query says why")  # fmt: skip
+    return None
 
 
 def run(run_id: str) -> None:
     """The run's queries, one at a time, to its end, a wait for the app, or a cancel. Used by the thread and by tests."""
-    from . import technical_query_app_draft
-
     with connect() as conn:
         caller = json.loads(conn.execute(f"SELECT caller_json FROM {RUNS} WHERE id=?", (run_id,)).fetchone()[0])
         queue = [r[0] for r in conn.execute(f"SELECT query_id FROM {ITEMS} WHERE run_id=? AND state='queued' ORDER BY position",
@@ -285,47 +381,11 @@ def run(run_id: str) -> None:
             _set_item(run_id, query_id, "cancelled")
             final = "cancelled"
             continue
-        with connect() as conn:
-            fit = still_eligible(conn, query_id)
-        if not fit:
-            _set_item(run_id, query_id, "skipped", "an engineer approved it or a reply by Claude exists now")
-            continue
-        away = _app_words()
-        if away:  # never the local model: the run waits for the app (Resume)
-            _set_item(run_id, query_id, "waiting_app")
-            final = "waiting_app"
-            break
-        _set_item(run_id, query_id, "preparing")
-        try:
-            why = _prepare(query_id, caller)
-        except Exception as exc:  # noqa: BLE001 - the run goes on; logged by type, no text
-            log.warning("redraft: preparation failed (%s)", type(exc).__name__)
-            why = "its sources could not be found again"
-        if why == "cancelled":
-            _back_to_review(query_id)
-            _set_item(run_id, query_id, "cancelled")
+        ended = _one(run_id, query_id, caller)
+        if ended == "cancelled":
             final = "cancelled"
-            continue
-        if why:
-            _back_to_review(query_id)
-            _set_item(run_id, query_id, "not_written", why)
-            continue
-        _set_item(run_id, query_id, "writing")
-        try:
-            outcome = technical_query_app_draft.write(query_id, caller)
-        except Exception as exc:  # noqa: BLE001 - the run goes on; the query says it was not written
-            log.warning("redraft: the Claude app line failed (%s)", type(exc).__name__)
-            outcome = "not_written"
-        if outcome == "claude":
-            with connect() as conn:
-                _set_item(run_id, query_id, "redrafted", new_draft_id=_latest_draft_id(conn, query_id))
-            continue
-        _back_to_review(query_id)
-        if outcome == "wait":
-            _set_item(run_id, query_id, "waiting_app")
+        elif ended == "waiting_app":
             final = "waiting_app"
             break
-        _set_item(run_id, query_id, "skipped" if outcome == "skipped" else "not_written",
-                  "a person is writing its reply now" if outcome == "skipped" else None)  # fmt: skip
     with connect() as conn:
         _set_run(conn, run_id, final)

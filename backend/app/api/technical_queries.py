@@ -457,8 +457,16 @@ def _drafts_hidden(item: dict) -> dict:
 
 def _safe_item(item: dict, scope: access.AccessScope) -> dict:
     """Hide source material retained after a document grant is revoked; then mark the found sources this person can see that a draft
-    is not given (`technical_query_auto.annotate_off_subject`, counted over what they see)."""
-    return _off_subject(_safe_item_rows(item, scope), scope)
+    is not given (`technical_query_auto.annotate_off_subject`, counted over what they see); then the points of the reply this person is
+    shown that hold its approval, each with the one-click choices that fit it (`reply_holds`; resolved by `resolve_query_hold`)."""
+    shown = _off_subject(_safe_item_rows(item, scope), scope)
+    drafts = shown.get("drafts") or []
+    latest = drafts[-1] if drafts and isinstance(drafts[-1], dict) and drafts[-1].get("answer") else None
+    from .. import technical_query_unsupported
+
+    shown["reply_holds"] = ({"draft_id": latest["id"], "points": technical_query_unsupported.shown(latest["answer"])}
+                            if latest else None)  # fmt: skip
+    return shown
 
 
 def _off_subject(item: dict, scope: access.AccessScope) -> dict:
@@ -483,6 +491,15 @@ def _safe_item_rows(item: dict, scope: access.AccessScope) -> dict:
             for message in item.get("messages", [])
         ],
     }
+    # what was looked up first, written for THIS viewer (rule 5, review A of #2329): a line resting on a document they may not open is
+    # left out and counted; the ready block's copy of those lines follows
+    coverage = item.get("evidence_coverage")
+    if isinstance(coverage, dict) and "cited_first" in coverage:
+        from .. import technical_query_cited
+
+        item["evidence_coverage"] = technical_query_cited.coverage_for(coverage, scope.may_read, scope.unrestricted)
+        if isinstance(item.get("ready"), dict):
+            item["ready"] = {**item["ready"], "cited": technical_query_auto.cited_by_contractor(item)}
     if scope.unrestricted:
         return item
     item = _hide_unreadable_attachment_text(item, scope)
@@ -1220,6 +1237,59 @@ def create_query_draft(
     return _safe_item(item, scope)
 
 
+class HoldIn(BaseModel):
+    action: str = Field(pattern="^(confirmed_with_source|remove_sentence|is_request)$")
+    reason: str | None = Field(default=None, max_length=500)
+
+
+@router.post("/api/technical-queries/{query_id}/drafts/{draft_id}/holds/{n}", response_model=QueryOut)
+def resolve_query_hold(
+    query_id: str,
+    draft_id: str,
+    n: int,
+    body: HoldIn,
+    scope: access.AccessScope = Depends(access.current_scope),
+):
+    """One click on a held sentence of the LATEST reply (review of #2329): "Confirmed with this source" or "This is a request, not a
+    COMPANY position" takes its label out, "Remove sentence" takes the sentence out. A new version is written as the engineer's own
+    (the earlier one stays); who, when, which point and why are recorded in the query's history. Confirming needs a reason."""
+    _require_identity_to_write(scope)
+    from .. import technical_query_unsupported as US
+
+    current = technical_queries.get(query_id, *_visible(scope))
+    if current is None:
+        raise HTTPException(status_code=404, detail="technical query not found")
+    shown = _safe_item(current, scope)
+    drafts = shown.get("drafts") or []
+    if not drafts or drafts[-1].get("id") != draft_id:
+        raise _refuse(409, "a newer reply exists, or this reply is not shown to you: open the query again")
+    reason = (body.reason or "").strip()
+    if body.action != US.REMOVE and not reason:
+        raise _refuse(422, "say why (for example the clause that supports it)")
+    latest = drafts[-1]
+    kinds = {h["n"]: h["kind"] for h in US.holds(latest.get("answer") or "")}
+    try:
+        answer = US.resolve(latest.get("answer") or "", n, body.action)
+    except ValueError as exc:
+        raise _refuse(409, str(exc)) from exc
+    try:
+        unresolved = json.loads(latest.get("unresolved_json") or "[]")
+        assumptions = json.loads(latest.get("assumptions_json") or "[]")
+    except ValueError:
+        unresolved, assumptions = [], []
+    try:
+        item = technical_queries.add_draft(query_id, answer, assumptions, unresolved, scope.user_id, *_visible(scope),
+                                           question=latest.get("question"))  # fmt: skip
+    except ValueError as exc:
+        raise _refuse(409, str(exc)) from exc
+    with connect() as conn:
+        technical_queries._event(conn, query_id, "reply_point_resolved", scope.user_id,
+                                 f"draft={draft_id};point={n};kind={kinds.get(n)};action={body.action};reason={reason}")  # fmt: skip
+    if item is None:
+        raise HTTPException(status_code=404, detail="technical query not found")
+    return _safe_item(item, scope)
+
+
 @router.post("/api/technical-queries/{query_id}/confirm-question", response_model=QueryOut)
 def confirm_query_question(
     query_id: str,
@@ -1918,6 +1988,11 @@ def query_response_docx(
             status_code=403,
             detail="the response quotes an attachment you may not read",
         )
+    from .. import technical_query_cited
+
+    # the looked-up lines in the file are this viewer's too (rule 5, review A of #2329)
+    item = {**item, "evidence_coverage": technical_query_cited.coverage_for(item.get("evidence_coverage"), scope.may_read,
+                                                                           scope.unrestricted)}  # fmt: skip
     try:
         path = technical_query_docx.render(_off_subject(item, scope))
     except ValueError as exc:

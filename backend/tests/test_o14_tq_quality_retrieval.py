@@ -11,6 +11,7 @@ from app import technical_query_cited as CI
 from app import technical_query_contracts as C
 from app import technical_query_entries as E
 from tests.test_tq_g_feature_off import (  # noqa: F401 - helpers, fixture
+    draft_ready,
     hold_contract,
     on,
     storage,
@@ -120,4 +121,58 @@ def test_entry_patterns_read_long_runs_once():
     E._ENTRY_START.match(hostile)
     E.is_record("clarifications", hostile)
     CI.cited_standard_refs([hostile], body=True)
+    CI._RESTS_ON_A_DOCUMENT.search("clause " + hostile)
+    CI.coverage_for({"line": CI.LOOKED_UP + hostile, "cited_first": [hostile]}, lambda d: True)
     assert time.perf_counter() - started < 2.0
+
+
+# ------------------------------------------------------------------ review A of #2329 (rule 5): looked-up lines written per viewer
+
+STORED = {
+    "line": "3 of 3 contracts searched." + CI.LOOKED_UP + "ZQ-STD-1 clause 4.2: found on page 6; ZQ-STD-9: " + CI.NOT_HELD
+            + "; ZQ-GC clause 7: found on page 2. Invented floor note.",
+    "line_base": "3 of 3 contracts searched.",
+    "cited_first": ["ZQ-STD-1 clause 4.2: found on page 6", "ZQ-STD-9: " + CI.NOT_HELD, "ZQ-GC clause 7: found on page 2"],
+    "cited_first_docs": [["std-hidden"], [], ["gc-ok"]],
+}
+
+
+def test_a_line_resting_on_a_book_the_viewer_may_not_open_is_left_out_and_counted():
+    got = CI.coverage_for(STORED, lambda d: d == "gc-ok")
+    assert got["cited_first"] == ["ZQ-STD-9: " + CI.NOT_HELD, "ZQ-GC clause 7: found on page 2"]
+    assert "ZQ-STD-1" not in got["line"] and "page 6" not in got["line"]
+    assert got["line"] == ("3 of 3 contracts searched." + CI.LOOKED_UP + "ZQ-STD-9: " + CI.NOT_HELD + "; ZQ-GC clause 7: found on page 2."
+                           " Invented floor note. 1 more looked-up line rests on a document you may not open.")
+    assert "cited_first_docs" not in got and got["cited_first_withheld"] == 1
+    # the reader of everything sees every line
+    assert CI.coverage_for(STORED, lambda d: True)["cited_first"] == STORED["cited_first"]
+
+
+def test_an_older_row_with_no_ids_shows_only_the_lines_that_rest_on_no_document():
+    old = {k: v for k, v in STORED.items() if k not in ("cited_first_docs", "line_base")}
+    got = CI.coverage_for(old, lambda d: True)
+    assert got["cited_first"] == ["ZQ-STD-9: " + CI.NOT_HELD] and got["cited_first_withheld"] == 2
+    assert CI.coverage_for(old, lambda d: False, unrestricted=True)["cited_first"] == STORED["cited_first"]
+
+
+def test_the_query_route_serves_each_viewer_their_own_lines(monkeypatch):
+    import json
+
+    from app import technical_queries as tq
+    from app.access import AccessScope
+    from app.api import technical_queries as api
+
+    item, wide = draft_ready(monkeypatch, docs=("gc-ok", "std-hidden"))
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET evidence_coverage=? WHERE id=?", (json.dumps(STORED), item["id"]))
+    narrow = AccessScope("u1", frozenset({"gc-ok"}), capabilities=wide.capabilities)
+    shown = api._safe_item(tq.get(item["id"], "u1", True, False), narrow)
+    assert "ZQ-STD-1" not in json.dumps(shown["evidence_coverage"]) and "ZQ-STD-1" not in json.dumps(shown["ready"].get("cited"))
+    assert "std-hidden" not in json.dumps(shown["evidence_coverage"])
+    full = api._safe_item(tq.get(item["id"], "u1", True, False), wide)
+    assert "ZQ-STD-1 clause 4.2: found on page 6" in full["evidence_coverage"]["cited_first"]
+
+
+def test_each_looked_up_line_carries_the_documents_it_rests_on():
+    got = CI.cited_first(["References: ZQ-STD-1 clause 4.2"], [], "Invented question?", lambda doc: [], [], None)
+    assert len(got["said"]) == len(got["said_docs"])

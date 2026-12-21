@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 from fastapi import HTTPException
 
+from app import answer as answer_module
 from app import db
 from app import technical_queries as tq
 from app import technical_query_app_draft as app_draft
@@ -76,7 +77,7 @@ def test_a_local_reply_is_redrafted_on_the_app_and_the_earlier_one_is_kept(local
     assert len(after) == len(before) + 1 and after[0]["id"] == before[0]["id"]  # the earlier reply stays, as an earlier version
     assert after[-1]["model"].startswith("claude (through MCP)")
     run = R.status()["run"]
-    assert run["state"] == "done" and run["words"] == "1 of 1 redrafted, 0 waiting for the Claude app"
+    assert run["state"] == "done" and run["words"] == "1 of 1 redrafted"
     assert run["items"][0]["previous_draft_id"] == before[-1]["id"] and run["items"][0]["new_draft_id"] == after[-1]["id"]
     with db.connect() as conn:  # a query with a reply by the Claude app is never taken again
         assert R.candidates(conn) == []
@@ -103,13 +104,13 @@ def test_app_away_the_run_waits_and_says_so_and_never_falls_back_then_resumes(lo
     got = R.status()
     assert got["run"]["state"] == "waiting_app" and got["run"]["note"] == R.WAITING_WORDS
     assert got["app"] == "Waiting for the Claude app. Open the Claude app on this computer and try again."
-    assert got["run"]["words"] == "0 of 1 redrafted, 1 waiting for the Claude app"
+    assert got["run"]["words"] == "0 of 1 redrafted, 1 still to do (waiting for the Claude app)"
     assert prepared == [] and written == []
     assert tq.get(item["id"], "u1", False, False)["drafts"][-1]["model"] == "synthetic-local"  # unchanged, nothing local written
     monkeypatch.setattr("app.claude_host.state", lambda feature, root=None: "ready")
     R.resume(_caller())
     _finish()
-    assert R.status()["run"]["words"] == "1 of 1 redrafted, 0 waiting for the Claude app" and len(written) == 1
+    assert R.status()["run"]["words"] == "1 of 1 redrafted" and len(written) == 1
 
 
 def test_the_app_line_answering_wait_stops_the_run_and_the_query_goes_back_to_review(local_reply, monkeypatch):
@@ -174,6 +175,131 @@ def test_the_real_preparation_runs_the_one_evidence_job_and_writes_no_local_repl
 
 
 _real_prepare = R._prepare
+_real_write = app_draft.write
+_real_answer = answer_module.answer
+
+
+# ------------------------------------------------------------------ review A of #2329: the lane switched off mid-query, earlier state
+
+
+def _enqueue_and_run(monkeypatch):
+    real_enqueue = J.enqueue
+
+    def enqueue_and_run(*a, **k):
+        job = real_enqueue(*a, **k)
+        J.run_job(job, wait_for_review=False)
+        return job
+
+    monkeypatch.setattr(J, "enqueue", enqueue_and_run)
+
+
+def test_the_switch_turned_off_while_the_sources_are_found_writes_no_local_reply_and_puts_the_query_back(local_reply, monkeypatch):
+    item, _p, written = local_reply
+    lane = {"on": True}
+    monkeypatch.setattr(app_draft, "claude_only", lambda: lane["on"])
+
+    def prepare(*a, **k):  # the sources are found ... and meanwhile the switch goes off
+        lane["on"] = False
+
+    monkeypatch.setattr(tq, "prepare_evidence", prepare)
+    monkeypatch.setattr("app.technical_query_auto.write_draft", lambda *a, **k: pytest.fail("never a local reply for a redraft"))
+    _enqueue_and_run(monkeypatch)
+    monkeypatch.setattr(R, "_prepare", _real_prepare)
+    monkeypatch.setattr(R, "_launch", lambda run_id: R.run(run_id))
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET status='changes_requested' WHERE id=?", (item["id"],))
+    R.start(_caller())
+    got = tq.get(item["id"], "u1", False, False)
+    assert written == [] and got["drafts"][-1]["model"] == "synthetic-local"
+    assert got["status"] == "changes_requested"  # back as it was, never "awaiting review"
+    run = R.status()["run"]
+    assert run["state"] == "waiting_app" and run["counts"]["not_written"] == 1
+    assert R.LANE_OFF_WORDS in run["items"][0]["words"]
+
+
+def test_a_query_a_server_stop_left_half_done_is_put_back_before_the_run_goes_on(local_reply, monkeypatch):
+    item, _p, written = local_reply
+    monkeypatch.setattr(R, "_launch", lambda run_id: None)  # the run is made, then the server "stops"
+    R.start(_caller())
+    with db.connect() as conn:
+        draft = conn.execute("SELECT id FROM query_drafts WHERE query_id=?", (item["id"],)).fetchone()[0]
+        conn.execute(f"UPDATE {R.ITEMS} SET state='preparing', prev_status='awaiting_review', previous_draft_id=?", (draft,))
+        conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=?", (item["id"],))
+    assert R._repair() == 1
+    assert tq.get(item["id"], "u1", False, False)["status"] == "awaiting_review"
+    monkeypatch.setattr(R, "_launch", lambda run_id: R.run(run_id))
+    R.resume(_caller())
+    assert R.status()["run"]["counts"]["redrafted"] == 1 and len(written) == 1
+
+
+def test_a_query_with_an_engineer_is_redrafted_in_what_both_may_read(local_reply, monkeypatch):
+    item, _p, _w = local_reply
+    from app import access
+
+    with db.connect() as conn:
+        conn.execute("INSERT INTO users(id,email,display_name,password_hash,created_at) VALUES ('u2','u2@example.test','U2','x','x')")
+        conn.execute("UPDATE technical_queries SET assignee_user_id='u2' WHERE id=?", (item["id"],))
+    monkeypatch.setattr(access, "scope_for_user", lambda uid: AccessScope(uid, frozenset({"d1"}) if uid == "u2" else frozenset({"d1", "d9"}),
+                                                                         capabilities=REVIEWER))  # fmt: skip
+    mine, note = R.caller_for(item["id"], {**_caller(), "allowed": ["d1", "d9"]})
+    assert mine["allowed"] == ["d1"] and mine["within"] == ["d1"] and note is None
+    scope = app_draft._scope(mine)  # the reply is written in that narrower scope (intersection, never wider)
+    assert scope.allowed_document_ids == frozenset({"d1"}) and scope.user_id == "u1" and scope.is_admin
+    # nobody assigned: the administrator's own access, said
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET assignee_user_id=NULL WHERE id=?", (item["id"],))
+    mine, note = R.caller_for(item["id"], {**_caller(), "allowed": ["d1", "d9"]})
+    assert mine["allowed"] == ["d1", "d9"] and note == R.ADMIN_SCOPE_WORDS
+
+
+def test_the_real_write_path_opens_no_socket_and_never_the_paid_api(local_reply, monkeypatch):
+    """The Claude app's own line, end to end, with every socket refused: the reply is the app's (USD 0), never the API, never local."""
+    import socket
+
+    import httpx
+
+    from app import chat_model, claude_host
+    from app import reasoning_provider as rp
+    from tests.test_tq_readable_claude_only import APP_FIELDS, CHATTER
+    from tests.test_u16_tq_ready import QUOTE
+
+    item, _p, _w = local_reply
+
+    def no_socket(*_a, **_k):
+        raise AssertionError("a socket would have been opened")
+
+    monkeypatch.setattr(socket, "socket", no_socket)
+    monkeypatch.setattr(socket, "create_connection", no_socket)
+    monkeypatch.setattr(httpx, "Client", no_socket)
+    monkeypatch.setattr(httpx, "post", no_socket)
+    monkeypatch.setattr(rp.ClaudeProvider, "__init__", lambda *a, **k: pytest.fail("the paid API is never taken"))
+    monkeypatch.setattr(claude_host, "lane_on", lambda _f: True)
+    monkeypatch.setattr(claude_host, "ready", lambda _f, root=None: (True, None))
+    app = claude_host.HostProvider.__new__(claude_host.HostProvider)
+    monkeypatch.setattr(chat_model, "provider", lambda preference=None: app)
+    fields = APP_FIELDS.replace("COMPANY does not accept the invented reduced height [S1].",
+                                'The flange rating shall be class 300 [S1 \\"the flange rating shall be class 300\\"].')  # the page's words
+    asked: list[str] = []
+
+    def app_answers(system, prompt, **kw):
+        asked.append(type(kw.get("engine")).__name__)
+        return {"response": f"{CHATTER[0]}\n```json\n{fields}\n```\n{CHATTER[1]}", "model": "claude (through MCP) invented-9"}
+
+    monkeypatch.setattr(chat_model, "generate", app_answers)
+    monkeypatch.setattr(app_draft, "write", _real_write)
+    monkeypatch.setattr(R, "_launch", lambda run_id: R.run(run_id))
+    # the best source found for the question (the search itself is the evidence job's, tested on its own): the held page
+    monkeypatch.setattr("app.technical_query_auto.app_passages", lambda item, allowed, att: [
+        {"id": "e-invented", "document_id": "d1", "page_start": 3, "page_end": 3, "locator": "Invented clause 7.1", "exact_quote": QUOTE}])
+    # the shared answer pipeline, for real (the fixture bars it for the local model's writes): every model call is the app's
+    monkeypatch.setattr("app.answer.answer", _real_answer)
+    R.start(_caller())
+    run = R.status()["run"]
+    drafts = tq.get(item["id"], "u1", False, False)["drafts"]
+    assert run["counts"]["redrafted"] == 1, tq.get(item["id"], "u1", False, False).get("draft_note")
+    assert drafts[-1]["model"].startswith("claude (through MCP)") and len(drafts) == 2
+    assert asked and set(asked) == {"HostProvider"}  # the app's provider only, USD 0
+    assert not any(c in drafts[-1]["answer"] for c in CHATTER)
 
 
 def test_the_routes_are_for_an_administrator_and_the_status_reads_only(local_reply, monkeypatch):

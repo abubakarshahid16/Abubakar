@@ -378,7 +378,7 @@ NOT_HELD = "named in the query, not held among the standards you may read"
 
 def _standards_first(
     texts: list[str], standards: list[dict], question: str, search_one, named: str | None = None
-) -> tuple[list[dict], list[str]]:
+) -> tuple[list[dict], list[str], list[list[str]]]:
     """The standards the form's reference lines cite, looked up in the held standards the caller may read (`standards`: library
     entries; `applicability.find_standard`, the app's one lookup): the cited clause by its heading, else that standard searched first."""
     from . import applicability, standard_ids
@@ -386,6 +386,7 @@ def _standards_first(
 
     hits: list[dict] = []
     said: list[str] = []
+    docs_of: list[list[str]] = []  # the documents each line rests on (ids): a viewer who may not open one is not shown the line
     # the company families of the books the caller may read (never a family held only in a book the caller may not open)
     families = frozenset(f for e in standards if (f := standard_ids.company_family(L.identifier_of(e))))
     # every rule book NAMED in the query (its reference lines, its question, and the body of its form), resolved against the held
@@ -395,8 +396,10 @@ def _standards_first(
         entry = applicability.find_standard(standards, name)
         if entry is None:
             said.append(f"{where}: {NOT_HELD}")
+            docs_of.append([])
             continue
         doc = entry["id"]
+        docs_of.append([str(doc)])
         if not clause:
             own = [
                 dict(h, cited=True)
@@ -426,7 +429,48 @@ def _standards_first(
         _scored(question, [hit])
         hits.append(hit)
         said.append(f"{where}: found on page {found['page']}")
-    return hits, said
+    return hits, said, docs_of
+
+
+#: The start of the looked-up part of a query's coverage line (`technical_query_contracts.search_all`).
+LOOKED_UP = " Looked up first, as the form cites them: "
+#: A stored line that rests on a held document (found, searched, not read, not found in it, held twice): an older row that stored no ids
+#: is shown such a line only in the development mode (rule 5: who ran the search may read more than who looks).
+_RESTS_ON_A_DOCUMENT = re.compile(r": (?:found on page|searched first|that document could not be read|the clause was not found in that|"
+                                  r"held more than once)|clause [^:]{1,40} (?:found|not found) in ", re.IGNORECASE)  # fmt: skip
+
+
+def coverage_for(coverage: dict | None, may_read, unrestricted: bool = False) -> dict | None:
+    """The query's coverage as THIS VIEWER is shown it (review A of #2329, rule 5): the lines of what was looked up first are worked
+    out in the scope of whoever ran the search; each line whose documents (stored ids) the viewer may not open is left out, unnamed,
+    and counted. `may_read(document_id) -> bool`."""
+    if not isinstance(coverage, dict) or "cited_first" not in coverage:
+        return coverage
+    lines = list(coverage.get("cited_first") or [])
+    docs = coverage.get("cited_first_docs")
+    shown: list[str] = []
+    withheld = 0
+    for n, line in enumerate(lines):
+        rests = docs[n] if isinstance(docs, list) and n < len(docs) and isinstance(docs[n], list) else None
+        if rests is None:  # stored before the ids were kept
+            ok = unrestricted or not _RESTS_ON_A_DOCUMENT.search(str(line))
+        else:
+            ok = unrestricted or all(may_read(str(d)) for d in rests)
+        if ok:
+            shown.append(str(line))
+        else:
+            withheld += 1
+    stored = str(coverage.get("line") or "")
+    base, tail = stored.split(LOOKED_UP, 1)[0], ""
+    if LOOKED_UP in stored:  # what follows the looked-up lines (a note added after the search) is kept
+        rest, joined = stored.split(LOOKED_UP, 1)[1], "; ".join(str(x) for x in lines) + "."
+        tail = rest[len(joined):] if rest.startswith(joined) else ""
+    line = base + (LOOKED_UP + "; ".join(shown) + "." if shown else "") + tail
+    if withheld:
+        line += (f" {withheld} more looked-up line{'s' if withheld != 1 else ''} rest{'s' if withheld == 1 else ''} on a document you "
+                 "may not open.")  # fmt: skip
+    out = {k: v for k, v in coverage.items() if k not in ("cited_first_docs", "line_base")}
+    return {**out, "cited_first": shown, "cited_first_withheld": withheld, "line": line}
 
 
 def cited_first(
@@ -442,9 +486,10 @@ def cited_first(
     held standards the caller may read (library entries), for the standards the form cites."""
     hits: list[dict] = []
     said: list[str] = []
+    docs_of: list[list[str]] = []
     counts: list[dict] = []
     if standards:
-        hits, said = _standards_first(texts, standards, question, search_one, named)
+        hits, said, docs_of = _standards_first(texts, standards, question, search_one, named)
     named_titles = titles(texts)
     for part, clause in cited(texts):
         if part is None:
@@ -453,17 +498,21 @@ def cited_first(
             hits += found
             counts.append(c)
             said.append(_every_part_line(c, bool(words)))
+            docs_of.append(sorted({str(h.get("document_id")) for h in found if h.get("document_id")}))
             continue
         name = CC._name(part)
         where = f"{name} clause {clause}" if clause else name
         docs = which(contracts, part)
         if not docs:
             said.append(f"{where}: not held among the contracts you may read")
+            docs_of.append([])
             continue
         if len(docs) > 1:
             said.append(f"{where}: held more than once, not chosen")
+            docs_of.append(sorted(str(d) for d in docs))
             continue
         doc = docs[0]
+        docs_of.append([str(doc)])
         if not clause:
             own = [
                 dict(h, cited=True)
@@ -493,4 +542,4 @@ def cited_first(
         _scored(question, [hit])
         hits.append(hit)
         said.append(f"{where}: found on page {found['page']}" + (" (shown in part; the page holds the rest)" if found["shortened"] else ""))  # fmt: skip
-    return {"hits": hits, "said": said, "cited": counts}
+    return {"hits": hits, "said": said, "said_docs": docs_of, "cited": counts}
