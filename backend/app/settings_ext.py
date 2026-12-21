@@ -767,6 +767,11 @@ class SettingsExt(BaseModel):
     #: replies (owner, 1 Dec 2026, WORK PACKAGE 007 AUTHORIZATION, purpose 2; `technical_query_pictures`). Needs the query lane
     #: above. The way-back switch of this one use. Env: TECHNICAL_QUERY_PICTURES_ENABLED.
     technical_query_pictures_enabled: bool = True
+    #: How replies to technical queries and CFCs are approved (owner, 22 Dec 2026): an administrator picks Individual (today),
+    #: Bulk (several waiting replies approved in one action, one audit row each) or Optional (the reply file may be produced
+    #: before approval, marked "DRAFT: not approved by COMPANY"). `technical_query_approval`. Off: Individual only, the new
+    #: routes refuse, files as before. The way-back switch. Env: TQ_APPROVAL_MODES_ENABLED.
+    tq_approval_modes_enabled: bool = False
     #: Owner order, 2 Dec 2026: every library page that is mainly a drawing or sketch (a PDF page drawn as lines, a picture covering
     #: the page, a page with no text; a Word file's pictures) is read as a picture by the connected Claude app at ingestion and in
     #: idle time (`drawing_pictures`), through the app's own send gate and a consent record, never the Claude API (USD 0); the

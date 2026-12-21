@@ -11,4 +11,7 @@ export const KIT_PAGES: readonly string[] = [
   "components/review/workspace/landing/PaperPicker.tsx",
   "components/register/RegisterTable.tsx",
   "components/register/RegisterRecord.tsx",
+  "views/admin/ReplyApprovalModeSection.tsx",
+  "views/TechnicalQueryBulkApproval.tsx",
+  "views/TechnicalQueryApprovalStatus.tsx",
 ];

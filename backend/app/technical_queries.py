@@ -211,6 +211,9 @@ def _ensure_schema() -> None:
         from . import technical_query_pictures
 
         technical_query_pictures.ensure_table(conn)  # the attachment-picture pass record (ids and counts only)
+        from . import technical_query_approval
+
+        technical_query_approval.create_tables(conn)  # how replies are approved: one audit row per reply and act (22 Dec 2026)
         columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(technical_queries)")
         }
@@ -340,6 +343,19 @@ def invalidate_attachment_evidence(conn, query_id: str | None = None) -> int:
 #: automatic names, so "a person worked on this query" is never read from them (review A of #2266).
 AUTOMATIC: ContextVar[str | None] = ContextVar("technical_query_automatic", default=None)
 AUTO_EVENTS = {"evidence_prepared": "auto_evidence_prepared", "draft_created": "auto_draft_created"}
+
+
+def _approval_withdrawn(conn, query_id: str, actor_user_id: str | None, why: str) -> None:
+    """A change to an approved reply's sources sets it back (status changes_requested, as before) and the approval stops counting: one
+    audit row names the version it was for (`technical_query_approval.withdrawn`)."""
+    changed = conn.execute(
+        "UPDATE technical_queries SET status='changes_requested',updated_at=? WHERE id=? AND status='approved'",
+        (now(), query_id),
+    ).rowcount
+    if changed:
+        from . import technical_query_approval
+
+        technical_query_approval.withdrawn(conn, query_id, actor_user_id, why)
 
 
 def _event(
@@ -1190,10 +1206,7 @@ def add_evidence(
                 now(),  # chosen by a person, so it is not swept as an automatic find
             ),
         )
-        conn.execute(
-            "UPDATE technical_queries SET status='changes_requested',updated_at=? WHERE id=? AND status='approved'",
-            (now(), query_id),
-        )
+        _approval_withdrawn(conn, query_id, actor_user_id, "evidence_added")
         _event(
             conn,
             query_id,
@@ -1294,10 +1307,7 @@ def update_evidence(
             "UPDATE query_evidence SET evidence_state=?,supersession_state=?,conflict_group=? WHERE id=?",
             (evidence_state, supersession_state, conflict_group, evidence_id),
         )
-        conn.execute(
-            "UPDATE technical_queries SET status='changes_requested',updated_at=? WHERE id=? AND status='approved'",
-            (now(), query_id),
-        )
+        _approval_withdrawn(conn, query_id, actor_user_id, "evidence_classified")
         _event(
             conn,
             query_id,
@@ -1996,10 +2006,7 @@ def link_attachment(
             "UPDATE query_attachments SET document_id=?, scan_status=?, scan_detail=?, parse_status='pending' WHERE id=?",
             (document_id, scan["status"], json.dumps(scan["findings"]), attachment_id),
         )
-        conn.execute(
-            "UPDATE technical_queries SET status='changes_requested',updated_at=? WHERE id=? AND status='approved'",
-            (now(), query_id),
-        )
+        _approval_withdrawn(conn, query_id, actor_user_id, "attachment_linked")
         _event(
             conn,
             query_id,
@@ -2039,7 +2046,12 @@ def decide(
     unrestricted: bool,
     *,
     reviewer: bool = False,
+    approval_mode: str = "individual",
+    batch_id: str | None = None,
 ) -> dict[str, Any] | None:
+    """A reviewer's decision on the latest reply. An approval writes its own audit row (`technical_query_approval`: who, when, how
+    (`approval_mode`: individual or bulk), `batch_id`, the version and the sha256 of its words). The status moves only from a state the
+    decision is allowed in, checked again in the same write: two people deciding at once give one decision, the second is refused."""
     if decision not in {"request_changes", "approve", "reject", "close"}:
         raise ValueError("unknown technical-query decision")
     _require_reviewer(reviewer, unrestricted, "decide on a response")
@@ -2047,25 +2059,8 @@ def decide(
         return None
     current = get(query_id, user_id, is_admin, unrestricted)
     if decision == "approve" and current is not None:
-        for row in current.get("evidence", []):
-            # a passage the system found for an EARLIER wording, untouched by anyone, is not part of this answer: it is folded on the page
-            # and needs no decision (builder C's walk, 26 Nov 2026); every passage found for the current wording still does (lead-4)
-            # a row with no record of its wording, on a query prepared again since wordings are recorded (evidence_question set), was
-            # not found by the current search: every passage that search finds is stamped, old rows found again included (lead-4)
-            if row["evidence_state"] == "proposed" and not row.get("for_current_question") and (
-                row.get("found_for") or current.get("evidence_question")
-            ):
-                continue  # another wording's find; on a query never prepared again, a row with no record still needs a decision
-            if row["evidence_state"] in UNRESOLVED_EVIDENCE_STATES:
-                raise ValueError(unresolved_evidence_message(row["evidence_state"], "approval"))
-
-    allowed = {
-        "request_changes": {"awaiting_review", "changes_requested"},
-        "approve": {"awaiting_review"},
-        "reject": {"awaiting_review", "changes_requested"},
-        "close": {"approved", "sent", "awaiting_confirmation"},  # approved: the engineer handed the Word file over; nothing is emailed from here
-    }
-    if current is not None and current["status"] not in allowed[decision]:
+        _evidence_decided(current)
+    if current is not None and current["status"] not in _ALLOWED[decision]:
         raise ValueError(
             f"decision {decision} is not allowed in state {current['status']}"
         )
@@ -2074,24 +2069,7 @@ def decide(
         if latest is None or draft_id != latest["id"]:
             raise ValueError("the decision must name the latest draft")
         if decision == "approve":
-            _require_cited(current)
-            from .technical_query_auto import approval_refusal
-
-            # also a labelled point or an open quote-check count, whoever is named as the draft's writer (review A of #2231); each
-            # reason named in its own sentence (a false quote, no source, kept unconfirmed, an AI recommendation still open); the
-            # screen's `approval_hold` shows the same words (`ready`)
-            refusal = approval_refusal(latest, current)
-            if refusal:
-                raise ValueError(refusal)
-            from .technical_query_reply_checks import FIRST_PERSON_MARK, stored_first_person
-
-            if stored_first_person(latest):  # never approve an AI reply that speaks as "I" instead of as COMPANY
-                raise ValueError(f"{FIRST_PERSON_MARK} Press Write the reply again (under Redo), or write the reply yourself, before approval.")
-            from .technical_query_auto import approval_hold
-
-            hold = approval_hold(latest)  # a source the AI was not given, or a bare "Yes" / "No": labelled, and held here
-            if hold:
-                raise ValueError(hold)
+            _approval_checks(current, latest)
     target = {
         "request_changes": "changes_requested",
         "approve": "approved",
@@ -2103,6 +2081,25 @@ def decide(
             from .technical_query_auto import approve_question
 
             approve_question(conn, current, actor_user_id)
+        allowed = sorted(_ALLOWED[decision])
+        # an approval also needs the version it names to be the latest still (a reply typed in the meantime is a new version)
+        newer = " AND NOT EXISTS (SELECT 1 FROM query_drafts d WHERE d.query_id=technical_queries.id AND d.version>?)" if (
+            decision == "approve" and current is not None) else ""  # fmt: skip
+        moved = conn.execute(
+            "UPDATE technical_queries SET status=?,resolved_at=?,resolution_reason=?,updated_at=? WHERE id=? AND status IN "
+            f"({','.join('?' * len(allowed))})" + newer,
+            (
+                target,
+                now() if target == "resolved" else None,
+                comment if target == "resolved" else None,
+                now(),
+                query_id,
+                *allowed,
+                *((current["drafts"][-1]["version"],) if newer else ()),
+            ),
+        ).rowcount
+        if not moved:  # someone decided it between the read above and this write: nothing is written (the block rolls back)
+            raise ValueError("this reply changed or was decided by someone else a moment ago; open it again")
         conn.execute(
             "INSERT INTO query_decisions(id,query_id,draft_id,actor_user_id,decision,comment,created_at) VALUES (?,?,?,?,?,?,?)",
             (
@@ -2115,18 +2112,75 @@ def decide(
                 now(),
             ),
         )
-        conn.execute(
-            "UPDATE technical_queries SET status=?,resolved_at=?,resolution_reason=?,updated_at=? WHERE id=?",
-            (
-                target,
-                now() if target == "resolved" else None,
-                comment if target == "resolved" else None,
-                now(),
-                query_id,
-            ),
-        )
+        if decision == "approve" and current is not None:
+            from . import technical_query_approval as approval
+
+            approval.record(conn, query_id, current["drafts"][-1], approval.APPROVED, approval_mode, actor_user_id,
+                            approval.ROLE_REVIEWER, batch_id=batch_id)  # fmt: skip
         _event(conn, query_id, "decision", actor_user_id, f"decision={decision}")
     return get(query_id, user_id, is_admin, unrestricted)
+
+
+_ALLOWED = {
+    "request_changes": {"awaiting_review", "changes_requested"},
+    "approve": {"awaiting_review"},
+    "reject": {"awaiting_review", "changes_requested"},
+    "close": {"approved", "sent", "awaiting_confirmation"},  # approved: the engineer handed the Word file over; nothing is emailed from here
+}
+
+
+def _evidence_decided(current: dict[str, Any]) -> None:
+    """Every passage found for the current wording is decided (ValueError otherwise)."""
+    for row in current.get("evidence", []):
+        # a passage the system found for an EARLIER wording, untouched by anyone, is not part of this answer: it is folded on the page
+        # and needs no decision (builder C's walk, 26 Nov 2026); every passage found for the current wording still does (lead-4)
+        # a row with no record of its wording, on a query prepared again since wordings are recorded (evidence_question set), was
+        # not found by the current search: every passage that search finds is stamped, old rows found again included (lead-4)
+        if row["evidence_state"] == "proposed" and not row.get("for_current_question") and (
+            row.get("found_for") or current.get("evidence_question")
+        ):
+            continue  # another wording's find; on a query never prepared again, a row with no record still needs a decision
+        if row["evidence_state"] in UNRESOLVED_EVIDENCE_STATES:
+            raise ValueError(unresolved_evidence_message(row["evidence_state"], "approval"))
+
+
+def _approval_checks(current: dict[str, Any], latest: dict[str, Any]) -> None:
+    """The reply's own checks before approval (ValueError with the reason in words)."""
+    _require_cited(current)
+    from .technical_query_auto import approval_refusal
+
+    # also a labelled point or an open quote-check count, whoever is named as the draft's writer (review A of #2231); each
+    # reason named in its own sentence (a false quote, no source, kept unconfirmed, an AI recommendation still open); the
+    # screen's `approval_hold` shows the same words (`ready`)
+    refusal = approval_refusal(latest, current)
+    if refusal:
+        raise ValueError(refusal)
+    from .technical_query_reply_checks import FIRST_PERSON_MARK, stored_first_person
+
+    if stored_first_person(latest):  # never approve an AI reply that speaks as "I" instead of as COMPANY
+        raise ValueError(f"{FIRST_PERSON_MARK} Press Write the reply again (under Redo), or write the reply yourself, before approval.")
+    from .technical_query_auto import approval_hold
+
+    hold = approval_hold(latest)  # a source the AI was not given, or a bare "Yes" / "No": labelled, and held here
+    if hold:
+        raise ValueError(hold)
+
+
+def approval_problem(current: dict[str, Any], draft_id: str | None) -> str | None:
+    """Why approving `draft_id` now would be refused, in the same words `decide` uses, or None: ONE home for the individual approval,
+    the bulk approval's preview and the release of an unapproved reply (`technical_query_approval`). Approval needs a person; this
+    only says whether the reply could be approved."""
+    try:
+        _evidence_decided(current)
+        if current["status"] not in _ALLOWED["approve"]:
+            raise ValueError(f"decision approve is not allowed in state {current['status']}")
+        latest = current["drafts"][-1] if current.get("drafts") else None
+        if latest is None or draft_id != latest["id"]:
+            raise ValueError("the decision must name the latest draft")
+        _approval_checks(current, latest)
+    except ValueError as exc:
+        return str(exc)
+    return None
 
 
 def _require_cited(current: dict[str, Any]) -> None:
