@@ -35,17 +35,22 @@ export function measuredHeadline(m: GeneralMeasured): string {
 }
 
 /** The score in plain words, from the fields themselves (never rounded up: 6.96 is said as 6.9, as the server does). Short sentences,
- *  every count with its denominator (rule 4). Owner, 17 Dec 2026: "found 5 of 10 known mistakes (goal 9). 10 of 127 comments were
- *  wrong (limit 10%)." The share in per cent is in the server's sentence under the fold. */
+ *  every count with its denominator and what it counts (rule 4). The found figure is the server's mean per copy, so it says "on average"
+ *  when there is more than one copy. The wrong share is the server's own per cent, beside its N of M, with "over" or "within" the limit
+ *  from the server's `within_target` (never recomputed here). The M is the comments a strict reader judged on the TEST copies, not this
+ *  paper's comments, and the line says so. */
 export function plainMeasured(m: GeneralMeasured): string {
   if (m.verdict === "not measured" || m.found === null) return "No score yet.";
   const found = Math.floor(Math.round(m.found * 10 * 1e6) / 1e6) / 10;
   // a sample says its size (CLAUDE.md rule 4; F's gate): the count of copies the server's own sentence names
   const copies = m.sentence.match(/(\d+) planted test cop(?:y|ies)/);
-  const on = copies ? `On ${copies[1]} test cop${copies[1] === "1" ? "y" : "ies"}` : "On test copies";
+  const one = copies?.[1] === "1";
+  const on = copies ? `On ${copies[1]} test cop${one ? "y" : "ies"}` : "On test copies";
   const fa = m.false_alarm;
-  const wrong = fa ? ` ${fa.wrong} of ${fa.of} comments ${fa.wrong === 1 ? "was" : "were"} wrong (limit ${fa.target_percent}%).` : "";
-  return `${on} it found ${found} of 10 known mistakes (goal ${m.target}).${wrong}`;
+  const wrong = fa
+    ? ` A strict reader checked ${fa.of} of its comments on ${one ? "that copy" : "those copies"}: ${fa.wrong} ${fa.wrong === 1 ? "was" : "were"} wrong, ${fa.percent}%, ${fa.within_target ? "within" : "over"} the ${fa.target_percent}% limit.`
+    : "";
+  return `${on} it found ${found} of 10 known mistakes${one ? "" : " per copy, on average"} (goal ${m.target}).${wrong}`;
 }
 
 /** Under the fold: the target the score was checked against, when that was an earlier one. The headline already judges against
@@ -78,9 +83,7 @@ export function MeasuredBadge({ measured }: { measured: GeneralMeasured | null |
           Nothing is dropped, and this note is never part of a comment. */}
       <p data-testid="general-measured-plain">{plainMeasured(measured)}</p>
       <details className="text-xs text-slateish-300"><summary className="cursor-pointer">How this is measured</summary>
-        {earlier && <span data-testid="general-measured-earlier" className="mt-1 block">{earlier}</span>}
-        {measured.false_alarm && <span data-testid="general-measured-share" className="mt-1 block">Wrong comments: {measured.false_alarm.percent}% ({measured.false_alarm.wrong} of {measured.false_alarm.of}).</span>}
-        <span data-testid="general-measured-sentence" className="mt-1 block">{measured.sentence}</span>
+        {earlier && <span data-testid="general-measured-earlier" className="mt-1 block">{earlier}</span>}        <span data-testid="general-measured-sentence" className="mt-1 block">{measured.sentence}</span>
       </details>
     </div>
   );

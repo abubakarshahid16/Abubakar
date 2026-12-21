@@ -16,8 +16,10 @@ import { OpenSheet } from "../../viewer/SheetViewer";
 import { dayTimeWords } from "../workspace/landing/dateWords";
 import { Button } from "../../kit/Kit";
 
-export function SignBar({ review, signoff, onStatus, onChanged }: {
+export function SignBar({ review, signoff, onStatus, onChanged, countShownAbove = false }: {
   review: GeneralReview; signoff: SignoffStatus; onStatus: (s: SignoffStatus) => void; onChanged: () => void;
+  /** The page above already says how many need a decision (the summary card's verdict): the box does not say it again. */
+  countShownAbove?: boolean;
 }) {
   const [code, setCode] = useState("");
   const [statement, setStatement] = useState("");
@@ -68,7 +70,7 @@ export function SignBar({ review, signoff, onStatus, onChanged }: {
       {todo > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           {/* the count keeps its split (comments apart from items to confirm, rule 4); the button names the same number */}
-          <p data-testid="sign-undecided" className="text-sm font-semibold text-slateish-100">{todoWords} need{todo === 1 ? "s" : ""} your decision.</p>
+          {!countShownAbove && <p data-testid="sign-undecided" className="text-sm font-semibold text-slateish-100">{todoWords} need{todo === 1 ? "s" : ""} your decision.</p>}
           {/* a rough draft from the local model is decided one by one: the server refuses a bulk accept, and none is offered */}
           {signoff.may_sign && signoff.bulk_accept !== false && (
             <Button variant="secondary" size="sm" disabled={busy} onClick={() => void acceptRest()} title={`Accept the ${todoWords} still open, as written`} data-testid="sign-accept-all">

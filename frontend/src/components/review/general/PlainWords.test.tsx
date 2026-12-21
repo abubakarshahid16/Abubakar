@@ -97,7 +97,7 @@ describe("plain words on the general review page", () => {
     expectPlain(screen.getByTestId("general-results"));
     expect(screen.getByTestId("general-verdict").textContent).toBe("8 comments and 2 items to confirm need your decision.");
     expect(screen.getByTestId("general-written-by-short").textContent).toBe("Written by Claude Opus 5.5 through the Claude app. Numbers and quotes checked by code.");
-    expect(screen.getByTestId("general-measured-plain").textContent).toBe("On 2 test copies it found 5 of 10 known mistakes (goal 9). 10 of 127 comments were wrong (limit 10%).");
+    expect(screen.getByTestId("general-measured-plain").textContent).toBe("On 2 test copies it found 5 of 10 known mistakes per copy, on average (goal 9). A strict reader checked 127 of its comments on those copies: 10 were wrong, 8%, within the 10% limit.");
   });
 
   it("a company paper: one plain line, the server's sentence under Why?", () => {
@@ -169,17 +169,17 @@ describe("readability: the summary card says each engine once (owner, 17 Dec 202
     expect(line).toBe("Written by Claude Opus 5.5 through the Claude app. Numbers and quotes checked by code.");
     expect(line.match(/Claude Opus/g)).toHaveLength(1);
     const fold = screen.getByTestId("general-written-by-steps");
-    expect(fold).toHaveTextContent("All 9 AI steps: Claude Opus 5.5 through the Claude app.");
-    expect(fold).toHaveTextContent("Done by code: invented count.");
+    expect(fold).toHaveTextContent("Claude Opus 5.5 through the Claude app (9 steps): invented step 1, invented step 2, invented step 3");
+    expect(fold).toHaveTextContent("invented step 9.");
+    expect(fold).toHaveTextContent("Code: invented count.");
     expect(screen.getByTestId("general-issued-sentence")).toHaveTextContent("45 points reviewed. 15 in the contractor's file. 30 not issued.");
   });
 
-  it("a step on another engine is named, the rest said once", () => {
+  it("a step on the computer's own model is named on the VISIBLE line, never only under the fold (review of #2321)", () => {
     const steps = [...nine.slice(0, 8), { step: "invented reader", words: "the AI on this computer (invented-small:9b)" }];
     const sum = writtenBySummary({ sentence: "Written by invented.", steps })!;
-    expect(sum.line).toBe("Written mostly by Claude Opus 5.5 through the Claude app. Numbers and quotes checked by code.");
-    expect(sum.others).toEqual([{ step: "invented reader", words: "the AI on this computer (invented-small:9b)" }]);
-    expect(sum.aiSteps).toBe(9);
+    expect(sum.line).toBe("Written by Claude Opus 5.5 through the Claude app. Invented reader: the AI on this computer (invented-small:9b). Numbers and quotes checked by code.");
+    expect(sum.groups.map((g) => g.steps.length)).toEqual([8, 1]);
   });
 
   it("only the exact Claude id is renamed, other engines keep the server's words", () => {
@@ -188,8 +188,11 @@ describe("readability: the summary card says each engine once (owner, 17 Dec 202
     expect(engineWords("the AI on this computer (invented-small:9b)")).toBe("the AI on this computer (invented-small:9b)");
   });
 
-  it("the quality card keeps the share in per cent under its fold (fold, never delete)", () => {
-    render(<MeasuredBadge measured={mockReview().measured} />);
-    expect(screen.getByTestId("general-measured-share").textContent).toBe("Wrong comments: 8% (10 of 127).");
+  it("the sign-off box does not repeat the count the summary card already says, and says why Sign off is off", () => {
+    mountResults(mockReview());
+    expect(screen.queryByTestId("sign-undecided")).toBeNull();
+    expect(screen.getByTestId("general-verdict")).toHaveTextContent("8 comments and 2 items to confirm need your decision.");
+    expect(screen.getByTestId("sign-why-off")).toHaveTextContent("Decide every item first, then choose a review code.");
+    expect(screen.getByRole("tablist").className).toContain("flex-nowrap");
   });
 });
