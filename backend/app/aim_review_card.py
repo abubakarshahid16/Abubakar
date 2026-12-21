@@ -125,23 +125,22 @@ RULE_BLANK_CARD = "vendor_blank_one_card"
 RULE_ONE_FIELD_PER_ROW = "one_field_per_row"
 #: ONE DEFINITION OF ISSUED, AND THE CLIENT SHEET'S PROFESSIONAL LAYOUT (CRS output audit A9, A6, A7, A3, 7 Dec 2026): every file and
 #: the page state the contractor's rows and points from ONE function (`aim_review_contractor.counts_of`, worded by
-#: `aim_review_contractor.issued_statement`); the client sheet has a compact header, print setup and a concise COMPANY comment with
-#: one basis line. A review signed before it keeps its files and statements byte for byte.
+#: `aim_review_contractor.issued_statement`); the client sheet: compact header, print setup, a concise COMPANY comment, one basis line.
 RULE_ISSUED_ONE_COUNT = "issued_one_count_client_v2"
 #: A finding about wording, a citation, a number's or a tag's format or a spelling whose quote stands on a page reading that may be
 #: garbled is held for the engineer, and a held-clause finding that is not about its clause is read as engineering judgment
-#: (`aim_review_held_quality`, owner order of 7 Dec 2026). A review signed before it keeps its file byte for byte.
+#: (`aim_review_held_quality`, owner order of 7 Dec 2026).
 RULE_HELD_QUALITY = "reading_quality_and_clause_subject"
 #: THE CRS EDITOR PASS (owner's acceptance targets, 7 Dec 2026; `aim_review_editor_pass`): the rows the review's own editor grouped at
 #: its end, as code accepted them, are joined (rows of the same fields) and points of a list of blank values attached to the row
-#: already asking them; code writes every word from the rows' own words. A review signed before it keeps its files
-#: byte for byte; an unsigned review takes it only while its way-back switch is on (CRS_EDITOR_PASS_ENABLED).
+#: already asking them; code writes every word from the rows' own words. Unsigned: only while CRS_EDITOR_PASS_ENABLED is on.
 RULE_EDITOR_PASS = "crs_editor_pass"
 #: AI-FIRST OUTPUT (owner decision of 7 Dec 2026, "AI-first engineering review"; `aim_review_ai_first`): the AI's own label, words and
 #: grouping reach the sheets unchanged; code's checks are FLAGS, never edits or removals. Under it the card rules that rewrite, regroup
-#: or hold the AI's content (`AI_FIRST_BYPASSES`) are not in force. Only while its way-back switch is on (CRS_AI_FIRST_ENABLED); a
-#: review signed before it keeps its files byte for byte.
+#: or hold the AI's content (`AI_FIRST_BYPASSES`) are not in force. Unsigned: only while CRS_AI_FIRST_ENABLED is on.
+#: A review signed before any card rule keeps its files byte for byte (`aim_review_signoff.card_rules`).
 RULE_AI_FIRST = "ai_first_output"
+RULE_NO_EMPTY_ROWS = "no_empty_rows"  # an issued row is never empty (`aim_review_ai_first._no_words`; 22 Dec 2026)
 #: THE AI'S STORED SEVERITY (reviewer A of #2315, finding 4): a stored "must fix" is "Must fix", a stored "should fix" "Should fix"
 #: (`point_class`, `aim_review_ai_first.severity_of`); a class shown lower carries a visible flag; a picture reading keeps its basis.
 RULE_STORED_SEVERITY = "stored_severity"
@@ -160,6 +159,7 @@ CARD_RULES = (
     RULE_ISSUED_ONE_COUNT,
     RULE_HELD_QUALITY,
     RULE_EDITOR_PASS,
+    RULE_NO_EMPTY_ROWS,
     RULE_STORED_SEVERITY,
 )
 #: The card rules whose effect is code rewriting, regrouping or holding the AI's content: never in force with `RULE_AI_FIRST`.

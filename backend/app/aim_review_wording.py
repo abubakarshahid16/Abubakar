@@ -1,8 +1,8 @@
 """WORDS THE GENERAL REVIEW SHOWS THE SAME ON THE SCREEN AND IN THE EXCEL (one home, labels only, nothing is blocked or hidden).
 
 Each function turns a stored state into one plain sentence: the paper's audience (a company-issued paper has no contractor), the
-one wording for "no held rule book behind this point", a point with no page, a blank equipment type, a checklist item the papers
-do not answer, and a call answered through the Claude app (no cost, no token count reported). No document text is read here: only
+one wording for "no held rule book behind this point", a point with no page, a blank equipment type, the count of checklist items not
+judged (cause not claimed), and a call answered through the Claude app (no cost, no token count reported). No document text is read here: only
 stored states (source, code note, kind, step name)."""
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ NO_PAGE = "no page (checklist item)"
 EQUIPMENT_CONTRACT = "not applicable (contract paper)"
 EQUIPMENT_BLANK = "not named"
 
-#: The step name and the code of a checklist item the papers do not answer (`aim_review.focused_items.record`).
+#: The step name of the checklist account (`aim_review.focused_items.record`): its failed row counts the items not judged.
 ITEM_STEP = "aim_item_coverage"
 OLD_FAILED_PREFIX = "checklist account not applied:"
 #: The neutral words of unjudged items: code does not know why (a failed sweep, an item nobody accounted for, a stop, or the AI's

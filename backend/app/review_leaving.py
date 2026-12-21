@@ -701,7 +701,11 @@ def _offered_schedules(
     out["not_readable"] = int(out.get("not_readable") or 0) + hidden
     have = {d for d, _n, _w in offers}
     offers += [
-        (o.doc_id, o.name, cited_papers.WHY_OFFER)
+        (
+            o.doc_id,
+            o.name,
+            o.why,
+        )  # a bare label: `cited_papers.WHY_SAME_NAME`, a warning
         for o in cited
         if o.doc_id not in have and o.doc_id not in seen
     ]  # never one already listed
@@ -717,7 +721,8 @@ def _offered_schedules(
             doc_id in set(project_ids) or doc_id in proposed
         )  # a package paper proposed above is on the list
         out["offered"].append(
-            {"id": row["id"], "title": _title(row), "part": part, "why": why, "ticked": ticked}
+            {"id": row["id"], "title": _title(row), "part": part, "why": why, "ticked": ticked,
+             **({"warn": True} if why == cited_papers.WHY_SAME_NAME else {})}
         )  # fmt: skip
         if not ticked or row["id"] in seen:
             continue

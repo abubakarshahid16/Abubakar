@@ -12,7 +12,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, reviews as reviewsApi } from "../api/client";
-import { reviewPlan } from "../api/reviewPlan";
 import { roleSuggestionSwitch } from "../api/roleSuggestion";
 import { StartReviewStep } from "../components/review/panels/StartReviewStep";
 import { loadReadyCounts } from "../components/review/workspace/landing/readyCounts";
@@ -45,13 +44,6 @@ type Phase =
 
 /** v2.1 (N2): the lead of the switch-on page's load error. */
 const LANDING_LOAD_LEAD = "Could not load the list of reviews.";
-
-/** Order 95 piece 3: what "Review all not reviewed" did, document by document. */
-interface BatchResult {
-  asked: number;
-  queued: number;
-  refused: { filename: string; message: string }[];
-}
 
 /** Order 117 item 5 / #1114: the batch counts loader now lives with the
  *  landing pieces; re-exported here unchanged for the old screens and tests. */
@@ -93,8 +85,6 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
   /** The paper whose pre-start step is open (the one start path). */
   const [stepDocumentId, setStepDocumentId] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
-  const [batch, setBatch] = useState<BatchResult | null>(null);
-  const [batching, setBatching] = useState(false);
   /** Order 14 (G3): the general review is on, so "Review all" (Local only, which the general review refuses) is not offered. */
   const [generalOn, setGeneralOn] = useState(false);
 
@@ -183,21 +173,6 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
    *  reviewed, one request each, in list order. The job queue runs them one
    *  at a time; nothing is opened. A refusal is reported per document, never
    *  dropped, and never retried silently. */
-  async function reviewAll(targets: { documentId: string; filename: string }[]) {
-    setBatching(true);
-    setBatch(null);
-    const refused: BatchResult["refused"] = [];
-    let queued = 0;
-    for (const target of targets) {
-      // "Review all" runs on THIS COMPUTER only, so no list is needed: nothing leaves. A paper's own review page chooses Claude.
-      const result = await reviewPlan.start(target.documentId, "local", []);
-      if (result.ok) queued += 1;
-      else refused.push({ filename: target.filename, message: result.error.message });
-    }
-    setBatch({ asked: targets.length, queued, refused });
-    setBatching(false);
-    await reload();
-  }
 
   return (
     <section className="mx-auto w-full max-w-7xl space-y-6" aria-labelledby="submittals-landing-title">
@@ -246,16 +221,6 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
         </p>
       )}
 
-      {batch && (
-        <div role="status" className="rounded-[var(--radius-md)] border border-ink-700 bg-ink-850 px-4 py-3 text-sm text-slateish-200">
-          <p>Waiting to start: {batch.queued} of {batch.asked} reviews asked for.</p>
-          {batch.refused.length > 0 && (
-            <ul className="mt-1 list-disc pl-5 text-danger-500">
-              {batch.refused.map((r) => <li key={r.filename}>{r.filename}: {r.message}</li>)}
-            </ul>
-          )}
-        </div>
-      )}
 
       {/* Switch on: the new first page replaces the list, so the "try the
           inbox, this list stays the default" teaser would be untrue. */}
@@ -301,9 +266,7 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
           documents={documents} runs={runs} submittalsTotal={submittalsTotal}
           onReview={(documentId) => void reviewDocument(documentId)}
           onOpenRun={onOpenRun}
-          onReviewAll={generalOn ? undefined : (targets) => void reviewAll(targets)}
-          reviewingAll={batching}
-          startingDocumentId={startingDocumentId}
+                    startingDocumentId={startingDocumentId}
           loadReadyCounts={loadReadyCounts}
         />
       )}

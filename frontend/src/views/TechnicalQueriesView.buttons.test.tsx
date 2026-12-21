@@ -89,16 +89,12 @@ describe("the query page's lower half", () => {
     expect(screen.getByTestId("decision-no-role").textContent).toMatch(/query reviewer role/);
   });
 
-  it("who writes the reply is a choice, and Claude says why it cannot be used now", async () => {
-    await open({ draft_engines: { claude: { available: false, why: "the Claude account has no credit" } } });
-    const local = screen.getByLabelText("The AI on this computer (free)") as HTMLInputElement;
-    const claude = screen.getByLabelText(/^Claude \(paid, better/) as HTMLInputElement;
-    expect(local.checked).toBe(true);
-    expect(claude.disabled).toBe(true);
-    expect(screen.getByTestId("claude-why").textContent).toContain("the Claude account has no credit");
-    // one sentence on its own line under the label, never a stray " : " after it (H's Q5, 27 Nov 2026)
-    expect(screen.getByTestId("claude-why").textContent).toBe("Not available now: the Claude account has no credit.");
-    expect(claude.closest("label")?.textContent ?? "").not.toMatch(/\)\s*:/);
+  it("who writes the reply is never a choice: Claude only, and the AI on this computer is not offered even when the app is away", async () => {
+    await open({ draft_engines: { claude: { available: false, why: "the Claude app is not connected", via: "mcp", connected: false } } });
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByLabelText(/AI on this computer/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /AI on this computer/ })).toBeNull();
+    expect(screen.getByTestId("claude-only").textContent).toContain("Waiting for the Claude app. Open the Claude app on this computer and try again.");
   });
 
   it("the Claude panel offers exactly the server's own list, names the standards that go with it and counts the waiting ones", async () => {
@@ -107,7 +103,6 @@ describe("the query page's lower half", () => {
       claude_documents: { contracts: [{ document_id: "doc-c", name: "Invented current contract" }], standards: [{ document_id: "doc-s", name: "Invented standard" }], waiting_revision: 1 },
       draft_engines: { claude: { available: true, why: null, via: "mcp", note: "invented" } },
     });
-    fireEvent.click(screen.getByLabelText(/^Claude, through the Claude app/));
     const panel = screen.getByRole("group", { name: "Documents Claude may read for this query" });
     expect(within(panel).getAllByRole("checkbox").map((c) => c.closest("label")?.textContent)).toEqual(["Invented current contract"]);
     expect(screen.getByTestId("claude-standards").textContent).toBe("Kept standards that go with it: Invented standard.");
@@ -121,7 +116,6 @@ describe("the query page's lower half", () => {
     api.generateDraft.mockReturnValue(new Promise(() => {})); // the reply is still being written
     api.investigation.mockResolvedValue({ ok: true, data: { running: true, requests: 3, sources: 7, seconds: 42 } });
     api.stopInvestigation.mockResolvedValue({ ok: true, data: { stopped: false } });
-    fireEvent.click(screen.getByLabelText(/^Claude, through the Claude app/));
     expect(screen.getByTestId("look-first").textContent).toBe("With nothing ticked, the Claude app first looks through the documents (up to 15 minutes), then writes the reply.");
     expect(screen.queryByTestId("look-through")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Write the reply again" }));
@@ -137,7 +131,6 @@ describe("the query page's lower half", () => {
       draft_engines: { claude: { available: true, why: null, via: "mcp", note: "invented", look_minutes: 15 } } });
     api.generateDraft.mockReturnValue(new Promise(() => {}));
     api.investigation.mockResolvedValue({ ok: true, data: { running: false, requests: 0, sources: 0, seconds: 0 } });
-    fireEvent.click(screen.getByLabelText(/^Claude, through the Claude app/));
     fireEvent.click(screen.getByRole("button", { name: "Write the reply again" }));
     await waitFor(() => expect(api.investigation).toHaveBeenCalled());
     expect(screen.queryByTestId("look-through")).toBeNull();

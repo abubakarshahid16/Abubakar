@@ -175,9 +175,7 @@ def ready(feature: str, root: Path | None = None) -> tuple[bool, str | None]:
 
 
 DID_NOT_ANSWER = ("the Claude app connected to this computer did not answer (it may be closed, or busy with a review); nothing was "
-                  "spent. Try again, or write it with the local model")  # fmt: skip
-BUSY_WORDS = ("the Claude app connected to this computer is answering a review step now, so this request would wait behind it; "
-              "nothing was sent. Try again when the review has finished, or write it with the local model")  # fmt: skip
+                  "spent. Waiting for the Claude app. Open the Claude app on this computer and try again")  # fmt: skip
 
 
 def state(feature: str, root: Path | None = None) -> str:

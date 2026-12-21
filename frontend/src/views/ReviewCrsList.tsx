@@ -41,7 +41,7 @@ export const NARROW_PX = 900;
 
 /** The server's own sentence for a rough draft (`ROUGH_DRAFT_CONFIRM`), shown before the file of an unsigned rough draft is given. */
 export const ROUGH_DRAFT_WORDS =
-  "This review is a rough draft by the AI on this computer, not scored as reliable. Confirm that you will check every comment, then download it.";
+  "This review is a rough draft by the AI on this computer (earlier version), not scored as reliable. Confirm that you will check every comment, then download it.";
 
 /** A sentence without its closing full stop, so it can sit inside another sentence without a double stop. */
 export const noStop = (text: string) => text.trim().replace(/[.\s]+$/, "");

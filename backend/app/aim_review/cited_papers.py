@@ -3,9 +3,15 @@ first sheet said cited papers were "not held" while the library held them; the p
 
 ONE RULE, BY CODE (lead's decision of 22 Dec 2026 on review A2 of #2315, after three rounds of label-chain and near-match rules each
 let a different paper count as held and hid a real gap): a cited paper is HELD only when its WHOLE name, normalised, EQUALS a held
-document's whole name, normalised (its recorded title, its file name, or its file name without the extension). Normalised means
-only: Unicode NFKC (`word_fold.fold_compat`), casefold, whitespace collapsed. Nothing else: no label chain, no short forms, no words allowed on either side,
-no near match. Anything else is "cited, not held", and no other paper's title is ever shown beside it.
+document's whole name, normalised (its recorded title, its file name, or its file name without the extension). Normalised is
+the app's one compatibility fold, `word_fold.fold_compat` (NFKC character by character, which also maps look-alike Greek and
+Cyrillic letters to Latin, drops combining marks and invisible characters, and joins "(x)" runs), then casefold and whitespace
+collapsed. No label chain, no short forms, no words allowed on either side, no near match. Anything else is "cited, not held",
+and no other paper's title is ever shown beside it.
+
+A BARE LABEL (a label word and its label, three words at most, nothing naming a project or a contract: "Attachment III") held
+under exactly that name may be ANOTHER contract's paper of the same name: the plan still offers it, with a warning
+(`WHY_SAME_NAME`, `warn`), never as a plain match (lead, 22 Dec 2026).
 
 PRIVACY (CLAUDE.md rules 1 and 5). `Held` reads the WHOLE library and answers yes or no only: an unreadable held paper is never
 named by it. `offers` names only documents in the caller's readable set (`allowed`, intersection only); the rest are counted,
@@ -29,6 +35,8 @@ _EXTENSION = re.compile(r"\.[A-Za-z][A-Za-z0-9]{0,4}$")
 PATTERNS = (_EXTENSION,)
 #: Why a held paper the paper cites is offered on the plan (unticked; ticking it puts it on the list shown).
 WHY_OFFER = "cited by this paper; held in the library; tick to compare it"
+#: Why a held paper with a BARE label-only name is offered: the same name may be another contract's paper (a warning).
+WHY_SAME_NAME = "held under the same name; check it is this contract's; tick to compare it"
 #: The words an offer carries when several held documents have that one whole name.
 SEVERAL = "held more than once: choose the copy that governs"
 
@@ -81,11 +89,21 @@ class Held:
         return bool(self.ids(name))
 
 
+def bare(name) -> bool:
+    """A label word and its label only, three words at most ("Attachment III", "Schedule B"): nothing names the contract."""
+    words = norm(name).split()
+    return 0 < len(words) <= 3 and words[0] in CC.LABEL_WORDS and len(words) >= 2
+
+
 @dataclass(frozen=True)
 class Offer:
     doc_id: str
     name: str
     why: str = WHY_OFFER
+
+    @property
+    def warn(self) -> bool:
+        return self.why == WHY_SAME_NAME
 
 
 def offers(conn, paper_id: str, names: list[str], allowed) -> tuple[list[Offer], int]:
@@ -104,7 +122,7 @@ def offers(conn, paper_id: str, names: list[str], allowed) -> tuple[list[Offer],
         for i in ids:
             if i in mine and i not in seen:
                 seen.add(i)
-                out.append(Offer(i, said))
+                out.append(Offer(i, said, WHY_SAME_NAME if bare(name) else WHY_OFFER))
     return out, len(hidden - seen)
 
 

@@ -706,8 +706,8 @@ def _cells_signature(row: dict) -> frozenset:
 
 
 APP_NOT_CONNECTED = (
-    "The Claude app is not connected, so Claude did not compare these documents. To compare them here, choose The AI on this "
-    "computer under Answered by: nothing is sent then."
+    "The Claude app is not connected, so Claude did not compare these documents. Waiting for the Claude app. Open the Claude "
+    "app on this computer and try again."
 )
 #: The same, under Claude-only reasoning (owner, 16 Dec 2026): the AI on this computer is not offered instead.
 APP_NOT_CONNECTED_CLAUDE_ONLY = (

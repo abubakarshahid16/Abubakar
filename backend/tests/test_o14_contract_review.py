@@ -179,6 +179,11 @@ def test_the_plan_offers_each_held_cited_part_and_names_none_the_caller_may_not_
     assert (
         CP.SEVERAL in offered["doc_o14_att4"]["part"]
     )  # two readable copies: the engineer chooses
+    # a bare label held under the same name may be another contract's paper: offered with a warning, never a plain match
+    assert (
+        offered["doc_o14_att4"]["warn"] is True
+        and offered["doc_o14_att4"]["why"] == CP.WHY_SAME_NAME
+    )
     assert all("SCHEDULE" not in t for t in docs.get("rule_books") or [])
 
 
@@ -278,3 +283,14 @@ def test_paper_says_says_why_when_nothing_is_quoted():
     ]
     assert C.paper_says(missing) == W.NO_QUOTE_WORDS
     assert C.paper_says([]) == ""  # no point: nothing to say
+
+
+def test_a_bare_label_is_warned_and_a_named_paper_is_not():
+    assert (
+        CP.bare("Attachment III") and CP.bare("schedule  B") and CP.bare("Appendix A 2")
+    )
+    assert not CP.bare("Work Specification")  # no label word
+    assert not CP.bare("Schedule B Invented Pipeline Contract")  # names the contract
+    assert not CP.bare("Attachment")  # a label word alone
+    assert CP.Offer("d", "Attachment III", CP.WHY_SAME_NAME).warn
+    assert not CP.Offer("d", "Work Specification").warn

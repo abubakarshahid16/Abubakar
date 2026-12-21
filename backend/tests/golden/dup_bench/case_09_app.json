@@ -764,6 +764,7 @@
    "books_gave_points",
    "issued_one_count_client_v2",
    "crs_editor_pass",
+   "no_empty_rows",
    "stored_severity",
    "ai_first_output",
    "ai_first_numbers"

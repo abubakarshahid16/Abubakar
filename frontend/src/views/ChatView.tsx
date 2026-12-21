@@ -582,7 +582,7 @@ export function ChatView({
     : model === "claude"
       ? "Claude receives this question and only the documents you selected for this request. With no selected documents, no document content leaves this computer. Anthropic may keep requests for up to 30 days, with some exceptions."
       : model === "local"
-        ? "The AI on this computer writes these answers. Your question is not sent to Claude."
+        ? "Answered by the AI on this computer (earlier version). Your question is not sent to Claude."
         : null;
   const footer = (
     <p className="tight-targets-xs mt-0.5 text-center text-xs leading-4 text-slateish-500" data-testid="chat-footer">
