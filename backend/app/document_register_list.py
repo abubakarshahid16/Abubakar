@@ -278,8 +278,9 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
                 row["flags"][name] = flag
             if row[name] is not None and isinstance(e, dict) and e.get("where"):
                 row["where"][name] = e["where"]
-        row["type_words"] = R.label_of(row["type"]) or "Unknown"
         row["button"] = kind[doc_id]
+        # the Type column says what the button says: with no recorded type, the kind the one decision gave (never "Unknown" beside a tab)
+        row["type_words"] = R.label_of(row["type"]) or (dict(R.BUTTONS).get(row["button"]) if row["button"] != "other" else None) or "Unknown"
         out.append(row)
     return out
 
@@ -388,7 +389,7 @@ def library_ids(allowed_document_ids) -> set[str]:
 
 
 #: The register reader's type for these roles is the role itself ("the document's role", `document_register.read_type`), not a
-#: reading of the paper: the kind reader's reading of the paper says more about what it is.
+#: reading of the paper. Only an engineer's confirmed kind outranks it (`type_of`); a guess of the kind reader does not.
 _TYPE_ECHOES_ROLE = {"CONTRACT_DOCUMENT": "contract", "COMPANY_STANDARD": "standard"}
 
 
@@ -400,7 +401,9 @@ def type_of(register_kind: str | None, recorded: dict | None, role: str | None =
     if recorded.get("kind") and recorded.get("confirmed_by"):
         return recorded["kind"]
     if register_kind and recorded.get("kind") and _TYPE_ECHOES_ROLE.get(role or "") == register_kind:
-        return recorded["kind"]
+        # the type only repeats the role an administrator set: an UNCONFIRMED reading of the paper never outranks that role, so the
+        # Documents page's Type column, its buttons and the review page's groups all say the same thing (17 Dec 2026)
+        return register_kind
     return register_kind or recorded.get("kind") or None
 
 

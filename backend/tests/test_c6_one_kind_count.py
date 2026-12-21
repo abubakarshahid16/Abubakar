@@ -67,10 +67,12 @@ def library():
         _doc(conn, "h1", register_kind="drawing")                               # the person may not open it
         _doc(conn, "cd1", register_kind="drawing", role="CONTRACT_DOCUMENT")    # a drawing in a contract package is a drawing
         _doc(conn, "sb1", role="CONTRACTOR_SUBMITTAL", recorded="datasheet")    # a submittal's kind is what it is
-        # the register's type "contract" only repeats the role: the kind reader's reading says what the paper is
+        # the register's type "contract" only repeats the role: a GUESS of the kind reader does not outrank it (17 Dec 2026: the Type
+        # column and the tab say one thing); an engineer's confirmed kind does (cd3)
         _doc(conn, "cd2", register_kind="contract", role="CONTRACT_DOCUMENT", recorded="drawing")
+        _doc(conn, "cd3", register_kind="contract", role="CONTRACT_DOCUMENT", recorded="drawing", confirmed=True)
         _doc(conn, "cp1", register_kind="contract", role="CONTRACT_DOCUMENT", recorded="procedure")  # still a contract paper
-    return frozenset({"c1", "c2", "s1", "d1", "d2", "pr1", "p1", "dw1", "o1", "m1", "cd1", "sb1", "cd2", "cp1"})
+    return frozenset({"c1", "c2", "s1", "d1", "d2", "pr1", "p1", "dw1", "o1", "m1", "cd1", "sb1", "cd2", "cp1", "cd3"})
 
 
 def _scope(allowed):
@@ -121,8 +123,8 @@ def test_every_place_says_the_one_homes_number(library):
     # the rule itself, on invented papers: an engineer's kind wins, the kind reader's suggestion fills a gap, the role decides
     # Contract and Standard, the merged original and the paper the person may not open are not counted
     assert {k: home[k] for k in ("contract", "standard", "datasheet", "procedure", "pid", "drawing", "other", "documents")} == {
-        "contract": 3, "standard": 1, "datasheet": 3, "procedure": 1, "pid": 1, "drawing": 3, "other": 1, "documents": 13}
-    assert L.kind_of("cd2", library) == "drawing" and L.kind_of("cp1", library) == "contract"
+        "contract": 4, "standard": 1, "datasheet": 3, "procedure": 1, "pid": 1, "drawing": 3, "other": 1, "documents": 14}
+    assert L.kind_of("cd2", library) == "contract" and L.kind_of("cd3", library) == "drawing" and L.kind_of("cp1", library) == "contract"
 
 
 def test_a_forged_disagreement_is_caught(library):
@@ -142,7 +144,7 @@ def test_a_place_reading_another_field_is_caught(library, monkeypatch):
 
     monkeypatch.setattr(classification, "_by_kind", by_recorded_kind)
     caught = disagreements(places(library))
-    assert "Dashboard (coverage.by_kind): contract 0 != 3" in caught and "Dashboard (coverage.by_kind): datasheet 2 != 2" not in caught
+    assert "Dashboard (coverage.by_kind): contract 0 != 4" in caught and "Dashboard (coverage.by_kind): datasheet 2 != 2" not in caught
 
 
 def test_every_count_states_its_boundary_and_never_counts_an_unreadable_paper(library):
@@ -171,3 +173,21 @@ def test_the_review_page_picker_can_read_the_one_answer(library):
     assert groups["sb1"] == "Submittals" and groups["cd1"] == "Drawings" and groups["p1"] == "Drawings"
     assert groups["c1"] == groups["c2"] == "Contracts and Specifications" and groups["s1"] == "Standards"
     assert groups["d1"] == groups["o1"] == "Other"
+
+
+def test_the_type_column_and_the_tab_say_one_thing_and_the_picker_counts_the_documents_page_set(library):
+    """17 Dec 2026: a contract-role paper whose kind is only a guess shows Contract in the Type column AND sits under the Contract tab;
+    a paper with no recorded type shows the kind that decided its tab, not "Unknown"; the review picker counts exactly the documents
+    the Documents page counts (merged originals left out, said in words)."""
+    from app import paper_picker
+
+    scope = _scope(library)
+    rows = {r["document_id"]: r for r in L.all_rows(scope)}
+    assert rows["cd2"]["type_words"] == R.label_of("contract") and rows["cd2"]["button"] == "contract"
+    assert rows["cd3"]["button"] == "drawing"
+    assert rows["d1"]["type_words"] == "Datasheet" and rows["d1"]["button"] == "datasheet"   # no register type: the decided kind
+    assert rows["o1"]["type_words"] == "Unknown"
+    picked = paper_picker.picker(scope)
+    page = next(b["count"] for b in L.listing(scope)["buttons"] if b["id"] == "all")
+    assert picked["total"] == page == 14
+    assert "1 merged file kept as the original is left out" in picked["boundary"]

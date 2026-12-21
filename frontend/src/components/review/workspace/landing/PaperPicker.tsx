@@ -25,11 +25,18 @@ function secondLine(item: PickerItem): string | undefined {
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
-const TEMPLATE_NOTE = /, not counting the CRS template/;
-/** "573 documents you may open": the count stays in the line; what it leaves out moves behind an info icon. */
+/** "573 documents you may open": the count stays in the line; what it leaves out (the CRS template, merged files kept as the original) moves behind an info icon. */
+const LEFT_OUT = /(, not counting the CRS template)?(; \d+ merged files? kept as the original (?:is|are) left out[^;]*)?$/;
 function boundaryHead(boundary: string): string {
-  return boundary.replace(TEMPLATE_NOTE, "");
+  return boundary.replace(LEFT_OUT, "");
 }
+function leftOut(boundary: string): string | null {
+  const m = LEFT_OUT.exec(boundary);
+  if (!m || (!m[1] && !m[2])) return null;
+  return [m[1] ? "The CRS template is not counted." : "", m[2] ? `${m[2].replace(/^; /, "")}.`.replace(/^./, (c) => c.toUpperCase()) : ""].filter(Boolean).join(" ");
+}
+/** The Submittals group is the papers whose ROLE is contractor submittal, whatever their kind: the Documents page counts those under their kind. */
+const SUBMITTALS_NOTE = "Papers whose role is contractor submittal, whatever their kind (a datasheet, a procedure, a study). The Documents page counts them under their kind.";
 
 export function PaperPicker({ chosen, onChoose, onLoaded }: {
   chosen: string;
@@ -92,7 +99,7 @@ export function PaperPicker({ chosen, onChoose, onLoaded }: {
       />
       <Small>
         {searching ? `${matching.toLocaleString("en-US")} of ${list.total.toLocaleString("en-US")} match` : boundaryHead(list.boundary)}
-        {!searching && TEMPLATE_NOTE.test(list.boundary) && <InfoTip label="What is not counted">The CRS template is not counted.</InfoTip>}
+        {!searching && leftOut(list.boundary) !== null && <InfoTip label="What is not counted">{leftOut(list.boundary)}</InfoTip>}
       </Small>
       {/* the lists scroll inside their own box, so the Start button stays near the find box however long a group is */}
       <div role="group" aria-label="Choose a document" className="max-h-[26rem] overflow-y-auto pr-1">
@@ -111,6 +118,7 @@ export function PaperPicker({ chosen, onChoose, onLoaded }: {
                     {group.name} ({count})
                   </LinkButton>
                 )}
+                {group.name === "Submittals" && group.count > 0 && <InfoTip label="What Submittals holds">{SUBMITTALS_NOTE}</InfoTip>}
                 {open && items.length > 0 && (
                   <Stack gap={2} label={group.name}>
                     {items.slice(0, limit).map((item) => (
