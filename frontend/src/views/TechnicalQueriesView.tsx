@@ -1,5 +1,5 @@
 import { InfoFold } from "../components/look/LookParts";
-import { APP_AWAY, APP_WAITING_AWAY, TOP_SOURCES, appAway, claudeOnly, defaultEngine, draftAuthor, draftEngine, querySteps, sourceWhy, writtenLocally, type DraftEngineChoice } from "./technicalQueryEngine";
+import { APP_AWAY, TOP_SOURCES, appAway, draftAuthor, draftEngine, querySteps, sourceWhy, writtenLocally } from "./technicalQueryEngine";
 import { LIST_FOUND, itemSourcesLine, splitDrafts, statusNote, groupByItem, leadParagraphs, matchWords, pageHeaderSplit, replyBeingRewritten, mailboxChip, problemChips, quickMatch, approvalHold, type QuickView, askWords, boldSplit, decisionFor, fromSubjectHint, historyWords, markedPieces, shortQuote, wordReplyWhyNot, plainMark, citedSplit, currentSources, honestMarks, plainStatus, queryHeadline, sharedSource, notInText, readableLines, readyLine, staleSources, startingText, withRequest } from "./technicalQueryQuestion";
 import { classification } from "../api/client";
 import { confirmBody } from "../components/classification/metadataBody";
@@ -154,7 +154,6 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   const [labelId, setLabelId] = useState("");
   const returnedOnce = useRef(false); // StrictMode runs an effect twice in development: the one-time code is posted once
   const [gmailReturn, setGmailReturn] = useState<"working" | "connected" | "admin_must_allow" | null>(null);
-  const [engine, setEngine] = useState<DraftEngineChoice>("local");
   /** The question is shown as a short summary first (about three lines); "Show the full question" opens it (nothing is removed). */
   const [questionOpen, setQuestionOpen] = useState(false);
   /** "Send back with a note": the note box is open, and what it says. */
@@ -199,12 +198,6 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
     setEditingQuestion(false);
     setQuestionOpen(false);
   }, [selected?.id, selected?.confirmed_question, selected?.proposed_question, selected?.proposed_questions, selected?.extracted_question, selected?.extracted_question_main]);
-
-  // THE CLAUDE APP WRITES THE REPLY BY DEFAULT when the server says it is connected now (owner, 16 Dec 2026); else the local model,
-  // and the page says the app is away (never a silent fall back)
-  useEffect(() => {
-    setEngine(defaultEngine(selected?.draft_engines));
-  }, [selected?.id, selected?.draft_engines?.claude?.available, selected?.draft_engines?.claude?.via]);
 
   useEffect(() => {
     try {
@@ -704,11 +697,10 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
           {current && !selected.ready?.draft_old && !replyBeingRewritten(selected.ready) && !current.for_earlier_wording && !current.letter?.header && draftEngine(current) && <p data-testid="draft-engine" className="mt-1 text-xs text-slateish-300">{draftEngine(current)}</p>}
           {/* THE LOCAL MODEL WROTE THIS REPLY: the Claude app writes better replies (owner, 16 Dec 2026), so its reply is offered in plain
               sight while it is connected; when it is away the page says so */}
-          {current && writtenLocally(current) && EDITABLE.includes(selected.status) && !replyBeingRewritten(selected.ready) && selected.ready?.draft !== "waiting_app" && (defaultEngine(selected.draft_engines) === "claude"
-            ? <div data-testid="claude-offer" className="mt-2 text-xs"><Notice tone="info" title="Claude can write this reply"><p>The AI on this computer wrote this reply. {appAway(selected.draft_engines) ? "The Claude app is not connected now: press the button and the reply is written when it reconnects." : "The Claude app is connected and writes better replies, at no API cost."}</p>
-                <Button variant="secondary" size="sm" disabled={busy} onClick={() => writeWithClaude()}>Write this reply with Claude</Button>
-                </Notice></div>
-            : selected.draft_engines?.claude?.via !== "mcp" && selected.draft_engines?.claude?.why ? <p data-testid="claude-away" className="mt-1 text-xs text-warn-500">{APP_AWAY} ({selected.draft_engines.claude.why.replace(/\.$/, "")}.)</p> : null)}
+          {current && writtenLocally(current) && EDITABLE.includes(selected.status) && !replyBeingRewritten(selected.ready) && selected.ready?.draft !== "waiting_app"
+            && <div data-testid="claude-offer" className="mt-2 text-xs"><Notice tone="info" title="Claude can write this reply"><p>This reply was written by the AI on this computer (earlier version). {appAway(selected.draft_engines) ? APP_AWAY : "The Claude app is connected and writes better replies, at no API cost."}</p>
+                <Button variant="secondary" size="sm" disabled={busy} onClick={() => writeWithClaude()}>{appAway(selected.draft_engines) ? "Retry: write this reply with Claude" : "Write this reply with Claude"}</Button>
+                </Notice></div>}
           {/* A REPLY WRITTEN BEFORE ITS SEARCH HAD FINISHED says so ABOVE the reply, in plain sight (owner, 2 Dec 2026) */}
           {current && selected.ready?.unfinished?.length ? <div data-testid="reply-unfinished" className="mt-2"><Notice tone="warn" title="This reply may be missing points">{selected.ready.unfinished.map((line) => <p key={line}>{line}</p>)}</Notice></div> : null}
           {/* THE OLD REPLY WHILE IT IS REWRITTEN (owner's live walk, 27 Nov 2026 01:15): greyed and said, never shown as the current one */}
@@ -722,9 +714,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
           {/* COMPANY's usual cost / schedule sentence, OFFERED (lead-4's final design): the engineer adds it to their own reply, never the code */}
           {selected.drafts?.length ? <TechnicalQueryPosition position={selected.ready?.position} canEdit={EDITABLE.includes(selected.status)}
             onAdd={(line) => { setEditedAnswer((current) => withPositionLine(current || selected.drafts?.at(-1)?.answer || "", line)); if (redoRef.current) redoRef.current.open = true; window.setTimeout(() => document.getElementById("technical-query-answer")?.focus(), 0); }} /> : null}
-          {!selected.drafts?.length && !searching && selected.ready?.draft !== "waiting_app" && <div className="mt-3" data-testid="first-reply">{defaultEngine(selected.draft_engines) === "claude"
-            ? <><Button variant="secondary" disabled={busy} onClick={() => writeWithClaude()}>Write the reply</Button><p className="mt-1 text-sm text-slateish-300">{appAway(selected.draft_engines) ? APP_WAITING_AWAY : "Claude writes the reply through the Claude app on this computer, from the best sources found, at no extra cost."}</p></>
-            : <>{selected.draft_engines?.claude?.via !== "mcp" && <p data-testid="claude-away" className="mb-1 text-xs text-warn-500">{APP_AWAY}{selected.draft_engines?.claude?.why ? ` (${selected.draft_engines.claude.why.replace(/\.$/, "")}.)` : ""}</p>}<Button variant="secondary" disabled={busy} onClick={() => act(() => technicalQueriesApi.generateDraft(selected.id, "local", []))}>Write the reply with the AI on this computer</Button><p className="mt-1 text-xs text-slateish-400">The AI on this computer writes a reply from the sources found. Nothing is sent.</p></>}</div>}
+          {!selected.drafts?.length && !searching && selected.ready?.draft !== "waiting_app" && <div className="mt-3" data-testid="first-reply"><Button variant="secondary" disabled={busy} onClick={() => writeWithClaude()}>{appAway(selected.draft_engines) ? "Retry: write the reply" : "Write the reply"}</Button><p className="mt-1 text-sm text-slateish-300">{appAway(selected.draft_engines) ? APP_AWAY : "Claude writes the reply through the Claude app on this computer, from the best sources found, at no extra cost."}</p></div>}
           {/* the Claude app's look-through, beside the reply it is writing (never only inside the closed Redo fold) */}
           {claudeWriting?.id === selected.id && <LookThrough queryId={selected.id} />}
           {/* THE DECISION FIRST (owner, 27 Nov 2026 00:02: "it is difficult to understand these buttons"): the one coloured button is the
@@ -845,17 +835,10 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             <p className="mt-1 text-xs text-slateish-400">Your words replace the reply above and wait for a reviewer to approve them.</p>
           </div>}
             {(() => {
-              const claude = selected.draft_engines?.claude;
-              const claudeWhy = claude && !claude.available ? (claude.why || "it cannot be used on this computer now") : null;
-              // CLAUDE ONLY (owner, 16 Dec 2026): no choice is offered; the AI on this computer only with the app lane switched off
-              // the model that wrote the reply is named once, beside the reply; here only who writes the new one
-              if (claudeOnly(selected.draft_engines)) return <p data-testid="claude-only" className="mt-3 text-sm text-slateish-300">Claude writes the new reply, at no extra cost.{appAway(selected.draft_engines) ? ` ${APP_WAITING_AWAY}` : ""}</p>;
-              return <fieldset className="mt-3 text-xs text-slateish-300" aria-label="Who writes the reply"><legend className="font-semibold text-slateish-200">Who writes the reply</legend>
-                <label className="mt-1 flex items-center gap-2"><input type="radio" name="tq-engine" value="local" checked={engine === "local"} onChange={() => setEngine("local")} />The AI on this computer (free)</label>
-                <label className="mt-1 grid grid-cols-[auto_1fr] items-center gap-x-2"><input type="radio" name="tq-engine" value="claude" checked={engine === "claude"} disabled={Boolean(claudeWhy)} onChange={() => setEngine("claude")} /><span>{claude?.via === "mcp" ? "Claude, through the Claude app on this computer (no extra cost)" : "Claude (paid, better: only the documents you tick go to Claude)"}</span>{claudeWhy && <span data-testid="claude-why" className="col-start-2 text-slateish-400">Not available now: {claudeWhy.replace(/\.$/, "")}.</span>}</label>
-              </fieldset>;
+              // who writes the NEW reply (Claude only, #2318); the model that wrote the current reply is named once, beside the reply
+              return <p data-testid="claude-only" className="mt-3 text-sm text-slateish-300">Claude writes the new reply through the Claude app on this computer, at no extra cost. It reads what you tick, or the best sources found.{appAway(selected.draft_engines) ? ` ${APP_AWAY}` : ""}</p>;
             })()}
-            {engine === "claude" && <fieldset className="mt-2 w-full rounded border border-ink-700 p-2 text-xs text-slateish-300" aria-label="Documents Claude may read for this query"><legend className="px-1">Contract documents Claude may read for this one query</legend>
+            {<fieldset className="mt-2 w-full rounded border border-ink-700 p-2 text-xs text-slateish-300" aria-label="Documents Claude may read for this query"><legend className="px-1">Contract documents Claude may read for this one query</legend>
               {/* the server's own list (claude_documents, the draft route's rule): nothing is offered that the server would refuse */}
               {(selected.claude_documents?.contracts ?? []).map(({ document_id: documentId, name }) => <label key={documentId} className="mr-4 inline-flex items-center gap-1"><input type="checkbox" checked={claudeDocs.includes(documentId)} onChange={(event) => setClaudeDocs((current) => event.target.checked ? [...current, documentId] : current.filter((d) => d !== documentId))} />{name}</label>)}
               {!(selected.claude_documents?.contracts ?? []).length && <p data-testid="claude-no-contract" className="text-slateish-400">{selected.draft_engines?.claude?.via === "mcp" ? "No contract kept yet. With nothing ticked, Claude picks the best sources you can open." : "No kept contract document of a confirmed revision yet: keep a source first."}</p>}
@@ -865,9 +848,9 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
                 ? "When you press Write the reply again, Claude gets the documents you ticked and the kept standards. With nothing ticked, it picks the best sources you can open. It also gets the question, and may read the query's e-mail and its attached files you may open, only to understand it."
                 : "When you press Write the reply again, Claude gets the ticked documents, the kept standards and this query's question. Nothing else is sent."}</p></fieldset>}
             <div className="mt-2">
-              <Button variant="secondary" size="sm" disabled={busy} onClick={() => (engine === "claude" ? writeWithClaude(claudeDocs) : act(() => technicalQueriesApi.generateDraft(selected.id, engine, [])))}>Write the reply again</Button>
-              <p className="mt-1 text-xs text-slateish-400">The AI chosen above writes a new reply. It replaces the one above.</p>
-              {engine === "claude" && selected.draft_engines?.claude?.look_minutes && !claudeDocs.length ? <p data-testid="look-first" className="mt-1 text-xs text-slateish-400">With nothing ticked, the Claude app first looks through the documents (up to {selected.draft_engines.claude.look_minutes} minutes), then writes the reply.</p> : null}            </div>
+              <Button variant="secondary" size="sm" disabled={busy} onClick={() => writeWithClaude(claudeDocs)}>{appAway(selected.draft_engines) ? "Retry: write the reply again" : "Write the reply again"}</Button>
+              <p className="mt-1 text-xs text-slateish-400">The Claude app writes a new reply. It replaces the one above.</p>
+              {selected.draft_engines?.claude?.look_minutes && !claudeDocs.length ? <p data-testid="look-first" className="mt-1 text-xs text-slateish-400">With nothing ticked, the Claude app first looks through the documents (up to {selected.draft_engines.claude.look_minutes} minutes), then writes the reply.</p> : null}            </div>
             {/* not on the happy path (owner, 26 Nov 2026): the sources are found by themselves; this is for a query with none yet, or
                 when the ask was edited since they were found */}
             {!searching && !refreshing && (!(selected.evidence?.length) || questionEdited || staleSources(selected) || selected.ready?.evidence_fresh === false || selected.ready?.evidence === "failed") && <div className="mt-2">

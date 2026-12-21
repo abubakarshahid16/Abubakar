@@ -540,3 +540,16 @@ def test_the_section_says_since_when_changes_are_kept(engine, world):
         == "2026-11-26T10:34:00Z"
     )
     assert got["history_since_update"] == "update 11"
+
+
+def test_claude_only_refuses_to_save_a_local_review_model_but_still_clears(engine, world, monkeypatch):
+    """Claude-only reasoning (owner, 16 Dec 2026): a route that saves a local model for reviews is refused in plain words;
+    an empty choice (clearing an older one) is still served."""
+    from app import claude_only
+
+    monkeypatch.setattr(claude_only, "_LOCAL_FOR_TESTS", False)
+    for choice in ({"default": SMALL}, {"steps": {"judge": SMALL}}):
+        with pytest.raises(review_model_setting.Refused) as err:
+            review_model_setting.save(choice, "u1")
+        assert str(err.value) == claude_only.LOCAL_OFF_WORDS
+    assert review_model_setting.save({}, "u1")["default"] is None

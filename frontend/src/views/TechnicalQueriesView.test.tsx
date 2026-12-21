@@ -190,7 +190,6 @@ describe("Technical Queries screen", () => {
     await screen.findByText("Coating question", { selector: "h2" });
     expect(screen.queryByText("Send approved response")).toBeNull();
     expect(screen.getByText(/The app sends no email/)).toBeTruthy(); // the owner has not approved sending (27 Nov wording)
-    fireEvent.click(screen.getByLabelText(/^Claude \(paid, better/)); // "Who writes the reply" (owner, 27 Nov 2026)
     fireEvent.click(screen.getByLabelText("contract-1"));
     fireEvent.click(screen.getByText("Write the reply again"));
     await waitFor(() => expect(api.generateDraft).toHaveBeenCalledWith("q1", "claude", ["contract-1"]));
@@ -200,7 +199,6 @@ describe("Technical Queries screen", () => {
     api.get.mockResolvedValue({ ok: true, data: { ...query, confirmed_question: "What applies?" } });
     render(<TechnicalQueriesView />);
     await screen.findByText("Coating question", { selector: "h2" });
-    fireEvent.click(screen.getByLabelText(/^Claude \(paid, better/)); // "Who writes the reply" (owner, 27 Nov 2026)
     fireEvent.click(screen.getByText("Write the reply again"));
     await waitFor(() => expect(api.generateDraft).toHaveBeenCalledWith("q1", "claude", []));
     expect((await screen.findByRole("alert")).textContent).toContain("not enabled on this server");
@@ -600,12 +598,13 @@ describe("Technical Queries screen", () => {
     api.get.mockResolvedValue({ ok: true, data: drafted });
     api.saveQuestion.mockResolvedValue({ ok: true, data: { ...drafted, ready: { ...ready, evidence: "refreshing" } } });
     render(<TechnicalQueriesView queryId="q1" />);
-    // beside the reply, in plain sight, which engine wrote it (owner's second reviewer, 1 Dec 2026)
+    // beside the reply, in plain sight, which engine wrote it (owner's second reviewer, 1 Dec 2026; the "earlier version" words of #2318)
     const engine = await screen.findByTestId("draft-engine");
-    expect(engine.textContent).toBe("Written by the AI on this computer (invented-small:9b).");
+    expect(engine.textContent).toBe("Written by the AI on this computer (earlier version, invented-small:9b).");
     expect(engine.closest("[data-testid=team-notes]")).toBeNull();
-    // THE MODEL NAMED ONCE (owner, 22 Dec 2026): the closed "How this was made" fold does not say it a second time
-    expect(screen.getAllByText("Written by the AI on this computer (invented-small:9b).")).toHaveLength(1);
+    // THE MODEL NAMED ONCE (owner, 22 Dec 2026): the closed "How this was made" fold does not say it a second time while it is
+    // beside the reply (this replaces #2318's "also inside the fold"; the coordinator's rule for the merge)
+    expect(screen.getAllByText("Written by the AI on this computer (earlier version, invented-small:9b).")).toHaveLength(1);
     cleanup();
     // an old reply whose rewrite stopped: no engine line (it would read as the author of a live reply); who wrote it is then in the
     // closed "How this was made" fold, one click away, never lost
@@ -616,7 +615,7 @@ describe("Technical Queries screen", () => {
     const made = await screen.findByTestId("how-made");
     expect(made.tagName).toBe("DETAILS");
     expect((made as HTMLDetailsElement).open).toBe(false);
-    expect(within(made).getAllByTestId("how-made-line").map((l) => l.textContent)).toContain("Written by the AI on this computer (invented-small:9b).");
+    expect(within(made).getAllByTestId("how-made-line").map((l) => l.textContent)).toContain("Written by the AI on this computer (earlier version, invented-small:9b).");
     cleanup();
     api.get.mockResolvedValue({ ok: true, data: drafted });
     render(<TechnicalQueriesView queryId="q1" />);

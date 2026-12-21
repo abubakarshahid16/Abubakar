@@ -3,7 +3,7 @@
  * backend's plan and points already carry the facts; these functions only SAY them. No code word, no id, no model name.
  */
 import { request, type Result } from "../../../api/core";
-import type { EngineChoice, PointsListing, ReviewPlan, ReviewPoint } from "../../../api/reviewPoints";
+import type { PointsListing, ReviewPlan, ReviewPoint } from "../../../api/reviewPoints";
 
 /** `GET /api/reviews/method` (order 14): which review method the ONE Review button runs. The fixed words (the mark and the
  *  Local-only sentence) live in the backend, in ONE place; the screens read them from here and never write them. */
@@ -34,7 +34,7 @@ export function methodLine(info: MethodInfo | null): string | null {
  *  words as the backend's `aim_review_gate.EARLIER_VERSION`. */
 export const EARLIER_VERSION = "Earlier version";
 
-export const ENGINE_LABELS: Record<EngineChoice, string> = { automatic: "Automatic", claude: "Claude", local: "Local only" };
+export const ENGINE_LABELS: Record<"automatic" | "claude", string> = { automatic: "Automatic", claude: "Claude" };
 export const NEEDS_YES = "is a contract: Automatic keeps it on this computer, so choose Claude to send it to Claude";
 
 export const TILE_ORDER = ["not_met", "questions", "met", "does_not_apply"] as const;

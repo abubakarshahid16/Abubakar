@@ -287,6 +287,10 @@ def save(choice: dict, actor: str | None, conn=None) -> dict:
         " ".join(str(k).lower().split()): str(v or "").strip()
         for k, v in (choice.get("steps") or {}).items()
     }
+    from . import claude_only
+
+    if claude_only.on() and (default or any(picks.values())):  # Claude-only reasoning (owner, 16 Dec 2026): no local model is chosen
+        raise Refused(claude_only.LOCAL_OFF_WORDS)
     unknown = sorted(k for k in picks if k not in steps())
     if unknown:
         raise Refused(f"{UNKNOWN_STEP}: {', '.join(unknown)}")

@@ -59,7 +59,7 @@ def test_an_unsigned_rough_draft_needs_the_engineers_ok(local_world):
     r = _sheet(local_world)
     assert r.status_code == 409
     assert r.json()["detail"]["code"] == "confirm_required"
-    assert "rough draft by the AI on this computer" in r.json()["detail"]["message"]
+    assert "rough draft by the AI on this computer (earlier version)" in r.json()["detail"]["message"]
     ok = _sheet(local_world, rough_draft_ok="true")
     assert (
         ok.status_code == 200 and ok.content[:2] == b"PK"

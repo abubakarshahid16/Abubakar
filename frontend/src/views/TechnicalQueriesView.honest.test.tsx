@@ -46,7 +46,7 @@ describe("the query screen order and its one notes fold", () => {
     for (const id of ["attachment-reading", "evidence-coverage"]) expect(within(notes).getAllByTestId(id).length).toBeGreaterThan(0);
     // who wrote the reply is said once, beside it, and not again inside the notes (owner, 22 Dec 2026: the model named once)
     expect(screen.getByTestId("draft-engine").closest("[data-testid=team-notes]")).toBeNull();
-    expect(screen.getAllByText("Written by the AI on this computer (invented-small:9b).")).toHaveLength(1);
+    expect(screen.getAllByText("Written by the AI on this computer (earlier version, invented-small:9b).")).toHaveLength(1);
     // reviewer B, F7: the marks a decision depends on stay beside the decision, outside the closed fold
     for (const node of screen.getAllByTestId("question-mark")) expect(node.closest("[data-testid=team-notes]")).toBeNull();
     expect(screen.getAllByTestId("team-notes")).toHaveLength(1);
