@@ -1050,6 +1050,16 @@ def get(
             row["supersession_state"] = passage_standing(
                 row["supersession_state"], _source_supersession(conn, row["document_id"])
             )
+        # two revisions of one contract part both held (live read of 22 Dec 2026): the newest ranked first, an older one listed after
+        # the rest with a plain "older revision" mark, a copy whose order is not known said so (stored facts only; read now)
+        from . import technical_query_revisions as _rev
+
+        if result["evidence"]:
+            held = {r[0] for r in conn.execute("SELECT document_id FROM document_classification WHERE document_role='CONTRACT_DOCUMENT'")}
+            result["evidence"] = _rev.ranked(result["evidence"], _rev.standings(conn, held | {r["document_id"] for r in result["evidence"]}))
+            for row in result["evidence"]:  # said beside the source's name, where every screen and file already shows it
+                if row.get("revision_words"):
+                    row["source_name"] = f"{row.get('source_name') or ''} ({row['revision_words']})".strip()
         from . import technical_query_auto as _auto
 
         now_key = _auto.key(_auto.working(result)[0])

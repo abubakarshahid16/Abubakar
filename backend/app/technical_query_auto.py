@@ -119,10 +119,16 @@ def draft_passages(
     # an earlier COMPANY reply found for this wording (technical_query_rulings: named by the request, or on the same subject) comes
     # first among the finds, so the draft can say whether an earlier ruling applies; at most RULING_PASSAGES, the rest stay for sources
     # (which rows are earlier replies, and their signing, read NOW: never from the place stored with the row; review A of #2268)
+    from .technical_query_revisions import ranked, standings
     from .technical_query_rulings import is_ruling_row, placed, ruling_docs
 
     with connect() as conn:
         docs = ruling_docs(conn)
+        # two revisions of one contract part both held (live read of 22 Dec 2026): the newest first, an older one after the rest and
+        # marked; the comparison is among the documents the caller may read (stored revision facts only, never a guess)
+        standing = standings(conn, set(allowed or ()) | {str(e["document_id"]) for e in readable})
+    found = ranked(found, standing)
+    kept = ranked(kept, standing)
     # each earlier reply once, its first (best-placed) passage: the same reply found for two items, or by the subject search and by
     # its number, never takes two of the RULING_PASSAGES places (review B of #2268); its other passages stay among the rest
     rulings: list[dict[str, Any]] = []
@@ -830,6 +836,10 @@ def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> lis
         out.append(conclusions)
     out += evidence_authority.check_answer(result.get("answer") or "", result.get("passages") or [], allowed)
     passages = result.get("passages") or []
+    from .technical_query_revisions import reply_marks as revision_marks
+
+    # a reply citing an older revision of a contract part while a newer one is held (or a copy whose revision is not known): flagged
+    out += revision_marks([p if isinstance(p, dict) else {} for p in passages], list(result.get("cited") or []))
     if any(isinstance(passages[n - 1], dict) and passages[n - 1].get("ai_reading")
            for n in (result.get("cited") or []) if isinstance(n, int) and 1 <= n <= len(passages)):
         out.append(evidence_authority.READING_MARK)  # said on the item and in the file, whatever the sentence states
@@ -1122,11 +1132,13 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
     from .evidence_authority import MARK_STARTS
     from .technical_query_clause_exists import MARK_START as CLAUSE_MARK_START
     from .technical_query_design_duty import MARK_START as DESIGN_MARK_START
+    from .technical_query_revisions import MARK_START as REVISION_MARK_START
     from .technical_query_rulings import MARK_START as RULING_MARK_START
 
     starts = (*_OLD_MARK_STARTS, *_UNKNOWN_SOURCE_STARTS, BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.COST_KEPT_MARK, CLAUSE_MARK_START,
               DESIGN_MARK_START, RC.REMOVED_MARK, RC.UNCONFIRMED_MARK, RECOMMENDATION_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
-              RC.MID_SENTENCE_MARK, fit_start, NOT_RUN, OLDER_NOT_CHECKED, *MARK_STARTS, RULING_MARK_START)  # fmt: skip
+              RC.MID_SENTENCE_MARK, fit_start, NOT_RUN, OLDER_NOT_CHECKED, *MARK_STARTS, RULING_MARK_START,
+              REVISION_MARK_START)  # fmt: skip
     return [m for m in stored if isinstance(m, str) and m.startswith(starts)]
 
 
