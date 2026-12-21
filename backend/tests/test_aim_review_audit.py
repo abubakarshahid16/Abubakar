@@ -38,7 +38,7 @@ def _line(i: int, label: str, shown: str, **over) -> dict:
     base = {
         "item_id": f"C{i:02d}", "label": label, "shown_label": shown, "field": f"Invented field {i}", "page": i,
         "quote": QUOTES[i], "quote_unverified": "", "comment": f"Please state the invented value {i} with its basis.",
-        "standard": "INV-STD 100", "book_document_id": BOOK, "clause": f"4.{i}", "source": "held standard", "topic": "invented topic",
+        "standard": "INV-STD 100", "book_document_id": BOOK, "clause": f"4.{i}", "source": "held standard", "topic": f"invented topic {i}",
         "code_note": None, "numbers_json": None, "code_compare_json": None, "ask": "concern", "requirement_item_id": f"C{i:02d}",
     }  # fmt: skip
     return {**base, **over}
@@ -120,6 +120,11 @@ def world(temp_db):  # noqa: F811
     _doc(OTHER, "INV-PUB-999-Part-2.pdf")
     with db.connect() as conn:
         conn.execute("UPDATE documents SET page_count = 3 WHERE id = ?", (PAPER,))
+        # the library's own kind for the paper (without one, kind_consistent says it could not compare)
+        conn.execute(
+            "INSERT INTO document_kinds (document_id, kind, state, routed_at) VALUES (?, 'datasheet', 'suggested', ?)",
+            (PAPER, NOW),
+        )
         for n, text in PAGE_TEXT.items():
             conn.execute(
                 "INSERT INTO pages (document_id, page_no, text, char_count, batch_no) VALUES (?,?,?,?,0)",
@@ -347,7 +352,7 @@ def test_a_contradicting_kind_fails(world):
     make()
     with db.connect() as conn:
         conn.execute(
-            "INSERT INTO document_kinds (document_id, kind, state, routed_at, confirmed_by) VALUES (?, 'calculation', 'x', ?, NULL)",
+            "INSERT OR REPLACE INTO document_kinds (document_id, kind, state, routed_at, confirmed_by) VALUES (?, 'calculation', 'x', ?, NULL)",
             (PAPER, NOW),
         )
         conn.commit()
@@ -374,7 +379,7 @@ def test_a_library_class_or_an_undecided_kind_against_the_review_fails(world):
             (PAPER,),
         )
         conn.execute(
-            "INSERT INTO document_kinds (document_id, kind, state, routed_at) VALUES (?, NULL, 'needs_engineer', ?)",
+            "INSERT OR REPLACE INTO document_kinds (document_id, kind, state, routed_at) VALUES (?, NULL, 'needs_engineer', ?)",
             (PAPER, NOW),
         )
         conn.commit()
@@ -572,8 +577,8 @@ def test_the_same_quote_of_the_same_page_in_two_issued_rows_fails(world):
     _no_held_not_held()
     lines = clean_lines()
     lines[1].update(
-        page=1, quote=QUOTES[1], clause="9.9", field="Another invented field"
-    )
+        page=1, quote=QUOTES[1], clause="9.9", field="Invented field 1"
+    )  # the same quote of the same page for the same subject: the same finding (a different subject is WARN, below)
     lines[0]["comment"] = f"{paper_issuer.contract_gap()}: state the invented value."
     make(lines)
     checks = by_id(run_audit())
@@ -780,9 +785,24 @@ def test_the_plan_and_the_result_naming_rule_books_differently_and_another_kind(
         conn.commit()
     checks = by_id(run_audit())
     assert checks["plan_kind"]["status"] == aim_review_audit.FAIL
+    # 1 rule book planned, "1 other document" after: the counts agree, only the word differs -> INFO, never FAIL
+    assert checks["plan_result_same_words"]["status"] == aim_review_audit.INFO, checks[
+        "plan_result_same_words"
+    ]["words"]
+    with (
+        db.connect() as conn
+    ):  # the plan offers one more rule book than the result counts -> the counts differ
+        plan["documents"]["leaving"].append(
+            {"id": "inv-extra-book", "kind": "rule book"}
+        )
+        conn.execute(
+            "UPDATE review_engine_choice SET plan_json = ? WHERE run_id = ?",
+            (json.dumps(plan), RUN),
+        )
+        conn.commit()
     assert (
-        checks["plan_result_same_words"]["status"] == aim_review_audit.FAIL
-    )  # 1 rule book planned, "other documents" after
+        by_id(run_audit())["plan_result_same_words"]["status"] == aim_review_audit.FAIL
+    )
 
 
 def test_a_removed_point_called_no_comment_and_knowledge_on_a_verified_listed_quote_fail(
@@ -845,4 +865,331 @@ def test_the_names_match_rules():
     rep = aim_review_audit._repeat
     assert rep("INV-MP-027", "INV-MP-027 Pt. 1&2") and not rep(
         "INV 70001", "INV 70001-1"
+    )
+
+
+# ------------------------------------------------------------------ round 3: CANNOT CHECK, never PASS, when the input is missing
+
+
+def _relines(lines) -> None:
+    with db.connect() as conn:
+        conn.execute(f"DELETE FROM {aim_review_store.LINES} WHERE run_id = ?", (RUN,))
+        for no, ln in enumerate(lines, 1):
+            cols = ["run_id", "line_no", *ln]
+            conn.execute(
+                f"INSERT INTO {aim_review_store.LINES} ({','.join(cols)}) VALUES ({','.join('?' for _ in cols)})",
+                (RUN, no, *ln.values()),
+            )
+        conn.commit()
+
+
+def test_no_stored_severity_is_cannot_check_never_pass(world):
+    _no_held_not_held()
+    make()  # the clean lines keep no "severity: ..." note: a downgrade cannot be seen
+    c = by_id(run_audit())["severity_stored_shown"]
+    assert (
+        c["status"] == aim_review_audit.CANNOT
+        and c["evidence"]["comments_with_stored_severity"] == 0
+    )
+    lines = clean_lines()
+    lines[0]["code_note"] = "severity: clarification"
+    _relines(lines)
+    assert (
+        by_id(run_audit())["severity_stored_shown"]["status"] == aim_review_audit.PASS
+    )
+
+
+def test_completed_says_gaps_cannot_check_when_the_checklist_account_cannot_be_read(
+    world,
+):
+    _no_held_not_held()
+    make()
+    with (
+        db.connect() as conn
+    ):  # no checklist kept and no account of it: what was left undone is not known
+        conn.execute(f"DELETE FROM {aim_review_store.CHECKLISTS}")
+        conn.commit()
+    checks = by_id(run_audit())
+    assert checks["checklist_items_judged"]["status"] == aim_review_audit.CANNOT
+    assert checks["completed_says_gaps"]["status"] == aim_review_audit.CANNOT
+    assert "Nothing left undone" not in checks["completed_says_gaps"]["words"]
+
+
+def test_a_failed_held_lookup_is_cannot_check_for_the_plan(world, monkeypatch):
+    from app import review_engine
+
+    _no_held_not_held()
+    make(
+        identity={
+            "kind": "datasheet",
+            "cited": [{"name": "INV-PUB 999 Part 2", "page": 1}],
+        }
+    )
+    with db.connect() as conn:
+        review_engine.record_in(conn, RUN, {"choice": "claude", "kind": "datasheet", "documents": {"leaving": [{"id": PAPER, "kind": "paper"}]}},
+                                None, then_ai=False, bar_claude=False, now=NOW)  # fmt: skip
+        conn.commit()
+
+    def boom(*_a, **_k):
+        raise RuntimeError("lookup failed")
+
+    monkeypatch.setattr(aim_review_audit, "_held_matches", boom)
+    assert (
+        by_id(run_audit())["plan_offers_cited_held"]["status"]
+        == aim_review_audit.CANNOT
+    )
+
+
+class _Failing:
+    """The issuer module as the audit sees it, with one lookup that raises."""
+
+    def __init__(self, real, name: str):
+        self._real, self._name = real, name
+
+    def __getattr__(self, attr):
+        if attr == self._name:
+
+            def boom(*_a, **_k):
+                raise RuntimeError("lookup failed")
+
+            return boom
+        return getattr(self._real, attr)
+
+
+def test_a_failed_issuer_lookup_is_cannot_check_for_the_words(world, monkeypatch):
+    from app import paper_issuer
+
+    _no_held_not_held()
+    make()
+
+    def boom(*_a, **_k):
+        raise RuntimeError("lookup failed")
+
+    monkeypatch.setattr(
+        aim_review_audit, "paper_issuer", _Failing(paper_issuer, "company_issued")
+    )
+    c = by_id(run_audit())["audience_words"]
+    assert (
+        c["status"] == aim_review_audit.CANNOT
+        and "contractor's paper" not in c["words"]
+    )
+
+
+def test_a_failed_issuer_lookup_keeps_the_confirm_header_check_as_cannot(
+    world, monkeypatch
+):
+    from app import paper_issuer
+
+    _no_held_not_held()
+    lines = clean_lines()
+    lines[2]["ask"] = "confirm"  # a To-confirm sheet exists
+    make(lines)
+
+    def boom(*_a, **_k):
+        raise RuntimeError("lookup failed")
+
+    monkeypatch.setattr(
+        aim_review_audit, "paper_issuer", _Failing(paper_issuer, "company_issued")
+    )
+    assert (
+        by_id(run_audit())["confirm_sheet_audience"]["status"]
+        == aim_review_audit.CANNOT
+    )
+
+
+def test_a_failed_pages_lookup_is_cannot_check_for_items_left_outside_a_range(
+    world, monkeypatch
+):
+    from app import aim_review_pages
+
+    _no_held_not_held()
+    lines = clean_lines()
+    lines.append(_line(3, "Question", "Question", item_id="C04", requirement_item_id="C04", ask="",
+                       comment="Not judged: outside pages 1 to 2 reviewed.", code_note="not_judged"))  # fmt: skip
+    make(lines)
+
+    def boom(*_a, **_k):
+        raise RuntimeError("lookup failed")
+
+    monkeypatch.setattr(aim_review_pages, "build", boom)
+    assert (
+        by_id(run_audit())["not_judged_outside_range"]["status"]
+        == aim_review_audit.CANNOT
+    )
+
+
+def test_no_library_kind_or_a_failed_lookup_is_cannot_check_for_the_kind(
+    world, monkeypatch
+):
+    from app import paper_issuer
+
+    _no_held_not_held()
+    make()
+    with db.connect() as conn:
+        conn.execute("DELETE FROM document_kinds WHERE document_id = ?", (PAPER,))
+        conn.commit()
+    assert by_id(run_audit())["kind_consistent"]["status"] == aim_review_audit.CANNOT
+
+    def boom(*_a, **_k):
+        raise RuntimeError("lookup failed")
+
+    monkeypatch.setattr(
+        aim_review_audit, "paper_issuer", _Failing(paper_issuer, "contract_part")
+    )
+    c = by_id(run_audit())["kind_consistent"]
+    assert c["status"] == aim_review_audit.CANNOT and "contract" in c["words"]
+
+
+# ------------------------------------------------------------------ round 3: blanks, matches, duplicates, new checks
+
+
+def _sheet_with(edit) -> bytes:
+    wb = load_workbook(io.BytesIO(aim_review_completeness.file_or_refuse(RUN, None)))
+    ws = wb["Comments"]
+    head = [
+        c.value
+        for c in ws[next(r for r in range(1, 12) if ws.cell(r, 1).value == "No.")]
+    ]
+    row = next(r for r in range(1, ws.max_row + 1) if ws.cell(r, 1).value == 1)
+    edit(ws, head, row)
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def test_a_heading_only_ask_and_an_empty_comment_are_blank_cells(world):
+    from app import paper_issuer
+
+    _no_held_not_held()
+    make()
+
+    def heading_only(ws, head, row):
+        ws.cell(row, head.index("We ask") + 1).value = f"{paper_issuer.contract_gap()}:"
+        ws.cell(row, head.index("Comment") + 1).value = ""
+
+    got = by_id(run_audit(_sheet_with(heading_only)))["cells_filled"]
+    assert got["status"] == aim_review_audit.FAIL
+    assert any("We ask (only the heading)" in c for c in got["evidence"]["cells"])
+    assert any(c.endswith(": Comment") for c in got["evidence"]["cells"])
+    assert not aim_review_audit._heading_only(
+        f"{paper_issuer.contract_gap()}: state the invented value."
+    )
+
+
+def test_a_technical_query_named_like_a_cited_book_is_not_the_book(world):
+    _no_held_not_held()
+    _doc("doc_inv_tq", "TQ-90012 on INV-PUB 999 Part 2.pdf")
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO document_classification (document_id, suggested_by, register_kind) VALUES (?, 'test', 'tq')",
+            ("doc_inv_tq",),
+        )
+        conn.commit()
+    make()
+    conn = db.connect()
+    assert (
+        aim_review_audit._held_matches(
+            conn, aim_review_store.run(conn, RUN), ["INV-PUB 999 Part 2"]
+        )
+        == {}
+    )
+
+
+def test_a_shared_quote_for_different_subjects_is_to_look_at_not_a_fail(world):
+    _no_held_not_held()
+    lines = clean_lines()
+    lines[1].update(page=1, quote=QUOTES[1], clause="9.9", field="Another invented field", topic="another invented topic",
+                    comment="Please state the other invented value with its basis.")  # fmt: skip
+    make(lines)
+    c = by_id(run_audit())["same_finding_twice"]
+    assert c["status"] == aim_review_audit.WARN, c["words"]
+
+
+def test_an_issued_row_the_checker_or_the_quote_check_doubts_fails(world):
+    _no_held_not_held()
+    lines = clean_lines()
+    lines[0]["code_note"] = "Checker: no defect stated"
+    lines[2]["code_note"] = "quote support: the quote does not show the claim"
+    make(lines)
+    c = by_id(run_audit())["issued_checker_doubts"]
+    assert c["status"] == aim_review_audit.FAIL and len(c["evidence"]["rows"]) == 2
+
+
+def test_project_numbers_cut_and_glued_names_and_repeats_in_the_not_held_list_fail(
+    world,
+):
+    names = [
+        "INVS9999",
+        "INV 300 / HX 1.6",
+        "HX 1.6",
+        "ASME B99.9",
+        "B99.9",
+        "INV 70001",
+        "INV 70001-1",
+        "API 999",
+        "ISO 999",
+    ]
+    _no_held_not_held()
+    make(not_held=[{"name": n, "why": "cited by the paper; not held"} for n in names])
+    c = by_id(run_audit())["not_held_names"]
+    assert c["status"] == aim_review_audit.FAIL
+    assert set(c["evidence"]["names"]) == {"INVS9999", "HX 1.6", "B99.9"}
+    junk = aim_review_audit._junk_name  # names the page may list from an older run
+    assert "project document number" in junk("123456A-1000-PR-0001-0001")
+    assert "cut short" in junk("INVX-ABC-D-")
+    assert "did not read" in junk(
+        'a standard name on page 3 is not readable (read as "INV 1O0")'
+    )
+    assert junk("INV-STD 100") is None and junk("ASME B99.9") is None
+
+
+def test_counts_stored_at_the_end_that_differ_today_fail(world):
+    _no_held_not_held()
+    make()
+    with db.connect() as conn:
+        conn.execute(f"UPDATE {aim_review_store.RUNS} SET completeness_json = ? WHERE run_id = ?",
+                     (json.dumps({"page": 9, "comments": 3, "confirmations": 0}), RUN))  # fmt: skip
+        conn.commit()
+    c = by_id(run_audit())["stored_counts_today"]
+    assert c["status"] == aim_review_audit.FAIL and c["evidence"]["differ"] == [
+        "page: 9 then, 3 now"
+    ]
+
+
+def test_a_cited_name_held_under_another_spelling_is_accounted_for(world):
+    make(
+        identity={
+            "kind": "datasheet",
+            "cited": [{"name": "INV PUB 999 Part 2", "page": 1}],
+        },
+        not_held=[],
+    )
+    c = by_id(run_audit())["cited_accounted"]
+    assert c["status"] == aim_review_audit.PASS and "another spelling" in c["words"]
+
+
+def test_a_hidden_match_never_writes_the_name(world):
+    from app import access
+
+    make()
+    scope = access.AccessScope(
+        user_id="eng",
+        allowed_document_ids=frozenset({PAPER, BOOK}),
+        capabilities=frozenset(),
+    )
+    c = by_id(run_audit(scope=scope))["not_held_is_held"]
+    assert (
+        c["status"] == aim_review_audit.FAIL and c["evidence"]["names_not_shown"] == 1
+    )
+    assert "INV-PUB 999" not in c["words"] and c["evidence"]["matches"] == []
+
+
+def test_the_points_reviewed_pattern_is_linear():
+    import time
+
+    t = time.perf_counter()
+    assert aim_review_audit._POINTS_REVIEWED.search("1" * 50_000 + " x") is None
+    assert time.perf_counter() - t < 0.5
+    assert (
+        aim_review_audit._POINTS_REVIEWED.search("12 points reviewed").group(1) == "12"
     )

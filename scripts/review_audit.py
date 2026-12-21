@@ -19,7 +19,11 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
 from pathlib import Path
+
+#: Written at the top of both files: they carry names the paper cites and, in the pack, its words.
+LOCAL_ONLY = "LOCAL ONLY: this file holds names and words from a client paper. Never put it in GitHub, an issue, a PR or any outside report."
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "backend"))
@@ -59,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument(
         "--out",
-        help="the folder for audit.json and assessor-pack.json (default: backend/data/review_audit/<run>)",
+        help="the folder for audit.json and assessor-pack.json (default: a new private temporary folder, never inside backend/data)",
     )
     args = ap.parse_args(argv)
     from app.config import settings
@@ -83,12 +87,15 @@ def main(argv: list[str] | None = None) -> int:
     except aim_review_view.NotFinished as exc:
         print(f"run {args.run_id}: not ended ({exc})")
         return 2
+    # never beside the live database: the files hold names and words from the paper (local only)
     out = (
         Path(args.out)
         if args.out
-        else Path(settings.data_dir) / "review_audit" / args.run_id
+        else Path(tempfile.mkdtemp(prefix=f"review_audit_{args.run_id[:8]}_"))
     )
     out.mkdir(parents=True, exist_ok=True)
+    got = {"local_only": LOCAL_ONLY, **got}
+    pack = {"local_only": LOCAL_ONLY, **pack} if isinstance(pack, dict) else pack
     (out / "audit.json").write_text(
         json.dumps(got, indent=2, ensure_ascii=False), encoding="utf-8"
     )
@@ -111,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     print(got["summary"])
     print(
-        f"written: {out / 'audit.json'} and {out / 'assessor-pack.json'} (holds document text: local only)"
+        f"written: {out / 'audit.json'} and {out / 'assessor-pack.json'} (both hold names and words from the paper: local only)"
     )
     return 1 if got["counts"]["FAIL"] else 0
 

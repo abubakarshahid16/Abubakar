@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { generalReview, type ReviewAudit } from "../../../api/generalReview";
-import { ReviewAuditBlock, auditLine } from "./ReviewAuditBlock";
+import { ReviewAuditBlock, auditChip, auditLine } from "./ReviewAuditBlock";
 
 const audit: ReviewAudit = {
   run_id: "g1",
@@ -37,6 +37,24 @@ describe("Audit block", () => {
     render(<ReviewAuditBlock runId="g1" />);
     fireEvent.click(screen.getByRole("button", { name: "Check this review" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("No such review.");
+  });
+
+  it("never shows Pass when a check could not run", async () => {
+    const partly: ReviewAudit = {
+      ...audit,
+      counts: { PASS: 30, FAIL: 0, WARN: 0, "CANNOT CHECK": 2, INFO: 0 },
+      checks: [{ id: "plan_kind", group: "name", name: "The plan names the same kind", status: "CANNOT CHECK", words: "No plan is stored.", evidence: {} }],
+      failing: [],
+    };
+    expect(auditChip(partly)).toBe("Passed 30, could not check 2");
+    expect(auditChip({ ...partly, counts: { ...partly.counts, "CANNOT CHECK": 0 } })).toBe("Pass");
+    expect(auditChip(audit)).toBe("Fail");
+    vi.spyOn(generalReview, "audit").mockResolvedValue({ ok: true, data: partly });
+    render(<ReviewAuditBlock runId="g1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Check this review" }));
+    expect(await screen.findByTestId("how-audit-chip")).toHaveTextContent("Passed 30, could not check 2");
+    expect(screen.getByTestId("how-audit-chip")).not.toHaveTextContent(/^Pass$/);
+    expect(screen.getByTestId("how-audit-unknown")).toHaveTextContent("Could not check - The plan names the same kind: No plan is stored.");
   });
 
   it("counts in words", () => {
