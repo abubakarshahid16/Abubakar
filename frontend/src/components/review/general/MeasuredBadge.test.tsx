@@ -12,7 +12,7 @@ describe("MeasuredBadge", () => {
   it("shows the server's sentence and marks 'below target' visibly", () => {
     render(<MeasuredBadge measured={BELOW} />);
     expect(screen.getByTestId("general-measured-sentence")).toHaveTextContent(BELOW.sentence);
-    expect(screen.getByTestId("general-measured-below")).toHaveTextContent("Below target");
+    expect(screen.getByTestId("general-measured-below")).toHaveTextContent("Below goal");
     expect(screen.getByTestId("general-measured")).toHaveAttribute("data-verdict", "below target");
   });
 
@@ -44,7 +44,7 @@ describe("MeasuredBadge", () => {
     const wrong = "A strict reader judged 1 of 49 comments wrong.";
     render(<MeasuredBadge measured={{ ...BELOW, found: 8, sentence: `Measured on 1 planted test copy. ${wrong}`,
       false_alarm: { wrong: 1, of: 49, percent: 2, target_percent: 10, within_target: true, sentence: wrong } }} />);
-    expect(screen.getByTestId("general-measured-plain").textContent).toBe("On 1 test copy it found 8 of 10 planted mistakes (target 7). 1 of its 49 comments was wrong, 2% (limit 10%).");
+    expect(screen.getByTestId("general-measured-plain").textContent).toBe("On 1 test copy it found 8 of 10 known mistakes (goal 7). 1 of 49 comments was wrong (limit 10%).");
   });
   it("draws the wrong-comment share exactly as the server worded it, with its N of M", () => {
     const wrong = "A strict reader judged 23 of 124 comments wrong across those test copies (19%; target 10% or less).";
@@ -55,17 +55,17 @@ describe("MeasuredBadge", () => {
   it("says the score in plain words first, the full sentence with its version one click away (H's audit, 27 Nov 2026)", () => {
     render(<MeasuredBadge measured={{ ...BELOW, found: 5.79, sentence: "Measured on 1 planted test copy (measured 18 Nov 2026, version 0000abcd). Update 9 round cut short." }} />);
     // the sample says its size (F's gate, 27 Nov 2026): "Measured on 1 planted test copy" -> "On 1 test copy"
-    expect(screen.getByTestId("general-measured-plain").textContent).toBe("On 1 test copy it found 5.7 of 10 planted mistakes (target 7).");
-    expect(screen.getByTestId("general-measured-headline").textContent).toBe("Datasheet: this kind of review is below target.");
+    expect(screen.getByTestId("general-measured-plain").textContent).toBe("On 1 test copy it found 5.7 of 10 known mistakes (goal 7).");
+    expect(screen.getByTestId("general-measured-headline").textContent).toBe("Quality of datasheet reviews: below goal.");
     expect(screen.getByTestId("general-measured-plain").textContent).not.toMatch(/version|round|strict reader/);
-    expect(screen.getByText("Details")).toBeTruthy();
+    expect(screen.getByText("How this is measured")).toBeTruthy();
     expect(screen.getByTestId("general-measured-sentence").textContent).toContain("version 0000abcd");
   });
 
   it("the current target decides and an older score says which target it was checked against (owner, 30 Nov 2026)", () => {
     render(<MeasuredBadge measured={{ ...BELOW, found: 8, target: 9, measured_against: 7, verdict: "below target" }} />);
-    expect(screen.getByTestId("general-measured-plain")).toHaveTextContent("found 8 of 10 planted mistakes (target 9).");
-    expect(screen.getByTestId("general-measured-earlier")).toHaveTextContent("When it was checked, the target was 7. Today it is 9.");
-    expect(screen.getByTestId("general-measured-below")).toHaveTextContent("Below target");
+    expect(screen.getByTestId("general-measured-plain")).toHaveTextContent("found 8 of 10 known mistakes (goal 9).");
+    expect(screen.getByTestId("general-measured-earlier")).toHaveTextContent("When it was checked, the goal was 7. Today it is 9.");
+    expect(screen.getByTestId("general-measured-below")).toHaveTextContent("Below goal");
   });
 });

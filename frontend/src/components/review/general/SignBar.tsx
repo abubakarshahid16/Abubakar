@@ -91,9 +91,11 @@ export function SignBar({ review, signoff, onStatus, onChanged }: {
           <input value={statement} onChange={(e) => setStatement(e.target.value)} maxLength={300}
             className="mt-1 block w-full rounded-[var(--radius-sm)] border border-ink-500 bg-ink-850 px-2 py-1 text-sm text-slateish-100" />
         </label>
-        <Button variant="primary" size="sm" disabled={busy || todo > 0 || !code} onClick={() => void sign()} data-testid="sign-button">
+        <Button variant="primary" size="md" disabled={busy || todo > 0 || !code} onClick={() => void sign()} data-testid="sign-button">
           {signoff.state === "changed" ? "Sign off again" : "Sign off"}
         </Button>
+        {/* a primary button that is off says why, in one short line (readability pass, 17 Dec 2026) */}
+        {(todo > 0 || !code) && <p data-testid="sign-why-off" className="w-full text-xs text-slateish-300">{todo > 0 ? "Decide every item first, then choose a review code." : "Choose a review code to sign."}</p>}
       </div>}
     </div>
   );
@@ -136,11 +138,11 @@ export function SignBar({ review, signoff, onStatus, onChanged }: {
               </details>
             </>
           ) : (
-            <p>The contractor copy comes after you sign. It holds only the comments you accept or edit.</p>
+            <p>After you sign, the contractor copy holds the comments you accept or edit.</p>
           )}
+          <p data-testid="sign-again-note" className="text-xs text-slateish-300">If you change a decision after signing, you sign again.</p>
         </div>
       )}
-      {signoff.state === "not_signed" && <p data-testid="sign-again-note" className="text-xs text-slateish-300">If you change a decision after signing, you sign again.</p>}
       {signoff.state !== "signed" && controls}
       {refusal && (
         <div role="alert" data-testid="sign-refusal" className="space-y-1 text-sm text-danger-500">

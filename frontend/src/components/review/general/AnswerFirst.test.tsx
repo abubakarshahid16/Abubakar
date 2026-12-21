@@ -23,13 +23,13 @@ const status = (state: string, undecided_count: number) =>
 
 describe("answer first", () => {
   it("the verdict line says how many comments need a decision, or that all are decided, or the sign-off", () => {
-    expect(verdict(review(), status("not_signed", 3))).toBe("Draft ready: 3 comments need your decision.");
-    expect(verdict(review(), status("not_signed", 1))).toBe("Draft ready: 1 comment needs your decision.");
+    expect(verdict(review(), status("not_signed", 3))).toBe("3 comments need your decision.");
+    expect(verdict(review(), status("not_signed", 1))).toBe("1 comment needs your decision.");
     // every count says what it counts: points to confirm are not comments
     const mixed = { ...status("not_signed", 3), undecided: [{ part: "comment" }, { part: "comment" }, { part: "confirmation" }] } as unknown as GeneralReview["signoff"];
-    expect(verdict(review(), mixed)).toBe("Draft ready: 2 comments and 1 item to confirm need your decision.");
+    expect(verdict(review(), mixed)).toBe("2 comments and 1 item to confirm need your decision.");
     const onlyConfirm = { ...status("not_signed", 1), undecided: [{ part: "confirmation" }] } as unknown as GeneralReview["signoff"];
-    expect(verdict(review(), onlyConfirm)).toBe("Draft ready: 1 item to confirm needs your decision.");
+    expect(verdict(review(), onlyConfirm)).toBe("1 item to confirm needs your decision.");
     expect(verdict(review(), status("not_signed", 0))).toBe("All comments are decided. Ready to sign off.");
     expect(verdict(review(), status("signed", 0))).toBe("5 comments decided."); // "Signed off" is said once, as the box's label
     expect(verdict(review(), status("changed", 0))).toBe("Changed after sign-off. Sign it again to get the contractor copy.");

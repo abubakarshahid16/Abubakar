@@ -75,3 +75,43 @@ describe("text token contrast", () => {
     }
   });
 });
+
+/* READABILITY (owner, 17 Dec 2026: "grey text is hard to read"). Every text token on every surface it is drawn on, in BOTH looks
+ * (classic and new) and BOTH themes: body and sentence text (slateish-100/200/300) 7 : 1 or more (WCAG AAA), every other text step
+ * (slateish-400/500, labels and captions) 4.5 : 1 or more (WCAG AA). The new look's tokens are read from look.css over the classic ones. */
+const lookCss = readFileSync(path.join(process.cwd(), "src", "look.css"), "utf8");
+const looks: Array<[string, Record<string, Rgb>]> = [
+  ["classic light", light],
+  ["classic dark", dark],
+  ["new light", { ...light, ...tokensFor(lookCss, ':root[data-look="new"][data-theme="light"]') }],
+  ["new dark", { ...dark, ...tokensFor(lookCss, ':root[data-look="new"][data-theme="dark"]') }],
+];
+const SURFACES = ["ink-950", "ink-900", "ink-850", "ink-800", "ink-700"];
+const FLOORS: Array<[string, number]> = [["slateish-100", 7], ["slateish-200", 7], ["slateish-300", 7], ["slateish-400", 4.5], ["slateish-500", 4.5]];
+
+function textContrastFailures(theme: Record<string, Rgb>, label: string): string[] {
+  const out: string[] = [];
+  for (const surface of SURFACES) {
+    for (const [step, floor] of FLOORS) {
+      const fg = theme[step];
+      const bg = theme[surface];
+      if (!fg || !bg) { out.push(`${label}: ${step} or ${surface} missing`); continue; }
+      const value = contrast(fg, bg);
+      if (value < floor) out.push(`${label}: ${step} on ${surface} ${value.toFixed(2)} < ${floor}`);
+    }
+  }
+  return out;
+}
+
+describe("readability: text tokens in both looks and both themes", () => {
+  it("body and sentences 7 : 1 or more, labels and captions 4.5 : 1 or more, on every surface", () => {
+    expect(looks.flatMap(([label, theme]) => textContrastFailures(theme, label))).toEqual([]);
+  });
+
+  it("the check catches a grey sentence colour (planted)", () => {
+    const planted = { ...light, "slateish-300": parseHex("#6b7280") }; // 4.8 : 1 on white: AA, but too grey for a sentence
+    expect(textContrastFailures(planted, "planted").length).toBeGreaterThan(0);
+    const faint = { ...dark, "slateish-500": parseHex("#4b5563") };
+    expect(textContrastFailures(faint, "faint").some((f) => f.includes("slateish-500"))).toBe(true);
+  });
+});
