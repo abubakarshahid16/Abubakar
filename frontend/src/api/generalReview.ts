@@ -257,6 +257,18 @@ export interface HistoryRun {
 }
 export interface PaperHistory { paper_document_id: string; boundary: string; runs: HistoryRun[] }
 
+/** The review audit (`aim_review_audit.audit`): what code can decide about one finished review. */
+export type AuditStatus = "PASS" | "FAIL" | "WARN" | "CANNOT CHECK" | "INFO";
+export interface AuditCheck { id: string; group: string; name: string; status: AuditStatus; words: string; evidence: Record<string, unknown> }
+export interface ReviewAudit {
+  run_id: string;
+  counts: Record<AuditStatus, number>;
+  checks: AuditCheck[];
+  failing: { id: string; name: string; words: string }[];
+  withheld: number;
+  summary: string;
+}
+
 const isObject = (b: unknown): b is Record<string, unknown> => typeof b === "object" && b !== null;
 const paper = (documentId: string) => `/reviews/papers/${encodeURIComponent(documentId)}`;
 
@@ -279,6 +291,10 @@ export const generalReview = {
       { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body) },
       (b) => isObject(b) && isObject(b.decision),
     ),
+  /** The standing review audit of one finished general review (read-only): each check PASS / FAIL / WARN / CANNOT CHECK / INFO. */
+  audit: (runId: string) =>
+    request<ReviewAudit>(`/reviews/runs/${encodeURIComponent(runId)}/audit`, undefined,
+      (b) => isObject(b) && isObject(b.counts) && Array.isArray(b.checks) && Array.isArray(b.failing)),
   /** Which method the Review button runs now (piece E's route): "general" or "earlier". */
   method: () => request<{ method: "general" | "earlier" }>("/reviews/method", undefined, (b) => isObject(b) && typeof b.method === "string"),
   /** The paper's latest finished general review (or the one asked for). A 404 means: this paper has none. */
