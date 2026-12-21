@@ -21,12 +21,19 @@ ROOT = Path(__file__).resolve().parents[2]
 LOCAL = r"(?:the\s+)?(?:local\s+model|AI\s+on\s+this\s+computer|Local\s+only|local\s+AI|Local\s+model)"
 OFFER = re.compile(
     rf"\b(?:choose|pick|select|switch\s+to|try|use|write\s+(?:it|this|the\s+reply|them)\b[a-z\s]{{0,12}}with|answer\s+(?:it\s+)?with|review\s+(?:it\s+)?with)\s+{LOCAL}"
+    rf"|\bswitch\b[^.!?]{{0,30}}\bto\s+{LOCAL}"
     rf"|\b(?:or|then)\s+(?:choose|use)\s+local\b"
     rf"|\bchoose\s+the\s+(?:local|AI\s+on\s+this)"
+    rf"|\bfall\s+back\s+to\s+{LOCAL}"
     r"|\b(?:retry|run|answer|write|review)\b[^.!?]{0,30}\blocally\b"
     r"|\bon\s+this\s+computer\s+instead\b"
-    r"|\blabel\s*[:=]\s*[\"'`]Local only[\"'`]"
-    r"|\bvalue\s*[:=]\s*[\"'`]local[\"'`]\s*,\s*label",
+    r"|\b(?:start|run|begin|make|do)\s+(?:a|an|the)?\s*Local\s+only\s+review\b"
+    r"|\bAI\s+on\s+this\s+computer\s*\(free\)"
+    r"|\blabel\s*[:=]\s*[\"'`]Local only"
+    r"|\bvalue\s*[:=]\s*[\"'`]local[\"'`]\s*,\s*label"
+    r"|\bvalue\s*=\s*[\"'{]*\s*[\"']local[\"']"
+    r"|[\"']local[\"']\s*\]"
+    r"|\blocal\s*:\s*[\"'][^\"'\n]*(?:Local|AI on this)",
     re.IGNORECASE,
 )
 EARLIER = re.compile(r"\(earlier version[^)]*\)", re.IGNORECASE)
@@ -43,13 +50,32 @@ def offers_in(text: str) -> list[str]:
 
 
 def _py_text(node: ast.AST) -> str | None:
+    """The words a string expression shows: constants, f-strings (the inside of {...} read too), "a" + "b", "..." % x,
+    "...".format(...), " ".join([...])."""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
     if isinstance(node, ast.JoinedStr):
-        return "".join(v.value if isinstance(v, ast.Constant) and isinstance(v.value, str) else " " for v in node.values)
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-        left, right = _py_text(node.left), _py_text(node.right)
-        return left + right if left is not None and right is not None else None
+        out = []
+        for v in node.values:
+            if isinstance(v, ast.Constant) and isinstance(v.value, str):
+                out.append(v.value)
+            elif isinstance(v, ast.FormattedValue):
+                inner = _py_text(v.value)
+                out.append(" " + (inner if inner is not None else "") + " ")
+        return "".join(out)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mod)):
+        left = _py_text(node.left)
+        if left is None:
+            return None
+        right = _py_text(node.right)
+        return left + (right or "") if isinstance(node.op, ast.Add) else left
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        if node.func.attr == "format":
+            return _py_text(node.func.value)
+        if node.func.attr == "join" and node.args and isinstance(node.args[0], (ast.List, ast.Tuple)):
+            sep = _py_text(node.func.value) or " "
+            parts = [_py_text(e) for e in node.args[0].elts]
+            return sep.join(t if t is not None else " " for t in parts)
     return None
 
 
@@ -76,13 +102,33 @@ def python_offers(source: str) -> list[str]:
     return found
 
 
-def ts_offers(source: str) -> list[str]:
+def ts_flat(source: str, drop_placeholders: bool = False) -> str:
+    """The words a TS/TSX file shows, in one line: comments dropped, joins merged, each JSX tag reduced to its value= and quoted
+    strings (so props are read), braces turned into spaces WITHOUT blanking what is inside them, white space folded."""
     text = re.sub(r"/\*.*?\*/", " ", source, flags=re.S)  # block comments, JSX {/* */} ones too
     text = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("//"))
     text = re.sub(r"([\"'`])\s*\+\s*[\"'`]", "", text)  # "a" + "b"
-    text = re.sub(r"\$\{[^{}]*\}", " ", text)  # template placeholders
-    text = re.sub(r"\{[^{}]*\}", lambda m: " " if "label" not in m.group(0) and "value" not in m.group(0) else m.group(0), text)
-    return offers_in(text)
+    # template placeholders: what is inside stays readable, or (second reading) the placeholder is cut out of the sentence
+    text = re.sub(r"\$\{([^{}]*)\}", " " if drop_placeholders else r" \1 ", text)
+    text = text.replace("&nbsp;", " ").replace("\\u00a0", " ")
+
+    def tag(m: re.Match) -> str:
+        t = m.group(0)
+        keep = re.findall(r"""value\s*=\s*["'][^"']*["']""", t) + re.findall(r'"([^"\n]*)"', t) + re.findall(r"'([^'\n]*)'", t)
+        return " " + " . ".join(keep) + " "
+
+    text = re.sub(r"</?[A-Za-z][^<>]*>", tag, text)
+    text = re.sub(r"\{\s*[\"'`]", " ", text)
+    text = re.sub(r"[\"'`]\s*\}", " ", text)
+    text = text.replace("{", " { ").replace("}", " } ")
+    return _clean(text)
+
+
+def ts_offers(source: str) -> list[str]:
+    found: list[str] = []
+    for flat in (ts_flat(source), ts_flat(source, drop_placeholders=True)):
+        found.extend(flat[max(0, m.start() - 30): m.end() + 30] for m in OFFER.finditer(flat))
+    return found
 
 
 def _files(base: Path, suffixes: tuple[str, ...]):
@@ -111,12 +157,28 @@ PLANTED_TS = {
     "verb_then_phrase.tsx": "<p>\n  You can use\n  the local model\n</p>",
     "plus_join.ts": 'export const X = "Choose the AI on " + "this computer";',
     "template.ts": "export const X = `Please choose the AI on ${where} this computer`;",
+    "template_inner.ts": "export const X = `Please ${'choose the AI on this computer'}`;",
     "run_instead.tsx": "<p>Run it on this computer instead.</p>",
     "locally.tsx": "<p>Answer it locally.</p>",
     "picker.ts": "export const C = [{ value: 'local', label: 'Local only' }];",
     "picker_label.ts": "const C = { label: 'Local only' };",
     "star_line.tsx": "<p>\n* Choose Local only to review here.\n</p>",
     "earlier_not_exempt.tsx": "<p>Choose the AI on this computer (earlier version).</p>",
+    "old_tq_radio.tsx": '<label><input type="radio" name="tq-engine" value="local" checked={engine === "local"} onChange={() => setEngine("local")} />The AI on this computer (free)</label>',
+    "option_local.tsx": '<select><option value="local">Local only</option></select>',
+    "engine_choices.ts": 'export const ENGINE_CHOICES: readonly EngineChoice[] = ["automatic", "claude", "local"];',
+    "nbsp.tsx": "<p>Try again, or choose the AI on&nbsp;this computer.</p>",
+    "inner_strong.tsx": "<p>Try again, or choose <strong>the AI on this computer</strong>.</p>",
+    "jsx_string.tsx": '<p>{"Try again, or choose the AI on this computer."}</p>',
+    "prop_brace.tsx": '<Notice title={"Try again, or choose the AI on this computer"} />',
+    "prop_string.tsx": '<Notice title="Try again, or choose the AI on this computer" />',
+    "ternary.tsx": '<p>{away ? "Open the app, or choose the AI on this computer." : null}</p>',
+    "nested_object.ts": 'const M = { a: { b: { text: "Or choose the AI on this computer" } } };',
+    "fall_back.tsx": "<p>The app is away, so fall back to the local model.</p>",
+    "start_local_review.tsx": "<p>Start a Local only review of this paper.</p>",
+    "switch_to.tsx": "<p>Switch the engine to the AI on this computer.</p>",
+    "join.ts": 'const X = ["Try again, or", "choose the AI on this computer"].join(" ");',
+    "labels_map.ts": 'const LABELS = { automatic: "Automatic", local: "Local only" };',
 }
 PLANTED_PY = {
     "plain.py": 'X = "Try again, or write it with the local model"',
@@ -124,8 +186,13 @@ PLANTED_PY = {
     "plus.py": 'X = "Choose the AI on " + "this computer"',
     "fstring.py": 'X = f"Please choose {a} the AI on this computer"',
     "fstring_split.py": 'X = f"Please choose the AI {x}" f" on this computer"',
+    "fstring_expr.py": "X = f\"Please {'choose the AI on this computer'}\"",
     "locally.py": 'X = "Retry locally or shorten the request."',
     "instead.py": 'X = "Run it on this computer instead."',
+    "percent.py": 'X = "Try again, or choose the AI on this computer (%s)" % why',
+    "format.py": 'X = "Try again, or choose the AI on this computer ({})".format(why)',
+    "join.py": 'X = " ".join(["Try again, or choose", "the AI on this computer"])',
+    "fall_back.py": 'X = "The app is away, so fall back to the local model."',
 }
 ALLOWED = {
     "label.tsx": "<p>Written by the AI on this computer (earlier version, invented-small:9b).</p>",
@@ -155,3 +222,20 @@ def test_the_guard_leaves_allowed_statements_alone(tmp_path):
         path.write_text(body, encoding="utf-8")
         assert ts_offers(path.read_text(encoding="utf-8")) == [], name
     assert python_offers('"""Choose the local model (docstring)."""\nX = "The AI on this computer reads pages."') == []
+
+
+def test_the_scan_reads_nearly_all_the_words_the_screens_show():
+    """Sanity: the preprocessing must not hide screen text. Every sentence-like double-quoted string and every JSX text line in
+    frontend/src must still be present in what the scan reads (at least 90 percent of them)."""
+    total = seen = 0
+    for path in _files(ROOT / "frontend" / "src", (".tsx",)):
+        source = path.read_text(encoding="utf-8")
+        flat = ts_flat(source)
+        quoted = re.findall(r'"([A-Z][^"\n<>{}\\]{25,})"', re.sub(r"/\*.*?\*/", " ", source, flags=re.S))
+        jsx = re.findall(r">\s*([A-Z][A-Za-z ,.'\u2019-]{25,})\s*<", source)
+        for sentence in quoted + jsx:
+            words = _clean(sentence)
+            total += 1
+            seen += words in flat
+    assert total > 200, total  # the sample itself is big enough to mean something
+    assert seen / total >= 0.9, f"the scan read only {seen} of {total} sentence-like strings"

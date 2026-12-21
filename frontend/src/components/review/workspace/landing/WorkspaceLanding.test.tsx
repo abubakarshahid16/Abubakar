@@ -479,3 +479,11 @@ describe("WorkspaceLanding v2.2: Simple | Detailed, Open CRS, counts, help", () 
     expect(screen.getAllByText(/^Started \d{1,2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2}$/)).toHaveLength(4);
   });
 });
+
+describe("Claude only: no batch start on the local model", () => {
+  it("draws no Review all button, with or without the general review", () => {
+    renderLanding();
+    expect(screen.queryByRole("button", { name: /Review all/i })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/on this computer only/i);
+  });
+});
