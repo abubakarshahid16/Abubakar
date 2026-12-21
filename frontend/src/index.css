@@ -169,11 +169,12 @@ details:not([open]) > :not(summary) {
   --color-ink-600: #2C3338;
   --color-ink-500: #414A51;
 
+  /* READABILITY (17 Dec 2026): sentences near-white, the secondary steps light grey (see src/contrastTokens.test.ts). */
   --color-slateish-100: #F7F9FA;
   --color-slateish-200: #EDEFF1;
-  --color-slateish-300: #AAB3BA;
-  --color-slateish-400: #9AA5AD;
-  --color-slateish-500: #8C98A2;
+  --color-slateish-300: #C3CBD2;
+  --color-slateish-400: #AAB3BA;
+  --color-slateish-500: #9AA5AD;
 
   --color-signal-500: #4FC9B5;
   --color-signal-400: #4FC9B5;
@@ -203,11 +204,15 @@ details:not([open]) > :not(summary) {
   --color-ink-600: #c8ced4;
   --color-ink-500: #aeb7c0;
 
-  --color-slateish-100: #101820;
-  --color-slateish-200: #1f2933;
-  --color-slateish-300: #4b5563;
-  --color-slateish-400: #4f5b68;
-  --color-slateish-500: #536170;
+  /* READABILITY (owner, 17 Dec 2026: "grey text is hard to read"). Body near-black; secondary text dark grey, still AAA, so it reads
+     as secondary without being faint. Measured on white / the page ground: 100 18.7 / 17.2, 200 17.7 / 16.2, 300 10.3 / 9.4,
+     400 and 500 7.6 / 6.9 : 1.
+     Checked by src/contrastTokens.test.ts (body and sentences 7 : 1 or more, every other text 4.5 : 1 or more). */
+  --color-slateish-100: #0b1220;
+  --color-slateish-200: #111827;
+  --color-slateish-300: #374151;
+  --color-slateish-400: #4b5563;
+  --color-slateish-500: #4b5563;
 
   --color-signal-500: #0e6b60;
   --color-signal-400: #0e6b60;
@@ -253,7 +258,7 @@ details:not([open]) > :not(summary) {
      arbitrary px values.                                                */
   --t-xs: 0.75rem;    /* 12px   - uppercase labels, timestamps          */
   --t-sm: 0.813rem;   /* 13px   - secondary text, controls              */
-  --t-md: 0.938rem;   /* 15px   - body                                  */
+  --t-md: 1rem;       /* 16px   - body (readability pass, 17 Dec 2026)  */
   --t-lg: 1.25rem;    /* 20px   - view headings                         */
   --t-xl: 1.688rem;   /* 27px   - page title                            */
   --density-gap: 0.5rem;
@@ -314,6 +319,9 @@ body {
   margin: 0;
   background: var(--color-ink-900);
   color: var(--color-slateish-200);
+  /* READABILITY (owner, 17 Dec 2026): 16px body, line height 1.5, in both looks */
+  font-size: 1rem;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }

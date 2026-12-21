@@ -44,7 +44,7 @@
 .kit-title, :root[data-look="new"] main h1.kit-title { font-size: 22px; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; color: var(--color-slateish-100); margin: 0; }
 /* A page's one big welcoming line (Chat's empty page): the heading typeface, never the serif, which is kept for quoted source text (H's audit #36). */
 .kit-greeting { font-family: var(--font-heading, inherit); font-size: 30px; line-height: 1.25; font-weight: 600; letter-spacing: -0.01em; color: var(--color-slateish-100); text-align: center; }
-.kit-lead { font-size: 15px; line-height: 1.5; color: var(--color-slateish-300); margin: var(--kit-space-1) 0 0; }
+.kit-lead { font-size: 16px; line-height: 1.5; color: var(--color-slateish-300); margin: var(--kit-space-1) 0 0; }
 .kit-header__actions { display: flex; flex-wrap: wrap; gap: var(--kit-space-2); }
 .kit-section-title, :root[data-look="new"] main h2.kit-section-title { font-size: 18px; line-height: 1.35; font-weight: 600; color: var(--color-slateish-100); margin: var(--kit-space-6) 0 var(--kit-space-3); }
 .kit-card > .kit-section-title:first-child, .kit-header + .kit-section-title,
@@ -69,7 +69,8 @@
 .kit-btn--danger, :root[data-look="new"] main button.kit-btn--danger { background: var(--color-ink-800); color: var(--kit-late-tone-fg); border-color: var(--kit-late-bd); }
 .kit-btn--danger:hover:not(:disabled) { background: var(--kit-late-bg); }
 .kit-btn:disabled, :root[data-look="new"] main button.kit-btn:disabled {
-  background: var(--color-ink-800); color: var(--color-slateish-400); border-color: var(--color-ink-600); cursor: not-allowed;
+  /* off is a flat grey fill with a dashed edge: never mistaken for the outlined secondary or the filled primary (readability pass) */
+  background: var(--color-ink-700); color: var(--color-slateish-400); border-color: var(--color-ink-500); border-style: dashed; cursor: not-allowed;
 }
 .kit-btn:focus-visible, .kit-tile:focus-visible, .kit-input:focus-visible, .kit-select:focus-visible { outline: 2px solid var(--kit-primary-bg); outline-offset: 2px; }
 
@@ -95,16 +96,16 @@
 }
 
 /* ---- card ---- */
-.kit-card { background: var(--color-ink-800); border: 1px solid var(--color-ink-600); border-radius: var(--kit-radius-lg); padding: var(--kit-space-4); min-width: 0; }
+.kit-card { background: var(--color-ink-800); border: 1px solid var(--color-ink-600); border-radius: var(--kit-radius-lg); padding: var(--kit-space-6); min-width: 0; }
 
 /* ---- fact: one small labelled value (a count, a name) inside a card or a panel ---- */
 .kit-fact { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: var(--kit-space-2) var(--kit-space-3); border: 1px solid var(--color-ink-600); border-radius: var(--kit-radius); background: var(--color-ink-850); }
-.kit-fact__label { font-size: 12px; color: var(--color-slateish-300); }
-.kit-fact__value { font-size: 14px; color: var(--color-slateish-100); overflow-wrap: anywhere; }
+.kit-fact__label { font-size: 14px; color: var(--color-slateish-300); }
+.kit-fact__value { font-size: 16px; color: var(--color-slateish-100); overflow-wrap: anywhere; }
 
 /* ---- table: scrolls inside its own box, never widens the page ---- */
 .kit-table-wrap { overflow-x: auto; border: 1px solid var(--color-ink-600); border-radius: var(--kit-radius-lg); }
-.kit-table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.kit-table { width: 100%; border-collapse: collapse; font-size: 16px; line-height: 1.5; }
 .kit-table th { text-align: left; font-size: 13px; font-weight: 600; color: var(--color-slateish-300); padding: var(--kit-space-2) var(--kit-space-3); border-bottom: 1px solid var(--color-ink-600); background: var(--color-ink-850); }
 .kit-table td { padding: var(--kit-space-2) var(--kit-space-3); border-bottom: 1px solid var(--color-ink-600); color: var(--color-slateish-200); vertical-align: top; }
 .kit-table tr:last-child td { border-bottom: 0; }
@@ -117,15 +118,15 @@
 
 /* ---- form controls: one input, one select, one label ---- */
 .kit-field { display: block; min-width: 0; }
-.kit-label { display: block; font-size: 13px; font-weight: 600; color: var(--color-slateish-300); margin-bottom: var(--kit-space-1); }
+.kit-label { display: block; font-size: 14px; font-weight: 600; color: var(--color-slateish-300); margin-bottom: var(--kit-space-1); }
 .kit-input, .kit-select, :root[data-look="new"] main input.kit-input, :root[data-look="new"] main select.kit-select {
   display: block; width: 100%; min-width: 0; max-width: 100%; min-height: 40px; font-size: 15px; padding: var(--kit-space-2) var(--kit-space-3);
   border-radius: var(--kit-radius); border: 1px solid var(--kit-field-edge); background: var(--color-ink-900); color: var(--color-slateish-100);
 }
-.kit-hint { display: block; font-size: 13px; color: var(--color-slateish-300); margin-top: var(--kit-space-1); }
+.kit-hint { display: block; font-size: 14px; color: var(--color-slateish-300); margin-top: var(--kit-space-1); }
 
 /* ---- notice box: info, warn, problem ---- */
-.kit-notice { border: 1px solid; border-left-width: 4px; border-radius: var(--kit-radius-lg); padding: var(--kit-space-3) var(--kit-space-4); font-size: 15px; line-height: 1.5; }
+.kit-notice { border: 1px solid; border-left-width: 4px; border-radius: var(--kit-radius-lg); padding: var(--kit-space-3) var(--kit-space-4); font-size: 16px; line-height: 1.5; }
 .kit-notice--warn { --kit-icon: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Cpath d=%27M4 14.5V2M4 2.8h8.2l-2 3.1 2 3.1H4%27 fill=%27none%27 stroke=%27black%27 stroke-width=%272%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E"); }
 .kit-notice--problem { --kit-icon: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Cpath fill-rule=%27evenodd%27 d=%27M5.2 1h5.6L15 5.2v5.6L10.8 15H5.2L1 10.8V5.2zM4.5 7h7v2h-7z%27 fill=%27black%27/%3E%3C/svg%3E"); }
 .kit-notice--warn, .kit-notice--problem { position: relative; padding-left: calc(var(--kit-space-4) + 22px); }
@@ -157,19 +158,19 @@
 .kit-tile:hover { border-color: var(--kit-primary-bg); }
 .kit-tile__name { font-size: 15px; font-weight: 600; color: var(--color-slateish-100); }
 .kit-tile__number { font-size: 34px; line-height: 1.1; font-weight: 700; color: var(--color-slateish-100); }
-.kit-tile__label { font-size: 13px; color: var(--color-slateish-300); }
-.kit-tile__figures { display: flex; flex-wrap: wrap; gap: var(--kit-space-3); font-size: 13px; margin-top: var(--kit-space-2); color: var(--color-slateish-300); }
+.kit-tile__label { font-size: 14px; color: var(--color-slateish-300); }
+.kit-tile__figures { display: flex; flex-wrap: wrap; gap: var(--kit-space-3); font-size: 14px; margin-top: var(--kit-space-2); color: var(--color-slateish-300); }
 .kit-ok { color: var(--kit-ok-fg); font-weight: 600; }
 .kit-late { color: var(--kit-late-fg); font-weight: 600; }
 .kit-check { color: var(--kit-check-fg); font-weight: 600; } /* a figure to check (amber), e.g. a warning count */
 .kit-show-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--kit-space-3); margin-top: var(--kit-space-3); }
-.kit-small { font-size: 13px; color: var(--color-slateish-300); }
+.kit-small { font-size: 14px; color: var(--color-slateish-300); }
 .kit-updated { margin: var(--kit-space-2) 0 0; }
 
 /* ---- a chip that is a button; a link-style button; a list row that is one button; a neutral tag; one cut line ---- */
 .kit-chip-btn, :root[data-look="new"] main button.kit-chip-btn { display: inline-flex; align-items: center; gap: var(--kit-space-2); min-height: 0; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--color-slateish-300); font-size: 13px; cursor: pointer; }
 .kit-chip-btn:focus-visible, .kit-link:focus-visible, .kit-row-btn:focus-visible { outline: 2px solid var(--kit-primary-bg); outline-offset: 2px; }
-.kit-chip-btn__detail { font-size: 13px; color: var(--color-slateish-300); }
+.kit-chip-btn__detail { font-size: 14px; color: var(--color-slateish-300); }
 .kit-link, :root[data-look="new"] main button.kit-link { display: inline; min-height: 0; padding: 0; border: 0; background: none; font: inherit; color: var(--color-slateish-100); text-decoration: underline; text-decoration-color: var(--kit-edge); text-underline-offset: 3px; cursor: pointer; }
 .kit-link[aria-pressed="true"] { font-weight: 700; text-decoration-color: var(--kit-primary-bg); text-decoration-thickness: 2px; }
 /* a link stays a link (27 Nov 2026): the three link looks the pages already had, kept exactly; two selectors each so the new look's
