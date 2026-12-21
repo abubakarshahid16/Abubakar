@@ -65,7 +65,7 @@
       1,
       "doc_dupb13p.pdf",
       "p1 · seal plan",
-      "Missing information: The seal plan of pump P-1A (ZQ-181) is to be confirmed. Confirm the seal plan.\nAlso: The seal plan of pump P-1B (ZQ-182) is to be confirmed. Confirm the seal plan.\nBasis: engineering practice; not stated as a contract requirement",
+      "Missing information: The seal plan of pump P-1A (ZQ-181) is to be confirmed.\nConfirm the seal plan.\nAlso: The seal plan of pump P-1B (ZQ-182) is to be confirmed.\nConfirm the seal plan.\nBasis: engineering practice; not stated as a contract requirement",
       "AI, to be checked"
      ]
     ]
@@ -110,7 +110,7 @@
       1,
       "Question",
       "fake knowledge",
-      "The seal plan of pump P-1A (ZQ-181) is to be confirmed. Confirm the seal plan.",
+      "The seal plan of pump P-1A (ZQ-181) is to be confirmed.\nConfirm the seal plan.",
       "Tag ZQ-181 pump P-1A: seal plan to be confirmed (note 3)",
       null,
       "severity: clarification; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
@@ -129,7 +129,7 @@
       1,
       "Question",
       "fake knowledge",
-      "The seal plan of pump P-1B (ZQ-182) is to be confirmed. Confirm the seal plan.",
+      "The seal plan of pump P-1B (ZQ-182) is to be confirmed.\nConfirm the seal plan.",
       "Tag ZQ-182 pump P-1B: seal plan to be confirmed (note 3)",
       null,
       "severity: clarification; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
@@ -183,7 +183,7 @@
       "fake knowledge",
       "page 1: Tag ZQ-181 pump P-1A: seal plan to be confirmed (note 3) | page 1: Tag ZQ-182 pump P-1B: seal plan to be confirmed (note 3)",
       "Engineering knowledge (no held rule book)",
-      "The seal plan of pump P-1A (ZQ-181) is to be confirmed. Confirm the seal plan.\nAlso: The seal plan of pump P-1B (ZQ-182) is to be confirmed. Confirm the seal plan.",
+      "The seal plan of pump P-1A (ZQ-181) is to be confirmed.\nConfirm the seal plan.\nAlso: The seal plan of pump P-1B (ZQ-182) is to be confirmed.\nConfirm the seal plan.",
       "p1 · seal plan",
       1,
       "AI, to be checked",
@@ -192,7 +192,7 @@
       "1, 2",
       "seal plan",
       "Question",
-      "The seal plan of pump P-1A (ZQ-181) is to be confirmed. Confirm the seal plan.\nThe same point at 1 more place: seal plan (page 1): The seal plan of pump P-1B (ZQ-182) is to be confirmed. Confirm the seal plan. (quote: \"Tag ZQ-182 pump P-1B: seal plan to be confirmed (note 3)\")",
+      "The seal plan of pump P-1A (ZQ-181) is to be confirmed.\nConfirm the seal plan.\nThe same point at 1 more place: seal plan (page 1): The seal plan of pump P-1B (ZQ-182) is to be confirmed.\nConfirm the seal plan. (quote: \"Tag ZQ-182 pump P-1B: seal plan to be confirmed (note 3)\")",
       "page 1: Tag ZQ-181 pump P-1A: seal plan to be confirmed (note 3) | page 1: Tag ZQ-182 pump P-1B: seal plan to be confirmed (note 3)",
       null,
       null,
@@ -750,11 +750,11 @@
     "book_document_id": null,
     "card_words": {
      "title": "fake knowledge",
-     "we_ask": "The seal plan of pump P-1A (ZQ-181) is to be confirmed. Confirm the seal plan.\nAlso: The seal plan of pump P-1B (ZQ-182) is to be confirmed. Confirm the seal plan."
+     "we_ask": "The seal plan of pump P-1A (ZQ-181) is to be confirmed.\nConfirm the seal plan.\nAlso: The seal plan of pump P-1B (ZQ-182) is to be confirmed.\nConfirm the seal plan."
     },
     "clause": "",
     "code_note": "severity: clarification; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
-    "comment": "The seal plan of pump P-1A (ZQ-181) is to be confirmed. Confirm the seal plan.\nThe same point at 1 more place: seal plan (page 1): The seal plan of pump P-1B (ZQ-182) is to be confirmed. Confirm the seal plan. (quote: \"Tag ZQ-182 pump P-1B: seal plan to be confirmed (note 3)\")",
+    "comment": "The seal plan of pump P-1A (ZQ-181) is to be confirmed.\nConfirm the seal plan.\nThe same point at 1 more place: seal plan (page 1): The seal plan of pump P-1B (ZQ-182) is to be confirmed.\nConfirm the seal plan. (quote: \"Tag ZQ-182 pump P-1B: seal plan to be confirmed (note 3)\")",
     "compare_kind": "",
     "compare_result": "",
     "compared": "",
@@ -805,7 +805,7 @@
     "standard": "",
     "title": "fake knowledge",
     "topic": "fake knowledge",
-    "we_ask": "The seal plan of pump P-1A (ZQ-181) is to be confirmed. Confirm the seal plan.\nAlso: The seal plan of pump P-1B (ZQ-182) is to be confirmed. Confirm the seal plan."
+    "we_ask": "The seal plan of pump P-1A (ZQ-181) is to be confirmed.\nConfirm the seal plan.\nAlso: The seal plan of pump P-1B (ZQ-182) is to be confirmed.\nConfirm the seal plan."
    }
   ],
   "company_issued": false,
@@ -988,7 +988,7 @@
     "book_document_id": null,
     "clause": "",
     "code_note": "severity: clarification; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
-    "comment": "The seal plan of pump P-1A (ZQ-181) is to be confirmed. Confirm the seal plan.",
+    "comment": "The seal plan of pump P-1A (ZQ-181) is to be confirmed.\nConfirm the seal plan.",
     "compare_kind": "",
     "compare_result": "",
     "compared": "",
@@ -1020,7 +1020,7 @@
     "book_document_id": null,
     "clause": "",
     "code_note": "severity: clarification; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
-    "comment": "The seal plan of pump P-1B (ZQ-182) is to be confirmed. Confirm the seal plan.",
+    "comment": "The seal plan of pump P-1B (ZQ-182) is to be confirmed.\nConfirm the seal plan.",
     "compare_kind": "",
     "compare_result": "",
     "compared": "",
