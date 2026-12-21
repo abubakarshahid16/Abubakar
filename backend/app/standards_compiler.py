@@ -41,6 +41,7 @@ from . import (
     rulebook_v2,
     rulebook_v2_ingest,
     standards_converter,
+    standards_lane,
 )
 from .ai.json_reply import unfenced
 from .claude_batch_app import COMPILE, provider_for
@@ -249,6 +250,12 @@ def require_allowed(conn, document_id: str, label: str) -> None:
             f"{label!r}: its family is not in STANDARDS_COMPILER_FAMILIES {_families()}; nothing was sent"
         )
     standards_converter.require_role(conn, document_id)
+    if standards_lane.not_standards(
+        conn, [document_id]
+    ):  # the family from the STORED book (number, file name), never the label
+        raise standards_converter.FamilyNotAllowed(
+            f"document {document_id} is not a held rule book of an allowed family by its own record; nothing was sent"
+        )
     found = conn.execute(
         "SELECT sha256 FROM documents WHERE id = ?", (document_id,)
     ).fetchone()

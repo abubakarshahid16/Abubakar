@@ -457,3 +457,94 @@ def test_the_converter_gets_the_app_provider_under_its_own_step(world):
         isinstance(provider, claude_host.HostProvider)
         and provider._step == convert_standards.APP_STEP
     )
+
+
+def _held_book(doc_id: str, sha: str, number: str, filename: str) -> None:
+    """An invented book on the approved list whose OWN record (number, file name) says what it is."""
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO documents (id,filename,sha256,size_bytes,stored_path,status,page_count,uploaded_at)"
+            " VALUES (?,?,?,1,?,'ready',2,?)",
+            (doc_id, filename, sha, f"{doc_id}.pdf", NOW),
+        )
+        conn.execute(
+            "INSERT INTO document_classification (document_id,suggested_by,document_role,document_number)"
+            " VALUES (?,?,'COMPANY_STANDARD',?)",
+            (doc_id, "test", number),
+        )
+        for n, text in enumerate((PAGE_1, PAGE_2), 1):
+            conn.execute(
+                "INSERT INTO pages (document_id,page_no,text,char_count,batch_no) VALUES (?,?,?,?,0)",
+                (doc_id, n, text, len(text)),
+            )
+    docs = {**SHA, doc_id: sha}
+    claude_approved.list_path().write_text(json.dumps({"documents": [
+        {"sha256": s, "document_id": d, "status": "approved", "label": "invented", "approved_by": "owner",
+         "approved_on": "2026-12-16"} for d, s in docs.items()]}), encoding="utf-8")  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "number, filename, label",
+    [
+        (
+            "DIN 2501",
+            "DIN_2501_invented.pdf",
+            "API 600",
+        ),  # outside the families, labelled as an API book by the caller
+        (
+            "API 999",
+            "Engineering Deliverable" "s.pdf",
+            "API 999",
+        ),  # the client's register by name, classed as a standard
+    ],
+)
+def test_the_family_comes_from_the_stored_book_never_the_callers_label(
+    app, number, filename, label
+):
+    _held_book("x-book", "a4" * 32, number, filename)
+    assert standards_lane.not_standards(db.connect(), ["x-book"]) == ["x-book"]
+    with pytest.raises(Exception):
+        standards_compiler.compile_standard(db.connect(), "x-book", label)
+    with pytest.raises(Exception):
+        with standards_lane.open_for(
+            db.connect(), ["x-book"], user="standards converter"
+        ):
+            pass
+    assert app.seen == []
+
+
+APP_STYLE = (
+    "Here is my reading of the requirement.\n```json\n{body}\n```\nI hope this helps."
+)
+
+
+def test_the_typed_check_reads_an_app_style_answer():
+    from app import rule_typed_check
+    from app.aim_review import host_model
+
+    schema = rule_typed_check.ANSWER_SCHEMA
+    text = APP_STYLE.format(body='{"op": "is_not", "values": ["cast iron"]}')
+    want = {"op": "is_not", "values": ["cast iron"]}
+    assert host_model.parse_json(text, frozenset(schema["required"])) == want
+    read = claude_host._structured(text, sorted(schema["required"]), schema)
+    assert rule_typed_check._reply({"text": read}) == want
+
+
+def test_the_converter_reads_an_app_style_answer():
+    from types import SimpleNamespace
+
+    from app import standards_converter
+    from app.aim_review import host_model
+
+    schema = standards_converter.SCHEMA
+    body = '{"checks": [{"i": 0, "field": 0, "comparator": "<=", "limit": "25", "unit": "bar", "quote": "x"}]}'
+    text = APP_STYLE.format(body=body)
+    assert (
+        host_model.parse_json(text, frozenset(schema["required"]))["checks"][0]["i"]
+        == 0
+    )
+    read = claude_host._structured(text, sorted(schema["required"]), schema)
+    got = standards_converter._answers(
+        SimpleNamespace(text=read, schema_errors=(), truncated=False), 1
+    )
+    assert got is not None and got[0]["limit"] == "25"

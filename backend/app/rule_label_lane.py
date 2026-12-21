@@ -23,7 +23,7 @@ import time
 from collections.abc import Callable
 from typing import Protocol
 
-from . import agent_claude, claude_spend
+from . import agent_claude, claude_spend, rule_labels
 
 MAX_RETRIES = 2
 RETRY_BASE_SECONDS = 4.0
@@ -39,6 +39,27 @@ ANSWER_SCHEMA = {
     "required": ["answers"],
     "properties": {"answers": {"type": "array", "items": {"type": "object"}}},
 }
+
+
+#: Said when a step that needs a model of ANOTHER family than the ones that already answered would run on the Claude app (the app
+#: is always Claude): it is refused before anything is sent, and the rule stays unlabelled / not approved.
+SAME_FAMILY_WORDS = (
+    "not run on the Claude app: this step needs a model of another family than the Claude models that already answered, and "
+    "the app is always Claude; the rules stay unlabelled or not approved"
+)
+
+
+def app_refuses(models) -> str | None:
+    """Under Claude-only reasoning (the app answers), SAME_FAMILY_WORDS when any model that already answered is Claude; else None."""
+    from . import claude_only
+
+    if not claude_only.on():
+        return None
+    return (
+        SAME_FAMILY_WORDS
+        if any("claude" in str(m or "").lower() for m in models)
+        else None
+    )
 
 
 class NotInLane(RuntimeError):
@@ -364,6 +385,19 @@ class Lane:
                 rid=rid,
             )
             raise
+        if (
+            rule_labels.family(answer["model"]) == "unknown"
+        ):  # an app answer with no model name never settles anything
+            self.ledger.settle(
+                0.0,
+                usd=0.0,
+                model="no answer",
+                kind="label",
+                ok=False,
+                ids=n_rules,
+                rid=rid,
+            )
+            raise agent_claude.AgentBadReply("app_model_unknown")
         self.ledger.settle(
             0.0,
             usd=0.0,
