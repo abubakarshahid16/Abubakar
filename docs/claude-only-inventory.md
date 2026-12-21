@@ -91,7 +91,8 @@ anything is sent. Reach: **live** = reachable from the running app; **offline** 
 |---|---|---|---|
 | rule clause equipment scope | `rule_equipment_scope.ask_local_model` | app (MOVED NOW; was local, then "stays unknown") | offline (`scripts/reextract_rule_equipment_scope.py`) |
 | standards compiler, rule field naming, typed checks, material references | `standards_compiler`, `rule_field_naming`, `rule_typed_check`, `material_reference` (`claude_batch_run` -> `claude_batch_app`) | app (MOVED, #claude-app-standards): the batch-to-queue adapter, one app task per request, steps `standards-compile`, `rule-field-naming`, `rule-typed-check`, `material-reference`; waits while the app is away; resumes from the stored answers | offline / admin jobs |
-| rule labels, second-model rule approval and its judge | `rule_label_job`, `rule_label_lane`, `rule_second_approval` | app (MOVED): `rule_label_lane.app_call`, steps `rule-labels`, `rule-second-approval`, `rule-second-judge`, only inside the standards lane. Known limit: every app answer is the app's one model, so pass b and the second approval (which need a model of ANOTHER family, `check_models` / `check_third`) drop it by code and the rule stays unlabelled; the general review uses a new book by its pages and its compiled rules meanwhile | offline |
+| rule labels (pass a) | `rule_label_job`, `rule_label_lane` | app (MOVED): `rule_label_lane.app_call`, step `rule-labels`, only inside the standards lane | offline |
+| label pass b, second-model rule approval and its judge | `rule_label_job`, `rule_second_approval` | app route BUILT (steps `rule-second-approval`, `rule-second-judge`) but REFUSED in code whenever a Claude model already answered (the app is always Claude; `rule_label_lane.app_refuses`), before anything is sent; the family is read from the ANSWERING model with the app tag taken off, and an app answer with no model name never settles anything. The rule stays unlabelled / not approved and the run says so (remaining row 6) | offline |
 | online search for rule books not held | `standards_web_search` | refused (paid API) | live, off by default |
 | standards converter | `standards_converter`, `scripts/convert_standards.py` | app (MOVED): step `standards-convert` (its local variant still refused by the local chokepoint) | offline |
 | figure reading of rule books | `scripts/standards_figures.py` | app (MOVED): step `rule-figure-reading`, the page as a picture; rules to a file first, the judged sample before the library | offline |
@@ -116,13 +117,17 @@ Product goals (CLAUDE.md): G1 review any contractor document and write a draft C
 G4 understand newly uploaded standards and use them in later reviews; G5 keep all 11 menus, easy to use; G6 one common review method.
 
 DONE by the standards change (the batch-to-queue adapter, `claude_batch_app`; the label lane's app route, `rule_label_lane.app_call`):
-rows 1 to 7 of the earlier table (standards compiler, rule field naming, typed checks, material references, rule labels with the
-second-model approval and its judge, the standards converter, figure reading of rule books). Each runs on the Claude app under its
+rows 1 to 7 of the earlier table (standards compiler, rule field naming, typed checks, material references, rule labels pass a,
+the standards converter, figure reading of rule books). NOT done: label pass b, the second-model approval and its judge need a
+model of another family than Claude, so on the app they are refused before sending (remaining row 6). Each runs on the Claude app under its
 own step name, through the same send gate asked before the request and again after any wait (the rule book declared with
 `claude_approved.carrying` by the batch runner per job, or by `standards_lane.open_for`), USD 0, and says "waiting for the Claude app
 (N of M)" while the app is away. Proof of G4 end to end on a practice copy: `backend/tests/test_goal4_new_standard_end_to_end.py`
-(an invented standard PDF uploaded, compiled on the app into held rules, used by a later general review of an invented datasheet,
-the rule's approval status shown on the team sheet, `rule_approval`). Real-gate tests: `backend/tests/test_claude_app_standards.py`.
+(an invented standard PDF uploaded, compiled on the app into held rules, used by a later general review of an invented datasheet
+THROUGH ITS PAGES, the point saying on the team sheet what it used: "rule read from the rule book's text; no compiled rule used; not
+yet approved by an engineer", `rule_approval`). Goal 4 "a new standard used in later reviews": true, via its pages. "Compiled rules
+used by reviews": NOT YET (the general review reads labelled rules or pages, never `compiled_rules`); the compiled rules are stored
+held, not approved, and are never claimed on a review point. Real-gate tests: `backend/tests/test_claude_app_standards.py`.
 
 | # | Refused step | Engine before | Reach | Product goal it blocks | What it needs |
 |---|---|---|---|---|---|
@@ -140,8 +145,9 @@ the rule's approval status shown on the team sheet, `rule_approval`). Real-gate 
    format; the general review replaced it and runs on the app. Refused in the plan before the start.
 2. **`claude_api` select-standards and read-datasheet routes** (old screens). One-shot API routes; the general review chooses the
    rule books and reads the paper on the app. Refused, 409.
-3. to 6. **Standards compiler, rule field naming, typed checks, material references, rule labels and the second-model approval,
-   the standards converter, figure reading of rule books**: MOVED to the Claude app by the standards change (see REMAINING above).
+3. to 6. **Standards compiler, rule field naming, typed checks, material references, rule labels pass a, the standards
+   converter, figure reading of rule books**: MOVED to the Claude app by the standards change (see REMAINING above). Label pass b,
+   the second-model approval and its judge: refused on the app (remaining row 6).
 7. **Online search for rule books not held** (`standards_web_search`). Uses the API's web-search tool, which the app lane does not
    offer as a tool; off by default.
 8. **Chat through the Claude API** (`chat_claude_first`). Only reached when the app lane is off; chat on the app is the route.

@@ -8,8 +8,13 @@ reasoning; a thread plays the connected app and answers the way it writes: words
   3. It is COMPILED into rules on the Claude app (`standards_compiler` -> the batch-to-queue adapter, step "standards-compile",
      USD 0): code verifies every quote on its page; the rules are stored HELD (not approved).
   4. A LATER general review of an invented datasheet that cites the standard, started with the one Review button (plan shown,
-     then start), uses a rule of the new standard: a point rests on the new book's clause and quote, and the rule's approval status
-     is shown on the team sheet ("compiled by AI ... held; not yet approved by an engineer"), labelled "AI, to be checked".
+     then start), uses the new standard: a point rests on the new book's clause and quote. The review reads the book's PAGES (it
+     does not read compiled rules yet), so the point says exactly that on the team sheet ("rule read from the rule book's text; no
+     compiled rule used; not yet approved by an engineer"), labelled "AI, to be checked"; the compiled rule of the same clause is
+     recorded separately as held, not approved (`rule_approval.compiled_status`).
+
+What is proven: a new standard is understood (compiled, verified, held) and used in a later review through its pages. What is NOT
+claimed: that a review uses compiled rules (it does not yet; docs/claude-only-inventory.md).
 
 Invented values only."""
 
@@ -89,7 +94,7 @@ def _app_text(req: dict, fake) -> str:
 def practice(temp_storage, monkeypatch):  # noqa: F811
     monkeypatch.setattr(settings, "review_old_engine_enabled", False)
     monkeypatch.setattr(settings, "agent_review_enabled", True)
-    monkeypatch.setattr(settings, "claude_approved_list_enforced", False)
+    monkeypatch.setattr(settings, "claude_approved_list_enforced", True)
     monkeypatch.setattr(settings, "claude_spend_log", settings.data_dir / "spend.jsonl")
     monkeypatch.setattr(settings, "aim_mcp_host_enabled", True)
     monkeypatch.setattr(settings, "aim_mcp_host_timeout_seconds", 20)
@@ -206,8 +211,22 @@ def test_a_newly_uploaded_standard_is_compiled_on_the_app_and_a_later_review_use
     assert mine, [(p.get("standard"), p.get("clause")) for p in page["points"]]
     point = mine[0]
     assert point["clause"] == "5.2" and point["quote"]
-    assert point["rule_approval"] == rule_approval.WORDS[rule_approval.COMPILED_HELD]
+    # the point says what the review used (the book's text), never a compiled rule it did not read
+    assert point["rule_approval"] == rule_approval.WORDS[rule_approval.TEXT_ONLY]
     assert "not yet approved by an engineer" in point["rule_approval"]
+    checklist = [
+        r
+        for r in practice["seen"]
+        if r.get("step") in ("aim_checklist", "aim_checklist_retry")
+    ]
+    assert checklist and '"page_text"' in (checklist[0].get("question") or "") + (
+        checklist[0].get("material") or ""
+    )
+    # the compiled rule of the same clause is a separate record: held, not approved by an engineer (removing the compile fails here)
+    assert (
+        rule_approval.compiled_status(conn, book, "5.2") == rule_approval.COMPILED_HELD
+    )
+    assert rules[0]["approved_by"] is None
     sheet = client.get(
         f"/api/reviews/papers/{PAPER}/general/sheet", headers=practice["headers"]
     )
@@ -223,7 +242,24 @@ def test_a_newly_uploaded_standard_is_compiled_on_the_app_and_a_later_review_use
         if c is not None
     ]
     assert "AI, to be checked" in cells
-    assert any(rule_approval.WORDS[rule_approval.COMPILED_HELD] in c for c in cells)
+    assert any(rule_approval.WORDS[rule_approval.TEXT_ONLY] in c for c in cells)
+    assert not any(rule_approval.WORDS[rule_approval.COMPILED_HELD] in c for c in cells)
+    # the contractor copy carries no approval words (they are team-only, on the Source cell) and its counts agree
+    from app import aim_review_contractor, aim_review_store, aim_review_view
+
+    view = aim_review_view.build(conn, aim_review_store.run(conn, page["run_id"]))
+    data, counts = aim_review_contractor.build(
+        view, signed_by="Invented Engineer", signed_at="2026-12-16", code="INV-1"
+    )
+    copy = [str(c) for ws in load_workbook(io.BytesIO(data)).worksheets for row in ws.iter_rows(values_only=True) for c in row
+            if c is not None]  # fmt: skip
+    assert not any(w in c for w in rule_approval.WORDS.values() for c in copy)
+    assert not any(rule_approval.NOT_YET in c for c in copy)
+    assert (
+        counts["in_file"] + counts["not_issued"]
+        == counts["points"]
+        == len(page["points"])
+    )
     # every AI step of the whole chain was answered by the connected app (no local model, no paid API: the ledger holds no cost)
     from app import claude_spend
 

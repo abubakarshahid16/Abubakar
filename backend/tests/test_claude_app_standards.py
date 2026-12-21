@@ -493,7 +493,7 @@ def _held_book(doc_id: str, sha: str, number: str, filename: str) -> None:
         ),  # outside the families, labelled as an API book by the caller
         (
             "API 999",
-            "Engineering Deliverable" "s.pdf",
+            "Engineering Deliverable" + "s.pdf",
             "API 999",
         ),  # the client's register by name, classed as a standard
     ],
@@ -548,3 +548,28 @@ def test_the_converter_reads_an_app_style_answer():
         SimpleNamespace(text=read, schema_errors=(), truncated=False), 1
     )
     assert got is not None and got[0]["limit"] == "25"
+
+
+def test_a_partly_answered_compile_resumes_with_only_the_rest_and_no_rule_twice(
+    app, monkeypatch
+):
+    from app import compiled_rule_pages
+
+    monkeypatch.setattr(compiled_rule_pages, "MAX_RULES_PER_CHUNK", 1)  # two requests
+
+    def off_after_first(_req):
+        monkeypatch.setattr(settings, "aim_mcp_host_enabled", False)
+        app.after = None
+
+    app.after = off_after_first
+    first = _compile()
+    assert first["chunks"] == 2 and first["answered_by_claude_app"] == 1, first
+    # a waiting compile stores no rule: the answered request is kept in the batch store until every request is answered
+    assert len(app.seen) == 1 and _rules() == []
+    monkeypatch.setattr(settings, "aim_mcp_host_enabled", True)
+    second = _compile()
+    assert len(app.seen) == 2, second  # only the unanswered request was asked again
+    keys = [(r["clause"], r["page"], r["quote"]) for r in _rules()]
+    assert len(keys) == len(set(keys)) == 2, (
+        keys
+    )  # every rule once: replaced, not added to
