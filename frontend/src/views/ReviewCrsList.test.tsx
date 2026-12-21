@@ -79,9 +79,10 @@ describe("the register of reviews", () => {
     render(<ReviewCrsList />);
     await screen.findByText("alpha.pdf");
     const buttons = (n: string) => within(rowOf(n)).queryAllByRole("button").map((b) => b.textContent);
-    expect(buttons("alpha.pdf")).toEqual(["Team copy", "Client format (team draft)"]);
+    // each file has its "Open" beside it: the same file, shown in the app (owner, 17 Dec 2026)
+    expect(buttons("alpha.pdf")).toEqual(["Team copy", "Open", "Client format (team draft)", "Open"]);
     expect(screen.getByText(INTRO_LINE)).toBeInTheDocument();
-    expect(buttons("delta.pdf")).toEqual(["Team copy", "Client format (team draft)", "Contractor copy"]);
+    expect(buttons("delta.pdf")).toEqual(["Team copy", "Open", "Client format (team draft)", "Open", "Contractor copy", "Open"]);
     expect(buttons("beta.pdf")).toEqual([]);
     expect(within(rowOf("beta.pdf")).getByText(/No file yet/)).toBeInTheDocument();
   });
@@ -243,11 +244,12 @@ describe("the register, follow-up", () => {
     reviewRunsPage.mockResolvedValue(page([general("delta", { general_signoff: "signed" })]));
     const view = render(<ReviewCrsList isAdmin={false} />);
     await screen.findByText("delta.pdf");
-    expect(screen.queryByRole("button", { name: /Contractor copy/ })).toBeNull();
-    expect(screen.getByRole("button", { name: /Client format/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Contractor copy/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Open Contractor copy/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /^Client format/ })).toBeInTheDocument();
     view.unmount();
     render(<ReviewCrsList isAdmin />);
-    expect(await screen.findByRole("button", { name: /Contractor copy/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Contractor copy/ })).toBeInTheDocument();
   });
 
   it("does not let the rows of an old search replace a newer one when Show more finishes late", async () => {
@@ -382,7 +384,7 @@ describe("the register, readable (17 Dec 2026)", () => {
       expect(screen.queryByRole("table")).toBeNull();
       expect(within(card).getByTitle("alpha.pdf")).toBeInTheDocument();
       expect(within(card).getByText("7 comments · 40 points")).toBeInTheDocument();
-      expect(within(card).getAllByRole("button").map((b) => b.textContent)).toEqual(["Team copy", "Client format (team draft)"]);
+      expect(within(card).getAllByRole("button").map((b) => b.textContent)).toEqual(["Team copy", "Open", "Client format (team draft)", "Open"]);
     } finally {
       spy.mockRestore();
       window.ResizeObserver = original;
