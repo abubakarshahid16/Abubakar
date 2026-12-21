@@ -36,7 +36,9 @@ PATTERNS = (_EXTENSION,)
 #: Why a held paper the paper cites is offered on the plan (unticked; ticking it puts it on the list shown).
 WHY_OFFER = "cited by this paper; held in the library; tick to compare it"
 #: Why a held paper with a BARE label-only name is offered: the same name may be another contract's paper (a warning).
-WHY_SAME_NAME = "held under the same name; check it is this contract's; tick to compare it"
+WHY_SAME_NAME = (
+    "held under the same name; check it is this contract's; tick to compare it"
+)
 #: The words an offer carries when several held documents have that one whole name.
 SEVERAL = "held more than once: choose the copy that governs"
 
