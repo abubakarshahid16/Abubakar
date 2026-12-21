@@ -48,7 +48,7 @@ export function DashboardTechnicalDetails({ metrics, corpus, throughput, retriev
         <div className="mt-4 space-y-2">
       <Section
         title="Corpus"
-        hint="A passage is a block of text a question can match. Searchable is what a question can actually reach; the rest are kept so you can inspect them."
+        hint="A passage is a block of text. Searchable passages can answer questions. The rest are kept for checking."
       >
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
           <Stat
@@ -130,7 +130,7 @@ export function DashboardTechnicalDetails({ metrics, corpus, throughput, retriev
 
       <Section
         title="Retrieval latency"
-        hint="From questions actually asked on this machine, not a synthetic benchmark. The quoted answer needs no model; the Explain button does."
+        hint="Timings come from real questions on this computer. A quoted answer is instant. Explain takes longer."
       >
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
           <Stat
@@ -297,7 +297,7 @@ export function DashboardTechnicalDetails({ metrics, corpus, throughput, retriev
                 metrics.vector_store.fallback_reason ?? "exact search",
                 metrics.vector_store.last_error ? `index error: ${metrics.vector_store.last_error}` : null,
                 metrics.vector_store.stale_vectors
-                  ? `${nf.format(metrics.vector_store.stale_vectors)} stale vectors need re-embedding`
+                  ? `${nf.format(metrics.vector_store.stale_vectors)} passages need to be read again for search`
                   : null,
               ].filter(Boolean).join(" · ")}
             />

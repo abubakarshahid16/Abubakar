@@ -49,7 +49,7 @@ const MESSAGES: Record<string, string> = {
   unknown_discipline: "That discipline does not exist.",
   cannot_deactivate_self: "You cannot deactivate your own account. Ask another administrator.",
   unknown_document: "That document is no longer in the app.",
-  not_found: "That item was not found. Reload the page and try again.",
+  not_found: "Not found. Reload and try again.",
 };
 
 async function adminRequest<T>(
@@ -87,7 +87,7 @@ async function adminRequest<T>(
     // app once, so an expired session on this screen returns to sign-in.
     reportResponseStatus(response.status);
     let code = response.status === 404 ? "not_found" : "internal";
-    let message = MESSAGES[code] ?? "The app's server could not finish this. Please try again.";
+    let message = MESSAGES[code] ?? "Did not finish. Try again.";
     try {
       const body = await response.json();
       const raw = body?.detail ?? body;
@@ -111,7 +111,7 @@ async function adminRequest<T>(
       disconnected: false,
       error: {
         code: "internal",
-        message: "The server's answer could not be read. Reload the page to see whether your change was saved, then try again if needed.",
+        message: "Unclear if your change was saved. Reload to check.",
       },
     };
   }

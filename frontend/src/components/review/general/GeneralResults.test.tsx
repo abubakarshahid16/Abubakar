@@ -26,7 +26,8 @@ describe("GeneralResults: steps that did not run", () => {
       { step: "aim_second_read", why: "no_json", sentence: "The second reader did not run on this sheet (no_json): invented." },
       { step: "aim_edit", why: "timeout", sentence: "The editor did not run on this sheet (timeout)." },
     ] }));
-    expect(screen.getByTestId("general-steps-pointer")).toHaveTextContent("2 steps of the review did not run. See why");  // visible at the top (E5)
+    expect(screen.getByTestId("general-steps-pointer")).toHaveTextContent("2 steps of the review did not run.");  // visible at the top (E5)
+    expect(screen.getByTestId("general-warning-row")).toHaveTextContent("2 steps of the review did not run. See why");  // one warning row (round 3)
     expect(screen.queryByTestId("general-steps-not-applied")).toBeNull();  // the detail is folded (E5)
     openHow();
     expect(screen.getByTestId("how-summary")).toHaveTextContent("2 checking steps did not run: they are listed under step 5.");  // said in the summary, first

@@ -48,7 +48,7 @@ const TOGGLES: { key: keyof AnalysisToggles; label: string; hint: string }[] = [
   {
     key: "recommendation",
     label: "Generate recommendation",
-    hint: "Advice only. Worked out after the gaps and the market rows; shown near the top.",
+    hint: "Advice only. Based on the gaps and web results below.",
   },
 ];
 

@@ -45,6 +45,7 @@ describe("a comment joined from several lines of one point", () => {
       "5 lines were the same point and are joined into 2 comments; the AI found 2 of these lines to be the same point (1 comment, to be checked).",
     );
     render(<GeneralResults review={review({ issue_joins: { lines: 3, issues: 1, words: "x" } })} howTab={null} onViewPage={() => undefined} />);
+    fireEvent.click(screen.getByRole("tab", { name: "How it was made" })); // round 3: the joins line is on the How it was made tab
     expect(screen.getByTestId("general-joins")).toHaveTextContent("3 lines were the same point and are joined into 1 comment.");
   });
 
