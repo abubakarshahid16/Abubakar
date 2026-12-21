@@ -204,32 +204,48 @@ describe("readability round 3: the summary card (owner, 22 Dec 2026)", () => {
     { step: "name", words: "Claude (claude-opus-5-5) through the Claude app" }, { step: "judge", words: "Claude (claude-opus-5-5) through the Claude app" }, local,
   ] } } } as Partial<GeneralReview>);
 
-  it("verdict, ONE status line that names every engine, ONE Download menu, ONE warning row", () => {
+  it("verdict, ONE status line that names every engine, ONE short contractor line, ONE Download menu, ONE warning row", () => {
     mountResults(withLocal());
     const card = screen.getByTestId("general-mark");
     expect(screen.getByTestId("general-status-line")).toHaveTextContent(
       "AI draft, to be checked by an engineer. Nothing is signed or sent yet. Written by Claude Opus 5.5 through the Claude app. Invented picture reader: the AI on this computer (invented-vision:7b).");
+    // the draft label is body text, not secondary grey (owner's complaint)
+    expect(screen.getByTestId("general-draft-line").className).toContain("text-slateish-200");
+    expect(within(card).getByTestId("general-issued")).toHaveTextContent("4 rows for the contractor copy, after sign-off. See the counts");
     const menu = within(card).getByTestId("general-download-menu");
     expect(menu.tagName).toBe("DETAILS");
     expect(within(menu).getByTestId("general-download")).toBeInTheDocument();
     expect(within(menu).getByTestId("general-crs")).toBeInTheDocument();
     expect(within(card).getAllByTestId("general-warning-row")).toHaveLength(1);
-    expect(within(card).queryByTestId("general-issued")).toBeNull(); // on the How it was made tab now
   });
 
-  it("the How it was made tab holds which AI did each step (each line opens with a capital) and the contractor counts", () => {
+  it("the How it was made tab: which AI did each step (capital first), and the contractor counts under their own heading", () => {
     mountResults(withLocal());
     fireEvent.click(screen.getByRole("tab", { name: "How it was made" }));
-    const steps = screen.getByTestId("general-written-by-steps");
-    expect(steps).toHaveTextContent("The AI on this computer (invented-vision:7b) (1 step): invented picture reader.");
-    expect(screen.getByTestId("general-issued")).toHaveTextContent("45 points reviewed. 4 rows for the contractor copy, after sign-off.");
-    expect(screen.getByTestId("general-issued-sentence")).toHaveTextContent("45 points reviewed. 15 in the contractor's file. 30 not issued.");
+    expect(within(screen.getByTestId("general-how-made")).getByTestId("general-written-by-steps"))
+      .toHaveTextContent("The AI on this computer (invented-vision:7b) (1 step): invented picture reader.");
+    const counts = screen.getByTestId("general-contractor-counts");
+    expect(within(counts).getByRole("heading", { name: "What goes to the contractor" })).toBeInTheDocument();
+    expect(within(counts).getByTestId("general-issued-sentence")).toHaveTextContent("45 points reviewed. 15 in the contractor's file. 30 not issued.");
+    expect(within(screen.getByTestId("general-how-made")).queryByTestId("general-issued-sentence")).toBeNull();
   });
 
-  it("a phone has a sign-off bar at the foot of the screen and a fade at the edge of the tab row", () => {
+  it("pages without points, the only warning: 'See which' lands on a list of those pages", () => {
+    mountResults(mockReview({ steps_not_applied: [], pages_not_read: [],
+      pages_without_points: { pages: [3, 7], sentence: "2 pages gave no points." } } as Partial<GeneralReview>));
+    const row = screen.getByTestId("general-warning-row");
+    fireEvent.click(within(row).getByRole("button", { name: "See which" }));
+    expect(screen.getByTestId("general-pages-without-points-list")).toHaveTextContent("Pages 3, 7.");
+  });
+
+  it("a phone has a sign-off bar that keeps the split and plurals, a button not named like the box's own, and a fade on the tab row", () => {
     mountResults(mockReview());
     expect(screen.getByTestId("sign-sticky").className).toContain("lg:hidden");
-    expect(screen.getByTestId("sign-sticky")).toHaveTextContent("10 comments and items still to decide");
+    expect(screen.getByTestId("sign-sticky-count")).toHaveTextContent("8 comments and 2 items to confirm still to decide");
+    expect(within(screen.getByTestId("sign-sticky")).getByRole("button", { name: "Go to sign off" })).toBeInTheDocument();
     expect(screen.getByTestId("tabs-fade")).toHaveAttribute("aria-hidden", "true");
+    cleanup();
+    mountResults(mockReview({ signoff: mockSignoff({ undecided_count: 1, undecided: [{ part: "comment", n: 1, title: "T" }] }) }));
+    expect(screen.getByTestId("sign-sticky-count")).toHaveTextContent("1 comment still to decide");
   });
 });

@@ -148,6 +148,17 @@ export function stopSentence(reason: string): string {
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
 }
 
+/** The undecided count with its split kept (rule 4): "10 comments and 2 items to confirm", correct plurals; null when the server's
+ *  list does not add up to its count (then the caller says "N items"). Shared by the verdict and the phone's sign-off bar. */
+export function undecidedSplit(signoff: NonNullable<GeneralReview["signoff"]>): string | null {
+  const todo = signoff.undecided_count;
+  const confirm = (signoff.undecided ?? []).filter((u) => u.part === "confirmation").length;
+  const comments = (signoff.undecided ?? []).filter((u) => u.part === "comment").length;
+  if (comments + confirm !== todo) return null;
+  return [comments ? `${comments} comment${comments === 1 ? "" : "s"}` : "", confirm ? `${confirm} item${confirm === 1 ? "" : "s"} to confirm` : ""]
+    .filter(Boolean).join(" and ");
+}
+
 export function verdict(review: GeneralReview, signoff: GeneralReview["signoff"] | null): string {
   const n = review.counts.comments;
   if (signoff?.state === "signed") return `${n} comment${n === 1 ? "" : "s"} decided.`; // "Signed off" is the box's own label just above
@@ -301,7 +312,7 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
             <StatusChip word={signed ? "Signed off" : mark} />
             <p data-testid="general-verdict" className="text-2xl font-semibold leading-snug text-slateish-100">{verdict(review, signoff)}</p>
             <p data-testid="general-status-line" className="kit-meta max-w-[70ch]">
-              <span data-testid="general-draft-line">
+              <span data-testid="general-draft-line" className="text-slateish-200">
                 {internal ? (signed ? "Your team's full list. This paper has no contractor copy."
                   : "AI draft, to be checked by an engineer. Nothing is signed yet.")
                   : signed ? "Your team's full list. The contractor copy is in the sign-off box."
@@ -315,6 +326,12 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
                 {partsOff > 0 && <span data-testid="general-pages-pointer">{partsOff} part{partsOff === 1 ? "" : "s"} of this paper {partsOff === 1 ? "was" : "were"} not read. </span>}
                 {review.pages_without_points && <span data-testid="general-pages-without-points">{review.pages_without_points.sentence} </span>}
                 <LinkButton tone="inherit" onClick={() => setTab("how")}>{stepsOff > 0 ? "See why" : "See which"}</LinkButton>
+              </p>
+            )}
+            {!internal && review.counts.issued && (
+              <p data-testid="general-issued" className="kit-meta max-w-[70ch]">
+                {review.counts.issued.rows} row{review.counts.issued.rows === 1 ? "" : "s"} for the contractor copy, after sign-off.{" "}
+                <LinkButton tone="inherit" onClick={() => setTab("how")}>See the counts</LinkButton>
               </p>
             )}
             {/* three counts of 0: there is no file to give out, so no button that can only be refused (H on #1981) */}
@@ -422,15 +439,25 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
 
       {tab === "how" && (
         <div data-testid="general-how" className="space-y-3 text-sm text-slateish-200">
-          {(review.engine?.written_by?.sentence || (!internal && review.counts.issued) || (review.issue_joins && review.issue_joins.lines > 0)) && (
+          {review.engine?.written_by?.sentence && (
             <section data-testid="general-how-made" aria-label="Which AI did each step" className="kit-card space-y-2">
               <h3 className="font-semibold text-slateish-100">Which AI did each step</h3>
               <WrittenBySteps engine={review.engine} />
-              {!internal && review.counts.issued && (
-                <p data-testid="general-issued">{review.counts.issued.points} points reviewed. {review.counts.issued.rows} row{review.counts.issued.rows === 1 ? "" : "s"} for the contractor copy, after sign-off.</p>
-              )}
-              {!internal && review.counts.issued && <p data-testid="general-issued-sentence" className="kit-meta">{review.counts.issued.sentence}</p>}
+            </section>
+          )}
+          {((!internal && review.counts.issued) || (review.issue_joins && review.issue_joins.lines > 0)) && (
+            <section data-testid="general-contractor-counts" aria-label="What goes to the contractor" className="kit-card space-y-2">
+              <h3 className="font-semibold text-slateish-100">What goes to the contractor</h3>
+              {!internal && review.counts.issued && <p data-testid="general-issued-sentence">{review.counts.issued.sentence}</p>}
               {review.issue_joins && review.issue_joins.lines > 0 && <p data-testid="general-joins" className="kit-meta">{joinsSentence(review.issue_joins)}</p>}
+            </section>
+          )}
+          {/* S3: "See which" from the card's warning row must land on the pages themselves */}
+          {review.pages_without_points && review.pages_without_points.pages.length > 0 && (
+            <section data-testid="general-pages-without-points-list" aria-label="Pages with no points" className="kit-card space-y-1">
+              <h3 className="font-semibold text-slateish-100">Pages with no points</h3>
+              <p>{review.pages_without_points.sentence}</p>
+              <p className="kit-meta">Page{review.pages_without_points.pages.length === 1 ? "" : "s"} {review.pages_without_points.pages.join(", ")}.</p>
             </section>
           )}
           <HowReviewMade review={review} onOpenTab={(t) => setTab(t)} />
@@ -441,9 +468,13 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
           takes the engineer back to it. Wide screens show the box beside the summary, so no bar. */}
       {tab === "comments" && signoff && !signed && !signBoxSeen && !cannotSignOff(review, signoff) && (
         <div data-testid="sign-sticky" className="sticky bottom-0 z-10 -mx-1 flex flex-nowrap items-center justify-between gap-3 border-t border-ink-600 bg-ink-800 px-3 py-2 lg:hidden">
-          <span className="kit-meta">{signoff.undecided_count > 0 ? `${signoff.undecided_count} comments and items still to decide` : "Ready to sign off"}</span>
+          <span data-testid="sign-sticky-count" className="kit-meta">
+            {signoff.undecided_count > 0
+              ? `${undecidedSplit(signoff) ?? `${signoff.undecided_count} item${signoff.undecided_count === 1 ? "" : "s"}`} still to decide`
+              : "Ready to sign off"}
+          </span>
           <Button variant="primary" size="sm" onClick={() => document.getElementById("general-sign-off")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
-            Sign off
+            Go to sign off
           </Button>
         </div>
       )}
