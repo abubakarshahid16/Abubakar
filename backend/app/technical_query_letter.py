@@ -316,13 +316,13 @@ def letter_words(segment: str, names: dict[str, str] | None = None, known: set[s
     def shown(quote: str, before: str, quoted: bool) -> str:
         # the quote's words stay in the letter when they are part of the sentence or say what the sentence does not ("Clause 7.2
         # requires [S1 "a clear height of 3650 mm"]."): taking them out left a broken sentence; in quotation marks only when checked.
-        # a quote after a sentence that is whole without it stays only when it carries a figure or a condition the sentence leaves out
-        # (owner, 22 Dec 2026: the letter was too long to read); every quote is in the evidence, whatever the letter shows
+        # a quote after a sentence that is whole without it goes only when the sentence already says what it says (`_quote_lost`) with no
+        # figure, condition or refusal left out: complete before short (owner, 22 Dec 2026). No list of deciding verbs: one word missing
+        # from it ("granted", "concurs") made a conditional decision read as unconditional
         last = _TAIL_WORD.search(before.rstrip()[-60:].rstrip(":,"))
         leans = AS._in_grammar(before) or bool(last and last.group(1).lower() in _LEANS_ON)
-        decides = bool(_DECIDES.search(_OTHER_MARK.sub(" ", _QUOTED_CITATION.sub(" ", segment))))  # a decision: any words it may leave out stay
         lost = _quote_lost(quote, segment) if quote else False
-        if quote and (leans or (lost and decides) or (_BEARS_ON_IT.search(quote) and (lost or _bearing_word_missing(quote, segment)))):
+        if quote and (leans or lost or _bearing_word_missing(quote, segment)):
             return f"“{quote}”" if quoted else quote
         return AS._GONE
 
@@ -381,15 +381,12 @@ def _protect(line: str) -> str:
 _FIGURE_WORD = re.compile(r"[a-z0-9]+(?:\.[0-9]+)*")
 
 
-#: A sentence that accepts, allows, confirms or refuses: a condition can stand in its quote in any words.
-_DECIDES = re.compile(r"\b(?:accept\w*|allow\w*|permit\w*|confirm\w*|approv\w*|agree\w*|may|can|no objection|proceed\w*|not required|reject\w*|"
-                      r"refus\w*)\b", re.IGNORECASE)  # fmt: skip
 #: A figure or a condition in a quote: words that can change what the sentence before it means.
 _BEARS_ON_IT = re.compile(
     r"\d|\b(?:if|unless|only|except|exception|provided|subject|where|when|until|before|without|not|no|neither|nor|never|minimum|maximum|least|most|"
     r"approval|approved|cannot|can't|prohibit\w*|forbid\w*|exclud\w*|refus\w*|reject\w*|after|prior|during|within|once|event|case|consent|"
     r"permi\w+|authori\w+|written|cost|costs|expense|price|pay|paid|schedule|delay|other|none|additional|extra|liab\w+|warrant\w*|"
-    r"limit\w*|restrict\w*|condition\w*|accept\w*|agree\w*|while|whilst|long|remote|temporar\w*|instead|rather|waiv\w*|deviat\w*)\b", re.IGNORECASE)  # fmt: skip
+    r"limit\w*|restrict\w*|condition\w*|receipt|upon|following|writing|pending|endors\w*|concur\w*|grant\w*|satisf\w*|suitab\w*|accept\w*|agree\w*|while|whilst|long|remote|temporar\w*|instead|rather|waiv\w*|deviat\w*)\b", re.IGNORECASE)  # fmt: skip
 #: A quote as the letter prints it, with the space before it.
 _PRINTED_QUOTE = re.compile(r"[ \t]{0,3}\u201c([^\u201c\u201d]{1,600})\u201d")
 _BASIS_HEAD = re.compile(r"^[ \t]{0,3}\*\*Basis\*\*[ \t]{0,8}$", re.IGNORECASE)

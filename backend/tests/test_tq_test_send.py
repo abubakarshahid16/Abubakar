@@ -257,13 +257,13 @@ TESTER = "tester@example.org"
 ADMIN = access.AccessScope("u1", frozenset(), capabilities=frozenset({"admin"}))
 
 
-def _set(address=TESTER, scope=ADMIN):
-    return api.put_test_address(api.TestAddressIn(address=address), scope)
+def _set(address=TESTER, scope=ADMIN, ticked=True):
+    return api.put_test_address(api.TestAddressIn(address=address, not_contractor=ticked), scope)
 
 
 def _not_set(address, scope=ADMIN) -> tuple[int, str]:
     with pytest.raises(HTTPException) as got:
-        _set(address, scope)
+        _set(address, scope, ticked=False)
     return got.value.status_code, got.value.detail["message"]
 
 
@@ -409,11 +409,12 @@ def test_an_address_seen_in_a_query_email_is_used_only_when_the_administrator_sa
 
 def test_a_public_address_needs_the_administrators_word_and_a_listed_contractor_is_always_refused(tmp_path, google):
     _query(tmp_path)
-    assert _not_set("never.seen@gmail.com") == (409, S.PUBLIC_WORDS)
+    for address in ("never.seen@gmail.com", "c@aol.com", "c@yahoo.co.uk", "c@pm.me", "c@unseen-company.test"):
+        assert _not_set(address) == (409, S.TICK_WORDS)
     with db.connect() as conn:
-        for n, (kind, value) in enumerate((("address", "bob@gmail.com"), ("domain", "bobco.test"))):
+        for n, (kind, value) in enumerate((("address", "bob@gmail.com"), ("domain", "bobco.test"), ("address", "bob@acme-valves.test"), ("domain", "sub.bigco.test"))):
             conn.execute("INSERT INTO query_routing_rules(id,match_type,match_value,contractor_name,created_at) VALUES (?,?,?,'Bobco','t')", (f"r{n}", kind, value))
-    for address in ("b.ob@gmail.com", "bob@bobco.test", "bob@mail.bobco.test"):
+    for address in ("b.ob@gmail.com", "bob@bobco.test", "bob@mail.bobco.test", "sue@acme-valves.test", "sue@mail.acme-valves.test", "x@bigco.test"):
         with pytest.raises(S.SendRefused, match="contractor in the app's own list"):
             S.set_test_address(address, "u1", True)
 

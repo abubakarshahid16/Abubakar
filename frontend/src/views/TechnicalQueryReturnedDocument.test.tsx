@@ -256,6 +256,7 @@ describe("a test copy of the approved reply to the engineer's own mailbox", () =
     expect(screen.queryByTestId("test-address-clear")).toBeNull();
     fireEvent.change(field, { target: { value: "ann@example.com" } });
     api.setTestAddress.mockResolvedValueOnce({ ok: false, error: { message: "This address cannot be the test address." } });
+    fireEvent.click(screen.getByTestId("test-address-not-contractor"));
     fireEvent.click(screen.getByTestId("test-address-save"));
     expect(await screen.findByTestId("test-address-problem")).toHaveTextContent("cannot be the test address");
     fireEvent.change(field, { target: { value: "tester@example.org" } });

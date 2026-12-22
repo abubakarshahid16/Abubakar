@@ -175,11 +175,16 @@ def test_the_rules_ask_for_a_complete_reply_before_a_short_one():
 def test_a_quote_after_a_whole_sentence_stays_only_when_it_changes_what_the_sentence_says():
     from app.technical_query_letter import letter_words
 
-    assert letter_words('The contractor develops the drain design [S1 "Responsibility for same is shown as Contractor"].')[0] == (
+    assert letter_words('The contractor develops the drain design [S1 "the drain design is developed by the contractor"].')[0] == (
         "The contractor develops the drain design.")
     assert "only in remote areas" in letter_words('The clause allows a local vessel [S1 "allowed only in remote areas"].')[0]
     for says in ("cannot be used underground", "prohibited underground", "after written consent", "at the cost of the contractor"):
         assert says in letter_words(f'The clause allows a local vessel [S1 "{says}"].')[0]
+    # review of 56ff0870: a decision in words no list held, and its condition only in the quote
+    for says, decision in (("on receipt of licensor endorsement in writing", "The deviation is granted"),
+                           ("changes are endorsed following licensor review in writing", "COMPANY concurs with the proposal"),
+                           ("the deviation is granted on receipt of licensor endorsement", "The licensor deviation endorsement is granted")):  # fmt: skip
+        assert says in letter_words(f'{decision} [S1 "{says}"].')[0]
     assert "a clear height" in letter_words('Clause 7.2 requires [S1 "a clear height of the pit"].')[0]
 
 

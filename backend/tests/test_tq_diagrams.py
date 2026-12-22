@@ -54,6 +54,26 @@ def test_a_large_drawn_sheet_is_given_in_three_larger_parts_and_a_small_plain_pi
     assert FP.close_ups(_pdf(tmp_path / "low.pdf", picture=(300, 225)), 1) == []  # its own detail is all on the whole page already
 
 
+def test_a_turned_page_gives_its_diagram_and_a_turned_scan_its_three_parts(tmp_path):
+    def turned(name, **kw):
+        pdf = pymupdf.open(str(_pdf(tmp_path / f"0{name}", **kw)))
+        pdf[0].set_rotation(90)
+        pdf.save(str(tmp_path / name))
+        return tmp_path / name
+
+    parts = FP.close_ups(turned("r.pdf", picture=(1000, 750)), 1)
+    assert len(parts) == 1
+    picture = Image.open(io.BytesIO(parts[0])).convert("L")
+    assert picture.height > picture.width and picture.getextrema()[0] < 80  # the turned diagram itself, not blank paper
+    pdf = pymupdf.open()
+    out = io.BytesIO()
+    Image.effect_noise((2400, 3400), 60).save(out, format="JPEG")
+    pdf.new_page(width=842, height=1191).insert_image(pymupdf.Rect(0, 0, 842, 1191), stream=out.getvalue())
+    pdf[0].set_rotation(90)
+    pdf.save(str(tmp_path / "scan.pdf"))
+    assert len(FP.close_ups(tmp_path / "scan.pdf", 1)) == 3
+
+
 class _Reader:
     close_ups = True
 
@@ -133,7 +153,8 @@ def looking(library, monkeypatch, tmp_path):  # noqa: F811
 
 def test_the_look_through_may_look_at_the_querys_own_diagram_and_never_at_another_querys(looking):
     seen = {"points": [], "pictures_seen": [{"document_id": "own", "page": 1, "shows": "CROSSED OUT: alloy X. Line A joins vessel V-1."},
-                                            {"document_id": "other", "page": 1, "shows": "never looked at"}]}  # fmt: skip
+                                            {"document_id": "other", "page": 1, "shows": "never looked at"},
+                                            {"document_id": "own", "page": 7, "shows": "never looked at"}]}  # fmt: skip
     result, app = looking([[("look_at_page", {"document_id": "own", "page": 1, "grid": 2, "parts": [1]})],
                            [("look_at_page", {"document_id": "other", "page": 1})], [("finish", seen)], [("finish", seen)]])  # fmt: skip
     assert result.pictures == 1 and "own" in app.seen[-1]["carried"] and "other" not in app.seen[-1]["carried"]

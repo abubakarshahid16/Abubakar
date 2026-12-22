@@ -267,6 +267,7 @@ class Loop:
         self.outside: set[str] = (
             set()
         )  # held documents asked for by id that are outside `readable`: counted, never named
+        self.looked_pages: set[tuple[str, int]] = set()
         self.looked: set[str] = set()  # documents whose page picture was handed over: declared with every later request
         self._round_pictures = 0
         self.result = self.new_result()
@@ -743,19 +744,21 @@ class Loop:
         except page_pictures.NotDrawn as exc:
             return f"not drawn: {exc}"
         self.looked.add(doc)
+        self.looked_pages.add((doc, page))
         self.result.pictures += len(pictures)
         self._round_pictures += len(pictures)
         what = "; ".join(p.words() for p in pictures)
         ref = self.add(conn, {"document_id": doc, "page_start": page, "page_end": page, "ai_reading": True, "picture": True,
                               "read_from_image": True, "has_text_layer": False, "locator": f"picture, {what}", **({} if self.PICTURE_IS_SOURCE else {"context_only": True}),
                               "text": f"[The picture of {what} of this document, looked at by the Claude app in this answer. What is "
-                                      f"read from it is an {page_pictures.VISUAL_WORDS}: cite it as [Sn] with no quotation marks.]"},
+                                      f"read from it is an {page_pictures.VISUAL_WORDS}" + (": cite it as [Sn] with no quotation marks.]" if self.PICTURE_IS_SOURCE else ": context, never a source.]")},
                        limit=CLAUSE_CHARS)  # fmt: skip
         lines = [f"Picture {n}: {p.words()}." for n, p in enumerate(pictures, 1)]
         if later:
             lines.append(f"Parts {', '.join(str(k) for k in later)} were not drawn now: ask for them in another call.")
-        lines.append(f"Everything you read from these pictures is an {page_pictures.VISUAL_WORDS}. Cite it with the picture's source "
-                     "number alone, never in quotation marks as the document's own words; say plainly what you cannot read.")  # fmt: skip
+        lines.append(f"Everything you read from these pictures is an {page_pictures.VISUAL_WORDS}. " + ("Cite it with the picture's source number alone, never in "
+                     "quotation marks as the document's own words; " if self.PICTURE_IS_SOURCE else "It is context, never a source: put what it shows in pictures_seen; ")
+                     + "say plainly what you cannot read.")  # fmt: skip
         if ref is not None:
             lines.insert(0, self.shown([ref]))
         return "\n".join(lines), [p.block() for p in pictures]

@@ -38,6 +38,7 @@ import httpx
 from . import technical_query_eml as E
 from . import technical_query_return as R
 from .db import connect
+from .technical_queries import PUBLIC_MAIL_DOMAINS
 
 log = logging.getLogger(__name__)
 
@@ -58,7 +59,7 @@ QUERY_DOMAIN_WORDS = (
 )
 AUDIT_EVENT = "reply_test_send"
 ROUTED_WORDS = "This address belongs to a contractor in the app's own list, so no test copy goes there."
-PUBLIC_WORDS = "Anyone can have an address on this mail service. Tick that it is not a contractor's address to use it."
+TICK_WORDS = "Tick that this is your own team's address, not a contractor's, to use it."
 SEEN_WORDS = "This address is in a query email, so it may be a contractor's. Tick that it is not a contractor's address to use it."
 AGAIN_HINT = "Confirm to send it again."
 
@@ -68,7 +69,7 @@ STALE_AFTER = timedelta(minutes=5)
 #: The only header lines the message may carry; any other (a Cc, a Bcc, a Reply-To, a Resent line) refuses it.
 _ALLOWED_HEADERS = frozenset({"to", "subject", "date", "mime-version", "content-type", "content-transfer-encoding"})
 #: Public mail services: an address here says nothing about whose company it is. Every other domain seen in a query email is refused.
-_PUBLIC_DOMAINS = frozenset({"gmail.com", "outlook.com", "hotmail.com", "yahoo.com", "icloud.com", "googlemail.com", "me.com", "mac.com", "live.com", "msn.com", "ymail.com",
+_PUBLIC_DOMAINS = PUBLIC_MAIL_DOMAINS | frozenset({"gmail.com", "outlook.com", "hotmail.com", "yahoo.com", "icloud.com", "googlemail.com", "me.com", "mac.com", "live.com", "msn.com", "ymail.com",
                              "proton.me", "protonmail.com"})
 _ONE_ADDRESS = re.compile(r"[A-Za-z0-9._%+'-]{1,64}@(?:[A-Za-z0-9-]{1,63}\.){1,8}[A-Za-z]{2,24}")
 _DOMAIN = re.compile(r"@([A-Za-z0-9.-]{1,253})")
@@ -140,18 +141,26 @@ def seen_in_queries(address: str) -> bool:
 
 
 def _routed(address: str) -> bool:
-    """The address, or its domain, stands in the app's own list of contractors (`query_routing_rules`)."""
+    """The address, or its company's mail domain (or one above or below it), stands in the app's own list of contractors
+    (`query_routing_rules`); a listed address speaks for its whole company unless it is on a public mail service."""
     box, domain = _same_box(address), address.rpartition("@")[2].lower()
     with connect() as conn:
         for kind, value in conn.execute("SELECT match_type, match_value FROM query_routing_rules"):
             value = str(value or "").strip().lower().lstrip("@")
-            if value and (_same_box(value) == box if kind == "address" else f".{domain}".endswith(f".{value}")):
+            if not value:
+                continue
+            if kind == "address" and _same_box(value) == box:
+                return True
+            listed = value.rpartition("@")[2]
+            if kind == "address" and listed in _PUBLIC_DOMAINS:
+                continue
+            if f".{domain}".endswith(f".{listed}") or f".{listed}".endswith(f".{domain}"):
                 return True
     return False
 
 
 def address_refusal(row: dict[str, Any]) -> str | None:
-    """Why the stored address is not used now: a query email's company domain, or an address seen in a query email that the
+    """Why the stored address is not used now: a query email's company domain, a listed contractor, or an address the
     administrator has not said is their own team's."""
     why = domain_refusal(row["address"])
     if why is None and _routed(row["address"]):
@@ -159,8 +168,7 @@ def address_refusal(row: dict[str, Any]) -> str | None:
     if why is None and not row.get("not_contractor"):
         if seen_in_queries(row["address"]):
             return SEEN_WORDS
-        if row["address"].rpartition("@")[2].lower() in _PUBLIC_DOMAINS:
-            return PUBLIC_WORDS
+        return TICK_WORDS  # every address: the app cannot know every contractor or every public mail service
     return why
 
 

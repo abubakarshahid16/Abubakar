@@ -103,7 +103,7 @@ function TestAddressField({ onChanged }: { onChanged: () => void }) {
         maxLength={320} value={text} onChange={(e) => { setText(e.target.value); setNotContractor(false); }} />
       <label className="mt-2 flex items-center gap-2"><input type="checkbox" data-testid="test-address-not-contractor" checked={notContractor} onChange={(e) => setNotContractor(e.target.checked)} /> This is my own team's address, not a contractor's</label>
       <div className="mt-2 flex flex-wrap gap-2">
-        <Button data-testid="test-address-save" disabled={busy || !text.trim() || (text.trim() === stored && !notContractor)} onClick={() => void save(text.trim())}>Save the test address</Button>
+        <Button data-testid="test-address-save" disabled={busy || !text.trim() || !notContractor} onClick={() => void save(text.trim())}>Save the test address</Button>
         {stored && <Button data-testid="test-address-clear" disabled={busy} onClick={() => void save(null)}>Clear it</Button>}
       </div>
       {problem && <p role="alert" className="mt-1 text-danger-500" data-testid="test-address-problem">{problem}</p>}

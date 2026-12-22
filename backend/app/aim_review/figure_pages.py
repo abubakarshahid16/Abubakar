@@ -209,7 +209,8 @@ def close_ups(path, page_no: int) -> list[bytes]:
         found = []
         for img in page.get_images(full=True):
             for r in page.get_image_rects(img[0]):
-                r = r & sheet
+                # placed on the unturned page; the sheet and the crop are the page as shown
+                r = (r * page.rotation_matrix).normalize() & sheet
                 if (
                     not r.is_empty
                     and r.width * r.height / (abs(sheet.width * sheet.height) or 1)
@@ -218,8 +219,7 @@ def close_ups(path, page_no: int) -> list[bytes]:
                     found.append(
                         (
                             r,
-                            72
-                            * max(img[2] / max(r.width, 1), img[3] / max(r.height, 1)),
+                            72 * max(img[2], img[3]) / max(r.width, r.height, 1),
                         )
                     )
         found.sort(key=lambda f: -f[0].width * f[0].height)
@@ -305,7 +305,8 @@ def read(
             continue
         png = _png(path, n)
         if png is None:
-            _keep(conn, paper_id, n, DP.NOT_READABLE, sha, reason=PR.WHY_HUGE)
+            if not again:
+                _keep(conn, paper_id, n, DP.NOT_READABLE, sha, reason=PR.WHY_HUGE)
             continue
         asked += 1
         # no text layer (measured so, or a drawing page the caller found with none): the app transcribes its text too

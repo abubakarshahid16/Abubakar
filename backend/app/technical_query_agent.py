@@ -191,7 +191,7 @@ PICTURES_HEAD = (
 
 
 class Result(agentic_rag.Result):
-    #: what the app saw on the page pictures it looked at, and every document looked at (declared with the reply's request)
+    #: what the app saw on the page pictures it looked at, and every document looked at (only those in `pictures_seen` go into, and are declared with, the reply's request)
     pictures_seen: tuple | list = ()
     looked: frozenset = frozenset()
 
@@ -345,7 +345,7 @@ class Investigation(agentic_rag.Loop):
         from . import evidence_authority as EA
 
         super().on_finish(inp)
-        seen = [p for p in inp.get("pictures_seen") or [] if isinstance(p, dict) and str(p.get("document_id")) in self.looked
+        seen = [p for p in inp.get("pictures_seen") or [] if isinstance(p, dict) and (str(p.get("document_id")), agentic_rag._page_of(p)) in self.looked_pages
                 and str(p.get("shows") or "").strip()]  # only pages really handed over in this run
         if seen:
             self.result.pictures_seen = [{"document_id": str(p["document_id"]), "page": p.get("page"),
