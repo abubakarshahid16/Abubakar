@@ -20,10 +20,11 @@ def conn():
     c.row_factory = sqlite3.Row
     c.executescript(
         "CREATE TABLE pages(document_id,page_no,text,needs_ocr); CREATE TABLE page_ocr(document_id,page_no,text);"
-        "CREATE TABLE chunks(document_id,page_start,ordinal,text)"
+        "CREATE TABLE chunks(document_id,page_start,page_end,ordinal,text)"
     )
     c.execute("INSERT INTO pages VALUES ('d',2,?,0)", (PAGE,))
-    c.execute("INSERT INTO chunks VALUES ('d',1,1,?)", ("| No. | Bidder's query | COMPANY response | Remarks |\n|---|---|---|---|\n| 1 | a long bidder question about nothing at all here | No. | x |",))
+    c.execute("INSERT INTO chunks VALUES ('d',1,1,1,?)", ("| No. | Bidder's query | COMPANY response | Remarks |\n|---|---|---|---|\n| 1 | a long bidder question about nothing at all here | No. | x |",))
+    c.execute("INSERT INTO chunks VALUES ('d',2,2,2,?)", (ROW,))
     return c
 
 
@@ -58,7 +59,14 @@ def test_the_whole_row_takes_the_place_of_its_cut_copy_but_an_engineers_source_s
     whole = {"id": "w", "document_id": "d", "page_start": 2, "page_end": 2, "exact_quote": ROW, "evidence_state": "proposed"}
     cut = {**whole, "id": "c", "exact_quote": QUESTION}
     other = {**cut, "id": "o", "document_id": "e"}
-    assert [e["id"] for e in T.whole_only([cut, other, whole])] == ["w", "o"] and whole["covers"] == ["c"]
+    kept = T.whole_only([cut, other, whole])
+    assert [e["id"] for e in kept] == ["w", "o"] and kept[0]["covers"] == ["c"] and "covers" not in whole
+    around = {**cut, "id": "s", "exact_quote": f"Query Response 17 {QUESTION}"}  # the old cut copy, with words of the page around it
+    assert [e["id"] for e in T.whole_only([around, whole])] == ["w"]
+    turned = {**cut, "id": "t", "exact_quote": f"{QUESTION} This is not agreed."}
+    reading = {**whole, "evidence_kind": "figure"}
+    older = {**whole, "revision_standing": "older"}
+    assert len(T.whole_only([turned, whole])) == len(T.whole_only([cut, reading])) == len(T.whole_only([cut, older])) == 2
     assert [e["id"] for e in T.whole_only([{**cut, "evidence_state": "verified"}, whole])] == ["c", "w"]
 
 
@@ -77,6 +85,54 @@ def test_the_writer_is_told_the_columns_of_a_row_kept_without_them(monkeypatch):
 
     monkeypatch.setattr(A.passages_mod, "expand_passage", lambda *a, **k: {})
     hit = {"chunk_id": "evidence:1", "filename": "f", "page_start": 2, "page_end": 2, "text": ROW, "document_id": "d", "section": "", "score": 1.0}
-    passage = A._passage_payload({**hit, "columns": "| No. | Bidder's query |", "revision_note": "older revision"}, "q")
-    assert "columns" not in A._passage_payload(hit, "q") and "older revision" in A._build_prompt("q", [passage])
+    passage = A._passage_payload({**hit, "table_note": "table row, its columns: | No. | Bidder's query |", "revision_note": "older revision"}, "q")
+    assert "table_note" not in A._passage_payload(hit, "q") and "older revision" in A._build_prompt("q", [passage])
     assert "table row, its columns: | No. | Bidder's query |" in A._build_prompt("q", [passage])
+
+
+def _kept(row: str, page: str) -> str | None:
+    return T.on_page(row, T._squash(page), lambda w: None)
+
+
+def test_a_minus_sign_or_a_range_the_page_prints_is_never_lost():
+    page = "Minimum design temperature - 29 °C\nfor the invented piping\nPressure range 10 - 20 bar\nat the inlet\nValue\n- 5 °C at night"
+    assert _kept("| Minimum design temperature - 29 °C - for the invented piping |", page) == "| Minimum design temperature - 29 °C\nfor the invented piping |"
+    assert _kept("| Pressure range 10 - 20 bar - at the inlet |", page) == "| Pressure range 10 - 20 bar\nat the inlet |"
+    assert "- 5 °C at night" in _kept("| for the invented piping - 5 °C at night |", page)
+
+
+def test_a_lost_line_that_may_turn_the_meaning_takes_its_whole_cell_with_it():
+    page = "COMPANY does n0t\nagree with this proposal at all\nThe second cell of the row is here and it is much longer than the first one is"
+    assert _kept("| COMPANY does not - agree with this proposal at all | The second cell of the row is here and it is much longer than the first one is |", page) == "| … | The second cell of the row is here and it is much longer than the first one is |"
+
+
+def test_text_between_the_rows_that_is_missing_or_shortened_says_so():
+    page = "The only cell of this row"
+    assert _kept("Not applicable unless stated.\n| The only cell of this row |", page) == "…\n| The only cell of this row |"
+    assert T.on_page("a b c\n| The only cell of this row |", page, lambda w: "b") == "b …\n| The only cell of this row |"
+
+
+def test_the_headings_of_another_table_are_never_given_to_a_row(conn):
+    row = "| 4 | Export pump of the invented kind | Supply by vendor only | Spare rotor |"
+    for page, text in ((3, "| Item | Description | Vendor scope | Remarks |\n|---|---|---|---|"), (4, row), (9, row.replace("Export", "Import"))):
+        conn.execute("INSERT INTO chunks VALUES ('d',?,?,1,?)", (page, page, text))
+    assert T.columns(conn, "d", 4, row) == ""  # the nearest headings do not say who asks and who answers
+    assert T.columns(conn, "d", 9, row.replace("Export", "Import")) == ""  # pages without the table lie between
+    assert T.columns(conn, "d", 4, "| 9 | a row that is nowhere in the document | b | c |") == ""
+    assert "words that could not be read" in T.note(conn, "d", 4, row) and T.note(conn, "d", 4, "plain words") == ""
+
+
+def test_a_person_reads_the_row_without_its_borders():
+    assert T.shown(f"Head\n{ROW}") == f"Head\n17 / {QUESTION} / {ANSWER} / N/A"
+    assert T.shown("a | b") == "a | b"
+
+
+def test_a_cited_whole_row_is_stored_whole_even_with_its_cut_copy_beside_it():
+    from app import technical_query_auto as auto
+
+    base = {"document_id": "d", "page_start": 2, "page_end": 2}
+    rows = [{**base, "id": "c", "exact_quote": QUESTION}, {**base, "id": "w", "exact_quote": ROW}]
+    result = {"cited": [1], "passages": [{**base, "text": ROW}]}
+    assert auto.citations_of(result, rows)[0]["exact_quote"] == ROW
+    result = {"cited": [1], "passages": [{**base, "text": ROW[:90]}]}  # shortened to fit
+    assert auto.citations_of(result, rows[1:])[0]["evidence_id"] == "w"

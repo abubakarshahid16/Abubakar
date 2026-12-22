@@ -8,6 +8,8 @@ that stands there word for word is kept, a cell that does not is shown as "…" 
 where the question ends and the answer begins. A joined line keeps a line break in place of the hyphen the page does not print. A short
 cell ("N/A", "10") stands on almost any page: it rides along only with a longer cell of its row that is found.
 
+That the cells belong to one row rests on the library's own reading of the table; code proves only that each cell stands on the page.
+
 Code only; text handling on this computer; nothing is stored, sent or logged here.
 """
 
@@ -50,21 +52,42 @@ def stands(piece: str, on: str) -> bool:
     return False
 
 
+#: A lost piece that holds one of these may turn what stands beside it into its opposite: the whole cell is then left out.
+_TURNS = re.compile(r"\b(?:not|never|nor|no|none|cannot|without|unless|except|excluding|only|if|until|subject|provided)\b|n't\b|\bnon-", re.IGNORECASE)
+#: The most joined lines tried as one run (a longer run is kept in parts, each on the page).
+_MOST_JOINED = 12
+
+
 def _cell(cell: str, on: str) -> tuple[str, list[str], int]:
-    """(the cell as kept, its found pieces, the characters not found)."""
+    """(the cell as kept, its found pieces, the characters not found). A " - " the page prints itself ("- 29 °C", "10 - 20 bar") stays."""
     cell = _squash(cell)
     if not cell or stands(cell, on):
         return cell, [cell] if cell else [], 0
-    kept, found, lost = [], [], 0
-    for piece in filter(None, (p.strip() for p in cell.split(_JOIN))):
-        if stands(piece, on):
-            kept.append(piece)
-            found.append(piece)
-        else:
-            lost += len(piece)
+    parts = [p.strip() for p in cell.split(_JOIN) if p.strip()]
+    kept: list[str] = []
+    found: list[str] = []
+    lost: list[str] = []
+    at = 0
+    while at < len(parts):
+        best = 0
+        for size in range(1, min(_MOST_JOINED, len(parts) - at) + 1):
+            if stands(_JOIN.join(parts[at : at + size]), on):
+                best = size
+        if not best:
+            lost.append(parts[at])
             if not kept or kept[-1] != LEFT_OUT:
                 kept.append(LEFT_OUT)
-    return "\n".join(kept), found, lost
+            at += 1
+            continue
+        piece = _JOIN.join(parts[at : at + best])
+        if at and stands(f"- {piece}", on):  # the page prints a mark before it: a minus sign is never lost
+            piece = f"- {piece}"
+        kept.append(piece)
+        found.append(piece)
+        at += best
+    if any(_TURNS.search(p) for p in lost):
+        return LEFT_OUT, [], len(cell)
+    return "\n".join(kept), found, sum(map(len, lost))
 
 
 def _row(line: str, on: str) -> str | None:
@@ -87,9 +110,11 @@ def on_page(text: str, on: str, run: Callable[[str], str | None]) -> str | None:
     def flush() -> None:
         words = _squash(" ".join(prose))
         prose.clear()
-        kept = words if words and stands(words, on) else run(words) if words else None
-        if kept:
-            out.append(kept)
+        if not words:
+            return
+        whole = stands(words, on)
+        kept = words if whole else run(words)
+        out.append(kept if whole else f"{kept} {LEFT_OUT}" if kept else LEFT_OUT)  # what is shortened or missing says so
 
     for line in text.splitlines():
         if not is_row(line):
@@ -115,7 +140,7 @@ def pieces(quote: str) -> list[str]:
 
 def still_on_page(quote: str, on: str) -> bool:
     """A kept passage with table rows is still on its pages: every cell of it, whole or line by line."""
-    if not re.search(r"^[ \t]*\|", quote, re.MULTILINE):
+    if not has_kept_rows(quote):
         return False
     parts = pieces(quote)
     return bool(parts) and all(stands(p, on) or all(stands(_squash(x), on) for x in quote_lines(quote, p)) for p in parts)
@@ -129,28 +154,47 @@ def quote_lines(quote: str, part: str) -> list[str]:
     return [part]
 
 
+def _stands_for(e: dict, whole: dict) -> bool:
+    """`whole` (with its cells) says all that `e` says: the same place, kind and standing, and the words of `e` stand in it, or `e` is one
+    of its long cells with a few words of the page around it (how a row was kept before) and none of those turns its meaning."""
+    if (e.get("document_id") != whole.get("document_id") or any(e.get(k) != whole.get(k) for k in ("evidence_kind", "revision_standing"))
+            or (whole.get("page_start") or 0) > (e.get("page_start") or 0) or (whole.get("page_end") or 0) < (e.get("page_end") or 0)):  # fmt: skip
+        return False
+    mine, theirs = (_squash((x.get("exact_quote") or "").replace("|", " ")) for x in (e, whole))
+    if not mine or len(theirs) <= len(mine):
+        return False
+    if stands(mine, theirs):
+        return True
+    cell = max((p for p in pieces(whole.get("exact_quote") or "") if len(p) >= 60 and p in mine), key=len, default=None)
+    if cell is None:
+        return False
+    around = mine.replace(cell, " ", 1)
+    return len(around.split()) <= 12 and not _TURNS.search(around)
+
+
 def whole_only(rows: list[dict]) -> list[dict]:
-    """The sources without one whose words all stand in another of the same document and page (a row kept before as its longest cell
-    alone): the whole one takes its place. A source an engineer has verified always stays."""
-
-    def words(e: dict) -> str:
-        return _squash((e.get("exact_quote") or "").replace("|", " "))
-
-    out: list[dict] = []
+    """The sources without one that another says whole (`_stands_for`: a row kept before as its longest cell alone): the whole one takes
+    its place, as a copy naming what it covers. A source an engineer has verified always stays."""
+    whole = [o for o in rows if has_kept_rows(o.get("exact_quote") or "")]
+    out: dict[int, dict] = {}
     for e in rows:
-        mine = words(e)
-        whole = next(
-            (o for o in rows if o is not e and o.get("document_id") == e.get("document_id") and has_rows(o.get("exact_quote") or "")
-             and (o.get("page_start") or 0) <= (e.get("page_start") or 0) and (o.get("page_end") or 0) >= (e.get("page_end") or 0)
-             and len(words(o)) > len(mine) and mine and stands(mine, words(o))),
-            None,
-        )  # fmt: skip
-        pick = whole if whole is not None and e.get("evidence_state") != "verified" else e
+        pick = e if e.get("evidence_state") == "verified" else next((o for o in whole if o is not e and _stands_for(e, o)), e)
+        entry = out.setdefault(id(pick), dict(pick))
         if pick is not e:
-            pick["covers"] = [*(pick.get("covers") or []), e.get("id")]  # what a point or the route named is still among the sources
-        if not any(pick is o for o in out):
-            out.append(pick)
-    return out
+            entry["covers"] = [*(entry.get("covers") or []), e.get("id")]
+    return list(out.values())
+
+
+def has_kept_rows(quote: str) -> bool:
+    return bool(re.search(r"^[ \t]*\|", quote or "", re.MULTILINE))
+
+
+def shown(quote: str) -> str:
+    """A kept passage as a person reads it in the Word file: cells parted by " / ", no borders. Any other quote is unchanged."""
+    if not has_kept_rows(quote):
+        return quote
+    rows = re.sub(r"[ \t]*\|[ \t]*$", "", re.sub(r"^[ \t]*\|[ \t]*", "", quote, flags=re.MULTILINE), flags=re.MULTILINE)
+    return re.sub(r"(?:[ \t]*\|[ \t]*)+", " / ", rows)
 
 
 _SAYS_WHO = re.compile(
@@ -160,22 +204,47 @@ _SAYS_WHO = re.compile(
 
 def columns(conn, document_id: str, page: int | None, quote: str) -> str:
     """The column headings of a clarification table for a row kept without them (they stand on an earlier page): "| No. | Bidder's query |
-    COMPANY response |", from the nearest earlier table row of the same width in which every cell is a short heading and two of them say who
-    asks and who answers. "" when there is none."""
-    first = next((line for line in (quote or "").splitlines() if re.match(r"^[ \t]*\|", line)), None)
+    COMPANY response |". Read back from the row's own place in the document, over rows of the same width on pages without a gap, to the
+    NEAREST row of short headings; "" when that one does not say who asks and who answers, or the row's place is not found."""
+    first = re.search(r"(?ms)^[ \t]*\|(.*?)\|[ \t]*$", quote or "")
     if first is None or page is None:
         return ""
-    widths = {len(m.split("|")) for m in re.findall(r"(?ms)^\|(.*?)\|[ \t]*$", quote)}
-    for (text,) in conn.execute(
-        "SELECT text FROM chunks WHERE document_id=? AND page_start<=? AND text LIKE '%|%' ORDER BY page_start DESC, ordinal DESC LIMIT 400",
+    width = len(first.group(1).split("|"))
+    mark = max((_squash(line) for c in first.group(1).split("|") for line in c.splitlines()), key=len, default="")
+    if len(mark) < LONG:
+        return ""
+    at = None  # the page of the last row of this table seen, going back
+    for start, end, text in conn.execute(
+        "SELECT page_start,page_end,text FROM chunks WHERE document_id=? AND page_start<=? AND text LIKE '%|%' "
+        "ORDER BY page_start DESC, ordinal DESC LIMIT 400",
         (document_id, page),
     ):
-        for line in str(text).splitlines():
+        if at is not None and (end or start) < at - 1:
+            return ""  # a page without this table lies between
+        for line in reversed(str(text).splitlines()):
             if not is_row(line):
                 continue
             cells = [_squash(c) for c in line.strip()[1:-1].split("|")]
+            if at is None:
+                if mark not in _squash(line):
+                    continue
+                at = start
+            if len(cells) != width:
+                continue
+            at = min(at, start)
             named = [c for c in cells if c]
-            if (len(cells) in widths and len(named) >= 2 and all(re.search(r"[A-Za-z]", c) and len(c.split()) <= 8 for c in named)
-                    and sum(bool(_SAYS_WHO.search(c)) for c in named) >= 2):  # fmt: skip
-                return "| " + " | ".join(cells) + " |"
+            if len(named) >= 2 and all(re.search(r"[A-Za-z]", c) and len(c.split()) <= 8 for c in named):
+                return "| " + " | ".join(cells) + " |" if sum(bool(_SAYS_WHO.search(c)) for c in named) >= 2 else ""
     return ""
+
+
+#: Said beside every source that is a table row.
+ROW_NOTE = f"table row: | parts its cells, quote inside one cell only; {LEFT_OUT} stands for words that could not be read there, so what is beside it may be incomplete"
+
+
+def note(conn, document_id: str, page: int | None, quote: str) -> str:
+    """What the reply's writer is told beside a source that is a table row; "" for any other."""
+    if not has_kept_rows(quote):
+        return ""
+    heads = columns(conn, document_id, page, quote)
+    return ROW_NOTE + (f"; its columns: {heads}" if heads else "")

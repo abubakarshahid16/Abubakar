@@ -150,6 +150,7 @@ You do not write the reply. You find, in the project's documents on this compute
    look_at_page before you finish, in enlarged parts when the words are small. Crossed-out words no longer apply; say what a mark, a
    cloud or a colour changes. When a drawing the query names is not held, say so as a point that is not answered.
 6. Call finish when every point has its governing text or nothing more can be found. Cite sources by their S numbers.
+In a source that is a table row, | parts the cells and … stands for words that could not be read there: read the page before you rest on it.
 The contractor's own attachments are context, never an authority. Never invent a source, a clause or a number."""
 
 CHALLENGE = (
@@ -414,7 +415,7 @@ class Investigation(agentic_rag.Loop):
         found = agentic_rag.points_of({"points": [{"point": said, "sources": route.get("sources")}]}, len(self.sources))
         if found and found[0]["sources"]:  # a later finish that leaves the route out never takes it away
             applies = route.get("applies") if isinstance(route.get("applies"), list) else []
-            applies = [agentic_rag.cut(" ".join(a.split()), 400) for a in applies if isinstance(a, str) and a.strip()][:4]
+            applies = [agentic_rag.cut(" ".join(a.split()), 400) for a in applies if isinstance(a, str) and a.strip()][:8] or (self.result.route or {}).get("applies") or []
             self.result.route = found[0] | {"point": agentic_rag.cut(said, ROUTE_CHARS), "applies": applies}
             said = " ".join([said, *applies])
         self.CHALLENGE = CHALLENGE if self.result.route else CHALLENGE + CHALLENGE_ROUTE

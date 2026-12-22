@@ -311,12 +311,16 @@ def citations_of(
         if not isinstance(index, int) or index < 1 or index > len(shown):
             return None
         passage = shown[index - 1]
+        text = passage.get("text") or ""
+        # the source whose words the passage IS (a table row's old copy of one cell stands inside the whole row), or whose start it is
+        # (a passage shortened to fit), before one that only stands in it
         match = next(
             (
-                e for e in passages
+                e for same in (lambda q: q == text, lambda q: len(text) >= 60 and q.startswith(text), lambda q: q in text)
+                for e in passages
                 if e["document_id"] == passage.get("document_id") and e["page_start"] is not None
                 and passage.get("page_start") is not None and e["page_start"] <= passage.get("page_end", 0)
-                and e["page_end"] >= passage["page_start"] and e["exact_quote"] in (passage.get("text") or "")
+                and e["page_end"] >= passage["page_start"] and same(e["exact_quote"])
             ),
             None,
         )  # fmt: skip
