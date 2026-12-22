@@ -261,16 +261,77 @@ def test_design_responsibility_passages_are_found_by_search_above_the_floor_and_
     got = D.find("invented question", "RE: XX-YY-ZZ-TQ-0007 - PR_Invented tank level", held)
     assert [h["text"] for h in got] == ["invented a", "invented b", "invented check 7"] and seen["within"] == frozenset(held)
     assert asked == [D.SUBJECT_QUESTION.format(subject="Invented tank level")]  # its topic alone: no number, not the query's text
-    for bare in ("XX-YY-ZZ-TQ-0007", "TQ-0007 - XX-YY-ZZ-TQ-0007.pdf", ""):  # only a number: the form's own title, else what is asked
-        D.find("About Invented seal plan, the contractor asks for the following:\n1. Confirm it.", bare, held)
+    for bare in ("XX-YY-ZZ-TQ-0007", "TQ-0007 - Invented file words.pdf", ""):  # says nothing: the form's own title
+        D.find("invented question", bare, held, "Invented seal plan")
         assert asked[-1] == D.SUBJECT_QUESTION.format(subject="Invented seal plan")
-        D.find("The contractor kindly requests COMPANY to confirm the invented seal.", bare, held)
-        assert asked[-1] == D.SUBJECT_QUESTION.format(subject="Confirm the invented seal")
-    before = len(asked)
-    assert len(D.find("12", "TQ-0007", held)) == 2 and len(asked) == before  # nothing says what it is about
+        before = len(asked)
+        assert len(D.find("Confirm the invented seal.", bare, held)) == 2 and len(asked) == before  # never the asked text in its place
+    D.find("invented question", "XX-YY-ZZ-TQ-0007 - Pump", held, "Invented seal plan")  # one word: the form says more
+    assert "Invented seal plan" in asked[-1]
+    D.find("invented question", "XX-YY-ZZ-TQ-0007 - PR_Invented tank level per 90-XX-YYY-0001", held)
+    assert asked[-1] == D.SUBJECT_QUESTION.format(subject="Invented tank level per")  # a document's code never steers the search
     for raw, topic in (("XX-YY-ZZ-TQ-0007 - PR_Invented tank_URGENT", "Invented tank"), ("XX-YY-ZZ-CFC-0002 - Tank level", "Tank level")):
         D.find("invented question", raw, held)
         assert topic in asked[-1] and "0007" not in asked[-1]
+
+
+@pytest.mark.parametrize("page, title", [
+    ("INVENTED FORM\nSubject: Seal plan of the invented pump\nContract No. 90000\nQuestion", "Seal plan of the invented pump"),
+    ("INVENTED FORM\nSubject: Seal plan of the\ninvented pump Contract No. 90000", "Seal plan of the invented pump"),
+    ("Subject:\nSeal plan of the invented pump\n\nThe contractor asks.", "Seal plan of the invented pump"),
+    ("| Subject: Seal plan change | Date: today |", "Seal plan change"),
+    ("Subject: Seal plan change XX-YYY-ZZ-TQ-0001", "Seal plan change"),
+    ("Subject: DOC-90-XX-YYY-0001_Seal plan change", "Seal plan change"),
+    ("Subject: PRC_DOC-90-XX-YYY-0001 Seal plan change", "Seal plan change"),
+    ("Subject: DSS_Seal material per ABCD-L-310", "DSS Seal material per ABCD-L-310"),  # a material, a standard and a tag stay
+    ("Subject: Set point for Unit No. 12 overhead", "Set point for Unit No. 12 overhead"),
+    ("Subject: TQ-0007 - Seal plan change", "Seal plan change"),
+    ("Subject: Response to TQ-0007 Seal plan change", "Seal plan change"),
+    ("Subject: Seal plan change - TQ-0007 Rev 1 issued for the review today", "Seal plan change"),
+    ("Subject: GEN set exhaust", "GEN set exhaust"),
+    ("Subject: 90-P-101 Seal plan change", "90-P-101 Seal plan change"),
+    ("Subject: PRC_GEN_Seal_plan change - Clarification", "Seal plan change"),
+    ("Subject: PRC_XX-YYY-ZZ-0001 Seal plan change", "Seal plan change"),
+    ("Subject: Step-by-step START-UP-PLAN change", "Step-by-step START-UP-PLAN change"),
+    ("Subject: Seal plan change\nQuestion\nPlease confirm it", "Seal plan change"),
+    ("Subject: Seal plan change\nPlease confirm it", "Seal plan change"),
+    ("Subject: Seal plan change\n1. Confirm it", "Seal plan change"),
+    ("Subject:\nTo: Mr X\nPump", ""),
+    ("| Subject | Seal plan change | Date |", "Seal plan change"),
+    ("Subject: TQ-0007", ""),
+    ("Subject: Seal plan scan.pdf", ""),
+    ("The subject of this query is a pump", ""),
+])  # fmt: skip
+def test_the_topic_is_read_from_the_forms_own_title(page, title):
+    from app.technical_query_questions import form_subject
+
+    assert form_subject([{"filename": "f.pdf", "page": 1, "text": page}, {"filename": "f.pdf", "page": 2, "text": "Subject: Another second page"}]) == title
+
+
+def test_the_form_that_carries_the_query_number_gives_the_title_and_the_question_and_the_search_use_it(monkeypatch):
+    from app import technical_query_contracts
+    from app import technical_query_design_duty as D
+    from app import technical_query_questions as Q
+
+    pages = [{"filename": "letter.pdf", "page": 1, "text": "Subject: Invented vendor letter"},
+             {"filename": "form.pdf", "page": 1, "text": "TQ-0007\nSubject: Invented seal plan\n\nConfirm the invented seal is right."}]
+    assert Q.topic("TQ-0007 - Some file words.pdf", pages) == "Invented seal plan"
+    import json
+
+    from app import technical_queries
+    from app import technical_query_jobs as J
+
+    asks = [{"question": "Confirm the invented seal is right.", "filename": "form.pdf", "page": 1}]
+    now = technical_queries.propose_question("", asks, "Invented seal plan")
+    row = ["", json.dumps(pages), now, json.dumps(asks), None, None, "TQ-0007 - Some file words.pdf"]
+    conn = type("C", (), {"execute": lambda self, *_a: type("R", (), {"fetchone": lambda self: row})()})()
+    assert "Invented seal plan" in now and J.question_would_change(conn, "q") is False  # composed as the preparation composes it
+    assert Q.topic("Own title of the query", pages) == "Own title of the query" and Q.topic("TQ-0007.pdf", []) == "TQ-0007.pdf"
+    given = []
+    monkeypatch.setattr(technical_query_contracts, "contract_ids", lambda ids: ["c1"])
+    monkeypatch.setattr(D, "find", lambda *a: given.append(a) or [])
+    D.prepare({"id": "q", "status": "awaiting_review", "confirmed_question": "Confirm it.", "subject": "TQ-0007.pdf", "attachment_context": pages}, ["c1"])
+    assert given and given[0][3] == "Invented seal plan"
 
 
 def test_one_failed_duty_search_never_takes_the_other_away(monkeypatch):

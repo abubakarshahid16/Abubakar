@@ -500,9 +500,7 @@ _DOC_KINDS = (r"(?:standards|specifications|specs|documents|files|datasheets|"
 #: Letter/digit lookarounds, not `\b`: an underscore is a WORD character to the
 #: regex engine, so `\b` finds no boundary inside "_twelve_" and Markdown's
 #: underscore emphasis would hide the count exactly as the bold did.
-#: A digit joined to letters by a hyphen is part of a document's own number ("XX-9001 Standards"), never a count (22 Dec 2026: the
-#: boundary was written into the middle of a procedure's name).
-COUNT_CLAIM = re.compile(r"(?<![A-Za-z0-9])(?!(?<=[A-Za-z]-)\d)" + _NUMBER + _MD + r"\s+" + _MD
+COUNT_CLAIM = re.compile(r"(?<![A-Za-z0-9])" + _NUMBER + _MD + r"\s+" + _MD
                          + _COUNT_ADJ + _DOC_KINDS + r"(?![A-Za-z0-9])",
                          re.IGNORECASE)
 
@@ -518,6 +516,16 @@ _DOC_KINDS_EITHER = (r"(?:standards?|specifications?|specs?|documents?|files?|"
 DOC_COUNT_CLAIM = re.compile(r"(?<![A-Za-z0-9])" + _NUMBER + _MD + r"\s+" + _MD
                               + _COUNT_ADJ + _DOC_KINDS_EITHER + r"(?![A-Za-z0-9])",
                               re.IGNORECASE)
+
+#: What stands before a number that belongs to a document's own number: "XX-9001" or, written with a space, "XX 9001".
+_DOC_NUMBER_HEAD = re.compile(r"(?<![\w-])(?=[\w./-]*[A-Z])[A-Z0-9][\w./]*-(?:[\w./]+-)*$")
+_LETTERS_HEAD = re.compile(r"(?<![\w-])[A-Z]{2,6}[ \t]$")
+
+
+def _names_a_document(sentence: str, match: re.Match) -> bool:
+    before = sentence[max(0, match.start() - 60) : match.start()]
+    return bool(_DOC_NUMBER_HEAD.search(before) or (_LETTERS_HEAD.search(before) and re.match(r"\d{3,}", match.group(0))))
+
 
 #: The words that make a count honest, required verbatim: the task says any
 #: count "must say so IN THOSE WORDS". A sentence already carrying one is
@@ -570,7 +578,9 @@ def bound_counts(text: str, retrieved: int) -> tuple[str, int]:
     # passed through untouched.
     for i in range(0, len(parts), 2):
         sentence = parts[i]
-        match = COUNT_CLAIM.search(sentence)
+        # a number that ends a document's own number ("XX-9001 Standards ...") is no count (22 Dec 2026: the boundary was written into
+        # the middle of a procedure's name)
+        match = next((m for m in COUNT_CLAIM.finditer(sentence) if not _names_a_document(sentence, m)), None)
         if match is None or _BOUNDED.search(sentence):
             continue
         corrected += 1

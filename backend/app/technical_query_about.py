@@ -37,6 +37,11 @@ def only_a_number(subject: str | None) -> bool:
     return not _WORD.search(left)
 
 
+def a_file_name(subject: str | None) -> bool:
+    """True when a subject ends as a file's name does ("TQ-00012 - Pump seal_signed.pdf"): it names a file, not what the query is about."""
+    return bool(re.search(_FILE_END.pattern + r"\W*$", str(subject or ""), re.IGNORECASE))
+
+
 def of_question(question: str | None) -> str | None:
     """One line saying what a question asks, in its own words; None when it holds none."""
     from .technical_query_items import items_of

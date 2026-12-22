@@ -633,6 +633,54 @@ _REQUEST = re.compile(
     r"kindly|whether|allow|permit|agree|consider|review|instruct|instruction|require|required|need|needs|can|could|may|shall)\b",
     re.IGNORECASE,
 )
+#: The form's own title: its "Subject:" field with the lines it wraps onto (`form_subject` reads them one by one).
+_FORM_SUBJECT = re.compile(r"(?:^|\n|\|)[ \t]*subject[ \t]*[:|\-\u2013][ \t]*(?:\n(?![^\n:]{1,40}:))?(?P<said>[^\n]{1,300}(?:\n[^\n]{1,300}){0,2})", re.IGNORECASE)
+_SUBJECT_ENDS = re.compile(
+    r"\b(?:contract|project|document|doc|reference|ref)[ \t]*(?:no\b\.?|number\b|:|#)|\b(?:date|rev|revision|page|discipline)[ \t]*:"
+    r"|\|", re.IGNORECASE)  # fmt: skip
+#: What stands before the title: the discipline letters with GEN or DOC, and a document's own code (four parts or more joined by hyphens, a
+#: digit among them). Nothing is cut out of the title itself: a material, a standard's number or a tag is part of what it says.
+_TITLE_HEAD = re.compile(r"^(?:(?:[A-Z]{2,3}_(?:GEN|DOC)[-_ ]+|(?:GEN|DOC)[-_]+))?(?:(?:[A-Z]{2,3}_)?(?=[A-Z0-9-]*\d)[A-Z0-9]{1,12}(?:-[A-Z0-9]{1,12}){3,8}(?![A-Za-z0-9-])[-_ :]*)?")
+_WRAP_ENDS = re.compile(r"^\s*(?:\(?\d{1,2}[.)]|[-\u2022\u2610\u2611\u2612]|(?:the\s+)?(?:contractor|company)\b|please\b|kindly\b|we\b|references?\b|[^\W\d][^:]{0,40}:)|[.?]\s*$",
+                        re.IGNORECASE)  # fmt: skip
+_SAYS_NOTHING = re.compile(r"[\s\u2013-]+(?:clarifications?|query|queries)\s*$", re.IGNORECASE)
+MAX_SUBJECT = 200
+
+
+def form_subject(context: list[dict[str, Any]]) -> str:
+    """The title the attached form gives its query ("Subject: ..." on its first page), or "" when it has none that says something. A form
+    that carries a query's number is read before any other attachment."""
+    from .technical_query_about import a_file_name, only_a_number
+    from .technical_query_items import cut_whole_words
+    from .technical_query_subject import REF
+
+    firsts = ["\n".join(text for _page, text in pages[:1]) for _filename, pages in _file_pages(context)]
+    for page in sorted(firsts, key=lambda text: not REF.search(text)):
+        for found in _FORM_SUBJECT.finditer(page):
+            first, *wrapped = found.group("said").split("\n")
+            lines = [first]
+            for line in wrapped:
+                if not line.strip() or _WRAP_ENDS.search(line) or _FIELD.match(line) or _NEXT_FIELD.match(line) or _SECTION_LABEL.match(line.strip()):
+                    break
+                lines.append(line)
+            said = _SUBJECT_ENDS.split("\n".join(lines), maxsplit=1)[0]
+            if number := REF.search(said):  # the form's own number stands before or after its title
+                before, after = said[: number.start()], said[number.end() :]
+                said = before if len(re.findall(r"[^\W\d_]{4,}", before)) >= 2 else after
+            said = _TITLE_HEAD.sub("", " ".join(said.split()))
+            said = _SAYS_NOTHING.sub("", said.replace("_", " ")).strip(" -\u2013:;.")
+            if re.search(r"[^\W\d_]{4}", said) and not only_a_number(said) and not a_file_name(said):
+                return cut_whole_words(said, MAX_SUBJECT, "")
+    return ""
+
+
+def topic(title: str | None, context: list[dict[str, Any]]) -> str | None:
+    """What the proposed question says it is about: the query's own title, or the form's when that is only a number or a file's name."""
+    from .technical_query_about import a_file_name, only_a_number
+
+    return (form_subject(context) or title) if only_a_number(title) or a_file_name(title) else title
+
+
 MAX_FIELD = 1200
 CUT = "… The rest of the question is in the email files."
 

@@ -25,6 +25,17 @@ CORRECTION = (
 )
 
 
+#: Asked when a sentence says a value is not stated and a given source prints one close to its subject (`answer_denials`).
+REREAD = (
+    "\n\nREAD THESE SOURCES AGAIN. Your previous reply says a value is not stated, but sources you were given print such a value close to the "
+    "same subject:\n{denied}\n"
+    "Read each named source in full. Write now ONLY the sentences that give those values, as the evaluation; every other part of the reply is "
+    "kept as it was and is not written again. When a source answers the point, give each value in one sentence with its unit, the name of the "
+    'value and what exactly it applies to (which item, which limit), and cite it as [S1 "exact words"]. When the value belongs to '
+    "something else, say again that it is not stated."
+)
+
+
 def correction_prompt(prompt: str, dropped: list[dict]) -> str | None:
     """The first prompt with the correction note, or None when nothing was dropped for a quote (no correction can help then)."""
     failed = [
@@ -46,15 +57,37 @@ def corrected(prompt: str, dropped: list[dict], passages: list[dict], question: 
     when nothing was dropped for a quote, when the second call fails in any way (the first refusal stands; a refused model HOST, a
     misconfigured privacy boundary, still propagates), or when the second reply verifies no point either. Its cut-off is checked as
     the first reply's is."""
+    again = correction_prompt(prompt, dropped)
+    asked = None if again is None else _asked_again(again, passages)
+    if asked is None:
+        return None
+    from . import answer
+
+    second, took_ms = asked
+    text = (second.get("response") or "").strip()
+    if second.get("done_reason") == "length":
+        text = answer.strip_half_citation(text)
+    # a query reply (the only caller): its failed sentences are kept and labelled, as the first reply's are; listed in `dropped_out`
+    checked = answer.verify_claims(text, passages, question=question, label_failed=True, dropped=dropped_out)
+    if not checked[1]["verified"]:
+        return None
+    return second, checked, took_ms
+
+
+def reread(prompt: str, denials: list[dict], passages: list[dict]):
+    """(the second raw reply, its milliseconds) for denials a given source speaks against (`answer_denials.denied`); None as in `corrected`."""
+    listed = "\n".join(f"- \"{d['text'][:240]}\": read {', '.join(f'S{n}' for n in d['sources'])} ({d['quantity']})" for d in denials[:MAX_LISTED])
+    return _asked_again(prompt + REREAD.format(denied=listed), passages)
+
+
+def _asked_again(again: str, passages: list[dict]):
+    """The one second call: (its raw reply, its milliseconds), or None when it is not the connected Claude app's or it fails."""
     import time
 
     from . import answer, chat_model, claude_approved, model_transport
     from .claude_host import HostProvider
 
     if not isinstance(chat_model.provider(answer._PREFERENCE.get()), HostProvider):
-        return None
-    again = correction_prompt(prompt, dropped)
-    if again is None:
         return None
     t0 = time.perf_counter()
     try:
@@ -65,11 +98,4 @@ def corrected(prompt: str, dropped: list[dict], passages: list[dict], question: 
     except Exception as exc:  # noqa: BLE001 - a failed correction is no correction: the first refusal is the honest answer
         log.info("answer correction: not used (%s)", type(exc).__name__)
         return None
-    text = (second.get("response") or "").strip()
-    if second.get("done_reason") == "length":
-        text = answer.strip_half_citation(text)
-    # a query reply (the only caller): its failed sentences are kept and labelled, as the first reply's are; listed in `dropped_out`
-    checked = answer.verify_claims(text, passages, question=question, label_failed=True, dropped=dropped_out)
-    if not checked[1]["verified"]:
-        return None
-    return second, checked, (time.perf_counter() - t0) * 1000
+    return second, (time.perf_counter() - t0) * 1000

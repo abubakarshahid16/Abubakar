@@ -1808,7 +1808,8 @@ def prepare_evidence(
     reading += technical_query_questions.reading_notes(context, proposals)
     # when the mail asks nothing, the attached form's own question field: never the mail's introduction (lead-4, 26 Nov 2026)
     fallback = "" if proposals else technical_query_questions.form_question(context)
-    proposal = propose_question(email_question or fallback, proposals, current.get("title_short") or current.get("subject"))
+    proposal = propose_question(email_question or fallback, proposals,
+                                technical_query_questions.topic(current.get("title_short") or current.get("subject"), context))
     # An engineer's confirmed wording, else their own saved wording, else the proposal, is what evidence is found for
     # (technical_query_auto.working: confirming is never needed first; owner, 26 Nov 2026 21:36)
     question = current.get("confirmed_question") or current.get("edited_question") or proposal

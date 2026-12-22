@@ -30,24 +30,28 @@ QUERY = ("Contractor responsibility for the design: the Contractor shall be resp
 SUBJECT_QUESTION = "What must the Contractor confirm or verify again about {subject}?"
 #: Its own, stricter floor: an unrelated page still passed the evidence lane's one.
 SUBJECT_FLOOR = 1.0
-#: The form's own title at the head of a question read from it (`technical_queries.propose_question`).
-_TITLED = re.compile(r"\s*About (.{3,300}?), the contractor asks for the following:", re.IGNORECASE)
+#: A document's own code in a title: it pulled the search to other papers with a like number (measured 22 Dec 2026).
+_CODE = re.compile(r"(?<![\w-])(?=[A-Z0-9-]*\d)[A-Z0-9]{1,12}(?:-[A-Z0-9]{1,12}){3,8}(?![\w-])")
 MAX_PASSAGES = 2
 CANDIDATES = 12
 
 
-def _topic(question: str, subject: str) -> str | None:
+def _topic(subject: str, form_title: str) -> str | None:
     """What the query is about: its subject as the letter shows it; when that is only a number or a file name (half of the live list), the
-    title its own form gave the question, else the line the screen shows for it. None when nothing says it."""
-    from . import technical_query_about, technical_query_docx
+    title its own form gives it. None when neither says it: the asked text matched any question of a bidder (measured 22 Dec 2026)."""
+    from . import technical_query_docx
+    from .technical_query_about import a_file_name, only_a_number
 
-    if not technical_query_about.only_a_number(subject):
-        return technical_query_docx.letter_subject({"subject": subject})
-    titled = _TITLED.match(question or "")
-    return titled.group(1) if titled else technical_query_about.of_question(question)
+    if only_a_number(subject) or a_file_name(subject):
+        return form_title or None
+    shown = technical_query_docx.letter_subject({"subject": subject})
+    says_nothing = only_a_number(shown.replace("Technical query", "").replace("Conflict finding clarification", ""))
+    if form_title and (says_nothing or len(shown.split()) < 2):  # nothing, or one word, is left of it
+        return form_title
+    return None if says_nothing else shown
 
 
-def find(question: str, subject: str, contracts: list[str]) -> list[dict[str, Any]]:
+def find(question: str, subject: str, contracts: list[str], form_title: str = "") -> list[dict[str, Any]]:
     """The best contract passages above the relevance floor, one per page: at most MAX_PASSAGES on design responsibility, and one on what the
     contractor checks again about this query's subject. A search that fails is left out, never the other."""
     from .technical_query_auto import RELEVANCE_FLOOR
@@ -55,7 +59,7 @@ def find(question: str, subject: str, contracts: list[str]) -> list[dict[str, An
     seen: set[tuple[str, Any]] = set()
     out: list[dict[str, Any]] = []
     searches = [(f"{QUERY}. {subject or ''} {question or ''}", MAX_PASSAGES, RELEVANCE_FLOOR)]
-    title = _topic(question, subject)
+    title = " ".join(_CODE.sub(" ", _topic(subject, form_title) or "").split())
     if title:
         searches.append((SUBJECT_QUESTION.format(subject=title), 1, SUBJECT_FLOOR))
     for words, most, floor in searches:
@@ -97,12 +101,14 @@ def prepare(item: dict[str, Any], allowed) -> list[str]:
     from .technical_query_auto import PREPARABLE, key, working
     from .technical_query_contracts import contract_ids
     from .technical_query_match import key_terms
+    from .technical_query_questions import form_subject
 
     question = working(item)[0]
     if not question or item.get("status") not in (*PREPARABLE, "awaiting_review"):
         return []
     try:
-        hits = find(question, str(item.get("subject") or ""), contract_ids(frozenset(str(d) for d in allowed or ())))
+        hits = find(question, str(item.get("subject") or ""), contract_ids(frozenset(str(d) for d in allowed or ())),
+                    form_subject(item.get("attachment_context") or []))
         kept: list[str] = []
         with connect() as conn:
             for hit in hits:

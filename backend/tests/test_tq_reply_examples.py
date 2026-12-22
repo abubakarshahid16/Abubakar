@@ -118,6 +118,9 @@ def _letter(sentence, source):
     # an item's heading that accepts nothing stays short (the next sentence explains it); one that accepts keeps its condition
     ('1. Used pump - not accepted [S1 "is only for new pumps"].', "1. Used pump - not accepted (cited words: is only for new pumps)."),
     ('1. Used pump - not accepted [S1 "shall not be reused in any unit"].', "1. Used pump - not accepted."),
+    ('1. Used pump - not accepted [S1 "shall be at CONTRACTOR cost and approved by COMPANY"].', "1. Used pump - not accepted."),
+    ('1. Used pump - not accepted [S1 "with the written approval of COMPANY"].',
+     "1. Used pump - not accepted (cited words: with the written approval of COMPANY)."),
     ('1. Used pump - not accepted [S1 "unless COMPANY approves it"].', "1. Used pump - not accepted (cited words: unless COMPANY approves it)."),
     ('1. Used pump - permitted [S1 "only if the maker tests it"].', "1. Used pump - permitted (cited words: only if the maker tests it)."),
     ('The pump is accepted - as proposed [S1 "only if the maker tests it"].', "The pump is accepted - as proposed (cited words: only if the maker tests it)."),

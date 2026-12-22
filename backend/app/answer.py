@@ -1440,7 +1440,7 @@ _FINITE_VERB = re.compile(r"\b(?:shall|must|may|might|can|cannot|could|will|woul
 
 
 #: A refusal with one of these in its quote may have a way out: the quote stays beside it.
-_EXCEPTION_WORD = re.compile(r"\b(?:unless|except\w*|until|only|if|when|where|without|subject|provided|save|otherwise|prior|before|after)\b", re.IGNORECASE)
+_EXCEPTION_WORD = re.compile(r"\b(?:unless|except\w*|until|only|if|when|where|with|without|subject|provided|save|otherwise|other|prior|before|after|upon|pending|case|should|may|extent|long)\b", re.IGNORECASE)
 
 
 def _needed_words(m: re.Match, segment: str) -> str:
@@ -3256,6 +3256,24 @@ def _answer_from_documents(
                 raw, (text, verification, claims, claims_removed), extra_ms = second
                 generation_ms = round(generation_ms + extra_ms, 2)
                 truncated = raw.get("done_reason") == "length"
+        elif query:  # "the contract states no temperature for it", while a given source prints one: read those sources again, once
+            from . import answer_denials
+            from .answer_correction import reread
+
+            against = answer_denials.denied(text, passages)
+            if against:
+                second = reread(prompt, against, passages)
+                values = [] if second is None else answer_denials.found(
+                    second[0].get("response") or "", against, lambda one: verify_claims(one, passages, question=question, label_failed=True))
+                text, used = answer_denials.answered(text, against, values)  # the denial stays, labelled; a value found stands after it
+                for _said, _kinds, counts, its_claims in used:
+                    verification["total"] += counts["total"]
+                    verification["verified"] += counts["verified"]
+                    claims = [*(claims or []), *its_claims]
+                generation_ms = round(generation_ms + (second[1] if second is not None else 0), 2)
+                listed = {d["text"] for d in dropped_points}
+                dropped_points += [{"text": d["text"], "why": f"a source given to the AI prints a {d['quantity']} near this subject", "kept": True}
+                                   for d in against if d["text"] not in listed]
         if verification["total"] and not verification["verified"]:
             return {
                 **base,
