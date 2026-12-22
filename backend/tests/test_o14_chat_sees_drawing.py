@@ -373,13 +373,15 @@ def test_d4_off_the_app_lane_the_tool_is_not_offered_and_never_draws(library, dr
         run.tool_look(None, {"document_id": "pid", "page": 1})
         == "page pictures are not available on this lane"
     )
-    # the technical query's loop never offers it (its evidence is kept verbatim on pages)
-    from app import technical_query_agent
+    # the technical query's loop has it too (owner, 22 Dec 2026: diagrams), on the app lane only, as context and never as a source
+    from app import technical_query_agent as TA
 
-    assert agentic_rag.LOOK_AT_PAGE not in {
-        t["name"] for t in technical_query_agent.TOOLS
-    }
-    assert technical_query_agent.Investigation.PICTURES is False
+    assert TA.Investigation.PICTURES is True and TA.Investigation.PICTURE_IS_SOURCE is False
+    api = ApiLane([[("look_at_page", {"document_id": "pid", "page": 1})]])
+    query = TA.Investigation("q", "what is drawn", allowed=frozenset({"pid"}), user_id="u1", attachment_documents=frozenset(), provider=api)
+    query.run([])
+    assert api.seen and all("look_at_page" not in s["tools"] for s in api.seen)
+    assert drawn == [] and query.result.pictures == 0
 
 
 def test_d4_a_word_file_and_too_many_pictures_are_said_not_drawn(library, drawn):

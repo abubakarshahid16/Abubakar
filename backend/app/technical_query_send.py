@@ -150,7 +150,7 @@ def _routed(address: str) -> bool:
             # it counts, so no way of writing a rule lets its contractor through
             text = str(value or "").strip().lower()
             readings = {text.lstrip("@"), re.sub(r"^[a-z]{1,8}://|[/:].*$", "", text).lstrip("@"), *_ONE_ADDRESS.findall(text)}
-            for value in filter(None, (r.strip(". ") for r in readings)):
+            for value in filter(None, {*readings, *(r.strip(". ") for r in readings)}):
                 if kind == "address" and _same_box(value) == box:
                     return True
                 listed = value.rpartition("@")[2]
