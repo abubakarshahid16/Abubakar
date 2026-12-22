@@ -853,7 +853,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
                   : <a className="rounded border border-ink-600 px-3 py-1.5 text-xs text-slateish-200" data-testid="word-reply-letter" href={`/api/technical-queries/${selected.id}/response.docx`}>{returnedKind ? "Reply letter (separate)" : "Download the reply as a Word file"}</a>}
                 {["approved", "sent", "awaiting_confirmation"].includes(selected.status) && selected.can_review ? <Button variant="secondary" size="sm" disabled={busy} onClick={() => act(() => technicalQueriesApi.confirmResolution(selected.id))}>Mark as answered</Button> : null}
               </div>
-              <p id="word-reply-hint" className="mt-1 text-xs text-slateish-400">{whyNot ? `${whyNot} ` : ""}Send it to the contractor yourself. The app sends no email.{["approved", "sent", "awaiting_confirmation"].includes(selected.status) && selected.can_review ? " After you have sent it, press Mark as answered." : ""}</p>
+              <p id="word-reply-hint" className="mt-1 text-xs text-slateish-400">{whyNot ? `${whyNot} ` : ""}Send it to the contractor yourself. The app never emails the contractor.{["approved", "sent", "awaiting_confirmation"].includes(selected.status) && selected.can_review ? " After you have sent it, press Mark as answered." : ""}</p>
             </div>;
           })() : null}
           {/* REDO, folded and quiet (owner, 27 Nov 2026 00:02): each line says what it does and that it replaces the reply above */}

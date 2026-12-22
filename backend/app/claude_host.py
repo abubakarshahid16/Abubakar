@@ -186,14 +186,17 @@ def state(feature: str, root: Path | None = None) -> str:
         return "switched_off"
     if not host_queue.host_alive(root):
         return "not_connected"
-    if host_queue.working(root) is not None or busy_with_review(root):
+    if host_queue.all_busy(root):
         return "busy"
     return "ready"
 
 
 def busy_with_review(root: Path | None = None) -> bool:
-    """A review step is waiting for the connected app (a feature's request would queue behind it, up to minutes)."""
+    """A review step is waiting for the connected app (a feature's request would queue behind it, up to minutes). Never while
+    another of its sessions is free (`host_queue.all_busy`)."""
     root = Path(root) if root is not None else queue_dir()
+    if not host_queue.all_busy(root):
+        return False
     folder = root / "requests"
     return any(
         not host_queue.is_task(host_queue._read(folder / f"{rid}.json"))
@@ -513,8 +516,7 @@ class HostProvider(rp.ClaudeProvider):
             return False
         if (self.root / "handed" / f"{rid}.json").exists():
             return False
-        doing = host_queue.working(self.root)
-        if not ((doing is not None and doing["id"] != rid) or busy_with_review(self.root)):
+        if not host_queue.all_busy(self.root):
             return False
         from . import chat_stream
 

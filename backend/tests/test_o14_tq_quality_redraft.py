@@ -145,10 +145,10 @@ def test_cancel_stops_before_the_next_query_and_resume_takes_it_up(local_reply, 
     assert R.status()["run"]["counts"]["redrafted"] == 1 and len(written) == 1
 
 
-def test_a_run_takes_at_most_its_cap_and_one_at_a_time(local_reply, monkeypatch):
+def test_a_run_takes_at_most_its_cap(local_reply, monkeypatch):
     monkeypatch.setattr(R, "_launch", lambda run_id: None)
     got = R.start(_caller(), cap=500)
-    assert got["run"]["cap"] == R.MAX_PER_RUN == 25
+    assert got["run"]["cap"] == R.MAX_PER_RUN == 100
 
 
 def test_nothing_runs_at_install_or_start_and_a_left_run_reads_stopped(local_reply):
@@ -332,3 +332,44 @@ def test_the_routes_are_for_an_administrator_and_the_status_reads_only(local_rep
     with pytest.raises(HTTPException) as again:  # said, no empty run
         api.redraft_local_start(None, ADMIN)
     assert again.value.status_code == 409 and "No reply written by the AI on this computer" in str(again.value.detail)
+
+
+def test_queries_are_written_side_by_side_one_session_left_for_a_person(monkeypatch):
+    """Owner, 22 Dec 2026: 71 replies one after the other took hours. As many at once as the app has sessions, less one."""
+    import threading
+
+    from app.aim_review import host_queue
+
+    for sessions, together in ((1, 1), (2, 1), (4, 3), (8, R.AT_ONCE)):
+        monkeypatch.setattr(host_queue, "capacity", lambda root, n=sessions: n)
+        assert R.at_once() == together
+    monkeypatch.setattr(host_queue, "capacity", lambda root: 4)
+    ids = [f"r{n}" for n in range(6)]
+    with db.connect() as conn:
+        R.create_tables(conn)
+        conn.execute("PRAGMA foreign_keys=OFF")
+        conn.execute(f"INSERT INTO {R.RUNS}(id,state,caller_json,cap,created_at,updated_at) VALUES ('run','running','{{}}',9,'t','t')")
+        conn.executemany(f"INSERT INTO {R.ITEMS}(run_id,query_id,position,state,updated_at) VALUES ('run',?,?,'queued','t')",
+                         [(q, n) for n, q in enumerate(ids)])  # fmt: skip
+    gate, seen, lock = threading.Barrier(3, timeout=10), [], threading.Lock()
+
+    def one(run_id, query_id, caller):
+        gate.wait()  # passes only when three are in hand together
+        with lock:
+            seen.append(query_id)
+
+    monkeypatch.setattr(R, "_one", one)
+    R._cancel.clear()
+    R.run("run")
+    assert sorted(seen) == ids
+    with db.connect() as conn:
+        assert conn.execute(f"SELECT state FROM {R.RUNS} WHERE id='run'").fetchone()[0] == "done"
+
+
+def test_a_busy_app_is_waited_for_and_never_ends_the_run(monkeypatch):
+    states = iter(["busy", "busy", "ready", "ready", "ready"])
+    monkeypatch.setattr(R, "POLL_SECONDS", 0.0)
+    monkeypatch.setattr(app_draft, "claude_only", lambda: True)
+    monkeypatch.setattr("app.claude_host.state", lambda feature, root=None: next(states))
+    R._cancel.clear()
+    assert R._app_words_after_busy() is None

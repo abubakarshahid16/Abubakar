@@ -42,6 +42,7 @@ import sqlite3
 import sys
 import threading
 import time
+import uuid
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -95,6 +96,8 @@ class Server:
         #: omits it is recorded with it, so every answer names the model that wrote it (owner, 16 Dec 2026; MR scoring of
         #: ce58353c: 17 of 20 chat answers said "model not recorded"). Never invented: empty until the app names itself.
         self._model = ""
+        #: this process as one of the sessions answering side by side (`host_queue.held_by_another`)
+        self.worker = uuid.uuid4().hex[:12]
 
     # ------------------------------------------------------------------ the database, read only
 
@@ -230,11 +233,11 @@ class Server:
         running = len(
             self._sweep()
         )  # only steps of reviews running now are ever handed over
-        req = QUEUE.next_request(self.root, run_id or None)
+        req = QUEUE.next_request(self.root, run_id or None, self.worker)
         while req is None and time.time() < deadline:
             time.sleep(1.0)
             running = len(self._sweep())
-            req = QUEUE.next_request(self.root, run_id or None)
+            req = QUEUE.next_request(self.root, run_id or None, self.worker)
         if req is None:
             return {"waiting": 0, "reviews_running": running,
                     "message": "no review is queued or running now; one may start at any time: call review_next_step again with wait_seconds" if running == 0
@@ -568,14 +571,14 @@ def handle(server: Server, msg: dict) -> dict | None:
     }
 
 
-def start_heartbeat(root: Path) -> threading.Thread:
+def start_heartbeat(root: Path, worker: str = "") -> threading.Thread:
     """This process's heartbeat (`host_queue.touch_heartbeat`) while it runs: the connected app is working on a step it was handed
     only while it beats (the process ends with the app). Nothing but the moment is written."""
 
     def beat() -> None:
         while True:
             with contextlib.suppress(OSError):  # a beat not written: the app is then told "not connected", the safe side
-                QUEUE.touch_heartbeat(root)
+                QUEUE.touch_heartbeat(root, worker)
             time.sleep(QUEUE.HEARTBEAT_SECONDS)
 
     t = threading.Thread(target=beat, name="mcp-heartbeat", daemon=True)
@@ -589,19 +592,24 @@ def main(argv: list[str] | None = None) -> int:
     if "--data-dir" in args:
         data_dir = Path(args[args.index("--data-dir") + 1])
     server = Server(data_dir)
-    start_heartbeat(server.root)
-    for line in sys.stdin:
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            msg = json.loads(line)
-        except ValueError:
-            continue
-        out = handle(server, msg) if isinstance(msg, dict) else None
-        if out is not None:
-            sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
-            sys.stdout.flush()
+    with contextlib.suppress(OSError):  # known as running before it is handed anything
+        QUEUE.touch_heartbeat(server.root, server.worker)
+    start_heartbeat(server.root, server.worker)
+    try:
+        for line in sys.stdin:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            out = handle(server, msg) if isinstance(msg, dict) else None
+            if out is not None:
+                sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
+                sys.stdout.flush()
+    finally:  # the app closed this session: a step it did not answer goes to another one at once
+        QUEUE.end_worker(server.root, server.worker)
     return 0
 
 

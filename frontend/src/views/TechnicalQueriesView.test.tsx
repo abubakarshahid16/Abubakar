@@ -189,7 +189,7 @@ describe("Technical Queries screen", () => {
     render(<TechnicalQueriesView />);
     await screen.findByText("Coating question", { selector: "h2" });
     expect(screen.queryByText("Send approved response")).toBeNull();
-    expect(screen.getByText(/The app sends no email/)).toBeTruthy(); // the owner has not approved sending (27 Nov wording)
+    expect(screen.getByText(/The app never emails the contractor/)).toBeTruthy(); // the owner has not approved sending (27 Nov wording)
     fireEvent.click(screen.getByLabelText("contract-1"));
     fireEvent.click(screen.getByText("Write the reply again"));
     await waitFor(() => expect(api.generateDraft).toHaveBeenCalledWith("q1", "claude", ["contract-1"]));

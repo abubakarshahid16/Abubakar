@@ -4,7 +4,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { ReplyLetter } from "../api/technicalQueries";
-import { EVIDENCE_TITLE, FLAGGED_WORDS, LetterWithEvidence } from "./TechnicalQueryLetter";
+import { EVIDENCE_TITLE, FLAGGED_WORDS, HIDE_CHECKS, LetterWithEvidence, SHOW_CHECKS } from "./TechnicalQueryLetter";
 
 const LETTER: ReplyLetter = {
   header: "Draft by Claude (invented-app-model) — an engineer checks and signs before it is sent.",
@@ -19,9 +19,33 @@ const LETTER: ReplyLetter = {
   checks: ["Clause check: the contractor cites clause 9.9; no clause 9.9 was found in any of the 1 contract document you may read."],
 };
 
+const showChecks = () => fireEvent.click(screen.getByRole("button", { name: SHOW_CHECKS }));
+
 describe("LetterWithEvidence", () => {
+  it("opens as the answer alone: no underline, no numbers, no evidence; how many sentences need a check is always in sight", () => {
+    render(<LetterWithEvidence letter={LETTER} />);
+    expect(screen.getByTestId("letter-flagged-count").textContent).toBe(FLAGGED_WORDS(1));
+    expect(screen.queryAllByTestId("evidence-number")).toHaveLength(0);
+    expect(screen.queryByTestId("evidence-panel")).toBeNull();
+    expect(screen.getByTestId("reply-letter").innerHTML).not.toMatch(/decoration-wavy|bg-warn/);
+    showChecks();
+    expect(screen.getByTestId("evidence-panel")).toBeInTheDocument();
+    expect(screen.getByTestId("letter-flagged").innerHTML).toContain("bg-warn-500/15");
+    expect(screen.getByTestId("reply-letter").innerHTML).not.toContain("decoration-wavy");
+    fireEvent.click(screen.getByRole("button", { name: HIDE_CHECKS }));
+    expect(screen.queryByTestId("evidence-panel")).toBeNull();
+  });
+
+  it("a section heading of the reply stands out; the basis under it reads quieter", () => {
+    render(<LetterWithEvidence letter={{ ...LETTER, lines: [[{ t: "**Company evaluation**", n: null, flag: false }], [{ t: "Not accepted.", n: 1, flag: false }], [{ t: "**Basis**", n: null, flag: false }], [{ t: "- Invented Schedule Q, clause 4.", n: 2, flag: false }]] }} />);
+    expect(screen.getByText("Company evaluation").closest("p")!.className).toContain("border-t");
+    expect(screen.getByText(/Invented Schedule Q/).closest("p")!.className).toContain("text-slateish-400");
+    expect(screen.getByText("Not accepted.").closest("p")!.className).not.toContain("text-slateish-400");
+  });
+
   it("readability (22 Dec 2026): no box around the letter or around each evidence entry; the flagged count and the header stay in sight", () => {
     render(<LetterWithEvidence letter={LETTER} />);
+    showChecks();
     const letterBox = screen.getByTestId("letter-text").parentElement!;
     expect(letterBox.className).not.toMatch(/\bborder\b|\brounded\b/);
     for (const entry of [...screen.getAllByTestId("evidence-entry"), ...screen.getAllByTestId("evidence-flagged")]) {
@@ -52,6 +76,7 @@ describe("LetterWithEvidence", () => {
 
   it("highlights a failed sentence in the letter and marks it in the evidence panel; nothing is dropped", () => {
     render(<LetterWithEvidence letter={LETTER} />);
+    showChecks();
     expect(screen.getByTestId("letter-flagged").textContent).toContain("The drawing shows 3,200 mm.");
     expect(screen.getByTestId("letter-flagged-count").textContent).toBe(FLAGGED_WORDS(1));
     const panel = screen.getByTestId("evidence-panel");
@@ -69,11 +94,12 @@ describe("LetterWithEvidence", () => {
     const lines = [[{ t: "Invented pit depth – clarified.", n: 1, flag: false, head: true }],
       [{ t: "COMPANY confirms the depth.", n: 2, flag: false }, { t: "The contractor shall resubmit.", n: 3, flag: true }]];
     render(<LetterWithEvidence letter={{ ...LETTER, lines }} />);
+    showChecks();
     const heading = screen.getByTestId("letter-item-heading");
     expect(heading.textContent).toContain("Invented pit depth – clarified.");
     expect(heading.className).toContain("font-semibold");
     expect(heading.nextElementSibling?.textContent).toContain("COMPANY confirms the depth.");
-    expect(screen.getByTestId("letter-text").className).toContain("leading-6");
+    expect(screen.getByTestId("letter-text").className).toContain("leading-7");
     for (const n of screen.getAllByTestId("evidence-number")) {
       expect(n.className).not.toContain("align-super");
       expect(n.className).toContain("leading-none");
@@ -84,6 +110,7 @@ describe("LetterWithEvidence", () => {
 
   it("keys each sentence to its evidence by number", () => {
     render(<LetterWithEvidence letter={LETTER} />);
+    showChecks();
     fireEvent.click(screen.getByRole("button", { name: "Evidence for sentence 2" }));
     expect(document.getElementById("letter-evidence-2")?.className).toContain("ring-1");
   });

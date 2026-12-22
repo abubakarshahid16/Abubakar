@@ -170,6 +170,8 @@ def test_unexpected_ends_restart_with_a_growing_wait_then_stop_after_the_limit(
         "restarts",
         "pid",
         "supervisor_pid",
+        "capacity",
+        "extra_pids",
     }
 
 
@@ -207,7 +209,7 @@ def test_disconnect_stops_the_host_and_it_is_never_started_while_the_file_exists
     assert proc.poll() is not None  # stopped
     assert _status(s) | {"since": None, "supervisor_pid": 0} == {
         "state": "disconnected", "since": None, "detail": sup_mod.DETAIL["disconnected"], "restarts": 0, "pid": None,
-        "supervisor_pid": 0}  # fmt: skip
+        "supervisor_pid": 0, "capacity": 1, "extra_pids": []}  # fmt: skip
     for _ in range(100):
         s.tick()
     assert s.starts == 1 and s.proc is None
@@ -501,3 +503,64 @@ def test_the_connected_app_answers_with_the_smartest_model_by_default():
     assert sup_mod.DEFAULT_MODEL == "opus"
     assert sup_mod.parse([]).model == "opus"
     assert sup_mod.parse(["--model", "sonnet"]).model == "sonnet"  # a test may still choose another
+
+
+# ------------------------------------------------------------------ several sessions side by side (owner, 22 Dec 2026)
+
+
+def _wait_file(root, rid, age=60.0):
+    """A step waiting in the queue, written `age` seconds before the fake clock's moment."""
+    name = f"{int((1_800_000_000.0 - age) * 1000):013d}-0001-{rid}"
+    sup_mod.QUEUE._write_atomic(root / "requests" / f"{name}.json", {"id": name, "lane": "task", "deadline": 9e12})
+    return name
+
+
+def _many(tmp_path, host, extra="hang", most=3):
+    s, clock = _sup(tmp_path, host, "hang")
+    s.extra_command, s.most = [sys.executable, str(host), extra], most
+    return s, clock
+
+
+def test_more_sessions_start_only_while_steps_wait_and_never_more_than_the_most(tmp_path, host):
+    s, clock = _many(tmp_path, host)
+    for _ in range(5):
+        s.tick()
+    assert s.extras == [] and _status(s)["capacity"] == 3  # nothing waits: one session, room for three
+    for n in range(6):
+        _wait_file(s.root, f"q{n}")
+    s.tick()
+    assert len(s.extras) == 1
+    for _ in range(5):
+        clock.t += sup_mod.STARTING_SECONDS + 1
+        s.tick()
+    assert len(s.extras) == 2  # with the first session: three
+    assert _status(s)["extra_pids"] == [x.proc.pid for x in s.extras]
+    procs = [s.proc, *(x.proc for x in s.extras)]
+    s.stop_host()
+    assert all(p.poll() is not None for p in procs) and s.extras == []
+
+
+def test_one_session_is_the_way_back_and_a_limit_goes_back_to_one(tmp_path, host):
+    s, clock = _many(tmp_path, host, extra="limit")
+    s.root.mkdir(parents=True, exist_ok=True)
+    (s.root / "max_hosts").write_text("1", encoding="utf-8")
+    _wait_file(s.root, "q")
+    for _ in range(4):
+        s.tick()
+    assert s.extras == [] and _status(s)["capacity"] == 1
+    (s.root / "max_hosts").unlink()
+    s.tick()
+    assert len(s.extras) == 1
+    s.extras[0].proc.wait(timeout=10)
+    s.tick()
+    assert s.extras == [] and _status(s)["capacity"] == 1  # the usage limit: one session, and it is not tried again at once
+    clock.t += sup_mod.LONG_PAUSE + 1
+    s.tick()
+    assert len(s.extras) == 1
+    s.stop_host()
+
+
+def test_the_extra_sessions_prompt_ends_soon_and_is_otherwise_the_same():
+    prompt = sup_mod.PROMPT_FILE.read_text(encoding="utf-8")
+    extra = sup_mod.extra_prompt(prompt)
+    assert extra != prompt and extra.replace(sup_mod.SHORT_IDLE, sup_mod.LONG_IDLE) == prompt
