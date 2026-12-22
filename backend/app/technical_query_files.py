@@ -200,12 +200,8 @@ def whole_number(reference: str | None) -> bool:
 def _asked(body: str) -> str:
     """The e-mail's own text for each form's query; "" when it holds nothing but words that send the reader to its files. Code never decides
     which of its sentences is a request: any other word, and the whole text goes along, so no request is lost."""
-    from . import technical_query_mail
-    from . import technical_query_subject as S
-
-    said = technical_query_mail.message_itself(body).strip()
-    words = re.findall(r"[^\W_]+", S.REF.sub(" ", said).lower())
-    if all(w in _SENDS_TO_FILES or w.isdigit() for w in words):
+    said = str(body or "").strip()  # as it came: a clean-up made for the page or the question finder may take a list of requests out
+    if all(w in _SENDS_TO_FILES or (w.isdigit() and len(w) == 1) for w in re.findall(r"[^\W_]+", said.lower())):
         return ""
     return f"\n\nThe e-mail itself said: {said[:_MAIL_CHARS]}" + (" ... (cut here: the rest stands in the e-mail's own query)" if len(said) > _MAIL_CHARS else "")
 
