@@ -36,8 +36,92 @@ def is_row(line: str) -> bool:
     return bool(_ROW.match(line)) and line.count("|") >= 2
 
 
+def _cut_ends(lines: list[str]) -> tuple[int | None, int | None]:
+    """(the first line when it is the END of a row, the last line when it is the BEGINNING of one): the library cuts a row that is too long
+    for one passage in two, and neither half has both borders."""
+    full = [i for i, line in enumerate(lines) if line.strip()]
+    if not full:
+        return None, None
+    first, last = lines[full[0]].strip(), lines[full[-1]].strip()
+    return (full[0] if "|" in first and first[-1] == "|" and first[0] != "|" else None,
+            full[-1] if last[0] == "|" and last[-1] != "|" and last.count("|") >= 2 else None)  # fmt: skip
+
+
 def has_rows(text: str) -> bool:
-    return any(is_row(line) for line in (text or "").splitlines())
+    lines = (text or "").splitlines()
+    return any(is_row(line) for line in lines) or _cut_ends(lines) != (None, None)
+
+
+#: The most text one cut row may add to a passage, and the fewest characters two passages must share to be joined.
+MOST_ADDED = 4000
+SHARED = 20
+
+
+def _join(left: str, right: str) -> tuple[str, int] | None:
+    """(`left` and the passage after it as one text, where `right` begins in it), joined at the words both hold; None when they share too
+    little. The cut may fall inside a word: the last word of `left`, or the first of `right`, may then differ from the other's."""
+    a, b = re.findall(r"\S+\s*", left), re.findall(r"\S+\s*", right)
+    ours, theirs = [w.strip() for w in a], [w.strip() for w in b]
+    for off_a, off_b in ((0, 0), (1, 0), (0, 1), (1, 1)):
+        mine, other = ours[: len(ours) - off_a], theirs[off_b:]
+        for size in range(min(len(mine), len(other), 400), 0, -1):
+            if mine[-size:] == other[:size] and len(" ".join(other[:size])) >= SHARED:
+                kept = a[: len(mine)]
+                return "".join(kept) + ("" if kept[-1][-1:].isspace() else " ") + "".join(b[off_b + size :]), len("".join(kept[:-size]))
+    return None
+
+
+def joined(conn, passage: dict) -> dict:
+    """`passage` with a table row that the library cut in two made whole from the passages next to it (count of 23 Dec 2026: in every lost
+    answer of a contract's clarification record the row was cut inside COMPANY's answer, and the bidder's question was kept alone). Only
+    the cut row is added, with its pages; the passage is unchanged when nothing is cut or the neighbour does not carry the row on."""
+    text = str(passage.get("text") or "").strip()
+    doc, start, end = passage.get("document_id"), passage.get("page_start"), passage.get("page_end")
+    lines = text.splitlines()
+    head, tail = _cut_ends(lines)
+    if (head is None and tail is None) or not doc or start is None or passage.get("evidence_kind"):
+        return passage
+    own = [o for o, t in conn.execute("SELECT ordinal,text FROM chunks WHERE document_id=? AND page_start=?", (doc, start)) if str(t).strip() == text]
+    if len(own) != 1:
+        return passage  # not a passage of the library, or one that stands twice
+    end = start if end is None else end
+
+    def near(step: int):
+        for n in (1, 2, 3):
+            row = conn.execute("SELECT text,page_start,page_end FROM chunks WHERE document_id=? AND ordinal=?", (doc, own[0] + step * n)).fetchone()
+            if row is None:
+                return
+            yield str(row[0]).strip(), row[1], row[2] if row[2] is not None else row[1]
+
+    def line_at(words: str, at: int) -> tuple[int, str]:
+        n = words.count("\n", 0, at)
+        return n, words.split("\n")[n].strip()
+
+    def made_whole(step: int, i: int) -> tuple[str, int] | None:
+        """The cut line `i` made whole from the passages before or after it, with the furthest page it reaches."""
+        so_far, page = "\n".join(lines), start if step < 0 else end
+        for words, first, last in near(step):
+            if (page - first if step < 0 else last - page) > 1:
+                return None
+            both = _join(words, so_far) if step < 0 else _join(so_far, words)
+            if both is None:
+                return None
+            so_far, page = both[0], min(page, first) if step < 0 else max(page, last)
+            n, row = (i, so_far.split("\n")[i].strip()) if step > 0 else line_at(so_far, both[1])
+            if len(row) > len(lines[i]) + MOST_ADDED:
+                return None
+            if is_row(row):
+                return row, page
+            if n != (0 if step < 0 else so_far.count("\n")):
+                return None  # the line ends without a border
+        return None
+
+    for step, i in ((1, tail), (-1, head)):
+        if i is not None and (row := made_whole(step, i)):
+            lines[i] = row[0]
+            start, end = (row[1], end) if step < 0 else (start, row[1])
+    whole = "\n".join(lines)
+    return passage if whole == text else {**passage, "text": whole, "page_start": start, "page_end": end}
 
 
 def stands(piece: str, on: str) -> bool:
@@ -153,11 +237,25 @@ def _cell(cell: str, on: str) -> tuple[str, list[str], int]:
     return "\n".join(kept), found, sum(map(len, lost))
 
 
-def _row(line: str, on: str) -> tuple[str | None, bool]:
+def _part_of_cell(cell: str, on: str, *, head: bool) -> tuple[str, list[str], int]:
+    """A cell cut by the end of its passage (`head`: by its beginning), kept as `_cell` keeps one and marked where it was cut; the word the
+    cut fell in is left out."""
+    cell = _squash(cell)
+    short = cell.partition(" ")[2] if head else cell.rpartition(" ")[0]
+    words = own_words(cell, on) or (own_words(short, on) if short else None)
+    kept, found, lost = (words, [words], 0) if words else _cell(cell, on)
+    if kept in ("", LEFT_OUT):
+        return LEFT_OUT, found, lost
+    return (f"{LEFT_OUT} {kept}" if head else f"{kept} {LEFT_OUT}"), found, lost
+
+
+def _row(line: str, on: str, *, head: bool = False, tail: bool = False) -> tuple[str | None, bool]:
     """(the row with each cell as it stands on the page, whether more of it is lost than kept). A cell that says something of its own keeps
     the row whatever its other cells lose (COMPANY's short answer beside a long question that could not be read: the gap shows as "…");
-    None when no such cell stands there."""
-    cells = [_cell(c, on) for c in line.strip()[1:-1].split("|")]
+    None when no such cell stands there. `head`, `tail`: its first or last cell is cut by the passage's own beginning or end."""
+    line = line.strip()
+    parts = line[0 if head else 1 : None if tail else -1].split("|")
+    cells = [_part_of_cell(c, on, head=head and i == 0) if (head and i == 0) or (tail and i == len(parts) - 1) else _cell(c, on) for i, c in enumerate(parts)]
     found = [p for _k, pieces, _l in cells for p in pieces]
     lost = sum(n for _k, _p, n in cells)
     if not found or (lost and max(map(len, found)) < LONG):
@@ -182,14 +280,16 @@ def on_page(text: str, on: str, run: Callable[[str], str | None]) -> str | None:
         kept = words if whole else run(words)
         out.append(kept if whole else f"{kept} {LEFT_OUT}" if kept else LEFT_OUT)  # what is shortened or missing says so
 
-    for line in text.splitlines():
-        if not is_row(line):
+    lines = text.splitlines()
+    head, tail = _cut_ends(lines)
+    for i, line in enumerate(lines):
+        if not is_row(line) and i not in (head, tail):
             prose.append(line)
             continue
         flush()
         if _RULE.match(line):
             continue
-        row, poor = _row(line, on)
+        row, poor = _row(line, on, head=i == head, tail=i == tail)
         most = run(_squash(line)) if poor else None
         while most and not stands(most := _squash(most), on):  # never the first half of a word or of "150mm"
             most = most.rpartition(" ")[0]

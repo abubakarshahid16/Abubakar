@@ -250,3 +250,51 @@ def test_the_longest_run_never_ends_inside_a_word_of_the_page():
     page = f"{answer}\nBidder proposes for the invented davit of the pump house a nozzle size of 150mm flanged and painted"
     kept = _keep(f"| 8 | Bidder proposes for the invented davit of the pump house a nozzle size of 150 mm flanged and pa1nted | {answer} |", page)
     assert kept.endswith("a nozzle size of …") and T.still_on_page(kept, T._squash(page))
+
+
+LONG_ANSWER = "The bidder's understanding is incorrect. The pump house shall have two stairs, one on each side, and the second one shall be of steel with a landing every four metres."
+
+
+def _library(conn, *chunks, page_text):
+    conn.execute("DELETE FROM chunks")
+    conn.execute("DELETE FROM pages")
+    conn.execute("INSERT INTO pages VALUES ('d',5,?,0)", (page_text,))
+    for n, text in enumerate(chunks):
+        conn.execute("INSERT INTO chunks VALUES ('d',5,5,?,?)", (n, text))
+
+
+@pytest.mark.parametrize("cut", [60, 63, 100])  # between two words, and inside one
+def test_a_row_the_library_cut_in_two_is_made_whole_with_its_answer(conn, cut):
+    row, before, after = f"| 9 | {QUESTION} | {LONG_ANSWER} | N/A |", "| 8 | Another question asked | Agreed so. | x |", "| 10 | One more question asked | Not agreed. | x |"
+    at = row.index(LONG_ANSWER) + cut
+    first, second = f"{before}\n{row[:at]}", f"{row[at - 45 :]}\n{after}"
+    _library(conn, first, second, page_text=f"8 9 10\n{QUESTION}\n{LONG_ANSWER}\nN/A Another question asked Agreed so. One more question asked Not agreed.")
+    base = {"document_id": "d", "page_start": 5, "page_end": 5}
+    whole = T.joined(conn, {**base, "text": first})
+    assert whole["text"] == f"{before}\n{row}" and T.joined(conn, {**base, "text": second})["text"] == f"{row}\n{after}"
+    kept = tq._verbatim_quote(conn, "d", 5, 5, whole["text"])
+    assert LONG_ANSWER in kept and "…" not in kept.splitlines()[-1]
+
+
+def test_a_cut_row_with_no_neighbour_is_marked_where_it_was_cut(conn):
+    _library(conn, page_text=f"{QUESTION}\n{LONG_ANSWER}")
+    row = f"| 9 | {QUESTION} | {LONG_ANSWER} |"
+    at = row.index(LONG_ANSWER) + 63
+    kept = tq._verbatim_quote(conn, "d", 5, 5, row[:at])
+    assert kept.startswith(f"| … | {QUESTION} | The bidder's understanding is incorrect.") and kept.endswith(" … |")
+    assert tq._quote_on_pages(conn, "d", 5, 5, kept, rows=True)
+    kept = tq._verbatim_quote(conn, "d", 5, 5, row[at:])
+    assert kept.startswith("| … ") and kept.endswith("four metres. |") and tq._quote_on_pages(conn, "d", 5, 5, kept, rows=True)
+
+
+def test_passages_that_do_not_carry_a_row_on_are_left_alone(conn):
+    first = f"| 9 | {QUESTION} | The bidder's understanding is"
+    _library(conn, first, "| 44 | A row of another place | Agreed so. |", page_text=QUESTION)
+    passage = {"document_id": "d", "page_start": 5, "page_end": 5, "text": first}
+    assert T.joined(conn, passage) is passage and T.joined(conn, {**passage, "text": "plain words"})["text"] == "plain words"
+
+
+def test_a_part_of_a_passage_with_cells_never_looks_like_the_whole(conn):
+    _library(conn, page_text=QUESTION)
+    kept = tq._verbatim_quote(conn, "d", 5, 5, f"17 | {QUESTION} | Not acc3pted")
+    assert kept == f"| … {QUESTION} … |" and tq._quote_on_pages(conn, "d", 5, 5, kept, rows=True)

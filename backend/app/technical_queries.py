@@ -494,7 +494,9 @@ def _verbatim_quote(
         kept = technical_query_tables.on_page(text, on, lambda words: _longest_run(on, words))
         if kept:
             return kept
-    return _longest_run(on, wanted)
+    run = _longest_run(on, wanted)
+    # a part of a passage with cells never looks like the whole of it: a bidder's question read as the ruling
+    return f"| {technical_query_tables.LEFT_OUT} {run} {technical_query_tables.LEFT_OUT} |" if run and "|" in text else run
 
 
 def _longest_run(on: str, wanted: str) -> str | None:
@@ -1944,11 +1946,11 @@ def store_found(conn, query_id: str, passage: dict[str, Any], *, terms: list[str
     Returns {"evidence_id", "score", "quote"}, or None when nothing of it stands on its pages. The caller checks read access."""
     import hashlib
 
-    from . import technical_query_entries, technical_query_match
+    from . import technical_query_entries, technical_query_match, technical_query_tables
 
     # a passage of a clarification record is kept WHOLE, with COMPANY's answer (live read of 22 Dec 2026: a passage cut before the answer
     # made the bidder's request read as the ruling)
-    passage = technical_query_entries.widened(conn, passage)
+    passage = technical_query_tables.joined(conn, technical_query_entries.widened(conn, passage))
     quote = _verbatim_quote(conn, passage["document_id"], passage["page_start"], passage["page_end"], (passage.get("text") or "").strip())
     if not quote:
         return None
