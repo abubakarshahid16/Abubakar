@@ -1123,7 +1123,7 @@ def test_the_queue_list_carries_no_attachment_text_for_anyone(monkeypatch):
             and "extracted_question" not in listed[0]
         )
     # a query whose subject is only a number says what it asks (22 Dec 2026), and only to a person who may read its attachment
-    with connect() as conn:
+    with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET subject='TQ-00012', title_short=NULL WHERE id=?", (item["id"],))
     seen = api.list_technical_queries(scope=AccessScope("u1", frozenset({"att"}), capabilities=REVIEWER))["items"][0]["about"]
     hidden = api.list_technical_queries(scope=AccessScope("u1", frozenset(), capabilities=REVIEWER))["items"][0]["about"]
