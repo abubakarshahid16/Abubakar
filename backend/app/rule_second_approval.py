@@ -37,7 +37,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Sequence
 
-from . import rule_labels
+from . import rule_label_lane, rule_labels
 from .rule_label_job import (
     ALLOWED_FAMILIES,
     PageText,
@@ -239,13 +239,24 @@ def run_second(
     check_third(model, conn)
     pages = pages or PageText(conn)
     todo, counts = eligible(conn, rules, pages)
+    # on the Claude app (always Claude) a second approval of rules a Claude model labelled is refused before anything is sent
+    refused = rule_label_lane.app_refuses(
+        m for _r, a, b in todo for m in (a.model, b.model)
+    )
+    if refused:
+        counts.update(rules=len(rules), sent=0, not_approved_app_same_family=len(todo))
+        counts["stopped"] = "app_same_family"
+        out(refused)
+        return dict(counts)
     counts.update(rules=len(rules), sent=len(todo))
     system = system_text(field_list())
     for batch in _batches(todo, batch_size):
         reps = [r for r, _a, _b in batch]
         try:
             with (
-                standards_lane.open_for(conn, {r.sdid for r in reps}, user="rule approval"),
+                standards_lane.open_for(
+                    conn, {r.sdid for r in reps}, user="rule approval"
+                ),
                 claude_spend.for_run("rule-second"),
             ):
                 answer = lane.call(
@@ -389,6 +400,9 @@ def judge_sample(
         raise ValueError(
             "the judge must be of a family none of the approving models used"
         )
+    refused = rule_label_lane.app_refuses(m for r in rows for m in (r[1], r[5], r[6]))
+    if refused:  # on the Claude app (always Claude): never a Claude judge of what a Claude model approved or labelled
+        raise ValueError(refused)
     rows = [r for r in rows if r[7] is None]
     counts: Counter = Counter()
     # standards text only: a sampled rule outside the families open to the Claude lane is never shown to the judge
@@ -401,7 +415,9 @@ def judge_sample(
         items = [{"n": i, "clause": rules[r[0]].clause, "quote": rules[r[0]].quote, "paper_kind": r[2], "field": r[3],
                   **json.loads(r[4])} for i, r in enumerate(batch, 1)]  # fmt: skip
         with (
-            standards_lane.open_for(conn, {rules[r[0]].sdid for r in batch}, user="rule approval judge"),
+            standards_lane.open_for(
+                conn, {rules[r[0]].sdid for r in batch}, user="rule approval judge"
+            ),
             claude_spend.for_run("rule-second-judge"),
         ):
             answer = lane.call(
@@ -439,9 +455,13 @@ def batch_refusal(conn: sqlite3.Connection, limit: int) -> str | None:
     may; more, or all, only once the copy holds a measure that judged at least GATE_MIN_JUDGED approvals."""
     if 0 < limit <= FIRST_BATCH:
         return None
-    if has_tables(conn) and conn.execute(
-        "SELECT 1 FROM rule_second_measure WHERE judged >= ? LIMIT 1", (GATE_MIN_JUDGED,)
-    ).fetchone():
+    if (
+        has_tables(conn)
+        and conn.execute(
+            "SELECT 1 FROM rule_second_measure WHERE judged >= ? LIMIT 1",
+            (GATE_MIN_JUDGED,),
+        ).fetchone()
+    ):
         return None
     return (
         f"refused: the first batch is {FIRST_BATCH:,} rules; judge a sample and report the error rate first "

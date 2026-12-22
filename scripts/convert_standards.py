@@ -126,6 +126,10 @@ def _caps() -> dict:
     }
 
 
+#: The step name of the standards converter on the connected Claude app (REVIEW.md: every reasoning step names itself).
+APP_STEP = "standards-convert"
+
+
 def _provider_for(lane: str, engine_url, model, timeout, out: dict):
     """The lane's provider, or None (with `out["lane_closed"]` set) when the Claude lane is not open."""
     if lane == "local":
@@ -134,8 +138,15 @@ def _provider_for(lane: str, engine_url, model, timeout, out: dict):
                 "--engine-url is required on the local lane (the test engine, not port 11434)"
             )
         return local_provider(engine_url, model, timeout)
-    from app import reasoning_provider
+    from app import claude_only, reasoning_provider
 
+    if (
+        claude_only.on()
+    ):  # the running app: the connected Claude app converts (USD 0), never the paid API
+        if not claude_only.lane_on():
+            out["lane_closed"] = "APP_OFF"
+            return None
+        return claude_only.app_provider(APP_STEP)
     code, _why = reasoning_provider.claude_unavailable()
     if code is not None:
         out["lane_closed"] = code

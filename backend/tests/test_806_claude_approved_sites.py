@@ -148,6 +148,9 @@ DECLARED_BY = {
     "standards_compiler.py": "standards_compiler.py",
     "rule_field_naming.py": "claude_batch_run.py",
     "rule_typed_check.py": "claude_batch_run.py",
+    # the batch-to-queue adapter (Claude-only reasoning): each app request is asked inside its own job's declaration, made by the
+    # batch runner (`_Run.carrying`, one rule book per job), exactly as the batch path
+    "claude_batch_app.py": "claude_batch_run.py",
     "material_reference.py": "material_reference.py",
     "chat_claude_first.py": "chat_claude_first.py",
     "chat_model.py": "chat.py",  # the engine call; chat.ask and its callers declare
