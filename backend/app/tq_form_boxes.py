@@ -285,18 +285,22 @@ def _box_from(page, lines: list[Line], rules, top: float, x0: float, x1: float) 
 
 
 def _struck(page, inside) -> bool:
-    """A slanted or curved line drawn across most of the box: it is crossed out."""
+    """A path of slanted or curved pieces that runs over a good part of the box: it is crossed out, or somebody drew in it. A small tick
+    and the round corners of a frame are not."""
     import pymupdf
 
     for d in page.get_drawings():
+        over = pymupdf.Rect()
         for item in d.get("items", []):
-            if item[0] not in ("l", "c"):
+            points = [p for p in item[1:] if isinstance(p, pymupdf.Point)] if item[0] in ("l", "c") else []
+            if not points or (item[0] == "l" and (abs(points[0].x - points[1].x) <= 1 or abs(points[0].y - points[1].y) <= 1)):
                 continue
-            xs, ys = [p.x for p in item[1:] if isinstance(p, pymupdf.Point)], [p.y for p in item[1:] if isinstance(p, pymupdf.Point)]
-            slanted = item[0] == "c" or (abs(xs[0] - xs[-1]) > 3 and abs(ys[0] - ys[-1]) > 3)
-            if slanted and max(xs) - min(xs) > inside.width / 2 and max(ys) > inside.y0 and min(ys) < inside.y1 \
-                    and max(xs) > inside.x0 and min(xs) < inside.x1:
-                return True
+            piece = pymupdf.Rect(min(p.x for p in points), min(p.y for p in points), max(p.x for p in points), max(p.y for p in points))
+            corner = piece.width <= 20 and (piece.x1 <= inside.x0 + 20 or piece.x0 >= inside.x1 - 20)
+            if not corner and piece.intersects(inside):
+                over |= piece
+        if over.width > 40 and over.height > 6:
+            return True
     return False
 
 
@@ -550,6 +554,7 @@ class _Page:
             closing = [y for y, a, b, _up in rules if head - 1 <= y <= min(head + 6, first_body - 1) and b - a > self.size.width / 2]
             head = min(max([head, *closing]) + 0.6, boxes[0].top - 1)
         self.head, self.foot = head, foot
+        self.top = page.get_text(clip=(0, 0, page.rect.width, head), flags=pymupdf.TEXT_PRESERVE_WHITESPACE).split() if head else []
         ends = [ln.rect.y1 + 2 for ln in lines if ln.rect.y0 < foot - 1] + [r[0] + 1 for r in rules if r[0] < foot - 1]
         ends += [i["bbox"][3] + 1 for i in page.get_image_info() if i["bbox"][3] < foot]
         ends += [d["rect"].y1 + 1 for d in page.get_drawings() if d["rect"].y1 < foot]
@@ -738,12 +743,11 @@ def _grow(doc, run: list[int], boxes: list[Box], parts: dict[str, list[Any]]):
         if lay is None:
             lay = _Layout(page)
             lay.foot()
-        elif lay.footed[lay.out.page_count - 1] is None and page.size == lay.of.size and page.head:
+        elif lay.footed[lay.out.page_count - 1] is None and page.size == lay.of.size and page.top and page.top == lay.of.top:
             lay.of = page  # goes on under the page before, on the added page, which takes this page's footer
             lay.foot()
             cut = page.head  # the added page already carries the same running header
-            top = doc[number].get_text(clip=(0, 0, page.size.width, page.head), flags=pymupdf.TEXT_PRESERVE_WHITESPACE)
-            lay.again.subtract(top.split())
+            lay.again.subtract(page.top)
         else:
             lay.of = page
             lay.sheet()

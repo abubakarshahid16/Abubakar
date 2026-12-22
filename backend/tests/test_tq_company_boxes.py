@@ -511,6 +511,8 @@ def sdt(inner: str) -> str:
     tbl(tr(tc(p("RESPONSE"))), sdt(tr(tc(p("Accepted, see letter")))), sdt(tr(tc(p("CONTRACTOR REMARKS")))), tr(tc(p()))),
     tbl(tr(tc(p("RESPONSE")), sdt(tc(p("Accepted by COMPANY"))), tc(p()))),
     tbl(tr(tc(p(EVAL))), sdt(tr(tc(p("Accepted already")))), tr(tc(p())), tr(tc(p(RES))), tr(tc(p(), p()))),
+    tbl(tr(tc(p("QUERY")), tc(p("COMPANY EVALUATION"))), sdt(tr(tc(p("What size?")), tc(p("Accepted")))), tr(tc(p()), tc(p()))),
+    tbl(tr(tc(p("QUERY")), tc(p("RESPONSE"))), sdt(tr(tc(p("What size?")), tc(p()))), tr(tc(p("Remarks by CONTRACTOR")), tc(p()))),
 ])
 def test_word_row_or_cell_in_a_content_control_is_never_skipped_over(body):
     assert R.fill_word(docx(body), reply(), False)[1]["placed"] == "appended"
@@ -541,7 +543,19 @@ def _ink(page, y):
     page.add_ink_annot([[(60, y + 45), (100, y + 65), (150, y + 45), (300, y + 70)]])
 
 
-@pytest.mark.parametrize("mark", [_strike, _ink])
+def _drawn(points):
+    def mark(page, y):
+        shape = page.new_shape()
+        shape.draw_polyline([(x, y + dy) for x, dy in points])
+        shape.finish(width=1, closePath=False)
+        shape.commit()
+
+    return mark
+
+
+@pytest.mark.parametrize("mark", [_strike, _ink, _drawn([(50 + 50.4 * i, 8 + 5 * i) for i in range(11)]),
+                                  _drawn([(50 + 12.6 * i, 10 if i % 2 else 60) for i in range(41)]),
+                                  _drawn([(150 + 5 * i, 35 if i % 2 else 60) for i in range(41)])])
 @pytest.mark.parametrize("items", [1, 6])
 def test_pdf_a_box_crossed_out_or_written_on_by_hand_is_never_used(mark, items):
     form = alter(pdf_cfc(box=75), lambda doc: mark(doc[1], doc[1].search_for(EVAL)[0].y1 + 6))
@@ -559,3 +573,36 @@ def test_pdf_bookmarks_still_open_the_right_page_after_a_box_is_opened():
     marks = {title: page for _level, title, page in out.get_toc()}
     assert done["placed"] == "in_form" and out.page_count > pymupdf.open(stream=form, filetype="pdf").page_count
     assert marks["First"] == 1 and marks["Boxes"] == 2 and "Attachment list" in out[marks["List"] - 1].get_text()
+
+
+def test_pdf_round_corners_and_a_small_tick_do_not_close_a_box():
+    def change(doc):
+        y = doc[1].search_for(EVAL)[0].y1
+        doc[1].draw_rect(pymupdf.Rect(48, y - 2, 556, y + 82), radius=0.1, width=0.6)
+        doc[1].draw_line((400, y + 66), (405, y + 72))
+        doc[1].draw_line((405, y + 72), (415, y + 60))
+
+    assert R._fill_pdf_here(alter(pdf_cfc(box=75), change), reply(), False)[1]["placed"] == "in_form"
+
+
+def test_pdf_a_line_under_the_header_of_two_pages_only_is_kept_when_the_reply_says_the_same():
+    line = "Feed pump P-2701 shaft seal"
+    doc = pymupdf.open()
+    pages = blank(doc, 3)
+    for i, page in enumerate(pages, 1):
+        furniture(page, i, 3)
+    for page in pages[1:]:
+        page.insert_text((54, 122), line, fontsize=9)
+    question(pages[0], 30)
+    question(pages[1], 36)
+    y = band(pages[1], 700, EVAL)
+    sides(pages[1], y, y + 28)
+    band(pages[1], y + 40, RES)
+    bars(pages[2], 130, 50, 554)
+    sides(pages[2], 130.6, 170)
+    signatures(pages[2], 185)
+    paras = reply(4, 2)
+    paras.insert(1, R.Para([(f"{line} shall be a double seal.", False, False)]))
+    new, done = R._fill_pdf_here(doc.tobytes(), paras, False)
+    out = pymupdf.open(stream=new, filetype="pdf")
+    assert sum(len(page.search_for(line)) for page in out) >= 3 and done["placed"] in {"in_form", "appended"}

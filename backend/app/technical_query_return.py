@@ -457,6 +457,8 @@ def _places_in_table(xml: str, table: Node, number: int, found: Found) -> None:
                 continue
             if not _header_row(grid, i):
                 continue
+            if any(k.kind == "sdt" and k.start > rows[i].start for k in table.children):
+                continue  # rows in a content control are not in the grid: which row is the answer's is not certain
             layout = [c for c, _n in cells]
             under = []
             for j in range(i + 1, len(grid)):
