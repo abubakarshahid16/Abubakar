@@ -22,7 +22,7 @@ import re
 import sqlite3
 
 from . import aim_review_pages as PG
-from . import aim_review_view, review_shown
+from . import aim_review_store, aim_review_view, review_shown
 from .aim_review import unread
 
 #: The run's five steps in plain English (`aim_review_jobs.STEPS` order): only the one the job row names is "now".
@@ -125,7 +125,8 @@ def _page_states(
     asked = {
         p["page"]
         for p in points
-        if p.get("shown_label") == "Question" and isinstance(p.get("page"), int)
+        if aim_review_store.asks(p.get("shown_label"))
+        and isinstance(p.get("page"), int)
     }
     failed_ocr = {n for n, (err, _c) in lib["ocr"].items() if err}
     pages = []

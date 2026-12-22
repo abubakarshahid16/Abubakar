@@ -364,13 +364,50 @@ KIND_WORDS = {
 }
 
 
-def material_grade(name) -> bool:
-    """A grade word ("Gr", "Grade", "UNS", "WCB", ...) AFTER a material specification's number ("A999", "SA 999"): a material grade.
-    ONE home: the review audit's own reader (`aim_review_audit._material_grade`), which already says such a not-held name is "a
-    material grade, not a rule book's name"; a specification named alone ("ASTM A 999") stays a standard."""
-    from app.aim_review_audit import _material_grade, _tokens
+#: Words of a bare material name ("SS316L", "WCB", "Gr B7", "UNS S99999", "duplex", "F51"), besides the audit's grade words.
+_MATERIAL_WORDS = frozenset(
+    {"ss", "stainless", "steel", "duplex", "superduplex", "super", "type", "tp"}
+)
+#: Words that alone do not make a name a material ("Grade", "Type", "Super").
+_MATERIAL_WEAK = frozenset({"steel", "super", "type", "tp", "gr", "grade"})
+#: A material's own number: a stainless type ("316L", "SS316L", "TP304"), a UNS number ("S31803"), a forging or cast grade ("F51",
+#: "LF2", "WCB", "CF8M").
+_MATERIAL_TOKEN = re.compile(
+    r"(?:ss|tp|f)?3[0-4]\d[lhn]?|[a-z]\d{5}|f\d{1,3}[a-z]?|lf\d|wc[a-z]|lc[a-z]|cf\d{1,2}m?"
+)
+#: The value after a grade word ("Gr B", "Grade 70", "Type 316", "Gr X52").
+_GRADE_VALUE = re.compile(r"[a-z]?\d{0,3}[a-z]{0,2}")
+#: The words a grade value may follow.
+_GRADE_LEAD = frozenset({"gr", "grade", "type", "tp"})
 
-    return _material_grade(_tokens(str(name or "")[:200]))
+
+def material_grade(name) -> bool:
+    """A BARE material name: every word of it is a material word ("SS316L", "WCB", "Gr B7", "UNS S99999", "Super Duplex", "F51")
+    and no standard is cited in it. A name that names a material SPECIFICATION ("A999 Gr B", "SA-999 Gr 70", "A999") or any
+    other standard family ("INV 99 Grade X52", "INV-A-999 (UNS S99999)") is a standard: the specification stays on the not-held
+    list (lead decision of 22 Dec 2026, reviews A and B of #2334). Any word outside the material words ("INV-GR-100") keeps it a
+    standard: a shape rule may only keep a book, never drop one."""
+    from app import standard_ids as S
+    from app.aim_review_audit import _GRADE_WORDS, _tokens
+
+    text = str(name or "")[:200]
+    toks = _tokens(text)
+    if not toks or S.find_citations(text):
+        return False
+    marked = False
+    for i, t in enumerate(toks):
+        if t in _GRADE_WORDS or t in _MATERIAL_WORDS or _MATERIAL_TOKEN.fullmatch(t):
+            marked = marked or t not in _MATERIAL_WEAK
+            continue
+        if (
+            i
+            and toks[i - 1] in _GRADE_LEAD
+            and len(t) <= 4
+            and _GRADE_VALUE.fullmatch(t)
+        ):
+            continue
+        return False  # a word that is no material word (a specification's number, a family, a title): a standard
+    return marked
 
 
 #: "Form", "forms": a form is filled in, it is no rule book.
@@ -453,7 +490,7 @@ def _reads_a_standard(text: str) -> bool:
 
 def reference_kind(name) -> str:
     """STANDARD, MATERIAL, FORM, PROJECT_DOCUMENT, CUT_OFF or DESCRIBED for a cited reference, by its SHAPE only (no list of numbers).
-    MATERIAL: a grade word after a material specification's number (`material_grade`). When in doubt:
+    MATERIAL: a bare material name with no specification or other standard read in it (`material_grade`). When in doubt:
     STANDARD (a real book dropped from "not held" would hide a missing rule book), and always STANDARD when `standard_ids` reads an
     identifier in it. CUT_OFF: it ends on a dash or slash AND no standard is read in it.
     PROJECT_DOCUMENT: no space, three or more dash-joined parts, the FIRST part holds a digit, and no standard is read in it.
@@ -463,7 +500,7 @@ def reference_kind(name) -> str:
     if not text:
         return STANDARD
     if material_grade(text):
-        return MATERIAL  # a material specification's number AND a grade of it: the material, no rule book
+        return MATERIAL  # a bare material name: every word a material word, no citation read; no rule book
     # first: a standard of a named family whose name holds "form" stays a rule book (review A of #2315)
     if _cites_a_standard(text):
         return STANDARD

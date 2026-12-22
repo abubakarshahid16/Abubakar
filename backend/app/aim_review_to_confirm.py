@@ -71,6 +71,10 @@ FAMILY_WORDS = (
     "Families mentioned, no specific standard named (not rule books): {n}: {names}"
 )
 FORM_WORDS = "Forms named by the paper (not rule books): {n}: {names}"
+#: A material grade the paper names (`book_names.MATERIAL`, 22 Dec 2026): the material, not a rule book; said, never dropped.
+MATERIAL_WORDS = (
+    "Material grades named by the paper (not rule books), not checked: {n}: {names}"
+)
 #: How a point from engineering knowledge is labelled where the first sheet counts them (team file only: it names the AI).
 KNOWLEDGE_LABEL = "Engineering knowledge, no held rule book, AI opinion"
 #: The judge's code note when an engineering-knowledge item was read as Met (`aim_review.steps._decide`: shown "Does not apply").
@@ -263,6 +267,7 @@ def cited_lines(cited: list[dict]) -> list[str]:
         (book_names.DESCRIBED, DESCRIBED_WORDS),
         (book_names.FAMILY_ONLY, FAMILY_WORDS),
         (book_names.FORM, FORM_WORDS),
+        (book_names.MATERIAL, MATERIAL_WORDS),
     ):
         names = list(dict.fromkeys(c["name"] for c in cited if c.get("kind") == kind))
         if names:

@@ -266,8 +266,14 @@ def not_judged_lines(
     lines, groups = [], 0
     for why, rows in by_why.items():
         if len(rows) > GROUP_OVER or why == REFERENCE_ONLY:
-            groups += 1
-            lines.append(_group_line(m, rows, why, paper, groups))
+            # one group line per rule book (rule 5, review A of #2334): the line carries its book's id, so a viewer who may not
+            # open that book has the line withheld by id (`aim_review_view.book_hidden`), never by finding a name in the words
+            by_book: dict[str, list[tuple[str, str]]] = {}
+            for i, own in rows:
+                by_book.setdefault(_book_id(m, i), []).append((i, own))
+            for part in by_book.values():
+                groups += 1
+                lines.append(_group_line(m, part, why, paper, groups))
         else:
             lines += [
                 _item_line(m, i, why + (" - " + own if own else ""), paper, text)
@@ -278,8 +284,31 @@ def not_judged_lines(
 
 def _reference_only(m: dict, i: str) -> bool:
     """The item rests on a rule book this run marked reference practice only for this paper (`book_owner.mark_checklist`)."""
-    book = (m.get("books") or {}).get(str(m["items"][i].get("book") or ""))
-    return bool((book or {}).get("other_owner"))
+    return bool(_book_of(m, i).get("other_owner"))
+
+
+def _book_of(m: dict, i: str) -> dict:
+    """The run's book entry the item names (by alias), or {}."""
+    return (m.get("books") or {}).get(str(m["items"][i].get("book") or "")) or {}
+
+
+def _book_id(m: dict, i: str) -> str:
+    """The document id of the rule book the item names, whatever its source ('' for none)."""
+    it = m["items"][i]
+    return str(it.get("book_id") or _book_of(m, i).get("book") or "")
+
+
+def _named(m: dict, rows: list[tuple[str, str]]) -> list[dict]:
+    """[{id, name}] of every book the group's items name: each item's rule book and the books its words name (an always-on item's
+    `named_books`), each once: `book_hidden` withholds the line from a viewer who may not open any of them."""
+    out: dict[str, str] = {}
+    for i, _own in rows:
+        if bid := _book_id(m, i):
+            out.setdefault(bid, str(_book_of(m, i).get("identifier") or ""))
+        for b in m["items"][i].get("named_books") or []:
+            if isinstance(b, dict) and b.get("id"):
+                out.setdefault(str(b["id"]), str(b.get("name") or ""))
+    return [{"id": k, "name": v} for k, v in out.items()]
 
 
 def _item_line(m: dict, i: str, why: str, paper, text=None) -> dict:
@@ -293,13 +322,18 @@ def _item_line(m: dict, i: str, why: str, paper, text=None) -> dict:
     line["finding_no"] = 1
     line.update(producer="code", requirement_item_id=i)  # the issue record
     # the clause as on a judged line: from the rule record only, never the checklist's own words (assessor, 22 Dec 2026)
+    # The note stays the ONE whole not-judged note (`verify._whole_notes`: review A of #2334): an unconfirmed clause is cleared
+    # without a second note, so no later step appends its own reading to a point that was not judged.
+    note = line.get("code")
     F._clause(line, str(it.get("rule_quote") or ""), text)
+    line["code"] = note
     return line
 
 
 def _group_line(m: dict, rows: list[tuple[str, str]], why: str, paper, k: int) -> dict:
-    """ONE line for `rows` ((item id, its own why)), all not judged for `why`: its own id (NJ001, ...), no book or clause of its own,
-    every item named with its own why."""
+    """ONE line for `rows` ((item id, its own why)), all not judged for `why` and resting on one rule book (or none): its own id
+    (NJ001, ...), no clause of its own, every item named with its own why; `named_books` holds the ids of every book its items name,
+    so the view withholds it by id from a viewer who may not open one (rule 5)."""
     from . import steps as S
 
     def name(i: str, own: str) -> str:
@@ -309,7 +343,7 @@ def _group_line(m: dict, rows: list[tuple[str, str]], why: str, paper, k: int) -
     names = "; ".join(name(i, own) for i, own in rows)
     n = len(rows)
     items = f"{n} checklist item{'' if n == 1 else 's'} not judged"
-    item = {"id": f"{GROUP_ID}{k:03d}", "clause": "", "source": S.KNOWLEDGE, "topic": items, "named_books": []}  # fmt: skip
+    item = {"id": f"{GROUP_ID}{k:03d}", "clause": "", "source": S.KNOWLEDGE, "topic": items, "named_books": _named(m, rows)}  # fmt: skip
     line = S._decide(item, None, paper, m["books"], why)
     line["comment"] = f"{items} ({why}): {names}"
     line["book_document_id"] = None

@@ -323,6 +323,14 @@ def shown_label(
 #: text cannot prove which printed value belongs to a field), so the words say a calculation, to be checked.
 CALC_WITHIN = "Calculated by code: within the limit, to be checked"
 CALC_OUTSIDE = "Calculated by code: outside the limit, to be checked"
+#: The shown labels that ASK the engineer (a Question, and a calculation flag: only its wording differs; lead decision on review B
+#: of #2334): the page state "to confirm" and the question family of the merge read this, never "Question" alone.
+ASKS_ENGINEER = frozenset({"Question", CALC_WITHIN, CALC_OUTSIDE})
+
+
+def asks(shown_label) -> bool:
+    """Does this shown label ask the engineer to decide (`ASKS_ENGINEER`)?"""
+    return shown_label in ASKS_ENGINEER
 
 
 def _calculated(compare, code_note) -> str:

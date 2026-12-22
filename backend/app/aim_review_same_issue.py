@@ -195,6 +195,8 @@ WHY = {
     "possible": "the same quoted statement, and the same field or requirement",
     "page": "the same requirement and field on another page",
     "books": "the same field on the same page under two rule books",
+    # a "possible" pair flagged only as the checking engineer's add on the writer's statement (`issue_join.repeat_only`)
+    "repeat": "the same quoted statement, raised by the first reviewer and again by the checking reviewer",
 }
 
 
@@ -410,6 +412,16 @@ def _line_row(lid: str, d: dict, book: str) -> str:
     }, ensure_ascii=False)  # fmt: skip
 
 
+def _why_key(kind: str, a: dict | None, b: dict | None) -> str:
+    """The WHY key of one pair: "repeat" for a "possible" pair code flagged only as a checking engineer's add on the writer's
+    statement (review A of #2334: it shares neither field nor requirement, so the "possible" words would be false)."""
+    from .aim_review_issue_join import repeat_only
+
+    if kind == "possible" and a is not None and b is not None and repeat_only(a, b):
+        return "repeat"
+    return kind
+
+
 def prompt(offered: dict[str, dict], pairs: list[tuple[str, str, str, str]]) -> str:
     books: dict[str, str] = {}
     rows = []
@@ -418,7 +430,13 @@ def prompt(offered: dict[str, dict], pairs: list[tuple[str, str, str, str]]) -> 
         label = (books.setdefault(bid, f"B{len(books) + 1}")) if bid else "none"
         rows.append(_line_row(lid, d, label))
     shown = [
-        json.dumps({"id": pid, "lines": [x, y], "why": WHY[k]})
+        json.dumps(
+            {
+                "id": pid,
+                "lines": [x, y],
+                "why": WHY[_why_key(k, offered.get(x), offered.get(y))],
+            }
+        )
         for pid, x, y, k in pairs
     ]
     return TASK % {"lines": "\n".join(rows), "pairs": "\n".join(shown)}

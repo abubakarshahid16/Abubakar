@@ -161,6 +161,21 @@ def same_issue(a: dict, b: dict) -> tuple[str, str] | None:
     return ("possible", MAYBE) if shares else None
 
 
+def repeat_only(a: dict, b: dict) -> bool:
+    """A "possible" pair flagged ONLY as the checking engineer's add on the writer's statement (`_checker_repeat`): same page and
+    quote, but neither the same field nor the same requirement. Its reason words differ (`aim_review_same_issue.WHY`)."""
+    from .aim_review_one_finding import field_of
+
+    if a.get("page") != b.get("page") or _fold(a.get("quote")) != _fold(b.get("quote")):
+        return False
+    fa, ra = field_of(a), requirement_of(a)
+    return (
+        not (fa and fa == field_of(b))
+        and not (ra is not None and ra == requirement_of(b))
+        and _checker_repeat(a, b)
+    )
+
+
 #: Who adds lines after the writer, having been given the writer's comments (`aim_review.focused.producers`).
 _ADDERS = frozenset({"checker", "sweep"})
 

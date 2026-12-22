@@ -86,10 +86,12 @@ def test_a_not_judged_line_never_shows_a_clause_the_rule_record_does_not_hold():
     (line,) = FI.not_judged_lines(
         m, _cannot(m), None, False, {}, _text(_conn("5.2"), pages)
     )
-    assert line["clause"] == "" and clause_place.NOT_CONFIRMED in line["code"]
-    assert (
-        aim_review.NOT_JUDGED in line["code"] and line["standard"] == "INV-STD-1"
-    )  # the finding and its book stay
+    assert line["clause"] == ""
+    # the note stays the ONE whole not-judged note (`verify._whole_notes`, review A of #2334): no second note is appended
+    assert line["code"] == aim_review.NOT_JUDGED and line["standard"] == "INV-STD-1"
+    from app.aim_review import verify
+
+    assert line["code"] in verify._whole_notes()
     assert line["book_document_id"] == BOOK_ID and not aim_review.sendable(
         {**line, "code_note": line["code"]}
     )
@@ -325,38 +327,49 @@ def test_two_checker_adds_are_not_a_writer_repeat():
 
 
 @pytest.mark.parametrize(
-    "name",
-    ["SA 999 Gr 70N", "SA-999 Gr. B", "ASTM A 999 Grade 5", "SB 999 UNS N99999", "SA 999 UNS S99999", "A999 TP316L", "A999 WCB"],
+    "name", ["SS316L", "WCB", "Gr B7", "UNS S99999", "duplex", "F51", "316L", "Super Duplex UNS S99999", "Type 316"]
 )  # fmt: skip
-def test_a_material_grade_is_a_material(name):
+def test_a_bare_material_name_is_a_material(name):
     assert BN.reference_kind(name) == BN.MATERIAL
 
 
-@pytest.mark.parametrize(
-    "name",
-    [
-        "ASTM A 999",
-        "SA-9999",
-        "ASME B16.5 Class 150",
-        "API 999 Grade B",
-        "INV 999 Gr 1",
-        "ISO 99999",
-    ],
-)
-def test_a_specification_alone_or_another_family_stays_a_standard(name):
+#: Review A of #2334 (look-alikes) and the lead's decision (review B): a material SPECIFICATION is a standard, and a name in which
+#: any standard family is read stays a standard, so a book not held is never dropped from the not-held list.
+LOOK_ALIKES = [
+    "ASME B16.5 Gr 2.2", "ASME B31.3 Grade B", "ASME B16.47 Series A Gr 1.1", "API 6D / ASTM A350 LF2", "MSS SP-25 / A105 Gr",
+    "ASME B16.34 / ASTM A216 WCB", "SAES-A-301 Grade", "SAES-A-301 (UNS S31803 duplex)",
+    "ASTM A106 Gr B", "ASTM A193 Gr B7", "ASME SA-516 Gr 70", "ASTM A350 LF2", "SA 999 Gr 70N", "SA-999 Gr. B",
+    "ASTM A 999 Grade 5", "SB 999 UNS N99999", "A999 TP316L", "A999 WCB",
+    "API 610", "ASTM A105", "A105", "EN 10204 3.1", "SAES-L-108", "ASME B16.5", "API 5L Grade X52", "ISO 15156-3 UNS S32750",
+    "ASTM A 999", "SA-9999", "ASME B16.5 Class 150", "API 999 Grade B", "INV 999 Gr 1", "ISO 99999", "INV-GR-100", "UNS Guide 5",
+    "API 2H", "Grade 5",
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("name", LOOK_ALIKES)
+def test_a_specification_or_any_other_family_stays_a_standard(name):
     assert (
         BN.reference_kind(name) == BN.STANDARD
     )  # when in doubt a standard: a real missing book is never hidden
 
 
+@pytest.mark.parametrize("name", ["B16-GR-001", "A12-GR-0001", "B31-UNS-100"])
+def test_a_dash_joined_shape_is_never_a_material(name):
+    assert BN.reference_kind(name) != BN.MATERIAL
+
+
+def test_a_project_document_number_stays_a_project_document():
+    assert BN.reference_kind("99999-ABC-DS-0001") == BN.PROJECT_DOCUMENT
+
+
 def test_the_cited_points_say_what_a_reference_is():
     rows = [{"name": n, "why": BN.WHY_CITED_NOT_HELD, "page": 2, "quote": n}
-            for n in ("SA 999 Gr 70N", "999999X-0000-AB-1234-0001", "INV 9999")]  # fmt: skip
+            for n in ("Gr B7", "999999X-0000-AB-1234-0001", "INV 9999")]  # fmt: skip
     mat, doc, std = BN.cited_points(rows)
     assert (
         "material grade named by the paper: no rule book is missing" in mat["comment"]
     )
-    assert mat["topic"] == "Cited reference SA 999 Gr 70N"
+    assert mat["topic"] == "Cited reference Gr B7"
     assert (
         "project document number: not a rule book" in doc["comment"]
         and "book is not held" not in doc["comment"]
@@ -378,4 +391,199 @@ def test_the_material_shape_is_fast_on_a_long_run_of_spaces():
     BN.reference_kind("SA 999" + " " * 50000 + "x")
     BN.reference_kind("A" + "-" * 50000 + "x")
     BN.reference_kind("SA 999 " + "Gr " * 20000 + "x")
+    BN.reference_kind("SS316L " * 30000 + "x")
+    BN.reference_kind("Gr" + " " * 50000 + "x")
     assert time.monotonic() - t < 1.0
+
+
+# ------------------------------------------------------------------ review A of #2334: every kind is said on the first sheet
+
+
+@pytest.mark.parametrize("kind", [BN.STANDARD, *BN.KIND_WORDS])
+def test_every_kind_of_cited_reference_gets_a_first_sheet_line(kind):
+    from app import aim_review_to_confirm as TC
+
+    name = "INV-NAME-77"
+    lines = TC.cited_lines(
+        [{"n": 1, "name": name, "page": 2, "kind": kind, "words": None}]
+    )
+    assert any(name in ln for ln in lines), (
+        kind
+    )  # never dropped from the first sheet of a CRS file
+
+
+def test_a_bare_material_placeholder_is_said_on_the_first_sheet():
+    from app import aim_review_to_confirm as TC
+
+    cited = TC.cited_list(
+        [{"n": 1, "standard": "Gr B7"}, {"n": 2, "standard": "INV 9999"}]
+    )
+    assert [c["kind"] for c in cited] == [BN.MATERIAL, BN.STANDARD]
+    lines = TC.cited_lines(cited)
+    assert any(
+        ln.startswith(
+            "Material grades named by the paper (not rule books), not checked: 1: Gr B7"
+        )
+        for ln in lines
+    )
+    assert any(ln.endswith("INV 9999") for ln in lines)
+
+
+# ------------------------------------------------------------------ review A of #2334: a group line is withheld by id
+
+
+def _docs(*ids: str) -> sqlite3.Connection:
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE documents (id TEXT)")
+    conn.executemany("INSERT INTO documents VALUES (?)", [(i,) for i in ids])
+    return conn
+
+
+NONE = SimpleNamespace(may_read=lambda _d: False)
+ALL = SimpleNamespace(may_read=lambda _d: True)
+
+
+def _stored(line: dict) -> dict:
+    return {**line, "code_note": line["code"]}
+
+
+@pytest.mark.parametrize("other_owner", [False, True])
+def test_a_group_line_carries_the_id_of_its_book_and_a_viewer_who_may_open_none_has_it_withheld(
+    other_owner,
+):
+    from app import aim_review_view as V
+
+    m = _m("", n=7, other_owner=other_owner)
+    whys = ["invented why naming INV-STD-1"] * 7
+    (g,) = FI.not_judged_lines(m, _cannot(m, whys), None, False, {})
+    assert g["item_id"] == "NJ001" and g["named_books"] == [
+        {"id": BOOK_ID, "name": "INV-STD-1"}
+    ]
+    conn = _docs(BOOK_ID)
+    assert V.book_hidden(conn, _stored(g), NONE) is True
+    assert V.book_hidden(conn, _stored(g), ALL) is False
+    shown = V.line_view(_stored(g), 1, hidden=True)
+    assert "INV-STD-1" not in shown["comment"] and shown["book_document_id"] in (
+        None,
+        "",
+    )
+
+
+def test_could_not_judge_items_of_two_books_are_one_group_line_per_book():
+    m = _m("", n=7)
+    m["books"]["B2"] = {
+        "alias": "B2",
+        "book": "doc_inv_book_2",
+        "identifier": "INV-STD-2",
+    }
+    for k in (5, 6, 7):
+        m["items"][f"C{k:03d}"]["book"] = "B2"
+    lines = FI.not_judged_lines(m, _cannot(m), None, False, {})
+    assert [ln["item_id"] for ln in lines] == ["NJ001", "NJ002"]
+    assert [ln["named_books"] for ln in lines] == [
+        [{"id": BOOK_ID, "name": "INV-STD-1"}],
+        [{"id": "doc_inv_book_2", "name": "INV-STD-2"}],
+    ]
+    assert lines[0]["comment"].startswith("4 checklist items not judged") and lines[1][
+        "comment"
+    ].startswith("3 checklist items")
+    # a viewer who may open the first book only: the second group alone is withheld
+    from app import aim_review_view as V
+
+    conn = _docs(BOOK_ID, "doc_inv_book_2")
+    first = SimpleNamespace(may_read=lambda d: d == BOOK_ID)
+    assert [V.book_hidden(conn, _stored(ln), first) for ln in lines] == [False, True]
+
+
+def test_a_group_line_also_carries_the_books_its_items_words_name():
+    m = _m("", n=7)
+    m["items"]["C003"]["named_books"] = [
+        {"id": "doc_inv_listed", "name": "Invented listed paper"}
+    ]
+    (g,) = FI.not_judged_lines(m, _cannot(m), None, False, {})
+    assert {b["id"] for b in g["named_books"]} == {BOOK_ID, "doc_inv_listed"}
+    from app import aim_review_view as V
+
+    only_book = SimpleNamespace(may_read=lambda d: d == BOOK_ID)
+    assert (
+        V.book_hidden(_docs(BOOK_ID, "doc_inv_listed"), _stored(g), only_book) is True
+    )
+
+
+# ------------------------------------------------------------------ review B of #2334: a calculation flag still asks
+
+
+def test_a_calculation_flag_asks_like_a_question():
+    assert ST.asks("Question") and ST.asks(ST.CALC_WITHIN) and ST.asks(ST.CALC_OUTSIDE)
+    assert not ST.asks("AI opinion") and not ST.asks(None)
+
+
+def test_a_page_whose_only_point_is_a_calculation_flag_is_to_confirm(monkeypatch):
+    from app import aim_review_live as L
+    from app import aim_review_pages as PG
+
+    lib = {
+        "text": {1: 500, 2: 500},
+        "ocr": {},
+        "native": {1: "text", 2: "text"},
+        "pictures": set(),
+        "partly": set(),
+        "tags": {},
+    }
+    monkeypatch.setattr(PG, "_library", lambda _conn, _paper: lib)
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE documents (id TEXT, page_count INTEGER)")
+    conn.execute("INSERT INTO documents VALUES ('doc_inv_paper', 2)")
+    run = {"paper_document_id": "doc_inv_paper", "calls_json": "[]"}
+    points = [
+        {"n": 1, "page": 1, "shown_label": ST.CALC_WITHIN},
+        {"n": 2, "page": 2, "shown_label": "AI opinion"},
+    ]
+    pages, counts = L._page_states(conn, run, True, points, [])
+    assert [p["state"] for p in pages] == [L.CONFIRM, L.TEXT] and counts[
+        "requires_confirmation"
+    ] == 1
+
+
+def test_a_calculation_flag_is_in_the_question_family_of_the_merge():
+    from app import aim_review_merge as MG
+
+    line = {
+        "label": "Question",
+        "field": "invented field",
+        "page": 2,
+        "comment": "invented words",
+        "compare_kind": "",
+    }
+    by_n = {
+        1: {**line, "shown_label": ST.CALC_OUTSIDE},
+        2: {**line, "shown_label": "Question"},
+    }
+    fam = [MG._profile({"lines": [n]}, by_n)["family"] for n in (1, 2)]
+    assert fam == [frozenset({"question"}), frozenset({"question"})]
+
+
+# ------------------------------------------------------------------ review A of #2334: the AI step is told the true reason
+
+
+def test_a_checker_repeat_pair_is_offered_with_its_own_reason_words():
+    from app import aim_review_same_issue as SI
+
+    writer = _line(9)
+    checker = _line(
+        50,
+        producer="checker",
+        field="Invented annex applicability (row 7)",
+        requirement_item_id="C170",
+    )
+    same_field = _line(51, producer="checker", requirement_item_id="C171")
+    text = SI.prompt(
+        {"L1": writer, "L2": checker, "L3": same_field},
+        [("P1", "L1", "L2", "possible"), ("P2", "L1", "L3", "possible")],
+    )
+    assert SI.WHY["repeat"] in text and SI.WHY["possible"] in text
+    assert text.index(SI.WHY["repeat"]) < text.index(
+        SI.WHY["possible"]
+    )  # P1 the repeat, P2 the shared field
+    assert J.repeat_only(writer, checker) and not J.repeat_only(writer, same_field)
