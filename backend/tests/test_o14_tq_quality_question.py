@@ -50,17 +50,34 @@ def test_with_nothing_listed_the_form_question_field_is_read_across_its_pages(mo
     assert "nozzle loads" in got and "minimum design metal temperature" in got  # the section's page-2 part is part of the question
 
 
+def _shown(out: list[dict]) -> list[str]:
+    """The numbered lines of the composed question, their numbers left out."""
+    text = tq.propose_question("", out, "Invented")
+    return [line.split(". ", 1)[1] for line in text.splitlines() if line[:1].isdigit() and ". " in line]
+
+
+def _nothing_lost_nothing_doubled(out: list[dict]) -> list[str]:
+    """Every request read (stored) stands in the question shown, and no line shown stands inside another (lead decision, #2329 round 5)."""
+    shown = _shown(out)
+    keys = [Q._unit_key(line) for line in shown]
+    for p in out:
+        assert any(Q._unit_key(p["question"]) in k for k in keys), (p["question"], shown)
+    assert not any(a != b and a in b for a in keys for b in keys), shown
+    return shown
+
+
 def test_a_code_found_request_never_replaces_a_request_the_ai_listed(monkeypatch):
     page = "Invented\nInvented\nInvented\nQuestion: Is the invented header rated for 10 bar?\nRequested reply date: invented"
     monkeypatch.setattr(Q, "_ask", lambda text: ["Is the invented header rated for 10 bar?"])
     out, _note = Q.from_pages(_ctx(page))
-    # the AI's request stays first and whole; the section's longer reading is a different reading of the form, so code does not
-    # decide they are one (review A of #2329, round 2): both are kept, and the engineer is told they look alike
+    # the AI's request stays first and whole; another reading that holds it is kept too (nothing is dropped), and shown once
     assert [p["question"] for p in out][0] == "Is the invented header rated for 10 bar?"
-    assert all("from_above" not in p and "pass" not in p for p in out)
+    assert all("from_above" not in p and "pass" not in p and "joined" not in p for p in out)
+    assert len(_nothing_lost_nothing_doubled(out)) == 1
+    notes = [n["line"] for n in Q.reading_notes(_ctx(page), out)]
+    assert not any("look alike" in n for n in notes)
     if len(out) == 2:
-        assert [n["line"] for n in Q.reading_notes(_ctx(page), out)][0] == (
-            "Two requests look alike in invented-form.pdf (page 1): both are kept. Read the form before you reply.")
+        assert notes[0] == "Two readings of the same request were joined: 1."
 
 
 def test_an_item_the_model_numbered_and_the_page_lists_is_listed_once(monkeypatch):
@@ -145,13 +162,16 @@ def test_d10_a_lead_in_and_two_near_identical_items_are_three_lines(monkeypatch)
     assert len(got) == 3
 
 
-def test_a_cut_copy_of_one_item_is_still_replaced_by_the_whole_item(monkeypatch):
+def test_a_cut_copy_of_one_item_is_shown_once_as_the_whole_item(monkeypatch):
     page = ("Question\n1. The invented heater is proposed with an invented shell of the invented grade. Please confirm the invented "
             "grade is acceptable for the invented duty.\n")
-    got = _listed(monkeypatch, page, ["Please confirm the invented grade is acceptable for the invented duty.",
-                                      "1. The invented heater is proposed with an invented shell of the invented grade. Please confirm "
-                                      "the invented grade is acceptable for the invented duty."])
-    assert len(got) == 1 and got[0].startswith("1. The invented heater")
+    monkeypatch.setattr(Q, "_ask", lambda text: ["Please confirm the invented grade is acceptable for the invented duty.",
+                                                 "1. The invented heater is proposed with an invented shell of the invented grade. Please "
+                                                 "confirm the invented grade is acceptable for the invented duty."])
+    out, _ = Q.from_pages(_ctx(page))
+    shown = _nothing_lost_nothing_doubled(out)
+    assert len(shown) == 1 and Q._unit_key(shown[0]).startswith("the invented heater")
+    assert [n["line"] for n in Q.reading_notes(_ctx(page), out)] == ["Two readings of the same request were joined: 1."]
 
 
 def test_d6_a_hollow_line_that_points_at_nothing_is_never_replaced_by_the_header_above():
@@ -184,23 +204,61 @@ def test_q11_a_request_cut_to_its_last_sentence_is_put_back_whole(monkeypatch):
     ("1.1 Confirm the invented design pressure of the shell", "1.2 Confirm the invented design pressure of the shell and of the jacket"),
     ("Item 1: Confirm the invented design pressure of the shell.", "Item 2: Confirm the invented design pressure of the shell and of the jacket."),
     ("Confirm the invented design pressure of the shell.", "Confirm the invented design pressure of the shell and of the jacket."),
+    ("(a) Confirm the invented design pressure of the shell.", "(b) Confirm the invented design pressure of the shell and of the jacket."),
 ])
-def test_two_printed_items_that_look_alike_are_both_kept_and_said(monkeypatch, first, second):
-    # bullets, "1.1 " with no dot, "Item 1:", two unnumbered asking paragraphs (review A of #2329, round 2)
+@pytest.mark.parametrize("listing", ["both", "both unmarked", "shorter only", "longer only"])
+def test_one_request_inside_another_is_kept_shown_once_and_said(monkeypatch, first, second, listing):
+    # bullets, "1.1 ", "Item 1:", unnumbered paragraphs, lettered items (reviews A and B of #2329, rounds 2 to 4): never dropped,
+    # whatever the AI lists; shown once as the longer; said as joined, never as "look alike"
     page = f"Question\n{first}\n\n{second}\n"
-    plain = [Q._unit_key(first), Q._unit_key(second)]
-    got = _listed(monkeypatch, page, [first, second])
-    assert len(got) == 2, got
-    got = _listed(monkeypatch, page, plain)  # the AI dropped the marks: still two
-    assert len(got) == 2, got
-    monkeypatch.setattr(Q, "_ask", lambda text: plain)
+    model = {"both": [first, second], "both unmarked": [Q._unit_key(first), Q._unit_key(second)], "shorter only": [first],
+             "longer only": [second]}[listing]
+    monkeypatch.setattr(Q, "_ask", lambda text: list(model))
     out, _ = Q.from_pages(_ctx(page))
-    assert any("look alike" in n["line"] and "both are kept" in n["line"] for n in Q.reading_notes(_ctx(page), out))
+    shown = _nothing_lost_nothing_doubled(out)
+    assert len(shown) == 1 and "of the jacket" in shown[0], shown
+    notes = [n["line"] for n in Q.reading_notes(_ctx(page), out)]
+    assert not any("look alike" in n for n in notes), notes
+    if len(out) == 2:
+        assert "Two readings of the same request were joined: 1." in notes
 
 
-def test_the_section_paragraph_is_never_added_beside_the_listed_items_it_holds(monkeypatch):
+@pytest.mark.parametrize("page, model", [
+    # D1: item 2 wraps onto a second printed line
+    ("Question\n1. Confirm the invented design pressure of the shell.\n2. Confirm the invented design pressure of the shell and of the "
+     "jacket\nat the invented upset case.\n",
+     ["1. Confirm the invented design pressure of the shell."]),
+    # D4: ii) wraps onto a second printed line
+    ("Question\ni) Advise the invented mu pump speed for the invented duty.\nii) Advise the invented mu pump speed for the invented duty\n"
+     "at the invented turndown of the invented train.\n",
+     ["i) Advise the invented mu pump speed for the invented duty."]),
+    # an unnumbered asking paragraph over two printed lines after a shorter one
+    ("Question\nPlease confirm the invented flare header size.\n\nPlease confirm the invented flare header size for the invented\n"
+     "relief case of the invented column.\n",
+     ["Please confirm the invented flare header size."]),
+])
+def test_a_wrapped_item_is_never_lost(monkeypatch, page, model):
+    # review A of #2329, round 4: a distinct item whose text wraps to a second line was dropped with no note
+    monkeypatch.setattr(Q, "_ask", lambda text: list(model))
+    out, _ = Q.from_pages(_ctx(page))
+    shown = _nothing_lost_nothing_doubled(out)
+    tail = page.rstrip().splitlines()[-1].rstrip(".")
+    assert any(tail in line for line in shown), shown  # the wrapped end of the longer item is in the question shown
+
+
+def test_two_near_equal_requests_neither_inside_the_other_are_both_shown_and_said(monkeypatch):
+    first, second = "Confirm the invented design pressure of the shell.", "Confirm the invented design pressures of the shells."
+    page = f"Question\n{first}\n\n{second}\n"
+    monkeypatch.setattr(Q, "_ask", lambda text: [first, second])
+    out, _ = Q.from_pages(_ctx(page))
+    assert len(_nothing_lost_nothing_doubled(out)) == 2
+    assert [n["line"] for n in Q.reading_notes(_ctx(page), out)] == [
+        "Two requests look alike in invented-form.pdf (page 1): both are kept. Read the form before you reply."]
+
+
+def test_the_section_paragraph_is_never_shown_beside_the_listed_items_it_holds(monkeypatch):
     # review B of #2329, round 3: two dash bullets and a closing line; the AI lists the three; the section reading of the paragraph
-    # (the last bullet and the closing line) must not come back as a fourth item
+    # (the last bullet and the closing line) must not show as a fourth item
     page = ("INVENTED QUERY FORM\nInvented project\nForm ZQ-TQ-0050\n\nQuery\nCONTRACTOR proposes the following changes to the invented "
             "pump:\n- Seal plan 53B is used instead of seal plan 52 for the invented pump.\n- The casing drain valve of the invented pump "
             "is deleted.\nPlease confirm the above changes are acceptable.\n")
@@ -208,10 +266,20 @@ def test_the_section_paragraph_is_never_added_beside_the_listed_items_it_holds(m
               "Please confirm the above changes are acceptable."]
     monkeypatch.setattr(Q, "_ask", lambda text: list(listed))
     out, _ = Q.from_pages(_ctx(page))
-    keys = [Q._item_key(p["question"]) for p in out]
-    assert not any(a != b and a in b for a in keys for b in keys), keys
-    assert len(out) <= 3
+    assert len(_nothing_lost_nothing_doubled(out)) <= 3
     assert not any("look alike" in n["line"] for n in Q.reading_notes(_ctx(page), out))
+
+
+def test_the_passage_budget_counts_each_request_once(monkeypatch):
+    from app import technical_query_auto as auto
+
+    page = "Question\n1. Confirm the invented design pressure of the shell.\n2. Confirm the invented design pressure of the shell and of the jacket.\n"
+    monkeypatch.setattr(Q, "_ask", lambda text: ["1. Confirm the invented design pressure of the shell.",
+                                                 "2. Confirm the invented design pressure of the shell and of the jacket."])
+    out, _ = Q.from_pages(_ctx(page))
+    one = [{"question": "Confirm the invented design pressure of the shell and of the jacket.", "filename": "invented-form.pdf", "page": 1}]
+    assert auto.app_budget({"proposed_question": tq.propose_question("", out, "Invented")}) == auto.app_budget(
+        {"proposed_question": tq.propose_question("", one, "Invented")})
 
 
 def test_a_bare_numbered_ask_is_not_listed_beside_the_real_requests(monkeypatch):
@@ -234,7 +302,8 @@ def test_new_patterns_read_long_runs_once():
     started = time.perf_counter()
     Q.hollow(hostile)
     Q._item_key(hostile)
-    Q.form_units([hostile, "1." + hostile, "(" + hostile, "Item 1:" + hostile, "-" + hostile, "1.1" + hostile])
+    Q.fold([{"question": m + hostile} for m in ("", "1.", "(", "Item 1:", "-", "1.1")] + [{"question": "y" * 3000}, {"question": "y" * 2999 + "z"}])
+    assert Q._near("y " * 3000 + "a", "y " * 3000 + "b") and not Q._near("y" * 3000 + "a", "y" * 3000 + "b")
     Q._unit_key("item " + hostile)
     Q._paragraph_above("Please confirm the above.", ("Label: " + hostile + "\n") * 3 + "\n\nPlease confirm the above.")
     Q._header([hostile, "a:" + hostile])
@@ -242,3 +311,14 @@ def test_new_patterns_read_long_runs_once():
     Q.section_requests([{"filename": "f", "page": 1, "text": "Invented\nInvented\nInvented\nQuestion\n" + hostile}])
     Q.reading_notes([{"filename": "f", "page": 1, "text": hostile}, {"filename": "f", "page": 2, "text": hostile + "?"}], [])
     assert time.perf_counter() - started < 2.0
+
+
+def test_the_same_request_in_two_attached_files_is_shown_once_and_said_under_the_longer():
+    short = {"question": "Confirm the invented design pressure of the shell.", "filename": "invented-form.pdf", "page": 1}
+    long = {"question": "Confirm the invented design pressure of the shell and of the jacket.", "filename": "invented-form.docx", "page": 1}
+    ctx = [{"filename": "invented-form.pdf", "page": 1, "text": "Question\n" + short["question"]},
+           {"filename": "invented-form.docx", "page": 1, "text": "Question\n" + long["question"]}]
+    for out in ([short, long], [long, short]):
+        assert len(_nothing_lost_nothing_doubled(out)) == 1
+        joined = [(n["filename"], n["line"]) for n in Q.reading_notes(ctx, out) if "were joined" in n["line"]]
+        assert joined == [("invented-form.docx (question)", "Two readings of the same request were joined: 1.")]

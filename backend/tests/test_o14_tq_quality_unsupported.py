@@ -107,6 +107,14 @@ def test_only_an_asking_request_is_spared_and_a_pointed_source_counts_only_when_
                   "COMPANY requires the Vendor to provide the invented calculation for the invented nozzle.",
                   "COMPANY requires the CONTRACTOR to provide updated invented datasheets."):
         assert US.label(asked, [], [])[0] == asked
+    # a request that sets a value (a number with a unit, a percentage, a material or grade): COMPANY's requirement (review A, round 4)
+    for demand in ("COMPANY requires the CONTRACTOR to provide the data sheet value of 5 mm.",
+                   "COMPANY requires the CONTRACTOR to provide records of 100% radiography.",
+                   "COMPANY requires the CONTRACTOR to provide documents showing a minimum thickness of 12 mm.",
+                   "COMPANY requires the CONTRACTOR to submit a 3 mm corrosion allowance.",
+                   "COMPANY requires the Vendor to confirm the invented trim is 316L.",
+                   "COMPANY requires the CONTRACTOR to provide confirmation that COMPANY accepts the invented deviation."):
+        assert US.POSITION_LABEL in US.label(demand, [], [])[0], demand
     # "provide" with a value: COMPANY's requirement (review B of #2329, round 3)
     assert US.POSITION_LABEL in US.label("COMPANY requires the CONTRACTOR to provide a 3 mm corrosion allowance.", [], [])[0]
     assert US.POSITION_LABEL in US.label("COMPANY requires the CONTRACTOR to provide invented 316L trim.", [], [])[0]
@@ -208,6 +216,7 @@ def test_label_patterns_read_long_runs_once():
     US.label(hostile, [hostile], [hostile])
     US.label("A" + " " * 50_000 + "(x", [], [])
     US.label("Abc" + " a" * 25_000 + " (AB)", [], [])
-    for pattern in (US.UNSUPPORTED_LOOSE, US.POSITION_LOOSE, US.ABBREVIATION_LOOSE):
+    US._VALUE.search("1" * 50_000 + " " * 50_000 + "x")
+    for pattern in (US.UNSUPPORTED_LOOSE, US.POSITION_LOOSE, US.ABBREVIATION_LOOSE, US._REQUEST):
         pattern.search("(" + hostile)
     assert time.perf_counter() - started < 2.0

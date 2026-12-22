@@ -1453,12 +1453,12 @@ def propose_question(email_question: str, proposals: list[dict[str, Any]] | None
     fault). When the email asks nothing, a lead-in makes the list read as a question (owner, 26 Nov 2026 21:29, item 2): "About <the
     query's title>, the contractor asks for the following:". No attachment page is copied in bulk (F4), and no label or file name. It is a
     proposal, not an answer to anything."""
-    from .technical_query_questions import _CONTAINED_MIN, _item_key
+    from .technical_query_questions import _CONTAINED_MIN, _item_key, fold
 
     own = (email_question or "").strip()
     said = _squash(own).casefold()
     extra: list[tuple[str, bool]] = []  # (words, is a lead-in line): a lead-in is shown unnumbered above the items it introduces
-    for p in proposals or []:
+    for p in fold(proposals or []):  # a request wholly inside another is shown once, as the longer (#2329, round 5)
         q = (p.get("question") or "").strip()
         k = _item_key(q)
         # each request once: one the e-mail already says, or one listed already (equal, or inside a longer copy), is not listed again

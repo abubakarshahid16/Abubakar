@@ -107,11 +107,25 @@ def _labelled_right_after(answer: str, end: int, pattern: re.Pattern[str]) -> bo
     return any(pattern.fullmatch(lab) for lab in _labels_after(answer, end))
 
 
+#: A value the request itself sets: a number with a unit, a percentage, a material or grade (review A of #2329, round 4: "to submit a
+#: 3 mm corrosion allowance", "records of 100% radiography" are COMPANY's requirements, never mere requests).
+_VALUE = re.compile(
+    r"\d(?:[\d.,]{0,12})[ \t]{0,2}(?:%|percent\b|mm\b|cm\b|m\b|km\b|in\b|inch(?:es)?\b|\"|ft\b|bar[ag]?\b|psi[ag]?\b|k?pa\b|mpa\b|"
+    r"°[ \t]?[cf]\b|deg(?:rees?)?[ \t]?[cf]?\b|k[gw]\b|mw\b|t\b|tonnes?\b|rpm\b|hz\b|v\b|kv\b|a\b|db\b|m3(?:/h)?\b|l/s\b|hours?\b|h\b|"
+    r"years?\b|days?\b)|\b(?:\d{3}[lh]?\b(?=[ \t]{0,2}(?:ss|stainless|trim|material|grade))|3[01]\d[lh]?\b|duplex|super[ \t]duplex|inconel|"
+    r"monel|hastelloy|incoloy|titanium|carbon[ \t]steel|stainless[ \t]steel|astm[ \t]{0,2}[ab][ \t]?\d|grade[ \t]+[a-z0-9]|class[ \t]+\d)",
+    re.IGNORECASE,
+)
+
+
 def _is_position(sentence: str) -> bool:
     plain = _QUOTED.sub(" ", sentence)
     if not _POSITION.search(plain) or _TAG.search(sentence):
         return False
-    return not (_REQUEST.search(plain) and not _POSITION.search(_REQUEST.sub(" ", plain)))
+    asked = _REQUEST.search(plain)
+    if asked is None or _VALUE.search(plain, asked.end()):  # a request that sets a value is COMPANY's requirement
+        return True
+    return bool(_POSITION.search(_REQUEST.sub(" ", plain)))
 
 
 def positions_without_source(answer: str, backed: list[str] | tuple[str, ...] = ()) -> list[tuple[int, int]]:
