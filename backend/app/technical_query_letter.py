@@ -316,8 +316,8 @@ def letter_words(segment: str, names: dict[str, str] | None = None, known: set[s
     def shown(quote: str, before: str, quoted: bool) -> str:
         # the quote's words stay in the letter when they are part of the sentence or say what the sentence does not ("Clause 7.2
         # requires [S1 "a clear height of 3650 mm"]."): taking them out left a broken sentence; in quotation marks only when checked.
-        # a quote after a sentence that is whole without it goes only when the sentence already says what it says (`_quote_lost`) with no
-        # figure, condition or refusal left out: complete before short (owner, 22 Dec 2026). No list of deciding verbs: one word missing
+        # a quote after a sentence that is whole without it goes only when the sentence already says most of it (`_quote_lost`) with no
+        # figure and no word that can carry a condition (`_BEARS_ON_IT`) left out: complete before short (owner, 22 Dec 2026). No list of deciding verbs: one word missing
         # from it ("granted", "concurs") made a conditional decision read as unconditional
         last = _TAIL_WORD.search(before.rstrip()[-60:].rstrip(":,"))
         leans = AS._in_grammar(before) or bool(last and last.group(1).lower() in _LEANS_ON)
@@ -386,7 +386,7 @@ _BEARS_ON_IT = re.compile(
     r"\d|\b(?:if|unless|only|except|exception|provided|subject|where|when|until|before|without|not|no|neither|nor|never|minimum|maximum|least|most|"
     r"approval|approved|cannot|can't|prohibit\w*|forbid\w*|exclud\w*|refus\w*|reject\w*|after|prior|during|within|once|event|case|consent|"
     r"permi\w+|authori\w+|written|cost|costs|expense|price|pay|paid|schedule|delay|other|none|additional|extra|liab\w+|warrant\w*|"
-    r"limit\w*|restrict\w*|condition\w*|receipt|upon|following|writing|pending|endors\w*|concur\w*|grant\w*|satisf\w*|suitab\w*|accept\w*|agree\w*|while|whilst|long|remote|temporar\w*|instead|rather|waiv\w*|deviat\w*)\b", re.IGNORECASE)  # fmt: skip
+    r"limit\w*|restrict\w*|condition\w*|receipt|upon|following|writing|pending|risks?|assum\w*|using|with|service|order|alone|endors\w*|concur\w*|grant\w*|satisf\w*|suitab\w*|accept\w*|agree\w*|while|whilst|long|remote|temporar\w*|instead|rather|waiv\w*|deviat\w*)\b", re.IGNORECASE)  # fmt: skip
 #: A quote as the letter prints it, with the space before it.
 _PRINTED_QUOTE = re.compile(r"[ \t]{0,3}\u201c([^\u201c\u201d]{1,600})\u201d")
 _BASIS_HEAD = re.compile(r"^[ \t]{0,3}\*\*Basis\*\*[ \t]{0,8}$", re.IGNORECASE)
@@ -444,7 +444,7 @@ def _quote_lost(quote: str, segment: str) -> bool:
     said = [w for w in words(quote) if len(w) > 2 or any(c.isdigit() for c in w)]
     figures = [w for w in said if any(c.isdigit() for c in w)]
     missing = [w for w in said if w not in rest]
-    return any(f not in rest for f in figures) if figures else len(missing) * 2 > len(said)
+    return any(f not in rest for f in figures) or len(missing) * 2 > len(said)
 
 
 #: "not less than 3 m" after "requires 3 m": a limit's own wording, not a refusal.

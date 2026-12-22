@@ -334,9 +334,7 @@ def read(
             continue
         text, _kind = PR.said(answer)
         if again and not text:
-            text = str(
-                row["text"]
-            )  # nothing new came back: the older reading stands, and is not asked again
+            text = str(row["text"])  # the older one stands
         used = model.meter.calls[-1].model if model.meter.calls else ""
         if getattr(model, "close_ups", False):
             used = f"{used[:60]}; {CLOSE_TAG}"

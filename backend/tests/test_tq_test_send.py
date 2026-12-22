@@ -412,11 +412,27 @@ def test_a_public_address_needs_the_administrators_word_and_a_listed_contractor_
     for address in ("never.seen@gmail.com", "c@aol.com", "c@yahoo.co.uk", "c@pm.me", "c@unseen-company.test"):
         assert _not_set(address) == (409, S.TICK_WORDS)
     with db.connect() as conn:
-        for n, (kind, value) in enumerate((("address", "bob@gmail.com"), ("domain", "bobco.test"), ("address", "bob@acme-valves.test"), ("domain", "sub.bigco.test"))):
+        for n, (kind, value) in enumerate((("address", "bob@gmail.com"), ("domain", "bobco.test"), ("address", "bob@acme-valves.test"), ("domain", "sub.bigco.test"),
+                                              ("address", "Al <al@one.test>"), ("domain", "two.test."), ("domain", "https://three.test/x"))):
             conn.execute("INSERT INTO query_routing_rules(id,match_type,match_value,contractor_name,created_at) VALUES (?,?,?,'Bobco','t')", (f"r{n}", kind, value))
-    for address in ("b.ob@gmail.com", "bob@bobco.test", "bob@mail.bobco.test", "sue@acme-valves.test", "sue@mail.acme-valves.test", "x@bigco.test"):
+    for address in ("b.ob@gmail.com", "bob@bobco.test", "bob@mail.bobco.test", "sue@acme-valves.test", "sue@mail.acme-valves.test", "x@bigco.test", "al@one.test", "x@two.test", "x@three.test"):
         with pytest.raises(S.SendRefused, match="contractor in the app's own list"):
             S.set_test_address(address, "u1", True)
+
+
+def test_a_contractor_listed_after_the_address_was_set_stops_it_even_during_the_press(tmp_path, google, monkeypatch):
+    _query(tmp_path)
+    _set()
+    real = GmailApiClient.profile
+
+    def profile(self):
+        with db.connect() as conn:
+            conn.execute("INSERT INTO query_routing_rules(id,match_type,match_value,contractor_name,created_at) VALUES ('r','address',?,'C','t')",
+                         ("colleague@" + TESTER.partition("@")[2],))  # fmt: skip
+        return real(self)
+
+    monkeypatch.setattr(GmailApiClient, "profile", profile)
+    assert _press(to=TESTER)["state"] == "failed" and google.sent == [] and S.test_address() is None
 
 
 @pytest.mark.parametrize("change", ["approval", "switch"])

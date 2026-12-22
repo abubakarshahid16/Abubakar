@@ -146,8 +146,10 @@ def _routed(address: str) -> bool:
     box, domain = _same_box(address), address.rpartition("@")[2].lower()
     with connect() as conn:
         for kind, value in conn.execute("SELECT match_type, match_value FROM query_routing_rules"):
-            value = str(value or "").strip().lower().lstrip("@")
-            if not value:
+            # a rule typed as "Bob <bob@company.test>", with a last full stop or as a web address still names its company
+            found = _ONE_ADDRESS.search(str(value or ""))
+            value = (found.group(0) if found else re.sub(r"^[a-z]{1,8}://|[/:].*$", "", str(value or "").strip().lower()).lstrip("@")).lower().strip(". ")
+            if not value or kind not in {"address", "domain"}:
                 continue
             if kind == "address" and _same_box(value) == box:
                 return True

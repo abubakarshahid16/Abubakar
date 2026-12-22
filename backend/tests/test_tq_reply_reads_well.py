@@ -183,7 +183,11 @@ def test_a_quote_after_a_whole_sentence_stays_only_when_it_changes_what_the_sent
     # review of 56ff0870: a decision in words no list held, and its condition only in the quote
     for says, decision in (("on receipt of licensor endorsement in writing", "The deviation is granted"),
                            ("changes are endorsed following licensor review in writing", "COMPANY concurs with the proposal"),
-                           ("the deviation is granted on receipt of licensor endorsement", "The licensor deviation endorsement is granted")):  # fmt: skip
+                           ("the deviation is granted on receipt of licensor endorsement", "The licensor deviation endorsement is granted"),
+                           ("the substitution is agreed at CONTRACTOR risk", "The substitution is agreed"),
+                           ("85 dBA, CONTRACTOR bearing all risk and rectification", "The deviation to 85 dBA is granted"),
+                           ("Hydrotest is waived for the piping with full radiography", "Hydrotest is waived for the piping"),
+                           ("316L is acceptable in dry gas service", "The use of 316L is acceptable")):  # fmt: skip
         assert says in letter_words(f'{decision} [S1 "{says}"].')[0]
     assert "a clear height" in letter_words('Clause 7.2 requires [S1 "a clear height of the pit"].')[0]
 
