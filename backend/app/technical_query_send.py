@@ -120,7 +120,10 @@ def _query_texts(conn):
     """The words of every query email in which an address is looked for. The asked address is searched in them, not the other way round: an
     address with anything stuck to it ("bob@a.com.Regards", "bob@a.com-055") still counts, and one refused too many does no harm."""
     for row in conn.execute(_IN_QUERIES):
-        yield _UNSEEN.sub("", " ".join(str(v or "") for v in row)).replace("%40", "@").replace("\uff20", "@").replace('"@', "@").replace("@ ", "@").lower()
+        text = " ".join(_UNSEEN.sub("", " ".join(str(v or "") for v in row)).split()).lower()
+        for written in ("%40", "\uff20", "&#64;", "(at)", "[at]"):
+            text = text.replace(written, "@")
+        yield text.replace(" @", "@").replace("@ ", "@").replace('"@', "@")
 
 
 def domain_refusal(address: str) -> str | None:
@@ -151,8 +154,8 @@ def seen_in_queries(address: str) -> bool:
     service = box.rpartition("@")[2]
     domains = [service, *(d for d, same in _SAME_DOMAINS.items() if same == service)]
     seen = re.compile(rf"([a-z0-9._%+'-]{{1,64}})@(?:{'|'.join(map(re.escape, domains))})")
-    with connect() as conn:
-        return any(_same_box(f"{m.group(1)}@{service}") == box for text in _query_texts(conn) for m in seen.finditer(text))
+    with connect() as conn:  # "Email-bob@gmail.com", "%3Cbob@gmail.com": a name that ENDS as the asked one counts
+        return any(_same_box(f"{m.group(1)}@{service}").endswith(box) for text in _query_texts(conn) for m in seen.finditer(text))
 
 
 def _routed(address: str) -> bool:
