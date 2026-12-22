@@ -111,6 +111,9 @@ def reopen(
     if closed is not None:
         query_id = closed["query_id"]
         with connect() as conn:
+            from . import technical_query_approval
+
+            was_approved = technical_query_approval.approved_in_store(conn, query_id)
             done = conn.execute(
                 "UPDATE technical_queries SET status='received', resolved_at=NULL, resolution_reason=NULL, updated_at=?"
                 " WHERE id=? AND status='resolved' AND resolution_reason=?",
@@ -118,6 +121,8 @@ def reopen(
             ).rowcount
             if done:
                 technical_queries._event(conn, query_id, EVENT, actor_user_id, EVENT_DETAIL)
+                if was_approved:  # reopened out of an approved reply: the approval stops counting, said in the audit (#2328 review A, S4)
+                    technical_query_approval.withdrawn(conn, query_id, actor_user_id, "reopened")
         if not done:  # a person already changed it: nothing is overwritten; the items are marked so they are not offered again
             _mark(ids, query_id, "linked")
             return {"result": "nothing_to_do", "query_id": query_id}

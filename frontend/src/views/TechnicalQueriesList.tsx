@@ -11,6 +11,7 @@ import { formatWhen } from "../format/when";
 import { subjectView } from "../format/plainWords";
 import { NEW_LOOK } from "../look";
 import { countLine, listSubject, queryTag, quickMatch, statusChip, type QuickView } from "./technicalQueryQuestion";
+import { approvalChipWords, type ApprovalMode } from "../api/replyApproval";
 
 export interface ListPanels {
   /** The mailbox's details, shown when its chip is open. */
@@ -40,6 +41,10 @@ export function TechnicalQueriesList(props: {
   panels: ListPanels;
   /** An administrator sees the setup hints (who a query goes to); everyone else sees the work. */
   isAdmin?: boolean;
+  /** How replies are approved (null: switched off): in Optional mode a waiting reply's chip reads "Draft (not approved)". */
+  approvalMode?: ApprovalMode | null;
+  /** While replies are being selected for approval, that list stands in place of these rows (never two lists stacked). */
+  rowsHidden?: boolean;
 }) {
   const { chip, items, quick } = props;
   const line = countLine(items);
@@ -93,7 +98,7 @@ export function TechnicalQueriesList(props: {
       {/* a problem every query shares is said ONCE, never as a chip on every row (H's audit, 27 Nov 2026, (d)); setup advice sits
           UNDER the list as quiet lines, not as boxes above the work (walk of 22 Dec 2026) */}
       {!NEW_LOOK ? setupNotes(noContractor, nobodyAll, items.length, props.isAdmin) : null}
-      <div className="kit-stack kit-gap-2" aria-label="Technical query list">
+      {props.rowsHidden ? null : <div className="kit-stack kit-gap-2" aria-label="Technical query list">
         {items.length === 0 ? <Small>{props.importing ? "The import is running: queries appear here as their messages arrive." : "No technical queries have been imported."}</Small> : null}
         {items.length > 0 && quick && shown.length === 0 ? <Small>None right now.</Small> : null}
         {shown.map((item) => {
@@ -114,7 +119,7 @@ export function TechnicalQueriesList(props: {
               second={((numberSmall && (tag || discipline)) || common === null || statusChip(item.status, item.waiting_on_person).words !== common || item.contractor_name || who || item.due_at) ? <>
                 {numberSmall && tag ? <span data-testid="query-tag" className="tabular-nums">{tag}</span> : null}
                 {numberSmall && discipline ? <span>{discipline}</span> : null}
-                {common === null || statusChip(item.status, item.waiting_on_person).words !== common ? <StatusChip word={statusChip(item.status, item.waiting_on_person).words} testId="status-chip" /> : null}
+                {common === null || statusChip(item.status, item.waiting_on_person).words !== common ? <StatusChip word={approvalChipWords(item.status, props.approvalMode ?? null, statusChip(item.status, item.waiting_on_person).words)} testId="status-chip" /> : null}
                 {item.contractor_name || who ? <span>{[item.contractor_name, who].filter(Boolean).join(" · ")}</span> : null}
                 {item.due_at ? <span>due {formatWhen(item.due_at).split(",")[0]}</span> : null}
                 {/* SAID ONCE, NOT ON EVERY ROW (owner's written order, 27 Nov 2026 10:59): "No query number" is the count line's "N of them need a
@@ -123,7 +128,7 @@ export function TechnicalQueriesList(props: {
               </> : null} />
           );
         })}
-      </div>
+      </div>}
       {NEW_LOOK ? setupNotes(noContractor, nobodyAll, items.length, props.isAdmin) : null}
     </Stack>
   );

@@ -358,7 +358,9 @@ def evidence_table(letter: dict) -> str:
     return "".join(out)
 
 
-def render(query: dict, output: Path | None = None) -> Path:
+def render(query: dict, output: Path | None = None, *, release: bool = False) -> Path:
+    """The reply as a Word file. `release` (Optional approval mode, `technical_query_approval`): the clean letter of a reply NOT
+    approved, with "DRAFT: not approved by COMPANY" as its first line, in its title, header and footer; an approved reply ignores it."""
     draft = query.get("drafts", [])[-1] if query.get("drafts") else None
     if draft is None:
         raise ValueError("a draft is required before generating a response")
@@ -375,10 +377,16 @@ def render(query: dict, output: Path | None = None) -> Path:
         | {c["document_id"] for c in citations}
     )
     approved = query["status"] in APPROVED_STATES
+    release = release and not approved  # an approved reply is never marked a draft
+    clean = approved or release  # the letter without the team's notes
     today = datetime.now(UTC).strftime("%d %B %Y")
     number = _query_number(query)
     title = "Technical Query Response" if approved else "DRAFT Technical Query Response — engineer review required"
-    body: list[str] = [_para(_run(title), "Title")]
+    if release:
+        from .technical_query_approval import DRAFT_LINE, draft_line
+
+        title = f"{DRAFT_LINE}: Technical Query Response"
+    body: list[str] = ([_para(_run(draft_line(draft)), "Banner")] if release else []) + [_para(_run(title), "Title")]
     # 1. the header block
     info = [
         ("Project", _project(query)),
@@ -396,7 +404,7 @@ def render(query: dict, output: Path | None = None) -> Path:
     response = "our response" if approved else "the proposed response"
     body.append(_p(f"With reference to your query {number}, {response} is given below." if number != NO_NUMBER
                    else f"With reference to your query, {response} is given below."))
-    if not approved:
+    if not clean:
         body.append(_para(_run(DRAFT_BANNER), "Banner"))
         # Until a reviewer approves, the words are an AI's: say so in the file (one home for the label: aim_review_gate.AI_MARK)
         body.append(_p(f"{AI_MARK}: not yet approved by an engineer.", True))
@@ -434,16 +442,16 @@ def render(query: dict, output: Path | None = None) -> Path:
     letter = draft.get("letter") or technical_query_letter.split(draft, query.get("evidence") or [])
     if letter:
         body.append(_heading("2. Proposed answer"))
-        if not approved and letter.get("header"):
+        if not clean and letter.get("header"):
             body.append(_p(letter["header"], True))
-        body.append(letter_xml(letter, team=not approved))
-        if not approved:
+        body.append(letter_xml(letter, team=not clean))
+        if not clean:
             body += [_heading("Evidence for each sentence (team note, not for the contractor)", 2), evidence_table(letter)]
     else:
         body += [_heading("2. Proposed answer"), markdown(draft["answer"])]
     from .technical_query_reply_checks import turned_back_mark
 
-    handed_back = None if approved else turned_back_mark(draft["answer"] or "")
+    handed_back = None if clean else turned_back_mark(draft["answer"] or "")
     if handed_back:  # the team's draft only, never an approved letter; labelled for the engineer, never rewritten
         body.append(_p("Check before issue: " + handed_back, True))
     if any(c.get("evidence_kind") for c in citations):
@@ -454,7 +462,7 @@ def render(query: dict, output: Path | None = None) -> Path:
     # the checks' marks (a source the AI could not show, a check not run, what failed as the AI wrote it) are the team's, never the
     # reply's: a team note in the team copy, outside the reply, and never in an approved letter (standing order: internal AI or
     # process words only in a team-only note; #2294 review B)
-    unresolved = [] if approved else json.loads(draft.get("unresolved_json") or "[]")
+    unresolved = [] if clean else json.loads(draft.get("unresolved_json") or "[]")
     if unresolved:
         body += [_heading(TEAM_POINTS, 2)] + [markdown("\n".join(f"- {x}" for x in unresolved))]
 
@@ -467,7 +475,7 @@ def render(query: dict, output: Path | None = None) -> Path:
             [head] + [
                 _source_row(
                     # the source number is the team's key to the evidence panel: never in the approved letter (#2294 review B)
-                    n, (f"[{c['label']}] " if not approved else "") + names.get(c["document_id"], c["document_id"]), c.get("pages") or by_id.get(c.get("evidence_id"), {}).get("pages_label") or f"page {c['page']}",
+                    n, (f"[{c['label']}] " if not clean else "") + names.get(c["document_id"], c["document_id"]), c.get("pages") or by_id.get(c.get("evidence_id"), {}).get("pages_label") or f"page {c['page']}",
                     c["exact_quote"], "AI reading of the picture, to be checked" if c.get("evidence_kind") else "",
                 )
                 for n, c in enumerate(citations, 1)
@@ -478,7 +486,7 @@ def render(query: dict, output: Path | None = None) -> Path:
         body.append(_p(str(coverage["line"])))
     if coverage.get("top_rerank_score") is not None:
         body.append(_p(f"Best passage's relevance score (the search reranker's own score, a number and not a verdict): {coverage['top_rerank_score']}."))
-    if not approved:  # found passages the draft was not given (not on the question's subject by a word check): counted, team copy
+    if not clean:  # found passages the draft was not given (not on the question's subject by a word check): counted, team copy
         left_out = query.get("off_subject_mark")  # set by the route for the person exporting (technical_query_auto.annotate_off_subject)
         if left_out:
             body.append(_p(left_out))
@@ -524,12 +532,15 @@ def render(query: dict, output: Path | None = None) -> Path:
         f'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>{"".join(body)}{sect}</w:body></w:document>'
     )
     header_left = f"{_query_number(query)}  |  {letter_subject(query)}"[:140] + ("" if approved else "  |  DRAFT - AI, to be checked")
+    if release:
+        header_left = f"{_query_number(query)}  |  {letter_subject(query)}"[:140] + f"  |  {DRAFT_LINE}"
+    footer = "RAG Intelligence System" + ("" if approved else f" - {DRAFT_LINE}" if release else " - team copy, AI, to be checked")
     with ZipFile(target, "w", ZIP_DEFLATED) as package:
         package.writestr("[Content_Types].xml", _CONTENT)
         package.writestr("_rels/.rels", _RELS)
         package.writestr("word/_rels/document.xml.rels", _DOC_RELS)
         package.writestr("word/styles.xml", _STYLES)
         package.writestr("word/header1.xml", _header_xml(header_left))
-        package.writestr("word/footer1.xml", _footer_xml("RAG Intelligence System" + ("" if approved else " - team copy, AI, to be checked")))
+        package.writestr("word/footer1.xml", _footer_xml(footer))
         package.writestr("word/document.xml", document)
     return target

@@ -16,6 +16,9 @@ import { TechnicalQueryReopenNotice } from "./TechnicalQueryReopenNotice";
 import { LookThrough } from "./TechnicalQueryLookThrough";
 import { MadeFold, ReplyText, RevisionLines } from "./TechnicalQueryReadableParts";
 import { LetterWithEvidence } from "./TechnicalQueryLetter";
+import { TechnicalQueryApprovalStatus } from "./TechnicalQueryApprovalStatus";
+import { TechnicalQueryBulkApproval } from "./TechnicalQueryBulkApproval";
+import type { ApprovalMode } from "../api/replyApproval";
 import { TechnicalQueryReturnedDocument } from "./TechnicalQueryReturnedDocument";
 import { splitMarks } from "./technicalQueryReadable";
 import { attachmentsRead, importDoneWords, isInlinePicture, notReadWhy, peopleLine, prepareAllWords, proposalNoteWords, type PrepareAll } from "../api/technicalQueries";
@@ -147,6 +150,9 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   const [mailboxes, setMailboxes] = useState<TechnicalQueryMailbox[]>([]);
   const [canManageGmail, setCanManageGmail] = useState(false);
   const [canReview, setCanReview] = useState(false); // from the list answer: the caller is a technical-query reviewer
+  // how replies are approved (owner, 22 Dec 2026): the mode the bulk approval read from the server; null while switched off
+  const [approvalMode, setApprovalMode] = useState<ApprovalMode | null>(null);
+  const [bulkSelecting, setBulkSelecting] = useState(false); // selecting replies to approve: that list replaces the query rows
   /** The mailbox chip's panel (address, import counts, the import buttons) and the count line's quick filter (owner, 27 Nov 2026). */
   const [mailboxOpen, setMailboxOpen] = useState(false);
   // the count line's filter lives in the address (?show=waiting), so a bookmark or a reload keeps it (F's walk, 27 Nov 2026)
@@ -560,7 +566,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
         <TechnicalQueriesList isAdmin={isAdmin} chip={mailboxChip(mailboxes, canManageGmail)} mailboxOpen={mailboxOpen} onToggleMailbox={() => setMailboxOpen((open) => !open)}
           loading={visibleTotal === null} items={items} activeFilters={activeFilters} quick={quick} onQuick={setQuick}
           handOpen={handOpen} onHand={() => setHandOpen((open) => !open)} filtersOpen={filtersOpen} onFilters={() => setFiltersOpen((open) => !open)}
-          importing={importing} selectedId={selected?.id ?? null} assignees={assignees}
+          importing={importing} selectedId={selected?.id ?? null} assignees={assignees} approvalMode={approvalMode} rowsHidden={bulkSelecting}
           onOpen={openQuery}
           panels={{
             mailbox: <>
@@ -605,6 +611,9 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
         {gmailReturn === "connected" && !mailboxes.some((mailbox) => mailbox.connection_state === "active") && <p role="status" className="mt-4 text-sm text-slateish-300">Gmail is connected. Choose the label to import below.</p>}
         {error && <p role="alert" className="mt-4 text-sm text-danger-500">{error}</p>}
         <TechnicalQueryReopenNotice canReview={canReview} onReopened={() => refreshList.current()} />
+        {/* APPROVE SEVERAL AT ONCE (owner, 22 Dec 2026; Bulk mode only, the server decides): read again when the waiting set changes */}
+        <TechnicalQueryBulkApproval onMode={setApprovalMode} onSelecting={setBulkSelecting} onDone={() => { refreshList.current(); if (selected) void technicalQueriesApi.get(selected.id).then((detail) => { if (detail.ok) setSelected(detail.data); }); }}
+          refreshKey={items.filter((item) => item.status === "awaiting_review").map((item) => item.id).join(",")} />
             </>,
             more: (canManageGmail || rules !== null) ? <>
         {canManageGmail && <div className="text-xs text-slateish-200" data-testid="prepare-all">
@@ -754,6 +763,10 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
               </div>}
             </div>;
           })()}
+          {/* WHO APPROVED WHICH VERSION, beside the decision (owner, 22 Dec 2026): one sentence from the server's audit rows; Mark as checked
+              and, in Optional mode, the draft download marked "DRAFT: not approved by COMPANY". Nothing when switched off. */}
+          {selected.drafts?.length ? <div className="mt-3"><TechnicalQueryApprovalStatus queryId={selected.id}
+            refreshKey={`${selected.status}:${selected.drafts.at(-1)?.id ?? ""}`} /></div> : null}
             {bulkNote && bulkNote.queryId === selected.id && <p role="status" data-testid="keep-cited-done" className="w-full text-xs text-slateish-300">Kept {bulkNote.kept} source{bulkNote.kept === 1 ? "" : "s"} the draft cites and rejected {bulkNote.rejected} other{bulkNote.rejected === 1 ? "" : "s"}. Each can still be changed below before you approve.</p>}
           {/* ANSWER FIRST (owner, 16 Dec 2026): the reply and its decision, then the contractor's question as a short summary, then
               the sources it stands on */}

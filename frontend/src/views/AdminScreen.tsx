@@ -36,6 +36,7 @@ import { ReviewModelSection } from "./admin/ReviewModelSection";
 import { QualitySection } from "./admin/QualitySection";
 import { LibraryHealthSection } from "./admin/LibraryHealthSection";
 import { TechnicalQueryReviewersSection } from "./admin/TechnicalQueryReviewersSection";
+import { ReplyApprovalModeSection } from "./admin/ReplyApprovalModeSection";
 import { ProjectFactsSection } from "./admin/ProjectFactsSection";
 
 const BASE = "/api";
@@ -319,7 +320,7 @@ export function AdminScreen({
       reviewModelSection={<ReviewModelSection />}
       qualitySection={<QualitySection />}
       libraryHealthSection={<LibraryHealthSection />}
-      technicalQueryReviewersSection={<TechnicalQueryReviewersSection users={users} />}
+      technicalQueryReviewersSection={<><TechnicalQueryReviewersSection users={users} /><ReplyApprovalModeSection /></>}
       projectFactsSection={<ProjectFactsSection />}
     />
   );
