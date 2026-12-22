@@ -88,3 +88,17 @@ def test_points_get_the_words_and_a_point_on_no_book_gets_none(conn):
     assert "compiled" not in " ".join(p["rule_approval"] for p in points).replace(
         "no compiled rule used", ""
     )
+
+
+def test_the_status_query_starts_from_the_books_rows_never_from_every_label(conn):
+    """Speed (22 Dec 2026): with a plain JOIN SQLite scanned every 'requirement' label for each clause (18 ms a clause on a library of
+    37,000 labels; a runs list of 12 s). The query must search the book's rows first, then each one's label by its key."""
+    conn.execute("CREATE INDEX idx_sr_doc ON standard_requirements(standard_document_id)")
+    conn.execute("CREATE UNIQUE INDEX idx_rl_pk ON rule_label(source, rule_ref)")
+    seen: list[str] = []
+    conn.set_trace_callback(seen.append)  # the statement as run, its values filled in
+    RA.status(conn, "bk-1", "4.1")
+    conn.set_trace_callback(None)
+    sql = next(s for s in seen if "standard_requirements sr" in s)
+    plan = [r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + sql)]
+    assert plan[0].startswith("SEARCH sr") and plan[1].startswith("SEARCH rl"), plan

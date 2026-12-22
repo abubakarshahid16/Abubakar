@@ -132,3 +132,22 @@ def test_a_stopped_review_carries_its_stored_reason_and_a_finished_one_none(worl
     assert rows["gen_old"]["general_counts"]["stopped"] is True
     assert rows["gen_old"]["general_counts"]["stop_reason"] == "invented time limit"
     assert "stop_reason" not in rows["gen_new"]["general_counts"]
+
+
+def test_a_page_of_the_list_builds_the_counts_of_that_page_only(world, monkeypatch):
+    """Speed (22 Dec 2026): a general run's counts cost a build of its whole page, and the list built them for EVERY run the caller may
+    read before cutting a page (13 s for 60 runs). Now only the rows of the page asked for are counted, and no row keeps the pending mark."""
+    from app import aim_review_runs as runs
+
+    built: list[str] = []
+    real = runs._counts_of
+    monkeypatch.setattr(runs, "_counts_of", lambda conn, run_id: (built.append(run_id), real(conn, run_id))[1])
+    runs._counts_kept.clear()
+    first = _runs(PAPER, BOOK, limit=1)
+    assert [r["review_run_id"] for r in first["runs"]] == ["gen_new"] and first["total"] == 3
+    assert built == ["gen_new"]  # gen_old is not on the page, so it is not built
+    runs._counts_kept.clear()
+    full = {r["review_run_id"]: r for r in _runs(PAPER, BOOK)["runs"]}
+    assert full["gen_old"]["general_counts"]["points"] > 0
+    assert first["runs"][0]["general_counts"] == full["gen_new"]["general_counts"]
+    assert all("_counts_pending" not in r for r in [*first["runs"], *full.values()])
