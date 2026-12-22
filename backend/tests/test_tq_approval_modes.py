@@ -522,3 +522,66 @@ def test_an_approval_of_a_version_replaced_in_the_meantime_is_refused(monkeypatc
     with pytest.raises(ValueError, match="decided by someone else"):
         tq.decide(item["id"], "approve", "rev1", None, latest_id(item), "rev1", True, False, reviewer=True)
     assert status(item["id"]) == "awaiting_review" and rows(item["id"]) == []
+
+
+# ---------------------------------------------------------------- the one approval truth, the reply email, no approval without the role
+
+
+def test_the_page_follows_the_one_approval_check_and_never_widens_it():
+    """`summary` reads `technical_query_return.is_approved_version` (the check the reply files and the reply email use) and only
+    narrows it: a query closed with no approval of its latest version is never "Approved by COMPANY", whatever its status."""
+    from app.technical_query_return import is_approved_version
+
+    closed = waiting(1)
+    with db.connect() as conn:  # closed by an answered mail: an approved-family status with no approving decision
+        conn.execute("UPDATE technical_queries SET status='resolved' WHERE id=?", (closed["id"],))
+    item = tq.get(closed["id"], None, True, False)
+    assert not is_approved_version(item)
+    page = as_(REV).get(f"/api/technical-query-approval/{closed['id']}").json()
+    assert page["state"] == "not_approved" and "not approved by COMPANY" in page["words"] and "Approved by" not in page["words"]
+    approved = waiting(2)
+    approve_one(approved)
+    assert is_approved_version(tq.get(approved["id"], None, True, False))
+    assert as_(REV).get(f"/api/technical-query-approval/{approved['id']}").json()["state"] == "approved"
+
+
+def test_an_approval_row_without_the_reviewer_role_never_reads_approved():
+    """Even a stored approval row is not enough: it must be a Query reviewer's, for this version, with the same sha256."""
+    item = waiting(1)
+    approve_one(item)
+    with db.connect() as conn:
+        conn.execute("UPDATE query_approvals SET actor_role=? WHERE query_id=?", (approval.ROLE_MEMBER, item["id"]))
+    page = as_(REV).get(f"/api/technical-query-approval/{item['id']}").json()
+    assert page["state"] != "approved" and "Approved by COMPANY" not in page["words"]
+
+
+def test_only_a_query_reviewer_approves_in_every_mode():
+    """The individual Approve keeps refusing a person without the role (403) in every mode, an administrator included; nothing reads
+    approved."""
+    for n, mode in enumerate(("individual", "bulk", "optional")):
+        set_mode(mode)
+        item = waiting(n)
+        for who in (MEM, ADM):
+            assert approve_one(item, who).status_code == 403
+        assert status(item["id"]) == "awaiting_review" and rows(item["id"], "approved") == []
+        page = as_(MEM).get(f"/api/technical-query-approval/{item['id']}").json()
+        assert page["state"] == "draft" and page["can_approve"] is False
+
+
+@pytest.mark.parametrize("mode", ["individual", "bulk", "optional"])
+def test_the_reply_email_file_is_refused_until_a_query_reviewer_approves_in_every_mode(monkeypatch, mode):
+    """Optional mode never makes a reply email: the .eml route keeps refusing unless `is_approved_version` (after a draft download
+    released without approval too)."""
+    from app import technical_query_eml as E
+
+    monkeypatch.setattr(settings, "tq_eml_export_enabled", True)
+    set_mode(mode)
+    item = waiting(1)
+    if mode == "optional":
+        assert as_(MEM).post(f"/api/technical-query-approval/{item['id']}/release.docx").status_code == 200
+    for who in (REV, MEM):
+        r = as_(who).get(f"/api/technical-queries/{item['id']}/reply-email.eml")
+        assert r.status_code == 409 and E.NOT_APPROVED_WORDS in r.text
+        shown = as_(who).get(f"/api/technical-queries/{item['id']}/returned-document").json()
+        assert shown["approved"] is False and shown["email_ready"] is False
+    assert status(item["id"]) == "awaiting_review" and rows(item["id"], "approved") == []

@@ -57,7 +57,7 @@ export interface ReplyApproval {
   draft_id: string | null;
   mode: ApprovalMode;
   enabled: boolean;
-  state: "approved" | "approved_unrecorded" | "changed_since_approval" | "draft" | "no_reply";
+  state: "approved" | "approved_unrecorded" | "changed_since_approval" | "not_approved" | "draft" | "no_reply";
   words: string;
   ai_written: boolean;
   version: number | null;

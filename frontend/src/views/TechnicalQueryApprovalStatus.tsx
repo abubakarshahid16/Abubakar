@@ -47,8 +47,9 @@ export function TechnicalQueryApprovalStatus({ queryId, refreshKey }: { queryId:
   return (
     <section aria-label="Approval of this reply" data-testid="tq-approval-status">
       <Stack gap={2}>
+        {/* ONE sentence per state, the server's words; the green chip only beside a Query reviewer's approval of this very version */}
         <Row gap={2}>
-          <StatusChip word={approved ? "Approved" : data.state === "no_reply" ? "No reply" : "Draft"} why={data.words} />
+          {approved ? <StatusChip word="Approved" why={data.words} /> : null}
           <span className="text-base" data-testid="tq-approval-words">{data.words}</span>
         </Row>
         {data.checks.length ? (

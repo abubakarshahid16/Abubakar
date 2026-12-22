@@ -218,29 +218,49 @@ def warnings(item: dict[str, Any]) -> list[str]:
     return out
 
 
+#: One plain sentence per approval state of a reply (the page shows exactly one).
+STATE_WORDS = {
+    "changed_since_approval": "Changed since approval: not approved by COMPANY in this version.",
+    "approved_unrecorded": "Approved (recorded before versions were kept with the approval).",
+    "not_approved": "Closed without an approval of this version: not approved by COMPANY.",
+    "draft": "Draft (not approved by COMPANY).",
+    "no_reply": "No reply yet.",
+}
+
+
 def summary(conn, item: dict[str, Any]) -> dict[str, Any]:
-    """What the page says about approval, from the audit rows and the status only. "Approved by COMPANY" ONLY when the status is
-    approved AND a Query reviewer's approval row names the version shown (same sha256)."""
+    """What the page says about approval. THE APPROVAL TRUTH is `technical_query_return.is_approved_version` (the one check the
+    reply files and the reply email use: an approved status AND the latest settling decision approves the LATEST version); this only
+    ever narrows it. "Approved by COMPANY" ONLY when that check holds AND a Query reviewer's approval row names that version with the
+    same sha256 of its words."""
     from .technical_query_docx import APPROVED_STATES
+    from .technical_query_return import is_approved_version
 
     drafts = item.get("drafts") or []
     latest = drafts[-1] if drafts else None
     history = rows(conn, item["id"])
-    approval = None
-    if latest and item.get("status") in APPROVED_STATES:
-        approval = next((r for r in reversed(history) if r["kind"] == APPROVED and r["draft_id"] == latest["id"]
-                         and r["answer_sha256"] == sha(latest.get("answer"))), None)  # fmt: skip
     current = [r for r in history if latest and r["draft_id"] == latest["id"]]
+    recorded = next((r for r in reversed(current) if r["kind"] == APPROVED), None)
+    approval = None
+    if latest and is_approved_version(item) and recorded and recorded["actor_role"] == ROLE_REVIEWER \
+            and recorded["answer_sha256"] == sha(latest.get("answer")):  # fmt: skip
+        approval = recorded
     if approval:
-        state, words = "approved", f"Approved by COMPANY: {approval['actor'] or 'unknown'}, version {approval['draft_version']}."
-    elif item.get("status") in APPROVED_STATES and any(r["kind"] == APPROVED for r in history):  # the words differ from those approved
-        state, words = "changed_since_approval", "Changed since approval: not approved by COMPANY in this version."
-    elif item.get("status") in APPROVED_STATES:  # approved before approvals were recorded with their version: said as it is
-        state, words = "approved_unrecorded", "Approved (recorded before versions were kept with the approval)."
+        state = "approved"
+    elif latest and is_approved_version(item) and recorded:  # the words differ from those approved
+        state = "changed_since_approval"
+    elif latest and is_approved_version(item):  # approved before approvals were recorded with their version: said as it is
+        state = "approved_unrecorded"
+    elif item.get("status") in APPROVED_STATES and any(r["kind"] == APPROVED for r in history):
+        state = "changed_since_approval"  # an approval of an earlier version, or one taken back: never this version's
+    elif item.get("status") in APPROVED_STATES:
+        state = "not_approved"  # closed (an answered mail) with no approval of this version
     elif latest:
-        state, words = "draft", "Draft (not approved by COMPANY)."
+        state = "draft"
     else:
-        state, words = "no_reply", "No reply yet."
+        state = "no_reply"
+    words = (f"Approved by COMPANY: {approval['actor'] or 'unknown'}, version {approval['draft_version']}." if approval
+             else STATE_WORDS[state])  # fmt: skip
     return {
         "mode": mode(conn),
         "enabled": enabled(),
