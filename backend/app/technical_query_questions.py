@@ -665,7 +665,8 @@ def form_subject(context: list[dict[str, Any]]) -> str:
                 lines.append(line)
             said = _SUBJECT_ENDS.split("\n".join(lines), maxsplit=1)[0]
             if number := REF.search(said):  # the form's own number stands before or after its title
-                said = max(said[: number.start()], said[number.end() :], key=lambda part: len(part.split()))
+                before, after = said[: number.start()], said[number.end() :]
+                said = before if len(re.findall(r"[^\W\d_]{4,}", before)) >= 2 else after
             said = _TITLE_HEAD.sub("", " ".join(said.split()))
             said = _SAYS_NOTHING.sub("", said.replace("_", " ")).strip(" -\u2013:;.")
             if re.search(r"[^\W\d_]{4}", said) and not only_a_number(said) and not a_file_name(said):

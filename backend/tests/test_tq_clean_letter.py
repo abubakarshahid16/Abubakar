@@ -287,6 +287,7 @@ def test_design_responsibility_passages_are_found_by_search_above_the_floor_and_
     ("Subject: Set point for Unit No. 12 overhead", "Set point for Unit No. 12 overhead"),
     ("Subject: TQ-0007 - Seal plan change", "Seal plan change"),
     ("Subject: Response to TQ-0007 Seal plan change", "Seal plan change"),
+    ("Subject: Seal plan change - TQ-0007 Rev 1 issued for the review today", "Seal plan change"),
     ("Subject: GEN set exhaust", "GEN set exhaust"),
     ("Subject: 90-P-101 Seal plan change", "90-P-101 Seal plan change"),
     ("Subject: PRC_GEN_Seal_plan change - Clarification", "Seal plan change"),

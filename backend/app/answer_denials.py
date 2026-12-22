@@ -89,26 +89,45 @@ def denied(text: str, passages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-def keeps_all(first: tuple[str, dict], second: tuple, against: list[dict[str, Any]]) -> bool:
-    """True when the second checked reply confirms at least as many points, still rests on every source the first one cited, and still speaks
-    about what each denial was about: a second reply may never cost the first one's points, nor leave the denied one out."""
+_NEGATION = frozenset("no not none nor neither never cannot without unless except only until".split())
+SAME_WORDS = 0.85
+
+
+def _said_again(sentence: str, others: list[set[str]]) -> bool:
+    """True when one of `others` says this sentence again: nearly all of the same words, and every number and negation the same."""
+    words = _bag(sentence)
+    hard = {w for w in words if w in _NEGATION or any(ch.isdigit() for ch in w)}
+    return any(len(words & o) >= SAME_WORDS * max(len(words), len(o)) and hard == {w for w in o if w in _NEGATION or any(ch.isdigit() for ch in w)} for o in others)
+
+
+def _bag(sentence: str) -> set[str]:
+    return set(re.findall(r"[^\W_]+(?:[.,]\d+)*", sentence.lower()))
+
+
+def keeps_all(first: str, second: str, against: list[dict[str, Any]]) -> bool:
+    """True when the second checked reply says every sentence of the first one again, with its sources, except those about what was denied, and
+    still speaks about each of those: a second reply may never cost the first one a point, a condition or a position."""
     from .answer import _CITATION, _QUOTED_CITATION, _segments
 
-    def cited(text: str) -> set[str]:
-        return {m.group(1) for m in _CITATION.finditer(_QUOTED_CITATION.sub(lambda m: f"[S{m.group(1)}]", text))}
+    def sentences(text: str) -> list[tuple[str, set[str]]]:
+        """(words without their source marks, sources) of each sentence."""
+        marked = _QUOTED_CITATION.sub(lambda m: f"[S{m.group(1)}]", text)
+        return [(_CITATION.sub(" ", s), {m.group(1) for m in _CITATION.finditer(s)}) for line in marked.split("\n") for s in _segments(line) if s.strip()]
 
-    said = second[0]
-    sentences = [_QUOTED_CITATION.sub(" ", s) for line in said.split("\n") for s in _segments(line)]
+    abouts = []
+    for d in against:
+        compound, single = _subject(_QUOTED_CITATION.sub(" ", d["text"]))
+        for name in d["quantity"].split(" and "):
+            abouts.append((QUANTITIES[name][0], compound, single, 0 if compound else min(2, len(single))))
 
-    def spoken_of(denial: dict[str, Any]) -> bool:
-        compound, single = _subject(_QUOTED_CITATION.sub(" ", denial["text"]))
-        kinds = [QUANTITIES[name][0] for name in denial["quantity"].split(" and ")]
-        need = 0 if compound else min(2, len(single))
-        return all(any(kind.search(s) and all(c.search(s) for c in compound) and sum(bool(w.search(s)) for w in single) >= need for s in sentences)
-                   for kind in kinds)
+    def speaks_of(words: str, about: tuple) -> bool:
+        kind, compound, single, need = about
+        return bool(kind.search(words)) and all(c.search(words) for c in compound) and sum(bool(w.search(words)) for w in single) >= need
 
-    about = all(spoken_of(d) for d in against)
-    return second[1]["verified"] >= first[1]["verified"] and cited(first[0]) <= cited(said) and about
+    new = sentences(second)
+    kept = all(any(sources <= theirs and _said_again(words, [_bag(said)]) for said, theirs in new)
+               for words, sources in sentences(first) if _bag(words) and not any(speaks_of(words, a) for a in abouts))
+    return kept and all(any(speaks_of(words, a) for words, _sources in new) for a in abouts)
 
 
 def labelled(text: str, still: list[dict[str, Any]]) -> str:

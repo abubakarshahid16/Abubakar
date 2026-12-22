@@ -30,8 +30,9 @@ REREAD = (
     "\n\nREAD THESE SOURCES AGAIN. Your previous reply says a value is not stated, but sources you were given print such a value close to the "
     "same subject:\n{denied}\n"
     "Read each named source in full. When it answers the point, state the value with its unit and what it applies to, and cite it. When it is "
-    "about something else, say in one sentence what is stated and for what, and what is still missing. Then write the WHOLE reply again from "
-    "the SAME numbered sources, keeping every other point, condition and citation of your previous reply, which was:\n{reply}"
+    "about something else, say in one sentence what is stated and for what, and what is still missing. Then give the WHOLE reply again from "
+    "the SAME numbered sources: copy every other sentence of your previous reply WORD FOR WORD with its citation, and change only the "
+    "sentences about that value. Your previous reply was:\n{reply}"
 )
 
 

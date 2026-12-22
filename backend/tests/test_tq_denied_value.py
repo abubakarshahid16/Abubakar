@@ -95,13 +95,20 @@ def test_a_denial_that_still_stands_is_labelled_and_loses_no_word():
     assert text == FIRST[:-1] + f" {answer.QUERY_UNCONFIRMED}."
 
 
-@pytest.mark.parametrize("said, verified, kept", [
-    ("COMPANY agrees [S1]. Seal type B is required [S2]. The hot-wash temperature is 131 \u00b0C [S1].", 3, True),
-    ("COMPANY agrees [S1]. Seal type B is required [S2]. The hot-wash temperature is 131 \u00b0C [S1].", 1, False),  # fewer points confirmed
-    ("COMPANY agrees [S1]. COMPANY agrees again [S1]. The hot-wash temperature is 131 \u00b0C [S1].", 3, False),  # a source is gone
-    ("COMPANY agrees [S1]. Seal type B is required [S2]. The vessel is suitable for hot-wash [S1].", 3, False),  # the denied point is gone
+BEFORE = ("COMPANY agrees with the wash [S1]. The seal shall be type B unless COMPANY approves another [S1]. There is no cost or schedule impact. "
+          "The contract states no temperature for the hot-wash.")
+VALUE = "The hot-wash temperature is 131 \u00b0C [S1]."
+
+
+@pytest.mark.parametrize("said, kept", [
+    (BEFORE.replace("The contract states no temperature for the hot-wash.", VALUE), True),
+    (BEFORE.replace("The contract states no temperature for the hot-wash.", "The hot-wash runs at 131 \u00b0C [S1]."), False),  # not named: safe side
+    (f"COMPANY agrees with the wash [S1]. There is no cost or schedule impact. {VALUE}", False),  # a point of the same source is gone
+    (f"COMPANY agrees with the wash [S1]. The seal shall be type B unless COMPANY approves another [S1]. {VALUE}", False),  # an uncited one
+    (BEFORE.replace("COMPANY agrees", "COMPANY does not agree").replace("The contract states no temperature for the hot-wash.", VALUE), False),
+    (BEFORE.replace(" unless COMPANY approves another", "").replace("The contract states no temperature for the hot-wash.", VALUE), False),
+    (BEFORE.replace("another [S1]", "another [S2]").replace("The contract states no temperature for the hot-wash.", VALUE), False),
+    (BEFORE.replace("The contract states no temperature for the hot-wash.", "The vessel is suitable."), False),  # the denied point is gone
 ])
-def test_the_second_reply_may_cost_nothing_the_first_one_confirmed(said, verified, kept):
-    first = "COMPANY agrees [S1]. Seal type B is required [S2]. The contract states no temperature for the hot-wash."
-    against = answer_denials.denied(first, [HOT_WASH, OTHER])
-    assert answer_denials.keeps_all((first, {"verified": 2}), (said, {"verified": verified}), against) == kept
+def test_the_second_reply_may_cost_nothing_the_first_one_said(said, kept):
+    assert answer_denials.keeps_all(BEFORE, said, answer_denials.denied(BEFORE, [HOT_WASH])) == kept
