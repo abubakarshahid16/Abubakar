@@ -181,7 +181,7 @@ def doing(name: str, inp: dict) -> str:
 def _without_pictures(value, note: str | None = None):
     """`value` (messages, or a part of one) with every picture's data left out: replaced by `note` when given, else kept as an empty
     picture (for measuring the text of a request: a picture is counted on its own, never as characters)."""
-    if isinstance(value, list):
+    if isinstance(value, (list, tuple)):  # a request's messages are a tuple: its pictures were counted as characters (23 Dec 2026)
         return [_without_pictures(v, note) for v in value]
     if isinstance(value, dict):
         if value.get("type") == "image":

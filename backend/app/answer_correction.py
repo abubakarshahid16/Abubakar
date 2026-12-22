@@ -80,6 +80,13 @@ def reread(prompt: str, denials: list[dict], passages: list[dict]):
     return _asked_again(prompt + REREAD.format(denied=listed), passages)
 
 
+def rewritten(again: str, passages: list[dict]):
+    """(the whole reply written once more, its milliseconds) for a letter that is too long or badly marked (`answer_shorter`); None as in
+    `corrected`, and when it was cut off."""
+    second = _asked_again(again, passages)
+    return None if second is None or second[0].get("done_reason") == "length" else second
+
+
 def _asked_again(again: str, passages: list[dict]):
     """The one second call: (its raw reply, its milliseconds), or None when it is not the connected Claude app's or it fails."""
     import time

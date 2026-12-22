@@ -3257,8 +3257,17 @@ def _answer_from_documents(
                 generation_ms = round(generation_ms + extra_ms, 2)
                 truncated = raw.get("done_reason") == "length"
         elif query:  # "the contract states no temperature for it", while a given source prints one: read those sources again, once
-            from . import answer_denials
-            from .answer_correction import reread
+            from . import answer_denials, answer_shorter
+            from .answer_correction import reread, rewritten
+
+            why_again = None if truncated else answer_shorter.reason(text, dropped_points)
+            if why_again and (again := rewritten(answer_shorter.prompt_for(prompt, text, why_again), passages)) is not None:
+                again_points: list[dict] = []
+                checked = verify_claims((again[0].get("response") or "").strip(), passages, question=question, dropped=again_points, label_failed=True)
+                generation_ms = round(generation_ms + again[1], 2)
+                if answer_shorter.better(text, dropped_points, checked[0], again_points, checked[1]["verified"]):
+                    raw, dropped_points = again[0], again_points
+                    text, verification, claims, claims_removed = checked
 
             against = answer_denials.denied(text, passages)
             if against:
