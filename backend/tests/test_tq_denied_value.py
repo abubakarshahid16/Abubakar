@@ -18,9 +18,11 @@ OTHER = {"document_id": "d2", "text": "The pump casing is rated for 16 bar at 60
     ("The specification does not specify a hot-wash pressure.", "pressure"),
     ("No temperature for the hot-wash is stated.", "temperature"),
     ("The contract is silent on the hot-wash temperature.", "temperature"),
+    ("AI recommendation, to be checked: the contract states no temperature for the hot-wash (clause not checked).", "temperature"),
+    ("AI recommendation, to be checked: the contract states no temperature for the washing.", "temperature"),
 ])
 def test_a_denial_beside_a_source_that_prints_the_value_is_found(sentence, quantity):
-    found = answer_denials.denied(f"COMPANY agrees. {sentence}", [OTHER, HOT_WASH])
+    found = answer_denials.denied(f"COMPANY agrees. {sentence}", [OTHER, {**HOT_WASH, "text": HOT_WASH["text"] + " Washing at 131 \u00b0C."}])
     assert [(d["text"], d["quantity"], d["sources"]) for d in found] == [(sentence, quantity, [2])]
 
 

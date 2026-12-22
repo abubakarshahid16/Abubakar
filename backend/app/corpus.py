@@ -517,10 +517,19 @@ DOC_COUNT_CLAIM = re.compile(r"(?<![A-Za-z0-9])" + _NUMBER + _MD + r"\s+" + _MD
                               + _COUNT_ADJ + _DOC_KINDS_EITHER + r"(?![A-Za-z0-9])",
                               re.IGNORECASE)
 
+#: What stands before a number that belongs to a document's own number: "XX-9001" or, written with a space, "XX 9001".
+_DOC_NUMBER_HEAD = re.compile(r"(?<![\w-])(?=[\w./-]*[A-Z])[A-Z0-9][\w./]*-(?:[\w./]+-)*$")
+_LETTERS_HEAD = re.compile(r"(?<![\w-])[A-Z]{2,6}[ \t]$")
+
+
+def _names_a_document(sentence: str, match: re.Match) -> bool:
+    before = sentence[max(0, match.start() - 60) : match.start()]
+    return bool(_DOC_NUMBER_HEAD.search(before) or (_LETTERS_HEAD.search(before) and re.match(r"\d{3,}", match.group(0))))
+
+
 #: The words that make a count honest, required verbatim: the task says any
 #: count "must say so IN THOSE WORDS". A sentence already carrying one is
 #: left exactly as the model wrote it.
-_DOC_NUMBER_HEAD = re.compile(r"(?<![\w-])(?=[\w./-]*[A-Z])[A-Z0-9][\w./]*-(?:[\w./]+-)*$")
 _BOUNDED = re.compile(r"\bretrieved\b", re.IGNORECASE)
 
 #: Framing that asserts the LIBRARY, neutralised where it sits beside a count
@@ -571,7 +580,7 @@ def bound_counts(text: str, retrieved: int) -> tuple[str, int]:
         sentence = parts[i]
         # a number that ends a document's own number ("XX-9001 Standards ...") is no count (22 Dec 2026: the boundary was written into
         # the middle of a procedure's name)
-        match = next((m for m in COUNT_CLAIM.finditer(sentence) if not _DOC_NUMBER_HEAD.search(sentence[max(0, m.start() - 60) : m.start()])), None)
+        match = next((m for m in COUNT_CLAIM.finditer(sentence) if not _names_a_document(sentence, m)), None)
         if match is None or _BOUNDED.search(sentence):
             continue
         corrected += 1

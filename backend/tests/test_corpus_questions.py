@@ -333,6 +333,7 @@ def test_every_unbounded_count_of_documents_is_bounded(sentence):
     "Clause 6.2.2 applies to 2 pumps [S1].",
     "The retrieved passages list 12 standards [S1].",
     "The XX-9001 Standards Deviation Procedure governs this [S1].",  # a document's own number, not a count
+    "The XX 9001 Standards Deviation Procedure governs this [S1].",
     "The XX-90-01 Standards Deviation Procedure governs this [S1].",
     "The XX-A1-9001 Standards Deviation Procedure governs this [S1].",
 ])

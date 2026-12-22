@@ -40,6 +40,17 @@ NEAR = 160
 MAX_SOURCES = 6
 
 
+#: The app's own labels in a sentence ("AI recommendation, to be checked:", "(clause not checked)"): never a word of its subject.
+_APP_LABEL = re.compile(r"\bAI recommendation\b[^:.]{0,40}:|\([^()]{0,120}\b(?:to be checked|not checked)\)", re.I)
+
+
+def _own_words(sentence: str) -> str:
+    """The sentence without its source marks and the app's labels."""
+    from .answer import _QUOTED_CITATION
+
+    return _APP_LABEL.sub(" ", _QUOTED_CITATION.sub(" ", sentence))
+
+
 def _pattern(word: str) -> re.Pattern:
     """A word as the sources may print it: hyphen, space or neither between its parts, singular or plural."""
     parts = [re.escape(p) for p in word.lower().rstrip("s").split("-")]
@@ -74,12 +85,12 @@ def _sources_with(sentence: str, unit: re.Pattern, passages: list[dict[str, Any]
 
 def denied(text: str, passages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """[{"text": the sentence as it stands, "quantity", "sources": [numbers]}]: denials beside a given source that prints such a value."""
-    from .answer import _QUOTED_CITATION, _segments
+    from .answer import _segments
 
     out = []
     for line in (text or "").split("\n"):
         for sentence in _segments(line):
-            plain = _QUOTED_CITATION.sub(" ", sentence)
+            plain = _own_words(sentence)
             if not _DENIES.search(plain) or _NO_VALUE_DENIED.search(plain):
                 continue
             # a sentence that gives a value of that kind itself denies something else
@@ -116,7 +127,7 @@ def keeps_all(first: str, second: str, against: list[dict[str, Any]]) -> bool:
 
     abouts = []
     for d in against:
-        compound, single = _subject(_QUOTED_CITATION.sub(" ", d["text"]))
+        compound, single = _subject(_own_words(d["text"]))
         for name in d["quantity"].split(" and "):
             abouts.append((QUANTITIES[name][0], compound, single, 0 if compound else min(2, len(single))))
 
