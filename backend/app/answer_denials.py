@@ -121,8 +121,8 @@ def _about(words: str, denial: str) -> bool:
     return all(c.search(words) for c in compound) and sum(bool(w.search(words)) for w in single) >= (0 if compound else min(2, len(single)))
 
 
-#: Said before the values, so the denial and the value after it read as what they are.
-SECOND_READING = "A second reading of the sources found: "
+#: Said before the values, so the denial and the value after it read as what they are (no process words: the letter shows them).
+SECOND_READING = "However, the project documents give this: "
 
 
 def answered(text: str, against: list[dict[str, Any]], values: list[tuple[str, set[str], dict, list]]) -> tuple[str, list]:

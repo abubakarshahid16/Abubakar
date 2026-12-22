@@ -107,7 +107,7 @@ WRITING = (
     "shown, never a request to submit, report, pursue or resolve one, nothing about when or whether it was reported in time, and still the plain cost and schedule position; (2) every condition and limit on the decision; "
     "(3) whether the contractor's understanding is right, and when it is not, what the scope really covers in full (every stream, area, "
     "item or list the contract names, never only the one asked about); (4) who does what, for each thing asked about: whose responsibility the selection, the definition, the design, the check or "
-    "the validation is under the contract, and what the contractor has to verify again itself, and the contract's own route or plan for it, by name; "
+    "the validation is under the contract, and what the contractor has to verify again itself, (when the contract leaves a choice, such as a material or a type, to an assessment by the contractor or the licensor that is not in hand, neither accept nor refuse it: say who assesses what and ask for that assessment), and the contract's own route or plan for it, by name; "
     "and every document among the sources that already gives what is asked for (a list, a summary, a datasheet), by its number and what it gives; (5) the cost and schedule position; "
     "(6) any cited clause that is not found, any document the query or the deciding clause names that the look-through or a code check "
     "SAYS is not held (by its number, and who shall follow or submit it), and what is still needed. Never say yourself that a document or "
