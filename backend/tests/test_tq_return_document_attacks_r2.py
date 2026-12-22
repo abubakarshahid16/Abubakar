@@ -319,6 +319,8 @@ def test_deeply_nested_tables_through_route(tmp_path, client):
 
 
 def test_entity_expansion_never_expanded():
+    """A document with a DTD (entities, an outside file) is never expanded or opened: the written file is checked by a reader that
+    refuses a DTD, so the form is refused and the reply letter is used (round 3)."""
     doctype = ('<?xml version="1.0"?><!DOCTYPE d [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">'
                '<!ENTITY c "&b;&b;&b;&b;&b;&b;&b;&b;&b;&b;"><!ENTITY x SYSTEM "file:///etc/passwd">]>')
     xml = (doctype + f'<w:document {W}><w:body>'
@@ -326,10 +328,8 @@ def test_entity_expansion_never_expanded():
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as z:
         z.writestr("word/document.xml", xml)
-    got, done = R.fill_word(out.getvalue(), PARAS, False)
-    new = zipfile.ZipFile(io.BytesIO(got)).read("word/document.xml").decode()
-    assert "root:" not in new and "aaaaaaaaaa" * 10 not in new
-    print("\nentities:", done["placed"])
+    with pytest.raises(R.FormError, match="could not be written as a valid Word file"):
+        R.fill_word(out.getvalue(), PARAS, False)
 
 
 def test_letter_fallback_own_file_and_view_cache(tmp_path, client, monkeypatch):
