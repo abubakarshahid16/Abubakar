@@ -1083,6 +1083,16 @@ def _call_model(prompt: str, timeout: float = 180.0) -> dict:
                                   temperature=settings.chat_temperature_document,
                                   preference=_PREFERENCE.get(), timeout=timeout, engine=engine,
                                   **({"json_schema": reply_format.SCHEMA} if app else {}))  # app only: every other call is as before
+    if app and (ask := reply_format.shorten_prompt(raw.get("response") or "")):  # too long for its reader: shortened once
+        try:
+            with claude_approved.carrying(carried) if use and carried else contextlib.nullcontext():
+                again = chat_model.generate(system + reply_format.INSTRUCTION, ask, temperature=settings.chat_temperature_document,
+                                            preference=_PREFERENCE.get(), timeout=timeout, engine=engine, json_schema=reply_format.SCHEMA)
+            raw = {**raw, "response": reply_format.shorter(raw.get("response") or "", again.get("response") or "")}
+        except Exception as exc:  # noqa: BLE001 - the reply written first stands; only its length suffers
+            import logging
+
+            logging.getLogger(__name__).warning("query reply: the shortening step failed (%s)", type(exc).__name__)
     if app:
         raw = {**raw, "response": reply_format.assemble(raw.get("response") or "", _QUERY_DIRECTION.get())}  # raises Unreadable: said, never "no evidence"
     return raw

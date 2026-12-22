@@ -316,7 +316,11 @@ def letter_words(segment: str, names: dict[str, str] | None = None, known: set[s
     def shown(quote: str, before: str, quoted: bool) -> str:
         # the quote's words stay in the letter when they are part of the sentence or say what the sentence does not ("Clause 7.2
         # requires [S1 "a clear height of 3650 mm"]."): taking them out left a broken sentence; in quotation marks only when checked.
-        if quote and (AS._in_grammar(before) or _quote_lost(quote, segment)):
+        # a quote after a sentence that is whole without it stays only when it carries a figure or a condition the sentence leaves out
+        # (owner, 22 Dec 2026: the letter was too long to read); every quote is in the evidence, whatever the letter shows
+        last = _TAIL_WORD.search(before.rstrip()[-60:].rstrip(":,"))
+        leans = AS._in_grammar(before) or bool(last and last.group(1).lower() in _LEANS_ON)
+        if quote and (leans or (_quote_lost(quote, segment) and _BEARS_ON_IT.search(quote))):
             return f"“{quote}”" if quoted else quote
         return AS._GONE
 
@@ -375,6 +379,10 @@ def _protect(line: str) -> str:
 _FIGURE_WORD = re.compile(r"[a-z0-9]+(?:\.[0-9]+)*")
 
 
+#: A figure or a condition in a quote: words that can change what the sentence before it means.
+_BEARS_ON_IT = re.compile(
+    r"\d|\b(?:if|unless|only|except|exception|provided|subject|where|when|until|before|without|not|no|neither|nor|never|minimum|maximum|least|most|"
+    r"approval|approved)\b", re.IGNORECASE)  # fmt: skip
 #: A quote as the letter prints it, with the space before it.
 _PRINTED_QUOTE = re.compile(r"[ \t]{0,3}\u201c([^\u201c\u201d]{1,600})\u201d")
 _BASIS_HEAD = re.compile(r"^[ \t]{0,3}\*\*Basis\*\*[ \t]{0,8}$", re.IGNORECASE)

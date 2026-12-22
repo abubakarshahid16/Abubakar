@@ -122,6 +122,79 @@ WRITING = (
 INSTRUCTION += WRITING
 
 
+#: THE SHORTENING STEP (owner, 22 Dec 2026: "I can't understand anything because it is too long"). Told to write under 90 words, the app
+#: still wrote 600 on a real CFC with the right decision in it. So code COUNTS the words, and a reply over the limit goes back once to be
+#: shortened: the reply alone, no new source. Code keeps the shorter one only when it brings no new source, figure or quote.
+MAX_WORDS = 130
+MAX_INFO = 4
+SHORTEN = (
+    "\n\nSHORTEN THE REPLY ABOVE. It is {n} words long and its reader is a busy manager who will read ten lines. Give the same reply "
+    "fields again, with `evaluation` and `resolution` together at most 100 words (at most 150 when more than two requests need different "
+    "decisions).\n"
+    "- Keep every decision exactly as it is: whether there is a conflict, each different decision, who acts, the cost and schedule "
+    "position, and a cited clause that is not found. A condition on a decision stays with it.\n"
+    "- Give each decision ONE reason and ONE clause. Put requests with the same decision in one paragraph.\n"
+    "- Take out background, second reasons, what other documents also say, and anything the resolution repeats.\n"
+    "- `resolution`: at most three short lines. `position` is null when the cost position is already in the reply. `basis`: at most "
+    "three sources. `information_required`: at most four, only what the decision cannot be made without.\n"
+    "- Everyday words and whole sentences that read well without their quotes.\n"
+    "- Bring in NO new fact, clause, figure, source or quote: copy the [Sn] citations and their quotes from the reply above."
+)
+_MARK = re.compile(r"\[S\d{1,3}[^\]\n]{0,1200}\]")
+_FIGURE = re.compile(r"\d+(?:[.,]\d+)*")
+_QUOTED = re.compile(r"\[S(\d{1,3})[^\]\"\u201c\n]{0,6}[\"\u201c]([^\"\u201d\]\n]{1,1200})")
+
+
+def _fields(text: str) -> dict | None:
+    from .aim_review.prompts import parse_json
+
+    obj = parse_json(text or "", KEYS)
+    return obj if isinstance(obj, dict) and _lines(obj.get("evaluation")) else None
+
+
+def _reply_text(obj: dict) -> str:
+    position = obj.get("position") if isinstance(obj.get("position"), dict) else {}
+    parts = [obj.get("evaluation"), obj.get("resolution"), obj.get("next_step"), position.get("proposal"), position.get("basis"),
+             obj.get("information_required"), obj.get("basis")]  # fmt: skip
+    return "\n".join(line for part in parts for line in _lines(part))
+
+
+def words(obj: dict) -> int:
+    """The words a reader reads of the evaluation and the resolution (no source marks, no "Numbers compared" line)."""
+    lines = [*_lines(obj.get("evaluation")), *_lines(obj.get("resolution")), *_lines((obj.get("position") or {}).get("proposal")
+             if isinstance(obj.get("position"), dict) else None)]  # fmt: skip
+    return sum(len(re.findall(r"\w[\w'/-]*", _MARK.sub(" ", x))) for x in lines if not _NUMBERS_LINE.match(x))
+
+
+def shorten_prompt(text: str) -> str | None:
+    """What the app is asked when its reply is too long, or None (short enough, or no reply object: `assemble` says so)."""
+    import json
+
+    obj = _fields(text)
+    if obj is None or (words(obj) <= MAX_WORDS and len(_lines(obj.get("information_required"))) <= MAX_INFO):
+        return None
+    return "THE REPLY:\n" + json.dumps(obj, ensure_ascii=False) + SHORTEN.format(n=words(obj))
+
+
+def shorter(first: str, second: str) -> str:
+    """The shortened reply when it is one: readable, shorter, and with no source, figure or quote the first one does not have and no
+    dropped refusal; else the first."""
+    a, b = _fields(first), _fields(second)
+    if a is None or b is None or words(b) >= words(a):
+        return first
+    before, after = _reply_text(a), _reply_text(b)
+    if not set(_CITE.findall(after)) <= set(_CITE.findall(before)) or not set(_FIGURE.findall(after)) <= set(_FIGURE.findall(before)):
+        return first
+    flat = " ".join(before.split())
+    if any(" ".join(q.split()) not in flat for _n, q in _QUOTED.findall(after)):
+        return first
+    # a decision never gets more accepting by being shortened: the least accepting stance of the first reply is still there
+    had, has = ({s["stance"] for s in stances_of(x).values()} for x in (a, b))
+    if ({"not_accepted", "not_yet_confirmed"} & had) - has:
+        return first
+    return second
+
+
 class Unreadable(Exception):
     """The app's answer holds no reply object with the named fields."""
 

@@ -157,3 +157,80 @@ def test_the_reply_version_is_one_small_read_with_the_persons_own_view(monkeypat
     assert Q.reply_version("q1", "ben", False, False) is None  # not theirs: the same as not found
     assert Q.reply_version("q1", None, False, False) is None
     assert Q.reply_version("q1", None, True, False) == 0
+
+
+# ------------------------------------------------------------------ the shortening step (owner, 22 Dec 2026)
+
+import json as _json  # noqa: E402
+
+from app import technical_query_reply_format as _RF  # noqa: E402
+
+_LONG = {
+    "evaluation": ["Drain routing – no conflict. " + "The invented background goes on and on here. " * 30 + 'Clause 6.1 allows it [S1 "only in remote areas"].',
+                   "Second option – not accepted. It does not meet clause 5.2 [S2]."],
+    "resolution": ["Submit the revised layout."], "basis": ["Invented Standard Q [S1]"], "position": None, "information_required": [],
+    "stances": [{"paragraph": 1, "stance": "information_only", "sources": [1]}, {"paragraph": 2, "stance": "not_accepted", "sources": [2]}],
+}  # fmt: skip
+
+
+def _short(**more):
+    return _json.dumps({**_LONG, "evaluation": ['There is no conflict: clause 6.1 decides it [S1 "only in remote areas"].',
+                                                "The second option is not accepted under clause 5.2 [S2]."], **more})  # fmt: skip
+
+
+def test_a_long_reply_is_sent_back_once_and_a_short_one_is_not():
+    ask = _RF.shorten_prompt(_json.dumps(_LONG))
+    assert ask and "SHORTEN THE REPLY ABOVE" in ask and "only in remote areas" in ask
+    assert _RF.shorten_prompt(_short()) is None
+    assert _RF.shorten_prompt("no object here") is None  # `assemble` says that
+
+
+def test_the_shorter_reply_is_kept_only_when_it_brings_nothing_new_and_drops_no_refusal():
+    first = _json.dumps(_LONG)
+    assert _RF.shorter(first, _short()) == _short()
+    refused = {
+        "a new source": _short(resolution=["Submit it under the plan [S7]."]),
+        "a new figure": _short(resolution=["Submit it in 14 days."]),
+        "a new quote": _short(basis=['Invented Standard Q [S1 "in every area"]']),
+        "a dropped refusal": _short(stances=[{"paragraph": 1, "stance": "confirmed", "sources": [1]}]),
+        "longer": _json.dumps({**_LONG, "resolution": ["Submit the revised layout and one thing more."]}),
+        "no reply object": "sorry",
+    }
+    for why, second in refused.items():
+        assert _RF.shorter(first, second) == first, why
+
+
+def test_a_quote_after_a_whole_sentence_stays_only_when_it_changes_what_the_sentence_says():
+    from app.technical_query_letter import letter_words
+
+    assert letter_words('The contractor develops the drain design [S1 "Responsibility for same is shown as Contractor"].')[0] == (
+        "The contractor develops the drain design.")
+    assert "only in remote areas" in letter_words('The clause allows a local vessel [S1 "allowed only in remote areas"].')[0]
+    assert "a clear height" in letter_words('Clause 7.2 requires [S1 "a clear height of the pit"].')[0]
+
+
+def test_the_app_is_asked_once_more_and_a_failed_shortening_keeps_the_first_reply(monkeypatch):
+    from app import answer as A
+    from app import chat_model, claude_host
+
+    class Host(claude_host.HostProvider):
+        def __init__(self):  # no queue: nothing is written
+            pass
+
+    host, asked = Host(), []
+    monkeypatch.setattr(chat_model, "provider", lambda preference=None: host)
+
+    def generate(system, prompt, **kw):
+        asked.append(prompt)
+        if len(asked) == 1:
+            return {"response": _json.dumps(_LONG)}
+        if fail:
+            raise RuntimeError("the app went away")
+        return {"response": _short()}
+
+    monkeypatch.setattr(chat_model, "generate", generate)
+    for fail, words in ((False, "The second option is not accepted"), (True, "The invented background")):
+        asked.clear()
+        with A.query_reply(None):
+            out = A._call_model("QUESTION: invented", 5)["response"]
+        assert len(asked) == 2 and "SHORTEN" in asked[1] and words in out

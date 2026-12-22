@@ -503,7 +503,8 @@ class Supervisor:
             pids = [body.get("pid"), *(body.get("extra_pids") or [])]
         except (OSError, ValueError, TypeError, AttributeError):
             return False
-        return any([self._stop_one(p, marker) for p in pids])
+        stopped = [self._stop_one(p, marker) for p in pids]  # every one, never only the first
+        return any(stopped)
 
     def _stop_one(self, pid, marker: str) -> bool:
         try:
