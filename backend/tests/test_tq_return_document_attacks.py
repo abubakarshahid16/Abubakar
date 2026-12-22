@@ -6,7 +6,6 @@ from __future__ import annotations
 import email
 import io
 import socket
-import time
 import zipfile
 from email import policy
 
@@ -20,6 +19,7 @@ from app.main import app
 from .test_technical_queries import temp_storage  # noqa: F401
 from .test_tq_return_document import FORM_A, docx, p, tbl, tc, tr
 from .test_tq_return_document_routes import _seed
+from .timing_guard import assert_linear, assert_under
 
 pytestmark = pytest.mark.usefixtures("temp_storage")
 PATHS = ["/api/technical-queries/q1/returned-document", "/api/technical-queries/q1/returned-document/file",
@@ -257,14 +257,15 @@ def test_zip_bomb_document_part_is_bounded():
         z.writestr("[Content_Types].xml", "x")
         z.writestr("word/document.xml", " " * (200 * 1024 * 1024))
     data = big.getvalue()
-    t = time.time()
-    try:
-        R.fill_word(data, [], False)
-    except R.FormError:
-        pass
-    took = time.time() - t
-    print(f"\nzip bomb: {len(data)} bytes packed, 200 MB unpacked, {took:.2f}s")
-    assert took < 2
+
+    def go():
+        try:
+            R.fill_word(data, [], False)
+        except R.FormError:
+            pass
+
+    took = assert_under(go, "zip bomb", runs=2)
+    print(f"\nzip bomb: {len(data)} bytes packed, 200 MB unpacked, best {took:.2f}s")
 
 
 def _pdf_with(js=False, xfa=False, label=True, small=False):
@@ -314,21 +315,30 @@ def test_pdf_no_partial_overlapping_writes_when_too_long():
 @pytest.mark.parametrize("prefix", ["", "- ", "1. ", "# ", "<w:pPr>", "<w:sectPr>", "a@"])
 def test_regex_timing(name, filler, prefix):
     pat = getattr(R, name)
-    s = prefix + filler * 50_000 + "x"
-    t = time.time()
-    for fn in (pat.search, pat.match, pat.fullmatch):
-        fn(s)
-    list(pat.finditer(s))
-    took = time.time() - t
-    assert took < 1.0, (name, repr(prefix), repr(filler), took)
+
+    def run(n):
+        s = prefix + filler * n + "x"
+        for fn in (pat.search, pat.match, pat.fullmatch):
+            fn(s)
+        list(pat.finditer(s))
+
+    assert_linear(run, 5_000, 50_000, (name, prefix, filler), runs=2)
 
 
-def test_reply_paragraphs_timing_on_hostile_answer():
-    for answer in ("# " + "#" * 50_000 + "x", "\n".join(["# a"] * 25_000),  # 100,000 characters: the most a typed reply may hold (DraftIn) "- " + " " * 50_000 + "-", "1. " + " " * 50_000 + ".", "# " + " " * 50_000 + "# x " + " " * 50_000 + "y",
-                   "-" * 50_000 + "x", "*" * 50_000 + "x"):
-        t = time.time()
-        R.reply_paragraphs({"evidence": []}, {"answer": answer})
-        assert time.time() - t < 1.0, (answer[:5], time.time() - t)
+_HOSTILE_ANSWERS = [  # n characters each; 100,000 characters is the most a typed reply may hold (DraftIn)
+    lambda n: "# " + "#" * n + "x",
+    lambda n: "\n".join(["# a"] * (n // 2)),
+    lambda n: "- " + " " * n + "-",
+    lambda n: "1. " + " " * n + ".",
+    lambda n: "# " + " " * n + "# x " + " " * n + "y",
+    lambda n: "-" * n + "x",
+    lambda n: "*" * n + "x",
+]
+
+
+@pytest.mark.parametrize("make", _HOSTILE_ANSWERS)
+def test_reply_paragraphs_timing_on_hostile_answer(make):
+    assert_linear(lambda n: R.reply_paragraphs({"evidence": []}, {"answer": make(n)}), 5_000, 50_000, make(8))
 
 
 def test_is_reply_label_cases():
