@@ -1,7 +1,7 @@
 """THE READY-TO-SEND REPLY FILE (.eml) OF AN APPROVED TECHNICAL QUERY OR CFC REPLY (owner order 14, 22 Dec 2026).
 
 WHAT IT IS: a message file the engineer opens in their OWN mail program (Outlook, Apple Mail, Thunderbird), checks and sends there.
-THE APP SENDS NOTHING: no `gmail.send`, no SMTP, no socket, no AI; the file is built on this computer from stored data.
+THE APP SENDS NOTHING: no Gmail sending, no SMTP, no socket, no AI; the file is built on this computer from stored data.
   * To = the exact address of the ORIGINAL sender of the query (the first email received on it), and nothing else. A Cc, a Bcc, a
     second To or any address other than that sender is REFUSED in code (`build`), whoever asks.
   * Subject = "Re: " + the original subject (earlier "Re:" marks taken off; every control character and line break taken out).
