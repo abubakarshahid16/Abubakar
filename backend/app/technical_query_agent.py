@@ -139,7 +139,9 @@ You do not write the reply. You find, in the project's documents on this compute
    subject: who asks whom for what (information or documents another party holds, a clarification of two texts, a choice of vendor or
    material, a change, a deviation, a permission, a study, a check of earlier design). Then search for it in SEPARATE searches with the words
    a contract uses for procedures, duties and plans, never with the subject's words: the clause that decides seldom names the subject.
-   That route often answers several points at once; give it in finish.
+   How far a plan or a procedure reaches is what its own clause, and the register or matrix that belongs to it, say: never judge it by its
+   name. Before you set one aside, look there for an entry on this subject or on the party who holds the data.
+   That route often answers several points at once; give it in finish, with every plan or procedure that applies.
 3. When the contractor proposes a change or a deviation, also find the contract text that decides it: whether COMPANY's approval is
    needed, and who bears its cost and schedule (clauses on deviations, design development, the verification of the earlier design).
 4. When the evidence for a point is thin, search again with other words, the clause number, the equipment tag or the document number.
@@ -152,7 +154,8 @@ The contractor's own attachments are context, never an authority. Never invent a
 CHALLENGE = (
     "Before this ends, challenge your own conclusions. For each point: does the source you name really say it (its exact words)? "
     "Is there an exception, a later revision, a deviation, an order of precedence or another clause that changes it? Is it about the "
-    "same item? Look with the tools where you are not sure, then call finish again with the points as they now stand."
+    "same item? Did you set a plan or a procedure aside by its name, without reading how far its clause and its register or matrix reach? "
+    "Look with the tools where you are not sure, then call finish again with the points as they now stand."
 )
 #: Added to the challenge when no source was named for the route: the reply would otherwise send the contractor somewhere the contract does not.
 CHALLENGE_ROUTE = (
@@ -212,8 +215,8 @@ PICTURES_HEAD = (
 
 ROUTE_HEAD = (
     "HOW THE CONTRACT HANDLES THIS KIND OF REQUEST (read by the look-through; its text is among the FIRST sources given, cite it from "
-    "there). When that text says so, the resolution sends the contractor to this route and names the plan or procedure; it never sends "
-    "the contractor another way:"
+    "there). When that text says so, the resolution sends the contractor to this route and names the plan or procedure; when "
+    "two plans or procedures apply it names both, the second in one short sentence. It never sends the contractor another way:"
 )
 
 
@@ -304,10 +307,11 @@ class Investigation(agentic_rag.Loop):
     # contract text deciding a proposed change's approval, cost and schedule
     # v6: how the project handles this kind of request (its route), looked for with the governing text
     # v5: earlier replies whose signing is not proven are offered too, labelled; the earlier query records as context
+    # v10: how far a listed plan reaches is read in its clause and its register, never judged by its name
     # v9: the plans, procedures and registers the held contract names are listed for the choice of the route
     # v8: the route is its own answer of `finish`, asked for again when it names no source
     # v7: the diagrams of the query and the drawings it names are looked at, in enlarged parts; what they show goes to the reply writer
-    PROMPT_VERSION = "tq-investigation-v9"
+    PROMPT_VERSION = "tq-investigation-v10"
     #: every round sends the query's own papers and the earlier rulings again: two of nine replies of 22 Dec 2026 ended at the shared limit
     #: after 3 and 6 rounds, before the deciding text was found. The time and the rounds still bound a run.
     READING_LIMIT = 4 * TOTAL_CHARS

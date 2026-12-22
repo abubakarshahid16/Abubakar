@@ -1,0 +1,29 @@
+"""The example replies told to the Claude app keep the rules they stand beside: a reply that copies their form is held by no check."""
+
+import json
+
+import pytest
+
+from app import answer as A
+from app import technical_query_reply_format as F
+
+_TEXTS = {
+    1: "Colours. wall and door colours shall follow table 3 of this section. the roof colour is given in Sheet PX-7 of the roofer.",
+    2: "4.1 every stair shall be at least 900 mm wide.",
+    3: "Nothing on this matter.",
+    4: "12.3 the layout of stairs is by CONTRACTOR in all buildings.",
+    5: "20.1 corrections of drawings are at CONTRACTOR cost and time.",
+}
+PASSAGES = [
+    {"text": t, "filename": f"invented-{n}.pdf", "document_id": f"d{n}", "page_start": 1, "page_end": 1, "section": None} for n, t in _TEXTS.items()
+]
+
+
+@pytest.mark.parametrize("example", F.EXAMPLE_REPLIES)
+def test_a_reply_in_the_form_of_the_example_gets_no_label(example):
+    assert set(F.SCHEMA["required"]) <= set(example) and len(example["stances"]) == len(example["evaluation"])
+    text = F.assemble(json.dumps(example))
+    clean, verification, _claims, _removed = A.verify_claims(text, PASSAGES, question="TQ-90012", dropped=[], label_failed=True)
+    assert "to be checked" not in clean, clean
+    assert verification["verified"] == verification["total"] > 0
+    assert sum(len(p.split()) for p in example["evaluation"] + example["resolution"]) < 110

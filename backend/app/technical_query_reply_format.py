@@ -21,6 +21,7 @@ Only the app lane uses this. The Claude API and the local model (both behind the
 
 from __future__ import annotations
 
+import json
 import re
 
 #: Said when the app's answer holds no reply object (the person presses again; the line waits and tries again).
@@ -129,16 +130,41 @@ WRITING = (
     "sentence."
 )
 #: Two whole replies in the wanted length, on invented matters: they show the FORM only (scores of 22 Dec 2026: the rules above alone gave
-#: letters of 230 to 800 words). Neither names a route or a position that a real query asks for.
+#: letters of 230 to 800 words). Neither names a route or a position that a real query asks for; both pass the checks of a reply
+#: (`tests/test_tq_reply_examples.py`).
+EXAMPLE_REPLIES: tuple[dict, ...] = (
+    {
+        "evaluation": [
+            'COMPANY does not accept the shorter stair width, because the Building Specification sets a larger one [S2 "every stair shall be '
+            'at least 900 mm wide"]. The contractor is responsible for the stair layout [S4 "the layout of stairs is by CONTRACTOR"].'
+        ],
+        "resolution": ["Revise the stair drawing to the specified width and submit it for review."],
+        "next_step": None,
+        "basis": ['Building Specification, clause 4.1 [S2 "every stair shall be at least 900 mm wide"]',
+                  'Contract, clause 12.3 [S4 "the layout of stairs is by CONTRACTOR"]'],
+        "position": {"proposal": 'The revision is at no cost or schedule impact to COMPANY [S5 "corrections of drawings are at CONTRACTOR cost and time"].',
+                     "basis": 'Contract, clause 20.1 [S5 "corrections of drawings are at CONTRACTOR cost and time"]'},
+        "information_required": [],
+        "stances": [{"paragraph": 1, "stance": "not_accepted", "sources": [2, 4]}],
+    },
+    {
+        "evaluation": [
+            'Items 1 and 2 \u2013 accepted [S1 "wall and door colours shall follow table 3"]. The proposed colours are those of the Painting '
+            'Specification [S1 "wall and door colours shall follow table 3"].',
+            'Item 3 \u2013 not yet confirmed [S1 "the roof colour is given in Sheet PX-7"]. The specification leaves the roof colour to Sheet PX-7, '
+            'which is not among the documents held [S1 "the roof colour is given in Sheet PX-7"].',
+        ],
+        "resolution": ["Proceed with the wall and door colours as proposed.", "Submit the named sheet with the proposed roof colour for review."],
+        "next_step": None,
+        "basis": ['Painting Specification, section 6 [S1 "wall and door colours shall follow table 3"]'],
+        "position": None,
+        "information_required": [],
+        "stances": [{"paragraph": 1, "stance": "confirmed", "sources": [1]}, {"paragraph": 2, "stance": "not_yet_confirmed", "sources": [1]}],
+    },
+)  # fmt: skip
 EXAMPLES = (
     "\n\nTWO EXAMPLES OF THE FORM (invented matters and clauses; copy their length and plainness, never their content or position):\n"
-    "1. One decision. evaluation: [\"COMPANY does not accept the shorter stair width. Clause 4.1 of the Building Specification requires "
-    "900 mm on every stair, and the drawing shows 750 mm [S2]. The contractor is responsible for the stair layout [S4].\"]; resolution: "
-    "[\"Revise the stair drawing to 900 mm and submit it for review.\", \"This is at no cost or schedule impact to COMPANY [S5].\"]; "
-    "basis: [\"Building Specification, clause 4.1 [S2]\", \"Contract, clause 12.3 [S4]\", \"Contract, clause 20.1 [S5]\"].\n"
-    "2. Two decisions. evaluation: [\"Items 1 and 2 \u2013 accepted. The paint colours follow table 3 of the Painting Specification [S1].\", "
-    "\"Item 3 \u2013 not yet confirmed. The specification names Sheet PX-7 for the roof colour [S1], and that sheet is not among the "
-    "documents held.\"]; resolution: [\"Proceed with items 1 and 2.\", \"For item 3, submit Sheet PX-7 with the proposed colour.\"]."
+    + "\n".join(json.dumps(example, ensure_ascii=False) for example in EXAMPLE_REPLIES)
 )
 INSTRUCTION += WRITING + EXAMPLES
 
