@@ -198,15 +198,19 @@ export type ReturnedDocument = {
   fallback: string | null;
   attachment_id: string | null;
   choices: Array<{ attachment_id: string; filename: string | null; kind: string }>;
+  /** The way-back switch TQ_EML_EXPORT_ENABLED: false hides the whole reply-email block. */
+  email_enabled: boolean;
+  /** One plain line when the To address deserves a second look (no-reply address, or a later mail from someone else). */
+  email_caution: string | null;
   email_ready: boolean;
   email_why_not: string | null;
   email_how: string;
   reply_text: string | null;
-  /** The reply email's one address: the sender of the latest email received on this query (null: none usable). */
+  /** The reply email's one address: the original sender of this query (null: none usable). */
   email_to: string | null;
   /** Where that address comes from, in plain words. */
   email_to_from: string;
-  /** Who the latest received email was copied to: shown, never put on the reply. */
+  /** Who the LATEST received email was copied to: shown, never put on the reply. */
   email_cc: string[];
 };
 export type ReturnedDocumentView = { pages: string[]; total_pages: number; html: string | null; note: string | null };

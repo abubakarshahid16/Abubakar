@@ -74,6 +74,10 @@ def test_subject_never_adds_a_header(tmp_path, client, subject):
 ])
 def test_to_is_only_the_stored_sender(tmp_path, client, sender, expected):
     _seed(tmp_path, form=docx(FORM_A), sender=sender)
+    if expected is None:  # no single plain address: no file is made and no address is guessed (22 Dec 2026, order 14)
+        refused = client.get(PATHS[3])
+        assert refused.status_code == 409 and "evil.test" not in refused.text
+        return
     raw, msg = _eml(client)
     tos = msg.get_all("To") or []
     assert msg["Bcc"] is None and msg["Cc"] is None and len(tos) <= 1
@@ -334,3 +338,10 @@ def test_is_reply_label_cases():
           "Response by", "Reply by", "ResponseBy", "RespondedBy", "Response date (Rev 1)"]
     assert [R.is_reply_label(x) for x in yes] == [True] * len(yes), [R.is_reply_label(x) for x in yes]
     assert [R.is_reply_label(x) for x in no] == [False] * len(no), [R.is_reply_label(x) for x in no]
+
+
+@pytest.fixture(autouse=True)
+def _reply_email_switch_on(monkeypatch):
+    from app.config import settings as _s
+
+    monkeypatch.setattr(_s, "tq_eml_export_enabled", True)

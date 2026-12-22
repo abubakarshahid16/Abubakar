@@ -1358,10 +1358,10 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f\u2028\u2029\u0085]")
 _MESSAGE_ID = re.compile(r"<[^<>\s]{1,250}>")
 _RE_PREFIX = re.compile(r"^(?:[ \t]{0,5}(?:re|aw|fw|fwd)[ \t]{0,3}:[ \t]{0,5}){1,10}", re.IGNORECASE)
 #: How to use the reply email, in one plain line for the screen.
-EMAIL_HOW = ("Open the file in your mail program (Outlook, Apple Mail or Thunderbird), check it and press Send there. "
+EMAIL_HOW = ("Open the file in your mail program (Outlook, Apple Mail or Thunderbird), and check it. "
              "Using Gmail in the browser: copy the reply text and attach the downloaded document.")
 #: Where the reply email's address comes from, in the screen's words (reviewer A of #2325: say what the code does).
-EMAIL_TO_FROM = "the sender of the latest email received on this query"
+EMAIL_TO_FROM = "the original sender of this query"
 _PLAIN_ADDRESS = re.compile(r"[^@\s<>,;\"()\[\]]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}")
 
 
@@ -1380,11 +1380,11 @@ def _address(raw: Any) -> str | None:
 
 
 def email_people(query: dict[str, Any]) -> dict[str, Any]:
-    """Who the reply email is for, from the stored received mail only: To = the sender of the LATEST email received on this query
-    (the screen says so and shows the address); `cc` = the plain addresses that email was copied to, shown on screen and NEVER put on
+    """Who the reply email is for, from the stored received mail only: To = the ORIGINAL sender of this query (the first email
+    received on it; the screen says so and shows the address); `cc` = the plain addresses that email was copied to, shown on screen and NEVER put on
     the reply (the engineer adds them in the mail program if needed)."""
     inbound = [m for m in query.get("messages") or [] if m.get("is_inbound", 1)]
-    last = inbound[-1] if inbound else {}
+    last = inbound[-1] if inbound else {}  # the Cc names shown are the latest email's (never put on the reply)
     raw = last.get("cc_addresses") or []
     if isinstance(raw, str):
         try:
@@ -1392,7 +1392,7 @@ def email_people(query: dict[str, Any]) -> dict[str, Any]:
         except ValueError:
             raw = [raw]
     cc = [a for a in (_address(x) for x in list(raw)[:20]) if a]
-    return {"to": _address(last.get("from_address")), "cc": cc}
+    return {"to": _address((inbound[0] if inbound else {}).get("from_address")), "cc": cc}
 
 
 def reply_text(paras: list[Para], attached: str) -> str:
@@ -1402,34 +1402,9 @@ def reply_text(paras: list[Para], attached: str) -> str:
 
 
 def reply_email(query: dict[str, Any], result: dict[str, Any]) -> tuple[bytes, dict[str, Any]]:
-    """A ready reply email (.eml) for THIS query: To the stored sender of its latest received mail, 'Re:' its subject, threaded on the
-    stored message ids, the approved answer in plain words and the returned document attached. NOTHING IS SENT: the engineer opens it
-    in their own mail program. Only after approval; every header value has its line breaks and control characters taken out; the
-    address comes from the stored received mail only. Cc: none (the engineer adds one in the mail program)."""
-    from email.message import EmailMessage
-    from email.utils import formatdate
+    """A ready reply email (.eml) for THIS query, made by `technical_query_eml.build` (the one home): To = the ORIGINAL sender only, no
+    Cc or Bcc, 'Re:' the original subject, the clean letter as the body and the returned document attached. NOTHING IS SENT."""
+    from . import technical_query_eml
 
-    if not is_approved_version(query) or not result.get("approved"):
-        raise ValueError("the reply email is made only after an engineer approves the reply")
-    inbound = [m for m in query.get("messages") or [] if m.get("is_inbound", 1)]
-    people = email_people(query)
-    to = people["to"]
-    subject = _RE_PREFIX.sub("", _header((inbound[0] if inbound else {}).get("subject") or query.get("subject"), 250))
-    ids = [_header(m.get("internet_message_id"), 260) for m in inbound]
-    ids = [i for i in ids if _MESSAGE_ID.fullmatch(i)]
-    draft = (query.get("drafts") or [None])[-1] or {}
-    message = EmailMessage()
-    if to:
-        message["To"] = to
-    message["Subject"] = f"Re: {subject}" if subject else "Re: your technical query"
-    message["Date"] = formatdate(localtime=True)
-    message["X-Unsent"] = "1"  # Outlook opens it as a message to send, not as one received
-    if ids:
-        message["In-Reply-To"] = ids[-1]
-        message["References"] = " ".join(ids[-20:])
-    paras = result.get("paras") or reply_paragraphs(query, draft)
-    message.set_content(reply_text(paras, "letter" if result["kind"] == "letter" else "form"))
-    subtype = "pdf" if result["kind"] == "pdf" else WORD_MEDIA.split("/", 1)[1]
-    message.add_attachment(Path(result["path"]).read_bytes(), maintype="application", subtype=subtype,
-                           filename=_header(result["filename"], 120))
-    return message.as_bytes(), {"to": to, "had_cc": bool(people["cc"])}
+    raw, info = technical_query_eml.build(query, result)
+    return raw, {"to": info["to"], "had_cc": bool(email_people(query)["cc"])}

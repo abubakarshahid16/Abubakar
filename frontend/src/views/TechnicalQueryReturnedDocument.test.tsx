@@ -11,9 +11,9 @@ const DRAFT = {
   kind: "word", approved: false, label: "AI draft, to be checked by an engineer", filename: "TQ-90012 form-DRAFT.docx",
   sentence: "Written into: the contractor's Word form, table 1, row 4, the box beside 'Company response'.", placed: "in_form",
   fallback: null, attachment_id: "a1", choices: [{ attachment_id: "a1", filename: "TQ-90012 form.docx", kind: "word" }],
-  email_ready: false, email_why_not: "The reply email is made after an engineer approves the reply.",
-  email_how: "Open the file in your mail program (Outlook, Apple Mail or Thunderbird), check it and press Send there.", reply_text: null,
-  email_to: "ann@contractor.test", email_to_from: "the sender of the latest email received on this query", email_cc: [] as string[],
+  email_enabled: true, email_caution: null as string | null, email_ready: false, email_why_not: "The reply email is made after an engineer approves the reply.",
+  email_how: "Open the file in your mail program (Outlook, Apple Mail or Thunderbird), and check it.", reply_text: null,
+  email_to: "ann@contractor.test", email_to_from: "the original sender of this query", email_cc: [] as string[],
 };
 const APPROVED = { ...DRAFT, approved: true, label: null, filename: "TQ-90012 form.docx", email_ready: true, email_why_not: null,
   reply_text: "Dear Sir or Madam,\n\nCOMPANY accepts plan 53B.\n\nPlease see the attached form.\n" };
@@ -45,10 +45,11 @@ describe("the reply inside the contractor's own document", () => {
     expect(screen.getByTestId("returned-download").className).toContain("kit-btn--primary");
     expect(document.querySelectorAll(".kit-btn--primary")).toHaveLength(1);
     expect(screen.getByTestId("reply-email-to")).toHaveTextContent(
-      "The email goes to ann@contractor.test, the sender of the latest email received on this query, with no copy to anyone.");
+      "The file is addressed to ann@contractor.test, the original sender of this query, with no Cc and no Bcc.");
+    expect(email).toHaveTextContent("Download the reply email file (.eml)");
     expect(screen.queryByTestId("reply-email-cc")).toBeNull();
     expect(screen.queryByTestId("returned-label")).toBeNull();
-    expect(screen.getByTestId("reply-email")).toHaveTextContent("The app sends no email");
+    expect(screen.getByTestId("reply-email")).toHaveTextContent("Not sent: the app sends no email");
     fireEvent.click(screen.getByTestId("reply-copy"));
     await waitFor(() => expect(write).toHaveBeenCalledWith(APPROVED.reply_text));
     expect(await screen.findByText("Copied")).toBeInTheDocument();
@@ -58,13 +59,38 @@ describe("the reply inside the contractor's own document", () => {
     api.returnedDocument.mockResolvedValue({ ok: true, data: { ...APPROVED, email_cc: ["copy@contractor.test", "pm@contractor.test"] } });
     render(<TechnicalQueryReturnedDocument queryId="q1" status="approved" draftId="d1" />);
     expect(await screen.findByTestId("reply-email-cc")).toHaveTextContent(
-      "The original email had a Cc to copy@contractor.test, pm@contractor.test. Add them yourself if needed.");
+      "The latest email received was copied to copy@contractor.test, pm@contractor.test. Add them yourself if needed.");
   });
 
   it("says plainly when the sender's address cannot be used", async () => {
     api.returnedDocument.mockResolvedValue({ ok: true, data: { ...APPROVED, email_to: null } });
     render(<TechnicalQueryReturnedDocument queryId="q1" status="approved" draftId="d1" />);
-    expect(await screen.findByTestId("reply-email-to")).toHaveTextContent("The email has no address");
+    expect(await screen.findByTestId("reply-email-to")).toHaveTextContent("No email file can be made");
+  });
+
+  it("the reply-email switch off or the viewer not permitted: no download button, the reason or nothing", async () => {
+    api.returnedDocument.mockResolvedValue({ ok: true, data: { ...APPROVED, email_enabled: false, email_ready: false, email_why_not: "off" } });
+    const { unmount } = render(<TechnicalQueryReturnedDocument queryId="q1" status="approved" draftId="d1" />);
+    expect(await screen.findByTestId("returned-download")).toBeInTheDocument();
+    expect(screen.queryByTestId("reply-email")).toBeNull();
+    unmount();
+    const why = "Only a technical-query reviewer or the engineer assigned to this query may make the reply email file.";
+    api.returnedDocument.mockResolvedValue({ ok: true, data: { ...APPROVED, email_ready: false, email_why_not: why } });
+    render(<TechnicalQueryReturnedDocument queryId="q1" status="approved" draftId="d1" />);
+    expect(await screen.findByTestId("reply-email-why")).toHaveTextContent(why);
+    expect(screen.queryByTestId("reply-email-open")).toBeNull();
+  });
+
+  it("shows the one-line caution about the address, and no download when the sender has no usable address", async () => {
+    api.returnedDocument.mockResolvedValue({ ok: true, data: { ...APPROVED, email_caution: "Check where the reply should go before you send it." } });
+    const { unmount } = render(<TechnicalQueryReturnedDocument queryId="q1" status="approved" draftId="d1" />);
+    expect(await screen.findByTestId("reply-email-caution")).toHaveTextContent("Check where the reply should go");
+    unmount();
+    const none = "The original sender's address could not be read from the received email, so no reply email file is made. Write the reply in your mail program.";
+    api.returnedDocument.mockResolvedValue({ ok: true, data: { ...APPROVED, email_ready: false, email_why_not: none, email_to: null } });
+    render(<TechnicalQueryReturnedDocument queryId="q1" status="approved" draftId="d1" />);
+    expect(await screen.findByTestId("reply-email-why")).toHaveTextContent(none);
+    expect(screen.queryByTestId("reply-email-open")).toBeNull();
   });
 
   it("tells the page which file it offers, and the letter fallback names itself", async () => {
