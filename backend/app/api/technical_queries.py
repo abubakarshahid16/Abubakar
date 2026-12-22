@@ -459,8 +459,16 @@ def _drafts_hidden(item: dict) -> dict:
 
 def _safe_item(item: dict, scope: access.AccessScope) -> dict:
     """Hide source material retained after a document grant is revoked; then mark the found sources this person can see that a draft
-    is not given (`technical_query_auto.annotate_off_subject`, counted over what they see)."""
-    return _off_subject(_safe_item_rows(item, scope), scope)
+    is not given (`technical_query_auto.annotate_off_subject`, counted over what they see); then the points of the reply this person is
+    shown that hold its approval, one per sentence with its reasons (`reply_holds`, read only: the engineer edits the reply)."""
+    shown = _off_subject(_safe_item_rows(item, scope), scope)
+    drafts = shown.get("drafts") or []
+    latest = drafts[-1] if drafts and isinstance(drafts[-1], dict) and drafts[-1].get("answer") else None
+    from .. import technical_query_unsupported
+
+    shown["reply_holds"] = ({"draft_id": latest["id"], "points": technical_query_unsupported.shown(latest["answer"])}
+                            if latest else None)  # fmt: skip
+    return shown
 
 
 def _off_subject(item: dict, scope: access.AccessScope) -> dict:
@@ -485,6 +493,15 @@ def _safe_item_rows(item: dict, scope: access.AccessScope) -> dict:
             for message in item.get("messages", [])
         ],
     }
+    # what was looked up first, written for THIS viewer (rule 5, review A of #2329): a line resting on a document they may not open is
+    # left out and counted; the ready block's copy of those lines follows
+    coverage = item.get("evidence_coverage")
+    if isinstance(coverage, dict) and "cited_first" in coverage:
+        from .. import technical_query_cited
+
+        item["evidence_coverage"] = technical_query_cited.coverage_for(coverage, scope.may_read, scope.unrestricted)
+        if isinstance(item.get("ready"), dict):
+            item["ready"] = {**item["ready"], "cited": technical_query_auto.cited_by_contractor(item)}
     if scope.unrestricted:
         return item
     item = _hide_unreadable_attachment_text(item, scope)
@@ -824,6 +841,89 @@ def prepare_all_start(scope: access.AccessScope = Depends(access.current_scope))
         scope.is_admin,
         scope.unrestricted,
     )
+
+
+class RedraftIn(BaseModel):
+    cap: int | None = Field(default=None, ge=1, le=100)
+
+
+class RedraftItemOut(BaseModel):
+    query_id: str
+    state: str
+    words: str
+    previous_draft_id: str | None = None
+    new_draft_id: str | None = None
+
+
+class RedraftRunOut(BaseModel):
+    id: str
+    state: str
+    cap: int
+    total: int
+    counts: dict[str, int]
+    words: str
+    note: str | None = None
+    created_at: str
+    updated_at: str
+    items: list[RedraftItemOut]
+
+
+class RedraftOut(BaseModel):
+    run: RedraftRunOut | None = None
+    candidates: int
+    max_per_run: int
+    app: str | None = None
+
+
+def _redraft_admin(scope: access.AccessScope, *, write: bool) -> None:
+    if write:
+        _require_identity_to_write(scope)
+    if not scope.is_admin or not scope.user_id:
+        raise _refuse(403, "an administrator is required")
+
+
+@router.get("/api/technical-queries/redraft-local", response_model=RedraftOut)
+def redraft_local_status(scope: access.AccessScope = Depends(access.current_scope)):
+    """"Redraft replies written by the local model on the Claude app": the latest run (counts and query ids only), how many replies a
+    new run would take, and whether the Claude app can write now. Reads only."""
+    _redraft_admin(scope, write=False)
+    from .. import technical_query_redraft
+
+    return technical_query_redraft.status()
+
+
+@router.post("/api/technical-queries/redraft-local", response_model=RedraftOut)
+def redraft_local_start(body: RedraftIn | None = None, scope: access.AccessScope = Depends(access.current_scope)):
+    """Start a run: one query at a time, its sources found again, its reply written by the Claude app (never the local model); the
+    earlier reply is kept as an earlier version."""
+    _redraft_admin(scope, write=True)
+    from .. import technical_query_app_draft, technical_query_redraft
+
+    caller = {**technical_query_app_draft.caller_of(scope), "allowed": sorted(scope.readable_with_attachments)}
+    try:
+        return technical_query_redraft.start(caller, (body.cap if body else None))
+    except ValueError as exc:
+        raise _refuse(409, str(exc)) from exc
+
+
+@router.post("/api/technical-queries/redraft-local/resume", response_model=RedraftOut)
+def redraft_local_resume(scope: access.AccessScope = Depends(access.current_scope)):
+    _redraft_admin(scope, write=True)
+    from .. import technical_query_app_draft, technical_query_redraft
+
+    caller = {**technical_query_app_draft.caller_of(scope), "allowed": sorted(scope.readable_with_attachments)}
+    try:
+        return technical_query_redraft.resume(caller)
+    except ValueError as exc:
+        raise _refuse(409, str(exc)) from exc
+
+
+@router.post("/api/technical-queries/redraft-local/cancel", response_model=RedraftOut)
+def redraft_local_cancel(scope: access.AccessScope = Depends(access.current_scope)):
+    _redraft_admin(scope, write=True)
+    from .. import technical_query_redraft
+
+    return technical_query_redraft.cancel()
 
 
 class StatusCountsOut(BaseModel):
@@ -1293,7 +1393,7 @@ def generate_query_draft(
     # now, and the earlier query records are found for the marks and the app; the app's own selection also searches by subject now
     # (owner, 16 Dec 2026: earlier rulings of the same project were reported "not found")
     rulings = technical_query_rulings.prepare(current, scope.allowed_document_ids, unrestricted=False, search=automatic,
-                                              visible=technical_queries._visible_where(*_visible(scope)),
+                                              visible=technical_queries.rulings_visible(*_visible(scope)),
                                               attachment_documents=attachment_documents)  # fmt: skip
     if rulings.passages:
         current = technical_queries.get(query_id, *_visible(scope)) or current
@@ -1479,11 +1579,12 @@ def generate_query_draft(
     unresolved += [direction_failed] if direction_failed else []
     unresolved += investigated.marks() if investigated else []
     unresolved += technical_query_auto.reply_marks(result, advice, scope.allowed_document_ids)
-    from ..technical_query_source_fit import marks as fit_marks
-
     # the check that each source says its sentence never rests on the local AI alone: a reply the connected Claude app wrote may be
-    # checked by the same app, through the same gate and the same consent as the reply (USD 0, never the Claude API); else labelled
-    unresolved += fit_marks(result["answer"], technical_query_auto.seen_sources(result), app=_source_check_app(via_app, result, lane))
+    # checked by the same app, through the same gate and the same consent as the reply (USD 0, never the Claude API); else labelled.
+    # A sentence it finds unsupported, a COMPANY position with no source and an abbreviation meaning no source holds are LABELLED in the
+    # reply (never kept in the letter as fact) and hold approval (technical_query_unsupported; live read of 22 Dec 2026)
+    result, kept_out = technical_query_auto.unsupported_labelled(result, current, question, app=_source_check_app(via_app, result, lane))
+    unresolved += kept_out
     unresolved += technical_query_auto.marks(current, {c["evidence_id"] for c in citations})
     # as the system draft says them: a numbered request the reply leaves unanswered, and another held query the request names
     gap = technical_query_auto.unanswered_mark(result["answer"], question)
@@ -1837,6 +1938,11 @@ def _reply_item(query_id: str, scope: access.AccessScope) -> dict:
             status_code=403,
             detail="the response quotes an attachment you may not read",
         )
+    from .. import technical_query_cited
+
+    # the looked-up lines in the file are this viewer's too (rule 5, review A of #2329)
+    item = {**item, "evidence_coverage": technical_query_cited.coverage_for(item.get("evidence_coverage"), scope.may_read,
+                                                                           scope.unrestricted)}  # fmt: skip
     return item
 
 
