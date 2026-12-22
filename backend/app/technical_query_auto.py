@@ -38,6 +38,9 @@ RELEVANCE_FLOOR = -1.19
 MAX_DRAFT_PASSAGES = 8  # = answer.QUERY_REPLY_PASSAGES: what the local draft can read
 #: Of those, at most this many earlier COMPANY replies (technical_query_rulings), placed first among the finds.
 RULING_PASSAGES = 3
+#: For the connected Claude app: this many, the ones past RULING_PASSAGES in places of their OWN on top of the budget (each is a few
+#: sentences), so an earlier reply never takes the place of a contract passage (22 Dec 2026).
+APP_RULING_PASSAGES = 8
 #: The states in which the wording may change and evidence and draft refresh (as `technical_queries.prepare_evidence` accepts); a query
 #: awaiting review on a MODEL-written draft is refreshed too (its draft is replaced by a new version), never one on an engineer's own draft.
 PREPARABLE = ("received", "triage", "drafting", "changes_requested")
@@ -91,6 +94,7 @@ def draft_passages(
     *,
     unrestricted: bool = False,
     limit: int | None = None,
+    replies: int = RULING_PASSAGES,
 ) -> list[dict[str, Any]]:
     """The passages a draft is written from: the kept, current ones the caller may read FIRST, then the best the system found FOR THE
     CURRENT WORDING that are close enough (RELEVANCE_FLOOR) and not rejected, up to MAX_DRAFT_PASSAGES in all (every kept one stays,
@@ -135,15 +139,18 @@ def draft_passages(
     for e in found:
         if is_ruling_row(e, docs) and all(r["document_id"] != e["document_id"] for r in rulings):
             rulings.append(e)
-    rulings = rulings[:RULING_PASSAGES]
+    first = {r["document_id"] for r in rulings[:RULING_PASSAGES]}
+    rulings = rulings[:replies]
+    extra = max(0, len(rulings) - RULING_PASSAGES)
     taken = {id(e) for e in rulings}
     # the documents the query itself names by number (technical_query_named): right after the earlier rulings, at most MAX_DRAFT
     from .technical_query_named import MAX_DRAFT
 
     by_number = [e for e in found if id(e) not in taken and e["document_id"] in named][:MAX_DRAFT]
     taken |= {id(e) for e in by_number}
-    rest = [e for e in found if id(e) not in taken]
-    picked = kept + (rulings + by_number + by_item(rest))[: max(0, (limit or MAX_DRAFT_PASSAGES) - len(kept))]
+    # an earlier reply past the first ones never comes back among the contract passages, whatever its score
+    rest = [e for e in found if id(e) not in taken and (e["document_id"] in first or not is_ruling_row(e, docs))]
+    picked = kept + (rulings + by_number + by_item(rest))[: max(0, (limit or MAX_DRAFT_PASSAGES) + extra - len(kept))]
     return [placed(e, docs) for e in picked]
 
 
@@ -244,7 +251,7 @@ def app_passages(
     the local draft (kept first, then the best found FOR THE CURRENT WORDING above the relevance floor, item by item; never an attached
     file of any query, never a superseded revision, never a document the caller may not read), up to `app_budget` passages. Every one
     is still asked of the send gate inside the app's request, and recorded before anything is sent."""
-    return draft_passages(item, allowed, attachment_documents, limit=app_budget(item))
+    return draft_passages(item, allowed, attachment_documents, limit=app_budget(item), replies=APP_RULING_PASSAGES)
 
 
 def app_budget(item: dict[str, Any]) -> int:
@@ -1330,29 +1337,26 @@ def ready(item: dict[str, Any]) -> dict[str, Any]:
 
 
 _NUMBER_WORDS = re.compile(
-    r"\b(?:items?|requests?|points?)\s+((?:\d{1,2})(?:\s*(?:,|and|&|to|-|\u2013)\s*\d{1,2})*)",
+    r"\b(?:item|request|point)(s?)\s+(\d{1,2}(?!\d)(?:\s*(?:,\s*and|,|and|&|to|through|-|\u2013|\u2014)\s*\d{1,2}(?!\d))*)",
     re.IGNORECASE,
 )
+_NUMBER_RANGE = re.compile(r"(\d{1,2})(?:\s*(?:to|through|-|\u2013|\u2014)\s*(\d{1,2}))?", re.IGNORECASE)
 _NUMBERED_LINE = re.compile(r"(?m)^\s*(?:[-*]\s*)?(?:\*\*)?\(?(\d{1,2})[.):]")
 
 
 def answered_items(answer: str) -> set[int]:
     """The request item numbers a draft answers: a line numbered n ("1.", "**2)", "(3)") or words naming them ("Items 1 and 2",
-    "request 3", "items 4 to 6")."""
+    "request 3", "items 4 to 6", "Items 1 to 3, 5 and 6")."""
     from .technical_query_direction import before_information
 
     answer = before_information(answer)  # the numbered information-required list is requests to the asking party, never items answered
     found = {int(n) for n in _NUMBERED_LINE.findall(answer or "")}
-    for group in _NUMBER_WORDS.findall(answer or ""):
-        numbers = [int(n) for n in re.findall(r"\d{1,2}", group)]
-        if (
-            re.search(r"\bto\b|-|\u2013", group)
-            and len(numbers) == 2
-            and numbers[0] <= numbers[1] <= 30
-        ):
-            found.update(range(numbers[0], numbers[1] + 1))
-        else:
-            found.update(numbers)
+    for plural, group in _NUMBER_WORDS.findall(answer or ""):
+        if not plural:  # "Item 1 - 24 inch line": after one item a dash opens its text, it is not a range of items
+            group = re.split(r"[-\u2013\u2014]", group)[0]
+        for first, last in _NUMBER_RANGE.findall(group):  # "1 to 3, 5 and 6": each range, then each number
+            low, high = int(first), int(last or first)
+            found.update(range(low, high + 1) if low <= high <= 30 else (low, high))
     return found
 
 

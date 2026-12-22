@@ -30,6 +30,7 @@ from .. import (
     gmail_import_jobs,
     gmail_sync,
     technical_queries,
+    technical_query_about,
     technical_query_agent,
     technical_query_auto,
     technical_query_claude,
@@ -269,6 +270,7 @@ LIST_COLUMNS = (
     "received_at", "due_at", "routing_source", "confirmed_question_at",
     "ref_type", "ref_number", "discipline_code", "title_short", "needs_person", "contractor_code",
     "waiting_on_person", "ref_display",
+    "about",  # one line of the request, only for a caller who may read every attachment of the query (technical_query_about.lines)
 )  # fmt: skip
 
 
@@ -503,8 +505,9 @@ def _safe_item_rows(item: dict, scope: access.AccessScope) -> dict:
         if isinstance(item.get("ready"), dict):
             item["ready"] = {**item["ready"], "cited": technical_query_auto.cited_by_contractor(item)}
     if scope.unrestricted:
-        return item
+        return {**item, "about": technical_query_about.line(item)}
     item = _hide_unreadable_attachment_text(item, scope)
+    item = {**item, "about": None if item.get("attachment_text_hidden") else technical_query_about.line(item)}
     hidden_earlier = _earlier_rulings_hidden(item, scope)
     if hidden_earlier:  # a draft resting on an earlier query or paper this viewer may not see: hidden with its lines, counted
         item = _drafts_hidden({**item, "earlier_rulings_hidden": hidden_earlier})
@@ -560,7 +563,9 @@ def list_technical_queries(
     from ..technical_query_subject import display_number
 
     items = [{key: row.get(key) for key in LIST_COLUMNS if key in row} for row in rows]
+    about = technical_query_about.lines(rows, None if scope.unrestricted else frozenset(scope.readable_with_attachments))
     for item, row in zip(items, rows, strict=True):
+        item["about"] = about.get(row["id"])  # what a query is about, when its subject is only a number or a file name
         item["ref_display"] = display_number(row)  # the same number the Word letter prints
     return {"items": items, "can_review": _reviewer(scope)}
 

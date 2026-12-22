@@ -1488,7 +1488,10 @@ def propose_question(email_question: str, proposals: list[dict[str, Any]] | None
         if extra[0][1]:  # the form's own lead-in says it better than a made-up one
             lead = extra.pop(0)[0]
         else:
+            from .technical_query_about import only_a_number
+
             title = re.sub(r"^\s*((fw|fwd|re)\s*:\s*)+", "", (about or "").strip(), flags=re.IGNORECASE).strip()
+            title = "" if only_a_number(title) else title  # "About TQ-00012 - 90000-ABC-TQ-00012.pdf, ..." says nothing
             lead = f"About {title}, the contractor asks for the following:" if title else "The contractor asks for the following:"
     lines = [lead] if lead else []
     n = 0

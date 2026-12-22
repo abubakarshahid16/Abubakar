@@ -1,7 +1,7 @@
 import { cleanPageWords, firstPageOf, plainMarkdown, usefulLocator } from "./technicalQueryPlain";
 import { InfoFold } from "../components/look/LookParts";
 import { APP_AWAY, TOP_SOURCES, appAway, draftAuthor, draftEngine, querySteps, sourceWhy, writtenLocally } from "./technicalQueryEngine";
-import { LIST_FOUND, itemSourcesLine, splitDrafts, statusNote, groupByItem, leadParagraphs, matchWords, pageHeaderSplit, replyBeingRewritten, mailboxChip, problemChips, quickMatch, approvalHold, type QuickView, askWords, boldSplit, decisionFor, fromSubjectHint, historyWords, markedPieces, shortQuote, wordReplyWhyNot, plainMark, citedSplit, currentSources, honestMarks, plainStatus, queryHeadline, sharedSource, notInText, readableLines, readyLine, staleSources, startingText, withRequest } from "./technicalQueryQuestion";
+import { LIST_FOUND, itemSourcesLine, splitDrafts, statusNote, groupByItem, leadParagraphs, matchWords, pageHeaderSplit, replyBeingRewritten, mailboxChip, problemChips, quickMatch, approvalHold, type QuickView, askWords, boldSplit, decisionFor, fromSubjectHint, historyWords, markedPieces, shortQuote, wordReplyWhyNot, plainMark, citedSplit, currentSources, honestMarks, plainStatus, queryHeadline, queryTag, sharedSource, notInText, readableLines, readyLine, staleSources, startingText, withRequest } from "./technicalQueryQuestion";
 import { classification } from "../api/client";
 import { confirmBody } from "../components/classification/metadataBody";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -701,7 +701,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
         {!selected ? <p className="text-sm text-slateish-500">Choose a query to see its email and history.</p> : <>
           {/* READ IN TEN SECONDS (owner, 26 Nov 2026 22:41): one plain sentence first, then where it stands as four marks */}
           <p data-testid="query-headline" className="text-xl font-semibold leading-snug text-slateish-100">{queryHeadline(selected, questionDraft)}</p>
-          <h2 className="mt-1 text-sm font-medium text-slateish-300">{subjectView(selected.subject).text || selected.subject}</h2>
+          <h2 className="mt-1 text-sm font-medium text-slateish-300">{selected.about ? queryTag(selected) ?? selected.subject : subjectView(selected.subject).text || selected.subject}</h2>
           <p data-testid="query-status" className="mt-1 text-sm text-slateish-300">{plainStatus(selected.status, selected.priority, selected.waiting_on_person)}</p>
           {statusNote(selected) && <p data-testid="status-note" className="mt-1 text-sm text-warn-500">{statusNote(selected)}</p>}
           <ol data-testid="query-summary" aria-label="Where this query stands" className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">

@@ -32,18 +32,21 @@ SCHEMA = {
     "required": ["evaluation", "resolution", "basis"],
     "properties": {
         "evaluation": {"type": "array", "items": {"type": "string"},
-                       "description": "The Company evaluation, one paragraph per item: its heading sentence "
-                                      "('<subject> \u2013 <standing>.'), COMPANY's position in one sentence, at most three "
+                       "description": "The Company evaluation, one paragraph per DIFFERENT answer (one paragraph for all the "
+                                      "items one answer settles, naming them: 'Items 1 to 3, 5 and 6 \u2013 ...'): its heading sentence "
+                                      "('<subject> \u2013 <standing>.'), COMPANY's position in one sentence, at most two "
                                       "supporting sentences each citing one clause, then the contractor's action in one "
                                       "sentence. A 'Numbers compared: ...' line is an item of its own."},
         "resolution": {"type": "array", "items": {"type": "string"},
-                       "description": "Resolution / instruction: what the contractor shall do next, one to four short lines "
+                       "description": "Resolution / instruction: what the contractor shall do next, one to four short lines, never the "
+                                      "evaluation said again "
                                       "(an interface reply: the next steps between the two parties, never an instruction to our "
                                       "own contractor about the other party's proposal)."},
         "next_step": {"type": ["string", "null"],
                       "description": "The 'Next step: ...' line when a value or document is missing, else null."},
         "basis": {"type": "array", "items": {"type": "string"},
-                  "description": "Basis: one item per source relied on, most important first, with its citation."},
+                  "description": "Basis: the one to five sources that decide the reply, most important first, each with its "
+                                 "citation; never a source that only gives background."},
         "position": {"type": ["object", "null"],
                      "properties": {"proposal": {"type": "string"}, "basis": {"type": "string"}},
                      "description": "Only when the contractor raises a concession, deviation, waiver, extra cost or time, or a "
@@ -89,11 +92,15 @@ INSTRUCTION = (
 #: fields; the [Sn] citation, quote and stance rules above are unchanged. The letter view puts an item's heading sentence on its own
 #: line (`technical_query_letter.item_heading`) and labels a quote that stops short (`technical_query_letter.quote_cut_short`).
 WRITING = (
-    "\n\nHOW EACH EVALUATION ITEM READS (a senior engineer's letter a manager reads in one pass):\n"
+    "\n\nHOW LONG: as COMPANY's own signed replies, one to five sentences for the whole request when one decision answers it. Write "
+    "one paragraph for all the items one answer settles ('Items 1 to 3 \u2013 not accepted.', with its [Sn] citation), never the same "
+    "answer item by item. Group items only when the same decision AND the same source settle every one of them. In an interface reply, "
+    "name every item number and its standing.\n"
+    "\nHOW EACH EVALUATION PARAGRAPH READS (a senior engineer's letter a manager reads in one pass):\n"
     "- Open the item with its heading sentence: '<subject in a few words> \u2013 <standing in one to four words>.' (for example "
     "'Free height \u2013 not accepted.'), carrying the same [Sn] citation as the position it states.\n"
     "- Then the answer first: ONE sentence stating COMPANY's position.\n"
-    "- Then at most two or three supporting sentences, each resting on ONE clause with its [Sn] citation. Do not recite every clause "
+    "- Then at most two supporting sentences, each resting on ONE clause with its [Sn] citation. Do not recite every clause "
     "found: name only the ones that decide the point.\n"
     "- End with ONE sentence saying what the contractor shall do.\n"
     "- No sentence longer than 30 words. No semicolons: write two sentences instead (the 'Numbers compared' line keeps its own "

@@ -29,6 +29,8 @@ export interface TechnicalQuery {
   /** `look_minutes`: with nothing ticked, the Claude app first looks through the documents, up to this many minutes. */
   draft_engines?: { claude?: { available: boolean; why?: string | null; via?: string | null; note?: string | null; look_minutes?: number | null; connected?: boolean | null }; local?: { available: boolean } | null; claude_only?: boolean | null } | null;
   title_short?: string | null;
+  /** What the query is about, in the contractor's own words, when its subject is only a number or a file name (worked out by the server). */
+  about?: string | null;
   /** 1 when the subject carried no TQ, CFC or IQ number: kept, and flagged for a person. */
   needs_person?: number | null;
   /** Worked out by the server at read time: the stored status says "drafting", nothing is queued or running, and a person is next. */

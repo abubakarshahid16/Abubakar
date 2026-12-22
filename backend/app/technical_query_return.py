@@ -37,13 +37,14 @@ import logging
 import re
 import zipfile
 import zlib
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 # Only pdf_guard at import time: the PDF worker process (`tq_pdf_worker`) imports this module and must load no settings, database or
 # secrets; `config` and `stored_paths` are imported where they are used.
-from . import pdf_guard
+from . import pdf_guard, tq_form_boxes
 
 log = logging.getLogger(__name__)
 
@@ -234,6 +235,8 @@ _NUMPR = re.compile(r"<w:numPr\s{0,5}/>|<w:numPr(?:\s[^<>]{0,200})?>(?:[^<]|<(?!
 _PSTYLE = re.compile(r"<w:pStyle\s[^<>]{0,200}w:val=\"([^\"<>]{1,200})\"[^<>]{0,100}/>")
 _STYLE_DEF = re.compile(r"<w:style\s[^<>]{0,300}w:styleId=\"([^\"<>]{1,200})\"[^<>]{0,300}>((?:[^<]|<(?!/?w:style[\s>/])){0,20000}?)"
                         r"</w:style>")
+_RUN_TEXT = re.compile(r"<w:t(?:\s[^<>]{0,200})?>[^<]{0,200}</w:t>")
+_HIGHLIGHT = re.compile(r"<w:highlight\s[^<>]{0,200}/>|<w:shd\s[^<>]{0,300}/>")
 _CHECKBOX = re.compile(r"w14:checkbox|FORMCHECKBOX|[☐☑☒]")
 _BODY_OPEN = re.compile(r"<w:body(?:\s[^<>]{0,400})?>")
 _BODY_SECT = re.compile(r"<w:sectPr(?:\s[^<>]{0,400})?>(?:(?!<w:sectPr).){0,40000}?</w:sectPr>\s{0,20}</w:body>", re.DOTALL)
@@ -339,6 +342,7 @@ class Place:
     model: str | None
     where: str
     keep: list[str] = field(default_factory=list)
+    kind: str = tq_form_boxes.REPLY
 
 
 @dataclass
@@ -347,16 +351,36 @@ class Found:
     placeholder ("Pending"), and whether the form has tick boxes."""
 
     places: list[Place] = field(default_factory=list)
+    labels: Counter = field(default_factory=Counter)
     several: int = 0
     placeholders: list[tuple[str, str]] = field(default_factory=list)
     ticks: bool = False
 
 
-def _place(xml: str, paras: list[Node], where: str) -> Place:
-    keep = [xml[p.start : p.end] for p in paras if any(m in xml[p.start : p.end] for m in _KEEP_MARKS)]
-    plain = [p for p in paras if xml[p.start : p.end] not in keep]
+def _place(xml: str, paras: list[Node], where: str, kind: str) -> Place:
+    marked = [p for p in paras if any(m in xml[p.start : p.end] for m in _KEEP_MARKS)]
+    keep = [_RUN_TEXT.sub("", xml[p.start : p.end]) if tq_form_boxes.is_prompt(p.text()) else xml[p.start : p.end] for p in marked]
+    plain = [p for p in paras if p not in marked]
     model = xml[plain[0].start : plain[0].end] if plain else None
-    return Place(paras[0].start, paras[-1].end, model, where, keep)
+    return Place(paras[0].start, paras[-1].end, model, where, keep, kind)
+
+
+def _open_lead(xml: str, cell: Node) -> list[Node]:
+    """The empty paragraphs (or the form's own "Write here") that open a box; [] when the box opens with words, holds anything but
+    the form's own foot ("Query Closed: Yes / No") under them, continues a merged cell, or holds a table, a picture or a field. One blank line stays before a foot."""
+    if any(k.kind != "p" for k in cell.children) or _continues_merge(xml, cell):
+        return []
+    paras = _kids(cell, "p")
+    lead = 0
+    while lead < len(paras) and (_empty_para(xml, paras[lead]) or (
+            tq_form_boxes.is_prompt(paras[lead].text()) and not any(m in xml[paras[lead].start : paras[lead].end] for m in _NOT_EMPTY_MARKS))):
+        lead += 1
+    foot = [p for p in paras[lead:] if not _empty_para(xml, p)]
+    if not all(tq_form_boxes.is_foot(p.text()) for p in foot):
+        return []
+    if foot and lead > 1 and _empty_para(xml, paras[lead - 1]):
+        lead -= 1
+    return paras[:lead]
 
 
 def _grid_cells(xml: str, row: Node) -> list[tuple[int, Node]]:
@@ -370,6 +394,13 @@ def _grid_cells(xml: str, row: Node) -> list[tuple[int, Node]]:
 def _placeholder(cell: Node) -> str | None:
     text = " ".join(cell.text().split())
     return text if text and _PLACEHOLDER.fullmatch(text[:60]) else None
+
+
+def _wrapped_between(parent: Node, first: Node, last: Node) -> bool:
+    """A row or a cell in a content control stands between the two (or inside either, for rows): it is not in the grid, so the box
+    after it is not the next one."""
+    return any(k.kind == "sdt" and first.start < k.start < last.start for k in parent.children) or (
+        first.kind == "tr" and bool(_kids(first, "sdt") or _kids(last, "sdt")))
 
 
 def _header_row(grid: list[list[tuple[int, Node]]], i: int) -> bool:
@@ -391,23 +422,43 @@ def _places_in_table(xml: str, table: Node, number: int, found: Found) -> None:
     for i, cells in enumerate(grid):
         for k, (col, cell) in enumerate(cells):
             paras = _kids(cell, "p")
-            if not paras or not is_reply_label(paras[0].text()) or len(_kids(cell, "tbl")):
+            kind = tq_form_boxes.label_kind(paras[0].text()) if paras and not _kids(cell, "tbl") else None
+            if kind is None:
                 continue
+            found.labels[kind] += 1
+            lower = [tq_form_boxes.label_kind(q.text()) for q in paras[1:]]
+            found.labels.update(t for t in lower if t in {tq_form_boxes.EVALUATION, tq_form_boxes.RESOLUTION})
             label = _short(paras[0].text())
             right = cells[k + 1][1] if k + 1 < len(cells) else None
             where = f"table {number}, row {i + 1}"
+            if right is not None and _wrapped_between(rows[i], cell, right):
+                continue
             if right is not None and not _header_row(grid, i):
                 if _empty_cell(xml, right):
-                    found.places.append(_place(xml, _kids(right, "p"), f"{where}, the box beside '{label}'"))
+                    found.places.append(_place(xml, _kids(right, "p"), f"{where}, the box beside '{label}'", kind))
                 elif held := _placeholder(right):
                     found.placeholders.append((label, held))
                 continue
             blanks = paras[1:]
             if right is None and blanks and all(_empty_para(xml, p) for p in blanks):
-                found.places.append(_place(xml, blanks, f"{where}, under '{label}' in the same box"))
+                found.places.append(_place(xml, blanks, f"{where}, under '{label}' in the same box", kind))
+                continue
+            if len(cells) == 1 and not blanks and i + 1 < len(grid) and len(grid[i + 1]) == 1:
+                # a title across the whole table: its box is the row directly below, also across the whole table
+                below = grid[i + 1][0][1]
+                if _wrapped_between(table, rows[i], rows[i + 1]):
+                    continue
+                if i + 2 < len(grid) and len(grid[i + 2]) == 1 and _empty_cell(xml, below) and _empty_cell(xml, grid[i + 2][0][1]):
+                    found.several += 1
+                elif lead := _open_lead(xml, below):
+                    found.places.append(_place(xml, lead, f"table {number}, row {i + 2}, the box under '{label}'", kind))
+                elif held := _placeholder(below):
+                    found.placeholders.append((label, held))
                 continue
             if not _header_row(grid, i):
                 continue
+            if any(k.kind == "sdt" and k.start > rows[i].start for k in table.children):
+                continue  # rows in a content control are not in the grid: which row is the answer's is not certain
             layout = [c for c, _n in cells]
             under = []
             for j in range(i + 1, len(grid)):
@@ -419,7 +470,7 @@ def _places_in_table(xml: str, table: Node, number: int, found: Found) -> None:
             elif len(under) == 1:
                 below = next(n for c, n in grid[under[0]] if c == col)
                 if _empty_cell(xml, below):
-                    found.places.append(_place(xml, _kids(below, "p"), f"table {number}, row {under[0] + 1}, the box under '{label}'"))
+                    found.places.append(_place(xml, _kids(below, "p"), f"table {number}, row {under[0] + 1}, the box under '{label}'", kind))
                 elif held := _placeholder(below):
                     found.placeholders.append((label, held))
 
@@ -439,7 +490,8 @@ def locate_word(xml: str) -> Found:
                 for row in _kids(node, "tr"):
                     for cell in _kids(row, "tc"):
                         walk(_kids(cell, "tbl"), False)
-            elif node.kind == "p" and body and is_reply_label(node.text()):
+            elif node.kind == "p" and body and (kind := tq_form_boxes.label_kind(node.text())):
+                found.labels[kind] += 1
                 after = []
                 for nxt in nodes[idx + 1 :]:
                     if nxt.kind == "p" and _empty_para(xml, nxt):
@@ -448,9 +500,9 @@ def locate_word(xml: str) -> Found:
                     break
                 label = _short(node.text())
                 if after:
-                    found.places.append(_place(xml, after, f"under the heading '{label}'"))
+                    found.places.append(_place(xml, after, f"under the heading '{label}'", kind))
                 elif idx == len(nodes) - 1:
-                    found.places.append(Place(node.end, node.end, None, f"under the heading '{label}'"))
+                    found.places.append(Place(node.end, node.end, None, f"under the heading '{label}'", kind=kind))
             elif node.kind == "sdt":
                 walk(node.children, body)
 
@@ -490,8 +542,9 @@ def _paras_xml(paras: list[Para], model: str | None, draft: bool, heading: str |
         style = _PSTYLE.search(ppr)
         if style and style.group(1) in numbered:
             ppr = ppr.replace(style.group(0), "")
-        if r := _RPR_IN_PPR.search(ppr):
-            rpr = r.group(0)
+        if r := _RPR_IN_PPR.search(ppr):  # never the shading of the form's own "Write here"
+            rpr = _HIGHLIGHT.sub("", r.group(0))
+            ppr = ppr.replace(r.group(0), rpr)
     out: list[str] = []
     if heading:
         out.append(f"<w:p>{ppr}{_run_xml(heading, rpr, True, False)}</w:p>")
@@ -555,10 +608,15 @@ def fill_word(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, dict[
         raise FormError("the Word file is in a form this app cannot write into")
     found = locate_word(xml)
     numbered = _numbered_styles(src)
-    if len(found.places) == 1 and not found.placeholders:
-        place = found.places[0]
-        new = xml[: place.start] + _paras_xml(paras, place.model, draft, None, numbered) + "".join(place.keep) + xml[place.end :]
-        done = {"placed": "in_form", "where": f"the contractor's Word form, {place.where}"}
+    chosen = None if found.placeholders else tq_form_boxes.targets(found.labels, found.places)
+    if chosen:
+        new = xml
+        empty = [p for p in chosen if not tq_form_boxes.paras_for(p.kind, paras)]
+        for place in sorted((p for p in chosen if p not in empty), key=lambda p: -p.start):
+            words = tq_form_boxes.paras_for(place.kind, paras)
+            new = new[: place.start] + _paras_xml(words, place.model, draft, None, numbered) + "".join(place.keep) + new[place.end :]
+        done = {"placed": "in_form", "where": "the contractor's Word form, " + " and ".join(p.where for p in chosen if p not in empty),
+                "left_empty": [_part_name(p.kind) for p in empty]}
     else:
         tail = _BODY_SECT.search(xml)
         at = tail.start() if tail else xml.rindex("</w:body>")
@@ -578,6 +636,10 @@ def fill_word(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, dict[
             dst.writestr(info, body_bytes)
     done["ticks"] = found.ticks
     return out.getvalue(), done
+
+
+def _part_name(kind: str) -> str:
+    return {"evaluation": "COMPANY evaluation", "resolution": "COMPANY resolution"}.get(kind, "COMPANY reply")
 
 
 def _why_appended(found: int, several: int, placeholders: list[tuple[str, str]] | None = None) -> str:
@@ -912,6 +974,42 @@ def fill_pdf(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, dict[s
     return body, done
 
 
+@pdf_guard.guarded
+def _into_boxes(data: bytes, paras: list[Para]) -> tuple[Any, dict[str, Any] | None, str | None]:
+    """The answer in the form's own ruled boxes (`tq_form_boxes`), on a copy of the form: (the filled copy, what was done, None); or
+    (None, None, why not); or (None, None, None) when the form has no such box and the older look for free space goes on. The copy is
+    used only when no printed word and no word of the reply is missing from it."""
+    import pymupdf
+
+    form, filled = pymupdf.open(stream=data, filetype="pdf"), pymupdf.open(stream=data, filetype="pdf")
+    good = False
+    try:
+        labels, boxes = tq_form_boxes.pdf_boxes(filled)
+        titled = labels[tq_form_boxes.EVALUATION] + labels[tq_form_boxes.RESOLUTION]
+        chosen = tq_form_boxes.targets(labels, boxes)
+        if not chosen:
+            many = titled > 2 or (titled and labels[tq_form_boxes.REPLY])
+            return None, None, _why_appended(titled + labels[tq_form_boxes.REPLY] if many else 0, 0) if titled else None
+        parts = {b.kind: tq_form_boxes.paras_for(b.kind, paras) for b in chosen}
+        written = [b for b in chosen if parts[b.kind]]
+        if not written:
+            return None, None, None
+        try:
+            pages = tq_form_boxes.write(filled, chosen, parts)
+        except ValueError:
+            pages = None
+        if pages is None or not tq_form_boxes.nothing_lost(form, filled, written, [p for b in written for p in parts[b.kind]]):
+            return None, None, "the answer could not be laid out inside the form's own box without touching the contractor's print"
+        good = True
+        where = " and ".join(f"page {pages[b.kind]}, in the box '{_short(b.title)}'" for b in written)
+        return filled, {"placed": "in_form", "where": f"the contractor's PDF, {where}", "page": pages[written[0].kind],
+                        "left_empty": [_part_name(b.kind) for b in chosen if not parts[b.kind]]}, None
+    finally:
+        form.close()
+        if not good:
+            filled.close()
+
+
 def _fill_pdf_here(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, dict[str, Any]]:
     """`fill_pdf`'s work, in THIS process: only the PDF worker calls it. The place and the type size are chosen from the reply alone,
     so the draft and the approved file put the answer in the same place; the draft line goes on a free band."""
@@ -935,6 +1033,11 @@ def _fill_pdf_here(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, 
             first_new = 0
             done, fields = _pdf_field(doc, paras)
             why = "the form has more than one fillable answer field, so none was guessed" if fields > 1 else None
+            if done is None and not why:
+                filled, done, why = _into_boxes(data, paras)
+                if filled is not None:
+                    doc.close()
+                    doc = filled
             if done is None and not why:
                 labels = _label_lines(doc)
                 if len(labels) == 1:
@@ -1152,7 +1255,7 @@ def build(query: dict[str, Any], may_read, attachment_id: str | None = None) -> 
                 name = f"{_safe_stem(picked['filename'])}{'' if approved else '-DRAFT'}.{ext}"
                 return {**base, "kind": picked["kind"], "attachment_id": picked["attachment_id"], "filename": name,
                         "path": str(target), "where": done["where"], "placed": done["placed"], "page": done.get("page"), "why_appended": done.get("why"),
-                        "ticks": bool(done.get("ticks")), "fallback": None}
+                        "ticks": bool(done.get("ticks")), "left_empty": done.get("left_empty") or [], "fallback": None}
             except FormError as exc:
                 why = str(exc)
     path = _letter(query, draft, approved)
@@ -1170,6 +1273,8 @@ def sentence(result: dict[str, Any]) -> str:
         line = f"Written into: {result['where']}."
     else:
         line = f"Added at {result['where']}: {result['why_appended']}. Nothing on the form was changed."
+    if result.get("left_empty"):
+        line += f" The reply has no part for the {' and '.join(result['left_empty'])} box; it was left empty."
     if result.get("ticks"):
         line += " The form has tick boxes; they were left for the engineer to mark."
     return line

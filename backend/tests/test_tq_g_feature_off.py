@@ -1122,6 +1122,12 @@ def test_the_queue_list_carries_no_attachment_text_for_anyone(monkeypatch):
             and "proposed_question" not in listed[0]
             and "extracted_question" not in listed[0]
         )
+    # a query whose subject is only a number says what it asks (22 Dec 2026), and only to a person who may read its attachment
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET subject='TQ-00012', title_short=NULL WHERE id=?", (item["id"],))
+    seen = api.list_technical_queries(scope=AccessScope("u1", frozenset({"att"}), capabilities=REVIEWER))["items"][0]["about"]
+    hidden = api.list_technical_queries(scope=AccessScope("u1", frozenset(), capabilities=REVIEWER))["items"][0]["about"]
+    assert "coating thickness" in seen and hidden is None
 
 
 def test_an_outage_or_a_google_5xx_or_429_never_counts_as_a_bad_message_and_the_wait_doubles(

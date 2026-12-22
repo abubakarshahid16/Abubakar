@@ -116,6 +116,8 @@ You do not write the reply. You find, in the project's documents on this compute
    often continues, or is qualified, in the next clause); when a passage or the question names another document by its number (a
    specification, a standard, a schedule, a drawing), open that document; look at earlier approved COMPANY replies on the same subject
    as precedents (call earlier_replies for every subject of the query: COMPANY's reply is expected to agree with its earlier rulings).
+   Find also HOW the project handles this kind of request: a procedure or plan the contract names, a deviation procedure, an approved list, or
+   the way an earlier COMPANY reply sent the same kind of request. That route often answers several points at once.
 3. When the contractor proposes a change or a deviation, also find the contract text that decides it: whether COMPANY's approval is
    needed, and who bears its cost and schedule (clauses on deviations, design development, the verification of the earlier design).
 4. When the evidence for a point is thin, search again with other words, the clause number, the equipment tag or the document number.
@@ -230,8 +232,9 @@ class Investigation(agentic_rag.Loop):
     CHALLENGE = CHALLENGE
     # v3: each source says its authority, and the rule on what each kind may carry; v4: earlier rulings for every subject, and the
     # contract text deciding a proposed change's approval, cost and schedule
+    # v6: how the project handles this kind of request (its route), looked for with the governing text
     # v5: earlier replies whose signing is not proven are offered too, labelled; the earlier query records as context
-    PROMPT_VERSION = "tq-investigation-v5"
+    PROMPT_VERSION = "tq-investigation-v6"
     STOPS, PROGRESS, LOCK = _STOPS, _PROGRESS, _STOPS_LOCK
 
     def __init__(self, query_id: str, question: str, *, allowed, attachment_documents, own=frozenset(), material: str = "",
