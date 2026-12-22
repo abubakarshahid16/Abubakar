@@ -41,8 +41,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import pdf_guard, stored_paths
-from .config import settings
+# Only pdf_guard at import time: the PDF worker process (`tq_pdf_worker`) imports this module and must load no settings, database or
+# secrets; `config` and `stored_paths` are imported where they are used.
+from . import pdf_guard
 
 log = logging.getLogger(__name__)
 
@@ -219,7 +220,8 @@ _PPR = re.compile(r"<w:pPr\s{0,5}/>|<w:pPr(?:\s[^<>]{0,400})?>(?:[^<]|<(?!/?w:pP
 _RPR_IN_PPR = re.compile(r"<w:rPr(?:\s[^<>]{0,400})?>(?:[^<]|<(?!/?w:rPr[\s>/])){0,4000}?</w:rPr>")
 _GRID_SPAN = re.compile(r"<w:gridSpan\s[^<>]{0,100}w:val=\"(\d{1,3})\"")
 _VMERGE = re.compile(r"<w:vMerge(?P<a>[^<>]{0,100})/?>")
-_NOT_EMPTY_MARKS = ("<w:drawing", "<w:pict", "<w:object", "<w:fldChar", "<w:fldSimple", "<w:sdt", "<w:sym", "<w:tbl>", "<w:tbl ")
+_NOT_EMPTY_MARKS = ("<w:drawing", "<w:pict", "<w:object", "<w:fldChar", "<w:fldSimple", "<w:sdt", "<w:sym", "<w:tbl>", "<w:tbl ",
+                    "<m:oMath")  # an equation alone in a box is the contractor's content, never empty space
 #: Contractor markup an otherwise empty paragraph may hold (a tracked deletion or insertion, a comment, a bookmark, a permission
 #: range, a move): such a paragraph still counts as space for the answer, but it is KEPT, after the answer (reviewer A of #2325).
 _KEEP_MARKS = ("<w:del ", "<w:del>", "<w:ins ", "<w:ins>", "<w:commentRange", "<w:commentReference", "<w:bookmarkStart",
@@ -716,33 +718,110 @@ MAX_PDF_PAGES = 200
 MAX_PICTURE_PX = 2000
 
 
-#: Bounds on what is read from a contractor PDF before anything is drawn or searched (reviewer A of #2325, rounds 2 and 3): objects in
-#: the file, notes and fields, the UNPACKED size of every stream the reader may open (measured with a bounded decompressor before
-#: the reader touches it: a 0.76 MB page once unpacked to 780 MB), and the pixels of a picture.
+#: Cheap first filters on a contractor PDF, run inside the worker before any page is read (reviewer A of #2325, rounds 2 to 4): objects,
+#: notes and fields; the UNPACKED size of EVERY stream (measured from its raw bytes with a bounded decompressor, whatever the stream
+#: says about itself); the declared pixels of a picture; and the drawn-form graph (a form drawing another form twice, thirty deep, is
+#: a billion draws in a few KB). The real bound is the worker itself: its own process, a wall-clock limit, a memory limit.
 MAX_PDF_BYTES = 60 * 1024 * 1024
 MAX_PDF_OBJECTS = 50_000  # a form has a few thousand; each is looked at once before any page is read
 MAX_PDF_ANNOTS = 3_000
 MAX_PAGE_CONTENT = 8 * 1024 * 1024  # one stream, unpacked
 MAX_PDF_UNPACKED = 64 * 1024 * 1024  # all streams together, unpacked
 MAX_IMAGE_PIXELS = 40_000_000
+MAX_PDF_DRAWS = 10_000  # drawn forms reached from all pages, counted through the graph
+MAX_FORM_DEPTH = 10
 _FILTER_NAME = re.compile(r"/([A-Za-z0-9]{1,40})")
-#: Streams the reader never unpacks for this work (the file's own tables are read when it is opened; attached files are not read).
-_NOT_READ = {"/XRef", "/EmbeddedFile", "/Metadata"}
+#: Picture codecs: their size is the declared pixels (checked) and the worker's limits; nothing else is unpacked by this check.
+_PICTURE_CODECS = {"DCTDecode", "DCT", "JPXDecode", "CCITTFaxDecode", "CCF", "JBIG2Decode"}
+_REF = re.compile(r"/([^\s/<>\[\]()%{}]{1,127})\s{0,10}(\d{1,9})\s{1,10}\d{1,5}\s{1,10}R")
+_DO = re.compile(rb"/([^\s/<>\[\]()%{}]{1,127})\s{0,10}Do(?![A-Za-z])")
 
 
-def _unpacked_size(doc, xref: int, cap: int) -> int | None:
-    """The stream's unpacked size, at most cap + 1, measured from its raw bytes with a bounded decompressor (nothing larger than
-    cap + 1 bytes is ever made); None for a packing this check cannot measure (a filter other than one FlateDecode) or damaged."""
+def _unpacked(doc, xref: int, cap: int) -> bytes | None:
+    """The stream's bytes unpacked, at most cap + 1 of them, from its raw bytes with a bounded decompressor (nothing larger is ever
+    made); a picture codec's raw bytes as they are; None for a packing this check cannot measure, or damaged."""
     kind, value = doc.xref_get_key(xref, "Filter")
     raw = doc.xref_stream_raw(xref)
     if kind == "null":
-        return len(raw)
-    if _FILTER_NAME.findall(value) not in (["FlateDecode"], ["Fl"]):
+        return raw
+    names = _FILTER_NAME.findall(value)
+    if len(names) == 1 and names[0] in _PICTURE_CODECS:
+        return raw
+    if names not in (["FlateDecode"], ["Fl"]):
         return None
     try:
-        return len(zlib.decompressobj().decompress(raw, cap + 1))
+        return zlib.decompressobj().decompress(raw, cap + 1)
     except zlib.error:
         return None
+
+
+def _unpacked_size(doc, xref: int, cap: int) -> int | None:
+    got = _unpacked(doc, xref, cap)
+    return None if got is None else len(got)
+
+
+def _xobjects(doc, xref: int) -> dict[str, int]:
+    """The named drawn objects (XObjects) in an object's own resources: name -> object number."""
+    kind, value = doc.xref_get_key(xref, "Resources")
+    if kind == "xref":
+        value = doc.xref_object(int(value.split()[0]), compressed=True)
+    elif kind != "dict":
+        return {}
+    at = value.find("/XObject")
+    if at < 0:
+        return {}
+    rest = value[at + len("/XObject"):].lstrip()
+    if rest[:2] != "<<":
+        ref = re.match(r"(\d{1,9})\s{1,10}\d{1,5}\s{1,10}R", rest)
+        rest = doc.xref_object(int(ref.group(1)), compressed=True) if ref else ""
+    end = rest.find(">>")
+    return {name: int(num) for name, num in _REF.findall(rest[: end if end >= 0 else len(rest)])}
+
+
+def _draw_count(doc) -> int:
+    """How many drawn forms the pages reach, counted through the graph with each form's own count kept (so a form drawn by many is
+    worked out once); FormError past MAX_PDF_DRAWS draws, MAX_FORM_DEPTH levels, or a form that draws itself."""
+    complex_ = FormError("the PDF is too complex to fill safely")
+    memo: dict[int, int] = {}
+    on_path: set[int] = set()
+
+    def draws_in(content: bytes, names: dict[str, int], depth: int) -> int:
+        total = 0
+        for name in _DO.findall(content):
+            target = names.get(name.decode("latin-1"))
+            if target is None:
+                continue
+            total += 1 + (form(target, depth + 1) if doc.xref_get_key(target, "Subtype")[1] == "/Form" else 0)
+            if total > MAX_PDF_DRAWS:
+                raise complex_
+        return total
+
+    def form(xref: int, depth: int) -> int:
+        if xref in memo:
+            return memo[xref]
+        if depth > MAX_FORM_DEPTH or xref in on_path:
+            raise complex_
+        content = _unpacked(doc, xref, MAX_PAGE_CONTENT)
+        if content is None or len(content) > MAX_PAGE_CONTENT:
+            raise complex_
+        on_path.add(xref)
+        memo[xref] = draws_in(content, _xobjects(doc, xref), depth)
+        on_path.discard(xref)
+        return memo[xref]
+
+    total = 0
+    for page in doc:
+        names = _xobjects(doc, page.xref)
+        if not names:
+            continue
+        for xref in page.get_contents():
+            content = _unpacked(doc, xref, MAX_PAGE_CONTENT)
+            if content is None or len(content) > MAX_PAGE_CONTENT:
+                raise complex_
+            total += draws_in(content, names, 0)
+            if total > MAX_PDF_DRAWS:
+                raise complex_
+    return total
 
 
 def _pdf_bounded(doc) -> None:
@@ -759,19 +838,20 @@ def _pdf_bounded(doc) -> None:
             raise complex_
     total = 0
     for xref in range(1, doc.xref_length()):
-        if not doc.xref_is_stream(xref) or doc.xref_get_key(xref, "Type")[1] in _NOT_READ:
+        if not doc.xref_is_stream(xref):
             continue
-        if doc.xref_get_key(xref, "Subtype")[1] == "/Image":
-            sizes = [doc.xref_get_key(xref, k) for k in ("Width", "Height")]
-            if not all(k == "int" and v.isdigit() for k, v in sizes) or int(sizes[0][1]) * int(sizes[1][1]) > MAX_IMAGE_PIXELS:
-                raise complex_
-            continue
+        sizes = [doc.xref_get_key(xref, k) for k in ("Width", "Height")]
+        # a declared picture size is checked; it never excuses the stream from measuring
+        if any(k == "int" for k, _v in sizes) and (
+                not all(k == "int" and v.isdigit() for k, v in sizes) or int(sizes[0][1]) * int(sizes[1][1]) > MAX_IMAGE_PIXELS):
+            raise complex_
         size = _unpacked_size(doc, xref, MAX_PAGE_CONTENT)
         if size is None:
             raise FormError("the PDF is packed in a way the app cannot check safely")
         total += size
         if size > MAX_PAGE_CONTENT or total > MAX_PDF_UNPACKED:
             raise FormError("a page of the PDF is too complex to fill safely")
+    _draw_count(doc)
 
 
 def _content_rects(page) -> list[Any]:
@@ -820,8 +900,21 @@ def _draft_mark(doc, first_added: int | None) -> str:
 
 
 def fill_pdf(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, dict[str, Any]]:
-    """The contractor's PDF with the reply written in; (new bytes, what was done). The place and the type size are chosen from the
-    reply alone, so the draft and the approved file put the answer in the same place; the draft line goes on a free band."""
+    """The contractor's PDF with the reply written in; (new bytes, what was done). Run in the PDF worker process (`_in_worker`): a
+    PDF that takes too long or too much memory is stopped there, and this process holds no PDF lock meanwhile."""
+    if len(data) > MAX_PDF_BYTES:
+        raise FormError("the PDF is too large to fill safely")
+    job = {"op": "fill", "draft": bool(draft), "paras": [{"prefix": p.prefix, "runs": [list(r) for r in p.runs]} for p in paras]}
+    reply, body = _in_worker(job, data)
+    done = reply.get("done")
+    if not isinstance(done, dict) or done.get("placed") not in {"in_form", "appended"} or not body.startswith(b"%PDF"):
+        raise FormError(PDF_NOT_SAFE)
+    return body, done
+
+
+def _fill_pdf_here(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, dict[str, Any]]:
+    """`fill_pdf`'s work, in THIS process: only the PDF worker calls it. The place and the type size are chosen from the reply alone,
+    so the draft and the approved file put the answer in the same place; the draft line goes on a free band."""
     import pymupdf
 
     if len(data) > MAX_PDF_BYTES:
@@ -964,11 +1057,15 @@ def _stored_bytes(document_id: str) -> bytes | None:
         row = conn.execute("SELECT stored_path FROM documents WHERE id = ?", (document_id,)).fetchone()
     if row is None or not row["stored_path"]:
         return None
+    from . import stored_paths
+
     path = Path(stored_paths.local(row["stored_path"]))
     return path.read_bytes() if path.is_file() else None
 
 
 def _folder() -> Path:
+    from .config import settings
+
     folder = settings.data_dir / "query_returns"
     folder.mkdir(parents=True, exist_ok=True)
     return folder
@@ -1081,6 +1178,91 @@ def sentence(result: dict[str, Any]) -> str:
 # ------------------------------------------------------------------------------------------------------------------ the view
 
 def _pdf_pages(data: bytes) -> tuple[list[str], int]:
+    """Pictures of the PDF's first pages (data URLs) and its page count, drawn in the PDF worker process."""
+    reply, _body = _in_worker({"op": "pages"}, data)
+    pages, total = reply.get("pages"), reply.get("total")
+    if not isinstance(pages, list) or not all(isinstance(x, str) and x.startswith("data:image/png;base64,") for x in pages) \
+            or not isinstance(total, int):
+        raise FormError(PDF_NOT_SAFE)
+    return pages, total
+
+
+#: The PDF worker (reviewer A of #2325, round 4: stop enumerating bombs, bound the reader): every operation that opens a contractor
+#: PDF runs in a short-lived process of its own, with no settings, database or secrets. It is killed when it passes its time
+#: (waiting for a free worker counts) or its memory: the system's own limit where it enforces one (Linux), and in every case this
+#: process watching the worker's memory several times a second (macOS does not enforce a memory limit). This process holds no PDF
+#: lock while it waits. Two at a time at most. Filling and then showing a file is two jobs: at most 2 x 5 s.
+PDF_WORKER_SECONDS = 5.0
+PDF_WORKER_MEMORY = 1024 * 1024 * 1024
+PDF_NOT_SAFE = "the PDF could not be read safely"
+_WORKERS = __import__("threading").BoundedSemaphore(2)
+#: The last worker's process id (tests check it is gone after a stop).
+last_worker_pid: int | None = None
+
+
+def _in_worker(job: dict[str, Any], data: bytes) -> tuple[dict[str, Any], bytes]:
+    """Run one job in the PDF worker: (its JSON answer, its bytes). FormError with the worker's own plain reason, or PDF_NOT_SAFE
+    on a stop at the time or memory limit, a crash, an answer that does not read, or no free worker in time."""
+    import subprocess
+    import sys
+    import time
+
+    import psutil
+
+    from . import (
+        tq_pdf_worker,  # its own module name starts it (imports nothing of the app at the top)
+    )
+
+    global last_worker_pid
+    deadline = time.monotonic() + PDF_WORKER_SECONDS
+    if not _WORKERS.acquire(timeout=PDF_WORKER_SECONDS):
+        raise FormError(PDF_NOT_SAFE)
+    stopped = None
+    try:
+        env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TQ_PDF_WORKER_MEMORY": str(PDF_WORKER_MEMORY),
+               "TQ_PDF_WORKER_SECONDS": str(int(PDF_WORKER_SECONDS) + 2)}
+        proc = subprocess.Popen([sys.executable, "-E", "-s", "-m", tq_pdf_worker.__name__], cwd=str(Path(__file__).resolve().parent.parent),
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
+                                start_new_session=True)
+        last_worker_pid = proc.pid
+        watched = psutil.Process(proc.pid)
+        sent: bytes | None = json.dumps(job).encode() + b"\n" + data
+        while True:
+            try:
+                out, _err = proc.communicate(sent, timeout=max(0.0, min(0.05, deadline - time.monotonic())))
+                break
+            except subprocess.TimeoutExpired:
+                sent = None  # sent once; a later call only collects the answer
+            try:
+                over = watched.memory_info().rss > PDF_WORKER_MEMORY
+            except psutil.Error:  # ended between two looks: the next call collects it
+                over = False
+            if over or time.monotonic() >= deadline:
+                stopped = "memory" if over else "time"
+                proc.kill()
+                proc.communicate()
+                break
+    finally:
+        _WORKERS.release()
+    if stopped:
+        log.info("technical query: PDF worker stopped at the %s limit", stopped)
+        raise FormError(PDF_NOT_SAFE)
+    head, _sep, body = out.partition(b"\n")
+    try:
+        reply = json.loads(head)
+    except ValueError:
+        reply = None
+    if proc.returncode != 0 or not isinstance(reply, dict):
+        log.info("technical query: PDF worker ended without an answer (exit %s)", proc.returncode)
+        raise FormError(PDF_NOT_SAFE)
+    if not reply.get("ok"):
+        why = reply.get("form_error")
+        raise FormError(why if isinstance(why, str) and len(why) < 200 else PDF_NOT_SAFE)
+    return reply, body
+
+
+def _pdf_pages_here(data: bytes) -> tuple[list[str], int]:
+    """`_pdf_pages`'s work, in THIS process: only the PDF worker calls it."""
     import base64
 
     pages: list[str] = []
@@ -1155,7 +1337,11 @@ def view(result: dict[str, Any]) -> dict[str, Any]:
     shown: dict[str, Any] = {"pages": [], "total_pages": 0, "html": None, "note": None}
     pdf = data if path.suffix == ".pdf" else _word_to_pdf(data)
     if pdf is not None:
-        shown["pages"], shown["total_pages"] = _pdf_pages(pdf)
+        try:
+            shown["pages"], shown["total_pages"] = _pdf_pages(pdf)
+        except FormError as exc:
+            shown["note"] = f"The pages cannot be shown here: {exc}. Download the file to read it."
+            return shown  # not kept: the next look tries again
         if shown["total_pages"] > len(shown["pages"]):
             shown["note"] = f"The first {len(shown['pages'])} of {shown['total_pages']} pages are shown. The download holds them all."
     else:

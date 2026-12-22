@@ -63,9 +63,10 @@ def test_a_small_page_that_unpacks_huge_is_refused_before_it_is_read():
 
 
 def test_all_streams_together_have_a_bound(monkeypatch):
+    # a lowered limit is seen only in this process: the cheap filter is called here, as the worker calls it
     monkeypatch.setattr(R, "MAX_PDF_UNPACKED", 1000)
     raw = b"0 0 m 1 1 l S\n" * 200
-    result, _took = _timed(lambda: R.fill_pdf(_form_with_stream(raw, packed=zlib.compress(raw)), PARAS, False))
+    result, _took = _timed(lambda: R._fill_pdf_here(_form_with_stream(raw, packed=zlib.compress(raw)), PARAS, False))
     assert result == "a page of the PDF is too complex to fill safely"
 
 
