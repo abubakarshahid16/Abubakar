@@ -417,7 +417,8 @@ def test_an_address_seen_in_a_query_email_is_never_used_whatever_was_ticked(tmp_
                                                 ("\u0628\u0631\u064a\u062fbob@gmail.com", "bob@gmail.com", "SEEN_WORDS"), ("bob@gmail.comTel", "bob@gmail.com", "SEEN_WORDS"),
                                                 ("Email-bob@gmail.com", "bob@gmail.com", "SEEN_WORDS"), ("Email\u200bb.ob+x@gmail.com", "bob@gmail.com", "SEEN_WORDS"),
                                                 ("%3Cbob%40gmail.com%3E", "bob@gmail.com", "SEEN_WORDS"), ("bob @\u00a0gmail.com", "bob@gmail.com", "SEEN_WORDS"),
-                                                ("bob(at)gmail.com", "bob@gmail.com", "SEEN_WORDS"),
+                                                ("bob(at)gmail.com", "bob@gmail.com", "SEEN_WORDS"), ("+bob@gmail.com", "bob@gmail.com", "SEEN_WORDS"),
+                                                ("Tel +966551234567b.ob+x@gmail.com", "bob@gmail.com", "SEEN_WORDS"), ("*bob*@gmail.com", "bob@gmail.com", "SEEN_WORDS"),
                                                 ("ann@x-co.test-Mobile: 055", "bob@x-co.test", "QUERY_DOMAIN_WORDS"), ("ann@mail.x-co.test", "bob@x-co.test", "QUERY_DOMAIN_WORDS"),
                                                 ("ann@x-co.test", "bob@mail.x-co.test", "QUERY_DOMAIN_WORDS")])  # fmt: skip
 def test_an_address_in_the_text_of_a_query_email_is_never_used_at_saving_or_at_sending(tmp_path, google, seen, asked, words):

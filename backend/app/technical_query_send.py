@@ -111,7 +111,7 @@ def require_on() -> None:
 #: Every place of a query email that can hold a contractor's address: a forwarded query and a signature hold it only in the text.
 #: Its attachments are not read here.
 _IN_QUERIES = "SELECT from_address,to_addresses,cc_addresses,subject,body FROM query_messages"
-_UNSEEN = re.compile("[\u00ad\u200b-\u200f\u2060\ufeff]")
+_UNSEEN = re.compile("[\u00ad\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]")
 #: Mail domains of one mailbox service.
 _SAME_DOMAINS = {"me.com": "icloud.com", "mac.com": "icloud.com", "protonmail.com": "proton.me", "pm.me": "proton.me", "googlemail.com": "gmail.com"}
 
@@ -121,8 +121,9 @@ def _query_texts(conn):
     address with anything stuck to it ("bob@a.com.Regards", "bob@a.com-055") still counts, and one refused too many does no harm."""
     for row in conn.execute(_IN_QUERIES):
         text = " ".join(_UNSEEN.sub("", " ".join(str(v or "") for v in row)).split()).lower()
-        for written in ("%40", "\uff20", "&#64;", "(at)", "[at]"):
+        for written in ("%40", "\uff20", "&#64;", "&#x40;", "(at)", "[at]"):
             text = text.replace(written, "@")
+        text = text.replace("%2b", "+").replace("*", "")
         yield text.replace(" @", "@").replace("@ ", "@").replace('"@', "@")
 
 
@@ -154,8 +155,8 @@ def seen_in_queries(address: str) -> bool:
     service = box.rpartition("@")[2]
     domains = [service, *(d for d, same in _SAME_DOMAINS.items() if same == service)]
     seen = re.compile(rf"([a-z0-9._%+'-]{{1,64}})@(?:{'|'.join(map(re.escape, domains))})")
-    with connect() as conn:  # "Email-bob@gmail.com", "%3Cbob@gmail.com": a name that ENDS as the asked one counts
-        return any(_same_box(f"{m.group(1)}@{service}").endswith(box) for text in _query_texts(conn) for m in seen.finditer(text))
+    with connect() as conn:  # "Email-bob@gmail.com", "+966-bob@gmail.com": a name, or a part of it between plus signs, that ENDS as the asked one
+        return any(_same_box(f"{part}@{service}").endswith(box) for text in _query_texts(conn) for m in seen.finditer(text) for part in m.group(1).split("+"))
 
 
 def _routed(address: str) -> bool:
