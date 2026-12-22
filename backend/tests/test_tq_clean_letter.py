@@ -285,6 +285,8 @@ def test_design_responsibility_passages_are_found_by_search_above_the_floor_and_
     ("Subject: Seal plan change\nQuestion\nPlease confirm it", "Seal plan change"),
     ("Subject: Seal plan change\nPlease confirm it", "Seal plan change"),
     ("Subject: Seal plan change\n1. Confirm it", "Seal plan change"),
+    ("Subject:\nTo: Mr X\nPump", ""),
+    ("| Subject | Seal plan change | Date |", "Seal plan change"),
     ("Subject: TQ-0007", ""),
     ("Subject: Seal plan scan.pdf", ""),
     ("The subject of this query is a pump", ""),

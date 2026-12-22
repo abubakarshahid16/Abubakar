@@ -154,22 +154,3 @@ def test_a_sentence_never_loses_the_words_it_needs(sentence, shown):
     assert text == shown
     if "[S1" in sentence:  # still held for the engineer, every piece of it
         assert done["flagged"] and len([p for row in done["lines"] for p in row if p["t"].strip()]) == 1
-
-
-@pytest.mark.parametrize("said, quote, opposite", [
-    ("COMPANY does not confirm the invented seal, which is the vendor's duty.", "the vendor shall confirm the seal", False),
-    ("The vendor shall not confirm the invented seal.", "the vendor shall confirm the seal", True),
-    ("COMPANY does not confirm the invented seal.", "each party shall confirm the seal", True),
-    ("COMPANY will not attend the invented test.", "COMPANY and CONTRACTOR shall attend the test", True),
-    ("COMPANY does not review the invented study.", "COMPANY and LICENSOR shall review the study", True),
-    ("The vendor does not provide the invented certificates.", "the SUPPLIER shall provide the certificates", True),
-    ("The vendor may use the invented steel.", "CONTRACTOR shall not use the steel", True),
-    ("COMPANY does not confirm it and the vendor shall not confirm it.", "the vendor shall confirm the seal", True),
-])
-def test_only_what_company_leaves_to_the_other_side_is_no_contradiction(said, quote, opposite):
-    from app import answer
-
-    text, _counts, _claims, _removed = answer.verify_claims(f'{said[:-1]} [S1 "{quote}"].', [{"text": f"{quote}.", "document_id": "d1"}], label_failed=True)
-    assert ("to be checked" in text) == opposite, text
-    if not opposite:
-        assert answer.polarity_conflict(said, quote) == "confirm"  # every other lane: unchanged

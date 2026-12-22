@@ -634,7 +634,7 @@ _REQUEST = re.compile(
     re.IGNORECASE,
 )
 #: The form's own title: its "Subject:" field with the lines it wraps onto (`form_subject` reads them one by one).
-_FORM_SUBJECT = re.compile(r"(?:^|\n|\|)[ \t]*subject[ \t]*[:\-\u2013][ \t]*\n?(?P<said>[^\n]{1,300}(?:\n[^\n]{1,300}){0,2})", re.IGNORECASE)
+_FORM_SUBJECT = re.compile(r"(?:^|\n|\|)[ \t]*subject[ \t]*[:|\-\u2013][ \t]*(?:\n(?![^\n:]{1,40}:))?(?P<said>[^\n]{1,300}(?:\n[^\n]{1,300}){0,2})", re.IGNORECASE)
 _SUBJECT_ENDS = re.compile(
     r"\b(?:contract|project|document|doc|reference|ref|query|tq|cfc|date|rev|revision|page|discipline|location|unit)[ \t]*(?:no\b|number\b|name\b|title\b|ref\b|:|#)"
     r"|\|", re.IGNORECASE)  # fmt: skip
