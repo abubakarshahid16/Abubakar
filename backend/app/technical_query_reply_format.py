@@ -218,6 +218,30 @@ HEADINGS = {
 NOTES_HEADING = "**Notes for the engineer (not sent)**"
 
 
+_NOTES_LINE = re.compile(r"^[ \t>#*_\-\u2022]{0,12}Notes for the engineer\b", re.IGNORECASE)
+_NOTE = re.compile(r"^[ \t]{0,8}(?:[-*\u2022][ \t]|\(Evidence for this part)")
+
+
+def notes_span(lines: list[str]) -> tuple[int, int]:
+    """(first, after the last) line of the notes section of a stored reply, however its heading was edited; (n, n) when there is none. It
+    is the heading and the bullets under it: a paragraph an engineer adds after them belongs to the letter."""
+    first = next((i for i, line in enumerate(lines) if _NOTES_LINE.match(line)), len(lines))
+    end = first
+    for i in range(first + 1, len(lines)):
+        if _NOTE.match(lines[i]):
+            end = i
+        elif lines[i].strip():
+            break
+    return first, min(end + 1, len(lines)) if first < len(lines) else first
+
+
+def letter_part(answer: str | None) -> str:
+    """A stored reply without the notes for COMPANY's engineer: what the contractor is told, and nothing else."""
+    lines = str(answer or "").split("\n")
+    first, end = notes_span(lines)
+    return str(answer or "") if first == end else "\n".join([*lines[:first], *lines[end:]]).strip()
+
+
 def info_heading(party: str) -> str:
     """The heading of the information-required list (`technical_query_direction.INFO_HEAD` finds it)."""
     return f"**Information required from {party}**"
@@ -361,7 +385,9 @@ def assemble(text: str, direction: dict | None = None) -> str:
     basis = _each_once(basis)
     if basis:
         out += [head_basis, *(_bullet(b) for b in basis), ""]
-    notes = _lines(obj.get("notes"))
+    notes = [_LIST_PREFIX.sub("", " ".join(x.split()), count=1) for x in _lines(obj.get("notes"))]
+    if interface:
+        notes = [held_paragraph(x, _INFO_ONLY, True) for x in notes]
     if notes:  # checked like every sentence, shown to the engineer beside the letter, never in it (`technical_query_letter.split`)
         out += [NOTES_HEADING, *(_bullet(x) for x in notes), ""]
     return "\n".join(out).strip()

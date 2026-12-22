@@ -39,14 +39,15 @@ def _word(number: str, body: str, answer: str = "") -> bytes:
     return out.getvalue()
 
 
-def _mail(subject: str, files: dict[str, bytes], mid="m1", body="Please see attached.") -> str:
+def _mail(subject: str, files: dict[str, bytes], mid="m1", body="Please see attached.", extra=()) -> str:
     rows = {name: upload.ingest(io.BytesIO(data), name, split_merged=False)[0] for name, data in files.items()}
     item, _ = tq.import_message(
         {"provider": "synthetic", "mailbox_id": "box", "provider_message_id": mid, "from_address": "sender@vendor.example", "to_addresses": [],
          "subject": subject, "body": body,
-         "attachments": [{"filename": n, "media_type": "application/x", "size_bytes": len(d), "sha256": rows[n]["sha256"]} for n, d in files.items()]},
+         "attachments": [{"filename": n, "media_type": "application/x", "size_bytes": len(d), "sha256": rows[n]["sha256"]} for n, d in files.items()]
+         + [{"filename": n, "media_type": "application/x", "size_bytes": 5} for n in extra]},
         "u1", True, True)  # fmt: skip
-    for a in item["messages"][-1]["attachments"]:
+    for a in (a for a in item["messages"][-1]["attachments"] if a["filename"] in rows):
         tq.link_attachment(item["id"], a["id"], rows[a["filename"]]["id"], "u1", "u1", True, True)
     with db.connect() as conn:
         conn.execute("UPDATE query_attachments SET scan_status=? WHERE document_id IS NOT NULL", (attachment_safety.CLEAN,))
@@ -101,10 +102,39 @@ def test_a_tq_and_a_cfc_in_one_mail_are_two_queries_and_a_paper_without_a_number
     assert _held(q[f"{PRE}TQ-905"]) == {"t.pdf", "sketch.pdf"} and _held(q[f"{PRE}CFC-906"]) == {"c.pdf", "sketch.pdf"} and F.closed(mail)
 
 
-def test_a_question_in_the_mails_own_text_goes_with_every_form():
-    F.split_query(_mail("Forms", SIX, body="Can both be answered by Monday?"))
+@pytest.mark.parametrize("body, goes", [
+    ("Can both be answered by Monday?", True), ("Please also advise the design pressure of the tank.", True), ("Please advise on the attached forms.", False),
+])  # fmt: skip
+def test_what_the_mails_own_text_asks_goes_with_every_form(body, goes):
+    F.split_query(_mail("Forms", SIX, body=body))
     for key in ("CFC-901", "CFC-902"):
-        assert "Can both be answered" in tq.get(_queries()[f"{PRE}{key}"], "u1", True, True)["messages"][0]["body"]
+        assert (body in tq.get(_queries()[f"{PRE}{key}"], "u1", True, True)["messages"][0]["body"]) is goes
+
+
+def test_a_list_that_was_not_read_is_named_and_a_possible_form_keeps_the_mail_open():
+    mail = _mail("Forms", SIX, extra=("list.xlsx",))
+    F.split_query(mail)
+    assert F.closed(mail) and "list.xlsx, which was not read" in tq.get(mail, "u1", True, True)["resolution_reason"]
+    assert "list.xlsx, which was not read" in tq.get(_queries()[f"{PRE}CFC-901"], "u1", True, True)["messages"][0]["body"]
+    other = _mail("More", {"d.pdf": _form("CFC-00911", "Which?")}, mid="m2", extra=("old form.doc",))
+    assert F.split_query(other) == 1 and not F.closed(other) and _held(other) == set()
+
+
+def test_a_mail_whose_files_are_still_coming_is_looked_at_when_they_are_there():
+    mail = _mail("Forms", {"a.pdf": SIX["a.pdf"]}, extra=("b.pdf",))
+    assert F.split_query(mail) == 0 and len(_queries()) == 1
+    with db.connect() as conn:
+        conn.execute("UPDATE query_attachments SET scan_status='static_check_flagged' WHERE filename='b.pdf'")
+    assert F.split_query(mail) == 1 and not F.closed(mail)  # refused by the safety check: it may be a form nobody has read
+
+
+def test_a_reference_paper_never_takes_the_place_of_a_numbered_query():
+    other = "YY-BBB-ACME-TQ-00012"
+    mail = _mail(f"{other} - Piping", {"ref.pdf": _form("CFC-00903", "Which lining?", ANSWER), "scan.pdf": _pdf(["A sketch"])})
+    assert F.split_query(mail) == 0 and len(_queries()) == 1 and len(_held(mail)) == 2
+    with db.connect() as conn:  # a later mail of that query with no number in its subject
+        conn.execute("UPDATE query_messages SET files_checked_at=NULL, subject='Additional information'")
+    assert F.split_query(mail) == 0 and len(_held(mail)) == 2
 
 
 @pytest.mark.parametrize("subject, names", [
@@ -137,35 +167,57 @@ def test_a_person_s_work_keeps_the_mails_query_as_it_is():
 
 
 @pytest.mark.parametrize("subject, many", [
-    ("ZZ-INV-ACME-CFC-00001 to 00007", True), ("CFC-1-7", True), ("CFC-00001 & 2", True), ("TQ-5 and TQ-6", True), ("CFC-5, 6", True),
+    ("ZZ-INV-ACME-CFC-00001 to 00007", True), ("CFC-1-7", True), ("CFC-00001 & CFC-2", True), ("TQ-5 and TQ-6", True), ("CFC-5, 6", True),
     ("ZZ-INV-ACME-CFC-00001 - PIP_24 inch", False), ("CFC-00001-24 inch pipe", False), ("CFC-5 - 2 pumps", False), ("CFC-5 and tank", False),
-    ('CFC-5, 6" valve', False),
+    ('CFC-5, 6" valve', False), ("CFC-00001, 24 inch pipe", False), ("CFC-00001 and 2 pumps", False), ("CFC-5, 6 valves", False),
+    ("TQ-00012-00001", False), ("CFC-00001 to 7 Response", True), ("CFC-00001, 00002 and 00005", True), ("CFC-00001-00007", True),
 ])  # fmt: skip
 def test_a_range_is_not_a_number(subject, many):
     assert S.is_range(subject) is many
 
 
-def test_a_form_company_answered_shows_that_answer_and_no_reply_is_asked_for(monkeypatch):
-    monkeypatch.setattr(D, "claude_only", lambda: True)
-    asked = []
-    monkeypatch.setattr(D, "enqueue", lambda q, c: asked.append(q))
-    mail = _mail("Response", {"x.pdf": _form("CFC-00907", "Which lining?", ANSWER), "y.pdf": _form("CFC-00908", "Which roof?")})
-    assert F.split_query(mail) == 1  # the answered one is a paper the new one refers to
-    new = _queries()[f"{PRE}CFC-908"]
-    assert _held(new) == {"x.pdf", "y.pdf"} and F.given_answer(new) is None
-    assert D.after_preparation(new, {"user_id": "u1"}) and asked == [new]
-    alone = _mail("Response", {"z.pdf": _form("CFC-00909", "Which lining?", ANSWER)}, mid="m2")
-    F.split_query(alone)
-    done = _queries()[f"{PRE}CFC-909"]
-    assert D.after_preparation(done, {"user_id": "u1"}) and asked == [new]
+def _note(query_id: str) -> str | None:
     with db.connect() as conn:
-        note = conn.execute("SELECT draft_note FROM technical_queries WHERE id=?", (done,)).fetchone()[0]
-    assert note.startswith(F.ANSWERED_NOTE) and "painted lining is not required for the tank and the drawing stands" in note
+        return conn.execute("SELECT draft_note FROM technical_queries WHERE id=?", (query_id,)).fetchone()[0]
+
+
+@pytest.fixture()
+def asked(monkeypatch):
+    out: list[str] = []
+    monkeypatch.setattr(D, "claude_only", lambda: True)
+    monkeypatch.setattr(D, "enqueue", lambda q, c: out.append(q))
+    return out
+
+
+def test_a_form_company_answered_shows_that_answer_and_no_reply_is_asked_for(asked):
+    F.split_query(_mail("Response", {"x.pdf": _form("CFC-00907", "Which lining?", ANSWER), "y.pdf": _form("CFC-00908", "Which roof?")}))
+    new, done = _queries()[f"{PRE}CFC-908"], _queries()[f"{PRE}CFC-907"]
+    for q in (new, done):
+        assert D.after_preparation(q, {"user_id": "u1"})
+    assert asked == [new] and F.given_answer(new) is None and _note(done) == F.ANSWERED_NOTE  # its words are never stored with the query
+    item = {"id": done, "draft_note": _note(done), "ready": {"draft_note": _note(done)}}
+    shown = F.with_answer(item)
+    assert "painted lining is not required for the tank and the drawing stands" in shown["ready"]["draft_note"] == shown["draft_note"]
+    assert F.with_answer({**item, "attachment_text_hidden": True})["draft_note"] == F.ANSWERED_NOTE  # a viewer who may not read the file
+    D.written(done)
+    assert _note(done) is None
+
+
+def test_a_scanned_form_is_judged_by_the_apps_own_reading_of_it(asked):
+    F.split_query(_mail("Response", {f"{PRE}CFC-00907.pdf": _pdf([""])}))
+    done = _queries()[f"{PRE}CFC-907"]
+    assert F.given_answer(done) is None  # not read yet
+    with db.connect() as conn:
+        doc = conn.execute("SELECT document_id FROM query_attachments WHERE split_from IS NOT NULL").fetchone()[0]
+        conn.execute("DELETE FROM pages WHERE document_id=?", (doc,))
+        conn.execute("INSERT INTO pages(document_id, page_no, text, char_count) VALUES (?, 1, ?, 99)", (doc, f"Which lining?\n{EVAL}\n{ANSWER}\nQuery Closed: Yes / No"))
+    assert "painted lining is not required" in F.given_answer(done)
+    assert D.after_preparation(done, {"user_id": "u1"}) and asked == []
 
 
 def test_a_word_form_with_an_empty_company_box_is_not_answered():
     F.split_query(_mail("Response", {"w.docx": _word("CFC-00907", "Which lining?"), "x.docx": _word("CFC-00908", "Which?", ANSWER.replace("\n", " "))}))
-    assert set(_queries()) == {None, f"{PRE}CFC-907"} and F.given_answer(_queries()[f"{PRE}CFC-907"]) is None
+    assert set(_queries()) == {None, f"{PRE}CFC-907", f"{PRE}CFC-908"} and F.given_answer(_queries()[f"{PRE}CFC-908"]) and F.given_answer(_queries()[f"{PRE}CFC-907"]) is None
 
 
 def test_a_reply_is_never_written_into_another_queries_form():

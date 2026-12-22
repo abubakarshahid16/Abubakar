@@ -9,11 +9,12 @@ WHEN THE E-MAIL'S SUBJECT DECIDES AND WHEN THE FORMS DO (`plan`):
     Forms with other numbers are split off only when the e-mail holds `MIN_FORMS` or more, all of one kind; with fewer they may be papers the
     query refers to, and nothing is changed;
   * the subject names no number, a range ("CFC-1 to 7") or a number of another series (a package or transmittal number): the forms decide,
-    whatever their kinds. A form COMPANY has answered already, sent along with new ones, is a paper they refer to and goes with each.
+    whatever their kinds. A number with project, contractor and company in it is never taken for a package number.
 
 WHAT IS MADE: for each number a query of its own (or the query already there, while no person has worked on it), with every file of that
 number together (Word and PDF of one form are one form). A readable file that prints no number goes with every form of the e-mail. The
 files are not copied: the same stored documents, with the same readers. A question in the e-mail's own text goes with every form too.
+A file that was not read (a list, an old .doc) is named on every new query; one that looks like a form keeps the e-mail's query open.
 The e-mail's query keeps its own form when it has one. When none is left it is closed, with a sentence that names the new queries; its
 e-mail, its files and any reply written for it stay there. Nothing is deleted and nothing is sent.
 
@@ -39,11 +40,13 @@ MIN_FORMS = 3
 #: The start of the sentence an e-mail's query is closed with once every form it brought has its own query.
 SPLIT_WORDS = "This e-mail brought several forms. Each has its own query now: "
 MOVED_WORDS = "The form this e-mail brought has its own query now: "
-#: The start of the note on a query whose form COMPANY has answered already (`technical_query_app_draft`).
-ANSWERED_NOTE = "COMPANY has already answered this form. Its answer reads: "
+#: The note on a query whose form COMPANY has answered already (`technical_query_app_draft`).
+ANSWERED_NOTE = "COMPANY has already answered this form"
 _GIVEN_CHARS = 1500
 _WORD_PARTS = re.compile(r"word/(?:header\d{0,3}|document)\.xml")
 _PARA = re.compile(r"<w:p[ >].*?</w:p>", re.DOTALL)
+#: A line that only asks to look at the attached files: it adds nothing to a form's own question.
+_POINTS_TO_FILES = re.compile(r"\b(?:attached|attachments?|enclosed|below|herewith|these|listed|subject)\b[^?]{0,200}$", re.IGNORECASE)
 _TEXT = re.compile(r"<w:t(?:\s[^>]{0,80})?>([^<]*)</w:t>|<w:(tab|br)\b")
 
 
@@ -85,8 +88,10 @@ def word_pages(path: str) -> list[str]:
 
 
 def pages_of(document_id: str) -> list[str]:
-    """The text of a stored Word or PDF file, page by page; [] when it is not there or cannot be read."""
+    """The text of a stored Word or PDF file, page by page (a scan: the app's own reading of it, once there is one); [] when it is not
+    there or cannot be read."""
     from . import stored_paths, technical_query_bundle
+    from . import technical_queries as tq
 
     with connect() as conn:
         row = conn.execute("SELECT stored_path FROM documents WHERE id=?", (document_id,)).fetchone()
@@ -94,7 +99,13 @@ def pages_of(document_id: str) -> list[str]:
         return []
     path = str(stored_paths.local(row[0]))
     try:
-        return word_pages(path) if path.lower().endswith(".docx") else technical_query_bundle._texts(path)
+        if path.lower().endswith(".docx"):
+            return word_pages(path)
+        pages = technical_query_bundle._texts(path)
+        if any(p.strip() for p in pages):
+            return pages
+        with connect() as conn:
+            return [tq._page_text(p) for p in tq._source_pages(conn, document_id, 1, tq.ATTACHMENT_PAGES_READ)]
     except Exception as exc:  # noqa: BLE001 - logged by its class; the file name still gives a number
         log.warning("technical query: a form's number was not read (%s)", type(exc).__name__)
         return []
@@ -153,39 +164,43 @@ def plan(subject: str, files: list[File]) -> Plan:
         out.why = "one file prints several forms' numbers"
         return out
     said = None if S.is_range(subject) else S.parse(subject)
-    if said and said["prefixed"] and S.series(said["reference"]) not in {S.series(k) for k in groups}:
+    if said and said["prefixed"] and not whole_number(said["reference"]) and S.series(said["reference"]) not in {S.series(k) for k in groups}:
         said = None  # a package or transmittal number: it names none of the forms
-    if said:
-        own = [k for k in groups if k == said["reference"] or (not said["prefixed"] and k.endswith(f"-{said['type']}-{said['number']}"))]
-        if len(groups) == 1:
-            out.forms = groups if own and not said["prefixed"] else {}  # a bare "TQ-5" gets its full number from its form
-        elif not own:
-            out.why = "the subject names another number: these forms may be papers it refers to"
-        elif len(groups) < MIN_FORMS or len({k.rsplit("-", 1)[0] for k in groups}) > 1:
-            out.why = "few forms or forms of different kinds: some may be papers the query refers to"
-        elif said["prefixed"]:
-            out.own = own[0]
-            out.forms = {k: v for k, v in groups.items() if k != own[0]}
-        else:
-            out.forms = groups
+    if not said:
+        out.forms = groups
         return out
-    done = {k for k, v in groups.items() if answer_in([(f.filename, f.document_id) for f in v], k)}
-    if done and len(done) < len(groups):  # a form COMPANY answered, sent along with new ones: a paper they refer to
-        out.shared += [f for k in groups if k in done for f in groups[k]]
-        groups = {k: v for k, v in groups.items() if k not in done}
-    out.forms = groups
+    own = [k for k in groups if k == said["reference"] or (not said["prefixed"] and k.endswith(f"-{said['type']}-{said['number']}"))]
+    if len(groups) == 1:
+        out.forms = groups if own and not said["prefixed"] else {}  # a bare "TQ-5" gets its full number from its form
+    elif not own:
+        out.why = "the subject names another number: these forms may be papers it refers to"
+    elif len(groups) < MIN_FORMS or len({k.rsplit("-", 1)[0] for k in groups}) > 1:
+        out.why = "few forms or forms of different kinds: some may be papers the query refers to"
+    elif said["prefixed"]:
+        out.own = own[0]
+        out.forms = {k: v for k, v in groups.items() if k != own[0]}
+    else:
+        out.forms = groups
     return out
 
 
+def whole_number(reference: str | None) -> bool:
+    """The number carries project, contractor and company: a real query's identity, never a package or transmittal number."""
+    from . import technical_query_subject as S
+
+    return bool(reference) and S.parts_code(S.series(str(reference))) is not None
+
+
 def _asked(body: str) -> str:
-    """A question the e-mail's own text asks, as a sentence for each form's query; "" when it asks none."""
+    """What the e-mail's own text asks, for each form's query; "" when it asks nothing but to look at its files."""
     from . import technical_query_mail
 
     said = re.sub(r"https?://\S{1,2000}", "", technical_query_mail.message_itself(body)).strip()
-    return f"\n\nThe e-mail itself said: {said[:1500]}" if "?" in said else ""
+    asks = [line for line in said.splitlines() if technical_query_mail._asks(line) and not _POINTS_TO_FILES.search(line)]
+    return f"\n\nThe e-mail itself said: {said[:1500]}{' ...' if len(said) > 1500 else ''}" if asks else ""
 
 
-def _open(row, files: list[File], shared: list[File]) -> str | None:
+def _open(row, files: list[File], shared: list[File], unread: list[str]) -> str | None:
     """The form's own query, with its files; None when a person's work on a query already there keeps the form out of it."""
     from . import technical_queries as tq
     from . import technical_query_bundle as B
@@ -194,7 +209,8 @@ def _open(row, files: list[File], shared: list[File]) -> str | None:
     first = files[0]
     title = next((f.title for f in files if f.title), "")
     names = " and ".join(f.filename for f in files)
-    also = f" It also brought {', '.join(f.filename for f in shared)}, which prints no form number and is kept with every form." if shared else ""
+    also = f" It also brought {', '.join(f.filename for f in shared)}, which names no form and is kept with every form." if shared else ""
+    also += _unread_words(unread)
     with connect() as conn:
         given = {
             a["id"]: a
@@ -232,7 +248,11 @@ def _open(row, files: list[File], shared: list[File]) -> str | None:
     return item["id"]
 
 
-def _leave(row, moved: list[File], numbers: list[str], closes: bool) -> bool:
+def _unread_words(unread: list[str]) -> str:
+    return f" The e-mail also brought {', '.join(unread)}, which was not read." if unread else ""
+
+
+def _leave(row, moved: list[File], numbers: list[str], closes: bool, unread: list[str]) -> bool:
     """The e-mail's query no longer reads the files that have their own query; closed when it has no form left. False when a person took it
     up meanwhile: then it stays exactly as it is."""
     from . import technical_queries as tq
@@ -244,7 +264,7 @@ def _leave(row, moved: list[File], numbers: list[str], closes: bool) -> bool:
         if free:
             conn.executemany("UPDATE query_attachments SET split_at=? WHERE id=? AND split_at IS NULL", [(tq.now(), f.id) for f in moved])
             if closes:
-                words = (SPLIT_WORDS if len(numbers) > 1 else MOVED_WORDS) + ", ".join(numbers) + "."
+                words = (SPLIT_WORDS if len(numbers) > 1 else MOVED_WORDS) + ", ".join(numbers) + "." + _unread_words(unread)
                 conn.execute(
                     "UPDATE technical_queries SET status='resolved', resolved_at=?, resolution_reason=?, updated_at=? WHERE id=?",
                     (tq.now(), words, tq.now(), row["query_id"]),
@@ -271,13 +291,19 @@ def split_message(message_id: str) -> int:
                 " ORDER BY a.created_at, a.rowid",
                 (message_id,),
             ).fetchall()
+            others = [dict(a) for a in conn.execute(  # what the e-mail brought besides: a signature's picture is nothing
+                "SELECT id, filename, document_id, scan_status, split_at FROM query_attachments WHERE message_id=? AND split_from IS NULL AND inline_picture=0", (message_id,)
+            ) if a["id"] not in {r["id"] for r in rows}]  # fmt: skip
             free = row is not None and conn.execute(B._UNTOUCHED, (row["query_id"],)).fetchone() is not None
             alone = row is not None and conn.execute(  # an earlier or later e-mail in the query: it is about more than these files
                 "SELECT COUNT(*) FROM query_messages WHERE query_id=? AND is_inbound=1", (row["query_id"],)
             ).fetchone()[0] == 1
-        if row is None:
+        if row is None or any(_awaited(a) for a in others):  # a file still to come: looked at again when the e-mail is complete
             return 0
-        opened, said = _split(dict(row), _files(rows), free, alone) if rows else (0, None)
+        if any(a["split_at"] for a in others) and not closed(row["query_id"]):  # stopped after its files were moved, before it was prepared
+            B._write_again(dict(row))
+        unread = [a["filename"] for a in others if not a["split_at"]]
+        opened, said = _split(dict(row), _files(rows), free, alone, unread) if rows else (0, None)
         with connect() as conn:
             if said:
                 tq._event(conn, row["query_id"], "email_split" if opened else "email_not_split", None, said)
@@ -285,30 +311,40 @@ def split_message(message_id: str) -> int:
     return opened
 
 
-def _split(row: dict, files: list[File], free: bool, alone: bool) -> tuple[int, str | None]:
+def _awaited(a: dict) -> bool:
+    """A Word or PDF file of the e-mail that is not stored yet and was not refused by the safety check."""
+    return not a["document_id"] and not a["split_at"] and a["scan_status"] == "pending" and str(a["filename"]).lower().endswith((".pdf", ".docx"))
+
+
+def _split(row: dict, files: list[File], free: bool, alone: bool, unread: list[str]) -> tuple[int, str | None]:
     from . import technical_query_bundle as B
+    from . import technical_query_subject as S
 
     todo = plan(row["subject"], files)
     if row["ref_key"] in todo.forms:  # the query has this number already (a follow-up without a number in its subject)
         todo.own = row["ref_key"]
         todo.forms = {k: v for k, v in todo.forms.items() if k != todo.own}
+    elif todo.forms and todo.own != row["ref_key"] and whole_number(row["ref_key"]) and not (alone and S.is_range(row["subject"])):  # a follow-up in a real query's thread
+        return 0, "the e-mail belongs to another number: its forms may be papers it refers to"
     if not todo.forms:
         return 0, todo.why and f"forms={len({f.reference for f in files if f.reference})};{todo.why}"
     if not free:
         return 0, "a person has worked on this query: it stays as it is"
     opened, moved, numbers, kept = 0, [], [], []
     for key, group in todo.forms.items():
-        if _open(row, group, todo.shared) is None:
+        if _open(row, group, todo.shared, unread) is None:
             kept.append(group[0].number)
             continue
         opened += 1
         moved += group
         numbers.append(group[0].number)
-    closes = alone and not todo.own and not kept
+    formlike = [n for n in unread if _named(n) or str(n).lower().endswith((".doc", ".pdf", ".docx"))]  # it may be a form nobody has read
+    closes = alone and not todo.own and not kept and not formlike
     said = f"forms={len(todo.forms) + bool(todo.own)};opened={opened}" + (f";kept here, a person works on their query: {', '.join(kept)}" if kept else "")
+    said += f";kept open, not read: {', '.join(formlike)}" if formlike else ""
     if not opened:
         return 0, said
-    if not _leave(row, [*moved, *(todo.shared if closes else [])], numbers, closes):
+    if not _leave(row, [*moved, *(todo.shared if closes else [])], numbers, closes, unread):
         return opened, said + ";a person took this query up meanwhile: it keeps all its files"
     if not closes:
         with connect() as conn:  # a reply written for all the forms can no longer be approved
@@ -363,19 +399,23 @@ def _reads(query_id: str) -> tuple[Any, list[Any]]:
     return query, rows
 
 
-def answer_in(files: list[tuple[str, str]], reference: str) -> str | None:
-    """The words COMPANY has written in the form `reference` among these (file name, document) pairs, or None. A Word form with a COMPANY
+def given_answer(query_id: str) -> str | None:
+    """The words COMPANY has written already in this query's own form (its number must be the query's), or None. A Word form with a COMPANY
     box still empty is not answered, whatever its text reads like."""
     from . import correspondence
     from . import technical_query_return as R
 
+    query, rows = _reads(query_id)
+    if query is None or not query[0]:
+        return None
     said = None
-    for filename, document_id in files:
+    for row in rows:
+        filename, document_id = row["filename"], row["document_id"]
         kind = str(filename).lower().rsplit(".", 1)[-1]
         if kind not in ("pdf", "docx"):
             continue
         pages = pages_of(document_id)
-        if number_of(filename, pages)[0] != reference:
+        if number_of(filename, pages)[0] != query[0]:
             continue
         if kind == "docx":
             try:
@@ -389,18 +429,18 @@ def answer_in(files: list[tuple[str, str]], reference: str) -> str | None:
     return said
 
 
-def given_answer(query_id: str) -> str | None:
-    """The words COMPANY has written already in this query's own form, or None."""
-    query, rows = _reads(query_id)
-    return answer_in([(r["filename"], r["document_id"]) for r in rows], query[0]) if query is not None and query[0] else None
-
-
-def answered_note(query_id: str) -> str | None:
-    """The note for a query whose form COMPANY has answered: its own words."""
-    said = given_answer(query_id)
+def with_answer(item: dict[str, Any]) -> dict[str, Any]:
+    """The query as ONE viewer is shown it: the note of an answered form carries COMPANY's words only when that viewer may read the
+    query's files (`attachment_text_hidden`; rule 5: the words are never stored with the query)."""
+    if item.get("draft_note") != ANSWERED_NOTE or item.get("attachment_text_hidden"):
+        return item
+    said = given_answer(item["id"])
     if not said:
-        return None
-    return f"{ANSWERED_NOTE}“{said[:_GIVEN_CHARS]}{' ...' if len(said) > _GIVEN_CHARS else ''}”"
+        return item
+    note = f"{ANSWERED_NOTE}. Its answer reads: “{said[:_GIVEN_CHARS]}{' ...' if len(said) > _GIVEN_CHARS else ''}”"
+    ready = item.get("ready")
+    ready = {**ready, "draft_note": note} if isinstance(ready, dict) and ready.get("draft_note") else ready
+    return {**item, "draft_note": note, "ready": ready}
 
 
 def other_form(query: dict[str, Any], filename: str, document_id: str) -> str | None:

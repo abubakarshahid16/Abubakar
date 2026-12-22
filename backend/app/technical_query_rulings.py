@@ -473,6 +473,8 @@ def _decided_reply(conn, query_id: str) -> dict[str, Any] | None:
             "SELECT answer, citations_json FROM query_drafts WHERE id=?", (last[1],)
         ).fetchone()
         if draft is not None:
+            from .technical_query_reply_format import letter_part
+
             try:
                 cites = [
                     str(c.get("document_id"))
@@ -486,7 +488,7 @@ def _decided_reply(conn, query_id: str) -> dict[str, Any] | None:
             return {
                 "kind": "approved",
                 "date": last[2],
-                "text": draft[0],
+                "text": letter_part(draft[0]),  # never the notes written for COMPANY's own engineer
                 "cites": cites,
             }
     if conn.execute(

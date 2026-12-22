@@ -37,6 +37,7 @@ from .. import (
     technical_query_contracts,
     technical_query_docx,
     technical_query_eml,
+    technical_query_files,
     technical_query_jobs,
     technical_query_return,
     technical_query_send,
@@ -520,8 +521,8 @@ def _safe_item_rows(item: dict, scope: access.AccessScope) -> dict:
         if isinstance(item.get("ready"), dict):
             item["ready"] = {**item["ready"], "cited": technical_query_auto.cited_by_contractor(item)}
     if scope.unrestricted:
-        return {**item, "about": technical_query_about.line(item)}
-    item = _hide_unreadable_attachment_text(item, scope)
+        return {**technical_query_files.with_answer(item), "about": technical_query_about.line(item)}
+    item = technical_query_files.with_answer(_hide_unreadable_attachment_text(item, scope))
     item = {**item, "about": None if item.get("attachment_text_hidden") else technical_query_about.line(item)}
     hidden_earlier = _earlier_rulings_hidden(item, scope)
     if hidden_earlier:  # a draft resting on an earlier query or paper this viewer may not see: hidden with its lines, counted

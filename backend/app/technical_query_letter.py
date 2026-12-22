@@ -580,7 +580,7 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
 
     from .answer import _segments, structure_line
     from .technical_query_reply_checks import PART_LABEL_HEAD
-    from .technical_query_reply_format import NOTES_HEADING
+    from .technical_query_reply_format import notes_span
 
     if not draft or not str(draft.get("answer") or "").strip():
         return None
@@ -621,12 +621,13 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
                 j += 1
             for m in range(max(j, 0), i):
                 note_at[m] = i
-    notes_from = next((i for i, line in enumerate(raw_lines) if line.strip() == NOTES_HEADING), len(raw_lines))
+    notes_from, notes_end = notes_span(raw_lines)
+    noted: list[list[dict[str, Any]]] = []  # the notes for COMPANY's engineer: never in the letter
     for i, line in enumerate(raw_lines):
         stripped = line.strip()
-        if i == notes_from:
-            lines_out.append([{"t": NOTES_HEADING, "n": None, "flag": False}])
+        if i == notes_from < notes_end:
             continue
+        rows_out = noted if notes_from < i < notes_end else lines_out
         if stripped.startswith(PART_LABEL_HEAD) or _MARKER_LINE.match(line):
             continue  # a process line (its words are on the entries of its part) or a marker-only line: never in the letter
         line = _MARKER_TOKEN.sub(" ", line).rstrip() if "[[" in line else line  # only the marker token goes; the words stay
@@ -701,11 +702,11 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
         for k, piece in enumerate(pieces):
             if piece.get("head") and len(pieces) > 1:
                 if pieces[start:k]:
-                    lines_out.append(pieces[start:k])
-                lines_out.append([piece])
+                    rows_out.append(pieces[start:k])
+                rows_out.append([piece])
                 start = k + 1
         if start < len(pieces) or not pieces:
-            lines_out.append(pieces[start:])
+            rows_out.append(pieces[start:])
     _not_said_twice(lines_out)
     # a part's evidence note: it rests on the part's statements with no source of their own, never on a cited one (the note is written
     # only for a part whose every quote was found: `group_part_labels`). The statements the note counts are those that state a figure,
@@ -742,13 +743,13 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
             k += 1
             prior = before[id(e)]
             e["n"], e["after"] = k, prior["n"] if prior else None
-    for pieces in lines_out:
+    for pieces in [*lines_out, *noted]:
         for p in pieces:
             if isinstance(p["n"], dict):
                 p["flag"] = p["n"]["flag"]
                 p["n"] = p["n"]["n"]
     for e in entries:
-        e["note"] = e["in_letter"] and e["line"] > notes_from  # a note for the engineer: checked like a sentence, never in the letter
+        e["note"] = e["in_letter"] and notes_from < e["line"] < notes_end  # a note for the engineer: checked like a sentence, never in the letter
         e["in_letter"] = e["in_letter"] and not e["note"]
         e.pop("line", None)
         e.pop("cited", None)
@@ -759,8 +760,6 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
         if not pieces and (not tidy or not tidy[-1]):
             continue
         tidy.append(pieces)
-    cut = next((k for k, pieces in enumerate(tidy) if pieces and pieces[0]["t"] == NOTES_HEADING), len(tidy))
-    tidy, engineer = tidy[:cut], [pieces for pieces in tidy[cut + 1 :] if pieces]
     while tidy and not tidy[-1]:
         tidy.pop()
     text = "\n".join(" ".join(p["t"].strip() if j else p["t"].rstrip() for j, p in enumerate(pieces)) for pieces in tidy)
@@ -769,7 +768,7 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
         "header": HEADER.format(who=writer) if writer else None,
         "text": text,
         "lines": tidy,
-        "notes": engineer,  # for COMPANY's engineer only: beside the letter, never in it, the form or an e-mail
+        "notes": [pieces for pieces in noted if pieces],  # for COMPANY's engineer only: beside the letter, never in it, the form or an e-mail
         "evidence": entries,
         "flagged": sum(1 for e in entries if e["flag"] and not e["note"]),
     }

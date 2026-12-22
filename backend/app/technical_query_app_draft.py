@@ -93,8 +93,8 @@ def after_preparation(query_id: str, caller: dict) -> bool:
         return False
     from . import technical_query_files
 
-    if _new(query_id) and (answered := technical_query_files.answered_note(query_id)):  # COMPANY's own answer is in the form: shown instead
-        _note(query_id, answered)
+    if _new(query_id) and technical_query_files.given_answer(query_id):  # COMPANY's own answer is in the form: shown instead
+        _note(query_id, ANSWERED_NOTE)
         return True
     if caller.get("user_id") and _new(query_id):
         enqueue(query_id, caller)
@@ -142,8 +142,8 @@ def written(query_id: str) -> bool:
         _pending.pop(str(query_id), None)
     with connect() as conn:
         changed = conn.execute(
-            "UPDATE technical_queries SET draft_note=NULL WHERE id=? AND (draft_note=? OR draft_note=? OR draft_note LIKE ? OR draft_note LIKE ?)",
-            (query_id, WAITING_NOTE, NOT_AUTOMATIC, NOT_WRITTEN + "%", ANSWERED_NOTE + "%"),
+            "UPDATE technical_queries SET draft_note=NULL WHERE id=? AND (draft_note=? OR draft_note=? OR draft_note=? OR draft_note LIKE ?)",
+            (query_id, WAITING_NOTE, NOT_AUTOMATIC, ANSWERED_NOTE, NOT_WRITTEN + "%"),
         ).rowcount
     return bool(changed)
 

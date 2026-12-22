@@ -23,17 +23,28 @@ _DISCIPLINE = re.compile(r"^\s*[-–—]?\s*(?P<disc>[A-Za-z]{2,8})(?=[_\s]|$)")
 
 
 _MORE = re.compile(  # what follows a number that begins a range or a list: "to 7", "-00007", ", 2 and 3", "& CFC-4"
-    r"\s{0,3}(?:(?:to|till|until|through|thru|and|&|,|/|~)\s{0,3}(?:(?:[A-Za-z0-9._]+-){0,5}(?:TQ|CFC|IQ)-?)?|[-\u2013\u2014](?=(?P<same>\d+)))(?P<n>\d{1,9})(?![\w.\"'])",
+    r"\s{0,3}(?P<join>to|till|until|through|thru|and|&|,|/|~|[-\u2013\u2014])(?P<gap>\s{0,3})(?P<type>(?:[A-Za-z0-9._]+-){0,5}(?:TQ|CFC|IQ)-?)?"
+    r"(?P<n>\d{1,9})(?![\w.\"'])(?P<end>\s{0,3}(?:$|[-,;:&_()/\u2013\u2014]|and\b|to\b|response|reply|replies|answers?\b))?",
     re.IGNORECASE,
 )
+_SPAN = frozenset({"to", "till", "until", "through", "thru", "~"})
 
 
 def is_range(subject: str | None) -> bool:
-    """The subject names a range or a list of numbers ("CFC-00001 to 00007", "TQ-5 and TQ-6"): then no one number is the e-mail's own."""
+    """The subject names a range or a list of numbers ("CFC-00001 to 00007", "TQ-5 and TQ-6"): then no one number is the e-mail's own. A
+    figure of the title ("CFC-5, 24 inch pipe", "TQ-12 and 2 pumps") is no second number: without its type it must be written with as many
+    figures, be the higher one, and end the list."""
     text = _REPLY.sub("", str(subject or ""))
     found = REF.search(text)
     more = _MORE.match(text, found.end()) if found else None
-    return bool(more) and (not more.group("same") or len(more.group("same")) == len(found.group("num")))
+    if more is None:
+        return False
+    if more.group("type"):
+        return True
+    first, second, join = found.group("num"), more.group("n"), more.group("join").lower()
+    if int(second) <= int(first) or (join in "-\u2013\u2014" and more.group("gap")) or more.group("end") is None:
+        return False
+    return join in _SPAN or len(second) == len(first)
 
 
 def series(reference: str) -> str:

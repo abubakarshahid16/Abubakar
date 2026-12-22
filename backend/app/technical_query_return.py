@@ -527,9 +527,11 @@ def _plain_look(rpr: str) -> str:
     inner = re.sub(r"^<w:rPr[^<>]{0,400}>|</w:rPr>$", "", rpr) if rpr else ""
     if "<w:rPrChange" in inner:  # a tracked change of the look holds a second set of properties: only its font is taken
         inner = inner[: inner.index("<w:rPrChange")]
+    tracked = "".join(re.findall(r"<w:(?:ins|del|moveFrom|moveTo)\s[^<>]{0,300}/>", inner))  # Word asks for these first
+    inner = re.sub(r"<w:(?:ins|del|moveFrom|moveTo)\s[^<>]{0,300}/>", "", inner)
     font = _FONT.search(inner.replace("<w:rStyle", "<w:rStyleGone"))
     rest = _LOOK.sub("", _FONT.sub("", inner))
-    return f"<w:rPr>{font.group(0) if font else ''}{_PLAIN}{rest}</w:rPr>"
+    return f"<w:rPr>{tracked}{font.group(0) if font else ''}{_PLAIN}{rest}</w:rPr>"
 
 
 def _run_xml(text: str, rpr: str, bold: bool, highlight: bool) -> str:

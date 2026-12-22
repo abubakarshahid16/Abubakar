@@ -1371,7 +1371,9 @@ def unanswered_mark(answer: str, question: str) -> str | None:
     if len(items) < 2:
         return None
     from . import technical_query_match as match
+    from .technical_query_reply_format import letter_part
 
+    answer = letter_part(answer)  # a note for the engineer answers nothing
     numbered = answered_items(answer)
     # an item answered in prose, unnumbered, counts too: its own key words stand in the draft (the owner's regression query, 27 Nov 2026: item 3 was
     # answered in a paragraph after "1." and "2.", and the mark wrongly said it was not)

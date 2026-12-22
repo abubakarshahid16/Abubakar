@@ -96,3 +96,17 @@ def test_what_the_contractor_does_not_need_is_a_note_for_the_engineer_and_never_
     assert letter["flagged"] == sum(e["flag"] for e in letter["evidence"] if not e["note"])
     assert "Clause 9" not in " ".join(p.text() for p in R.reply_paragraphs({}, draft))
     assert L.split({"answer": "**Company evaluation**\nNoted.", "model": "m"}, [])["notes"] == []
+
+
+def test_the_notes_are_no_part_of_what_company_said_and_words_added_after_them_are_the_letters():
+    from app import technical_query_letter as L
+
+    letter = "**Company evaluation**\n1. The invented lid is accepted.\n\n**Basis**\n- Clause 4"
+    for head in (F.NOTES_HEADING, "**Notes for the engineer**", "Notes for the engineer (not sent):", "## Notes for the engineer", "- **Notes for the engineer (not sent)**"):
+        stored = f"{letter}\n\n{head}\n- The colour of the hatch was not found.\n\nThis has no cost impact."
+        assert F.letter_part(stored) == f"{letter}\n\n\nThis has no cost impact."
+        shown = L.split({"answer": stored, "model": "m"}, [])
+        assert "hatch" not in shown["text"] and "Notes" not in shown["text"] and shown["text"].endswith("This has no cost impact.") and len(shown["notes"]) == 1
+    assert F.letter_part(letter) == letter and F.letter_part(None) == ""
+    question = "Please confirm:\n1. the grade of the invented lid\n2. the colour of the invented hatch"
+    assert "question 2" in Q.unanswered_mark(f"{letter}\n\n{F.NOTES_HEADING}\n- The colour of the hatch was not found.", question)
