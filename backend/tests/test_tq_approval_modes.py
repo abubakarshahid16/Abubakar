@@ -617,3 +617,110 @@ def test_the_reply_email_file_is_refused_until_a_query_reviewer_approves_in_ever
         shown = as_(who).get(f"/api/technical-queries/{item['id']}/returned-document").json()
         assert shown["approved"] is False and shown["email_ready"] is False
     assert status(item["id"]) == "awaiting_review" and rows(item["id"], "approved") == []
+
+
+# ---------------------------------------------------------------- review A of #2328 (ccc63211): M1, M2, S1-S4
+
+
+def _hidden_coverage(query_id: str) -> None:
+    """A looked-up line resting on a document only some people may open (invented book and clause)."""
+    with db.connect() as conn:
+        conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at) VALUES "
+                     "('lib-closed','closed-invented.pdf',?,1,'closed-invented.pdf','ready','2026-01-01T00:00:00Z')", ("cd" * 32,))  # fmt: skip
+        coverage = {"line": "Searched 3 documents. Looked up first, as the form cites them: BOOK-INVENTED-77 clause 9.9.",
+                    "cited_first": ["BOOK-INVENTED-77 clause 9.9"], "cited_first_docs": [["lib-closed"]]}  # fmt: skip
+        conn.execute("UPDATE technical_queries SET evidence_coverage=? WHERE id=?", (json.dumps(coverage), query_id))
+
+
+def test_m1_the_optional_draft_carries_only_this_viewers_looked_up_lines_and_each_viewer_has_their_own_file():
+    set_mode("optional")
+    item = waiting(1)
+    _hidden_coverage(item["id"])
+    narrow = AccessScope("mem1", frozenset({DOC}))
+    wide = AccessScope("rev1", frozenset({DOC, "lib-closed"}), capabilities=REVIEWER)
+    team = word_xml(as_(narrow).get(f"/api/technical-queries/{item['id']}/response.docx").content)
+    assert "BOOK-INVENTED-77" not in team  # the team copy already leaves it out for this viewer
+    narrow_file = as_(narrow).post(f"/api/technical-query-approval/{item['id']}/release.docx")
+    assert narrow_file.status_code == 200, narrow_file.text
+    assert "BOOK-INVENTED-77" not in word_xml(narrow_file.content)
+    wide_file = as_(wide).post(f"/api/technical-query-approval/{item['id']}/release.docx")
+    assert wide_file.status_code == 200 and "BOOK-INVENTED-77" in word_xml(wide_file.content)
+    made = sorted(p.name for p in (settings.data_dir / "query_responses").glob(f"{item['id']}-*draft-not-approved.docx"))
+    assert len(made) == 2  # one file per viewer, never one file two viewers write
+    # and the narrow viewer's file, asked again after the wide one, still holds nothing of the closed book
+    assert "BOOK-INVENTED-77" not in word_xml(as_(narrow).post(f"/api/technical-query-approval/{item['id']}/release.docx").content)
+
+
+def test_m2_a_query_closed_without_an_approval_gets_the_team_copy_never_the_clean_letter():
+    item = waiting(1, model="claude-opus (through MCP)")
+    with db.connect() as conn:  # closed by an answered mail: no approving decision
+        conn.execute("UPDATE technical_queries SET status='resolved' WHERE id=?", (item["id"],))
+    body = word_xml(as_(REV).get(f"/api/technical-queries/{item['id']}/response.docx").content)
+    assert "DRAFT" in body and "AI, to be checked" in body and "our response" not in body
+    assert "DRAFT" in word_xml(as_(REV).get(f"/api/technical-queries/{item['id']}/response.docx").content, "word/header1.xml")
+    # a real approval of that version gives the clean letter, as before
+    other = waiting(2)
+    approve_one(other)
+    letter = word_xml(as_(REV).get(f"/api/technical-queries/{other['id']}/response.docx").content)
+    assert "our response" in letter and "DRAFT" not in letter
+
+
+def test_s1_with_sign_in_off_nothing_is_approved_or_checked_without_a_person():
+    set_mode("bulk")
+    item = waiting(1)
+    dev = AccessScope(None, frozenset({DOC}), unrestricted=True)
+    r = as_(dev).post("/api/technical-query-approval/bulk", json={"items": [{"query_id": item["id"], "draft_id": latest_id(item)}]})
+    assert r.status_code == 403 and "Sign in first" in r.text
+    r = as_(dev).post(f"/api/technical-query-approval/{item['id']}/check", json={"draft_id": latest_id(item)})
+    assert r.status_code == 403
+    assert status(item["id"]) == "awaiting_review" and rows(item["id"]) == []
+
+
+def test_s2_an_approval_with_no_row_reads_approved_only_when_it_was_decided_before_recording_began():
+    item = waiting(1)
+    approve_one(item)
+    with db.connect() as conn:
+        conn.execute("DELETE FROM query_approvals WHERE query_id=?", (item["id"],))
+    page = as_(REV).get(f"/api/technical-query-approval/{item['id']}").json()
+    assert page["state"] == "approval_unrecorded" and "not approved by COMPANY" in page["words"]
+    with db.connect() as conn:  # the same decision, made before versions were kept with approvals (an older approval)
+        conn.execute("UPDATE query_decisions SET created_at='2020-01-01T00:00:00Z' WHERE query_id=?", (item["id"],))
+    page = as_(REV).get(f"/api/technical-query-approval/{item['id']}").json()
+    assert page["state"] == "approved_unrecorded" and "Approved by COMPANY" not in page["words"]
+
+
+def test_s3_a_fault_on_one_bulk_row_is_reported_with_every_other_rows_result(monkeypatch):
+    import sqlite3
+
+    set_mode("bulk")
+    first, second, third = waiting(1), waiting(2), waiting(3)
+    real = tq.decide
+
+    def busy_on_the_second(query_id, *args, **kwargs):
+        if query_id == second["id"]:
+            raise sqlite3.OperationalError("database is locked")
+        return real(query_id, *args, **kwargs)
+
+    monkeypatch.setattr(tq, "decide", busy_on_the_second)
+    r = as_(REV).post("/api/technical-query-approval/bulk",
+                      json={"items": [{"query_id": i["id"], "draft_id": latest_id(i)} for i in (first, second, third)]})  # fmt: skip
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert [x["outcome"] for x in out["rows"]] == ["approved", "failed", "approved"]
+    assert out["rows"][1]["reason"].startswith("This reply could not be approved") and "locked" not in out["rows"][1]["reason"]
+    assert status(second["id"]) == "awaiting_review" and rows(second["id"]) == []
+
+
+def test_s4_a_follow_up_mail_that_reopens_an_approved_reply_writes_approval_withdrawn():
+    item = waiting(1)
+    approve_one(item)
+    tq.import_message({**envelope("msg-follow-up-1"), "provider_thread_id": "thread-rev1-1", "subject": "TQ-90001 Invented valve query"},
+                      "rev1")  # fmt: skip
+    assert status(item["id"]) == "triage"
+    assert [x["kind"] for x in rows(item["id"])] == ["approved", "approval_withdrawn"]
+    assert rows(item["id"], "approval_withdrawn")[0]["detail"] == "follow_up_received"
+    # a follow-up on a reply never approved writes no withdrawal
+    other = waiting(2)
+    tq.import_message({**envelope("msg-follow-up-2"), "provider_thread_id": "thread-rev1-2", "subject": "TQ-90002 Invented valve query"},
+                      "rev1")  # fmt: skip
+    assert status(other["id"]) == "triage" and rows(other["id"]) == []

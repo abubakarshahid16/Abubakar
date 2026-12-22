@@ -43,6 +43,8 @@ export function TechnicalQueriesList(props: {
   isAdmin?: boolean;
   /** How replies are approved (null: switched off): in Optional mode a waiting reply's chip reads "Draft (not approved)". */
   approvalMode?: ApprovalMode | null;
+  /** While replies are being selected for approval, that list stands in place of these rows (never two lists stacked). */
+  rowsHidden?: boolean;
 }) {
   const { chip, items, quick } = props;
   const line = countLine(items);
@@ -96,7 +98,7 @@ export function TechnicalQueriesList(props: {
       {/* a problem every query shares is said ONCE, never as a chip on every row (H's audit, 27 Nov 2026, (d)); setup advice sits
           UNDER the list as quiet lines, not as boxes above the work (walk of 22 Dec 2026) */}
       {!NEW_LOOK ? setupNotes(noContractor, nobodyAll, items.length, props.isAdmin) : null}
-      <div className="kit-stack kit-gap-2" aria-label="Technical query list">
+      {props.rowsHidden ? null : <div className="kit-stack kit-gap-2" aria-label="Technical query list">
         {items.length === 0 ? <Small>{props.importing ? "The import is running: queries appear here as their messages arrive." : "No technical queries have been imported."}</Small> : null}
         {items.length > 0 && quick && shown.length === 0 ? <Small>None right now.</Small> : null}
         {shown.map((item) => {
@@ -126,7 +128,7 @@ export function TechnicalQueriesList(props: {
               </> : null} />
           );
         })}
-      </div>
+      </div>}
       {NEW_LOOK ? setupNotes(noContractor, nobodyAll, items.length, props.isAdmin) : null}
     </Stack>
   );

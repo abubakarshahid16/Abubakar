@@ -736,11 +736,16 @@ def import_message(
                 (data.get("raw_storage_ref"), mid),
             )
             _insert_attachments(conn, mid, data.get("attachments", []))
-            conn.execute(
+            from . import technical_query_approval
+
+            was_approved = technical_query_approval.approved_in_store(conn, threaded["query_id"])
+            reopened = conn.execute(
                 "UPDATE technical_queries SET status='triage',resolved_at=NULL,resolution_reason=NULL,updated_at=? "
                 "WHERE id=? AND status NOT IN ('received','triage','cancelled')",
                 (now(), threaded["query_id"]),
-            )
+            ).rowcount
+            if reopened and was_approved:  # a follow-up mail reopened an approved reply: the approval stops counting, said in the audit
+                technical_query_approval.withdrawn(conn, threaded["query_id"], actor_user_id, "follow_up_received")
             _event(
                 conn,
                 threaded["query_id"],

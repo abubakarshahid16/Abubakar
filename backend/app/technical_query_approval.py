@@ -80,7 +80,20 @@ def create_tables(conn) -> None:
         id TEXT PRIMARY KEY, actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
         from_mode TEXT NOT NULL, to_mode TEXT NOT NULL, created_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS query_approval_since (
+        id INTEGER PRIMARY KEY CHECK(id = 1), started_at TEXT NOT NULL
+    );
     """)
+    from .technical_queries import now
+
+    # when approvals began to be recorded with their version (kept from the first start): only an approval decided BEFORE it may
+    # read "approved (recorded before versions were kept)"; a later one with no row is never approved (review A of #2328, S2)
+    conn.execute("INSERT OR IGNORE INTO query_approval_since(id, started_at) VALUES (1, ?)", (now(),))
+
+
+def recorded_since(conn) -> str | None:
+    row = conn.execute("SELECT started_at FROM query_approval_since WHERE id=1").fetchone()
+    return row["started_at"] if row else None
 
 
 def sha(answer: str | None) -> str:
@@ -224,10 +237,32 @@ def warnings(item: dict[str, Any]) -> list[str]:
 STATE_WORDS = {
     "changed_since_approval": "Changed since approval: not approved by COMPANY in this version.",
     "approved_unrecorded": "Approved (recorded before versions were kept with the approval).",
+    "approval_unrecorded": "No approval record for this version: not approved by COMPANY.",
     "not_approved": "Closed without an approval of this version: not approved by COMPANY.",
     "draft": "Draft (not approved by COMPANY).",
     "no_reply": "No reply yet.",
 }
+
+
+def _decided_before_recording(conn, item: dict[str, Any]) -> bool:
+    """The approving decision of the latest version was made before approvals were recorded with their version."""
+    since = recorded_since(conn)
+    approving = [d for d in item.get("decisions") or [] if d.get("decision") == "approve"]
+    return bool(since and approving and str(approving[-1].get("created_at") or "") < since)
+
+
+def approved_in_store(conn, query_id: str) -> bool:
+    """`technical_query_return.is_approved_version` read straight from the database (status, latest version, decisions): for a
+    status write that is about to take a query out of its approved state, so the withdrawal is recorded (review A of #2328, S4)."""
+    from .technical_query_return import is_approved_version
+
+    row = conn.execute("SELECT status FROM technical_queries WHERE id=?", (query_id,)).fetchone()
+    latest = conn.execute("SELECT id FROM query_drafts WHERE query_id=? ORDER BY version DESC LIMIT 1", (query_id,)).fetchone()
+    if row is None or latest is None:
+        return False
+    decisions = [dict(d) for d in conn.execute(
+        "SELECT decision, draft_id, created_at FROM query_decisions WHERE query_id=? ORDER BY created_at, rowid", (query_id,))]  # fmt: skip
+    return is_approved_version({"status": row["status"], "drafts": [{"id": latest["id"]}], "decisions": decisions})
 
 
 def summary(conn, item: dict[str, Any]) -> dict[str, Any]:
@@ -251,8 +286,10 @@ def summary(conn, item: dict[str, Any]) -> dict[str, Any]:
         state = "approved"
     elif latest and is_approved_version(item) and recorded:  # the words differ from those approved
         state = "changed_since_approval"
-    elif latest and is_approved_version(item):  # approved before approvals were recorded with their version: said as it is
-        state = "approved_unrecorded"
+    elif latest and is_approved_version(item) and _decided_before_recording(conn, item):
+        state = "approved_unrecorded"  # approved before approvals were recorded with their version: said as it is
+    elif latest and is_approved_version(item):
+        state = "approval_unrecorded"  # an approval after recording began with no row of its own: never read as approved
     elif item.get("status") in APPROVED_STATES and any(r["kind"] == APPROVED for r in history):
         state = "changed_since_approval"  # an approval of an earlier version, or one taken back: never this version's
     elif item.get("status") in APPROVED_STATES:

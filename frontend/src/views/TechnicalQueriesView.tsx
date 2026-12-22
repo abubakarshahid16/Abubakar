@@ -152,6 +152,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   const [canReview, setCanReview] = useState(false); // from the list answer: the caller is a technical-query reviewer
   // how replies are approved (owner, 22 Dec 2026): the mode the bulk approval read from the server; null while switched off
   const [approvalMode, setApprovalMode] = useState<ApprovalMode | null>(null);
+  const [bulkSelecting, setBulkSelecting] = useState(false); // selecting replies to approve: that list replaces the query rows
   /** The mailbox chip's panel (address, import counts, the import buttons) and the count line's quick filter (owner, 27 Nov 2026). */
   const [mailboxOpen, setMailboxOpen] = useState(false);
   // the count line's filter lives in the address (?show=waiting), so a bookmark or a reload keeps it (F's walk, 27 Nov 2026)
@@ -565,7 +566,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
         <TechnicalQueriesList isAdmin={isAdmin} chip={mailboxChip(mailboxes, canManageGmail)} mailboxOpen={mailboxOpen} onToggleMailbox={() => setMailboxOpen((open) => !open)}
           loading={visibleTotal === null} items={items} activeFilters={activeFilters} quick={quick} onQuick={setQuick}
           handOpen={handOpen} onHand={() => setHandOpen((open) => !open)} filtersOpen={filtersOpen} onFilters={() => setFiltersOpen((open) => !open)}
-          importing={importing} selectedId={selected?.id ?? null} assignees={assignees} approvalMode={approvalMode}
+          importing={importing} selectedId={selected?.id ?? null} assignees={assignees} approvalMode={approvalMode} rowsHidden={bulkSelecting}
           onOpen={openQuery}
           panels={{
             mailbox: <>
@@ -611,7 +612,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
         {error && <p role="alert" className="mt-4 text-sm text-danger-500">{error}</p>}
         <TechnicalQueryReopenNotice canReview={canReview} onReopened={() => refreshList.current()} />
         {/* APPROVE SEVERAL AT ONCE (owner, 22 Dec 2026; Bulk mode only, the server decides): read again when the waiting set changes */}
-        <TechnicalQueryBulkApproval onMode={setApprovalMode} onDone={() => { refreshList.current(); if (selected) void technicalQueriesApi.get(selected.id).then((detail) => { if (detail.ok) setSelected(detail.data); }); }}
+        <TechnicalQueryBulkApproval onMode={setApprovalMode} onSelecting={setBulkSelecting} onDone={() => { refreshList.current(); if (selected) void technicalQueriesApi.get(selected.id).then((detail) => { if (detail.ok) setSelected(detail.data); }); }}
           refreshKey={items.filter((item) => item.status === "awaiting_review").map((item) => item.id).join(",")} />
             </>,
             more: (canManageGmail || rules !== null) ? <>

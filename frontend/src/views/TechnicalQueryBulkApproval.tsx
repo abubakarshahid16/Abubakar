@@ -16,9 +16,10 @@ import { Button, Notice, Row, Stack, StatusChip, Tag } from "../components/kit/K
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** `onMode`: the mode the server answered (null while switched off), so the list's status words follow it without a second read.
- *  `refreshKey`: change it when the list is read again, so the waiting replies are read again too. */
-export function TechnicalQueryBulkApproval({ onDone, onMode, refreshKey }: {
-  onDone?: () => void; onMode?: (mode: ApprovalMode | null) => void; refreshKey?: unknown;
+ *  `refreshKey`: change it when the list is read again, so the waiting replies are read again too.
+ *  `onSelecting`: true while the person is selecting, so the page shows this list INSTEAD of the query list (never two lists stacked). */
+export function TechnicalQueryBulkApproval({ onDone, onMode, refreshKey, onSelecting }: {
+  onDone?: () => void; onMode?: (mode: ApprovalMode | null) => void; refreshKey?: unknown; onSelecting?: (on: boolean) => void;
 }) {
   const [data, setData] = useState<Waiting | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -28,6 +29,7 @@ export function TechnicalQueryBulkApproval({ onDone, onMode, refreshKey }: {
   const [withWarnings, setWithWarnings] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<BulkResult | null>(null);
+  const [atCap, setAtCap] = useState(false);
 
   const load = useCallback(async () => {
     const r = await replyApproval.waiting();
@@ -37,6 +39,10 @@ export function TechnicalQueryBulkApproval({ onDone, onMode, refreshKey }: {
     onMode?.(null);
   }, [onMode]);
   useEffect(() => { void load(); }, [load, refreshKey]);
+  const bulkOn = Boolean(data && data.enabled && data.mode === "bulk");
+  // the query list comes back whenever selecting ends for any reason (the mode changed, this part went away)
+  useEffect(() => { if (!bulkOn && selecting) { setSelecting(false); onSelecting?.(false); } }, [bulkOn, selecting, onSelecting]);
+  useEffect(() => () => onSelecting?.(false), [onSelecting]);
 
   const rows = useMemo(() => data?.rows ?? [], [data]);
   const selectable = useMemo(() => rows.filter((r) => !r.problem), [rows]);
@@ -44,15 +50,20 @@ export function TechnicalQueryBulkApproval({ onDone, onMode, refreshKey }: {
   const warned = picked.filter((r) => r.warnings.length > 0);
   const going = withWarnings ? picked : picked.filter((r) => r.warnings.length === 0);
 
-  if (!data || !data.enabled || data.mode !== "bulk") return null;
+  if (!data || !bulkOn) return null;
 
   const verb = data.can_approve ? "Approve" : "Mark as checked";
-  const toggle = (id: string) => setChosen((now) => {
-    const next = new Set(now);
-    if (next.has(id)) next.delete(id);
-    else if (next.size < data.cap) next.add(id);
-    return next;
-  });
+  const toggle = (id: string) => {
+    if (!chosen.has(id) && chosen.size >= data.cap) { setAtCap(true); return; } // said in one line, never a silent no
+    setAtCap(false);
+    setChosen((now) => {
+      const next = new Set(now);
+      if (next.has(id)) next.delete(id);
+      else if (next.size < data.cap) next.add(id);
+      return next;
+    });
+  };
+  const select = (on: boolean) => { setSelecting(on); setChosen(new Set()); setResult(null); setAtCap(false); onSelecting?.(on); };
   const allPicked = selectable.length > 0 && selectable.slice(0, data.cap).every((r) => chosen.has(r.query_id));
 
   async function run() {
@@ -74,7 +85,7 @@ export function TechnicalQueryBulkApproval({ onDone, onMode, refreshKey }: {
     <section aria-label="Approve several replies" data-testid="tq-bulk-approval">
       <Stack gap={3}>
         <Row gap={3}>
-          <Button onClick={() => { setSelecting((s) => !s); setChosen(new Set()); setResult(null); }} aria-pressed={selecting}>
+          <Button onClick={() => select(!selecting)} aria-pressed={selecting}>
             {selecting ? "Stop selecting" : "Select"}
           </Button>
           <span>{plural(rows.length, "reply", "replies")} waiting for approval{data.not_shown ? `; ${data.not_shown} more you may not open` : ""}.</span>
@@ -88,6 +99,7 @@ export function TechnicalQueryBulkApproval({ onDone, onMode, refreshKey }: {
                 onChange={() => setChosen(allPicked ? new Set() : new Set(selectable.slice(0, data.cap).map((r) => r.query_id)))} />{" "}
               Select all waiting in this view{selectable.length > data.cap ? ` (the first ${data.cap})` : ""}
             </label>
+            {atCap ? <p className="text-base" data-testid="tq-bulk-cap">At most {data.cap} replies at once: that one was not ticked.</p> : null}
             {rows.map((r) => <WaitingLine key={r.query_id} row={r} checked={chosen.has(r.query_id)} onToggle={() => toggle(r.query_id)} />)}
           </Stack>
         ) : null}

@@ -16,6 +16,9 @@ and COUNTED, never named. Nothing here sends anything.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import logging
 import uuid
 from typing import Any
 
@@ -31,7 +34,10 @@ from ..db import connect
 from . import technical_queries as tq_api
 
 router = APIRouter(dependencies=[Depends(technical_queries.ensure_ready)])
+log = logging.getLogger(__name__)
 _WAITING = "awaiting_review"
+PERSON_WORDS = "Sign in first: approving or marking a reply checked is recorded with your name."
+BULK_ROW_FAULT = "This reply could not be approved because of a fault on the server. Open it and try again."
 #: The most waiting rows the list route returns (the bulk action itself takes at most `approval.BULK_CAP`).
 WAITING_LIMIT = 200
 
@@ -88,6 +94,13 @@ def _open(query_id: str, scope: access.AccessScope) -> dict | None:
 def _require_on() -> None:
     if not approval.enabled():
         raise tq_api._refuse(409, approval.OFF_WORDS)
+
+
+def _require_person(scope: access.AccessScope) -> None:
+    """An act recorded against a person needs a signed-in person: with sign-in off (no user id) nothing is approved or marked
+    checked, as the mode change already refuses (review A of #2328, S1)."""
+    if not scope.user_id:
+        raise tq_api._refuse(403, PERSON_WORDS)
 
 
 def _require_mode(wanted: str) -> None:
@@ -157,6 +170,7 @@ def bulk_approve(body: BulkIn, scope: access.AccessScope = Depends(access.curren
     records each reply as checked by their role; nothing is approved. The result lists exactly what happened to each row."""
     _require_identity_to_write(scope)
     _require_mode(approval.BULK)
+    _require_person(scope)
     chosen_by_query: dict[str, BulkItem] = {}
     for one in body.items:  # one row per query: the first choice is kept, the order is kept
         chosen_by_query.setdefault(one.query_id, one)
@@ -174,29 +188,35 @@ def bulk_approve(body: BulkIn, scope: access.AccessScope = Depends(access.curren
             not_open += 1
             continue
         row = {"query_id": chosen.query_id, "ref": _ref(item)}
-        problem = technical_queries.approval_problem(item, chosen.draft_id)
-        if problem:
-            rows.append({**row, "outcome": "refused", "reason": problem})
-            continue
-        warned = approval.warnings(item)
-        if warned and not body.include_warnings:
-            rows.append({**row, "outcome": "left_out", "reason": " ".join(warned)})
-            continue
-        if not reviewer:
-            with connect() as conn:
-                approval.record(conn, chosen.query_id, item["drafts"][-1], approval.CHECKED, approval.BULK, scope.user_id, role,
-                                batch_id=batch)  # fmt: skip
-            rows.append({**row, "outcome": "checked", "reason": f"Checked by {role}; not approved by COMPANY."})
-            continue
         try:
-            technical_queries.decide(chosen.query_id, "approve", scope.user_id, None, chosen.draft_id, *_visible(scope),
-                                     reviewer=True, approval_mode=approval.BULK, batch_id=batch)  # fmt: skip
+            rows.append({**row, **_bulk_one(chosen, item, scope, reviewer=reviewer, role=role, batch=batch,
+                                            include_warnings=body.include_warnings)})  # fmt: skip
         except (PermissionError, ValueError) as exc:
             rows.append({**row, "outcome": "failed", "reason": str(exc)})
-            continue
-        rows.append({**row, "outcome": "approved", "reason": None})
+        except Exception:  # noqa: BLE001 - any other fault on one row (a busy database): that row failed, every earlier result is still reported
+            log.exception("technical query bulk approval: one row failed")
+            rows.append({**row, "outcome": "failed", "reason": BULK_ROW_FAULT})
     counts = {k: sum(1 for r in rows if r["outcome"] == k) for k in ("approved", "checked", "left_out", "refused", "failed")}
     return {"batch_id": batch, **counts, "may_not_open": not_open, "rows": rows}
+
+
+def _bulk_one(chosen: BulkItem, item: dict, scope: access.AccessScope, *, reviewer: bool, role: str, batch: str,
+              include_warnings: bool) -> dict[str, Any]:  # fmt: skip
+    """One row of a bulk approval: refused (its reason), left out (its warnings), checked (no reviewer role) or approved."""
+    problem = technical_queries.approval_problem(item, chosen.draft_id)
+    if problem:
+        return {"outcome": "refused", "reason": problem}
+    warned = approval.warnings(item)
+    if warned and not include_warnings:
+        return {"outcome": "left_out", "reason": " ".join(warned)}
+    if not reviewer:
+        with connect() as conn:
+            approval.record(conn, chosen.query_id, item["drafts"][-1], approval.CHECKED, approval.BULK, scope.user_id, role,
+                            batch_id=batch)  # fmt: skip
+        return {"outcome": "checked", "reason": f"Checked by {role}; not approved by COMPANY."}
+    technical_queries.decide(chosen.query_id, "approve", scope.user_id, None, chosen.draft_id, *_visible(scope),
+                             reviewer=True, approval_mode=approval.BULK, batch_id=batch)  # fmt: skip
+    return {"outcome": "approved", "reason": None}
 
 
 @router.get("/api/technical-query-approval/{query_id}", response_model=_Open)
@@ -221,6 +241,7 @@ def check_reply(query_id: str, body: CheckIn, scope: access.AccessScope = Depend
     approved."""
     _require_identity_to_write(scope)
     _require_on()
+    _require_person(scope)
     item = _open(query_id, scope)
     if item is None:
         raise HTTPException(status_code=404, detail="technical query not found")
@@ -260,9 +281,17 @@ def release_reply(query_id: str, scope: access.AccessScope = Depends(access.curr
     problem = technical_queries.approval_problem(item, latest["id"]) or approval.release_refusal(item)
     if problem:
         raise tq_api._refuse(409, problem)
-    target = settings.data_dir / "query_responses" / f"{query_id}-v{latest['version']}-draft-not-approved.docx"
+    # THE ONE HOME of the reply files' access checks, as response.docx: the looked-up lines in the file are this viewer's too
+    # (`technical_query_cited.coverage_for`, rule 5; review A of #2328, M1), and the off-subject marks are this viewer's
+    shown = tq_api._off_subject(tq_api._reply_item(query_id, scope), scope)
+    if shown["status"] != _WAITING or (shown.get("drafts") or [{}])[-1].get("id") != latest["id"]:
+        raise tq_api._refuse(409, "This reply changed a moment ago; open it again.")
+    # each viewer has their own file: two people with different access never write or read one file at the same moment
+    viewer = hashlib.sha256(json.dumps([scope.user_id, shown.get("evidence_coverage"), shown.get("off_subject_mark")],
+                                       sort_keys=True, default=str).encode()).hexdigest()[:12]  # fmt: skip
+    target = settings.data_dir / "query_responses" / f"{query_id}-v{latest['version']}-{viewer}-draft-not-approved.docx"
     try:
-        path = technical_query_docx.render(tq_api._off_subject(item, scope), target, release=True)
+        path = technical_query_docx.render(shown, target, release=True)
     except ValueError as exc:
         raise tq_api._refuse(409, str(exc)) from exc
     with connect() as conn:
