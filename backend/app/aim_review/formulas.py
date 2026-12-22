@@ -405,7 +405,9 @@ def _why(av: Val, bv: Val, cmp: dict, label: str) -> str:
     k = cmp.get("factor", 1.0)
     shown = f"{_n(av.high)} {av.unit} {cmp.get('op')} {_n(bv.high * k)} {bv.unit}"
     converted = str(cmp.get("converted") or "").strip()
-    if not converted and av.unit != bv.unit:  # the unit code's own note on how it set the two units side by side
+    if (
+        not converted and av.unit != bv.unit
+    ):  # the unit code's own note on how it set the two units side by side
         said = re.search(r"\(([^()]*)\)\s*$", str(cmp.get("why") or ""))
         converted = said.group(1).strip() if said else ""
     if converted:

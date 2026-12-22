@@ -49,7 +49,9 @@ STOPPED = "the review stopped before this item was judged"
 SWEEP_FAILED = "the ask for the items not yet judged failed"
 CANNOT_WHY = "the checking engineer could not judge it"
 #: The why of the items of a rule book that is reference practice only for this paper (`book_owner`): one line, no book named.
-REFERENCE_ONLY = "a rule book that is reference practice only for this paper, not governing"
+REFERENCE_ONLY = (
+    "a rule book that is reference practice only for this paper, not governing"
+)
 NO_COMMENT = "it was reported raised by a comment that is not on the sheet (removed, or never written)"
 _WHY_MAX = 160
 #: More than this many items not judged for the same why are one grouped line (`_group_line`, id GROUP_ID + number).
@@ -295,9 +297,7 @@ def _item_line(m: dict, i: str, why: str, paper, text=None) -> dict:
     return line
 
 
-def _group_line(
-    m: dict, rows: list[tuple[str, str]], why: str, paper, k: int
-) -> dict:
+def _group_line(m: dict, rows: list[tuple[str, str]], why: str, paper, k: int) -> dict:
     """ONE line for `rows` ((item id, its own why)), all not judged for `why`: its own id (NJ001, ...), no book or clause of its own,
     every item named with its own why."""
     from . import steps as S

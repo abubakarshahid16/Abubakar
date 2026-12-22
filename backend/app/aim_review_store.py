@@ -331,7 +331,9 @@ def _calculated(compare, code_note) -> str:
     a figure code did not calculate, stays a Question."""
     from .aim_review import calc_flags
 
-    if not isinstance(compare, dict) or not calc_flags.is_flag({"code_note": code_note}):
+    if not isinstance(compare, dict) or not calc_flags.is_flag(
+        {"code_note": code_note}
+    ):
         return ""
     if str(compare.get("result") or "").casefold() != calc_flags.CALCULATED:
         return ""
@@ -339,7 +341,9 @@ def _calculated(compare, code_note) -> str:
     if done not in ("pass", "fail"):
         return ""
     units = [
-        str(side[1]).strip() if isinstance(side, (list, tuple)) and len(side) > 1 else None
+        str(side[1]).strip()
+        if isinstance(side, (list, tuple)) and len(side) > 1
+        else None
         for side in (compare.get("paper"), compare.get("rule"))
     ]
     if None in units or (units[0] != units[1] and not compare.get("converted")):

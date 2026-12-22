@@ -371,6 +371,8 @@ def material_grade(name) -> bool:
     from app.aim_review_audit import _material_grade, _tokens
 
     return _material_grade(_tokens(str(name or "")[:200]))
+
+
 #: "Form", "forms": a form is filled in, it is no rule book.
 _FORM = re.compile(r"\bforms?\b", re.IGNORECASE)
 #: Words that only qualify a family name ("the applicable ABC standards").
