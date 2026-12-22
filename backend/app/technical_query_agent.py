@@ -483,7 +483,7 @@ class Investigation(agentic_rag.Loop):
             if s["evidence_id"] == row["id"]:
                 return f"S{n}"
         self.sources.append({"evidence_id": row["id"], "document_id": doc, "page_start": row.get("page_start"),
-                             "page_end": row.get("page_end"), "text": _cut(row["exact_quote"], SOURCE_CHARS),
+                             "page_end": row.get("page_end"), "text": _cut(row["exact_quote"], agentic_rag.most_shown(row["exact_quote"], SOURCE_CHARS)),
                              "label": (f"{self.reading_label(conn, doc)} ({picture_sources.AI_READING_WORDS})" if reading
                                        else self.label(conn, doc)),
                              "ai_reading": reading, "locator": row.get("locator"), "seq": self._next()})  # fmt: skip

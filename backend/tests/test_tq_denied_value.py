@@ -139,3 +139,11 @@ def test_a_bullet_that_begins_like_a_longer_one_is_not_changed_inside_it():
 @pytest.mark.parametrize("sentence", ["No source gives a different hot-wash temperature.", "No clause of the contract states otherwise on the hot-wash temperature."])
 def test_saying_that_no_other_value_is_given_is_not_a_denial(sentence):
     assert answer_denials.denied(sentence, HELD) == []
+
+
+@pytest.mark.parametrize("sentence", [
+    "The contract states no hot-wash temperature for the different vessels.", "Unless otherwise agreed, the contract gives no hot-wash temperature.",
+    "No hot-wash temperature is stated, so another document must give it.",
+])  # fmt: skip
+def test_a_denial_that_only_uses_such_a_word_elsewhere_is_still_found(sentence):
+    assert len(answer_denials.denied(sentence, HELD)) == 1
