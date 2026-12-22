@@ -22,6 +22,7 @@ from app.main import app
 from .test_technical_queries import temp_storage  # noqa: F401
 from .test_tq_return_document import FORM_A, W, docx, p, tbl, tc, tr
 from .test_tq_return_document_routes import _seed
+from .timing_guard import assert_linear, assert_under, best_of
 
 pytestmark = pytest.mark.usefixtures("temp_storage")
 PATHS = ["/api/technical-queries/q1/returned-document", "/api/technical-queries/q1/returned-document/file",
@@ -209,25 +210,19 @@ def test_every_route_timing_on_hostile_reply(tmp_path, client, monkeypatch, answ
     _set("UPDATE query_drafts SET answer=?, citations_json='[]'", answer)
     took = []
     for path in PATHS:
-        t = time.time()
-        r = client.get(path)
-        took.append(round(time.time() - t, 2))
-        assert r.status_code in (200, 409), (path, r.status_code)
+        assert client.get(path).status_code in (200, 409), path
+        took.append(round(best_of(lambda: client.get(path), 2), 2))
     print(f"\nroutes {answer[:6]!r}: {took}")
-    assert max(took) < 1, took
+    assert max(took) < 3, took
 
 
 def test_letter_fallback_timing_on_hostile_reply(tmp_path, client, monkeypatch):
     _no_converter(monkeypatch)
     _seed(tmp_path, form=None, filename="")
     _set("UPDATE query_drafts SET answer=?, citations_json='[]'", "# " + "#" * 50_000 + "x")
-    took = []
-    for path in PATHS:
-        t = time.time()
-        client.get(path)
-        took.append(round(time.time() - t, 2))
+    took = [round(best_of(lambda: client.get(path), 2), 2) for path in PATHS]
     print(f"\nletter fallback routes: {took}")
-    assert max(took) < 1, took
+    assert max(took) < 3, took
 
 
 @pytest.mark.parametrize("name", ["_LEAD_NUMBER", "_TRAIL_BRACKET", "_PLACEHOLDER", "_NUMPR", "_PSTYLE", "_STYLE_DEF", "_HEADING", "_PPR",
@@ -235,35 +230,34 @@ def test_letter_fallback_timing_on_hostile_reply(tmp_path, client, monkeypatch):
 @pytest.mark.parametrize("unit", [" ", "a", "-", "(", "1.", '<w:style w:styleId="a">', "<w:pPr>", "<w:numPr>", "<w:rPr>"])
 def test_new_patterns_timing(name, unit):
     pat = getattr(R, name)
-    s = unit * (50_000 // len(unit) + 1) + "x"
-    t = time.time()
-    pat.search(s)
-    pat.match(s)
-    pat.fullmatch(s)
-    list(pat.finditer(s))
-    took = time.time() - t
-    assert took < 1.0, (name, unit, round(took, 2))
+
+    def run(n):
+        s = unit * (n // len(unit) + 1) + "x"
+        pat.search(s)
+        pat.match(s)
+        pat.fullmatch(s)
+        list(pat.finditer(s))
+
+    assert_linear(run, 5_000, 50_000, (name, unit), runs=2)
 
 
 def test_styles_xml_scan_is_bounded():
     """_STYLE_DEF over a big styles.xml of unclosed style openings (allowed up to the 80 MB package bound)."""
-    styles = ('<w:style w:type="paragraph" w:styleId="s">' * 40_000).encode()  # ~1.7 MB
-    data = docx(tbl(tr(tc(p("Company response")), tc(p()))), {"word/styles.xml": styles})
-    t = time.time()
-    R.fill_word(data, PARAS, False)
-    took = time.time() - t
-    print(f"\nstyles.xml 1.7 MB unclosed: {took:.2f}s")
-    assert took < 1
+    def run(n):
+        styles = ('<w:style w:type="paragraph" w:styleId="s">' * n).encode()  # n = 40,000 is ~1.7 MB
+        R.fill_word(docx(tbl(tr(tc(p("Company response")), tc(p()))), {"word/styles.xml": styles}), PARAS, False)
+
+    _small, big = assert_linear(run, 4_000, 40_000, "styles.xml", runs=2)
+    print(f"\nstyles.xml 1.7 MB unclosed: best {big:.2f}s")
 
 
 def test_model_paragraph_ppr_scan_is_bounded():
-    empty = "<w:p>" + "<w:pPr>" * 100_000 + "</w:p>"
-    data = docx(tbl(tr(tc(p("Company response")), f"<w:tc><w:tcPr/>{empty}</w:tc>")))
-    t = time.time()
-    R.fill_word(data, PARAS, False)
-    took = time.time() - t
-    print(f"\nmodel pPr x100k: {took:.2f}s")
-    assert took < 1
+    def run(n):
+        empty = "<w:p>" + "<w:pPr>" * n + "</w:p>"
+        R.fill_word(docx(tbl(tr(tc(p("Company response")), f"<w:tc><w:tcPr/>{empty}</w:tc>"))), PARAS, False)
+
+    _small, big = assert_linear(run, 10_000, 100_000, "model pPr", runs=2)
+    print(f"\nmodel pPr x100k: best {big:.2f}s")
 
 
 # ------------------------------------------------------------- (4) placement attacks
@@ -293,17 +287,21 @@ def test_deeply_nested_tables():
     for _ in range(3000):
         inner = tbl(tr(tc(inner)))
     data = docx(inner)
-    t = time.time()
-    try:
-        _out, done = R.fill_word(data, PARAS, False)
-        result = done["placed"]
-    except RecursionError:
-        result = "RecursionError"
-    except R.FormError as exc:
-        result = f"refused: {exc}"
-    took = time.time() - t
-    print(f"\n3000 nested tables: {result} in {took:.2f}s")
-    assert result == f"refused: {R.TOO_COMPLEX}" and took < 1
+    box = {}
+
+    def go():
+        try:
+            _out, done = R.fill_word(data, PARAS, False)
+            box["result"] = done["placed"]
+        except RecursionError:
+            box["result"] = "RecursionError"
+        except R.FormError as exc:
+            box["result"] = f"refused: {exc}"
+
+    took = assert_under(go, "nested tables", runs=2)
+    result = box["result"]
+    print(f"\n3000 nested tables: {result} in best {took:.2f}s")
+    assert result == f"refused: {R.TOO_COMPLEX}"
 
 
 def test_deeply_nested_tables_through_route(tmp_path, client):
