@@ -14,15 +14,17 @@ from typing import Any
 MAX_CHARS = 120
 
 _FILE_END = re.compile(r"\.(?:pdf|docx?|xlsx?|msg|eml|zip|txt|png|jpe?g|tiff?)\b", re.IGNORECASE)
-#: A project's query number ("90000-ABC-XYZ-TQ-00012"), a short one ("TQ 12") or the bare type.
-_NUMBER = re.compile(r"\b(?:\d{3,}(?:[-_ ][A-Z0-9]+){1,4}[-_ ])?(?:TQ|CFC|IQ)(?:[-_ ]?[A-Z])?[-_ ]*\d+\b|\b(?:TQ|CFC|IQ)\b", re.IGNORECASE)
+#: A project's query number ("90000-ABC-XYZ-TQ-00012"), a short one ("TQ 12") or the bare type. A project prefix is a number and one or two
+#: short all-capital parts joined by hyphens or underscores, nothing looser: "4500 psi relief valve TQ-00012" keeps its words.
+_PROJECT = re.compile(r"(?<![A-Za-z0-9])\d{3,}(?:[-_][A-Z0-9]{2,5}){1,2}[-_](?=(?:TQ|CFC|IQ)(?![A-Za-z]))")
+_NUMBER = re.compile(r"(?<![A-Za-z0-9])(?:TQ|CFC|IQ)(?:[-_ ][A-Z](?=[-_ ]*\d))?(?:[-_ ]*\d+)?(?![A-Za-z0-9])", re.IGNORECASE)
 _MAIL = re.compile(r"^\s*(?:(?:fw|fwd|re)\s*:\s*)+", re.IGNORECASE)
 _WORD = re.compile(r"[^\W\d_]{3,}")
 _ASKS = re.compile(r"\?|\b(?:requests?|asks?|clarify|clarification|confirm|confirmation|advise|approve|whether|provide)\b", re.IGNORECASE)
 _SENTENCE = re.compile(r"(?<=[.?!])\s+(?=[A-Z(])")
 _POLITE = re.compile(
     r"^(?:(?:the\s+)?contractor\s+(?:hereby\s+|therefore\s+)?(?:kindly\s+)?(?:asks?|requests?)\s+(?:to\s+)?(?:the\s+)?company(?:'s|\u2019s)?\s+(?:to\s+)?"
-    r"|(?:kindly|please)\s+)(?:kindly\s+|please\s+)?",
+    r"|(?:kindly|please),?\s+)(?:kindly\s+|please\s+)?",
     re.IGNORECASE,
 )
 _LABEL = re.compile(r"^about .{0,300}?, the contractor asks for the following:?\s*$|^the contractor asks for the following:?\s*$", re.IGNORECASE)
@@ -30,7 +32,8 @@ _LABEL = re.compile(r"^about .{0,300}?, the contractor asks for the following:?\
 
 def only_a_number(subject: str | None) -> bool:
     """True when nothing readable is left of a subject once its query numbers and file endings are taken off."""
-    left = _NUMBER.sub(" ", _FILE_END.sub(" ", _MAIL.sub("", str(subject or "")).replace("_", " ")))
+    left = _FILE_END.sub(" ", _MAIL.sub("", str(subject or "")))
+    left = _NUMBER.sub(" ", _PROJECT.sub(" ", left)).replace("_", " ")
     return not _WORD.search(left)
 
 
@@ -40,12 +43,13 @@ def of_question(question: str | None) -> str | None:
 
     text = "\n".join(ln for ln in str(question or "").splitlines() if not _LABEL.match(ln.strip()))
     items = items_of(text)
+    text = re.sub(r"(?m)^\s*\(?\d{1,2}[.):]\s+", "", text)  # a single numbered request: its number is not a sentence
     if items:
         said = items[0]
     else:
         sentences = [s.strip() for p in re.split(r"\n\s*\n", text) for s in _SENTENCE.split(" ".join(p.split())) if s.strip()]
         said = next((s for s in sentences if _ASKS.search(s)), sentences[0] if sentences else "")
-    said = _POLITE.sub("", re.sub(r"^\(?\d{1,2}[.):]\s+", "", " ".join(said.split()))).strip(" -\u2013:;.")
+    said = _POLITE.sub("", " ".join(said.split())).strip(" -\u2013:;.")
     if not _WORD.search(said):
         return None
     if len(said) > MAX_CHARS:
@@ -57,7 +61,8 @@ def line(item: dict[str, Any]) -> str | None:
     """The line for one query the caller has already been cleared for; None when its own subject says what it is about."""
     if str(item.get("title_short") or "").strip() or not only_a_number(item.get("subject")):
         return None
-    return of_question(item.get("confirmed_question") or item.get("proposed_question") or item.get("extracted_question"))
+    # the engineer's own wording first, in the order the evidence search uses
+    return of_question(item.get("confirmed_question") or item.get("edited_question") or item.get("proposed_question") or item.get("extracted_question"))
 
 
 def lines(rows: list[dict[str, Any]], readable: frozenset[str] | None) -> dict[str, str]:
