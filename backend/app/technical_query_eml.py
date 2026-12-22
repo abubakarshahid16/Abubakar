@@ -11,6 +11,8 @@ THE APP SENDS NOTHING: no Gmail sending, no SMTP, no socket, no AI; the file is 
   * Completeness: the file is read back and compared with what went in (one To, no Cc/Bcc, every paragraph of the reply in the
     body, one attachment byte for byte); any difference refuses the download and says what differs.
 Who may make it: a technical-query reviewer, or the query's own assigned engineer, who may also open the query (`may_export`).
+The one other user of the message built here is the test copy to the engineer's OWN mailbox or the one stored test address
+(`build_test_copy`): its address is decided by `technical_query_send`, never by the caller, and that module does the sending.
 Behind its own way-back switch `TQ_EML_EXPORT_ENABLED` (off by default). Every download writes an audit row (ids and counts only).
 """
 
@@ -38,6 +40,8 @@ NO_SENDER_WORDS = (
     "Write the reply in your mail program."
 )
 AUDIT_EVENT = "reply_email_file"
+#: The front of a test copy's subject: every reader of the thread knows it by this (`technical_query_rulings._TEST_SUBJECT`).
+TEST_MARK = "[TEST]"
 _MARK_PREFIX = re.compile(
     r"^(?:[ \t]{0,5}(?:re|aw|fw|fwd)[ \t]{0,3}:[ \t]{0,5}){1,10}", re.IGNORECASE
 )
@@ -128,6 +132,31 @@ def build(
         raise EmlRefused(
             "the reply email goes to the original sender of the query only"
         )
+    return _compose(query, result, to=sender, own_mailbox_test=False)
+
+
+def build_test_copy(
+    query: dict[str, Any], result: dict[str, Any], *, to: Any, cc: Any = None, bcc: Any = None
+) -> tuple[bytes, dict[str, Any]]:
+    """The same message as a TEST to the connected mailbox the query was imported from or to the one stored test address, and to no
+    other: the one policy (`technical_query_send.recipient_refusal`) is asked here with both addresses read from the database, so no
+    caller can widen it."""
+    from . import technical_query_send
+
+    if not R.is_approved_version(query) or not result.get("approved") or result.get("label"):
+        raise EmlRefused(NOT_APPROVED_WORDS)
+    box = technical_query_send.own_mailbox(query)
+    own = box["email"] if box else None
+    test = technical_query_send.test_address()
+    why = technical_query_send.recipient_refusal(own, to=to, cc=cc, bcc=bcc, test_address=test)
+    if why is not None:
+        raise EmlRefused(why)
+    # the address as stored, never as typed in the request
+    return _compose(query, result, to=technical_query_send.stored_form(own, test, to), own_mailbox_test=True)
+
+
+def reply_subject(query: dict[str, Any], *, own_mailbox_test: bool = False) -> str:
+    """"Re: " and the original subject, cleaned; the test copy carries the test mark in front (`technical_query_rulings._TEST_SUBJECT`)."""
     inbound = [m for m in query.get("messages") or [] if m.get("is_inbound", 1)]
     subject = _MARK_PREFIX.sub(
         "",
@@ -135,6 +164,16 @@ def build(
             (inbound[0] if inbound else {}).get("subject") or query.get("subject"), 250
         ).replace("=?", " "),
     )
+    line = f"Re: {subject}" if subject else "Re: your technical query"
+    return f"{TEST_MARK} {line}" if own_mailbox_test else line
+
+
+def _compose(
+    query: dict[str, Any], result: dict[str, Any], *, to: str, own_mailbox_test: bool
+) -> tuple[bytes, dict[str, Any]]:
+    """The message itself. PRIVATE: `to` was decided by one of the two builders above, each with its own refusal of any other address."""
+    sender = to
+    inbound = [m for m in query.get("messages") or [] if m.get("is_inbound", 1)]
     ids = [R._header(m.get("internet_message_id"), 260) for m in inbound]
     ids = [i for i in ids if R._MESSAGE_ID.fullmatch(i)]
     draft = (query.get("drafts") or [None])[-1] or {}
@@ -146,15 +185,16 @@ def build(
         body = f"{R._header(label, 120)}. Not for sending until an engineer approves it.\n\n{body}"
     message = EmailMessage()
     message["To"] = sender
-    message["Subject"] = f"Re: {subject}" if subject else "Re: your technical query"
+    message["Subject"] = reply_subject(query, own_mailbox_test=own_mailbox_test)
     message["Date"] = formatdate(localtime=True)
-    message["X-Unsent"] = (
-        "1"  # Outlook opens it as a message to send, not as one received
-    )
-    message["X-Not-Sent-By-App"] = "yes"
+    if not own_mailbox_test:
+        message["X-Unsent"] = (
+            "1"  # Outlook opens it as a message to send, not as one received
+        )
+        message["X-Not-Sent-By-App"] = "yes"
     if label:
         message["X-Draft"] = "yes"
-    if ids:
+    if ids and not own_mailbox_test:  # a test copy never joins the contractor's thread
         message["In-Reply-To"] = ids[-1]
         message["References"] = " ".join(ids[-20:])
     message.set_content(body)
@@ -170,9 +210,11 @@ def build(
         attachment=data,
         filename=name,
         draft=bool(label),
+        subject_start=f"{TEST_MARK} Re:" if own_mailbox_test else "Re:",
     )
     return raw, {
         "to": sender,
+        "filename": name,
         "attachment_sha": hashlib.sha256(data).hexdigest()[:16],
         "paragraphs": checks["paragraphs"],
         "draft": bool(label),
@@ -187,13 +229,14 @@ def verify(
     attachment: bytes,
     filename: str,
     draft: bool,
+    subject_start: str = "Re:",
 ) -> dict[str, Any]:
     """Read the finished file back and compare it with what went in; raise `EmlRefused` naming what differs (completeness)."""
     msg = BytesParser(policy=policy.default).parsebytes(raw)
     tos = msg.get_all("To") or []
     if len(tos) != 1 or str(tos[0]).strip().lower() != sender.lower():
         raise EmlRefused(
-            "the file was not made: its To line is not the original sender alone"
+            "the file was not made: its To line is not the one allowed address alone"
         )
     for name in (
         "Cc",
@@ -209,8 +252,10 @@ def verify(
             raise EmlRefused(
                 f"the file was not made: it carries a {name} line the app never writes"
             )
-    if not str(msg["Subject"] or "").startswith("Re:"):
-        raise EmlRefused("the file was not made: the subject does not start with Re:")
+    if not str(msg["Subject"] or "").startswith(subject_start):
+        raise EmlRefused(
+            f"the file was not made: the subject does not start with {subject_start}"
+        )
     if draft != (msg["X-Draft"] is not None):
         raise EmlRefused(
             "the file was not made: the draft mark does not match the document's label"

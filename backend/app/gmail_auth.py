@@ -20,8 +20,11 @@ from .technical_queries import now, require_enabled
 
 AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
-#: READ ONLY. Sending is a later, separate consent (owner, 25 Nov 2026): no send scope is asked until the owner writes "sending approved".
+#: READ ONLY: what connecting a mailbox asks. Sending is a separate consent (owner, 25 Nov 2026).
 SCOPES = ("https://www.googleapis.com/auth/gmail.readonly",)
+#: Asked ONLY by a separate re-grant of a mailbox already connected (`start(..., sending_for=...)`), with the test-send switch on (owner,
+#: 26 Nov 2026: a test send to the owner's own mailbox). What may be sent, and to whom, is `technical_query_send`.
+SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
 
 
 #: What Google says when a Workspace company's admin has not allowed this app (the token step's error, or the return address's `error`).
@@ -83,14 +86,56 @@ def _client_secret() -> str:
     ).strip()
 
 
-def start(user_id: str | None) -> str:
+def _granted(tokens: dict[str, Any]) -> frozenset[str]:
+    """The scopes Google says it gave (the token answer's own `scope`); empty when it does not say."""
+    return frozenset(str(tokens.get("scope") or "").split())
+
+
+def may_send(mailbox: Any) -> bool:
+    """True when the stored grant of this mailbox row holds the send permission."""
+    return SEND_SCOPE in str(mailbox["granted_scopes"] or "").split()
+
+
+def forget_send_permission(mailbox_id: str) -> None:
+    """Google said the send permission is gone: the screen offers it again. Reading is not touched."""
+    with connect() as conn:
+        row = conn.execute("SELECT granted_scopes FROM gmail_mailboxes WHERE id=?", (mailbox_id,)).fetchone()
+        if row is not None:
+            left = [s for s in str(row["granted_scopes"] or "").split() if s != SEND_SCOPE]
+            conn.execute("UPDATE gmail_mailboxes SET granted_scopes=? WHERE id=?", (" ".join(left), mailbox_id))
+
+
+def _regrant_mailbox(mailbox_id: str, user_id: str | None):
+    """The connected mailbox a send permission may be asked for: this person's own, and connected now. Else a plain refusal."""
+    with connect() as conn:
+        box = conn.execute(
+            "SELECT id,email FROM gmail_mailboxes WHERE id=? AND owner_user_id=? AND connection_state IN ('active','needs_label')",
+            (mailbox_id, user_id),
+        ).fetchone()
+    if box is None:
+        raise ValueError("Only the person who connected this mailbox can give the send permission, while the mailbox is connected.")
+    return box
+
+
+def start(user_id: str | None, sending_for: str | None = None) -> str:
+    """The address of Google's consent page. `sending_for` (a mailbox already connected) asks for the send permission as well, only with
+    the test-send switch on; without it the request is read only, always."""
     client_id, redirect_uri = _config()
+    scopes, hint = SCOPES, {}
+    if sending_for is not None:
+        from . import technical_query_send
+
+        technical_query_send.require_on()
+        scopes = (*SCOPES, SEND_SCOPE)
+        hint = {"login_hint": _regrant_mailbox(sending_for, user_id)["email"]}
     state = secrets.token_urlsafe(32)
     with connect() as conn:
         conn.execute(
             "INSERT INTO gmail_oauth_states(state,user_id,created_at) VALUES (?,?,?)",
             (state, user_id, now()),
         )
+        if sending_for is not None:
+            conn.execute("UPDATE gmail_oauth_states SET sending_for=? WHERE state=?", (sending_for, state))
     return (
         AUTH_ENDPOINT
         + "?"
@@ -99,10 +144,11 @@ def start(user_id: str | None) -> str:
                 "client_id": client_id,
                 "redirect_uri": redirect_uri,
                 "response_type": "code",
-                "scope": " ".join(SCOPES),
+                "scope": " ".join(scopes),
                 "access_type": "offline",
                 "prompt": "consent",
                 "state": state,
+                **hint,
             }
         )
     )
@@ -126,6 +172,13 @@ def consume_state(state: str) -> str | None:
         if changed.rowcount != 1:
             return None
         return row["user_id"]
+
+
+def _sending_for(state: str) -> str | None:
+    """The mailbox this consent was started to give the send permission to, or None for an ordinary connection."""
+    with connect() as conn:
+        row = conn.execute("SELECT sending_for FROM gmail_oauth_states WHERE state=?", (state,)).fetchone()
+    return row["sending_for"] if row is not None else None
 
 
 def validate_state(state: str) -> str | None:
@@ -165,6 +218,11 @@ def complete(
     user_id = consume_state(state)
     if not user_id or not code:
         raise ValueError("Gmail authorization state is invalid or expired")
+    sending_for = _sending_for(state)
+    if sending_for is not None:
+        from . import technical_query_send
+
+        technical_query_send.require_on()
     client_id, redirect_uri = _config()
     client_secret = _client_secret()
     if not client_secret:
@@ -191,6 +249,9 @@ def complete(
     history_id = str(mailbox_profile.get("historyId") or "").strip()
     if not address or "@" not in address or not history_id:
         raise RuntimeError("Gmail mailbox identity could not be verified")
+    if sending_for is not None:
+        return _complete_regrant(sending_for, user_id, address, refresh_token, _granted(tokens), store)
+    scopes = " ".join(sorted(_granted(tokens) or SCOPES))
     with connect() as conn:  # connecting again a mailbox that was revoked or in error: the same row takes the new token and chooses its label again
         again = conn.execute(
             "SELECT id FROM gmail_mailboxes WHERE lower(email)=? AND owner_user_id=? AND connection_state IN ('revoked','error')", (address, user_id)
@@ -199,8 +260,8 @@ def complete(
         store.save_refresh_token(again["id"], refresh_token)
         with connect() as conn:
             conn.execute(
-                "UPDATE gmail_mailboxes SET connection_state='needs_label',label_id=NULL,last_history_id=?,status_note=NULL,updated_at=? WHERE id=?",
-                (history_id, now(), again["id"]),
+                "UPDATE gmail_mailboxes SET connection_state='needs_label',label_id=NULL,last_history_id=?,status_note=NULL,granted_scopes=?,updated_at=? WHERE id=?",
+                (history_id, scopes, now(), again["id"]),
             )
         return {"mailbox_id": again["id"], "email": address, "connection_state": "needs_label"}
     mailbox_id = str(uuid.uuid4())
@@ -208,8 +269,8 @@ def complete(
     try:
         with connect() as conn:
             conn.execute(
-                "INSERT INTO gmail_mailboxes(id,owner_user_id,email,last_history_id,connection_state,connected_at,updated_at) VALUES (?,?,?,?,?,?,?)",
-                (mailbox_id, user_id, address, history_id, "needs_label", now(), now()),
+                "INSERT INTO gmail_mailboxes(id,owner_user_id,email,last_history_id,connection_state,connected_at,updated_at,granted_scopes) VALUES (?,?,?,?,?,?,?,?)",
+                (mailbox_id, user_id, address, history_id, "needs_label", now(), now(), scopes),
             )
     except Exception:
         store.delete_refresh_token(mailbox_id)
@@ -219,6 +280,27 @@ def complete(
         "email": address,
         "connection_state": "needs_label",
     }
+
+
+def _complete_regrant(
+    mailbox_id: str, user_id: str, address: str, refresh_token: str, granted: frozenset[str], store: Any
+) -> dict[str, str]:
+    """The end of "let the app send to this mailbox". The new token replaces the old one ONLY when Google's account is the same mailbox and
+    both permissions were given: in every other case nothing is stored, so reading mail goes on with the token already held."""
+    box = _regrant_mailbox(mailbox_id, user_id)
+    if address != str(box["email"]).strip().lower():
+        raise ValueError(
+            "You signed in to Google with a different account. Nothing was changed. Start again and choose the connected mailbox."
+        )
+    if SEND_SCOPE not in granted or not set(SCOPES) <= granted:
+        raise ValueError("The send permission was not given. Nothing was changed; the app still reads this mailbox as before.")
+    store.save_refresh_token(mailbox_id, refresh_token)
+    with connect() as conn:  # the label, the cursor and the connection state stay as they are
+        conn.execute(
+            "UPDATE gmail_mailboxes SET granted_scopes=?,updated_at=? WHERE id=?", (" ".join(sorted(granted)), now(), mailbox_id)
+        )
+        state = conn.execute("SELECT connection_state FROM gmail_mailboxes WHERE id=?", (mailbox_id,)).fetchone()[0]
+    return {"mailbox_id": mailbox_id, "email": address, "connection_state": state}
 
 
 def access_token(

@@ -39,6 +39,7 @@ from .. import (
     technical_query_eml,
     technical_query_jobs,
     technical_query_return,
+    technical_query_send,
     technical_query_unfinished,
     verified_passages,
 )
@@ -84,6 +85,10 @@ class SendOut(_Open):
     item: QueryOut
     sent: bool
     provider_message_id: str | None = None
+    #: "sent", "failed" (nothing left the computer) or "uncertain" (Google may have it), with the plain words and the time
+    state: str | None = None
+    words: str | None = None
+    at: str | None = None
 
 
 class MetricsOut(BaseModel):
@@ -229,6 +234,13 @@ class SendIn(BaseModel):
     draft_id: str = Field(min_length=1, max_length=200)
     mailbox_id: str = Field(min_length=1, max_length=200)
     idempotency_key: str = Field(min_length=8, max_length=200)
+    #: The address the person saw and confirmed. Only the mailbox's own or the stored test address is accepted; a Cc, a Bcc or a second To is refused in words.
+    to: str | list[str] | None = Field(default=None, max_length=1000)
+    cc: str | list[str] | None = Field(default=None, max_length=1000)
+    bcc: str | list[str] | None = Field(default=None, max_length=1000)
+    attachment_id: str | None = Field(default=None, max_length=80)
+    #: The person confirmed sending the same approved reply once more.
+    send_again: bool = False
 
 
 class AssignmentIn(BaseModel):
@@ -485,6 +497,8 @@ def _off_subject(item: dict, scope: access.AccessScope) -> dict:
 
 def _safe_item_rows(item: dict, scope: access.AccessScope) -> dict:
     """Hide source material retained after a document grant is revoked."""
+    if item.get("sends") and not _may_make_email(item, scope):  # who a test copy went to: only for those who may send one
+        item = {**item, "sends": [{**s, "to_addresses": [], "cc_addresses": []} for s in item["sends"]]}
     item = {
         **item,
         **_subject_codes(item),
@@ -600,7 +614,11 @@ def graph_validation(validationToken: str | None = Query(default=None)):
 
 
 @router.get("/api/technical-queries/providers/gmail/oauth/start", response_model=OauthStartOut)
-def gmail_oauth_start(scope: access.AccessScope = Depends(access.current_scope)):
+def gmail_oauth_start(
+    sending_for: str | None = None, scope: access.AccessScope = Depends(access.current_scope)
+):
+    """Google's consent page. `sending_for` (a mailbox this administrator connected) also asks for the send permission of the test copy to
+    that same mailbox; it is refused while TECHNICAL_QUERY_TEST_SEND_ENABLED is off. Without it the request is read only."""
     _require_identity_to_write(scope)
     if not scope.is_admin or not scope.user_id:
         raise HTTPException(
@@ -608,7 +626,9 @@ def gmail_oauth_start(scope: access.AccessScope = Depends(access.current_scope))
         )
     try:
         gmail_auth.connection_ready()
-        return {"authorization_url": gmail_auth.start(scope.user_id)}
+        return {"authorization_url": gmail_auth.start(scope.user_id, sending_for)}
+    except ValueError as exc:
+        raise _refuse(409, str(exc)) from exc
     except RuntimeError as exc:
         raise _refuse(424, str(exc)) from exc
 
@@ -763,7 +783,7 @@ def gmail_oauth_complete(body: OauthCompleteIn, scope: access.AccessScope = Depe
     except gmail_auth.CompanyAdminMustAllow:
         return {"result": "admin_must_allow"}
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise _refuse(400, str(exc)) from exc
     except Exception as exc:
         raise _refuse(424, "Gmail connection could not be completed. Try again.") from exc
     return {"result": "connected", "mailbox_id": str((mailbox or {}).get("id") or "") or None}
@@ -985,6 +1005,41 @@ def remove_routing_rule(
         return {"items": technical_queries.delete_routing_rule(rule_id, scope.is_admin)}
     except PermissionError as exc:
         raise _refuse(403, str(exc)) from exc
+
+
+class TestAddressIn(BaseModel):
+    #: null or empty clears it
+    address: str | None = Field(default=None, max_length=320)
+    #: the administrator says an address seen in a query email is not a contractor's
+    not_contractor: bool = False
+
+
+class TestAddressOut(BaseModel):
+    """The one extra address a test copy may go to (owner, 22 Dec 2026); null: none is set."""
+
+    address: str | None
+    set_by: str | None
+    set_at: str | None
+    not_contractor: bool = False
+    #: why the stored address is not used now, in plain words
+    problem: str | None
+
+
+@router.get("/api/technical-queries/test-address", response_model=TestAddressOut)
+def get_test_address(scope: access.AccessScope = Depends(access.current_scope)):
+    if not scope.is_admin or not scope.user_id:
+        raise _refuse(403, "an administrator is required")
+    return technical_query_send.test_address_setting()
+
+
+@router.put("/api/technical-queries/test-address", response_model=TestAddressOut)
+def put_test_address(body: TestAddressIn, scope: access.AccessScope = Depends(access.current_scope)):
+    if not scope.is_admin or not scope.user_id:
+        raise _refuse(403, "an administrator is required")
+    try:
+        return technical_query_send.set_test_address(body.address, scope.user_id, body.not_contractor)
+    except technical_query_send.SendRefused as exc:
+        raise _refuse(exc.status, str(exc)) from exc
 
 
 @router.get("/api/technical-queries/reviewers", response_model=RowsOut)
@@ -1473,6 +1528,9 @@ def generate_query_draft(
         # an approved earlier reply given as context carries the documents it cites: declared and recorded with the rest (rule 1), as
         # cited library documents, never as this query's own attachments (review A of #2268)
         cited_earlier = frozenset(d for r in rulings.records if r["text"] for d in r.get("cites") or [])
+        if investigated and (seen := investigated.pictures_text()):  # what it saw on the pictures it looked at: context, with their documents
+            material = "\n\n".join(t for t in (material, seen) if t)
+            cited_earlier |= frozenset(p["document_id"] for p in investigated.pictures_seen) - own
         from .. import (
             technical_query_pictures,  # pictures not read yet are read in the background for the next reply
         )
@@ -1981,6 +2039,32 @@ class ReturnChoiceOut(BaseModel):
     kind: str
 
 
+class TestSendResultOut(BaseModel):
+    send_id: str
+    state: str
+    words: str
+    at: str | None
+
+
+class TestSendOut(BaseModel):
+    """The test copy (`technical_query_send`): can it be sent now, why not, and for each allowed address its last result: the own mailbox
+    (`to`, `last`) and the stored test address (`test_to`, `test_last`; null when none is set)."""
+
+    ready: bool
+    why_not: str | None
+    to: str | None
+    subject: str
+    attachment: str
+    mailbox_id: str | None
+    draft_id: str
+    needs_permission: bool
+    can_grant: bool
+    last: TestSendResultOut | None
+    test_to: str | None = None
+    test_last: TestSendResultOut | None = None
+    can_set_test_address: bool = False
+
+
 class ReturnedDocumentOut(BaseModel):
     """The reply inside the contractor's own document (owner, 22 Dec 2026): what was made and where the answer is, in plain words."""
 
@@ -2002,6 +2086,8 @@ class ReturnedDocumentOut(BaseModel):
     email_to: str | None
     email_to_from: str
     email_cc: list[str]
+    #: null while the test send is switched off: the screen shows nothing of it
+    test_send: TestSendOut | None = None
 
 
 class ReturnedViewOut(BaseModel):
@@ -2031,13 +2117,17 @@ def _returned(query_id: str, attachment_id: str | None, scope: access.AccessScop
 _NOT_APPROVED_EMAIL = technical_query_eml.NOT_APPROVED_WORDS
 
 
+def _may_make_email(item: dict, scope: access.AccessScope) -> bool:
+    return technical_query_eml.may_export(scope.capabilities, scope.unrestricted, scope.user_id, item)
+
+
 def _email_state(item: dict, made: dict, scope: access.AccessScope) -> str | None:
     """None when the reply email file can be made for this viewer now; else the plain reason (switch, approval, permission)."""
     if not technical_query_eml.enabled():
         return technical_query_eml.SWITCH_OFF_WORDS
     if not made["approved"]:
         return _NOT_APPROVED_EMAIL
-    if not technical_query_eml.may_export(scope.capabilities, scope.unrestricted, scope.user_id, item):
+    if not _may_make_email(item, scope):
         return technical_query_eml.NOT_PERMITTED_WORDS
     if technical_query_eml.original_sender(item) is None:
         return technical_query_eml.NO_SENDER_WORDS
@@ -2072,6 +2162,9 @@ def query_returned_document(
         "email_to": people["to"],
         "email_to_from": technical_query_return.EMAIL_TO_FROM,
         "email_cc": people["cc"],
+        "test_send": technical_query_send.state(
+            item, made, permitted=_may_make_email(item, scope), user_id=scope.user_id, is_admin=scope.is_admin
+        ),
     }
 
 
@@ -2147,9 +2240,38 @@ def prepare_query_send(
     body: SendIn,
     scope: access.AccessScope = Depends(access.current_scope),
 ):
-    """Sending is NOT approved by the owner, and no code sends: this route only says so. Nothing is read, stored or sent."""
+    """Sends a TEST copy of the approved reply to the connected mailbox the query came from or the one stored test address, and to no other
+    (`technical_query_send`, the one home of that rule). Sending to a contractor is NOT approved by the owner and no code can do it. With
+    TECHNICAL_QUERY_TEST_SEND_ENABLED off (the default) this route only says so: nothing is read, stored or sent."""
     _require_identity_to_write(scope)
-    raise _refuse(409, technical_queries.SEND_OFF_WORDS)
+    if not technical_query_send.enabled():
+        raise _refuse(409, technical_queries.SEND_OFF_WORDS)
+    item, made = _returned(query_id, body.attachment_id, scope)
+    try:
+        done = technical_query_send.send(
+            item,
+            made,
+            to=body.to,
+            cc=body.cc,
+            bcc=body.bcc,
+            draft_id=body.draft_id,
+            mailbox_id=body.mailbox_id,
+            idempotency_key=body.idempotency_key,
+            send_again=body.send_again,
+            permitted=_may_make_email(item, scope),
+            user_id=scope.user_id,
+        )
+    except technical_query_send.SendRefused as exc:
+        raise _refuse(exc.status, str(exc)) from exc
+    fresh = technical_queries.get(query_id, *_visible(scope)) or item
+    return {
+        "item": _safe_item(fresh, scope),
+        "sent": done["state"] == technical_query_send.SENT,
+        "provider_message_id": done["provider_message_id"],
+        "state": done["state"],
+        "words": done["words"],
+        "at": done["at"],
+    }
 
 
 @router.post("/api/technical-queries/{query_id}/sends/{send_id}/reconcile", response_model=QueryOut)

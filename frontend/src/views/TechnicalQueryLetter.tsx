@@ -1,7 +1,7 @@
 /** A TQ / CFC reply in two layers (owner, 16 Dec 2026: "replies must read like a senior company engineer's reply and be easy to
  *  read"): the LETTER the engineer signs, with no labels, source numbers or process words in it, and beside it the team-only EVIDENCE
  *  panel, one entry per sentence (its class, sources, quotes and checks), keyed by the small number after the sentence. A sentence a
- *  check failed on is highlighted in the letter and marked in the panel: it never disappears (rule 4). Words come from the server
+ *  check failed on is counted under the letter, and highlighted and marked in the panel once the checks are shown: it never disappears (rule 4). Words come from the server
  *  (`technical_query_letter`); this view only lays them out. */
 import { useState } from "react";
 
@@ -13,30 +13,40 @@ function Inline({ text }: { text: string }) {
 }
 
 export const EVIDENCE_TITLE = "Evidence (team only, not sent)";
-export const FLAGGED_WORDS = (n: number) => `${n} sentence${n === 1 ? "" : "s"} marked with a wavy line to check before signing.`;
+export const FLAGGED_WORDS = (n: number) => `${n} sentence${n === 1 ? "" : "s"} to check before signing.`;
+export const NOTES_WORDS = (n: number) => `${n} note${n === 1 ? "" : "s"} from the app's own checks.`;
+export const SHOW_CHECKS = "Show checks and sources";
+export const HIDE_CHECKS = "Hide checks and sources";
+/** The reply's own section headings, as the server writes them (`technical_query_reply_format.HEADINGS`). */
+const SECTION = /^\**(Company evaluation|Resolution \/ instruction|Basis|Interface reply|Next steps|Information required from [^*\n]{1,80})\**:?$/i;
 
 /** READABLE (owner, 17 Dec 2026): each item is its own block (its heading on a bold line, its sentences under it) and the evidence
  *  number never changes the height of a line: a fixed line height, the number raised by position, not by `vertical-align`. */
-function Letter({ letter, active, onPick }: { letter: ReplyLetter; active: number | null; onPick: (n: number) => void }) {
+function Letter({ letter, active, onPick, checking }: { letter: ReplyLetter; active: number | null; onPick: (n: number) => void; checking: boolean }) {
+  let inBasis = false;
   return (
-    <div data-testid="letter-text" className="text-sm leading-6 text-slateish-200">
+    <div data-testid="letter-text" className="max-w-prose text-base leading-7 text-slateish-100">
       {letter.lines.map((pieces, i) => {
         if (!pieces.length) return <div key={i} className="h-2" />;
         const first = pieces[0]?.t ?? "";
+        const section = pieces.length === 1 ? SECTION.exec(first.trim()) : null;
+        if (section) inBasis = /^basis$/i.test(section[1]);
         const bullet = bulletText(first);
         const head = pieces.length === 1 && Boolean(pieces[0]?.head);
         return (
           <p key={i} data-testid={head ? "letter-item-heading" : undefined}
-            className={head ? "mt-3 font-semibold text-slateish-100" : `mt-1${bullet !== null ? " pl-4" : ""}`}>
+            className={section ? "mt-5 border-t border-ink-700 pt-3 text-base font-semibold text-slateish-100 first:mt-0 first:border-t-0 first:pt-0"
+              : head ? "mt-3 font-semibold text-slateish-100" : `mt-1${bullet !== null ? " pl-4" : ""}${inBasis ? " text-sm leading-6 text-slateish-400" : ""}`}>
             {pieces.map((piece, j) => {
               const text = j === 0 && bullet !== null ? `• ${bullet}` : piece.t;
-              const mark = piece.flag ? " text-slateish-100 underline decoration-warn-500 decoration-wavy decoration-2 underline-offset-4" : "";
-              const on = piece.n !== null && piece.n === active ? " outline outline-1 outline-ink-500" : "";
+              // no line under the words (owner, 22 Dec 2026: "underline not looking good"): a soft tint, only while the checks are shown
+              const mark = checking && piece.flag ? " rounded bg-ink-700 px-0.5 text-slateish-100" : "";
+              const on = checking && piece.n !== null && piece.n === active ? " outline outline-1 outline-ink-500" : "";
               return (
                 <span key={j} data-testid={piece.flag ? "letter-flagged" : "letter-sentence"} data-n={piece.n ?? undefined}>
                   {j ? " " : ""}
                   <span className={`${mark}${on}`}><Inline text={text.trim()} /></span>
-                  {piece.n !== null && (
+                  {checking && piece.n !== null && (
                     <button type="button" onClick={() => onPick(piece.n as number)} aria-label={`Evidence for sentence ${piece.n}`}
                       data-testid="evidence-number"
                       className="inline-note-number relative -top-1.5 ml-0.5 inline-block align-baseline text-[10px] font-normal leading-none text-slateish-500 hover:text-slateish-200">{piece.n}</button>
@@ -75,6 +85,7 @@ function Entry({ e, active }: { e: LetterEvidence; active: boolean }) {
 /** The letter and, beside it on a wide screen (under it on a narrow one), its evidence panel. */
 export function LetterWithEvidence({ letter }: { letter: ReplyLetter }) {
   const [active, setActive] = useState<number | null>(null);
+  const [checking, setChecking] = useState(false);
   const pick = (n: number) => {
     setActive(n);
     document.getElementById(`letter-evidence-${n}`)?.scrollIntoView?.({ block: "nearest" });
@@ -86,17 +97,27 @@ export function LetterWithEvidence({ letter }: { letter: ReplyLetter }) {
       <div className="space-y-1">
         {letter.direction && <p data-testid="letter-direction" className="text-sm font-semibold text-slateish-200">{letter.direction}</p>}
         {letter.header && <p data-testid="letter-header" className="text-sm text-slateish-300">{letter.header}</p>}
-        {letter.flagged > 0 && <p data-testid="letter-flagged-count" className="text-sm font-semibold text-warn-500">{FLAGGED_WORDS(letter.flagged)}</p>}
       </div>
-      <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div className="min-w-0"><Letter letter={letter} active={active} onPick={pick} /></div>
-        <aside data-testid="evidence-panel" aria-label={EVIDENCE_TITLE} className="max-h-[32rem] min-w-0 overflow-y-auto border-t border-ink-700 pt-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
+      {/* THE ANSWER ALONE FIRST (owner, 22 Dec 2026: "I can't understand anything because it is too long and the text is not written
+          cleanly"): the letter with no marks in it; how many sentences need a check always in plain sight (rule 4: never hidden from the
+          person who approves), and the marks with their evidence one click away */}
+      <div className={`mt-4 grid gap-6${checking ? " lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" : ""}`}>
+        <div className="min-w-0">
+          <Letter letter={letter} active={active} onPick={pick} checking={checking} />
+          <p className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            {letter.flagged > 0 && <span data-testid="letter-flagged-count" className="font-semibold text-warn-500">{FLAGGED_WORDS(letter.flagged)}</span>}
+            {(letter.checks?.length ?? 0) > 0 && <span data-testid="letter-notes-count" className="font-semibold text-warn-500">{NOTES_WORDS(letter.checks!.length)}</span>}
+            <button type="button" data-testid="letter-checks-toggle" aria-expanded={checking} onClick={() => setChecking((on) => !on)}
+              className="font-semibold text-signal-300 hover:underline">{checking ? HIDE_CHECKS : SHOW_CHECKS}</button>
+          </p>
+        </div>
+        {checking && <aside data-testid="evidence-panel" aria-label={EVIDENCE_TITLE} className="max-h-[32rem] min-w-0 overflow-y-auto border-t border-ink-700 pt-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
           <p className="text-sm font-semibold text-slateish-200">{EVIDENCE_TITLE}</p>
           {letter.checks?.length ? (
             <div data-testid="evidence-checks" className="mt-1">{letter.checks.map((c) => <p key={c} className="text-xs text-slateish-300">{c}</p>)}</div>
           ) : null}
           <ol className="mt-3 space-y-3">{letter.evidence.map((e) => <Entry key={e.n} e={e} active={e.n === active} />)}</ol>
-        </aside>
+        </aside>}
       </div>
     </div>
   );

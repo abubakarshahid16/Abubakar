@@ -3,7 +3,8 @@ stored replies; owner, 16 Dec 2026: every reasoning step on Claude, through the 
 
 An administrator's action, never automatic (nothing here runs at install or at server start). One run takes up to `MAX_PER_RUN`
 queries whose LATEST reply was written by a model on this computer (a model name that is not Claude's), that no engineer approved or
-closed, and that have no reply by the Claude app; then, ONE QUERY AT A TIME:
+closed, and that have no reply by the Claude app; then, up to `AT_ONCE` queries side by side (one of the app's
+sessions is left free for a person: `at_once`), for each query:
   1. the query's sources are found again (the evidence job, which never writes a reply for a redraft: `no_local_draft`);
   2. the reply is written by the Claude app through its existing line (`technical_query_app_draft.write`: the same route, consent
      record, gate and checks as a person's "Write the reply"); the earlier reply stays as an earlier version (`add_draft` adds one).
@@ -12,16 +13,19 @@ that engineer may read (intersection, never wider), so the new reply is never hi
 is written in the administrator's own scope (said per query).
 The AI on this computer never writes a reply here. When the Claude app is not ready (before or after the sources are found), the query
 is not written, it goes back to the state it had, and the run stops saying `WAITING_WORDS`; Resume continues. Cancel stops after the
-query in hand. A server stop leaves the run "stopped": Resume (or a new run) first puts back any query the stop left half done.
+queries in hand. A server stop leaves the run "stopped": Resume (or a new run) first puts back any query the stop left half done.
 The run keeps ids and counts only (no subject, no text); the query keeps its own notes.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import threading
+import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from .db import connect
@@ -31,7 +35,11 @@ log = logging.getLogger(__name__)
 RUNS = "tq_redraft_runs"
 ITEMS = "tq_redraft_items"
 #: The most queries one run takes (a person starts the next run when this one ends).
-MAX_PER_RUN = 25
+MAX_PER_RUN = 100
+#: The most queries written side by side (owner, 22 Dec 2026: 71 replies one after the other took hours).
+AT_ONCE = 4
+#: How long a query waits while every session of the app is answering something else, before the run waits for a Resume (seconds).
+BUSY_WAIT = 15 * 60
 #: How long one query's preparation may take before the run says so and goes on (seconds; the evidence job's own state is read).
 PREPARE_WAIT = 30 * 60
 POLL_SECONDS = 2.0
@@ -131,6 +139,25 @@ def _app_words() -> str | None:
     return None
 
 
+def at_once() -> int:
+    """How many queries are written side by side now: the app's sessions less one (left for a person's own press or question)."""
+    from . import claude_host
+    from .aim_review import host_queue
+
+    return max(1, min(AT_ONCE, host_queue.capacity(claude_host.queue_dir()) - 1))
+
+
+def _app_words_after_busy() -> str | None:
+    """`_app_words`, after waiting while the app is only busy (every session answering): a full line is no reason to stop a run."""
+    from . import claude_host, technical_query_app_draft
+
+    until = time.monotonic() + BUSY_WAIT
+    while (technical_query_app_draft.claude_only() and claude_host.state(claude_host.TECHNICAL_QUERY) == "busy"
+           and time.monotonic() < until and not _cancel.wait(POLL_SECONDS)):  # fmt: skip
+        pass
+    return _app_words()
+
+
 def _set_run(conn, run_id: str, state: str) -> None:
     conn.execute(f"UPDATE {RUNS} SET state=?, updated_at=? WHERE id=?", (state, _now(), run_id))
 
@@ -164,6 +191,15 @@ def _repair(conn_run_id: str | None = None) -> int:
         _put_back(row["query_id"], row["prev_status"], row["previous_draft_id"])
         _set_item(row["run_id"], row["query_id"], "queued")
     return len(rows)
+
+
+def _repair_one(run_id: str, query_id: str) -> None:
+    with connect() as conn:
+        row = conn.execute(f"SELECT prev_status, previous_draft_id FROM {ITEMS} WHERE run_id=? AND query_id=? AND state IN "
+                           "('preparing','writing')", (run_id, query_id)).fetchone()  # fmt: skip
+    if row is not None:
+        _put_back(query_id, row["prev_status"], row["previous_draft_id"])
+    _set_item(run_id, query_id, "not_written", "it failed; the query is back as it was")
 
 
 def running() -> bool:
@@ -286,6 +322,12 @@ def _launch(run_id: str) -> None:
     _thread.start()
 
 
+def _busy() -> bool:
+    from . import claude_host
+
+    return claude_host.state(claude_host.TECHNICAL_QUERY) == "busy"
+
+
 def caller_for(query_id: str, caller: dict) -> tuple[dict, str | None]:
     """(the scope this query is redrafted in, a note or None): what both the pressing administrator and the query's assigned engineer
     may read (rule 5: intersection only), else the administrator's own scope, said."""
@@ -336,7 +378,11 @@ def _one(run_id: str, query_id: str, caller: dict) -> str | None:
             return None
         prev = conn.execute("SELECT status FROM technical_queries WHERE id=?", (query_id,)).fetchone()[0]
         before = _latest_draft_id(conn, query_id)
-    if _app_words():  # never the local model: the run waits for the app (Resume)
+    away = _app_words_after_busy()
+    if _cancel.is_set():
+        _set_item(run_id, query_id, "cancelled")
+        return "cancelled"
+    if away:  # never the local model: the run waits for the app (Resume)
         _set_item(run_id, query_id, "waiting_app")
         return "waiting_app"
     mine, scope_note = caller_for(query_id, caller)
@@ -350,7 +396,11 @@ def _one(run_id: str, query_id: str, caller: dict) -> str | None:
         _put_back(query_id, prev, before)
         _set_item(run_id, query_id, "cancelled" if why == "cancelled" else "not_written", None if why == "cancelled" else why)
         return "cancelled" if why == "cancelled" else None
-    away = _app_words()
+    away = _app_words_after_busy()
+    if _cancel.is_set():
+        _put_back(query_id, prev, before)
+        _set_item(run_id, query_id, "cancelled")
+        return "cancelled"
     if away:  # the app went away (or its switch went off) while the sources were found: this query is not written, said
         _put_back(query_id, prev, before)
         _set_item(run_id, query_id, "not_written", WAITING_WORDS if away == WAITING_WORDS else LANE_OFF_WORDS)
@@ -358,6 +408,8 @@ def _one(run_id: str, query_id: str, caller: dict) -> str | None:
     _set_item(run_id, query_id, "writing", scope_note)
     try:
         outcome = technical_query_app_draft.write(query_id, mine)
+        while outcome == "wait" and not _cancel.is_set() and _busy() and not _app_words_after_busy():
+            outcome = technical_query_app_draft.write(query_id, mine)  # another request took the last free session meanwhile
     except Exception as exc:  # noqa: BLE001 - the run goes on; the query says it was not written
         log.warning("redraft: the Claude app line failed (%s)", type(exc).__name__)
         outcome = "not_written"
@@ -375,22 +427,49 @@ def _one(run_id: str, query_id: str, caller: dict) -> str | None:
 
 
 def run(run_id: str) -> None:
-    """The run's queries, one at a time, to its end, a wait for the app, or a cancel. Used by the thread and by tests."""
+    """The run's queries, `at_once` side by side, to its end, a wait for the app, or a cancel. Used by the thread and by tests."""
     with connect() as conn:
         caller = json.loads(conn.execute(f"SELECT caller_json FROM {RUNS} WHERE id=?", (run_id,)).fetchone()[0])
         queue = [r[0] for r in conn.execute(f"SELECT query_id FROM {ITEMS} WHERE run_id=? AND state='queued' ORDER BY position",
                                             (run_id,))]  # fmt: skip
-    final = "done"
-    for query_id in queue:
+    ends: set[str] = set()
+    side_by_side = at_once()
+    turn, going = threading.Lock(), set()
+
+    def my_turn(query_id: str) -> bool:
+        with turn:  # asked again for each query: a usage limit may leave fewer sessions than when the run began
+            if len(going) < at_once():
+                going.add(query_id)
+            return query_id in going
+
+    def one(query_id: str) -> None:
+        while not my_turn(query_id) and "waiting_app" not in ends and not _cancel.wait(POLL_SECONDS):
+            pass
+        try:
+            write(query_id)
+        finally:
+            going.discard(query_id)
+
+    def write(query_id: str) -> None:
+        if "waiting_app" in ends:  # the app went away: the rest stay queued for Resume
+            return
         if _cancel.is_set():
             _set_item(run_id, query_id, "cancelled")
-            final = "cancelled"
-            continue
-        ended = _one(run_id, query_id, caller)
-        if ended == "cancelled":
-            final = "cancelled"
-        elif ended == "waiting_app":
-            final = "waiting_app"
-            break
+            ends.add("cancelled")
+            return
+        try:
+            ends.add(_one(run_id, query_id, caller) or "")
+        except Exception as exc:  # noqa: BLE001 - one query's fault never stops the others; it is put back at the next start or Resume
+            log.warning("redraft: a query failed (%s)", type(exc).__name__)
+            with contextlib.suppress(Exception):  # put back now, not at the next start
+                _repair_one(run_id, query_id)
+
+    if side_by_side == 1:
+        for query_id in queue:
+            one(query_id)
+    else:
+        with ThreadPoolExecutor(max_workers=side_by_side, thread_name_prefix="tq-redraft") as pool:
+            list(pool.map(one, queue))
+    final = "waiting_app" if "waiting_app" in ends else "cancelled" if "cancelled" in ends else "done"
     with connect() as conn:
         _set_run(conn, run_id, final)

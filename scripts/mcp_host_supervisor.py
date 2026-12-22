@@ -1,4 +1,5 @@
-"""THE PERMANENT CLAUDE CONNECTION (CLAUDE THROUGH MCP, owner, 30 Nov 2026): keeps ONE Claude host running on this computer.
+"""THE PERMANENT CLAUDE CONNECTION (CLAUDE THROUGH MCP, owner, 30 Nov 2026): keeps a Claude host running on this computer,
+and starts more beside it while steps wait (`MAX_HOSTS`).
 
     <the app's python> scripts/mcp_host_supervisor.py [--repo R] [--data-dir D] [--claude PATH] [--model opus] [--once]
 
@@ -30,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import importlib.util
 import json
 import os
 import shutil
@@ -64,6 +66,16 @@ MIN_HEALTHY = (
 )
 GRACE = 10.0  # seconds between asking the host to stop and making it stop
 POLL = 2.0  # seconds between looks at the files and the host
+#: SEVERAL SESSIONS SIDE BY SIDE (owner, 22 Dec 2026: "why 7 hours when we are using Claude"). One session is always kept; more are
+#: started only while steps wait that no session has taken, and each ends by itself when nothing waits (an idle session costs
+#: usage). `<data>/mcp_host/max_hosts` (a number) sets the most at once without a restart; 1 is the way back.
+MAX_HOSTS = 5
+#: A step waiting this long untaken needs one more session; a session younger than STARTING_SECONDS is on its way to take one.
+UNTAKEN_SECONDS, STARTING_SECONDS = 3.0, 25.0
+#: This many extra sessions failing within WINDOW: back to one session for LONG_PAUSE.
+MAX_EXTRA_FAILURES = 3
+#: The extra session's own stop: the prompt's words, replaced (`extra_prompt`).
+LONG_IDLE, SHORT_IDLE = "about 60 calls", "3 calls"
 #: Never handed to the host: the paid API's key and token (the host runs on the subscription's own sign-in).
 SECRET_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 #: Never handed to the host either: anything that could point it at another endpoint or a paid cloud lane.
@@ -201,6 +213,42 @@ def host_command(claude: str, prompt: str, config_path: Path, model: str) -> lis
     ]  # fmt: skip
 
 
+def extra_prompt(prompt: str) -> str:
+    """The same instructions, ending soon after nothing waits."""
+    assert LONG_IDLE in prompt, "the host prompt no longer says when to stop"
+    return prompt.replace(LONG_IDLE, SHORT_IDLE)
+
+
+def _queue_module():
+    path = REPO / "backend" / "app" / "aim_review" / "host_queue.py"
+    spec = importlib.util.spec_from_file_location("rag_host_queue_supervisor", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+QUEUE = _queue_module()
+
+
+class Session:
+    """One extra Claude session: its process, and how it ended (its output is read in memory only to sort the ending)."""
+
+    def __init__(self, proc: subprocess.Popen, started_at: float) -> None:
+        self.proc, self.started_at = proc, started_at
+        self.output = ("", "")
+        self.asked_to_stop = False
+        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader.start()
+
+    def _read(self) -> None:
+        out, err = self.proc.communicate()
+        self.output = (out or "", err or "")
+
+    def signal(self, sig) -> None:
+        with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
+            os.killpg(self.proc.pid, sig)  # the session and the MCP server it started
+
+
 def host_workdir() -> Path:
     """Where the host runs: an empty folder OUTSIDE the repo, so no project instruction file or project setting is loaded."""
     return Path.home() / "Library" / "Caches" / "rag-intelligence-mcp-host"
@@ -234,8 +282,14 @@ class Supervisor:
 
     def __init__(self, data_dir: Path, command: list[str], *, env: dict | None = None, now=time.time, sleep=time.sleep,
                  poll: float = POLL, grace: float = GRACE, min_healthy: float = MIN_HEALTHY, cwd: Path | None = None,
-                 log=None) -> None:  # fmt: skip
+                 log=None, extra_command: list[str] | None = None, max_hosts: int = MAX_HOSTS) -> None:  # fmt: skip
         self.root = Path(data_dir) / "mcp_host"
+        #: the extra sessions' command (None: one session only, as before)
+        self.extra_command = list(extra_command) if extra_command else None
+        self.most = max(1, int(max_hosts))
+        self.extras: list[Session] = []
+        self.extra_failures: list[float] = []
+        self.extras_off_until = 0.0
         self.command = list(command)
         self.env = env if env is not None else child_env(self.command[0])
         self.now, self.sleep, self.poll, self.grace, self.min_healthy = (
@@ -277,7 +331,9 @@ class Supervisor:
             if self.proc is not None and self.proc.poll() is None
             else None
         )
-        key = (state, detail, self.restarts, pid)
+        extra_pids = [s.proc.pid for s in self.extras]
+        capacity = self.capacity() if state == "running" else 1
+        key = (state, detail, self.restarts, pid, capacity, tuple(extra_pids))
         if key == self._status:
             return
         since_changed = self._status is None or self._status[0] != state
@@ -292,9 +348,103 @@ class Supervisor:
                 "restarts": self.restarts,
                 "pid": pid,
                 "supervisor_pid": os.getpid(),
+                "capacity": capacity,
+                "extra_pids": extra_pids,
             },
         )
         self.log(f"{now_iso(self.now())} {state}: {detail} (restarts {self.restarts})")
+
+    # ------------------------------------------------------------------ the extra sessions
+
+    def capacity(self) -> int:
+        """How many steps can be answered at once now (the app reads it in the status file: `host_queue.capacity`)."""
+        if self.extra_command is None or self.now() < self.extras_off_until:
+            return 1
+        return self._most_asked()
+
+    def _most_asked(self) -> int:
+        try:
+            asked = int((self.root / "max_hosts").read_text(encoding="utf-8").strip())
+        except (OSError, ValueError):
+            return self.most
+        return max(1, min(asked, 8))
+
+    def _untaken(self) -> int:
+        """Steps that have waited UNTAKEN_SECONDS and that no running session was handed."""
+        moment, waiting = self.now(), 0
+        in_hand = {r["id"] for r in QUEUE.in_hand(self.root)}
+        for rid in QUEUE.pending(self.root):
+            written = QUEUE._written_at(rid)
+            if rid not in in_hand and (
+                written is None or moment - written >= UNTAKEN_SECONDS
+            ):
+                waiting += 1
+        return waiting
+
+    def tend_extras(self) -> None:
+        """Sort the extra sessions that ended, and start one more when steps wait that nobody takes."""
+        for s in [s for s in self.extras if s.proc.poll() is not None]:
+            self.extras.remove(s)
+            s.reader.join(timeout=self.grace)
+            ran = self.now() - s.started_at
+            kind = classify(s.proc.returncode, *s.output)
+            facts = ending_facts(s.output[0])
+            self.log(
+                f"{now_iso(self.now())} an extra session ended: {kind}, after {int(ran)} s"
+                + (f", {facts}" if facts else "")
+            )
+            if kind in ("sign_in", "limit"):
+                self.extras_off_until = self.now() + LONG_PAUSE
+            elif s.asked_to_stop:
+                continue  # stopped on purpose: no failure of its own
+            elif kind == "failure" or ran < self.min_healthy:
+                t = self.now()
+                self.extra_failures = [
+                    f for f in self.extra_failures if t - f < WINDOW
+                ] + [t]
+                if len(self.extra_failures) >= MAX_EXTRA_FAILURES:
+                    self.extras_off_until, self.extra_failures = t + LONG_PAUSE, []
+        if self.proc is not None and self.proc.poll() is None and self.hold is None:
+            on_their_way = sum(
+                1 for s in self.extras if self.now() - s.started_at < STARTING_SECONDS
+            )
+            if (
+                1 + len(self.extras) < self.capacity()
+                and self._untaken() > on_their_way
+            ):
+                self._start_extra()
+            elif self._most_asked() < 1 + len(self.extras):  # the person asked for fewer: the newest goes, its step is given back
+                self.extras[-1].asked_to_stop = True
+                self.extras[-1].signal(signal.SIGTERM)
+            self.set_state("running")
+
+    def _start_extra(self) -> None:
+        try:
+            proc = subprocess.Popen(
+                self.extra_command, env=self.env, cwd=str(self.cwd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, text=True, start_new_session=True,
+            )  # fmt: skip
+        except OSError:
+            self.extras_off_until = self.now() + LONG_PAUSE
+            return
+        self.extras.append(Session(proc, self.now()))
+
+    def stop_extras(self) -> None:
+        """Part of `stop_host` only: every session is asked to stop."""
+        for s in self.extras:
+            s.signal(signal.SIGTERM)
+        if self.proc is not None and self.proc.poll() is None:
+            self._signal(signal.SIGTERM)  # the first session too, so all of them share one wait
+        deadline = time.time() + self.grace
+        for s in self.extras:
+            try:
+                s.proc.wait(timeout=max(0.1, deadline - time.time()))
+            except subprocess.TimeoutExpired:
+                s.signal(signal.SIGKILL)
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    s.proc.wait(timeout=self.grace)
+            s.reader.join(timeout=self.grace)
+        self.extras = []
 
     # ------------------------------------------------------------------ the host
 
@@ -340,7 +490,8 @@ class Supervisor:
                 self.proc.send_signal(sig)
 
     def stop_host(self) -> None:
-        """Ask the host to stop; make it stop after the grace period."""
+        """Ask the host (and every extra session) to stop; make it stop after the grace period."""
+        self.stop_extras()
         if self.proc is None:
             return
         if self.proc.poll() is None:
@@ -358,12 +509,19 @@ class Supervisor:
 
     def stop_leftover(self, marker: str) -> bool:
         """A host an earlier supervisor left behind (that supervisor was killed or crashed): stopped before anything starts, so
-        two hosts never run side by side and a Disconnect reaches it. Only a process whose command line holds our MCP config."""
+        no forgotten host runs beside the new ones and a Disconnect reaches it. Only a process whose command line holds our MCP config."""
         try:
-            pid = int(
-                json.loads(self.status_path.read_text(encoding="utf-8")).get("pid")
-            )
+            body = json.loads(self.status_path.read_text(encoding="utf-8"))
+            pids = [body.get("pid"), *(body.get("extra_pids") or [])]
         except (OSError, ValueError, TypeError, AttributeError):
+            return False
+        stopped = [self._stop_one(p, marker) for p in pids]  # every one, never only the first
+        return any(stopped)
+
+    def _stop_one(self, pid, marker: str) -> bool:
+        try:
+            pid = int(pid)
+        except (ValueError, TypeError):
             return False
         if pid <= 1 or not is_host(pid, marker):
             return False
@@ -422,6 +580,7 @@ class Supervisor:
         return self.root / name
 
     def tick(self) -> None:
+        self.tend_extras()
         if self._flag("disconnect").exists():
             self.stop_host()
             self.hold = None
@@ -437,6 +596,7 @@ class Supervisor:
                 self.hold_until,
                 self.next_start_at,
             ) = [], 0, None, None, 0.0
+            self.extras_off_until, self.extra_failures = 0.0, []
             if self.proc is None:
                 self.start_host()
             return
@@ -499,6 +659,9 @@ def build(args: argparse.Namespace) -> Supervisor:
         host_command(claude, prompt, config_path, args.model),
         env=child_env(claude),
         cwd=host_workdir(),
+        extra_command=host_command(
+            claude, extra_prompt(prompt), config_path, args.model
+        ),
     )
 
 

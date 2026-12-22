@@ -156,7 +156,7 @@ _BOUNDARY = re.compile(r"\b(?:held|searched|not[ \t]++found)\b", re.IGNORECASE)
 def label_unbounded(answer: str) -> tuple[str, int]:
     """The reply with each sentence that says a cited clause is not in the contract, without saying where it was looked for,
     labelled in place (`BOUNDARY_LABEL`; it holds approval as every "to be checked" does); and how many. The AI's words stay."""
-    from .answer import _with_query_label
+    from .answer import _with_query_label, split_outside_marks
     from .technical_query_cited import CLAUSE
 
     count = 0
@@ -165,7 +165,7 @@ def label_unbounded(answer: str) -> tuple[str, int]:
         if not _ABSENT.search(line):
             out_lines.append(line)
             continue
-        pieces = _SENTENCE.split(line)
+        pieces = split_outside_marks(_SENTENCE, line)
         for n, piece in enumerate(pieces):
             if CLAUSE.search(piece) and _ABSENT.search(piece) and not _BOUNDARY.search(piece) and BOUNDARY_LABEL not in piece:
                 labelled = _with_query_label(piece, BOUNDARY_LABEL)

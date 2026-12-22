@@ -399,6 +399,7 @@ def split_unsourced_cost(answer: str) -> tuple[str, str | None]:
     """The reply without its cost or schedule POSITION sentences that cite no source, and those sentences (None when there were none).
     The page offers COMPANY's usual sentence beside the reply, so an unsourced one in it would be a second, and maybe a different,
     message (builder H's table, 27 Nov 2026: 16 replies held their own sentence beside the usual one)."""
+    from .answer import split_outside_marks
     from .technical_query_position import raises_cost
 
     kept_lines: list[str] = []
@@ -406,7 +407,7 @@ def split_unsourced_cost(answer: str) -> tuple[str, str | None]:
     for line in (answer or "").split("\n"):
         marker = _LINE_MARKER.match(line)  # "1. " / "- " / "**2. ": kept with the line, never split off as a sentence of its own
         prefix = marker.group(0) if marker else ""
-        pieces = _SENTENCE.split(line[len(prefix):])
+        pieces = split_outside_marks(_SENTENCE, line[len(prefix):])
         heading = _OPENING_HEADING.match(pieces[0]) if prefix.rstrip().endswith("**") or prefix.strip().startswith("**") else None
         if heading and not (raises_cost(heading.group(1)) or _COST_POSITION.search(heading.group(1)) or _POSITION.search(heading.group(1))):
             # a heading that opens the line and holds no cost or position words stays when the sentence after it goes
@@ -449,6 +450,8 @@ def drop_hollow_citations(answer: str) -> str:
     """The reply without sentences that hold only a citation mark (scorer, 8 Dec 2026: seen three times in query drafts). A mark written
     after its sentence's full stop stays on that sentence; a mark with no sentence before it in its line (a line or a numbered item of
     nothing but "[S2]") is dropped. The caller keeps the source in the reply's sources list: only the empty sentence goes."""
+    from .answer import split_outside_marks
+
     out: list[str] = []
     changed = False
     for line in (answer or "").split("\n"):
@@ -457,7 +460,7 @@ def drop_hollow_citations(answer: str) -> str:
             continue
         marker = _LINE_MARKER.match(line)
         prefix = marker.group(0) if marker else ""
-        pieces = _join_stranded(_SENTENCE.split(line[len(prefix) :]))
+        pieces = _join_stranded(split_outside_marks(_SENTENCE, line[len(prefix) :]))
         keep = [p.strip() for p in pieces if p.strip() and not _ONLY_CITATIONS.match(p)]
         if len(keep) == len([p for p in pieces if p.strip()]):
             out.append(line)

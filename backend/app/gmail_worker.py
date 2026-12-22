@@ -50,20 +50,24 @@ def _store_raw_email(raw: bytes) -> tuple[str, str]:
 
 #: Why a listed message is not imported (the import job counts each, so the screen never says "imported" of one that was not).
 OWN_MAIL = "sent from this mailbox (your own replies)"
+#: The app's own test copy (`technical_query_send`) read back: it answered nobody, so it is never kept as a reply "sent by us".
+TEST_COPY = "a test copy the app sent to this mailbox"
 OTHER_LABEL = "not under the chosen label"
 
 
 def skip_reason(
     message, label_id: str | None, mailbox_address: str | None
 ) -> str | None:
-    """`OTHER_LABEL`, `OWN_MAIL`, or None for a message to import (the one rule `_process_message` and the import job's count share)."""
+    """`OTHER_LABEL`, `OWN_MAIL`, `TEST_COPY`, or None for a message to import (the one rule `_process_message` and the import job's count share)."""
     if label_id and label_id not in message.label_ids:
         return OTHER_LABEL
     if (
         mailbox_address
         and parseaddr(message.from_address)[1].casefold() == mailbox_address.casefold()
     ):
-        return OWN_MAIL
+        from .technical_query_send import is_test_copy_subject
+
+        return TEST_COPY if is_test_copy_subject(message.subject) else OWN_MAIL
     return None
 
 

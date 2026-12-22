@@ -40,6 +40,19 @@ def test_a_condition_never_leaves_the_whole_letter(body, raw):
     assert "only after a witnessed test" in out["text"]
 
 
+def test_an_item_never_loses_its_condition_to_another_item():
+    out = letter(f'**Company evaluation**\nPurge seal \u2013 accepted [S1 "{SAID}"]. COMPANY has no further comment.\n\n'
+                 f'Vent part \u2013 not accepted [S1 "{SAID}"]. COMPANY does not take the invented part [S1 "{SAID}"].')  # fmt: skip
+    first = out["text"].split("Vent part")[0]
+    assert "only after a witnessed test" in first and out["text"].count(SAID) == 2
+
+
+def test_a_section_after_the_source_list_is_text_again():
+    out = letter(f'COMPANY does not take the invented part [S1 "{SAID}"].\n\n**Basis**\n- Invented schedule [S1 "{SAID}"].\n\n'
+                 f'**Next steps**\nThe maker of the part agrees to this rule [S1 "{SAID}"].')  # fmt: skip
+    assert out["text"].count(SAID) == 2
+
+
 def test_a_source_line_that_leans_on_its_quote_keeps_it():
     out = letter(f'COMPANY does not take the invented part [S1 "{SAID}"].\n\n**Basis**\n- The invented schedule states [S1 "{SAID}"].')
     assert out["text"].count(SAID) == 2
@@ -124,7 +137,7 @@ def test_chat_is_unchanged():
 def test_the_reply_rules_say_conflict_first_and_aim_short():
     from app.technical_query_reply_format import INSTRUCTION
 
-    assert "IS THERE A CONFLICT" in A._QUERY_REPLY_LEAD and "AIM FOR" in INSTRUCTION
+    assert "IS THERE A CONFLICT" in A._QUERY_REPLY_LEAD and "COMPLETE FIRST" in INSTRUCTION
 
 
 def test_the_reply_version_is_one_small_read_with_the_persons_own_view(monkeypatch):
@@ -144,3 +157,96 @@ def test_the_reply_version_is_one_small_read_with_the_persons_own_view(monkeypat
     assert Q.reply_version("q1", "ben", False, False) is None  # not theirs: the same as not found
     assert Q.reply_version("q1", None, False, False) is None
     assert Q.reply_version("q1", None, True, False) == 0
+
+
+# ------------------------------------------------------------------ the shortening step (owner, 22 Dec 2026)
+
+import json as _json  # noqa: E402
+
+from app import technical_query_reply_format as _RF  # noqa: E402
+
+def test_the_rules_ask_for_a_complete_reply_before_a_short_one():
+    rules = _RF.INSTRUCTION
+    assert rules.index("COMPLETE FIRST") < rules.index("20 to 130 words")
+    for part in ("There is no conflict", "every condition", "what the scope really covers in full", "whose responsibility", "cost and schedule position"):
+        assert part in rules
+
+
+def test_a_quote_after_a_whole_sentence_stays_only_when_it_changes_what_the_sentence_says():
+    from app.technical_query_letter import letter_words
+
+    assert letter_words('The contractor develops the drain design [S1 "the drain design is developed by the contractor"].')[0] == (
+        "The contractor develops the drain design.")
+    assert "only in remote areas" in letter_words('The clause allows a local vessel [S1 "allowed only in remote areas"].')[0]
+    for says in ("cannot be used underground", "prohibited underground", "after written consent", "at the cost of the contractor"):
+        assert says in letter_words(f'The clause allows a local vessel [S1 "{says}"].')[0]
+    # review of 56ff0870: a decision in words no list held, and its condition only in the quote
+    for says, decision in (("on receipt of licensor endorsement in writing", "The deviation is granted"),
+                           ("changes are endorsed following licensor review in writing", "COMPANY concurs with the proposal"),
+                           ("the deviation is granted on receipt of licensor endorsement", "The licensor deviation endorsement is granted"),
+                           ("the substitution is agreed at CONTRACTOR risk", "The substitution is agreed"),
+                           ("85 dBA, CONTRACTOR bearing all risk and rectification", "The deviation to 85 dBA is granted"),
+                           ("Hydrotest is waived for the piping with full radiography", "Hydrotest is waived for the piping"),
+                           ("not less than two metres", "The clearance is two metres"),
+                           ("not less than design pressure", "The rating is the design pressure"),
+                           ("316L is acceptable in dry gas service", "The use of 316L is acceptable")):  # fmt: skip
+        assert says in letter_words(f'{decision} [S1 "{says}"].')[0]
+    assert "a clear height" in letter_words('Clause 7.2 requires [S1 "a clear height of the pit"].')[0]
+
+
+def test_a_long_reply_is_kept_whole_and_the_app_is_asked_once(monkeypatch):
+    """Owner, 22 Dec 2026: "shorter doesn't mean incomplete". No second pass cuts a reply."""
+    from app import answer as A
+    from app import chat_model, claude_host
+
+    class Host(claude_host.HostProvider):
+        def __init__(self):  # no queue: nothing is written
+            pass
+
+    host, asked = Host(), []
+    monkeypatch.setattr(chat_model, "provider", lambda preference=None: host)
+    reply = {"evaluation": ["The change is not accepted [S1]. " + "The invented reason goes on. " * 60], "resolution": ["Submit the revised layout."],
+             "basis": ["Invented Standard Q [S1]"], "position": None, "information_required": [],
+             "stances": [{"paragraph": 1, "stance": "not_accepted", "sources": [1]}]}  # fmt: skip
+
+    def generate(system, prompt, **kw):
+        asked.append(prompt)
+        return {"response": _json.dumps(reply)}
+
+    monkeypatch.setattr(chat_model, "generate", generate)
+    with A.query_reply(None):
+        out = A._call_model("QUESTION: invented", 5)["response"]
+    assert len(asked) == 1 and out.count("The invented reason goes on.") == 60
+
+
+_DOC_QUOTE = "Bidder shall follow the Design Basis (Doc. No. 12 Rev. 3) which forms the basis. It applies to all areas"
+
+
+def test_a_full_stop_inside_a_quotation_never_cuts_it_or_puts_a_label_in_it():
+    from app import answer as A
+    from app import technical_query_auto as T
+    from app import technical_query_unsupported as US
+
+    line = f'COMPANY accepts the basis [S1 "{_DOC_QUOTE}"]. The contractor shall revise the layout.'
+    assert A._segments(line) == [f'COMPANY accepts the basis [S1 "{_DOC_QUOTE}"].', "The contractor shall revise the layout."]
+    assert len(US.sentences(line)) == 2
+    text, verification, _claims, removed = A.verify_claims(line, [{"text": f"x {_DOC_QUOTE} y", "document_id": "d"}], question="q", label_failed=True)
+    assert removed == 0 and verification["verified"] == 1 and "to be checked" not in text.split("[S1")[0]
+    labelled, _ = US.label(line, [line.split(". The contractor")[0]], [])
+    again, counts = T.label_false_quotes(labelled, {1: f"x {_DOC_QUOTE} y"})
+    assert _DOC_QUOTE in again and counts["not_found"] == 0
+
+
+def test_a_false_quotation_with_a_full_stop_in_it_is_still_labelled():
+    from app import technical_query_auto as T
+
+    out, counts = T.label_false_quotes(f'COMPANY accepts it [S1 "{_DOC_QUOTE}"]. Next.', {1: "Doc. No. 12 only"})
+    assert counts["not_found"] == 1 and T.QUOTE_LABEL in out and f'"{_DOC_QUOTE}"' in out
+
+
+def test_a_decision_keeps_the_words_of_its_quote_whatever_they_are():
+    from app.technical_query_letter import letter_words
+
+    for says, words in (("pending a fresh stress calculation", "The change is accepted"), ("at the contractor's sole risk", "The change is allowed"),
+                        ("should COMPANY give its assent", "Accepted by the clause")):
+        assert says in letter_words(f'{words} [S1 "{says}"].')[0]

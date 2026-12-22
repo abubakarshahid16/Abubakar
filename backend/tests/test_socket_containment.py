@@ -375,8 +375,10 @@ SOCKET_ALLOWLIST = {
     # The technical-query Gmail integration. Owner-approved: #1584 comment 7170031292 ("Yes, approve both", 25 Nov 2026; CLAUDE.md rule 1).
     # EXACTLY these two modules, each calling Google's fixed hosts (no redirects, no ambient proxy), each refusing BEFORE the socket
     # unless the one way-back switch `TECHNICAL_QUERIES_ENABLED` is on (default off): `technical_queries.require_enabled`, pinned by
-    # tests/test_tq_g_feature_off.py (nothing connects while it is off). Read-only scope; no code sends mail; only for a label an admin
-    # activated.
+    # tests/test_tq_g_feature_off.py (nothing connects while it is off). Read-only scope, only for a label an admin
+    # activated. The one send (owner, 26 Nov 2026: a test copy to the mailbox itself, never another address) is
+    # `gmail_client.send_raw`, behind its own second switch TECHNICAL_QUERY_TEST_SEND_ENABLED and the policy of
+    # `technical_query_send`, pinned by tests/test_tq_test_send.py.
     "gmail_auth.py",
     "gmail_client.py",
 }

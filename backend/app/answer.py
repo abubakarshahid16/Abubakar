@@ -1254,6 +1254,24 @@ def structure_line(segment: str) -> bool:
     return _states_nothing(plain) or bool(_ADDRESS_HEADING.match(plain))
 
 
+#: A source mark with its quote. A full stop INSIDE it ("[S1 "Doc. No. 12 applies"]") never ends the reply's sentence: split there, the
+#: mark was cut in two, a label was put inside the quotation and the true quote then read as "not in the source" (live, 22 Dec 2026).
+#: Marks only, never loose quotation marks: an unclosed one would join two sentences and hide an unsourced one behind a citation.
+SOURCE_MARK = re.compile(r"\[S\d{1,3}(?!\w)[^\[\]\n]{0,1200}\]")
+
+
+def split_outside_marks(pattern: re.Pattern[str], line: str) -> list[str]:
+    """`pattern.split(line)` (a pattern with no group) without the breaks that fall inside a source mark."""
+    marks = [m.span() for m in SOURCE_MARK.finditer(line)] if "[S" in line else []
+    out, at = [], 0
+    for m in pattern.finditer(line):
+        if m.start() == m.end() or any(a < m.start() < b for a, b in marks):
+            continue
+        out.append(line[at:m.start()])
+        at = m.end()
+    return [*out, line[at:]]
+
+
 def _segments(line: str) -> list[str]:
     """The sentences of one line; a bold heading that opens it is one segment of its own (found 2 Dec 2026 in Claude-app query drafts:
     "several headings lost their titles" when the sentence after them was removed). A letter-head line ("**Subject:** ...") stays ONE
@@ -1262,8 +1280,8 @@ def _segments(line: str) -> list[str]:
         return [line]
     m = _OPENING_BOLD.match(line)
     if m:
-        return [m.group(1), *_SEGMENT.split(m.group(2))]
-    return _SEGMENT.split(line)
+        return [m.group(1), *split_outside_marks(_SEGMENT, m.group(2))]
+    return split_outside_marks(_SEGMENT, line)
 
 
 def _hollow_markers(segment: str) -> bool:

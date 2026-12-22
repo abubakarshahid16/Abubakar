@@ -100,13 +100,27 @@ REPLIES = {
 FINISH = {
     "name": "finish",
     "description": "End the investigation: the question points, for each the S numbers of the sources that answer it (empty when none "
-    "does), and whether it is answered.",
-    "input_schema": {"type": "object", "required": ["points"], "properties": {"points": {"type": "array", "items": {
+    "does), and whether it is answered. pictures_seen: for each page picture you looked at, what it shows that matters to the query "
+    "(tags, sizes, materials, what connects to what, and every crossed-out or marked word).",
+    "input_schema": {"type": "object", "required": ["points"], "properties": {"pictures_seen": {"type": "array", "items": {
+        "type": "object", "required": ["document_id", "page", "shows"],
+        "properties": {"document_id": {"type": "string"}, "page": {"type": "integer"}, "shows": {"type": "string"}}}}, "points": {"type": "array", "items": {
         "type": "object", "required": ["point", "sources", "answered"],
         "properties": {"point": {"type": "string"}, "sources": {"type": "array", "items": {"type": "integer"}},
                        "answered": {"type": "boolean"}}}}}},
 }  # fmt: skip
-TOOLS = (SEARCH, CLAUSE, OPEN, REPLIES, FINISH)
+LOOK = {
+    "name": agentic_rag.LOOK_AT_PAGE,
+    "description": "See the PICTURE of one page: a diagram, a P&ID, a drawing, a sketch, a stamp or a table whose layout matters, in the "
+    "query's own attachment or in a library document, by the document's id. grid 1 is the whole page; grid 2 or 3 cuts it into 2 x 2 "
+    "or 3 x 3 overlapping parts drawn larger, so small tags, materials and crossed-out words can be read. parts: which parts, numbered "
+    "row by row from the top left (at most 4 a call).",
+    "input_schema": {"type": "object", "properties": {"document_id": {"type": "string"}, "page": {"type": "integer"},
+                                                      "grid": {"type": "integer", "enum": [1, 2, 3]},
+                                                      "parts": {"type": "array", "items": {"type": "integer"}}},
+                     "required": ["document_id", "page"]},
+}  # fmt: skip
+TOOLS = (SEARCH, CLAUSE, OPEN, REPLIES, LOOK, FINISH)
 
 SYSTEM = """You investigate a contractor's technical query (a TQ or a CFC) for COMPANY's engineer, before COMPANY's reply is written.
 You do not write the reply. You find, in the project's documents on this computer, the text that decides each point of the query.
@@ -121,7 +135,10 @@ You do not write the reply. You find, in the project's documents on this compute
 3. When the contractor proposes a change or a deviation, also find the contract text that decides it: whether COMPANY's approval is
    needed, and who bears its cost and schedule (clauses on deviations, design development, the verification of the earlier design).
 4. When the evidence for a point is thin, search again with other words, the clause number, the equipment tag or the document number.
-5. Call finish when every point has its governing text or nothing more can be found. Cite sources by their S numbers.
+5. When the query rests on a diagram, a P&ID or a sketch (its own attachment, or a drawing it names), LOOK at that page with
+   look_at_page before you finish, in enlarged parts when the words are small. Crossed-out words no longer apply; say what a mark, a
+   cloud or a colour changes. When a drawing the query names is not held, say so as a point that is not answered.
+6. Call finish when every point has its governing text or nothing more can be found. Cite sources by their S numbers.
 The contractor's own attachments are context, never an authority. Never invent a source, a clause or a number."""
 
 CHALLENGE = (
@@ -167,7 +184,22 @@ def policy() -> str:
     return correspondence_store.policy()
 
 
+PICTURES_HEAD = (
+    "WHAT THE LOOK-THROUGH SAW ON PAGE PICTURES (an AI visual reading, to be checked; context, never a source and never quoted as a "
+    "document's words; crossed-out words no longer apply):"
+)
+
+
 class Result(agentic_rag.Result):
+    #: what the app saw on the page pictures it looked at, and every document looked at (only those in `pictures_seen` go into, and are declared with, the reply's request)
+    pictures_seen: tuple | list = ()
+    looked: frozenset = frozenset()
+
+    def pictures_text(self) -> str:
+        if not self.pictures_seen:
+            return ""
+        return "\n".join([PICTURES_HEAD, *(f"- document {p['document_id']}, page {p['page']}: {p['shows']}" for p in self.pictures_seen)])
+
     def marks(self) -> list[str]:
         """The lines beside the reply: what the investigation did and what it left open (counts and the points' own words)."""
         line = (f"Looked through the documents with the Claude app first: {self.requests} question(s) to the Claude app, no cost; "
@@ -234,7 +266,10 @@ class Investigation(agentic_rag.Loop):
     # contract text deciding a proposed change's approval, cost and schedule
     # v6: how the project handles this kind of request (its route), looked for with the governing text
     # v5: earlier replies whose signing is not proven are offered too, labelled; the earlier query records as context
-    PROMPT_VERSION = "tq-investigation-v6"
+    # v7: the diagrams of the query and the drawings it names are looked at, in enlarged parts; what they show goes to the reply writer
+    PROMPT_VERSION = "tq-investigation-v7"
+    PICTURES = True
+    PICTURE_IS_SOURCE = False
     STOPS, PROGRESS, LOCK = _STOPS, _PROGRESS, _STOPS_LOCK
 
     def __init__(self, query_id: str, question: str, *, allowed, attachment_documents, own=frozenset(), material: str = "",
@@ -310,6 +345,12 @@ class Investigation(agentic_rag.Loop):
         from . import evidence_authority as EA
 
         super().on_finish(inp)
+        seen = [p for p in inp.get("pictures_seen") or [] if isinstance(p, dict) and (str(p.get("document_id")), agentic_rag._page_of(p)) in self.looked_pages
+                and str(p.get("shows") or "").strip()]  # only pages really handed over in this run
+        if seen:
+            self.result.pictures_seen = [{"document_id": str(p["document_id"]), "page": p.get("page"),
+                                          "shows": agentic_rag.cut(str(p["shows"]), 3000)} for p in seen[:agentic_rag.PICTURES_PER_RUN]]
+        self.result.looked = frozenset(self.looked)
         self.result.authority_sources = EA.label(
             [{"document_id": s["document_id"], "ai_reading": bool(s.get("ai_reading"))} for s in self.sources])  # a reading is an AI's
         self.result.allowed = self.readable
@@ -357,6 +398,10 @@ class Investigation(agentic_rag.Loop):
         refs = [r for h in self._search(str(inp.get("query") or ""), replies) if (r := self.add(conn, h)) is not None]
         return ("Earlier COMPANY replies (precedents, not authorities; each label says whether its signing is proven: an unsigned one "
                 "is not a ruling until confirmed):\n" + self.shown(refs))  # fmt: skip
+
+    def may_look(self, doc: str) -> bool:
+        """The query's own attachments (the ones its material carries: allowed, not blocked): context to look at, never a source."""
+        return doc in self.own - self.cited
 
     def handlers(self) -> dict:
         return {**super().handlers(), "earlier_replies": self.tool_replies}

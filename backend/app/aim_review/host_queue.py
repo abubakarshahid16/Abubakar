@@ -4,6 +4,7 @@ What the files are and when they are removed: `host_model`'s docstring. No socke
 
 from __future__ import annotations
 
+import contextlib
 import json
 import time
 import uuid
@@ -38,9 +39,49 @@ WORKING_SECONDS = 1200
 HEARTBEAT_SECONDS = 30
 
 
-def touch_heartbeat(root: Path) -> None:
+#: SEVERAL SESSIONS SIDE BY SIDE (owner, 22 Dec 2026: replies took hours because one Claude session answered every step in one line):
+#: each MCP server process is one WORKER with its own beat file, and a request handed to a worker stays its own while that worker
+#: runs, so two workers never answer the same step. A worker silent for this long has ended: its request is handed to the next one.
+WORKER_SILENT_SECONDS = 100
+
+
+def _worker_file(root: Path, worker: str) -> Path:
+    return Path(root) / "workers" / f"{worker}.beat"
+
+
+def sweep_workers(root: Path) -> None:
+    """Remove the beat files of sessions that ended long ago (killed before they could remove their own)."""
+    for path in (Path(root) / "workers").glob("*.beat"):
+        try:
+            if time.time() - path.stat().st_mtime > 3600:
+                path.unlink(missing_ok=True)
+        except OSError:
+            continue
+
+
+def end_worker(root: Path, worker: str) -> None:
+    """The worker's process ends: what it was handed and did not answer is free for the others at once."""
+    if worker:
+        _worker_file(root, worker).unlink(missing_ok=True)
+
+
+def worker_alive(root: Path, worker: str, now: float | None = None) -> bool:
+    try:
+        beat = float(_worker_file(root, worker).read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return False
+    return (now if now is not None else time.time()) - beat <= WORKER_SILENT_SECONDS
+
+
+def touch_heartbeat(root: Path, worker: str = "") -> None:
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)
+    if worker:
+        path = _worker_file(root, worker)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        part = path.with_name(f".{path.name}.tmp")
+        part.write_text(str(time.time()), encoding="utf-8")
+        part.replace(path)
     tmp = root / f".heartbeat.{uuid.uuid4().hex}.tmp"
     tmp.write_text(str(time.time()), encoding="utf-8")
     tmp.replace(root / "heartbeat")
@@ -73,12 +114,57 @@ def host_alive(root: Path, now: float | None = None) -> bool:
     return working(root, moment) is not None
 
 
-def mark_handed(root: Path, rid: str, now: float | None = None) -> None:
-    """Record that the app was handed this request (a small file holding the moment only, never the request's text)."""
+def mark_handed(
+    root: Path, rid: str, now: float | None = None, worker: str = ""
+) -> None:
+    """Record that the app was handed this request (a small file: the moment and which worker, never the request's text)."""
     _write_atomic(
         Path(root) / "handed" / f"{rid}.json",
-        {"at": now if now is not None else time.time()},
+        {
+            "at": now if now is not None else time.time(),
+            **({"worker": worker} if worker else {}),
+        },
     )
+
+
+def held_by_another(
+    root: Path, rid: str, worker: str = "", now: float | None = None
+) -> bool:
+    """Another worker was handed this request and is still running: never handed to a second one."""
+    moment = now if now is not None else time.time()
+    mark = _read(Path(root) / "handed" / f"{rid}.json")
+    holder = str(mark.get("worker") or "")
+    if not holder or holder == worker:
+        return False
+    try:
+        at = float(mark.get("at") or 0)
+    except (TypeError, ValueError):
+        return False
+    return moment - at <= WORKING_SECONDS and worker_alive(root, holder, moment)
+
+
+def capacity(root: Path) -> int:
+    """How many steps the connected app answers at the same time: written by the supervisor (`host_status.json`), 1 when not said."""
+    try:
+        return max(1, int(_read(Path(root) / "host_status.json").get("capacity") or 1))
+    except (TypeError, ValueError):
+        return 1
+
+
+@contextlib.contextmanager
+def _handing_over(root: Path):
+    """One worker at a time chooses its next request (a file lock: the workers are separate processes)."""
+    try:
+        import fcntl
+    except ImportError:  # no such lock on this system: one worker only
+        yield
+        return
+    with (Path(root) / "handing.lock").open("a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
 
 
 def handed_at(root: Path, rid: str) -> float | None:
@@ -95,14 +181,19 @@ def working(root: Path, now: float | None = None) -> dict | None:
     """The request the app is working on now: handed within WORKING_SECONDS, not yet answered, and the MCP server still running
     (`heartbeat_fresh`: an app that died mid-step is "not connected" within ALIVE_SECONDS, never "busy"). {"id", "lane", "at"}
     (no text), or None. A marker whose request is gone is removed here."""
+    return max(in_hand(root, now), key=lambda r: r["at"], default=None)
+
+
+def in_hand(root: Path, now: float | None = None) -> list[dict]:
+    """Every request being worked on now (`working`'s rules), one per busy worker."""
     root = Path(root)
     folder = root / "handed"
     if not folder.is_dir():
-        return None
+        return []
     moment = now if now is not None else time.time()
     if not heartbeat_fresh(root, moment):
-        return None
-    newest = None
+        return []
+    out = []
     for path in folder.glob("*.json"):
         request = root / "requests" / path.name
         if not request.exists():
@@ -112,17 +203,37 @@ def working(root: Path, now: float | None = None) -> dict | None:
             continue
         if (root / "answers" / path.name).exists():
             continue
+        mark = _read(path)
         try:
-            at = float(_read(path).get("at") or 0)
+            at = float(mark.get("at") or 0)
         except (TypeError, ValueError):
             continue
-        if moment - at <= WORKING_SECONDS and (newest is None or at > newest["at"]):
-            newest = {
-                "id": path.stem,
-                "lane": str(_read(request).get("lane") or ""),
-                "at": at,
-            }
-    return newest
+        holder = str(mark.get("worker") or "")
+        if holder and not worker_alive(root, holder, moment):
+            continue  # that worker ended: the request waits for another one
+        if moment - at <= WORKING_SECONDS:
+            out.append(
+                {
+                    "id": path.stem,
+                    "lane": str(_read(request).get("lane") or ""),
+                    "at": at,
+                }
+            )
+    return out
+
+
+def all_busy(root: Path, now: float | None = None, besides: str = "") -> bool:
+    """A new request would wait: every session the app may run is answering a step or has one waiting for it (`besides`: the asker's
+    own waiting request, not counted)."""
+    root = Path(root)
+    taken = {r["id"] for r in in_hand(root, now)}
+    folder = root / "requests"
+    for rid in pending(root):
+        body = _read(folder / f"{rid}.json")
+        if body and (not is_task(body) or task_waiting(body, now)):
+            taken.add(rid)
+    taken.discard(besides)
+    return len(taken) >= capacity(root)
 
 
 # ------------------------------------------------------------------ a step's pictures (files beside the queue, removed with the step)
@@ -308,17 +419,34 @@ def _read(path: Path) -> dict:
     return body if isinstance(body, dict) else {}
 
 
-def next_request(root: Path, run_id: str | None = None) -> dict | None:
-    """The next waiting step for the connected Claude app (`pending`'s order; after MAX_CHAT_STREAK chats in a row while another
-    request waited, the oldest other one); marks the app as connected and the request as handed over. None: nothing is waiting."""
+def next_request(
+    root: Path, run_id: str | None = None, worker: str = ""
+) -> dict | None:
+    """`_next_request` for one worker, never while another worker chooses; a request another running worker holds is passed over."""
     root = Path(root)
     touch_alive(root)
+    with _handing_over(root):
+        return _next_request(root, run_id, worker)
+
+
+def _next_request(root: Path, run_id: str | None, worker: str) -> dict | None:
+    """The next waiting step for the connected Claude app (`pending`'s order; after MAX_CHAT_STREAK chats in a row while another
+    request waited, the oldest other one); marks the app as connected and the request as handed over. None: nothing is waiting."""
     bodies = [
-        (rid, _read(root / "requests" / f"{rid}.json")) for rid in pending(root, run_id)
+        (rid, _read(root / "requests" / f"{rid}.json"))
+        for rid in pending(root, run_id)
+        if not held_by_another(root, rid, worker)
     ]
     bodies = [(rid, body) for rid, body in bodies if body]
     if not bodies:
         return None
+    if (
+        worker
+    ):  # its own unanswered step first: nobody else is handed it while this worker runs
+        for rid, body in bodies:
+            mark = _read(root / "handed" / f"{rid}.json")
+            if str(mark.get("worker") or "") == worker:
+                return body
     others = [
         (rid, body) for rid, body in bodies if priority_of(body) < PRIORITY_INTERACTIVE
     ]
@@ -330,14 +458,15 @@ def next_request(root: Path, run_id: str | None = None) -> dict | None:
         and streak >= MAX_CHAT_STREAK
     ):
         rid, body = min(others, key=lambda pair: pair[0])
-    if (
-        handed_at(root, rid) is None
-    ):  # a request handed again (the app asked twice) does not count twice
+    first_time = handed_at(root, rid) is None
+    if first_time:  # a request handed again (the app asked twice) does not count twice
         chat = priority_of(body) >= PRIORITY_INTERACTIVE
         _write_atomic(
             root / "streak.json", {"chats": streak + 1 if chat and others else 0}
         )
-        mark_handed(root, rid)
+    holder = str(_read(root / "handed" / f"{rid}.json").get("worker") or "")
+    if first_time or holder != worker:  # new, or left by a worker that ended
+        mark_handed(root, rid, worker=worker)
     return body
 
 

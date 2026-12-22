@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TechnicalQueryReturnedDocument } from "./TechnicalQueryReturnedDocument";
 
-const api = vi.hoisted(() => ({ returnedDocument: vi.fn(), returnedDocumentView: vi.fn() }));
+const api = vi.hoisted(() => ({ returnedDocument: vi.fn(), returnedDocumentView: vi.fn(), sendTest: vi.fn(), startGmailSend: vi.fn(), testAddress: vi.fn(), setTestAddress: vi.fn() }));
 vi.mock("../api/client", async (orig) => ({ ...(await orig<typeof import("../api/client")>()), technicalQueriesApi: api }));
 
 const DRAFT = {
@@ -143,5 +143,132 @@ describe("the reply inside the contractor's own document", () => {
     api.returnedDocument.mockResolvedValue({ ok: false, error: { message: "the response quotes an attachment you may not read" } });
     render(<TechnicalQueryReturnedDocument queryId="q1" status="approved" draftId="d1" />);
     expect(await screen.findByRole("alert")).toHaveTextContent("you may not read");
+  });
+});
+
+const TEST_SEND = {
+  ready: true, why_not: null as string | null, to: "tq.desk@example.com", subject: "[TEST] Re: QN-0903 pump seal", attachment: "QN-0903 form.docx",
+  mailbox_id: "mb", draft_id: "d1", needs_permission: false, can_grant: false, last: null as { state: string; words: string; at: string | null } | null,
+  test_to: null as string | null, test_last: null as { state: string; words: string; at: string | null } | null, can_set_test_address: false,
+};
+
+describe("a test copy of the approved reply to the engineer's own mailbox", () => {
+  beforeEach(() => vi.clearAllMocks());
+  const show = (test_send: typeof TEST_SEND | null, over = {}) => {
+    api.returnedDocument.mockResolvedValue({ ok: true, data: { ...APPROVED, ...over, test_send } });
+    return render(<TechnicalQueryReturnedDocument queryId="q1" status="approved" draftId="d1" />);
+  };
+
+  it("the switch off or the reply not approved: nothing of it is shown", async () => {
+    const { unmount } = show(null);
+    expect(await screen.findByTestId("reply-email")).toHaveTextContent("the app sends no email");
+    expect(screen.queryByTestId("test-send")).toBeNull();
+    unmount();
+    show({ ...TEST_SEND, ready: false }, { approved: false, label: DRAFT.label });
+    await screen.findByTestId("returned-download");
+    expect(screen.queryByTestId("test-send")).toBeNull();
+  });
+
+  it("shows the exact address, confirms To, subject and file, sends once and shows the result with its time", async () => {
+    show(TEST_SEND);
+    expect(await screen.findByTestId("test-send-to")).toHaveTextContent("To tq.desk@example.com only. The contractor is not emailed.");
+    expect(document.querySelectorAll(".kit-btn--primary")).toHaveLength(1);  // the download stays the one main action
+    fireEvent.click(screen.getByTestId("test-send-open"));
+    expect(api.sendTest).not.toHaveBeenCalled();
+    const confirm = screen.getByTestId("test-send-confirm");
+    for (const words of [TEST_SEND.to, TEST_SEND.subject, TEST_SEND.attachment]) expect(confirm).toHaveTextContent(words);
+    api.sendTest.mockResolvedValue({ ok: true, data: { sent: true, state: "sent", words: "Sent to your mailbox as a test.", at: "2026-12-22T09:00:00Z" } });
+    fireEvent.click(screen.getByTestId("test-send-yes"));
+    fireEvent.click(screen.getByTestId("test-send-yes"));  // a double press
+    expect(await screen.findByTestId("test-send-result")).toHaveTextContent(/Sent to your mailbox as a test\. 22 Dec 2026, \d\d:00\./);
+    expect(api.sendTest).toHaveBeenCalledTimes(1);
+    expect(api.sendTest).toHaveBeenCalledWith("q1", { draft_id: "d1", mailbox_id: "mb", to: TEST_SEND.to, idempotency_key: expect.stringMatching(/^[0-9a-f]{32}$/), attachment_id: "a1", send_again: false });
+    expect(screen.queryByTestId("test-send-confirm")).toBeNull();
+    expect(screen.getByTestId("test-send-open")).toHaveTextContent("again");
+  });
+
+  it("no answer: the box stays open and the next press uses the same key", async () => {
+    show(TEST_SEND);
+    fireEvent.click(await screen.findByTestId("test-send-open"));
+    api.sendTest.mockResolvedValue({ ok: false, error: { message: "The server did not answer." } });
+    fireEvent.click(screen.getByTestId("test-send-yes"));
+    expect(await screen.findByTestId("test-send-error")).toHaveTextContent("did not answer");
+    fireEvent.click(screen.getByTestId("test-send-yes"));
+    await waitFor(() => expect(api.sendTest).toHaveBeenCalledTimes(2));
+    expect(api.sendTest.mock.calls[1][1].idempotency_key).toBe(api.sendTest.mock.calls[0][1].idempotency_key);
+    await waitFor(() => expect(screen.getByTestId("test-send-no")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("test-send-no"));
+    expect(screen.queryByTestId("test-send-confirm")).toBeNull();
+  });
+
+  it("already sent: says so before sending again, and tells the server the person confirmed", async () => {
+    show({ ...TEST_SEND, last: { state: "sent", words: "Sent to your mailbox as a test.", at: "2026-12-22T09:00:00Z" } });
+    fireEvent.click(await screen.findByTestId("test-send-open"));
+    expect(screen.getByTestId("test-send-confirm")).toHaveTextContent("already sent to this address");
+    api.sendTest.mockResolvedValue({ ok: true, data: { sent: false, state: "uncertain", words: "It is not known whether the test copy was sent.", at: null } });
+    fireEvent.click(screen.getByTestId("test-send-yes"));
+    expect(await screen.findByText(/It is not known/)).toBeInTheDocument();
+    expect(api.sendTest.mock.calls[0][1].send_again).toBe(true);
+  });
+
+  it("no permission yet: one line and a button for the person who can give it", async () => {
+    const why = "Google has not yet given the app permission to send from this mailbox.";
+    const { unmount } = show({ ...TEST_SEND, ready: false, why_not: why, needs_permission: true, can_grant: true });
+    expect(await screen.findByTestId("test-send-why")).toHaveTextContent(why);
+    expect(screen.queryByTestId("test-send-open")).toBeNull();
+    api.startGmailSend.mockResolvedValue({ ok: false, error: { message: "not now" } });
+    fireEvent.click(screen.getByTestId("test-send-allow"));
+    expect(await screen.findByTestId("test-send-error")).toHaveTextContent("not now");
+    expect(api.startGmailSend).toHaveBeenCalledWith("mb");
+    unmount();
+    show({ ...TEST_SEND, ready: false, why_not: why, needs_permission: true, can_grant: false });
+    expect(await screen.findByTestId("test-send-why")).toHaveTextContent("The administrator who connected the mailbox can give it.");
+    expect(screen.queryByTestId("test-send-allow")).toBeNull();
+  });
+
+  it("with a test address set: it is the default, the confirm step shows it, and my mailbox can be chosen with its own last result", async () => {
+    show({ ...TEST_SEND, test_to: "tester@example.org", last: { state: "sent", words: "Sent as a test.", at: null } });
+    const choice = await screen.findByTestId("test-send-choice");
+    expect(choice).toHaveValue("test");
+    expect(screen.getByTestId("test-send-to")).toHaveTextContent("To tester@example.org only. The contractor is not emailed.");
+    expect(screen.queryByTestId("test-send-result")).toBeNull();
+    expect(screen.queryByTestId("test-address")).toBeNull();  // not an administrator
+    fireEvent.click(screen.getByTestId("test-send-open"));
+    expect(screen.getByTestId("test-send-confirm")).toHaveTextContent("To: tester@example.org");
+    expect(screen.queryByTestId("test-send-choice")).toBeNull();
+    api.sendTest.mockResolvedValue({ ok: true, data: { sent: true, state: "sent", words: "Sent as a test.", at: null } });
+    fireEvent.click(screen.getByTestId("test-send-yes"));
+    await screen.findByTestId("test-send-result");
+    expect(api.sendTest.mock.calls[0][1]).toMatchObject({ to: "tester@example.org", mailbox_id: "mb", send_again: false });
+    fireEvent.change(screen.getByTestId("test-send-choice"), { target: { value: "own" } });
+    fireEvent.click(screen.getByTestId("test-send-open"));
+    expect(screen.getByTestId("test-send-confirm")).toHaveTextContent("To: tq.desk@example.com");
+    fireEvent.click(screen.getByTestId("test-send-yes"));
+    await waitFor(() => expect(api.sendTest).toHaveBeenCalledTimes(2));
+    expect(api.sendTest.mock.calls[1][1]).toMatchObject({ to: "tq.desk@example.com", send_again: true });
+  });
+
+  it("an administrator sets and clears the test address; a refusal is shown in the server's words", async () => {
+    api.testAddress.mockResolvedValue({ ok: true, data: { address: null, set_by: null, set_at: null, problem: null } });
+    show({ ...TEST_SEND, can_set_test_address: true });
+    const field = await screen.findByLabelText("Test address");
+    expect(screen.queryByTestId("test-send-choice")).toBeNull();
+    expect(screen.queryByTestId("test-address-clear")).toBeNull();
+    fireEvent.change(field, { target: { value: "ann@example.com" } });
+    api.setTestAddress.mockResolvedValueOnce({ ok: false, error: { message: "This address cannot be the test address." } });
+    fireEvent.click(screen.getByTestId("test-address-not-contractor"));
+    fireEvent.click(screen.getByTestId("test-address-save"));
+    expect(await screen.findByTestId("test-address-problem")).toHaveTextContent("cannot be the test address");
+    fireEvent.change(field, { target: { value: "tester@example.org" } });
+    const stored = { address: "tester@example.org", set_by: "u1", set_at: "x", problem: null };
+    api.setTestAddress.mockResolvedValue({ ok: true, data: stored });
+    api.testAddress.mockResolvedValue({ ok: true, data: stored });
+    api.returnedDocument.mockResolvedValue({ ok: true, data: { ...APPROVED, test_send: { ...TEST_SEND, can_set_test_address: true, test_to: "tester@example.org" } } });
+    fireEvent.click(screen.getByTestId("test-address-not-contractor"));
+    fireEvent.click(screen.getByTestId("test-address-save"));
+    expect(await screen.findByTestId("test-send-choice")).toHaveValue("test");  // the page was loaded again
+    expect(api.setTestAddress).toHaveBeenLastCalledWith("tester@example.org", true);
+    fireEvent.click(await screen.findByTestId("test-address-clear"));
+    await waitFor(() => expect(api.setTestAddress).toHaveBeenLastCalledWith(null, false));
   });
 });

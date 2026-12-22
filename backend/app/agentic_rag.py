@@ -239,6 +239,8 @@ class Loop:
     #: May this loop look at page pictures (`look_at_page`)? Only a user that offers the tool and labels what is read from one; and
     #: only through the connected app (`pictures_offered`).
     PICTURES: ClassVar[bool] = False
+    #: What is read from a looked-at page may be cited by its picture's number; False: it is context (told in `finish`).
+    PICTURE_IS_SOURCE: ClassVar[bool] = True
     #: W19 P4 (trace-A A1): an answer given as text with no tool call is taken as a `finish` call, so the challenge round still runs
     #: (the connected app answered every batch of the whole-contract sweep with text and the challenge never ran). Off by default.
     TEXT_IS_FINISH: ClassVar[bool] = False
@@ -265,6 +267,7 @@ class Loop:
         self.outside: set[str] = (
             set()
         )  # held documents asked for by id that are outside `readable`: counted, never named
+        self.looked_pages: set[tuple[str, int]] = set()
         self.looked: set[str] = set()  # documents whose page picture was handed over: declared with every later request
         self._round_pictures = 0
         self.result = self.new_result()
@@ -689,6 +692,10 @@ class Loop:
         )
         return f"Documents carrying {number}:\n{listed}{more}\n\nTheir best passages for this:\n{self.shown(refs)}{tag_line}{self._unread_line()}"
 
+    def may_look(self, doc: str) -> bool:
+        """A document outside the readable ones whose pages may still be LOOKED at (a technical query's own attachments)."""
+        return False
+
     def may_hand_picture(self, doc: str) -> bool:
         """The send gate, asked BEFORE a page is drawn, exactly as the next request will be asked: on the app lane
         (`claude_host.send_lane`), declaring everything the run carries and this document, with the user's own consent
@@ -708,7 +715,7 @@ class Loop:
         if not self.pictures_offered():  # a guard: the tool is never offered off the app lane
             return "page pictures are not available on this lane"
         doc = str(inp.get("document_id") or "")
-        if doc not in self.readable:
+        if doc not in self.readable and not self.may_look(doc):
             return self._outside(conn, doc)
         page = _page_of(inp)
         if page is None:
@@ -737,19 +744,21 @@ class Loop:
         except page_pictures.NotDrawn as exc:
             return f"not drawn: {exc}"
         self.looked.add(doc)
+        self.looked_pages.add((doc, page))
         self.result.pictures += len(pictures)
         self._round_pictures += len(pictures)
         what = "; ".join(p.words() for p in pictures)
         ref = self.add(conn, {"document_id": doc, "page_start": page, "page_end": page, "ai_reading": True, "picture": True,
-                              "read_from_image": True, "has_text_layer": False, "locator": f"picture, {what}",
+                              "read_from_image": True, "has_text_layer": False, "locator": f"picture, {what}", **({} if self.PICTURE_IS_SOURCE else {"context_only": True}),
                               "text": f"[The picture of {what} of this document, looked at by the Claude app in this answer. What is "
-                                      f"read from it is an {page_pictures.VISUAL_WORDS}: cite it as [Sn] with no quotation marks.]"},
+                                      f"read from it is an {page_pictures.VISUAL_WORDS}" + (": cite it as [Sn] with no quotation marks.]" if self.PICTURE_IS_SOURCE else ": context, never a source.]")},
                        limit=CLAUSE_CHARS)  # fmt: skip
         lines = [f"Picture {n}: {p.words()}." for n, p in enumerate(pictures, 1)]
         if later:
             lines.append(f"Parts {', '.join(str(k) for k in later)} were not drawn now: ask for them in another call.")
-        lines.append(f"Everything you read from these pictures is an {page_pictures.VISUAL_WORDS}. Cite it with the picture's source "
-                     "number alone, never in quotation marks as the document's own words; say plainly what you cannot read.")  # fmt: skip
+        lines.append(f"Everything you read from these pictures is an {page_pictures.VISUAL_WORDS}. " + ("Cite it with the picture's source number alone, never in "
+                     "quotation marks as the document's own words; " if self.PICTURE_IS_SOURCE else "It is context, never a source: put what it shows in pictures_seen; ")
+                     + "say plainly what you cannot read.")  # fmt: skip
         if ref is not None:
             lines.insert(0, self.shown([ref]))
         return "\n".join(lines), [p.block() for p in pictures]

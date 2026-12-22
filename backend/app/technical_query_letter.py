@@ -316,7 +316,13 @@ def letter_words(segment: str, names: dict[str, str] | None = None, known: set[s
     def shown(quote: str, before: str, quoted: bool) -> str:
         # the quote's words stay in the letter when they are part of the sentence or say what the sentence does not ("Clause 7.2
         # requires [S1 "a clear height of 3650 mm"]."): taking them out left a broken sentence; in quotation marks only when checked.
-        if quote and (AS._in_grammar(before) or _quote_lost(quote, segment)):
+        # a quote after a sentence that is whole without it goes only when the sentence already says most of it (`_quote_lost`) with no
+        # figure and no word that can carry a condition (`_BEARS_ON_IT`) left out: complete before short (owner, 22 Dec 2026). No list of deciding verbs: one word missing
+        # from it ("granted", "concurs") made a conditional decision read as unconditional
+        last = _TAIL_WORD.search(before.rstrip()[-60:].rstrip(":,"))
+        leans = AS._in_grammar(before) or bool(last and last.group(1).lower() in _LEANS_ON)
+        lost = _quote_lost(quote, segment) if quote else False
+        if quote and (leans or lost or _bearing_word_missing(quote, segment)):
             return f"“{quote}”" if quoted else quote
         return AS._GONE
 
@@ -375,11 +381,19 @@ def _protect(line: str) -> str:
 _FIGURE_WORD = re.compile(r"[a-z0-9]+(?:\.[0-9]+)*")
 
 
+#: A figure or a condition in a quote: words that can change what the sentence before it means.
+_BEARS_ON_IT = re.compile(
+    r"\d|\b(?:if|unless|only|except|exception|provided|subject|where|when|until|before|without|not|no|neither|nor|never|minimum|maximum|least|most|"
+    r"approval|approved|cannot|can't|prohibit\w*|forbid\w*|exclud\w*|refus\w*|reject\w*|after|prior|during|within|once|event|case|consent|"
+    r"permi\w+|authori\w+|written|cost|costs|expense|price|pay|paid|schedule|delay|other|none|additional|extra|liab\w+|warrant\w*|"
+    r"limit\w*|restrict\w*|condition\w*|receipt|upon|following|writing|pending|risks?|assum\w*|using|with|service|order|alone|endors\w*|concur\w*|grant\w*|satisf\w*|suitab\w*|accept\w*|agree\w*|while|whilst|long|remote|temporar\w*|instead|rather|waiv\w*|deviat\w*)\b", re.IGNORECASE)  # fmt: skip
 #: A quote as the letter prints it, with the space before it.
 _PRINTED_QUOTE = re.compile(r"[ \t]{0,3}\u201c([^\u201c\u201d]{1,600})\u201d")
 _BASIS_HEAD = re.compile(r"^[ \t]{0,3}\*\*Basis\*\*[ \t]{0,8}$", re.IGNORECASE)
+_SECTION_TITLE = re.compile(r"^[ \t]{0,3}\*\*[^*\n]{1,80}\*\*[ \t]{0,8}$")
 _TAIL_WORD = re.compile(r"([^\W\d_]+)[ \t]{0,3}$")
-_LEANS_ON = _FUNCTION_WORDS | frozenset("require requires state states say says set sets read reads following below only least most because".split())
+_LEANS_ON = _FUNCTION_WORDS | frozenset("require requires state states say says set sets read reads following below only least most because provided providing provides confirm confirms "
+    "specify specifies allow allows permit permits prohibit prohibits give gives define defines note notes subject".split())
 
 
 def _not_said_twice(lines: list[list[dict[str, Any]]]) -> None:
@@ -388,40 +402,63 @@ def _not_said_twice(lines: list[list[dict[str, Any]]]) -> None:
     words leave a heading or the list only when a sentence still shows them; every entry keeps its quote for the engineer."""
     from . import answer_sections as AS
 
-    printed: set[str] = set()
-    again: list[dict[str, Any]] = []
-    in_basis = False
-    for line in lines:
-        in_basis = in_basis or (len(line) == 1 and bool(_BASIS_HEAD.match(line[0]["t"])))
-        for piece in line:
-            if in_basis or piece.get("head"):
-                again.append(piece)
-            else:
-                printed.update(m.group(1) for m in _PRINTED_QUOTE.finditer(piece["t"]))
+    def said(rows: list[list[dict[str, Any]]]) -> set[str]:
+        return {m.group(1) for row in rows for p in row if not p.get("head") for m in _PRINTED_QUOTE.finditer(p["t"])}
 
-    def out(m: re.Match) -> str:
-        before = m.string[: m.start()]
+    def title(row: list[dict[str, Any]]) -> bool:
+        return len(row) == 1 and bool(_SECTION_TITLE.match(row[0]["t"]))
+
+    def tidy(piece: dict[str, Any], printed: set[str]) -> None:
+        found = list(_PRINTED_QUOTE.finditer(piece["t"]))
+        if len(found) != 1 or found[0].group(1) not in printed:
+            return
+        before = piece["t"][: found[0].start()]
         last = _TAIL_WORD.search(before[-60:])
-        leans = AS._in_grammar(before) or (last and last.group(1).lower() in _LEANS_ON)
-        return m.group(0) if m.group(1) not in printed or leans else ""
+        if not (AS._in_grammar(before) or (last and last.group(1).lower() in _LEANS_ON)):
+            piece["t"] = before + piece["t"][found[0].end() :]
 
-    for piece in again:
-        piece["t"] = _PRINTED_QUOTE.sub(out, piece["t"])
+    starts = [i for i, row in enumerate(lines) if title(row)]
+    basis = next((i for i in starts if _BASIS_HEAD.match(lines[i][0]["t"])), len(lines))
+    after = next((i for i in starts if i > basis), len(lines))
+    text = lines[:basis] + lines[after:]
+    for row in lines[basis:after]:
+        for piece in row:
+            tidy(piece, said(text)) if "\u201c" in piece["t"] else None
+    # a heading: only what ITS OWN item says, up to the next heading or section, so an item never loses its condition to another one
+    stops = [i for i, row in enumerate(lines) if title(row) or any(p.get("head") for p in row)] + [len(lines)]
+    for n, i in enumerate(stops[:-1]):
+        for piece in lines[i] if i < basis or i >= after else []:
+            if piece.get("head"):
+                tidy(piece, said(lines[i : stops[n + 1]]))
 
 
 def _quote_lost(quote: str, segment: str) -> bool:
     """The quote says what the rest of its sentence does not (`answer._shown_citation`'s own rule: a figure of the quote missing from
-    the sentence, or most of its words), so taking it out would lose what the sentence states. Thousands separators are ignored."""
+    the sentence, or most of its words), so taking it out would lose what the sentence states. Thousands separators and, beside a figure, a limit's own
+    wording (`_LIMIT_WORDS`) are ignored."""
     from .answer import _QUOTED_CITATION
 
     def words(text: str) -> list[str]:
         return _FIGURE_WORD.findall(re.sub(r"(?<=\d),(?=\d{3})", "", text.lower()))
 
     rest = set(words(_OTHER_MARK.sub(" ", _QUOTED_CITATION.sub(" ", segment))))
-    said = [w for w in words(quote) if len(w) > 2 or any(c.isdigit() for c in w)]
+    said = [w for w in words(_LIMIT_WORDS.sub(" ", quote) if any(c.isdigit() for c in quote) else quote) if len(w) > 2 or any(c.isdigit() for c in w)]
     figures = [w for w in said if any(c.isdigit() for c in w)]
     missing = [w for w in said if w not in rest]
-    return any(f not in rest for f in figures) if figures else len(missing) * 2 > len(said)
+    return any(f not in rest for f in figures) or len(missing) * 2 > len(said)
+
+
+#: "not less than 3 m" after "requires 3 m": a limit's own wording, not a refusal.
+_LIMIT_WORDS = re.compile(r"\bnot (?:less|more|greater|lower|higher) than\b", re.IGNORECASE)
+
+
+def _bearing_word_missing(quote: str, segment: str) -> bool:
+    """A condition, a refusal or a cost word of the quote that the rest of its sentence does not have."""
+    from .answer import _QUOTED_CITATION
+
+    rest = _OTHER_MARK.sub(" ", _QUOTED_CITATION.sub(" ", segment)).lower()
+    said = set(re.findall(r"[^\W\d_]+", rest))
+    return any(m.group(0).lower() not in said for m in _BEARS_ON_IT.finditer(_LIMIT_WORDS.sub(" ", quote)) if m.group(0)[0].isalpha())
 
 
 def _class(cites: list[dict[str, Any]], rows: dict[str, dict[str, Any]], labels: list[str], recommended: bool,

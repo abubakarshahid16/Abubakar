@@ -84,6 +84,7 @@ class _AppReader:
         self.engine = (
             host_model.ENGINE
         )  # the reuse of `aim_review.parts.read` asks the app only for this engine
+        self.close_ups = True  # each diagram of a page also given larger (`figure_pages.close_ups`)
         self.meter = SimpleNamespace(calls=[])
         self.cancel = SimpleNamespace(
             is_set=stopped
