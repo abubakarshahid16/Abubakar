@@ -17,8 +17,8 @@ through the same `upload.ingest` as every attachment, readable by exactly those 
   * a number that has a query already: when that query's own papers hold these words, nothing is added. When they do not (a revised
     form), the form joins it like a follow-up e-mail, but only while no person has worked on it.
   * the query the e-mail made: it reads its own form from now on; the whole file stays listed, marked `split_at`, and is no longer read
-    for its question. Only when EVERY other form is read by some query (else the whole file stays readable here and the history names what
-    is missing), and only while no person has worked on it, checked again in the one transaction that changes it.
+    for its question. A form no other query reads (its query is worked on by a person and holds other words) stays here with its pages,
+    and the history names it. Only while no person has worked on it, checked again in the one transaction that changes it.
 
 Runs after an e-mail is imported and, once per stored attachment, for those already held (`split_stored`); one split at a time. A stop in
 the middle is taken up where it stopped (`_open_query` finishes its own half-made query). A part is readable by nobody but an
@@ -341,16 +341,37 @@ def _lines(text: str) -> list[str]:
     return [line for line in levelled if line and not re.fullmatch(r"(?:page|sheet)[: ]{0,2}\d{1,4}(?: ?(?:of|/) ?\d{1,4})?", line)]
 
 
-#: Words that must stand together, unbroken, for a stretch of a form to count as printed in another copy.
-_RUN = 4
+#: The words of a sign-off row ("Prepared by  Reviewed by  Approved by"): two of them side by side, and how far the names under it reach.
+_SIGNERS = frozenset({"prepared", "revised", "reviewed", "checked", "approved"})
+_SIGN_ROW, _SIGN_REACH = 10, 60
+#: A line printed on the other side of a page break is still the same line: whole, this long or longer, and with no figure in it.
+_MOVED = 6
+
+
+def _sign_offs(words: list[str]) -> set[int]:
+    """The places of the names and titles under a sign-off row."""
+    bare = [w.strip(":/|,") for w in words]
+    out: set[int] = set()
+    for i, word in enumerate(bare):
+        if word in _SIGNERS and (_SIGNERS - {word}) & set(bare[i + 1 : i + _SIGN_ROW]):
+            out.update(range(i, i + _SIGN_REACH))
+    return out
 
 
 def _prints(copy: str, form: str) -> bool:
-    """`copy` prints every word of `form` in the same order, wherever its lines and pages break. The copy may print MORE (one more approver,
-    an answer), but only between unbroken stretches of `_RUN` words or more: a changed figure is never found somewhere else instead."""
+    """`copy` is the same form: the same words in the same order, wherever its lines and pages break, with nothing added and nothing left out.
+    Two differences only are let pass: more people in the sign-off, and a whole line without figures moved across a page break. A figure,
+    a "not" or a sentence changed, added or taken away says no; so does an annex behind the form (the form is then simply kept)."""
     said, held = " ".join(_lines(form)).split(), " ".join(_lines(copy)).split()
-    matched = [m.size for m in SequenceMatcher(None, said, held, autojunk=False).get_matching_blocks() if m.size]
-    return bool(said) and sum(matched) == len(said) and min(matched) >= min(_RUN, len(said))
+    signed = _sign_offs(held)
+    gone: list[str] = []
+    more: list[str] = []
+    for kind, i, j, k, m in SequenceMatcher(None, said, held, autojunk=False).get_opcodes():
+        if kind != "equal":
+            gone += [" ".join(said[i:j])] if j > i else []
+            more += [" ".join(held[k:m])] if m > k and not set(range(k, m)) <= signed else []
+    whole = all(len(g.split()) >= _MOVED and not re.search(r"\d", re.sub(r"^\W{0,3}\d{1,2}\W{0,2}(?= )", "", g)) for g in gone)
+    return bool(said) and whole and sorted(gone) == sorted(more)
 
 
 def _reads_already(query_id: str, form_pages: list[str]) -> bool:
@@ -379,7 +400,7 @@ def _reads_already(query_id: str, form_pages: list[str]) -> bool:
 
 def _place(row, form: dict, pages: list[str]) -> str:
     """Where a form of the file is read: "opened" (its own query, or joined to one nobody worked on), "held" (its query reads these words
-    already), or "" (nowhere but in the whole file)."""
+    already), or "" (by no query of its own: its pages stay with the e-mail's query)."""
     from . import technical_queries as tq
 
     with connect() as conn:
@@ -441,13 +462,16 @@ def _split(row: dict) -> tuple[int, str | None]:
     if _blocked(row["document_id"]):
         return 0, f"{seen};the file is on the owner's block list"
     placed: dict[str, list[str]] = {"opened": [], "held": [], "": []}
+    kept: list[int] = []
     for form in found:
         if form["reference"] != row["ref_key"]:
-            placed[_place(row, form, pages)].append(form["number"])
+            where = _place(row, form, pages)
+            placed[where].append(form["number"])
+            kept += [] if where else form["pages"]
     own = next((f for f in found if f["reference"] == row["ref_key"]), None)
-    said = f"{seen};opened={len(placed['opened'])};own form={'yes' if own and not placed[''] and _narrow(row, own) else 'no'}"
+    said = f"{seen};opened={len(placed['opened'])};own form={'yes' if own and _narrow(row, own | {'pages': sorted(own['pages'] + kept)}) else 'no'}"
     said += f";read by their own query already: {', '.join(placed['held'])}" if placed["held"] else ""
-    said += f";read only in the whole file: {', '.join(placed[''])}" if placed[""] else ""
+    said += f";no query of its own reads it, kept here: {', '.join(placed[''])}" if placed[""] else ""
     return len(placed["opened"]), said
 
 

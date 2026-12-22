@@ -195,12 +195,20 @@ def test_a_changed_form_joins_its_query_or_the_whole_file_stays_readable():
     assert "Question 2" in _reads(again)  # nothing asked is read by nobody
     with db.connect() as conn:
         said = [r[0] for r in conn.execute("SELECT detail FROM query_events WHERE query_id=? AND event='file_split'", (again,))]
-    assert "own form=no" in said[0] and f"read only in the whole file: {PRE}CFC-00912" in said[0]
+    assert "Question 3" not in _reads(again) and f"kept here: {PRE}CFC-00912" in said[0]
 
 
 def test_a_form_is_read_already_only_when_another_copy_prints_all_its_words_in_order():
     old = "CFC form\nPage 1 of 3\nThe drawing shows 8 mm.\nConfirm the lining.\nDate: 1"
-    assert B._prints(old + "\nCompany evaluation: agreed", old.replace("Page 1 of 3", "Page 7 of 41"))
+    assert B._prints(old, old.replace("Page 1 of 3", "Page 7 of 41"))
+    assert not B._prints(old + "\nCompany evaluation: agreed", old)
+    line = "[ ] 3. Conflict between two of the held documents\n"
+    body = "Subject: the invented pipe rack and its lining\nThe held specification and the drawing do not say the same.\n"
+    foot = "Attachments are listed in the transmittal of this form.\n"
+    assert B._prints(body + foot + line + old, body + line + foot + old)  # a tick-box line after the page break
+    assert not B._prints(old + "\nThe wall shall be 9 mm thick", "The wall shall be 9 mm thick\n" + old)  # a figure's place matters
+    assert not B._prints("The valve is not required to be tested.\n" + old, "The valve is required to be tested.\n" + old)
+    assert not B._prints("Test for 30 minutes at the shop.\n" + old, "Test at the shop.\n" + old)
     assert B._prints(old + "\nEnvelope ID: 0A1B2C3D-0000-1111-2222-0123456789AB", old + "\nEnvelope ID: 9A1B2C3D-0000-1111-2222-0123456789AF")
     signed = old + "\nPrepared by Approved by Approved by\nA. One, Lead Engineer B. Two, Project Manager"
     more = signed.replace("the lining.\nDate", "the\nlining. Date").replace("A. One, Lead Engineer", "A. One, Lead Engineer C. Three, Quality Manager")
