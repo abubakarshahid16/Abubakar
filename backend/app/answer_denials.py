@@ -97,16 +97,18 @@ def denied(text: str, passages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-#: A denial that says nothing more: short, uncited, one clause. Any other keeps its place, so its second half is never lost.
-SIMPLE_WORDS = 25
-_JOINED = re.compile(r";|,\s*(?:and|but|so|therefore|which|while)\b|\b(?:but|therefore|hence|however|because|until|unless)\b|\b(?:shall|must|accepts?|agrees?)\b", re.I)
+#: A BARE denial, the only one ever replaced: "The contract states no <value> for <subject>." and nothing else. A sentence with a party, a
+#: reason, a second verb, a bullet or a source keeps its place, labelled: what else it says is never lost.
+_BARE = re.compile(
+    rf"(?:the\s+)?(?:contract|contract\s+documents?|feed|specifications?|standards?|sources?|clause\s[\w.]+|schedule\s\w+)\s+(?:{_SAYS}\s+no|(?:do|does)\s+not\s+{_SAYS})"
+    r"\s+(?P<rest>[\w\s/-]{1,120})\.", re.I)
+_SAYS_MORE = re.compile(r"\b(?:as|because|since|so|if|company|contractor|vendor|licensor|supplier|is|are|was|be|has|have|shall|must|may|will|can|should|therefore|which|that|"
+                        r"accepts?|agrees?|rejects?|approves?|objection)\b", re.I)  # fmt: skip
 
 
-def _simple(sentence: str) -> bool:
-    from .answer import _CITATION
-
-    own = _own_words(sentence)
-    return len(own.split()) <= SIMPLE_WORDS and not _JOINED.search(own) and not _CITATION.search(sentence)
+def _bare(sentence: str) -> bool:
+    m = _BARE.fullmatch(" ".join(_own_words(sentence).split())) if "[S" not in sentence else None
+    return bool(m) and not _SAYS_MORE.search(m.group("rest"))
 
 
 def found(second: str, against: list[dict[str, Any]], check) -> list[tuple[str, set[str], dict, list]]:
@@ -132,21 +134,30 @@ def _about(words: str, denial: str) -> bool:
     return all(c.search(words) for c in compound) and sum(bool(w.search(words)) for w in single) >= (0 if compound else min(2, len(single)))
 
 
-def answered(text: str, against: list[dict[str, Any]], values: list[tuple[str, set[str], dict, list]]) -> tuple[str, list[dict[str, Any]], list]:
-    """(the first reply with each value said where it was denied, the denials that still stand, the values used). Every other sentence stays
-    exactly as it was. A denial that says nothing more, and whose every kind is now given, is replaced; any other stays, labelled, with the
-    value after it."""
-    from .answer import _with_query_label
+def _all_about(words: str, denial: str) -> bool:
+    """Every subject word of the denial is in the value's sentence: a value for the vessel never answers for the pump."""
+    compound, single = _subject(_own_words(denial))
+    return all(w.search(words) for w in (*compound, *single))
 
+
+def answered(text: str, against: list[dict[str, Any]], values: list[tuple[str, set[str], dict, list]], second: str = "") -> tuple[str, list[dict[str, Any]], list]:
+    """(the first reply with each value said where it was denied, the denials that still stand, the values used). Every other sentence stays
+    exactly as it was. Only a bare denial (`_BARE`) is replaced, when every kind it denies is given for every word of its subject and the second
+    reading (`second`) does not deny it again; any other stays, labelled, with the value after it."""
+    from .answer import _segments, _with_query_label
+
+    again = [own for line in (second or "").split("\n") for s in _segments(line) if _DENIES.search(own := _own_words(s))]
     still, used = [], []
     for d in {d["text"]: d for d in against}.values():
         wanted = set(d["quantity"].split(" and "))
         mine = [v for v in values if v[1] & wanted and _about(_own_words(v[0]), d["text"]) and v[0] not in text][:2]
-        if mine and _simple(d["text"]) and wanted <= set().union(*(v[1] for v in mine)):
-            new = " ".join(v[0] for v in mine)
+        full = [v for v in mine if _all_about(_own_words(v[0]), d["text"])]
+        if full and _bare(d["text"]) and wanted <= set().union(*(v[1] for v in full)) and not any(_about(own, d["text"]) for own in again):
+            mine, new = full, " ".join(v[0] for v in full)
         else:
             new = " ".join([_with_query_label(d["text"]), *(v[0] for v in mine)])
             still.append(d)
-        text = text.replace(d["text"], new)
+        whole = re.escape(d["text"]) + ("" if d["text"].rstrip()[-1:] in ".!?" else r"(?=[ \t]*(?:\n|$))")  # never the head of a longer sentence
+        text = re.sub(whole, lambda _m, new=new: new, text)
         used += mine
     return text, still, used
