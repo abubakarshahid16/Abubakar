@@ -113,6 +113,19 @@ describe("the reply inside the contractor's own document", () => {
     expect(screen.getByAltText("Page 1").className).toContain("min-w-[40rem]");
   });
 
+  it("opens at the page the reply was written on, and says so", async () => {
+    api.returnedDocument.mockResolvedValue({ ok: true, data: APPROVED });
+    api.returnedDocumentView.mockResolvedValue({ ok: true, data: { pages: ["data:image/png;base64,AAAA", "data:image/png;base64,BBBB", "data:image/png;base64,CCCC"], total_pages: 3, html: null, note: null, reply_page: 3 } });
+    const scrolled = vi.fn();
+    window.HTMLElement.prototype.scrollIntoView = scrolled;
+    const spy = vi.spyOn(window.HTMLElement.prototype, "scrollIntoView");
+    render(<TechnicalQueryReturnedDocument queryId="q1" status="approved" draftId="d1" />);
+    fireEvent.click(await screen.findByTestId("returned-open"));
+    expect(await screen.findByTestId("returned-viewer-at")).toHaveTextContent("Opened at page 3");
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    expect(spy.mock.contexts.at(-1)).toBe(screen.getByAltText("Page 3"));
+  });
+
   it("several forms: the engineer picks one", async () => {
     api.returnedDocument.mockResolvedValue({ ok: true, data: { ...DRAFT, choices: [...DRAFT.choices, { attachment_id: "a2", filename: "drawing.pdf", kind: "pdf" }] } });
     render(<TechnicalQueryReturnedDocument queryId="q1" status="awaiting_review" draftId="d1" />);

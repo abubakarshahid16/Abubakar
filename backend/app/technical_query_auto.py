@@ -182,6 +182,13 @@ def _readable(item: dict[str, Any], allowed, attachment_documents, unrestricted:
     """The query's evidence rows a draft for this caller may rest on: never a query's own attachment, never a held-out one (benchmarks:
     the query's own answer, even unrestricted), and only documents the caller may read. ONE home for the draft and its disclosure."""
     held = _held_out(item)
+    try:  # an earlier reply to THIS query's own number is its history, never support (technical_query_rulings.same_query_reply_ids)
+        from .technical_query_rulings import same_query_reply_ids
+
+        with connect() as conn:
+            held = held | same_query_reply_ids(conn, item)
+    except Exception as exc:  # noqa: BLE001 - a fault here never stops a draft; logged by its class
+        log.info("technical query: same-query replies not checked (%s)", type(exc).__name__)
     return [
         e for e in item.get("evidence", [])
         if e["document_id"] not in attachment_documents and e["document_id"] not in held

@@ -82,6 +82,10 @@ class Found:
     #: the numbers of earlier replies held only as ANOTHER query's returned form (filed into the library): kept as sources of the query;
     #: a lane that does not give query attachments to the draft says them beside it (`marks`), never silent (review B of #2303)
     forms: list[str] = field(default_factory=list)
+    #: references of earlier replies held to THIS query's own number: said, never a source (`same_query_reply_ids`)
+    same_query: list[str] = field(default_factory=list)
+    #: the same, when the number alone matches (either side has no project prefix): possibly this query's own earlier reply
+    possibly_same: list[str] = field(default_factory=list)
 
 
 # ------------------------------------------------------------------------------------------------ numbers the request names
@@ -157,6 +161,42 @@ def reply_rows(conn, within: frozenset[str] | None = None) -> dict[str, dict[str
         str(r[0]): {"reference": r[1], "state": r[2], "date": r[3] or r[4]}
         for r in rows if within is None or str(r[0]) in within
     }  # fmt: skip
+
+
+_REF_TAIL = re.compile(r"(TQ|CFC|IQ)-(\d{1,50})\s*$")
+
+
+def same_query_split(rows: dict[str, dict[str, Any]], item: dict[str, Any]) -> tuple[frozenset[str], frozenset[str]]:
+    """(certain, possible): the reply rows (`reply_rows`) whose number is THIS query's own (type and running number, zeros ignored:
+    TQ-80 = TQ-00080 = <project>-TQ-00080). CERTAIN: both sides carry the same project prefix. POSSIBLE: either side carries none (a
+    bare number can be any project's, so it may be this query's own earlier reply). Two different known prefixes are two queries."""
+    kind, number = str(item.get("ref_type") or "").upper(), str(item.get("ref_number") or "")
+    if not kind or not number.isdigit():
+        return frozenset(), frozenset()
+    own_key = str(item.get("ref_key") or "").upper()
+    own_bare = f"{kind}-{number}"
+    own_prefix = own_key[: -len(own_bare)] if own_key.endswith(own_bare) else ""
+    certain: set[str] = set()
+    possible: set[str] = set()
+    for doc, row in rows.items():
+        ref = str(row["reference"] or "").upper()
+        m = _REF_TAIL.search(ref)
+        if not m or m.group(1) != kind or int(m.group(2)) != int(number):
+            continue
+        prefix = ref[: m.start()]
+        if prefix and own_prefix:
+            if prefix == own_prefix:
+                certain.add(doc)
+        else:
+            possible.add(doc)
+    return frozenset(certain), frozenset(possible)
+
+
+def same_query_reply_ids(conn, item: dict[str, Any]) -> frozenset[str]:
+    """The library documents holding a written COMPANY reply that is, or may be, to THIS query's own number. Such a reply is this
+    query's own history, never support for its reply (circular: 22 Dec 2026 walk); said beside the draft (`marks`), never a source."""
+    certain, possible = same_query_split(reply_rows(conn), item)
+    return certain | possible
 
 
 def numbered_reply_ids(readable: frozenset[str], conn) -> frozenset[str]:
@@ -271,10 +311,11 @@ def reply_passage(conn, document_id: str) -> dict[str, Any] | None:
 
 
 def _library(
-    conn, refs: list[str], readable: frozenset[str], question: str, search: bool
+    conn, refs: list[str], readable: frozenset[str], question: str, search: bool, own: frozenset[str] = frozenset()
 ) -> tuple[list[dict], set[str]]:
     """(the library replies to store, the named numbers they answer). Named ones first, then the same subject's."""
     rows = reply_rows(conn, readable)
+    rows = {d: r for d, r in rows.items() if d not in own}
     out: list[dict] = []
     answered: set[str] = set()
     for ref in refs:
@@ -565,6 +606,11 @@ def _records(conn, item: dict[str, Any], refs: list[str], allowed: frozenset[str
 # ------------------------------------------------------------------------------------------------ the one entry
 
 
+def _shown(doc: str, readable: frozenset[str] | None, held: frozenset[str]) -> bool:
+    """May this reply be named beside the draft: the person may read it and no benchmark holds it out (otherwise only counted)."""
+    return (readable is None or doc in readable) and doc not in held
+
+
 def find(conn, item: dict[str, Any], allowed, *, unrestricted: bool, visible: tuple[str, list], attachment_documents=frozenset(),
          search: bool = True) -> Found:  # fmt: skip
     """The earlier rulings for this query that the person may read (see the module text). `allowed`: the documents the person may read
@@ -584,13 +630,16 @@ def find(conn, item: dict[str, Any], allowed, *, unrestricted: bool, visible: tu
     forms = earlier_reply_attachments(conn, item.get("id")) - unfiled_attachment_ids(conn)
     attachment_documents = frozenset(attachment_documents) - forms
     readable = None if unrestricted else frozenset(str(d) for d in allowed)
-    every = frozenset(reply_rows(conn))
+    all_rows = reply_rows(conn)
+    certain_own, possible_own = same_query_split(all_rows, item)
+    own_replies = certain_own | possible_own
+    every = frozenset(all_rows) - own_replies
     within = (
         (every if readable is None else every & readable)
         - frozenset(attachment_documents)
         - held
     )
-    passages, answered = _library(conn, refs, within, question, search)
+    passages, answered = _library(conn, refs, within, question, search, own_replies)
     records, held_named, hidden, benchmark_out = _records(
         conn, item, refs, readable, visible, question
     )
@@ -612,8 +661,10 @@ def find(conn, item: dict[str, Any], allowed, *, unrestricted: bool, visible: tu
     found = Found(
         passages=passages,
         records=records,
-        hidden=hidden + len(unreadable),
+        hidden=hidden + len(unreadable) + len({d for d in own_replies if not _shown(d, readable, held)}),
         benchmark_out=benchmark_out,
+        same_query=sorted({str(all_rows[d]["reference"]) for d in certain_own if _shown(d, readable, held)}),
+        possibly_same=sorted({str(all_rows[d]["reference"]) for d in possible_own if _shown(d, readable, held)}),
         forms=sorted({str(p["reference"]) for p in passages if str(p.get("document_id")) in forms and p.get("reference")}),
     )
     found.not_held =[ref for ref in refs if ref not in answered and ref not in held_named and ref not in unreadable
@@ -761,6 +812,11 @@ def marks(
             f"{MANY_START if many else ONE_START} held only as another query's returned form: {', '.join(found.forms)}. "
             f"Read {'them' if many else 'it'} first, {TO_CONFIRM}."
         )
+    for refs, lead in ((found.same_query, f"{ONE_START} to this same query is held"),
+                       (found.possibly_same, f"{ONE_START} that is possibly this query's own is held")):
+        if refs:
+            names = ", ".join(refs[:5]) + (f" and {len(refs) - 5} more" if len(refs) > 5 else "")
+            out.append(f"{lead} ({names}): it is this query's own history, not used as support.")
     if found.not_held:
         out.append(
             f"{ONE_START if len(found.not_held) == 1 else MANY_START} referred to but not held: {', '.join(found.not_held)}. Ask for {'it' if len(found.not_held) == 1 else 'them'}."
