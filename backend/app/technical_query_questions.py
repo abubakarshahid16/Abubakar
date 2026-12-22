@@ -227,7 +227,7 @@ def from_pages(
             return _clean(out), MODEL_UNAVAILABLE
         printed = _squash(page_text)
         listed += len(found)
-        for item in tidy(found[:MAX_PER_PAGE], page_text):
+        for item in _tidy(found[:MAX_PER_PAGE], page_text):
             key = _squash(item["question"])
             if key and key in printed:  # only words that stand on the page as printed; a request already listed is listed once
                 # checked on its FULL words above; only what is kept and shown is cut (a paragraph a request points back at can be long)
@@ -336,6 +336,12 @@ def tidy(found: list[str], page_text: str) -> list[dict[str, Any]]:
     """The model's list for one page made into requests: `{"question", "lead"?}`. A lead-in line becomes an unnumbered lead (`lead: True`);
     a request that points back at the text above it is replaced by that text as printed; a form's answer-choice cell is dropped.
     Everything kept still stands on the page word for word (the caller checks it)."""
+    return [{k: v for k, v in item.items() if k != "from_above"} for item in _tidy(found, page_text)]
+
+
+def _tidy(found: list[str], page_text: str) -> list[dict[str, Any]]:
+    """`tidy`, with each paragraph put in for a hollow line marked `from_above` (so `from_pages` lets the section's own reading of that
+    paragraph replace it, never add it twice); the mark never leaves this module."""
     out: list[dict[str, Any]] = []
     content = [_item_key(f) for f in found if f.strip() and not hollow(f) and len(_item_key(f)) >= _CONTAINED_MIN]
     for question in found:

@@ -75,8 +75,7 @@ def test_a_hollow_request_is_replaced_by_what_it_points_at_or_dropped_when_that_
     assert not Q.hollow("Please confirm the invented drain line may run below grade.")
     assert not Q.hollow("CONTRACTOR requests COMPANY confirmation on the following two points:")  # a lead-in, never hollow
     got = Q.tidy(["Please approve the above proposal."], page)
-    assert got == [{"question": "CONTRACTOR proposes to route the invented drain line below grade with a sealed invented pit.",
-                    "from_above": True}]  # fmt: skip
+    assert got == [{"question": "CONTRACTOR proposes to route the invented drain line below grade with a sealed invented pit."}]
     # the proposal is already listed: the hollow line adds nothing and is dropped
     listed = "CONTRACTOR proposes to route the invented drain line below grade with a sealed invented pit."
     assert Q.tidy([listed, "Please approve the above proposal."], page) == [{"question": listed}]
