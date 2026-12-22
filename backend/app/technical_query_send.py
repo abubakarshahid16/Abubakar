@@ -111,18 +111,16 @@ def require_on() -> None:
 #: Every place of a query email that can hold a contractor's address: a forwarded query and a signature hold it only in the text.
 #: Its attachments are not read here.
 _IN_QUERIES = "SELECT from_address,to_addresses,cc_addresses,subject,body FROM query_messages"
-_AT = re.compile(r"([\w.%+'-]{0,64})@([A-Za-z0-9.-]{1,253})")
 _UNSEEN = re.compile("[\u00ad\u200b-\u200f\u2060\ufeff]")
+#: Mail domains of one mailbox service.
+_SAME_DOMAINS = {"me.com": "icloud.com", "mac.com": "icloud.com", "protonmail.com": "proton.me", "pm.me": "proton.me", "googlemail.com": "gmail.com"}
 
 
-def _seen(conn):
-    """(name, domain) of every address in the query emails, read every way it can be cut: "bob@a.com.Regards" is also bob@a.com."""
+def _query_texts(conn):
+    """The words of every query email in which an address is looked for. The asked address is searched in them, not the other way round: an
+    address with anything stuck to it ("bob@a.com.Regards", "bob@a.com-055") still counts, and one refused too many does no harm."""
     for row in conn.execute(_IN_QUERIES):
-        text = _UNSEEN.sub("", " ".join(str(v or "") for v in row)).replace("%40", "@").replace('"@', "@")
-        for m in _AT.finditer(text):
-            labels = [x for x in m.group(2).lower().split(".") if x][:9]
-            for size in range(2, len(labels) + 1):
-                yield m.group(1), ".".join(labels[:size]).strip("-")
+        yield _UNSEEN.sub("", " ".join(str(v or "") for v in row)).replace("%40", "@").replace("\uff20", "@").replace('"@', "@").replace("@ ", "@").lower()
 
 
 def domain_refusal(address: str) -> str | None:
@@ -130,19 +128,19 @@ def domain_refusal(address: str) -> str | None:
     domain = address.rpartition("@")[2].lower()
     if domain in _PUBLIC_DOMAINS:
         return None  # an address of a public service: judged whole (`seen_in_queries`)
+    labels = domain.split(".")
+    above = [d for n in range(1, len(labels) - 1) if (d := ".".join(labels[n:])) not in _PUBLIC_DOMAINS]
+    seen = re.compile("|".join([rf"@(?:[a-z0-9-]{{1,63}}\.){{0,8}}{re.escape(domain)}", *(f"@{re.escape(d)}" for d in above)]))
     with connect() as conn:
-        for _name, seen in _seen(conn):
-            if seen not in _PUBLIC_DOMAINS and (f".{domain}".endswith(f".{seen}") or f".{seen}".endswith(f".{domain}")):
-                return QUERY_DOMAIN_WORDS
-    return None
+        return QUERY_DOMAIN_WORDS if any(seen.search(text) for text in _query_texts(conn)) else None
 
 
 def _same_box(address: str) -> str:
     """The address as its mail service reads it: lower case; for Gmail without dots or a "+tag", googlemail.com as gmail.com."""
     name, _at, domain = address.strip().lower().rpartition("@")
     name = name.strip("'_-.")  # marks a text puts round an address; an address that differs only in them is refused too
-    domain = {"me.com": "icloud.com", "mac.com": "icloud.com", "protonmail.com": "proton.me", "pm.me": "proton.me"}.get(domain, domain)
-    if domain in {"gmail.com", "googlemail.com"}:
+    domain = _SAME_DOMAINS.get(domain, domain)
+    if domain == "gmail.com":
         return f"{name.split('+', 1)[0].replace('.', '')}@gmail.com"
     return f"{name.split('+', 1)[0]}@{domain}"
 
@@ -150,8 +148,11 @@ def _same_box(address: str) -> str:
 def seen_in_queries(address: str) -> bool:
     """This very address stands in a query email (From, To, Cc, subject or its text): it may be a contractor's, so it is never used."""
     box = _same_box(address)
+    service = box.rpartition("@")[2]
+    domains = [service, *(d for d, same in _SAME_DOMAINS.items() if same == service)]
+    seen = re.compile(rf"([a-z0-9._%+'-]{{1,64}})@(?:{'|'.join(map(re.escape, domains))})")
     with connect() as conn:
-        return any(_same_box(f"{name}@{domain}") == box for name, domain in _seen(conn))
+        return any(_same_box(f"{m.group(1)}@{service}") == box for text in _query_texts(conn) for m in seen.finditer(text))
 
 
 def _routed(address: str) -> bool:

@@ -412,7 +412,11 @@ def test_an_address_seen_in_a_query_email_is_never_used_whatever_was_ticked(tmp_
 @pytest.mark.parametrize("seen, asked, words", [("From: Bob <bob@builder-invented.test>", "bob@builder-invented.test", "QUERY_DOMAIN_WORDS"), ("Regards, bob.private@gmail.com", "bobprivate@gmail.com", "SEEN_WORDS"),
                                                 ("'bob@gmail.com'", "bob@gmail.com", "SEEN_WORDS"), ("bob@protonmail.com", "bob@proton.me", "SEEN_WORDS"),
                                                 ("Write to bob@gmail.com.Regards", "bob@gmail.com", "SEEN_WORDS"), ("bob@builder-invented.test.Regards", "bob@builder-invented.test", "QUERY_DOMAIN_WORDS"),
-                                                ("_bob@gmail.com_", "bob@gmail.com", "SEEN_WORDS"), ("mailto:bob%40gmail.com", "bob@gmail.com", "SEEN_WORDS")])  # fmt: skip
+                                                ("_bob@gmail.com_", "bob@gmail.com", "SEEN_WORDS"), ("mailto:bob%40gmail.com", "bob@gmail.com", "SEEN_WORDS"),
+                                                ("bob@gmail.com-055 123", "bob@gmail.com", "SEEN_WORDS"), ("bob@gmail.com2", "bob@gmail.com", "SEEN_WORDS"),
+                                                ("\u0628\u0631\u064a\u062fbob@gmail.com", "bob@gmail.com", "SEEN_WORDS"), ("bob@gmail.comTel", "bob@gmail.com", "SEEN_WORDS"),
+                                                ("ann@x-co.test-Mobile: 055", "bob@x-co.test", "QUERY_DOMAIN_WORDS"), ("ann@mail.x-co.test", "bob@x-co.test", "QUERY_DOMAIN_WORDS"),
+                                                ("ann@x-co.test", "bob@mail.x-co.test", "QUERY_DOMAIN_WORDS")])  # fmt: skip
 def test_an_address_in_the_text_of_a_query_email_is_never_used_at_saving_or_at_sending(tmp_path, google, seen, asked, words):
     _query(tmp_path)
     api.put_test_address(api.TestAddressIn(address=asked, not_contractor=True), ADMIN)

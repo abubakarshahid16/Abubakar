@@ -397,7 +397,7 @@ _LEANS_ON = _FUNCTION_WORDS | frozenset("require requires state states say says 
 
 
 #: A denial beside the quoted words turns them round: "No reuse is allowed" does not say "reuse is allowed".
-_DENIES = re.compile(r"\b(?:not|no|never|nor|cannot|without|unless|except)\b|n't\b", re.IGNORECASE)
+_DENIES = re.compile(r"\b(?:not|no|never|nor|cannot|without|unless|except|neither|none|false)\b|n t\b", re.IGNORECASE)
 
 
 def _not_said_twice(lines: list[list[dict[str, Any]]]) -> None:

@@ -183,6 +183,7 @@ def test_a_heading_does_not_quote_what_its_own_item_says_but_never_loses_a_condi
         ("the cable shall not be reused in the north area", "The cable may be reused in the area. The north tray is not part of this query."),
         ("5 m for pipes and 3 m for cables", "3 m for pipes and 5 m for cables."),
         ("reuse is allowed", "No reuse is allowed."),
+        ("reuse is allowed", "The contractor can't say reuse is allowed."),
         ("the tolerance is \u00b13 mm", "The tolerance is 3 mm."),
         ("the temperature is - 5 degrees", "The temperature is 5 degrees."),
     ):
