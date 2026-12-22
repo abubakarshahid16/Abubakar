@@ -80,9 +80,9 @@ describe("the register of reviews", () => {
     await screen.findByText("alpha.pdf");
     const buttons = (n: string) => within(rowOf(n)).queryAllByRole("button").map((b) => b.textContent);
     // each file has its "Open" beside it: the same file, shown in the app (owner, 17 Dec 2026)
-    expect(buttons("alpha.pdf")).toEqual(["Team copy", "Open", "Client format (team draft)", "Open"]);
+    expect(buttons("alpha.pdf")).toEqual(["Team copy", "Open team copy", "Client format (team draft)", "Open client format"]);
     expect(screen.getByText(INTRO_LINE)).toBeInTheDocument();
-    expect(buttons("delta.pdf")).toEqual(["Team copy", "Open", "Client format (team draft)", "Open", "Contractor copy", "Open"]);
+    expect(buttons("delta.pdf")).toEqual(["Team copy", "Open team copy", "Client format (team draft)", "Open client format", "Contractor copy", "Open contractor copy"]);
     expect(buttons("beta.pdf")).toEqual([]);
     expect(within(rowOf("beta.pdf")).getByText(/No file yet/)).toBeInTheDocument();
   });
@@ -103,6 +103,20 @@ describe("the register of reviews", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Client format (team draft) of alpha.pdf" }));
     expect(await within(rowOf("alpha.pdf")).findByRole("alert")).toHaveTextContent("There is no client sheet: the COMPANY issued this paper. Nothing has been saved.");
     expect(within(rowOf("beta.pdf")).queryByRole("alert")).toBeNull();
+  });
+
+  it("a paper with no client sheet says so on the button, not in a dead-end viewer", async () => {
+    reviewRunsPage.mockResolvedValue(page([general("alpha"), general("beta")]));
+    downloadSheet.mockResolvedValue("No client comment sheet: the COMPANY issued this paper, so its comments are internal. Download the team file.");
+    render(<ReviewCrsList />);
+    await userEvent.click(await screen.findByRole("button", { name: "Client format (team draft) of alpha.pdf" }));
+    const gone = await within(rowOf("alpha.pdf")).findByRole("button", { name: /not issued/ });
+    expect(gone).toBeDisabled();
+    expect(gone).toHaveTextContent("Client format: not issued");
+    expect(within(rowOf("alpha.pdf")).getByText(/issued this paper, so its comments are internal/)).toBeInTheDocument();
+    expect(within(rowOf("alpha.pdf")).queryByRole("button", { name: /^Open Client format/ })).toBeNull();
+    // the other review still offers it
+    expect(within(rowOf("beta.pdf")).getByRole("button", { name: /^Open Client format/ })).toBeInTheDocument();
   });
 
   it("lists an earlier-method review with its one team copy and its point count", async () => {
@@ -384,7 +398,7 @@ describe("the register, readable (17 Dec 2026)", () => {
       expect(screen.queryByRole("table")).toBeNull();
       expect(within(card).getByTitle("alpha.pdf")).toBeInTheDocument();
       expect(within(card).getByText("7 comments · 40 points")).toBeInTheDocument();
-      expect(within(card).getAllByRole("button").map((b) => b.textContent)).toEqual(["Team copy", "Open", "Client format (team draft)", "Open"]);
+      expect(within(card).getAllByRole("button").map((b) => b.textContent)).toEqual(["Team copy", "Open team copy", "Client format (team draft)", "Open client format"]);
     } finally {
       spy.mockRestore();
       window.ResizeObserver = original;

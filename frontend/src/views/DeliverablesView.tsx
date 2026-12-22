@@ -163,10 +163,10 @@ export function DeliverablesView() {
   const sameState = expected.length > 1 && expected.every((e) => e.state === expected[0].state);
   const sameOrigin = expected.length > 1 && expected.every((e) => e.origin === expected[0].origin);
   const saidOnce = [
-    sameState ? `All ${expected.length} are ${expected[0].state === "missing" ? "not on the deliverables list yet" : expected[0].state.replaceAll("_", " ")}.` : null,
-    sameOrigin ? (expected[0].origin === "inferred" ? "AI suggestions. Check each before accepting." : "All were added by hand.") : null,
+    sameState ? `${expected[0].state === "missing" ? `None of these ${expected.length} is on your deliverables list yet` : `All ${expected.length} are ${expected[0].state.replaceAll("_", " ")}`}.` : null,
+    sameOrigin ? (expected[0].origin === "inferred" ? "Suggested from the contract and standards, not yet checked. Look at each before you accept it." : "All were added by hand.") : null,
   ].filter(Boolean).join(" ");
-  const expectedRow = (item: import("../types/api").ExpectedDeliverable) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="text-sm text-slateish-200">{expectedTitle(item.title)}{item.origin === "inferred" && item.source_name ? ` · from ${item.source_name}, ${item.source_page ? `page ${item.source_page}` : "page not recorded"}` : ""}</p><p className="text-xs text-slateish-500">Item {item.wbs_code} · {item.deliverable_type}{sameOrigin ? "" : ` · ${item.origin === "inferred" ? "suggested by the AI, check it before accepting" : "added by hand"}`}</p></div>{sameState ? null : <StatusBadge tone={item.state === "missing" ? "warn" : "good"}>{item.state === "missing" ? "not in the list yet" : item.state.replaceAll("_", " ")}</StatusBadge>}</div>;
+  const expectedRow = (item: import("../types/api").ExpectedDeliverable) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="text-sm text-slateish-200">{expectedTitle(item.title)}{item.origin === "inferred" && item.source_name ? ` · from ${item.source_name}, ${item.source_page ? `page ${item.source_page}` : "page not recorded"}` : ""}</p><p className="text-sm text-slateish-300">Item {item.wbs_code} · {item.deliverable_type}{sameOrigin ? "" : ` · ${item.origin === "inferred" ? "suggested by the AI, check it before accepting" : "added by hand"}`}</p></div>{sameState ? null : <StatusBadge tone={item.state === "missing" ? "warn" : "good"}>{item.state === "missing" ? "not in the list yet" : item.state.replaceAll("_", " ")}</StatusBadge>}</div>;
   // the add form's one grid, the same in both looks (the grid-width check reads each grid once)
   const ADD_FORM_GRID = "xl:grid-cols-[130px_minmax(0,1fr)_180px_150px_auto]";
   const addForm = (
@@ -258,7 +258,7 @@ export function DeliverablesView() {
       <section aria-label="Expected deliverables">
         <div className="flex flex-wrap items-end justify-between gap-2 pb-2">
           <div><SectionTitle>Expected deliverables</SectionTitle><p className="-mt-2 text-xs text-slateish-500">Documents the contract and the standards say must be delivered, checked against the deliverables list.</p></div>
-          {expectedLoaded && <StatusBadge tone={expected.some((item) => item.state === "missing") ? "warn" : "good"}>{expected.filter((item) => item.state === "missing").length} missing</StatusBadge>}
+          {expectedLoaded && <StatusBadge tone={expected.some((item) => item.state === "missing") ? "neutral" : "good"}>{expected.filter((item) => item.state === "missing").length} to add to your list</StatusBadge>}
         </div>
         {expectedLoaded && saidOnce && <p data-testid="expected-said-once" className="text-sm text-slateish-300">{saidOnce}</p>}
         {!expectedLoaded ? (pending.expected ? <Spinner label="Loading expected deliverables" /> : <p className="px-4 py-3 text-sm text-slateish-400">The expected deliverables could not be loaded.</p>) : expected.length === 0 ? <EmptyState title="No expected deliverables yet." hint="They come from a contract or a standard in the library, or are added by hand." /> : <div className="divide-y divide-ink-700/70">{expected.slice(0, EXPECTED_SHOWN).map(expectedRow)}</div>}

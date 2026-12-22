@@ -115,6 +115,11 @@ export function filesOf(run: ReviewRunSummary, olderOffered: boolean): Array<{ c
   return olderOffered ? [{ copy: "older", label: "Team copy" }] : [];
 }
 
+/** The server's sentence when a paper has no client comment sheet (its own words, said on the button instead of in a dead-end viewer). */
+const NO_CLIENT_SHEET = /^No client comment sheet/i;
+/** Each "Open" says which file it opens (two buttons named just "Open" in one row told a manager nothing). */
+const OPEN_WORDS: Record<string, string> = { team: "Open team copy", crs: "Open client format", contractor: "Open contractor copy" };
+
 function noFileWords(run: ReviewRunSummary, olderOffered: boolean): string {
   if (run.status === "failed") return "No file: this review failed.";
   if (run.status === "queued" || run.status === "running") return "No file yet: the review is still going.";
@@ -136,6 +141,8 @@ export function ReviewCrsList({ isAdmin }: {
   const [busy, setBusy] = useState<string | null>(null);
   // a refused or failed download is said on its own row
   const [refused, setRefused] = useState<Record<string, string>>({});
+  // a review whose paper the COMPANY issued has no client sheet: the server says so on the first try, and the button then says it
+  const [noClient, setNoClient] = useState<Record<string, string>>({});
   // a rough draft asks for the reader's word before its file is given: the row that is asking, and for which file
   const [asking, setAsking] = useState<{ id: string; copy: SheetCopy } | null>(null);
   const [query, setQuery] = useState("");
@@ -256,7 +263,8 @@ export function ReviewCrsList({ isAdmin }: {
       setAsking({ id: run.review_run_id, copy });
       return;
     }
-    if (message) setRefused((r) => ({ ...r, [run.review_run_id]: `${noStop(message)}. Nothing has been saved.` }));
+    if (message && copy === "crs" && NO_CLIENT_SHEET.test(message)) setNoClient((r) => ({ ...r, [run.review_run_id]: message }));
+    else if (message) setRefused((r) => ({ ...r, [run.review_run_id]: `${noStop(message)}. Nothing has been saved.` }));
   }
 
   /** A button press: the file of an unsigned rough draft asks for the reader's word first; every other file is asked for at once. */
@@ -290,7 +298,12 @@ export function ReviewCrsList({ isAdmin }: {
       <Stack gap={2}>
         {list.length > 0 ? (
           <Row gap={2}>
-            {list.map((f) => (
+            {list.map((f) => f.copy === "crs" && noClient[run.review_run_id] ? (
+              <Fragment key={f.copy}>
+                <Button size="sm" disabled aria-label={`${f.label} of ${name}: not issued`} title={noClient[run.review_run_id]}>Client format: not issued</Button>
+                <span className="text-sm text-slateish-100">{noClient[run.review_run_id].replace(/^No client comment sheet:\s*/, "").replace(/\s*Download the team file\.?$/, "")}</span>
+              </Fragment>
+            ) : (
               <Fragment key={f.copy}>
                 <Button size="sm" disabled={busy !== null} aria-label={`${f.label} of ${name}`} onClick={() => press(run, f.copy)}>
                   {f.label}
@@ -298,7 +311,8 @@ export function ReviewCrsList({ isAdmin }: {
                 {/* "Open": the same file, shown in the app (owner, 17 Dec 2026); the older engine's file has no viewer */}
                 {f.copy !== "older" && (
                   <OpenSheet documentId={run.submittal_document_id} runId={run.review_run_id} copy={f.copy} title={`${f.label}: ${name}`}
-                    ariaLabel={`Open ${f.label} of ${name}`} disabled={busy !== null} />
+                    label={OPEN_WORDS[f.copy] ?? "Open"} ariaLabel={`Open ${f.label} of ${name}`} disabled={busy !== null}
+                    onRefused={f.copy === "crs" ? (m) => { if (NO_CLIENT_SHEET.test(m)) setNoClient((r) => ({ ...r, [run.review_run_id]: m })); } : undefined} />
                 )}
               </Fragment>
             ))}

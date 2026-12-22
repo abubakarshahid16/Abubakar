@@ -30,7 +30,7 @@ export function answersLine(models: { answer_model: string; answer_model_reachab
   const name = (models.answer_model || "").trim();
   if (!name) return "Answers: no AI is set up on this computer.";
   return models.answer_model_reachable
-    ? "Answers: Claude, through the Claude app. This computer only reads and searches; its name is under Technical detail."
+    ? "Answers: Claude, through the Claude app. This computer only reads and searches."
     : "Answers: Claude, through the Claude app. The reading and search program on this computer is not running right now.";
 }
 
@@ -216,7 +216,7 @@ export function DashboardView({
       )}
 
       {delivery && NEW_LOOK && (
-        <InfoFold title="Deliverables register, in numbers" className="mt-6">
+        <InfoFold title={typeof delivery.deliverables_total === "number" && typeof delivery.overdue_alerts === "number" ? `Deliverables register: ${nf.format(delivery.deliverables_total)} listed, ${nf.format(delivery.overdue_alerts)} late` : "Deliverables register"} className="mt-6">
           <div className="grid grid-cols-2 gap-2 md:grid-cols-4" data-testid="delivery-fold">
             <Stat label="Listed" value={delivery.deliverables_total} />
             <Stat label="Register findings" value={delivery.review_findings_total} hint={delivery.findings_boundary || "from the register, not the AI review"} />
@@ -257,8 +257,7 @@ export function DashboardView({
           only from values that were measured, so it never claims readiness
           the tiles below would contradict. */}
       <p className="mt-6 text-[1.35rem] leading-snug text-slateish-100">
-        <span className="sr-only">{readySentence(corpus.documents, metrics.warnings.length)}</span>
-        <span aria-hidden="true">
+        <span>
         {corpus.documents === 0 ? (
           <>No documents yet. Upload a PDF to start asking questions.</>
         ) : metrics.warnings.length > 0 ? (
