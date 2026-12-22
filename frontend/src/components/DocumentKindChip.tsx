@@ -28,10 +28,14 @@ export function DocumentKindChip({
   kinds,
   isAdmin = false,
   onConfirm,
+  sameAs,
 }: {
   classification?: DocumentClassification;
   kinds?: DocumentKindOption[];
   isAdmin?: boolean;
+  /** A confirmed type already shown beside this chip in the same words (the register type): a confirmed kind with exactly that
+   *  label is then not shown a second time (owner, 22 Dec 2026: "Datasheet Datasheet"). A guess is always shown. */
+  sameAs?: string | null;
   /** Saves the kind. May return a promise of the problem in words (shown here), or null when it was saved. */
   onConfirm?: (kind: string) => void | string | null | Promise<string | null | void>;
 }) {
@@ -66,7 +70,9 @@ export function DocumentKindChip({
   const label = kinds?.find((k) => k.id === kind)?.label ?? kind;
 
   let chip;
-  if (state === "confirmed" && kind) {
+  if (state === "confirmed" && kind && sameAs && label?.trim().toLowerCase() === sameAs.trim().toLowerCase()) {
+    chip = null;
+  } else if (state === "confirmed" && kind) {
     chip = (
       <span data-testid="kind-chip" className="rounded-[var(--radius-xs)] bg-ink-700 px-2 py-0.5 text-xs text-slateish-300">
         {label}
