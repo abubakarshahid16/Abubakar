@@ -102,6 +102,7 @@ function TestAddressField({ onChanged }: { onChanged: () => void }) {
       <TextField id="test-address-field" type="email" label="Test address" hint="Test copies may also go here. Never a contractor's address." autoComplete="off"
         maxLength={320} value={text} onChange={(e) => { setText(e.target.value); setNotContractor(false); }} />
       <label className="mt-2 flex items-center gap-2"><input type="checkbox" data-testid="test-address-not-contractor" checked={notContractor} onChange={(e) => setNotContractor(e.target.checked)} /> This is my own team's address, not a contractor's</label>
+      {stored && <p role="status" className="mt-2" data-testid="test-address-stored">Saved: {stored}</p>}
       <div className="mt-2 flex flex-wrap gap-2">
         <Button data-testid="test-address-save" disabled={busy || !text.trim() || !notContractor} onClick={() => void save(text.trim())}>Save the test address</Button>
         {stored && <Button data-testid="test-address-clear" disabled={busy} onClick={() => void save(null)}>Clear it</Button>}

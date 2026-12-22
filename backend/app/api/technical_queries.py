@@ -289,10 +289,10 @@ LIST_COLUMNS = (
 
 def _attachment_documents(item: dict) -> set[str]:
     return {
-        a["document_id"]
+        document_id
         for m in item.get("messages", [])
         for a in m.get("attachments", [])
-        if a.get("document_id")
+        if (document_id := a.get("document_id") or a.get("split_document_id"))  # a file of many forms counts here though it is not read
     }
 
 
@@ -774,7 +774,7 @@ def gmail_oauth_complete(body: OauthCompleteIn, scope: access.AccessScope = Depe
     if body.error in gmail_auth.ADMIN_BLOCKS:  # the company's Google admin has not allowed the app: the screen says so in one line
         return {"result": "admin_must_allow"}
     if not body.code or not body.state:
-        raise HTTPException(status_code=400, detail="Gmail OAuth callback requires code and state")
+        raise HTTPException(status_code=400, detail="Google did not give the permission. Nothing was changed. You can press the button again.")
     if not scope.is_admin or not scope.user_id or gmail_auth.validate_state(body.state) != scope.user_id:
         raise _refuse(403, "this connection was started by another person; start it again from your own sign-in")
     try:
@@ -1119,7 +1119,7 @@ def download_original_query_email(
     if message is None or not message.get("raw_storage_ref"):
         raise HTTPException(status_code=404, detail="original email not stored")
     if not scope.unrestricted and not {
-        a["document_id"] for a in message.get("attachments", []) if a.get("document_id")
+        d for a in message.get("attachments", []) if (d := a.get("document_id") or a.get("split_document_id"))
     } <= set(scope.readable_with_attachments):
         # the stored message holds its attachments' bytes: a person who may not read one of them does not get the whole message
         raise _refuse(403, "the original email carries an attachment you may not read")
@@ -1528,6 +1528,9 @@ def generate_query_draft(
         # an approved earlier reply given as context carries the documents it cites: declared and recorded with the rest (rule 1), as
         # cited library documents, never as this query's own attachments (review A of #2268)
         cited_earlier = frozenset(d for r in rulings.records if r["text"] for d in r.get("cites") or [])
+        if investigated and (route := investigated.route_text(usable_evidence)):
+            material = "\n\n".join(t for t in (material, route) if t)
+            cited_earlier |= investigated.route_documents - own
         if investigated and (seen := investigated.pictures_text()):  # what it saw on the pictures it looked at: context, with their documents
             material = "\n\n".join(t for t in (material, seen) if t)
             cited_earlier |= frozenset(p["document_id"] for p in investigated.pictures_seen) - own

@@ -60,7 +60,7 @@ QUERY_DOMAIN_WORDS = (
 AUDIT_EVENT = "reply_test_send"
 ROUTED_WORDS = "This address belongs to a contractor in the app's own list, so no test copy goes there."
 TICK_WORDS = "Tick that this is your own team's address, not a contractor's, to use it."
-SEEN_WORDS = "This address is in a query email, so it may be a contractor's. Tick that it is not a contractor's address to use it."
+SEEN_WORDS = "This address is in a query email, so it may be a contractor's. It cannot be the test address. Give an address no query email holds."
 AGAIN_HINT = "Confirm to send it again."
 
 SENDING, SENT, FAILED, UNCERTAIN = "sending", "sent", "failed", "uncertain"
@@ -72,7 +72,6 @@ _ALLOWED_HEADERS = frozenset({"to", "subject", "date", "mime-version", "content-
 _PUBLIC_DOMAINS = PUBLIC_MAIL_DOMAINS | frozenset({"gmail.com", "outlook.com", "hotmail.com", "yahoo.com", "icloud.com", "googlemail.com", "me.com", "mac.com", "live.com", "msn.com", "ymail.com",
                              "proton.me", "protonmail.com"})
 _ONE_ADDRESS = re.compile(r"[A-Za-z0-9._%+'-]{1,64}@(?:[A-Za-z0-9-]{1,63}\.){1,8}[A-Za-z]{2,24}")
-_DOMAIN = re.compile(r"@([A-Za-z0-9.-]{1,253})")
 
 
 class SendRefused(ValueError):
@@ -109,35 +108,58 @@ def require_on() -> None:
 # --------------------------------------------------------------------------------------------------- the one test address
 
 
+#: Every place of a query email that can hold a contractor's address: a forwarded query and a signature hold it only in the text.
+#: Its attachments are not read here.
+_IN_QUERIES = "SELECT from_address,to_addresses,cc_addresses,subject,body FROM query_messages"
+_UNSEEN = re.compile("[\u00ad\u200b-\u200f\u2060\ufeff]")
+#: Marks that turn the writing direction (Arabic mails): read as nothing, and as a break between two words.
+_TURNS = re.compile("[\u202a-\u202e\u2066-\u2069]")
+#: Mail domains of one mailbox service.
+_SAME_DOMAINS = {"me.com": "icloud.com", "mac.com": "icloud.com", "protonmail.com": "proton.me", "pm.me": "proton.me", "googlemail.com": "gmail.com"}
+
+
+def _query_texts(conn):
+    """The words of every query email in which an address is looked for. The asked address is searched in them, not the other way round: an
+    address with anything stuck to it ("bob@a.com.Regards", "bob@a.com-055") still counts, and one refused too many does no harm."""
+    for row in conn.execute(_IN_QUERIES):
+        text = " ".join(_UNSEEN.sub("", " ".join(str(v or "") for v in row)).split()).lower()
+        for written in ("%40", "\uff20", "&#64;", "&#x40;", "(at)", "[at]"):
+            text = text.replace(written, "@")
+        # with and without the stars a mail puts round bold words, and the direction marks
+        for read in {text, text.replace("*", ""), _TURNS.sub("", text), _TURNS.sub("", text.replace("*", ""))}:
+            yield read.replace(" @", "@").replace("@ ", "@").replace('"@', "@")
+
+
 def domain_refusal(address: str) -> str | None:
     """The plain reason when the address is on a company mail domain (or one above or below it) seen in any query email, else None."""
     domain = address.rpartition("@")[2].lower()
     if domain in _PUBLIC_DOMAINS:
         return None  # an address of a public service: judged whole (`seen_in_queries`)
+    labels = domain.split(".")
+    above = [d for n in range(1, len(labels) - 1) if (d := ".".join(labels[n:])) not in _PUBLIC_DOMAINS]
+    seen = re.compile("|".join([rf"@(?:[a-z0-9-]{{1,63}}\.){{0,8}}{re.escape(domain)}", *(f"@{re.escape(d)}" for d in above)]))
     with connect() as conn:
-        for row in conn.execute("SELECT from_address,to_addresses,cc_addresses FROM query_messages"):
-            for seen in _DOMAIN.findall(" ".join(str(v or "") for v in row)):
-                seen = seen.lower().strip(".-")
-                if seen and seen not in _PUBLIC_DOMAINS and (f".{domain}".endswith(f".{seen}") or f".{seen}".endswith(f".{domain}")):
-                    return QUERY_DOMAIN_WORDS
-    return None
+        return QUERY_DOMAIN_WORDS if any(seen.search(text) for text in _query_texts(conn)) else None
 
 
 def _same_box(address: str) -> str:
     """The address as its mail service reads it: lower case; for Gmail without dots or a "+tag", googlemail.com as gmail.com."""
     name, _at, domain = address.strip().lower().rpartition("@")
-    domain = {"me.com": "icloud.com", "mac.com": "icloud.com"}.get(domain, domain)
-    if domain in {"gmail.com", "googlemail.com"}:
+    name = name.strip("'_-.")  # marks a text puts round an address; an address that differs only in them is refused too
+    domain = _SAME_DOMAINS.get(domain, domain)
+    if domain == "gmail.com":
         return f"{name.split('+', 1)[0].replace('.', '')}@gmail.com"
     return f"{name.split('+', 1)[0]}@{domain}"
 
 
 def seen_in_queries(address: str) -> bool:
-    """This very address sent or received a query email: it may be a contractor's, so the administrator must say it is not."""
+    """This very address stands in a query email (From, To, Cc, subject or its text): it may be a contractor's, so it is never used."""
     box = _same_box(address)
-    with connect() as conn:
-        return any(_same_box(seen) == box for row in conn.execute("SELECT from_address,to_addresses,cc_addresses FROM query_messages")
-                   for seen in _ONE_ADDRESS.findall(" ".join(str(v or "") for v in row)))  # fmt: skip
+    service = box.rpartition("@")[2]
+    domains = [service, *(d for d, same in _SAME_DOMAINS.items() if same == service)]
+    seen = re.compile(rf"([a-z0-9._%+'-]{{1,64}})@(?:{'|'.join(map(re.escape, domains))})")
+    with connect() as conn:  # "Email-bob@gmail.com", "+966-bob@gmail.com": a name, or a part of it between plus signs, that ENDS as the asked one
+        return any(_same_box(f"{part}@{service}").endswith(box) for text in _query_texts(conn) for m in seen.finditer(text) for part in (m.group(1), *re.split(r"\+|%2b", m.group(1))))
 
 
 def _routed(address: str) -> bool:
@@ -167,9 +189,9 @@ def address_refusal(row: dict[str, Any]) -> str | None:
     why = domain_refusal(row["address"])
     if why is None and _routed(row["address"]):
         return ROUTED_WORDS
+    if why is None and seen_in_queries(row["address"]):
+        return SEEN_WORDS  # never, whatever was ticked (CLAUDE.md, privacy rule 1: "never an address ... seen in a query email")
     if why is None and not row.get("not_contractor"):
-        if seen_in_queries(row["address"]):
-            return SEEN_WORDS
         return TICK_WORDS  # every address: the app cannot know every contractor or every public mail service
     return why
 

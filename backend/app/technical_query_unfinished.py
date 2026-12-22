@@ -119,7 +119,7 @@ def look_note(result: Any) -> str | None:
     why = (
         f"it reached its limit of {rounds.group(1)} rounds of searching"
         if rounds
-        else _WHY.get(stopped, stopped)
+        else _WHY.get("an error" if stopped.startswith("an error") else stopped, stopped)
     )
     unchecked = (
         ""

@@ -127,6 +127,25 @@ def ensure_schema() -> None:
     _READY_FOR = str(settings.db_path)
 
 
+#: A form cut from an e-mail's file stays readable by exactly that file's readers: a role added or removed later reaches the form too.
+_PART_READERS = """
+CREATE TRIGGER IF NOT EXISTS trg_query_form_grants AFTER INSERT ON document_role_access
+BEGIN
+    INSERT OR IGNORE INTO document_role_access (document_id, role_id, permission, granted_at, granted_by)
+    SELECT DISTINCT p.document_id, NEW.role_id, NEW.permission, NEW.granted_at, NEW.granted_by
+    FROM query_attachments p JOIN query_attachments w ON w.id = p.split_from
+    WHERE w.document_id = NEW.document_id AND p.document_id IS NOT NULL;
+END;
+CREATE TRIGGER IF NOT EXISTS trg_query_form_revokes AFTER DELETE ON document_role_access
+WHEN EXISTS (SELECT 1 FROM documents WHERE id = OLD.document_id)
+BEGIN
+    DELETE FROM document_role_access WHERE role_id = OLD.role_id AND permission = OLD.permission AND document_id IN (
+        SELECT p.document_id FROM query_attachments p JOIN query_attachments w ON w.id = p.split_from
+        WHERE w.document_id = OLD.document_id AND p.document_id IS NOT NULL);
+END;
+"""
+
+
 def _ensure_schema() -> None:
     with connect() as conn:
         conn.executescript("""
@@ -262,9 +281,12 @@ def _ensure_schema() -> None:
             conn.execute("ALTER TABLE query_attachments ADD COLUMN scan_detail TEXT")
         if "not_contractor" not in {r[1] for r in conn.execute("PRAGMA table_info(query_test_address)")}:
             conn.execute("ALTER TABLE query_test_address ADD COLUMN not_contractor INTEGER NOT NULL DEFAULT 0")
-        for column in ("filed_at", "filed_by"):  # set when an engineer files the attachment into the library on purpose
+        # filed_at / filed_by: an engineer filed the attachment into the library on purpose; split_at / split_from / bundle_checked_at: a file
+        # holding many query forms and the one form cut from it (`technical_query_bundle`)
+        for column in ("filed_at", "filed_by", "split_at", "split_from", "bundle_checked_at"):
             if column not in attachment_columns:
                 conn.execute(f"ALTER TABLE query_attachments ADD COLUMN {column} TEXT")
+        conn.executescript(_PART_READERS)
         # a picture inside the mail body (a signature logo): never an attachment to read
         if "inline_picture" not in attachment_columns:
             conn.execute(
@@ -466,6 +488,19 @@ def _verbatim_quote(
         return None
     if wanted in on:
         return text
+    from . import technical_query_tables
+
+    if technical_query_tables.has_rows(text):  # a table row is no run of words on its page: its cells are, each alone
+        kept = technical_query_tables.on_page(text, on, lambda words: _longest_run(on, words))
+        if kept:
+            return kept
+    return _longest_run(on, wanted)
+
+
+def _longest_run(on: str, wanted: str) -> str | None:
+    """The longest run of the words `wanted` that stands on the page text `on`, widened to its sentences; None below MIN_VERBATIM_RUN."""
+    from .technical_query_match import whole_sentences
+
     words, best, i = wanted.split(" "), "", 0
     while i < len(words):
         j, run = i + 1, ""
@@ -473,12 +508,11 @@ def _verbatim_quote(
             run, j = " ".join(words[i:j]), j + 1
         best = run if len(run) > len(best) else best
         i += max(1, len(run.split(" ")) // 2) if run else 1
-    from .technical_query_match import whole_sentences
-
     return whole_sentences(on, best) if len(best) >= MIN_VERBATIM_RUN else None
 
 
-def _quote_on_pages(conn, document_id: str, start: int, end: int, quote: str) -> bool:
+def _quote_on_pages(conn, document_id: str, start: int, end: int, quote: str, *, rows: bool = False) -> bool:
+    """`rows`: a passage the app itself kept with its table rows is checked cell by cell; a quote a person types is not."""
     wanted = _squash(quote)
     if not wanted:
         return False
@@ -486,7 +520,11 @@ def _quote_on_pages(conn, document_id: str, start: int, end: int, quote: str) ->
     pages = " ".join(
         _squash(_page_text(row)) for row in _source_pages(conn, document_id, start, end)
     )
-    return wanted in pages
+    if wanted in pages:
+        return True
+    from . import technical_query_tables
+
+    return rows and technical_query_tables.still_on_page(quote, pages)
 
 
 def quote_span(conn, document_id: str, start: int | None, end: int | None, quote: str | None) -> tuple[int | None, int | None]:
@@ -561,7 +599,7 @@ def validate_send_evidence(
                     raise ValueError("a cited AI reading of a picture has changed or is no longer stored, so its quote cannot be checked")
                 continue
             if not _quote_on_pages(
-                conn, document_id, evidence["page_start"], evidence["page_end"], quote
+                conn, document_id, evidence["page_start"], evidence["page_end"], quote, rows=True
             ):
                 raise ValueError("a cited quote is no longer on its recorded page")
 
@@ -669,12 +707,18 @@ def _filtered_where(
     return where, args
 
 
+class NotJoined(ValueError):
+    """The message was not added: the query it belongs to is not free to take it (`import_message(join_if=...)`)."""
+
+
 def import_message(
     data: dict[str, Any],
     actor_user_id: str | None,
     is_admin: bool = False,
     unrestricted: bool = False,
+    join_if: str | None = None,
 ) -> tuple[dict[str, Any], bool]:
+    """`join_if`: a query (one "?", the query's id) that must find a row before the message joins a query already there; else `NotJoined`."""
     if data.get("provider") not in {"synthetic", "gmail", "microsoft_graph", "manual", "library"}:
         raise ValueError("unknown message provider")
     received = data.get("received_at") or now()
@@ -719,13 +763,20 @@ def import_message(
             ):
                 threaded = None
         if threaded:
+            visible = get(threaded["query_id"], actor_user_id, is_admin, unrestricted) if join_if else {}
+            if visible is None:
+                raise PermissionError("technical query is not visible to this user")
+            if join_if:  # asked and joined in one step (nothing below commits): a person's work meanwhile keeps the query as it is
+                conn.execute("BEGIN IMMEDIATE")
+                if conn.execute(join_if, (threaded["query_id"],)).fetchone() is None:
+                    raise NotJoined("a person has worked on this query")
             if actor_user_id:  # a query the library opened has no owner: the first person whose mail or entry joins it owns it
                 conn.execute(
                     "UPDATE technical_queries SET owner_user_id=? WHERE id=? AND owner_user_id IS NULL AND NOT EXISTS"
                     " (SELECT 1 FROM query_messages m WHERE m.query_id=technical_queries.id AND m.provider<>'library')",
                     (actor_user_id, threaded["query_id"]),
                 )
-            visible = get(threaded["query_id"], actor_user_id, is_admin, unrestricted)
+            visible = visible or get(threaded["query_id"], actor_user_id, is_admin, unrestricted)
             if visible is None:
                 raise PermissionError("technical query is not visible to this user")
             conn.execute(
@@ -1089,7 +1140,9 @@ def get(
                 )
             ]
             for attachment in message["attachments"]:
-                if attachment["document_status"] == "ready":
+                if attachment.get("split_at"):  # a file of many forms: listed, never read here (the query's own form is beside it)
+                    attachment.update(split_document_id=attachment["document_id"], document_id=None, document_status=None, parse_status="split")
+                elif attachment["document_status"] == "ready":
                     attachment["parse_status"] = "ready"
                 elif attachment["document_status"] in {"failed", "stored_not_indexed", "stopped"}:
                     # "stopped": a person stopped its reading; the screen says so, never "not read yet"

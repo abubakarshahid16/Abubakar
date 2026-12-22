@@ -101,8 +101,13 @@ FINISH = {
     "name": "finish",
     "description": "End the investigation: the question points, for each the S numbers of the sources that answer it (empty when none "
     "does), and whether it is answered. pictures_seen: for each page picture you looked at, what it shows that matters to the query "
-    "(tags, sizes, materials, what connects to what, and every crossed-out or marked word).",
-    "input_schema": {"type": "object", "required": ["points"], "properties": {"pictures_seen": {"type": "array", "items": {
+    "(tags, sizes, materials, what connects to what, and every crossed-out or marked word). route: how the contract itself says this KIND of "
+    "request is handled, with the S numbers of the text that says so (empty when no such text was found); applies: each plan or procedure "
+    "that applies here, by its name, with what the contractor does under it in a few words, the governing one first (never one you set aside).",
+    "input_schema": {"type": "object", "required": ["points", "route"], "properties": {"route": {
+        "type": "object", "required": ["request_kind", "handled_by", "sources"],
+        "properties": {"request_kind": {"type": "string"}, "handled_by": {"type": "string"}, "applies": {"type": "array", "items": {"type": "string"}},
+                       "sources": {"type": "array", "items": {"type": "integer"}}}}, "pictures_seen": {"type": "array", "items": {
         "type": "object", "required": ["document_id", "page", "shows"],
         "properties": {"document_id": {"type": "string"}, "page": {"type": "integer"}, "shows": {"type": "string"}}}}, "points": {"type": "array", "items": {
         "type": "object", "required": ["point", "sources", "answered"],
@@ -130,8 +135,14 @@ You do not write the reply. You find, in the project's documents on this compute
    often continues, or is qualified, in the next clause); when a passage or the question names another document by its number (a
    specification, a standard, a schedule, a drawing), open that document; look at earlier approved COMPANY replies on the same subject
    as precedents (call earlier_replies for every subject of the query: COMPANY's reply is expected to agree with its earlier rulings).
-   Find also HOW the project handles this kind of request: a procedure or plan the contract names, a deviation procedure, an approved list, or
-   the way an earlier COMPANY reply sent the same kind of request. That route often answers several points at once.
+   Find also the ROUTE: how the project handles this KIND of request (a procedure or plan the contract names, a deviation procedure, an
+   approved list, or the way an earlier COMPANY reply sent the same kind of request). First name the kind, apart from its technical
+   subject: who asks whom for what (information or documents another party holds, a clarification of two texts, a choice of vendor or
+   material, a change, a deviation, a permission, a study, a check of earlier design). Then search for it in SEPARATE searches with the words
+   a contract uses for procedures, duties and plans, never with the subject's words: the clause that decides seldom names the subject.
+   How far a plan or a procedure reaches is what its own clause, and the register or matrix that belongs to it, say: never judge it by its
+   name. Before you set one aside, look there for an entry on this subject or on the party who holds the data.
+   That route often answers several points at once; give it in finish, with every plan or procedure that applies.
 3. When the contractor proposes a change or a deviation, also find the contract text that decides it: whether COMPANY's approval is
    needed, and who bears its cost and schedule (clauses on deviations, design development, the verification of the earlier design).
 4. When the evidence for a point is thin, search again with other words, the clause number, the equipment tag or the document number.
@@ -139,13 +150,37 @@ You do not write the reply. You find, in the project's documents on this compute
    look_at_page before you finish, in enlarged parts when the words are small. Crossed-out words no longer apply; say what a mark, a
    cloud or a colour changes. When a drawing the query names is not held, say so as a point that is not answered.
 6. Call finish when every point has its governing text or nothing more can be found. Cite sources by their S numbers.
+In a source that is a table row, | parts the cells and … stands for words that could not be read there: read the page before you rest on it.
 The contractor's own attachments are context, never an authority. Never invent a source, a clause or a number."""
 
 CHALLENGE = (
     "Before this ends, challenge your own conclusions. For each point: does the source you name really say it (its exact words)? "
     "Is there an exception, a later revision, a deviation, an order of precedence or another clause that changes it? Is it about the "
-    "same item? Look with the tools where you are not sure, then call finish again with the points as they now stand."
+    "same item? Did you set a plan or a procedure aside by its name, without reading how far its clause and its register or matrix reach? "
+    "Look with the tools where you are not sure, then call finish again with the points as they now stand."
 )
+#: Added to the challenge when no source was named for the route: the reply would otherwise send the contractor somewhere the contract does not.
+CHALLENGE_ROUTE = (
+    " You named no source for the ROUTE of this kind of request. Search for it now, at least three times, each time in other words for the "
+    "procedure, the plan, the duty or the people who handle such a request, and without the subject's own words; read the complete clause "
+    "found. Leave its sources empty only when those searches found nothing."
+)
+CHALLENGE_KEEP = " When none of them governs, give the route you gave before again, unchanged."
+CHALLENGE_PLANS = (
+    " The route you gave names none of the plans, procedures and registers listed for you from the contract. A clause that is only about "
+    "the subject is not the route. Go through that list again: for each one that could govern a request of this kind, search its name and "
+    "read its clause. Then name the one that governs in handled_by, with its S number."
+)
+#: Asked whenever listed ways stay unnamed (22 Dec 2026: the same query named the governing plan in one run and left it out in the next).
+CHALLENGE_REST = (
+    " Your answer does not name these ways the contract lists: {names}. Think which of them could reach this request: by its kind, by who "
+    "holds the data asked for, by who must be asked or who approves. Read the clause, the register or the matrix of each of those, and add "
+    "every one that covers the request to route.applies; leave out the ones that do not. Give the whole route again, with the ways you already named."
+)
+#: The most unnamed ways listed in the challenge (the most often named in the contract come first).
+MOST_REST = 20
+#: The most applying ways kept from an answer.
+MOST_APPLIES = 12
 
 _STOPS: dict[str, threading.Event] = {}
 #: What a running investigation has done so far, for the query page (counts only): {query id: {...}}.
@@ -190,10 +225,39 @@ PICTURES_HEAD = (
 )
 
 
+ROUTE_HEAD = (
+    "HOW THE CONTRACT HANDLES THIS KIND OF REQUEST (read by the look-through; its text is among the FIRST sources given, cite it from "
+    "there). When that text says so, the resolution sends the contractor to this route and names the plan or procedure; when "
+    "two plans or procedures apply it names both, the second in one short sentence. It never sends the contractor another way:"
+)
+
+
+#: The route's own words reach the writer whole (a point's 400 characters dropped the second and third plan it named, 22 Dec 2026).
+ROUTE_CHARS = 2000
+ROUTE_APPLIES = (
+    "EACH OF THESE APPLIES. The reply names every one of them and says what the contractor does under it, in one short sentence each, even "
+    "when another clause already answers part of the request:"
+)
+
+
 class Result(agentic_rag.Result):
     #: what the app saw on the page pictures it looked at, and every document looked at (only those in `pictures_seen` go into, and are declared with, the reply's request)
     pictures_seen: tuple | list = ()
+    #: the contract documents whose listed plan the route names: declared with the reply's request, which carries the route's words
+    route_documents: frozenset = frozenset()
     looked: frozenset = frozenset()
+    #: how the contract handles this KIND of request, as the app read it: {"point", "sources"}; None when no source was named
+    route: dict | None = None
+
+    def route_text(self, usable=()) -> str:
+        """Told to the reply's writer: the route decides where the contractor is sent. Its sources stand first among the reply's sources;
+        nothing is said when none of them is among the passages the reply is written from (`usable`)."""
+        given = {i for e in usable for i in (e.get("id"), *(e.get("covers") or ()))}
+        named = [self.evidence_ids[n - 1] for n in (self.route or {}).get("sources", ()) if n <= len(self.evidence_ids)]
+        if not self.route or not given.intersection(named):
+            return ""
+        applies = [f"- {a}" for a in self.route.get("applies") or ()]
+        return "\n".join([ROUTE_HEAD, self.route["point"], *([ROUTE_APPLIES, *applies] if applies else [])])
 
     def pictures_text(self) -> str:
         if not self.pictures_seen:
@@ -266,8 +330,19 @@ class Investigation(agentic_rag.Loop):
     # contract text deciding a proposed change's approval, cost and schedule
     # v6: how the project handles this kind of request (its route), looked for with the governing text
     # v5: earlier replies whose signing is not proven are offered too, labelled; the earlier query records as context
+    #: the plans and procedures the held contract names: the words for the app, and {name: its document} (`_routes` sets both, per run)
+    routes: str = ""
+    plans: dict[str, str] = {}  # noqa: RUF012 - never changed in place: replaced whole
+    # v12: the challenge names the listed ways the answer leaves out
+    # v11: every plan or procedure that applies is listed on its own, and each one is named in the reply
+    # v10: how far a listed plan reaches is read in its clause and its register, never judged by its name
+    # v9: the plans, procedures and registers the held contract names are listed for the choice of the route
+    # v8: the route is its own answer of `finish`, asked for again when it names no source
     # v7: the diagrams of the query and the drawings it names are looked at, in enlarged parts; what they show goes to the reply writer
-    PROMPT_VERSION = "tq-investigation-v7"
+    PROMPT_VERSION = "tq-investigation-v12"
+    #: every round sends the query's own papers and the earlier rulings again: two of nine replies of 22 Dec 2026 ended at the shared limit
+    #: after 3 and 6 rounds, before the deciding text was found. The time and the rounds still bound a run.
+    READING_LIMIT = 4 * TOTAL_CHARS
     PICTURES = True
     PICTURE_IS_SOURCE = False
     STOPS, PROGRESS, LOCK = _STOPS, _PROGRESS, _STOPS_LOCK
@@ -343,8 +418,28 @@ class Investigation(agentic_rag.Loop):
     def on_finish(self, inp: dict) -> None:
         """The points, and what the result needs to mark them by authority: its numbered sources (in order) and the readable set."""
         from . import evidence_authority as EA
+        from . import technical_query_routes
 
         super().on_finish(inp)
+        route = inp.get("route") if isinstance(inp.get("route"), dict) else {}
+        said = " ".join(f"{route.get('request_kind') or ''}: {route.get('handled_by') or ''}".split()).strip(": ")
+        found = agentic_rag.points_of({"points": [{"point": said, "sources": route.get("sources")}]}, len(self.sources))
+        if found and found[0]["sources"]:  # a later finish that leaves the route out never takes it away
+            applies = route.get("applies") if isinstance(route.get("applies"), list) else []
+            applies = [agentic_rag.cut(" ".join(a.split()), 400) for a in applies if isinstance(a, str) and a.strip()][:MOST_APPLIES]
+            before = self.result.route or {}
+            if "applies" not in route and before.get("point") == agentic_rag.cut(said, ROUTE_CHARS):  # the same route said again without its list
+                applies = before.get("applies") or []
+            self.result.route = found[0] | {"point": agentic_rag.cut(said, ROUTE_CHARS), "applies": applies}
+            said = " ".join([said, *applies])
+        self.CHALLENGE = CHALLENGE if self.result.route else CHALLENGE + CHALLENGE_ROUTE
+        by, whole = (technical_query_routes.key(str(t or "")) for t in (f"{route.get('handled_by') or ''} {route.get('applies') or ''}", said))
+        ways = [name for name in self.plans if technical_query_routes.governs(name)]
+        if ways and not any(name in by for name in ways):
+            self.CHALLENGE += CHALLENGE_PLANS + (CHALLENGE_KEEP if self.result.route else "")
+        elif rest := [name for name in ways if name not in by][:MOST_REST]:
+            self.CHALLENGE += CHALLENGE_REST.format(names="; ".join(rest))
+        self.result.route_documents |= {doc for name, doc in self.plans.items() if name in whole}
         seen = [p for p in inp.get("pictures_seen") or [] if isinstance(p, dict) and (str(p.get("document_id")), agentic_rag._page_of(p)) in self.looked_pages
                 and str(p.get("shows") or "").strip()]  # only pages really handed over in this run
         if seen:
@@ -414,7 +509,23 @@ class Investigation(agentic_rag.Loop):
                 self.number_row(conn, e)
             self.tag_places(conn, self.question)  # a tag the query names: where it stands on the drawings, as context
             self.question_unread = self.tags_unread
+        self.routes = self._routes()
         return self._head_text()
+
+    def _routes(self) -> str:
+        """The plans and procedures the held contract names (`technical_query_routes`), declared with every request; "" when it cannot be
+        read (logged by its class: a help, never a reason to lose the look-through)."""
+        from . import technical_query_routes as R
+        from .technical_query_contracts import contract_ids
+
+        try:
+            entries = R.named(contract_ids(self.readable))
+        except Exception as exc:  # noqa: BLE001
+            log.info("technical query: the contract's plans were not listed (%s)", type(exc).__name__)
+            return ""
+        self.named |= {e["document_id"] for e in entries}
+        self.plans = {R.key(e["name"]): e["document_id"] for e in entries}
+        return R.text(entries)
 
     def _head_text(self) -> str:
         from . import technical_query_auto
@@ -428,6 +539,8 @@ class Investigation(agentic_rag.Loop):
             parts.append(f"THE QUERY'S OWN MAIL AND ATTACHMENTS (context, never an authority):\n{self.material}")
         if self.question_unread:
             parts.append(f"TAGS ON DRAWINGS: {self.question_unread}.")
+        if self.routes:
+            parts.append(self.routes)
         parts.append("Sources numbered S may be cited; passages numbered C are context, not an authority, and are never cited.")
         from .evidence_authority import PROMPT_RULE
 
@@ -483,14 +596,16 @@ _why = agentic_rag.why
 
 
 def draft_evidence(item: dict[str, Any], result: Result, automatic: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The passages the reply is written from: the ones the investigation's final points name first, then every other source it read,
+    """The passages the reply is written from: the route's and the ones the investigation's final points name first, then every other source it read,
     then the automatic selection; each once, never a superseded or rejected row."""
-    named = [eid for p in result.points for n in p["sources"] if (eid := result.evidence_ids[n - 1] if n <= len(result.evidence_ids) else None)]
+    named = [eid for p in [*([result.route] if result.route else []), *result.points] for n in p["sources"] if (eid := result.evidence_ids[n - 1] if n <= len(result.evidence_ids) else None)]
     order = list(dict.fromkeys([*named, *result.evidence_ids]))
     rows = {e["id"]: e for e in item.get("evidence", [])}
     picked = [rows[i] for i in order if i in rows and rows[i]["evidence_state"] != "rejected" and rows[i]["supersession_state"] != "superseded"]
     seen = {e["id"] for e in picked}
-    return picked + [e for e in automatic if e["id"] not in seen]
+    from .technical_query_tables import whole_only
+
+    return whole_only(picked + [e for e in automatic if e["id"] not in seen])
 
 
 def record(query_id: str, result: Result, user_id: str | None) -> None:
@@ -517,9 +632,12 @@ def investigate_for_draft(query_id: str, item: dict[str, Any], question: str, st
             material = "\n\n".join(t for t in (material, technical_query_rulings.app_context(conn, rulings)) if t)
     # the documents an approved earlier reply cites ride with every request (declared, recorded first) as CITED papers
     cited = frozenset(d for r in (rulings.records if rulings is not None else []) if r["text"] for d in r.get("cites") or [])
-    run = Investigation(query_id, question, allowed=allowed, attachment_documents=attachment_documents, own=own, material=material,
-                        user_id=user_id, item=item, cited=cited,
-                        provider=provider or claude_host.HostProvider(claude_host.TECHNICAL_QUERY, step=STEP))  # fmt: skip
-    result = run.run(start)
+    for _attempt in range(2):  # once more when it broke off by an error before any conclusion: never a reply on the thin first sources
+        run = Investigation(query_id, question, allowed=allowed, attachment_documents=attachment_documents, own=own, material=material,
+                            user_id=user_id, item=item, cited=cited,
+                            provider=provider or claude_host.HostProvider(claude_host.TECHNICAL_QUERY, step=STEP))  # fmt: skip
+        result = run.run(start)
+        if result.points or not result.stopped.startswith(agentic_rag.ERROR):
+            break
     record(query_id, result, user_id)
     return result

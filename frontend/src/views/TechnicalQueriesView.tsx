@@ -627,6 +627,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             messages: <>
         {gmailReturn === "admin_must_allow" && <p role="alert" className="mt-4 text-sm text-warn-500">Your company's Google admin must allow this app.</p>}
         {gmailReturn === "working" && <p role="status" className="mt-4 text-sm text-slateish-300">Finishing the Gmail connection.</p>}
+        {gmailReturn === "connected" && mailboxes.some((mailbox) => mailbox.connection_state === "active") && <p role="status" className="mt-4 text-sm text-slateish-300">Google's permission is saved. Open your query again to go on. A new mailbox still needs its label, below.</p>}
         {gmailReturn === "connected" && !mailboxes.some((mailbox) => mailbox.connection_state === "active") && <p role="status" className="mt-4 text-sm text-slateish-300">Gmail is connected. Choose the label to import below.</p>}
         {(error ?? (selected && lateErrors[selected.id])) && <p role="alert" className="mt-4 text-sm text-danger-500">{error ?? lateErrors[selected!.id]}</p>}
         <TechnicalQueryReopenNotice canReview={canReview} onReopened={() => void refreshList.current()} />

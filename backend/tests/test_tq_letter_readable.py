@@ -163,3 +163,28 @@ def test_a_bulleted_basis_line_keeps_its_bullet_and_is_never_a_heading():
     assert not any(p.get("head") for line in out["lines"] for p in line)
     xml = letter_xml(out, team=False)
     assert "ListBullet" in xml
+
+
+def test_a_heading_does_not_quote_what_its_own_item_says_but_never_loses_a_condition():
+    """Scores of 22 Dec 2026: each item opened with a long quote its next sentence said again."""
+    from app import technical_query_letter as L
+
+    def head(quote, sentence):
+        lines = [[{"t": "Evaluation"}], [{"t": f"Pit depth \u2013 accepted \u201c{quote}\u201d.", "head": True}, {"t": sentence}]]
+        L._not_said_twice(lines)
+        return lines[1][0]["t"]
+
+    said = "COMPANY accepts it, because the Drawing allows a pit depth of 3 m."
+    assert "\u201c" not in head("the drawing allows a pit depth of 3 m", said)
+    for more in ("the drawing allows a pit depth of 4 m", "the drawing allows a pit depth of 3 m unless water is found", "the walls are lined with brick on every side"):
+        assert more in head(more, said)
+    for quote, sentence in (
+        ("cable reuse is allowed for indoor areas", "COMPANY accepts the cable reuse, which is allowed."),
+        ("the cable shall not be reused in the north area", "The cable may be reused in the area. The north tray is not part of this query."),
+        ("5 m for pipes and 3 m for cables", "3 m for pipes and 5 m for cables."),
+        ("reuse is allowed", "No reuse is allowed."),
+        ("reuse is allowed", "The contractor can't say reuse is allowed."),
+        ("the tolerance is \u00b13 mm", "The tolerance is 3 mm."),
+        ("the temperature is - 5 degrees", "The temperature is 5 degrees."),
+    ):
+        assert quote in head(quote, sentence)

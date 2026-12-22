@@ -21,6 +21,7 @@ Only the app lane uses this. The Claude API and the local model (both behind the
 
 from __future__ import annotations
 
+import json
 import re
 
 #: Said when the app's answer holds no reply object (the person presses again; the line waits and tries again).
@@ -35,22 +36,26 @@ SCHEMA = {
                        "description": "The Company evaluation, one paragraph per DIFFERENT answer (one paragraph for all the "
                                       "items one answer settles, naming them: 'Items 1 to 3, 5 and 6 \u2013 ...'): its heading sentence "
                                       "('<subject> \u2013 <standing>.'), COMPANY's position in one sentence, at most two "
-                                      "supporting sentences each citing one clause, then the contractor's action in one "
-                                      "sentence. A 'Numbers compared: ...' line is an item of its own."},
+                                      "supporting sentences each citing one clause. What the contractor shall do stands in "
+                                      "the resolution only. A 'Numbers compared: ...' line is an item of its own. Usually 40 to 80 words in all when "
+                                      "one decision answers the query; every condition, limit and responsibility stays."},
         "resolution": {"type": "array", "items": {"type": "string"},
-                       "description": "Resolution / instruction: what the contractor shall do next, one to four short lines, never the "
-                                      "evaluation said again "
+                       "description": "Resolution / instruction: what the contractor shall do next, one to four short lines, each action once, with every "
+                                      "limit it has, never the evaluation said again "
                                       "(an interface reply: the next steps between the two parties, never an instruction to our "
                                       "own contractor about the other party's proposal)."},
         "next_step": {"type": ["string", "null"],
-                      "description": "The 'Next step: ...' line when a value or document is missing, else null."},
+                      "description": "The 'Next step: ...' line, only for a step that neither the resolution nor the information list "
+                                     "already asks for; else null."},
         "basis": {"type": "array", "items": {"type": "string"},
                   "description": "Basis: the one to five sources that decide the reply, most important first, each with its "
-                                 "citation; never a source that only gives background."},
+                                 "citation: the document and the clause only, no explanation and no reason "
+                                 "said again; never a source that only gives background."},
         "position": {"type": ["object", "null"],
                      "properties": {"proposal": {"type": "string"}, "basis": {"type": "string"}},
-                     "description": "Only when the contractor raises a concession, deviation, waiver, extra cost or time, or a "
-                                    "change: COMPANY's position on it as one or two sentences of the reply (code puts them IN the "
+                     "description": "Always for a conflict query (CFC), whose form asks for the cost and schedule impact, unless "
+                                    "the reply above already states it; otherwise only when the contractor raises a concession, "
+                                    "deviation, waiver, extra cost or time, or a change: COMPANY's position on it as one or two sentences of the reply (code puts them IN the "
                                     "reply, under the resolution) and the clause it rests on with its citation; else null."},
         "information_required": {"type": "array", "items": {"type": "string"},
                                  "description": "The information the ASKING PARTY must give before a proposal, deviation or "
@@ -101,30 +106,82 @@ WRITING = (
     "(3) whether the contractor's understanding is right, and when it is not, what the scope really covers in full (every stream, area, "
     "item or list the contract names, never only the one asked about); (4) who does what: whose responsibility the design, the check or "
     "the validation is under the contract, and the contract's own route or plan for it, by name; (5) the cost and schedule position; "
-    "(6) any cited clause that is not found, and what is still needed. Check these six before you answer. Then take out everything else: "
+    "(6) any cited clause that is not found, any document the query or the deciding clause names that the look-through or a code check "
+    "SAYS is not held (by its number, and who shall follow or submit it), and what is still needed. Never say yourself that a document or "
+    "an answer is not held or not found: you see only a part of what is held. Check these six before you answer. Then take out everything else: "
     "background, second reasons, how the sources were searched, and anything said twice. COMPANY's signed replies are 20 to 130 words; "
     "aim for that, and go over it only when the six points need it. The resolution never says the evaluation again, and `position` is "
     "null when the evaluation or resolution already states the cost and schedule position. Ask only for information the decision cannot "
     "be made without.\n"
     "\nHOW EACH EVALUATION PARAGRAPH READS (a senior engineer's letter a manager understands at the first "
     "reading):\n"
-    "- Write for a busy manager who is not a specialist: everyday words, the decision, the main reason, and what the contractor must "
-    "do. Name a tag, line or drawing number only when the contractor needs it to act. Never explain how the sources were searched.\n"
+    "- Write for a busy manager who is not a specialist: everyday words, the decision and the main reason. "
+    "Name a tag, line or drawing number only when the contractor needs it to act. Never explain how the sources were searched.\n"
     "- When there is only ONE decision, write no heading sentence: start with the decision itself. When requests need different "
     "decisions, open each item with its heading sentence: '<subject in a few words> \u2013 <standing in one to four words>.' (for example "
     "'Free height \u2013 not accepted.'), carrying the same [Sn] citation as the position it states.\n"
     "- Then the answer first: ONE sentence stating COMPANY's position.\n"
     "- Then at most two supporting sentences, each resting on ONE clause with its [Sn] citation. Do not recite every clause "
     "found: name only the ones that decide the point.\n"
-    "- End with ONE sentence saying what the contractor shall do.\n"
+    "- SAY EACH THING ONCE, IN ITS OWN PLACE: the decision, its conditions and its reason in the evaluation; the next steps in the "
+    "resolution, not in the evaluation too; a document or value needed BEFORE the decision can be made in the information list, not in the "
+    "resolution or the next step too. A condition always stays in the sentence of the decision it limits ('accepted, provided that ...'), also "
+    "when it is an action. Nothing is left out by this: every action, limit and request still stands in its place.\n"
+    "- In the [Sn] citation of a heading sentence quote only the few words that decide it, with their value or condition.\n"
+    "- Items that need no decision ('noted', 'for information') share ONE sentence that names them.\n"
     "- No sentence longer than 22 words. No semicolons: write two sentences instead (the 'Numbers compared' line keeps its own "
     "form).\n"
     "- QUOTES: quote a whole clause or the exact operative words only (the requirement itself, with its value), introduced with a "
     "colon (Clause 5.3 states: \"...\"). Never stop a quote in the middle of a phrase or on a word such as 'the', 'of', 'to' or "
-    "'before'. Prefer a paraphrase with the clause number to a long quote. Never put a quote in a heading "
-    "sentence."
+    "'before'. Prefer a paraphrase with the clause number to a long quote. A heading sentence has no quote but the one inside its "
+    "[Sn] citation."
+)
+#: Two whole replies in the wanted length, on invented matters: they show the FORM only (scores of 22 Dec 2026: the rules above alone gave
+#: letters of 230 to 800 words). Neither names a route or a position that a real query asks for; both pass the checks of a reply
+#: (`tests/test_tq_reply_examples.py`).
+EXAMPLE_REPLIES: tuple[dict, ...] = (
+    {
+        "evaluation": [
+            'COMPANY does not accept the shorter stair width, because the Building Specification sets a larger one [S2 "every stair shall be '
+            'at least 900 mm wide"]. The contractor is responsible for the stair layout [S4 "the layout of stairs is by CONTRACTOR"].'
+        ],
+        "resolution": ["Revise the stair drawing to the specified width and submit it for review."],
+        "next_step": None,
+        "basis": ['Building Specification, clause 4.1 [S2 "every stair shall be at least 900 mm wide"]',
+                  'Contract, clause 12.3 [S4 "the layout of stairs is by CONTRACTOR"]'],
+        "position": {"proposal": 'The revision is at no cost or schedule impact to COMPANY [S5 "corrections of drawings are at CONTRACTOR cost and time"].',
+                     "basis": 'Contract, clause 20.1 [S5 "corrections of drawings are at CONTRACTOR cost and time"]'},
+        "information_required": [],
+        "stances": [{"paragraph": 1, "stance": "not_accepted", "sources": [2, 4]}],
+    },
+    {
+        "evaluation": [
+            'Items 1 and 2 \u2013 accepted [S1 "wall and door colours shall follow table 3"]. The proposed colours are those of the Painting '
+            'Specification [S1 "wall and door colours shall follow table 3"].',
+            'Item 3 \u2013 not yet confirmed [S1 "the roof colour is given in Sheet PX-7"]. The specification leaves the roof colour to Sheet PX-7, '
+            'which the proposal does not include [S1 "the roof colour is given in Sheet PX-7"].',
+        ],
+        "resolution": ["Proceed with the wall and door colours as proposed."],
+        "next_step": None,
+        "basis": ['Painting Specification, section 6 [S1 "wall and door colours shall follow table 3"]'],
+        "position": None,
+        "information_required": ["Submit the named sheet with the proposed roof colour."],
+        "stances": [{"paragraph": 1, "stance": "confirmed", "sources": [1]}, {"paragraph": 2, "stance": "not_yet_confirmed", "sources": [1]}],
+    },
+)  # fmt: skip
+#: Told for a contractor's query only: an interface reply never rules, instructs or states a cost position as these do (`answer._call_model`).
+EXAMPLES = (
+    "\n\nTWO EXAMPLES OF THE FORM (invented matters and clauses; copy their length and plainness, never their content or position):\n"
+    + "\n".join(json.dumps(example, ensure_ascii=False) for example in EXAMPLE_REPLIES)
 )
 INSTRUCTION += WRITING
+
+
+def instruction(direction: dict | None) -> str:
+    """What the app is told with the fields; the examples only for a contractor's query."""
+    from . import technical_query_direction as D
+
+    return INSTRUCTION if D.is_interface(direction) else INSTRUCTION + EXAMPLES
 
 
 class Unreadable(Exception):
@@ -234,6 +291,14 @@ def _bullet(line: str) -> str:
     return line if line.lstrip().startswith(("- ", "* ", "• ")) else f"- {line}"
 
 
+def _each_once(basis: list[str]) -> list[str]:
+    """The Basis without a line given twice word for word (the cost position's basis often repeats one). Any difference keeps both."""
+    once: dict[str, str] = {}
+    for line in basis:
+        once.setdefault(" ".join(line.split()), line)
+    return list(once.values())
+
+
 def assemble(text: str, direction: dict | None = None) -> str:
     """The reply written from the fields of the app's answer object, under the headings of the query's frame (`direction`, from
     `technical_query_direction`; None: the contractor frame). The information the asking party must give is a numbered list under
@@ -274,6 +339,7 @@ def assemble(text: str, direction: dict | None = None) -> str:
         out += [info_heading(D.party_words(direction) if interface else "the contractor"),
                 *(f"{n}. {i}" for n, i in enumerate(info, start=1)), ""]
     basis = _lines(obj.get("basis")) + ([w[len("basis:"):].strip() if w.lower().startswith("basis:") else w for w in why] if proposal else [])
+    basis = _each_once(basis)
     if basis:
         out += [head_basis, *(_bullet(b) for b in basis), ""]
     return "\n".join(out).strip()

@@ -1,0 +1,204 @@
+"""A table row is kept as a source with all its cells (invented words only)."""
+
+import sqlite3
+
+import pytest
+
+from app import technical_queries as tq
+from app import technical_query_tables as T
+
+QUESTION = "Bidder asks whether the invented pump house needs a second stair on the north side of the building."
+ANSWER = "Yes, one stair more."
+#: the page's text gives the cells in another order, and its line breaks where the library joins with " - "
+PAGE = f"Record of answers\n17\n{ANSWER}\n{QUESTION}\nN/A\nSheet 4\nRev 07 - Part B\nfirst line of a cell\nsecond line of a cell\n"
+ROW = f"| 17 | {QUESTION} | {ANSWER} | N/A |"
+
+
+@pytest.fixture
+def conn():
+    c = sqlite3.connect(":memory:")
+    c.row_factory = sqlite3.Row
+    c.executescript(
+        "CREATE TABLE pages(document_id,page_no,text,needs_ocr); CREATE TABLE page_ocr(document_id,page_no,text);"
+        "CREATE TABLE chunks(document_id,page_start,page_end,ordinal,text)"
+    )
+    c.execute("INSERT INTO pages VALUES ('d',2,?,0)", (PAGE,))
+    c.execute("INSERT INTO chunks VALUES ('d',1,1,1,?)", ("| No. | Bidder's query | COMPANY response | Remarks |\n|---|---|---|---|\n| 1 | a long bidder question about nothing at all here | No. | x |",))
+    c.execute("INSERT INTO chunks VALUES ('d',2,2,2,?)", (ROW,))
+    return c
+
+
+def test_the_answer_shorter_than_the_question_is_kept_with_it(conn):
+    kept = tq._verbatim_quote(conn, "d", 2, 2, ROW)
+    assert kept == ROW
+    assert tq._quote_on_pages(conn, "d", 2, 2, kept, rows=True) and not tq._quote_on_pages(conn, "d", 2, 2, kept)
+    assert T.columns(conn, "d", 2, kept) == "| No. | Bidder's query | COMPANY response | Remarks |"
+    assert T.columns(conn, "d", 2, "| two | cells |") == "" == T.columns(conn, "d", 2, "no table")
+
+
+def test_a_cell_not_on_the_page_is_shown_as_left_out_and_never_guessed(conn):
+    kept = tq._verbatim_quote(conn, "d", 2, 2, f"| 17 | {QUESTION} | No, never. |\n| x | y |")
+    assert kept == f"| 17 | {QUESTION} | … |\n| … |" and "never" not in kept
+    assert tq._quote_on_pages(conn, "d", 2, 2, kept, rows=True)
+    assert not tq._quote_on_pages(conn, "d", 2, 2, kept.replace("…", "No, never.", 1), rows=True)
+
+
+def test_joined_lines_of_a_cell_are_split_only_when_the_cell_is_not_whole_on_the_page(conn):
+    kept = tq._verbatim_quote(conn, "d", 2, 2, "| Rev 07 - Part B | first line of a cell - second line of a cell - third |")
+    assert kept == "| Rev 07 - Part B | first line of a cell\nsecond line of a cell\n… |"
+    assert tq._quote_on_pages(conn, "d", 2, 2, kept, rows=True)
+
+
+def test_short_cells_alone_prove_nothing_and_numbers_are_whole(conn):
+    assert tq._verbatim_quote(conn, "d", 2, 2, "| 17 | N/A |") is None
+    assert not T.stands("7", "17") and not T.stands("10 bar", "110 bar") and T.stands("10 bar", "at 10 bar.")
+    assert not tq._quote_on_pages(conn, "d", 2, 2, "| … |", rows=True)
+
+
+def test_the_whole_row_takes_the_place_of_its_cut_copy_but_an_engineers_source_stays():
+    whole = {"id": "w", "document_id": "d", "page_start": 2, "page_end": 2, "exact_quote": ROW, "evidence_state": "proposed"}
+    cut = {**whole, "id": "c", "exact_quote": QUESTION}
+    other = {**cut, "id": "o", "document_id": "e"}
+    kept = T.whole_only([cut, other, whole])
+    assert [e["id"] for e in kept] == ["w", "o"] and kept[0]["covers"] == ["c"] and "covers" not in whole
+    turned = {**cut, "id": "t", "exact_quote": f"{QUESTION} Rejected by COMPANY."}  # it says more than the row does: both stay
+    reading = {**whole, "evidence_kind": "figure"}
+    older = {**whole, "revision_standing": "older"}
+    assert len(T.whole_only([turned, whole])) == len(T.whole_only([cut, reading])) == len(T.whole_only([cut, older])) == 2
+    assert [e["id"] for e in T.whole_only([{**cut, "evidence_state": "verified"}, whole])] == ["c", "w"]
+
+
+def test_long_hostile_text_is_read_quickly():
+    import time
+
+    began = time.monotonic()
+    T.on_page("| a " * 20_000 + "|", "b " * 20_000, lambda w: None)
+    T.on_page("| " + "x - " * 20_000 + " |", "b " * 20_000, lambda w: None)
+    T.pieces("|" * 50_000)
+    assert time.monotonic() - began < 5
+
+
+def test_the_writer_is_told_the_columns_of_a_row_kept_without_them(monkeypatch):
+    from app import answer as A
+
+    monkeypatch.setattr(A.passages_mod, "expand_passage", lambda *a, **k: {})
+    hit = {"chunk_id": "evidence:1", "filename": "f", "page_start": 2, "page_end": 2, "text": ROW, "document_id": "d", "section": "", "score": 1.0}
+    passage = A._passage_payload({**hit, "table_note": "table row, its columns: | No. | Bidder's query |", "revision_note": "older revision"}, "q")
+    assert "table_note" not in A._passage_payload(hit, "q") and "older revision" in A._build_prompt("q", [passage])
+    assert "table row, its columns: | No. | Bidder's query |" in A._build_prompt("q", [passage])
+
+
+def _kept(row: str, page: str) -> str | None:
+    return T.on_page(row, T._squash(page), lambda w: None)
+
+
+def test_a_minus_sign_or_a_range_the_page_prints_is_never_lost():
+    page = "Minimum design temperature - 29 °C\nfor the invented piping\nPressure range 10 - 20 bar\nat the inlet\nValue\n- 5 °C at night"
+    assert _kept("| Minimum design temperature - 29 °C - for the invented piping |", page) == "| Minimum design temperature - 29 °C\nfor the invented piping |"
+    assert _kept("| Pressure range 10 - 20 bar - at the inlet |", page) == "| Pressure range 10 - 20 bar\nat the inlet |"
+    assert "- 5 °C at night" in _kept("| for the invented piping - 5 °C at night |", page)
+
+
+def test_a_lost_line_that_may_turn_the_meaning_takes_its_whole_cell_with_it():
+    page = "COMPANY does n0t\nagree with this proposal at all\nThe second cell of the row is here and it is much longer than the first one is"
+    assert _kept("| COMPANY does not - agree with this proposal at all | The second cell of the row is here and it is much longer than the first one is |", page) == "| … | The second cell of the row is here and it is much longer than the first one is |"
+
+
+def test_text_between_the_rows_that_is_missing_or_shortened_says_so():
+    page = "The only cell of this row"
+    assert _kept("Not applicable unless stated.\n| The only cell of this row |", page) == "…\n| The only cell of this row |"
+    assert T.on_page("a b c\n| The only cell of this row |", page, lambda w: "b") == "b …\n| The only cell of this row |"
+
+
+def test_a_minus_sign_is_never_invented_from_another_place_on_the_page():
+    page = "Maximum metal temperature\n5 °C\nas agreed for the invented line\nMinimum metal temperature - 5 °C for the other line\nA second cell that is long enough to carry the row on its own, for this test only"
+    row = "| Maximum metal temperature - 5 °C - as agreed for the invented line | A second cell that is long enough to carry the row on its own, for this test only |"
+    assert _kept(row, page) == "| … | A second cell that is long enough to carry the row on its own, for this test only |"
+
+
+@pytest.mark.parametrize("dash", ["\u2212", "\u2013 ", "-"])
+def test_a_minus_the_page_prints_in_another_form_leaves_the_cell_out(dash):
+    page = f"The design temperature is {dash}29 °C at night\nA second cell that is long enough to carry the row on its own, for this test only"
+    kept = _kept("| The design temperature is - 29 °C at night | A second cell that is long enough to carry the row on its own, for this test only |", page)
+    assert kept == "| … | A second cell that is long enough to carry the row on its own, for this test only |"
+
+
+@pytest.mark.parametrize("lost", ["COMPANY doesn’t", "COMPANY refuses to", "Deleted:", "We dis-", "Bidders who"])
+def test_a_line_whose_beginning_is_lost_is_not_kept_alone(lost):
+    page = "agree with this proposal of the bidder at all\nThe second cell of the row is here and it is much longer than the first one is"
+    kept = _kept(f"| {lost} - agree with this proposal of the bidder at all | The second cell of the row is here and it is much longer than the first one is |", page)
+    assert kept == "| … | The second cell of the row is here and it is much longer than the first one is |"
+
+
+HEADS = "| No. | Bidder's query | COMPANY response | Remarks |"
+
+
+@pytest.mark.parametrize("heads", [
+    "| Item | Description | Vendor scope | Remarks |", "| # | Item | Vendor scope | Remarks |", "|  |  |  |  |",
+    "| Item | Description of the thing that is to be supplied by the vendor | Vendor scope | Remarks |",
+])  # fmt: skip
+def test_the_headings_of_another_table_are_never_given_to_a_row(conn, heads):
+    row = "| 4 | Export pump of the invented kind | Supply by vendor only | Spare rotor |"
+    for page, text in ((3, f"{heads}\n|---|---|---|---|"), (4, row)):
+        conn.execute("INSERT INTO chunks VALUES ('d',?,?,1,?)", (page, page, text))
+    assert T.columns(conn, "d", 4, row) == ""
+
+
+def test_headings_are_given_only_when_the_rows_lead_back_to_them(conn):
+    def add(page, *lines):
+        conn.execute("INSERT INTO chunks VALUES ('d',?,?,1,?)", (page, page, "\n".join(lines)))
+
+    far, again = "| 30 | A question asked many pages later | Agreed so | y |", "| 3 | A question of a second table | Agreed so | y |"
+    add(3, "| 18 | The next question of the bidder | Agreed. | x |", "| 19 | One more question of the bidder | Agreed. | x |")
+    add(4, "| the rest of a long answer that was read as a row of its own |", "|  | which goes on from the page before | | |", "| 20 | The last question of the bidder | Agreed. | x |")
+    add(5, again)
+    add(9, far)
+    assert T.columns(conn, "d", 4, "| 20 | The last question of the bidder | Agreed. | x |") == HEADS
+    assert T.columns(conn, "d", 9, far) == ""  # pages without the table lie between
+    add(5, "| 7 | A question of a second table | Agreed so | y |")
+    assert T.columns(conn, "d", 5, "| … | A question of a second table | Agreed so | y |") == ""  # it stands twice, in different rows
+    assert T.columns(conn, "d", 4, "| 9 | a row that is nowhere in the document | b | c |") == ""
+    add(6, "| 90 | Row of a numbered table | b | c |", "| 2 | Row where the numbers start again | b | c |")
+    assert T.columns(conn, "d", 6, "| 2 | Row where the numbers start again | b | c |") == ""
+    add(10, HEADS, "| 1 | The first question of part A | Agreed. | x |")
+    add(11, "| PART B: COMPANY ASKS AND THE BIDDER REPLIES |", "| 2 | The first question of part B | Agreed. | x |")
+    assert T.columns(conn, "d", 11, "| 2 | The first question of part B | Agreed. | x |") == ""  # a title begins another part
+    assert "words that could not be read" in T.note(conn, "d", 4, again) and T.note(conn, "d", 4, "plain words") == ""
+
+
+def test_a_person_reads_the_row_without_its_borders():
+    assert T.shown(f"Head\n{ROW}") == f"Head\n17 / {QUESTION} / {ANSWER} / N/A"
+    assert T.shown("a | b") == "a | b" and T.shown("| 5 | A\nB |  | See remark |") == "5 / A\nB / (blank) / See remark"
+
+
+def test_a_cited_whole_row_is_stored_whole_even_with_its_cut_copy_beside_it():
+    from app import technical_query_auto as auto
+
+    base = {"document_id": "d", "page_start": 2, "page_end": 2}
+    rows = [{**base, "id": "c", "exact_quote": QUESTION}, {**base, "id": "w", "exact_quote": ROW}]
+    result = {"cited": [1], "passages": [{**base, "text": ROW}]}
+    assert auto.citations_of(result, rows)[0]["exact_quote"] == ROW
+    result = {"cited": [1], "passages": [{**base, "text": ROW[:90]}]}  # shortened to fit
+    assert auto.citations_of(result, rows[1:])[0]["evidence_id"] == "w"
+
+
+@pytest.mark.parametrize("quote", [
+    "| Design pressure of the invented widget shall be 150", "| Pump casing | 40 |\n| Design pressure shall be 150", "|",
+    "| the wall is 12 mm and it is\npainted, design pressure 150", "Notes\n| Pressure 150\n| a |  | b\nc |\nend 7", ROW, "plain 150",
+])  # fmt: skip
+def test_the_word_file_never_loses_a_character_of_a_quote(quote):
+    import re
+
+    def letters(text):
+        return re.sub(r"[^A-Za-z0-9.,]", "", text)
+
+    assert letters(T.shown(quote).replace("(blank)", "")) == letters(quote)
+
+
+def test_a_row_over_two_pages_keeps_its_page_range():
+    c = sqlite3.connect(":memory:")
+    c.row_factory = sqlite3.Row
+    c.executescript("CREATE TABLE pages(document_id,page_no,text,needs_ocr); CREATE TABLE page_ocr(document_id,page_no,text)")
+    c.executemany("INSERT INTO pages VALUES ('d',?,?,0)", [(2, QUESTION), (3, "Not accepted. Follow the specification.")])
+    row = f"| 5 | {QUESTION} | Not accepted. Follow the specification. |"
+    assert tq.quote_span(c, "d", 2, 3, tq._verbatim_quote(c, "d", 2, 3, row)) == (2, 3)

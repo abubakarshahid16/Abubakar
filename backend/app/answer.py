@@ -212,6 +212,8 @@ def _passage_payload(hit: dict, question: str, budget: int | None = None) -> dic
             "ocr_alphabet_violations", hit.get("ocr_alphabet_violations", 0)),
         "ocr_alphabet_sample": expanded.get(
             "ocr_alphabet_sample", hit.get("ocr_alphabet_sample")),
+        # what `_build_prompt` says beside a query's source (`verified_passages.hits_from_evidence`); absent for every other passage
+        **{k: hit[k] for k in ("revision_note", "table_note") if hit.get(k)},
     }
 
 
@@ -766,6 +768,8 @@ def _build_prompt(question: str, passages: list[dict], history: str = "") -> str
         )
         if p.get("revision_note"):  # a query's older revision of a contract part, said where its place is (technical_query_revisions)
             where += f"; {p['revision_note']}"
+        if p.get("table_note"):  # a table row: its borders, its gaps and its columns (technical_query_tables)
+            where += f"; {p['table_note']}"
         blocks.append(f"[S{i}] ({where}{kind})\n{p['text']}")
     sources = "\n\n".join(blocks)
     return f"{history}{sources}\n\nQuestion: {question}"
@@ -1078,7 +1082,8 @@ def _call_model(prompt: str, timeout: float = 180.0) -> dict:
     from . import technical_query_reply_format as reply_format
 
     with claude_approved.carrying(carried) if use and carried else contextlib.nullcontext():
-        raw = chat_model.generate(system + (reply_format.INSTRUCTION if app else ""),
+        told = reply_format.instruction(_QUERY_DIRECTION.get()) if app else ""
+        raw = chat_model.generate(system + told,
                                   f"{material}\n\n{prompt}" if use else prompt,  # the question stays last
                                   temperature=settings.chat_temperature_document,
                                   preference=_PREFERENCE.get(), timeout=timeout, engine=engine,

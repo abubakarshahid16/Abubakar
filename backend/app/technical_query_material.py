@@ -66,7 +66,7 @@ def own_attachment_scope(
         str(r[0])
         for r in conn.execute(
             "SELECT DISTINCT a.document_id FROM query_attachments a JOIN query_messages m ON m.id = a.message_id "
-            "WHERE m.query_id = ? AND m.is_inbound = 1 AND a.document_id IS NOT NULL",  # the contractor's mail only, never a reply sent
+            "WHERE m.query_id = ? AND m.is_inbound = 1 AND a.document_id IS NOT NULL AND a.split_at IS NULL",  # the contractor's mail only, never a reply sent
             (query_id,),
         )
     )
@@ -260,7 +260,7 @@ def material(conn, query_id: str, allowed_document_ids) -> tuple[str, frozenset[
     emails = _cut("\n\n".join(given_mail), MAX_EMAIL_CHARS, "the e-mails")
     rows = conn.execute(
         "SELECT a.document_id, a.media_type FROM query_attachments a JOIN query_messages m ON m.id = a.message_id "
-        "WHERE m.query_id = ? AND m.is_inbound = 1 ORDER BY a.created_at, a.id",
+        "WHERE m.query_id = ? AND m.is_inbound = 1 AND a.split_at IS NULL ORDER BY a.created_at, a.id",
         (query_id,),
     ).fetchall()
     room = MAX_CHARS - len(emails)

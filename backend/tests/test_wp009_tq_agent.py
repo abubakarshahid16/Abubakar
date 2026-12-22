@@ -443,6 +443,43 @@ def test_ra5_the_same_passage_is_stored_once(library):
     assert first["evidence_id"] == second["evidence_id"] and count == 1
 
 
+def test_the_route_of_the_request_is_its_own_answer_and_is_asked_for_again_when_no_source_is_named(library):
+    """Live score of 22 Dec 2026: the look-through searched the subject's words only and never found the plan the contract names for such a request."""
+    route = {"request_kind": "asks for data another party holds", "handled_by": "the plan the contract names", "sources": [1]}
+    app = App([[("search_library", {"query": "flush plan barrier fluid"})],
+               [("finish", {"points": [], "route": route | {"sources": []}})], [("finish", {"points": [], "route": route})]])  # fmt: skip
+    item, readable = library
+    _r, result = _run(item, readable, app)
+    assert "You named no source for the ROUTE" in app.seen[2]["transcript"]
+    assert result.route == {"point": "asks for data another party holds: the plan the contract names", "sources": [1], "answered": False, "applies": []} and not result.points
+    fresh = tq.get(item["id"], "u1", False, True)
+    first = TA.draft_evidence(fresh, result, [])
+    assert first[0]["id"] == result.evidence_ids[0] and "asks for data another party holds" in result.route_text(first)
+    assert result.route_text([]) == ""  # its text is not among the reply's sources: nothing is told
+    app = App([[("search_library", {"query": "flush plan barrier fluid"})], [("finish", {"points": [], "route": route})], [_finish([])]])
+    _run(item, readable, app)
+    assert "You named no source for the ROUTE" not in app.seen[2]["transcript"]
+    for odd in ({"sources": 1}, {"sources": True}, {"sources": "1"}, {"sources": [99, True]}, "text", None, [1]):
+        app = App([[("search_library", {"query": "flush plan barrier fluid"})], [("finish", {"points": 3, "route": odd})], [_finish([])]])
+        _r, result = _run(item, readable, app)
+        assert result.route is None and result.stopped == "finished"
+
+
+def test_a_look_through_that_breaks_off_by_an_error_is_tried_once_more(library, monkeypatch):
+    item, readable = library
+    app = App([[("search_library", {"query": "flush plan barrier fluid"})], [_finish([{"point": "Plan?", "sources": [1], "answered": True}])], [_finish([])]])
+    real, broken = app.reason, [1]
+
+    def reason(packet, cancel=None):
+        if broken and broken.pop():
+            raise KeyError("x")
+        return real(packet, cancel)
+
+    app.reason = reason
+    result = TA.investigate_for_draft(item["id"], item, "Which flush plan?", [], allowed=readable, attachment_documents=frozenset(), user_id="u1", provider=app)
+    assert result.stopped == "finished" and not broken
+
+
 def test_ra6_two_finish_calls_in_one_round_still_get_the_challenge_and_an_early_stop_says_no_point_check(library):
     item, readable = library
     app = App([[_finish([{"point": "x" * 500, "sources": [], "answered": False}]), _finish([])], [_finish([])]])
@@ -621,3 +658,44 @@ def test_d5_with_every_drawing_read_nothing_is_said(library):
     run = TA.Investigation(item["id"], "Which seal for P-101A?", allowed=readable | {"pid"}, attachment_documents=frozenset(), provider=None)
     with db.connect() as conn:
         assert run.tag_places(conn, "Which seal for P-101A?") and run.tags_unread is None
+
+
+def test_the_plans_the_contract_names_are_listed_and_a_route_that_names_none_is_asked_about_once(library, monkeypatch):
+    """Scores of 22 Dec 2026: the app named a believable route it had words for, and never opened the plan the contract names."""
+    from app import technical_query_routes as R
+
+    item, readable = library
+    entry = {"name": "Widget Handover Plan", "count": 2, "document_id": sorted(readable)[0], "document": "Invented Scope", "page": 9, "words": "shall use it"}
+    monkeypatch.setattr(R, "named", lambda contracts: [entry])
+    search = [("search_library", {"query": "flush plan barrier fluid"})]
+    other = {"request_kind": "asks for data", "handled_by": "a check of the data", "sources": [1]}
+    in_kind = other | {"request_kind": "a question on the Widget Handover Plan"}
+    for route, asked in ((other, True), (in_kind, True), (other | {"handled_by": "the Widget  handover Plan"}, False)):
+        app = App([search, [("finish", {"points": [], "route": route})], [_finish([])]])
+        _r, result = _run(item, readable, app)
+        assert "Widget Handover Plan (named 2 times; Invented Scope, page 9)" in app.seen[0]["transcript"]
+        assert ("names none of the plans" in app.seen[2]["transcript"]) is asked and result.stopped == "finished"
+        assert result.route_documents == (frozenset() if route is other else {entry["document_id"]})
+    # a listed way the answer leaves out is named in the challenge; one it names is not asked about again
+    monkeypatch.setattr(R, "named", lambda contracts: [entry, entry | {"name": "Gadget Release Procedure"}])
+    for handled, asked in (("the Widget Handover Plan", "gadget release procedure"), ("the Widget Handover Plan and the Gadget Release Procedure", None)):
+        app = App([search, [("finish", {"points": [], "route": other | {"handled_by": handled}})], [_finish([])]])
+        _run(item, readable, app)
+        assert (f"does not name these ways the contract lists: {asked}. Think" in app.seen[2]["transcript"]) if asked else ("does not name these ways" not in app.seen[2]["transcript"])
+    monkeypatch.setattr(R, "named", lambda contracts: [entry])
+    # each plan that applies is told to the writer on its own line; odd values are left out
+    both = other | {"handled_by": "first way. " + "A long reason. " * 60 + "And the last way.", "applies": ["the Widget Handover Plan: ask through it", "", 3, "the Paint Procedure: submit a sample"]}
+    app = App([search, [("finish", {"points": [], "route": both})], [_finish([])]])
+    _r, result = _run(item, readable, app)
+    told = result.route_text(TA.draft_evidence(tq.get(item["id"], "u1", False, True), result, []))
+    assert "And the last way." in told
+    assert "- the Widget Handover Plan: ask through it\n- the Paint Procedure: submit a sample" in told and "names every one of them" in told
+    assert "names none of the plans" not in app.seen[2]["transcript"] and result.route_documents == {entry["document_id"]}
+    # the last finish: the same route without its list keeps the list; an empty list, or another route, takes it away
+    same = {k: v for k, v in both.items() if k != "applies"}
+    for last, kept in ((same, 2), (both | {"applies": []}, 0), (same | {"handled_by": "Procedure C only"}, 0)):
+        _r, result = _run(item, readable, App([search, [("finish", {"points": [], "route": both})], [("finish", {"points": [], "route": last})]]))
+        assert len(result.route["applies"]) == kept
+    monkeypatch.setattr(R, "named", lambda contracts: 1 / 0)  # a list that cannot be read never loses the look-through
+    _r, result = _run(item, readable, App([search, [_finish([])], [_finish([])]]))
+    assert result.stopped == "finished"

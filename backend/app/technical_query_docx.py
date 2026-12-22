@@ -12,6 +12,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from . import document_names
 from .aim_review_gate import AI_MARK
 from .config import settings
+from .technical_query_tables import shown
 from .technical_query_unfinished import stored as unfinished
 
 _CONTENT = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -484,7 +485,7 @@ def render(query: dict, output: Path | None = None, *, release: bool = False) ->
                 _source_row(
                     # the source number is the team's key to the evidence panel: never in the approved letter (#2294 review B)
                     n, (f"[{c['label']}] " if not clean else "") + names.get(c["document_id"], c["document_id"]), c.get("pages") or by_id.get(c.get("evidence_id"), {}).get("pages_label") or f"page {c['page']}",
-                    c["exact_quote"], "AI reading of the picture, to be checked" if c.get("evidence_kind") else "",
+                    shown(c["exact_quote"]), "AI reading of the picture, to be checked" if c.get("evidence_kind") else "",
                 )
                 for n, c in enumerate(citations, 1)
             ], sw, header=True)]
@@ -508,7 +509,7 @@ def render(query: dict, output: Path | None = None, *, release: bool = False) ->
                     n, names.get(e["document_id"], e["document_id"]),
                     shown_place((f"{e['locator']}, " if e.get("locator") else "") + (e.get("pages_label") or f"page {e.get('page_start') or '?'}"))
                     + (f" ({e['match_count']} of {e['match_terms']} key terms)" if e.get("match_terms") else ""),
-                    e["exact_quote"],
+                    shown(e["exact_quote"]),
                     f"{e.get('evidence_state', 'unknown')}; {e.get('supersession_state', 'unknown')}"
                     + ("; AI reading of the picture, to be checked" if e.get("evidence_kind") else ""),
                 )
