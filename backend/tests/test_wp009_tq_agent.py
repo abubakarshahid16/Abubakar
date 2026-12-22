@@ -443,6 +443,20 @@ def test_ra5_the_same_passage_is_stored_once(library):
     assert first["evidence_id"] == second["evidence_id"] and count == 1
 
 
+def test_the_route_of_the_request_is_its_own_answer_and_is_asked_for_again_when_no_source_is_named(library):
+    """Live score of 22 Dec 2026: the look-through searched the subject's words only and never found the plan the contract names for such a request."""
+    route = {"request_kind": "asks for data another party holds", "handled_by": "the plan the contract names", "sources": [1]}
+    app = App([[("search_library", {"query": "flush plan barrier fluid"})],
+               [("finish", {"points": [], "route": route | {"sources": []}})], [("finish", {"points": [], "route": route})]])  # fmt: skip
+    item, readable = library
+    _r, result = _run(item, readable, app)
+    assert "You named no source for the ROUTE" in app.seen[2]["transcript"]
+    assert result.points[0]["point"].startswith("How the contract handles this kind of request (asks for data") and result.points[0]["sources"] == [1]
+    app = App([[("search_library", {"query": "flush plan barrier fluid"})], [("finish", {"points": [], "route": route})], [_finish([])]])
+    _run(item, readable, app)
+    assert "You named no source for the ROUTE" not in app.seen[2]["transcript"]
+
+
 def test_ra6_two_finish_calls_in_one_round_still_get_the_challenge_and_an_early_stop_says_no_point_check(library):
     item, readable = library
     app = App([[_finish([{"point": "x" * 500, "sources": [], "answered": False}]), _finish([])], [_finish([])]])

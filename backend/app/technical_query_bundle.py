@@ -336,40 +336,48 @@ _COPY_ID = re.compile(r"\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", re.IGN
 
 
 def _lines(text: str) -> list[str]:
-    """The printed lines of a page, spaces and capitals levelled, without a bare page counter ("Page 3 of 41") or a copy's random id."""
-    levelled = (" ".join(_COPY_ID.sub(" ", line).split()).casefold() for line in (text or "").splitlines())
-    return [line for line in levelled if line and not re.fullmatch(r"(?:page|sheet)[: ]{0,2}\d{1,4}(?: ?(?:of|/) ?\d{1,4})?", line)]
+    """The printed lines of a page, spaces levelled, without a bare page counter ("Page 3 of 41") or a copy's random id."""
+    levelled = (" ".join(_COPY_ID.sub(" ", line).split()) for line in (text or "").splitlines())
+    return [line for line in levelled if line and not re.fullmatch(r"(?:page|sheet)[: ]{0,2}\d{1,4}(?: ?(?:of|/) ?\d{1,4})?", line, re.IGNORECASE)]
 
 
-#: The words of a sign-off row ("Prepared by  Reviewed by  Approved by"): two of them side by side, and how far the names under it reach.
-_SIGNERS = frozenset({"prepared", "revised", "reviewed", "checked", "approved"})
-_SIGN_ROW, _SIGN_REACH = 10, 60
+#: A line of a sign-off row: nothing but its labels ("Prepared by  Reviewed by  Approved by"), and how many words the names under it reach.
+_SIGN_LINE = re.compile(r"(?:(?:prepared|revised|reviewed|checked|approved)(?: by)?[ :/|]{0,4}){1,6}", re.IGNORECASE)
+_SIGN_REACH = 60
+#: Names and titles: capitalised words only, no figure, and none of the words that change what is asked.
+_NAME = re.compile(r"[(]?[A-Z][A-Za-z.'\u2019-]{0,30}[),.:]?|[&/,-]|of|and")
+_NOT_A_NAME = frozenset(["no", "not", "none", "nor", "never", "only", "except", "without", "unless", "shall", "must", "yes"])
 #: A line printed on the other side of a page break is still the same line: whole, this long or longer, and with no figure in it.
 _MOVED = 6
 
 
-def _sign_offs(words: list[str]) -> set[int]:
-    """The places of the names and titles under a sign-off row."""
-    bare = [w.strip(":/|,") for w in words]
+def _signers(lines: list[str]) -> set[int]:
+    """The places of the words under a sign-off row that read as names and titles."""
     out: set[int] = set()
-    for i, word in enumerate(bare):
-        if word in _SIGNERS and (_SIGNERS - {word}) & set(bare[i + 1 : i + _SIGN_ROW]):
-            out.update(range(i, i + _SIGN_REACH))
-    return out
+    at = 0
+    for i, line in enumerate(lines):
+        at += len(line.split())
+        labels = " ".join(lines[max(0, i - 2) : i + 1]).casefold()
+        if _SIGN_LINE.fullmatch(line) and "approved" in labels and re.search(r"prepared|revised|reviewed|checked", labels):
+            out.update(range(at, at + _SIGN_REACH))
+    words = " ".join(lines).split()
+    return {n for n in out if n < len(words) and _NAME.fullmatch(words[n]) and words[n].strip("(),.:").casefold() not in _NOT_A_NAME}
 
 
 def _prints(copy: str, form: str) -> bool:
     """`copy` is the same form: the same words in the same order, wherever its lines and pages break, with nothing added and nothing left out.
-    Two differences only are let pass: more people in the sign-off, and a whole line without figures moved across a page break. A figure,
-    a "not" or a sentence changed, added or taken away says no; so does an annex behind the form (the form is then simply kept)."""
-    said, held = " ".join(_lines(form)).split(), " ".join(_lines(copy)).split()
-    signed = _sign_offs(held)
+    Two differences only are let pass: more names and titles under the sign-off row, and a whole line without figures moved across a page
+    break. A figure, a "not" or a sentence changed, added or taken away says no; so does an annex behind the form. A no loses nothing: the
+    form is then read by the e-mail's query (`_split`)."""
+    said, copied = " ".join(_lines(form)).split(), _lines(copy)
+    held, people = " ".join(copied).split(), _signers(copied)
     gone: list[str] = []
     more: list[str] = []
-    for kind, i, j, k, m in SequenceMatcher(None, said, held, autojunk=False).get_opcodes():
+    fold = [[w.casefold() for w in words] for words in (said, held)]
+    for kind, i, j, k, m in SequenceMatcher(None, *fold, autojunk=False).get_opcodes():
         if kind != "equal":
             gone += [" ".join(said[i:j])] if j > i else []
-            more += [" ".join(held[k:m])] if m > k and not set(range(k, m)) <= signed else []
+            more += [" ".join(held[k:m])] if m > k and not set(range(k, m)) <= people else []
     whole = all(len(g.split()) >= _MOVED and not re.search(r"\d", re.sub(r"^\W{0,3}\d{1,2}\W{0,2}(?= )", "", g)) for g in gone)
     return bool(said) and whole and sorted(gone) == sorted(more)
 

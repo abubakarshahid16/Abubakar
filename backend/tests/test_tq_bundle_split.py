@@ -210,9 +210,13 @@ def test_a_form_is_read_already_only_when_another_copy_prints_all_its_words_in_o
     assert not B._prints("The valve is not required to be tested.\n" + old, "The valve is required to be tested.\n" + old)
     assert not B._prints("Test for 30 minutes at the shop.\n" + old, "Test at the shop.\n" + old)
     assert B._prints(old + "\nEnvelope ID: 0A1B2C3D-0000-1111-2222-0123456789AB", old + "\nEnvelope ID: 9A1B2C3D-0000-1111-2222-0123456789AF")
-    signed = old + "\nPrepared by Approved by Approved by\nA. One, Lead Engineer B. Two, Project Manager"
+    signed = old + "\nPrepared by Reviewed by Approved by\nA. One, Lead Engineer B. Two, Project Manager"
     more = signed.replace("the lining.\nDate", "the\nlining. Date").replace("A. One, Lead Engineer", "A. One, Lead Engineer C. Three, Quality Manager")
     assert B._prints(more, signed)  # sent again with one more approver, its lines broken elsewhere
+    for ask, was in [("The valve is required to be tested.", "The valve is not required to be tested."), ("Test at the shop.", "Test for 30 minutes at the shop."),
+                     ("Work will start.", "Work will not start."), ("List:", "List:\n2 XV-102 6 600 A105")]:  # fmt: skip
+        for near in ("The datasheet was reviewed and approved by COMPANY.\n", "Prepared: A. One Checked: B. Two Approved: C. Three\n", signed + "\n"):
+            assert not B._prints(near + was + "\n" + old, near + ask + "\n" + old), (near, was)
     assert not B._prints("Thickness of the wall is\n8\nReply\n16", "Thickness of the wall is\n16")  # a changed last value, found later
     assert not B._prints(old + "\n16 mm\nshows 16", old.replace("8 mm", "16 mm"))
     assert not B._prints(old, old + "\nSheet 4 also shows no drain: is one needed?")

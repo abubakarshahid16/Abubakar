@@ -101,8 +101,12 @@ FINISH = {
     "name": "finish",
     "description": "End the investigation: the question points, for each the S numbers of the sources that answer it (empty when none "
     "does), and whether it is answered. pictures_seen: for each page picture you looked at, what it shows that matters to the query "
-    "(tags, sizes, materials, what connects to what, and every crossed-out or marked word).",
-    "input_schema": {"type": "object", "required": ["points"], "properties": {"pictures_seen": {"type": "array", "items": {
+    "(tags, sizes, materials, what connects to what, and every crossed-out or marked word). route: how the contract itself says this KIND of "
+    "request is handled, with the S numbers of the text that says so (empty when no such text was found).",
+    "input_schema": {"type": "object", "required": ["points", "route"], "properties": {"route": {
+        "type": "object", "required": ["request_kind", "handled_by", "sources"],
+        "properties": {"request_kind": {"type": "string"}, "handled_by": {"type": "string"},
+                       "sources": {"type": "array", "items": {"type": "integer"}}}}, "pictures_seen": {"type": "array", "items": {
         "type": "object", "required": ["document_id", "page", "shows"],
         "properties": {"document_id": {"type": "string"}, "page": {"type": "integer"}, "shows": {"type": "string"}}}}, "points": {"type": "array", "items": {
         "type": "object", "required": ["point", "sources", "answered"],
@@ -130,8 +134,12 @@ You do not write the reply. You find, in the project's documents on this compute
    often continues, or is qualified, in the next clause); when a passage or the question names another document by its number (a
    specification, a standard, a schedule, a drawing), open that document; look at earlier approved COMPANY replies on the same subject
    as precedents (call earlier_replies for every subject of the query: COMPANY's reply is expected to agree with its earlier rulings).
-   Find also HOW the project handles this kind of request: a procedure or plan the contract names, a deviation procedure, an approved list, or
-   the way an earlier COMPANY reply sent the same kind of request. That route often answers several points at once.
+   Find also the ROUTE: how the project handles this KIND of request (a procedure or plan the contract names, a deviation procedure, an
+   approved list, or the way an earlier COMPANY reply sent the same kind of request). First name the kind, apart from its technical
+   subject: who asks whom for what (information or documents another party holds, a clarification of two texts, a choice of vendor or
+   material, a change, a deviation, a permission, a study, a check of earlier design). Then search for it in SEPARATE searches with the words
+   a contract uses for procedures, duties and plans, never with the subject's words: the clause that decides seldom names the subject.
+   That route often answers several points at once; give it in finish.
 3. When the contractor proposes a change or a deviation, also find the contract text that decides it: whether COMPANY's approval is
    needed, and who bears its cost and schedule (clauses on deviations, design development, the verification of the earlier design).
 4. When the evidence for a point is thin, search again with other words, the clause number, the equipment tag or the document number.
@@ -145,6 +153,12 @@ CHALLENGE = (
     "Before this ends, challenge your own conclusions. For each point: does the source you name really say it (its exact words)? "
     "Is there an exception, a later revision, a deviation, an order of precedence or another clause that changes it? Is it about the "
     "same item? Look with the tools where you are not sure, then call finish again with the points as they now stand."
+)
+#: Added to the challenge when no source was named for the route: the reply would otherwise send the contractor somewhere the contract does not.
+CHALLENGE_ROUTE = (
+    " You named no source for the ROUTE of this kind of request. Search for it now, at least three times, each time in other words for the "
+    "procedure, the plan, the duty or the people who handle such a request, and without the subject's own words; read the complete clause "
+    "found. Leave its sources empty only when those searches found nothing."
 )
 
 _STOPS: dict[str, threading.Event] = {}
@@ -266,8 +280,9 @@ class Investigation(agentic_rag.Loop):
     # contract text deciding a proposed change's approval, cost and schedule
     # v6: how the project handles this kind of request (its route), looked for with the governing text
     # v5: earlier replies whose signing is not proven are offered too, labelled; the earlier query records as context
+    # v8: the route is its own answer of `finish`, asked for again when it names no source
     # v7: the diagrams of the query and the drawings it names are looked at, in enlarged parts; what they show goes to the reply writer
-    PROMPT_VERSION = "tq-investigation-v7"
+    PROMPT_VERSION = "tq-investigation-v8"
     PICTURES = True
     PICTURE_IS_SOURCE = False
     STOPS, PROGRESS, LOCK = _STOPS, _PROGRESS, _STOPS_LOCK
@@ -345,6 +360,13 @@ class Investigation(agentic_rag.Loop):
         from . import evidence_authority as EA
 
         super().on_finish(inp)
+        route = inp.get("route") if isinstance(inp.get("route"), dict) else {}
+        said = " ".join(f"{route.get('request_kind') or ''}: {route.get('handled_by') or ''}".split()).strip(": ")
+        found = agentic_rag.points_of({"points": [{"point": f"How the contract handles this kind of request ({said or 'not said'})",
+                                                   "sources": route.get("sources"), "answered": True}]}, len(self.sources))  # fmt: skip
+        if found[0]["sources"]:  # first: the reply is written from the sources of the points in their order
+            self.result.points = found + self.result.points
+        self.CHALLENGE = CHALLENGE if found[0]["sources"] else CHALLENGE + CHALLENGE_ROUTE
         seen = [p for p in inp.get("pictures_seen") or [] if isinstance(p, dict) and (str(p.get("document_id")), agentic_rag._page_of(p)) in self.looked_pages
                 and str(p.get("shows") or "").strip()]  # only pages really handed over in this run
         if seen:
