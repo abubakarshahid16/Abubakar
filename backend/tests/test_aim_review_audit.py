@@ -660,6 +660,47 @@ def test_a_defect_stored_as_should_fix_shown_as_advice_fails(world, monkeypatch)
     )
 
 
+def _stored_open(word: str) -> dict:
+    """The audit's severity check for one point the AI stored as `word`, with its value left open (ask=open)."""
+    _no_held_not_held()
+    lines = clean_lines()
+    lines[1] = {
+        **lines[1],
+        "code_note": f"severity: {word}; {TWO_READERS_AGREE}",
+        "ask": "open",
+    }
+    make(lines)
+    return by_id(run_audit())["severity_stored_shown"]
+
+
+def test_a_should_fix_with_an_open_value_shown_below_should_fix_is_not_a_pass(world):
+    c = _stored_open("should fix")
+    shown = [
+        r["shown"] for r in c["evidence"]["rows"] if r.get("stored") == "should fix"
+    ]
+    # under the card rule `stored_severity` a "should fix" shown below Should fix (e.g. Missing information) is a downgrade
+    assert c["status"] == aim_review_audit.FAIL and shown and "Should fix" not in shown
+
+
+def test_a_must_fix_with_an_open_value_shown_below_must_fix_fails(world):
+    c = _stored_open("must fix")
+    assert c["status"] == aim_review_audit.FAIL
+    assert any(r.get("stored") == "must fix" for r in c["evidence"]["rows"])
+
+
+def test_a_please_confirm_row_holding_a_stored_defect_says_cannot_check_with_its_count(
+    world,
+):
+    _no_held_not_held()
+    lines = clean_lines()
+    lines[2] = _confirm_line(3, code_note=f"severity: must fix; {TWO_READERS_AGREE}")
+    make(lines)
+    got = by_id(run_audit())
+    c = got.get("severity_confirm_rows")
+    assert c and c["status"] == aim_review_audit.CANNOT
+    assert c["evidence"]["rows"] and c["words"].startswith("1 please-confirm row")
+
+
 def test_a_please_confirm_row_breaks_the_first_sheet_line_and_the_pages_screen(world):
     _no_held_not_held()
     lines = clean_lines()
