@@ -4,7 +4,7 @@
  * team draft. One plain line says where the answer was written. After approval, a ready reply email file for the engineer's own mail
  * program (the app sends nothing). The viewer is the one #2314 added for reports (`FullscreenDialog`, `reportPage`).
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { returnedFileHref, technicalQueriesApi, type ReturnedDocument, type ReturnedDocumentView } from "../api/client";
 import { FullscreenDialog } from "../components/chat/FullscreenDialog";
 import { reportPage } from "../components/viewer/ReportViewer";
@@ -36,6 +36,10 @@ export function ReturnedDocumentViewer({ queryId, attachmentId, title, downloadH
     });
     return () => { live = false; };
   }, [queryId, attachmentId]);
+  // opens at the page the reply was written on, never page 1 of a long form (22 Dec 2026 walk)
+  const replyPageRef = useRef<HTMLImageElement | null>(null);
+  const readyView = view.state === "ready" ? view.view : null;
+  useEffect(() => { if (readyView?.reply_page) replyPageRef.current?.scrollIntoView?.({ block: "start" }); }, [readyView]);
   return (
     <FullscreenDialog title={title} onClose={onClose}>
       <div data-testid="returned-viewer" className="mx-auto flex h-full max-w-4xl flex-col gap-3 text-base text-slateish-100">
@@ -44,11 +48,12 @@ export function ReturnedDocumentViewer({ queryId, attachmentId, title, downloadH
         {view.state === "ready" && <>
           <Row gap={2}>
             <ButtonLink href={downloadHref} download data-testid="returned-viewer-download">Download this file</ButtonLink>
+            {view.view.reply_page && view.view.pages.length >= view.view.reply_page && <p data-testid="returned-viewer-at">Opened at page {view.view.reply_page}, where the reply is written.</p>}
             {view.view.note && <p data-testid="returned-viewer-note">{view.view.note}</p>}
           </Row>
           {/* on a phone a page keeps a readable width and scrolls sideways, never shrinks to 390 pixels */}
           {view.view.pages.length > 0 && <div className="overflow-x-auto" data-testid="returned-pages">
-            {view.view.pages.map((src, i) => <img key={i} src={src} alt={`Page ${i + 1}`} data-testid="returned-page"
+            {view.view.pages.map((src, i) => <img key={i} ref={view.view.reply_page === i + 1 ? replyPageRef : undefined} src={src} alt={`Page ${i + 1}`} data-testid="returned-page"
               className="mb-3 w-full min-w-[40rem] max-w-none bg-white shadow" />)}
           </div>}
           {view.view.html !== null && <iframe title={title} sandbox="" data-testid="returned-frame"

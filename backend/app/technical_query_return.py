@@ -1323,7 +1323,21 @@ def _word_text_html(data: bytes) -> str:
     return "".join(parts)
 
 
+_WHERE_PAGE = re.compile(r"\bpage (\d{1,4})\b")
+
+
+def reply_page(where: str | None) -> int | None:
+    """The page the answer was written on, as the placement sentence states it ("... on page 3 of ..."); None when it names none."""
+    m = _WHERE_PAGE.search(where or "")
+    return int(m.group(1)) if m else None
+
+
 def view(result: dict[str, Any]) -> dict[str, Any]:
+    """The viewer's pictures (`_view`) and the page the reply was written on, so the viewer opens there (None: unknown, page 1)."""
+    return {**_view(result), "reply_page": reply_page(result.get("where"))}
+
+
+def _view(result: dict[str, Any]) -> dict[str, Any]:
     """Pictures of the produced file's pages (cached beside it), or for a Word file on a computer with no converter its words."""
     path = Path(result["path"])
     data = path.read_bytes()

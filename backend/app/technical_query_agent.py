@@ -255,6 +255,8 @@ class Investigation(agentic_rag.Loop):
             # numbered earlier COMPANY replies, signed or not (technical_query_rulings): an unsigned one is labelled "correspondence,
             # not a signed reply" wherever it is cited (`evidence_authority`), never a ruling until confirmed
             replies = frozenset(C.approved_reply_ids(readable, conn)) | technical_query_rulings.numbered_reply_ids(readable, conn)
+            self.same_query = technical_query_rulings.same_query_reply_ids(conn, item or {})
+            replies -= self.same_query  # this query's own earlier reply is never support
             unnumbered = _unnumbered_correspondence(conn, readable)
         # what may be STORED and CITED: contracts, held standards and numbered, signed COMPANY replies (coordinator's decision on
         # review A of b6afb313); everything else the person may open is read as context only. Under a benchmark policy only these.
@@ -343,6 +345,7 @@ class Investigation(agentic_rag.Loop):
         from . import technical_query_rulings
 
         replies = frozenset(C.approved_reply_ids(self.readable, conn)) | technical_query_rulings.numbered_reply_ids(self.readable, conn)
+        replies -= getattr(self, "same_query", frozenset())
         if not replies:
             return "no earlier COMPANY reply with a number is held that you may read"
         refs = [r for h in self._search(str(inp.get("query") or ""), replies) if (r := self.add(conn, h)) is not None]

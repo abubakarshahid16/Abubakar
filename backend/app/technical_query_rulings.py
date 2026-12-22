@@ -82,6 +82,8 @@ class Found:
     #: the numbers of earlier replies held only as ANOTHER query's returned form (filed into the library): kept as sources of the query;
     #: a lane that does not give query attachments to the draft says them beside it (`marks`), never silent (review B of #2303)
     forms: list[str] = field(default_factory=list)
+    #: references of earlier replies held to THIS query's own number: said, never a source (`same_query_reply_ids`)
+    same_query: list[str] = field(default_factory=list)
 
 
 # ------------------------------------------------------------------------------------------------ numbers the request names
@@ -157,6 +159,29 @@ def reply_rows(conn, within: frozenset[str] | None = None) -> dict[str, dict[str
         str(r[0]): {"reference": r[1], "state": r[2], "date": r[3] or r[4]}
         for r in rows if within is None or str(r[0]) in within
     }  # fmt: skip
+
+
+def same_query_reply_ids(conn, item: dict[str, Any]) -> frozenset[str]:
+    """The library documents holding a written COMPANY reply to THIS query's own number (TQ-80 = TQ-00080 = <project>-TQ-00080: the
+    type and running number compared; two different project prefixes are two queries). Such a reply is this query's own history, never
+    support for its reply (circular: 22 Dec 2026 walk); it is said beside the draft (`marks`), never counted as a source."""
+    kind, number = str(item.get("ref_type") or "").upper(), str(item.get("ref_number") or "")
+    if not kind or not number.isdigit():
+        return frozenset()
+    own_key = str(item.get("ref_key") or "").upper()
+    own_bare = f"{kind}-{number}"
+    own_prefix = own_key[: -len(own_bare)] if own_key.endswith(own_bare) else ""
+    out = set()
+    for doc, row in reply_rows(conn).items():
+        ref = str(row["reference"] or "").upper()
+        m = re.search(r"(TQ|CFC|IQ)-0*(\d+)\s*$", ref)
+        if not m or m.group(1) != kind or int(m.group(2)) != int(number):
+            continue
+        prefix = ref[: m.start()]
+        if prefix and own_prefix and prefix != own_prefix:
+            continue
+        out.add(doc)
+    return frozenset(out)
 
 
 def numbered_reply_ids(readable: frozenset[str], conn) -> frozenset[str]:
@@ -271,10 +296,11 @@ def reply_passage(conn, document_id: str) -> dict[str, Any] | None:
 
 
 def _library(
-    conn, refs: list[str], readable: frozenset[str], question: str, search: bool
+    conn, refs: list[str], readable: frozenset[str], question: str, search: bool, own: frozenset[str] = frozenset()
 ) -> tuple[list[dict], set[str]]:
     """(the library replies to store, the named numbers they answer). Named ones first, then the same subject's."""
     rows = reply_rows(conn, readable)
+    rows = {d: r for d, r in rows.items() if d not in own}
     out: list[dict] = []
     answered: set[str] = set()
     for ref in refs:
@@ -584,13 +610,14 @@ def find(conn, item: dict[str, Any], allowed, *, unrestricted: bool, visible: tu
     forms = earlier_reply_attachments(conn, item.get("id")) - unfiled_attachment_ids(conn)
     attachment_documents = frozenset(attachment_documents) - forms
     readable = None if unrestricted else frozenset(str(d) for d in allowed)
-    every = frozenset(reply_rows(conn))
+    own_replies = same_query_reply_ids(conn, item)
+    every = frozenset(reply_rows(conn)) - own_replies
     within = (
         (every if readable is None else every & readable)
         - frozenset(attachment_documents)
         - held
     )
-    passages, answered = _library(conn, refs, within, question, search)
+    passages, answered = _library(conn, refs, within, question, search, own_replies)
     records, held_named, hidden, benchmark_out = _records(
         conn, item, refs, readable, visible, question
     )
@@ -614,6 +641,8 @@ def find(conn, item: dict[str, Any], allowed, *, unrestricted: bool, visible: tu
         records=records,
         hidden=hidden + len(unreadable),
         benchmark_out=benchmark_out,
+        same_query=sorted({str(reply_rows(conn)[d]["reference"]) for d in own_replies if d in reply_rows(conn)
+                           and (readable is None or d in readable) and d not in held}),
         forms=sorted({str(p["reference"]) for p in passages if str(p.get("document_id")) in forms and p.get("reference")}),
     )
     found.not_held =[ref for ref in refs if ref not in answered and ref not in held_named and ref not in unreadable
@@ -760,6 +789,10 @@ def marks(
         out.append(
             f"{MANY_START if many else ONE_START} held only as another query's returned form: {', '.join(found.forms)}. "
             f"Read {'them' if many else 'it'} first, {TO_CONFIRM}."
+        )
+    if found.same_query:
+        out.append(
+            f"{ONE_START} to this same query is held ({found.same_query[0]}): it is this query's own history, not used as support."
         )
     if found.not_held:
         out.append(

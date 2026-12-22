@@ -664,7 +664,7 @@ describe("Technical Queries screen", () => {
     api.classifyEvidence.mockResolvedValue({ ok: true, data: drafted });
     render(<TechnicalQueriesView queryId="q1" />);
     const row = await screen.findByTestId("keep-cited");
-    expect(row.textContent).toContain("Keeps 1 the reply cites and rejects the other 2 found for this question.");
+    expect(row.textContent).toContain("Keeps 1 the reply cites and marks the other 2 found as not used (they stay listed).");
     fireEvent.click(within(row).getByRole("button", { name: "Keep the sources the reply cites, reject the others" }));
     await waitFor(() => expect(api.classifyEvidence).toHaveBeenCalledTimes(3));
     expect(api.classifyEvidence.mock.calls.map((c) => [c[1], c[2]])).toEqual([["e1", "verified"], ["e2", "rejected"], ["e3", "rejected"]]); // never e4 (an earlier wording)
@@ -680,7 +680,7 @@ describe("Technical Queries screen", () => {
     api.decide.mockResolvedValue({ ok: true, data: { ...drafted, status: "approved" } });
     render(<TechnicalQueriesView queryId="q1" />);
     const box = await screen.findByTestId("approve-once");
-    expect(box.textContent).toContain("Approving keeps the 1 source the reply cites. It rejects the other 1.");
+    expect(box.textContent).toContain("Approving keeps the 1 source the reply cites. The other 1 found stay listed as not used; nothing is deleted.");
     expect(within(screen.getByTestId("reply-sources")).getByText("Invented quote e1.")).toBeTruthy();
     fireEvent.click(within(box).getByRole("button", { name: "Approve the reply" }));
     await waitFor(() => expect(api.decide).toHaveBeenCalledWith("q1", "approve", "d1"));
