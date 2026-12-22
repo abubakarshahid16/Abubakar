@@ -162,7 +162,7 @@ describe("Technical Queries screen", () => {
       ] } });
     render(<TechnicalQueriesView />);
     const marked = await screen.findAllByTestId("evidence-not-given");
-    expect(marked.map((node) => node.textContent)).toEqual(["not given to the draft (not on the question's subject, by a word check)"]);
+    expect(marked.map((node) => node.textContent)).toEqual(["not used for the reply: a word check found it is about a different subject"]);
   });
 
   it("tells the engineer, before and after keeping, that a passage counts once its source document is confirmed (F's live check, 26 Nov 2026)", async () => {
@@ -598,21 +598,24 @@ describe("Technical Queries screen", () => {
     api.get.mockResolvedValue({ ok: true, data: drafted });
     api.saveQuestion.mockResolvedValue({ ok: true, data: { ...drafted, ready: { ...ready, evidence: "refreshing" } } });
     render(<TechnicalQueriesView queryId="q1" />);
-    // who wrote it (it may name the model file) is inside the closed "How this was made" fold (owner's Part 3)
-    const made = await screen.findByTestId("how-made");
-    expect(made.tagName).toBe("DETAILS");
-    expect((made as HTMLDetailsElement).open).toBe(false);
-    expect(within(made).getAllByTestId("how-made-line").map((l) => l.textContent)).toContain("Written by the AI on this computer (earlier version, invented-small:9b).");
-    // and beside the reply, in plain sight, which engine wrote it, without the model's file name (owner's second reviewer, 1 Dec 2026)
-    const engine = screen.getByTestId("draft-engine");
+    // beside the reply, in plain sight, which engine wrote it (owner's second reviewer, 1 Dec 2026; the "earlier version" words of #2318)
+    const engine = await screen.findByTestId("draft-engine");
     expect(engine.textContent).toBe("Written by the AI on this computer (earlier version, invented-small:9b).");
     expect(engine.closest("[data-testid=team-notes]")).toBeNull();
+    // THE MODEL NAMED ONCE (owner, 22 Dec 2026): the closed "How this was made" fold does not say it a second time while it is
+    // beside the reply (this replaces #2318's "also inside the fold"; the coordinator's rule for the merge)
+    expect(screen.getAllByText("Written by the AI on this computer (earlier version, invented-small:9b).")).toHaveLength(1);
     cleanup();
-    // an old reply whose rewrite stopped: no engine line (it would read as the author of a live reply)
+    // an old reply whose rewrite stopped: no engine line (it would read as the author of a live reply); who wrote it is then in the
+    // closed "How this was made" fold, one click away, never lost
     api.get.mockResolvedValue({ ok: true, data: { ...drafted, ready: { ...ready, draft_old: true, draft_note: "Invented note." } } });
     render(<TechnicalQueriesView queryId="q1" />);
     await screen.findByTestId("reply-old");
     expect(screen.queryByTestId("draft-engine")).toBeNull();
+    const made = await screen.findByTestId("how-made");
+    expect(made.tagName).toBe("DETAILS");
+    expect((made as HTMLDetailsElement).open).toBe(false);
+    expect(within(made).getAllByTestId("how-made-line").map((l) => l.textContent)).toContain("Written by the AI on this computer (earlier version, invented-small:9b).");
     cleanup();
     api.get.mockResolvedValue({ ok: true, data: drafted });
     render(<TechnicalQueriesView queryId="q1" />);

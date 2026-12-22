@@ -45,11 +45,11 @@ export function RenameDocument({ doc, onRenamed }: { doc: DocumentRecord; onRena
   return (
     <section aria-label="Rename this document">
       <Stack gap={3}>
-        <h4 className="text-xs font-medium opacity-80">Name shown for this document</h4>
+        <h4 className="text-base font-semibold text-slateish-100">Name shown for this document</h4>
         <TextField
           id={`rename-${doc.id}`}
           label="Name"
-          hint="Only the name people see changes. The document, its search and who may read it stay as they are."
+          hint="Only the display name changes. Search and who may read it stay the same."
           value={name}
           maxLength={150}
           onChange={(event) => setName(event.target.value)}

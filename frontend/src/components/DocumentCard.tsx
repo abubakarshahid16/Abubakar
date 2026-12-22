@@ -27,7 +27,7 @@ import {
   retrievableRatio,
 } from "./documentStatus";
 import { mergedLine } from "./mergedStatus";
-import { Button, MoreMenu } from "./kit/Kit";
+import { Button, LinkButton, MoreMenu } from "./kit/Kit";
 import { NEW_LOOK } from "../look";
 
 const TONE: Record<string, string> = {
@@ -39,6 +39,9 @@ const TONE: Record<string, string> = {
 };
 
 const nf = new Intl.NumberFormat("en-GB");
+
+/** One sentence for pages that are mostly equations (the plain-words audit of 17 Dec 2026 found two near-duplicates). */
+const EQUATIONS_HINT = "Equations on these pages are not readable as text. Open the page picture.";
 
 /** The words an engineer uses for a role, from the one place that defines
  *  them (`MetadataEditor.ROLE_OPTIONS`) - never a second list here that could
@@ -153,12 +156,16 @@ export function DocumentCard({
   const excluded = excludedCount(doc);
   const progress = embedProgress(doc);
   const busy = actions.busy === doc.id;
+  /** Pages left out of search on purpose, none with a numbered clause: routine, said quietly. */
+  const routineExcluded = (doc.pages_excluded ?? 0) > 0 && (doc.pages_excluded_with_clause_headings ?? 0) === 0;
 
   return (
     <li className="card-3d surface-card rounded-[var(--radius-md)] border border-ink-700 bg-ink-850">
       <div className="flex flex-wrap items-start justify-between gap-3 p-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
+            {/* the whole name, wrapped, never cut to "datasheet 1...." on a phone, and its tick box on the same line (owner, 22 Dec 2026) */}
+            <div className={NEW_LOOK ? "flex min-w-0 max-w-full items-center gap-2" : "contents"}>
             {/* The accessible name is the FILENAME, not "select" - a screen
                 reader listing forty checkboxes all called "select" describes a
                 form nobody can use. */}
@@ -171,7 +178,8 @@ export function DocumentCard({
                 className="h-4 w-4 shrink-0 accent-signal-500"
               />
             )}
-            <h3 className="truncate font-medium text-slateish-200">{doc.filename}</h3>
+            <h3 className={NEW_LOOK ? "min-w-0 font-semibold text-slateish-100 [overflow-wrap:anywhere]" : "truncate font-medium text-slateish-200"}>{doc.filename}</h3>
+            </div>
             <span className={`rounded-[var(--radius-xs)] px-2 py-0.5 text-xs ${TONE[status.tone]}`}>
               {status.label}
             </span>
@@ -211,6 +219,7 @@ export function DocumentCard({
               classification={classification}
               kinds={kinds}
               isAdmin={isAdmin}
+              sameAs={NEW_LOOK && classification?.confirmed ? classification.doc_type : null}
               onConfirm={onConfirmKind ? (kind) => onConfirmKind(doc, kind) : undefined}
             />
             {/* THE ROLE. Absent until an administrator sets one in
@@ -280,23 +289,23 @@ export function DocumentCard({
             {doc.equation_pages > 0 && !NEW_LOOK && (
               <span
                 className={NEW_LOOK ? "kit-chip kit-chip--info" : "rounded-[var(--radius-xs)] bg-info-500/15 px-2 py-0.5 text-xs text-info-500"}
-                title="The maths on these pages could not be read as text. Use the page picture."
+                title={EQUATIONS_HINT}
               >
                 {NEW_LOOK ? `${doc.equation_pages} page${doc.equation_pages === 1 ? "" : "s"} mostly equations` : `${doc.equation_pages} equation-heavy`}
               </span>
             )}
           </div>
 
-          <p className={NEW_LOOK ? "mt-1 text-xs text-slateish-400" : "mt-1 font-mono text-xs text-slateish-400"}>{NEW_LOOK ? plainProgressLine(doc) : progressLine(doc)}
+          <p className={NEW_LOOK ? "mt-2 text-sm text-slateish-300" : "mt-1 font-mono text-xs text-slateish-400"}>{NEW_LOOK ? plainProgressLine(doc) : progressLine(doc)}
             {/* a fact, not a state: "mostly equations" sits in this line in the new look, not as one more chip */}
             {NEW_LOOK && doc.equation_pages > 0 && (
-              <span data-testid="equation-pages" title="The maths on these pages could not be read as text. Open the page picture.">
+              <span data-testid="equation-pages" title={EQUATIONS_HINT}>
                 {` · ${doc.equation_pages} page${doc.equation_pages === 1 ? "" : "s"} mostly equations`}
               </span>
             )}
           </p>
 
-          {mergedLine(doc) && <p className="mt-1 text-xs text-slateish-400" data-testid="merged-line">{mergedLine(doc)}</p>}
+          {mergedLine(doc) && <p className={NEW_LOOK ? "mt-1 text-sm text-slateish-300" : "mt-1 text-xs text-slateish-400"} data-testid="merged-line">{mergedLine(doc)}</p>}
           {doc.split?.offer && doc.split.may_split && actions.onSplit && (
             <div className="mt-1">
               <Action label={`Split it into ${doc.split.parts_total} documents`} onClick={() => actions.onSplit?.(doc)} disabled={actions.busy !== null} />
@@ -326,7 +335,7 @@ export function DocumentCard({
 
           {NEW_LOOK ? (
             // the same facts in everyday words (H's gate on 3e053de0, audit 17): no "parts of pages", "excluded" or "OCR"
-            <p className="mt-2 text-xs text-slateish-400">
+            <p className="mt-1 text-sm text-slateish-400">
               {nf.format(doc.chunk_count)} of {nf.format(doc.chunk_count_total)} parts can be searched
               {excluded > 0 && <>; {nf.format(excluded)} left out on purpose</>}
               {doc.recognised_pages > 0 && doc.page_count != null && (
@@ -334,7 +343,19 @@ export function DocumentCard({
               )}
               {doc.indexed_at && <> · finished {formatWhen(doc.indexed_at)}</>}
             </p>
-          ) : (
+          ) : null}
+          {/* ROUTINE PAGES LEFT OUT, one quiet line in the card (owner, 22 Dec 2026: a second boxed band on every card); a page with
+              numbered clauses left out stays a red notice below */}
+          {NEW_LOOK && routineExcluded && (
+            <p role="status" className="mt-1 text-sm text-slateish-400">
+              <span className="font-semibold text-slateish-200">
+                {nf.format(doc.pages_excluded ?? 0)} page{(doc.pages_excluded ?? 0) === 1 ? "" : "s"} left out of search
+              </span>
+              {" "}on purpose: contents pages, front matter and the like. No numbered clause was among them.{" "}
+              <LinkButton onClick={() => actions.onExcluded(doc)}>See which pages, and why</LinkButton>
+            </p>
+          )}
+          {NEW_LOOK ? null : (
           <p className="mt-2 text-xs text-slateish-400">
             {nf.format(doc.chunk_count)} searchable of {nf.format(doc.chunk_count_total)} parts of pages
             {excluded > 0 && <> · {nf.format(excluded)} excluded</>}
@@ -451,11 +472,12 @@ export function DocumentCard({
           whether the document exists, so a button that always fails is
           strictly worse than the sentence below it. */}
       {classification && !classification.confirmed && (
-        <div className="border-t border-warn-500/20 bg-warn-500/5 px-4 py-2.5 text-xs">
+        // the new look: one line under the row, no tinted band (owner, 22 Dec 2026: a box inside every card)
+        <div className={NEW_LOOK ? "border-t border-ink-700 px-4 py-3 text-sm" : "border-t border-warn-500/20 bg-warn-500/5 px-4 py-2.5 text-xs"}>
           {isAdmin ? (
             changingType || classification.doc_type === null ? (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-slateish-400">
+                <span className={NEW_LOOK ? "text-slateish-300" : "text-slateish-400"}>
                   {classification.doc_type === null ? "Set the type:" : "Change to:"}
                 </span>
                 {(types ?? []).map((t) => (
@@ -480,7 +502,9 @@ export function DocumentCard({
                 )}
               </div>
             ) : (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {/* the two buttons say what they confirm (owner, 22 Dec 2026: "Confirm" alone, under the row, named nothing) */}
+                {NEW_LOOK && <span data-testid="type-question" className="text-slateish-300">Is the type &ldquo;{classification.doc_type}&rdquo; right?</span>}
                 <Action
                   label="Confirm"
                   onClick={() => onConfirmType?.(doc, classification.doc_type as string)}
@@ -490,7 +514,7 @@ export function DocumentCard({
               </div>
             )
           ) : (
-            <p className="text-slateish-400">Waiting for an administrator to confirm it.</p>
+            <p className={NEW_LOOK ? "text-slateish-300" : "text-slateish-400"}>Waiting for an administrator to confirm it.</p>
           )}
         </div>
       )}
@@ -515,7 +539,7 @@ export function DocumentCard({
           quiet number beside the chunk count - "3 excluded" - which neither
           the operator nor the client looked at. On NORSOK that quiet number
           was an entire clause. */}
-      {(doc.pages_excluded ?? 0) > 0 && (
+      {(doc.pages_excluded ?? 0) > 0 && !(NEW_LOOK && routineExcluded) && (
         <div
           role={(doc.pages_excluded_with_clause_headings ?? 0) > 0 ? "alert" : "status"}
           className={[
