@@ -262,7 +262,9 @@ def _ensure_schema() -> None:
             conn.execute("ALTER TABLE query_attachments ADD COLUMN scan_detail TEXT")
         if "not_contractor" not in {r[1] for r in conn.execute("PRAGMA table_info(query_test_address)")}:
             conn.execute("ALTER TABLE query_test_address ADD COLUMN not_contractor INTEGER NOT NULL DEFAULT 0")
-        for column in ("filed_at", "filed_by"):  # set when an engineer files the attachment into the library on purpose
+        # filed_at / filed_by: an engineer filed the attachment into the library on purpose; split_at / split_from / bundle_checked_at: a file
+        # holding many query forms and the one form cut from it (`technical_query_bundle`)
+        for column in ("filed_at", "filed_by", "split_at", "split_from", "bundle_checked_at"):
             if column not in attachment_columns:
                 conn.execute(f"ALTER TABLE query_attachments ADD COLUMN {column} TEXT")
         # a picture inside the mail body (a signature logo): never an attachment to read
@@ -1089,7 +1091,9 @@ def get(
                 )
             ]
             for attachment in message["attachments"]:
-                if attachment["document_status"] == "ready":
+                if attachment.get("split_at"):  # a file of many forms: listed, never read here (the query's own form is beside it)
+                    attachment.update(document_id=None, document_status=None, parse_status="split")
+                elif attachment["document_status"] == "ready":
                     attachment["parse_status"] = "ready"
                 elif attachment["document_status"] in {"failed", "stored_not_indexed", "stopped"}:
                     # "stopped": a person stopped its reading; the screen says so, never "not read yet"

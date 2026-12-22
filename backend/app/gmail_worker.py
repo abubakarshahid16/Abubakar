@@ -12,7 +12,7 @@ from typing import Any
 
 import httpx
 
-from . import access, attachment_safety
+from . import access, attachment_safety, technical_query_bundle
 from . import upload as upload_mod
 from .config import settings
 from .db import connect
@@ -147,11 +147,12 @@ def _process_message(
         if row["provider_message_id"] == message.provider_message_id
     )
     for source, stored in zip(
-        message.attachments, stored_message["attachments"], strict=True
+        message.attachments, [a for a in stored_message["attachments"] if not a.get("split_from")], strict=True
     ):
         # a PDF or a Word (.docx) attachment is read; a picture, a macro file or another format is not (the page names each one not read)
         if (
             stored["document_id"]
+            or stored.get("split_at")
             or source.get("inline_picture")
             or not source["filename"].lower().endswith((".pdf", ".docx"))
         ):
@@ -212,6 +213,8 @@ def _process_message(
                 connect() as conn
             ):  # a paper the library already held is not hidden by being attached to a query
                 mark_filed(conn, row["id"], actor_user_id)
+    if item.get("id"):  # a file holding many query forms gives each form its own query; a fault never stops the import
+        technical_query_bundle.split_query(item["id"])
     if not duplicate:
         auto_prepare(item.get("id"), actor_user_id)
     return {"query_id": item.get("id"), "duplicate": duplicate}

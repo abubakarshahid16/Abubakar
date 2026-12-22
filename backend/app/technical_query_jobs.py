@@ -341,6 +341,9 @@ def next_ready(conn) -> str | None:
 
 
 def _loop() -> None:
+    from . import technical_query_bundle
+
+    technical_query_bundle.split_stored(_stop.is_set)  # once per stored attachment: a file of many forms gives each its own query
     while not _stop.is_set():
         with connect() as conn:
             nxt = next_ready(conn)

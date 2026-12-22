@@ -348,13 +348,13 @@ def test_the_kept_note_for_a_numbers_line_says_its_input_figures_are_to_be_check
 def test_the_approved_letter_has_no_code_label_and_no_source_numbers(tmp_path, temp_storage):  # noqa: F811
     from app import technical_query_docx
 
-    stored = (f'The clear height is 3,650 mm [S1 "{QUOTE}"].\nNumbers compared: 3200 mm (a) against 3650 mm (b); difference 450 mm. '
+    stored = (f'The clear height shall be 3,650 mm [S1 "{QUOTE}"].\nNumbers compared: 3200 mm (a) against 3650 mm (b); difference 450 mm. '
               "(difference checked by code)")  # fmt: skip
     query = {"id": "q1", "subject": "CFC-0042 Invented", "status": "approved", "drafts": [_draft(stored)], "evidence": EVIDENCE}
     with ZipFile(technical_query_docx.render(query, tmp_path / "a.docx")) as z:
         word = z.read("word/document.xml").decode()
     assert "checked by code" not in word and "[S1" not in word and "Numbers compared" not in word
-    assert "The clear height is 3,650 mm." in word
+    assert "The clear height shall be 3,650 mm." in word
 
 
 # ------------------------------------------------------------------ #2301 review A and B

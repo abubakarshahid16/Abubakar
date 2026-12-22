@@ -785,6 +785,9 @@ class SettingsExt(BaseModel):
     #: Cc or Bcc, refused in code. Needs TECHNICAL_QUERIES_ENABLED and a separate Google consent for that mailbox. Off by default; the
     #: way-back switch of this one egress lane. Env: TECHNICAL_QUERY_TEST_SEND_ENABLED.
     technical_query_test_send_enabled: bool = False
+    #: An e-mail file holding three or more query forms gives each form its own query with its own pages (22 Dec 2026: 20 forms were
+    #: kept as one query; `technical_query_bundle`). Local only. The way-back switch. Env: TECHNICAL_QUERY_BUNDLE_SPLIT_ENABLED.
+    technical_query_bundle_split_enabled: bool = True
     #: Owner order, 2 Dec 2026: every library page that is mainly a drawing or sketch (a PDF page drawn as lines, a picture covering
     #: the page, a page with no text; a Word file's pictures) is read as a picture by the connected Claude app at ingestion and in
     #: idle time (`drawing_pictures`), through the app's own send gate and a consent record, never the Claude API (USD 0); the

@@ -233,6 +233,7 @@ EGRESS_SAFE: dict[str, object] = {
     "technical_query_pictures_enabled": True,
     "tq_approval_modes_enabled": False,  # how replies are approved (22 Dec 2026): off = Individual only; its own tests turn it on
     "technical_query_return_form_enabled": True,  # the reply in the contractor's own form (22 Dec 2026): local only, nothing sent
+    "technical_query_bundle_split_enabled": True,  # one query per form of a file holding many (22 Dec 2026): local only, nothing sent
     "tq_eml_export_enabled": False,  # the reply email file (22 Dec 2026): off by default; its tests turn it on; builds a file, sends nothing
     "technical_query_test_send_enabled": False,  # the test copy to the own mailbox: off by default; its tests turn it on with a fake Gmail
     "library_pictures_enabled": True,

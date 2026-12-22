@@ -452,12 +452,18 @@ def _quote_lost(quote: str, segment: str) -> bool:
 _LIMIT_WORDS = re.compile(r"\bnot (?:less|more|greater|lower|higher) than\b", re.IGNORECASE)
 
 
+#: A sentence with one of these states a requirement: the value beside it already reads as the limit.
+_READS_AS_LIMIT = frozenset("require requires required shall must minimum maximum least most less more greater lower higher limit limits".split())
+
+
 def _bearing_word_missing(quote: str, segment: str) -> bool:
     """A condition, a refusal or a cost word of the quote that the rest of its sentence does not have."""
     from .answer import _QUOTED_CITATION
 
     rest = _OTHER_MARK.sub(" ", _QUOTED_CITATION.sub(" ", segment)).lower()
     said = set(re.findall(r"[^\W\d_]+", rest))
+    if _LIMIT_WORDS.search(quote) and not said & _READS_AS_LIMIT:  # "is 3 m" beside "not less than 3 m": a minimum read as the exact value
+        return True
     return any(m.group(0).lower() not in said for m in _BEARS_ON_IT.finditer(_LIMIT_WORDS.sub(" ", quote)) if m.group(0)[0].isalpha())
 
 
