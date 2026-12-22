@@ -56,7 +56,7 @@ describe("SheetViewer", () => {
     expect(rows).toHaveLength(2);
     expect(within(rows[0]).getByText("Invented comment one")).toBeInTheDocument();
     // a compact card: head line, comment, basis, what the paper says, the rest under More; each value the cell unchanged
-    expect(within(rows[0]).getByText("1 · Major · page 2 · Invented field")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Point 1 · Major · page 2 · Invented field")).toBeInTheDocument();
     expect(within(rows[0]).getByText("Rule says: INV-STD-1 4.2: at least 12 bar")).toBeInTheDocument();
     // the standard and clause come from the file's hidden cells, exact; a row whose two cells are empty has no Rule line
     expect(within(rows[0]).getByText("Rule: INV-STD-1, clause 4.2")).toBeInTheDocument();
@@ -64,7 +64,7 @@ describe("SheetViewer", () => {
     expect(within(rows[0]).getByText("Paper says: Invented value 10 bar")).toBeInTheDocument();
     expect(within(rows[0]).getByText("More (1)")).toBeInTheDocument();
     expect(within(rows[0]).getByText("Open")).toBeInTheDocument(); // Status: not a slot, so under More with its header
-    expect(within(rows[1]).getByText("2 · Minor")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("Point 2 · Minor")).toBeInTheDocument();
     expect(within(rows[1]).queryByText(/Rule says|Paper says|More/)).toBeNull();
     // the file's hidden technical column stays hidden until asked for
     expect(within(rows[0]).queryByText("Lines")).toBeNull();

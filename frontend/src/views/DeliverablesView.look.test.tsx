@@ -39,7 +39,7 @@ describe("the Deliverables page in one kit", () => {
     expect(screen.queryByText("AI suggested · review before accepting")).toBeNull();
     // every row has the same state and origin: said ONCE above the list, not on each row (H's gate of #1971)
     expect(screen.getByTestId("expected-said-once").textContent).toBe(
-      "All 20 are not on the deliverables list yet. AI suggestions. Check each before accepting.",
+      "None of these 20 is on your deliverables list yet. Suggested from the contract and standards, not yet checked. Look at each before you accept it.",
     );
     expect(screen.queryByText("not in the list yet")).toBeNull();
     expect(screen.queryByText(/suggested by the AI, check it before accepting/)).toBeNull();
