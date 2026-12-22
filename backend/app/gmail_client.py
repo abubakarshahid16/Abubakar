@@ -156,6 +156,31 @@ class GmailApiClient:
             (payload.get("data") or "") + "=" * (-len(payload.get("data") or "") % 4)
         )
 
+    def send_raw(
+        self, raw: bytes, thread_id: str | None = None, *, mailbox_address: str | None = None, test_address: str | None = None
+    ) -> dict[str, Any]:
+        """Send one finished message TO THIS MAILBOX ITSELF (owner, 26 Nov 2026) or to the one stored test address (owner, 22 Dec 2026),
+        and nowhere else. Whoever calls it: both switches must be on, and the bytes are read back against the address Google gives for this
+        very token and `test_address`, so a message to any other address (or with a Cc or Bcc) is refused before the send request. With a
+        `test_address` the caller also names the mailbox it means (`mailbox_address`), and a token of any other account sends nothing.
+        Raises `NotSent` for every stop before that request; any other error means the request was made."""
+        from . import technical_query_send
+
+        technical_query_send.require_on()
+        try:
+            own = str(self.profile().get("emailAddress") or "")
+        except (httpx.HTTPError, ValueError) as exc:
+            raise technical_query_send.NotSent(
+                "Gmail could not be reached, so nothing was sent. Try again in a moment."
+            ) from exc
+        if test_address is not None and own.lower() != str(mailbox_address or "").lower():
+            raise technical_query_send.NotSent("Nothing was sent: Google answered for a different mailbox. Connect it again.")
+        technical_query_send.check_bytes(raw, own, test_address)
+        body = {"raw": base64.urlsafe_b64encode(raw).decode("ascii")}
+        if thread_id:
+            body["threadId"] = thread_id
+        return self._request("POST", "/messages/send", json=body)
+
     def watch(self, topic_name: str, label_id: str) -> dict[str, Any]:
         return self._request(
             "POST",

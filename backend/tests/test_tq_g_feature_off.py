@@ -153,8 +153,12 @@ def test_google_is_asked_for_read_only_never_for_send(monkeypatch):
     assert "gmail.readonly" in url and "send" not in url.replace("state=", "")
 
 
-def test_no_code_can_send_and_the_send_route_only_refuses(monkeypatch):
-    """Reviewer's B2: sending is not approved and no setting lifts it, because the code that sends is gone."""
+def test_only_the_own_mailbox_test_can_send_and_with_its_switch_off_the_send_route_only_refuses(
+    monkeypatch,
+):
+    """Reviewer's B2, narrowed by the owner's words of 26 Nov 2026: sending to a contractor is not approved and no setting lifts it. The
+    ONE send request is `gmail_client.send_raw`, which refuses any address but the token's own (tests/test_tq_test_send.py), its one
+    caller is `technical_query_send`, and the send permission is named in `gmail_auth` alone."""
     on(monkeypatch)
     from app import gmail_client, gmail_worker
 
@@ -162,12 +166,19 @@ def test_no_code_can_send_and_the_send_route_only_refuses(monkeypatch):
         gmail_worker, "send_approved"
     )
     app_dir = Path(api.__file__).resolve().parent.parent
+    requests, scopes, callers = {}, {}, {}
     for path in app_dir.rglob("*.py"):
         text = path.read_text()
-        assert "messages/send" not in text, path.name  # no send request can be built
-        assert "gmail.send" not in text.replace("gmail.send is not asked for", ""), (
-            path.name
-        )
+        if n := text.count("messages/send"):
+            requests[path.name] = n
+        if n := text.count("auth/gmail.send"):
+            scopes[path.name] = n
+        if n := text.count(".send_raw("):
+            callers[path.name] = n
+    assert requests == {"gmail_client.py": 1}
+    assert scopes == {"gmail_auth.py": 1}
+    assert callers == {"technical_query_send.py": 1}
+    assert settings.technical_query_test_send_enabled is False
     assert "send" not in gmail_client.BASE
     item, _ = tq.import_message(envelope("lock"), "u1", False, False)
     scope = AccessScope("u1", frozenset(), capabilities=REVIEWER)

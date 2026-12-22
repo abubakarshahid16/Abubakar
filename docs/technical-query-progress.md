@@ -72,6 +72,10 @@ Owner approvals: #1584 comment 7170031292 ("Yes, approve both"): Gmail read-only
 
 - One way-back switch, `TECHNICAL_QUERIES_ENABLED`, default off. Off: every technical-query route answers 404 and does nothing, no tables are made at start,
   no mailbox is polled, no Gmail call opens a socket, and the menu entry is absent (`/api/auth/me` says `technical_queries`).
+- UPDATED 22 Dec 2026: one send exists now, a TEST copy of an approved reply to the connected mailbox the query came from, or to the one
+  test address an administrator set on the query page (owner, 22 Dec 2026; empty by default)
+  (`technical_query_send`, `TECHNICAL_QUERY_TEST_SEND_ENABLED`, default off, its own Google consent). The next line still holds for a
+  contractor and every other address, and in full while that switch is off.
 - Google is asked for `gmail.readonly` only, for a label an admin activated. NO code sends mail: the Gmail client has no send call, the worker's send
   function is gone, and the send route only refuses ("Sending is not approved by the owner"). A crash in the middle of a send cannot happen. The engineer
   downloads the Word response, sends it by hand, and confirms it resolved.

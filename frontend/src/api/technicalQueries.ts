@@ -214,6 +214,30 @@ export type ReturnedDocument = {
   email_to_from: string;
   /** Who the LATEST received email was copied to: shown, never put on the reply. */
   email_cc: string[];
+  /** The test copy to the connected mailbox itself; null or missing while TECHNICAL_QUERY_TEST_SEND_ENABLED is off (nothing is shown). */
+  test_send?: TestSend | null;
+};
+export type TestSendResult = { state: string; words: string; at: string | null };
+/** The one extra address a test copy may go to; `address` null: none is set. `problem`: why it is not used now. */
+export type TestAddress = { address: string | null; set_by: string | null; set_at: string | null; problem: string | null };
+/** Can a test copy of the approved reply be sent now, to which addresses, and why not. */
+export type TestSend = {
+  ready: boolean;
+  why_not: string | null;
+  /** The connected mailbox this query came from. */
+  to: string | null;
+  /** The stored test address; null or missing: none is set. The server accepts these two addresses and no other. */
+  test_to?: string | null;
+  subject: string;
+  attachment: string;
+  mailbox_id: string | null;
+  draft_id: string;
+  needs_permission: boolean;
+  can_grant: boolean;
+  /** The last result of this version for the mailbox, and for the test address. */
+  last: TestSendResult | null;
+  test_last?: TestSendResult | null;
+  can_set_test_address?: boolean;
 };
 export type ReturnedDocumentView = { pages: string[]; total_pages: number; html: string | null; note: string | null; /** The page the reply was written on (1-based), when known: the viewer opens there. */ reply_page?: number | null };
 
@@ -232,6 +256,16 @@ export const technicalQueriesApi = {
     request("/technical-queries/providers/gmail/mailboxes", undefined, hasArrayField("items")),
   startGmail: (): Promise<Result<{ authorization_url: string }>> =>
     request("/technical-queries/providers/gmail/oauth/start"),
+  /** Google's page that asks for the send permission of one connected mailbox (the test copy to itself). */
+  startGmailSend: (mailboxId: string): Promise<Result<{ authorization_url: string }>> =>
+    request(`/technical-queries/providers/gmail/oauth/start?sending_for=${encodeURIComponent(mailboxId)}`),
+  testAddress: (): Promise<Result<TestAddress>> => request("/technical-queries/test-address"),
+  /** Administrator only. null clears it. */
+  setTestAddress: (address: string | null): Promise<Result<TestAddress>> =>
+    request("/technical-queries/test-address", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ address }) }),
+  /** A test copy of the approved reply to the connected mailbox itself or the stored test address. The server refuses every other address. */
+  sendTest: (id: string, body: { draft_id: string; mailbox_id: string; to: string; idempotency_key: string; attachment_id: string | null; send_again: boolean }): Promise<Result<TestSendResult & { sent: boolean }>> =>
+    request(`/technical-queries/${encodeURIComponent(id)}/send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   /** The end of the Google connection: the app's own return page posts what Google sent, as a same-site request (so the sign-in cookie goes). */
   completeGmail: (body: { code?: string | null; state?: string | null; error?: string | null }): Promise<Result<{ result: "connected" | "admin_must_allow"; mailbox_id: string | null }>> =>
     request("/technical-queries/providers/gmail/oauth/complete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),

@@ -2,13 +2,16 @@
  * THE REPLY INSIDE THE CONTRACTOR'S OWN DOCUMENT (owner, 22 Dec 2026): after an engineer approves, the app gives back the same Word or
  * PDF form the contractor sent with the answer written in, to open here and to download; before approval the same file is a labelled
  * team draft. One plain line says where the answer was written. After approval, a ready reply email file for the engineer's own mail
- * program (the app sends nothing). The viewer is the one #2314 added for reports (`FullscreenDialog`, `reportPage`).
+ * program. With its own switch on, the app can also send a TEST copy to the connected mailbox itself or the one stored test address
+ * (`SendTestCopy`), never to the contractor. The viewer is the one #2314 added for reports (`FullscreenDialog`, `reportPage`).
  */
 import { useEffect, useRef, useState } from "react";
 import { returnedFileHref, technicalQueriesApi, type ReturnedDocument, type ReturnedDocumentView } from "../api/client";
+import type { TestSend, TestSendResult } from "../api/technicalQueries";
 import { FullscreenDialog } from "../components/chat/FullscreenDialog";
 import { reportPage } from "../components/viewer/ReportViewer";
-import { Button, ButtonLink, Notice, Row, SelectField } from "../components/kit/Kit";
+import { Button, ButtonLink, Notice, Row, SelectField, TextField } from "../components/kit/Kit";
+import { formatWhen } from "../format/when";
 
 type Load = { state: "loading" } | { state: "off" } | { state: "ready"; doc: ReturnedDocument } | { state: "refused"; message: string };
 
@@ -65,6 +68,119 @@ export function ReturnedDocumentViewer({ queryId, attachmentId, title, downloadH
   );
 }
 
+/** One key for one press: the server never sends the same key twice. */
+function pressKey(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** An administrator sets or clears the one test address. The server checks it; the page is loaded again after a change. */
+function TestAddressField({ onChanged }: { onChanged: () => void }) {
+  const [stored, setStored] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void technicalQueriesApi.testAddress().then((r) => {
+      if (!live) return;
+      if (r.ok) { setStored(r.data.address); setText(r.data.address ?? ""); setProblem(r.data.problem); }
+      else setProblem(r.error.message);
+    });
+    return () => { live = false; };
+  }, []);
+  const save = async (address: string | null) => {
+    setBusy(true);
+    setProblem(null);
+    const r = await technicalQueriesApi.setTestAddress(address);
+    setBusy(false);
+    if (r.ok) onChanged();
+    else setProblem(r.error.message);
+  };
+  return (
+    <div className="mt-3 max-w-md" data-testid="test-address">
+      <TextField id="test-address-field" type="email" label="Test address" hint="Test copies may also go here. Never a contractor's address." autoComplete="off"
+        maxLength={320} value={text} onChange={(e) => setText(e.target.value)} />
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button data-testid="test-address-save" disabled={busy || !text.trim() || text.trim() === stored} onClick={() => void save(text.trim())}>Save the test address</Button>
+        {stored && <Button data-testid="test-address-clear" disabled={busy} onClick={() => void save(null)}>Clear it</Button>}
+      </div>
+      {problem && <p role="alert" className="mt-1 text-danger-500" data-testid="test-address-problem">{problem}</p>}
+    </div>
+  );
+}
+
+/** The approved reply sent as a test to the engineer's OWN mailbox or to the stored test address: the person chooses, the address is shown,
+ *  then To, subject and file are confirmed, then the result with its time. The server refuses any other address. */
+export function SendTestCopy({ queryId, attachmentId, send, onAddressChanged }: {
+  queryId: string; attachmentId: string | null; send: TestSend; onAddressChanged: () => void;
+}) {
+  const [choice, setChoice] = useState<"test" | "own">(send.test_to ? "test" : "own");
+  const to = choice === "test" ? send.test_to : send.to;
+  const [confirmKey, setConfirmKey] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [results, setResults] = useState<Record<"test" | "own", TestSendResult | null>>({ test: send.test_last ?? null, own: send.last });
+  const result = results[choice];
+  const again = result?.state === "sent" || result?.state === "uncertain";
+  const press = async () => {
+    if (!confirmKey || !to || !send.mailbox_id || busy) return;
+    setBusy(true);
+    setError(null);
+    const r = await technicalQueriesApi.sendTest(queryId, {
+      draft_id: send.draft_id, mailbox_id: send.mailbox_id, to, idempotency_key: confirmKey, attachment_id: attachmentId, send_again: again,
+    });
+    setBusy(false);
+    // the confirm box stays open with the SAME key when no answer came back, so pressing again cannot send twice
+    if (!r.ok) { setError(r.error.message); return; }
+    setResults((old) => ({ ...old, [choice]: { state: r.data.state, words: r.data.words, at: r.data.at } }));
+    setConfirmKey(null);
+  };
+  const allow = async () => {
+    if (!send.mailbox_id) return;
+    setError(null);
+    const r = await technicalQueriesApi.startGmailSend(send.mailbox_id);
+    if (r.ok) window.location.assign(r.data.authorization_url);
+    else setError(r.error.message);
+  };
+  return (
+    <div className="mt-4" data-testid="test-send">
+      {send.ready && send.to && send.test_to && confirmKey === null && <div className="mb-2 max-w-md">
+        <SelectField id="test-send-choice" label="Send the test to" data-testid="test-send-choice" value={choice}
+          onChange={(e) => { setChoice(e.target.value === "own" ? "own" : "test"); setError(null); }}>
+          <option value="test">The test address ({send.test_to})</option>
+          <option value="own">My mailbox ({send.to})</option>
+        </SelectField>
+      </div>}
+      {send.ready && to && confirmKey === null && <div className="flex flex-wrap items-center gap-2">
+        <Button data-testid="test-send-open" onClick={() => { setError(null); setConfirmKey(pressKey()); }}>
+          {choice === "test" ? (again ? "Send it to the test address again" : "Send this reply to the test address")
+            : (again ? "Send it to my mailbox again (test)" : "Send this reply to my mailbox (test)")}</Button>
+        <span data-testid="test-send-to">To <strong>{to}</strong> only. The contractor is not emailed.</span>
+      </div>}
+      {send.ready && to && confirmKey !== null && <div role="group" aria-label="Check before sending" data-testid="test-send-confirm">
+        <Notice title={again ? "Check, then send it again" : "Check, then send"}>
+          <p>To: <strong>{to}</strong></p>
+          <p>Subject: {send.subject}</p>
+          <p>Attached file: {send.attachment}</p>
+          {again && <p>{result?.state === "sent" ? "This reply was already sent to this address." : "It is not known whether the last one was sent. Look in your mailbox first."}</p>}
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button data-testid="test-send-yes" disabled={busy} onClick={() => void press()}>{busy ? "Sending…" : "Send now"}</Button>
+            <Button data-testid="test-send-no" disabled={busy} onClick={() => { setConfirmKey(null); setError(null); }}>Cancel</Button>
+          </div>
+        </Notice>
+      </div>}
+      {!send.ready && <div className="flex flex-wrap items-center gap-2">
+        <p data-testid="test-send-why">{send.why_not}{send.needs_permission && !send.can_grant ? " The administrator who connected the mailbox can give it." : ""}</p>
+        {send.needs_permission && send.can_grant && <Button data-testid="test-send-allow" onClick={() => void allow()}>Allow sending to {send.to}</Button>}
+      </div>}
+      {error && <p role="alert" className="mt-1 text-danger-500" data-testid="test-send-error">{error}</p>}
+      {result && <p role="status" className={`mt-1 ${result.state === "failed" ? "text-danger-500" : ""}`} data-testid="test-send-result">
+        {result.words}{result.at ? ` ${formatWhen(result.at)}.` : ""}</p>}
+      {send.can_set_test_address && <TestAddressField onChanged={onAddressChanged} />}
+    </div>
+  );
+}
+
 export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKind }: {
   queryId: string; status: string; draftId: string | null;
   /** Tells the page which file this block offers (null: none), so the page shows ONE main download, not two. */
@@ -74,6 +190,7 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKin
   const [attachmentId, setAttachmentId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [addressChanges, setAddressChanges] = useState(0);
   useEffect(() => {
     let live = true;
     setLoad({ state: "loading" });
@@ -85,7 +202,7 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKin
       else setLoad(switchedOff(r.error.message) ? { state: "off" } : { state: "refused", message: r.error.message });
     });
     return () => { live = false; };
-  }, [queryId, attachmentId, status, draftId]);
+  }, [queryId, attachmentId, status, draftId, addressChanges]);
   const shownKind = load.state === "ready" ? load.doc.kind : null;
   useEffect(() => { onKind?.(shownKind); }, [onKind, shownKind]);
 
@@ -117,7 +234,7 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKin
                 <ButtonLink href={returnedFileHref(queryId, doc.attachment_id, "email")} download data-testid="reply-email-open">Download the reply email file (.eml)</ButtonLink>
                 {doc.reply_text && <Button data-testid="reply-copy" onClick={() => { void navigator.clipboard?.writeText(doc.reply_text ?? "").then(() => setCopied(true)); }}>{copied ? "Copied" : "Copy the reply text"}</Button>}
               </div>
-              <p className="mt-2">{doc.email_how} Not sent: the app sends no email; nothing goes out until you press Send in your mail program.</p>
+              <p className="mt-2">{doc.email_how} {doc.test_send ? "This file is not sent by the app" : "Not sent: the app sends no email"}; nothing goes out until you press Send in your mail program.</p>
               <p className="mt-1" data-testid="reply-email-to">{doc.email_to
                 ? <>The file is addressed to <strong>{doc.email_to}</strong>, {doc.email_to_from}, with no Cc and no Bcc.</>
                 : <>No email file can be made: {doc.email_to_from} has no address the app can use. Write the reply in your mail program.</>}</p>
@@ -126,6 +243,7 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKin
                 The latest email received was copied to {doc.email_cc.join(", ")}. Add them yourself if needed.</p>}
             </> : <p data-testid="reply-email-why">{doc.email_why_not}</p>}
           </div>}
+          {doc.approved && doc.test_send && <SendTestCopy onAddressChanged={() => setAddressChanges((n) => n + 1)} key={`${doc.test_send.draft_id}-${doc.attachment_id ?? ""}-${doc.test_send.test_to ?? ""}-${addressChanges}`} queryId={queryId} attachmentId={doc.attachment_id} send={doc.test_send} />}
           {open && <ReturnedDocumentViewer queryId={queryId} attachmentId={doc.attachment_id} downloadHref={fileHref}
             title={`${doc.filename}${doc.label ? " (draft)" : ""}`} onClose={() => setOpen(false)} />}
         </>;

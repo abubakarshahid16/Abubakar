@@ -80,9 +80,10 @@ OFF_WORDS = "Technical queries are switched off on this server."
 
 
 CLAUDE_DRAFT_OFF_WORDS = "Claude for the draft is not enabled on this server."
-#: Sending an answer by email is NOT approved by the owner (25 Nov 2026) and there is NO code that sends: the Gmail client has no send call,
-#: the scope asked of Google is read-only, and the send route only refuses. No setting lifts this: it takes the owner's written "sending
-#: approved" and a code change with a second Google consent.
+#: Sending an answer to a contractor, or to any address but the connected mailbox itself, is NOT approved by the owner (25 Nov 2026). No
+#: setting lifts this: it takes the owner's written "sending approved" and a code change. The one send there is, a TEST copy to the
+#: mailbox the query came from (owner, 26 Nov 2026), is `technical_query_send`, behind TECHNICAL_QUERY_TEST_SEND_ENABLED; with that
+#: switch off the send route answers with these words.
 SEND_OFF_WORDS = "Sending is not approved by the owner: the answer is prepared as a Word file, never emailed."
 
 
@@ -188,6 +189,10 @@ def _ensure_schema() -> None:
             draft_id TEXT REFERENCES query_drafts(id) ON DELETE SET NULL, idempotency_key TEXT NOT NULL UNIQUE,
             to_addresses TEXT NOT NULL, cc_addresses TEXT NOT NULL, state TEXT NOT NULL,
             provider_message_id TEXT, error TEXT, created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS query_test_address (
+            id INTEGER PRIMARY KEY CHECK(id=1), address TEXT,
+            set_by TEXT REFERENCES users(id) ON DELETE SET NULL, set_at TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS gmail_oauth_states (
             state TEXT PRIMARY KEY, user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
@@ -319,6 +324,16 @@ def _ensure_schema() -> None:
         }
         if "label_id" not in mailbox_columns:
             conn.execute("ALTER TABLE gmail_mailboxes ADD COLUMN label_id TEXT")
+        if "granted_scopes" not in mailbox_columns:  # what Google said it gave; empty on an older row: read only (`gmail_auth.may_send`)
+            conn.execute("ALTER TABLE gmail_mailboxes ADD COLUMN granted_scopes TEXT")
+        state_columns = {row["name"] for row in conn.execute("PRAGMA table_info(gmail_oauth_states)")}
+        if "sending_for" not in state_columns:  # the connected mailbox a send permission is asked for; empty: an ordinary connection
+            conn.execute("ALTER TABLE gmail_oauth_states ADD COLUMN sending_for TEXT")
+        send_columns = {row["name"] for row in conn.execute("PRAGMA table_info(query_sends)")}
+        if "is_test" not in send_columns:  # a test copy to the own mailbox (`technical_query_send`): never an answer to the contractor
+            conn.execute("ALTER TABLE query_sends ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0")
+        if "finished_at" not in send_columns:
+            conn.execute("ALTER TABLE query_sends ADD COLUMN finished_at TEXT")
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_tq_assignee_status ON technical_queries(assignee_user_id,status,updated_at DESC)"
         )
@@ -1293,7 +1308,7 @@ def reconcile_send(
         raise ValueError("the provider message id is required for a confirmed send")
     with connect() as conn:
         row = conn.execute(
-            "SELECT state FROM query_sends WHERE id=? AND query_id=?",
+            "SELECT state,is_test FROM query_sends WHERE id=? AND query_id=?",
             (send_id, query_id),
         ).fetchone()
         if row is None:
@@ -1308,10 +1323,11 @@ def reconcile_send(
                 send_id,
             ),
         )
-        conn.execute(
-            "UPDATE technical_queries SET status=?,updated_at=? WHERE id=?",
-            ("sent" if outcome == "sent" else "approved", now(), query_id),
-        )
+        if not row["is_test"]:  # a test copy to the own mailbox answers nobody: the query's status stays
+            conn.execute(
+                "UPDATE technical_queries SET status=?,updated_at=? WHERE id=?",
+                ("sent" if outcome == "sent" else "approved", now(), query_id),
+            )
         _event(
             conn,
             query_id,
