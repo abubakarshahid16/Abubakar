@@ -555,7 +555,9 @@ def _drawn(points):
 
 @pytest.mark.parametrize("mark", [_strike, _ink, _drawn([(50 + 50.4 * i, 8 + 5 * i) for i in range(11)]),
                                   _drawn([(50 + 12.6 * i, 10 if i % 2 else 60) for i in range(41)]),
-                                  _drawn([(150 + 5 * i, 35 if i % 2 else 60) for i in range(41)])])
+                                  _drawn([(150 + 5 * i, 35 if i % 2 else 60) for i in range(41)]),
+                                  _drawn([(50 + i, 6 + 0.13 * i) for i in range(505)]),  # many tiny, nearly level pieces
+                                  _drawn([(100, 40), (450, 40)])])  # a level strike over a part
 @pytest.mark.parametrize("items", [1, 6])
 def test_pdf_a_box_crossed_out_or_written_on_by_hand_is_never_used(mark, items):
     form = alter(pdf_cfc(box=75), lambda doc: mark(doc[1], doc[1].search_for(EVAL)[0].y1 + 6))
@@ -575,14 +577,17 @@ def test_pdf_bookmarks_still_open_the_right_page_after_a_box_is_opened():
     assert marks["First"] == 1 and marks["Boxes"] == 2 and "Attachment list" in out[marks["List"] - 1].get_text()
 
 
-def test_pdf_round_corners_and_a_small_tick_do_not_close_a_box():
-    def change(doc):
+def test_pdf_a_frame_with_round_corners_does_not_close_a_box_and_a_tick_in_it_does():
+    def frame(doc):
+        doc[1].draw_rect(pymupdf.Rect(40, 100, 564, 700), radius=0.05, width=0.6)
+
+    def tick(doc):
         y = doc[1].search_for(EVAL)[0].y1
-        doc[1].draw_rect(pymupdf.Rect(48, y - 2, 556, y + 82), radius=0.1, width=0.6)
         doc[1].draw_line((400, y + 66), (405, y + 72))
         doc[1].draw_line((405, y + 72), (415, y + 60))
 
-    assert R._fill_pdf_here(alter(pdf_cfc(box=75), change), reply(), False)[1]["placed"] == "in_form"
+    assert R._fill_pdf_here(alter(pdf_cfc(box=75), frame), reply(), False)[1]["placed"] == "in_form"
+    assert R._fill_pdf_here(alter(pdf_cfc(box=75), tick), reply(), False)[1]["placed"] == "appended"
 
 
 def test_pdf_a_line_under_the_header_of_two_pages_only_is_kept_when_the_reply_says_the_same():
@@ -606,3 +611,23 @@ def test_pdf_a_line_under_the_header_of_two_pages_only_is_kept_when_the_reply_sa
     new, done = R._fill_pdf_here(doc.tobytes(), paras, False)
     out = pymupdf.open(stream=new, filetype="pdf")
     assert sum(len(page.search_for(line)) for page in out) >= 3 and done["placed"] in {"in_form", "appended"}
+
+
+@pytest.mark.parametrize("ink", [False, True])
+@pytest.mark.parametrize("size", [(1, 1), (3, 2), (9, 3)])
+def test_pdf_a_stamp_or_initials_in_the_header_of_one_page_stay(ink, size):
+    def mark(doc):
+        if ink:
+            note = doc[1].add_ink_annot([[(400, 40), (430, 70), (460, 40)]])
+            note.set_colors(stroke=(1, 0, 1))
+            note.update()
+        else:
+            doc[1].draw_rect(pymupdf.Rect(400, 40, 460, 70), color=(1, 0, 1), fill=(1, 0, 1))
+
+    def seen(data):
+        pages = pymupdf.open(stream=data, filetype="pdf")
+        return sum(any(r > 200 and g < 90 and b > 200 for r, g, b in page.get_pixmap(alpha=False).color_count(colors=True)) for page in pages)
+
+    form = alter(pdf_cfc_split_from_its_box(), mark)
+    new, _done = R._fill_pdf_here(form, reply(*size), False)
+    assert seen(new) == seen(form) == 1

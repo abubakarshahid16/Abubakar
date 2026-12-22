@@ -266,9 +266,11 @@ def _box_from(page, lines: list[Line], rules, top: float, x0: float, x1: float) 
     held = [ln for ln in held if not is_prompt(ln.text)]
     if not is_foot(" ".join(ln.text for ln in held)):
         return None  # the box already holds somebody's words
-    if _struck(page, inside) or any(a.type[0] not in (pymupdf.PDF_ANNOT_LINK, pymupdf.PDF_ANNOT_WIDGET, pymupdf.PDF_ANNOT_POPUP)
-                                    and pymupdf.Rect(a.rect).intersects(inside) for a in page.annots() or []):
-        return None  # crossed out, or somebody wrote or drew on it
+    # the prompt with its shading, and the rows of the form's own foot with their tick boxes, are known; anything else is a mark
+    known = [pymupdf.Rect(p.x0 - 3, p.y0 - 3, p.x1 + 3, p.y1 + 3) for p in prompts]
+    known += [pymupdf.Rect(x0, ln.rect.y0 - 5, x1, ln.rect.y1 + 5) for ln in held]
+    if not _blank(page, inside, known):
+        return None  # crossed out, or somebody wrote, stamped or drew on it
     fields = [w for w in page.widgets() or [] if pymupdf.Rect(w.rect).intersects(inside)]
     if any(w.field_type == pymupdf.PDF_WIDGET_TYPE_TEXT for w in fields):
         return None  # a fillable box is filled as a field, never written over
@@ -284,24 +286,39 @@ def _box_from(page, lines: list[Line], rules, top: float, x0: float, x1: float) 
     return (*walls, top, stop, prompts) if stop - top >= _MIN_FREE else None
 
 
-def _struck(page, inside) -> bool:
-    """A path of slanted or curved pieces that runs over a good part of the box: it is crossed out, or somebody drew in it. A small tick
-    and the round corners of a frame are not."""
+def _looks(page, clip) -> tuple[int, int, bytes]:
+    """A part of the page as it looks, in grey: (width, height, one byte a pixel)."""
     import pymupdf
 
-    for d in page.get_drawings():
-        over = pymupdf.Rect()
-        for item in d.get("items", []):
-            points = [p for p in item[1:] if isinstance(p, pymupdf.Point)] if item[0] in ("l", "c") else []
-            if not points or (item[0] == "l" and (abs(points[0].x - points[1].x) <= 1 or abs(points[0].y - points[1].y) <= 1)):
-                continue
-            piece = pymupdf.Rect(min(p.x for p in points), min(p.y for p in points), max(p.x for p in points), max(p.y for p in points))
-            corner = piece.width <= 20 and (piece.x1 <= inside.x0 + 20 or piece.x0 >= inside.x1 - 20)
-            if not corner and piece.intersects(inside):
-                over |= piece
-        if over.width > 40 and over.height > 6:
-            return True
-    return False
+    pix = page.get_pixmap(clip=clip, colorspace=pymupdf.csGRAY, alpha=False, annots=True)
+    return pix.width, pix.height, b"".join(pix.samples[r * pix.stride : r * pix.stride + pix.width] for r in range(pix.height))
+
+
+#: Grey pixels of another shade a box may show and still count as blank (the edge of a printed line).
+_SPECKS = 3
+
+
+def _blank(page, inside, known: list[Any]) -> bool:
+    """The box looks empty: one even shade but for what is `known` to be there (the prompt, the form's own foot). A strike, a
+    scribble, a stamp, a picture or handwriting, however it is drawn, shows here."""
+    import pymupdf
+
+    clip = pymupdf.Rect(inside.x0 + 1.5, inside.y0 + 1.5, inside.x1 - 1.5, inside.y1 - 2)
+    if clip.is_empty:
+        return False
+    width, height, grey = _looks(page, clip)
+    if not width or not height:
+        return False
+    x_of, y_of = width / clip.width, height / clip.height
+    rows = [bytearray(grey[r * width : (r + 1) * width]) for r in range(height)]
+    shade = max(set(grey), key=grey.count)
+    for k in known:
+        x0, x1 = max(0, int((k.x0 - clip.x0) * x_of) - 1), min(width, int((k.x1 - clip.x0) * x_of) + 2)
+        for r in range(max(0, int((k.y0 - clip.y0) * y_of) - 1), min(height, int((k.y1 - clip.y0) * y_of) + 2)):
+            if x1 > x0:
+                rows[r][x0:x1] = bytes([shade]) * (x1 - x0)
+    near = bytes(v for v in range(256) if abs(v - shade) <= 24)
+    return sum(len(row.translate(None, near)) for row in rows) <= _SPECKS
 
 
 def _by_text(a: float, b: float, lines: list[Line]) -> bool:
@@ -554,6 +571,7 @@ class _Page:
             closing = [y for y, a, b, _up in rules if head - 1 <= y <= min(head + 6, first_body - 1) and b - a > self.size.width / 2]
             head = min(max([head, *closing]) + 0.6, boxes[0].top - 1)
         self.head, self.foot = head, foot
+        self.strip = _looks(page, pymupdf.Rect(page.rect.x0, page.rect.y0, page.rect.x1, head)) if head else None
         self.top = page.get_text(clip=(0, 0, page.rect.width, head), flags=pymupdf.TEXT_PRESERVE_WHITESPACE).split() if head else []
         ends = [ln.rect.y1 + 2 for ln in lines if ln.rect.y0 < foot - 1] + [r[0] + 1 for r in rules if r[0] < foot - 1]
         ends += [i["bbox"][3] + 1 for i in page.get_image_info() if i["bbox"][3] < foot]
@@ -566,6 +584,10 @@ class _Page:
         one.bake()  # a signature or note drawn as an annotation becomes part of the page, so it is kept
         self.source = one.tobytes()
         one.close()
+
+    def same_header(self, other: _Page) -> bool:
+        """The two pages open with the same words AND look the same there: a stamp or initials on one of them is never dropped."""
+        return bool(self.top) and self.top == other.top and self.strip == other.strip
 
     @property
     def start(self) -> float:
@@ -743,7 +765,7 @@ def _grow(doc, run: list[int], boxes: list[Box], parts: dict[str, list[Any]]):
         if lay is None:
             lay = _Layout(page)
             lay.foot()
-        elif lay.footed[lay.out.page_count - 1] is None and page.size == lay.of.size and page.top and page.top == lay.of.top:
+        elif lay.footed[lay.out.page_count - 1] is None and page.size == lay.of.size and page.same_header(lay.of):
             lay.of = page  # goes on under the page before, on the added page, which takes this page's footer
             lay.foot()
             cut = page.head  # the added page already carries the same running header
