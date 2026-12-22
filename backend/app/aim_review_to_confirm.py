@@ -45,6 +45,11 @@ MET_CALC = "met_calculated"
 #: A stated figure that code's calculation of the paper's own figures does not match (`aim_review.derived`; the AI paired, code
 #: calculated): it waits for the engineer like every calculation that disagrees, never sent by itself. Counted only when a review has one.
 DERIVED = "derived_figure"
+#: A point the checking engineer asked to remove and the writer accepted (`aim_review.CHECKER_REMOVED`, #2315): it waits for the
+#: engineer like every to-confirm point, never in a file for the contractor or the client until an engineer accepts it; its "We ask"
+#: stays the writer's own and the checker's reason is in the team note. Counted apart, with its own reason (`REASON_CHECKER`).
+CHECKER = "removed_by_checker"
+REASON_CHECKER = "removed by the checker, waiting for the engineer to decide"
 #: The first-sheet line of each standard the paper cites that is not held (team, contractor and client files).
 CITED_WORDS = "Cited by the paper, not held, not checked: {name}"
 #: The ONE first-sheet line of the names the paper cites with no number (a bare family name such as a publisher's initials): no
@@ -61,6 +66,11 @@ CUT_OFF_WORDS = (
 #: A paper that names a document only by what it is ("approved QA/QC Plan", "vendor standard"): no standard's number, so not a rule
 #: book not held; the document is to be asked for.
 DESCRIBED_WORDS = "Documents cited by description, not held: ask for them: {n}: {names}"
+#: A family named with no number, and the forms the paper names: neither is a missing rule book (16 Dec 2026).
+FAMILY_WORDS = (
+    "Families mentioned, no specific standard named (not rule books): {n}: {names}"
+)
+FORM_WORDS = "Forms named by the paper (not rule books): {n}: {names}"
 #: How a point from engineering knowledge is labelled where the first sheet counts them (team file only: it names the AI).
 KNOWLEDGE_LABEL = "Engineering knowledge, no held rule book, AI opinion"
 #: The judge's code note when an engineering-knowledge item was read as Met (`aim_review.steps._decide`: shown "Does not apply").
@@ -251,6 +261,8 @@ def cited_lines(cited: list[dict]) -> list[str]:
         (book_names.PROJECT_DOCUMENT, PROJECT_WORDS),
         (book_names.CUT_OFF, CUT_OFF_WORDS),
         (book_names.DESCRIBED, DESCRIBED_WORDS),
+        (book_names.FAMILY_ONLY, FAMILY_WORDS),
+        (book_names.FORM, FORM_WORDS),
     ):
         names = list(dict.fromkeys(c["name"] for c in cited if c.get("kind") == kind))
         if names:
@@ -289,6 +301,7 @@ def add(points: list[dict], confirmations: list[dict], rules) -> list[dict]:
     unchanged without `RULE`. A point already in a confirmation is never added twice."""
     if not on(rules):
         return confirmations
+    _hold_removed(points, confirmations)
     taken = {n for c in confirmations for n in (c.get("lines") or [c["n"]])}
     more = [
         {
@@ -306,6 +319,30 @@ def add(points: list[dict], confirmations: list[dict], rules) -> list[dict]:
         if more
         else confirmations
     )
+
+
+def removed_reasons(p: dict) -> list[str]:
+    """The checker's "removed by the checker: <reason>" parts of a point's code note, each once."""
+    parts = [x.strip() for x in str(p.get("code_note") or "").split(";")]
+    return list(
+        dict.fromkeys(
+            x for x in parts if x.split(":", 1)[0].strip() == aim_review.CHECKER_REMOVED
+        )
+    )
+
+
+def _hold_removed(points: list[dict], confirmations: list[dict]) -> None:
+    """A confirmation that covers a point the checker removed waits for the engineer as `CHECKER` (the whole group: its row
+    carries that point's words), with the checker's reasons kept for the team note (`removed`)."""
+    by_n = {p["n"]: p for p in points}
+    for c in confirmations:
+        found = [
+            r
+            for n in (c.get("lines") or [c["n"]])
+            for r in removed_reasons(by_n.get(n) or {})
+        ]
+        if found:
+            c["to_confirm"], c["removed"] = CHECKER, list(dict.fromkeys(found))
 
 
 def reason_of(p: dict) -> str:
@@ -329,6 +366,10 @@ def knowledge(p: dict) -> bool:
 def ask(k: str, reason: str, *, advice: bool = False) -> str:
     """The "We ask" of a to-confirm point: what to confirm (`ASKS_KNOWLEDGE` for an item from engineering knowledge, `advice`),
     then the review's own reason (whole), or `NO_REASON` when it gave none."""
+    if (
+        k == CHECKER
+    ):  # the writer's own ask, unchanged: the checker's reason is a team note, never contractor text
+        return reason
     reason = " ".join(str(reason or "").split()) or NO_REASON
     return f"{(ASKS_KNOWLEDGE if advice else ASKS)[k]} {REASON} {reason}"
 
@@ -367,6 +408,9 @@ def counts(view: dict) -> dict:
         **(
             {DERIVED: by[DERIVED]} if by.get(DERIVED) else {}
         ),  # only a review that has one
+        **(
+            {CHECKER: by[CHECKER]} if by.get(CHECKER) else {}
+        ),  # only a review that has one
         **{s: state.get(s, 0) for s in ("accepted", "rejected", "waiting")},
     }
 
@@ -384,6 +428,11 @@ def team_words(view: dict) -> str | None:
     calc += (
         f" and {c[DERIVED]} stated figures code's calculation of the paper's own figures does not match (pairing by AI)"
         if c.get(DERIVED)
+        else ""
+    )
+    calc += (
+        f" and {c[CHECKER]} the checking engineer asked to remove"
+        if c.get(CHECKER)
         else ""
     )
     return (

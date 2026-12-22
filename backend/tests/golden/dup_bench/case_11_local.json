@@ -65,21 +65,21 @@
       1,
       "doc_dupb11p.pdf",
       "p1 · isolation",
-      "Recommendation: The isolation step (ZQ-161) does not say how the isolation is verified.\nState the verification.\nBasis: engineering practice; not stated as a contract requirement",
+      "Must fix: The isolation step (ZQ-161) does not say how the isolation is verified.\nState the verification.\nBasis: engineering practice; not stated as a contract requirement",
       "AI, to be checked"
      ],
      [
       2,
       "doc_dupb11p.pdf",
       "p1 · permit",
-      "Recommendation: The permit step (ZQ-162) does not name the issuing authority.\nName the authority.\nBasis: engineering practice; not stated as a contract requirement",
+      "Should fix: The permit step (ZQ-162) does not name the issuing authority.\nName the authority.\nBasis: engineering practice; not stated as a contract requirement",
       "AI, to be checked"
      ],
      [
       3,
       "doc_dupb11p.pdf",
       "p1 · isolation check",
-      "Recommendation: No check of the isolation is required before work (ZQ-161).\nAdd the check.\nBasis: engineering practice; not stated as a contract requirement",
+      "Must fix: No check of the isolation is required before work (ZQ-161).\nAdd the check.\nBasis: engineering practice; not stated as a contract requirement",
       "AI, to be checked"
      ]
     ]
@@ -128,9 +128,9 @@
       "Step ZQ-161 isolate the line before the work starts",
       null,
       "severity: must fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       null,
       null,
       null,
@@ -147,9 +147,9 @@
       "Step ZQ-162 the permit is signed by the shift lead",
       null,
       "severity: should fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "engineering knowledge (book not held) · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       null,
       null,
       null,
@@ -166,9 +166,9 @@
       "Step ZQ-161 isolate the line before the work starts",
       null,
       "severity: must fix; added by the checking engineer; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       null,
       null,
       null,
@@ -211,7 +211,7 @@
      ],
      [
       1,
-      "Recommendation",
+      "Must fix",
       "Engineering advice, no held rule book",
       "fake knowledge",
       "Step ZQ-161 isolate the line before the work starts",
@@ -227,14 +227,14 @@
       "AI opinion",
       "The isolation step (ZQ-161) does not say how the isolation is verified.\nState the verification.",
       "Step ZQ-161 isolate the line before the work starts",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "W001"
      ],
      [
       2,
-      "Recommendation",
+      "Should fix",
       "Engineering advice, no held rule book",
       "fake knowledge item",
       "Step ZQ-162 the permit is signed by the shift lead",
@@ -250,14 +250,14 @@
       "AI opinion",
       "The permit step (ZQ-162) does not name the issuing authority.\nName the authority.",
       "Step ZQ-162 the permit is signed by the shift lead",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "engineering knowledge (book not held) · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "W002"
      ],
      [
       3,
-      "Recommendation",
+      "Must fix",
       "Engineering advice, no held rule book",
       "fake knowledge",
       "Step ZQ-161 isolate the line before the work starts",
@@ -273,9 +273,9 @@
       "AI opinion",
       "No check of the isolation is required before work (ZQ-161).\nAdd the check.",
       "Step ZQ-161 isolate the line before the work starts",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "E001"
      ]
     ],
@@ -631,7 +631,8 @@
       "procedure"
      ],
      [
-      "Equipment type"
+      "Equipment type",
+      "not named"
      ],
      [
       "Subject",
@@ -659,7 +660,7 @@
      ],
      [
       "Comments by severity",
-      "Must fix 0 · Check a value 0 · Missing information 0 · Clarification question 0 · Recommendation 3 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
+      "Must fix 2 · Should fix 1 · Check a value 0 · Missing information 0 · Clarification question 0 · Recommendation 0 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
      ],
      [
       "Decided by code",
@@ -779,6 +780,13 @@
   }
  },
  "page": {
+  "app_cost_words": "USD 0 (Claude app, subscription); tokens not reported by the app",
+  "audience": "contractor",
+  "audience_words": {
+   "asked": "the vendor",
+   "for": "the contractor",
+   "rows": "comments for the contractor"
+  },
   "books": [],
   "books_not_readable": 0,
   "calls": [
@@ -1099,6 +1107,7 @@
    "issued_one_count_client_v2",
    "crs_editor_pass",
    "no_empty_rows",
+   "stored_severity",
    "ai_first_output",
    "ai_first_numbers"
   ],
@@ -1161,6 +1170,7 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "pages": [
      1
     ],
@@ -1170,12 +1180,16 @@
     "quote": "Step ZQ-161 isolate the line before the work starts",
     "quote_unverified": false,
     "readers": null,
+    "rule_approval": "",
+    "rule_book": "engineering knowledge, no held rule book",
     "rule_says": "Engineering knowledge (no held rule book)",
     "same_point_as": null,
-    "severity": "Recommendation",
+    "severity": "Must fix",
     "shown_label": "AI opinion",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "must fix",
     "title": "fake knowledge",
     "topic": "fake knowledge",
     "we_ask": "The isolation step (ZQ-161) does not say how the isolation is verified.\nState the verification."
@@ -1229,6 +1243,7 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "pages": [
      1
     ],
@@ -1238,12 +1253,16 @@
     "quote": "Step ZQ-162 the permit is signed by the shift lead",
     "quote_unverified": false,
     "readers": null,
+    "rule_approval": "",
+    "rule_book": "engineering knowledge, no held rule book",
     "rule_says": "Engineering knowledge (no held rule book)",
     "same_point_as": null,
-    "severity": "Recommendation",
+    "severity": "Should fix",
     "shown_label": "AI opinion",
     "source": "engineering knowledge (book not held)",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "should fix",
     "title": "fake knowledge item",
     "topic": "fake knowledge item",
     "we_ask": "The permit step (ZQ-162) does not name the issuing authority.\nName the authority."
@@ -1302,6 +1321,7 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "pages": [
      1
     ],
@@ -1311,12 +1331,16 @@
     "quote": "Step ZQ-161 isolate the line before the work starts",
     "quote_unverified": false,
     "readers": null,
+    "rule_approval": "",
+    "rule_book": "engineering knowledge, no held rule book",
     "rule_says": "Engineering knowledge (no held rule book)",
     "same_point_as": null,
-    "severity": "Recommendation",
+    "severity": "Must fix",
     "shown_label": "AI opinion",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "must fix",
     "title": "fake knowledge",
     "topic": "fake knowledge",
     "we_ask": "No check of the isolation is required before work (ZQ-161).\nAdd the check."
@@ -1361,9 +1385,10 @@
     "Check a value": 0,
     "Clarification question": 0,
     "Missing information": 0,
-    "Must fix": 0,
+    "Must fix": 2,
     "Please confirm": 0,
-    "Recommendation": 3
+    "Recommendation": 0,
+    "Should fix": 1
    },
    "by_shown_label": {
     "AI opinion": 3
@@ -1466,10 +1491,15 @@
   "finished_at": "<masked>",
   "identity": {
    "equipment_type": null,
+   "equipment_words": "not named",
    "kind": "procedure",
+   "kind_status": "decided by the review's AI, to be checked",
+   "library_labels_note": "library labels differ: role CONTRACTOR_SUBMITTAL (guessed)",
    "subject": "fake subject"
   },
   "is_latest": true,
+  "items_not_judged": 0,
+  "items_not_judged_words": null,
   "mark": "AI, to be checked",
   "measured": {
    "found": null,
@@ -1537,13 +1567,18 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Step ZQ-161 isolate the line before the work starts",
     "quote_unverified": false,
     "readers": null,
+    "rule_approval": "",
+    "rule_book": "engineering knowledge, no held rule book",
     "same_point_as": null,
     "shown_label": "AI opinion",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "must fix",
     "topic": "fake knowledge"
    },
    {
@@ -1569,13 +1604,18 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Step ZQ-162 the permit is signed by the shift lead",
     "quote_unverified": false,
     "readers": null,
+    "rule_approval": "",
+    "rule_book": "engineering knowledge, no held rule book",
     "same_point_as": null,
     "shown_label": "AI opinion",
     "source": "engineering knowledge (book not held)",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "should fix",
     "topic": "fake knowledge item"
    },
    {
@@ -1601,13 +1641,18 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Step ZQ-161 isolate the line before the work starts",
     "quote_unverified": false,
     "readers": null,
+    "rule_approval": "",
+    "rule_book": "engineering knowledge, no held rule book",
     "same_point_as": null,
     "shown_label": "AI opinion",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "must fix",
     "topic": "fake knowledge"
    }
   ],
@@ -1665,6 +1710,7 @@
    "undecided_count": 3
   },
   "status": "completed",
+  "status_line": null,
   "steps_not_applied": [
    {
     "count": 1,

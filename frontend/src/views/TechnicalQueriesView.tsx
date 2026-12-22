@@ -16,6 +16,7 @@ import { TechnicalQueryReopenNotice } from "./TechnicalQueryReopenNotice";
 import { LookThrough } from "./TechnicalQueryLookThrough";
 import { MadeFold, ReplyText, RevisionLines } from "./TechnicalQueryReadableParts";
 import { LetterWithEvidence } from "./TechnicalQueryLetter";
+import { TechnicalQueryReturnedDocument } from "./TechnicalQueryReturnedDocument";
 import { splitMarks } from "./technicalQueryReadable";
 import { attachmentsRead, importDoneWords, isInlinePicture, notReadWhy, peopleLine, prepareAllWords, proposalNoteWords, type PrepareAll } from "../api/technicalQueries";
 import { technicalQueriesApi, type GmailLabel, type RoutingRule, type RoutingRuleType, type Result, type TechnicalQuery, type TechnicalQueryAssignee, type TechnicalQueryMailbox } from "../api/client";
@@ -121,6 +122,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   const [selected, setSelected] = useState<TechnicalQuery | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // which file the returned-document block offers: with the contractor's form shown, the older letter is only a separate extra
+  const [returnedKind, setReturnedKind] = useState<string | null>(null);
   const [editedAnswer, setEditedAnswer] = useState("");
   const redoRef = useRef<HTMLDetailsElement>(null);
   const [questionDraft, setQuestionDraft] = useState("");
@@ -811,14 +814,16 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             {teamNotes.map((note) => <div key={note.key} className="mt-2 text-xs text-slateish-300">{note.node}</div>)}
           </Fold>}
           </div>
+          {/* THE REPLY INSIDE THE CONTRACTOR'S OWN DOCUMENT (owner, 22 Dec 2026): a labelled draft before approval, the copy to send after */}
+          {selected.drafts?.length ? <TechnicalQueryReturnedDocument queryId={selected.id} status={selected.status} draftId={selected.drafts[selected.drafts.length - 1]?.id ?? null} onKind={setReturnedKind} /> : null}
           {/* THE WORD REPLY (owner, 27 Nov 2026 00:02): what it is, in one line, and why it cannot be downloaded yet */}
           {selected.drafts?.length || ["approved", "sent", "awaiting_confirmation"].includes(selected.status) ? (() => {
             const whyNot = wordReplyWhyNot(selected);
             return <div className="mt-4" data-testid="word-reply">
               <div className="flex flex-wrap items-center gap-2">
-                {whyNot
-                  ? <Button variant="secondary" size="sm" disabled aria-describedby="word-reply-hint">Download the reply as a Word file</Button>
-                  : <a className="rounded border border-ink-600 px-3 py-1.5 text-xs text-slateish-200" href={`/api/technical-queries/${selected.id}/response.docx`}>Download the reply as a Word file</a>}
+                {returnedKind === "letter" ? null : whyNot
+                  ? <Button variant="secondary" size="sm" disabled aria-describedby="word-reply-hint">{returnedKind ? "Reply letter (separate)" : "Download the reply as a Word file"}</Button>
+                  : <a className="rounded border border-ink-600 px-3 py-1.5 text-xs text-slateish-200" data-testid="word-reply-letter" href={`/api/technical-queries/${selected.id}/response.docx`}>{returnedKind ? "Reply letter (separate)" : "Download the reply as a Word file"}</a>}
                 {["approved", "sent", "awaiting_confirmation"].includes(selected.status) && selected.can_review ? <Button variant="secondary" size="sm" disabled={busy} onClick={() => act(() => technicalQueriesApi.confirmResolution(selected.id))}>Mark as answered</Button> : null}
               </div>
               <p id="word-reply-hint" className="mt-1 text-xs text-slateish-400">{whyNot ? `${whyNot} ` : ""}Send it to the contractor yourself. The app sends no email.{["approved", "sent", "awaiting_confirmation"].includes(selected.status) && selected.can_review ? " After you have sent it, press Mark as answered." : ""}</p>

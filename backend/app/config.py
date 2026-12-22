@@ -586,6 +586,12 @@ class Settings(SettingsExt, BaseSettings):
     #: of each line on such a book instead (never a contractor or client file). ON; the way back (off: no mark, no note).
     #: Env: AIM_BOOK_SCOPE_MARK_ENABLED.
     aim_book_scope_mark_enabled: bool = True
+    #: A contract paper's checklist carries the contract-drafting checks (16 Dec 2026, owner's live contract review;
+    #: `aim_review/prompts.CONTRACT_DRAFTING_ASK`, its own checklist method so a saved contract checklist is built again once),
+    #: the comment bar says a conflict between two clauses is at least "should fix", a writer's own action counts as its ask, and a
+    #: point the checking engineer says states no defect is held as an observation. OFF until a scored live run shows found not
+    #: down and WRONG not up (review of #2315: "Claude reviews unchanged" with it off). Env: AIM_CONTRACT_DRAFTING_ENABLED.
+    aim_contract_drafting_enabled: bool = False
     #: The review reads the paper's parts that are not plain text (owner, 1 Dec 2026; `aim_review.parts`, `part_reading`): a
     #: Word file's equations, text boxes and notes by code; its pictures by the connected Claude app in an MCP run (no API
     #: call). ON; this is the way back. Env: AIM_PART_READING_ENABLED.

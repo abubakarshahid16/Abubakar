@@ -225,7 +225,7 @@ export function SummaryCard({
               <p>
                 {(result.evidence_removed ?? []).length === 1
                   ? "One source was shortened or left out before the summary was written."
-                  : `${(result.evidence_removed ?? []).length} sources were shortened or left out before the summary was written.`}
+                  : `${(result.evidence_removed ?? []).length} sources were cut short or left out of this summary.`}
               </p>
               <ul className="mt-1 space-y-0.5">
                 {(result.evidence_removed ?? []).map((item) => (

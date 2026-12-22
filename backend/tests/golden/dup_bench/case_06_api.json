@@ -65,14 +65,14 @@
       1,
       "doc_dupb06p.pdf",
       "p1 · corrosion allowance",
-      "Recommendation: The shell corrosion allowance (ZQ-601) is nil.\nState a corrosion allowance.\nBasis: doc-dupb06b1 cl. 3.2 (contract applicability to be confirmed)",
+      "Must fix: The shell corrosion allowance (ZQ-601) is nil.\nState a corrosion allowance.\nBasis: doc-dupb06b1 cl. 3.2 (contract applicability to be confirmed)",
       "AI, to be checked"
      ],
      [
       2,
       "doc_dupb06p.pdf",
       "p1 · corrosion allowance",
-      "Recommendation: A nil corrosion allowance for the shell (ZQ-601) is not accepted.\nAdd a corrosion allowance.\nBasis: doc-dupb06b2 cl. 9.4 (contract applicability to be confirmed)",
+      "Must fix: A nil corrosion allowance for the shell (ZQ-601) is not accepted.\nAdd a corrosion allowance.\nBasis: doc-dupb06b2 cl. 9.4 (contract applicability to be confirmed)",
       "AI, to be checked"
      ],
      [
@@ -130,7 +130,7 @@
       "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
       "doc-dupb06b1",
       "3.2",
-      "held standard · engineering standard",
+      "held standard · engineering standard · rule labelled by two AI readers that agree; not yet approved by an engineer",
       null,
       null,
       null,
@@ -149,7 +149,7 @@
       "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
       "doc-dupb06b2",
       "9.4",
-      "held standard · engineering standard",
+      "held standard · engineering standard · rule labelled by two AI readers that agree; not yet approved by an engineer",
       null,
       null,
       null,
@@ -166,9 +166,9 @@
       "Shell ZQ-602 design temperature: 120 degC",
       null,
       "severity: clarification; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "confirm",
       null,
       null,
@@ -211,7 +211,7 @@
      ],
      [
       1,
-      "Recommendation",
+      "Must fix",
       "AI judgment, to be checked",
       "fake 0",
       "Shell ZQ-601 corrosion allowance: nil",
@@ -229,12 +229,12 @@
       "Shell ZQ-601 corrosion allowance: nil",
       "doc-dupb06b1",
       "3.2",
-      "held standard · engineering standard",
+      "held standard · engineering standard · rule labelled by two AI readers that agree; not yet approved by an engineer",
       "W001"
      ],
      [
       2,
-      "Recommendation",
+      "Must fix",
       "AI judgment, to be checked",
       "fake 1",
       "Shell ZQ-601 corrosion allowance: nil",
@@ -252,7 +252,7 @@
       "Shell ZQ-601 corrosion allowance: nil",
       "doc-dupb06b2",
       "9.4",
-      "held standard · engineering standard",
+      "held standard · engineering standard · rule labelled by two AI readers that agree; not yet approved by an engineer",
       "W002"
      ]
     ],
@@ -494,7 +494,8 @@
       "datasheet"
      ],
      [
-      "Equipment type"
+      "Equipment type",
+      "not named"
      ],
      [
       "Subject",
@@ -518,7 +519,7 @@
      ],
      [
       "Comments by severity",
-      "Must fix 0 · Check a value 0 · Missing information 0 · Clarification question 0 · Recommendation 2 · Please confirm (sheet To confirm) 1 (counted over the comments of this paper, this review)"
+      "Must fix 2 · Should fix 0 · Check a value 0 · Missing information 0 · Clarification question 0 · Recommendation 0 · Please confirm (sheet To confirm) 1 (counted over the comments of this paper, this review)"
      ],
      [
       "Decided by code",
@@ -633,9 +634,9 @@
       "Question",
       "Confirm the design temperature basis (ZQ-602).\nConfirm the basis.",
       "Shell ZQ-602 design temperature: 120 degC",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "W003"
      ]
     ]
@@ -644,6 +645,13 @@
   }
  },
  "page": {
+  "app_cost_words": "USD 0 (Claude app, subscription); tokens not reported by the app",
+  "audience": "contractor",
+  "audience_words": {
+   "asked": "the vendor",
+   "for": "the contractor",
+   "rows": "comments for the contractor"
+  },
   "books": [
    {
     "id": "doc_dupb06b1",
@@ -831,6 +839,7 @@
    "issued_one_count_client_v2",
    "crs_editor_pass",
    "no_empty_rows",
+   "stored_severity",
    "ai_first_output",
    "ai_first_numbers"
   ],
@@ -893,6 +902,7 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "pages": [
      1
     ],
@@ -902,12 +912,16 @@
     "quote": "Shell ZQ-601 corrosion allowance: nil",
     "quote_unverified": false,
     "readers": null,
+    "rule_approval": "rule labelled by two AI readers that agree; not yet approved by an engineer",
+    "rule_book": "doc-dupb06b1",
     "rule_says": "fake 0 (doc-dupb06b1 clause 3.2)",
     "same_point_as": null,
-    "severity": "Recommendation",
+    "severity": "Must fix",
     "shown_label": "AI opinion",
     "source": "held standard",
+    "source_shown": "held standard",
     "standard": "doc-dupb06b1",
+    "stored_severity": "must fix",
     "title": "fake 0",
     "topic": "fake 0",
     "we_ask": "The shell corrosion allowance (ZQ-601) is nil.\nState a corrosion allowance."
@@ -966,6 +980,7 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "pages": [
      1
     ],
@@ -975,12 +990,16 @@
     "quote": "Shell ZQ-601 corrosion allowance: nil",
     "quote_unverified": false,
     "readers": null,
+    "rule_approval": "rule labelled by two AI readers that agree; not yet approved by an engineer",
+    "rule_book": "doc-dupb06b2",
     "rule_says": "fake 1 (doc-dupb06b2 clause 9.4)",
     "same_point_as": null,
-    "severity": "Recommendation",
+    "severity": "Must fix",
     "shown_label": "AI opinion",
     "source": "held standard",
+    "source_shown": "held standard",
     "standard": "doc-dupb06b2",
+    "stored_severity": "must fix",
     "title": "fake 1",
     "topic": "fake 1",
     "we_ask": "A nil corrosion allowance for the shell (ZQ-601) is not accepted.\nAdd a corrosion allowance."
@@ -1058,6 +1077,7 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "pages": [
      1
     ],
@@ -1067,11 +1087,14 @@
     "quote": "Shell ZQ-602 design temperature: 120 degC",
     "quote_unverified": false,
     "readers": null,
+    "rule_approval": "",
+    "rule_book": "engineering knowledge, no held rule book",
     "rule_says": "Engineering knowledge (no held rule book)",
     "same_point_as": null,
     "severity": "Please confirm",
     "shown_label": "Question",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
     "title": "design temperature",
     "topic": "design temperature",
@@ -1094,9 +1117,10 @@
     "Check a value": 0,
     "Clarification question": 0,
     "Missing information": 0,
-    "Must fix": 0,
+    "Must fix": 2,
     "Please confirm": 1,
-    "Recommendation": 2
+    "Recommendation": 0,
+    "Should fix": 0
    },
    "by_shown_label": {
     "AI opinion": 2,
@@ -1217,10 +1241,15 @@
   "finished_at": "<masked>",
   "identity": {
    "equipment_type": null,
+   "equipment_words": "not named",
    "kind": "datasheet",
+   "kind_status": "decided by the review's AI, to be checked",
+   "library_labels_note": "library labels differ: role CONTRACTOR_SUBMITTAL (guessed)",
    "subject": "fake subject"
   },
   "is_latest": true,
+  "items_not_judged": 0,
+  "items_not_judged_words": null,
   "mark": "AI, to be checked",
   "measured": {
    "found": null,
@@ -1259,13 +1288,18 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Shell ZQ-601 corrosion allowance: nil",
     "quote_unverified": false,
     "readers": null,
+    "rule_approval": "rule labelled by two AI readers that agree; not yet approved by an engineer",
+    "rule_book": "doc-dupb06b1",
     "same_point_as": null,
     "shown_label": "AI opinion",
     "source": "held standard",
+    "source_shown": "held standard",
     "standard": "doc-dupb06b1",
+    "stored_severity": "must fix",
     "topic": "fake 0"
    },
    {
@@ -1291,13 +1325,18 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Shell ZQ-601 corrosion allowance: nil",
     "quote_unverified": false,
     "readers": null,
+    "rule_approval": "rule labelled by two AI readers that agree; not yet approved by an engineer",
+    "rule_book": "doc-dupb06b2",
     "same_point_as": null,
     "shown_label": "AI opinion",
     "source": "held standard",
+    "source_shown": "held standard",
     "standard": "doc-dupb06b2",
+    "stored_severity": "must fix",
     "topic": "fake 1"
    },
    {
@@ -1323,12 +1362,16 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Shell ZQ-602 design temperature: 120 degC",
     "quote_unverified": false,
     "readers": null,
+    "rule_approval": "",
+    "rule_book": "engineering knowledge, no held rule book",
     "same_point_as": null,
     "shown_label": "Question",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
     "topic": "design temperature"
    }
@@ -1387,6 +1430,7 @@
    "undecided_count": 3
   },
   "status": "completed",
+  "status_line": null,
   "steps_not_applied": [
    {
     "count": 1,

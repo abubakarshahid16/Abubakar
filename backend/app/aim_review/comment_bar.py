@@ -47,6 +47,26 @@ def issues_editorial(kind) -> bool:
     return str(kind or "").strip().lower() in EDITORIAL_ISSUED_KINDS
 
 
+#: A point whose comment the writer's bar sends but the checking engineer says states no defect (`CHECKER_NO_DEFECT`) is held on
+#: All points as an observation, with this reason (16 Dec 2026: such points went out as issued Questions). New runs only: a stored
+#: run keeps the rows it was issued with. The AI's own two conclusions are both kept: the writer's words stay, the checker's label
+#: stays in the note, and the engineer can still see and take the point.
+CHECKER_NO_DEFECT_REASON = "the checking engineer found no defect stated: held on All points, for the engineer to decide"
+
+
+def _no_defect_route() -> bool:
+    """The checker's no-defect route runs only with AIM_CONTRACT_DRAFTING_ENABLED (it changes what a Claude review issues)."""
+    from .prompts import drafting_on
+
+    return drafting_on()
+
+
+def _code_failed(line: dict) -> bool:
+    """Code itself compared a value and it failed: an AI's "no defect" never holds such a line."""
+    got = line.get("code_compare")
+    return isinstance(got, dict) and got.get("result") == "fail"
+
+
 #: The reason of code's quote check (a label, never a hold).
 NO_QUOTE_REASON = "code did not find the quote on the page"
 #: The same label in the words a person reads (the stored note keeps the key `aim_review.QUOTE_NOT_FOUND` for code).
@@ -272,6 +292,12 @@ def reason_of(line: dict, kind=None) -> tuple[str, str]:
     why = REASONS.get(bar)
     if why:
         return OBSERVATION, why
+    if (
+        _no_defect_route()
+        and CHECKER_NO_DEFECT in checker_flags(line.get("code"))
+        and not _code_failed(line)
+    ):
+        return OBSERVATION, CHECKER_NO_DEFECT_REASON
     if not has_verified_quote(line):
         return QUOTE_NOT_FOUND, NO_QUOTE_REASON
     return "", ""

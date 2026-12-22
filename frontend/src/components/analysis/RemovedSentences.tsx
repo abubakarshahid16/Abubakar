@@ -45,7 +45,7 @@ export function RemovedSentences({
         </li>
       ))}</ul>}
       {withheld > 0 && <p className="mt-2 text-xs text-slateish-500">
-        {withheld === 1 ? "One of them was reported without the removed text, so it is not shown here." : `${withheld} of them were reported without the removed text, so they are not shown here.`}
+        {withheld === 1 ? "One removed sentence cannot be shown." : `${withheld} removed sentences cannot be shown.`}
       </p>}
     </section>
   );

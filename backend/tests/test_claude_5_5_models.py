@@ -25,6 +25,7 @@ from app import (
     comparison,
     crs_wording,
     datasheet_ai,
+    db,
     field_naming,
     reader_api,
     reader_transport,
@@ -236,6 +237,23 @@ def test_the_matcher_carries_no_rejected_field(model, monkeypatch):
     assert seen and rejected_fields(seen[0]) == []
 
 
+def _held_standard():
+    """A real connection holding an invented company standard "d1" of an allowed family, by its own stored record (the
+    converter's lane check reads the stored book, never the caller's label; nothing of that check is patched)."""
+    conn = db.connect()
+    with conn:
+        conn.execute(
+            "INSERT INTO documents (id,filename,sha256,size_bytes,stored_path,status,page_count,uploaded_at)"
+            " VALUES ('d1','SAES-X-1_invented.pdf',?,1,'d1.pdf','ready',1,'2026-12-22T00:00:00Z')",
+            ("c3" * 32,),
+        )
+        conn.execute(
+            "INSERT INTO document_classification (document_id,suggested_by,document_role,document_number)"
+            " VALUES ('d1','test','COMPANY_STANDARD','SAES-X-1')"
+        )
+    return conn
+
+
 @pytest.mark.parametrize("model", MODELS)
 def test_the_standards_converter_packet_carries_no_rejected_field(model, monkeypatch):
     seen = []
@@ -258,7 +276,9 @@ def test_the_standards_converter_packet_carries_no_rejected_field(model, monkeyp
     monkeypatch.setattr(standards_converter, "require_known_type", lambda _t: None)
     monkeypatch.setattr(standards_converter.rule_roles, "form", lambda _t: ({}, {}, {}))
     monkeypatch.setattr(standards_converter, "system_text", lambda _t, _d: "system")
-    out = standards_converter.convert(None, "d1", "SAES-X-1", "pump", provider)
+    out = standards_converter.convert(
+        _held_standard(), "d1", "SAES-X-1", "pump", provider
+    )
     assert seen and rejected_fields(seen[0]) == []
     assert out.model == model
 
@@ -474,7 +494,9 @@ def test_a_refused_converter_batch_is_unreadable_never_a_pass(monkeypatch):
     monkeypatch.setattr(standards_converter, "require_known_type", lambda _t: None)
     monkeypatch.setattr(standards_converter.rule_roles, "form", lambda _t: ({}, {}, {}))
     monkeypatch.setattr(standards_converter, "system_text", lambda _t, _d: "system")
-    out = standards_converter.convert(None, "d1", "SAES-X-1", "pump", provider)
+    out = standards_converter.convert(
+        _held_standard(), "d1", "SAES-X-1", "pump", provider
+    )
     assert out.unreadable_batches == 1
 
 

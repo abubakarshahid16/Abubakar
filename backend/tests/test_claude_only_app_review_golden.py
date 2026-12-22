@@ -161,6 +161,10 @@ def test_a_review_through_the_app_is_unchanged_with_the_same_recorded_answers(
     got = _review(world, kind)
     assert got["status"] != "stopped" and got["points"], got["status"]
     if os.environ.get("RECORD_APP_REVIEW_GOLDEN") == "1":
+        # the wall-clock seconds are stored masked: a re-record never changes the pin by timing alone
+        got["sheet"]["How it was reviewed"] = _mask_seconds(
+            got["sheet"]["How it was reviewed"]
+        )
         GOLDEN.parent.mkdir(parents=True, exist_ok=True)
         stored = (
             json.loads(GOLDEN.read_text(encoding="utf-8")) if GOLDEN.exists() else {}

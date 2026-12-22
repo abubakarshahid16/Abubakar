@@ -127,6 +127,38 @@ class RunPagesOut(BaseModel):
     engine_local: bool
 
 
+class AuditCheckOut(BaseModel):
+    """One check of the review audit (`aim_review_audit`): PASS, FAIL, WARN, CANNOT CHECK or INFO, its plain words and evidence ids."""
+
+    id: str
+    group: str
+    name: str
+    status: Literal["PASS", "FAIL", "WARN", "CANNOT CHECK", "INFO"]
+    words: str
+    evidence: dict
+
+
+class AuditFailOut(BaseModel):
+    id: str
+    name: str
+    words: str
+
+
+class RunAuditOut(BaseModel):
+    """The standing review audit of one finished general review (`aim_review_audit.audit`)."""
+
+    run_id: str
+    paper_document_id: str
+    status: str | None = None
+    kind: str | None = None
+    counts: dict[str, int]
+    checks: list[AuditCheckOut]
+    failing: list[AuditFailOut]
+    withheld: int
+    summary: str
+    reader_part: str
+
+
 def _not_found(document_id: str) -> HTTPException:
     return HTTPException(
         status_code=404,
@@ -228,6 +260,34 @@ def review_pages(
     _paper_access(run["paper_document_id"], scope, run_id)
     try:
         return aim_review_pages.build(conn, run, scope)
+    except aim_review_view.NotFinished as exc:
+        raise _not_finished(exc) from exc
+
+
+@router.get(
+    "/api/reviews/runs/{run_id}/audit",
+    response_model=RunAuditOut,
+    responses={**schemas.ERRORS_404, **schemas.ERRORS_409},
+)
+def review_audit_route(
+    run_id: str,
+    request: Request,
+    scope: access.AccessScope = Depends(access.current_scope),
+):
+    """The standing review audit of one finished general review (`aim_review_audit`, read-only): each check PASS / FAIL / WARN / CANNOT
+    CHECK / INFO with its evidence ids. The run's own access (a run whose paper the caller may not read is 404, like one that does
+    not exist; a run resting on a rule book the caller may not open is gated by its path, `main.unreadable_book_gate`); a held
+    document the caller may not open is counted, never named."""
+    from .. import aim_review_audit
+
+    reject_unknown_params(request, set())
+    conn = connect()
+    run = aim_review_store.run(conn, run_id)
+    if run is None or not aim_review_store.is_general(conn, run_id):
+        raise _not_found(run_id)
+    _paper_access(run["paper_document_id"], scope, run_id)
+    try:
+        return aim_review_audit.audit(conn, run, scope)
     except aim_review_view.NotFinished as exc:
         raise _not_finished(exc) from exc
 
