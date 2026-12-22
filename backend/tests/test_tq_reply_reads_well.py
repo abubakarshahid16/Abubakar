@@ -196,8 +196,8 @@ def test_a_quote_after_a_whole_sentence_stays_only_when_it_changes_what_the_sent
     assert "a clear height" in letter_words('Clause 7.2 requires [S1 "a clear height of the pit"].')[0]
 
 
-def test_a_long_reply_is_kept_whole_and_the_app_is_asked_once(monkeypatch):
-    """Owner, 22 Dec 2026: "shorter doesn't mean incomplete". No second pass cuts a reply."""
+def test_a_long_reply_whose_second_look_is_not_used_is_kept_whole(monkeypatch):
+    """Owner, 22 Dec 2026: "shorter doesn't mean incomplete". A second text that drops a condition of the letter never replaces it."""
     from app import answer as A
     from app import chat_model, claude_host
 
@@ -207,18 +207,19 @@ def test_a_long_reply_is_kept_whole_and_the_app_is_asked_once(monkeypatch):
 
     host, asked = Host(), []
     monkeypatch.setattr(chat_model, "provider", lambda preference=None: host)
-    reply = {"evaluation": ["The change is not accepted [S1]. " + "The invented reason goes on. " * 60], "resolution": ["Submit the revised layout."],
+    reply = {"evaluation": ["The change is not accepted unless the invented owner approves it first [S1]. " + "The invented reason goes on. " * 60], "resolution": ["Submit the revised layout."],
              "basis": ["Invented Standard Q [S1]"], "position": None, "information_required": [],
              "stances": [{"paragraph": 1, "stance": "not_accepted", "sources": [1]}]}  # fmt: skip
 
     def generate(system, prompt, **kw):
         asked.append(prompt)
-        return {"response": _json.dumps(reply)}
+        short = {**reply, "evaluation": ["The change is not accepted [S1]."]}
+        return {"response": _json.dumps(reply if len(asked) == 1 else short)}
 
     monkeypatch.setattr(chat_model, "generate", generate)
     with A.query_reply(None):
         out = A._call_model("QUESTION: invented", 5)["response"]
-    assert len(asked) == 1 and out.count("The invented reason goes on.") == 60
+    assert len(asked) == 4 and out.count("The invented reason goes on.") == 60 and "unless the invented owner approves it first" in out
 
 
 _DOC_QUOTE = "Bidder shall follow the Design Basis (Doc. No. 12 Rev. 3) which forms the basis. It applies to all areas"

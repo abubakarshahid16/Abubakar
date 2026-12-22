@@ -481,9 +481,11 @@ def _safe_item(item: dict, scope: access.AccessScope) -> dict:
     shown = _off_subject(_safe_item_rows(item, scope), scope)
     drafts = shown.get("drafts") or []
     latest = drafts[-1] if drafts and isinstance(drafts[-1], dict) and drafts[-1].get("answer") else None
-    from .. import technical_query_unsupported
+    from .. import technical_query_reply_format, technical_query_unsupported
 
-    shown["reply_holds"] = ({"draft_id": latest["id"], "points": technical_query_unsupported.shown(latest["answer"])}
+    # the letter only: a mark in the engineer's notes holds nothing (`technical_query_auto.approval_reasons`)
+    letter = technical_query_reply_format.letter_part(latest["answer"]) if latest else ""
+    shown["reply_holds"] = ({"draft_id": latest["id"], "points": technical_query_unsupported.shown(letter)}
                             if latest else None)  # fmt: skip
     return shown
 

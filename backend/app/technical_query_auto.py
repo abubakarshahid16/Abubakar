@@ -657,9 +657,14 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
 
     if not draft:
         return []
-    answer = draft.get("answer") or ""
+    # the notes for COMPANY's engineer never leave with the letter, so a mark that stands only in them holds nothing (23 Dec 2026)
+    from .technical_query_reply_format import letter_part
+
+    whole = draft.get("answer") or ""
+    answer = letter_part(whole)
     out = []
-    if stored_unsupported(draft, item) or labelled_quotes_open(draft):
+    in_notes = len(_QUOTE_LABEL_LOOSE.findall(whole)) - len(_QUOTE_LABEL_LOOSE.findall(answer))
+    if stored_unsupported({**draft, "answer": answer}, item) or labelled_quotes_open({**draft, "answer": answer}, in_notes):
         out.append(QUOTE_REASON)
     if _NO_SOURCE_LABEL_LOOSE.search(answer):
         out.append(NO_SOURCE_REASON)
@@ -718,11 +723,11 @@ def approval_refusal(draft: dict[str, Any] | None, item: dict[str, Any] | None =
     return " ".join(reasons) + REASONS_TAIL if reasons else None
 
 
-def labelled_quotes_open(draft: dict[str, Any] | None) -> bool:
+def labelled_quotes_open(draft: dict[str, Any] | None, in_notes: int = 0) -> bool:
     """The draft still carries a quote-check label or an open quote-check count ("... K not found", K > 0), WHOEVER is named as its
     writer: an engineer who pastes the labelled AI reply back as their own draft is held by the same approval lock (review A of
     #2231). The full recount (`stored_unsupported`) stays for model drafts only: an engineer's own reply stores no sources to count
-    against, and their own words are theirs."""
+    against, and their own words are theirs. `in_notes`: how many of the counted quotes are labelled in the notes, which never leave."""
     if not draft:
         return False
     if _QUOTE_LABEL_LOOSE.search(draft.get("answer") or ""):
@@ -731,7 +736,8 @@ def labelled_quotes_open(draft: dict[str, Any] | None) -> bool:
         marks = json.loads(draft.get("unresolved_json") or "[]")
     except (TypeError, ValueError):
         marks = []
-    return any(isinstance(m, str) and _QUOTE_CHECK_OPEN.search(m) for m in marks or [])
+    found = (_QUOTE_CHECK_OPEN.search(m) for m in marks or [] if isinstance(m, str))
+    return any(int(m.group(1)) > in_notes for m in found if m)
 
 
 def checked_reply(

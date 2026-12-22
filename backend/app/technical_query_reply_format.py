@@ -156,24 +156,25 @@ WRITING = (
 EXAMPLE_REPLIES: tuple[dict, ...] = (
     {
         "evaluation": [
-            'COMPANY does not accept the shorter stair width, because the Building Specification sets a larger one [S2 "every stair shall be '
-            'at least 900 mm wide"]. The contractor is responsible for the stair layout [S4 "the layout of stairs is by CONTRACTOR"].'
+            'COMPANY does not accept the shorter stair width, because every stair shall be at least 900 mm wide [S2 "every stair shall be '
+            'at least 900 mm wide"]. The layout of the stairs is by the contractor [S4 "the layout of stairs is by CONTRACTOR"].'
         ],
-        "resolution": ["Revise the stair drawing to the specified width and submit it for review."],
+        "resolution": ['Revise the stair drawing to at least 900 mm and submit it for review [S2 "every stair shall be at least 900 mm wide"].'],
         "next_step": None,
         "basis": ['Building Specification, clause 4.1 [S2 "every stair shall be at least 900 mm wide"]',
                   'Contract, clause 12.3 [S4 "the layout of stairs is by CONTRACTOR"]'],
-        "position": {"proposal": 'The revision is at no cost or schedule impact to COMPANY [S5 "corrections of drawings are at CONTRACTOR cost and time"].',
+        "position": {"proposal": 'Corrections of drawings are at the contractor\'s own cost and time, with no impact to COMPANY '
+                                 '[S5 "corrections of drawings are at CONTRACTOR cost and time"].',
                      "basis": 'Contract, clause 20.1 [S5 "corrections of drawings are at CONTRACTOR cost and time"]'},
         "information_required": [],
         "stances": [{"paragraph": 1, "stance": "not_accepted", "sources": [2, 4]}],
     },
     {
         "evaluation": [
-            'Items 1 and 2 \u2013 accepted [S1 "wall and door colours shall follow table 3"]. The proposed colours are those of the Painting '
-            'Specification [S1 "wall and door colours shall follow table 3"].',
-            'Item 3 \u2013 not yet confirmed [S1 "the roof colour is given in Sheet PX-7"]. The specification leaves the roof colour to Sheet PX-7, '
-            'which the proposal does not include [S1 "the roof colour is given in Sheet PX-7"].',
+            'Items 1 and 2 \u2013 accepted [S1 "wall and door colours shall follow table 3"]. The proposed wall and door colours follow table 3 '
+            'of the Painting Specification [S1 "wall and door colours shall follow table 3"].',
+            'Item 3 \u2013 not yet confirmed [S1 "the roof colour is given in Sheet PX-7"]. The roof colour is given in Sheet PX-7 '
+            '[S1 "the roof colour is given in Sheet PX-7"]. The proposal does not include that sheet.',
         ],
         "resolution": ["Proceed with the wall and door colours as proposed."],
         "next_step": None,
@@ -205,6 +206,9 @@ class Unreadable(Exception):
 
 #: A list mark the app may have written itself ("1.", "2)", "- "): code numbers the list. Bounded, anchored.
 _LIST_PREFIX = re.compile(r"^[ \t]{0,8}(?:[-*•][ \t]{1,8}|\(?\d{1,3}[.)][ \t]{1,8})")
+
+#: The same for a note, however many marks it opens with ("- - Clause 4 agrees").
+_NOTE_PREFIX = re.compile(r"^(?:[-*•][ \t]{1,8}){0,4}(?:\(?\d{1,3}[.)][ \t]{1,8})?")
 
 #: The headings of each frame (`technical_query_direction`): COMPANY's ruling on its contractor's query, or the receiving side's reply
 #: to another party's interface query (no "instruction": the other party is not our contractor).
@@ -385,7 +389,7 @@ def assemble(text: str, direction: dict | None = None) -> str:
     basis = _each_once(basis)
     if basis:
         out += [head_basis, *(_bullet(b) for b in basis), ""]
-    notes = [_LIST_PREFIX.sub("", " ".join(x.split()), count=1) for x in _lines(obj.get("notes"))]
+    notes = [_NOTE_PREFIX.sub("", " ".join(x.split()), count=1) for x in _lines(obj.get("notes"))]
     if interface:
         notes = [held_paragraph(x, _INFO_ONLY, True) for x in notes]
     if notes:  # checked like every sentence, shown to the engineer beside the letter, never in it (`technical_query_letter.split`)

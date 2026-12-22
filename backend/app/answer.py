@@ -1055,6 +1055,20 @@ def chat_calc():
         _CHAT_CALC.reset(token)
 
 
+#: Whether a query reply gets its second look (`technical_query_second_look`): not while a correction of it is asked.
+_SECOND_LOOK: contextvars.ContextVar[bool] = contextvars.ContextVar("answer_second_look", default=True)
+
+
+@contextlib.contextmanager
+def without_second_look():
+    """Inside this block a query reply is taken as the app wrote it."""
+    token = _SECOND_LOOK.set(False)
+    try:
+        yield
+    finally:
+        _SECOND_LOOK.reset(token)
+
+
 def query_reply_sizes() -> dict | None:
     """The local lane's window and output cap for a query draft, or None outside `query_reply()` (Chat's settings then)."""
     if not _QUERY_REPLY.get():
@@ -1105,7 +1119,19 @@ def _call_model(prompt: str, timeout: float = 180.0) -> dict:
                                   preference=_PREFERENCE.get(), timeout=timeout, engine=engine,
                                   **({"json_schema": reply_format.SCHEMA} if app else {}))  # app only: every other call is as before
     if app:
-        raw = {**raw, "response": reply_format.assemble(raw.get("response") or "", _QUERY_DIRECTION.get())}  # raises Unreadable: said, never "no evidence"
+        from . import technical_query_direction, technical_query_second_look
+
+        text = raw.get("response") or ""
+        # one small second task for a whole new reply to our contractor: its letter complete, short and in its own words; never for a
+        # correction, whose answer is only a part (`answer_correction`)
+        if _SECOND_LOOK.get() and not technical_query_direction.is_interface(_QUERY_DIRECTION.get()):
+            def ask(rules: str, again: str) -> str:
+                with claude_approved.carrying(carried) if use and carried else contextlib.nullcontext():
+                    return chat_model.generate(rules, again, temperature=settings.chat_temperature_document, preference=_PREFERENCE.get(),
+                                               timeout=timeout, engine=engine, json_schema=reply_format.SCHEMA).get("response") or ""  # fmt: skip
+
+            text = technical_query_second_look.better(text, prompt.rsplit("\n\nQuestion: ", 1)[-1], ask)
+        raw = {**raw, "response": reply_format.assemble(text, _QUERY_DIRECTION.get())}  # raises Unreadable: said, never "no evidence"
     return raw
 
 
@@ -1221,6 +1247,45 @@ def _shown_citation(match: re.Match, segment: str) -> str:
     missing = [w for w in words if w not in rest]
     lost = any(f not in rest for f in figures) if figures else len(missing) * 2 > len(words)
     return f"\u201c{quote}\u201d [S{n}]" if lost else f"[S{n}]"
+
+
+def _quote_key(m: re.Match) -> tuple[str, str]:
+    return m.group(1), " ".join((m.group(2) or "").casefold().split())
+
+
+#: An item's heading sentence ("Items 1 to 3 \u2013 not accepted [S1 "..."].").
+_ITEM_HEADING = re.compile(r"^[^.\[\]\n]{1,90}[ \t][\u2013\u2014-][ \t][^.\[\]\n]{1,60}(?:\[S\d{1,3}[^\]\n]{0,900}\][ \t]?){1,3}\.?$")
+_BASIS_LINE = re.compile(r"^[ \t]{0,3}\*\*Basis\*\*[ \t]{0,8}$", re.IGNORECASE)
+
+
+def names_a_source(segment: str, basis_lines: frozenset[str]) -> bool:
+    """An item's heading or a line of the Basis list: it names a decision or a source, and a sentence of the reply says what it means."""
+    return segment.strip() in basis_lines or bool(_ITEM_HEADING.match(segment.strip()))
+
+
+def _told_in_words(text: str) -> tuple[frozenset, frozenset[str]]:
+    """(the quotes a sentence of a query reply cites and says in its own words, by `_shown_citation`; the lines of its Basis list). Such a
+    quote is not printed again beside a heading or in the list (23 Dec 2026: the letter held each clause twice, once in quotation marks)."""
+    from .technical_query_reply_format import letter_part
+
+    told, lines, basis = set(), set(), False
+    for line in letter_part(text).split("\n"):
+        if _HEADING_LINE.match(line):
+            basis = bool(_BASIS_LINE.match(line))
+        elif basis:
+            lines |= {line.strip(), *(s.strip() for s in _segments(line))}
+        else:
+            for seg in (s for s in _segments(line) if not _ITEM_HEADING.match(s.strip())):
+                told |= {_quote_key(m) for m in _QUOTED_CITATION.finditer(seg) if m.group(2) and _shown_citation(m, seg).startswith("[")
+                         and not _bears_more(m, seg)}
+    return frozenset(told), frozenset(lines)
+
+
+def _bears_more(m: re.Match, segment: str) -> bool:
+    """The quote holds a condition, a refusal or a cost word its sentence does not have: it stays printed wherever it stands."""
+    from .technical_query_letter import _bearing_word_missing
+
+    return _bearing_word_missing(m.group(2), segment)
 
 
 #: A bold heading that opens a line ("**3. Flange rating.** The flange is ..."): its own segment, so a sentence removed after it never
@@ -1622,6 +1687,7 @@ def verify_claims(text: str, passages: list[dict], *,
     text = lift_quote_before_marker(text)  # `"exact words" [S1]` is checked as the quote the screen shows
     labelled = bool(evidence_labels)
     query_labels = bool(label_failed) and not labelled
+    told, basis_lines = _told_in_words(text) if query_labels else (frozenset(), frozenset())
     if labelled:
         from . import answer_sections
     sections: list = [answer_sections.Section()] if labelled else []  # one per section (the first: before any label line)
@@ -1801,6 +1867,8 @@ def verify_claims(text: str, passages: list[dict], *,
             # (every textual cite here, once `quotes_ok`); a cite of an image-only page shows [Sn] alone, its quote never checked
             # (second review of #2101: a model-written quote of a picture was shown as the document's words)
             image_cites = {m.start() for m in from_image}
+            if told and names_a_source(segment, basis_lines):  # a quote a sentence says in its own words: its number alone here too
+                image_cites |= {m.start() for m in cites if _quote_key(m) in told}
             shown = _QUOTED_CITATION.sub(
                 lambda m, seg=segment, img=image_cites: f"[S{m.group(1)}]" if m.start() in img else _shown_citation(m, seg),
                 segment,

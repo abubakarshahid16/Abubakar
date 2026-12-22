@@ -306,7 +306,8 @@ def test_the_app_lane_asks_for_the_fields_and_the_draft_holds_only_them(monkeypa
     asked: dict = {}
 
     def fake_generate(system, prompt, **kw):
-        asked.update(kw, system=system)
+        for name, value in {**kw, "system": system}.items():
+            asked.setdefault(name, value)  # the first request: a second one, the reply's second look, has rules of its own
         return {"response": f"{CHATTER[0]}\n```json\n{APP_FIELDS}\n```\n{CHATTER[1]}", "model": "claude (through MCP) invented-9"}
 
     monkeypatch.setattr(chat_model, "generate", fake_generate)
