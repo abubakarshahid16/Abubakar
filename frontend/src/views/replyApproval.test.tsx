@@ -8,6 +8,8 @@ import { approvalChipWords } from "../api/replyApproval";
 import { ReplyApprovalModeSection } from "./admin/ReplyApprovalModeSection";
 import { TechnicalQueryApprovalStatus } from "./TechnicalQueryApprovalStatus";
 import { TechnicalQueryBulkApproval } from "./TechnicalQueryBulkApproval";
+import { TechnicalQueriesList } from "./TechnicalQueriesList";
+import type { TechnicalQuery } from "../api/client";
 
 const req = vi.hoisted(() => vi.fn());
 vi.mock("../api/core", async (importOriginal) => ({ ...(await importOriginal<object>()), request: (...a: unknown[]) => req(...a) }));
@@ -172,6 +174,35 @@ describe("one reply's approval", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("selecting at the cap and in place of the list (reviewer B of #2328)", () => {
+  it("a box past the cap is not ticked and one line says why; selecting tells the page to show this list instead of the rows", async () => {
+    req.mockResolvedValue(ok({ mode: "bulk", enabled: true, can_approve: true, cap: 1, not_shown: 0, more: false, rows: [row(1), row(2)] }));
+    const onSelecting = vi.fn();
+    render(<TechnicalQueryBulkApproval onSelecting={onSelecting} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Select" }));
+    expect(onSelecting).toHaveBeenLastCalledWith(true);
+    await userEvent.click(screen.getByRole("checkbox", { name: /TQ-90001/ }));
+    expect(screen.queryByTestId("tq-bulk-cap")).toBeNull();
+    await userEvent.click(screen.getByRole("checkbox", { name: /TQ-90002/ }));
+    expect(screen.getByRole("checkbox", { name: /TQ-90002/ })).not.toBeChecked();
+    expect(screen.getByTestId("tq-bulk-cap")).toHaveTextContent("At most 1 reply at once: that one was not ticked.");
+    await userEvent.click(screen.getByRole("button", { name: "Stop selecting" }));
+    expect(onSelecting).toHaveBeenLastCalledWith(false);
+  });
+
+  it("the query list hides its rows while the selection stands in their place, and shows them again after", () => {
+    const item = { id: "q1", subject: "TQ-90001 Invented valve", status: "awaiting_review", contractor_name: null, department: null,
+      assignee_user_id: null, due_at: null, received_at: "2026-12-01T00:00:00Z" } as unknown as TechnicalQuery;
+    const props = { chip: null, mailboxOpen: false, onToggleMailbox: () => {}, loading: false, items: [item], activeFilters: 0,
+      quick: null, onQuick: () => {}, handOpen: false, onHand: () => {}, filtersOpen: false, onFilters: () => {}, importing: false,
+      selectedId: null, onOpen: () => {}, assignees: [], panels: { mailbox: null, messages: null, more: null, handForm: null, filters: null } };
+    const { rerender } = render(<TechnicalQueriesList {...props} rowsHidden />);
+    expect(screen.queryByLabelText("Technical query list")).toBeNull();
+    rerender(<TechnicalQueriesList {...props} rowsHidden={false} />);
+    expect(screen.getByLabelText("Technical query list")).toBeInTheDocument();
   });
 });
 

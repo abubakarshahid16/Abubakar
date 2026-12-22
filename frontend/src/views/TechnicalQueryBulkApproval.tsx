@@ -99,7 +99,7 @@ export function TechnicalQueryBulkApproval({ onDone, onMode, refreshKey, onSelec
                 onChange={() => setChosen(allPicked ? new Set() : new Set(selectable.slice(0, data.cap).map((r) => r.query_id)))} />{" "}
               Select all waiting in this view{selectable.length > data.cap ? ` (the first ${data.cap})` : ""}
             </label>
-            {atCap ? <p className="text-base" data-testid="tq-bulk-cap">At most {data.cap} replies at once: that one was not ticked.</p> : null}
+            {atCap ? <p className="text-base" data-testid="tq-bulk-cap">At most {plural(data.cap, "reply", "replies")} at once: that one was not ticked.</p> : null}
             {rows.map((r) => <WaitingLine key={r.query_id} row={r} checked={chosen.has(r.query_id)} onToggle={() => toggle(r.query_id)} />)}
           </Stack>
         ) : null}
