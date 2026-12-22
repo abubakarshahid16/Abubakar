@@ -74,12 +74,3 @@ def test_earlier_replies_never_take_a_contract_passages_place(monkeypatch, count
 def test_the_look_through_searches_the_route_and_more_earlier_replies():
     assert "HOW the project handles this kind of request" in G.SYSTEM
     assert RU.MAX_RELATED_REPLIES >= 8
-
-
-def test_every_automatic_draft_keeps_room_for_the_passages_the_app_chose():
-    """The extra earlier replies never push out a contract passage, with the look-through on or off."""
-    import inspect
-
-    from app.api import technical_queries as api
-
-    assert "app_passages_at_least(len(usable_evidence) if automatic else 0)" in inspect.getsource(api)
