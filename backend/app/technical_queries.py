@@ -127,6 +127,25 @@ def ensure_schema() -> None:
     _READY_FOR = str(settings.db_path)
 
 
+#: A form cut from an e-mail's file stays readable by exactly that file's readers: a role added or removed later reaches the form too.
+_PART_READERS = """
+CREATE TRIGGER IF NOT EXISTS trg_query_form_grants AFTER INSERT ON document_role_access
+BEGIN
+    INSERT OR IGNORE INTO document_role_access (document_id, role_id, permission, granted_at, granted_by)
+    SELECT DISTINCT p.document_id, NEW.role_id, NEW.permission, NEW.granted_at, NEW.granted_by
+    FROM query_attachments p JOIN query_attachments w ON w.id = p.split_from
+    WHERE w.document_id = NEW.document_id AND p.document_id IS NOT NULL;
+END;
+CREATE TRIGGER IF NOT EXISTS trg_query_form_revokes AFTER DELETE ON document_role_access
+WHEN EXISTS (SELECT 1 FROM documents WHERE id = OLD.document_id)
+BEGIN
+    DELETE FROM document_role_access WHERE role_id = OLD.role_id AND permission = OLD.permission AND document_id IN (
+        SELECT p.document_id FROM query_attachments p JOIN query_attachments w ON w.id = p.split_from
+        WHERE w.document_id = OLD.document_id AND p.document_id IS NOT NULL);
+END;
+"""
+
+
 def _ensure_schema() -> None:
     with connect() as conn:
         conn.executescript("""
@@ -267,6 +286,7 @@ def _ensure_schema() -> None:
         for column in ("filed_at", "filed_by", "split_at", "split_from", "bundle_checked_at"):
             if column not in attachment_columns:
                 conn.execute(f"ALTER TABLE query_attachments ADD COLUMN {column} TEXT")
+        conn.executescript(_PART_READERS)
         # a picture inside the mail body (a signature logo): never an attachment to read
         if "inline_picture" not in attachment_columns:
             conn.execute(
@@ -671,12 +691,18 @@ def _filtered_where(
     return where, args
 
 
+class NotJoined(ValueError):
+    """The message was not added: the query it belongs to is not free to take it (`import_message(join_if=...)`)."""
+
+
 def import_message(
     data: dict[str, Any],
     actor_user_id: str | None,
     is_admin: bool = False,
     unrestricted: bool = False,
+    join_if: str | None = None,
 ) -> tuple[dict[str, Any], bool]:
+    """`join_if`: a query (one "?", the query's id) that must find a row before the message joins a query already there; else `NotJoined`."""
     if data.get("provider") not in {"synthetic", "gmail", "microsoft_graph", "manual", "library"}:
         raise ValueError("unknown message provider")
     received = data.get("received_at") or now()
@@ -721,6 +747,10 @@ def import_message(
             ):
                 threaded = None
         if threaded:
+            if join_if:  # asked and joined in one step: a person's work meanwhile keeps the query as it is
+                conn.execute("BEGIN IMMEDIATE")
+                if conn.execute(join_if, (threaded["query_id"],)).fetchone() is None:
+                    raise NotJoined("a person has worked on this query")
             if actor_user_id:  # a query the library opened has no owner: the first person whose mail or entry joins it owns it
                 conn.execute(
                     "UPDATE technical_queries SET owner_user_id=? WHERE id=? AND owner_user_id IS NULL AND NOT EXISTS"

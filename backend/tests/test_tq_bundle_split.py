@@ -120,8 +120,8 @@ def test_each_form_gets_its_own_query_with_its_own_pages_and_the_mails_query_rea
     assert B.split_query(first) == 0 and B.split_stored() == 0 and set(_queries()) == set(queries)  # a repeat changes nothing
 
 
-def test_a_number_with_a_query_already_is_left_alone_and_a_stopped_split_goes_on():
-    other = _mail([_page("CFC-00902", "Its own mail.")], number="CFC-00902", mid="m0")
+def test_a_number_whose_query_reads_the_form_already_is_left_alone_and_a_stopped_split_goes_on():
+    other = _mail(BUNDLE[1:3], number="CFC-00902", mid="m0")
     B.split_stored()
     before = tq.get(other, "u1", True, True)
     first = _mail(BUNDLE)
@@ -130,7 +130,8 @@ def test_a_number_with_a_query_already_is_left_alone_and_a_stopped_split_goes_on
     assert after["status"] == before["status"] and len(after["messages"]) == 1
     with db.connect() as conn:  # stopped before the end: the check runs again and finds everything made
         conn.execute("UPDATE query_attachments SET bundle_checked_at=NULL")
-    assert B.split_stored() == 0 and len(_queries()) == 3 and first in _queries().values()
+    B.split_stored()
+    assert len(_queries()) == 3 and first in _queries().values()
 
 
 def test_two_forms_or_a_person_s_decision_leave_the_mails_query_as_it_is():
@@ -151,6 +152,9 @@ UNCLEAR = {
     "a covering letter": [_page(None, "Please ALSO confirm the design pressure."), *BUNDLE],
     "a scanned page": [*BUNDLE, ""],
     "two numbers on one page": [*BUNDLE, _page("CFC-00904", f"Code: {PRE}CFC-00905\nBoth on one page.")],
+    "a second form lower down": [*BUNDLE, _page("CFC-00904", f"Reference: none\nCode: {PRE}CFC-00905\nBoth on one page.")],
+    "a number misread beside another": [*BUNDLE, f"Code: {PRE}CFC-OO904\nCFC No: {PRE}CFC-00901\nPlease confirm."],
+    "a sheet naming only its parent": [*BUNDLE, f"Continuation sheet\nRefer to\nCFC No: {PRE}CFC-00901\nOne more question."],
     "a number not read": [*BUNDLE, f"Code: {PRE}CFC-00906/B\nPlease confirm."],
 }
 
@@ -164,6 +168,84 @@ def test_a_file_that_is_not_clear_stays_whole_and_the_history_says_which_page(pa
     with db.connect() as conn:
         said = conn.execute("SELECT detail FROM query_events WHERE event='file_not_split'").fetchone()[0]
     assert "pages with no single number of their own: page" in said
+
+
+def _state(query_id: str, status: str | None = None) -> str:
+    with db.connect() as conn:
+        if status:
+            conn.execute("UPDATE technical_queries SET status=? WHERE id=?", (status, query_id))
+        return conn.execute("SELECT status FROM technical_queries WHERE id=?", (query_id,)).fetchone()[0]
+
+
+def _reads(query_id: str) -> str:
+    with db.connect() as conn:
+        return "\n".join(_words(d) for d in sorted(M.own_attachment_ids(conn, query_id, None)))
+
+
+def test_a_changed_form_joins_its_query_or_the_whole_file_stays_readable():
+    other = _mail([_page("CFC-00902", "An older question.")], number="CFC-00902", mid="m0")
+    B.split_stored()
+    first = _mail(BUNDLE)
+    assert B.split_stored() == 2 and "tank lining" in _reads(other) and "tank" not in _reads(first)  # nobody worked on it: it joins
+    worked = _mail([_page("CFC-00912", "An older question.")], number="CFC-00912", mid="m5")
+    B.split_stored()
+    _state(worked, "approved")
+    again = _mail([_page(f"CFC-0091{n}", f"Question {n}: confirm.") for n in (1, 2, 3)], number="CFC-00911", mid="m6")
+    assert B.split_stored() == 1 and _state(worked) == "approved" and "Question 2" not in _reads(worked)
+    assert "Question 2" in _reads(again)  # nothing asked is read by nobody
+    with db.connect() as conn:
+        said = [r[0] for r in conn.execute("SELECT detail FROM query_events WHERE query_id=? AND event='file_split'", (again,))]
+    assert "own form=no" in said[0] and f"read only in the whole file: {PRE}CFC-00912" in said[0]
+
+
+def test_a_form_that_could_not_be_made_keeps_the_whole_file(monkeypatch):
+    first, real = _mail(BUNDLE), B._part
+    monkeypatch.setattr(B, "_part", lambda row, form: None if form["number"].endswith("902") else real(row, form))
+    assert B.split_stored() == 1 and "tank lining" in _reads(first)
+
+
+@pytest.mark.parametrize("status", ["approved", "resolved", "sent"])
+def test_a_library_query_a_person_finished_is_never_reopened(status):
+    item, _ = tq.import_message(
+        {"provider": "library", "mailbox_id": "", "provider_message_id": "lib1", "from_address": "library", "to_addresses": [],
+         "subject": f"{PRE}CFC-00902 - Invented tank", "body": "-", "attachments": []}, None, True, True)  # fmt: skip
+    _state(item["id"], status)
+    first = _mail(BUNDLE)
+    assert B.split_stored() == 1 and _state(item["id"]) == status and "tank lining" in _reads(first)
+
+
+@pytest.mark.parametrize("owner", ["u1", None])
+def test_a_reply_for_the_whole_file_cannot_be_approved_after_a_stop(monkeypatch, owner):
+    first, asked = _mail(BUNDLE), []
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET owner_user_id=? WHERE id=?", (owner, first))
+    _state(first, "awaiting_review")
+
+    def refresh(query_id, *a, **k):
+        asked.append(query_id)
+        if asked.count(first) == 1:
+            raise RuntimeError("stopped")
+        return True
+
+    monkeypatch.setattr("app.technical_query_auto.refresh", refresh)
+    monkeypatch.setattr("app.technical_query_jobs.prepare_unowned", refresh)
+    B.split_stored()
+    assert _state(first) == "drafting"
+    B.split_stored()
+    assert asked.count(first) == 2 and "tank" not in _reads(first)
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM query_events WHERE event='file_split' AND query_id=?", (first,)).fetchone()[0] == 1
+
+
+def test_the_same_file_sent_again_is_not_read_whole_again():
+    first = _mail(BUNDLE)
+    B.split_stored()
+    assert _mail(BUNDLE + [_page("CFC-00903", "A note.")], mid="m7") == first
+    with db.connect() as conn:
+        whole, late = [r[0] for r in conn.execute("SELECT id FROM query_attachments WHERE split_from IS NULL ORDER BY created_at")]
+        conn.execute("UPDATE query_attachments SET document_id=(SELECT document_id FROM query_attachments WHERE id=?) WHERE id=?", (whole, late))
+    B.split_stored()
+    assert "tank" not in _reads(first)
 
 
 def test_a_blocked_file_is_never_split(monkeypatch):
@@ -188,7 +270,7 @@ def test_a_stop_half_way_is_taken_up_and_no_part_is_left_loose(monkeypatch):
     with db.connect() as conn:
         loose = conn.execute("SELECT COUNT(*) FROM documents WHERE id NOT IN (SELECT document_id FROM query_attachments WHERE document_id IS NOT NULL)")
         assert loose.fetchone()[0] == 0
-        assert conn.execute("SELECT COUNT(*) FROM query_attachments WHERE document_id IS NULL OR split_from IS NOT NULL").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM query_attachments WHERE document_id IS NULL").fetchone()[0] == 0
     assert [a["parse_status"] for a in tq.get(first, "u1", True, True)["messages"][0]["attachments"]].count("split") == 1
 
 
@@ -243,3 +325,10 @@ def test_the_forms_are_readable_by_exactly_the_files_readers():
     with db.connect() as conn:
         for (doc,) in conn.execute("SELECT id FROM documents WHERE id<>?", (bundle,)).fetchall():
             assert [r[0] for r in conn.execute("SELECT role_id FROM document_role_access WHERE document_id=?", (doc,))] == ["r1"]
+        conn.execute("DELETE FROM document_role_access WHERE document_id=?", (bundle,))
+        assert conn.execute("SELECT COUNT(*) FROM document_role_access").fetchone()[0] == 0  # taken away from the file: from its forms too
+
+
+def test_forms_of_two_kinds_stay_together():
+    first = _mail([_page("TQ-00901", "Please confirm."), *BUNDLE[1:]], number="TQ-00901")
+    assert B.split_query(first) == 0 and len(_queries()) == 1
