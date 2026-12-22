@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import email
 import re
-import time
 from email import policy
 from pathlib import Path
 
@@ -24,6 +23,7 @@ from .test_technical_queries import (
 )
 from .test_tq_return_document import FORM_A, docx
 from .test_tq_return_document_routes import _seed
+from .timing_guard import assert_linear
 
 pytestmark = pytest.mark.usefixtures("temp_storage")
 URL = "/api/technical-queries/q1/reply-email.eml"
@@ -328,18 +328,23 @@ def test_encoded_word_markers_are_taken_out_of_the_copied_subject(tmp_path):
 
 def test_the_regexes_stay_linear_on_50000_spaces(tmp_path):
     item, made = _made(tmp_path)
-    item["messages"][0]["subject"] = " " * 50_000 + "TQ-90012"
-    t = time.perf_counter()
-    raw, _ = E.build(item, made)
-    assert time.perf_counter() - t < 2
-    item["messages"][0]["subject"] = "Re:" + " " * 50_000 + "Re:" + " " * 50_000 + "x"
-    t = time.perf_counter()
-    E.build(item, made)
-    item["messages"][0]["from_address"] = "ann@contractor.test" + " " * 50_000
-    E.original_sender(item)
-    item["messages"][0]["from_address"] = " " * 50_000
-    E.original_sender(item)
-    assert time.perf_counter() - t < 2
+    def first(n):
+        item["messages"][0]["subject"] = " " * n + "TQ-90012"
+        return E.build(item, made)[0]
+
+    def second(n):
+        sender = item["messages"][0]["from_address"]  # a run leaves the address as it found it, so a repeat run builds again
+        item["messages"][0]["subject"] = "Re:" + " " * n + "Re:" + " " * n + "x"
+        E.build(item, made)
+        item["messages"][0]["from_address"] = "ann@contractor.test" + " " * n
+        E.original_sender(item)
+        item["messages"][0]["from_address"] = " " * n
+        E.original_sender(item)
+        item["messages"][0]["from_address"] = sender
+
+    assert_linear(first, 5_000, 50_000, "subject", runs=2)
+    raw = first(50_000)
+    assert_linear(second, 5_000, 50_000, "re and sender", runs=2)
     assert email.message_from_bytes(raw, policy=policy.default)["Subject"].startswith(
         "Re:"
     )
