@@ -510,7 +510,14 @@ def test_no_code_path_sets_approved_except_a_persons_decision():
                 found.append((path.name, text[start + 5: text.index("(", start)]))
             else:
                 assert m.group(1) != "'approved'", path.name
-    assert sorted(set(found)) == [("technical_queries.py", "decide"), ("technical_queries.py", "reconcile_send")]
+    # #2329's redraft run puts a query it took back to its earlier state, only out of 'drafting' and only a state read from a query
+    # that was eligible (drafting / awaiting_review / changes_requested, never approved or closed): pinned below
+    assert sorted(set(found)) == [("technical_queries.py", "decide"), ("technical_queries.py", "reconcile_send"),
+                                  ("technical_query_redraft.py", "_put_back")]  # fmt: skip
+    redraft = (root / "technical_query_redraft.py").read_text()
+    assert "status IN ('drafting','awaiting_review','changes_requested')" in redraft
+    assert "x.decision IN ('approve','close')" in redraft
+    assert "WHERE id=? AND status='drafting'\", (prev_status, query_id)" in redraft
 
 
 def _dump() -> list[str]:
