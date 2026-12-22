@@ -23,7 +23,7 @@ describe("DrawingPicturesPanel", () => {
     expect(await screen.findByText("1 of 3 drawing pages are read as pictures")).toBeTruthy();
     expect(screen.getByText("Read: 1. Not read: 2. Drawing pages found: 3.")).toBeTruthy();
     expect(screen.getByText("2 not read: past the automatic limit")).toBeTruthy();
-    expect(screen.getByText(/Pages that are piping and instrument drawings: 1/)).toBeTruthy();
+    expect(screen.getByText(/^1 page is a piping drawing \(P&ID\)\. \d+ of them read with their items and connections\.$/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Read drawings as pictures" }));
     await waitFor(() => expect(start).toHaveBeenCalledWith("doc_1"));
     expect(await screen.findByText("started: invented")).toBeTruthy();

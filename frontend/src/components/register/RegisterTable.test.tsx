@@ -7,7 +7,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { RegisterRow } from "../../api/register";
-import { RegisterTable, buttonWords } from "./RegisterTable";
+import { EMPTY_MARK, RegisterTable, buttonWords, legendWords } from "./RegisterTable";
 
 const BUTTONS = [["all", "All"], ["contract", "Contract"], ["drawing", "Drawing"], ["other", "Other"]] as const;
 
@@ -89,8 +89,35 @@ it("each button's number is the number of rows its list shows, with and without 
 it("a value that could not be read is shown as such, never filled in", async () => {
   render(<RegisterTable onOpen={() => {}} onDetails={() => {}} />);
   await screen.findByTestId("register-button-all");
-  expect((await screen.findAllByText("could not be read")).length).toBeGreaterThan(0);
-  expect(screen.getByText("Unknown, could not be read")).toBeInTheDocument();
+  // a quiet mark per cell; its words are hidden text (read aloud, copied with the cell) and its reason is on pointing; the legend says
+  // the marks once in words (walk of 22 Dec 2026)
+  const marks = await screen.findAllByTestId("empty-mark");
+  const plain = marks.filter((m) => m.dataset.state === "not_read" && !m.textContent!.startsWith("Unknown"));
+  expect(plain.length).toBeGreaterThan(0);
+  for (const mark of plain) {
+    expect(mark.querySelector("[aria-hidden=true]")!.textContent).toBe("?"); // what is seen
+    expect(mark.querySelector(".sr-only")!.textContent).toBe("could not be read"); // what is read aloud and copied
+    expect(mark.getAttribute("title")).toMatch(/^could not be read: .+/);
+  }
+  // the Type cell in plain words, never "Unknown ?"
+  const type = marks.find((m) => m.textContent!.startsWith("Unknown"))!;
+  expect(type.textContent).toBe("Unknown, could not be read");
+  expect(type.querySelector(".sr-only")!.textContent).toBe(", could not be read");
+  expect(type.textContent).not.toContain("?");
+  expect(screen.getByTestId("register-legend").textContent).toContain("? on the paper but could not be read");
+  expect(screen.getByTestId("register-legend").textContent).toContain("Nothing is filled in.");
+  // the words are not shown in every cell: outside the hidden text, no cell says them
+  for (const cell of screen.getAllByRole("cell")) {
+    const shown = [...cell.querySelectorAll("*")].filter((e) => !e.closest(".sr-only") && e.children.length === 0).map((e) => e.textContent).join(" ");
+    expect(shown).not.toContain("could not be read");
+  }
+});
+
+it("a field this kind of paper does not carry is a dash, never 'could not be read'", () => {
+  const row = { flags: { revision: { state: "not_applicable", words: "not on this kind of paper", why: "a query has no revision" } } } as unknown as RegisterRow;
+  expect(legendWords([row])).toBe("In the table: – not on this kind of paper (a query or a letter has no revision or status). Point at a mark for the reason. Nothing is filled in.");
+  expect(EMPTY_MARK.not_applicable).not.toBe(EMPTY_MARK.not_read);
+  expect(legendWords([{ flags: {} } as unknown as RegisterRow])).toBeNull();
 });
 
 it("W18: each row has a Review button that hands over that row's document, and none when the page gave no way to review", async () => {
