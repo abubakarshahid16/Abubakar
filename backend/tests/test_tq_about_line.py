@@ -39,6 +39,8 @@ def test_a_query_with_its_own_subject_gets_no_line():
     row = {"id": "q", "proposed_question": "Please confirm the invented rating."}
     assert about.line({**row, "subject": "Invented pump rating"}) is None
     assert about.line({**row, "subject": "TQ-00012", "title_short": "Invented rating"}) is None
+    file_name = "TQ-00012 - 90000-ABC-XYZ-TQ-00012.pdf"  # the live list: the short title is the file's own name
+    assert about.line({**row, "subject": f"90000-ABC-XYZ-TQ-12 - TQ {file_name}", "title_short": file_name}) == "Confirm the invented rating"
     assert about.line({**row, "subject": "TQ-00012", "edited_question": "Please confirm the new wording."}) == "Confirm the new wording"
     assert about.line({**row, "subject": "TQ-00012"}) == "Confirm the invented rating"
 

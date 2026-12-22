@@ -280,7 +280,7 @@ export const technicalQueriesApi = {
     request(`/technical-queries/${encodeURIComponent(id)}/generate-draft`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ engine, document_ids: documentIds }) }),
   /** Stop the Claude app's investigation of a query now: the reply is written from what it found (`technical_query_agent`). */
   /** How far the Claude app's look-through of a query has got (counts only); `running` false when none runs. */
-  investigation: (id: string): Promise<Result<{ running: boolean; requests: number; sources: number; seconds: number }>> =>
+  investigation: (id: string): Promise<Result<{ running: boolean; requests: number; sources: number; seconds: number; reply_version?: number }>> =>
     request(`/technical-queries/${encodeURIComponent(id)}/investigation`),
   stopInvestigation: (id: string): Promise<Result<{ stopped: boolean }>> =>
     request(`/technical-queries/${encodeURIComponent(id)}/stop-investigation`, { method: "POST" }),

@@ -840,10 +840,21 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
   names, a deviation request, an approved list, a named party or document), the
   reply sends the contractor to that route and names it. Do not work out each
   item outside that route.
+- IS THERE A CONFLICT: where the contractor reports a conflict, or asks COMPANY
+  to clarify one, first compare the requirements it names. Two requirements
+  conflict only when meeting one makes it impossible to meet the other; one
+  that is silent, or only stricter, does not conflict. Say in the FIRST
+  sentence whether the documents conflict. Where they do not, say so plainly,
+  then say what governs and who carries it out. Where the contractor in fact
+  proposes a different requirement or asks for technical guidance, say that it
+  is not a conflict and name the route it takes (a technical query or a
+  deviation request), with the technical details it must bring.
 - A single question that is genuinely yes or no (for example, whether a standard
   applies) is answered directly as COMPANY, with its citation ("COMPANY confirms
   that ... applies [S1]."), never with a bare "Yes." or "No.".
 - Every sentence that states a fact from a document carries its [Sn] citation.
+  Name a document, a clarification or a query by its number only when a source
+  cited in that sentence prints the number: cite that source too, with its words.
   Put words in quotation marks only when they are copied exactly from the source
   you cite. Never put the contractor's own words in quotation marks as a
   source's words: say "the contractor asks ..." in plain words instead.
@@ -1399,6 +1410,51 @@ def _query_kept(segment: str, why: str) -> str | None:
     return _with_query_label(words, query_label_for(why))
 
 
+#: A document's own number ("XX-0123", "1234-PID-0021-0003"): capitals and digits joined by hyphens.
+_DOC_NUMBER = re.compile(r"(?<![\w-])(?<!\d[.,/])[A-Z0-9]{1,24}(?:-[A-Z0-9]{1,24}){1,9}(?!\w|-|[.,]\d)")
+#: The number of a question or answer in a printed list ("clarification 9001", "responses 9001 and 9002"): never when a word that could be
+#: a unit follows ("response 40 seconds"), only the end, a mark, or one of the plain words below.
+_ENTRY_NUMBER = re.compile(r"\b(?:clarification|response|query|queries)s?[ \t]{1,3}(?:no\.?[ \t]{1,3}|number[ \t]{1,3})?"
+                           r"(\d{1,4}(?:(?:,[ \t]{1,3}|[ \t]{1,3}and[ \t]{1,3})\d{1,4}){0,5})"
+                           r"(?=[ \t]{0,3}(?:[;:()\[\]]|[.,](?!\d)|$)|[ \t]{1,3}(?:on|of|to|and|gives?|gave|confirms?|confirmed|states?|says?|"
+                           r"requires?|names?|covers?)\b)", re.IGNORECASE)  # fmt: skip
+
+
+def _without_printed_names(plain: str, cited: list[dict]) -> str:
+    """A query reply's sentence for the figure check, without the NAMES in it that the sources print: a document's number and the number
+    of an entry in a list of questions and answers are names, not measurements (live, 22 Dec 2026: right sentences were held for "a figure
+    not on the cited page"). A name is taken out only when a page the sentence CITES prints it, whole: a name printed only on another page
+    proves nothing about this one (both reviewers of 22 Dec 2026), so it holds its sentence as before, and the reply prompt asks for the
+    source that prints the name. A word stands in its place, so the figure after it is still checked. The words shown never change."""
+    def text_of(rows: list[dict]) -> str:
+        return re.sub(r" ?- ?", "-", " ".join(" ".join(str(p.get("text") or "").split()) for p in rows))
+
+    if not (_DOC_NUMBER.search(plain) or _ENTRY_NUMBER.search(plain)):
+        return plain
+    here = text_of(cited)
+
+    def printed(name: str) -> bool:
+        return re.search(r"(?<![\w-])(?<!\d[.,/])" + re.escape(name) + r"(?!\w|-\w|[.,]\d)", here) is not None
+
+    def document(m: re.Match) -> str:
+        name = m.group(0)
+        if not (re.search(r"[A-Z]", name) and re.search(r"\d", name)):
+            return name
+        return " named " if printed(name) else name
+
+    def listed(number: str) -> bool:
+        # the number of an entry: after "clarification" / "query" ..., or in front of the entry's own words, which open with a capital or
+        # a digit; never a page's, a clause's or a table's number, nor a count or a measured value ("Page 30 of 90", "12 bolts")
+        return re.search(r"(?:\b(?:[Cc]larification|[Rr]esponse|[Qq]uery)[ ](?:[Nn]o\.?[ ])?" + number + r"(?![\w-]|[.,]\d)"
+                         r"|(?<![\w-])(?<!\d[.,/])(?<!(?:page|able|ause|tion|gure|item|heet)[ ])(?<!(?:Rev|rev|Art|No\.)[ ])" + number
+                         + r"[ ](?=\d{0,24}[A-Z][\w-]{3}))", here) is not None  # fmt: skip
+
+    def entry(m: re.Match) -> str:
+        return " named " if all(listed(n) for n in re.findall(r"\d{1,4}", m.group(1))) else m.group(0)
+
+    return _ENTRY_NUMBER.sub(entry, _DOC_NUMBER.sub(document, plain))
+
+
 def verify_claims(text: str, passages: list[dict], *,
                   final: bool = True,
                   narration_from_line: int | None = 0,
@@ -1704,6 +1760,9 @@ def verify_claims(text: str, passages: list[dict], *,
                 failed("quoted words not found on the cited page")
                 continue
             _figures_ok, figures_removed = ground_numbers(plain, passages)
+            if figures_removed and query_labels:  # a query reply: again without the names its own cited pages print
+                named = _without_printed_names(plain, [passages[int(m.group(1)) - 1] for m in cites])
+                _figures_ok, figures_removed = ground_numbers(named, passages)
             if figures_removed:
                 failed(UNIT_MISMATCH_REASON
                        if figures_removed[0].get("reason") == UNIT_MISMATCH

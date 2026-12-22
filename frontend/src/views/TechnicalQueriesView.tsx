@@ -14,6 +14,7 @@ import { TechnicalQueryPosition, withPositionLine } from "./TechnicalQueryPositi
 import { TechnicalQueriesList } from "./TechnicalQueriesList";
 import { Button, ButtonLink, Fold, LinkButton, Notice, StatusChip } from "../components/kit/Kit";
 import { TechnicalQueryReopenNotice } from "./TechnicalQueryReopenNotice";
+import { askAgain } from "../hooks/askAgain";
 import { LookThrough } from "./TechnicalQueryLookThrough";
 import { MadeFold, ReplyText, RevisionLines } from "./TechnicalQueryReadableParts";
 import { LetterWithEvidence } from "./TechnicalQueryLetter";
@@ -318,7 +319,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
       contractor: contractorFilter.trim(), department: departmentFilter.trim(),
       assignee_user_id: assigneeFilter, received_from: fromFilter, received_to: toFilter, evidence_state: evidenceFilter,
     };
-    void technicalQueriesApi.list({
+    const list = technicalQueriesApi.list({
       ...common, status: statusFilter, ref_type: typeFilter, discipline: disciplineFilter.trim(), number: numberFilter.trim(), needs_person: needsPersonFilter || undefined,
     }).then((result) => {
       if (!result.ok) { setError(result.error.message); return; }
@@ -326,9 +327,10 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
       setCanReview(Boolean(result.data.can_review));
       if (selected && !result.data.items.some((item) => item.id === selected.id)) setSelected(null);
     });
-    void technicalQueriesApi.metrics(common).then((result) => {
+    const total = technicalQueriesApi.metrics(common).then((result) => {
       if (result.ok) setVisibleTotal(result.data.total);
     });
+    return Promise.all([list, total]);
   };
 
   const refreshList = useRef(applyFilters);
@@ -376,20 +378,23 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   };
   useEffect(() => {
     if (!claudeWriting) return;
-    const timer = window.setInterval(() => {
-      if (Date.now() - claudeWriting.since > 15 * 60 * 1000) { setClaudeWriting(null); return; }
-      void technicalQueriesApi.get(claudeWriting.id).then((result) => {
-        if (!result.ok || !result.data) return;
+    const done = () => setClaudeWriting((now) => now === claudeWriting ? null : now); // a late answer never ends another query's wait
+    return askAgain(async () => {
+      const late = Date.now() - claudeWriting.since > 15 * 60 * 1000; // looked at once more before giving up (the tab may have been hidden)
+      // the short answer first: the whole query is read only once a newer reply is there (or an older server does not say)
+      const progress = await technicalQueriesApi.investigation(claudeWriting.id);
+      if (progress?.ok && typeof progress.data?.reply_version === "number" && progress.data.reply_version <= claudeWriting.from) { if (late) done(); return; }
+      await technicalQueriesApi.get(claudeWriting.id).then((result) => {
+        if (!result.ok || !result.data) { if (late) done(); return; }
         const fresh = result.data;
-        if ((fresh.drafts?.at(-1)?.version ?? 0) <= claudeWriting.from) return;
-        setClaudeWriting(null);
+        if ((fresh.drafts?.at(-1)?.version ?? 0) <= claudeWriting.from) { if (late) done(); return; }
+        done();
         setError(null);
         setSelected((now) => now && now.id === fresh.id ? fresh : now);
         setItems((current) => current.map((item) => item.id === fresh.id ? fresh : item));
         setEditedAnswer(fresh.drafts?.at(-1)?.answer || "");
       });
     }, 4000);
-    return () => window.clearInterval(timer);
   }, [claudeWriting]);
   useEffect(() => {
     // the request answered with the new reply: nothing left to wait for
@@ -400,10 +405,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   useEffect(() => {
     // a started round: how many are still waiting or running, every 5 s until none
     if (!preparingAll) return;
-    const timer = window.setInterval(() => {
-      void technicalQueriesApi.prepareAllPlan().then((result) => { if (result.ok) setPrepareAll({ plan: result.data, asking: false }); });
-    }, 5000);
-    return () => window.clearInterval(timer);
+    return askAgain(() => technicalQueriesApi.prepareAllPlan().then((result) => { if (result.ok) setPrepareAll({ plan: result.data, asking: false }); }), 5000);
   }, [preparingAll]);
 
   const importing = mailboxes.some((mailbox) => mailbox.import_job && (mailbox.import_job.state === "running" || (mailbox.import_job.state === "queued" && !mailbox.import_job.error)));
@@ -411,16 +413,15 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
     // The mailbox import is a background job: ask again every few seconds while it is queued or running ("imported N of M", "last checked at").
     // The list below fills as messages arrive (and once more when the import ends), with the filters chosen.
     if (!importing) {
-      if (wasImporting.current) refreshList.current();
+      if (wasImporting.current) void refreshList.current();
       wasImporting.current = false;
       return;
     }
     wasImporting.current = true;
-    const timer = window.setInterval(() => {
-      void technicalQueriesApi.mailboxes().then((result) => { if (result.ok) setMailboxes(result.data.items); });
-      refreshList.current();
-    }, 3000);
-    return () => window.clearInterval(timer);
+    return askAgain(() => Promise.all([
+      refreshList.current(),
+      technicalQueriesApi.mailboxes().then((result) => { if (result.ok) setMailboxes(result.data.items); }),
+    ]), 3000);
   }, [importing]);
 
   const jobState = selected?.evidence_job?.state;
@@ -429,12 +430,9 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
     // The evidence (and now the draft) is prepared by a background job: ask again every few seconds while it is under way, then show it.
     if (!selected || (jobState !== "queued" && jobState !== "running" && !refreshing)) return;
     const id = selected.id;
-    const timer = window.setInterval(() => {
-      void technicalQueriesApi.get(id).then((detail) => {
+    return askAgain(() => technicalQueriesApi.get(id).then((detail) => {
         if (detail.ok) { setSelected((current) => (current?.id === id ? detail.data : current)); setItems((current) => current.map((item) => item.id === id ? { ...item, status: detail.data.status } : item)); }
-      });
-    }, 3000);
-    return () => window.clearInterval(timer);
+      }), 3000);
   }, [selected?.id, jobState, refreshing]);
 
   useEffect(() => {
@@ -617,9 +615,9 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
         {gmailReturn === "working" && <p role="status" className="mt-4 text-sm text-slateish-300">Finishing the Gmail connection.</p>}
         {gmailReturn === "connected" && !mailboxes.some((mailbox) => mailbox.connection_state === "active") && <p role="status" className="mt-4 text-sm text-slateish-300">Gmail is connected. Choose the label to import below.</p>}
         {error && <p role="alert" className="mt-4 text-sm text-danger-500">{error}</p>}
-        <TechnicalQueryReopenNotice canReview={canReview} onReopened={() => refreshList.current()} />
+        <TechnicalQueryReopenNotice canReview={canReview} onReopened={() => void refreshList.current()} />
         {/* APPROVE SEVERAL AT ONCE (owner, 22 Dec 2026; Bulk mode only, the server decides): read again when the waiting set changes */}
-        <TechnicalQueryBulkApproval onMode={setApprovalMode} onSelecting={setBulkSelecting} onDone={() => { refreshList.current(); if (selected) void technicalQueriesApi.get(selected.id).then((detail) => { if (detail.ok) setSelected(detail.data); }); }}
+        <TechnicalQueryBulkApproval onMode={setApprovalMode} onSelecting={setBulkSelecting} onDone={() => { void refreshList.current(); if (selected) void technicalQueriesApi.get(selected.id).then((detail) => { if (detail.ok) setSelected(detail.data); }); }}
           refreshKey={items.filter((item) => item.status === "awaiting_review").map((item) => item.id).join(",")} />
             </>,
             more: (canManageGmail || rules !== null) ? <>
@@ -687,7 +685,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             <label className="block text-xs text-slateish-300" htmlFor="query-number-filter">Running number</label>
             <input id="query-number-filter" value={numberFilter} onChange={(event) => setNumberFilter(event.target.value)} inputMode="numeric" className="w-full rounded border border-ink-600 bg-ink-900 p-2 text-sm text-slateish-100" />
             <label className="flex items-center gap-2 text-xs text-slateish-300"><input type="checkbox" checked={needsPersonFilter} onChange={(event) => setNeedsPersonFilter(event.target.checked)} />Needs a person: the subject has no full number</label>
-            <Button variant="secondary" size="sm" onClick={applyFilters}>Refresh and apply filters</Button>
+            <Button variant="secondary" size="sm" onClick={() => void applyFilters()}>Refresh and apply filters</Button>
           </div>
           )}
         </div>

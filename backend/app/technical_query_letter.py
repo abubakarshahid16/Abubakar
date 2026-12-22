@@ -315,7 +315,7 @@ def letter_words(segment: str, names: dict[str, str] | None = None, known: set[s
 
     def shown(quote: str, before: str, quoted: bool) -> str:
         # the quote's words stay in the letter when they are part of the sentence or say what the sentence does not ("Clause 7.2
-        # requires [S1 "a clear height of 3650 mm"]."): taking them out left a broken sentence; in quotation marks only when checked
+        # requires [S1 "a clear height of 3650 mm"]."): taking them out left a broken sentence; in quotation marks only when checked.
         if quote and (AS._in_grammar(before) or _quote_lost(quote, segment)):
             return f"“{quote}”" if quoted else quote
         return AS._GONE
@@ -373,6 +373,40 @@ def _protect(line: str) -> str:
 
 
 _FIGURE_WORD = re.compile(r"[a-z0-9]+(?:\.[0-9]+)*")
+
+
+#: A quote as the letter prints it, with the space before it.
+_PRINTED_QUOTE = re.compile(r"[ \t]{0,3}\u201c([^\u201c\u201d]{1,600})\u201d")
+_BASIS_HEAD = re.compile(r"^[ \t]{0,3}\*\*Basis\*\*[ \t]{0,8}$", re.IGNORECASE)
+_TAIL_WORD = re.compile(r"([^\W\d_]+)[ \t]{0,3}$")
+_LEANS_ON = _FUNCTION_WORDS | frozenset("require requires state states say says set sets read reads following below only least most because".split())
+
+
+def _not_said_twice(lines: list[list[dict[str, Any]]]) -> None:
+    """An item's heading, and a line of the source list under Basis, do not print again the words a sentence of the letter prints (live,
+    22 Dec 2026: the same quote stood after the heading, after its sentence and in the list). Judged on the letter as it is printed, so
+    words leave a heading or the list only when a sentence still shows them; every entry keeps its quote for the engineer."""
+    from . import answer_sections as AS
+
+    printed: set[str] = set()
+    again: list[dict[str, Any]] = []
+    in_basis = False
+    for line in lines:
+        in_basis = in_basis or (len(line) == 1 and bool(_BASIS_HEAD.match(line[0]["t"])))
+        for piece in line:
+            if in_basis or piece.get("head"):
+                again.append(piece)
+            else:
+                printed.update(m.group(1) for m in _PRINTED_QUOTE.finditer(piece["t"]))
+
+    def out(m: re.Match) -> str:
+        before = m.string[: m.start()]
+        last = _TAIL_WORD.search(before[-60:])
+        leans = AS._in_grammar(before) or (last and last.group(1).lower() in _LEANS_ON)
+        return m.group(0) if m.group(1) not in printed or leans else ""
+
+    for piece in again:
+        piece["t"] = _PRINTED_QUOTE.sub(out, piece["t"])
 
 
 def _quote_lost(quote: str, segment: str) -> bool:
@@ -574,7 +608,7 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
                      "in_letter": True, "why": why, "line": i, "cited": bool(cites),
                      "needs_source": not cites and _needs_source(segment)}  # fmt: skip
             entries.append(entry)
-            pieces.append({"t": shown, "n": entry, "flag": flag, **({"head": True} if item_heading(shown) else {})})
+            pieces.append({"t": shown, "n": entry, "flag": flag, **({"head": True} if item_heading(_PRINTED_QUOTE.sub("", shown)) else {})})
         # an item's heading sentence stands on its own line, its sentences under it (owner, 17 Dec 2026: one run-on paragraph)
         start = 0
         for k, piece in enumerate(pieces):
@@ -585,6 +619,7 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
                 start = k + 1
         if start < len(pieces) or not pieces:
             lines_out.append(pieces[start:])
+    _not_said_twice(lines_out)
     # a part's evidence note: it rests on the part's statements with no source of their own, never on a cited one (the note is written
     # only for a part whose every quote was found: `group_part_labels`). The statements the note counts are those that state a figure,
     # a code or a position with no source (what the quote check labelled before grouping); when their count matches the note's,
