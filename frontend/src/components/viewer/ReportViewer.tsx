@@ -26,10 +26,20 @@ export function tidyReportHtml(html: string): string {
     }
   });
   doc.body.querySelectorAll(".audit p").forEach((el) => {
-    if (/^\s*Answer markers:/i.test(el.textContent ?? "")) el.remove();
+    const t = el.textContent ?? "";
+    if (!/^\s*Answer markers:/i.test(t)) return;
+    const cited = t.match(/Evidence marked cited:\s*([^.]*)\./i)?.[1];
+    const extra = t.match(/Supporting passages not cited by the answer:\s*(\d+)/i)?.[1];
+    const parts = [cited ? `Evidence marked cited: ${cited}` : "", extra ? `Further extracts not cited by the answer: ${extra}` : ""].filter(Boolean);
+    if (parts.length) el.textContent = `${parts.join(". ")}.`; else el.remove();
   });
+  // the recreated-copy banner keeps its facts (original report, date, the caveat on evidence dates) in one plain line
   doc.body.querySelectorAll("p.approval").forEach((el) => {
-    if (/^\s*RECREATED COPY/i.test(el.textContent ?? "")) el.remove();
+    const t = el.textContent ?? "";
+    if (!/^\s*RECREATED COPY/i.test(t)) return;
+    const from = t.match(/Original report:\s*([^.\s][^.]*?)\.\s/i)?.[1];
+    const when = t.match(/Recreated:\s*(.+?)\.\s/i)?.[1];
+    el.textContent = `Recreated copy${from ? ` of report ${from}` : ""}${when ? `, recreated ${when}` : ""}. The original PDF is unavailable; the evidence dates below are those of the saved report.`;
   });
   const heads = Array.from(doc.body.querySelectorAll("h2")).filter((h) => /^\s*1\.\s*Question/i.test(h.textContent ?? ""));
   heads.forEach((h) => {

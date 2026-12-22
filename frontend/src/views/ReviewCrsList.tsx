@@ -301,7 +301,7 @@ export function ReviewCrsList({ isAdmin }: {
             {list.map((f) => f.copy === "crs" && noClient[run.review_run_id] ? (
               <Fragment key={f.copy}>
                 <Button size="sm" disabled aria-label={`${f.label} of ${name}: not issued`} title={noClient[run.review_run_id]}>Client format: not issued</Button>
-                <Small>{noClient[run.review_run_id].replace(/^No client comment sheet:\s*/, "").replace(/\s*Download the team file\.?$/, "")}</Small>
+                <span className="text-sm text-slateish-100">{noClient[run.review_run_id].replace(/^No client comment sheet:\s*/, "").replace(/\s*Download the team file\.?$/, "")}</span>
               </Fragment>
             ) : (
               <Fragment key={f.copy}>
