@@ -262,7 +262,7 @@ describe("the watched folder when it is on", () => {
     expect(within(rows[0]).getByText("pump-datasheet.pdf")).toBeInTheDocument();
     expect(within(rows[0]).getByText("ingested")).toBeInTheDocument();
     expect(within(rows[1]).getByText("spec-rev-b.pdf")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("duplicate")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("already in the library")).toBeInTheDocument();
     expect(within(rows[2]).getByText("scan-broken.pdf")).toBeInTheDocument();
     expect(within(rows[2]).getByText("failed")).toBeInTheDocument();
     // A failure carries its reason; the other two have none to carry.
