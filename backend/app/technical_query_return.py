@@ -139,6 +139,10 @@ _LINE_CAP = 4000
 _RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
 
 
+class FormError(Exception):
+    """The form cannot be written into; the message is the plain reason shown on screen."""
+
+
 @dataclass
 class Para:
     """One paragraph of the reply: runs of (text, bold, held)."""
@@ -207,8 +211,11 @@ def reply_paragraphs(query: dict[str, Any], draft: dict[str, Any]) -> list[Para]
 _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 # One tag of the kinds the locator follows. Bounded attribute run; linear on any text (timed on 50,000 spaces).
 _TAG = re.compile(r"<(/?)w:(tbl|tr|tc|p|t|sdt|txbxContent)(?=[\s>/])([^<>]{0,4000})>")
-_PPR = re.compile(r"<w:pPr(?:\s[^<>]{0,400})?>(?:(?!</w:pPr>).){0,20000}?</w:pPr>|<w:pPr\s{0,5}/>", re.DOTALL)
-_RPR_IN_PPR = re.compile(r"<w:rPr(?:\s[^<>]{0,400})?>(?:(?!</w:rPr>).){0,20000}?</w:rPr>", re.DOTALL)
+#: An element's body runs only to its own closing tag and never past the next opening of the same element, and is at most a few
+#: thousand characters: each pattern looks at every character a bounded number of times (reviewer A of #2325, round 2: 100,000
+#: unclosed openings took 24 s with an unbounded look).
+_PPR = re.compile(r"<w:pPr\s{0,5}/>|<w:pPr(?:\s[^<>]{0,400})?>(?:[^<]|<(?!/?w:pPr[\s>/])){0,8000}?</w:pPr>")
+_RPR_IN_PPR = re.compile(r"<w:rPr(?:\s[^<>]{0,400})?>(?:[^<]|<(?!/?w:rPr[\s>/])){0,4000}?</w:rPr>")
 _GRID_SPAN = re.compile(r"<w:gridSpan\s[^<>]{0,100}w:val=\"(\d{1,3})\"")
 _VMERGE = re.compile(r"<w:vMerge(?P<a>[^<>]{0,100})/?>")
 _NOT_EMPTY_MARKS = ("<w:drawing", "<w:pict", "<w:object", "<w:fldChar", "<w:fldSimple", "<w:sdt", "<w:sym", "<w:tbl>", "<w:tbl ")
@@ -220,10 +227,10 @@ _KEEP_MARKS = ("<w:del ", "<w:del>", "<w:ins ", "<w:ins>", "<w:commentRange", "<
 #: such a form gets the headed section instead, and the screen says why (reviewer B of #2325).
 _PLACEHOLDER = re.compile(r"(?:pending|tba|tbc|tbd|n/?a|nil|none|open|later|awaited|to follow|to be advised|[-\u2013\u2014.?_x]{1,40})",
                           re.IGNORECASE)
-_NUMPR = re.compile(r"<w:numPr\s{0,5}/>|<w:numPr(?:\s[^<>]{0,200})?>(?:(?!</w:numPr>).){0,2000}?</w:numPr>", re.DOTALL)
+_NUMPR = re.compile(r"<w:numPr\s{0,5}/>|<w:numPr(?:\s[^<>]{0,200})?>(?:[^<]|<(?!/?w:numPr[\s>/])){0,2000}?</w:numPr>")
 _PSTYLE = re.compile(r"<w:pStyle\s[^<>]{0,200}w:val=\"([^\"<>]{1,200})\"[^<>]{0,100}/>")
-_STYLE_DEF = re.compile(r"<w:style\s[^<>]{0,300}w:styleId=\"([^\"<>]{1,200})\"[^<>]{0,300}>((?:(?!</w:style>).){0,20000}?)</w:style>",
-                        re.DOTALL)
+_STYLE_DEF = re.compile(r"<w:style\s[^<>]{0,300}w:styleId=\"([^\"<>]{1,200})\"[^<>]{0,300}>((?:[^<]|<(?!/?w:style[\s>/])){0,20000}?)"
+                        r"</w:style>")
 _CHECKBOX = re.compile(r"w14:checkbox|FORMCHECKBOX|[☐☑☒]")
 _BODY_OPEN = re.compile(r"<w:body(?:\s[^<>]{0,400})?>")
 _BODY_SECT = re.compile(r"<w:sectPr(?:\s[^<>]{0,400})?>(?:(?!<w:sectPr).){0,40000}?</w:sectPr>\s{0,20}</w:body>", re.DOTALL)
@@ -243,11 +250,24 @@ class Node:
         return "".join(self.texts)
 
 
+#: The most elements read from a Word form, and the deepest nesting (a table in a cell in a table...): a real form has a few thousand
+#: elements and tables two or three deep; past these the form is refused and the reply letter is used (reviewer A of #2325, round 2:
+#: 3,000 nested tables crashed the routes).
+MAX_WORD_ELEMENTS = 200_000
+MAX_WORD_DEPTH = 80
+TOO_COMPLEX = "the form is too complex to fill safely"
+
+
 def _tree(xml: str) -> list[Node]:
-    """The paragraphs, tables, rows, cells and text runs of document.xml with their exact offsets (top-level nodes returned)."""
+    """The paragraphs, tables, rows, cells and text runs of document.xml with their exact offsets (top-level nodes returned).
+    FormError past MAX_WORD_ELEMENTS elements or MAX_WORD_DEPTH levels."""
     roots: list[Node] = []
     stack: list[Node] = []
+    count = 0
     for m in _TAG.finditer(xml):
+        count += 1
+        if count > MAX_WORD_ELEMENTS or len(stack) > MAX_WORD_DEPTH:
+            raise FormError(TOO_COMPLEX)
         closing, kind, attrs = m.group(1) == "/", m.group(2), m.group(3)
         if closing:
             while stack and stack[-1].kind != kind:
@@ -444,9 +464,13 @@ def _run_xml(text: str, rpr: str, bold: bool, highlight: bool) -> str:
 def _numbered_styles(src: zipfile.ZipFile) -> set[str]:
     """The paragraph styles that number their paragraphs (a list style): the answer never takes one (reviewer B of #2325, form i)."""
     try:
+        if src.getinfo("word/styles.xml").file_size > MAX_WORD_XML:
+            raise FormError(TOO_COMPLEX)
         styles = src.read("word/styles.xml").decode("utf-8", "replace")
     except KeyError:
         return set()
+    if styles.count("<w:style") > MAX_WORD_ELEMENTS:
+        raise FormError(TOO_COMPLEX)
     return {m.group(1) for m in _STYLE_DEF.finditer(styles) if "<w:numPr" in m.group(2)}
 
 
@@ -471,10 +495,6 @@ def _paras_xml(paras: list[Para], model: str | None, draft: bool, heading: str |
         )
         out.append(f"<w:p>{ppr}{runs}</w:p>")
     return "".join(out)
-
-
-class FormError(Exception):
-    """The form cannot be written into; the message is the plain reason shown on screen."""
 
 
 #: Bounds on a Word package, checked from its directory BEFORE anything is unpacked (reviewer A of #2325: a 306 KB file that
@@ -676,6 +696,32 @@ MAX_PDF_PAGES = 200
 MAX_PICTURE_PX = 2000
 
 
+#: Bounds on what is read from a contractor PDF before anything is drawn or searched (reviewer A of #2325, round 2): objects in the
+#: file, form fields and notes, and the packed size of one page's drawing instructions.
+MAX_PDF_BYTES = 60 * 1024 * 1024
+MAX_PDF_OBJECTS = 300_000
+MAX_PDF_ANNOTS = 3_000
+MAX_PAGE_CONTENT = 4 * 1024 * 1024
+
+
+def _pdf_bounded(doc) -> None:
+    """FormError when the PDF is larger or more complex than a form: too many objects, fields or notes, or a page whose packed
+    drawing instructions are huge. Reads only the file's tables, never a page's content."""
+    if doc.xref_length() > MAX_PDF_OBJECTS:
+        raise FormError("the PDF is too complex to fill safely")
+    annots = 0
+    for page in doc:
+        annots += len(page.annot_xrefs())
+        if annots > MAX_PDF_ANNOTS:
+            raise FormError("the PDF is too complex to fill safely")
+        packed = 0
+        for xref in page.get_contents():
+            kind, value = doc.xref_get_key(xref, "Length")
+            packed += int(value) if kind == "int" and value.isdigit() else MAX_PAGE_CONTENT + 1
+        if packed > MAX_PAGE_CONTENT:
+            raise FormError("a page of the PDF is too complex to fill safely")
+
+
 def _content_rects(page) -> list[Any]:
     """Everything printed on the page: text blocks, pictures, drawings and form fields."""
     import pymupdf
@@ -726,6 +772,8 @@ def fill_pdf(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, dict[s
     reply alone, so the draft and the approved file put the answer in the same place; the draft line goes on a free band."""
     import pymupdf
 
+    if len(data) > MAX_PDF_BYTES:
+        raise FormError("the PDF is too large to fill safely")
     with pdf_guard.held():
         try:
             doc = pymupdf.open(stream=data, filetype="pdf")
@@ -738,6 +786,7 @@ def fill_pdf(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, dict[s
                 raise FormError("the PDF has no pages")
             if doc.page_count > MAX_PDF_PAGES:
                 raise FormError(f"the PDF has more than {MAX_PDF_PAGES} pages")
+            _pdf_bounded(doc)
             first_new = 0
             done, fields = _pdf_field(doc, paras)
             why = "the form has more than one fillable answer field, so none was guessed" if fields > 1 else None
@@ -1033,7 +1082,10 @@ def _word_text_html(data: bytes) -> str:
             elif node.kind == "sdt":
                 walk(node.children)
 
-    walk(_tree(xml))
+    try:
+        walk(_tree(xml))
+    except FormError:
+        return "<p>The Word file is too complex to show here. Download it to read it.</p>"
     return "".join(parts)
 
 

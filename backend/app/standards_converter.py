@@ -621,6 +621,11 @@ def convert(
     claude = lane == LANE_CLAUDE
     if claude:
         require_family(standard)
+        from . import standards_lane
+
+        standards_lane.check(
+            conn, [document_id]
+        )  # the family from the STORED book, never the caller's label
     require_known_type(equipment_type)
     rows = requirements_of(conn, document_id)
     if limit:

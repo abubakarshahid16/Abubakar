@@ -116,7 +116,13 @@ def _p(text: str, bold: bool = False, style: str | None = None, md: bool = False
 
 _BULLET = re.compile(r"^\s*[-*+\u2022]\s+(.*\S)\s*$")
 _NUMBERED = re.compile(r"^\s*(\d{1,3})[.)]\s+(.*\S)\s*$")
-_HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
+#: A heading line. The closing hashes and spaces are taken off in code (`_heading_words`), never by the pattern: a lazy group
+#: before `\s*#*\s*$` was quadratic on a long line of hashes (10.6 s on 50,000; reviewer A of #2325, round 2).
+_HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*)$")
+
+
+def _heading_words(m: re.Match) -> str:
+    return m.group(2).rstrip().rstrip("#").rstrip()
 _RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
 
 
@@ -135,7 +141,7 @@ def markdown(text: str) -> str:
             flush()
         elif m := _HEADING.match(line):
             flush()
-            out.append(_para(_inline(m.group(2)), "Heading3"))
+            out.append(_para(_inline(_heading_words(m)), "Heading3"))
         elif m := _BULLET.match(line):
             flush()
             out.append(_para(_run("\u2022\t") + _inline(m.group(1)), "ListBullet", '<w:tabs><w:tab w:val="left" w:pos="540"/></w:tabs>'))
@@ -321,7 +327,7 @@ def letter_xml(letter: dict, team: bool) -> str:
             out.append(_para(runs_of(pieces, f"**{lead.strip().strip('*').strip()}**")))
         elif m := _HEADING.match(lead):
             flush()
-            out.append(_para(runs_of(pieces, m.group(2)), "Heading3"))
+            out.append(_para(runs_of(pieces, _heading_words(m)), "Heading3"))
         elif m := _BULLET.match(lead):
             flush()
             out.append(_para(_run("•\t") + runs_of(pieces, m.group(1)), "ListBullet", tabs))
