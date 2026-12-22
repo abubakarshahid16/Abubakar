@@ -466,7 +466,7 @@ def list_review_runs(
         submittal_document_id=document_id,
     )
     # order 14: the general reviews of the papers the caller may read, merged in, newest first (their own numbers, not tiers)
-    general = aim_review_runs_mod.entries(connect(), scope.allowed_document_ids, document_id, scope=scope)
+    general = aim_review_runs_mod.entries(connect(), scope.allowed_document_ids, document_id, scope=scope, defer_counts=True)
     merged = sorted(
         [(str(r.get("created_at") or ""), str(r["id"]), r) for r in runs]
         + [(str(g.get("created_at") or ""), g["review_run_id"], g) for g in general],
@@ -480,6 +480,8 @@ def list_review_runs(
         found = paper_picker_mod.matching_ids(q, scope.allowed_document_ids)
         merged = [m for m in merged if m[2].get("submittal_document_id") in found]
     page = merged[offset : offset + limit]
+    # a general run's counts cost a build of its whole page: only the rows of THIS page are counted (`total` needs none)
+    aim_review_runs_mod.fill_counts(connect(), [m[2] for m in page])
     from .. import main as main_mod  # main imports this module
     from .. import readable_refs
 

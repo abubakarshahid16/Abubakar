@@ -421,6 +421,10 @@ def similarity(a: str, b: str) -> float:
 
 
 def _profile(c: dict, by_n: dict) -> dict | None:
+    from .aim_review_store import (
+        asks,
+    )  # a calculation flag asks like a Question (review B of #2334)
+
     places = _places(c, by_n)
     if not places:
         return None
@@ -435,7 +439,7 @@ def _profile(c: dict, by_n: dict) -> dict | None:
     return {
         "fields": frozenset(f for f, _ in places),
         "pages": frozenset(pg for _, pg in places if isinstance(pg, int)),
-        "family": frozenset("question" if p.get("shown_label") == "Question" else "finding" for p in lines),
+        "family": frozenset("question" if asks(p.get("shown_label")) else "finding" for p in lines),
         "tags": tags, "acts": acts, "values": values, "units": units,
         "text": " ".join(str(p.get("comment") or "") for p in lines),
     }  # fmt: skip

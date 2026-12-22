@@ -232,7 +232,7 @@ export interface GeneralReview {
   documents_listed?: { listed: number; used: number; gave?: number; sentence: string } | null;
   not_held: { name: string; why: string }[];
   /** Project document numbers and cut-off fragments the paper cites: not rule books, listed apart (absent on an older answer). */
-  project_documents_cited?: { name: string; why: string; kind: "project_document" | "cut_off" | "described" }[];
+  project_documents_cited?: { name: string; why: string; kind: "project_document" | "cut_off" | "described" | "form" | "material" }[];
   /** The parts of the contract package a contract review read (a Schedule), and what was done with each; absent for other papers. */
   references?: GeneralReference[];
   /** The other papers listed before the start (not rule books): how many were given to the reviewer, and each with its reason. */

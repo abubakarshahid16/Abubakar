@@ -1951,8 +1951,13 @@ def query_response_docx(
     query_id: str, scope: access.AccessScope = Depends(access.current_scope)
 ):
     item = _reply_item(query_id, scope)
+    shown = _off_subject(item, scope)
+    if not technical_query_return.is_approved_version(item):
+        # THE ONE APPROVAL CHECK (review A of #2328, M2): a status alone never gives the clean letter (a query closed by an answered
+        # mail with no approval of this version stays the team copy: DRAFT banner and the AI mark of aim_review_gate.AI_MARK), as the returned form does
+        shown = {**shown, "status": "awaiting_review"}
     try:
-        path = technical_query_docx.render(_off_subject(item, scope))
+        path = technical_query_docx.render(shown)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return FileResponse(

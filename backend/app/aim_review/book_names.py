@@ -276,14 +276,20 @@ def cited_points(not_held: list[dict]) -> list[dict]:
         where = f" (page {page})" if page else ""
         # a bare family word stays a standard name (the first sheet's "named without a number" line, W37); its point says so
         kind = FAMILY_ONLY if family_only(nh["name"]) else reference_kind(nh["name"])
+        # every reference that is no rule book says what it is (independent assessor, 22 Dec 2026: project document numbers and
+        # material grades were said as "the book is not held")
         said = (
             f"Cited by the paper{where}; {KIND_WORDS[kind]}: no rule book is missing, nothing was checked against it."
-            if kind in (FAMILY_ONLY, FORM)
+            if kind in (FAMILY_ONLY, FORM, MATERIAL)
+            else f"Cited by the paper{where}; {KIND_WORDS[kind]}: not a rule book; it is not held in the library, so nothing was"
+            " checked against it (ask for it if it is needed)."
+            if kind in KIND_WORDS
             else f"Cited by the paper{where}; the book is not held, so its requirements were not checked."
         )
+        topic = "Cited standard" if kind == STANDARD else "Cited reference"
         out.append({"item_id": f"CNH{n:02d}", "label": "Question", "field": nh["name"], "page": page, "quote": nh.get("quote") or "",
                     "comment": said,
-                    "standard": nh["name"], "source": "cited by the paper (book not held)", "topic": f"Cited standard {nh['name']}",
+                    "standard": nh["name"], "source": "cited by the paper (book not held)", "topic": f"{topic} {nh['name']}",
                     "code": CITED_NOT_HELD, "code_compare": None, "deferred": False, "ask": ""})  # fmt: skip
     return out
 
@@ -344,6 +350,9 @@ STANDARD, PROJECT_DOCUMENT, CUT_OFF, DESCRIBED = (
 #: A family of standards named with no number ("the applicable ABC's", "XYZ standards"), and a form or a series of forms the paper
 #: names ("Form QZ-12", "QZ-700 series forms"): neither is a missing rule book (16 Dec 2026, owner's screens of a contract review).
 FAMILY_ONLY, FORM = "family_only", "form"
+#: A material grade the paper names ("SA 999 Gr 70N", "ASTM A 999 Grade 5", "SB 999 UNS N99999"): the material it is made of, never a
+#: rule book missing for this review (independent assessor, 22 Dec 2026: grades were listed as "cited standards not held").
+MATERIAL = "material"
 #: Words for each kind that is not a rule book (plain, for the page and the files).
 KIND_WORDS = {
     PROJECT_DOCUMENT: "project document number",
@@ -351,7 +360,56 @@ KIND_WORDS = {
     DESCRIBED: "document named by description",
     FAMILY_ONLY: "family mentioned, no specific standard named",
     FORM: "form named by the paper",
+    MATERIAL: "material grade named by the paper",
 }
+
+
+#: Words of a bare material name ("SS316L", "WCB", "Gr B7", "UNS S99999", "duplex", "F51"), besides the audit's grade words.
+_MATERIAL_WORDS = frozenset(
+    {"ss", "stainless", "steel", "duplex", "superduplex", "super", "type", "tp"}
+)
+#: Words that alone do not make a name a material ("Grade", "Type", "Super").
+_MATERIAL_WEAK = frozenset({"steel", "super", "type", "tp", "gr", "grade"})
+#: A material's own number: a stainless type ("316L", "SS316L", "TP304"), a UNS number ("S31803"), a forging or cast grade ("F51",
+#: "LF2", "WCB", "CF8M").
+_MATERIAL_TOKEN = re.compile(
+    r"(?:ss|tp|f)?3[0-4]\d[lhn]?|[a-z]\d{5}|f\d{1,3}[a-z]?|lf\d|wc[a-z]|lc[a-z]|cf\d{1,2}m?"
+)
+#: The value after a grade word ("Gr B", "Grade 70", "Type 316", "Gr X52").
+_GRADE_VALUE = re.compile(r"[a-z]?\d{0,3}[a-z]{0,2}")
+#: The words a grade value may follow.
+_GRADE_LEAD = frozenset({"gr", "grade", "type", "tp"})
+
+
+def material_grade(name) -> bool:
+    """A BARE material name: every word of it is a material word ("SS316L", "WCB", "Gr B7", "UNS S99999", "Super Duplex", "F51")
+    and no standard is cited in it. A name that names a material SPECIFICATION ("A999 Gr B", "SA-999 Gr 70", "A999") or any
+    other standard family ("INV 99 Grade X52", "INV-A-999 (UNS S99999)") is a standard: the specification stays on the not-held
+    list (lead decision of 22 Dec 2026, reviews A and B of #2334). Any word outside the material words ("INV-GR-100") keeps it a
+    standard: a shape rule may only keep a book, never drop one."""
+    from app import standard_ids as S
+    from app.aim_review_audit import _GRADE_WORDS, _tokens
+
+    text = str(name or "")[:200]
+    toks = _tokens(text)
+    if not toks or S.find_citations(text):
+        return False
+    marked = False
+    for i, t in enumerate(toks):
+        if t in _GRADE_WORDS or t in _MATERIAL_WORDS or _MATERIAL_TOKEN.fullmatch(t):
+            marked = marked or t not in _MATERIAL_WEAK
+            continue
+        if (
+            i
+            and toks[i - 1] in _GRADE_LEAD
+            and len(t) <= 4
+            and _GRADE_VALUE.fullmatch(t)
+        ):
+            continue
+        return False  # a word that is no material word (a specification's number, a family, a title): a standard
+    return marked
+
+
 #: "Form", "forms": a form is filled in, it is no rule book.
 _FORM = re.compile(r"\bforms?\b", re.IGNORECASE)
 #: Words that only qualify a family name ("the applicable ABC standards").
@@ -431,7 +489,8 @@ def _reads_a_standard(text: str) -> bool:
 
 
 def reference_kind(name) -> str:
-    """STANDARD, PROJECT_DOCUMENT, CUT_OFF or DESCRIBED for a cited reference, by its SHAPE only (no list of numbers). When in doubt:
+    """STANDARD, MATERIAL, FORM, PROJECT_DOCUMENT, CUT_OFF or DESCRIBED for a cited reference, by its SHAPE only (no list of numbers).
+    MATERIAL: a bare material name with no specification or other standard read in it (`material_grade`). When in doubt:
     STANDARD (a real book dropped from "not held" would hide a missing rule book), and always STANDARD when `standard_ids` reads an
     identifier in it. CUT_OFF: it ends on a dash or slash AND no standard is read in it.
     PROJECT_DOCUMENT: no space, three or more dash-joined parts, the FIRST part holds a digit, and no standard is read in it.
@@ -440,6 +499,8 @@ def reference_kind(name) -> str:
     text = " ".join(str(name or "").split())
     if not text:
         return STANDARD
+    if material_grade(text):
+        return MATERIAL  # a bare material name: every word a material word, no citation read; no rule book
     # first: a standard of a named family whose name holds "form" stays a rule book (review A of #2315)
     if _cites_a_standard(text):
         return STANDARD

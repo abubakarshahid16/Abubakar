@@ -209,17 +209,24 @@ def entries(
     *,
     newest_only: bool = False,
     scope=None,
+    defer_counts: bool = False,
 ) -> list[dict]:
     """The general runs the caller may read, as rows of the runs list (`ReviewRunSummary`), newest first, each with its engine and
     whether it is its paper's FACE (`aim_review_face`: the newest finished Claude review, else the newest finished); `newest_only` keeps the
-    face of each paper (the others are not even counted: reading a run's counts builds its whole page)."""
+    face of each paper (the others are not even counted: reading a run's counts builds its whole page). `defer_counts`: a finished run's
+    row carries `_counts_pending` instead of its counts, so a caller that shows one page of the list builds the counts of that page only
+    (`fill_counts`, which removes the mark)."""
     from . import aim_review_face, review_jobs
 
     rows = _rows(conn, allowed, document_id, scope)
     meta = _meta(conn, rows)
     faces = aim_review_face.face_ids(list(meta.values()))
     out = []
-    sigs = _signatures(conn, [str(r["run_id"]) for r in rows if str(r["status"]) in ENDED_WITH_LINES])
+    sigs = (
+        {}
+        if defer_counts
+        else _signatures(conn, [str(r["run_id"]) for r in rows if str(r["status"]) in ENDED_WITH_LINES])
+    )
     from . import sealed_access
 
     # owner, 16 Dec 2026: a SEALED run is listed as its frame for everyone (a list never reads a sealed record in full)
@@ -255,9 +262,10 @@ def entries(
                 "waiting_reason": _waiting(conn, status, r["paper_document_id"]),
                 "method": GENERAL,
                 "equipment_tags": _equipment(r),
-                "general_counts": counts_of(conn, run_id, sigs.get(run_id))
-                if status in ENDED_WITH_LINES
-                else None,
+                "general_counts": None
+                if status not in ENDED_WITH_LINES or defer_counts
+                else counts_of(conn, run_id, sigs.get(run_id)),
+                **({"_counts_pending": True} if defer_counts and status in ENDED_WITH_LINES else {}),
                 "failure_reason": _account_stop(r)
                 or ((r["stop_reason"] or None) if status == "failed" else None),
                 "job": job,
@@ -274,6 +282,15 @@ def entries(
             }
         )
     return out
+
+
+def fill_counts(conn, rows: list[dict]) -> None:
+    """In place: the counts of the rows `entries(defer_counts=True)` left pending (the rows of one page), the same answer `entries` gives,
+    the fingerprints of those runs taken in one grouped read. A row without the mark is left as it is."""
+    pending = [r for r in rows if r.pop("_counts_pending", False)]
+    sigs = _signatures(conn, [str(r["review_run_id"]) for r in pending])
+    for r in pending:
+        r["general_counts"] = counts_of(conn, str(r["review_run_id"]), sigs.get(str(r["review_run_id"])))
 
 
 def _sealed_row(conn, r, meta: dict, face: bool) -> dict:

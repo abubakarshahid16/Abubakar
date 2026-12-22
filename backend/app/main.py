@@ -353,6 +353,7 @@ from .api import run_summary as api_run_summary  # noqa: E402
 from .api import project_facts as api_project_facts  # noqa: E402
 from .api import standards as api_standards  # noqa: E402
 from .api import technical_queries as api_technical_queries  # noqa: E402
+from .api import technical_query_approval as api_technical_query_approval  # noqa: E402
 from . import technical_queries as technical_queries_mod
 
 # Order 73: the documents area's routes live in app/api/ (order 95: the run summary too).
@@ -367,6 +368,7 @@ app.include_router(api_review_points.router)
 app.include_router(api_review_templates.router)
 app.include_router(api_standards.router)
 app.include_router(api_technical_queries.router)
+app.include_router(api_technical_query_approval.router)  # how replies are approved (22 Dec 2026): its own path, no clash
 app.include_router(api_crs_archive.router)
 app.include_router(api_run_standards.router)
 app.include_router(api_deliverables.router)
