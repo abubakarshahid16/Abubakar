@@ -48,7 +48,7 @@ describe("the reply inside the contractor's own document", () => {
       "The email goes to ann@contractor.test, the sender of the latest email received on this query, with no copy to anyone.");
     expect(screen.queryByTestId("reply-email-cc")).toBeNull();
     expect(screen.queryByTestId("returned-label")).toBeNull();
-    expect(screen.getByTestId("reply-email")).toHaveTextContent("The app sends no email");
+    expect(screen.getByTestId("reply-email")).toHaveTextContent("Nothing is sent until you press Send");
     fireEvent.click(screen.getByTestId("reply-copy"));
     await waitFor(() => expect(write).toHaveBeenCalledWith(APPROVED.reply_text));
     expect(await screen.findByText("Copied")).toBeInTheDocument();

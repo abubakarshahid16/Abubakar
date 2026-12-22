@@ -388,6 +388,9 @@ export function markedPieces(text: string, words: string[]): Array<{ text: strin
 }
 
 /** The decision under the reply, in the words a reviewer would say, and the one line of what happens next. */
+/** The one status sentence about sending (owner, 22 Dec 2026): the app sends no email; the engineer sends the Word file. */
+export const SEND_YOURSELF = "The app does not send email. Download the Word file and send it yourself.";
+
 export type Decision = { kind: "decide" | "no_role" | "none"; hint: string };
 export function decisionFor(q: { status: string; can_review?: boolean; drafts?: Array<{ for_earlier_wording?: boolean | null }> | null; ready?: { draft_old?: boolean | null } | null }): Decision {
   if (q.status !== "awaiting_review" || !q.drafts?.length) return { kind: "none", hint: "" };
@@ -396,7 +399,7 @@ export function decisionFor(q: { status: string; can_review?: boolean; drafts?: 
   // an old reply (written before today's checks, its rewrite stopped) is never offered for approval (H's read of #2020)
   if (q.ready?.draft_old) return { kind: "none", hint: "" };
   if (!q.can_review) return { kind: "no_role", hint: "Approving needs the query reviewer role. Ask an administrator to give it to you." };
-  return { kind: "decide", hint: "Approve means the reply is ready to send. The app does not send it. Download it as a Word file and send it yourself." };
+  return { kind: "decide", hint: SEND_YOURSELF };
 }
 
 /** Why approval is held now, in one line, or null. The server refuses to approve a reply with a quote not in its source, a quote check
@@ -447,15 +450,49 @@ const FILE_NAME_SUBJECT = /\.(pdf|docx?|xlsx?|pptx?|txt|msg|eml|png|jpe?g|tiff?|
 /** A leading query number ("TQ-00012 -", "CFC 7:") before a file name: the row shows the number as its own tag. */
 const LEADING_NUMBER = /^(?:TQ|CFC|IQ)\s*[-\u2013]?\s*\d+\s*[-\u2013:]?\s*/i;
 
+/** A subject without the query's OWN number, which the row already shows (walk of 22 Dec 2026: rows read "TQ-80 / 10850-...-TQ-00080").
+ *  SIMPLE BY DESIGN (review A of #2323, round 3: guessing a project prefix ate words twice): only the exact own-number token goes (its
+ *  type, any letter series, any leading zeros: "TQ-00080" for TQ-80; never "TQ-800", "TQ-80A", or TQ-10 for TQ-1), with the ONE
+ *  joining hyphen, bracket pair or separator next to it. Nothing before it is ever removed, whatever its case, so a project prefix
+ *  stays ("90000-ABC-TQ-00080" shows "90000-ABC"). When no letter or digit would be left, the subject is kept whole. Stored text is
+ *  not changed. */
+export function withoutOwnNumber(subject: string, tag: string | null): string {
+  const m = tag ? /^(TQ|CFC|IQ)(-[A-Z])?-(\d+)$/i.exec(tag) : null;
+  if (!m) return subject;
+  const n = String(Number(m[3]));
+  const series = m[2] ? `[-\\s]?${m[2].slice(1)}` : "";
+  const own = new RegExp(`${m[1]}${series}[-\\s]?0*${n}(?![0-9A-Za-z])`, "gi");
+  let out = subject;
+  for (const hit of [...subject.matchAll(own)].reverse()) {
+    let start = hit.index!;
+    let end = start + hit[0].length;
+    const prev = subject[start - 1] ?? "";
+    if (/[0-9A-Za-z]/.test(prev)) continue; // inside another word or number ("XTQ-80")
+    let join = " ";
+    if (/[([]/.test(prev) && /[)\]]/.test(subject[end] ?? "")) { start -= 1; end += 1; } // "(TQ-80)"
+    else if (prev === "-" && subject[end] === "-") { end += 1; join = ""; } // between two parts: one hyphen stays ("Pump-TQ-80-Rev2" -> "Pump-Rev2")
+    else if (prev === "-") start -= 1; // the one joining hyphen ("Seal-gas-TQ-80" -> "Seal-gas")
+    else {
+      const after = /^\s*[-–:](?=\s|$)/.exec(subject.slice(end)); // the one separator after ("TQ-80 - subject", "TQ-80: subject")
+      if (after) end += after[0].length;
+    }
+    out = `${out.slice(0, start)}${join}${out.slice(end)}`;
+  }
+  out = out.replace(/\s+/g, " ").replace(/\s+([.,;:!?)\]])/g, "$1").trim();
+  // never empty (rows must not be empty, owner 7 Dec 2026), whatever the case of the letters
+  return /[0-9A-Za-z]/.test(out) ? out : subject;
+}
+
 /** What a list row shows as the query's subject: its own subject; a subject that is only a file name ("TQ-000NN - Hot_Oil_Pump_Rev2.pdf")
  *  shows the file name's WORDS (no number, no extension, separators as spaces), because for most imported queries it is the only
  *  description held (owner, 7 Dec 2026: rows must not be empty). "" when nothing is left: the row then shows the query number alone, or
  *  "No subject" with no number. Stored text is not changed. */
-export function listSubject(q: { subject: string; title_short?: string | null; ref_type?: string | null; ref_number?: string | null }): string {
+export function listSubject(q: { subject: string; title_short?: string | null; ref_type?: string | null; ref_number?: string | null; ref_display?: string | null }): string {
   const raw = (q.title_short ?? q.subject ?? "").trim();
   let words = FILE_NAME_SUBJECT.test(raw)
     ? raw.replace(FILE_NAME_SUBJECT, "").replace(LEADING_NUMBER, "").replace(/[_]+/g, " ").replace(/\s+/g, " ").trim()
     : raw;
+  words = withoutOwnNumber(words, queryTag(q));
   words = slugWords(words);
   if (!words || !/[A-Za-z]{2,}/.test(words)) return queryTag(q) ? "" : "No subject";
   return words;
@@ -574,11 +611,12 @@ export function countLine(items: Array<{ status: string; needs_person?: number |
 
 /** A passage's match in plain words (owner's live walk, 27 Nov 2026 01:15: "8 of 22 key words" reads as machine talk); the counts stay
  *  one hover away, so nothing is hidden. Null when the passage carries no count. */
-export function matchWords(e: { match_count?: number | null; match_terms?: number | null; match_ok?: number | null }): { words: string; counts: string } | null {
+export function matchWords(e: { match_count?: number | null; match_terms?: number | null; match_ok?: number | null }): { words: string } | null {
   if (!e.match_terms) return null;
-  const counts = `${e.match_count ?? 0} of ${e.match_terms} of the question's key words`;
-  const ok = e.match_ok ?? ((e.match_count ?? 0) * 2 >= e.match_terms ? 1 : 0);
-  return { words: ok ? "Many words in common with the question" : "Few words in common with the question", counts };
+  // in plain words, no arithmetic (owner, 22 Dec 2026): code compares the shared words, so it can say closely / partly / only a little
+  const share = (e.match_count ?? 0) / e.match_terms;
+  const ok = e.match_ok ?? (share >= 0.5 ? 1 : 0);
+  return { words: !ok ? "Matches the question only a little" : share >= 0.75 ? "Matches the question closely" : "Matches the question partly" };
 }
 
 /** While the sources or the reply are being prepared again, the reply on screen is the OLD one (owner's live walk, 27 Nov 2026 01:15);

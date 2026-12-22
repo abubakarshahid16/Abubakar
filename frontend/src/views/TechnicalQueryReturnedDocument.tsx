@@ -112,7 +112,7 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKin
                 <ButtonLink href={returnedFileHref(queryId, doc.attachment_id, "email")} download data-testid="reply-email-open">Open the reply email</ButtonLink>
                 {doc.reply_text && <Button data-testid="reply-copy" onClick={() => { void navigator.clipboard?.writeText(doc.reply_text ?? "").then(() => setCopied(true)); }}>{copied ? "Copied" : "Copy the reply text"}</Button>}
               </div>
-              <p className="mt-2">{doc.email_how} The app sends no email; nothing is sent until you press Send.</p>
+              <p className="mt-2">{doc.email_how} Nothing is sent until you press Send in your mail program.</p>
               <p className="mt-1" data-testid="reply-email-to">{doc.email_to
                 ? <>The email goes to <strong>{doc.email_to}</strong>, {doc.email_to_from}, with no copy to anyone.</>
                 : <>The email has no address: {doc.email_to_from} has none the app can use. Type it in your mail program.</>}</p>

@@ -121,8 +121,8 @@ describe("Technical Queries screen", () => {
     expect(screen.queryByTestId("evidence-top-score")).toBeNull(); // the raw relevance score is not shown (Q1)
     expect(screen.getByText(/suggested, not kept yet/)).toBeTruthy(); // the source's states in words (Q2)
     expect(screen.getByText(/Open source, 6\.1 Painting, page 4/)).toBeTruthy();
-    expect(screen.getByTestId("evidence-match").textContent).toBe("Few words in common with the question"); // plain words (owner, 27 Nov 2026)
-    expect(screen.getByTestId("evidence-match").getAttribute("title")).toBe("1 of 5 of the question's key words"); // the counts, one hover away
+    expect(screen.getByTestId("evidence-match").textContent).toBe("Matches the question only a little"); // plain words (owner, 22 Dec 2026)
+    expect(screen.getByTestId("evidence-match").getAttribute("title")).toBeNull(); // no key-word arithmetic, not even on hover
     // the owner asked for "weak match" in plain words (live walk, 27 Nov 2026 01:15); "not covered" is still never said from a count
     expect(container.textContent).not.toMatch(/not covered/i);
   });
@@ -162,7 +162,7 @@ describe("Technical Queries screen", () => {
       ] } });
     render(<TechnicalQueriesView />);
     const marked = await screen.findAllByTestId("evidence-not-given");
-    expect(marked.map((node) => node.textContent)).toEqual(["not given to the draft (not on the question's subject, by a word check)"]);
+    expect(marked.map((node) => node.textContent)).toEqual(["not used for the reply: a word check found it is about a different subject"]);
   });
 
   it("tells the engineer, before and after keeping, that a passage counts once its source document is confirmed (F's live check, 26 Nov 2026)", async () => {
@@ -187,9 +187,9 @@ describe("Technical Queries screen", () => {
       claude_documents: { contracts: [{ document_id: "contract-1", name: "contract-1" }], standards: [], waiting_revision: 0 } } });
     api.generateDraft.mockResolvedValue({ ok: true, data: query });
     render(<TechnicalQueriesView />);
-    await screen.findByText("Coating question", { selector: "h2" });
+    await waitFor(() => expect(screen.getByTestId("query-headline").textContent).toContain("Coating question"));
     expect(screen.queryByText("Send approved response")).toBeNull();
-    expect(screen.getByText(/The app sends no email/)).toBeTruthy(); // the owner has not approved sending (27 Nov wording)
+    expect(screen.getByText(/The app does not send email\. Download the Word file and send it yourself\./)).toBeTruthy(); // the owner has not approved sending (one status sentence, 22 Dec 2026)
     fireEvent.click(screen.getByLabelText("contract-1"));
     fireEvent.click(screen.getByText("Write the reply again"));
     await waitFor(() => expect(api.generateDraft).toHaveBeenCalledWith("q1", "claude", ["contract-1"]));
@@ -198,7 +198,7 @@ describe("Technical Queries screen", () => {
   it("shows the server's refusal when Claude is chosen for the draft", async () => {
     api.get.mockResolvedValue({ ok: true, data: { ...query, confirmed_question: "What applies?" } });
     render(<TechnicalQueriesView />);
-    await screen.findByText("Coating question", { selector: "h2" });
+    await waitFor(() => expect(screen.getByTestId("query-headline").textContent).toContain("Coating question"));
     fireEvent.click(screen.getByText("Write the reply again"));
     await waitFor(() => expect(api.generateDraft).toHaveBeenCalledWith("q1", "claude", []));
     expect((await screen.findByRole("alert")).textContent).toContain("not enabled on this server");
@@ -531,8 +531,8 @@ describe("Technical Queries screen", () => {
     const mail = screen.getByTestId("tq-folded-mail");
     const history = screen.getByTestId("review-history");
     const before = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    // owner, 16 Dec 2026: the answer first, then the contractor's question as a short summary, then the sources
-    const order = [headline, reply, question, sources, more, evidence, who, email, mail, history];
+    // owner, 22 Dec 2026: what the contractor asks, then the reply, then the sources it stands on, then everything else folded
+    const order = [headline, question, reply, sources, more, evidence, who, email, mail, history];
     expect(order.slice(1).map((part, i) => before(order[i], part))).toEqual(order.slice(1).map(() => true));
     for (const part of [more, evidence, who, email, mail, history]) {
       expect(part.tagName).toBe("DETAILS");
@@ -598,21 +598,24 @@ describe("Technical Queries screen", () => {
     api.get.mockResolvedValue({ ok: true, data: drafted });
     api.saveQuestion.mockResolvedValue({ ok: true, data: { ...drafted, ready: { ...ready, evidence: "refreshing" } } });
     render(<TechnicalQueriesView queryId="q1" />);
-    // who wrote it (it may name the model file) is inside the closed "How this was made" fold (owner's Part 3)
-    const made = await screen.findByTestId("how-made");
-    expect(made.tagName).toBe("DETAILS");
-    expect((made as HTMLDetailsElement).open).toBe(false);
-    expect(within(made).getAllByTestId("how-made-line").map((l) => l.textContent)).toContain("Written by the AI on this computer (earlier version, invented-small:9b).");
-    // and beside the reply, in plain sight, which engine wrote it, without the model's file name (owner's second reviewer, 1 Dec 2026)
-    const engine = screen.getByTestId("draft-engine");
+    // beside the reply, in plain sight, which engine wrote it (owner's second reviewer, 1 Dec 2026; the "earlier version" words of #2318)
+    const engine = await screen.findByTestId("draft-engine");
     expect(engine.textContent).toBe("Written by the AI on this computer (earlier version, invented-small:9b).");
     expect(engine.closest("[data-testid=team-notes]")).toBeNull();
+    // THE MODEL NAMED ONCE (owner, 22 Dec 2026): the closed "How this was made" fold does not say it a second time while it is
+    // beside the reply (this replaces #2318's "also inside the fold"; the coordinator's rule for the merge)
+    expect(screen.getAllByText("Written by the AI on this computer (earlier version, invented-small:9b).")).toHaveLength(1);
     cleanup();
-    // an old reply whose rewrite stopped: no engine line (it would read as the author of a live reply)
+    // an old reply whose rewrite stopped: no engine line (it would read as the author of a live reply); who wrote it is then in the
+    // closed "How this was made" fold, one click away, never lost
     api.get.mockResolvedValue({ ok: true, data: { ...drafted, ready: { ...ready, draft_old: true, draft_note: "Invented note." } } });
     render(<TechnicalQueriesView queryId="q1" />);
     await screen.findByTestId("reply-old");
     expect(screen.queryByTestId("draft-engine")).toBeNull();
+    const made = await screen.findByTestId("how-made");
+    expect(made.tagName).toBe("DETAILS");
+    expect((made as HTMLDetailsElement).open).toBe(false);
+    expect(within(made).getAllByTestId("how-made-line").map((l) => l.textContent)).toContain("Written by the AI on this computer (earlier version, invented-small:9b).");
     cleanup();
     api.get.mockResolvedValue({ ok: true, data: drafted });
     render(<TechnicalQueriesView queryId="q1" />);
@@ -677,7 +680,7 @@ describe("Technical Queries screen", () => {
     api.decide.mockResolvedValue({ ok: true, data: { ...drafted, status: "approved" } });
     render(<TechnicalQueriesView queryId="q1" />);
     const box = await screen.findByTestId("approve-once");
-    expect(box.textContent).toContain("Approving keeps the 1 source the reply cites. It rejects the other 1.");
+    expect(box.textContent).toContain("Approving keeps the 1 source the reply cites and rejects the other 1. The app does not send email. Download the Word file and send it yourself.");
     expect(within(screen.getByTestId("reply-sources")).getByText("Invented quote e1.")).toBeTruthy();
     fireEvent.click(within(box).getByRole("button", { name: "Approve the reply" }));
     await waitFor(() => expect(api.decide).toHaveBeenCalledWith("q1", "approve", "d1"));

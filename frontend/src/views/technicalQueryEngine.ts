@@ -51,8 +51,8 @@ export function sourceWhy(e: { named_number?: string | null; item_no?: number | 
   if (!e) return null;
   if (e.named_number) return `Why: the query names this document (${e.named_number}).`;
   const kind = e.source_kind ? ` (${e.source_kind})` : "";
-  const words = e.match_terms ? `; it holds ${e.match_count ?? 0} of the question's ${e.match_terms} key words` : "";
-  return `Why: found by the search${kind}${e.item_no ? ` for request ${e.item_no}` : ""}${words}.`;
+  // no key-word arithmetic on the page (owner, 22 Dec 2026): a count of shared words says nothing an engineer can use
+  return `Why: found by the search${kind}${e.item_no ? ` for request ${e.item_no}` : ""}.`;
 }
 
 /** Said in plain words when the Claude app is not there to write the reply (never a silent fall back to the local model). */

@@ -232,7 +232,30 @@ describe("technical details", () => {
 
   it("states both chunk counts together, never one alone", () => {
     render(<DocumentTechnicalDetails doc={doc} />);
-    expect(screen.getByText("3 / 5")).toBeTruthy();
+    expect(screen.getByText("3 of 5")).toBeTruthy();
+  });
+
+  it("readability (22 Dec 2026): the record and its review first, the reading counts one click away, no faded or tiny labels", () => {
+    const { container } = render(<DocumentTechnicalDetails doc={{ ...doc, revision: "B", review_status: "completed", pages_excluded_with_clause_headings: 2 }} />);
+    // the review answer is in the first section, outside the fold
+    const fold = container.querySelector("details[aria-label='How it was read']") as HTMLDetailsElement;
+    expect(fold).toBeTruthy();
+    expect(fold.open).toBe(false);
+    expect(fold.contains(screen.getByText("Review complete"))).toBe(false);
+    // the counts are folded, never removed; the warning about dropped clauses stays in sight
+    expect(fold.contains(screen.getByText("3 of 5"))).toBe(true);
+    expect(fold.contains(screen.getByRole("alert"))).toBe(false);
+    expect(screen.getByRole("alert").textContent).toMatch(/2 pages left out of search had numbered clause headings/);
+    // no label is greyed by opacity or set in 11px capitals
+    expect(container.querySelector("[class*='opacity-']")).toBeNull();
+    expect(container.querySelector("[class*='text-[11px]']")).toBeNull();
+  });
+
+  it("a count of pages read as pictures says what it counts: N of ALL the pages (review A of #2323)", () => {
+    render(<DocumentTechnicalDetails doc={{ ...doc, page_count: 46, needs_ocr_pages: 3, recognised_pages: 3, equation_pages: 2 }} />);
+    expect(screen.getByText("Pages read as pictures").nextSibling?.textContent).toBe("3 of 46 pages");
+    expect(screen.queryByText("Scanned pages read")).toBeNull();
+    expect(screen.getByText("Pages mostly equations (not readable as text)")).toBeTruthy();
   });
 
   it("says a document has not been reviewed rather than leaving it blank", () => {

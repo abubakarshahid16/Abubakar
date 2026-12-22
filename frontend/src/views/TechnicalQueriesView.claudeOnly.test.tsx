@@ -39,7 +39,7 @@ function open(data: Record<string, unknown> = {}) {
   api.get.mockResolvedValue({ ok: true, data: q });
   api.generateDraft.mockResolvedValue({ ok: true, data: q });
   render(<TechnicalQueriesView />);
-  return screen.findByText(q.subject as string, { selector: "h2" });
+  return screen.findByTestId("query-headline"); // the subject is in the one heading sentence (owner, 22 Dec 2026)
 }
 
 describe("Claude only, and a page that reads easily", () => {

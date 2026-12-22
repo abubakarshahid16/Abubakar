@@ -154,10 +154,10 @@ describe("the query list page", () => {
   it("opens the first match when the open query is not among a filter's matches (F's walk, 27 Nov 2026)", async () => {
     api.get.mockImplementation((id: string) => Promise.resolve({ ok: true, data: rows.find((r) => r.id === id) }));
     render(<TechnicalQueriesView />);
-    expect(await screen.findByText(rows[0].subject, { selector: "h2" })).toBeTruthy(); // the first query opens on arrival
+    await waitFor(() => expect(screen.getByTestId("query-headline").textContent).toContain(rows[0].title_short as string)); // the first query opens on arrival
     fireEvent.click(within(await screen.findByTestId("count-line")).getByRole("button", { name: "1 of them needs a query number" }));
     await waitFor(() => expect(api.get).toHaveBeenLastCalledWith("q3"));
-    expect(await screen.findByText("Please advise", { selector: "h2" })).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("query-headline").textContent).toContain("Please advise"));
   });
 
   it("says 'nobody is assigned' once above the list when no query has anyone, not on every row", async () => {
