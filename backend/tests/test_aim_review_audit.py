@@ -1277,7 +1277,7 @@ def test_a_held_book_used_that_gave_no_point_is_to_look_at(world):
 
 def test_a_stored_checklist_no_line_carries_is_a_warning_not_cannot(world):
     _no_held_not_held()
-    lines = [{**ln, "requirement_item_id": None} for ln in clean_lines()]
+    lines = [{**ln, "requirement_item_id": None, "item_id": None} for ln in clean_lines()]
     make(lines)
     checks = by_id(run_audit())
     c = checks["checklist_items_judged"]
@@ -1299,7 +1299,7 @@ def test_an_issued_row_asking_for_the_paper_itself_as_not_held_and_a_grade_fail(
     )
     make(
         lines,
-        not_held=[{"name": "INV 999 Gr B7", "why": "cited by the paper; not held"}],
+        not_held=[{"name": "ASTM A999 Gr B7", "why": "cited by the paper; not held"}],
     )
     checks = by_id(run_audit())
     assert (
@@ -1417,3 +1417,62 @@ def test_a_paper_named_by_its_short_name_in_a_not_held_ask():
         "Schedules Q are named but not held; please provide them.", key
     )
     assert not aim_review_audit._says("Schedule R is not held.", key)
+
+
+# ------------------------------------------------------------------ follow-up (after #2308)
+
+
+def test_checklist_items_traced_by_their_item_id_are_not_untraced(world):
+    _no_held_not_held()
+    make(
+        [{**ln, "requirement_item_id": None} for ln in clean_lines()]
+    )  # each line still carries its item_id C01..C03
+    c = by_id(run_audit())["checklist_items_judged"]
+    assert c["status"] == aim_review_audit.PASS, c["words"]
+
+
+def test_grade_words_count_only_after_a_material_number():
+    junk = aim_review_audit._junk_name
+    for grade in (
+        "ASTM A193 Gr.B7",
+        "A194 Gr.2H",
+        "ASTM A216 WCB",
+        "SA 516 Gr 70N",
+        "SA 790 UNS S32570",
+        "A352 LCC",
+    ):
+        assert junk(grade) and "material grade" in junk(grade), grade
+    for book in (
+        "API 2H",
+        "API Spec 2H",
+        "ANSI B7.1",
+        "NORSOK M-630",
+        "INV-GR-100",
+        "UNS Guide 5",
+        "Grade Beam Practice 12",
+    ):
+        assert junk(book) is None or "material grade" not in junk(book), book
+
+
+def test_the_internal_file_is_another_file_on_a_company_paper(world, monkeypatch):
+    _no_held_not_held()
+    make()
+    data = aim_review_completeness.file_or_refuse(RUN, None)
+    wb = load_workbook(io.BytesIO(data))
+    ws = wb["Summary"]
+    ws.cell(
+        ws.max_row + 1, 1
+    ).value = "3 points reviewed, 3 in this file. 2 in the internal file."
+    out = io.BytesIO()
+    wb.save(out)
+    assert (
+        by_id(run_audit(out.getvalue()))["first_sheet_consistent"]["status"]
+        == aim_review_audit.FAIL
+    )  # a contractor's paper
+    monkeypatch.setattr(
+        aim_review_audit, "_company", lambda _c, _r: ("INVENTED CO", True)
+    )
+    assert (
+        by_id(run_audit(out.getvalue()))["first_sheet_consistent"]["status"]
+        == aim_review_audit.PASS
+    )
