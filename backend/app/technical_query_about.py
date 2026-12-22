@@ -17,7 +17,7 @@ _FILE_END = re.compile(r"\.(?:pdf|docx?|xlsx?|msg|eml|zip|txt|png|jpe?g|tiff?)\b
 #: A project's query number ("90000-ABC-XYZ-TQ-00012"), a short one ("TQ 12") or the bare type. A project prefix is a number and one or two
 #: short all-capital parts joined by hyphens or underscores, nothing looser: "4500 psi relief valve TQ-00012" keeps its words.
 _PROJECT = re.compile(r"(?<![A-Za-z0-9])\d{3,}(?:[-_][A-Z0-9]{2,5}){1,2}[-_](?=(?:TQ|CFC|IQ)(?![A-Za-z]))")
-_NUMBER = re.compile(r"(?<![A-Za-z0-9])(?:TQ|CFC|IQ)(?:[-_ ][A-Z](?=[-_ ]*\d))?(?:[-_ ]*\d+)?(?![A-Za-z0-9])", re.IGNORECASE)
+_QUERY_REF = re.compile(r"(?<![A-Za-z0-9])(?:TQ|CFC|IQ)(?:[-_ ][A-Z](?=[-_ ]*\d))?(?:[-_ ]*\d+)?(?![A-Za-z0-9])", re.IGNORECASE)
 _MAIL = re.compile(r"^\s*(?:(?:fw|fwd|re)\s*:\s*)+", re.IGNORECASE)
 _WORD = re.compile(r"[^\W\d_]{3,}")
 _ASKS = re.compile(r"\?|\b(?:requests?|asks?|clarify|clarification|confirm|confirmation|advise|approve|whether|provide)\b", re.IGNORECASE)
@@ -33,7 +33,7 @@ _LABEL = re.compile(r"^about .{0,300}?, the contractor asks for the following:?\
 def only_a_number(subject: str | None) -> bool:
     """True when nothing readable is left of a subject once its query numbers and file endings are taken off."""
     left = _FILE_END.sub(" ", _MAIL.sub("", str(subject or "")))
-    left = _NUMBER.sub(" ", _PROJECT.sub(" ", left)).replace("_", " ")
+    left = _QUERY_REF.sub(" ", _PROJECT.sub(" ", left)).replace("_", " ")
     return not _WORD.search(left)
 
 
