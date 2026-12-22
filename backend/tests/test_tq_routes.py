@@ -46,6 +46,11 @@ def test_names_are_counted_and_the_sentence_with_a_duty_is_kept(monkeypatch, tmp
     assert "Hidden Paint" not in told and "Unread Tool" not in told
 
 
+def test_one_spelling_and_only_a_way_of_working_is_a_route():
+    assert R.key("Inspection & Test  Plan") == R.key("inspection and test plan")
+    assert R.governs("Widget Handover Plan") and not R.governs("Widget Development Program") and not R.governs("Spare Parts List")
+
+
 def test_nothing_named_says_nothing(monkeypatch, tmp_path):
     _db(
         monkeypatch,

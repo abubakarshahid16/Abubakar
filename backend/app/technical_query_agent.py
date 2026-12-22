@@ -163,7 +163,8 @@ CHALLENGE_ROUTE = (
 CHALLENGE_PLANS = (
     " The route you gave names none of the plans, procedures and registers listed for you from the contract. A clause that is only about "
     "the subject is not the route. Go through that list again: for each one that could govern a request of this kind, search its name and "
-    "read its clause. Then name the one that governs in handled_by, with its S number, or say there in one sentence why none of them does."
+    "read its clause. Then name the one that governs in handled_by, with its S number. When none of them governs, give the route you gave "
+    "before again, unchanged."
 )
 
 _STOPS: dict[str, threading.Event] = {}
@@ -219,6 +220,8 @@ ROUTE_HEAD = (
 class Result(agentic_rag.Result):
     #: what the app saw on the page pictures it looked at, and every document looked at (only those in `pictures_seen` go into, and are declared with, the reply's request)
     pictures_seen: tuple | list = ()
+    #: the contract documents whose listed plan the route names: declared with the reply's request, which carries the route's words
+    route_documents: frozenset = frozenset()
     looked: frozenset = frozenset()
     #: how the contract handles this KIND of request, as the app read it: {"point", "sources"}; None when no source was named
     route: dict | None = None
@@ -353,7 +356,7 @@ class Investigation(agentic_rag.Loop):
         self.own, self.material = frozenset(own) | self.cited, material
         self.question_unread: str | None = None  # the tags the query itself names, not read yet (said in the opening message)
         self.consented: set[str] = set()
-        self.routes, self.plans = "", ()
+        self.routes, self.plans = "", {}
         self.terms = technical_query_match.key_terms(question)
         self.found_for = technical_query_auto.key(question)  # the query's own wording, never the words Claude searched with
         self.began = clock()
@@ -384,6 +387,7 @@ class Investigation(agentic_rag.Loop):
     def on_finish(self, inp: dict) -> None:
         """The points, and what the result needs to mark them by authority: its numbered sources (in order) and the readable set."""
         from . import evidence_authority as EA
+        from . import technical_query_routes
 
         super().on_finish(inp)
         route = inp.get("route") if isinstance(inp.get("route"), dict) else {}
@@ -392,8 +396,10 @@ class Investigation(agentic_rag.Loop):
         if found and found[0]["sources"]:  # a later finish that leaves the route out never takes it away
             self.result.route = found[0]
         self.CHALLENGE = CHALLENGE if self.result.route else CHALLENGE + CHALLENGE_ROUTE
-        if self.plans and not any(name in said.casefold() for name in self.plans):
+        by, whole = (technical_query_routes.key(str(t or "")) for t in (route.get("handled_by"), said))
+        if self.plans and not any(name in by for name in self.plans if technical_query_routes.governs(name)):
             self.CHALLENGE += CHALLENGE_PLANS
+        self.result.route_documents |= {doc for name, doc in self.plans.items() if name in whole}
         seen = [p for p in inp.get("pictures_seen") or [] if isinstance(p, dict) and (str(p.get("document_id")), agentic_rag._page_of(p)) in self.looked_pages
                 and str(p.get("shows") or "").strip()]  # only pages really handed over in this run
         if seen:
@@ -478,7 +484,7 @@ class Investigation(agentic_rag.Loop):
             log.info("technical query: the contract's plans were not listed (%s)", type(exc).__name__)
             return ""
         self.named |= {e["document_id"] for e in entries}
-        self.plans = tuple(e["name"].casefold() for e in entries)
+        self.plans = {R.key(e["name"]): e["document_id"] for e in entries}
         return R.text(entries)
 
     def _head_text(self) -> str:

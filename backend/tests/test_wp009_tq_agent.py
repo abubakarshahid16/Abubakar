@@ -669,11 +669,13 @@ def test_the_plans_the_contract_names_are_listed_and_a_route_that_names_none_is_
     monkeypatch.setattr(R, "named", lambda contracts: [entry])
     search = [("search_library", {"query": "flush plan barrier fluid"})]
     other = {"request_kind": "asks for data", "handled_by": "a check of the data", "sources": [1]}
-    for route, asked in ((other, True), (other | {"handled_by": "the Widget Handover Plan"}, False)):
+    in_kind = other | {"request_kind": "a question on the Widget Handover Plan"}
+    for route, asked in ((other, True), (in_kind, True), (other | {"handled_by": "the Widget  handover Plan"}, False)):
         app = App([search, [("finish", {"points": [], "route": route})], [_finish([])]])
         _r, result = _run(item, readable, app)
         assert "Widget Handover Plan (named 2 times; Invented Scope, page 9)" in app.seen[0]["transcript"]
         assert ("names none of the plans" in app.seen[2]["transcript"]) is asked and result.stopped == "finished"
+        assert result.route_documents == (frozenset() if route is other else {entry["document_id"]})
     monkeypatch.setattr(R, "named", lambda contracts: 1 / 0)  # a list that cannot be read never loses the look-through
     _r, result = _run(item, readable, App([search, [_finish([])], [_finish([])]]))
     assert result.stopped == "finished"

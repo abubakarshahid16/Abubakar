@@ -48,6 +48,16 @@ def _clean(name: str) -> str:
     return _LEAD.sub("", " ".join(name.split()))
 
 
+def key(words: str) -> str:
+    """One spelling for comparing: "Inspection & Test Plan" is "Inspection and Test Plan"."""
+    return " ".join(words.casefold().replace("&", " and ").split())
+
+
+def governs(name: str) -> bool:
+    """A listed name that can be a way of handling a request; a list, a manual or a programme (often a project's own title) is none."""
+    return name.casefold().endswith(("plan", "procedure", "register", "matrix", "protocol"))
+
+
 def named(contracts: list[str]) -> list[dict]:
     """[{"name", "count", "document_id", "document", "page", "words"}], at most `MAX_NAMES`: those named in the
     most documents first (one long document alone can name a paper many times)."""
@@ -69,7 +79,7 @@ def named(contracts: list[str]) -> list[dict]:
                 if " " not in name or _DRAWINGS.search(name):
                     continue
                 entry = found.setdefault(
-                    name.casefold(),
+                    key(name),
                     {"name": name, "count": 0, "files": set(), "says": -1},
                 )
                 entry["count"] += 1
