@@ -104,6 +104,10 @@ def test_a_tq_and_a_cfc_in_one_mail_are_two_queries_and_a_paper_without_a_number
 
 @pytest.mark.parametrize("body, goes", [
     ("Can both be answered by Monday?", True), ("Please also advise the design pressure of the tank.", True), ("Please advise on the attached forms.", False),
+    ("Please find attached two CFCs. Kindly also confirm the design pressure of the tank before Monday.", True),
+    ("Please advise the design pressure of the tank as well. The two forms are attached.", True),
+    ("Please confirm the below tank nozzle may be deleted.", True),
+    ("Please find attached 2 CFCs. Kindly review and provide your response at the earliest.", False),
 ])  # fmt: skip
 def test_what_the_mails_own_text_asks_goes_with_every_form(body, goes):
     F.split_query(_mail("Forms", SIX, body=body))
@@ -228,3 +232,12 @@ def test_a_reply_is_never_written_into_another_queries_form():
     other = next(c["attachment_id"] for c in got["choices"] if c["filename"] == "CFC-00902.docx")
     got = R.build(query, lambda _d: True, other)
     assert got["placed"] == "letter" and "not this query's own form" in got["fallback"]
+
+
+def test_reading_a_long_covering_text_takes_no_time():
+    import time
+
+    start = time.perf_counter()
+    for text in ("please " * 20000 + "x", "a-" * 20000, "review, " * 5000 + "?"):
+        F._asked(text)
+    assert time.perf_counter() - start < 3

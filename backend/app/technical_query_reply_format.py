@@ -218,7 +218,7 @@ HEADINGS = {
 NOTES_HEADING = "**Notes for the engineer (not sent)**"
 
 
-_NOTES_LINE = re.compile(r"^[ \t>#*_\-\u2022]{0,12}Notes for the engineer\b", re.IGNORECASE)
+_NOTES_LINE = re.compile(r"^[ \t>#*_\-\u2022]{0,12}Notes for the engineer[ \t*_:]{0,8}(?:\(not sent\)[ \t*_:]{0,8})?$", re.IGNORECASE)
 _NOTE = re.compile(r"^[ \t]{0,8}(?:[-*\u2022][ \t]|\(Evidence for this part)")
 
 

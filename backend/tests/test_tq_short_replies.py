@@ -110,3 +110,8 @@ def test_the_notes_are_no_part_of_what_company_said_and_words_added_after_them_a
     assert F.letter_part(letter) == letter and F.letter_part(None) == ""
     question = "Please confirm:\n1. the grade of the invented lid\n2. the colour of the invented hatch"
     assert "question 2" in Q.unanswered_mark(f"{letter}\n\n{F.NOTES_HEADING}\n- The colour of the hatch was not found.", question)
+
+
+def test_a_sentence_of_the_letter_that_opens_like_the_notes_heading_stays_in_the_letter():
+    letter = "**Company evaluation**\nNotes for the engineer of record shall stand on the invented drawing."
+    assert F.letter_part(f"{letter}\n\n{F.NOTES_HEADING}\n- A note.") == letter
