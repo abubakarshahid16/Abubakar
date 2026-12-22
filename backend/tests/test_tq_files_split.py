@@ -103,11 +103,13 @@ def test_a_tq_and_a_cfc_in_one_mail_are_two_queries_and_a_paper_without_a_number
 
 
 @pytest.mark.parametrize("body, goes", [
-    ("Can both be answered by Monday?", True), ("Please also advise the design pressure of the tank.", True), ("Please advise on the attached forms.", False),
+    ("Can both be answered by Monday?", True), ("Please also advise the design pressure of the tank.", True), ("Please review the attached forms.", False),
     ("Please find attached two CFCs. Kindly also confirm the design pressure of the tank before Monday.", True),
     ("Please advise the design pressure of the tank as well. The two forms are attached.", True),
     ("Please confirm the below tank nozzle may be deleted.", True),
-    ("Please find attached 2 CFCs. Kindly review and provide your response at the earliest.", False),
+    ("Please confirm\nthe wall thickness of the tank nozzle before Monday.", True), ("Please provide:\n- the design pressure of the tank", True),
+    ("Let us know the design pressure for the attached.", True), ("We await your decision on the nozzle.", True),
+    ("Please find attached 2 CFCs for your review and response.", False),
 ])  # fmt: skip
 def test_what_the_mails_own_text_asks_goes_with_every_form(body, goes):
     F.split_query(_mail("Forms", SIX, body=body))
@@ -238,6 +240,6 @@ def test_reading_a_long_covering_text_takes_no_time():
     import time
 
     start = time.perf_counter()
-    for text in ("please " * 20000 + "x", "a-" * 20000, "review, " * 5000 + "?"):
+    for text in ("please " * 20000 + "x", "a-" * 20000, "review, " * 5000 + "?", "Please review " + "107-20-TQ-005, " * 3000 + "pump."):
         F._asked(text)
     assert time.perf_counter() - start < 3

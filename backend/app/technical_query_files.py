@@ -45,16 +45,14 @@ ANSWERED_NOTE = "COMPANY has already answered this form"
 _GIVEN_CHARS = 1500
 _WORD_PARTS = re.compile(r"word/(?:header\d{0,3}|document)\.xml")
 _PARA = re.compile(r"<w:p[ >].*?</w:p>", re.DOTALL)
-#: A sentence that ONLY asks to look at the attached files or to answer them: nothing but these words. Any other word is a request.
-_POINTS_TO_FILES = re.compile(
-    r"(?:(?:please|kindly|find|see|refer|review|advise|respond|reply|answer|provide|submit|send|check|confirm|consider|note|be|requested|you|are|is|we|your|our|us|"
-    r"company|response|responses|replies|comments|feedback|approval|action|to|on|for|the|and|of|at|in|with|as|a|an|by|this|these|all|same|"
-    r"attached|attachments?|enclosed|herewith|below|above|subject|listed|mentioned|following|tqs?|cfcs?|quer(?:y|ies)|clarifications?|conflict|finding|"
-    r"technical|forms?|files?|documents?|e-?mails?|earliest|soonest|soon|possible|urgently|convenience|receipt|further|information|"
-    r"(?:[A-Za-z0-9]+-){1,6}(?:TQ|CFC|IQ)-\d{1,9}|\d{1,3})(?![A-Za-z0-9])[\s,.:;!()/&-]*)+",
-    re.IGNORECASE,
+_MAIL_CHARS = 6000
+#: The words of a covering note that only sends the reader to its files ("Please find attached two CFCs for your review and response.").
+_SENDS_TO_FILES = frozenset(
+    "please kindly find see refer review reply respond response responses find dear sir sirs madam all team hi hello regards best kind thanks thank you your our we us "
+    "are is be to on for the and of at in with as a an by this these attached attachment attachments enclosed herewith forwarded two three four five six seven eight nine "
+    "ten tq tqs cfc cfcs iq iqs query queries clarification clarifications conflict finding technical form forms file files document documents email mail earliest soonest "
+    "soon possible prompt convenience submitted sent company contractor".split()
 )
-_ASKS = re.compile(r"\b(?:please|kindly|confirm|advise|clarify|provide|request(?:s|ed)?|require[sd]?|need(?:s|ed)?)\b", re.IGNORECASE)
 _TEXT = re.compile(r"<w:t(?:\s[^>]{0,80})?>([^<]*)</w:t>|<w:(tab|br)\b")
 
 
@@ -200,14 +198,16 @@ def whole_number(reference: str | None) -> bool:
 
 
 def _asked(body: str) -> str:
-    """What the e-mail's own text asks, for each form's query; "" when every sentence that asks only sends the reader to its files. In
-    doubt the text goes along: a request must never be lost."""
+    """The e-mail's own text for each form's query; "" when it holds nothing but words that send the reader to its files. Code never decides
+    which of its sentences is a request: any other word, and the whole text goes along, so no request is lost."""
     from . import technical_query_mail
+    from . import technical_query_subject as S
 
-    said = re.sub(r"https?://\S{1,2000}", "", technical_query_mail.message_itself(body)).strip()
-    sentences = re.split(r"(?<=[.!?;])\s+|\n+", said)
-    asks = [one for one in sentences if (technical_query_mail._asks(one) or _ASKS.search(one)) and not _POINTS_TO_FILES.fullmatch(one.strip())]
-    return f"\n\nThe e-mail itself said: {said[:1500]}{' ...' if len(said) > 1500 else ''}" if asks else ""
+    said = technical_query_mail.message_itself(body).strip()
+    words = re.findall(r"[^\W_]+", S.REF.sub(" ", said).lower())
+    if all(w in _SENDS_TO_FILES or w.isdigit() for w in words):
+        return ""
+    return f"\n\nThe e-mail itself said: {said[:_MAIL_CHARS]}" + (" ... (cut here: the rest stands in the e-mail's own query)" if len(said) > _MAIL_CHARS else "")
 
 
 def _open(row, files: list[File], shared: list[File], unread: list[str]) -> str | None:

@@ -218,7 +218,7 @@ HEADINGS = {
 NOTES_HEADING = "**Notes for the engineer (not sent)**"
 
 
-_NOTES_LINE = re.compile(r"^[ \t>#*_\-\u2022]{0,12}Notes for the engineer[ \t*_:]{0,8}(?:\(not sent\)[ \t*_:]{0,8})?$", re.IGNORECASE)
+_NOTES_LINE = re.compile(r"^[ \t>#*_\-\u2022]{0,12}Notes for the engineer[ \t*_:.]{0,8}(?:\([^()]{0,40}\)[ \t\r*_:.]{0,8})?$", re.IGNORECASE)
 _NOTE = re.compile(r"^[ \t]{0,8}(?:[-*\u2022][ \t]|\(Evidence for this part)")
 
 
@@ -237,7 +237,7 @@ def notes_span(lines: list[str]) -> tuple[int, int]:
 
 def letter_part(answer: str | None) -> str:
     """A stored reply without the notes for COMPANY's engineer: what the contractor is told, and nothing else."""
-    lines = str(answer or "").split("\n")
+    lines = str(answer or "").replace("\r", "").split("\n")
     first, end = notes_span(lines)
     return str(answer or "") if first == end else "\n".join([*lines[:first], *lines[end:]]).strip()
 
