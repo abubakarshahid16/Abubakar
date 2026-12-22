@@ -1960,6 +1960,7 @@ def store_found(conn, query_id: str, passage: dict[str, Any], *, terms: list[str
     )
     locator = _titled(conn, passage, locator)  # never a bare "7.5" when its page names the clause (review of update 14)
     quote_hash = hashlib.sha256(quote.encode()).hexdigest()
+    _begin_write(conn)
     with _STORE_LOCK:  # two runs storing the same passage at once store it once (review A of b6afb313)
         return _store_row(conn, query_id, passage, quote, quote_hash, sc, locator, found_for, refresh)
 
@@ -1988,6 +1989,7 @@ def store_reading(conn, query_id: str, passage: dict[str, Any], *, terms: list[s
         return None
     sc = technical_query_match.score(terms, text)
     quote_hash = hashlib.sha256(text.encode()).hexdigest()
+    _begin_write(conn)
     with _STORE_LOCK:
         return _store_row(conn, query_id, {**passage, "page_end": passage.get("page_end", page)}, text, quote_hash, sc, None,
                           found_for, False, kind=EVIDENCE_AI_READING)
@@ -1995,6 +1997,16 @@ def store_reading(conn, query_id: str, passage: dict[str, Any], *, terms: list[s
 
 #: One writer at a time decides "known or new" for a found passage, so the same passage is never inserted twice.
 _STORE_LOCK = __import__("threading").Lock()
+
+
+def _begin_write(conn) -> None:
+    """The database's write turn is taken BEFORE `_STORE_LOCK`, always in this order. The other way round two queries prepared side by
+    side waited for each other: one held `_STORE_LOCK` and waited for the database, the other held the database and waited for
+    `_STORE_LOCK`, until the database gave up after 30 seconds and a whole look-through was lost (22 Dec 2026)."""
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+
+
 
 
 def _store_row(conn, query_id: str, passage: dict[str, Any], quote: str, quote_hash: str, sc: dict, locator, found_for, refresh: bool,
