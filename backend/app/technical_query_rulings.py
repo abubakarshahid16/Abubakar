@@ -46,7 +46,8 @@ from typing import Any
 REPLY_STATES = ("approved", "reply_unsigned")
 #: How many library replies one query takes: named by number, and found by subject.
 MAX_NAMED_REPLIES = 4
-MAX_RELATED_REPLIES = 3
+#: COMPANY's signed replies are a few sentences each, and they show how it decides: enough of them for every kind of request a query makes.
+MAX_RELATED_REPLIES = 8
 #: How many earlier query records (named, then same subject) one query takes, and how much of each reply is given.
 MAX_RECORDS = 4
 REPLY_CHARS = 1500

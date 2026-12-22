@@ -821,9 +821,22 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
     position on cost, schedule or entitlement when the contractor raises it.
   * **Basis**: one bullet per contract clause, standard or design document
     relied on, most important first, with its citation.
-  Where the contractor's numbered requests are several, answer them in their
-  order, numbered as the contractor numbered them, inside the evaluation and the
-  resolution. No subject line, reference line or other heading of its own.
+  Where the contractor's numbered requests are several and need different
+  answers, answer them in their order, numbered as the contractor numbered them.
+  No subject line, reference line or other heading of its own.
+- LENGTH: COMPANY's signed replies are one to five sentences: the decision, who
+  does what, and the document and clause that says so. First ask what ONE
+  decision answers the whole request. Where one answer settles several numbered
+  requests, give it ONCE for all of them, naming them ("Items 1 to 6 - ..."), and
+  never repeat it item by item. Only a request whose answer differs has a
+  paragraph of its own. The whole reply before the Basis is about 120 words when
+  one decision answers it, and about 60 words for each separate answer. Leave out
+  background, alternatives and clauses that do not decide the point.
+- THE ROUTE COMES FIRST: where the contract, a project plan or an earlier COMPANY
+  reply sets HOW such a request is handled (through interface under a management
+  plan, a deviation request, an approved list, a named party or document), the
+  reply sends the contractor to that route and names it. Do not work out each
+  item outside that route.
 - A single question that is genuinely yes or no (for example, whether a standard
   applies) is answered directly as COMPANY, with its citation ("COMPANY confirms
   that ... applies [S1]."), never with a bare "Yes." or "No.".
@@ -857,7 +870,10 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
   alone, and answer the point on the clauses that do govern it. Where a source shows that a clause or reference
   the contractor cites is wrong, or that the submission lacks something a
   source requires, say so and cite the source.
-- EARLIER REPLIES: where a source is an earlier approved COMPANY reply on the
+- EARLIER REPLIES: read them first. They show how COMPANY decides this kind of
+  request and how briefly it writes. Where one answered the same KIND of request
+  (even for another area or item), take the same position and the same route,
+  unless a contract source shows it does not hold here; then say why. Where a source is an earlier approved COMPANY reply on the
   same matter, in this query set or this project's correspondence, say that the
   earlier reply applies, naming its number, unless another source shows that it
   no longer holds. An earlier reply whose place says its signing is not proven,
