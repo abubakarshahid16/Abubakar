@@ -172,6 +172,19 @@ def test_a_cited_whole_row_is_stored_whole_even_with_its_cut_copy_beside_it():
     assert auto.citations_of(result, rows[1:])[0]["evidence_id"] == "w"
 
 
+@pytest.mark.parametrize("quote", [
+    "| Design pressure of the invented widget shall be 150", "| Pump casing | 40 |\n| Design pressure shall be 150", "|",
+    "| the wall is 12 mm and it is\npainted, design pressure 150", "Notes\n| Pressure 150\n| a |  | b\nc |\nend 7", ROW, "plain 150",
+])  # fmt: skip
+def test_the_word_file_never_loses_a_character_of_a_quote(quote):
+    import re
+
+    def letters(text):
+        return re.sub(r"[^A-Za-z0-9.,]", "", text)
+
+    assert letters(T.shown(quote).replace("(blank)", "")) == letters(quote)
+
+
 def test_a_row_over_two_pages_keeps_its_page_range():
     c = sqlite3.connect(":memory:")
     c.row_factory = sqlite3.Row

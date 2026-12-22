@@ -54,7 +54,7 @@ def stands(piece: str, on: str) -> bool:
 
 #: A lost piece that holds one of these may turn what stands beside it into its opposite: the whole cell is then left out.
 _TURNS = re.compile(
-    r"\b(?:not|never|nor|no|none|cannot|without|unless|except|excluding|only|if|until|subject|provided|instead|other than|"
+    r"\b(?:not|never|nor|no|none|cannot|without|unless|except|exclu\w*|omit\w*|cancel\w*|incorrect|contrary|only|if|until|subject|provided|instead|other than|"
     r"refus\w*|reject\w*|declin\w*|disagree\w*|delet\w*|void\w*|withdr\w*|supersed\w*|exempt\w*|waive\w*)\b|n['’]t\b|\bnon-|-$",
     re.IGNORECASE,
 )
@@ -209,7 +209,8 @@ def shown(quote: str) -> str:
     out: list[str] = []
     for row in re.split(r"(?m)(^[ \t]*\|.*?\|[ \t]*$)", quote, flags=re.DOTALL):
         if row.strip():
-            cells = row.strip()[1:-1].split("|") if row.strip().startswith("|") else [row]
+            s = row.strip()  # only a closed row has cells; of any other text a border read at the start of a line goes, never a character
+            cells = s[1:-1].split("|") if len(s) > 1 and s[0] == s[-1] == "|" else [re.sub(r"(?m)^[ \t]*\|[ \t]*", "", row)]
             out.append(" / ".join(c.strip() or "(blank)" for c in cells))
     return "\n".join(out)
 
@@ -275,7 +276,7 @@ def columns(conn, document_id: str, page: int | None, quote: str) -> str:
         if not cells[0] and not ruled and any(cells):
             continue  # a row that goes on from the page before
         named = [c for c in cells if c]
-        fits = len(cells) == width and len(named) >= 2 and all(len(c.split()) <= 8 for c in named)
+        fits = len(cells) == width and not re.search(r"\d", cells[0]) and len(named) >= 2 and all(len(c.split()) <= 8 for c in named)
         return "| " + " | ".join(cells) + " |" if fits and sum(bool(_SAYS_WHO.search(c)) for c in named) >= 2 else ""
     return ""
 
