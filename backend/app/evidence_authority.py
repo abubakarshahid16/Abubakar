@@ -599,6 +599,14 @@ def label_points(conn, points: list[dict], paper_id: str | None = None) -> None:
             _QUOTED.sub(" ", comment)
         )
         p["authority_note"] = RESTS_ON[cls] if weak else ""
+    from . import rule_approval
+
+    try:  # a point resting on a held rule book says how far its rule is approved (team sheet, Source cell)
+        rule_approval.label_points(conn, points)
+    except Exception as exc:  # noqa: BLE001 - not read: every point says "not yet approved by an engineer"
+        log.info("evidence authority: rule approval not read (%s)", type(exc).__name__)
+        for p in points:
+            p["rule_approval"] = rule_approval.WORDS[rule_approval.TEXT_ONLY] if p.get("book_document_id") else ""
 
 
 def group_words(members: list[dict]) -> tuple[str, str]:
@@ -621,13 +629,19 @@ def label_groups(points: list[dict], groups: list[dict]) -> None:
                     m["authority_note"] for m in members if m.get("authority_note")
                 )
             )
+            g["rule_approval"] = "; ".join(
+                dict.fromkeys(m["rule_approval"] for m in members if m.get("rule_approval"))
+            )
 
 
 def source_cell(
-    source: str | None, authority_words: str | None, note: str | None = None
+    source: str | None,
+    authority_words: str | None,
+    note: str | None = None,
+    approval: str | None = None,
 ) -> str:
-    """The sheet's Source cell (team file): the recorded source, what it is, and the team-only note; each said once (a contract
-    requirement's source and class are the same words)."""
+    """The sheet's Source cell (team file): the recorded source, what it is, the team-only note and the rule's approval status
+    (`rule_approval`); each said once (a contract requirement's source and class are the same words)."""
     return " · ".join(
         dict.fromkeys(
             x
@@ -635,6 +649,7 @@ def source_cell(
                 str(source or "").strip(),
                 str(authority_words or "").strip(),
                 str(note or "").strip(),
+                str(approval or "").strip(),
             )
             if x
         )

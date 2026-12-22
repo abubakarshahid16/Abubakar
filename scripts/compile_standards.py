@@ -85,6 +85,7 @@ def _compile_all(conn, documents, note, **kw) -> tuple[list[dict], int, str | No
             conn,
             documents,
             on_estimate=lambda e: note(ESTIMATE_WORDS + json.dumps(e, sort_keys=True)),
+            progress=note,  # "waiting for the Claude app (N of M)": counts only
             **kw,
         )
     except (
@@ -155,7 +156,12 @@ def run(
         )
         return EXIT_CLOSED
     settings.db_path = refuse_live(db_path)
-    from app import reasoning_provider, standards_compiler
+    from app import (
+        claude_batch_app,
+        claude_only,
+        reasoning_provider,
+        standards_compiler,
+    )
     from app.db import connect
 
     conn = connect()
@@ -177,7 +183,12 @@ def run(
         emit(_final_line(reports, None))
         return max((EXIT_BY_STATUS.get(r["status"], 0) for r in reports), default=0)
     if not estimate_only:
-        code, why = reasoning_provider.claude_unavailable_for_task("claude")
+        # Claude-only reasoning: the Claude app lane (the paid API is never used); the older paid-API question otherwise
+        code, why = (
+            claude_batch_app.lane_closed()
+            if claude_only.on()
+            else reasoning_provider.claude_unavailable_for_task("claude")
+        )
         if code is not None:
             emit(
                 _final_line(

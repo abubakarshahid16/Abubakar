@@ -49,7 +49,7 @@
      [
       "Points:",
       null,
-      "2 points reviewed, 2 in this file. 1 row for the contractor: 1 comment and 0 please-confirm questions."
+      "2 points reviewed, 2 in this file. 2 rows for the contractor: 2 comments and 0 please-confirm questions."
      ],
      [],
      [
@@ -65,7 +65,14 @@
       1,
       "doc_dupb05p.pdf",
       "p1 · nozzle N1",
-      "Recommendation: Nozzle N1 wall thickness (ZQ-501) is below the stated minimum.\nIncrease the wall thickness.\nAlso: Nozzle N1 flange rating (ZQ-502) is not stated.\nState the rating.\nBasis: doc-dupb05b1 cl. 8.1 (contract applicability to be confirmed)",
+      "Must fix: Nozzle N1 wall thickness (ZQ-501) is below the stated minimum.\nIncrease the wall thickness.\nBasis: doc-dupb05b1 cl. 8.1 (contract applicability to be confirmed)",
+      "AI, to be checked"
+     ],
+     [
+      2,
+      "doc_dupb05p.pdf",
+      "p1 · nozzle N1",
+      "Should fix: Nozzle N1 flange rating (ZQ-502) is not stated.\nState the rating.\nBasis: doc-dupb05b1 cl. 8.1 (contract applicability to be confirmed)",
       "AI, to be checked"
      ]
     ]
@@ -116,7 +123,7 @@
       "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
       "doc-dupb05b1",
       "8.1",
-      "held standard · engineering standard",
+      "held standard · engineering standard · rule labelled by two AI readers that agree; not yet approved by an engineer",
       null,
       null,
       null,
@@ -135,7 +142,7 @@
       "severity: should fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
       "doc-dupb05b1",
       "8.1",
-      "held standard · engineering standard",
+      "held standard · engineering standard · rule labelled by two AI readers that agree; not yet approved by an engineer",
       null,
       null,
       null,
@@ -147,10 +154,10 @@
       "AI, to be checked"
      ],
      [
-      "Comments: 1 of 2 points"
+      "Comments: 2 of 2 points"
      ],
      [
-      "1 comments from 2 points reviewed; every point is on the sheet All points."
+      "2 comments from 2 points reviewed; every point is on the sheet All points."
      ],
      [
       "No.",
@@ -178,26 +185,49 @@
      ],
      [
       1,
-      "Recommendation",
+      "Must fix",
       "AI judgment, to be checked",
       "fake 0",
-      "page 1: Nozzle N1 ZQ-501 wall thickness 3 mm, below the stated minimum | page 1: Nozzle N1 ZQ-502 flange rating: not stated",
+      "Nozzle N1 ZQ-501 wall thickness 3 mm, below the stated minimum",
       "fake 0 (doc-dupb05b1 clause 8.1)",
-      "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum.\nIncrease the wall thickness.\nAlso: Nozzle N1 flange rating (ZQ-502) is not stated.\nState the rating.",
+      "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum.\nIncrease the wall thickness.",
       "p1 · nozzle N1",
       1,
       "AI, to be checked",
       null,
-      "Edited by the review's editor pass: rows covering points 1; 2 were joined into this one decision; their own words are kept, each once.",
-      "1, 2",
+      "Flags: same clause as row 2.",
+      "1",
       "nozzle N1",
       "AI opinion",
-      "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum.\nIncrease the wall thickness.\nThe same point at 1 more place: nozzle N1 (page 1) [rule: doc-dupb05b1 clause 8.1]: Nozzle N1 flange rating (ZQ-502) is not stated.\nState the rating. (quote: \"Nozzle N1 ZQ-502 flange rating: not stated\")",
-      "page 1: Nozzle N1 ZQ-501 wall thickness 3 mm, below the stated minimum | page 1: Nozzle N1 ZQ-502 flange rating: not stated",
+      "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum.\nIncrease the wall thickness.",
+      "Nozzle N1 ZQ-501 wall thickness 3 mm, below the stated minimum",
       "doc-dupb05b1",
       "8.1",
-      "held standard · engineering standard",
+      "held standard · engineering standard · rule labelled by two AI readers that agree; not yet approved by an engineer",
       "W001"
+     ],
+     [
+      2,
+      "Should fix",
+      "AI judgment, to be checked",
+      "fake 0",
+      "Nozzle N1 ZQ-502 flange rating: not stated",
+      "fake 0 (doc-dupb05b1 clause 8.1)",
+      "Nozzle N1 flange rating (ZQ-502) is not stated.\nState the rating.",
+      "p1 · nozzle N1",
+      1,
+      "AI, to be checked",
+      null,
+      "Flags: same clause as row 1.",
+      "2",
+      "nozzle N1",
+      "AI opinion",
+      "Nozzle N1 flange rating (ZQ-502) is not stated.\nState the rating.",
+      "Nozzle N1 ZQ-502 flange rating: not stated",
+      "doc-dupb05b1",
+      "8.1",
+      "held standard · engineering standard · rule labelled by two AI readers that agree; not yet approved by an engineer",
+      "W002"
      ]
     ],
     "How it was reviewed": [
@@ -282,10 +312,10 @@
      [
       "aim_identify",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      70,
+      null,
+      null,
       "yes"
      ],
      [
@@ -301,46 +331,46 @@
      [
       "aim_select",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      48,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_checklist",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      179,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_attack",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      25,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_write",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      186,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_check",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      193,
+      null,
+      null,
       "yes"
      ],
      [
@@ -376,10 +406,10 @@
      [
       "aim_quote_support",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      20,
+      null,
+      null,
       "yes"
      ],
      [
@@ -395,19 +425,19 @@
      [
       "aim_derived",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      26,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_crs_editor",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      38,
+      null,
+      null,
       "yes"
      ],
      [
@@ -418,7 +448,7 @@
       0,
       0,
       "yes",
-      "editor pass applied: 1 joins, 0 moves; 0 rows or proposals refused by code; rows 2 -> 1"
+      "editor pass applied: 0 joins, 0 moves; 1 rows or proposals refused by code; rows 2 -> 2"
      ]
     ],
     "Summary": [
@@ -431,11 +461,11 @@
      [],
      [
       null,
-      "2 points reviewed, 2 in this file, as 1 comments (this paper, this review)."
+      "2 points reviewed, 2 in this file, as 2 comments (this paper, this review)."
      ],
      [
       null,
-      "2 points reviewed, 2 in the contractor's file. 1 row for the contractor: 1 comment and 0 please-confirm questions."
+      "2 points reviewed, 2 in the contractor's file. 2 rows for the contractor: 2 comments and 0 please-confirm questions."
      ],
      [
       "Status",
@@ -446,7 +476,8 @@
       "datasheet"
      ],
      [
-      "Equipment type"
+      "Equipment type",
+      "not named"
      ],
      [
       "Subject",
@@ -470,7 +501,7 @@
      ],
      [
       "Comments by severity",
-      "Must fix 0 · Check a value 0 · Missing information 0 · Clarification question 0 · Recommendation 1 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
+      "Must fix 1 · Should fix 1 · Check a value 0 · Missing information 0 · Clarification question 0 · Recommendation 0 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
      ],
      [
       "Decided by code",
@@ -517,7 +548,7 @@
      [],
      [
       "Cost of this review (USD)",
-      0
+      "USD 0 (Claude app, subscription); tokens not reported by the app"
      ],
      [],
      [
@@ -565,6 +596,13 @@
   }
  },
  "page": {
+  "app_cost_words": "USD 0 (Claude app, subscription); tokens not reported by the app",
+  "audience": "contractor",
+  "audience_words": {
+   "asked": "the vendor",
+   "for": "the contractor",
+   "rows": "comments for the contractor"
+  },
   "books": [
    {
     "id": "doc_dupb05b1",
@@ -756,7 +794,7 @@
     "usd": 0.0
    },
    {
-    "code": "editor pass applied: 1 joins, 0 moves; 0 rows or proposals refused by code; rows 2 -> 1",
+    "code": "editor pass applied: 0 joins, 0 moves; 1 rows or proposals refused by code; rows 2 -> 2",
     "input_tokens": 0,
     "model": "code",
     "ok": true,
@@ -775,6 +813,7 @@
    "issued_one_count_client_v2",
    "crs_editor_pass",
    "no_empty_rows",
+   "stored_severity",
    "ai_first_output",
    "ai_first_numbers"
   ],
@@ -802,14 +841,10 @@
        {
         "page": 1,
         "quote": "Nozzle N1 ZQ-501 wall thickness 3 mm, below the stated minimum"
-       },
-       {
-        "page": 1,
-        "quote": "Nozzle N1 ZQ-502 flange rating: not stated"
        }
       ],
       "tag": "",
-      "value": ""
+      "value": "Nozzle N1 ZQ-501 wall thickness 3 mm, below the stated minimum"
      }
     ],
     "ask": "",
@@ -818,72 +853,137 @@
     "authority_words": "engineering standard",
     "basis": "AI judgment, to be checked",
     "book_document_id": "doc_dupb05b1",
-    "card_words": {
-     "title": "fake 0",
-     "we_ask": "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum.\nIncrease the wall thickness.\nAlso: Nozzle N1 flange rating (ZQ-502) is not stated.\nState the rating."
-    },
     "clause": "8.1",
-    "code_note": "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point; severity: should fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
-    "comment": "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum.\nIncrease the wall thickness.\nThe same point at 1 more place: nozzle N1 (page 1) [rule: doc-dupb05b1 clause 8.1]: Nozzle N1 flange rating (ZQ-502) is not stated.\nState the rating. (quote: \"Nozzle N1 ZQ-502 flange rating: not stated\")",
+    "code_note": "severity: must fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
+    "comment": "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum.\nIncrease the wall thickness.",
     "compare_kind": "",
     "compare_result": "",
     "compared": "",
     "cut": [],
     "decision": null,
     "deferred": false,
-    "editor": {
-     "from": [
-      [
-       1
-      ],
-      [
-       2
-      ]
-     ],
-     "kind": "join"
-    },
     "field": "nozzle N1",
-    "flags": [],
+    "flags": [
+     "same clause as row 2"
+    ],
     "from_reading": false,
     "has_clause": true,
     "item_id": "W001",
-    "joined_lead": 1,
     "label": "AI opinion",
     "lines": [
-     1,
-     2
+     1
     ],
     "missing": false,
     "n": 1,
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "pages": [
      1
     ],
     "paired": false,
-    "paper_says": "page 1: Nozzle N1 ZQ-501 wall thickness 3 mm, below the stated minimum | page 1: Nozzle N1 ZQ-502 flange rating: not stated",
+    "paper_says": "Nozzle N1 ZQ-501 wall thickness 3 mm, below the stated minimum",
     "proven": "AI, to be checked",
-    "quote": "page 1: Nozzle N1 ZQ-501 wall thickness 3 mm, below the stated minimum | page 1: Nozzle N1 ZQ-502 flange rating: not stated",
+    "quote": "Nozzle N1 ZQ-501 wall thickness 3 mm, below the stated minimum",
     "quote_unverified": false,
     "readers": null,
+    "rule_approval": "rule labelled by two AI readers that agree; not yet approved by an engineer",
+    "rule_book": "doc-dupb05b1",
     "rule_says": "fake 0 (doc-dupb05b1 clause 8.1)",
     "same_point_as": null,
-    "severity": "Recommendation",
+    "severity": "Must fix",
     "shown_label": "AI opinion",
     "source": "held standard",
+    "source_shown": "held standard",
     "standard": "doc-dupb05b1",
+    "stored_severity": "must fix",
     "title": "fake 0",
     "topic": "fake 0",
-    "we_ask": "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum.\nIncrease the wall thickness.\nAlso: Nozzle N1 flange rating (ZQ-502) is not stated.\nState the rating."
+    "we_ask": "Nozzle N1 wall thickness (ZQ-501) is below the stated minimum.\nIncrease the wall thickness."
+   },
+   {
+    "ai_first_output": true,
+    "applies_to": [
+     {
+      "field": "nozzle N1",
+      "page": 1,
+      "pages": [
+       1
+      ],
+      "quote": "Nozzle N1 ZQ-502 flange rating: not stated",
+      "quotes": [
+       {
+        "page": 1,
+        "quote": "Nozzle N1 ZQ-502 flange rating: not stated"
+       }
+      ],
+      "tag": "",
+      "value": "Nozzle N1 ZQ-502 flange rating: not stated"
+     }
+    ],
+    "ask": "",
+    "authority": "engineering_standard",
+    "authority_note": "",
+    "authority_words": "engineering standard",
+    "basis": "AI judgment, to be checked",
+    "book_document_id": "doc_dupb05b1",
+    "clause": "8.1",
+    "code_note": "severity: should fix; not compared by code (no numeric limit held): the rule's words are not stored with this point",
+    "comment": "Nozzle N1 flange rating (ZQ-502) is not stated.\nState the rating.",
+    "compare_kind": "",
+    "compare_result": "",
+    "compared": "",
+    "cut": [],
+    "decision": null,
+    "deferred": false,
+    "field": "nozzle N1",
+    "flags": [
+     "same clause as row 1"
+    ],
+    "from_reading": false,
+    "has_clause": true,
+    "item_id": "W002",
+    "label": "AI opinion",
+    "lines": [
+     2
+    ],
+    "missing": false,
+    "n": 2,
+    "number_at_stake": false,
+    "numbers": null,
+    "page": 1,
+    "page_words": 1,
+    "pages": [
+     1
+    ],
+    "paired": false,
+    "paper_says": "Nozzle N1 ZQ-502 flange rating: not stated",
+    "proven": "AI, to be checked",
+    "quote": "Nozzle N1 ZQ-502 flange rating: not stated",
+    "quote_unverified": false,
+    "readers": null,
+    "rule_approval": "rule labelled by two AI readers that agree; not yet approved by an engineer",
+    "rule_book": "doc-dupb05b1",
+    "rule_says": "fake 0 (doc-dupb05b1 clause 8.1)",
+    "same_point_as": null,
+    "severity": "Should fix",
+    "shown_label": "AI opinion",
+    "source": "held standard",
+    "source_shown": "held standard",
+    "standard": "doc-dupb05b1",
+    "stored_severity": "should fix",
+    "title": "fake 0",
+    "topic": "fake 0",
+    "we_ask": "Nozzle N1 flange rating (ZQ-502) is not stated.\nState the rating."
    }
   ],
   "company_issued": false,
   "completeness": {
    "checked_at": "<masked>",
    "cited_not_held": 0,
-   "comment_rows": 1,
-   "comments": 1,
+   "comment_rows": 2,
+   "comments": 2,
    "confirmation_rows": 0,
    "confirmation_sheet": "To confirm",
    "confirmations": 0,
@@ -917,15 +1017,16 @@
     "Check a value": 0,
     "Clarification question": 0,
     "Missing information": 0,
-    "Must fix": 0,
+    "Must fix": 1,
     "Please confirm": 0,
-    "Recommendation": 1
+    "Recommendation": 0,
+    "Should fix": 1
    },
    "by_shown_label": {
     "AI opinion": 2
    },
    "comment_lines": 2,
-   "comments": 1,
+   "comments": 2,
    "confirmation_lines": 0,
    "confirmations": 0,
    "decided_by_code": {
@@ -934,15 +1035,15 @@
     "sentence": "0 of 2 points decided by code (code compared the paper's value with the rule's limit); the other 2 are AI readings, AI opinions or questions (this paper, this review)."
    },
    "issued": {
-    "comments": 1,
+    "comments": 2,
     "confirmations": 0,
     "in_file": 2,
     "not_issued": 0,
     "points": 2,
     "reasons": {},
-    "rows": 1,
-    "rows_words": "1 row for the contractor: 1 comment and 0 please-confirm questions",
-    "sentence": "2 points reviewed, 2 in the contractor's file. 1 row for the contractor: 1 comment and 0 please-confirm questions.",
+    "rows": 2,
+    "rows_words": "2 rows for the contractor: 2 comments and 0 please-confirm questions",
+    "sentence": "2 points reviewed, 2 in the contractor's file. 2 rows for the contractor: 2 comments and 0 please-confirm questions.",
     "waiting": 0
    },
    "not_sent": {
@@ -1039,10 +1140,15 @@
   "finished_at": "<masked>",
   "identity": {
    "equipment_type": null,
+   "equipment_words": "not named",
    "kind": "datasheet",
+   "kind_status": "decided by the review's AI, to be checked",
+   "library_labels_note": "library labels differ: role CONTRACTOR_SUBMITTAL (guessed)",
    "subject": "fake subject"
   },
   "is_latest": true,
+  "items_not_judged": 0,
+  "items_not_judged_words": null,
   "mark": "AI, to be checked",
   "measured": {
    "found": null,
@@ -1081,13 +1187,18 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Nozzle N1 ZQ-501 wall thickness 3 mm, below the stated minimum",
     "quote_unverified": false,
     "readers": null,
+    "rule_approval": "rule labelled by two AI readers that agree; not yet approved by an engineer",
+    "rule_book": "doc-dupb05b1",
     "same_point_as": null,
     "shown_label": "AI opinion",
     "source": "held standard",
+    "source_shown": "held standard",
     "standard": "doc-dupb05b1",
+    "stored_severity": "must fix",
     "topic": "fake 0"
    },
    {
@@ -1113,13 +1224,18 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Nozzle N1 ZQ-502 flange rating: not stated",
     "quote_unverified": false,
     "readers": null,
+    "rule_approval": "rule labelled by two AI readers that agree; not yet approved by an engineer",
+    "rule_book": "doc-dupb05b1",
     "same_point_as": null,
     "shown_label": "AI opinion",
     "source": "held standard",
+    "source_shown": "held standard",
     "standard": "doc-dupb05b1",
+    "stored_severity": "should fix",
     "topic": "fake 0"
    }
   ],
@@ -1162,11 +1278,17 @@
      "n": 1,
      "part": "comment",
      "title": "fake 0"
+    },
+    {
+     "n": 2,
+     "part": "comment",
+     "title": "fake 0"
     }
    ],
-   "undecided_count": 1
+   "undecided_count": 2
   },
   "status": "completed",
+  "status_line": null,
   "steps_not_applied": [
    {
     "count": 1,

@@ -39,7 +39,8 @@ from .compile_budget import _room_gate
 from .compiled_rule_report import compiled_rows, latest_compile
 from .config import settings
 from .db import add_column_if_missing
-from .reasoning_provider import ClaudeProvider, Packet, schema_errors
+from .claude_batch_app import TYPED_CHECK, answered_model, provider_for
+from .reasoning_provider import Packet, schema_errors
 
 PROMPT_VERSION = "field-check-v1"
 IS_NOT, IS_ONE_OF, AT_LEAST_CLASS = "is_not", "is_one_of", "at_least_class"
@@ -382,13 +383,16 @@ def name_checks(
         )
         outcomes = claude_batch_run.run_many(
             conn,
-            ClaudeProvider(model, transport=send),
+            provider_for(model, send, TYPED_CHECK),
             {job: packets for job, _rows, packets, _base in plans.values()},
             room=_room_gate(float(limit)),
             usable=lambda answer: _reply(answer) is not None,
             declared={plan[0]: {doc} for doc, plan in plans.items()},
             **wait,
         )
+        model = answered_model(
+            outcomes.values(), model
+        )  # who really answered (the app names its model)
         for doc, (job, rows, _packets_sent, base) in plans.items():
             outcome = outcomes[job]
             replies = {c: _reply(a) for c, a in outcome.answers.items()}

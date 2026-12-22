@@ -320,8 +320,10 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
               </span>{" "}
               <WrittenBy engine={review.engine} />
             </p>
-            {(stepsOff > 0 || partsOff > 0 || review.pages_without_points) && (
+            {/* the server's run sentence (e.g. checklist items not judged) joins the ONE warning row, never a second status line */}
+            {(stepsOff > 0 || partsOff > 0 || review.pages_without_points || review.status_line) && (
               <p data-testid="general-warning-row" className="kit-meta max-w-[70ch] !text-pill-review-fg">
+                {review.status_line && <span data-testid="general-run-words">{review.status_line.charAt(0).toUpperCase() + review.status_line.slice(1)}. </span>}
                 {stepsOff > 0 && <span data-testid="general-steps-pointer">{stepsOff} step{stepsOff === 1 ? "" : "s"} of the review did not run. </span>}
                 {partsOff > 0 && <span data-testid="general-pages-pointer">{partsOff} part{partsOff === 1 ? "" : "s"} of this paper {partsOff === 1 ? "was" : "were"} not read. </span>}
                 {review.pages_without_points && <span data-testid="general-pages-without-points">{review.pages_without_points.sentence} </span>}

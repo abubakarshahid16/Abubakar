@@ -238,6 +238,14 @@ describe("readability round 3: the summary card (owner, 22 Dec 2026)", () => {
     expect(screen.getByTestId("general-pages-without-points-list")).toHaveTextContent("Pages 3, 7.");
   });
 
+  it("the server's run sentence (items not judged) joins the ONE warning row, never a second status line", () => {
+    mountResults(mockReview({ steps_not_applied: [], pages_not_read: [],
+      status_line: "complete, 3 checklist items not judged" } as Partial<GeneralReview>));
+    const row = screen.getByTestId("general-warning-row");
+    expect(within(row).getByTestId("general-run-words")).toHaveTextContent("Complete, 3 checklist items not judged.");
+    expect(screen.getAllByTestId("general-status-line")).toHaveLength(1);
+  });
+
   it("a phone has a sign-off bar that keeps the split and plurals, a button not named like the box's own, and a fade on the tab row", () => {
     mountResults(mockReview());
     expect(screen.getByTestId("sign-sticky").className).toContain("lg:hidden");

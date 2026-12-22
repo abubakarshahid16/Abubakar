@@ -48,9 +48,9 @@
       "Requirement ZQ-151 the coating thickness shall be agreed later",
       null,
       "severity: should fix; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "concern",
       "yes",
       null,
@@ -67,9 +67,9 @@
       "Requirement ZQ-152 the surface preparation grade is not given",
       null,
       "severity: should fix; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       null,
       null,
       null,
@@ -86,9 +86,9 @@
       "Requirement ZQ-151 the coating thickness shall be agreed later",
       null,
       "severity: should fix; added by the checking engineer; the value is left open by the vendor: a question, never a verdict; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "concern",
       "yes",
       null,
@@ -141,20 +141,20 @@
       1,
       "AI, to be checked",
       null,
-      "Flags: joined by code: one point raised word for word on several lines (the same quote, field, class, action and sentence), each line kept; to be checked.",
+      "Flags: joined by code: one point raised word for word on several lines (the same quote, field, class, action and sentence), each line kept; to be checked; the AI rated this should fix; shown as Missing information because the value is left open.",
       "1, 3",
       "coating thickness",
       "Question",
       "The coating thickness (ZQ-151) is left to later agreement.\nState the thickness.\nThe same point at 1 more place: coating thickness (page 1)",
       "Requirement ZQ-151 the coating thickness shall be agreed later",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "W001"
      ],
      [
       2,
-      "Recommendation",
+      "Should fix",
       "Engineering advice, no held rule book",
       "surface preparation",
       "Requirement ZQ-152 the surface preparation grade is not given",
@@ -170,9 +170,9 @@
       "AI opinion",
       "The surface preparation grade (ZQ-152) is not given.\nState the grade.",
       "Requirement ZQ-152 the surface preparation grade is not given",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "W002"
      ]
     ],
@@ -254,46 +254,46 @@
      [
       "aim_identify",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      72,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_checklist",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      102,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_attack",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      29,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_write",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      186,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_check",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      265,
+      null,
+      null,
       "yes"
      ],
      [
@@ -329,10 +329,10 @@
      [
       "aim_quote_support",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      24,
+      null,
+      null,
       "yes"
      ],
      [
@@ -348,19 +348,19 @@
      [
       "aim_derived",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      19,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_crs_editor",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      25,
+      null,
+      null,
       "yes"
      ],
      [
@@ -399,7 +399,8 @@
       "specification"
      ],
      [
-      "Equipment type"
+      "Equipment type",
+      "not named"
      ],
      [
       "Subject",
@@ -423,7 +424,7 @@
      ],
      [
       "Comments by severity",
-      "Must fix 0 · Check a value 0 · Missing information 1 · Clarification question 0 · Recommendation 1 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
+      "Must fix 0 · Should fix 1 · Check a value 0 · Missing information 1 · Clarification question 0 · Recommendation 0 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
      ],
      [
       "Decided by code",
@@ -473,7 +474,7 @@
      [],
      [
       "Cost of this review (USD)",
-      0
+      "USD 0 (Claude app, subscription); tokens not reported by the app"
      ],
      [],
      [
@@ -493,7 +494,7 @@
       "To confirm: 0"
      ],
      [
-      "Questions asking the vendor to confirm a value the paper states (nothing is suspected): each is a please-confirm row of the internal file unless an engineer rejects it; every point is on the sheet All points."
+      "Questions asking the paper's author (COMPANY) to confirm a value the paper states (nothing is suspected): each is a please-confirm row of the internal file unless an engineer rejects it; every point is on the sheet All points."
      ],
      [
       "No.",
@@ -525,6 +526,13 @@
   }
  },
  "page": {
+  "app_cost_words": "USD 0 (Claude app, subscription); tokens not reported by the app",
+  "audience": "company",
+  "audience_words": {
+   "asked": "the paper's author (COMPANY)",
+   "for": "COMPANY",
+   "rows": "contract gaps for COMPANY"
+  },
   "books": [],
   "books_not_readable": 0,
   "calls": [
@@ -707,6 +715,7 @@
    "issued_one_count_client_v2",
    "crs_editor_pass",
    "no_empty_rows",
+   "stored_severity",
    "ai_first_output",
    "ai_first_numbers",
    "company_words"
@@ -759,7 +768,8 @@
     "deferred": true,
     "field": "coating thickness",
     "flags": [
-     "joined by code: one point raised word for word on several lines (the same quote, field, class, action and sentence), each line kept; to be checked"
+     "joined by code: one point raised word for word on several lines (the same quote, field, class, action and sentence), each line kept; to be checked",
+     "the AI rated this should fix; shown as Missing information because the value is left open"
     ],
     "from_reading": false,
     "has_clause": false,
@@ -778,6 +788,7 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "pages": [
      1
     ],
@@ -787,12 +798,16 @@
     "quote": "Requirement ZQ-151 the coating thickness shall be agreed later",
     "quote_unverified": false,
     "readers": null,
+    "rule_approval": "",
+    "rule_book": "engineering knowledge, no held rule book",
     "rule_says": "Engineering knowledge (no held rule book)",
     "same_point_as": null,
     "severity": "Missing information",
     "shown_label": "Question",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "should fix",
     "title": "fake knowledge",
     "topic": "fake knowledge",
     "we_ask": "Contract gap for COMPANY: The coating thickness (ZQ-151) is left to later agreement.\nState the thickness."
@@ -847,6 +862,7 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "pages": [
      1
     ],
@@ -856,12 +872,16 @@
     "quote": "Requirement ZQ-152 the surface preparation grade is not given",
     "quote_unverified": false,
     "readers": null,
+    "rule_approval": "",
+    "rule_book": "engineering knowledge, no held rule book",
     "rule_says": "Engineering knowledge (no held rule book)",
     "same_point_as": null,
-    "severity": "Recommendation",
+    "severity": "Should fix",
     "shown_label": "AI opinion",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "should fix",
     "title": "surface preparation",
     "topic": "surface preparation",
     "we_ask": "Contract gap for COMPANY: The surface preparation grade (ZQ-152) is not given.\nState the grade."
@@ -908,7 +928,8 @@
     "Missing information": 1,
     "Must fix": 0,
     "Please confirm": 0,
-    "Recommendation": 1
+    "Recommendation": 0,
+    "Should fix": 1
    },
    "by_shown_label": {
     "AI opinion": 1,
@@ -1021,7 +1042,10 @@
   "finished_at": "<masked>",
   "identity": {
    "equipment_type": null,
+   "equipment_words": "not named",
    "kind": "specification",
+   "kind_status": "decided by the review's AI, to be checked",
+   "library_labels_note": null,
    "subject": "fake subject"
   },
   "is_latest": true,
@@ -1030,6 +1054,8 @@
    "lines": 2,
    "words": "2 lines joined into 1 issue by code (the same point raised word for word more than once); each joined row lists every line, and every line stays on All points"
   },
+  "items_not_judged": 0,
+  "items_not_judged_words": null,
   "mark": "AI, to be checked",
   "measured": {
    "found": null,
@@ -1068,13 +1094,18 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Requirement ZQ-151 the coating thickness shall be agreed later",
     "quote_unverified": false,
     "readers": null,
+    "rule_approval": "",
+    "rule_book": "engineering knowledge, no held rule book",
     "same_point_as": null,
     "shown_label": "Question",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "should fix",
     "topic": "fake knowledge"
    },
    {
@@ -1100,13 +1131,18 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Requirement ZQ-152 the surface preparation grade is not given",
     "quote_unverified": false,
     "readers": null,
+    "rule_approval": "",
+    "rule_book": "engineering knowledge, no held rule book",
     "same_point_as": null,
     "shown_label": "AI opinion",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "should fix",
     "topic": "surface preparation"
    },
    {
@@ -1132,13 +1168,18 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Requirement ZQ-151 the coating thickness shall be agreed later",
     "quote_unverified": false,
     "readers": null,
+    "rule_approval": "",
+    "rule_book": "engineering knowledge, no held rule book",
     "same_point_as": null,
     "shown_label": "Question",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
+    "stored_severity": "should fix",
     "topic": "fake knowledge"
    }
   ],
@@ -1178,6 +1219,7 @@
    "undecided_count": 2
   },
   "status": "completed",
+  "status_line": null,
   "steps_not_applied": [],
   "stop_reason": null,
   "stop_words": null,

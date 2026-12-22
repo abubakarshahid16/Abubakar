@@ -233,6 +233,24 @@ write it all the same, with its quote, when you have one.
 """
 
 
+#: A conflict is a defect (16 Dec 2026, owner's live contract review: a real conflict between two clauses was stored "should fix"
+#: but other conflicts were written as clarifications). With AIM_CONTRACT_DRAFTING_ENABLED on, said after the defect line.
+_DEFECT_LINE = 'Only a defect is a "must fix" or a "should fix".\n'
+CONFLICT_RULE = (
+    "  Two clauses of the paper that contradict each other, or a clause that contradicts a paper it cites, are a defect: at\n"
+    '  least a "should fix", never a clarification.\n'
+)
+
+
+def bar_rules() -> str:
+    """BAR_RULES, with the conflict rule when AIM_CONTRACT_DRAFTING_ENABLED is on (every kind: a contradiction is a defect)."""
+    from .prompts import drafting_on
+
+    if not drafting_on():
+        return BAR_RULES
+    return BAR_RULES.replace(_DEFECT_LINE, _DEFECT_LINE + CONFLICT_RULE, 1)
+
+
 def bar_on() -> bool:
     from .comment_bar import on
 
@@ -256,7 +274,7 @@ def write_task() -> str:
     """WRITE_TASK, with THE COMMENT BAR after its rules when the bar is on (off: exactly as before)."""
     return (
         WRITE_TASK.replace(
-            _WRITE_ANCHOR, _WRITE_ANCHOR + BAR_RULES.replace("%", "%%"), 1
+            _WRITE_ANCHOR, _WRITE_ANCHOR + bar_rules().replace("%", "%%"), 1
         )
         if bar_on()
         else WRITE_TASK
@@ -271,7 +289,7 @@ def check_task() -> str:
     if not bar_on():
         return CHECK_TASK
     task = CHECK_TASK.replace(
-        _CHECK_ANCHOR, "\n" + BAR_RULES.replace("%", "%%") + _CHECK_ANCHOR, 1
+        _CHECK_ANCHOR, "\n" + bar_rules().replace("%", "%%") + _CHECK_ANCHOR, 1
     )
     from .comment_bar import check_on
 
