@@ -396,6 +396,13 @@ def _placeholder(cell: Node) -> str | None:
     return text if text and _PLACEHOLDER.fullmatch(text[:60]) else None
 
 
+def _wrapped_between(parent: Node, first: Node, last: Node) -> bool:
+    """A row or a cell in a content control stands between the two (or inside either, for rows): it is not in the grid, so the box
+    after it is not the next one."""
+    return any(k.kind == "sdt" and first.start < k.start < last.start for k in parent.children) or (
+        first.kind == "tr" and bool(_kids(first, "sdt") or _kids(last, "sdt")))
+
+
 def _header_row(grid: list[list[tuple[int, Node]]], i: int) -> bool:
     """A row of column headings: the table's first row (or the first after a row of another layout), every cell holding a short
     heading and none a placeholder. Only under such a heading is the box BELOW ever the answer box (reviewer B of #2325)."""
@@ -424,6 +431,8 @@ def _places_in_table(xml: str, table: Node, number: int, found: Found) -> None:
             label = _short(paras[0].text())
             right = cells[k + 1][1] if k + 1 < len(cells) else None
             where = f"table {number}, row {i + 1}"
+            if right is not None and _wrapped_between(rows[i], cell, right):
+                continue
             if right is not None and not _header_row(grid, i):
                 if _empty_cell(xml, right):
                     found.places.append(_place(xml, _kids(right, "p"), f"{where}, the box beside '{label}'", kind))
@@ -437,6 +446,8 @@ def _places_in_table(xml: str, table: Node, number: int, found: Found) -> None:
             if len(cells) == 1 and not blanks and i + 1 < len(grid) and len(grid[i + 1]) == 1:
                 # a title across the whole table: its box is the row directly below, also across the whole table
                 below = grid[i + 1][0][1]
+                if _wrapped_between(table, rows[i], rows[i + 1]):
+                    continue
                 if i + 2 < len(grid) and len(grid[i + 2]) == 1 and _empty_cell(xml, below) and _empty_cell(xml, grid[i + 2][0][1]):
                     found.several += 1
                 elif lead := _open_lead(xml, below):

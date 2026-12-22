@@ -496,3 +496,66 @@ def test_pdf_one_page_form_with_the_box_near_its_foot(y):
     page.insert_text((60, top + 30), "Query Closed: Yes / No", fontsize=8)
     new, done = R._fill_pdf_here(doc.tobytes(), reply(3, 2), False)
     assert done["placed"] == "in_form" and not words(doc.tobytes()) - words(new)
+
+
+# ------------------------------------------------------------------------------------------------- the second review's findings
+
+
+def sdt(inner: str) -> str:
+    return f"<w:sdt><w:sdtPr/><w:sdtContent>{inner}</w:sdtContent></w:sdt>"
+
+
+@pytest.mark.parametrize("body", [
+    tbl(tr(tc(p("RESPONSE"))), sdt(tr(tc(p("Accepted by COMPANY")))), tr(tc(p()))),
+    tbl(tr(tc(p("RESPONSE"))), tr(sdt(tc(p("Accepted by COMPANY"))), tc(p()))),
+    tbl(tr(tc(p("RESPONSE"))), sdt(tr(tc(p("Accepted, see letter")))), sdt(tr(tc(p("CONTRACTOR REMARKS")))), tr(tc(p()))),
+    tbl(tr(tc(p("RESPONSE")), sdt(tc(p("Accepted by COMPANY"))), tc(p()))),
+    tbl(tr(tc(p(EVAL))), sdt(tr(tc(p("Accepted already")))), tr(tc(p())), tr(tc(p(RES))), tr(tc(p(), p()))),
+])
+def test_word_row_or_cell_in_a_content_control_is_never_skipped_over(body):
+    assert R.fill_word(docx(body), reply(), False)[1]["placed"] == "appended"
+
+
+def test_word_closed_alone_is_an_answer_not_the_foot():
+    body = tbl(tr(tc(p("RESPONSE"))), tr(tc(p(), p("Closed"))))
+    assert R.fill_word(docx(body), reply(), False)[1]["placed"] == "appended"
+
+
+def test_pdf_a_word_of_the_reply_never_hides_a_lost_word_of_the_form():
+    form = alter(pdf_cfc(), lambda doc: [doc[1].insert_text((570, 130 + 9 * i), str(i + 1), fontsize=7) for i in range(70)])
+    paras = reply(3, 2)
+    paras.insert(1, R.Para([("Use " + " and ".join(str(n) for n in range(1, 71)) + " bolts", False, False)]))
+    new, _done = R._fill_pdf_here(form, paras, False)
+
+    def margin(data):
+        return Counter(w[4] for page in pymupdf.open(stream=data, filetype="pdf") for w in page.get_text("words") if w[0] > 555)
+
+    assert not margin(form) - margin(new)
+
+
+def _strike(page, y):
+    page.draw_line((50, y), (554, y + 74), width=1)
+
+
+def _ink(page, y):
+    page.add_ink_annot([[(60, y + 45), (100, y + 65), (150, y + 45), (300, y + 70)]])
+
+
+@pytest.mark.parametrize("mark", [_strike, _ink])
+@pytest.mark.parametrize("items", [1, 6])
+def test_pdf_a_box_crossed_out_or_written_on_by_hand_is_never_used(mark, items):
+    form = alter(pdf_cfc(box=75), lambda doc: mark(doc[1], doc[1].search_for(EVAL)[0].y1 + 6))
+    assert R._fill_pdf_here(form, reply(items, 3), False)[1]["placed"] == "appended"
+
+
+def test_pdf_bookmarks_still_open_the_right_page_after_a_box_is_opened():
+    def after(doc):
+        doc.new_page(width=595, height=842).insert_text((60, 100), "Attachment list")
+        doc.set_toc([[1, "First", 1], [1, "Boxes", 2], [1, "List", doc.page_count]])
+
+    form = alter(pdf_cfc(), after)
+    new, done = R._fill_pdf_here(form, reply(6, 4), False)
+    out = pymupdf.open(stream=new, filetype="pdf")
+    marks = {title: page for _level, title, page in out.get_toc()}
+    assert done["placed"] == "in_form" and out.page_count > pymupdf.open(stream=form, filetype="pdf").page_count
+    assert marks["First"] == 1 and marks["Boxes"] == 2 and "Attachment list" in out[marks["List"] - 1].get_text()

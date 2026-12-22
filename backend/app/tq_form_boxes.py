@@ -52,7 +52,8 @@ def is_foot(text: str) -> bool:
     """The form's own tick line at the foot of an answer box ("Query Closed: Yes / No"), or nothing at all. Any other word there is
     somebody's answer, or somebody else's row: the box is then never used."""
     low = [t.lower() for t in re.findall(r"[^\W_]{1,40}", str(text or "")[:200])]
-    return not str(text or "").strip() or ("closed" in low and len(low) <= 6 and set(low) <= _FOOT and len(text) <= 200)
+    named = {"query", "tq", "cfc"} & set(low) or {"yes", "no"} <= set(low)  # "Closed" alone may be COMPANY's own answer
+    return not str(text or "").strip() or ("closed" in low and bool(named) and len(low) <= 6 and set(low) <= _FOOT and len(text) <= 200)
 
 
 def label_kind(text: str) -> str | None:
@@ -265,6 +266,9 @@ def _box_from(page, lines: list[Line], rules, top: float, x0: float, x1: float) 
     held = [ln for ln in held if not is_prompt(ln.text)]
     if not is_foot(" ".join(ln.text for ln in held)):
         return None  # the box already holds somebody's words
+    if _struck(page, inside) or any(a.type[0] not in (pymupdf.PDF_ANNOT_LINK, pymupdf.PDF_ANNOT_WIDGET, pymupdf.PDF_ANNOT_POPUP)
+                                    and pymupdf.Rect(a.rect).intersects(inside) for a in page.annots() or []):
+        return None  # crossed out, or somebody wrote or drew on it
     fields = [w for w in page.widgets() or [] if pymupdf.Rect(w.rect).intersects(inside)]
     if any(w.field_type == pymupdf.PDF_WIDGET_TYPE_TEXT for w in fields):
         return None  # a fillable box is filled as a field, never written over
@@ -278,6 +282,22 @@ def _box_from(page, lines: list[Line], rules, top: float, x0: float, x1: float) 
         return None  # the form asks for the answer below other words of its own
     stop = min([bottom - 1, *(ln.rect.y0 - 1 for ln in held), *(r.y0 - 1 for r in others)])
     return (*walls, top, stop, prompts) if stop - top >= _MIN_FREE else None
+
+
+def _struck(page, inside) -> bool:
+    """A slanted or curved line drawn across most of the box: it is crossed out."""
+    import pymupdf
+
+    for d in page.get_drawings():
+        for item in d.get("items", []):
+            if item[0] not in ("l", "c"):
+                continue
+            xs, ys = [p.x for p in item[1:] if isinstance(p, pymupdf.Point)], [p.y for p in item[1:] if isinstance(p, pymupdf.Point)]
+            slanted = item[0] == "c" or (abs(xs[0] - xs[-1]) > 3 and abs(ys[0] - ys[-1]) > 3)
+            if slanted and max(xs) - min(xs) > inside.width / 2 and max(ys) > inside.y0 and min(ys) < inside.y1 \
+                    and max(xs) > inside.x0 and min(xs) < inside.x1:
+                return True
+    return False
 
 
 def _by_text(a: float, b: float, lines: list[Line]) -> bool:
@@ -378,20 +398,32 @@ def _opens_next(page, lines: list[Line], previous: list[Line], x0: float, x1: fl
 # ------------------------------------------------------------------------------------------------------------------ writing
 
 
-def _all_words(doc) -> Counter:
+def _all_words(pages) -> Counter:
     """Every printed word, joined letters ("fi") read as two."""
     import pymupdf
 
-    return Counter(w for page in doc for w in page.get_text(flags=pymupdf.TEXT_PRESERVE_WHITESPACE).split())
+    return Counter(w for page in pages for w in page.get_text(flags=pymupdf.TEXT_PRESERVE_WHITESPACE).split())
+
+
+def _owed(doc, numbers, boxes: list[Box]) -> Counter:
+    """The printed words of these pages that must stay: all but the prompts."""
+    owed = _all_words(doc[n] for n in numbers)
+    for box in boxes:
+        for rect in box.prompts if box.page in numbers else ():
+            owed.subtract(doc[box.page].get_textbox(rect).split())
+    return owed
+
+
+def _all_kept(owed: Counter, held: Counter) -> None:
+    """Before the answer is laid over the print, so a word of the answer never stands in for a lost word of the form."""
+    if any(n > held[w] for w, n in owed.items() if n > 0):
+        raise ValueError("a printed word would be lost")
 
 
 def nothing_lost(before, after, boxes: list[Box], paras: list[Any]) -> bool:
     """The last check on a filled form: every printed word of the form is still there as often as before (the prompts excepted), and
     so is every word of the reply. A word cut in two, or left between two strips, fails it."""
-    owed = _all_words(before)
-    for box in boxes:
-        for rect in box.prompts:
-            owed.subtract(before[box.page].get_textbox(rect).split())
+    owed = _owed(before, range(before.page_count), boxes)
     held = _all_words(after)
     if any(n > held[w] for w, n in owed.items() if n > 0):
         return False
@@ -454,7 +486,9 @@ def write(doc, boxes: list[Box], parts: dict[str, list[Any]]) -> dict[str, int]:
     if size is not None:
         for number in {b.page for b in boxes}:
             page = doc[number]
+            owed = _owed(doc, [number], boxes)
             _clear_prompts(page, [b for b in boxes if b.page == number])
+            _all_kept(owed, _all_words([page]))
             for box in (b for b in boxes if b.page == number):
                 page.insert_htmlbox(_inner(box), _html(parts[box.kind], size), scale_low=1)
                 starts[box.kind] = number + 1
@@ -467,6 +501,7 @@ def write(doc, boxes: list[Box], parts: dict[str, list[Any]]) -> dict[str, int]:
             runs[-1].append(number)
         else:
             runs.append([number])
+    marks = doc.get_toc()  # the bookmarks, set again on the pages' new numbers
     for run in reversed(runs):
         grown, first = _grow(doc, run, boxes, parts)
         try:
@@ -477,6 +512,9 @@ def write(doc, boxes: list[Box], parts: dict[str, list[Any]]) -> dict[str, int]:
             grown.close()
         starts = {kind: at + more if at > run[-1] + 1 else at for kind, at in starts.items()}
         starts.update({kind: run[0] + 1 + p for kind, p in first.items()})
+        marks = [[level, title, at + more if at > run[-1] + 1 else at] for level, title, at in marks]
+    if marks:
+        doc.set_toc(marks)
     return starts
 
 
@@ -546,6 +584,7 @@ class _Layout:
         self.device = None
         self.footed: dict[int, int | None] = {}  # new page -> the original page whose footer it carries, or None
         self.of = page
+        self.again: Counter = Counter()  # the words of running headers printed again
         self.sheet()
 
     def sheet(self) -> None:
@@ -564,6 +603,7 @@ class _Layout:
         self.sheet()
         if self.of.head:
             self.draw(0, self.of.head, 0)
+            self.again.update(_all_words([self.out[-1]]))
         return self.of.start
 
     def foot(self) -> None:
@@ -590,9 +630,12 @@ class _Layout:
         if abs(x1 - x0) + abs(y1 - y0) > 0.1:
             self.out[-1].draw_line((x0, y0), (x1, y1), color=(0, 0, 0), width=0.6)
 
-    def close(self):
+    def close(self, owed: Counter):
+        """The finished pages. `owed`: the printed words the original pages held; ValueError when one is missing."""
         import pymupdf
 
+        owed.update(self.again)
+        _all_kept(owed, _all_words(self.out))
         self.writer.end_page()
         self.writer.close()
         with pymupdf.open(stream=self.buf.getvalue(), filetype="pdf") as text:
@@ -685,6 +728,7 @@ def _grow(doc, run: list[int], boxes: list[Box], parts: dict[str, list[Any]]):
         if any(w.field_type != pymupdf.PDF_WIDGET_TYPE_SIGNATURE for w in page.widgets() or []) or any(
                 a.type[0] not in (pymupdf.PDF_ANNOT_LINK, pymupdf.PDF_ANNOT_WIDGET) and (a.info.get("content") or "").strip() for a in page.annots() or []):
             raise ValueError("the page holds fields or notes that would stop working")
+    owed = _owed(doc, run, boxes)
     lay = None
     begins: dict[str, int] = {}
     y = 0.0  # where the next strip of the original goes
@@ -697,7 +741,9 @@ def _grow(doc, run: list[int], boxes: list[Box], parts: dict[str, list[Any]]):
         elif lay.footed[lay.out.page_count - 1] is None and page.size == lay.of.size and page.head:
             lay.of = page  # goes on under the page before, on the added page, which takes this page's footer
             lay.foot()
-            cut = page.head
+            cut = page.head  # the added page already carries the same running header
+            top = doc[number].get_text(clip=(0, 0, page.size.width, page.head), flags=pymupdf.TEXT_PRESERVE_WHITESPACE)
+            lay.again.subtract(top.split())
         else:
             lay.of = page
             lay.sheet()
@@ -715,4 +761,4 @@ def _grow(doc, run: list[int], boxes: list[Box], parts: dict[str, list[Any]]):
             y = lay.fresh()
         lay.draw(cut, page.end, y)
         y += page.end - cut
-    return lay.close(), begins
+    return lay.close(owed), begins
