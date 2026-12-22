@@ -116,7 +116,7 @@ def test_a_minus_sign_is_never_invented_from_another_place_on_the_page():
     assert _kept(row, page) == "| … | A second cell that is long enough to carry the row on its own, for this test only |"
 
 
-@pytest.mark.parametrize("dash", ["\u2212", "\u2013 ", "-"])
+@pytest.mark.parametrize("dash", ["\u2212", "\u2013 "])
 def test_a_minus_the_page_prints_in_another_form_leaves_the_cell_out(dash):
     page = f"The design temperature is {dash}29 °C at night\nA second cell that is long enough to carry the row on its own, for this test only"
     kept = _kept("| The design temperature is - 29 °C at night | A second cell that is long enough to carry the row on its own, for this test only |", page)
@@ -202,3 +202,44 @@ def test_a_row_over_two_pages_keeps_its_page_range():
     c.executemany("INSERT INTO pages VALUES ('d',?,?,0)", [(2, QUESTION), (3, "Not accepted. Follow the specification.")])
     row = f"| 5 | {QUESTION} | Not accepted. Follow the specification. |"
     assert tq.quote_span(c, "d", 2, 3, tq._verbatim_quote(c, "d", 2, 3, row)) == (2, 3)
+
+
+def _keep(row: str, page: str) -> str | None:
+    on = T._squash(page)
+    return T.on_page(row, on, lambda words: tq._longest_run(on, words))
+
+
+def test_a_cell_that_differs_only_in_underscores_and_spaces_is_kept_in_the_pages_own_words():
+    page = f"Reference WIDGET-001_00 sheet of the pump house\n{QUESTION} See note(4) of the bidder\u2019s list.\nNot accepted."
+    row = f"| 12 | Reference WIDGET-001 00 sheet of _ the pump house | {QUESTION} See note (4) of the bidder's list. | Not accepted. |"
+    kept = _keep(row, page)
+    assert "WIDGET-001_00 sheet of the pump house" in kept and "note(4) of the bidder\u2019s list." in kept and kept.endswith("| Not accepted. |")
+    assert T.still_on_page(kept, T._squash(page))
+
+
+def test_a_number_is_never_matched_inside_a_longer_one():
+    assert T.own_words("pressure of 10 bar at 15", "pressure of 10 bar at 150") is None
+    assert T.own_words("design pressure of 1 5 0", "the design pressure of 150 bar") == "design pressure of 150"
+
+
+def test_the_answer_stays_when_the_question_beside_it_is_not_readable():
+    answer = "The bidder's understanding is incorrect. Follow the specification."
+    page = f"Bidder pr0poses another widget with a longer shaft, of 177 mm, for all the pumps of the invented pump house on the north side\n{answer}"
+    row = f"| 8 | Bidder proposes another widget with a longer shaft, of 177 mm, for all the pumps of the invented pump house on the north side | {answer} |"
+    kept = _keep(row, page)
+    assert kept.startswith("| … | … | " + answer + " |\n… ") and kept.endswith(" …") and "177 mm" in kept
+    assert T.still_on_page(kept, T._squash(page))
+
+
+def test_a_question_whose_answer_is_not_readable_is_never_shown_as_the_whole_row(conn):
+    lost = "Not acc3pted."
+    page = f"{QUESTION} {'More words of the same question. ' * 4}"
+    kept = _keep(f"| 17 | {QUESTION} | {lost} | N/A |", page)
+    assert kept == f"| … | {QUESTION} | … | … |"
+    note = T.note(conn, "d", 2, kept)
+    assert "decides nothing" in note and note.endswith("NOT SHOWN here: No., COMPANY response, Remarks")
+
+
+def test_a_minus_the_page_prints_without_a_space_stays_a_minus():
+    assert _kept("| The design temperature is - 29 \u00b0C at night |", "The design temperature is -29 \u00b0C at night") == "| The design temperature is -29 \u00b0C at night |"
+    assert _kept("| The design temperature is - 29 \u00b0C at night |", "The design temperature is\n29 \u00b0C at night") == "| The design temperature is\n29 \u00b0C at night |"

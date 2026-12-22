@@ -28,8 +28,8 @@ _DENIES = re.compile(
     r"provided|included|listed|shown|found)\b|\bcould\s+not\s+be\s+found\b|\bno\s+(?:\w+\s+){0,2}(?:source|document|clause|part|page|section|schedule|specification|standard)s?\s+"
     rf"(?:\w+\s+){{0,3}}(?:{_SAYS}|give|state|set|define|provide|contain|list|show)\b|"
     r"\bsilent\s+(?:on|about)\b|\bno\b[^.;]{1,60}\b(?:is|are)\s+(?:stated|given|specified|set|defined|provided|listed|shown|found)\b", re.I)  # fmt: skip
-#: Not a denial of a value: a condition ("if it is not given, ..."), or a clause that does not say who, how or when.
-_NO_VALUE_DENIED = re.compile(rf"\b(?:if|when|where|unless|until)\b[^.;]{{0,80}}\bnot\b|\bnot\s+{_SAYS}\s+(?:who|whom|whose|how|when|whether|why|where)\b", re.I)
+#: Not a denial of a value: a condition ("if it is not given, ..."), that no OTHER value is given, or a clause that does not say who, how or when.
+_NO_VALUE_DENIED = re.compile(rf"\b(?:different|another|no other|otherwise|contrary|conflicting)\b|\b(?:if|when|where|unless|until)\b[^.;]{{0,80}}\bnot\b|\bnot\s+{_SAYS}\s+(?:who|whom|whose|how|when|whether|why|where)\b", re.I)
 _WORD = re.compile(r"[A-Za-z][A-Za-z]+(?:-[A-Za-z]+)*")
 #: Words that name no subject: a source holding only these near a value says nothing about the point.
 _GENERAL = frozenset(
@@ -122,7 +122,7 @@ def _about(words: str, denial: str) -> bool:
 
 
 #: Said before the values, so the denial and the value after it read as what they are (no process words: the letter shows them).
-SECOND_READING = "However, the project documents give this: "
+SECOND_READING = "However, the sources give this: "
 
 
 def answered(text: str, against: list[dict[str, Any]], values: list[tuple[str, set[str], dict, list]]) -> tuple[str, list]:

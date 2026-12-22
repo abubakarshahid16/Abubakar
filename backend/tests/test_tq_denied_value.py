@@ -134,3 +134,8 @@ def test_a_bullet_that_begins_like_a_longer_one_is_not_changed_inside_it():
     text, _used = answer_denials.answered(first, answer_denials.denied(first, HELD)[:1], _values(("temperature", "131 \u00b0C")))
     assert text.split("\n")[1] == "- The contract states no temperature for the hot-wash of the strainers"
     assert text.split("\n")[0].startswith("- The contract states no temperature for the hot-wash (")
+
+
+@pytest.mark.parametrize("sentence", ["No source gives a different hot-wash temperature.", "No clause of the contract states otherwise on the hot-wash temperature."])
+def test_saying_that_no_other_value_is_given_is_not_a_denial(sentence):
+    assert answer_denials.denied(sentence, HELD) == []
