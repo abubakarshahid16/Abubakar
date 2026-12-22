@@ -14,7 +14,7 @@ import { BASE, downloadReport } from "../api/core";
 import { FullscreenDialog } from "./chat/FullscreenDialog";
 import { DrawingViewer } from "./chat/drawing/DrawingViewer";
 import { clearPageImages, usePageImage } from "./chat/pageImageCache";
-import { Button } from "./kit/Kit";
+import { Button, Notice } from "./kit/Kit";
 
 interface OpenPage { documentId: string; page: number; name: string }
 
@@ -31,6 +31,7 @@ async function save(path: string, fallback: string): Promise<string | null> {
   if (!result.ok) {
     return result.failure.kind === "network" ? "The file could not be fetched: the app did not answer. Try again."
       : result.failure.kind === "unauthenticated" ? "You are signed out. Sign in, then open the file again."
+      : result.failure.kind === "server" ? "The file could not be made. Try again."
       : "This file cannot be opened: it is not there any more, or you may not read it.";
   }
   const url = URL.createObjectURL(result.blob);
@@ -42,7 +43,7 @@ async function save(path: string, fallback: string): Promise<string | null> {
   return null;
 }
 
-function PageDialog({ open, onClose, onSave }: { open: OpenPage; onClose: () => void; onSave: () => void }) {
+function PageDialog({ open, onClose, onSave, problem }: { open: OpenPage; onClose: () => void; onSave: () => void; problem: string | null }) {
   const [page, setPage] = useState(open.page);
   const image = usePageImage(api.pageImageUrl(open.documentId, page));
   useEffect(() => clearPageImages, []);
@@ -54,6 +55,7 @@ function PageDialog({ open, onClose, onSave }: { open: OpenPage; onClose: () => 
         {page !== open.page && <Button size="sm" onClick={() => setPage(open.page)}>Back to page {open.page}</Button>}
         <Button size="sm" onClick={onSave}>Download the file</Button>
       </div>
+      {problem && <p role="alert" className="mb-3 text-sm text-warn-500">{problem}</p>}
       {image.failed && <p role="alert" className="mb-3 text-sm text-warn-500">Page {page} cannot be shown here. Use Download the file.</p>}
       <DrawingViewer image={image} page={page} alt={`Page ${page} of ${open.name}`} />
     </FullscreenDialog>
@@ -84,10 +86,10 @@ export function AppFileLinks() {
 
   return (
     <>
-      {open && <PageDialog key={`${open.documentId}-${open.page}`} open={open} onClose={() => setOpen(null)}
+      {open && <PageDialog key={`${open.documentId}-${open.page}`} open={open} problem={problem} onClose={() => { setOpen(null); setProblem(null); }}
         onSave={() => void save(`/documents/${encodeURIComponent(open.documentId)}/original?download=true`, open.name).then(setProblem)} />}
-      {problem && <div role="alert" className="fixed bottom-4 left-1/2 z-50 flex max-w-xl -translate-x-1/2 items-center gap-3 rounded-[var(--radius-sm)] border border-ink-600 bg-ink-850 px-4 py-3 text-sm text-slateish-100 shadow-[var(--shadow-floating)]">
-        <span>{problem}</span><Button size="sm" onClick={() => setProblem(null)}>Close</Button>
+      {problem && !open && <div role="alert" className="fixed bottom-4 left-1/2 z-50 max-w-xl -translate-x-1/2">
+        <Notice tone="warn">{problem} <Button size="sm" onClick={() => setProblem(null)}>Close</Button></Notice>
       </div>}
     </>
   );

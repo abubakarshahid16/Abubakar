@@ -104,6 +104,8 @@ def _have_tables(conn) -> bool:
 
 #: A reply by Claude longer than this, with no engineer's notes of its own, is one of the long letters written before the notes existed.
 LONG_WORDS = 250
+#: Runs started from this day on write the short letter: what they wrote is not written again for its length.
+SHORT_SINCE = "2026-12-22T22"
 _ROWS = (
     "SELECT q.id, q.confirmed_question, q.edited_question, q.proposed_question, d.id AS draft, d.model, d.answer, d.question "
     "FROM technical_queries q LEFT JOIN query_drafts d ON d.id=(SELECT id FROM query_drafts WHERE query_id=q.id ORDER BY version DESC LIMIT 1) "
@@ -139,7 +141,8 @@ def candidates(conn) -> list[str]:
     has answered (found so before) takes no place in a run, and a reply a run has written is not written again for its length."""
     from .technical_query_files import ANSWERED_NOTE
 
-    written = {r[0] for r in conn.execute(f"SELECT new_draft_id FROM {ITEMS} WHERE new_draft_id IS NOT NULL")} if _have_tables(conn) else set()
+    written = {r[0] for r in conn.execute(f"SELECT i.new_draft_id FROM {ITEMS} i JOIN {RUNS} r ON r.id=i.run_id WHERE i.new_draft_id IS NOT NULL "
+                                          "AND r.created_at>=?", (SHORT_SINCE,))} if _have_tables(conn) else set()  # fmt: skip
     rows = conn.execute(_ROWS + "AND COALESCE(q.draft_note,'')<>? ORDER BY q.created_at, q.id", (ANSWERED_NOTE,))
     return [r["id"] for r in rows if (why := why_again(r)) and not (why == "long" and r["draft"] in written)]
 
