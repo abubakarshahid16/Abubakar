@@ -198,13 +198,16 @@ def status() -> dict[str, Any]:
         parts.append(f"{counts['skipped']} skipped")
     if counts["not_written"]:
         parts.append(f"{counts['not_written']} not written")
-    note = {"waiting_app": WAITING_WORDS, "stopped": STOPPED_WORDS}.get(state)
+    app_now = _app_words()
+    # the waiting sentence only while the app is still away (review B of #2329: it stayed beside active buttons once the app was back)
+    note = {"waiting_app": WAITING_WORDS if app_now else "The Claude app is ready again. Press Resume to go on.",
+            "stopped": STOPPED_WORDS}.get(state)  # fmt: skip
     for i in items:
         i["words"] = ITEM_WORDS[i["state"]] + (f" ({i['reason']})" if i.get("reason") else "")
         i.pop("reason", None)
     return {"run": {"id": run["id"], "state": state, "cap": run["cap"], "total": total, "counts": counts, "words": ", ".join(parts),
                     "note": note, "created_at": run["created_at"], "updated_at": run["updated_at"], "items": items},
-            "candidates": waiting_now, "max_per_run": MAX_PER_RUN, "app": _app_words()}  # fmt: skip
+            "candidates": waiting_now, "max_per_run": MAX_PER_RUN, "app": app_now}  # fmt: skip
 
 
 def start(caller: dict, cap: int | None = None) -> dict[str, Any]:
@@ -293,9 +296,11 @@ def caller_for(query_id: str, caller: dict) -> tuple[dict, str | None]:
     assignee = row[0] if row else None
     if not assignee or assignee == caller.get("user_id") or caller.get("unrestricted"):
         return dict(caller), (None if assignee else ADMIN_SCOPE_WORDS)
-    theirs = access.scope_for_user(assignee).readable_with_attachments
-    within = sorted(set(caller.get("allowed") or ()) & set(theirs))
-    return {**caller, "allowed": within, "within": within}, None
+    their_scope = access.scope_for_user(assignee)
+    within = sorted(set(caller.get("allowed") or ()) & set(their_scope.readable_with_attachments))
+    # earlier rulings too: looked up only among the queries the engineer may see (review A of #2329, round 2)
+    viewer = {"user_id": assignee, "is_admin": bool(their_scope.is_admin)}
+    return {**caller, "allowed": within, "within": within, "rulings_viewer": viewer}, None
 
 
 def _prepare(query_id: str, caller: dict) -> str | None:
@@ -306,7 +311,7 @@ def _prepare(query_id: str, caller: dict) -> str | None:
     with connect() as conn:  # a query awaiting review goes back to drafting first, so the job may prepare it (as `queue_all`)
         conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=? AND status='awaiting_review'", (query_id,))
     job_id = J.enqueue(query_id, frozenset(caller["allowed"]), caller["user_id"], caller["is_admin"], caller["unrestricted"],
-                       no_local_draft=True)  # fmt: skip
+                       no_local_draft=True, rulings_viewer=caller.get("rulings_viewer"))  # fmt: skip
     waited = 0.0
     while waited < PREPARE_WAIT:
         with connect() as conn:

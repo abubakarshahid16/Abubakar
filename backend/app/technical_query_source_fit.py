@@ -138,30 +138,46 @@ def marks(answer: str, sources: dict[int, str], app=None) -> list[str]:
     return judge(answer, sources, app)[0]
 
 
-def judge(answer: str, sources: dict[int, str], app=None) -> tuple[list[str], list[str]]:
+def judge(answer: str, sources: dict[int, str], app=None, backed: list[str] | None = None) -> tuple[list[str], list[str]]:
     """(`marks`, the sentences of `answer` whose cited source an AI could NOT show saying them, as they stand in the reply). The
     sentences are the reply's own words, for the label that keeps them out of the letter as fact (`technical_query_unsupported`);
-    a sentence no AI judged is not among them (it carries the "not run" mark instead)."""
+    a sentence no AI judged is not among them (it carries the "not run" mark instead).
+    A sentence that only POINTS at a source ("See [S1].", too few words of its own) lends its tags to the untagged sentence right before
+    it on the same line, which is judged with them (review A of #2329, round 2: "COMPANY confirms X. See [S1]." was never judged). Such a
+    sentence found SAID by its source is added to `backed` (its words as in the reply), so a COMPANY position it states is not labelled;
+    one not judged, or not shown, is not added (the position label stays)."""
     weak: list[int] = []
     items: list[tuple[str, str, list[int]]] = []
     said: list[str] = []
+    pointed: list[bool] = []
     past = 0
     for line in (answer or "").split("\n"):
+        before = ""  # the sentence just before on this line, when it cites nothing itself
         for sentence in _SENTENCE.split(line):
             tags = [int(n) for n in _TAG.findall(sentence)]
             if not tags or _NOT_FOUND.search(sentence):
+                before = sentence if not tags else ""
                 continue
             claim = _TAG.sub(" ", sentence).replace("*", "").strip()
+            lent = False
             if len(_terms(claim)) < MIN_TERMS:
-                continue
+                if not before:
+                    continue
+                sentence, claim, lent = before, before.replace("*", "").strip(), True  # judged as the sentence it points from
+                if len(_terms(claim)) < MIN_TERMS:
+                    continue
+            before = ""
             source = "\n\n".join(sources.get(n, "") for n in tags)
             if overlap(claim, source) >= OVERLAP_FLOOR:
+                if lent and backed is not None:
+                    backed.append(sentence)
                 continue
             if len(items) >= MAX_JUDGED:
                 past += 1
                 continue
             items.append((claim, source, tags))
             said.append(sentence)
+            pointed.append(lent)
     results: list[bool | None] = []
     local_away = False
     for claim, source, _tags in items:  # the local AI first; once it has not answered, it is not asked again for this reply
@@ -172,7 +188,9 @@ def judge(answer: str, sources: dict[int, str], app=None) -> tuple[list[str], li
         for i, shown in zip(waiting, _app_shown(app, [items[i] for i in waiting]), strict=True):
             results[i] = shown
     unsupported: list[str] = []
-    for (_claim, _source, tags), shown, sentence in zip(items, results, said, strict=True):
+    for (_claim, _source, tags), shown, sentence, lent in zip(items, results, said, pointed, strict=True):
+        if shown is True and lent and backed is not None:
+            backed.append(sentence)
         if shown is False:
             weak += [n for n in tags if n not in weak]
             unsupported.append(sentence)

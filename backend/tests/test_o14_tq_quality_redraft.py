@@ -108,6 +108,8 @@ def test_app_away_the_run_waits_and_says_so_and_never_falls_back_then_resumes(lo
     assert prepared == [] and written == []
     assert tq.get(item["id"], "u1", False, False)["drafts"][-1]["model"] == "synthetic-local"  # unchanged, nothing local written
     monkeypatch.setattr("app.claude_host.state", lambda feature, root=None: "ready")
+    back = R.status()  # the app is back: the waiting sentence is gone, Resume is offered
+    assert back["app"] is None and back["run"]["note"] == "The Claude app is ready again. Press Resume to go on."
     R.resume(_caller())
     _finish()
     assert R.status()["run"]["words"] == "1 of 1 redrafted" and len(written) == 1
@@ -240,9 +242,21 @@ def test_a_query_with_an_engineer_is_redrafted_in_what_both_may_read(local_reply
         conn.execute("INSERT INTO users(id,email,display_name,password_hash,created_at) VALUES ('u2','u2@example.test','U2','x','x')")
         conn.execute("UPDATE technical_queries SET assignee_user_id='u2' WHERE id=?", (item["id"],))
     monkeypatch.setattr(access, "scope_for_user", lambda uid: AccessScope(uid, frozenset({"d1"}) if uid == "u2" else frozenset({"d1", "d9"}),
-                                                                         capabilities=REVIEWER))  # fmt: skip
+                                                                         capabilities=frozenset() if uid == "u2" else REVIEWER))  # fmt: skip
     mine, note = R.caller_for(item["id"], {**_caller(), "allowed": ["d1", "d9"]})
     assert mine["allowed"] == ["d1"] and mine["within"] == ["d1"] and note is None
+    # earlier rulings: only among the queries the engineer may see too (review A of #2329, round 2), in the job and in the write
+    assert mine["rulings_viewer"] == {"user_id": "u2", "is_admin": False}
+    assert tq.rulings_visible("u1", True, False) == ("", [])  # the administrator alone: every query
+    with tq.rulings_as(mine["rulings_viewer"]):
+        assert tq.rulings_visible("u1", True, False) == (" WHERE (owner_user_id = ? OR assignee_user_id = ?)", ["u2", "u2"])
+        where, args = tq.rulings_visible("u3", False, False)  # a narrower caller: both filters, never wider
+        assert args == ["u3", "u3", "u2", "u2"] and where.count("owner_user_id") == 2 and " AND " in where
+    seen: list = []
+    monkeypatch.setattr(tq, "prepare_evidence", lambda *a, **k: seen.append(tq.rulings_visible("u1", True, False)))
+    job = J.enqueue(item["id"], frozenset(mine["allowed"]), "u1", True, False, no_local_draft=True, rulings_viewer=mine["rulings_viewer"])
+    J.run_job(job, wait_for_review=False)
+    assert seen == [(" WHERE (owner_user_id = ? OR assignee_user_id = ?)", ["u2", "u2"])]
     scope = app_draft._scope(mine)  # the reply is written in that narrower scope (intersection, never wider)
     assert scope.allowed_document_ids == frozenset({"d1"}) and scope.user_id == "u1" and scope.is_admin
     # nobody assigned: the administrator's own access, said

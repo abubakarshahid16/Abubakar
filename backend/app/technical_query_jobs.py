@@ -79,6 +79,7 @@ def enqueue(
     start_thread: bool = True,
     automatic: bool = False,
     no_local_draft: bool = False,
+    rulings_viewer: dict | None = None,
 ) -> str:
     """Queue the preparation; one active job per query (the same one is returned while it is queued or running). `start_thread=False`
     (the automatic preparation after an import) only queues it: the app's one job thread, started with the app, takes it in turn."""
@@ -101,6 +102,8 @@ def enqueue(
             caller["auto"] = True
         if no_local_draft:  # the redraft on the Claude app (`technical_query_redraft`): the AI on this computer never writes its reply
             caller["no_local_draft"] = True
+        if rulings_viewer:  # earlier rulings looked up only among the queries this person may see too (`technical_queries.rulings_as`)
+            caller["rulings_viewer"] = {"user_id": rulings_viewer.get("user_id"), "is_admin": bool(rulings_viewer.get("is_admin"))}
         conn.execute(
             f"INSERT INTO {TABLE}(id,query_id,state,label,caller_json,created_at,updated_at,question_rules) "
             "VALUES (?,?,'queued','queued',?,?,?,?)",
@@ -270,15 +273,16 @@ def _prepare_and_draft(job_id: str, query_id: str, caller: dict, progress) -> bo
     """The job's two steps; False when the preparation failed (the job says why)."""
     row = {"query_id": query_id}
     try:
-        technical_queries.prepare_evidence(
-            row["query_id"],
-            frozenset(caller["allowed"]),
-            caller["user_id"],
-            caller["is_admin"],
-            caller["unrestricted"],
-            caller["user_id"],
-            progress=progress,
-        )
+        with technical_queries.rulings_as(caller.get("rulings_viewer")):
+            technical_queries.prepare_evidence(
+                row["query_id"],
+                frozenset(caller["allowed"]),
+                caller["user_id"],
+                caller["is_admin"],
+                caller["unrestricted"],
+                caller["user_id"],
+                progress=progress,
+            )
     except (
         ValueError
     ) as exc:  # a plain reason the engineer can act on (state, no question)

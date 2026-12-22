@@ -603,7 +603,7 @@ RECOMMENDATION_REASON = (
 MARKED_REASON = "A point is still marked to be checked."
 #: The holds of `technical_query_unsupported`'s labels (a sentence kept out of the letter as fact until an engineer edits or removes it).
 UNSUPPORTED_REASON = "A sentence of this reply is not supported by its source"
-POSITION_REASON = "A COMPANY position in this reply has no source: an engineer confirms it, marks it a request, or removes it"
+POSITION_REASON = "A COMPANY position in this reply has no source: an engineer confirms it with its source, or removes it"
 ABBREVIATION_REASON = "An abbreviation in this reply is given a meaning the AI wrote, not one found in the sources"
 #: Each held sentence is named: "<reason>. Point N: “<sentence>”." (review of #2329: the reason must say WHICH sentence).
 _HELD_SENTENCE = "{reason}. Point {n}: “{sentence}”."
@@ -654,8 +654,10 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
     from . import technical_query_unsupported as US
 
     reason_of = {US.UNSUPPORTED: UNSUPPORTED_REASON, US.POSITION: POSITION_REASON, US.ABBREVIATION: ABBREVIATION_REASON}
-    for hold in US.holds(answer):
-        out.append(_HELD_SENTENCE.format(reason=reason_of[hold["kind"]], n=hold["n"], sentence=US.named(hold["sentence"])))
+    for hold in US.holds(answer):  # one per sentence, with every reason it is held for (review B of #2329)
+        why = [reason_of[k] for k in hold["kinds"]]
+        reason = " and ".join([why[0], *(w[:1].lower() + w[1:] for w in why[1:])])
+        out.append(_HELD_SENTENCE.format(reason=reason, n=hold["n"], sentence=US.named(hold["sentence"])))
     rest = _SOURCE_LABEL_LOOSE.sub(" ", answer)
     for pattern in US.LOOSE.values():
         rest = pattern.sub(" ", rest)
@@ -1023,8 +1025,9 @@ def unsupported_labelled(result: dict[str, Any], item: dict[str, Any], question:
     from . import technical_query_unsupported as US
     from .technical_query_source_fit import judge
 
-    fit, unsupported = judge(result.get("answer") or "", seen_sources(result), app=app)
-    text, kept_out = US.label(result.get("answer") or "", unsupported, known_texts(item, question, result))
+    backed: list[str] = []  # a COMPANY position its pointed-at source ("See [S1].") was found saying
+    fit, unsupported = judge(result.get("answer") or "", seen_sources(result), app=app, backed=backed)
+    text, kept_out = US.label(result.get("answer") or "", unsupported, known_texts(item, question, result), backed)
     return {**result, "answer": text}, fit + kept_out
 
 
@@ -1040,7 +1043,7 @@ def ruling_marks(item: dict[str, Any], allowed, unrestricted: bool, passages: li
     try:
         with connect() as conn:
             found = R.find(conn, item, frozenset(allowed or ()), unrestricted=unrestricted, search=False,
-                           visible=tq._visible_where(user_id, is_admin, unrestricted),
+                           visible=tq.rulings_visible(user_id, is_admin, unrestricted),
                            attachment_documents=tq.query_attachment_document_ids(conn))  # fmt: skip
     except Exception as exc:  # noqa: BLE001 - help for the engineer, never a reason to lose the draft
         log.info("technical query: earlier-ruling marks not made (%s)", type(exc).__name__)

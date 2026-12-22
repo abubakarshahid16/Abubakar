@@ -82,67 +82,57 @@ def _item_key(text: str | None) -> str:
     return _LEADING_MARK.sub("", _squash(text), count=1).rstrip(" .;:?!")
 
 
-#: The mark that opens a printed item line ("1.", "(b)", "ii)"): an item that opens with its own mark is its own item.
-_ITEM_MARK = re.compile(r"^\s*+\(?((?:\d{1,2}(?:\.\d{1,2})?|[a-h]|ix|iv|v?i{1,3}|v|x|xi{1,2}))[.)](?:\s|$)", re.IGNORECASE)
+#: Any mark that opens a line of a form as an item of its own: "1.", "1.1 ", "(b)", "ii)", "- ", "• ", "Item 3:".
+_UNIT_MARK = re.compile(r"^\s*+(?:item\s{1,3}\d{1,3}\s{0,2}[:.)-]|\d{1,2}(?:\.\d{1,2}){1,3}[.)]?(?=\s)|"
+                        r"\(?(?:\d{1,2}|[a-h]|ix|iv|v?i{1,3}|v|x|xi{1,2})[.)]|[-\u2022*\u2013])\s*+", re.IGNORECASE)  # fmt: skip
 
 
-def item_lines(texts: list[str]) -> list[str]:
-    """The keys of the lines printed as numbered items on the pages (a line that opens with an item mark): an item's FIRST line."""
-    out: list[str] = []
+def _unit_key(text: str | None) -> str:
+    return _squash(_UNIT_MARK.sub("", text or "", count=1)).rstrip(" .;:?!")
+
+
+def form_units(texts: list[str]) -> frozenset[str]:
+    """What the form prints as a separate unit, folded: every line, every paragraph (blank-line separated, joined) and every bullet or
+    numbered item, its opening mark left out. A request equal to one of them is the form's own item, never a cut copy of another."""
+    out: set[str] = set()
     for text in texts:
-        for line in (text or "").splitlines():
-            if _ITEM_MARK.match(line):
-                key = _item_key(line)
-                if len(key) >= 4 and key not in out:
-                    out.append(key)
-    return out
+        for para in _BLANK.split(text or ""):
+            lines = [ln for ln in para.splitlines() if ln.strip()]
+            out.update(_unit_key(ln) for ln in lines)
+            out.add(_unit_key(" ".join(lines)))
+    out.discard("")
+    return frozenset(out)
 
 
-def _anchor(key: str, lines: list[str]) -> int | None:
-    """Which printed item line a request starts as (the longest line it starts with, or that starts with it), else None."""
-    best, at = 0, None
-    for n, line in enumerate(lines):
-        if key.startswith(line) or line.startswith(key):
-            common = min(len(key), len(line))
-            if common > best:
-                best, at = common, n
-    return at if best >= _CONTAINED_MIN else None
-
-
-def _own_items(a: dict[str, Any], b: dict[str, Any], lines: list[str]) -> bool:
-    """Two requests are two items, not one and its cut copy, when each is printed as an item of its own (they start as different
-    printed item lines) or each carries a different item mark of its own (review A of #2329: "1. ... of the shell." and "2. ... of the
-    shell and of the jacket" are two items)."""
-    marks = [_ITEM_MARK.match(str(x.get("question") or "")) for x in (a, b)]
-    if all(marks) and marks[0].group(1).casefold() != marks[1].group(1).casefold():
-        return True
-    first, second = _anchor(_item_key(a.get("question")), lines), _anchor(_item_key(b.get("question")), lines)
-    return first is not None and second is not None and first != second
-
-
-def _merge(out: list[dict[str, Any]], item: dict[str, Any], *, replace: bool = True, lines: list[str] | None = None) -> bool:
-    """Add `item` to `out` unless it is a request already listed (equal, or inside a listed one); a listed request that is a cut part
-    of `item` is replaced by `item` in its place (the whole request is kept, never its cut part), unless `replace` is False (then
-    `item` is simply not added; a listed text code took from ABOVE a hollow line is still replaced by the whole section text). Two
-    requests each printed as an item of their own are never merged (`lines`: the printed item lines). True when `item` was added."""
+def _merge(out: list[dict[str, Any]], item: dict[str, Any], *, replace: bool = True, units: frozenset[str] = frozenset()) -> bool:
+    """Add `item` to `out` unless it is a request already listed. Equal requests are one. A request INSIDE another is one with it
+    (the whole kept, in place) ONLY when both come from the SAME reading of the form (`pass`: the AI's list, the list items, the
+    request section) and the shorter is not printed as a unit of its own (`units`: a line, paragraph, bullet or numbered item of the
+    form); otherwise both are kept (review A of #2329, round 2: items lost when only "1." or "(a)" told them apart) and
+    `reading_notes` says two requests look alike. A text code took from ABOVE a hollow line is replaced by the request section's
+    text that holds it. `replace` False: a listed request is never replaced. True when `item` was added."""
     key = _item_key(item.get("question"))
     if not key:
         return False
-    lines = lines or []
     for n, kept in enumerate(out):
         have = _item_key(kept.get("question"))
-        if key == have:
+        if key == have or _unit_key(item.get("question")) == _unit_key(kept.get("question")):  # "1.2 X" and "X" are one
             return False
         inside = len(key) >= _CONTAINED_MIN and key in have
         holds = len(have) >= _CONTAINED_MIN and have in key and not kept.get("lead") and not item.get("lead")
-        if (inside or holds) and _own_items(kept, item, lines):
+        if not (inside or holds):
             continue
+        if holds and kept.get("from_above"):
+            out[n] = {**{k: v for k, v in kept.items() if k != "from_above"}, **item}
+            return False
+        shorter = item if inside else kept
+        if kept.get("pass") != item.get("pass") or _unit_key(shorter.get("question")) in units:
+            continue  # not sure they are one: both kept, and said
         if inside:
             return False
-        if holds:
-            if replace or kept.get("from_above"):
-                out[n] = {**{k: v for k, v in kept.items() if k != "from_above"}, **item}
-            return False
+        if replace:
+            out[n] = {**kept, **item}
+        return False
     out.append(item)
     return True
 
@@ -197,8 +187,8 @@ def _declared(document_id):
 
 
 def _clean(out: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The proposals as stored: the working mark of a text taken from above a hollow line is not kept."""
-    return [{k: v for k, v in item.items() if k != "from_above"} for item in out]
+    """The proposals as stored: the working marks (a text taken from above a hollow line, which reading found it) are not kept."""
+    return [{k: v for k, v in item.items() if k not in ("from_above", "pass")} for item in out]
 
 
 def from_pages(
@@ -208,7 +198,7 @@ def from_pages(
     `MODEL_UNAVAILABLE`, `NONE_FOUND` or `NOT_ON_PAGE` (the pages are then shown to the engineer as they are)."""
     out: list[dict[str, Any]] = []
     listed = 0
-    lines = item_lines([str(part.get("text") or "") for part in context])
+    units = form_units([str(part.get("text") or "") for part in context])
     for n, part in enumerate(context, 1):
         if progress:
             progress(
@@ -231,13 +221,15 @@ def from_pages(
             key = _squash(item["question"])
             if key and key in printed:  # only words that stand on the page as printed; a request already listed is listed once
                 # checked on its FULL words above; only what is kept and shown is cut (a paragraph a request points back at can be long)
-                _merge(out, {**item, "question": _capped(item["question"]), "filename": part.get("filename"), "page": part.get("page")},
-                       lines=lines)  # fmt: skip
+                _merge(out, {**item, "question": _capped(item["question"]), "filename": part.get("filename"), "page": part.get("page"),
+                             "pass": "ai"}, units=units)  # fmt: skip
         # a request that refers to the page's numbered list ("each item above", "the following positions") brings the items with
         # it, as printed (lead-4's blind test, 27 Nov 2026: the model lists only the closing request, never the items it refers to)
         if any(_REFERS_TO_LIST.search(q) for q in found):
             for item in page_items(page_text):
-                _merge(out, {"question": item, "filename": part.get("filename"), "page": part.get("page")}, lines=lines)
+                if hollow(_LEADING_MARK.sub("", item.strip(), count=1)):
+                    continue
+                _merge(out, {"question": item, "filename": part.get("filename"), "page": part.get("page"), "pass": "list"}, units=units)
         if len(out) >= MAX_TOTAL:
             return _clean(out[:MAX_TOTAL]), ""
     # THE FORM'S OWN REQUEST SECTION, read by code over ALL its pages (live read of 22 Dec 2026: the real ask was on page 2 and was never
@@ -246,7 +238,9 @@ def from_pages(
     # fallback, as before (`form_question`, which also reads the pages of a form joined)
     if out:
         for item in section_requests(context):
-            _merge(out, item, replace=False, lines=lines)
+            if hollow(_LEADING_MARK.sub("", str(item.get("question") or "").strip(), count=1)):
+                continue  # "1. Please advise." only asks: the requests listed carry the content
+            _merge(out, {**item, "pass": "section"}, replace=False, units=units)
             if len(out) >= MAX_TOTAL:
                 return _clean(out[:MAX_TOTAL]), ""
     if out or not any(str(part.get("text") or "").strip() for part in context):
@@ -493,6 +487,16 @@ def reading_notes(context: list[dict[str, Any]], proposals: list[dict[str, Any]]
                 line = f"The question was not taken from {name}; its {also} {asks} something. Read the form before you reply."
             out.append({"filename": f"{name} (question)", "pages_read": 0, "page_count": None, "line": line})
             continue
+        # two requests where one holds the other, both kept because code could not tell they are one (`_merge`): said, with the page
+        mine = [(_unit_key(p.get("question")), p.get("page")) for p in proposals if p.get("filename") == filename]
+        found = [pg for i, (a, pg) in enumerate(mine) for b, _q in mine[i + 1:]
+                 if a and b and a != b and min(len(a), len(b)) >= _CONTAINED_MIN and (a in b or b in a)]  # fmt: skip
+        pairs = len(found)
+        alike = sorted({str(pg) for pg in found if pg is not None})
+        if pairs:
+            out.append({"filename": f"{name} (question)", "pages_read": 0, "page_count": None,
+                        "line": f"{'Two requests look' if pairs == 1 else f'{pairs} pairs of requests look'} alike in {name}"
+                                + (f" (page {', '.join(alike)})" if alike else "") + ": both are kept. Read the form before you reply."})
         # a request of the form's request section that is not in the question shown (the list was full, or it could not be placed):
         # said, counted, with its page (review of #2329: an item lost was never said)
         keys = [_item_key(p.get("question")) for p in proposals if _item_key(p.get("question"))]

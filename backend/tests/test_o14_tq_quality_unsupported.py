@@ -101,26 +101,56 @@ def test_mixed_kinds_on_one_line_each_get_their_own_label_once():
     assert US.label(text, [bad], [])[0] == text  # labelled once: a second pass adds nothing
 
 
-def test_a_request_and_a_position_whose_source_follows_are_not_held():
-    reply = "COMPANY requires the CONTRACTOR to state the invented flange rating. COMPANY accepts the invented deviation. See [S1]."
-    text, marks = US.label(reply, [], [])
-    assert text == reply and marks == []
-    # a position that is a position, with "requires" of its own
+def test_only_an_asking_request_is_spared_and_a_pointed_source_counts_only_when_it_says_so():
+    # an ASKING verb: a request to the other party, not a position
+    asked = "COMPANY requires the CONTRACTOR to state the invented flange rating."
+    assert US.label(asked, [], [])[0] == asked
+    # "requires the CONTRACTOR to use ...": COMPANY's position (review A of #2329, round 2)
+    assert US.POSITION_LABEL in US.label("COMPANY requires the CONTRACTOR to use invented 316L for the invented trim.", [], [])[0]
     assert US.POSITION_LABEL in US.label("COMPANY requires an invented hydrotest at site.", [], [])[0]
+    assert US.POSITION_LABEL in US.label("company confirms the invented spacing.", [], [])[0]  # lower case too
+    # "See [S1]." after a position: labelled unless the source check found [S1] saying it
+    pointed = "COMPANY accepts the invented deviation. See [S1]."
+    assert US.POSITION_LABEL in US.label(pointed, [], [])[0]
+    assert US.label(pointed, [], [], backed=["COMPANY accepts the invented deviation."])[0] == pointed
 
 
-def test_one_click_resolutions():
-    text, _ = US.label("COMPANY confirms the invented spacing. The invented ring is fitted [S1].", ["The invented ring is fitted [S1]."], [])
+def test_the_source_check_judges_the_sentence_a_bare_reference_points_from(monkeypatch):
+    from app import technical_query_source_fit as fit
+
+    says = {1: "Invented clause 4: COMPANY accepts the invented deviation for the invented flange class."}
+    backed: list[str] = []
+    marks, unsupported = fit.judge("COMPANY accepts the invented deviation for the invented flange class. See [S1].", says, backed=backed)
+    assert backed == ["COMPANY accepts the invented deviation for the invented flange class."] and unsupported == []
+    # the source does not say it: the pointed-from sentence is the unsupported one, labelled once (no second position label)
+    monkeypatch.setattr(fit, "_shown", lambda claim, source: False)
+    other = {1: "Invented clause 9: the invented paint colour is grey."}
+    backed = []
+    reply = "COMPANY accepts the invented deviation for the invented flange class. See [S1]."
+    _m, unsupported = fit.judge(reply, other, backed=backed)
+    assert unsupported == ["COMPANY accepts the invented deviation for the invented flange class."] and backed == []
+    text, _ = US.label(reply, unsupported, [], backed)
+    assert text == ("COMPANY accepts the invented deviation for the invented flange class. " + US.UNSUPPORTED_LABEL + " See [S1].")
+    # not judged at all (no AI answered): the position label stays
+    monkeypatch.setattr(fit, "_shown", lambda claim, source: None)
+    backed = []
+    _m, unsupported = fit.judge(reply, other, backed=backed)
+    assert US.label(reply, unsupported, [], backed)[0].count(US.POSITION_LABEL) == 1
+
+
+def test_one_hold_per_sentence_names_every_reason():
+    bad = "1. The invented line needs a PIB (Positive Isolation Barrier) before entry [S1]."
+    text, _ = US.label(bad + " COMPANY confirms the invented spacing.", [bad], [])
     holds = US.holds(text)
-    assert [(h["n"], h["kind"]) for h in holds] == [(1, US.POSITION), (2, US.UNSUPPORTED)]
-    assert holds[0]["sentence"] == "COMPANY confirms the invented spacing." and holds[1]["sentence"] == "The invented ring is fitted [S1]."
-    assert US.resolve(text, 1, US.IS_REQUEST) == "COMPANY confirms the invented spacing. The invented ring is fitted [S1]. " + US.UNSUPPORTED_LABEL
-    assert US.resolve(text, 2, US.REMOVE) == "COMPANY confirms the invented spacing. " + US.POSITION_LABEL
-    assert US.resolve(text, 2, US.CONFIRMED).endswith("fitted [S1].")
-    with pytest.raises(ValueError):
-        US.resolve(text, 2, US.IS_REQUEST)  # only a position can be a request
-    with pytest.raises(ValueError):
-        US.resolve(text, 9, US.REMOVE)
+    assert [(h["n"], h["kinds"]) for h in holds] == [(1, [US.UNSUPPORTED, US.ABBREVIATION]), (2, [US.POSITION])]
+    assert holds[0]["sentence"] == bad and holds[1]["sentence"] == "COMPANY confirms the invented spacing."
+    reasons = auto.approval_reasons({"answer": text, "model": "invented-model", "citations_json": "[]"})
+    held = [r for r in reasons if "Point " in r]
+    assert held == [
+        f"{auto.UNSUPPORTED_REASON} and {auto.ABBREVIATION_REASON[0].lower()}{auto.ABBREVIATION_REASON[1:]}. Point 1: \u201c"
+        "1. The invented line needs a PIB (Positive Isolation Barrier) before entry.\u201d.",
+        f"{auto.POSITION_REASON}. Point 2: \u201cCOMPANY confirms the invented spacing.\u201d."]
+    assert all("\u201c\u201d" not in r for r in reasons)  # never a point named ""
 
 
 def test_the_letter_shows_the_labelled_sentence_flagged_never_as_plain_fact_and_carries_no_source_marks():
@@ -151,32 +181,12 @@ def test_the_system_draft_labels_the_sentence_its_source_does_not_say(query, mon
     # the one check a letter release calls: False while the hold stands
     assert auto.letter_may_be_released(tq.get(item["id"], "u1", False, False)) is False
 
-    # one click, with a recorded reason: a new version (the earlier kept), the label gone, the history says who, which point and why
-    from fastapi import HTTPException
-
-    from app import db
+    # the held points, read only, one per sentence (the engineer edits the reply to clear them)
     from app.api import technical_queries as api
 
     listed = api._safe_item(tq.get(item["id"], "u1", False, False), scope)["reply_holds"]
-    assert listed["draft_id"] == draft["id"] and [p["kind"] for p in listed["points"]] == [US.UNSUPPORTED]
-    assert [a["words"] for a in listed["points"][0]["actions"]] == ["Confirmed with this source", "Remove sentence"]
-    assert "[S" not in listed["points"][0]["sentence"]
-    with pytest.raises(HTTPException) as no_reason:
-        api.resolve_query_hold(item["id"], draft["id"], 1, api.HoldIn(action="confirmed_with_source"), scope)
-    assert no_reason.value.status_code == 422
-    got = api.resolve_query_hold(item["id"], draft["id"], 1, api.HoldIn(action="confirmed_with_source", reason="invented clause 7.1"),
-                                 scope)  # fmt: skip
-    assert len(got["drafts"]) == 2 and US.UNSUPPORTED_LABEL not in got["drafts"][-1]["answer"]
-    assert got["drafts"][0]["answer"] == draft["answer"]  # the earlier version stays
-    assert got["reply_holds"]["draft_id"] == got["drafts"][-1]["id"] and got["reply_holds"]["points"] == []
-    assert not any(r.startswith(auto.UNSUPPORTED_REASON) for r in auto.approval_reasons(got["drafts"][-1]))
-    with db.connect() as conn:
-        event = conn.execute("SELECT actor_user_id, detail FROM query_events WHERE query_id=? AND event='reply_point_resolved'",
-                             (item["id"],)).fetchone()  # fmt: skip
-    assert event["actor_user_id"] == "u1" and "action=confirmed_with_source" in event["detail"] and "invented clause 7.1" in event["detail"]
-    with pytest.raises(HTTPException) as stale:  # an older version is never resolved
-        api.resolve_query_hold(item["id"], draft["id"], 1, api.HoldIn(action="remove_sentence"), scope)
-    assert stale.value.status_code == 409
+    assert listed["draft_id"] == draft["id"] and [p["kinds"] for p in listed["points"]] == [[US.UNSUPPORTED]]
+    assert "[S" not in listed["points"][0]["sentence"] and "actions" not in listed["points"][0]
 
 
 def test_letter_may_be_released_is_false_while_any_hold_stands():

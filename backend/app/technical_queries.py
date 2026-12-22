@@ -7,6 +7,7 @@ remain separate stages so untrusted messages cannot trigger actions.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import uuid
@@ -560,6 +561,36 @@ def _visible_where(
     if user_id is None:
         return " WHERE 1 = 0", []
     return " WHERE (owner_user_id = ? OR assignee_user_id = ?)", [user_id, user_id]
+
+
+#: Whose view of the OTHER queries an earlier-ruling lookup uses when narrower than the caller's (`rulings_as`): {"user_id", "is_admin"}.
+_RULINGS_VIEWER: ContextVar[dict | None] = ContextVar("tq_rulings_viewer", default=None)
+
+
+@contextlib.contextmanager
+def rulings_as(viewer: dict | None):
+    """Earlier rulings looked up, inside this block, only among the queries `viewer` may see too (the redraft on the Claude app: the
+    query's assigned engineer; review A of #2329, round 2). None: the caller's own view, as always."""
+    token = _RULINGS_VIEWER.set(viewer)
+    try:
+        yield
+    finally:
+        _RULINGS_VIEWER.reset(token)
+
+
+def rulings_visible(user_id: str | None, is_admin: bool, unrestricted: bool) -> tuple[str, list[Any]]:
+    """The query filter of an earlier-ruling lookup: the caller's own view, narrowed to `rulings_as`'s viewer when one is set (the
+    narrower of the two, never wider: an administrator sees every query, so the viewer's view is the intersection)."""
+    viewer = _RULINGS_VIEWER.get()
+    if viewer is None:
+        return _visible_where(user_id, is_admin, unrestricted)
+    if not (unrestricted or is_admin):  # the caller is narrower already: both filters
+        where, args = _visible_where(user_id, is_admin, unrestricted)
+        theirs, their_args = _visible_where(viewer.get("user_id"), bool(viewer.get("is_admin")), False)
+        if not theirs:
+            return where, args
+        return where + " AND" + theirs.replace(" WHERE", "", 1), args + their_args
+    return _visible_where(viewer.get("user_id"), bool(viewer.get("is_admin")), False)
 
 
 def _filtered_where(
@@ -1741,7 +1772,7 @@ def prepare_evidence(
         with connect() as conn:
             rulings = technical_query_rulings.find(conn, {**current, "proposed_question": proposal, "attachment_context": context}, allowed,
                                                    unrestricted=unrestricted,
-                                                   visible=_visible_where(user_id, is_admin, unrestricted),
+                                                   visible=rulings_visible(user_id, is_admin, unrestricted),
                                                    attachment_documents=attachment_documents)  # fmt: skip
     with connect() as conn:
         conn.execute(

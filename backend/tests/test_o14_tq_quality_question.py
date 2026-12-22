@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import time
 
+import pytest
+
 from app import technical_queries as tq
 from app import technical_query_questions as Q
 
@@ -52,7 +54,13 @@ def test_a_code_found_request_never_replaces_a_request_the_ai_listed(monkeypatch
     page = "Invented\nInvented\nInvented\nQuestion: Is the invented header rated for 10 bar?\nRequested reply date: invented"
     monkeypatch.setattr(Q, "_ask", lambda text: ["Is the invented header rated for 10 bar?"])
     out, _note = Q.from_pages(_ctx(page))
-    assert [p["question"] for p in out] == ["Is the invented header rated for 10 bar?"]
+    # the AI's request stays first and whole; the section's longer reading is a different reading of the form, so code does not
+    # decide they are one (review A of #2329, round 2): both are kept, and the engineer is told they look alike
+    assert [p["question"] for p in out][0] == "Is the invented header rated for 10 bar?"
+    assert all("from_above" not in p and "pass" not in p for p in out)
+    if len(out) == 2:
+        assert [n["line"] for n in Q.reading_notes(_ctx(page), out)][0] == (
+            "Two requests look alike in invented-form.pdf (page 1): both are kept. Read the form before you reply.")
 
 
 def test_an_item_the_model_numbered_and_the_page_lists_is_listed_once(monkeypatch):
@@ -171,6 +179,31 @@ def test_q11_a_request_cut_to_its_last_sentence_is_put_back_whole(monkeypatch):
     assert any("invented bolt grade" in g for g in got) and "Please confirm this is acceptable." not in got
 
 
+@pytest.mark.parametrize("first, second", [
+    ("- Confirm the invented design pressure of the shell.", "- Confirm the invented design pressure of the shell and of the jacket."),
+    ("1.1 Confirm the invented design pressure of the shell", "1.2 Confirm the invented design pressure of the shell and of the jacket"),
+    ("Item 1: Confirm the invented design pressure of the shell.", "Item 2: Confirm the invented design pressure of the shell and of the jacket."),
+    ("Confirm the invented design pressure of the shell.", "Confirm the invented design pressure of the shell and of the jacket."),
+])
+def test_two_printed_items_that_look_alike_are_both_kept_and_said(monkeypatch, first, second):
+    # bullets, "1.1 " with no dot, "Item 1:", two unnumbered asking paragraphs (review A of #2329, round 2)
+    page = f"Question\n{first}\n\n{second}\n"
+    plain = [Q._unit_key(first), Q._unit_key(second)]
+    got = _listed(monkeypatch, page, [first, second])
+    assert len(got) == 2, got
+    got = _listed(monkeypatch, page, plain)  # the AI dropped the marks: still two
+    assert len(got) == 2, got
+    monkeypatch.setattr(Q, "_ask", lambda text: plain)
+    out, _ = Q.from_pages(_ctx(page))
+    assert any("look alike" in n["line"] and "both are kept" in n["line"] for n in Q.reading_notes(_ctx(page), out))
+
+
+def test_a_bare_numbered_ask_is_not_listed_beside_the_real_requests(monkeypatch):
+    page = "Question\n1. The invented pump speed shall be 2950 rpm at the invented rated flow.\n2. Please advise.\n"
+    got = _listed(monkeypatch, page, ["1. The invented pump speed shall be 2950 rpm at the invented rated flow."])
+    assert got == ["1. The invented pump speed shall be 2950 rpm at the invented rated flow."]
+
+
 def test_a_request_of_the_section_that_could_not_be_placed_is_said():
     page = ("Question\n1. Confirm the invented design pressure of the invented shell.\n"
             "2. Advise the invented test medium for the invented jacket.\n")
@@ -185,7 +218,8 @@ def test_new_patterns_read_long_runs_once():
     started = time.perf_counter()
     Q.hollow(hostile)
     Q._item_key(hostile)
-    Q.item_lines([hostile, "1." + hostile, "(" + hostile])
+    Q.form_units([hostile, "1." + hostile, "(" + hostile, "Item 1:" + hostile, "-" + hostile, "1.1" + hostile])
+    Q._unit_key("item " + hostile)
     Q._paragraph_above("Please confirm the above.", ("Label: " + hostile + "\n") * 3 + "\n\nPlease confirm the above.")
     Q._header([hostile, "a:" + hostile])
     Q.section_requests([{"filename": "f", "page": 1, "text": hostile}])

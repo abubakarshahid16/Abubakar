@@ -177,9 +177,12 @@ def write(query_id: str, caller: dict) -> str:
     if claude_host.state(claude_host.TECHNICAL_QUERY) != "ready":
         return "wait"
     before = _drafts(query_id)
+    from . import technical_queries
+
     token = _ON_LINE.set(True)
     try:
-        api.generate_query_draft(query_id, _scope(caller), api.GenerateDraftIn(engine="claude", document_ids=[]))
+        with technical_queries.rulings_as(caller.get("rulings_viewer")):  # a redraft: earlier rulings the engineer may see too
+            api.generate_query_draft(query_id, _scope(caller), api.GenerateDraftIn(engine="claude", document_ids=[]))
     except HTTPException as exc:  # refused or not answered: the reason is said on the query (no document text in the log)
         log.info("technical query: the Claude app wrote no reply (%s)", exc.status_code)
         if claude_host.state(claude_host.TECHNICAL_QUERY) != "ready" or APP_NOT_READY in str(exc.detail):  # it went away: wait again

@@ -458,7 +458,7 @@ def _drafts_hidden(item: dict) -> dict:
 def _safe_item(item: dict, scope: access.AccessScope) -> dict:
     """Hide source material retained after a document grant is revoked; then mark the found sources this person can see that a draft
     is not given (`technical_query_auto.annotate_off_subject`, counted over what they see); then the points of the reply this person is
-    shown that hold its approval, each with the one-click choices that fit it (`reply_holds`; resolved by `resolve_query_hold`)."""
+    shown that hold its approval, one per sentence with its reasons (`reply_holds`, read only: the engineer edits the reply)."""
     shown = _off_subject(_safe_item_rows(item, scope), scope)
     drafts = shown.get("drafts") or []
     latest = drafts[-1] if drafts and isinstance(drafts[-1], dict) and drafts[-1].get("answer") else None
@@ -1237,59 +1237,6 @@ def create_query_draft(
     return _safe_item(item, scope)
 
 
-class HoldIn(BaseModel):
-    action: str = Field(pattern="^(confirmed_with_source|remove_sentence|is_request)$")
-    reason: str | None = Field(default=None, max_length=500)
-
-
-@router.post("/api/technical-queries/{query_id}/drafts/{draft_id}/holds/{n}", response_model=QueryOut)
-def resolve_query_hold(
-    query_id: str,
-    draft_id: str,
-    n: int,
-    body: HoldIn,
-    scope: access.AccessScope = Depends(access.current_scope),
-):
-    """One click on a held sentence of the LATEST reply (review of #2329): "Confirmed with this source" or "This is a request, not a
-    COMPANY position" takes its label out, "Remove sentence" takes the sentence out. A new version is written as the engineer's own
-    (the earlier one stays); who, when, which point and why are recorded in the query's history. Confirming needs a reason."""
-    _require_identity_to_write(scope)
-    from .. import technical_query_unsupported as US
-
-    current = technical_queries.get(query_id, *_visible(scope))
-    if current is None:
-        raise HTTPException(status_code=404, detail="technical query not found")
-    shown = _safe_item(current, scope)
-    drafts = shown.get("drafts") or []
-    if not drafts or drafts[-1].get("id") != draft_id:
-        raise _refuse(409, "a newer reply exists, or this reply is not shown to you: open the query again")
-    reason = (body.reason or "").strip()
-    if body.action != US.REMOVE and not reason:
-        raise _refuse(422, "say why (for example the clause that supports it)")
-    latest = drafts[-1]
-    kinds = {h["n"]: h["kind"] for h in US.holds(latest.get("answer") or "")}
-    try:
-        answer = US.resolve(latest.get("answer") or "", n, body.action)
-    except ValueError as exc:
-        raise _refuse(409, str(exc)) from exc
-    try:
-        unresolved = json.loads(latest.get("unresolved_json") or "[]")
-        assumptions = json.loads(latest.get("assumptions_json") or "[]")
-    except ValueError:
-        unresolved, assumptions = [], []
-    try:
-        item = technical_queries.add_draft(query_id, answer, assumptions, unresolved, scope.user_id, *_visible(scope),
-                                           question=latest.get("question"))  # fmt: skip
-    except ValueError as exc:
-        raise _refuse(409, str(exc)) from exc
-    with connect() as conn:
-        technical_queries._event(conn, query_id, "reply_point_resolved", scope.user_id,
-                                 f"draft={draft_id};point={n};kind={kinds.get(n)};action={body.action};reason={reason}")  # fmt: skip
-    if item is None:
-        raise HTTPException(status_code=404, detail="technical query not found")
-    return _safe_item(item, scope)
-
-
 @router.post("/api/technical-queries/{query_id}/confirm-question", response_model=QueryOut)
 def confirm_query_question(
     query_id: str,
@@ -1444,7 +1391,7 @@ def generate_query_draft(
     # now, and the earlier query records are found for the marks and the app; the app's own selection also searches by subject now
     # (owner, 16 Dec 2026: earlier rulings of the same project were reported "not found")
     rulings = technical_query_rulings.prepare(current, scope.allowed_document_ids, unrestricted=False, search=automatic,
-                                              visible=technical_queries._visible_where(*_visible(scope)),
+                                              visible=technical_queries.rulings_visible(*_visible(scope)),
                                               attachment_documents=attachment_documents)  # fmt: skip
     if rulings.passages:
         current = technical_queries.get(query_id, *_visible(scope)) or current
