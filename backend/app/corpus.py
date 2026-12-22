@@ -502,7 +502,7 @@ _DOC_KINDS = (r"(?:standards|specifications|specs|documents|files|datasheets|"
 #: underscore emphasis would hide the count exactly as the bold did.
 #: A digit joined to letters by a hyphen is part of a document's own number ("XX-9001 Standards"), never a count (22 Dec 2026: the
 #: boundary was written into the middle of a procedure's name).
-COUNT_CLAIM = re.compile(r"(?<![A-Za-z0-9])(?!(?<=[A-Za-z]-)\d)" + _NUMBER + _MD + r"\s+" + _MD
+COUNT_CLAIM = re.compile(r"(?<![A-Za-z0-9])(?!(?<=[A-Za-z0-9]-)\d{4}|(?<=[A-Za-z]-)\d)" + _NUMBER + _MD + r"\s+" + _MD
                          + _COUNT_ADJ + _DOC_KINDS + r"(?![A-Za-z0-9])",
                          re.IGNORECASE)
 

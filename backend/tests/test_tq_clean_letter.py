@@ -261,7 +261,7 @@ def test_design_responsibility_passages_are_found_by_search_above_the_floor_and_
     got = D.find("invented question", "RE: XX-YY-ZZ-TQ-0007 - PR_Invented tank level", held)
     assert [h["text"] for h in got] == ["invented a", "invented b", "invented check 7"] and seen["within"] == frozenset(held)
     assert asked == [D.SUBJECT_QUESTION.format(subject="Invented tank level")]  # its topic alone: no number, not the query's text
-    for bare in ("XX-YY-ZZ-TQ-0007", "TQ-0007 - XX-YY-ZZ-TQ-0007.pdf", ""):  # only a number: the form's own title, else what is asked
+    for bare in ("XX-YY-ZZ-TQ-0007", "TQ-0007 - XX-YY-ZZ-TQ-0007.pdf", "XX-YY-ZZ-TQ-0007 - Pump.pdf", ""):  # only a number: the form's own title, else what is asked
         D.find("About Invented seal plan, the contractor asks for the following:\n1. Confirm it.", bare, held)
         assert asked[-1] == D.SUBJECT_QUESTION.format(subject="Invented seal plan")
         D.find("The contractor kindly requests COMPANY to confirm the invented seal.", bare, held)

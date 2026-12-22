@@ -42,7 +42,9 @@ def _topic(question: str, subject: str) -> str | None:
     from . import technical_query_about, technical_query_docx
 
     if not technical_query_about.only_a_number(subject):
-        return technical_query_docx.letter_subject({"subject": subject})
+        shown = technical_query_docx.letter_subject({"subject": subject})
+        if not technical_query_about.only_a_number(shown.replace("Technical query", "").replace("Conflict finding clarification", "")):
+            return shown
     titled = _TITLED.match(question or "")
     return titled.group(1) if titled else technical_query_about.of_question(question)
 

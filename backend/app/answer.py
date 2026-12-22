@@ -1440,7 +1440,7 @@ _FINITE_VERB = re.compile(r"\b(?:shall|must|may|might|can|cannot|could|will|woul
 
 
 #: A refusal with one of these in its quote may have a way out: the quote stays beside it.
-_EXCEPTION_WORD = re.compile(r"\b(?:unless|except\w*|until|only|if|when|where|without|subject|provided|save|otherwise|prior|before|after)\b", re.IGNORECASE)
+_EXCEPTION_WORD = re.compile(r"\b(?:unless|except\w*|until|only|if|when|where|with|without|subject|provided|save|otherwise|other|prior|before|after|upon|pending|case|should|may|extent|long)\b", re.IGNORECASE)
 
 
 def _needed_words(m: re.Match, segment: str) -> str:
