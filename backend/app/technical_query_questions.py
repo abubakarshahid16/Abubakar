@@ -113,7 +113,8 @@ def _merge(out: list[dict[str, Any]], item: dict[str, Any]) -> bool:
 #: a token of its own, so what a longer request adds is read only in the sentence that holds the shorter one.
 _TOKEN = re.compile(r"[^\W_]+(?:[.,/-][^\W_]+)*|[.;?!]")
 #: Words that, added around a request, change what it asks: "Do NOT use ...", "... for hot service ONLY", "... is NOT required".
-_LIMITS = re.compile(r"\b(?:not|no|nor|never|neither|none|only|except|excluding|without|unless|instead|cannot)\b|\bother than\b")
+_LIMITS = re.compile(r"\b(?:not|no|nor|never|neither|none|only|except|excl|excluding|without|unless|instead|cannot|if|or|n/a)\b"
+                     r"|\b(?:other than|subject to)\b")
 _MAX_TOKENS = 2000
 
 

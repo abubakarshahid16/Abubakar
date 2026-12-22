@@ -338,6 +338,15 @@ DIFFERENT = [
     ("Use a 5 mm invented corrosion allowance for the shell.", "Do not use a 5 mm invented corrosion allowance for the shell."),
     ("State the invented design temperature of the shell.", "State the invented design temperature of the shell for hot service only."),
     ("Confirm the invented test procedure is acceptable.", "Confirm the invented test procedure is acceptable is not required."),
+    # review A of #2329 at 8051ff1b: a condition, an alternative or a carve-out added weakens the shorter demand
+    ("Confirm the invented test pressure of the shell.", "Confirm the invented test pressure of the shell excl. the jacket."),
+    ("Confirm the invented test pressure of the shell.", "Confirm the invented test pressure of the shell excl the jacket."),
+    ("Confirm the invented test pressure of the shell.", "Confirm the invented test pressure of the shell if the jacket is fitted."),
+    ("Provide the invented calculation for the shell.", "Provide the invented calculation for the shell or the jacket."),
+    ("State the invented test pressure of the shell.", "State the invented test pressure of the shell: N/A."),
+    ("Confirm the invented test pressure of the shell.", "Confirm the invented test pressure of the shell except for the jacket."),
+    ("Confirm the invented test pressure of the shell.", "Confirm the invented test pressure of the shell subject to the jacket test."),
+    ("Confirm the invented test pressure of the shell.", "Confirm the invented test pressure of the shell unless otherwise agreed."),
 ]
 
 
