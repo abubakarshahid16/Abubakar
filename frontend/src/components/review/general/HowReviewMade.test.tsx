@@ -137,6 +137,16 @@ describe("H: How this review was made", () => {
     expect(apart.getByText("Named by description, with no standard number: ask for the document")).toBeInTheDocument();
   });
 
+  it("3 says a material grade or a form the paper names is no missing rule book (assessor, 22 Dec)", () => {
+    render(<HowReviewMade review={review({ project_documents_cited: [
+      { name: "SA 999 Gr 70N", why: "", kind: "material" }, { name: "Form 99-123", why: "", kind: "form" }] })} />);
+    open(/Picked the rule books/);
+    const apart = within(screen.getByTestId("how-project-documents"));
+    expect(apart.getByText("A material grade: no rule book is missing")).toBeInTheDocument();
+    expect(apart.getByText("A form named by the paper: no rule book is missing")).toBeInTheDocument();
+    expect(apart.queryByText("The project's own document number")).not.toBeInTheDocument();
+  });
+
   it("3 says how many of the listed documents were used, and a reason the server withheld as it words it", () => {
     render(<HowReviewMade review={review({
       documents_listed: { listed: 21, used: 7, sentence: "Of the 21 other documents listed before the start, 7 were used." },

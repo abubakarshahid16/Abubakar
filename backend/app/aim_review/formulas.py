@@ -398,6 +398,21 @@ def _carried(conn, book_ids) -> dict[str, tuple[str, dict[int, str]]]:
     }
 
 
+def _why(av: Val, bv: Val, cmp: dict, label: str) -> str:
+    """Code's own words for the comparison: both figures, the operator and the result. Two units of one quantity (psig against barg)
+    are never shown as a raw comparison: the conversion code made (`verify.compare`'s "converted") is said beside the figures
+    (independent assessor, 22 Dec 2026: a psig value against a barg value read as a raw compare)."""
+    k = cmp.get("factor", 1.0)
+    shown = f"{_n(av.high)} {av.unit} {cmp.get('op')} {_n(bv.high * k)} {bv.unit}"
+    converted = str(cmp.get("converted") or "").strip()
+    if not converted and av.unit != bv.unit:  # the unit code's own note on how it set the two units side by side
+        said = re.search(r"\(([^()]*)\)\s*$", str(cmp.get("why") or ""))
+        converted = said.group(1).strip() if said else ""
+    if converted:
+        shown += f" ({converted})"
+    return f"{shown}: " + ("false" if label == "Not met" else "true")
+
+
 def _line(check, decided, a: Field, av: Val, b: Field, bv: Val, hit: Hit) -> dict:
     from app import blank_markers
 
@@ -411,8 +426,7 @@ def _line(check, decided, a: Field, av: Val, b: Field, bv: Val, hit: Hit) -> dic
         notes.append(CONTRACTOR_FILLED)
     compare = {
         "result": "fail" if label == "Not met" else "pass",
-        "why": f"{_n(av.high)} {av.unit} {cmp.get('op')} {_n(bv.high * cmp.get('factor', 1.0))} {bv.unit}: "
-        + ("false" if label == "Not met" else "true"),
+        "why": _why(av, bv, cmp, label),
         "paper": [av.high, av.unit],
         "rule": [round(bv.high * cmp.get("factor", 1.0), 9), bv.unit],
         "op": cmp.get("op"),

@@ -13,7 +13,15 @@ The usefulness of the focused review (no row per met item) is kept; what changes
    The run record keeps the account as counts (`record`): never a judgement that silently disappears.
 
 Items that are "no defect found" or "not applicable" get no row (that is the focused review's gain); their count is in the run
-record. AI words in a why go through `focused.safe`. No model of its own, no network: every request goes through the run's model.
+record.
+
+A NOT-JUDGED LINE OBEYS THE CLAUSE RULE OF A JUDGED LINE (independent assessor, 22 Dec 2026: four not-judged rows of a live review
+cited a clause the held book does not have, a table row number and "1.0"). Its clause is shown only when the library's rule record
+confirms it (`focused._clause`: `clause_place.check`, then the book must print it); anything else is hidden and noted, never guessed.
+NOISE (same read): the "could not judge" items are grouped by code's own words (`CANNOT_WHY`), not by the AI's sentence after it, so
+more than `GROUP_OVER` of them are ONE line naming each item with its own why; an item of a rule book this run marked as reference
+practice only for this paper (`book_owner`, `other_owner`) is never a line of its own citing that book: it is named on one line
+`REFERENCE_ONLY` with no book (the book is not governing for this paper). AI words in a why go through `focused.safe`. No model of its own, no network: every request goes through the run's model.
 """
 
 from __future__ import annotations
@@ -40,6 +48,8 @@ NOT_REPORTED = "Nobody judged this item"
 STOPPED = "the review stopped before this item was judged"
 SWEEP_FAILED = "the ask for the items not yet judged failed"
 CANNOT_WHY = "the checking engineer could not judge it"
+#: The why of the items of a rule book that is reference practice only for this paper (`book_owner`): one line, no book named.
+REFERENCE_ONLY = "a rule book that is reference practice only for this paper, not governing"
 NO_COMMENT = "it was reported raised by a comment that is not on the sheet (removed, or never written)"
 _WHY_MAX = 160
 #: More than this many items not judged for the same why are one grouped line (`_group_line`, id GROUP_ID + number).
@@ -225,37 +235,53 @@ def sweep(state, mdl, paper, m: dict, parts, known: list[dict], lead: str, start
 
 
 def not_judged_lines(
-    m: dict, seen: dict, paper, stopped: bool, live: dict
+    m: dict, seen: dict, paper, stopped: bool, live: dict, text=None
 ) -> list[dict]:
     """The All-points lines of the items not accounted for or not judged: Question "not judged (<why>)", code note `NOT_JUDGED` (never
-    sent), with the item's own id, book and clause, as the judge writes one (`steps._decide`). More than `GROUP_OVER` items with the
-    same why are ONE Question "N checklist items not judged (<why>)" that names each item (id and topic, none cut): one point on the
-    page, one line in the database, one row in each file (review B of #2241: a lazy answer left up to 160 like rows)."""
+    sent), with the item's own id, book and clause, as the judge writes one (`steps._decide`), the clause only when the rule record
+    confirms it (`text`: the run's book text; None: no clause is confirmed, so none is shown). More than `GROUP_OVER` items with the
+    same why (code's own words: the AI's sentence after "could not judge it" does not split them) are ONE Question "N checklist items
+    not judged (<why>)" that names each item (id, topic and its own why, none cut): one point on the page, one line in the database,
+    one row in each file (review B of #2241: a lazy answer left up to 160 like rows). The items of a reference-practice book are one
+    such line whatever their number (`REFERENCE_ONLY`)."""
     from . import focused as F
 
-    by_why: dict[str, list[str]] = {}
+    by_why: dict[str, list[tuple[str, str]]] = {}
     for i in m["items"]:
         status, got = status_of(i, seen, live, m)
         if status not in (None, CANNOT):
             continue
+        own = ""
         if status is None:
             why = got or (STOPPED if stopped else NOT_REPORTED)
         elif got == SWEEP_FAILED:
             why = got
         else:
-            why = CANNOT_WHY + (" - " + F.safe(got) if got else "")
-        by_why.setdefault(why, []).append(i)
+            why, own = CANNOT_WHY, (F.safe(got) if got else "")
+        if _reference_only(m, i):
+            why, own = REFERENCE_ONLY, why + (" - " + own if own else "")
+        by_why.setdefault(why, []).append((i, own))
     lines, groups = [], 0
-    for why, ids in by_why.items():
-        if len(ids) > GROUP_OVER:
+    for why, rows in by_why.items():
+        if len(rows) > GROUP_OVER or why == REFERENCE_ONLY:
             groups += 1
-            lines.append(_group_line(m, ids, why, paper, groups))
+            lines.append(_group_line(m, rows, why, paper, groups))
         else:
-            lines += [_item_line(m, i, why, paper) for i in ids]
+            lines += [
+                _item_line(m, i, why + (" - " + own if own else ""), paper, text)
+                for i, own in rows
+            ]
     return lines
 
 
-def _item_line(m: dict, i: str, why: str, paper) -> dict:
+def _reference_only(m: dict, i: str) -> bool:
+    """The item rests on a rule book this run marked reference practice only for this paper (`book_owner.mark_checklist`)."""
+    book = (m.get("books") or {}).get(str(m["items"][i].get("book") or ""))
+    return bool((book or {}).get("other_owner"))
+
+
+def _item_line(m: dict, i: str, why: str, paper, text=None) -> dict:
+    from . import focused as F
     from . import steps as S
 
     it = m["items"][i]
@@ -264,20 +290,28 @@ def _item_line(m: dict, i: str, why: str, paper) -> dict:
     line["book_document_id"] = S.item_book(it, m["books"])
     line["finding_no"] = 1
     line.update(producer="code", requirement_item_id=i)  # the issue record
+    # the clause as on a judged line: from the rule record only, never the checklist's own words (assessor, 22 Dec 2026)
+    F._clause(line, str(it.get("rule_quote") or ""), text)
     return line
 
 
-def _group_line(m: dict, ids: list[str], why: str, paper, k: int) -> dict:
-    """ONE line for `ids`, all not judged for `why`: its own id (NJ001, ...), no book or clause of its own, every item named."""
+def _group_line(
+    m: dict, rows: list[tuple[str, str]], why: str, paper, k: int
+) -> dict:
+    """ONE line for `rows` ((item id, its own why)), all not judged for `why`: its own id (NJ001, ...), no book or clause of its own,
+    every item named with its own why."""
     from . import steps as S
 
-    names = "; ".join(
-        f"{i} {str(m['items'][i].get('topic') or '').strip()}".strip() for i in ids
-    )
-    item = {"id": f"{GROUP_ID}{k:03d}", "clause": "", "source": S.KNOWLEDGE, "topic": f"{len(ids)} checklist items not judged",
-            "named_books": []}  # fmt: skip
+    def name(i: str, own: str) -> str:
+        topic = str(m["items"][i].get("topic") or "").strip()
+        return " ".join(x for x in (i, topic, f"({own})" if own else "") if x)
+
+    names = "; ".join(name(i, own) for i, own in rows)
+    n = len(rows)
+    items = f"{n} checklist item{'' if n == 1 else 's'} not judged"
+    item = {"id": f"{GROUP_ID}{k:03d}", "clause": "", "source": S.KNOWLEDGE, "topic": items, "named_books": []}  # fmt: skip
     line = S._decide(item, None, paper, m["books"], why)
-    line["comment"] = f"{len(ids)} checklist items not judged ({why}): {names}"
+    line["comment"] = f"{items} ({why}): {names}"
     line["book_document_id"] = None
     line["finding_no"] = 1
     line["producer"] = "code"  # the issue record

@@ -783,7 +783,7 @@ def review(
     state.decided += [line_of(c, m, paper, text, by) for c in every]
     # every checklist item judged, or on All points as "not judged (<why>)": never a judgement that silently disappears
     state.decided += FI.not_judged_lines(
-        m, items_seen, paper, bool(state.stop_reason), live
+        m, items_seen, paper, bool(state.stop_reason), live, text
     )
     FI.record(mdl.meter, m, items_seen, live)
     state.decided += PP.lines(

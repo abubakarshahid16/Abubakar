@@ -15,7 +15,8 @@ bara, missing vs present, two vs three. The AI-proposed grouping is the next ste
     taken off, a line not sent. A group is a CLIQUE (every pair joins).
   * ACROSS RULE BOOKS NOTHING IS JOINED: two lines of the same field on the same page under two different books stay two rows; the
     later one carries the team flag `TWO_BOOKS` (no claim that the books agree or differ).
-  * ANYTHING ELSE that shares the quoted statement and the field or the requirement, and the same requirement and field on another
+  * ANYTHING ELSE that shares the quoted statement and the field or the requirement (or, for a checking engineer's add on the
+    writer's statement, the rule book and class: `_checker_repeat`), and the same requirement and field on another
     page, stays two rows; the later one carries the team flag `POSSIBLE` ("possibly the same as row with line N", engineer to
     confirm). Flags are the team's only, never the contractor's words.
   * WRITTEN (`aim_review_issues`, append-only links, line numbers and fixed reasons only): `exact` for a joined line, `proposed_same`
@@ -152,8 +153,34 @@ def same_issue(a: dict, b: dict) -> tuple[str, str] | None:
         and _numbers(a) == _numbers(b)
     ):
         return ("join", SAME_POINT)
-    shares = same_field or (ra is not None and ra == requirement_of(b))
+    shares = (
+        same_field
+        or (ra is not None and ra == requirement_of(b))
+        or _checker_repeat(a, b)
+    )
     return ("possible", MAYBE) if shares else None
+
+
+#: Who adds lines after the writer, having been given the writer's comments (`aim_review.focused.producers`).
+_ADDERS = frozenset({"checker", "sweep"})
+
+
+def _checker_repeat(a: dict, b: dict) -> bool:
+    """A CHECKING ENGINEER'S ADD ON THE WRITER'S STATEMENT (independent assessor, 22 Dec 2026: the checking engineer re-raised the
+    writer's point in its own words, with another field name and checklist item, and the same issue stood twice with no mark). Two
+    lines of one page with the same code-verified quote (checked by `same_issue`): one the writer's, the other an add of the checking
+    engineer, under the same rule book (both none included) and of the same class. Stored facts only, never a word of either
+    sentence. FLAGGED, never joined by code ("shall" and "shall not" on one quote are two points: REVIEW.md, 7 Dec 2026): the row says
+    "possibly the same", and the pair is offered to the AI grouping step (`aim_review_same_issue`), whose guards decide."""
+    from .aim_review_issues import deviation_kind
+
+    who = {str(a.get("producer") or ""), str(b.get("producer") or "")}
+    return (
+        "writer" in who
+        and bool(who & _ADDERS)
+        and str(a.get("book_document_id") or "") == str(b.get("book_document_id") or "")
+        and deviation_kind(a) == deviation_kind(b)
+    )
 
 
 def plan(

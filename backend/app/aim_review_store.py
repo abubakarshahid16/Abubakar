@@ -312,7 +312,39 @@ def shown_label(
         return FAIL_BY_CODE
     if result == "pass" and label == "Met":
         return PASS_BY_CODE
+    if label == "Question" and (said := _calculated(compare, code_note)):
+        return said
     return _SHOWN.get(label, "Question")
+
+
+#: What a person sees for a calculation flag (`aim_review.calc_flags`: values code read itself, a flag for the checking engineer,
+#: never sent) whose two values code compared in one unit (independent assessor, 22 Dec 2026: 14 code-compared true results showed
+#: as "Question", which asks nothing). Never a Pass or a Fail: code read and paired both values itself (REVIEW.md, 7 Dec 2026: page
+#: text cannot prove which printed value belongs to a field), so the words say a calculation, to be checked.
+CALC_WITHIN = "Calculated by code: within the limit, to be checked"
+CALC_OUTSIDE = "Calculated by code: outside the limit, to be checked"
+
+
+def _calculated(compare, code_note) -> str:
+    """`CALC_WITHIN` / `CALC_OUTSIDE` for a calculation flag code compared, or "": the line is a flag (its note), its comparison a
+    calculation with a pass or fail, and both values in ONE unit or converted by code (`converted`); a raw compare of two units, or
+    a figure code did not calculate, stays a Question."""
+    from .aim_review import calc_flags
+
+    if not isinstance(compare, dict) or not calc_flags.is_flag({"code_note": code_note}):
+        return ""
+    if str(compare.get("result") or "").casefold() != calc_flags.CALCULATED:
+        return ""
+    done = str(compare.get("compared") or "").casefold()
+    if done not in ("pass", "fail"):
+        return ""
+    units = [
+        str(side[1]).strip() if isinstance(side, (list, tuple)) and len(side) > 1 else None
+        for side in (compare.get("paper"), compare.get("rule"))
+    ]
+    if None in units or (units[0] != units[1] and not compare.get("converted")):
+        return ""
+    return CALC_WITHIN if done == "pass" else CALC_OUTSIDE
 
 
 def _dump(value) -> str | None:

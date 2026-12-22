@@ -1306,7 +1306,10 @@ def test_an_issued_row_asking_for_the_paper_itself_as_not_held_and_a_grade_fail(
         checks["not_held_is_the_paper"]["status"] == aim_review_audit.FAIL
         and checks["not_held_is_the_paper"]["evidence"]["rows"]
     )
-    assert "material grade" in checks["not_held_names"]["words"]
+    # 22 Dec 2026 (assessor): a material grade is no longer said as a rule book not held; the review lists it apart
+    # (`book_names.MATERIAL`, read-time), so the names the audit reads hold no grade to flag
+    assert "material grade" not in checks["not_held_names"]["words"]
+    assert checks["not_held_names"]["words"].startswith("0 names of books not held")
 
 
 def test_a_shared_quote_and_section_heading_is_not_a_repeat_but_the_same_ask_is(world):
