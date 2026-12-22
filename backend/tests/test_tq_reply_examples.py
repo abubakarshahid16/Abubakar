@@ -36,9 +36,6 @@ def test_the_examples_are_told_for_a_contractors_query_only():
     assert F.EXAMPLES not in F.instruction({"direction": D.INTERFACE}) and F.INSTRUCTION in F.instruction({"direction": D.INTERFACE})
 
 
-def test_the_basis_leaves_out_only_a_line_that_adds_nothing():
-    kept = ['Contract, clause 4 [S1 "a b"]', 'Contract, clause 4 [S1 "a c"]', "Invented note"]
-    assert F._each_once([*kept, 'Clause 4 [S1  "a b"]', "Invented note"]) == kept
-    for more in ('Contract, clause 9.1: "the roof" [S1]', "Clause 9 [S1]", 'Contract, clause 5 [S1 "a b"]', 'Contract [S1 "a b"]; [S2 "x [mm] y"]',
-                 'Contract [S1 "A B"]', "Contract, clause 4 [S1]", 'Clause 4 sets 45 days [S1 "a b"]'):  # fmt: skip
-        assert F._each_once([*kept, more]) == [*kept, more]
+def test_the_basis_leaves_out_only_a_line_given_twice():
+    lines = ['Clause 4 [S1 "a b"]', "Clause 4 [S1]", "Limit > 5 bar [S1]", 'Clause 4  [S1 "a b"]', "Limit < 5 bar [S1]", "Clause 9 [S1]"]
+    assert [" ".join(x.split()) for x in F._each_once(lines)] == [*lines[:3], *lines[4:]]

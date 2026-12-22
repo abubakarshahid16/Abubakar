@@ -284,20 +284,12 @@ def _bullet(line: str) -> str:
     return line if line.lstrip().startswith(("- ", "* ", "• ")) else f"- {line}"
 
 
-_QUOTED_CITE = re.compile(r"\[S\d{1,3} [^\[\]]{1,2000}\]")
-
-
 def _each_once(basis: list[str]) -> list[str]:
-    """The Basis without a line that says nothing an earlier line does not: every citation in it stands there with the same quote, and
-    every other word and figure of it too (the cost position's basis often repeats a line). Any doubt keeps the line."""
-    out: list[tuple[str, set[str], set[str]]] = []
+    """The Basis without a line given twice word for word (the cost position's basis often repeats one). Any difference keeps both."""
+    once: dict[str, str] = {}
     for line in basis:
-        cites = {" ".join(c.split()) for c in _QUOTED_CITE.findall(line)}
-        rest = set(re.findall(r"[\w.%/-]*\w", _QUOTED_CITE.sub(" ", line).casefold()))
-        plain = len(_CITE.findall(line)) == len(_QUOTED_CITE.findall(line)) and cites
-        if not any(line == before or (plain and cites <= had and rest <= words) for before, had, words in out):
-            out.append((line, cites, rest))
-    return [line for line, _cites, _words in out]
+        once.setdefault(" ".join(line.split()), line)
+    return list(once.values())
 
 
 def assemble(text: str, direction: dict | None = None) -> str:
