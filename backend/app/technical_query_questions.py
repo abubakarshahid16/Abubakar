@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import difflib
+import functools
 import json
 import logging
 import re
@@ -108,42 +109,107 @@ def _merge(out: list[dict[str, Any]], item: dict[str, Any]) -> bool:
     return True
 
 
-def _near(a: str, b: str) -> bool:
-    """Two request keys that read almost alike (85% of their words the same, in order, a plural "s" left out) while neither stands
-    inside the other. Words, not letters: a form of 30 long requests is compared in well under a second."""
-    if not a or not b or a == b or a in b or b in a or min(len(a), len(b)) < _CONTAINED_MIN:
+#: A word of a request, whole: "316L", "40S", "1.5", "class" (never "316" inside "316L", or "5" inside "15" or "1.5"); a sentence end is
+#: a token of its own, so what a longer request adds is read only in the sentence that holds the shorter one.
+_TOKEN = re.compile(r"[^\W_]+(?:[.,/-][^\W_]+)*|[.;?!]")
+#: Words that, added around a request, change what it asks: "Do NOT use ...", "... for hot service ONLY", "... is NOT required".
+_LIMITS = re.compile(r"\b(?:not|no|nor|never|neither|none|only|except|excluding|without|unless|instead|cannot)\b|\bother than\b")
+_MAX_TOKENS = 2000
+
+
+@functools.lru_cache(maxsize=512)
+def _tokens(text: str | None) -> tuple[tuple[str, int], ...]:
+    """The words of a request, its item mark left out, each with the number of the sentence it stands in (first 2,000 words)."""
+    words: list[tuple[str, int]] = []
+    sentence = 0
+    for m in _TOKEN.finditer(_unit_key(text).replace("n\u2019t", " not").replace("n't", " not")):
+        if len(words) >= _MAX_TOKENS:
+            break
+        if m.group() in ".;?!":
+            sentence += 1
+        else:
+            words.append((m.group(), sentence))
+    return tuple(words)
+
+
+def _within(short: tuple[tuple[str, int], ...], long: tuple[tuple[str, int], ...]) -> bool:
+    """True when the SHORTER request's whole words stand, in order and together, inside the longer, and what the longer adds in that
+    sentence does not limit or turn it round (not, only, except, without, unless, instead, other than ...). Review A of #2329, round 5:
+    characters joined "316" with "316L", "class 150" with "class 1500", "Use a 5 mm" with "Do not use a 5 mm"."""
+    small = [w for w, _n in short]
+    big = [w for w, _n in long]
+    if not small or len(small) >= len(big):
         return False
-    if min(len(a), len(b)) * 10 < max(len(a), len(b)) * 8:
+    hay, needle = " " + " ".join(big) + " ", " " + " ".join(small) + " "
+    at = hay.find(needle)
+    while at >= 0:
+        start = hay.count(" ", 0, at)  # the token where the run begins
+        end = start + len(small)
+        first, last = long[start][1], long[end - 1][1]
+        added = " ".join(w for k, (w, n) in enumerate(long) if (k < start or k >= end) and first <= n <= last)
+        if not _LIMITS.search(added):
+            return True
+        at = hay.find(needle, at + 1)
+    return False
+
+
+def _near(a: tuple[tuple[str, int], ...], b: tuple[tuple[str, int], ...]) -> bool:
+    """Two requests that read almost alike but are not joined: one inside the other by its letters only ("316" and "316L") or with a
+    limiting word added ("Do not use ..."), or 85% of their first 60 words the same, in order (a plural "s" left out)."""
+    x, y = [w for w, _n in a], [w for w, _n in b]
+    if not x or not y or x == y or len(" ".join(min(x, y, key=len))) < _CONTAINED_MIN:
         return False
-    x, y = ([w.rstrip("s") for w in _WORDS.findall(t)[:400]] for t in (a, b))
+    if _within(a, b) or _within(b, a):
+        return False  # one request, joined (`fold`)
+    if " ".join(x) in " ".join(y) or " ".join(y) in " ".join(x):
+        return True
+    x, y = [w.rstrip("s") for w in x[:60]], [w.rstrip("s") for w in y[:60]]
+    if min(len(x), len(y)) * 10 < max(len(x), len(y)) * 8:
+        return False
     match = difflib.SequenceMatcher(None, x, y, autojunk=False)
     return match.real_quick_ratio() >= 0.85 and match.quick_ratio() >= 0.85 and match.ratio() >= 0.85
 
 
 def fold(out: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The requests as SHOWN and COUNTED: a request whose words stand wholly inside another's is joined to it, so the question shows
-    the longer text once and each request counts once for the passage budget (nothing is lost: the shorter's words are in the longer).
-    The longer takes the place of the first of its group; it carries `joined` (how many readings were joined into it), which
-    `reading_notes` says under the longer's file. Requests of two attached files are joined too (the same form attached as a PDF and as a
-    Word file); a lead-in line ("... the following:") never is."""
-    keys = [_unit_key(p.get("question")) for p in out]
+    """The requests as SHOWN and COUNTED: a request whose whole words stand together inside another's, with nothing added there that
+    limits it (`_within`), is joined to it, so the question shows the longer text once and each request counts once for the passage
+    budget (nothing is lost: the shorter's words are in the longer, meaning the same). The longer takes the place of the first of its
+    group; it carries `joined` (how many readings were joined into it), which `reading_notes` says under the longer's file. Requests of
+    two attached files are joined too (the same form attached as a PDF and as a Word file); a lead-in line ("... the following:") never
+    is."""
+    toks = [_tokens(p.get("question")) for p in out]
     host: dict[int, int] = {}
-    for i, key in enumerate(keys):
-        if out[i].get("lead") or len(key) < _CONTAINED_MIN:
+    for i, mine in enumerate(toks):
+        if out[i].get("lead") or len(_unit_key(out[i].get("question"))) < _CONTAINED_MIN:
             continue
-        holders = [j for j, other in enumerate(keys) if j != i and not out[j].get("lead") and other != key and key in other]
+        holders = [j for j, other in enumerate(toks) if j != i and not out[j].get("lead") and _within(mine, other)]
         if holders:
-            host[i] = max(holders, key=lambda j: (len(keys[j]), -j))
+            host[i] = max(holders, key=lambda j: (len(toks[j]), -j))
+
+    def top(i: int) -> int:
+        while i in host:  # a longer holder is always longer: no loop
+            i = host[i]
+        return i
+
+    roots = {i: top(i) for i in host}
     placed: set[int] = set()
     shown: list[dict[str, Any]] = []
     for i in range(len(out)):
-        target = host.get(i, i)
+        target = roots.get(i, i)
         if target in placed:
             continue
         placed.add(target)
-        joined = sum(1 for t in host.values() if t == target) + int(out[target].get("joined") or 0)
+        joined = sum(1 for t in roots.values() if t == target) + int(out[target].get("joined") or 0)
         shown.append({**out[target], "joined": joined} if joined else out[target])
     return shown
+
+
+def joined_already(question: str, shown: list[str]) -> bool:
+    """True when `question` is said already by a text shown (the e-mail's question, an item listed): equal, or its whole words inside
+    one with nothing added there that limits it (`_within`)."""
+    mine = _tokens(question)
+    words = [w for w, _n in mine]
+    return bool(mine) and any([w for w, _n in _tokens(t)] == words or _within(mine, _tokens(t)) for t in shown)
 
 
 def _ask(page_text: str) -> list[str]:
@@ -502,7 +568,7 @@ def reading_notes(context: list[dict[str, Any]], proposals: list[dict[str, Any]]
         if joined:
             out.append({"filename": f"{name} (question)", "pages_read": 0, "page_count": None,
                         "line": f"Two readings of the same request were joined: {joined}."})
-        keyed = [(_unit_key(p.get("question")), p.get("page")) for p in mine if not p.get("lead")]
+        keyed = [(_tokens(p.get("question")), p.get("page")) for p in mine if not p.get("lead")]
         found = [pg for i, (x, pg) in enumerate(keyed) for y, _q in keyed[i + 1:] if _near(x, y)]
         pairs = len(found)
         alike = sorted({str(pg) for pg in found if pg is not None})

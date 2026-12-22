@@ -59,10 +59,14 @@ def _shown(out: list[dict]) -> list[str]:
 def _nothing_lost_nothing_doubled(out: list[dict]) -> list[str]:
     """Every request read (stored) stands in the question shown, and no line shown stands inside another (lead decision, #2329 round 5)."""
     shown = _shown(out)
-    keys = [Q._unit_key(line) for line in shown]
-    for p in out:
-        assert any(Q._unit_key(p["question"]) in k for k in keys), (p["question"], shown)
-    assert not any(a != b and a in b for a in keys for b in keys), shown
+
+    def words(text: str) -> str:
+        return " " + " ".join(w for w, _n in Q._tokens(text)) + " "
+
+    for p in out:  # whole words, in order and together: "316" is not found inside "316L"
+        assert any(words(p["question"]) in words(line) for line in shown), (p["question"], shown)
+    toks = [Q._tokens(line) for line in shown]
+    assert not any(Q._within(a, b) for a in toks for b in toks), shown
     return shown
 
 
@@ -303,7 +307,8 @@ def test_new_patterns_read_long_runs_once():
     Q.hollow(hostile)
     Q._item_key(hostile)
     Q.fold([{"question": m + hostile} for m in ("", "1.", "(", "Item 1:", "-", "1.1")] + [{"question": "y" * 3000}, {"question": "y" * 2999 + "z"}])
-    assert Q._near("y " * 3000 + "a", "y " * 3000 + "b") and not Q._near("y" * 3000 + "a", "y" * 3000 + "b")
+    T = Q._tokens
+    assert Q._near(T("y " * 50 + "a"), T("y " * 50 + "b")) and not Q._near(T("y" * 3000 + "a"), T("y" * 3000 + "b"))
     Q._unit_key("item " + hostile)
     Q._paragraph_above("Please confirm the above.", ("Label: " + hostile + "\n") * 3 + "\n\nPlease confirm the above.")
     Q._header([hostile, "a:" + hostile])
@@ -322,3 +327,66 @@ def test_the_same_request_in_two_attached_files_is_shown_once_and_said_under_the
         assert len(_nothing_lost_nothing_doubled(out)) == 1
         joined = [(n["filename"], n["line"]) for n in Q.reading_notes(ctx, out) if "were joined" in n["line"]]
         assert joined == [("invented-form.docx (question)", "Two readings of the same request were joined: 1.")]
+
+
+# review A of #2329, round 5: requests that differ only by a whole word, a number or a limiting word are DIFFERENT requests
+DIFFERENT = [
+    ("Confirm the invented trim material is 316.", "Confirm the invented trim material is 316L."),
+    ("Confirm the invented flange rating is class 150.", "Confirm the invented flange rating is class 1500."),
+    ("Confirm the invented pipe wall is schedule 40.", "Confirm the invented pipe wall is schedule 40S."),
+    ("Confirm a 5 mm invented corrosion allowance for the shell.", "Confirm a 15 mm invented corrosion allowance for the shell."),
+    ("Use a 5 mm invented corrosion allowance for the shell.", "Do not use a 5 mm invented corrosion allowance for the shell."),
+    ("State the invented design temperature of the shell.", "State the invented design temperature of the shell for hot service only."),
+    ("Confirm the invented test procedure is acceptable.", "Confirm the invented test procedure is acceptable is not required."),
+]
+
+
+@pytest.mark.parametrize("first, second", DIFFERENT)
+@pytest.mark.parametrize("marks", [("", ""), ("1. ", "2. "), ("(a) ", "(b) ")])
+@pytest.mark.parametrize("files", ["one file", "two files"])
+def test_different_requests_are_never_joined(first, second, marks, files):
+    name2 = "invented-form.pdf" if files == "one file" else "invented-form.docx"
+    a = {"question": marks[0] + first, "filename": "invented-form.pdf", "page": 1}
+    b = {"question": marks[1] + second, "filename": name2, "page": 1}
+    ctx = [{"filename": "invented-form.pdf", "page": 1, "text": "Question\n" + a["question"] + ("\n" + b["question"] if files == "one file" else "")}]
+    if files == "two files":
+        ctx.append({"filename": name2, "page": 1, "text": "Question\n" + b["question"]})
+    for out in ([a, b], [b, a]):
+        assert len(Q.fold(out)) == 2 and not any(p.get("joined") for p in Q.fold(out))
+        shown = _nothing_lost_nothing_doubled(out)
+        assert len(shown) == 2, shown
+        notes = [n["line"] for n in Q.reading_notes(ctx, out)]
+        assert not any("were joined" in n for n in notes), notes
+        if files == "one file":  # two requests of one form that read alike: both shown, and said
+            assert any("look alike" in n and "both are kept" in n for n in notes), notes
+
+
+@pytest.mark.parametrize("first, second", DIFFERENT)
+def test_the_e_mail_question_never_hides_a_different_request(first, second):
+    # the e-mail says the longer; the attachment's shorter is a different request and is listed (and the other way round)
+    for said, item in ((second, first), (first, second)):
+        text = tq.propose_question(said, [{"question": item, "filename": "invented-form.pdf", "page": 1}], "Invented")
+        assert "1. " + item in text, text
+    # an item the e-mail says word for word, or inside a longer sentence that adds nothing limiting, is not listed again
+    text = tq.propose_question("Please reply. " + first + " Thank you.", [{"question": first, "filename": "f", "page": 1}], "Invented")
+    assert "1. " not in text
+
+
+def test_join_and_look_alike_checks_are_quick_on_long_requests():
+    import random
+
+    rng = random.Random(7)
+    vocab = [f"invented{n}" for n in range(30)]
+    base = [rng.choice(vocab) for _ in range(400)]
+    near = []
+    for n in range(60):
+        words = list(base)
+        words[rng.randrange(400)] = f"other{n}"
+        near.append({"question": " ".join(words), "filename": "f", "page": 1})
+    huge = [{"question": f"invented{n} " + "x" * 50_000, "filename": "f", "page": 1} for n in range(60)]
+    for proposals in (near, huge):
+        started = time.perf_counter()
+        Q.fold(proposals)
+        Q.reading_notes([{"filename": "f", "page": 1, "text": "Question"}], proposals)
+        tq.propose_question("", proposals, "Invented")
+        assert time.perf_counter() - started < 2.0
