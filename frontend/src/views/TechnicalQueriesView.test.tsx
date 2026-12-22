@@ -665,10 +665,10 @@ describe("Technical Queries screen", () => {
     render(<TechnicalQueriesView queryId="q1" />);
     const row = await screen.findByTestId("keep-cited");
     expect(row.textContent).toContain("Keeps 1 the reply cites and marks the other 2 found as not used (they stay listed).");
-    fireEvent.click(within(row).getByRole("button", { name: "Keep the sources the reply cites, reject the others" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Keep the sources the reply cites, do not use the others" }));
     await waitFor(() => expect(api.classifyEvidence).toHaveBeenCalledTimes(3));
     expect(api.classifyEvidence.mock.calls.map((c) => [c[1], c[2]])).toEqual([["e1", "verified"], ["e2", "rejected"], ["e3", "rejected"]]); // never e4 (an earlier wording)
-    expect((await screen.findByTestId("keep-cited-done")).textContent).toBe("Kept 1 source the draft cites and rejected 2 others. Each can still be changed below before you approve.");
+    expect((await screen.findByTestId("keep-cited-done")).textContent).toBe("Kept 1 source the draft cites and marked 2 others as not used. Each can still be changed below before you approve.");
   });
 
   it("one Approve keeps the cited sources, rejects the others for this question, then approves; said before the press", async () => {
@@ -698,6 +698,39 @@ describe("Technical Queries screen", () => {
     expect((within(box).getByRole("button", { name: "Approve the reply" }) as HTMLButtonElement).disabled).toBe(true);
     expect(within(box).getByTestId("approve-held").textContent).toContain("A quote is not in its source");
     expect(api.classifyEvidence).not.toHaveBeenCalled();
+  });
+
+  it("22 Dec walk: one page for label and button, no 'page page', a source quote stays exactly as the page has it, an old reply shows no raw markdown", async () => {
+    const quote = "flow 10**6 to 10**7 Pa at 15 barg**.";
+    const ev = { id: "e1", document_id: "c1", page_start: 4, quote_page_start: 5, pages_label: "page 5", locator: "Invented sheet page", source_name: "Invented spec", exact_quote: quote, evidence_state: "verified", supersession_state: "current", for_current_question: true };
+    const e2 = { ...ev, id: "e2", page_start: 7, quote_page_start: 7, pages_label: "page 7", locator: "Invented sheet page", exact_quote: "Invented second quote.", evidence_state: "proposed" };
+    const e3 = { ...ev, id: "e3", page_start: 9, quote_page_start: 9, pages_label: "page 9", locator: "page 9", exact_quote: "Invented third quote." };
+    const ready = { question: "See attached.\n1. What is the minimum coating thickness?", question_source: "proposed", evidence: "ready", evidence_fresh: true, draft: "ready", draft_fresh: true, draft_note: null, marks: [] };
+    const answer = "**Old heading**\n* Verify the invented value\n+ 5 bar stays";
+    const drafted = { ...query, status: "awaiting_review", ready: { ...ready, draft_old: true }, evidence: [ev, e2, e3],
+      drafts: [{ id: "d1", version: 1, answer, assumptions_json: "[]", unresolved_json: "[]", citations_json: JSON.stringify([{ label: "S1", evidence_id: "e1", document_id: "c1", page: 4, exact_quote: quote }, { label: "S2", evidence_id: "e3", document_id: "c1", page: 9, exact_quote: "Invented third quote." }]), model: "invented-small:9b", system: true }] };
+    api.get.mockResolvedValue({ ok: true, data: drafted });
+    render(<TechnicalQueriesView queryId="q1" />);
+    const old = await screen.findByTestId("reply-old");
+    expect(old.textContent).toContain("Old heading\n• Verify the invented value\n+ 5 bar stays"); // markdown marks off, the plus sign kept
+    expect(old.textContent).not.toContain("**");
+    // the cited source: the button opens the page the label states (5), not the citation's own 4
+    const button = await screen.findByRole("link", { name: "Open page 5" });
+    expect(button.getAttribute("href")).toContain("#page=5");
+    const card = screen.getAllByTestId("reply-source")[0];
+    expect(card.textContent).toContain("[S1]");
+    expect(card.textContent).not.toMatch(/page\s+page/i);
+    expect(card.textContent).toContain("Invented sheet page 5"); // the locator ends in "page" and the label starts with it: said once
+    // a locator that only repeats the page is dropped, in the source row too
+    const rows = Array.from(document.querySelectorAll("blockquote"));
+    expect(rows.some((b) => b.textContent?.includes("Invented second quote."))).toBe(true);
+    expect(rows.every((b) => !/page,\s*page/i.test(b.textContent ?? ""))).toBe(true); // "Invented sheet page" + label "page 7": said once
+    const second = screen.getAllByTestId("reply-source")[1];
+    expect(second.textContent).toContain("page 9");
+    expect(second.textContent).not.toMatch(/page 9,\s*page 9/); // a locator that only repeats the page is dropped
+    // a verified quote is page text: shown exactly (a power and a footnote mark are not "markdown"), in the card and in the source row
+    expect(card.textContent).toContain(quote);
+    expect(rows.some((b) => b.textContent?.includes(quote))).toBe(true);
   });
 
   it("a refused approval says why right beside the button", async () => {

@@ -636,7 +636,7 @@ def _pdf_field(doc, paras: list[Para]):
     number, w = hits[0]
     _fill_widget(w, paras)
     return {"placed": "in_form", "where": f"the form field '{_short(w.field_label or w.field_name)}' on page {number + 1} of the "
-            "contractor's PDF"}, 1
+            "contractor's PDF", "page": number + 1}, 1
 
 
 def _field_at_label(page, label):
@@ -944,7 +944,7 @@ def _fill_pdf_here(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, 
                     if len(near) == 1 and not str(near[0].field_value or "").strip():
                         _fill_widget(near[0], paras)
                         done = {"placed": "in_form", "where": f"the contractor's PDF, page {number + 1}, the form field under "
-                                f"'{_short(text)}'"}
+                                f"'{_short(text)}'", "page": number + 1}
                     elif near:
                         why = "the answer place on the form is a form field that is already filled or not alone"
                     else:
@@ -958,7 +958,7 @@ def _fill_pdf_here(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, 
                                 if spare >= 0:
                                     page.insert_htmlbox(area, _html_paras(paras, False, None, size), scale_low=1)
                                     done = {"placed": "in_form", "where": f"the contractor's PDF, page {number + 1}, in the empty space "
-                                            f"{'under' if area.y0 > rect.y1 else 'beside'} '{_short(text)}'"}
+                                            f"{'under' if area.y0 > rect.y1 else 'beside'} '{_short(text)}'", "page": number + 1}
                                     break
                             if done is None:
                                 why = "the answer is longer than the space on the form"
@@ -969,7 +969,7 @@ def _fill_pdf_here(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, 
             if done is None:
                 first_new = doc.page_count + 1
                 _append_pages(doc, paras)
-                done = {"placed": "appended", "where": f"a new last page (page {first_new}) of the contractor's PDF",
+                done = {"placed": "appended", "where": f"a new last page (page {first_new}) of the contractor's PDF", "page": first_new,
                         "why": why or "no answer box was found on the form with certainty"}
             if draft:
                 done["draft_mark"] = _draft_mark(doc, first_new - 1 if done["placed"] == "appended" else None)
@@ -1151,7 +1151,7 @@ def build(query: dict[str, Any], may_read, attachment_id: str | None = None) -> 
                 log.info("technical query: returned document made (%s, %s)", ext, done.get("placed"))
                 name = f"{_safe_stem(picked['filename'])}{'' if approved else '-DRAFT'}.{ext}"
                 return {**base, "kind": picked["kind"], "attachment_id": picked["attachment_id"], "filename": name,
-                        "path": str(target), "where": done["where"], "placed": done["placed"], "why_appended": done.get("why"),
+                        "path": str(target), "where": done["where"], "placed": done["placed"], "page": done.get("page"), "why_appended": done.get("why"),
                         "ticks": bool(done.get("ticks")), "fallback": None}
             except FormError as exc:
                 why = str(exc)
@@ -1159,7 +1159,7 @@ def build(query: dict[str, Any], may_read, attachment_id: str | None = None) -> 
     log.info("technical query: returned document is the generated letter (no usable form)")
     return {**base, "kind": "letter", "attachment_id": picked["attachment_id"] if picked else None,
             "filename": f"technical-query-{query['id']}{'' if approved else '-DRAFT'}.docx", "path": str(path),
-            "where": None, "placed": "letter", "why_appended": None, "ticks": False, "fallback": why}
+            "where": None, "placed": "letter", "page": None, "why_appended": None, "ticks": False, "fallback": why}
 
 
 def sentence(result: dict[str, Any]) -> str:
@@ -1323,18 +1323,9 @@ def _word_text_html(data: bytes) -> str:
     return "".join(parts)
 
 
-_WHERE_PAGE = re.compile(r"\bpage (\d{1,4})\b")
-
-
-def reply_page(where: str | None) -> int | None:
-    """The page the answer was written on, as the placement sentence states it ("... on page 3 of ..."); None when it names none."""
-    m = _WHERE_PAGE.search(where or "")
-    return int(m.group(1)) if m else None
-
-
 def view(result: dict[str, Any]) -> dict[str, Any]:
-    """The viewer's pictures (`_view`) and the page the reply was written on, so the viewer opens there (None: unknown, page 1)."""
-    return {**_view(result), "reply_page": reply_page(result.get("where"))}
+    """The viewer's pictures (`_view`) and the page the reply was written on (stored by the code that placed it, never read back from a sentence), so the viewer opens there (None: unknown, page 1)."""
+    return {**_view(result), "reply_page": result.get("page")}
 
 
 def _view(result: dict[str, Any]) -> dict[str, Any]:

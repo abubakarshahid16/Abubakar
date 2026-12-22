@@ -252,10 +252,13 @@ class Investigation(agentic_rag.Loop):
         readable = frozenset(allowed) - attachments - held
         with connect() as conn:
             readable = frozenset(d for d in readable if not _blocked(conn, d))  # a blocked file: never read, never stored
+            # this query's own earlier reply (or one that may be: a bare number) is never read as context either: the model could repeat
+            # its position uncited (review A of #2340)
+            self.same_query = technical_query_rulings.same_query_reply_ids(conn, item or {})
+            readable -= self.same_query
             # numbered earlier COMPANY replies, signed or not (technical_query_rulings): an unsigned one is labelled "correspondence,
             # not a signed reply" wherever it is cited (`evidence_authority`), never a ruling until confirmed
             replies = frozenset(C.approved_reply_ids(readable, conn)) | technical_query_rulings.numbered_reply_ids(readable, conn)
-            self.same_query = technical_query_rulings.same_query_reply_ids(conn, item or {})
             replies -= self.same_query  # this query's own earlier reply is never support
             unnumbered = _unnumbered_correspondence(conn, readable)
         # what may be STORED and CITED: contracts, held standards and numbered, signed COMPANY replies (coordinator's decision on

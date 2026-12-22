@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanPageWords, cleanQuoteEnd, firstPageOf, plainMarkdown, usefulLocator } from "./technicalQueryPlain";
+import { cleanPageWords, firstPageOf, plainMarkdown, usefulLocator } from "./technicalQueryPlain";
 
 describe("technicalQueryPlain", () => {
   it("collapses a doubled page word", () => {
@@ -16,19 +16,19 @@ describe("technicalQueryPlain", () => {
     expect(usefulLocator("page 29")).toBeNull();
     expect(usefulLocator("6.1 Painting")).toBe("6.1 Painting");
   });
-  it("removes a stray full stop after a closing quote only", () => {
-    expect(cleanQuoteEnd("the words”.")).toBe("the words”");
-    expect(cleanQuoteEnd("the words.")).toBe("the words.");
+  it("strips raw markdown of an old reply", () => {
+    expect(plainMarkdown("**COMPANY reply**\n# Head\n*   Verify it\n  * inner")).toBe("COMPANY reply\nHead\n• Verify it\n  • inner");
   });
-  it("strips raw markdown", () => {
-    expect(plainMarkdown("**COMPANY reply**\n# Head\n*   Verify it\n  * inner")).toBe("COMPANY reply\nHead\n– Verify it\n  – inner");
+  it("never changes a number or a sign: powers, plus, minus, hash before a digit", () => {
+    const text = "flow 10**6 to 10**7 Pa\n+ 5 bar\n- 3 mm\n# 4 bolts\n15 barg**\n* 5 items";
+    expect(plainMarkdown(text)).toBe(text);
   });
-  it("is quick on 50,000 spaces", () => {
+  it("is quick on 50,000 spaces and 'x'", () => {
     const text = " ".repeat(50000) + "x";
     const t = Date.now();
     cleanPageWords(text);
-    cleanQuoteEnd(text);
     plainMarkdown(text);
+    plainMarkdown("**" + " ".repeat(50000));
     expect(Date.now() - t).toBeLessThan(3000);
   });
 });

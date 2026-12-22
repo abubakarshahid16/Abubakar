@@ -1,5 +1,5 @@
-/** Small text helpers for the technical-query page (22 Dec 2026 walk): one page number per source, no doubled "page page", no stray
- *  quote marks, no raw markdown in a reply shown as plain text. Pure functions; nothing is hidden, only cleaned. */
+/** Small text helpers for the technical-query page (22 Dec 2026 walk): one page number per source, no doubled "page page", no raw
+ *  markdown in an OLD MODEL REPLY shown as plain text. A source quote is page text and is never changed here (rule 4). */
 
 /** "page page 29" or "Page, page 29" -> "page 29" (the locator or label already said "page"). */
 export function cleanPageWords(text: string): string {
@@ -18,22 +18,12 @@ export function usefulLocator(locator: string | null | undefined): string | null
   return text && !/^pages?\s+\d+(\s*-\s*\d+)?\.?$/i.test(text) ? text : null;
 }
 
-/** A quote that ends in a closing quote mark and a full stop loses the full stop: the quote is the words, not a sentence of ours. */
-export function cleanQuoteEnd(quote: string): string {
-  return quote.replace(/([”"])\.\s*$/, "$1");
-}
-
-/** Raw markdown of a model reply, shown as plain text: bold marks, heading hashes, and "*" bullets as a dash. */
+/** Raw markdown of an old model reply, shown as plain text: bold marks, heading hashes before a word, and "*" bullets as a dot.
+ *  Never touches a digit's neighbours: "10**6", "+ 5 bar", "- 3 mm" and "# 4 bolts" stay as written. */
 export function plainMarkdown(text: string): string {
   return text
-    .replace(/\*\*([^*\n]+)\*\*/g, "$1")
-    .replace(/__([^_\n]+)__/g, "$1")
-    .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, "")
-    .replace(/^([ \t]*)[*+][ \t]+/gm, "$1– ")
-    .replace(/\*\*/g, "");
-}
-
-/** A source quote as the page shows it: no raw ** emphasis marks and no stray full stop after its closing quote mark. */
-export function shownQuote(quote: string): string {
-  return cleanQuoteEnd(quote.replace(/\*\*([^*\n]+)\*\*/g, "$1").replace(/\*\*/g, ""));
+    .replace(/(?<![\w*])\*\*(?=\S)([^*\n]*?\S)\*\*(?![\w*])/g, "$1")
+    .replace(/(?<![\w_])__(?=\S)([^_\n]*?\S)__(?![\w_])/g, "$1")
+    .replace(/^[ \t]{0,3}#{1,6}[ \t]+(?=[^\d\s#])/gm, "")
+    .replace(/^([ \t]*)\*[ \t]+(?=[^\d\s])/gm, "$1• ");
 }
