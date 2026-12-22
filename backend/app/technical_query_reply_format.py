@@ -284,20 +284,20 @@ def _bullet(line: str) -> str:
     return line if line.lstrip().startswith(("- ", "* ", "• ")) else f"- {line}"
 
 
-_WHOLE_CITE = re.compile(r"\[S\d{1,3}[^\[\]]{0,2000}\]")
+_QUOTED_CITE = re.compile(r"\[S\d{1,3} [^\[\]]{1,2000}\]")
 
 
 def _each_once(basis: list[str]) -> list[str]:
-    """The Basis without a line whose every citation, quote included, an earlier line already gives (the cost position's basis often
-    repeats one); a line that cites nothing is left out only when it is word for word the same."""
-    out: list[str] = []
-    seen: set[str] = set()
+    """The Basis without a line that says nothing an earlier line does not: every citation in it stands there with the same quote, and
+    every other word and figure of it too (the cost position's basis often repeats a line). Any doubt keeps the line."""
+    out: list[tuple[str, set[str], set[str]]] = []
     for line in basis:
-        gives = {" ".join(c.split()) for c in _WHOLE_CITE.findall(line)} or {" ".join(line.split())}
-        if not gives <= seen:
-            out.append(line)
-        seen |= gives
-    return out
+        cites = {" ".join(c.split()) for c in _QUOTED_CITE.findall(line)}
+        rest = set(re.findall(r"[\w.%/-]*\w", _QUOTED_CITE.sub(" ", line).casefold()))
+        plain = len(_CITE.findall(line)) == len(_QUOTED_CITE.findall(line)) and cites
+        if not any(line == before or (plain and cites <= had and rest <= words) for before, had, words in out):
+            out.append((line, cites, rest))
+    return [line for line, _cites, _words in out]
 
 
 def assemble(text: str, direction: dict | None = None) -> str:
