@@ -45,17 +45,22 @@ describe("RedraftLocalReplies", () => {
   });
 
   it("looks again on its own and on window focus, so Start comes back when the app does", async () => {
+    // Fake clock: the 15 s look-again is advanced by hand and awaited (no real-time race); the waits below end when the page really
+    // shows the condition, with a generous ceiling for a loaded runner (22 Dec 2026: the 1 s default expired in CI).
     vi.useFakeTimers({ shouldAdvanceTime: true });
+    const SLOW = { timeout: 8000 };
     const fetchMock = answers({ ...IDLE, app: WAIT }, IDLE, IDLE);
     render(<RedraftLocalReplies />);
-    await waitFor(() => expect(screen.getByTestId("redraft-app")).toBeTruthy());
-    await act(async () => { vi.advanceTimersByTime(LOOK_AGAIN_MS.waiting + 10); });
-    await waitFor(() => expect(screen.queryByTestId("redraft-app")).toBeNull());
+    await waitFor(() => expect(screen.getByTestId("redraft-app")).toBeTruthy(), SLOW);
+    expect(fetchMock.mock.calls.length).toBe(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS.waiting + 10); });
+    await waitFor(() => expect(screen.queryByTestId("redraft-app")).toBeNull(), SLOW);
+    expect(screen.queryByRole("status")).toBeNull();
     expect((screen.getByRole("button", { name: "Redraft on the Claude app" }) as HTMLButtonElement).disabled).toBe(false);
     const before = fetchMock.mock.calls.length;
     act(() => { window.dispatchEvent(new Event("focus")); });
-    await waitFor(() => expect(fetchMock.mock.calls.length).toBe(before + 1));
-  });
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBe(before + 1), SLOW);
+  }, 20000);
 
   it("lists why queries were skipped or not written, with counts that add up", async () => {
     const item = (state: string, words: string) => ({ query_id: `q-${state}-${words.length}`, state, words, previous_draft_id: null, new_draft_id: null });
