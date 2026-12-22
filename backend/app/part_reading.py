@@ -59,6 +59,9 @@ SYSTEM = (
     "- an equation: on one line, each variable, number and unit as written;\n"
     '- a form: each field name with its entry, an empty field as "(blank)";\n'
     "- a photo, a logo or a decoration without words: one short line saying so.\n"
+    "MARKS THAT CHANGE THE MEANING: look for words or lines that are crossed out, a revision cloud, a highlight, a hand-written note, "
+    "an arrow added on top and a change of colour. For each, write one line: what it is, on which words or line, and that crossed-out "
+    "words no longer apply (\"CROSSED OUT: <the words>\"). Never list crossed-out words as if they applied.\n"
     "Copy words, numbers, units and tags exactly as written. Do not judge the content, and do not add advice or anything that "
     "is not in the picture.\n"
     'Reply with ONE JSON object: {"kind": "...", "reading": "...", "not_understood": "what you could not read or are not sure '

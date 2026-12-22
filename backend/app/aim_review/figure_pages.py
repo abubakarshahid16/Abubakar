@@ -178,6 +178,92 @@ def _png(path, page_no: int) -> bytes | None:
     return PR.to_png(raw)[0]
 
 
+#: A reading made with the enlarged parts beside the whole page says so in its `model` (`CLOSE_TAG`); an older one is read again once
+#: by a reader that gives them (`close_ups`).
+CLOSE_TAG = "with close-ups"
+CLOSE_NOTE = (
+    " The FIRST picture is the whole page. The other {n} picture(s) are parts of the SAME page drawn larger; parts may overlap. Read the "
+    "small tags, sizes, materials and marks from the larger parts, and where each one sits from the whole page. Give ONE reading."
+)
+#: The most enlarged parts beside the whole page (a request carries at most `host_queue.MAX_IMAGES` pictures).
+MAX_CLOSE = 3
+CLOSE_EDGE_PX, CLOSE_DPI = 1568, 300
+
+
+def close_ups(path, page_no: int) -> list[bytes]:
+    """The page's diagrams drawn larger (22 Dec 2026: on a live query page a diagram reached the reader 460 px wide, and a crossed-out
+    material and a small label were missed): each large picture on the page on its own, up to its own detail; a page with none (a
+    drawn sheet), its long side in three overlapping parts. [] when the whole page already shows as much. Local, under the PDF guard."""
+    import pymupdf
+
+    from app import pdf_guard, vision_reader
+
+    out: list[bytes] = []
+    with pdf_guard.opened(str(path)) as pdf, pdf_guard.held():
+        page = pdf.load_page(page_no - 1)
+        sheet = page.rect
+        whole = min(
+            vision_reader.MAX_DPI,
+            vision_reader.MAX_EDGE_PX * 72 / max(sheet.width, sheet.height, 1),
+        )
+        found = []
+        for img in page.get_images(full=True):
+            for r in page.get_image_rects(img[0]):
+                r = r & sheet
+                if (
+                    not r.is_empty
+                    and r.width * r.height / (abs(sheet.width * sheet.height) or 1)
+                    >= MIN_IMAGE_SHARE
+                ):
+                    found.append(
+                        (
+                            r,
+                            72
+                            * max(img[2] / max(r.width, 1), img[3] / max(r.height, 1)),
+                        )
+                    )
+        found.sort(key=lambda f: -f[0].width * f[0].height)
+        cover = (
+            bool(found)
+            and found[0][0].width * found[0][0].height
+            >= 0.8 * sheet.width * sheet.height
+        )
+        if found and not cover:
+            boxes = found[:MAX_CLOSE]
+        else:  # one drawn sheet, or a scan of one: three parts along its long side, a tenth more on each side
+            detail = found[0][1] if cover else CLOSE_DPI
+            wide = sheet.width >= sheet.height
+            step = (sheet.width if wide else sheet.height) / MAX_CLOSE
+            boxes = []
+            for k in range(MAX_CLOSE):
+                a, b = (k - 0.1) * step, (k + 1.1) * step
+                box = pymupdf.Rect(sheet.x0 + a, sheet.y0, sheet.x0 + b, sheet.y1) if wide else pymupdf.Rect(
+                    sheet.x0, sheet.y0 + a, sheet.x1, sheet.y0 + b)  # fmt: skip
+                boxes.append((box & sheet, detail))
+        for box, detail in boxes:
+            dpi = int(
+                min(
+                    CLOSE_DPI,
+                    detail,
+                    CLOSE_EDGE_PX * 72 / max(box.width, box.height, 1),
+                )
+            )
+            if dpi < 1.15 * whole:
+                continue  # the whole page shows it as well
+            out.append(page.get_pixmap(clip=box, dpi=dpi, alpha=False).tobytes("png"))
+    return [png for raw in out if (png := PR.to_png(raw)[0]) is not None]
+
+
+def _older(row: dict | None, why: str) -> bool:
+    """A diagram page's reading made before close-ups were given."""
+    return (
+        bool(row)
+        and row["state"] == DP.READ
+        and why in (IMAGE, DRAWN, NO_TEXT)
+        and CLOSE_TAG not in str(row.get("model") or "")
+    )
+
+
 def read(
     conn,
     paper_id: str,
@@ -202,8 +288,9 @@ def read(
     stopped, asked = "", 0
     for n, why in found:
         row = have.get((KIND, n))
+        again = bool(getattr(model, "close_ups", False)) and _older(row, why)
         if not by_host or (
-            row and row["state"] in (DP.READ, DP.NO_TEXT, DP.NOT_READABLE)
+            row and row["state"] in (DP.READ, DP.NO_TEXT, DP.NOT_READABLE) and not again
         ):
             continue
         if not stopped and cancelled is not None and cancelled():
@@ -213,7 +300,8 @@ def read(
                 stopped
                 or f"past the limit of {review_pages()} pages read as pictures in one review"
             )
-            _keep(conn, paper_id, n, DP.REFUSED, sha, reason=reason)
+            if not again:  # an older reading stands until a better one is there
+                _keep(conn, paper_id, n, DP.REFUSED, sha, reason=reason)
             continue
         png = _png(path, n)
         if png is None:
@@ -228,21 +316,42 @@ def read(
             or (_scan_copy_on() and n in (getattr(paper, "scanned", None) or set()))
         )
         note = PAGE_NOTE.format(text=NO_TEXT_NOTE if blank else HAS_TEXT)
+        parts = (
+            _parts(path, n)
+            if getattr(model, "close_ups", False) and why != EQUATIONS
+            else []
+        )
+        note += CLOSE_NOTE.format(n=len(parts)) if parts else ""
         try:
             answer = model.ask(step=PR.STEP, model="", system=PR.SYSTEM + note, cached=None, prompt=f"This is page {n} of the paper. Read it.",
-                               carries={paper_id}, max_tokens=PR.MAX_OUTPUT_TOKENS, images=(png,))  # fmt: skip
+                               carries={paper_id}, max_tokens=PR.MAX_OUTPUT_TOKENS, images=(png, *parts))  # fmt: skip
         except Exception as exc:  # noqa: BLE001 - a refusal or a break of the lane: this page and the rest say so
             log.info("figure pages: stopped (%s)", type(exc).__name__)
             stopped = f"not read: the picture reader stopped ({type(exc).__name__})"
-            _keep(conn, paper_id, n, DP.REFUSED, sha, reason=stopped)
+            if not again:
+                _keep(conn, paper_id, n, DP.REFUSED, sha, reason=stopped)
             continue
         text, _kind = PR.said(answer)
+        if again and not text:
+            text = str(
+                row["text"]
+            )  # nothing new came back: the older reading stands, and is not asked again
         used = model.meter.calls[-1].model if model.meter.calls else ""
+        if getattr(model, "close_ups", False):
+            used = f"{used[:60]}; {CLOSE_TAG}"
         _keep(conn, paper_id, n, DP.READ if text else DP.NO_TEXT, sha, text=text, model=used,
               reason="" if text else "the page's picture holds nothing more than its text")  # fmt: skip
     have = DP.state_of(DP.of(conn, paper_id, sha))
     return [{"where": f"page {n}", "why": "figure_part_not_read"} for n, why in found
             if why != NO_TEXT and have.get((KIND, n), {}).get("state") not in (DP.READ, DP.NO_TEXT)]  # fmt: skip
+
+
+def _parts(path, page_no: int) -> list[bytes]:
+    try:
+        return close_ups(path, page_no)
+    except Exception as exc:  # noqa: BLE001 - the whole page is still read
+        log.info("figure pages: no close-ups (%s)", type(exc).__name__)
+        return []
 
 
 def _scan_copy_on() -> bool:

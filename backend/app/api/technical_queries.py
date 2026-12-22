@@ -1528,6 +1528,9 @@ def generate_query_draft(
         # an approved earlier reply given as context carries the documents it cites: declared and recorded with the rest (rule 1), as
         # cited library documents, never as this query's own attachments (review A of #2268)
         cited_earlier = frozenset(d for r in rulings.records if r["text"] for d in r.get("cites") or [])
+        if investigated and (seen := investigated.pictures_text()):  # what it saw on the pictures it looked at: context, with their documents
+            material = "\n\n".join(t for t in (material, seen) if t)
+            cited_earlier |= frozenset(p["document_id"] for p in investigated.pictures_seen) - own
         from .. import (
             technical_query_pictures,  # pictures not read yet are read in the background for the next reply
         )
