@@ -106,20 +106,21 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKin
             <Button onClick={() => setOpen(true)} data-testid="returned-open">Open the {KIND_WORDS[doc.kind]}</Button>
             <ButtonLink variant={doc.approved ? "primary" : undefined} href={fileHref} download data-testid="returned-download">{downloadWords(doc.kind)}</ButtonLink>
           </div>
-          <div className="mt-4" data-testid="reply-email">
+          {doc.email_enabled && <div className="mt-4" data-testid="reply-email">
             {doc.email_ready ? <>
               <div className="flex flex-wrap items-center gap-2">
-                <ButtonLink href={returnedFileHref(queryId, doc.attachment_id, "email")} download data-testid="reply-email-open">Open the reply email</ButtonLink>
+                <ButtonLink href={returnedFileHref(queryId, doc.attachment_id, "email")} download data-testid="reply-email-open">Download the reply email file (.eml)</ButtonLink>
                 {doc.reply_text && <Button data-testid="reply-copy" onClick={() => { void navigator.clipboard?.writeText(doc.reply_text ?? "").then(() => setCopied(true)); }}>{copied ? "Copied" : "Copy the reply text"}</Button>}
               </div>
-              <p className="mt-2">{doc.email_how} The app sends no email; nothing is sent until you press Send.</p>
+              <p className="mt-2">{doc.email_how} Not sent: the app sends no email; nothing goes out until you press Send in your mail program.</p>
               <p className="mt-1" data-testid="reply-email-to">{doc.email_to
-                ? <>The email goes to <strong>{doc.email_to}</strong>, {doc.email_to_from}, with no copy to anyone.</>
-                : <>The email has no address: {doc.email_to_from} has none the app can use. Type it in your mail program.</>}</p>
+                ? <>The file is addressed to <strong>{doc.email_to}</strong>, {doc.email_to_from}, with no Cc and no Bcc.</>
+                : <>No email file can be made: {doc.email_to_from} has no address the app can use. Write the reply in your mail program.</>}</p>
+              {doc.email_caution && <p className="mt-1" role="note" data-testid="reply-email-caution">{doc.email_caution}</p>}
               {doc.email_cc.length > 0 && <p className="mt-1" data-testid="reply-email-cc">
-                The original email had a Cc to {doc.email_cc.join(", ")}. Add them yourself if needed.</p>}
+                The latest email received was copied to {doc.email_cc.join(", ")}. Add them yourself if needed.</p>}
             </> : <p data-testid="reply-email-why">{doc.email_why_not}</p>}
-          </div>
+          </div>}
           {open && <ReturnedDocumentViewer queryId={queryId} attachmentId={doc.attachment_id} downloadHref={fileHref}
             title={`${doc.filename}${doc.label ? " (draft)" : ""}`} onClose={() => setOpen(false)} />}
         </>;

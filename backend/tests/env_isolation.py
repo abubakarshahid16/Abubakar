@@ -232,6 +232,7 @@ EGRESS_SAFE: dict[str, object] = {
     "chat_mcp_enabled": True,
     "technical_query_pictures_enabled": True,
     "technical_query_return_form_enabled": True,  # the reply in the contractor's own form (22 Dec 2026): local only, nothing sent
+    "tq_eml_export_enabled": False,  # the reply email file (22 Dec 2026): off by default; its tests turn it on; builds a file, sends nothing
     "library_pictures_enabled": True,
     "library_pictures_auto_enabled": False,  # the automatic lines: off by default (owner, 2 Dec 2026)  # needs the MCP host switch (off here); its own tests turn it on with a thread playing the app  # needs the query lane, so the host switch above, off here
     # the investigation (ON in code) needs the query lane, so the host switch above; off here too, so a test that plays the app

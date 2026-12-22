@@ -119,10 +119,16 @@ def draft_passages(
     # an earlier COMPANY reply found for this wording (technical_query_rulings: named by the request, or on the same subject) comes
     # first among the finds, so the draft can say whether an earlier ruling applies; at most RULING_PASSAGES, the rest stay for sources
     # (which rows are earlier replies, and their signing, read NOW: never from the place stored with the row; review A of #2268)
+    from .technical_query_revisions import ranked, standings
     from .technical_query_rulings import is_ruling_row, placed, ruling_docs
 
     with connect() as conn:
         docs = ruling_docs(conn)
+        # two revisions of one contract part both held (live read of 22 Dec 2026): the newest first, an older one after the rest and
+        # marked; the comparison is among the documents the caller may read (stored revision facts only, never a guess)
+        standing = standings(conn, set(allowed or ()) | {str(e["document_id"]) for e in readable})
+    found = ranked(found, standing)
+    kept = ranked(kept, standing)
     # each earlier reply once, its first (best-placed) passage: the same reply found for two items, or by the subject search and by
     # its number, never takes two of the RULING_PASSAGES places (review B of #2268); its other passages stay among the rest
     rulings: list[dict[str, Any]] = []
@@ -595,6 +601,12 @@ RECOMMENDATION_REASON = (
     "words, or change it."
 )
 MARKED_REASON = "A point is still marked to be checked."
+#: The holds of `technical_query_unsupported`'s labels (a sentence kept out of the letter as fact until an engineer edits or removes it).
+UNSUPPORTED_REASON = "A sentence of this reply is not supported by its source"
+POSITION_REASON = "A COMPANY position in this reply has no source: an engineer confirms it with its source, or removes it"
+ABBREVIATION_REASON = "An abbreviation in this reply is given a meaning the AI wrote, not one found in the sources"
+#: Each held sentence is named: "<reason>. Point N: “<sentence>”." (review of #2329: the reason must say WHICH sentence).
+_HELD_SENTENCE = "{reason}. Point {n}: “{sentence}”."
 #: A cost or schedule position the AI wrote with no source of its own (kept in the reply, highlighted): held on its own (#2301 review A).
 COST_REASON = "A cost or schedule position in this AI reply has no source of its own: confirm it with its clause, or change it."
 #: A clause number left unchecked by the quote check ("(clause not checked)"): held on its own.
@@ -637,8 +649,20 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
         out.append(SUSPECT_REASON)
     if _AI_RECOMMENDATION_LOOSE.search(answer):
         out.append(RECOMMENDATION_REASON)
+    # a sentence the source check found unsupported, a COMPANY position with no source, an abbreviation meaning no source holds: each
+    # labelled in place (technical_query_unsupported) and held here until an engineer edits or removes it (live read, 22 Dec 2026)
+    from . import technical_query_unsupported as US
+
+    reason_of = {US.UNSUPPORTED: UNSUPPORTED_REASON, US.POSITION: POSITION_REASON, US.ABBREVIATION: ABBREVIATION_REASON}
+    for hold in US.holds(answer):  # one per sentence, with every reason it is held for (review B of #2329)
+        why = [reason_of[k] for k in hold["kinds"]]
+        reason = " and ".join([why[0], *(w[:1].lower() + w[1:] for w in why[1:])])
+        out.append(_HELD_SENTENCE.format(reason=reason, n=hold["n"], sentence=US.named(hold["sentence"])))
+    rest = _SOURCE_LABEL_LOOSE.sub(" ", answer)
+    for pattern in US.LOOSE.values():
+        rest = pattern.sub(" ", rest)
     # any "to be checked" left, in any form: a hold, said plainly (the source-not-given label has its own hold: `approval_hold`)
-    if _TO_BE_CHECKED.search(_SOURCE_LABEL_LOOSE.sub(" ", answer)):
+    if _TO_BE_CHECKED.search(rest):
         out.append(MARKED_REASON)
     if _CLAUSE_LABEL_LOOSE.search(answer):
         out.append(CLAUSE_REASON)
@@ -646,6 +670,18 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
     if draft.get("model") and RC.split_unsourced_cost(answer)[1]:
         out.append(COST_REASON)
     return out
+
+
+def letter_may_be_released(query: dict[str, Any] | None) -> bool:
+    """THE ONE CHECK a download or release of the clean reply letter calls (#2328's Optional mode included): False while the query's
+    latest reply holds anything (`approval_hold`, `approval_reasons`: a sentence not supported by its source, a COMPANY position with no
+    source, an AI expansion, a quote not found, any "to be checked"). The clean letter takes those labels out, so a letter released
+    with a hold standing would show unverified sentences as plain fact (review A of #2329)."""
+    drafts = (query or {}).get("drafts") or []
+    if not drafts:
+        return False
+    latest = drafts[-1]
+    return approval_hold(latest) is None and not approval_reasons(latest, query)
 
 
 def approval_refusal(draft: dict[str, Any] | None, item: dict[str, Any] | None = None) -> str | None:
@@ -830,6 +866,10 @@ def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> lis
         out.append(conclusions)
     out += evidence_authority.check_answer(result.get("answer") or "", result.get("passages") or [], allowed)
     passages = result.get("passages") or []
+    from .technical_query_revisions import reply_marks as revision_marks
+
+    # a reply citing an older revision of a contract part while a newer one is held (or a copy whose revision is not known): flagged
+    out += revision_marks([p if isinstance(p, dict) else {} for p in passages], list(result.get("cited") or []))
     if any(isinstance(passages[n - 1], dict) and passages[n - 1].get("ai_reading")
            for n in (result.get("cited") or []) if isinstance(n, int) and 1 <= n <= len(passages)):
         out.append(evidence_authority.READING_MARK)  # said on the item and in the file, whatever the sentence states
@@ -952,11 +992,9 @@ def write_draft(
     unresolved += reply_marks(
         result, advice, allowed
     )  # the advice is for the engineer only, never part of the reply
-    from .technical_query_source_fit import marks as fit_marks
-
-    unresolved += fit_marks(
-        result["answer"], seen_sources(result)
-    )  # a source that may not say its sentence: pointed at, never stopped
+    # a source that may not say its sentence: pointed at, and the sentence labelled in place, never kept in the letter as fact
+    result, kept_out = unsupported_labelled(result, item, question)
+    unresolved += kept_out
     from .technical_query_refs import mark as refs_mark
 
     named = refs_mark(
@@ -972,6 +1010,27 @@ def write_draft(
     return None
 
 
+def known_texts(item: dict[str, Any], question: str, result: dict[str, Any]) -> list[str]:
+    """What a reply's words may rest on besides its sources: the query's own words (its question, its e-mail's question, its form's
+    pages) and the passages the reply was given."""
+    texts = [question or "", str(item.get("extracted_question") or ""), str(item.get("proposed_question") or "")]
+    texts += [str(c.get("text") or "") for c in item.get("attachment_context") or [] if isinstance(c, dict)]
+    return texts + list(seen_sources(result).values())
+
+
+def unsupported_labelled(result: dict[str, Any], item: dict[str, Any], question: str, app=None) -> tuple[dict[str, Any], list[str]]:
+    """(the result with every sentence the source check found unsupported, every COMPANY position with no source and every abbreviation
+    meaning no source holds LABELLED in its reply, the marks beside it: the source check's own and the labels' count). ONE home for the
+    system draft and the generate-draft route (`technical_query_unsupported`; live read of 22 Dec 2026)."""
+    from . import technical_query_unsupported as US
+    from .technical_query_source_fit import judge
+
+    backed: list[str] = []  # a COMPANY position its pointed-at source ("See [S1].") was found saying
+    fit, unsupported = judge(result.get("answer") or "", seen_sources(result), app=app, backed=backed)
+    text, kept_out = US.label(result.get("answer") or "", unsupported, known_texts(item, question, result), backed)
+    return {**result, "answer": text}, fit + kept_out
+
+
 def ruling_marks(item: dict[str, Any], allowed, unrestricted: bool, passages: list[dict[str, Any]], user_id,
                  is_admin: bool) -> tuple[list[str], dict[str, list[str]]]:  # fmt: skip
     """The earlier-ruling lines beside a LOCAL draft (`technical_query_rulings.marks`): the earlier replies among its sources, the
@@ -984,7 +1043,7 @@ def ruling_marks(item: dict[str, Any], allowed, unrestricted: bool, passages: li
     try:
         with connect() as conn:
             found = R.find(conn, item, frozenset(allowed or ()), unrestricted=unrestricted, search=False,
-                           visible=tq._visible_where(user_id, is_admin, unrestricted),
+                           visible=tq.rulings_visible(user_id, is_admin, unrestricted),
                            attachment_documents=tq.query_attachment_document_ids(conn))  # fmt: skip
     except Exception as exc:  # noqa: BLE001 - help for the engineer, never a reason to lose the draft
         log.info("technical query: earlier-ruling marks not made (%s)", type(exc).__name__)
@@ -1122,11 +1181,14 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
     from .evidence_authority import MARK_STARTS
     from .technical_query_clause_exists import MARK_START as CLAUSE_MARK_START
     from .technical_query_design_duty import MARK_START as DESIGN_MARK_START
+    from .technical_query_revisions import MARK_START as REVISION_MARK_START
     from .technical_query_rulings import MARK_START as RULING_MARK_START
+    from .technical_query_unsupported import MARK_START as KEPT_OUT_MARK_START
 
     starts = (*_OLD_MARK_STARTS, *_UNKNOWN_SOURCE_STARTS, BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.COST_KEPT_MARK, CLAUSE_MARK_START,
               DESIGN_MARK_START, RC.REMOVED_MARK, RC.UNCONFIRMED_MARK, RECOMMENDATION_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
-              RC.MID_SENTENCE_MARK, fit_start, NOT_RUN, OLDER_NOT_CHECKED, *MARK_STARTS, RULING_MARK_START)  # fmt: skip
+              RC.MID_SENTENCE_MARK, fit_start, NOT_RUN, OLDER_NOT_CHECKED, *MARK_STARTS, RULING_MARK_START,
+              REVISION_MARK_START, KEPT_OUT_MARK_START)  # fmt: skip
     return [m for m in stored if isinstance(m, str) and m.startswith(starts)]
 
 

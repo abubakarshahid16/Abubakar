@@ -771,6 +771,10 @@ class SettingsExt(BaseModel):
     #: email file (owner, 22 Dec 2026; `technical_query_return`). Local only; nothing is sent. The way-back switch: off = only the
     #: generated letter, as before. Env: TECHNICAL_QUERY_RETURN_FORM_ENABLED.
     technical_query_return_form_enabled: bool = True
+    #: The ready-to-send reply email FILE (.eml) of an approved reply, for the engineer's own mail program (owner order 14, 22 Dec 2026;
+    #: `technical_query_eml`): To the original sender only, no Cc or Bcc, the clean letter as body, the filled form attached. The app
+    #: sends nothing (no Gmail sending, no socket). Off by default; the way-back switch. Env: TQ_EML_EXPORT_ENABLED.
+    tq_eml_export_enabled: bool = False
     #: Owner order, 2 Dec 2026: every library page that is mainly a drawing or sketch (a PDF page drawn as lines, a picture covering
     #: the page, a page with no text; a Word file's pictures) is read as a picture by the connected Claude app at ingestion and in
     #: idle time (`drawing_pictures`), through the app's own send gate and a consent record, never the Claude API (USD 0); the

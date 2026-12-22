@@ -361,7 +361,7 @@ def test_tracked_markup_survives_and_answer_written():
 def test_eml_to_origin_words(tmp_path, client):
     _seed(tmp_path, form=docx(FORM_A))
     body = client.get(PATHS[0]).json()
-    assert body["email_to"] == "ann@contractor.test" and "latest" in body["email_to_from"]
+    assert body["email_to"] == "ann@contractor.test" and "original sender" in body["email_to_from"]
     assert body["email_cc"] == ["copy@contractor.test"]
     raw = client.get(PATHS[3]).content
     assert b"\nCc:" not in raw and b"copy@contractor.test" not in raw
@@ -429,3 +429,10 @@ def test_letter_heading_words_and_speed(line, words):
     m = D._HEADING.match(line)
     assert m and D._heading_words(m) == words
     assert time.time() - t < 0.1
+
+
+@pytest.fixture(autouse=True)
+def _reply_email_switch_on(monkeypatch):
+    from app.config import settings as _s
+
+    monkeypatch.setattr(_s, "tq_eml_export_enabled", True)

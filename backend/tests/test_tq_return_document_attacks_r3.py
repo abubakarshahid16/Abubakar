@@ -135,3 +135,10 @@ def test_the_well_formed_check_is_fast_on_a_large_valid_form():
     data = docx(tbl(tr(tc(p("Company response")), tc(p()))) + tbl(rows))
     result, took = _timed(lambda: R.fill_word(data, PARAS, False))
     assert result == "written" and took < 2
+
+
+@pytest.fixture(autouse=True)
+def _reply_email_switch_on(monkeypatch):
+    from app.config import settings as _s
+
+    monkeypatch.setattr(_s, "tq_eml_export_enabled", True)

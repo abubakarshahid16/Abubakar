@@ -503,7 +503,7 @@ def test_a_standard_the_form_cites_is_looked_up_first_by_its_clause(monkeypatch)
         ["REF.1 API 8888 section 6.1"], [], "q", lambda doc: [], standards
     )
     assert got["hits"] == [] and got["said"] == [
-        "API 8888 clause 6.1: not held among the standards you may read"
+        "API 8888 clause 6.1: named in the query, not held among the standards you may read"  # o14 22 Dec: says it is named
     ]
 
 
@@ -584,7 +584,7 @@ def test_a_standard_named_in_the_requests_own_sentence_is_looked_up_first(monkey
     assert got["said"] == ["API 9999: searched first (1 passage)"]
     got = CI.cited_first(["REF.1 API 9999 and API 8888"], [], "q", own, standards)
     assert "std-pub" in {h["document_id"] for h in got["hits"]}
-    assert "API 8888: not held among the standards you may read" in got["said"]
+    assert "API 8888: named in the query, not held among the standards you may read" in got["said"]  # o14 22 Dec: says it is named
     assert CI.cited_standard_refs(["REF.1 API 9999 and API 8888 section 6.1"]) == [("API 9999", None), ("API 8888", None)]
 
 
