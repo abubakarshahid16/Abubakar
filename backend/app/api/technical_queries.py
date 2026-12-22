@@ -120,6 +120,7 @@ class InvestigationOut(BaseModel):
     requests: int
     sources: int
     seconds: float
+    reply_version: int = 0  # the newest reply's version (0: none), so the screen reads the whole query only when a new one landed
 
 
 class WebhookAckOut(BaseModel):
@@ -1646,10 +1647,12 @@ def stop_query_investigation(query_id: str, scope: access.AccessScope = Depends(
 
 @router.get("/api/technical-queries/{query_id}/investigation", response_model=InvestigationOut)
 def query_investigation(query_id: str, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
-    """Whether the Claude app is looking through the documents for this query now, and how far it got (counts only)."""
-    if technical_queries.get(query_id, *_visible(scope)) is None:
+    """Whether the Claude app is looking through the documents for this query now, and how far it got (counts only). Asked every
+    few seconds while a reply is written, so it never builds the whole query."""
+    version = technical_queries.reply_version(query_id, *_visible(scope))
+    if version is None:
         raise HTTPException(status_code=404, detail="technical query not found")
-    return technical_query_agent.progress(query_id)
+    return {**technical_query_agent.progress(query_id), "reply_version": version}
 
 
 @router.post("/api/technical-queries/{query_id}/evidence", response_model=QueryOut)

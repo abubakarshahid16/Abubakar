@@ -124,12 +124,22 @@ def approved_reply_ids(allowed: frozenset[str], conn=None) -> list[str]:
     return [r[0] for r in rows if r[0] in allowed]
 
 
-def source_of(conn, document_id: str) -> tuple[str, str]:
-    """(kind, name) of an evidence row's document, by its recorded role and its own number or file name (read at display time; a
-    viewer sees only rows of documents they may read)."""
+def sources_of(conn, document_ids) -> dict[str, tuple[str, str]]:
+    """`source_of` for many documents, the document list read ONCE (a query with 180 sources read it 180 times on every open, 22 Dec 2026)."""
     from .aim_review import library as L
 
-    entry = next(iter(L.library(conn, within=frozenset({str(document_id)}))), None)
+    ids = frozenset(str(d) for d in document_ids)
+    entries = {str(e["id"]): e for e in L.library(conn, within=ids)} if ids else {}
+    return {d: source_of(conn, d, entries) for d in ids}
+
+
+def source_of(conn, document_id: str, entries: dict[str, dict] | None = None) -> tuple[str, str]:
+    """(kind, name) of an evidence row's document, by its recorded role and its own number or file name (read at display time; a
+    viewer sees only rows of documents they may read). `entries`: the library rows already read (`sources_of`)."""
+    from .aim_review import library as L
+
+    entry = (entries.get(str(document_id)) if entries is not None
+             else next(iter(L.library(conn, within=frozenset({str(document_id)}))), None))  # fmt: skip
     if entry is None:
         return SOURCE_OTHER, ""
     role = str(entry.get("document_role") or "")

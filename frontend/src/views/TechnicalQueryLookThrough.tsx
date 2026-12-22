@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 
 import { technicalQueriesApi } from "../api/client";
 import { LinkButton } from "../components/kit/Kit";
+import { askAgain } from "../hooks/askAgain";
 
 /**
  * While the Claude app looks through the documents before writing a query's reply (`technical_query_agent`, 2 Dec 2026): how far it
- * got (questions asked, sources found, seconds), read from the server every two seconds, and a way to stop it. The stop link is
+ * got (questions asked, sources found, seconds), read from the server two seconds after its last answer, and a way to stop it. The stop link is
  * shown ONLY while a look-through is running; a stop that finds nothing running says so.
  */
 export function LookThrough({ queryId }: { queryId: string }) {
@@ -13,10 +14,8 @@ export function LookThrough({ queryId }: { queryId: string }) {
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    const read = () => void technicalQueriesApi.investigation(queryId).then((r) => { if (live && r.ok) setNow(r.data); });
-    read();
-    const timer = window.setInterval(read, 2000);
-    return () => { live = false; window.clearInterval(timer); };
+    const stop = askAgain(() => technicalQueriesApi.investigation(queryId).then((r) => { if (live && r.ok) setNow(r.data); }), 2000, true);
+    return () => { live = false; stop(); };
   }, [queryId]);
   const stop = () => void technicalQueriesApi.stopInvestigation(queryId).then((r) => {
     setNote(r.ok && r.data.stopped ? "Stopping: the reply is written from what was found so far." : "Nothing was running to stop.");

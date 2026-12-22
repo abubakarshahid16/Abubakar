@@ -1005,6 +1005,16 @@ def triage_query(
     return get(query_id, actor_user_id, is_admin, unrestricted)
 
 
+def reply_version(query_id: str, user_id: str | None, is_admin: bool, unrestricted: bool) -> int | None:
+    """The newest reply's version (0: no reply yet); None when this person may not see the query. One small read (`get` builds it all)."""
+    where, args = _visible_where(user_id, is_admin, unrestricted)
+    with connect() as conn:
+        row = conn.execute("SELECT id FROM technical_queries" + (where + " AND " if where else " WHERE ") + "id = ?", [*args, query_id]).fetchone()
+        if row is None:
+            return None
+        return int(conn.execute("SELECT COALESCE(MAX(version), 0) FROM query_drafts WHERE query_id=?", (query_id,)).fetchone()[0])
+
+
 def get(
     query_id: str, user_id: str | None, is_admin: bool, unrestricted: bool
 ) -> dict[str, Any] | None:
@@ -1085,10 +1095,9 @@ def get(
         from . import technical_query_contracts as _tqc
 
         # which source each passage comes from (owner, 26 Nov 2026)
+        sources = _tqc.sources_of(conn, {row["document_id"] for row in result["evidence"]})
         for row in result["evidence"]:
-            row["source_kind"], row["source_name"] = _tqc.source_of(
-                conn, row["document_id"]
-            )
+            row["source_kind"], row["source_name"] = sources[str(row["document_id"])]
             # the pages the quote check matched (a quote may run onto the next page, or sit wholly on it), read now, never stored
             row["quote_page_start"], row["quote_page_end"] = quote_span(
                 conn, row["document_id"], row.get("page_start"), row.get("page_end"), row.get("exact_quote")
