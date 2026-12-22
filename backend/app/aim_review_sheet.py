@@ -31,6 +31,7 @@ from . import (
     aim_round2_sheet,
     evidence_authority,
 )
+from . import aim_review_wording as wording
 from .aim_review import book_names
 from .crs_completeness import CUT_MARK, team_statement
 from .crs_export import safe_cell_text
@@ -65,15 +66,16 @@ def _confirm_words(model: dict) -> tuple[str, str]:
     """The confirmations' sheet title and first line. Under the one definition of issued (CRS output audit A9) a please-confirm
     question goes to the contractor; a review signed before it keeps the older words."""
     n = model["counts"].get("confirmations") or 0
+    asked = wording.of_model(model)["asked"]
     if issued_on(model):
         from .aim_review_contractor import team_where
 
         return f"{TO_CONFIRM}: {n}", (
-            "Questions asking the vendor to confirm a value the paper states (nothing is suspected): each is a please-confirm row "
+            f"Questions asking {asked} to confirm a value the paper states (nothing is suspected): each is a please-confirm row "
             f"of {team_where(model)} unless an engineer rejects it; every point is on the sheet {ALL_POINTS}."
         )
     return f"Confirmations (not sent): {n}", (
-        "Points the AI only asks the vendor to confirm (the value is stated and nothing is suspected): kept here, not sent; "
+        f"Points the AI only asks {asked} to confirm (the value is stated and nothing is suspected): kept here, not sent; "
         f"every point is on the sheet {ALL_POINTS}."
     )
 
@@ -90,19 +92,15 @@ def issued_line(model: dict) -> str:
         from . import aim_review_contractor as C
 
         return C.issued_statement(C.counts_of(model), C.team_where(model))
-    counts = model["counts"]
-    return (
-        sent_statement(
-            counts["points"], counts["comments"], counts.get("confirmations") or 0
-        )
-        + "."
-    )
+    c = model["counts"]
+    n = (c["points"], c["comments"], c.get("confirmations") or 0)
+    return sent_statement(*n, wording.of_model(model)["for"]) + "."
 
 
-def sent_statement(points: int, comments: int, confirmations: int) -> str:
+def sent_statement(points, comments, confirmations, whom="the contractor") -> str:
     """The first sheet's count of what is sent: "N points reviewed, M comments for the contractor, K confirmations not included". Nothing goes to the
     contractor before an engineer signs, so the words never claim anything was sent."""
-    return f"{points} points reviewed, {comments} comments for the contractor, {confirmations} confirmations not included"
+    return f"{points} points reviewed, {comments} comments for {whom}, {confirmations} confirmations not included"
 
 
 #: A comment-sheet cell is cut beyond this many characters (the mark is the last one); the full text is on "All points".
@@ -242,6 +240,7 @@ def applies_text(places) -> str | None:
 #: One colour per class, in the classes' order (most severe first; `aim_review_card.SEVERITIES`).
 SEVERITY_FILLS = {
     "Must fix": "F8D7D3",
+    "Should fix": "F9DFC4",
     "Check a value": "FCE8B2",
     "Missing information": "D6E4F8",
     "Clarification question": "E4DDF4",
@@ -263,6 +262,9 @@ def team_note(p: dict) -> str | None:
         *(cut_words(c) for c in p.get("cut") or []),
         aim_review_editor_pass.team_words(p),
         flags_words(p.get("flags")),  # AI-first output: code's checks
+        *wording.removed_words(
+            p
+        ),  # the checker's reason (`aim_review_to_confirm.CHECKER`)
     ]
     return " ".join(x for x in parts if x) or None
 
@@ -329,7 +331,7 @@ def comment_rows(model: dict, part: str = "comments") -> list[list]:
             else None
         )
         pages = p.get("pages") or ([p["page"]] if p["page"] is not None else [])
-        page = pages[0] if len(pages) == 1 else (", ".join(map(str, pages)) or None)
+        page = wording.pages_cell(pages)
         said, c3 = cut(p.get("paper_says") or "")
         ask, c4 = cut(p.get("we_ask") or "")
         if c3 or (c4 and note is None):
@@ -340,8 +342,8 @@ def comment_rows(model: dict, part: str = "comments") -> list[list]:
             "No.": p["n"], "Severity": p.get("severity"), "Basis": p.get("basis"), "Title": p.get("title"), "Paper says": said or None,
             "Rule says": p.get("rule_says") or None, "We ask": ask or None, "Applies to": applies_text(p.get("applies_to")),
             "Page": page, "Status": model["mark"], "Engineer decision": (p.get("decision") or {}).get("sentence"), "Team note (AI process)": local_team_note(model, team_note(p)), "Lines": lines_cell(lines), "Field": p["field"],
-            "Shown label": p["shown_label"], "Comment": comment, "Quote": quote, "Standard": p["standard"], "Clause": p["clause"],
-            "Source": evidence_authority.source_cell(p["source"], p.get("authority_words"), p.get("authority_note"), p.get("rule_approval")), "Item": p["item_id"], "Note": note,
+            "Shown label": p["shown_label"], "Comment": comment, "Quote": quote, "Standard": p.get("rule_book") or p["standard"] or wording.NO_BOOK, "Clause": p["clause"],
+            "Source": evidence_authority.source_cell(wording.source_words(p["source"]), p.get("authority_words"), p.get("authority_note"), p.get("rule_approval")), "Item": p["item_id"], "Note": note,
         }  # fmt: skip
         out.append([cells[h] for h in comment_headers(model)])
     return out
@@ -382,9 +384,9 @@ def point_rows(model: dict) -> list[list]:
         comment, _ = cut(p["comment"], EXCEL_CELL_LIMIT)
         quote, _ = cut(p["quote"], EXCEL_CELL_LIMIT)
         # no bare method word ("Met", "Not met") where a person reads: the file shows the shown label only (review R1, N2)
-        out.append([p["n"], p["item_id"], p["field"], p["page"], p["shown_label"], p["topic"], comment, quote,
-                    "yes" if p["quote_unverified"] else None, _readable(p["code_note"]), p["standard"], p["clause"],
-                    evidence_authority.source_cell(p["source"], p.get("authority_words"), p.get("authority_note"), p.get("rule_approval")),
+        out.append([p["n"], p["item_id"], p["field"], wording.page_words(p["page"]), p["shown_label"], p["topic"], comment, quote,
+                    "yes" if p["quote_unverified"] else None, _readable(p["code_note"]), p.get("rule_book") or p["standard"] or wording.NO_BOOK, p["clause"],
+                    evidence_authority.source_cell(wording.source_words(p["source"]), p.get("authority_words"), p.get("authority_note"), p.get("rule_approval")),
                     p.get("ask") or None, "yes" if p.get("deferred") else None, numbers_text(p.get("numbers")),
                     model["mark"]])  # fmt: skip
     return out
@@ -479,7 +481,7 @@ def _summary(ws: Worksheet, model: dict) -> None:
         ("", issued_line(model)),
         (
             "Status",
-            model["status"]
+            (model.get("status_line") or model["status"])
             + (
                 f": {model.get('stop_words') or model['stop_reason']}"
                 if model.get("stop_reason")
@@ -487,7 +489,7 @@ def _summary(ws: Worksheet, model: dict) -> None:
             ),
         ),
         ("Kind of paper", model["identity"].get("kind")),
-        ("Equipment type", model["identity"].get("equipment_type")),
+        ("Equipment type", wording.equipment_cell(model["identity"])),
         ("Subject", model["identity"].get("subject")),
         ("Method", model["method"]),
         # a run on the local model names the model its engine reported, with its rough-draft label (a Claude run: no row)
@@ -534,9 +536,8 @@ def _summary(ws: Worksheet, model: dict) -> None:
     row = _books_part(ws, model, row)
     row = _listed_papers_part(ws, model, row)
     row += 1
-    usd = model["cost"]["usd"]
     _put(ws, row, 1, "Cost of this review (USD)").font = Font(bold=True)
-    _put(ws, row, 2, None if usd is None else round(usd, 4))
+    _put(ws, row, 2, wording.cost_cell(model.get("calls"), model["cost"]["usd"]))
     ws.column_dimensions["A"].width = 44
     ws.column_dimensions["B"].width = 80
 
@@ -569,6 +570,10 @@ def _listed_papers_part(ws: Worksheet, model: dict, row: int) -> int:
             )
             if p.get("quotes_not_found"):
                 words += f"; {p['quotes_not_found']} quote{'' if p['quotes_not_found'] == 1 else 's'} not found by code"
+            if p.get("pages_how"):
+                words += f"; why these pages: {p['pages_how']}"
+            if p.get("not_read"):
+                words += f". {p['not_read']}"
         else:
             words = f"{p.get('status')}: {p.get('reason')}"
         _put(ws, row, 2, words)
@@ -704,9 +709,10 @@ def _how(ws: Worksheet, model: dict) -> None:
     for call in model["calls"]:
         row += 1
         ok = call.get("ok")
+        app = wording.is_app_call(call)  # the Claude app lane: no cost, no tokens
         for c, v in enumerate(
-            (call.get("step"), call.get("model"), call.get("usd"), call.get("seconds"), call.get("input_tokens"),
-             call.get("output_tokens"), None if ok is None else ("yes" if ok else "no"), call.get("code")), 1,
+            (call.get("step"), call.get("model"), wording.APP_COST if app else call.get("usd"), call.get("seconds"),
+             None if app else call.get("input_tokens"), None if app else call.get("output_tokens"), None if ok is None else ("yes" if ok else "no"), call.get("code")), 1,
         ):  # fmt: skip
             _put(ws, row, c, v)
     _listed_papers_part(ws, model, row + 1)

@@ -297,12 +297,20 @@ def counts_of(view: dict) -> dict:
         len(c.get("lines") or [c["n"]]) for c in view.get("rejected_before") or []
     )
     # the points the AI alone read as not applying or as met, no engineer's decision yet: not issued, for their own reason
-    wait = sum(len(c.get("lines") or [c["n"]]) for c in TC.waiting(view))
+    held = TC.waiting(view)
+    wait = sum(len(c.get("lines") or [c["n"]]) for c in held)
+    # a point the checker removed waits under its own reason (`aim_review_to_confirm.CHECKER`); the rest under the waiting reason
+    removed = sum(
+        len(c.get("lines") or [c["n"]])
+        for c in held
+        if c.get("to_confirm") == TC.CHECKER
+    )
     reasons = Counter(
         {
             REASON_REJECTED: covered - m,
             REASON_REJECTED_BEFORE: before,
-            TC.reason_waiting(view): wait,
+            TC.reason_waiting(view): wait - removed,
+            TC.REASON_CHECKER: removed,
         }
     )
     reasons.update(_no_comment_reasons(view, n - covered - before - wait))

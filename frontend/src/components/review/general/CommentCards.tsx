@@ -14,6 +14,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { type CommentDecision, type DecisionState, type GeneralLine, type GeneralReview, type Severity, generalReview } from "../../../api/generalReview";
 import { joinedLines } from "./joined";
+import { CardFlags } from "./CardFlags";
 import { CommentText } from "./CommentText";
 import { draftMark, splitAsk, useNarrow, withoutCompanyHead } from "./plainCard";
 import { dayTimeWords } from "../workspace/landing/dateWords";
@@ -23,11 +24,13 @@ import { useViewLine } from "../sides";
 /** Below this width (of the tiles themselves) the counts are one row of small chips. */
 const TILES_BELOW_PX = 640;
 
-export const SEVERITIES: Severity[] = ["Must fix", "Check a value", "Missing information", "Clarification question", "Recommendation", "Please confirm"];
+export const SEVERITIES: Severity[] = ["Must fix", "Should fix", "Check a value", "Missing information", "Clarification question", "Recommendation", "Please confirm"];
 
 /** Text label always shown beside the colour (colour is never the only signal). */
 const TONE: Record<Severity, { badge: string; edge: string }> = {
   "Must fix": { badge: "border-pill-fail-border bg-pill-fail-bg text-pill-fail-fg", edge: "border-l-pill-fail-border" },
+  // the AI's own stored "should fix": the fail edge, the softer review badge (its text label always shown)
+  "Should fix": { badge: "border-pill-fail-border bg-pill-review-bg text-pill-review-fg", edge: "border-l-pill-fail-border" },
   "Check a value": { badge: "border-pill-review-border bg-pill-review-bg text-pill-review-fg", edge: "border-l-pill-review-border" },
   "Missing information": { badge: "border-pill-cond-border bg-pill-cond-bg text-pill-cond-fg", edge: "border-l-pill-cond-border" },
   "Clarification question": { badge: "border-signal-400 bg-ink-700 text-slateish-100", edge: "border-l-signal-400" },
@@ -191,6 +194,7 @@ export function CommentCard({ line, mark, onViewPage, decision, onDecide, signed
         {line.paired && (
           <span data-testid="card-paired" className="rounded-[var(--radius-sm)] border border-ink-600 px-2 py-0.5">Values paired by the AI. Compared by code.</span>
         )}
+        <CardFlags flags={line.flags} />
         {line.readers && (
           <span data-testid="card-readers" className="rounded-[var(--radius-sm)] border border-ink-600 px-2 py-0.5"
             title={[line.readers.first && `First reader: ${line.readers.first}`, line.readers.second && `Second reader: ${line.readers.second}`, line.readers.reason].filter(Boolean).join(". ")}>

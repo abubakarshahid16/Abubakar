@@ -308,3 +308,17 @@ def test_the_page_flags_the_disagreed_and_routed_points_and_issues_the_routed_ob
         p["n"] for p in off["points"]
     ]  # nothing deleted
     assert on["counts"]["comments"] == off["counts"]["comments"] + 2
+
+
+def test_with_the_drafting_switch_on_a_no_defect_point_is_held_as_an_observation(
+    aim_db, focused, bar, bar_check, monkeypatch
+):
+    # AIM_CONTRACT_DRAFTING_ENABLED (off by default, #2315): the checker's no-defect point is held on All points, labelled
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "aim_contract_drafting_enabled", True)
+    r, _m = _run(aim_db, WRITER, _check(DISAGREE))
+    w2 = _ai(r)["W002"]
+    assert w2["label"] == "Question" and not aim_review.sendable(w2)
+    assert CB.is_observation(w2["code_note"])
+    assert CB.CHECKER_NO_DEFECT_REASON in w2["code_note"]

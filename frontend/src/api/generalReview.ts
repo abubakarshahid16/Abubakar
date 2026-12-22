@@ -17,6 +17,12 @@ export interface GeneralLine {
   quote: string;
   item_id: string;
   standard: string;
+  /** The server's one wording for the rule book cell: the book, a listed contract paper, or "engineering knowledge, no held rule book". */
+  rule_book?: string;
+  /** The page cell: the page, or "no page (checklist item)". */
+  page_words?: number | string;
+  /** The source as shown (the two stored wordings for no held rule book read the same). */
+  source_shown?: string;
   clause: string;
   /** The rule book the line rests on, when it is ONE book the reader may open (the server leaves it out otherwise). */
   book_document_id?: string | null;
@@ -54,6 +60,8 @@ export interface GeneralLine {
   edit_note?: string;
   /** The team's notes on this row from the record of issues (one point raised on several lines, or a possible repeat of another row). */
   issue_flags?: string[];
+  /** Code's checks on this row (team): the card shows only the ones it has words for (`CardFlags`). */
+  flags?: string[];
 }
 
 export type DecisionState = "accept" | "edit" | "reject";
@@ -97,7 +105,7 @@ export interface CommentDecision {
 
 /** The classes of a comment, most severe first (decided by code on the server; a review signed before 2 Dec 2026 keeps the first
  *  three and "Please confirm"). */
-export type Severity = "Must fix" | "Check a value" | "Missing information" | "Clarification question" | "Recommendation" | "Please confirm";
+export type Severity = "Must fix" | "Should fix" | "Check a value" | "Missing information" | "Clarification question" | "Recommendation" | "Please confirm";
 
 /** One model or code call of the run, as the server recorded it. `usd` null: the cost of this call was not read. */
 export interface GeneralCall {
@@ -107,6 +115,10 @@ export interface GeneralCall {
   seconds?: number | null;
   ok?: boolean;
   code?: string;
+  /** "claude_mcp" for a call answered through the Claude app (subscription: no cost, no token count reported). */
+  engine?: string;
+  input_tokens?: number | null;
+  output_tokens?: number | null;
 }
 
 export interface GeneralCompleteness {
@@ -129,6 +141,9 @@ export interface GeneralListedPaper {
   reason: string;
   pages_given: number | null;
   pages_held: number | null;
+  /** Why these pages were given, and "The other N pages of <paper> were not read." (used papers; the name is hidden for a viewer who may not open it). */
+  pages_how?: string;
+  not_read?: string;
   /** Comments that cite it with a quote code found; absent when not used. */
   comments?: number | null;
   quotes_not_found?: number | null;
@@ -177,7 +192,18 @@ export interface GeneralReview {
   stop_reason?: string | null;
   /** A stop caused by the Claude account itself (no credit, usage limit) in plain words, to be said at the TOP of the page. */
   stop_words?: string | null;
-  identity: { kind: string | null; equipment_type: string | null; subject: string | null };
+  identity: { kind: string | null; equipment_type: string | null; subject: string | null; equipment_words?: string;
+    /** How the kind was settled ("decided by the review's AI, to be checked" / "confirmed by <who>") and, when the library's stored labels disagree, a small note. */
+    kind_status?: string | null; library_labels_note?: string | null };
+  /** Who the paper is for: a paper the COMPANY issued has no contractor. The words every sentence about "the vendor" or "the contractor" uses. */
+  audience?: "contractor" | "company";
+  audience_words?: { asked: string; for: string; rows: string };
+  /** Checklist items the papers given do not answer (a label on a finished run), and the status line that says so. */
+  items_not_judged?: number;
+  /** The server's sentence for them, and for a call answered through the Claude app (cost and size words). */
+  items_not_judged_words?: string | null;
+  app_cost_words?: string;
+  status_line?: string | null;
   counts: {
     points: number; comments: number; by_label: Record<string, number>; by_shown_label?: Record<string, number>; boundary: string;
     /** Comments whose points all only ask the vendor to confirm a stated value: counted apart, not sent (18 Nov 2026). */

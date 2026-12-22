@@ -23,7 +23,7 @@
      ],
      [
       1,
-      "Recommendation",
+      "Should fix",
       "fake 0",
       "Item ZQ-251 the test unit weight: not stated",
       "fake 0 (doc-dupb15b1 clause 17.1)",
@@ -34,7 +34,7 @@
      ],
      [
       2,
-      "Recommendation",
+      "Should fix",
       "fake 1",
       "Item ZQ-252 the test unit lifting points: not shown",
       "fake 1 (doc-dupb15b1 clause 17.2)",
@@ -131,7 +131,7 @@
       1,
       "doc_dupb15p.pdf",
       "p1 · weight",
-      "Recommendation: The unit weight (ZQ-251) is not stated.\nState the weight.\nBasis: doc-dupb15b1 cl. 17.1 (contract applicability to be confirmed)",
+      "Should fix: The unit weight (ZQ-251) is not stated.\nState the weight.\nBasis: doc-dupb15b1 cl. 17.1 (contract applicability to be confirmed)",
       "bench_engineer",
       null,
       "Open"
@@ -140,7 +140,7 @@
       2,
       "doc_dupb15p.pdf",
       "p1 · lifting points",
-      "Recommendation: The lifting points (ZQ-252) are not shown.\nShow the lifting points.\nBasis: doc-dupb15b1 cl. 17.2 (contract applicability to be confirmed)",
+      "Should fix: The lifting points (ZQ-252) are not shown.\nShow the lifting points.\nBasis: doc-dupb15b1 cl. 17.2 (contract applicability to be confirmed)",
       "bench_engineer",
       null,
       "Open"
@@ -255,7 +255,7 @@
      ],
      [
       1,
-      "Recommendation",
+      "Should fix",
       "AI judgment, to be checked",
       "fake 0",
       "Item ZQ-251 the test unit weight: not stated",
@@ -278,7 +278,7 @@
      ],
      [
       2,
-      "Recommendation",
+      "Should fix",
       "AI judgment, to be checked",
       "fake 1",
       "Item ZQ-252 the test unit lifting points: not shown",
@@ -382,10 +382,10 @@
      [
       "aim_identify",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      70,
+      null,
+      null,
       "yes"
      ],
      [
@@ -401,46 +401,46 @@
      [
       "aim_select",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      48,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_checklist",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      247,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_attack",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      25,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_write",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      176,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_check",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      208,
+      null,
+      null,
       "yes"
      ],
      [
@@ -476,10 +476,10 @@
      [
       "aim_quote_support",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      20,
+      null,
+      null,
       "yes"
      ],
      [
@@ -495,19 +495,19 @@
      [
       "aim_derived",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      26,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_crs_editor",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      23,
+      null,
+      null,
       "yes"
      ],
      [
@@ -546,7 +546,8 @@
       "datasheet"
      ],
      [
-      "Equipment type"
+      "Equipment type",
+      "not named"
      ],
      [
       "Subject",
@@ -570,7 +571,7 @@
      ],
      [
       "Comments by severity",
-      "Must fix 0 · Check a value 0 · Missing information 0 · Clarification question 0 · Recommendation 2 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
+      "Must fix 0 · Should fix 2 · Check a value 0 · Missing information 0 · Clarification question 0 · Recommendation 0 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
      ],
      [
       "Decided by code",
@@ -617,7 +618,7 @@
      [],
      [
       "Cost of this review (USD)",
-      0
+      "USD 0 (Claude app, subscription); tokens not reported by the app"
      ],
      [],
      [
@@ -665,6 +666,13 @@
   }
  },
  "page": {
+  "app_cost_words": "USD 0 (Claude app, subscription); tokens not reported by the app",
+  "audience": "contractor",
+  "audience_words": {
+   "asked": "the vendor",
+   "for": "the contractor",
+   "rows": "comments for the contractor"
+  },
   "books": [
    {
     "id": "doc_dupb15b1",
@@ -875,6 +883,7 @@
    "issued_one_count_client_v2",
    "crs_editor_pass",
    "no_empty_rows",
+   "stored_severity",
    "ai_first_output",
    "ai_first_numbers"
   ],
@@ -947,6 +956,7 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "pages": [
      1
     ],
@@ -957,12 +967,15 @@
     "quote_unverified": false,
     "readers": null,
     "rule_approval": "rule labelled by two AI readers that agree; not yet approved by an engineer",
+    "rule_book": "doc-dupb15b1",
     "rule_says": "fake 0 (doc-dupb15b1 clause 17.1)",
     "same_point_as": null,
-    "severity": "Recommendation",
+    "severity": "Should fix",
     "shown_label": "AI opinion",
     "source": "held standard",
+    "source_shown": "held standard",
     "standard": "doc-dupb15b1",
+    "stored_severity": "should fix",
     "title": "fake 0",
     "topic": "fake 0",
     "we_ask": "The unit weight (ZQ-251) is not stated.\nState the weight."
@@ -1026,6 +1039,7 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "pages": [
      1
     ],
@@ -1036,12 +1050,15 @@
     "quote_unverified": false,
     "readers": null,
     "rule_approval": "rule labelled by two AI readers that agree; not yet approved by an engineer",
+    "rule_book": "doc-dupb15b1",
     "rule_says": "fake 1 (doc-dupb15b1 clause 17.2)",
     "same_point_as": null,
-    "severity": "Recommendation",
+    "severity": "Should fix",
     "shown_label": "AI opinion",
     "source": "held standard",
+    "source_shown": "held standard",
     "standard": "doc-dupb15b1",
+    "stored_severity": "should fix",
     "title": "fake 1",
     "topic": "fake 1",
     "we_ask": "The lifting points (ZQ-252) are not shown.\nShow the lifting points."
@@ -1088,7 +1105,8 @@
     "Missing information": 0,
     "Must fix": 0,
     "Please confirm": 0,
-    "Recommendation": 2
+    "Recommendation": 0,
+    "Should fix": 2
    },
    "by_shown_label": {
     "AI opinion": 2
@@ -1208,10 +1226,15 @@
   "finished_at": "<masked>",
   "identity": {
    "equipment_type": null,
+   "equipment_words": "not named",
    "kind": "datasheet",
+   "kind_status": "decided by the review's AI, to be checked",
+   "library_labels_note": "library labels differ: role CONTRACTOR_SUBMITTAL (guessed)",
    "subject": "fake subject"
   },
   "is_latest": true,
+  "items_not_judged": 0,
+  "items_not_judged_words": null,
   "mark": "AI, to be checked",
   "measured": {
    "found": null,
@@ -1250,14 +1273,18 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Item ZQ-251 the test unit weight: not stated",
     "quote_unverified": false,
     "readers": null,
     "rule_approval": "rule labelled by two AI readers that agree; not yet approved by an engineer",
+    "rule_book": "doc-dupb15b1",
     "same_point_as": null,
     "shown_label": "AI opinion",
     "source": "held standard",
+    "source_shown": "held standard",
     "standard": "doc-dupb15b1",
+    "stored_severity": "should fix",
     "topic": "fake 0"
    },
    {
@@ -1283,14 +1310,18 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Item ZQ-252 the test unit lifting points: not shown",
     "quote_unverified": false,
     "readers": null,
     "rule_approval": "rule labelled by two AI readers that agree; not yet approved by an engineer",
+    "rule_book": "doc-dupb15b1",
     "same_point_as": null,
     "shown_label": "AI opinion",
     "source": "held standard",
+    "source_shown": "held standard",
     "standard": "doc-dupb15b1",
+    "stored_severity": "should fix",
     "topic": "fake 1"
    }
   ],
@@ -1341,6 +1372,7 @@
       "issued_one_count_client_v2",
       "crs_editor_pass",
       "no_empty_rows",
+      "stored_severity",
       "ai_first_output",
       "ai_first_numbers"
      ],
@@ -1361,6 +1393,7 @@
    "undecided_count": 0
   },
   "status": "completed",
+  "status_line": null,
   "steps_not_applied": [
    {
     "count": 1,

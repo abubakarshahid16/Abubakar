@@ -12,7 +12,7 @@ workbook (`aim_review_sheet`) stays a separate file.
     counts line "N points reviewed, N in this file" (or "N points reviewed, M in this file, K not issued: <reasons>").
   * ROWS: Item No 1..N in sequence; Comment By is the AI mark until the sign-off, then the signer. Contractor's Response is
     always empty; Final Resolution is "Open" on a signed sheet, empty on a draft.
-  * HONEST SEVERITY (#2092's six classes, no new one): "Must fix" and "Check a value" are printed ONLY on a point whose value code
+  * HONEST SEVERITY (#2092's six classes; "Should fix", the AI's own stored severity, under `K.RULE_STORED_SEVERITY`): "Must fix" and "Check a value" are printed ONLY on a point whose value code
     compared (a shown "Pass" or "Fail, compared by code", not a provisional figure). Any other such point is printed in the class an AI
     opinion has ("Recommendation" when it rests on engineering knowledge, else "Clarification question"); a missing value stays
     "Missing information"; the basis is printed beside the class, and an AI opinion says so.
@@ -113,11 +113,11 @@ def compared(p: dict) -> bool:
     )
 
 
-def honest_point(p: dict) -> tuple[str, str]:
+def honest_point(p: dict, stored: bool = False) -> tuple[str, str]:
     """(class, basis) of one point as the client sheet prints it: #2092's class, except that "Must fix" and "Check a value" stand only
     where code compared the value; any other such point is an AI opinion's class (advice: "Recommendation", else "Clarification
-    question"), and a basis of code that compared nothing is a question."""
-    cls, basis = K.point_class(p)
+    question"), and a basis of code that compared nothing is a question. `stored`: card rule `K.RULE_STORED_SEVERITY`."""
+    cls, basis = K.point_class(p, stored)
     if cls in CODE_CLASSES and not compared(p):
         cls = K.RECOMMEND if basis == K.BASIS_ADVICE else K.CLARIFY
         basis = K.BASIS_QUESTION if basis == K.BASIS_CODE else basis
@@ -125,7 +125,7 @@ def honest_point(p: dict) -> tuple[str, str]:
 
 
 def honest_class(
-    comment: dict, members: list[dict], confirmation: bool = False
+    comment: dict, members: list[dict], confirmation: bool = False, stored: bool = False
 ) -> tuple[str, str]:
     """(class, basis) of one row: a confirmation is "Please confirm"; a value the paper was said to state but code found on no page is
     "Missing information" (the card's G2 rule); otherwise the most severe of its points' honest classes. Never more severe than the
@@ -137,7 +137,7 @@ def honest_class(
         return K.CONFIRM, comment.get("basis") or K.basis_of(first)
     if comment.get("ask") == "open" and comment.get("severity") == K.MISSING:
         return K.MISSING, comment.get("basis") or K.BASIS_QUESTION
-    found = [honest_point(m) for m in (members or [comment])]
+    found = [honest_point(m, stored) for m in (members or [comment])]
     return min(found, key=lambda c: K.SEVERITIES.index(c[0]))
 
 
@@ -206,10 +206,11 @@ def rows_of(view: dict, paper_name: str) -> list[list]:
 
     signed = signer(view)
     by = signed["by"] if signed else AI_MARK
+    stored = K.RULE_STORED_SEVERITY in tuple(view.get("card_rules") or ())
     out = []
     issued, _rejected = C._issued(view)
     for number, (part, c) in enumerate(issued, 1):
-        cls, basis = honest_class(c, _members(view, c), part == "confirmation")
+        cls, basis = honest_class(c, _members(view, c), part == "confirmation", stored)
         if more_severe(
             cls, c.get("severity")
         ):  # honest only ever lowers a class: a higher one is a fault, never given out

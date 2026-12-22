@@ -271,7 +271,7 @@ def _issued_rows(view: dict) -> list[tuple[str, dict]]:
 
 def _outside_quotes(text: str) -> str:
     """The words of `text` outside quotation marks (a quote of the paper keeps the paper's own words)."""
-    from .aim_review_card import _quoted_spans
+    from .aim_review_quotes import _quoted_spans
 
     text = str(text or "")
     spans = _quoted_spans(text) or []
@@ -1010,6 +1010,8 @@ def _severity(view: dict, rules) -> list[dict]:
         if v and tiles.get(k, 0) != v:
             problems.append(f"{k}: tile {v}, rows {tiles.get(k, 0)}")
     rows_off = []
+    # the class the card itself gives (`aim_review_ai_first.card`); also how far a stored "should fix" may be shown
+    stored_rule = K.RULE_STORED_SEVERITY in (rules or ())
     if K.RULE_AI_FIRST in (rules or ()):
         by_n = {p["n"]: p for p in view["points"]}
         for part, c in rows:
@@ -1017,7 +1019,10 @@ def _severity(view: dict, rules) -> list[dict]:
                 continue
             members = [by_n[m] for m in sorted(c.get("lines") or [c["n"]]) if m in by_n]
             want = (
-                min((F.severity_of(m) for m in members), key=K.SEVERITIES.index)
+                min(
+                    (F.severity_of(m, stored=stored_rule) for m in members),
+                    key=K.SEVERITIES.index,
+                )
                 if members
                 else None
             )
@@ -1048,11 +1053,10 @@ def _severity(view: dict, rules) -> list[dict]:
             if "should fix" in stored
             else None
         )
-        shown = c.get("severity")
-        if (top == "must fix" and shown != K.MUST_FIX) or (
-            top == "should fix" and shown in (K.RECOMMEND, K.CLARIFY)
-        ):
-            downgraded.append({"comment": c["n"], "stored": top, "shown": shown})
+        if _below_stored(K, top, c.get("severity"), stored_rule):
+            downgraded.append(
+                {"comment": c["n"], "stored": top, "shown": c.get("severity")}
+            )
     if downgraded:
         problems.append(
             f"{_plural(len(downgraded), 'comment')} stored as a defect (must fix or should fix) shown and exported as "
@@ -1071,7 +1075,49 @@ def _severity(view: dict, rules) -> list[dict]:
              + (" and the AI's own labels" if K.RULE_AI_FIRST in (rules or ()) else "")
              + f"; {with_stored} comments keep their stored severity, none shown below it.")  # fmt: skip
     return [_check("severity_stored_shown", "points", "Severity stored = severity shown", status, words, rows=rows_off,
-                   comments_with_stored_severity=with_stored)]  # fmt: skip
+                   comments_with_stored_severity=with_stored), *_confirm_severity(view, by_point)]  # fmt: skip
+
+
+def _below_stored(K, top: str | None, shown, stored_rule: bool) -> bool:
+    """A comment shown below the AI's stored severity. "must fix" is shown only as Must fix. Under the card rule
+    `stored_severity` a "should fix" is shown as Should fix or higher (`K.SEVERITIES` order); without it (an older signed
+    review, which has no Should fix class) it may not be shown as a Recommendation or a Clarification."""
+    if top == "must fix":
+        return shown != K.MUST_FIX
+    if top != "should fix":
+        return False
+    if not stored_rule:
+        return shown in (K.RECOMMEND, K.CLARIFY)
+    return shown not in K.SEVERITIES or K.SEVERITIES.index(shown) > K.SEVERITIES.index(
+        K.SHOULD_FIX
+    )
+
+
+def _confirm_severity(view: dict, by_point: dict) -> list[dict]:
+    """Please-confirm rows whose point the AI stored as a defect (must fix / should fix). A please-confirm row is a question to
+    the engineer by design (a value left open, a hold), so its class is not compared with the stored one: CANNOT CHECK, counted."""
+    held = []
+    for c in view.get("confirmations") or []:
+        notes = [
+            str(by_point[n].get("code_note") or "")
+            for n in (c.get("lines") or [])
+            if n in by_point
+        ]
+        found = {
+            m.group(1) for t in notes for m in [_STORED_SEVERITY.search(t)] if m
+        } & {"must fix", "should fix"}
+        if found:
+            held.append(
+                {
+                    "confirmation": c.get("n"),
+                    "stored": "must fix" if "must fix" in found else "should fix",
+                }
+            )
+    if not held:
+        return []
+    return [_check("severity_confirm_rows", "points", "Stored defects shown as please-confirm", CANNOT,
+                   f"{_plural(len(held), 'please-confirm row')} hold a point the AI stored as a defect; a please-confirm row "
+                   "is a question by design, so its class is not compared (cannot check).", rows=held)]  # fmt: skip
 
 
 def _coverage(view: dict) -> dict | None:

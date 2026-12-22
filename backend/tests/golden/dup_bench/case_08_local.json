@@ -65,14 +65,14 @@
       1,
       "doc_dupb08p.pdf",
       "p1 · +Fx",
-      "Recommendation: The nozzle force in +Fx (ZQ-801) is above the allowable.\nReduce the load in +Fx.\nBasis: doc-dupb08b1 cl. 10.2 (contract applicability to be confirmed)",
+      "Must fix: The nozzle force in +Fx (ZQ-801) is above the allowable.\nReduce the load in +Fx.\nBasis: doc-dupb08b1 cl. 10.2 (contract applicability to be confirmed)",
       "AI, to be checked"
      ],
      [
       2,
       "doc_dupb08p.pdf",
       "p1 · -Fx",
-      "Recommendation: The nozzle force in -Fx (ZQ-802) is above the allowable.\nReduce the load in -Fx.\nBasis: doc-dupb08b1 cl. 10.2 (contract applicability to be confirmed)",
+      "Must fix: The nozzle force in -Fx (ZQ-802) is above the allowable.\nReduce the load in -Fx.\nBasis: doc-dupb08b1 cl. 10.2 (contract applicability to be confirmed)",
       "AI, to be checked"
      ]
     ]
@@ -185,7 +185,7 @@
      ],
      [
       1,
-      "Recommendation",
+      "Must fix",
       "AI judgment, to be checked",
       "fake 0",
       "Load case +Fx ZQ-801 nozzle force 12 kN: above the allowable",
@@ -208,7 +208,7 @@
      ],
      [
       2,
-      "Recommendation",
+      "Must fix",
       "AI judgment, to be checked",
       "fake 0",
       "Load case -Fx ZQ-802 nozzle force 15 kN: above the allowable",
@@ -457,7 +457,8 @@
       "datasheet"
      ],
      [
-      "Equipment type"
+      "Equipment type",
+      "not named"
      ],
      [
       "Subject",
@@ -485,7 +486,7 @@
      ],
      [
       "Comments by severity",
-      "Must fix 0 · Check a value 0 · Missing information 0 · Clarification question 0 · Recommendation 2 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
+      "Must fix 2 · Should fix 0 · Check a value 0 · Missing information 0 · Clarification question 0 · Recommendation 0 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
      ],
      [
       "Decided by code",
@@ -577,6 +578,13 @@
   }
  },
  "page": {
+  "app_cost_words": "USD 0 (Claude app, subscription); tokens not reported by the app",
+  "audience": "contractor",
+  "audience_words": {
+   "asked": "the vendor",
+   "for": "the contractor",
+   "rows": "comments for the contractor"
+  },
   "books": [
    {
     "id": "doc_dupb08b1",
@@ -763,6 +771,7 @@
    "issued_one_count_client_v2",
    "crs_editor_pass",
    "no_empty_rows",
+   "stored_severity",
    "ai_first_output",
    "ai_first_numbers"
   ],
@@ -825,6 +834,7 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "pages": [
      1
     ],
@@ -835,12 +845,15 @@
     "quote_unverified": false,
     "readers": null,
     "rule_approval": "rule labelled by two AI readers that agree; not yet approved by an engineer",
+    "rule_book": "doc-dupb08b1",
     "rule_says": "fake 0 (doc-dupb08b1 clause 10.2)",
     "same_point_as": null,
-    "severity": "Recommendation",
+    "severity": "Must fix",
     "shown_label": "AI opinion",
     "source": "held standard",
+    "source_shown": "held standard",
     "standard": "doc-dupb08b1",
+    "stored_severity": "must fix",
     "title": "fake 0",
     "topic": "fake 0",
     "we_ask": "The nozzle force in +Fx (ZQ-801) is above the allowable.\nReduce the load in +Fx."
@@ -894,6 +907,7 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "pages": [
      1
     ],
@@ -904,12 +918,15 @@
     "quote_unverified": false,
     "readers": null,
     "rule_approval": "rule labelled by two AI readers that agree; not yet approved by an engineer",
+    "rule_book": "doc-dupb08b1",
     "rule_says": "fake 0 (doc-dupb08b1 clause 10.2)",
     "same_point_as": null,
-    "severity": "Recommendation",
+    "severity": "Must fix",
     "shown_label": "AI opinion",
     "source": "held standard",
+    "source_shown": "held standard",
     "standard": "doc-dupb08b1",
+    "stored_severity": "must fix",
     "title": "fake 0",
     "topic": "fake 0",
     "we_ask": "The nozzle force in -Fx (ZQ-802) is above the allowable.\nReduce the load in -Fx."
@@ -954,9 +971,10 @@
     "Check a value": 0,
     "Clarification question": 0,
     "Missing information": 0,
-    "Must fix": 0,
+    "Must fix": 2,
     "Please confirm": 0,
-    "Recommendation": 2
+    "Recommendation": 0,
+    "Should fix": 0
    },
    "by_shown_label": {
     "AI opinion": 2
@@ -1073,10 +1091,15 @@
   "finished_at": "<masked>",
   "identity": {
    "equipment_type": null,
+   "equipment_words": "not named",
    "kind": "datasheet",
+   "kind_status": "decided by the review's AI, to be checked",
+   "library_labels_note": "library labels differ: role CONTRACTOR_SUBMITTAL (guessed)",
    "subject": "fake subject"
   },
   "is_latest": true,
+  "items_not_judged": 0,
+  "items_not_judged_words": null,
   "mark": "AI, to be checked",
   "measured": {
    "found": null,
@@ -1115,14 +1138,18 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Load case +Fx ZQ-801 nozzle force 12 kN: above the allowable",
     "quote_unverified": false,
     "readers": null,
     "rule_approval": "rule labelled by two AI readers that agree; not yet approved by an engineer",
+    "rule_book": "doc-dupb08b1",
     "same_point_as": null,
     "shown_label": "AI opinion",
     "source": "held standard",
+    "source_shown": "held standard",
     "standard": "doc-dupb08b1",
+    "stored_severity": "must fix",
     "topic": "fake 0"
    },
    {
@@ -1148,14 +1175,18 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Load case -Fx ZQ-802 nozzle force 15 kN: above the allowable",
     "quote_unverified": false,
     "readers": null,
     "rule_approval": "rule labelled by two AI readers that agree; not yet approved by an engineer",
+    "rule_book": "doc-dupb08b1",
     "same_point_as": null,
     "shown_label": "AI opinion",
     "source": "held standard",
+    "source_shown": "held standard",
     "standard": "doc-dupb08b1",
+    "stored_severity": "must fix",
     "topic": "fake 0"
    }
   ],
@@ -1208,6 +1239,7 @@
    "undecided_count": 2
   },
   "status": "completed",
+  "status_line": null,
   "steps_not_applied": [
    {
     "count": 1,

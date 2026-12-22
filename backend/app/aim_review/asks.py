@@ -52,7 +52,16 @@ def asks_nothing(line: dict) -> bool:
         and line.get("ask") == "confirm"
         and not line.get("deferred")
         and not has_request(line.get("comment") or "")
+        # the writer's own action for the point IS its ask (16 Dec 2026: "renumber the second clause", "use the defined term"
+        # were dropped as asking nothing): by the field's presence, never by its words; only with AIM_CONTRACT_DRAFTING_ENABLED
+        and not (_drafting_on() and str(line.get("action") or "").strip())
     )
+
+
+def _drafting_on() -> bool:
+    from .prompts import drafting_on
+
+    return drafting_on()
 
 
 def mark(decided: list[dict], kind=None) -> int:
