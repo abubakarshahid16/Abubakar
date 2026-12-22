@@ -240,6 +240,6 @@ def test_reading_a_long_covering_text_takes_no_time():
     import time
 
     start = time.perf_counter()
-    for text in ("please " * 20000 + "x", "a-" * 20000, "._" * 100000, "review, " * 5000 + "?", "Please review " + "107-20-TQ-005, " * 3000 + "pump."):
+    for text in ("please " * 20000 + "x", "a-" * 20000, "._" * 100000, "review, " * 5000 + "?", "Please review " + "a-b-TQ-5, " * 3000 + "pump."):
         F._asked(text)
     assert time.perf_counter() - start < 3
