@@ -330,9 +330,13 @@ def _write_again(row) -> bool:
     return True
 
 
+#: The random id a signing or printing service stamps on each copy (8-4-4-4-12 hexadecimal): two copies of one form differ in it.
+_COPY_ID = re.compile(r"\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", re.IGNORECASE)
+
+
 def _lines(text: str) -> list[str]:
-    """The printed lines of a page, spaces and capitals levelled, without a bare page counter ("Page 3 of 41")."""
-    levelled = (" ".join(line.split()).casefold() for line in (text or "").splitlines())
+    """The printed lines of a page, spaces and capitals levelled, without a bare page counter ("Page 3 of 41") or a copy's random id."""
+    levelled = (" ".join(_COPY_ID.sub(" ", line).split()).casefold() for line in (text or "").splitlines())
     return [line for line in levelled if line and not re.fullmatch(r"(?:page|sheet)[: ]{0,2}\d{1,4}(?: ?(?:of|/) ?\d{1,4})?", line)]
 
 
