@@ -205,7 +205,7 @@ def test_a_form_is_read_already_only_when_another_copy_prints_all_its_words_in_o
     line = "[ ] 3. Conflict between two of the held documents\n"
     body = "Subject: the invented pipe rack and its lining\nThe held specification and the drawing do not say the same.\n"
     foot = "Invented form foot\nInvented form head\n"
-    body += "Invented form head\n"
+    body = "Invented form head\n" + body + "[ ] 2. Missing or unclear information\n"
     old += "\nInvented form foot"
     lists = "Contractor shall supply:\n1. the actuator of the inlet valve with its cables\nCompany shall supply:\n2. the lining\n"
     moved = "Contractor shall supply:\nCompany shall supply:\n1. the actuator of the inlet valve with its cables\n2. the lining\n"

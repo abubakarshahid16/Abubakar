@@ -1529,7 +1529,7 @@ def generate_query_draft(
         # cited library documents, never as this query's own attachments (review A of #2268)
         cited_earlier = frozenset(d for r in rulings.records if r["text"] for d in r.get("cites") or [])
         if investigated:
-            material = "\n\n".join(t for t in (material, investigated.route_text()) if t)
+            material = "\n\n".join(t for t in (material, investigated.route_text(usable_evidence)) if t)
         if investigated and (seen := investigated.pictures_text()):  # what it saw on the pictures it looked at: context, with their documents
             material = "\n\n".join(t for t in (material, seen) if t)
             cited_earlier |= frozenset(p["document_id"] for p in investigated.pictures_seen) - own

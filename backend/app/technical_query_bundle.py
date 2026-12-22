@@ -346,19 +346,20 @@ _SIGN_LINE = re.compile(r"(?:(?:prepared|revised|reviewed|checked|approved)(?: b
 _SIGN_LINES = 2
 #: A name or a title: a capitalised word, no figure.
 _NAME = re.compile(r"[(]?[A-Z][A-Za-z.'\u2019-]{0,30}[),.]?|[&/,-]|of|and")
+_DECIDES = frozenset(["no", "not", "none", "never", "yes", "only", "without", "accepted", "acceptable", "rejected", "required", "hold"])
 #: A tick-box line of a form's own list ("[ ] 3. ...", "\u2610 ..."), which a page break may put before or after the page's foot and head.
 _TICK_LINE = re.compile(r"(?=[\[\u2610-\u2612\u25a0\u25a1\d])(?:\[[ xX]?\]|[\u2610-\u2612\u25a0\u25a1])?[ ]?(?:\d{1,2}[.)]?)?[ ]?(?P<said>[^\d]{12,300})")
 
 
 def _signers(lines: list[str]) -> set[int]:
-    """The places of the titles and names printed in the lines right after a sign-off row."""
+    """The places of the titles and names printed in the lines right after a sign-off row (a line with a word of decision is neither)."""
     out: set[int] = set()
     at = 0
     for i, line in enumerate(lines):
         labels = " ".join(lines[max(0, i - 2) : i]).casefold()
         for back in range(1, _SIGN_LINES + 1):
             row = i - back
-            if row >= 0 and _SIGN_LINE.fullmatch(lines[row]) and all(_NAME.fullmatch(w) for ln in lines[row + 1 : i + 1] for w in ln.split()):
+            if row >= 0 and _SIGN_LINE.fullmatch(lines[row]) and all(_NAME.fullmatch(w) and w.casefold().strip("().,") not in _DECIDES for ln in lines[row + 1 : i + 1] for w in ln.split()):
                 labels = " ".join(lines[max(0, row - 2) : row + 1]).casefold()
                 if "approved" in labels and re.search(r"prepared|revised|reviewed|checked", labels):
                     out.update(range(at, at + len(line.split())))
@@ -387,9 +388,13 @@ def _prints(copy: str, form: str) -> bool:
     if sorted(c[0] for c in apart) != ["delete", "insert"]:
         return False
     (gone,), (more,) = ([c for c in apart if c[0] == kind] for kind in ("delete", "insert"))
-    line = " ".join(said[gone[1] : gone[2]])
-    passed = fold[1][gone[3] : more[3]] if gone[3] <= more[3] else fold[1][more[4] : gone[3]]
-    return line == " ".join(held[more[3] : more[4]]) and bool(_TICK_LINE.fullmatch(line)) and _repeated(passed, " ".join(fold[1]))
+    # two neighbouring stretches changed places: one is the tick-box line, the other the page's foot and head, whichever counts as moved
+    moved = held[more[3] : more[4]]
+    passed = held[gone[3] : more[3]] if gone[3] <= more[3] else held[more[4] : gone[3]]
+    printed = " ".join(fold[1])
+    return said[gone[1] : gone[2]] == moved and any(
+        _TICK_LINE.fullmatch(" ".join(line)) and _repeated([w.casefold() for w in other], printed) for line, other in ((moved, passed), (passed, moved))
+    )
 
 
 def _reads_already(query_id: str, form_pages: list[str]) -> bool:

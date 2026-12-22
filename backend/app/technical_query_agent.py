@@ -218,9 +218,12 @@ class Result(agentic_rag.Result):
     #: how the contract handles this KIND of request, as the app read it: {"point", "sources"}; None when no source was named
     route: dict | None = None
 
-    def route_text(self) -> str:
-        """Told to the reply's writer: the route decides where the contractor is sent. Its sources stand first among the reply's sources."""
-        return f"{ROUTE_HEAD}\n{self.route['point']}" if self.route else ""
+    def route_text(self, usable=()) -> str:
+        """Told to the reply's writer: the route decides where the contractor is sent. Its sources stand first among the reply's sources;
+        nothing is said when none of them is among the passages the reply is written from (`usable`)."""
+        given = {e.get("id") for e in usable}
+        named = [self.evidence_ids[n - 1] for n in (self.route or {}).get("sources", ()) if n <= len(self.evidence_ids)]
+        return f"{ROUTE_HEAD}\n{self.route['point']}" if self.route and given.intersection(named) else ""
 
     def pictures_text(self) -> str:
         if not self.pictures_seen:

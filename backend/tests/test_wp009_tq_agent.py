@@ -452,7 +452,10 @@ def test_the_route_of_the_request_is_its_own_answer_and_is_asked_for_again_when_
     _r, result = _run(item, readable, app)
     assert "You named no source for the ROUTE" in app.seen[2]["transcript"]
     assert result.route == {"point": "asks for data another party holds: the plan the contract names", "sources": [1], "answered": False} and not result.points
-    assert "asks for data another party holds" in result.route_text() and TA.draft_evidence(item, result, []) == TA.draft_evidence(item, result, [])
+    fresh = tq.get(item["id"], "u1", False, True)
+    first = TA.draft_evidence(fresh, result, [])
+    assert first[0]["id"] == result.evidence_ids[0] and "asks for data another party holds" in result.route_text(first)
+    assert result.route_text([]) == ""  # its text is not among the reply's sources: nothing is told
     app = App([[("search_library", {"query": "flush plan barrier fluid"})], [("finish", {"points": [], "route": route})], [_finish([])]])
     _run(item, readable, app)
     assert "You named no source for the ROUTE" not in app.seen[2]["transcript"]
