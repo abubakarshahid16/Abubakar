@@ -488,6 +488,19 @@ def _verbatim_quote(
         return None
     if wanted in on:
         return text
+    from . import technical_query_tables
+
+    if technical_query_tables.has_rows(text):  # a table row is no run of words on its page: its cells are, each alone
+        kept = technical_query_tables.on_page(text, on, lambda words: _longest_run(on, words))
+        if kept:
+            return kept
+    return _longest_run(on, wanted)
+
+
+def _longest_run(on: str, wanted: str) -> str | None:
+    """The longest run of the words `wanted` that stands on the page text `on`, widened to its sentences; None below MIN_VERBATIM_RUN."""
+    from .technical_query_match import whole_sentences
+
     words, best, i = wanted.split(" "), "", 0
     while i < len(words):
         j, run = i + 1, ""
@@ -495,12 +508,11 @@ def _verbatim_quote(
             run, j = " ".join(words[i:j]), j + 1
         best = run if len(run) > len(best) else best
         i += max(1, len(run.split(" ")) // 2) if run else 1
-    from .technical_query_match import whole_sentences
-
     return whole_sentences(on, best) if len(best) >= MIN_VERBATIM_RUN else None
 
 
-def _quote_on_pages(conn, document_id: str, start: int, end: int, quote: str) -> bool:
+def _quote_on_pages(conn, document_id: str, start: int, end: int, quote: str, *, rows: bool = False) -> bool:
+    """`rows`: a passage the app itself kept with its table rows is checked cell by cell; a quote a person types is not."""
     wanted = _squash(quote)
     if not wanted:
         return False
@@ -508,7 +520,11 @@ def _quote_on_pages(conn, document_id: str, start: int, end: int, quote: str) ->
     pages = " ".join(
         _squash(_page_text(row)) for row in _source_pages(conn, document_id, start, end)
     )
-    return wanted in pages
+    if wanted in pages:
+        return True
+    from . import technical_query_tables
+
+    return rows and technical_query_tables.still_on_page(quote, pages)
 
 
 def quote_span(conn, document_id: str, start: int | None, end: int | None, quote: str | None) -> tuple[int | None, int | None]:
@@ -583,7 +599,7 @@ def validate_send_evidence(
                     raise ValueError("a cited AI reading of a picture has changed or is no longer stored, so its quote cannot be checked")
                 continue
             if not _quote_on_pages(
-                conn, document_id, evidence["page_start"], evidence["page_end"], quote
+                conn, document_id, evidence["page_start"], evidence["page_end"], quote, rows=True
             ):
                 raise ValueError("a cited quote is no longer on its recorded page")
 

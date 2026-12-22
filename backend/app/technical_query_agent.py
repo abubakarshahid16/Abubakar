@@ -102,10 +102,11 @@ FINISH = {
     "description": "End the investigation: the question points, for each the S numbers of the sources that answer it (empty when none "
     "does), and whether it is answered. pictures_seen: for each page picture you looked at, what it shows that matters to the query "
     "(tags, sizes, materials, what connects to what, and every crossed-out or marked word). route: how the contract itself says this KIND of "
-    "request is handled, with the S numbers of the text that says so (empty when no such text was found).",
+    "request is handled, with the S numbers of the text that says so (empty when no such text was found); applies: each plan or procedure "
+    "that applies here, by its name, with what the contractor does under it in a few words, the governing one first (never one you set aside).",
     "input_schema": {"type": "object", "required": ["points", "route"], "properties": {"route": {
         "type": "object", "required": ["request_kind", "handled_by", "sources"],
-        "properties": {"request_kind": {"type": "string"}, "handled_by": {"type": "string"},
+        "properties": {"request_kind": {"type": "string"}, "handled_by": {"type": "string"}, "applies": {"type": "array", "items": {"type": "string"}},
                        "sources": {"type": "array", "items": {"type": "integer"}}}}, "pictures_seen": {"type": "array", "items": {
         "type": "object", "required": ["document_id", "page", "shows"],
         "properties": {"document_id": {"type": "string"}, "page": {"type": "integer"}, "shows": {"type": "string"}}}}, "points": {"type": "array", "items": {
@@ -220,6 +221,14 @@ ROUTE_HEAD = (
 )
 
 
+#: The route's own words reach the writer whole (a point's 400 characters dropped the second and third plan it named, 22 Dec 2026).
+ROUTE_CHARS = 2000
+ROUTE_APPLIES = (
+    "EACH OF THESE APPLIES. The reply names every one of them and says what the contractor does under it, in one short sentence each, even "
+    "when another clause already answers part of the request:"
+)
+
+
 class Result(agentic_rag.Result):
     #: what the app saw on the page pictures it looked at, and every document looked at (only those in `pictures_seen` go into, and are declared with, the reply's request)
     pictures_seen: tuple | list = ()
@@ -232,9 +241,12 @@ class Result(agentic_rag.Result):
     def route_text(self, usable=()) -> str:
         """Told to the reply's writer: the route decides where the contractor is sent. Its sources stand first among the reply's sources;
         nothing is said when none of them is among the passages the reply is written from (`usable`)."""
-        given = {e.get("id") for e in usable}
+        given = {i for e in usable for i in (e.get("id"), *(e.get("covers") or ()))}
         named = [self.evidence_ids[n - 1] for n in (self.route or {}).get("sources", ()) if n <= len(self.evidence_ids)]
-        return f"{ROUTE_HEAD}\n{self.route['point']}" if self.route and given.intersection(named) else ""
+        if not self.route or not given.intersection(named):
+            return ""
+        applies = [f"- {a}" for a in self.route.get("applies") or ()]
+        return "\n".join([ROUTE_HEAD, self.route["point"], *([ROUTE_APPLIES, *applies] if applies else [])])
 
     def pictures_text(self) -> str:
         if not self.pictures_seen:
@@ -310,11 +322,12 @@ class Investigation(agentic_rag.Loop):
     #: the plans and procedures the held contract names: the words for the app, and {name: its document} (`_routes` sets both, per run)
     routes: str = ""
     plans: dict[str, str] = {}  # noqa: RUF012 - never changed in place: replaced whole
+    # v11: every plan or procedure that applies is listed on its own, and each one is named in the reply
     # v10: how far a listed plan reaches is read in its clause and its register, never judged by its name
     # v9: the plans, procedures and registers the held contract names are listed for the choice of the route
     # v8: the route is its own answer of `finish`, asked for again when it names no source
     # v7: the diagrams of the query and the drawings it names are looked at, in enlarged parts; what they show goes to the reply writer
-    PROMPT_VERSION = "tq-investigation-v10"
+    PROMPT_VERSION = "tq-investigation-v11"
     #: every round sends the query's own papers and the earlier rulings again: two of nine replies of 22 Dec 2026 ended at the shared limit
     #: after 3 and 6 rounds, before the deciding text was found. The time and the rounds still bound a run.
     READING_LIMIT = 4 * TOTAL_CHARS
@@ -400,9 +413,12 @@ class Investigation(agentic_rag.Loop):
         said = " ".join(f"{route.get('request_kind') or ''}: {route.get('handled_by') or ''}".split()).strip(": ")
         found = agentic_rag.points_of({"points": [{"point": said, "sources": route.get("sources")}]}, len(self.sources))
         if found and found[0]["sources"]:  # a later finish that leaves the route out never takes it away
-            self.result.route = found[0]
+            applies = route.get("applies") if isinstance(route.get("applies"), list) else []
+            applies = [agentic_rag.cut(" ".join(a.split()), 400) for a in applies if isinstance(a, str) and a.strip()][:4]
+            self.result.route = found[0] | {"point": agentic_rag.cut(said, ROUTE_CHARS), "applies": applies}
+            said = " ".join([said, *applies])
         self.CHALLENGE = CHALLENGE if self.result.route else CHALLENGE + CHALLENGE_ROUTE
-        by, whole = (technical_query_routes.key(str(t or "")) for t in (route.get("handled_by"), said))
+        by, whole = (technical_query_routes.key(str(t or "")) for t in (f"{route.get('handled_by') or ''} {route.get('applies') or ''}", said))
         ways = [name for name in self.plans if technical_query_routes.governs(name)]
         if ways and not any(name in by for name in ways):
             self.CHALLENGE += CHALLENGE_PLANS + (CHALLENGE_KEEP if self.result.route else "")
@@ -570,7 +586,9 @@ def draft_evidence(item: dict[str, Any], result: Result, automatic: list[dict[st
     rows = {e["id"]: e for e in item.get("evidence", [])}
     picked = [rows[i] for i in order if i in rows and rows[i]["evidence_state"] != "rejected" and rows[i]["supersession_state"] != "superseded"]
     seen = {e["id"] for e in picked}
-    return picked + [e for e in automatic if e["id"] not in seen]
+    from .technical_query_tables import whole_only
+
+    return whole_only(picked + [e for e in automatic if e["id"] not in seen])
 
 
 def record(query_id: str, result: Result, user_id: str | None) -> None:

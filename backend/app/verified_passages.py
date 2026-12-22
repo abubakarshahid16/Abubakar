@@ -71,6 +71,8 @@ def relax(base: dict, verdict: dict) -> None:
 
 def hits_from_evidence(conn, evidence: list[dict]) -> list[dict]:
     """Search-shaped hits made from verified evidence rows (the passage text is the verified quote, on its own pages)."""
+    from . import technical_query_tables
+
     names: dict[str, str] = {}
     out = []
     for n, e in enumerate(evidence, 1):
@@ -92,6 +94,8 @@ def hits_from_evidence(conn, evidence: list[dict]) -> list[dict]:
             # (technical_query_revisions); a reply citing it is marked beside it
             **({"revision_standing": e["revision_standing"], "revision_note": e.get("revision_words")}
                if e.get("revision_standing") else {}),
+            # a table row kept without its headings: which cell asks and which one answers (technical_query_tables)
+            **({"columns": columns} if (columns := technical_query_tables.columns(conn, doc, e.get("page_start"), e["exact_quote"])) else {}),
         })  # fmt: skip
     return out
 

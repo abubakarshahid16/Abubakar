@@ -105,8 +105,9 @@ WRITING = (
     "(3) whether the contractor's understanding is right, and when it is not, what the scope really covers in full (every stream, area, "
     "item or list the contract names, never only the one asked about); (4) who does what: whose responsibility the design, the check or "
     "the validation is under the contract, and the contract's own route or plan for it, by name; (5) the cost and schedule position; "
-    "(6) any cited clause that is not found, any document that the query or the deciding clause names and that is not among the sources "
-    "(by its number, and who shall follow or submit it), and what is still needed. Check these six before you answer. Then take out everything else: "
+    "(6) any cited clause that is not found, any document the query or the deciding clause names that the look-through or a code check "
+    "SAYS is not held (by its number, and who shall follow or submit it), and what is still needed. Never say yourself that a document or "
+    "an answer is not held or not found: you see only a part of what is held. Check these six before you answer. Then take out everything else: "
     "background, second reasons, how the sources were searched, and anything said twice. COMPANY's signed replies are 20 to 130 words; "
     "aim for that, and go over it only when the six points need it. The resolution never says the evaluation again, and `position` is "
     "null when the evaluation or resolution already states the cost and schedule position. Ask only for information the decision cannot "
@@ -152,7 +153,7 @@ EXAMPLE_REPLIES: tuple[dict, ...] = (
             'Items 1 and 2 \u2013 accepted [S1 "wall and door colours shall follow table 3"]. The proposed colours are those of the Painting '
             'Specification [S1 "wall and door colours shall follow table 3"].',
             'Item 3 \u2013 not yet confirmed [S1 "the roof colour is given in Sheet PX-7"]. The specification leaves the roof colour to Sheet PX-7, '
-            'which is not among the documents held [S1 "the roof colour is given in Sheet PX-7"].',
+            'which the proposal does not include [S1 "the roof colour is given in Sheet PX-7"].',
         ],
         "resolution": ["Proceed with the wall and door colours as proposed.", "Submit the named sheet with the proposed roof colour for review."],
         "next_step": None,

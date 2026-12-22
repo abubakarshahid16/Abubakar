@@ -451,7 +451,7 @@ def test_the_route_of_the_request_is_its_own_answer_and_is_asked_for_again_when_
     item, readable = library
     _r, result = _run(item, readable, app)
     assert "You named no source for the ROUTE" in app.seen[2]["transcript"]
-    assert result.route == {"point": "asks for data another party holds: the plan the contract names", "sources": [1], "answered": False} and not result.points
+    assert result.route == {"point": "asks for data another party holds: the plan the contract names", "sources": [1], "answered": False, "applies": []} and not result.points
     fresh = tq.get(item["id"], "u1", False, True)
     first = TA.draft_evidence(fresh, result, [])
     assert first[0]["id"] == result.evidence_ids[0] and "asks for data another party holds" in result.route_text(first)
@@ -676,6 +676,14 @@ def test_the_plans_the_contract_names_are_listed_and_a_route_that_names_none_is_
         assert "Widget Handover Plan (named 2 times; Invented Scope, page 9)" in app.seen[0]["transcript"]
         assert ("names none of the plans" in app.seen[2]["transcript"]) is asked and result.stopped == "finished"
         assert result.route_documents == (frozenset() if route is other else {entry["document_id"]})
+    # each plan that applies is told to the writer on its own line; odd values are left out
+    both = other | {"handled_by": "first way. " + "A long reason. " * 60 + "And the last way.", "applies": ["the Widget Handover Plan: ask through it", "", 3, "the Paint Procedure: submit a sample"]}
+    app = App([search, [("finish", {"points": [], "route": both})], [_finish([])]])
+    _r, result = _run(item, readable, app)
+    told = result.route_text(TA.draft_evidence(tq.get(item["id"], "u1", False, True), result, []))
+    assert "And the last way." in told
+    assert "- the Widget Handover Plan: ask through it\n- the Paint Procedure: submit a sample" in told and "names every one of them" in told
+    assert "names none of the plans" not in app.seen[2]["transcript"] and result.route_documents == {entry["document_id"]}
     monkeypatch.setattr(R, "named", lambda contracts: 1 / 0)  # a list that cannot be read never loses the look-through
     _r, result = _run(item, readable, App([search, [_finish([])], [_finish([])]]))
     assert result.stopped == "finished"
