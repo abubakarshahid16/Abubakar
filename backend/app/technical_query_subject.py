@@ -22,6 +22,25 @@ _REF = REF  # the older private name, still imported elsewhere
 _DISCIPLINE = re.compile(r"^\s*[-–—]?\s*(?P<disc>[A-Za-z]{2,8})(?=[_\s]|$)")
 
 
+_MORE = re.compile(  # what follows a number that begins a range or a list: "to 7", "-00007", ", 2 and 3", "& CFC-4"
+    r"\s{0,3}(?:(?:to|till|until|through|thru|and|&|,|/|~)\s{0,3}(?:(?:[A-Za-z0-9._]+-){0,5}(?:TQ|CFC|IQ)-?)?|[-\u2013\u2014](?=(?P<same>\d+)))(?P<n>\d{1,9})(?![\w.\"'])",
+    re.IGNORECASE,
+)
+
+
+def is_range(subject: str | None) -> bool:
+    """The subject names a range or a list of numbers ("CFC-00001 to 00007", "TQ-5 and TQ-6"): then no one number is the e-mail's own."""
+    text = _REPLY.sub("", str(subject or ""))
+    found = REF.search(text)
+    more = _MORE.match(text, found.end()) if found else None
+    return bool(more) and (not more.group("same") or len(more.group("same")) == len(found.group("num")))
+
+
+def series(reference: str) -> str:
+    """The part of a number before its type and running number: the project's own "<project>-<contractor>-<company>"."""
+    return reference.rsplit("-", 2)[0] if reference.count("-") >= 2 else ""
+
+
 def parts_code(prefix: str) -> str | None:
     """The contractor's code in a number's prefix "<project>-<contractor>-<company>-": the part before the company's, or None."""
     parts = prefix.strip("-").split("-")
@@ -32,7 +51,7 @@ def display_number(query: dict) -> str | None:
     """THE one way a query's number is written, for the screen's API and the Word letter: the reference as the contractor wrote it in the
     subject (leading zeros kept, "...-TQ-00078"), else the stored key, else "<type>-<number>"; None when the query has no number."""
     found = REF.search(re.sub(_REPLY, "", str(query.get("subject") or "")))
-    if found:
+    if found and not is_range(query.get("subject")):
         kind, running = found.group("type").upper(), int(found.group("num"))
         stored = str(query.get("ref_key") or "").upper()
         if stored:  # the subject's wording only when it is exactly the stored reference (the parser's own form: prefix, type, number)

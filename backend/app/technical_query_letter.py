@@ -580,6 +580,7 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
 
     from .answer import _segments, structure_line
     from .technical_query_reply_checks import PART_LABEL_HEAD
+    from .technical_query_reply_format import NOTES_HEADING
 
     if not draft or not str(draft.get("answer") or "").strip():
         return None
@@ -620,8 +621,12 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
                 j += 1
             for m in range(max(j, 0), i):
                 note_at[m] = i
+    notes_from = next((i for i, line in enumerate(raw_lines) if line.strip() == NOTES_HEADING), len(raw_lines))
     for i, line in enumerate(raw_lines):
         stripped = line.strip()
+        if i == notes_from:
+            lines_out.append([{"t": NOTES_HEADING, "n": None, "flag": False}])
+            continue
         if stripped.startswith(PART_LABEL_HEAD) or _MARKER_LINE.match(line):
             continue  # a process line (its words are on the entries of its part) or a marker-only line: never in the letter
         line = _MARKER_TOKEN.sub(" ", line).rstrip() if "[[" in line else line  # only the marker token goes; the words stay
@@ -743,6 +748,8 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
                 p["flag"] = p["n"]["flag"]
                 p["n"] = p["n"]["n"]
     for e in entries:
+        e["note"] = e["in_letter"] and e["line"] > notes_from  # a note for the engineer: checked like a sentence, never in the letter
+        e["in_letter"] = e["in_letter"] and not e["note"]
         e.pop("line", None)
         e.pop("cited", None)
         e.pop("needs_source", None)
@@ -752,6 +759,8 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
         if not pieces and (not tidy or not tidy[-1]):
             continue
         tidy.append(pieces)
+    cut = next((k for k, pieces in enumerate(tidy) if pieces and pieces[0]["t"] == NOTES_HEADING), len(tidy))
+    tidy, engineer = tidy[:cut], [pieces for pieces in tidy[cut + 1 :] if pieces]
     while tidy and not tidy[-1]:
         tidy.pop()
     text = "\n".join(" ".join(p["t"].strip() if j else p["t"].rstrip() for j, p in enumerate(pieces)) for pieces in tidy)
@@ -760,8 +769,9 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
         "header": HEADER.format(who=writer) if writer else None,
         "text": text,
         "lines": tidy,
+        "notes": engineer,  # for COMPANY's engineer only: beside the letter, never in it, the form or an e-mail
         "evidence": entries,
-        "flagged": sum(1 for e in entries if e["flag"]),
+        "flagged": sum(1 for e in entries if e["flag"] and not e["note"]),
     }
 
 

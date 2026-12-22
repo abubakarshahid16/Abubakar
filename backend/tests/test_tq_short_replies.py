@@ -21,7 +21,7 @@ def test_the_reply_is_asked_for_short_and_one_answer_covers_its_items():
     assert "one to five sentences" in lead and "give it ONCE for all of them" in lead and "THE ROUTE COMES FIRST" in lead
     assert "one to five sentences" in F.INSTRUCTION and "one paragraph for all the items" in F.INSTRUCTION.lower()
     assert "The length never removes a needed cost or schedule position" in lead
-    assert "at most two supporting sentences" in F.WRITING
+    assert "at most one supporting sentence" in F.WRITING and "at most FOUR short lines" in F.WRITING
 
 
 def test_a_paragraph_that_names_its_items_counts_as_their_answer():
@@ -75,3 +75,24 @@ def test_earlier_replies_never_take_a_contract_passages_place(monkeypatch, count
 def test_the_look_through_searches_the_route_and_more_earlier_replies():
     assert "how the project handles this kind of request" in " ".join(G.SYSTEM.casefold().split())
     assert RU.MAX_RELATED_REPLIES >= 8
+
+
+def test_what_the_contractor_does_not_need_is_a_note_for_the_engineer_and_never_reaches_the_letter_or_the_form():
+    import json
+
+    from app import technical_query_letter as L
+    from app import technical_query_return as R
+
+    reply = F.assemble(json.dumps({"evaluation": ["The invented lid is accepted [S1]."], "resolution": ["Proceed."], "basis": ["Clause 4 [S1]"],
+                                   "stances": [{"paragraph": 1, "stance": "confirmed", "sources": [1]}],
+                                   "notes": ["Clause 9 of the invented book agrees (no source - to be checked)."]}))
+    assert reply.endswith(F.NOTES_HEADING + "\n- Clause 9 of the invented book agrees (no source - to be checked).")
+    draft = {"answer": reply, "model": "m", "citations_json": "[]"}
+    letter = L.split(draft, [])
+    assert "Clause 9" not in letter["text"] and "Notes for" not in letter["text"] and letter["text"].endswith("Clause 4")
+    assert "Clause 9 of the invented book agrees" in letter["notes"][0][0]["t"]
+    entry = next(e for e in letter["evidence"] if "Clause 9" in e["sentence"])
+    assert entry["note"] and entry["flag"] and not entry["in_letter"] and entry["n"] == letter["notes"][0][0]["n"]
+    assert letter["flagged"] == sum(e["flag"] for e in letter["evidence"] if not e["note"])
+    assert "Clause 9" not in " ".join(p.text() for p in R.reply_paragraphs({}, draft))
+    assert L.split({"answer": "**Company evaluation**\nNoted.", "model": "m"}, [])["notes"] == []

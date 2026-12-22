@@ -15,6 +15,7 @@ function Inline({ text }: { text: string }) {
 export const EVIDENCE_TITLE = "Evidence (team only, not sent)";
 export const FLAGGED_WORDS = (n: number) => `${n} sentence${n === 1 ? "" : "s"} to check before signing.`;
 export const NOTES_WORDS = (n: number) => `${n} note${n === 1 ? "" : "s"} from the app's own checks.`;
+export const ENGINEER_NOTES = "Notes for you, the engineer (not sent)";
 export const SHOW_CHECKS = "Show checks and sources";
 export const HIDE_CHECKS = "Hide checks and sources";
 /** The reply's own section headings, as the server writes them (`technical_query_reply_format.HEADINGS`). */
@@ -110,6 +111,13 @@ export function LetterWithEvidence({ letter }: { letter: ReplyLetter }) {
             <button type="button" data-testid="letter-checks-toggle" aria-expanded={checking} onClick={() => setChecking((on) => !on)}
               className="font-semibold text-signal-300 hover:underline">{checking ? HIDE_CHECKS : SHOW_CHECKS}</button>
           </p>
+          {(letter.notes?.length ?? 0) > 0 && (
+            <details data-testid="engineer-notes" className="mt-4 text-sm text-slateish-300">
+              <summary className="cursor-pointer font-semibold text-slateish-200">{ENGINEER_NOTES}</summary>
+              <ul className="mt-2 max-w-prose list-disc space-y-1 pl-5">{letter.notes!.map((pieces, i) => (
+                <li key={i}>{pieces.map((p, j) => <span key={j}>{j ? " " : ""}<Inline text={(j ? p.t : bulletText(p.t) ?? p.t).trim()} />{p.flag ? " (to be checked)" : ""}</span>)}</li>))}</ul>
+            </details>
+          )}
         </div>
         {checking && <aside data-testid="evidence-panel" aria-label={EVIDENCE_TITLE} className="max-h-[32rem] min-w-0 overflow-y-auto border-t border-ink-700 pt-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
           <p className="text-sm font-semibold text-slateish-200">{EVIDENCE_TITLE}</p>

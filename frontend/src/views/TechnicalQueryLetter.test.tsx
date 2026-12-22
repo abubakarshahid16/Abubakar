@@ -37,6 +37,14 @@ describe("LetterWithEvidence", () => {
     expect(screen.queryByTestId("evidence-panel")).toBeNull();
   });
 
+  it("notes for the engineer stand under the letter, folded, and never in it", () => {
+    render(<LetterWithEvidence letter={{ ...LETTER, notes: [[{ t: "- Clause 9 agrees.", n: 3, flag: true }]] }} />);
+    const notes = screen.getByTestId("engineer-notes");
+    expect(notes).not.toHaveAttribute("open");
+    expect(notes).toHaveTextContent("Notes for you, the engineer (not sent)Clause 9 agrees. (to be checked)");
+    expect(screen.getByTestId("letter-text")).not.toHaveTextContent("Clause 9");
+  });
+
   it("a section heading of the reply stands out; the basis under it reads quieter", () => {
     render(<LetterWithEvidence letter={{ ...LETTER, lines: [[{ t: "**Company evaluation**", n: null, flag: false }], [{ t: "Not accepted.", n: 1, flag: false }], [{ t: "**Basis**", n: null, flag: false }], [{ t: "- Invented Schedule Q, clause 4.", n: 2, flag: false }]] }} />);
     expect(screen.getByText("Company evaluation").closest("p")!.className).toContain("border-t");

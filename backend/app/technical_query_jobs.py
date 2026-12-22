@@ -341,9 +341,10 @@ def next_ready(conn) -> str | None:
 
 
 def _loop() -> None:
-    from . import technical_query_bundle
+    from . import technical_query_bundle, technical_query_files
 
     try:
+        technical_query_files.split_stored(_stop.is_set)  # once per stored e-mail: one with a file per form gives each its own query
         technical_query_bundle.split_stored(_stop.is_set)  # once per stored attachment: a file of many forms gives each its own query
     except Exception as exc:  # noqa: BLE001 - logged by its class; the preparations below go on
         log.warning("technical query: stored files were not checked for several forms (%s)", type(exc).__name__)

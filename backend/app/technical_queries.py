@@ -331,6 +331,8 @@ def _ensure_schema() -> None:
         }
         if "raw_storage_ref" not in message_columns:
             conn.execute("ALTER TABLE query_messages ADD COLUMN raw_storage_ref TEXT")
+        if "files_checked_at" not in message_columns:  # the e-mail's files were looked at for several forms (technical_query_files)
+            conn.execute("ALTER TABLE query_messages ADD COLUMN files_checked_at TEXT")
         draft_columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(query_drafts)")
         }
@@ -746,7 +748,7 @@ def import_message(
         threaded = None
         from . import technical_query_subject
 
-        ref = technical_query_subject.parse(data.get("subject"))
+        ref = None if technical_query_subject.is_range(data.get("subject")) else technical_query_subject.parse(data.get("subject"))
         if ref and ref["prefixed"]:  # the full number in the subject IS the query's identity: a forward or a reply with the same reference joins the same query, in the same mailbox only, or a query the library opened for that number (2 Dec 2026)
             same = conn.execute(
                 "SELECT q.id FROM technical_queries q WHERE q.ref_key=? AND (EXISTS (SELECT 1 FROM query_messages m WHERE m.query_id=q.id AND m.mailbox_id IS ?)"

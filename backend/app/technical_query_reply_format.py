@@ -35,8 +35,8 @@ SCHEMA = {
         "evaluation": {"type": "array", "items": {"type": "string"},
                        "description": "The Company evaluation, one paragraph per DIFFERENT answer (one paragraph for all the "
                                       "items one answer settles, naming them: 'Items 1 to 3, 5 and 6 \u2013 ...'): its heading sentence "
-                                      "('<subject> \u2013 <standing>.'), COMPANY's position in one sentence, at most two "
-                                      "supporting sentences each citing one clause. What the contractor shall do stands in "
+                                      "('<subject> \u2013 <standing>.'), COMPANY's position in one sentence, then the one "
+                                      "clause that decides it. What the contractor shall do stands in "
                                       "the resolution only. A 'Numbers compared: ...' line is an item of its own. Usually 40 to 80 words in all when "
                                       "one decision answers the query; every condition, limit and responsibility stays."},
         "resolution": {"type": "array", "items": {"type": "string"},
@@ -61,7 +61,13 @@ SCHEMA = {
                                  "description": "The information the ASKING PARTY must give before a proposal, deviation or "
                                                 "relocation can be judged: one request per item, each a question or a request "
                                                 "for a document or value (never a verdict), from what the query's own "
-                                                "attachments show and general engineering knowledge; [] when nothing is needed."},
+                                                "attachments show and general engineering knowledge; [] when nothing is needed. At most three, "
+                                                "and only what the decision cannot be made without."},
+        "notes": {"type": "array", "items": {"type": "string"},
+                  "description": "Notes for COMPANY's own engineer, never sent to the contractor: whatever helps the engineer check the reply but the "
+                                 "contractor does not need to act on: further clauses that agree, background, second reasons, what was not seen "
+                                 "or not found, earlier replies that point the same way. One short line each with its citation; [] when none. "
+                                 "Never a decision, a condition, a limit or an instruction: those stand in the reply."},
         "stances": {"type": "array",
                     "items": {"type": "object", "required": ["paragraph", "stance", "sources"],
                               "properties": {"paragraph": {"type": "integer", "description": "1-based index into evaluation."},
@@ -111,9 +117,9 @@ WRITING = (
     "and every document among the sources that already gives what is asked for (a list, a summary, a datasheet), by its number and what it gives, and which of its own documents the contractor has to revise, when a source says so; (5) the cost and schedule position; "
     "(6) any cited clause that is not found, any document the query or the deciding clause names that the look-through or a code check "
     "SAYS is not held (by its number, and who shall follow or submit it), and what is still needed. Never say yourself that a document or "
-    "an answer is not held or not found: you see only a part of what is held. Never write that the contract states no pressure, temperature or other value before you have looked for it, by its unit, in every source you were given. Check these six before you answer. Then go once through EVERY source you were given that speaks of the thing asked about: a requirement, a limit, an earlier COMPANY answer or an assessment in it that decides, limits or conditions a request belongs in the reply, with its number; leave out only what changes nothing for the contractor. What you add this way goes INTO the sentence it limits, or into ONE short sentence for all of it: never a sentence for each source. An answer COMPANY gave about ONE named item does not change its general answer for every other item: use it outside that item only when it says so. Say 'not accepted' only of something the contractor proposes or claims and COMPANY refuses: when COMPANY only tells the contractor what to do, give the instruction. Never promise that COMPANY will issue a document, a list or data unless a source says so: name the one that already exists. Then take out everything else: "
-    "background, second reasons, how the sources were searched, and anything said twice. COMPANY's signed replies are 20 to 130 words; "
-    "aim for that, and go over it only when the six points need it. A letter above 250 words is too long for anything but a query of more than six separate requests: join the items that share a decision, and shorten again. The resolution never says the evaluation again, and `position` is "
+    "an answer is not held or not found: you see only a part of what is held. Never write that the contract states no pressure, temperature or other value before you have looked for it, by its unit, in every source you were given. Check these six before you answer. Then go once through EVERY source you were given that speaks of the thing asked about: a requirement, a limit, an earlier COMPANY answer or an assessment in it that decides, limits or conditions a request belongs in the reply, with its number; leave out only what changes nothing for the contractor. What you add this way goes INTO the sentence it limits, or into ONE short sentence for all of it: never a sentence for each source. An answer COMPANY gave about ONE named item does not change its general answer for every other item: use it outside that item only when it says so. Say 'not accepted' only of something the contractor proposes or claims and COMPANY refuses: when COMPANY only tells the contractor what to do, give the instruction. Never promise that COMPANY will issue a document, a list or data unless a source says so: name the one that already exists. Then move everything else into `notes`: "
+    "background, second reasons, clauses that only agree, what was not seen or not found when no decision hangs on it. Say nothing twice. COMPANY's signed replies are 20 to 130 words; "
+    "aim for that, and go over it only when the six points need it. THE SHAPE: the evaluation has at most TWO sentences for each different decision, the resolution at most FOUR short lines, the information list at most THREE. What does not fit is either joined to the sentence it limits or is a note: `notes` is read by COMPANY's engineer beside the letter, so nothing useful is lost there, and the letter stays what the contractor must know. Before you answer, read each sentence of the letter and ask: would the contractor do anything differently without it? If not, it is a note. A decision, a condition, a limit, a value to be met, a document to be used or revised is never only in a note. The resolution never says the evaluation again, and `position` is "
     "null when the evaluation or resolution already states the cost and schedule position. Ask only for information the decision cannot "
     "be made without.\n"
     "\nHOW EACH EVALUATION PARAGRAPH READS (a senior engineer's letter a manager understands at the first "
@@ -124,8 +130,8 @@ WRITING = (
     "decisions, open each item with its heading sentence: '<subject in a few words> \u2013 <standing in one to four words>.' (for example "
     "'Free height \u2013 not accepted.'), carrying the same [Sn] citation as the position it states.\n"
     "- Then the answer first: ONE sentence stating COMPANY's position.\n"
-    "- Then at most two supporting sentences, each resting on ONE clause with its [Sn] citation. Do not recite every clause "
-    "found: name only the ones that decide the point.\n"
+    "- Then at most one supporting sentence, resting on the ONE clause that decides the point with its [Sn] citation: a second only for a "
+    "second condition. A clause that only agrees is a note.\n"
     "- SAY EACH THING ONCE, IN ITS OWN PLACE: the decision, its conditions and its reason in the evaluation; the next steps in the "
     "resolution, not in the evaluation too; a document or value needed BEFORE the decision can be made in the information list, not in the "
     "resolution or the next step too. A condition always stays in the sentence of the decision it limits ('accepted, provided that ...'), also "
@@ -173,6 +179,7 @@ EXAMPLE_REPLIES: tuple[dict, ...] = (
         "next_step": None,
         "basis": ['Painting Specification, section 6 [S1 "wall and door colours shall follow table 3"]'],
         "position": None,
+        "notes": ['The door sizes are not part of this request and were not compared.'],
         "information_required": ["Submit the named sheet with the proposed roof colour."],
         "stances": [{"paragraph": 1, "stance": "confirmed", "sources": [1]}, {"paragraph": 2, "stance": "not_yet_confirmed", "sources": [1]}],
     },
@@ -205,6 +212,10 @@ HEADINGS = {
     "contractor": ("**Company evaluation**", "**Resolution / instruction**", "**Basis**"),
     "interface": ("**Interface reply**", "**Next steps**", "**Basis**"),
 }
+
+
+#: The last section of the stored reply: for COMPANY's engineer, never in the letter, the contractor's form or an e-mail.
+NOTES_HEADING = "**Notes for the engineer (not sent)**"
 
 
 def info_heading(party: str) -> str:
@@ -350,4 +361,7 @@ def assemble(text: str, direction: dict | None = None) -> str:
     basis = _each_once(basis)
     if basis:
         out += [head_basis, *(_bullet(b) for b in basis), ""]
+    notes = _lines(obj.get("notes"))
+    if notes:  # checked like every sentence, shown to the engineer beside the letter, never in it (`technical_query_letter.split`)
+        out += [NOTES_HEADING, *(_bullet(x) for x in notes), ""]
     return "\n".join(out).strip()

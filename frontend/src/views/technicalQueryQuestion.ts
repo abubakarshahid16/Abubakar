@@ -661,8 +661,10 @@ export function itemSourcesLine(counts: { items: number; with_kept_source: numbe
 }
 
 /** One plain sentence when the status says more than the saved reply supports (never the other way round); null when they agree. */
-export function statusNote(q: { status: string; drafts?: Array<{ for_earlier_wording?: boolean | null }> | null; ready?: { draft_fresh?: boolean | null; draft_old?: boolean | null } | null }): string | null {
+export function statusNote(q: { status: string; resolution_reason?: string | null; drafts?: Array<{ for_earlier_wording?: boolean | null }> | null; ready?: { draft_fresh?: boolean | null; draft_old?: boolean | null } | null }): string | null {
   const drafts = q.drafts ?? [];
+  // an e-mail whose forms each have their own query now (`technical_query_files`)
+  if (q.status === "resolved" && /^(This e-mail|The form this e-mail) brought/.test(q.resolution_reason ?? "")) return `${q.resolution_reason}${drafts.length ? " Do not use the reply below: it was written for the whole e-mail." : ""}`;
   const waiting = ["awaiting_review", "approved", "send_pending", "sent", "awaiting_confirmation"].includes(q.status);
   if (waiting && !drafts.length) return "The status says a reply is waiting, but no reply is saved on this query.";
   if (q.status === "awaiting_review" && drafts.length && drafts[drafts.length - 1].for_earlier_wording === true) return "The reply waiting for approval was written for an earlier wording of the question.";

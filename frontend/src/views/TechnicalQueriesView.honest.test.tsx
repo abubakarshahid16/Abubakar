@@ -145,6 +145,8 @@ describe("honest words", () => {
       expect(plainStatus(status).toLowerCase().startsWith(statusChip(status).words.toLowerCase()) || plainStatus(status).toLowerCase().includes(statusChip(status).words.toLowerCase())).toBe(true);
     }
     expect(statusChip("send_pending").words).not.toBe("Sent");
+    expect(statusNote({ status: "resolved", resolution_reason: "This e-mail brought several forms. Each has its own query now: A, B.", drafts: [{}] })).toMatch(/now: A, B\. Do not use the reply below/);
+    expect(statusNote({ status: "resolved", resolution_reason: "Answered by mail", drafts: [] })).toBeNull();
     expect(statusNote({ status: "awaiting_review", drafts: [] })).toMatch(/no reply is saved/);
     // reviewer B, F5: only a draft the server KNOWS is for an earlier wording is called so; an unknown wording is not
     expect(statusNote({ status: "awaiting_review", drafts: [{ for_earlier_wording: true }] })).toMatch(/earlier wording/);

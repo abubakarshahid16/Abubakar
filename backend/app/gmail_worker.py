@@ -12,7 +12,7 @@ from typing import Any
 
 import httpx
 
-from . import access, attachment_safety, technical_query_bundle
+from . import access, attachment_safety, technical_query_bundle, technical_query_files
 from . import upload as upload_mod
 from .config import settings
 from .db import connect
@@ -214,8 +214,9 @@ def _process_message(
             ):  # a paper the library already held is not hidden by being attached to a query
                 mark_filed(conn, row["id"], actor_user_id)
     if item.get("id"):  # a file holding many query forms gives each form its own query; a fault never stops the import
+        technical_query_files.split_query(item["id"])  # and so does an e-mail with one file per form
         technical_query_bundle.split_query(item["id"])
-    if not duplicate:
+    if not duplicate and not technical_query_files.closed(item.get("id")):
         auto_prepare(item.get("id"), actor_user_id)
     return {"query_id": item.get("id"), "duplicate": duplicate}
 

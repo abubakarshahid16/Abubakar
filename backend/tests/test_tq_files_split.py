@@ -1,0 +1,178 @@
+"""An e-mail that brings several query forms as separate files gives one query per form (23 Dec 2026: six forms, each a Word file and a PDF,
+became one query under the package's number). Invented numbers and text; no model, no network."""
+
+from __future__ import annotations
+
+import io
+import zipfile
+
+import pytest
+
+from app import attachment_safety, db, upload
+from app import technical_queries as tq
+from app import technical_query_app_draft as D
+from app import technical_query_bundle as B
+from app import technical_query_files as F
+from app import technical_query_return as R
+from app import technical_query_subject as S
+from tests.test_tq_bundle_split import PRE, _pdf, _queries, store  # noqa: F401 - `store` is the fixture
+
+EVAL = "COMPANY EVALUATION OF THE CONFLICT FINDING CLARIFICATION"
+ANSWER = "COMPANY confirms that the painted lining is\nnot required for the tank and the drawing stands."
+
+
+def _form(number: str, body: str, answer: str = "", title="Invented tank") -> bytes:
+    return _pdf([f"Code: {PRE}{number}\nSubject: {title}\n{body}\n{EVAL}\n{answer}\nQuery Closed: Yes / No"])
+
+
+def _word(number: str, body: str, answer: str = "") -> bytes:
+    def p(t):
+        return f"<w:p><w:r><w:t>{t}</w:t></w:r></w:p>" if t else "<w:p/>"
+
+    ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    rows = "".join(f"<w:tr><w:tc>{p(t)}</w:tc></w:tr>" for t in (body, EVAL, answer))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')
+        z.writestr("word/header1.xml", f"<w:hdr {ns}>{p('Code:')}{p(PRE + number)}</w:hdr>")
+        z.writestr("word/document.xml", f"<w:document {ns}><w:body><w:tbl>{rows}</w:tbl></w:body></w:document>")
+    return out.getvalue()
+
+
+def _mail(subject: str, files: dict[str, bytes], mid="m1", body="Please see attached.") -> str:
+    rows = {name: upload.ingest(io.BytesIO(data), name, split_merged=False)[0] for name, data in files.items()}
+    item, _ = tq.import_message(
+        {"provider": "synthetic", "mailbox_id": "box", "provider_message_id": mid, "from_address": "sender@vendor.example", "to_addresses": [],
+         "subject": subject, "body": body,
+         "attachments": [{"filename": n, "media_type": "application/x", "size_bytes": len(d), "sha256": rows[n]["sha256"]} for n, d in files.items()]},
+        "u1", True, True)  # fmt: skip
+    for a in item["messages"][-1]["attachments"]:
+        tq.link_attachment(item["id"], a["id"], rows[a["filename"]]["id"], "u1", "u1", True, True)
+    with db.connect() as conn:
+        conn.execute("UPDATE query_attachments SET scan_status=? WHERE document_id IS NOT NULL", (attachment_safety.CLEAN,))
+    return item["id"]
+
+
+def _held(query_id: str) -> set[str]:
+    """The files a query reads."""
+    with db.connect() as conn:
+        return {r[0] for r in conn.execute(
+            "SELECT a.filename FROM query_attachments a JOIN query_messages m ON m.id=a.message_id WHERE m.query_id=? AND a.document_id IS NOT NULL"
+            " AND a.split_at IS NULL", (query_id,))}  # fmt: skip
+
+
+SIX = {
+    "a.docx": _word("CFC-00901", "Please confirm the pipe."), "a.pdf": _form("CFC-00901", "Please confirm the pipe."),
+    "b.docx": _word("CFC-00902", "Please confirm the tank."), "b.pdf": _form("CFC-00902", "Please confirm the tank."),
+}  # fmt: skip
+
+
+def test_each_form_gets_its_own_query_with_its_word_file_and_its_pdf_and_the_mails_query_is_closed():
+    mail = _mail("PKG-3-CFC-00008 Forms", SIX)
+    assert F.split_query(mail) == 2
+    q = _queries()
+    assert set(q) == {"PKG-3-CFC-8", f"{PRE}CFC-901", f"{PRE}CFC-902"}
+    assert _held(q[f"{PRE}CFC-901"]) == {"a.docx", "a.pdf"} and _held(q[f"{PRE}CFC-902"]) == {"b.docx", "b.pdf"} and _held(mail) == set()
+    tank = tq.get(q[f"{PRE}CFC-902"], "u1", True, True)
+    assert tank["subject"] == f"{PRE}CFC-00902: Invented tank" and "b.docx and b.pdf" in tank["messages"][0]["body"]
+    closed = tq.get(mail, "u1", True, True)
+    assert closed["status"] == "resolved" and closed["resolution_reason"] == f"{F.SPLIT_WORDS}{PRE}CFC-00901, {PRE}CFC-00902."
+    assert F.closed(mail) and not F.closed(tank["id"]) and len(closed["messages"][0]["attachments"]) == 4
+    assert F.split_query(mail) == 0 and F.split_stored() == 0 and B.split_stored() == 0 and _queries() == q  # a repeat changes nothing
+
+
+def test_a_stop_half_way_is_taken_up():
+    mail = _mail("Forms", SIX)
+    F.split_query(mail)
+    before = _queries()
+    with db.connect() as conn:
+        conn.execute("UPDATE query_messages SET files_checked_at=NULL")
+        conn.execute("UPDATE technical_queries SET status='received' WHERE id=?", (mail,))
+        conn.execute("UPDATE query_attachments SET split_at=NULL")
+        conn.execute("UPDATE query_attachments SET document_id=NULL, split_from=NULL WHERE filename='b.pdf' AND split_from IS NOT NULL")
+    F.split_stored()
+    assert _queries() == before and _held(before[f"{PRE}CFC-902"]) == {"b.docx", "b.pdf"} and F.closed(mail)
+
+
+def test_a_tq_and_a_cfc_in_one_mail_are_two_queries_and_a_paper_without_a_number_goes_with_both():
+    mail = _mail("Two forms", {"t.pdf": _form("TQ-00905", "Which pump?"), "c.pdf": _form("CFC-00906", "Which tank?"), "sketch.pdf": _pdf(["A sketch"])})
+    assert F.split_query(mail) == 2
+    q = _queries()
+    assert _held(q[f"{PRE}TQ-905"]) == {"t.pdf", "sketch.pdf"} and _held(q[f"{PRE}CFC-906"]) == {"c.pdf", "sketch.pdf"} and F.closed(mail)
+
+
+def test_a_question_in_the_mails_own_text_goes_with_every_form():
+    F.split_query(_mail("Forms", SIX, body="Can both be answered by Monday?"))
+    for key in ("CFC-901", "CFC-902"):
+        assert "Can both be answered" in tq.get(_queries()[f"{PRE}{key}"], "u1", True, True)["messages"][0]["body"]
+
+
+@pytest.mark.parametrize("subject, names", [
+    (f"{PRE}CFC-00901 - Pipes", ["CFC-00901", "CFC-00902"]),  # the second may be a paper the first refers to
+    (f"{PRE}TQ-00901 - Pipes", ["CFC-00901", "CFC-00902"]),
+    (f"{PRE}CFC-00901 - Pipes", ["CFC-00901"]),
+    (f"{PRE}CFC-00901 - Pipes", ["CFC-00901", "TQ-00902", "TQ-00903"]),
+])  # fmt: skip
+def test_a_subject_that_names_the_forms_own_project_keeps_the_mail_together(subject, names):
+    mail = _mail(subject, {f"{n}.pdf": _form(n, "Which one?") for n in names})
+    assert F.split_query(mail) == 0 and len(_queries()) == 1 and len(_held(mail)) == len(names)
+
+
+def test_three_forms_of_one_kind_are_split_and_the_named_one_stays():
+    mail = _mail(f"{PRE}CFC-00901 - Pipes", {f"{n}.pdf": _form(n, "Which one?") for n in ("CFC-00901", "CFC-00902", "CFC-00903")})
+    assert F.split_query(mail) == 2 and _held(mail) == {"CFC-00901.pdf"} and not F.closed(mail)
+
+
+@pytest.mark.parametrize("subject", [f"{PRE}CFC-00001 to 00007 Response", "Response to forms", "TQ-00907"])
+def test_one_form_gives_the_query_its_own_number(subject):
+    mail = _mail(subject, {"x.pdf": _form("TQ-00907", "Which pump?")})
+    assert F.split_query(mail) == 1 and _held(_queries()[f"{PRE}TQ-907"]) == {"x.pdf"} and F.closed(mail)
+
+
+def test_a_person_s_work_keeps_the_mails_query_as_it_is():
+    mail = _mail("Forms", SIX)
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET confirmed_question='Mine' WHERE id=?", (mail,))
+    assert F.split_query(mail) == 0 and len(_held(mail)) == 4 and len(_queries()) == 1
+
+
+@pytest.mark.parametrize("subject, many", [
+    ("ZZ-INV-ACME-CFC-00001 to 00007", True), ("CFC-1-7", True), ("CFC-00001 & 2", True), ("TQ-5 and TQ-6", True), ("CFC-5, 6", True),
+    ("ZZ-INV-ACME-CFC-00001 - PIP_24 inch", False), ("CFC-00001-24 inch pipe", False), ("CFC-5 - 2 pumps", False), ("CFC-5 and tank", False),
+    ('CFC-5, 6" valve', False),
+])  # fmt: skip
+def test_a_range_is_not_a_number(subject, many):
+    assert S.is_range(subject) is many
+
+
+def test_a_form_company_answered_shows_that_answer_and_no_reply_is_asked_for(monkeypatch):
+    monkeypatch.setattr(D, "claude_only", lambda: True)
+    asked = []
+    monkeypatch.setattr(D, "enqueue", lambda q, c: asked.append(q))
+    mail = _mail("Response", {"x.pdf": _form("CFC-00907", "Which lining?", ANSWER), "y.pdf": _form("CFC-00908", "Which roof?")})
+    assert F.split_query(mail) == 1  # the answered one is a paper the new one refers to
+    new = _queries()[f"{PRE}CFC-908"]
+    assert _held(new) == {"x.pdf", "y.pdf"} and F.given_answer(new) is None
+    assert D.after_preparation(new, {"user_id": "u1"}) and asked == [new]
+    alone = _mail("Response", {"z.pdf": _form("CFC-00909", "Which lining?", ANSWER)}, mid="m2")
+    F.split_query(alone)
+    done = _queries()[f"{PRE}CFC-909"]
+    assert D.after_preparation(done, {"user_id": "u1"}) and asked == [new]
+    with db.connect() as conn:
+        note = conn.execute("SELECT draft_note FROM technical_queries WHERE id=?", (done,)).fetchone()[0]
+    assert note.startswith(F.ANSWERED_NOTE) and "painted lining is not required for the tank and the drawing stands" in note
+
+
+def test_a_word_form_with_an_empty_company_box_is_not_answered():
+    F.split_query(_mail("Response", {"w.docx": _word("CFC-00907", "Which lining?"), "x.docx": _word("CFC-00908", "Which?", ANSWER.replace("\n", " "))}))
+    assert set(_queries()) == {None, f"{PRE}CFC-907"} and F.given_answer(_queries()[f"{PRE}CFC-907"]) is None
+
+
+def test_a_reply_is_never_written_into_another_queries_form():
+    mail = _mail(f"{PRE}CFC-00901 - Pipes", {"CFC-00902.docx": SIX["b.docx"], "a.docx": SIX["a.docx"]})
+    query = tq.get(mail, "u1", True, True) | {"drafts": [{"id": "d1", "answer": "Accepted.", "model": "m", "version": 1}]}
+    got = R.build(query, lambda _d: True)
+    assert got["kind"] == "word" and got["filename"].startswith("a")
+    other = next(c["attachment_id"] for c in got["choices"] if c["filename"] == "CFC-00902.docx")
+    got = R.build(query, lambda _d: True, other)
+    assert got["placed"] == "letter" and "not this query's own form" in got["fallback"]

@@ -1238,12 +1238,16 @@ def build(query: dict[str, Any], may_read, attachment_id: str | None = None) -> 
     draft = (query.get("drafts") or [None])[-1]
     if draft is None:
         raise ValueError("a reply is needed before the contractor's document can be made")
+    from . import technical_query_files
+
     approved = is_approved_version(query)
     offered = choices(query, may_read)
     picked = next((c for c in offered if c["attachment_id"] == attachment_id), None) if attachment_id else None
     if attachment_id and picked is None:
         raise LookupError("that attachment is not one of this query's forms you may open")
-    picked = picked or next((c for c in offered if c["kind"] in {"word", "pdf"}), None) or (offered[0] if offered else None)
+    others = {c["attachment_id"]: n for c in offered if (n := technical_query_files.other_form(query, c["filename"], c["document_id"]))}
+    mine = [c for c in offered if c["attachment_id"] not in others]  # a reply is never written into another query's form
+    picked = picked or next((c for c in mine if c["kind"] in {"word", "pdf"}), None) or next(iter(mine or offered), None)
     paras = reply_paragraphs(query, draft)
     base = {
         "approved": approved,
@@ -1255,6 +1259,8 @@ def build(query: dict[str, Any], may_read, attachment_id: str | None = None) -> 
     why = None
     if picked is None:
         why = "the query has no Word or PDF attachment you may open"
+    elif picked["attachment_id"] in others:
+        why = f"the attached form is number {others[picked['attachment_id']]}, not this query's own form"
     elif picked["kind"] == "old_word":
         why = "the form is in the older Word format (.doc); the app can write only into newer Word files (.docx) and PDFs"
     else:

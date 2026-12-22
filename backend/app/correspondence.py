@@ -251,10 +251,10 @@ def _paged_lines(pages: list[str]) -> list[tuple[str, int]]:
     return out
 
 
-def _reply_area(lines: list[str]) -> tuple[bool, str, list[str]]:
+def _reply_area(lines: list[str], whole: bool = False) -> tuple[bool, str, list[str]]:
     """(a reply heading was found, the reply text, the lines after the reply area). A COMPANY heading ("Company response", "Company
     evaluation ...") wins wherever it is; with none, the LAST reply heading counts (a form names its sections in order and the reply
-    comes last). A reply written on the heading's own line ("Reply: Agreed, proceed") counts."""
+    comes last). A reply written on the heading's own line ("Reply: Agreed, proceed") counts. `whole`: short lines too (the end of a sentence)."""
     last = company = None
     for i, ln in enumerate(lines):
         head, rest = _heading(ln)
@@ -280,7 +280,7 @@ def _reply_area(lines: list[str]) -> tuple[bool, str, list[str]]:
             break
         if ln.casefold().rstrip(" :") in _REPLY_SUBHEADINGS or _PLACEHOLDER.match(ln):
             continue
-        if len(ln.split()) >= _PROSE_WORDS or _DECISION.search(ln):
+        if whole or len(ln.split()) >= _PROSE_WORDS or _DECISION.search(ln):
             body.append(ln)
     return True, " ".join(body).strip(), lines[end:]
 
@@ -295,6 +295,11 @@ def _heading(line: str) -> tuple[str | None, str]:
         if low.startswith(head) and low[len(head) : len(head) + 1] in (":", "\t"):
             return head, line[len(head) + 1 :].strip()
     return None, ""
+
+
+def reply_text(pages: list[str]) -> str:
+    """The written reply in full, line after line; "" when the form holds none."""
+    return _reply_area(_lines(pages), whole=True)[1]
 
 
 def reply_state(pages: list[str]) -> tuple[str, int]:
