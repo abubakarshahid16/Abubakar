@@ -61,6 +61,9 @@ def _record(tmp_path, monkeypatch, kind: str) -> dict:
     monkeypatch.setattr(
         settings, "aim_book_scope_mark_enabled", False
     )  # S1's location ask (#2280): its own way back, pinned off here
+    monkeypatch.setattr(
+        settings, "aim_contract_drafting_enabled", False
+    )  # the contract-drafting checks (16 Dec 2026): their own way back, pinned off here
     conn = next(open_aim_db(tmp_path, monkeypatch))
     entry = MAIN.get(
         kind, {}

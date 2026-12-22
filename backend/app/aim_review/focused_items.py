@@ -160,7 +160,7 @@ def missing(m: dict, seen: dict, live: dict) -> list[str]:
 def _bar() -> str:
     from . import focused_prompts as FP
 
-    return FP.BAR_RULES if FP.bar_on() else ""
+    return FP.bar_rules() if FP.bar_on() else ""
 
 
 def sweep(state, mdl, paper, m: dict, parts, known: list[dict], lead: str, start: int, cancelled=None, seen=None) -> list[dict]:  # fmt: skip
@@ -300,7 +300,8 @@ def counts(m: dict, seen: dict, live: dict) -> dict[str, int]:
 
 def record(meter, m: dict, seen: dict, live: dict) -> dict[str, int]:
     """The account in the run record (one row of the run's calls, counts only) and, when any item was not judged, a failed step
-    ("Steps that did not run" says it in plain words). Returns the counts."""
+    ("Steps that did not run" says it in plain words; review A2 of #2315: code does not know why an item went unjudged, a failed
+    sweep, an item nobody accounted for or a stop, so it never says the papers do not answer it). Returns the counts."""
     from . import faults
     from .engine import CallRecord
 

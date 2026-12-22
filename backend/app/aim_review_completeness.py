@@ -169,10 +169,13 @@ def _lines_check(comments_rows: list[list], view: dict) -> list[str]:
     for r in comments_rows:
         cell = _text(r[aim_review_sheet.comment_headers(view).index("Lines")])
         covered += [int(x) for x in cell.replace(" ", "").split(",") if x.isdigit()]
+    # a group held because the checker removed one of its points waits for its own reason (`aim_review_to_confirm.CHECKER`)
+    removed = {n for c in view.get("confirmations") or [] if c.get("to_confirm") == aim_review_to_confirm.CHECKER for n in c["lines"]}  # fmt: skip
     problems = [
         f"line {n} is to confirm but is no point the AI alone read as not applying or as met"
         for n in asked
-        if n not in by_n or not aim_review_to_confirm.kind(by_n[n])
+        if n not in removed
+        and (n not in by_n or not aim_review_to_confirm.kind(by_n[n]))
     ][:LIST_AT_MOST]
     twice = sorted({n for n in covered if covered.count(n) > 1})
     if twice:

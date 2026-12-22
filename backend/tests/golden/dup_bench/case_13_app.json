@@ -114,9 +114,9 @@
       "Tag ZQ-181 pump P-1A: seal plan to be confirmed (note 3)",
       null,
       "severity: clarification; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "open",
       "yes",
       null,
@@ -133,9 +133,9 @@
       "Tag ZQ-182 pump P-1B: seal plan to be confirmed (note 3)",
       null,
       "severity: clarification; not compared by code (no numeric limit held): no rule book is held for this point, so there is no limit to compare with",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "open",
       "yes",
       null,
@@ -194,9 +194,9 @@
       "Question",
       "The seal plan of pump P-1A (ZQ-181) is to be confirmed.\nConfirm the seal plan.\nThe same point at 1 more place: seal plan (page 1): The seal plan of pump P-1B (ZQ-182) is to be confirmed.\nConfirm the seal plan. (quote: \"Tag ZQ-182 pump P-1B: seal plan to be confirmed (note 3)\")",
       "page 1: Tag ZQ-181 pump P-1A: seal plan to be confirmed (note 3) | page 1: Tag ZQ-182 pump P-1B: seal plan to be confirmed (note 3)",
+      "engineering knowledge, no held rule book",
       null,
-      null,
-      "not from a held standard · AI reading, to be checked",
+      "engineering knowledge, no held rule book · AI reading, to be checked",
       "W001"
      ]
     ],
@@ -292,46 +292,46 @@
      [
       "aim_identify",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      72,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_checklist",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      102,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_attack",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      29,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_write",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      183,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_check",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      180,
+      null,
+      null,
       "yes"
      ],
      [
@@ -367,19 +367,19 @@
      [
       "aim_derived",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      24,
+      null,
+      null,
       "yes"
      ],
      [
       "aim_crs_editor",
       "invented-host-model",
-      0,
+      "USD 0 (Claude app, subscription); tokens not reported by the app",
       "<masked>",
-      0,
-      34,
+      null,
+      null,
       "yes"
      ],
      [
@@ -418,7 +418,8 @@
       "drawing"
      ],
      [
-      "Equipment type"
+      "Equipment type",
+      "not named"
      ],
      [
       "Subject",
@@ -442,7 +443,7 @@
      ],
      [
       "Comments by severity",
-      "Must fix 0 · Check a value 0 · Missing information 1 · Clarification question 0 · Recommendation 0 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
+      "Must fix 0 · Should fix 0 · Check a value 0 · Missing information 1 · Clarification question 0 · Recommendation 0 · Please confirm (sheet To confirm) 0 (counted over the comments of this paper, this review)"
      ],
      [
       "Decided by code",
@@ -488,7 +489,7 @@
      [],
      [
       "Cost of this review (USD)",
-      0
+      "USD 0 (Claude app, subscription); tokens not reported by the app"
      ],
      [],
      [
@@ -536,6 +537,13 @@
   }
  },
  "page": {
+  "app_cost_words": "USD 0 (Claude app, subscription); tokens not reported by the app",
+  "audience": "contractor",
+  "audience_words": {
+   "asked": "the vendor",
+   "for": "the contractor",
+   "rows": "comments for the contractor"
+  },
   "books": [],
   "books_not_readable": 0,
   "calls": [
@@ -706,6 +714,7 @@
    "issued_one_count_client_v2",
    "crs_editor_pass",
    "no_empty_rows",
+   "stored_severity",
    "ai_first_output",
    "ai_first_numbers"
   ],
@@ -789,6 +798,7 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "pages": [
      1
     ],
@@ -799,11 +809,13 @@
     "quote_unverified": false,
     "readers": null,
     "rule_approval": "",
+    "rule_book": "engineering knowledge, no held rule book",
     "rule_says": "Engineering knowledge (no held rule book)",
     "same_point_as": null,
     "severity": "Missing information",
     "shown_label": "Question",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
     "title": "fake knowledge",
     "topic": "fake knowledge",
@@ -851,7 +863,8 @@
     "Missing information": 1,
     "Must fix": 0,
     "Please confirm": 0,
-    "Recommendation": 0
+    "Recommendation": 0,
+    "Should fix": 0
    },
    "by_shown_label": {
     "Question": 2
@@ -963,10 +976,15 @@
   "finished_at": "<masked>",
   "identity": {
    "equipment_type": null,
+   "equipment_words": "not named",
    "kind": "drawing",
+   "kind_status": "decided by the review's AI, to be checked",
+   "library_labels_note": "library labels differ: role CONTRACTOR_SUBMITTAL (guessed)",
    "subject": "fake subject"
   },
   "is_latest": true,
+  "items_not_judged": 0,
+  "items_not_judged_words": null,
   "mark": "AI, to be checked",
   "measured": {
    "found": null,
@@ -1005,13 +1023,16 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Tag ZQ-181 pump P-1A: seal plan to be confirmed (note 3)",
     "quote_unverified": false,
     "readers": null,
     "rule_approval": "",
+    "rule_book": "engineering knowledge, no held rule book",
     "same_point_as": null,
     "shown_label": "Question",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
     "topic": "fake knowledge"
    },
@@ -1038,13 +1059,16 @@
     "number_at_stake": false,
     "numbers": null,
     "page": 1,
+    "page_words": 1,
     "quote": "Tag ZQ-182 pump P-1B: seal plan to be confirmed (note 3)",
     "quote_unverified": false,
     "readers": null,
     "rule_approval": "",
+    "rule_book": "engineering knowledge, no held rule book",
     "same_point_as": null,
     "shown_label": "Question",
     "source": "not from a held standard",
+    "source_shown": "engineering knowledge, no held rule book",
     "standard": "",
     "topic": "fake knowledge"
    }
@@ -1093,6 +1117,7 @@
    "undecided_count": 1
   },
   "status": "completed",
+  "status_line": null,
   "steps_not_applied": [
    {
     "count": 1,

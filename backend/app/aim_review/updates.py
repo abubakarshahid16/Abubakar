@@ -186,11 +186,21 @@ def _items(checklist: dict) -> dict[str, dict]:
     )
 
 
-def checklist_method() -> str:
-    """The checklist method version a run builds and reuses with: 7b's, or main's (`checklist.CHECKLIST_METHOD_MAIN`)."""
+#: The contract kind's checklist carries the contract-drafting checks (`prompts.CONTRACT_DRAFTING_ASK`, 16 Dec 2026): a contract
+#: checklist saved before them is built again once; every other kind's method is unchanged.
+CONTRACT_DRAFTING_METHOD = "+contract-drafting-1"
+
+
+def checklist_method(kind=None) -> str:
+    """The checklist method version a run builds and reuses with: 7b's, or main's (`checklist.CHECKLIST_METHOD_MAIN`); a contract
+    paper's adds `CONTRACT_DRAFTING_METHOD`."""
     from . import checklist
 
     base = checklist.CHECKLIST_METHOD if u7b() else checklist.CHECKLIST_METHOD_MAIN
+    from .prompts import contract_drafting
+
+    if contract_drafting(kind):
+        base += CONTRACT_DRAFTING_METHOD
     return (
         base + "+challenge" if challenge() else base
     )  # a checklist built without the challenge is built again, once

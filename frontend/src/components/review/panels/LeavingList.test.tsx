@@ -61,4 +61,15 @@ describe("LeavingList", () => {
     render(<LeavingList leaving={leaving} notSent={[]} notReadable={2} textLeaves />);
     expect(screen.getByText(/2 more document\(s\) cited are ones you may not read/)).toBeInTheDocument();
   });
+
+  it("shows a bare label held under the same name as a warning, and a plain offer as before (#2315)", () => {
+    const offered = [
+      { id: "doc_a", title: "Attachment III.pdf", part: "Attachment III", why: "held under the same name; check it is this contract's; tick to compare it", ticked: false, warn: true },
+      { id: "doc_b", title: "Invented Schedule.pdf", part: "Schedule Z", why: "cited by this paper; tick to compare it", ticked: false },
+    ];
+    render(<LeavingList leaving={leaving} notSent={[]} notReadable={0} textLeaves offered={offered} onTick={() => {}} />);
+    const warned = screen.getByText(/check it is this contract's/);
+    expect(warned).toHaveAttribute("data-warn", "true");
+    expect(screen.getByText(/Schedule Z: cited by this paper/)).not.toHaveAttribute("data-warn");
+  });
 });

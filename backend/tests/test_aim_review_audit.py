@@ -343,8 +343,10 @@ def test_local_reasoning_and_zero_app_tokens_fail(world):
     make(calls=calls)
     got = run_audit()
     assert "model_per_step" in failing(got)
-    # the app reports no input tokens by design: a 0 there is worded in the file or WARNed, never a failed review
-    assert by_id(got)["app_tokens_reported"]["status"] == aim_review_audit.WARN
+    # the app reports no input tokens by design: a 0 there is worded in the file or WARNed, never a failed review; the team file's
+    # cost cell now says "tokens not reported by the app" (#2315, `aim_review_wording.APP_COST`), so it is worded: PASS
+    tok = by_id(got)["app_tokens_reported"]
+    assert tok["status"] == aim_review_audit.PASS and "does not report" in tok["words"]
 
 
 def test_a_contradicting_kind_fails(world):
@@ -632,18 +634,71 @@ def _confirm_line(i: int, **over) -> dict:
     return _line(i, "Question", "Question", ask="confirm", **over)
 
 
-def test_a_defect_stored_as_should_fix_shown_as_advice_fails(world):
+def test_a_defect_stored_as_should_fix_shown_as_advice_fails(world, monkeypatch):
+    from app import aim_review_card as K
+    from app import aim_review_signoff
+
     _no_held_not_held()
     lines = clean_lines()
     lines[1]["code_note"] = (
-        f"severity: should fix; {TWO_READERS_AGREE}"  # stored a defect, labelled AI opinion -> Recommendation
+        f"severity: should fix; {TWO_READERS_AGREE}"  # stored a defect, labelled AI opinion
     )
     make(lines)
+    # under the card rule `stored_severity` (#2315) the card shows it as "Should fix": nothing is shown below its stored class
+    c = by_id(run_audit())["severity_stored_shown"]
+    assert (
+        c["status"] == aim_review_audit.PASS
+        and c["evidence"]["comments_with_stored_severity"] >= 1
+    )
+    # a review read under rules without it (a signed older review) shows it as a Recommendation: the audit still catches that
+    older = tuple(r for r in K.CARD_RULES if r != K.RULE_STORED_SEVERITY)
+    monkeypatch.setattr(aim_review_signoff, "card_rules", lambda conn, run_id: older)
     c = by_id(run_audit())["severity_stored_shown"]
     assert (
         c["status"] == aim_review_audit.FAIL
         and c["evidence"]["rows"][-1]["stored"] == "should fix"
     )
+
+
+def _stored_open(word: str) -> dict:
+    """The audit's severity check for one point the AI stored as `word`, with its value left open (ask=open)."""
+    _no_held_not_held()
+    lines = clean_lines()
+    lines[1] = {
+        **lines[1],
+        "code_note": f"severity: {word}; {TWO_READERS_AGREE}",
+        "ask": "open",
+    }
+    make(lines)
+    return by_id(run_audit())["severity_stored_shown"]
+
+
+def test_a_should_fix_with_an_open_value_shown_below_should_fix_is_not_a_pass(world):
+    c = _stored_open("should fix")
+    shown = [
+        r["shown"] for r in c["evidence"]["rows"] if r.get("stored") == "should fix"
+    ]
+    # under the card rule `stored_severity` a "should fix" shown below Should fix (e.g. Missing information) is a downgrade
+    assert c["status"] == aim_review_audit.FAIL and shown and "Should fix" not in shown
+
+
+def test_a_must_fix_with_an_open_value_shown_below_must_fix_fails(world):
+    c = _stored_open("must fix")
+    assert c["status"] == aim_review_audit.FAIL
+    assert any(r.get("stored") == "must fix" for r in c["evidence"]["rows"])
+
+
+def test_a_please_confirm_row_holding_a_stored_defect_says_cannot_check_with_its_count(
+    world,
+):
+    _no_held_not_held()
+    lines = clean_lines()
+    lines[2] = _confirm_line(3, code_note=f"severity: must fix; {TWO_READERS_AGREE}")
+    make(lines)
+    got = by_id(run_audit())
+    c = got.get("severity_confirm_rows")
+    assert c and c["status"] == aim_review_audit.CANNOT
+    assert c["evidence"]["rows"] and c["words"].startswith("1 please-confirm row")
 
 
 def test_a_please_confirm_row_breaks_the_first_sheet_line_and_the_pages_screen(world):
@@ -1358,5 +1413,7 @@ def test_a_not_held_name_matching_only_a_contract_paper_is_a_warning(world):
 def test_a_paper_named_by_its_short_name_in_a_not_held_ask():
     key = aim_review_audit._short_name("SCHEDULE Q INVENTED SPEC.pdf")
     assert key == ["schedule", "q"]
-    assert aim_review_audit._says("Schedules Q are named but not held; please provide them.", key)
+    assert aim_review_audit._says(
+        "Schedules Q are named but not held; please provide them.", key
+    )
     assert not aim_review_audit._says("Schedule R is not held.", key)
