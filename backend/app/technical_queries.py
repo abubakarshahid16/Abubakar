@@ -495,8 +495,11 @@ def _verbatim_quote(
         if kept:
             return kept
     run = _longest_run(on, wanted)
+    if "|" not in text or not run:
+        return run
+    run = technical_query_tables.whole_words(run, on)
     # a part of a passage with cells never looks like the whole of it: a bidder's question read as the ruling
-    return f"| {technical_query_tables.LEFT_OUT} {run} {technical_query_tables.LEFT_OUT} |" if run and "|" in text else run
+    return f"| {technical_query_tables.LEFT_OUT} {run} {technical_query_tables.LEFT_OUT} |" if run else None
 
 
 def _longest_run(on: str, wanted: str) -> str | None:

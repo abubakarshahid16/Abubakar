@@ -43,8 +43,10 @@ def _cut_ends(lines: list[str]) -> tuple[int | None, int | None]:
     if not full:
         return None, None
     first, last = lines[full[0]].strip(), lines[full[-1]].strip()
+    above = lines[full[-2]].strip() if len(full) > 1 else ""  # cut just behind a border: fewer cells than the row above it
+    short = is_row(above) and is_row(last) and last.count("|") < above.count("|")
     return (full[0] if "|" in first and first[-1] == "|" and first[0] != "|" else None,
-            full[-1] if last[0] == "|" and last[-1] != "|" and last.count("|") >= 2 else None)  # fmt: skip
+            full[-1] if short or (last[0] == "|" and last[-1] != "|" and last.count("|") >= 2) else None)  # fmt: skip
 
 
 def has_rows(text: str) -> bool:
@@ -52,8 +54,9 @@ def has_rows(text: str) -> bool:
     return any(is_row(line) for line in lines) or _cut_ends(lines) != (None, None)
 
 
-#: The most text one cut row may add to a passage, and the fewest characters two passages must share to be joined.
-MOST_ADDED = 4000
+#: The longest passage with a joined row (what one source hands to the reply's writer: `most_shown`; a longer one stays as it was found, so
+#: nothing the search found is cut off behind it), and the fewest characters two passages must share to be joined.
+MOST_TEXT = 6000
 SHARED = 20
 
 
@@ -93,6 +96,8 @@ def joined(conn, passage: dict) -> dict:
                 return
             yield str(row[0]).strip(), row[1], row[2] if row[2] is not None else row[1]
 
+    width = lines[tail - 1].count("|") if tail and is_row(lines[tail - 1]) else 0  # the cells of the row above, when it is known
+
     def line_at(words: str, at: int) -> tuple[int, str]:
         n = words.count("\n", 0, at)
         return n, words.split("\n")[n].strip()
@@ -108,9 +113,9 @@ def joined(conn, passage: dict) -> dict:
                 return None
             so_far, page = both[0], min(page, first) if step < 0 else max(page, last)
             n, row = (i, so_far.split("\n")[i].strip()) if step > 0 else line_at(so_far, both[1])
-            if len(row) > len(lines[i]) + MOST_ADDED:
+            if len(row) > MOST_TEXT:
                 return None
-            if is_row(row):
+            if is_row(row) and (step < 0 or row.count("|") >= width):
                 return row, page
             if n != (0 if step < 0 else so_far.count("\n")):
                 return None  # the line ends without a border
@@ -121,7 +126,7 @@ def joined(conn, passage: dict) -> dict:
             lines[i] = row[0]
             start, end = (row[1], end) if step < 0 else (start, row[1])
     whole = "\n".join(lines)
-    return passage if whole == text else {**passage, "text": whole, "page_start": start, "page_end": end}
+    return passage if whole == text or len(whole) > MOST_TEXT else {**passage, "text": whole, "page_start": start, "page_end": end}
 
 
 def stands(piece: str, on: str) -> bool:
@@ -263,6 +268,19 @@ def _row(line: str, on: str, *, head: bool = False, tail: bool = False) -> tuple
     return "| " + " | ".join(k for k, _p, _l in cells) + " |", lost > sum(map(len, found))
 
 
+def whole_words(run: str | None, on: str) -> str | None:
+    """`run` without the half word it may end in ("150" of the page's "150mm")."""
+    run = _squash(run or "")
+    while run and not stands(run, on):
+        run = run.rpartition(" ")[0]
+    return run or None
+
+
+def most_shown(text: str, limit: int) -> int:
+    """The characters of a source that the reply's writer is given: a passage with table rows up to MOST_TEXT, its answer often comes last."""
+    return max(limit, MOST_TEXT) if has_kept_rows(text) else limit
+
+
 def on_page(text: str, on: str, run: Callable[[str], str | None]) -> str | None:
     """The passage `text` with its table rows kept cell by cell and its other lines verbatim (`run`: the longest verbatim run of other
     text, or None); None when no table row of it stands on the page. A row of which more is lost than kept is followed by its longest run,
@@ -291,8 +309,7 @@ def on_page(text: str, on: str, run: Callable[[str], str | None]) -> str | None:
             continue
         row, poor = _row(line, on, head=i == head, tail=i == tail)
         most = run(_squash(line)) if poor else None
-        while most and not stands(most := _squash(most), on):  # never the first half of a word or of "150mm"
-            most = most.rpartition(" ")[0]
+        most = whole_words(most, on)
         most = None if most and row and stands(most, _squash(row)) else most
         rows += bool(row or most)
         row = row or f"| {LEFT_OUT} |"

@@ -298,3 +298,34 @@ def test_a_part_of_a_passage_with_cells_never_looks_like_the_whole(conn):
     _library(conn, page_text=QUESTION)
     kept = tq._verbatim_quote(conn, "d", 5, 5, f"17 | {QUESTION} | Not acc3pted")
     assert kept == f"| … {QUESTION} … |" and tq._quote_on_pages(conn, "d", 5, 5, kept, rows=True)
+
+
+def test_a_row_cut_just_behind_a_border_is_made_whole_or_marked(conn):
+    before = "| 8 | Another question asked | Agreed so. | x |"
+    row = f"| 9 | {QUESTION} | {LONG_ANSWER} | N/A |"
+    first = f"{before}\n| 9 | {QUESTION} |"
+    _library(conn, first, f"{QUESTION} | {LONG_ANSWER} | N/A |", page_text=f"8 9\n{QUESTION}\n{LONG_ANSWER}\nN/A Another question asked Agreed so.")
+    passage = {"document_id": "d", "page_start": 5, "page_end": 5, "text": first}
+    assert T.joined(conn, passage)["text"] == f"{before}\n{row}"
+    conn.execute("DELETE FROM chunks WHERE ordinal=1")
+    assert T.joined(conn, passage) is passage
+    assert tq._verbatim_quote(conn, "d", 5, 5, first).endswith(f"{QUESTION} | … |")
+
+
+def test_a_joined_row_never_grows_beyond_what_the_writer_is_given(conn):
+    from app import agentic_rag
+
+    long = " ".join(f"word{n} of the answer," for n in range(400))
+    row = f"| 9 | {QUESTION} | {long} 77 kPa in all. |"
+    parts = [row[at : at + 2000] for at in range(0, len(row), 1900)]
+    _library(conn, *parts, page_text=f"9 {QUESTION} {long} 77 kPa in all.")
+    passage = {"document_id": "d", "page_start": 5, "page_end": 5, "text": parts[-1].strip()}
+    assert T.joined(conn, passage) is passage  # what the search found stays in front of the writer
+    quote = f"| {'a ' * 2400}| 77 kPa |"
+    assert "77 kPa" in agentic_rag.cut(quote, T.most_shown(quote, agentic_rag.SOURCE_CHARS)) and T.most_shown("plain", 3000) == 3000
+
+
+def test_the_run_of_a_passage_with_cells_ends_at_a_whole_word(conn):
+    _library(conn, page_text=f"{QUESTION[:-1]} and a flow of 150mm in all the lines of it")
+    kept = tq._verbatim_quote(conn, "d", 5, 5, f"zzz | {QUESTION[:-1]} and a flow of 150 kPa")
+    assert kept.endswith("a flow of … |") and tq._quote_on_pages(conn, "d", 5, 5, kept, rows=True)

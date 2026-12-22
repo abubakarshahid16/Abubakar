@@ -42,6 +42,7 @@ from typing import Any, ClassVar
 
 from . import page_pictures, picture_sources
 from .db import connect
+from .technical_query_tables import most_shown
 
 log = logging.getLogger(__name__)
 
@@ -372,7 +373,7 @@ class Loop:
             if s["evidence_id"] == stored["evidence_id"]:
                 return f"S{n}"
         self.sources.append({"evidence_id": stored["evidence_id"], "document_id": doc, "page_start": passage["page_start"],
-                             "page_end": passage["page_end"], "text": cut(stored["quote"], limit),
+                             "page_end": passage["page_end"], "text": cut(stored["quote"], most_shown(stored["quote"], limit)),
                              "label": f"{self.reading_label(conn, doc)} ({self._reading_words(passage)})" if reading else self.label(conn, doc),
                              "ai_reading": reading,
                              "locator": passage.get("locator"), "seq": self._next()})  # fmt: skip
