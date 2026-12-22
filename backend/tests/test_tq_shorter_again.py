@@ -76,3 +76,13 @@ def test_the_long_letter_is_asked_for_once_more_and_a_worse_one_is_never_used(st
     assert len(asked) == 2 and out["answer_type"] == "generated", out.get("reason")
     assert ("on and on" not in out["answer"]) == used and "40 bar" in out["answer"] and "41 bar" not in out["answer"]
     assert "WRITE THE SAME REPLY AGAIN" in asked[1]
+
+
+def test_what_must_stay_is_a_short_and_whole_list():
+    text = (
+        "**Company evaluation**\nUnder clause 7.2.9, the Licensor and the Vendor Data Book give 852,606.8 kg and 40 bar in tag 3415-P-001 to the MSDS and "
+        "MSDSs of 89, the item 0077 ties to Schedule Q. COMPANY and CONTRACTOR agree at -29 \u00b0C within 14 days.\n\n"
+        "**Resolution / instruction**\n- Follow clause 5.3.\n\n**Basis**\n- WID-9"
+    )
+    assert set(S.facts(text)) == {"852,606.8 kg", "40 bar", "-29 \u00b0C", "14 days", "3415-P-001", "Licensor", "Vendor Data Book", "MSDS", "5.3"}
+    assert "MSDS" not in S.lost(text, text.replace("MSDS and MSDSs", "MSDSs")) and S.lost(text, text) == []
