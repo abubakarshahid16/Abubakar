@@ -111,7 +111,9 @@ def require_on() -> None:
 #: Every place of a query email that can hold a contractor's address: a forwarded query and a signature hold it only in the text.
 #: Its attachments are not read here.
 _IN_QUERIES = "SELECT from_address,to_addresses,cc_addresses,subject,body FROM query_messages"
-_UNSEEN = re.compile("[\u00ad\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]")
+_UNSEEN = re.compile("[\u00ad\u200b-\u200f\u2060\ufeff]")
+#: Marks that turn the writing direction (Arabic mails): read as nothing, and as a break between two words.
+_TURNS = re.compile("[\u202a-\u202e\u2066-\u2069]")
 #: Mail domains of one mailbox service.
 _SAME_DOMAINS = {"me.com": "icloud.com", "mac.com": "icloud.com", "protonmail.com": "proton.me", "pm.me": "proton.me", "googlemail.com": "gmail.com"}
 
@@ -123,7 +125,8 @@ def _query_texts(conn):
         text = " ".join(_UNSEEN.sub("", " ".join(str(v or "") for v in row)).split()).lower()
         for written in ("%40", "\uff20", "&#64;", "&#x40;", "(at)", "[at]"):
             text = text.replace(written, "@")
-        for read in {text, text.replace("*", "")}:  # with and without the stars a mail puts round bold words
+        # with and without the stars a mail puts round bold words, and the direction marks
+        for read in {text, text.replace("*", ""), _TURNS.sub("", text), _TURNS.sub("", text.replace("*", ""))}:
             yield read.replace(" @", "@").replace("@ ", "@").replace('"@', "@")
 
 
