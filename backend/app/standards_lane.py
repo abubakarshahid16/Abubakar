@@ -23,6 +23,8 @@ FAMILIES = frozenset({"SAES", "ISO", "API", "ASME", "NACE"})
 _VERIFIED: ContextVar[frozenset[str]] = ContextVar(
     "claude_standards_lane", default=frozenset()
 )
+#: The lane's user named at `open_for` (one of USERS); "" outside the lane. The Claude-app route names its step by it.
+_USER: ContextVar[str] = ContextVar("claude_standards_lane_user", default="")
 
 
 class NotStandardsLane(RuntimeError):
@@ -37,10 +39,19 @@ def family_of(conn, document_id: str, filename: str) -> str:
 
     try:
         row = conn.execute(
-            "SELECT standard_family, document_number FROM document_classification WHERE document_id = ?", (document_id,)
+            "SELECT standard_family, document_number FROM document_classification WHERE document_id = ?",
+            (document_id,),
         ).fetchone()
-    except sqlite3.Error:  # an older table without these columns: the file name alone
-        row = None
+    except (
+        sqlite3.Error
+    ):  # a table without the family column: the recorded number, else the file name
+        try:
+            row = conn.execute(
+                "SELECT NULL, document_number FROM document_classification WHERE document_id = ?",
+                (document_id,),
+            ).fetchone()
+        except sqlite3.Error:
+            row = None
     if row is not None and row[0]:
         return str(row[0]).upper()
     if row is not None and row[1]:
@@ -69,7 +80,9 @@ def _held_for_confirmation(conn, document_id: str) -> bool:
 
     clause, params = held_clause("d.id")
     try:
-        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'document_role_access'").fetchone():
+        if not conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'document_role_access'"
+        ).fetchone():
             return False  # no upload grants recorded at all: nothing was uploaded by anyone, so nothing is held
         sql = f"SELECT 1 FROM documents d WHERE d.id = ? AND {clause}"
         return conn.execute(sql, [document_id, *params]).fetchone() is not None
@@ -80,17 +93,24 @@ def _held_for_confirmation(conn, document_id: str) -> bool:
 def not_standards(conn, ids) -> list[str]:
     """The ids that may NOT go by this lane: not classified a company standard, held for an administrator's confirmation,
     not in the library, or whose own identifier is of another family."""
+    from . import claude_approved
     from .standards_converter import NotStandardsText, require_role
 
     bad = []
     for d in sorted(ids):
-        row = conn.execute("SELECT filename FROM documents WHERE id = ?", (d,)).fetchone()
+        row = conn.execute(
+            "SELECT filename FROM documents WHERE id = ?", (d,)
+        ).fetchone()
         try:
             require_role(conn, d)
-        except (NotStandardsText, sqlite3.Error):  # no classification held: never a standard
+        except (
+            NotStandardsText,
+            sqlite3.Error,
+        ):  # no classification held: never a standard
             bad.append(d)
             continue
-        if row is None or _held_for_confirmation(conn, d) or family_of(conn, d, str(row[0] or "")) not in FAMILIES:
+        if (row is None or _held_for_confirmation(conn, d) or family_of(conn, d, str(row[0] or "")) not in FAMILIES
+                or claude_approved.is_register_name(str(row[0] or ""))):  # the client's register is never a rule book  # fmt: skip
             bad.append(d)
     return bad
 
@@ -105,7 +125,9 @@ def check(conn, document_ids) -> Checked:
     ids = frozenset(str(d) for d in (document_ids or ()) if d)
     bad = not_standards(conn, ids) if conn is not None else sorted(ids)
     if bad or not ids:
-        raise NotStandardsLane(f"not a held standard of an allowed family (ids: {', '.join(bad) or 'none'}); nothing is sent")
+        raise NotStandardsLane(
+            f"not a held standard of an allowed family (ids: {', '.join(bad) or 'none'}); nothing is sent"
+        )
     return Checked(ids)
 
 
@@ -126,18 +148,34 @@ def open_for(conn, document_ids, checked: Checked | None = None, *, user: str):
     from . import claude_approved
 
     if user not in USERS:
-        raise NotStandardsLane(f"{user!r} is not a user of the standards lane; nothing is sent")
-    if claude_approved.review_run() or claude_approved.carried() is not None:  # the gate's own question (spend ledger too)
-        raise NotStandardsLane("the standards lane is never opened inside a review run or another declaration")
+        raise NotStandardsLane(
+            f"{user!r} is not a user of the standards lane; nothing is sent"
+        )
+    if (
+        claude_approved.review_run() or claude_approved.carried() is not None
+    ):  # the gate's own question (spend ledger too)
+        raise NotStandardsLane(
+            "the standards lane is never opened inside a review run or another declaration"
+        )
     ids = frozenset(str(d) for d in (document_ids or ()) if d)
     if not (isinstance(checked, Checked) and ids and ids <= checked):
         check(conn, ids)
-    carried, verified = claude_approved._CARRIED.set(ids), _VERIFIED.set(ids)
+    carried, verified, named = (
+        claude_approved._CARRIED.set(ids),
+        _VERIFIED.set(ids),
+        _USER.set(user),
+    )
     try:
         yield
     finally:
+        _USER.reset(named)
         _VERIFIED.reset(verified)
         claude_approved._CARRIED.reset(carried)
+
+
+def current_user() -> str:
+    """The lane's user of the calls inside `open_for` ("" outside the lane)."""
+    return _USER.get()
 
 
 def allows(ids) -> bool:
