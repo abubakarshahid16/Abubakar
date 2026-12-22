@@ -192,7 +192,8 @@ def _ensure_schema() -> None:
         );
         CREATE TABLE IF NOT EXISTS query_test_address (
             id INTEGER PRIMARY KEY CHECK(id=1), address TEXT,
-            set_by TEXT REFERENCES users(id) ON DELETE SET NULL, set_at TEXT NOT NULL
+            set_by TEXT REFERENCES users(id) ON DELETE SET NULL, set_at TEXT NOT NULL,
+            not_contractor INTEGER NOT NULL DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS gmail_oauth_states (
             state TEXT PRIMARY KEY, user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
@@ -1308,12 +1309,14 @@ def reconcile_send(
         raise ValueError("the provider message id is required for a confirmed send")
     with connect() as conn:
         row = conn.execute(
-            "SELECT state,is_test FROM query_sends WHERE id=? AND query_id=?",
+            "SELECT state,is_test,created_at FROM query_sends WHERE id=? AND query_id=?",
             (send_id, query_id),
         ).fetchone()
         if row is None:
             return None
-        if row["state"] != "uncertain":
+        from .technical_query_send import _state
+
+        if _state(row) != "uncertain":  # a press that never finished counts as one
             raise ValueError("only an uncertain send can be reconciled")
         conn.execute(
             "UPDATE query_sends SET state=?,provider_message_id=?,error=NULL WHERE id=?",

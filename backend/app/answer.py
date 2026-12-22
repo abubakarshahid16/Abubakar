@@ -1087,8 +1087,14 @@ def _call_model(prompt: str, timeout: float = 180.0) -> dict:
         try:
             with claude_approved.carrying(carried) if use and carried else contextlib.nullcontext():
                 again = chat_model.generate(system + reply_format.INSTRUCTION, ask, temperature=settings.chat_temperature_document,
-                                            preference=_PREFERENCE.get(), timeout=timeout, engine=engine, json_schema=reply_format.SCHEMA)
-            raw = {**raw, "response": reply_format.shorter(raw.get("response") or "", again.get("response") or "")}
+                                            preference=_PREFERENCE.get(), timeout=timeout, engine=engine, json_schema=reply_format.SHORT_SCHEMA)
+            why = reply_format.why_not_shorter(raw.get("response") or "", again.get("response") or "")
+            if why is None:
+                raw = {**raw, "response": again["response"]}
+            else:
+                import logging
+
+                logging.getLogger(__name__).info("query reply: the shorter version was not used (%s)", why)
         except Exception as exc:  # noqa: BLE001 - the reply written first stands; only its length suffers
             import logging
 

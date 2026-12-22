@@ -263,10 +263,11 @@ describe("a test copy of the approved reply to the engineer's own mailbox", () =
     api.setTestAddress.mockResolvedValue({ ok: true, data: stored });
     api.testAddress.mockResolvedValue({ ok: true, data: stored });
     api.returnedDocument.mockResolvedValue({ ok: true, data: { ...APPROVED, test_send: { ...TEST_SEND, can_set_test_address: true, test_to: "tester@example.org" } } });
+    fireEvent.click(screen.getByTestId("test-address-not-contractor"));
     fireEvent.click(screen.getByTestId("test-address-save"));
     expect(await screen.findByTestId("test-send-choice")).toHaveValue("test");  // the page was loaded again
-    expect(api.setTestAddress).toHaveBeenLastCalledWith("tester@example.org");
+    expect(api.setTestAddress).toHaveBeenLastCalledWith("tester@example.org", true);
     fireEvent.click(await screen.findByTestId("test-address-clear"));
-    await waitFor(() => expect(api.setTestAddress).toHaveBeenLastCalledWith(null));
+    await waitFor(() => expect(api.setTestAddress).toHaveBeenLastCalledWith(null, false));
   });
 });

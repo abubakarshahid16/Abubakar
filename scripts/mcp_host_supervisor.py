@@ -359,6 +359,9 @@ class Supervisor:
         """How many steps can be answered at once now (the app reads it in the status file: `host_queue.capacity`)."""
         if self.extra_command is None or self.now() < self.extras_off_until:
             return 1
+        return self._most_asked()
+
+    def _most_asked(self) -> int:
         try:
             asked = int((self.root / "max_hosts").read_text(encoding="utf-8").strip())
         except (OSError, ValueError):
@@ -407,6 +410,8 @@ class Supervisor:
                 and self._untaken() > on_their_way
             ):
                 self._start_extra()
+            elif self._most_asked() < 1 + len(self.extras):  # the person asked for fewer: the newest goes, its step is given back
+                self.extras[-1].signal(signal.SIGTERM)
             self.set_state("running")
 
     def _start_extra(self) -> None:
@@ -421,8 +426,11 @@ class Supervisor:
         self.extras.append(Session(proc, self.now()))
 
     def stop_extras(self) -> None:
+        """Part of `stop_host` only: every session is asked to stop."""
         for s in self.extras:
             s.signal(signal.SIGTERM)
+        if self.proc is not None and self.proc.poll() is None:
+            self._signal(signal.SIGTERM)  # the first session too, so all of them share one wait
         deadline = time.time() + self.grace
         for s in self.extras:
             try:
@@ -584,6 +592,7 @@ class Supervisor:
                 self.hold_until,
                 self.next_start_at,
             ) = [], 0, None, None, 0.0
+            self.extras_off_until, self.extra_failures = 0.0, []
             if self.proc is None:
                 self.start_host()
             return

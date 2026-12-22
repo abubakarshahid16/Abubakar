@@ -21,6 +21,7 @@ Only the app lane uses this. The Claude API and the local model (both behind the
 
 from __future__ import annotations
 
+import json
 import re
 
 #: Said when the app's answer holds no reply object (the person presses again; the line waits and tries again).
@@ -137,6 +138,8 @@ SHORTEN = (
     "- Take out background, second reasons, what other documents also say, and anything the resolution repeats.\n"
     "- `resolution`: at most three short lines. `position` is null when the cost position is already in the reply. `basis`: at most "
     "three sources. `information_required`: at most four, only what the decision cannot be made without.\n"
+    "- In `stances`, give each new paragraph the stance of the paragraphs it covers and list them in `covers`. Never merge paragraphs with "
+    "different stances, and cover every paragraph of the reply above.\n"
     "- Everyday words and whole sentences that read well without their quotes.\n"
     "- Bring in NO new fact, clause, figure, source or quote: copy the [Sn] citations and their quotes from the reply above."
 )
@@ -168,31 +171,83 @@ def words(obj: dict) -> int:
 
 def shorten_prompt(text: str) -> str | None:
     """What the app is asked when its reply is too long, or None (short enough, or no reply object: `assemble` says so)."""
-    import json
-
     obj = _fields(text)
     if obj is None or (words(obj) <= MAX_WORDS and len(_lines(obj.get("information_required"))) <= MAX_INFO):
         return None
     return "THE REPLY:\n" + json.dumps(obj, ensure_ascii=False) + SHORTEN.format(n=words(obj))
 
 
-def shorter(first: str, second: str) -> str:
-    """The shortened reply when it is one: readable, shorter, and with no source, figure or quote the first one does not have and no
-    dropped refusal; else the first."""
+#: The shortening step's own answer shape: each new paragraph says which paragraphs of the reply above it covers.
+SHORT_SCHEMA = json.loads(json.dumps(SCHEMA))
+_SHORT_STANCE = SHORT_SCHEMA["properties"]["stances"]["items"]
+_SHORT_STANCE["required"].append("covers")
+_SHORT_STANCE["properties"]["covers"] = {
+    "type": "array", "items": {"type": "integer"},
+    "description": "The numbers (from 1) of the evaluation paragraphs of the reply above that this paragraph covers. Every one of them is "
+                   "covered by a paragraph with the SAME stance.",
+}  # fmt: skip
+_CONDITION = re.compile(
+    r"\b(?:if|unless|only|provided|subject to|on condition|until|before|after|except|prior to|within|once|when)\b", re.IGNORECASE)  # fmt: skip
+_NOT_FOUND = re.compile(r"\bnot (?:found|held|in the contract)\b|\bdoes not exist\b", re.IGNORECASE)
+_COST = re.compile(r"\b(?:cost|costs|schedule|time extension|expense)\b", re.IGNORECASE)
+_CONFLICT = re.compile(r"\bconflicts?\b", re.IGNORECASE)
+_NO_CONFLICT = re.compile(r"\b(?:no|not a|not an actual|not a real|does not|do not|is not in|never)\s+(?:\w+\s+)?conflicts?\b", re.IGNORECASE)
+
+
+def _covers(obj: dict) -> dict[int, set[int]]:
+    """{paragraph of the shorter reply: the paragraphs of the first one it says it covers}."""
+    out: dict[int, set[int]] = {}
+    for entry in obj.get("stances") or [] if isinstance(obj.get("stances"), list) else []:
+        if isinstance(entry, dict) and isinstance(entry.get("paragraph"), int):
+            out.setdefault(entry["paragraph"], set()).update(n for n in entry.get("covers") or [] if isinstance(n, int))
+    return out
+
+
+def why_not_shorter(first: str, second: str) -> str | None:
+    """Why the shortened reply is not used (a fixed word, for the log), or None when it is one: readable, shorter, no source, figure or
+    quote the first does not have, every paragraph of the first covered by one of the SAME stance, and its conditions, a clause not
+    found, the cost position, the word on conflict and the information asked still there. When unsure, the first reply stands."""
     a, b = _fields(first), _fields(second)
-    if a is None or b is None or words(b) >= words(a):
-        return first
+    if a is None or b is None:
+        return "unreadable"
+    if words(b) >= words(a):
+        return "not_shorter"
     before, after = _reply_text(a), _reply_text(b)
-    if not set(_CITE.findall(after)) <= set(_CITE.findall(before)) or not set(_FIGURE.findall(after)) <= set(_FIGURE.findall(before)):
-        return first
+    if not set(_CITE.findall(after)) <= set(_CITE.findall(before)):
+        return "new_source"
+    if not set(_FIGURE.findall(_MARK.sub(" ", after))) <= set(_FIGURE.findall(before)):
+        return "new_figure"
     flat = " ".join(before.split())
     if any(" ".join(q.split()) not in flat for _n, q in _QUOTED.findall(after)):
-        return first
-    # a decision never gets more accepting by being shortened: the least accepting stance of the first reply is still there
-    had, has = ({s["stance"] for s in stances_of(x).values()} for x in (a, b))
-    if ({"not_accepted", "not_yet_confirmed"} & had) - has:
-        return first
-    return second
+        return "new_quote"
+    old, new, covers = _lines(a.get("evaluation")), _lines(b.get("evaluation")), _covers(b)
+    old_stance, new_stance = stances_of(a), stances_of(b)
+    rest = " ".join(_MARK.sub(" ", x) for x in _lines(b.get("resolution")) + _lines(b.get("next_step")))
+    for n, para in enumerate(old, start=1):
+        if _NUMBERS_LINE.match(para):
+            if para not in new:
+                return "numbers_line"
+            continue
+        by = [m for m, covered in covers.items() if n in covered and 1 <= m <= len(new)]
+        stance = (old_stance.get(n) or {}).get("stance")
+        if not by or stance is None or any((new_stance.get(m) or {}).get("stance") != stance for m in by):
+            return "stance"
+        plain = _MARK.sub(" ", para)
+        kept = " ".join(_MARK.sub(" ", new[m - 1]) for m in by) + " " + rest
+        if (stance == "confirmed_with_condition" or _CONDITION.search(plain)) and not _CONDITION.search(kept):
+            return "condition"
+    said, says = _MARK.sub(" ", before), _MARK.sub(" ", after)
+    for word, pattern in (("not_found", _NOT_FOUND), ("cost", _COST), ("conflict", _CONFLICT), ("no_conflict", _NO_CONFLICT)):
+        if pattern.search(said) and not pattern.search(says):
+            return word
+    if _lines(a.get("information_required")) and not _lines(b.get("information_required")) and any(
+            s["stance"] == "not_yet_confirmed" for s in old_stance.values()):  # fmt: skip
+        return "information"
+    return None
+
+
+def shorter(first: str, second: str) -> str:
+    return first if why_not_shorter(first, second) else second
 
 
 class Unreadable(Exception):

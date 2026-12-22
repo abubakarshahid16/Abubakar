@@ -261,8 +261,8 @@ export const technicalQueriesApi = {
     request(`/technical-queries/providers/gmail/oauth/start?sending_for=${encodeURIComponent(mailboxId)}`),
   testAddress: (): Promise<Result<TestAddress>> => request("/technical-queries/test-address"),
   /** Administrator only. null clears it. */
-  setTestAddress: (address: string | null): Promise<Result<TestAddress>> =>
-    request("/technical-queries/test-address", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ address }) }),
+  setTestAddress: (address: string | null, notContractor = false): Promise<Result<TestAddress>> =>
+    request("/technical-queries/test-address", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ address, not_contractor: notContractor }) }),
   /** A test copy of the approved reply to the connected mailbox itself or the stored test address. The server refuses every other address. */
   sendTest: (id: string, body: { draft_id: string; mailbox_id: string; to: string; idempotency_key: string; attachment_id: string | null; send_again: boolean }): Promise<Result<TestSendResult & { sent: boolean }>> =>
     request(`/technical-queries/${encodeURIComponent(id)}/send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),

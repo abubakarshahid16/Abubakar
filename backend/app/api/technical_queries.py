@@ -497,6 +497,8 @@ def _off_subject(item: dict, scope: access.AccessScope) -> dict:
 
 def _safe_item_rows(item: dict, scope: access.AccessScope) -> dict:
     """Hide source material retained after a document grant is revoked."""
+    if item.get("sends") and not _may_make_email(item, scope):  # who a test copy went to: only for those who may send one
+        item = {**item, "sends": [{**s, "to_addresses": [], "cc_addresses": []} for s in item["sends"]]}
     item = {
         **item,
         **_subject_codes(item),
@@ -1008,6 +1010,8 @@ def remove_routing_rule(
 class TestAddressIn(BaseModel):
     #: null or empty clears it
     address: str | None = Field(default=None, max_length=320)
+    #: the administrator says an address seen in a query email is not a contractor's
+    not_contractor: bool = False
 
 
 class TestAddressOut(BaseModel):
@@ -1016,6 +1020,7 @@ class TestAddressOut(BaseModel):
     address: str | None
     set_by: str | None
     set_at: str | None
+    not_contractor: bool = False
     #: why the stored address is not used now, in plain words
     problem: str | None
 
@@ -1032,7 +1037,7 @@ def put_test_address(body: TestAddressIn, scope: access.AccessScope = Depends(ac
     if not scope.is_admin or not scope.user_id:
         raise _refuse(403, "an administrator is required")
     try:
-        return technical_query_send.set_test_address(body.address, scope.user_id)
+        return technical_query_send.set_test_address(body.address, scope.user_id, body.not_contractor)
     except technical_query_send.SendRefused as exc:
         raise _refuse(exc.status, str(exc)) from exc
 

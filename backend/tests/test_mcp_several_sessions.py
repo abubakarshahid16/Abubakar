@@ -3,6 +3,7 @@ to one session only, and a session that ended gives its step back. Invented valu
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 
@@ -86,3 +87,17 @@ def test_one_session_when_the_helper_says_nothing_as_before(tmp_path):
     Q.touch_heartbeat(tmp_path)
     assert Q.next_request(tmp_path)["id"] == a and Q.next_request(tmp_path)["id"] == a
     assert Q.all_busy(tmp_path) and Q.working(tmp_path)["id"] == a
+
+
+def test_waiting_steps_count_as_busy_but_never_the_askers_own(root):
+    ids = [_ask(root, n) for n in range(Q.capacity(root))]
+    assert Q.all_busy(root) and not Q.all_busy(root, besides=ids[0])
+
+
+def test_the_beat_file_of_a_session_long_gone_is_swept(root):
+    for w in ("old", "new"):
+        Q.touch_heartbeat(root, w)
+    old = root / "workers" / "old.beat"
+    os.utime(old, (time.time() - 7200, time.time() - 7200))
+    Q.sweep_workers(root)
+    assert not old.exists() and (root / "workers" / "new.beat").exists()

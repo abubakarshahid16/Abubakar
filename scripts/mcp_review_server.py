@@ -38,6 +38,7 @@ import contextlib
 import importlib.util
 import json
 import os
+import signal
 import sqlite3
 import sys
 import threading
@@ -592,6 +593,13 @@ def main(argv: list[str] | None = None) -> int:
     if "--data-dir" in args:
         data_dir = Path(args[args.index("--data-dir") + 1])
     server = Server(data_dir)
+    with contextlib.suppress(ValueError, OSError):  # asked to stop: the `finally` below still gives its step back
+
+        def stop(_signum, _frame) -> None:
+            raise SystemExit(0)
+
+        signal.signal(signal.SIGTERM, stop)
+    QUEUE.sweep_workers(server.root)
     with contextlib.suppress(OSError):  # known as running before it is handed anything
         QUEUE.touch_heartbeat(server.root, server.worker)
     start_heartbeat(server.root, server.worker)

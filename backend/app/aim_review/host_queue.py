@@ -49,6 +49,16 @@ def _worker_file(root: Path, worker: str) -> Path:
     return Path(root) / "workers" / f"{worker}.beat"
 
 
+def sweep_workers(root: Path) -> None:
+    """Remove the beat files of sessions that ended long ago (killed before they could remove their own)."""
+    for path in (Path(root) / "workers").glob("*.beat"):
+        try:
+            if time.time() - path.stat().st_mtime > 3600:
+                path.unlink(missing_ok=True)
+        except OSError:
+            continue
+
+
 def end_worker(root: Path, worker: str) -> None:
     """The worker's process ends: what it was handed and did not answer is free for the others at once."""
     if worker:
@@ -214,14 +224,17 @@ def in_hand(root: Path, now: float | None = None) -> list[dict]:
     return out
 
 
-def all_busy(root: Path, now: float | None = None) -> bool:
-    """A new request would wait: every session the app may run is answering a step, or has a review step waiting for it."""
+def all_busy(root: Path, now: float | None = None, besides: str = "") -> bool:
+    """A new request would wait: every session the app may run is answering a step or has one waiting for it (`besides`: the asker's
+    own waiting request, not counted)."""
     root = Path(root)
     taken = {r["id"] for r in in_hand(root, now)}
     folder = root / "requests"
-    taken |= {
-        rid for rid in pending(root) if not is_task(_read(folder / f"{rid}.json"))
-    }
+    for rid in pending(root):
+        body = _read(folder / f"{rid}.json")
+        if body and (not is_task(body) or task_waiting(body, now)):
+            taken.add(rid)
+    taken.discard(besides)
     return len(taken) >= capacity(root)
 
 

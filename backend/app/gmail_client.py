@@ -175,6 +175,9 @@ class GmailApiClient:
             ) from exc
         if test_address is not None and own.lower() != str(mailbox_address or "").lower():
             raise technical_query_send.NotSent("Nothing was sent: Google answered for a different mailbox. Connect it again.")
+        # read again after Google's own answer, right before the send request: cleared or changed meanwhile sends nothing
+        if test_address is not None and technical_query_send.test_address() != test_address:
+            raise technical_query_send.NotSent("Nothing was sent: the test address was changed. Reload the page.")
         technical_query_send.check_bytes(raw, own, test_address)
         body = {"raw": base64.urlsafe_b64encode(raw).decode("ascii")}
         if thread_id:

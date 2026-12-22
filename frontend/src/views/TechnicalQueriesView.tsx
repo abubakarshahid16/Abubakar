@@ -134,6 +134,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   const openId = useRef<string | undefined>(undefined);
   openId.current = selected?.id;
   const [error, setError] = useState<string | null>(null);
+  /** Refusals that came while the person was on another query, by query: said when they open that query again. */
+  const [lateErrors, setLateErrors] = useState<Record<string, string>>({});
   const [acting, setBusy] = useState(false);
   const [waitingFor, setWaitingFor] = useState<string[]>([]); // the queries whose reply Claude is writing: the others stay usable
   const busy = acting || (selected !== null && waitingFor.includes(selected.id));
@@ -367,9 +369,10 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
     const id = selected.id;
     if (longRunning) setWaitingFor((now) => [...now, id]); else setBusy(true);
     setError(null);
+    setLateErrors((now) => { const { [id]: _gone, ...rest } = now; return rest; });
     void action().then((result) => {
       if (longRunning) setWaitingFor((now) => now.filter((one) => one !== id)); else setBusy(false);
-      if (openId.current !== id) { if (result.ok && result.data) setItems((current) => current.map((item) => item.id === id ? result.data : item)); return; }
+      if (openId.current !== id) { if (result.ok && result.data) setItems((current) => current.map((item) => item.id === id ? result.data : item)); else if (!result.ok) setLateErrors((now) => ({ ...now, [id]: result.error?.message || "That did not work. Please try again." })); return; }
       if (!result.ok) { const message = result.error?.message || "That did not work. Please try again."; if (onRefused) onRefused(message); else setError(message); return; }
       if (result.data) { setSelected(result.data); setEditedAnswer(result.data.drafts?.at(-1)?.answer || ""); setItems((current) => current.map((item) => item.id === result.data?.id ? result.data : item)); }
     });
@@ -378,16 +381,17 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   // CLAUDE IS WRITING THE REPLY (owner's live CFC, 16 Dec 2026: after the look-through the screen showed nothing for two minutes and kept
   // the old reply until a reload): from the press until the new reply lands, the page says so and reads the query every 4 s; the new
   // reply replaces the old one in place, even when the long request itself ended without an answer.
-  const [claudeWriting, setClaudeWriting] = useState<{ id: string; from: number; since: number } | null>(null);
+  const [writing, setWriting] = useState<{ id: string; from: number; since: number }[]>([]);
+  const claudeWriting = writing.find((one) => one.id === selected?.id) ?? null;
   const writeWithClaude = (documentIds: string[] = []) => {
     if (!selected) return;
-    if (selected.draft_engines?.claude?.via === "mcp" && !appAway(selected.draft_engines)) setClaudeWriting({ id: selected.id, from: selected.drafts?.at(-1)?.version ?? 0, since: Date.now() }); // away: the reply waits (said by the ready line)
+    if (selected.draft_engines?.claude?.via === "mcp" && !appAway(selected.draft_engines)) { const asked = { id: selected.id, from: selected.drafts?.at(-1)?.version ?? 0, since: Date.now() }; setWriting((now) => [...now.filter((one) => one.id !== asked.id), asked]); } // away: the reply waits (said by the ready line)
     act(() => technicalQueriesApi.generateDraft(selected.id, "claude", documentIds), undefined, true);
   };
   useEffect(() => {
-    if (!claudeWriting) return;
-    const done = () => setClaudeWriting((now) => now === claudeWriting ? null : now); // a late answer never ends another query's wait
-    return askAgain(async () => {
+    if (!writing.length) return;
+    const look = async (claudeWriting: (typeof writing)[number]) => {
+      const done = () => setWriting((now) => now.filter((one) => one !== claudeWriting)); // a late answer never ends another query's wait
       const late = Date.now() - claudeWriting.since > 15 * 60 * 1000; // looked at once more before giving up (the tab may have been hidden)
       // the short answer first: the whole query is read only once a newer reply is there (or an older server does not say)
       const progress = await technicalQueriesApi.investigation(claudeWriting.id);
@@ -397,16 +401,17 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
         const fresh = result.data;
         if ((fresh.drafts?.at(-1)?.version ?? 0) <= claudeWriting.from) { if (late) done(); return; }
         done();
-        setError(null);
+        if (openId.current === fresh.id) setError(null);
         setSelected((now) => now && now.id === fresh.id ? fresh : now);
         setItems((current) => current.map((item) => item.id === fresh.id ? fresh : item));
         if (openId.current === fresh.id) setEditedAnswer(fresh.drafts?.at(-1)?.answer || ""); // never over what is typed for another query
       });
-    }, 4000);
-  }, [claudeWriting]);
+    };
+    return askAgain(() => Promise.all(writing.map(look)), 4000);
+  }, [writing]);
   useEffect(() => {
     // the request answered with the new reply: nothing left to wait for
-    if (claudeWriting && selected?.id === claudeWriting.id && (selected.drafts?.at(-1)?.version ?? 0) > claudeWriting.from) setClaudeWriting(null);
+    if (claudeWriting && selected?.id === claudeWriting.id && (selected.drafts?.at(-1)?.version ?? 0) > claudeWriting.from) setWriting((now) => now.filter((one) => one !== claudeWriting));
   }, [selected, claudeWriting]);
 
   const preparingAll = (prepareAll?.plan.waiting_or_running ?? 0) > 0 && !prepareAll?.asking;
@@ -622,7 +627,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
         {gmailReturn === "admin_must_allow" && <p role="alert" className="mt-4 text-sm text-warn-500">Your company's Google admin must allow this app.</p>}
         {gmailReturn === "working" && <p role="status" className="mt-4 text-sm text-slateish-300">Finishing the Gmail connection.</p>}
         {gmailReturn === "connected" && !mailboxes.some((mailbox) => mailbox.connection_state === "active") && <p role="status" className="mt-4 text-sm text-slateish-300">Gmail is connected. Choose the label to import below.</p>}
-        {error && <p role="alert" className="mt-4 text-sm text-danger-500">{error}</p>}
+        {(error ?? (selected && lateErrors[selected.id])) && <p role="alert" className="mt-4 text-sm text-danger-500">{error ?? lateErrors[selected!.id]}</p>}
         <TechnicalQueryReopenNotice canReview={canReview} onReopened={() => void refreshList.current()} />
         {/* APPROVE SEVERAL AT ONCE (owner, 22 Dec 2026; Bulk mode only, the server decides): read again when the waiting set changes */}
         <TechnicalQueryBulkApproval onMode={setApprovalMode} onSelecting={setBulkSelecting} onDone={() => { void refreshList.current(); if (selected) void technicalQueriesApi.get(selected.id).then((detail) => { if (detail.ok) setSelected(detail.data); }); }}

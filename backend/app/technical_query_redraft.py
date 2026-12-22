@@ -19,6 +19,7 @@ The run keeps ids and counts only (no subject, no text); the query keeps its own
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import threading
@@ -190,6 +191,15 @@ def _repair(conn_run_id: str | None = None) -> int:
         _put_back(row["query_id"], row["prev_status"], row["previous_draft_id"])
         _set_item(row["run_id"], row["query_id"], "queued")
     return len(rows)
+
+
+def _repair_one(run_id: str, query_id: str) -> None:
+    with connect() as conn:
+        row = conn.execute(f"SELECT prev_status, previous_draft_id FROM {ITEMS} WHERE run_id=? AND query_id=? AND state IN "
+                           "('preparing','writing')", (run_id, query_id)).fetchone()  # fmt: skip
+    if row is not None:
+        _put_back(query_id, row["prev_status"], row["previous_draft_id"])
+    _set_item(run_id, query_id, "not_written", "it failed; the query is back as it was")
 
 
 def running() -> bool:
@@ -368,7 +378,11 @@ def _one(run_id: str, query_id: str, caller: dict) -> str | None:
             return None
         prev = conn.execute("SELECT status FROM technical_queries WHERE id=?", (query_id,)).fetchone()[0]
         before = _latest_draft_id(conn, query_id)
-    if _app_words_after_busy():  # never the local model: the run waits for the app (Resume)
+    away = _app_words_after_busy()
+    if _cancel.is_set():
+        _set_item(run_id, query_id, "cancelled")
+        return "cancelled"
+    if away:  # never the local model: the run waits for the app (Resume)
         _set_item(run_id, query_id, "waiting_app")
         return "waiting_app"
     mine, scope_note = caller_for(query_id, caller)
@@ -383,6 +397,10 @@ def _one(run_id: str, query_id: str, caller: dict) -> str | None:
         _set_item(run_id, query_id, "cancelled" if why == "cancelled" else "not_written", None if why == "cancelled" else why)
         return "cancelled" if why == "cancelled" else None
     away = _app_words_after_busy()
+    if _cancel.is_set():
+        _put_back(query_id, prev, before)
+        _set_item(run_id, query_id, "cancelled")
+        return "cancelled"
     if away:  # the app went away (or its switch went off) while the sources were found: this query is not written, said
         _put_back(query_id, prev, before)
         _set_item(run_id, query_id, "not_written", WAITING_WORDS if away == WAITING_WORDS else LANE_OFF_WORDS)
@@ -415,8 +433,24 @@ def run(run_id: str) -> None:
         queue = [r[0] for r in conn.execute(f"SELECT query_id FROM {ITEMS} WHERE run_id=? AND state='queued' ORDER BY position",
                                             (run_id,))]  # fmt: skip
     ends: set[str] = set()
+    side_by_side = at_once()
+    turn, going = threading.Lock(), set()
+
+    def my_turn(query_id: str) -> bool:
+        with turn:  # asked again for each query: a usage limit may leave fewer sessions than when the run began
+            if len(going) < at_once():
+                going.add(query_id)
+            return query_id in going
 
     def one(query_id: str) -> None:
+        while not my_turn(query_id) and "waiting_app" not in ends and not _cancel.wait(POLL_SECONDS):
+            pass
+        try:
+            write(query_id)
+        finally:
+            going.discard(query_id)
+
+    def write(query_id: str) -> None:
         if "waiting_app" in ends:  # the app went away: the rest stay queued for Resume
             return
         if _cancel.is_set():
@@ -427,8 +461,9 @@ def run(run_id: str) -> None:
             ends.add(_one(run_id, query_id, caller) or "")
         except Exception as exc:  # noqa: BLE001 - one query's fault never stops the others; it is put back at the next start or Resume
             log.warning("redraft: a query failed (%s)", type(exc).__name__)
+            with contextlib.suppress(Exception):  # put back now, not at the next start
+                _repair_one(run_id, query_id)
 
-    side_by_side = at_once()
     if side_by_side == 1:
         for query_id in queue:
             one(query_id)

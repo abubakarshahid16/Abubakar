@@ -169,7 +169,8 @@ _LONG = {
     "evaluation": ["Drain routing – no conflict. " + "The invented background goes on and on here. " * 30 + 'Clause 6.1 allows it [S1 "only in remote areas"].',
                    "Second option – not accepted. It does not meet clause 5.2 [S2]."],
     "resolution": ["Submit the revised layout."], "basis": ["Invented Standard Q [S1]"], "position": None, "information_required": [],
-    "stances": [{"paragraph": 1, "stance": "information_only", "sources": [1]}, {"paragraph": 2, "stance": "not_accepted", "sources": [2]}],
+    "stances": [{"paragraph": 1, "stance": "information_only", "sources": [1], "covers": [1]},
+                {"paragraph": 2, "stance": "not_accepted", "sources": [2], "covers": [2]}],
 }  # fmt: skip
 
 
@@ -200,12 +201,49 @@ def test_the_shorter_reply_is_kept_only_when_it_brings_nothing_new_and_drops_no_
         assert _RF.shorter(first, second) == first, why
 
 
+def _one(first_stance, first_text, second_stance, second_text, first=None, second=None, covers=(1,)):
+    """A long first reply of one paragraph and its shorter form: is the shorter one used?"""
+    long = {**_LONG, "evaluation": [first_text + " The invented background goes on. " * 30], **(first or {}),
+            "stances": [{"paragraph": 1, "stance": first_stance, "sources": [1]}]}  # fmt: skip
+    short = {**_LONG, "evaluation": [second_text], **(second or {}),
+             "stances": [{"paragraph": 1, "stance": second_stance, "sources": [1], "covers": list(covers)}]}  # fmt: skip
+    return _RF.why_not_shorter(_json.dumps(long), _json.dumps(short))
+
+
+def test_shortening_never_loses_what_the_reply_decided():
+    ok = "Confirmed [S1]."
+    assert _one("confirmed", ok, "confirmed", ok) is None
+    assert _one("confirmed_with_condition", "Confirmed if tested first [S1].", "confirmed", ok) == "stance"
+    assert _one("confirmed_with_condition", "Confirmed if tested first [S1].", "confirmed_with_condition", ok) == "condition"
+    assert _one("confirmed", "Confirmed unless buried [S1].", "confirmed", ok) == "condition"
+    assert _one("not_accepted", "Not accepted [S1].", "confirmed", ok) == "stance"
+    assert _one("confirmed", ok, "confirmed", ok, covers=()) == "stance"
+    assert _one("confirmed", ok + " The cited clause was not found.", "confirmed", ok) == "not_found"
+    assert _one("confirmed", ok + " There is no conflict.", "confirmed", ok) == "conflict"
+    assert _one("confirmed", ok + " There is no conflict.", "confirmed", ok + " There is a conflict.") == "no_conflict"
+    assert _one("confirmed", ok, "confirmed", ok, first={"next_step": "No cost or schedule impact."}) in {"cost", None}
+    assert _one("confirmed", ok + " No schedule impact.", "confirmed", ok) == "cost"
+    asks = {"information_required": ["The invented duty point"]}
+    assert _one("not_yet_confirmed", "Not yet confirmed [S1].", "not_yet_confirmed", "Not yet confirmed [S1].", first=asks) == "information"
+
+
+def test_two_decisions_are_never_merged_or_swapped():
+    first = _json.dumps(_LONG)
+    s = _LONG["stances"]
+    swapped = [{**s[0], "covers": [2]}, {**s[1], "covers": [1]}]
+    merged = [{"paragraph": 1, "stance": "not_accepted", "sources": [1], "covers": [1, 2]}]
+    assert _RF.why_not_shorter(first, _short(stances=swapped)) == "stance"
+    assert _RF.why_not_shorter(first, _short(stances=merged)) == "stance"
+
+
 def test_a_quote_after_a_whole_sentence_stays_only_when_it_changes_what_the_sentence_says():
     from app.technical_query_letter import letter_words
 
     assert letter_words('The contractor develops the drain design [S1 "Responsibility for same is shown as Contractor"].')[0] == (
         "The contractor develops the drain design.")
     assert "only in remote areas" in letter_words('The clause allows a local vessel [S1 "allowed only in remote areas"].')[0]
+    for says in ("cannot be used underground", "prohibited underground", "after written consent", "at the cost of the contractor"):
+        assert says in letter_words(f'The clause allows a local vessel [S1 "{says}"].')[0]
     assert "a clear height" in letter_words('Clause 7.2 requires [S1 "a clear height of the pit"].')[0]
 
 

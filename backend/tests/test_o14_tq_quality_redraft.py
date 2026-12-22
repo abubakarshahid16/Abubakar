@@ -373,3 +373,37 @@ def test_a_busy_app_is_waited_for_and_never_ends_the_run(monkeypatch):
     monkeypatch.setattr("app.claude_host.state", lambda feature, root=None: next(states))
     R._cancel.clear()
     assert R._app_words_after_busy() is None
+
+
+def test_every_query_is_still_written_when_the_sessions_drop_to_one_during_the_run(monkeypatch):
+    import threading
+
+    from app.aim_review import host_queue
+
+    sessions = [4]
+    monkeypatch.setattr(host_queue, "capacity", lambda root: sessions[0])
+    monkeypatch.setattr(R, "POLL_SECONDS", 0.005)
+    ids = [f"d{n}" for n in range(9)]
+    with db.connect() as conn:
+        R.create_tables(conn)
+        conn.execute("PRAGMA foreign_keys=OFF")
+        conn.execute(f"INSERT INTO {R.RUNS}(id,state,caller_json,cap,created_at,updated_at) VALUES ('drop','running','{{}}',9,'t','t')")
+        conn.executemany(f"INSERT INTO {R.ITEMS}(run_id,query_id,position,state,updated_at) VALUES ('drop',?,?,'queued','t')",
+                         [(q, n) for n, q in enumerate(ids)])  # fmt: skip
+    seen, now_in, together, lock = [], set(), [], threading.Lock()
+
+    def one(run_id, query_id, caller):
+        with lock:
+            sessions[0] = 1
+            seen.append(query_id)
+            now_in.add(query_id)
+            if len(seen) > 3:
+                together.append(len(now_in))
+        threading.Event().wait(0.02)
+        with lock:
+            now_in.discard(query_id)
+
+    monkeypatch.setattr(R, "_one", one)
+    R._cancel.clear()
+    R.run("drop")
+    assert sorted(seen) == ids and max(together) == 1

@@ -269,7 +269,7 @@ def _not_set(address, scope=ADMIN) -> tuple[int, str]:
 
 def test_with_no_test_address_only_the_own_mailbox_is_accepted(tmp_path, google):
     _query(tmp_path)
-    assert api.get_test_address(ADMIN) == {"address": None, "set_by": None, "set_at": None, "problem": None}
+    assert api.get_test_address(ADMIN) == {"address": None, "set_by": None, "set_at": None, "not_contractor": False, "problem": None}
     assert S.test_address() is None and _screen()["test_to"] is None
     assert _refused(to=TESTER) == (409, S.OTHER_ADDRESS_WORDS)
     _nothing(google)
@@ -349,7 +349,9 @@ def test_a_token_of_another_account_sends_nothing_to_the_test_address(tmp_path, 
     assert _press(to=TESTER)["state"] == "failed" and google.sent == []
 
 
-def test_the_client_accepts_only_the_test_address_it_is_given(google):
+def test_the_client_accepts_only_the_test_address_it_is_given(tmp_path, google):
+    _query(tmp_path)
+    _set()
     client = GmailApiClient("invented-token", transport=google)
     for given in ({}, {"test_address": TESTER}, {"mailbox_address": OWN, "test_address": "other@example.org"}):
         with pytest.raises(S.NotSent):
@@ -360,6 +362,57 @@ def test_the_client_accepts_only_the_test_address_it_is_given(google):
     assert google.sent == []
     client.send_raw(_raw(to=TESTER), mailbox_address=OWN, test_address=TESTER)
     assert len(google.sent) == 1
+
+
+def test_an_address_cleared_while_google_says_who_it_is_sends_nothing(tmp_path, google, monkeypatch):
+    _query(tmp_path)
+    _set()
+    real = GmailApiClient.profile
+
+    def profile(self):
+        answer = real(self)
+        S.set_test_address(None, "u1")
+        return answer
+
+    monkeypatch.setattr(GmailApiClient, "profile", profile)
+    assert _press(to=TESTER)["state"] == "failed"
+    assert google.sent == []
+
+
+def test_an_approval_taken_back_while_the_press_is_going_sends_nothing(tmp_path, google, monkeypatch):
+    _query(tmp_path)
+    real = S._register
+
+    def register(*a, **kw):
+        done = real(*a, **kw)
+        with db.connect() as conn:
+            conn.execute("UPDATE technical_queries SET status='drafting' WHERE id='q1'")
+        return done
+
+    monkeypatch.setattr(S, "_register", register)
+    assert _press()["state"] == "failed"
+    assert google.sent == []
+
+
+@pytest.mark.parametrize("seen, asked", [("Sam <s.ample@gmail.com>", "sample+x@gmail.com"), ("sample@outlook.com", "Sample@outlook.com")])
+def test_an_address_seen_in_a_query_email_is_used_only_when_the_administrator_says_it_is_no_contractors(tmp_path, google, seen, asked):
+    _query(tmp_path)
+    with db.connect() as conn:
+        conn.execute("UPDATE query_messages SET cc_addresses=?", (json.dumps([seen]),))
+    assert _not_set(asked) == (409, S.SEEN_WORDS)
+    done = api.put_test_address(api.TestAddressIn(address=asked, not_contractor=True), ADMIN)
+    assert done["not_contractor"] is True and done["problem"] is None and S.test_address() == asked
+    with db.connect() as conn:
+        audit = [str(tuple(r)) for r in conn.execute("SELECT * FROM audit_events")]
+    assert any("not a contractor" in r for r in audit) and not any("sample" in r for r in audit)
+
+
+def test_an_address_that_turns_up_in_a_later_query_email_stops_being_used(tmp_path, google):
+    _query(tmp_path)
+    _set("sample@gmail.com")
+    with db.connect() as conn:
+        conn.execute("UPDATE query_messages SET from_address='sample@gmail.com'")
+    assert S.test_address() is None and api.get_test_address(ADMIN)["problem"] == S.SEEN_WORDS
 
 
 def test_the_once_only_rule_counts_for_each_address(tmp_path, google):

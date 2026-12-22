@@ -320,7 +320,7 @@ def letter_words(segment: str, names: dict[str, str] | None = None, known: set[s
         # (owner, 22 Dec 2026: the letter was too long to read); every quote is in the evidence, whatever the letter shows
         last = _TAIL_WORD.search(before.rstrip()[-60:].rstrip(":,"))
         leans = AS._in_grammar(before) or bool(last and last.group(1).lower() in _LEANS_ON)
-        if quote and (leans or (_quote_lost(quote, segment) and _BEARS_ON_IT.search(quote))):
+        if quote and (leans or (_BEARS_ON_IT.search(quote) and (_quote_lost(quote, segment) or _bearing_word_missing(quote, segment)))):
             return f"“{quote}”" if quoted else quote
         return AS._GONE
 
@@ -382,7 +382,9 @@ _FIGURE_WORD = re.compile(r"[a-z0-9]+(?:\.[0-9]+)*")
 #: A figure or a condition in a quote: words that can change what the sentence before it means.
 _BEARS_ON_IT = re.compile(
     r"\d|\b(?:if|unless|only|except|exception|provided|subject|where|when|until|before|without|not|no|neither|nor|never|minimum|maximum|least|most|"
-    r"approval|approved)\b", re.IGNORECASE)  # fmt: skip
+    r"approval|approved|cannot|can't|prohibit\w*|forbid\w*|exclud\w*|refus\w*|reject\w*|after|prior|during|within|once|event|case|consent|"
+    r"permi\w+|authori\w+|written|cost|costs|expense|price|pay|paid|schedule|delay|other|none|additional|extra|liab\w+|warrant\w*|"
+    r"limit\w*|restrict\w*|condition\w*|accept\w*|agree\w*|while|whilst|long|remote|temporar\w*|instead|rather|waiv\w*|deviat\w*)\b", re.IGNORECASE)  # fmt: skip
 #: A quote as the letter prints it, with the space before it.
 _PRINTED_QUOTE = re.compile(r"[ \t]{0,3}\u201c([^\u201c\u201d]{1,600})\u201d")
 _BASIS_HEAD = re.compile(r"^[ \t]{0,3}\*\*Basis\*\*[ \t]{0,8}$", re.IGNORECASE)
@@ -441,6 +443,15 @@ def _quote_lost(quote: str, segment: str) -> bool:
     figures = [w for w in said if any(c.isdigit() for c in w)]
     missing = [w for w in said if w not in rest]
     return any(f not in rest for f in figures) if figures else len(missing) * 2 > len(said)
+
+
+def _bearing_word_missing(quote: str, segment: str) -> bool:
+    """A condition, a refusal or a cost word of the quote that the rest of its sentence does not have."""
+    from .answer import _QUOTED_CITATION
+
+    rest = _OTHER_MARK.sub(" ", _QUOTED_CITATION.sub(" ", segment)).lower()
+    said = set(re.findall(r"[^\W\d_]+", rest))
+    return any(m.group(0).lower() not in said for m in _BEARS_ON_IT.finditer(quote) if m.group(0)[0].isalpha())
 
 
 def _class(cites: list[dict[str, Any]], rows: dict[str, dict[str, Any]], labels: list[str], recommended: bool,

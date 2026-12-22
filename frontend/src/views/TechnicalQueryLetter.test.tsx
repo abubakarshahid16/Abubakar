@@ -4,7 +4,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { ReplyLetter } from "../api/technicalQueries";
-import { EVIDENCE_TITLE, FLAGGED_WORDS, HIDE_CHECKS, LetterWithEvidence, SHOW_CHECKS } from "./TechnicalQueryLetter";
+import { EVIDENCE_TITLE, FLAGGED_WORDS, HIDE_CHECKS, LetterWithEvidence, NOTES_WORDS, SHOW_CHECKS } from "./TechnicalQueryLetter";
 
 const LETTER: ReplyLetter = {
   header: "Draft by Claude (invented-app-model) — an engineer checks and signs before it is sent.",
@@ -25,6 +25,7 @@ describe("LetterWithEvidence", () => {
   it("opens as the answer alone: no underline, no numbers, no evidence; how many sentences need a check is always in sight", () => {
     render(<LetterWithEvidence letter={LETTER} />);
     expect(screen.getByTestId("letter-flagged-count").textContent).toBe(FLAGGED_WORDS(1));
+    expect(screen.getByTestId("letter-notes-count").textContent).toBe(NOTES_WORDS(1));
     expect(screen.queryAllByTestId("evidence-number")).toHaveLength(0);
     expect(screen.queryByTestId("evidence-panel")).toBeNull();
     expect(screen.getByTestId("reply-letter").innerHTML).not.toMatch(/decoration-wavy|bg-warn/);

@@ -516,7 +516,7 @@ class HostProvider(rp.ClaudeProvider):
             return False
         if (self.root / "handed" / f"{rid}.json").exists():
             return False
-        if not host_queue.all_busy(self.root):
+        if not host_queue.all_busy(self.root, besides=rid):
             return False
         from . import chat_stream
 

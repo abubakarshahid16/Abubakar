@@ -57,6 +57,7 @@ QUERY_DOMAIN_WORDS = (
     "This address cannot be the test address: its mail domain appears in the emails of the technical queries, so it may be a contractor's."
 )
 AUDIT_EVENT = "reply_test_send"
+SEEN_WORDS = "This address is in a query email, so it may be a contractor's. Tick that it is not a contractor's address to use it."
 AGAIN_HINT = "Confirm to send it again."
 
 SENDING, SENT, FAILED, UNCERTAIN = "sending", "sent", "failed", "uncertain"
@@ -108,7 +109,7 @@ def domain_refusal(address: str) -> str | None:
     """The plain reason when the address is on a company mail domain (or one above or below it) seen in any query email, else None."""
     domain = address.rpartition("@")[2].lower()
     if domain in _PUBLIC_DOMAINS:
-        return None
+        return None  # an address of a public service: judged whole (`seen_in_queries`)
     with connect() as conn:
         for row in conn.execute("SELECT from_address,to_addresses,cc_addresses FROM query_messages"):
             for seen in _DOMAIN.findall(" ".join(str(v or "") for v in row)):
@@ -118,25 +119,51 @@ def domain_refusal(address: str) -> str | None:
     return None
 
 
+def _same_box(address: str) -> str:
+    """The address as its mail service reads it: lower case; for Gmail without dots or a "+tag", googlemail.com as gmail.com."""
+    name, _at, domain = address.strip().lower().rpartition("@")
+    if domain in {"gmail.com", "googlemail.com"}:
+        return f"{name.split('+', 1)[0].replace('.', '')}@gmail.com"
+    return f"{name}@{domain}"
+
+
+def seen_in_queries(address: str) -> bool:
+    """This very address sent or received a query email: it may be a contractor's, so the administrator must say it is not."""
+    box = _same_box(address)
+    with connect() as conn:
+        return any(_same_box(seen) == box for row in conn.execute("SELECT from_address,to_addresses,cc_addresses FROM query_messages")
+                   for seen in _ONE_ADDRESS.findall(" ".join(str(v or "") for v in row)))  # fmt: skip
+
+
+def address_refusal(row: dict[str, Any]) -> str | None:
+    """Why the stored address is not used now: a query email's company domain, or an address seen in a query email that the
+    administrator has not said is their own team's."""
+    why = domain_refusal(row["address"])
+    if why is None and not row.get("not_contractor") and seen_in_queries(row["address"]):
+        return SEEN_WORDS
+    return why
+
+
 def _stored_row() -> dict[str, Any]:
     with connect() as conn:
-        row = conn.execute("SELECT address,set_by,set_at FROM query_test_address WHERE id=1").fetchone()
-    return dict(row) if row is not None else {"address": None, "set_by": None, "set_at": None}
+        row = conn.execute("SELECT address,set_by,set_at,not_contractor FROM query_test_address WHERE id=1").fetchone()
+    return dict(row) if row is not None else {"address": None, "set_by": None, "set_at": None, "not_contractor": 0}
 
 
 def test_address() -> str | None:
     """The one stored test address as it stands NOW, or None: none is set, or a query email from its domain has arrived since."""
-    address = _stored_row()["address"]
-    return address if address and _ONE_ADDRESS.fullmatch(address) and domain_refusal(address) is None else None
+    row = _stored_row()
+    address = row["address"]
+    return address if address and _ONE_ADDRESS.fullmatch(address) and address_refusal(row) is None else None
 
 
 def test_address_setting() -> dict[str, Any]:
     """What the administrator sees: the stored address, who set or cleared it and when, and why it is not used (None: it is)."""
     row = _stored_row()
-    return {**row, "problem": domain_refusal(row["address"]) if row["address"] else None}
+    return {**row, "not_contractor": bool(row["not_contractor"]), "problem": address_refusal(row) if row["address"] else None}
 
 
-def set_test_address(address: str | None, user_id: str) -> dict[str, Any]:
+def set_test_address(address: str | None, user_id: str, not_contractor: bool = False) -> dict[str, Any]:
     """Store or clear the one test address; the route has checked that `user_id` is an administrator. Raises `SendRefused`. Clearing works
     with the switch off too. The audit row says who and when, never the address."""
     from .admin import _audit
@@ -148,17 +175,18 @@ def set_test_address(address: str | None, user_id: str) -> dict[str, Any]:
             raise SendRefused(SWITCH_OFF_WORDS)
         if not _ONE_ADDRESS.fullmatch(value):
             raise SendRefused(BAD_ADDRESS_WORDS, status=422)
-        why = domain_refusal(value)
+        why = address_refusal({"address": value, "not_contractor": not_contractor})
         if why is not None:
             raise SendRefused(why)
     with connect() as conn:
         conn.execute(
-            "INSERT INTO query_test_address(id,address,set_by,set_at) VALUES (1,?,?,?)"
-            " ON CONFLICT(id) DO UPDATE SET address=excluded.address,set_by=excluded.set_by,set_at=excluded.set_at",
-            (value or None, user_id, now()),
+            "INSERT INTO query_test_address(id,address,set_by,set_at,not_contractor) VALUES (1,?,?,?,?)"
+            " ON CONFLICT(id) DO UPDATE SET address=excluded.address,set_by=excluded.set_by,set_at=excluded.set_at,not_contractor=excluded.not_contractor",
+            (value or None, user_id, now(), int(bool(value and not_contractor))),
         )
         action = "technical_query_test_address_set" if value else "technical_query_test_address_cleared"
-        _audit(action, {"id": user_id, "email": None}, "setting", "technical_query_test_address", conn=conn)
+        said = "the administrator says it is not a contractor's address" if value and not_contractor else None
+        _audit(action, {"id": user_id, "email": None}, "setting", "technical_query_test_address", detail=said, conn=conn)
     return test_address_setting()
 
 
@@ -380,7 +408,16 @@ def _permission_gone(response: httpx.Response) -> bool:
     return bool(reasons & {"insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT"})
 
 
-def _call(mailbox_id: str, raw: bytes, own: str, client_for: Callable[[str], Any]) -> tuple[str, str | None, str | None]:
+def _still_approved(query_id: str, draft_id: str) -> bool:
+    """The reply is still approved and still the newest version, read now."""
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT q.status, (SELECT id FROM query_drafts d WHERE d.query_id=q.id ORDER BY version DESC LIMIT 1) AS newest"
+            " FROM technical_queries q WHERE q.id=?", (query_id,)).fetchone()  # fmt: skip
+    return row is not None and row["status"] == "approved" and row["newest"] == draft_id
+
+
+def _call(mailbox_id: str, raw: bytes, own: str, client_for: Callable[[str], Any], still: Callable[[], bool]) -> tuple[str, str | None, str | None]:
     """One send, no retry: (state, Google's message id, plain reason). "failed" only when nothing can have left; anything after the send
     request that is not a clear answer is "uncertain"."""
     from . import gmail_auth, technical_queries
@@ -393,6 +430,8 @@ def _call(mailbox_id: str, raw: bytes, own: str, client_for: Callable[[str], Any
         log.warning("technical query test send: no access token (%s)", type(exc).__name__)
         return FAILED, None, "Nothing was sent: Gmail could not be reached. Try again in a moment."
     try:
+        if not still():
+            return FAILED, None, f"Nothing was sent. {NOT_APPROVED_WORDS}"
         test = test_address()  # as stored now: cleared or changed since the press sends nothing
         check_bytes(raw, own, test)
         answer = client.send_raw(raw, mailbox_address=own, test_address=test)
@@ -466,5 +505,5 @@ def send(
     if send_id is None:
         return repeated or {}
     info["to_kind"] = "own mailbox" if info["to"].lower() == R._address(box["email"]).lower() else "test address"
-    end = _call(box["id"], raw, box["email"], client_for or _gmail)
+    end = _call(box["id"], raw, box["email"], client_for or _gmail, lambda: _still_approved(query["id"], draft_id))
     return _finish(query["id"], send_id, draft_id, user_id, end, info)

@@ -14,6 +14,7 @@ function Inline({ text }: { text: string }) {
 
 export const EVIDENCE_TITLE = "Evidence (team only, not sent)";
 export const FLAGGED_WORDS = (n: number) => `${n} sentence${n === 1 ? "" : "s"} to check before signing.`;
+export const NOTES_WORDS = (n: number) => `${n} note${n === 1 ? "" : "s"} from the app's own checks.`;
 export const SHOW_CHECKS = "Show checks and sources";
 export const HIDE_CHECKS = "Hide checks and sources";
 /** The reply's own section headings, as the server writes them (`technical_query_reply_format.HEADINGS`). */
@@ -105,6 +106,7 @@ export function LetterWithEvidence({ letter }: { letter: ReplyLetter }) {
           <Letter letter={letter} active={active} onPick={pick} checking={checking} />
           <p className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
             {letter.flagged > 0 && <span data-testid="letter-flagged-count" className="font-semibold text-warn-500">{FLAGGED_WORDS(letter.flagged)}</span>}
+            {(letter.checks?.length ?? 0) > 0 && <span data-testid="letter-notes-count" className="font-semibold text-warn-500">{NOTES_WORDS(letter.checks!.length)}</span>}
             <button type="button" data-testid="letter-checks-toggle" aria-expanded={checking} onClick={() => setChecking((on) => !on)}
               className="font-semibold text-signal-300 hover:underline">{checking ? HIDE_CHECKS : SHOW_CHECKS}</button>
           </p>
