@@ -278,7 +278,11 @@ def test_design_responsibility_passages_are_found_by_search_above_the_floor_and_
     ("INVENTED FORM\nSubject: Seal plan of the\ninvented pump Contract No. 90000", "Seal plan of the invented pump"),
     ("Subject:\nSeal plan of the invented pump\n\nThe contractor asks.", "Seal plan of the invented pump"),
     ("| Subject: Seal plan change | Date: today |", "Seal plan change"),
-    ("Subject: Seal plan change XX-YYY-ZZ-0001", "Seal plan change"),
+    ("Subject: Seal plan change XX-YYY-ZZ-TQ-0001", "Seal plan change"),
+    ("Subject: DOC-90-XX-YYY-0001_Seal plan change", "Seal plan change"),
+    ("Subject: PRC_DOC-90-XX-YYY-0001 Seal plan change", "Seal plan change"),
+    ("Subject: DSS_Seal material per ABCD-L-310", "DSS Seal material per ABCD-L-310"),  # a material, a standard and a tag stay
+    ("Subject: 90-P-101 Seal plan change", "90-P-101 Seal plan change"),
     ("Subject: PRC_GEN_Seal_plan change - Clarification", "Seal plan change"),
     ("Subject: PRC_XX-YYY-ZZ-0001 Seal plan change", "Seal plan change"),
     ("Subject: Step-by-step START-UP-PLAN change", "Step-by-step START-UP-PLAN change"),

@@ -25,6 +25,16 @@ CORRECTION = (
 )
 
 
+#: Asked when a sentence says a value is not stated and a given source prints one close to its subject (`answer_denials`).
+REREAD = (
+    "\n\nREAD THESE SOURCES AGAIN. Your previous reply says a value is not stated, but sources you were given print such a value close to the "
+    "same subject:\n{denied}\n"
+    "Read each named source in full. When it answers the point, state the value with its unit and what it applies to, and cite it. When it is "
+    "about something else, say in one sentence what is stated and for what, and what is still missing. Then write the WHOLE reply again from "
+    "the SAME numbered sources, keeping every other point, condition and citation of your previous reply, which was:\n{reply}"
+)
+
+
 def correction_prompt(prompt: str, dropped: list[dict]) -> str | None:
     """The first prompt with the correction note, or None when nothing was dropped for a quote (no correction can help then)."""
     failed = [
@@ -46,15 +56,23 @@ def corrected(prompt: str, dropped: list[dict], passages: list[dict], question: 
     when nothing was dropped for a quote, when the second call fails in any way (the first refusal stands; a refused model HOST, a
     misconfigured privacy boundary, still propagates), or when the second reply verifies no point either. Its cut-off is checked as
     the first reply's is."""
+    again = correction_prompt(prompt, dropped)
+    return None if again is None else _asked_again(again, passages, question, dropped_out)
+
+
+def reread(prompt: str, reply: str, denials: list[dict], passages: list[dict], question: str, *, dropped_out: list[dict] | None = None):
+    """The same one second call for a denial a given source speaks against (`answer_denials.denied`); None as in `corrected`."""
+    listed = "\n".join(f"- \"{d['text'][:240]}\": read {', '.join(f'S{n}' for n in d['sources'])} ({d['quantity']})" for d in denials[:MAX_LISTED])
+    return _asked_again(prompt + REREAD.format(denied=listed, reply=reply), passages, question, dropped_out)
+
+
+def _asked_again(again: str, passages: list[dict], question: str, dropped_out: list[dict] | None):
     import time
 
     from . import answer, chat_model, claude_approved, model_transport
     from .claude_host import HostProvider
 
     if not isinstance(chat_model.provider(answer._PREFERENCE.get()), HostProvider):
-        return None
-    again = correction_prompt(prompt, dropped)
-    if again is None:
         return None
     t0 = time.perf_counter()
     try:

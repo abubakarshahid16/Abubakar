@@ -638,10 +638,9 @@ _FORM_SUBJECT = re.compile(r"(?:^|\n|\|)[ \t]*subject[ \t]*[:|\-\u2013][ \t]*(?:
 _SUBJECT_ENDS = re.compile(
     r"\b(?:contract|project|document|doc|reference|ref|query|tq|cfc|date|rev|revision|page|discipline|location|unit)[ \t]*(?:no\b|number\b|name\b|title\b|ref\b|:|#)"
     r"|\|", re.IGNORECASE)  # fmt: skip
-#: A document's own code (capitals and digits in three parts or more, a digit among them): a title ends there, or starts after it.
-_CODE = re.compile(r"(?<![\w-])(?=[A-Z0-9_-]*\d)[A-Z0-9]{2,12}(?:[-_][A-Z0-9]{1,12}){2,8}(?![\w-])")
-#: The discipline letters a subject begins with ("PRC_GEN_Pump seal plan").
-_DISCIPLINE_HEAD = re.compile(r"^(?:[A-Z]{2,3}_)(?:(?:GEN|DOC)_)?")
+#: What stands before the title: the discipline letters with GEN or DOC, and a document's own code (four parts or more joined by hyphens, a
+#: digit among them). Nothing is cut out of the title itself: a material, a standard's number or a tag is part of what it says.
+_TITLE_HEAD = re.compile(r"^(?:(?:[A-Z]{2,3}_)?(?:GEN|DOC)[-_ ]+)?(?:(?:[A-Z]{2,3}_)?(?=[A-Z0-9-]*\d)[A-Z0-9]{1,12}(?:-[A-Z0-9]{1,12}){3,8}(?![A-Za-z0-9-])[-_ :]*)?")
 _WRAP_ENDS = re.compile(r"^\s*(?:\(?\d{1,2}[.)]|[-\u2022\u2610\u2611\u2612]|(?:the\s+)?(?:contractor|company)\b|please\b|kindly\b|we\b|references?\b|[^\W\d][^:]{0,40}:)|[.?]\s*$",
                         re.IGNORECASE)  # fmt: skip
 _SAYS_NOTHING = re.compile(r"[\s\u2013-]+(?:clarifications?|query|queries)\s*$", re.IGNORECASE)
@@ -664,8 +663,8 @@ def form_subject(context: list[dict[str, Any]]) -> str:
                 if not line.strip() or _WRAP_ENDS.search(line) or _FIELD.match(line) or _NEXT_FIELD.match(line) or _SECTION_LABEL.match(line.strip()):
                     break
                 lines.append(line)
-            said = _DISCIPLINE_HEAD.sub("", " ".join(_SUBJECT_ENDS.split("\n".join(lines), maxsplit=1)[0].split()))
-            said = next((part for part in _CODE.split(said) if re.search(r"[^\W\d_]{3}", part)), "")
+            said = REF.split(_SUBJECT_ENDS.split("\n".join(lines), maxsplit=1)[0], maxsplit=1)[0]  # the form's own number after it
+            said = _TITLE_HEAD.sub("", " ".join(said.split()))
             said = _SAYS_NOTHING.sub("", said.replace("_", " ")).strip(" -\u2013:;.")
             if re.search(r"[^\W\d_]{4}", said) and not only_a_number(said) and not a_file_name(said):
                 return cut_whole_words(said, MAX_SUBJECT, "")

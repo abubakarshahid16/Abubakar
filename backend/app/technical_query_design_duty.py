@@ -15,6 +15,7 @@ where a governing value is not held. Local search only; nothing leaves the machi
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -29,6 +30,8 @@ QUERY = ("Contractor responsibility for the design: the Contractor shall be resp
 SUBJECT_QUESTION = "What must the Contractor confirm or verify again about {subject}?"
 #: Its own, stricter floor: an unrelated page still passed the evidence lane's one.
 SUBJECT_FLOOR = 1.0
+#: A document's own code in a title: it pulled the search to other papers with a like number (measured 22 Dec 2026).
+_CODE = re.compile(r"(?<![\w-])(?=[A-Z0-9-]*\d)[A-Z0-9]{1,12}(?:-[A-Z0-9]{1,12}){3,8}(?![\w-])")
 MAX_PASSAGES = 2
 CANDIDATES = 12
 
@@ -56,7 +59,7 @@ def find(question: str, subject: str, contracts: list[str], form_title: str = ""
     seen: set[tuple[str, Any]] = set()
     out: list[dict[str, Any]] = []
     searches = [(f"{QUERY}. {subject or ''} {question or ''}", MAX_PASSAGES, RELEVANCE_FLOOR)]
-    title = _topic(subject, form_title)
+    title = " ".join(_CODE.sub(" ", _topic(subject, form_title) or "").split())
     if title:
         searches.append((SUBJECT_QUESTION.format(subject=title), 1, SUBJECT_FLOOR))
     for words, most, floor in searches:
