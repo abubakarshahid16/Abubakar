@@ -453,7 +453,7 @@ _LIMIT_WORDS = re.compile(r"\bnot (?:less|more|greater|lower|higher) than\b", re
 
 
 #: A sentence with one of these states a requirement: the value beside it already reads as the limit.
-_READS_AS_LIMIT = frozenset("require requires required shall must minimum maximum least most less more greater lower higher limit limits".split())
+_READS_AS_LIMIT = frozenset("require requires required shall must least most limit limits".split())
 
 
 def _bearing_word_missing(quote: str, segment: str) -> bool:

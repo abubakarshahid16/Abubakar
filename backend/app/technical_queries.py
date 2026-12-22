@@ -1092,7 +1092,7 @@ def get(
             ]
             for attachment in message["attachments"]:
                 if attachment.get("split_at"):  # a file of many forms: listed, never read here (the query's own form is beside it)
-                    attachment.update(document_id=None, document_status=None, parse_status="split")
+                    attachment.update(split_document_id=attachment["document_id"], document_id=None, document_status=None, parse_status="split")
                 elif attachment["document_status"] == "ready":
                     attachment["parse_status"] = "ready"
                 elif attachment["document_status"] in {"failed", "stored_not_indexed", "stopped"}:

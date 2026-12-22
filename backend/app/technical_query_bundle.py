@@ -2,28 +2,36 @@
 clarification forms and the app kept them as ONE query: 17 had no entry of their own, four got no answer, and the reply did not say
 which form each answer was for).
 
-HOW A FORM IS KNOWN, by code: a page prints its own full number beside a number label ("Code: <project>-<contractor>-<company>-CFC-<n>",
-`own_number`). A page with no such line belongs to the form before it. A number met only in a sentence never starts a form. A file is
-split when it holds `MIN_FORMS` or more different numbers; two are left alone (a form with an earlier one annexed looks the same) and
-the query's history says so.
+HOW A FORM IS KNOWN, by code: a page prints its own full number beside a number label near its top ("Code:
+<project>-<contractor>-<company>-CFC-<n>", `own_numbers`). A number met in a sentence or on a reference line never starts a form.
+
+ONLY A CLEAR FILE IS SPLIT (review of 22 Dec 2026: a guess hid a covering letter's question): `MIN_FORMS` or more different numbers, and
+EVERY page prints exactly one number of its own. A covering letter, a scanned page, a page with two numbers or a number this code cannot
+read leaves the whole file with the e-mail's query, and the query's history says how many forms were seen and which pages were not clear.
+A file the owner blocked is never split: its parts would be new files the block does not name.
 
 WHAT IS MADE, for each number: a PDF of its own pages (copied page for page under `pdf_guard`; the e-mail's file is only read), taken in
-through the same `upload.ingest` as every attachment, readable by exactly those who read the e-mail's file (`access.copy_grants`).
+through the same `upload.ingest` as every attachment, readable by exactly those who read the e-mail's file.
   * a number with no query yet: a new query in the same mailbox, from the same sender, with its own form attached. It says which e-mail,
-    file and pages it came from, and is prepared like any other.
-  * a number that has a query already: nothing is added to it.
+    file and pages it came from, and is prepared like any other. The stored e-mail itself stays with its own query only.
+  * a number that has a query already: nothing is added to it, and the history names it.
   * the query the e-mail made: it reads its own form from now on; the whole file stays listed, marked `split_at`, and is no longer read
-    for its question. Only while no person has decided on it.
+    for its question. Only while no person has worked on it, checked again in the one transaction that changes it.
 
-Runs after an e-mail is imported and, once per stored attachment, for those already held (`split_stored`). Repeating it changes nothing.
-Nothing is deleted and nothing is sent. The way back: TECHNICAL_QUERY_BUNDLE_SPLIT_ENABLED=false.
+Runs after an e-mail is imported and, once per stored attachment, for those already held (`split_stored`); one split at a time. A stop in
+the middle is taken up where it stopped (`_open_query` finishes its own half-made query). A part is readable by nobody but an
+administrator until it is attached to its query. Nothing is deleted and nothing is sent. The way back:
+TECHNICAL_QUERY_BUNDLE_SPLIT_ENABLED=false.
 """
 
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 import logging
 import re
+import threading
 import uuid
 
 from .db import connect
@@ -31,13 +39,19 @@ from .db import connect
 log = logging.getLogger(__name__)
 
 MIN_FORMS = 3
+#: The form's number stands in its header: a number line further down names another paper.
+HEADER_LINES = 25
+_ONE_SPLIT = threading.Lock()
 #: A line that names the form's own number. "Reference" is not one: a form's reference line names other papers.
 _LABEL = re.compile(
-    r"^[ \t]{0,20}(?:(?:document|doc\.?|form|query|clarification|tq|cfc|iq)[ \t]{1,4}){0,2}(?:code|no\.?|number|nr\.?)[ \t]{0,4}[:.\-]?[ \t]{0,20}(?P<rest>.{0,120})$",
+    r"^[ \t]{0,20}(?:(?:document|doc\.?|form|technical|conflict|finding|query|clarification|tq|cfc|iq)[ \t]{1,4}){0,4}"
+    r"(?:code|no\.?|number|nr\.?)[ \t]{0,4}[:.\-]?[ \t]{0,20}(?P<rest>.{0,120})$",
     re.IGNORECASE,
 )
+#: A heading over other papers' numbers: a number line under it is not the page's own.
+_OTHERS = re.compile(r"\b(?:previous|earlier|related|reference[sd]?|register|log|list|see also|superseded)\b", re.IGNORECASE)
 _TITLE = re.compile(r"^[ \t]{0,20}(?:subject|title)[ \t]{0,4}:[ \t]{0,20}(?P<rest>.{0,200})$", re.IGNORECASE)
-_TAIL = re.compile(r"[ \t]{0,20}(?:(?:rev(?:ision)?\.?|page|date|sheet)\b.{0,60})?", re.IGNORECASE)
+_TAIL = re.compile(r"(?:[-_ ]{0,2}R\d{1,2})?[ \t]{0,20}(?:[|,][ \t]{0,4})?(?:(?:rev(?:ision)?\.?|page|date|sheet)\b.{0,60})?", re.IGNORECASE)
 
 
 def enabled() -> bool:
@@ -46,12 +60,15 @@ def enabled() -> bool:
     return bool(settings.technical_query_bundle_split_enabled)
 
 
-def own_number(text: str) -> tuple[str, str] | None:
-    """(the number's key, the number as printed) of the form this page belongs to, from its own number line; else None."""
+def own_numbers(text: str) -> list[tuple[str, str]]:
+    """[(the number's key, the number as printed)] of the form(s) this page says it is, from the number lines of its header."""
     from . import technical_query_subject as S
 
     lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
-    for i, line in enumerate(lines):
+    out: dict[str, str] = {}
+    for i, line in enumerate(lines[:HEADER_LINES]):
+        if _OTHERS.search(line):
+            break
         label = _LABEL.match(line)
         if not label:
             continue
@@ -61,8 +78,8 @@ def own_number(text: str) -> tuple[str, str] | None:
             continue
         parsed = S.parse(found.group(0))
         if parsed and parsed["prefixed"]:
-            return parsed["reference"], found.group(0)
-    return None
+            out.setdefault(parsed["reference"], found.group(0))
+    return list(out.items())
 
 
 def title(text: str) -> str:
@@ -70,22 +87,24 @@ def title(text: str) -> str:
     lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
     for i, line in enumerate(lines):
         if found := _TITLE.match(line):
-            return (found.group("rest").strip() or (lines[i + 1] if i + 1 < len(lines) else ""))[:150]
+            said = found.group("rest").strip() or (lines[i + 1] if i + 1 < len(lines) else "")
+            return "" if said.endswith(":") else said[:150]  # a header read column by column gives the next label, not the subject
     return ""
 
 
-def forms(pages: list[str]) -> list[dict]:
-    """[{"reference", "number", "title", "pages": [1-based]}] in reading order: each page with its own number, a page without one with the
-    form before it. Pages before the first number belong to none (a covering letter)."""
+def forms(pages: list[str]) -> tuple[list[dict], list[int]]:
+    """([{"reference", "number", "title", "pages": [1-based]}] in reading order, the pages that do not print exactly one number of their own)."""
     out: dict[str, dict] = {}
-    current = None
+    unclear: list[int] = []
     for page_no, text in enumerate(pages, 1):
-        if number := own_number(text):
-            current = out.setdefault(number[0], {"reference": number[0], "number": number[1], "title": "", "pages": []})
-            current["title"] = current["title"] or title(text)
-        if current is not None:
-            current["pages"].append(page_no)
-    return list(out.values())
+        numbers = own_numbers(text)
+        if len(numbers) != 1:
+            unclear.append(page_no)
+        for reference, number in numbers:
+            form = out.setdefault(reference, {"reference": reference, "number": number, "title": "", "pages": []})
+            form["title"] = form["title"] or title(text)
+            form["pages"].append(page_no)
+    return list(out.values()), unclear
 
 
 def _texts(path: str) -> list[str]:
@@ -125,145 +144,194 @@ def said_pages(pages: list[int]) -> str:
     return "pages " + ", ".join(str(p) for p in pages)
 
 
-def _take_in(row, form: dict) -> dict | None:
-    """The form's own PDF as a document readable by exactly those who read the e-mail's file; None when it did not pass the safety check."""
-    from . import access, attachment_safety, stored_paths, upload
+def _blocked(document_id: str) -> bool:
+    """The owner's block list holds the file (or the list cannot be read: then it is treated as blocked)."""
+    from . import claude_approved
+
+    ids = frozenset({document_id})
+    try:
+        return bool(claude_approved._blocked_ids(claude_approved._hashes_of(ids)))
+    except claude_approved.BlockListUnreadable:
+        return True
+
+
+def _part(row, form: dict) -> dict | None:
+    """The form's own PDF, checked; None when it did not pass the safety check."""
+    from . import attachment_safety, stored_paths
 
     content = _own_pdf(str(stored_paths.local(row["stored_path"])), form["pages"])
     if attachment_safety.check_before_library(content)["status"] != attachment_safety.CLEAN:
         return None
-    name = f"{form['number']}.pdf"
-    doc, _job, duplicate_of = upload.ingest(io.BytesIO(content), name, split_merged=False)
+    return {"content": content, "filename": f"{form['number']}.pdf", "size": len(content), "sha256": hashlib.sha256(content).hexdigest()}
+
+
+def _stored(part: dict) -> str | None:
+    """The part as a stored document nobody is given yet; None when the library holds this very file as somebody's paper."""
+    from . import upload
+
+    doc, _job, duplicate_of = upload.ingest(io.BytesIO(part["content"]), part["filename"], split_merged=False)
     if duplicate_of is None:
-        with connect() as conn:
-            access.copy_grants(conn, row["document_id"], doc["id"])
-    return {"document_id": doc["id"], "filename": name, "size": len(content), "sha256": doc["sha256"], "held": duplicate_of is not None}
+        return doc["id"]
+    with connect() as conn:  # a part stored just before a stop: no reader and no query yet, under the same name
+        used = conn.execute(
+            "SELECT 1 FROM document_role_access WHERE document_id=? UNION SELECT 1 FROM query_attachments WHERE document_id=?", (doc["id"], doc["id"])
+        ).fetchone()
+    return doc["id"] if used is None and doc["filename"] == part["filename"] else None
 
 
-def _readable(document_id: str, bundle_id: str, owner: str | None) -> bool:
-    """A file already held is attached only when its owner may read it, as an e-mail's own attachment is (`gmail_worker`)."""
+def _attach(conn, row, attachment_id: str, document_id: str) -> None:
+    """In the caller's one transaction: the part is its query's attachment, and gets exactly the readers of the e-mail's file."""
     from . import access
-    from .config import settings
+    from . import technical_queries as tq
 
-    if settings.auth_mode == access.AUTH_DISABLED or document_id == bundle_id:
-        return True
-    return bool(owner) and access.scope_for_user(owner).may_read_attachment(document_id)
+    scan = tq._static_check_for(conn, document_id)
+    conn.execute(
+        "UPDATE query_attachments SET document_id=?, scan_status=?, scan_detail=?, parse_status='pending' WHERE id=?",
+        (document_id, scan["status"], json.dumps(scan["findings"]), attachment_id),
+    )
+    access.copy_grants(conn, row["document_id"], document_id)
 
 
 def _open_query(row, form: dict) -> str | None:
-    """A query of its own for `form`; its id, or None when it was not made."""
+    """A query of its own for `form` (made, or finished when an earlier run stopped half way); its id, or None when it was not made."""
     from . import technical_queries as tq
     from .gmail_worker import auto_prepare
 
     owner = row["owner_user_id"]
-    with connect() as conn:
-        flagged = tq.unfiled_attachment_ids(conn)
-    taken = _take_in(row, form)
-    if taken is None or (taken["held"] and not _readable(taken["document_id"], row["document_id"], owner)):
+    part = _part(row, form)
+    if part is None:
         return None
     item, _again = tq.import_message(
         {
-            "provider": row["provider"], "mailbox_id": row["mailbox_id"], "provider_message_id": f"{row['provider_message_id']}#{form['reference']}",
+            "provider": row["provider"], "mailbox_id": row["mailbox_id"], "provider_message_id": _message_id(row, form),
             "from_address": row["from_address"], "to_addresses": [], "cc_addresses": [], "received_at": row["received_at"], "sent_at": row["sent_at"],
-            "subject": f"{form['number']}: {form['title']}".rstrip(": "),  # a dash would make the first word read as a discipline code
-            "body": f"This query is {said_pages(form['pages'])} of the file {row['filename']}, which came with the e-mail \u201c{row['subject']}\u201d.",
-            "raw_message_hash": row["raw_message_hash"], "raw_storage_ref": row["raw_storage_ref"],
-            "attachments": [{"filename": taken["filename"], "media_type": "application/pdf", "size_bytes": taken["size"], "sha256": taken["sha256"]}],
+            # a dash after the number would make the title's first word read as a discipline code
+            "subject": f"{form['number']}: {form['title']}".rstrip(": "),
+            "body": f"This query is {said_pages(form['pages'])} of the file {row['filename']}, which came with the e-mail “{row['subject']}”.",
+            "attachments": [{"filename": part["filename"], "media_type": "application/pdf", "size_bytes": part["size"], "sha256": part["sha256"]}],
         },
         owner, True, True)  # fmt: skip
-    attachment = next(a for m in item["messages"] for a in m["attachments"] if a["sha256"] == taken["sha256"])
+    message = next(m for m in item["messages"] if m["provider_message_id"] == _message_id(row, form))
+    attachment = message["attachments"][0]
     if not attachment["document_id"]:
-        tq.link_attachment(item["id"], attachment["id"], taken["document_id"], owner, owner, True, True)
-    if taken["held"] and taken["document_id"] not in flagged:
-        with connect() as conn:  # a paper the library already held is not hidden by being attached to a query
-            tq.mark_filed(conn, taken["document_id"], owner)
+        document_id = _stored(part)
+        if document_id is None:
+            return None
+        with connect() as conn:
+            _attach(conn, row, attachment["id"], document_id)
+            tq._event(conn, item["id"], "attachment_linked", None, f"attachment={attachment['id']};document={document_id}")
     auto_prepare(item["id"], owner)
     return item["id"]
 
 
-def _untouched(item: dict) -> bool:
-    """No person has decided on the query or typed its reply, and it is not approved or closed."""
-    drafts = item.get("drafts") or []
-    return (
-        item["status"] in ("received", "triage", "drafting", "awaiting_review")
-        and not item.get("decisions")
-        and not (drafts and not drafts[-1].get("model"))
-    )
+def _message_id(row, form: dict) -> str:
+    return f"{row['provider_message_id']}#{form['reference']}"
+
+
+#: No person has worked on the query: no wording of theirs, no decision, no typed or edited reply; not approved, sent or closed.
+_UNTOUCHED = (
+    "SELECT 1 FROM technical_queries q WHERE q.id=? AND q.status IN ('received','triage','drafting','awaiting_review')"
+    " AND COALESCE(q.confirmed_question,'')='' AND COALESCE(q.edited_question,'')=''"
+    " AND NOT EXISTS (SELECT 1 FROM query_decisions x WHERE x.query_id=q.id)"
+    " AND NOT EXISTS (SELECT 1 FROM query_drafts d WHERE d.query_id=q.id AND COALESCE(d.model,'')='')"
+)
 
 
 def _narrow(row, form: dict) -> bool:
     """The e-mail's own query reads its own form instead of the whole file. True when it does from now on."""
+    from . import access, technical_query_auto
     from . import technical_queries as tq
-    from . import technical_query_auto
 
-    owner = row["owner_user_id"]
-    item = tq.get(row["query_id"], owner, True, True)
-    if item is None or not _untouched(item):
-        return False
-    taken = _take_in(row, form)
-    if taken is None or (taken["held"] and not _readable(taken["document_id"], row["document_id"], owner)):
-        return False
-    new_id = str(uuid.uuid4())
     with connect() as conn:
-        filed = tq.now() if taken["held"] and taken["document_id"] not in tq.unfiled_attachment_ids(conn) else None
-        conn.execute(
-            "INSERT INTO query_attachments(id,message_id,filename,media_type,size_bytes,sha256,created_at,split_from,filed_at) VALUES (?,?,?,?,?,?,?,?,?)",
-            (new_id, row["message_id"], taken["filename"], "application/pdf", taken["size"], taken["sha256"], tq.now(), row["id"], filed),
+        if conn.execute(_UNTOUCHED, (row["query_id"],)).fetchone() is None:
+            return False
+    part = _part(row, form)
+    document_id = _stored(part) if part else None
+    if document_id is None:
+        return False
+    conn = connect()
+    conn.execute("BEGIN IMMEDIATE")
+    try:  # asked again and changed in one step: a person who approved or wrote meanwhile keeps everything as it was
+        free = conn.execute(_UNTOUCHED, (row["query_id"],)).fetchone() and conn.execute(
+            "UPDATE query_attachments SET split_at=? WHERE id=? AND split_at IS NULL", (tq.now(), row["id"])
+        ).rowcount
+        new_id = str(uuid.uuid4())
+        conn.execute(  # not free: the part is still recorded with its e-mail, so it is never a loose library paper
+            "INSERT INTO query_attachments(id,message_id,filename,media_type,size_bytes,sha256,created_at,split_from) VALUES (?,?,?,?,?,?,?,?)",
+            (new_id, row["message_id"], part["filename"], "application/pdf", part["size"], part["sha256"], tq.now(), row["id"]),
         )
-    tq.link_attachment(row["query_id"], new_id, taken["document_id"], owner, owner, True, True)
-    with connect() as conn:
-        conn.execute("UPDATE query_attachments SET split_at=? WHERE id=?", (tq.now(), row["id"]))
+        _attach(conn, row, new_id, document_id)
+        if not free:
+            conn.execute("UPDATE query_attachments SET split_at=? WHERE id=?", (tq.now(), new_id))
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    if not free:
+        return False
+    owner = row["owner_user_id"]
     if owner:
-        from . import access
-
         scope = access.scope_for_user(owner)
         technical_query_auto.refresh(row["query_id"], scope.readable_with_attachments, owner, scope.is_admin, scope.unrestricted)
     return True
 
 
 def split_attachment(attachment_id: str) -> int:
-    """Split one stored attachment when it holds many forms; how many queries were opened. Checked once (`bundle_checked_at`, set last, so
-    a stop in the middle is taken up again)."""
-    from . import stored_paths
+    """Split one stored attachment when it clearly holds many forms; how many queries were opened. Checked once (`bundle_checked_at`, set
+    last, so a stop in the middle is taken up again)."""
     from . import technical_queries as tq
 
-    with connect() as conn:
-        row = conn.execute(
-            "SELECT a.id, a.message_id, a.filename, a.document_id, d.stored_path, m.query_id, m.provider, m.mailbox_id, m.provider_message_id, m.from_address,"
-            " m.subject, m.received_at, m.sent_at, m.raw_message_hash, m.raw_storage_ref, q.ref_key, q.owner_user_id"
-            " FROM query_attachments a JOIN documents d ON d.id=a.document_id JOIN query_messages m ON m.id=a.message_id"
-            " JOIN technical_queries q ON q.id=m.query_id WHERE a.id=? AND a.split_at IS NULL AND a.split_from IS NULL"
-            " AND a.scan_status<>'static_check_flagged' AND m.is_inbound=1 AND m.provider<>'library'",
-            (attachment_id,),
-        ).fetchone()
-    opened = 0
-    if row is not None and str(row["filename"]).lower().endswith(".pdf"):
-        row = dict(row)
-        found = forms(_texts(str(stored_paths.local(row["stored_path"]))))
-        if len(found) >= MIN_FORMS:
-            missed = []
-            for form in found:
-                if form["reference"] == row["ref_key"]:
-                    continue
-                with connect() as conn:
-                    held = conn.execute("SELECT 1 FROM technical_queries WHERE ref_key=?", (form["reference"],)).fetchone()
-                if held:
-                    continue
-                if _open_query(row, form):
-                    opened += 1
-                else:
-                    missed.append(form["number"])
-            own = next((f for f in found if f["reference"] == row["ref_key"]), None)
-            narrowed = bool(own) and _narrow(row, own)
-            with connect() as conn:
-                tq._event(conn, row["query_id"], "file_split", None, f"forms={len(found)};opened={opened};own form={'yes' if narrowed else 'no'}"
-                          + (f";not opened: {', '.join(missed)}" if missed else ""))  # fmt: skip
-        elif len(found) == 2:
-            with connect() as conn:
-                tq._event(conn, row["query_id"], "file_holds_two_forms", None, ", ".join(f["number"] for f in found))
-    with connect() as conn:
-        conn.execute("UPDATE query_attachments SET bundle_checked_at=? WHERE id=?", (tq.now(), attachment_id))
+    with _ONE_SPLIT:
+        with connect() as conn:
+            row = conn.execute(
+                "SELECT a.id, a.message_id, a.filename, a.document_id, d.stored_path, m.query_id, m.provider, m.mailbox_id, m.provider_message_id,"
+                " m.from_address, m.subject, m.received_at, m.sent_at, q.ref_key, q.owner_user_id FROM query_attachments a"
+                " JOIN documents d ON d.id=a.document_id JOIN query_messages m ON m.id=a.message_id JOIN technical_queries q ON q.id=m.query_id"
+                " WHERE a.id=? AND a.bundle_checked_at IS NULL AND a.split_at IS NULL AND a.split_from IS NULL"
+                " AND a.scan_status<>'static_check_flagged' AND m.is_inbound=1 AND m.provider<>'library'",
+                (attachment_id,),
+            ).fetchone()
+        opened, said = _split(dict(row)) if row is not None and str(row["filename"]).lower().endswith(".pdf") else (0, None)
+        with connect() as conn:
+            if said:
+                tq._event(conn, row["query_id"], "file_split" if opened or "own form=yes" in said else "file_not_split", None, said)
+            conn.execute("UPDATE query_attachments SET bundle_checked_at=? WHERE id=?", (tq.now(), attachment_id))
     return opened
+
+
+def _split(row: dict) -> tuple[int, str | None]:
+    """(queries opened, what the query's history says; None when the file does not look like several forms)."""
+    from . import stored_paths
+
+    found, unclear = forms(_texts(str(stored_paths.local(row["stored_path"]))))
+    if len(found) < 2:
+        return 0, None
+    seen = f"forms={len(found)}"
+    if len(found) < MIN_FORMS or unclear:
+        why = f"pages with no single number of their own: {said_pages(unclear)}" if unclear else "two forms: one may be an annex of the other"
+        return 0, f"{seen};{why}"
+    if _blocked(row["document_id"]):
+        return 0, f"{seen};the file is on the owner's block list"
+    opened, held, missed = 0, [], []
+    for form in found:
+        if form["reference"] == row["ref_key"]:
+            continue
+        with connect() as conn:  # a query the library opened by itself is joined by the form (`import_message`), any other is left alone
+            other = conn.execute(
+                "SELECT 1 FROM technical_queries q WHERE q.ref_key=? AND EXISTS (SELECT 1 FROM query_messages m WHERE m.query_id=q.id"
+                " AND m.provider<>'library' AND m.provider_message_id<>?)",
+                (form["reference"], _message_id(row, form)),
+            ).fetchone()
+        if other:
+            held.append(form["number"])
+        elif _open_query(row, form):
+            opened += 1
+        else:
+            missed.append(form["number"])
+    own = next((f for f in found if f["reference"] == row["ref_key"]), None)
+    said = f"{seen};opened={opened};own form={'yes' if own and _narrow(row, own) else 'no'}"
+    said += f";had a query already: {', '.join(held)}" if held else ""
+    return opened, said + (f";not opened: {', '.join(missed)}" if missed else "")
 
 
 def _split_all(where: str, args: tuple, stopping=lambda: False) -> int:

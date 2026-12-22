@@ -289,10 +289,10 @@ LIST_COLUMNS = (
 
 def _attachment_documents(item: dict) -> set[str]:
     return {
-        a["document_id"]
+        document_id
         for m in item.get("messages", [])
         for a in m.get("attachments", [])
-        if a.get("document_id")
+        if (document_id := a.get("document_id") or a.get("split_document_id"))  # a file of many forms counts here though it is not read
     }
 
 
@@ -1119,7 +1119,7 @@ def download_original_query_email(
     if message is None or not message.get("raw_storage_ref"):
         raise HTTPException(status_code=404, detail="original email not stored")
     if not scope.unrestricted and not {
-        a["document_id"] for a in message.get("attachments", []) if a.get("document_id")
+        d for a in message.get("attachments", []) if (d := a.get("document_id") or a.get("split_document_id"))
     } <= set(scope.readable_with_attachments):
         # the stored message holds its attachments' bytes: a person who may not read one of them does not get the whole message
         raise _refuse(403, "the original email carries an attachment you may not read")

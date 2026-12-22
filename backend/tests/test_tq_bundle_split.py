@@ -64,7 +64,7 @@ def _mail(pages: list[str], number="CFC-00901", mid="m1") -> str:
 BUNDLE = [
     _page("CFC-00901", "Subject: Invented pipes\nPlease confirm the pipe material."),
     _page("CFC-00902", "Subject: Invented tank\nPlease confirm the tank lining."),
-    _page(None, "The tank sketch, continued. It follows our TQ-00907 of last week."),
+    _page("CFC-00902", "The tank sketch, continued. It follows our TQ-00907 of last week."),
     _page("CFC-00903", "Please confirm the slope."),
 ]
 
@@ -86,14 +86,16 @@ def _words(document_id: str) -> str:
     (f"Code: {PRE}CFC-00902", "CFC-00902"),
     (f"CFC No.\n{PRE}CFC-00902\nDate", "CFC-00902"),
     (f"Document No: {PRE}TQ-00902 Rev. 0", "TQ-00902"),
+    (f"Technical Query No.: {PRE}TQ-00902-R1 | Rev 1", "TQ-00902"),
+    (f"Previous correspondence\nCFC No: {PRE}CFC-00902", None),
+    ("line\n" * 30 + f"CFC No: {PRE}CFC-00902", None),
     (f"Reference: {PRE}CFC-00902", None),
     (f"Our code {PRE}CFC-00902 was answered last week.", None),
     (f"Code: {PRE}CFC-00902 was answered last week", None),
     ("Code: CFC-902", None),
 ])  # fmt: skip
 def test_a_form_is_known_by_its_own_number_line_only(text, number):
-    found = B.own_number(text)
-    assert (found and found[1]) == (PRE + number if number else None)
+    assert [n for _key, n in B.own_numbers(text)] == ([PRE + number] if number else [])
 
 
 def test_each_form_gets_its_own_query_with_its_own_pages_and_the_mails_query_reads_only_its_own():
@@ -113,6 +115,7 @@ def test_each_form_gets_its_own_query_with_its_own_pages_and_the_mails_query_rea
         assert M.own_attachment_ids(conn, first, None) == {own["document_id"]}
         held = conn.execute("SELECT document_id FROM query_attachments WHERE id=?", (whole["id"],)).fetchone()[0]
         assert held and {held, own["document_id"], paper["document_id"]} <= tq.unfiled_attachment_ids(conn)  # none enters library search
+        assert conn.execute("SELECT raw_storage_ref FROM query_messages WHERE query_id=?", (tank["id"],)).fetchone()[0] is None
         assert "opened=2" in conn.execute("SELECT detail FROM query_events WHERE event='file_split'").fetchone()[0]
     assert B.split_query(first) == 0 and B.split_stored() == 0 and set(_queries()) == set(queries)  # a repeat changes nothing
 
@@ -134,7 +137,7 @@ def test_two_forms_or_a_person_s_decision_leave_the_mails_query_as_it_is():
     two = _mail(BUNDLE[:2], mid="m2")
     assert B.split_query(two) == 0 and len(tq.get(two, "u1", True, True)["messages"][0]["attachments"]) == 1
     with db.connect() as conn:
-        assert conn.execute("SELECT 1 FROM query_events WHERE event='file_holds_two_forms'").fetchone()
+        assert conn.execute("SELECT 1 FROM query_events WHERE event='file_not_split'").fetchone()
         conn.execute("UPDATE technical_queries SET status='approved', ref_key=? WHERE id=?", (f"{PRE}CFC-990", two))
     done = _mail(BUNDLE, mid="m3")
     with db.connect() as conn:
@@ -142,6 +145,87 @@ def test_two_forms_or_a_person_s_decision_leave_the_mails_query_as_it_is():
     assert B.split_query(done) == 2
     item = tq.get(done, "u1", True, True)
     assert item["status"] == "approved" and [a["parse_status"] == "split" for a in item["messages"][0]["attachments"]] == [False]
+
+
+UNCLEAR = {
+    "a covering letter": [_page(None, "Please ALSO confirm the design pressure."), *BUNDLE],
+    "a scanned page": [*BUNDLE, ""],
+    "two numbers on one page": [*BUNDLE, _page("CFC-00904", f"Code: {PRE}CFC-00905\nBoth on one page.")],
+    "a number not read": [*BUNDLE, f"Code: {PRE}CFC-00906/B\nPlease confirm."],
+}
+
+
+@pytest.mark.parametrize("pages", UNCLEAR.values(), ids=UNCLEAR.keys())
+def test_a_file_that_is_not_clear_stays_whole_and_the_history_says_which_page(pages):
+    first = _mail(pages)
+    assert B.split_query(first) == 0 and len(_queries()) == 1
+    (whole,) = tq.get(first, "u1", True, True)["messages"][0]["attachments"]
+    assert whole["document_id"] and not whole["split_at"]
+    with db.connect() as conn:
+        said = conn.execute("SELECT detail FROM query_events WHERE event='file_not_split'").fetchone()[0]
+    assert "pages with no single number of their own: page" in said
+
+
+def test_a_blocked_file_is_never_split(monkeypatch):
+    from app import claude_approved
+
+    monkeypatch.setattr(claude_approved, "_blocked_ids", lambda hashes: frozenset(hashes))
+    assert B.split_query(_mail(BUNDLE)) == 0 and len(_queries()) == 1
+
+
+def test_a_stop_half_way_is_taken_up_and_no_part_is_left_loose(monkeypatch):
+    first = _mail(BUNDLE)
+    real, left = B._attach, [1]
+
+    def broken(*a, **k):
+        if left and left.pop():
+            raise RuntimeError("stopped")
+        return real(*a, **k)
+
+    monkeypatch.setattr(B, "_attach", broken)
+    assert B.split_stored() == 0
+    assert B.split_stored() == 2 and len(_queries()) == 3
+    with db.connect() as conn:
+        loose = conn.execute("SELECT COUNT(*) FROM documents WHERE id NOT IN (SELECT document_id FROM query_attachments WHERE document_id IS NOT NULL)")
+        assert loose.fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM query_attachments WHERE document_id IS NULL OR split_from IS NOT NULL").fetchone()[0] == 1
+    assert [a["parse_status"] for a in tq.get(first, "u1", True, True)["messages"][0]["attachments"]].count("split") == 1
+
+
+def test_an_approval_given_during_the_split_stands(monkeypatch):
+    first = _mail(BUNDLE)
+    real = B._stored
+
+    def stored(part):
+        with db.connect() as conn:
+            conn.execute("UPDATE technical_queries SET status='approved' WHERE id=?", (first,))
+        return real(part)
+
+    monkeypatch.setattr(B, "_stored", stored)
+    B.split_stored()
+    item = tq.get(first, "u1", True, True)
+    assert item["status"] == "approved" and [a["document_id"] is not None for a in item["messages"][0]["attachments"]].count(True) == 1
+    assert item["messages"][0]["attachments"][0]["split_at"] is None
+
+
+def test_the_access_checks_still_count_the_whole_file():
+    from app.api import technical_queries as api
+
+    first = _mail(BUNDLE)
+    with db.connect() as conn:
+        whole = conn.execute("SELECT document_id FROM query_attachments").fetchone()[0]
+    B.split_query(first)
+    assert whole in api._attachment_documents(tq.get(first, "u1", True, True))
+
+
+def test_two_threads_split_once():
+    import threading
+
+    first = _mail(BUNDLE)
+    threads = [threading.Thread(target=B.split_query, args=(first,)) for _ in range(3)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert len(_queries()) == 3 and len(tq.get(first, "u1", True, True)["messages"][0]["attachments"]) == 2
 
 
 def test_off_is_off(monkeypatch):
