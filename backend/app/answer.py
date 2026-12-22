@@ -1078,7 +1078,8 @@ def _call_model(prompt: str, timeout: float = 180.0) -> dict:
     from . import technical_query_reply_format as reply_format
 
     with claude_approved.carrying(carried) if use and carried else contextlib.nullcontext():
-        raw = chat_model.generate(system + (reply_format.INSTRUCTION if app else ""),
+        told = reply_format.instruction(_QUERY_DIRECTION.get()) if app else ""
+        raw = chat_model.generate(system + told,
                                   f"{material}\n\n{prompt}" if use else prompt,  # the question stays last
                                   temperature=settings.chat_temperature_document,
                                   preference=_PREFERENCE.get(), timeout=timeout, engine=engine,

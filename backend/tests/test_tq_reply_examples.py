@@ -27,3 +27,15 @@ def test_a_reply_in_the_form_of_the_example_gets_no_label(example):
     assert "to be checked" not in clean, clean
     assert verification["verified"] == verification["total"] > 0
     assert sum(len(p.split()) for p in example["evaluation"] + example["resolution"]) < 110
+
+
+def test_the_examples_are_told_for_a_contractors_query_only():
+    from app import technical_query_direction as D
+
+    assert F.EXAMPLES in F.instruction(None)
+    assert F.EXAMPLES not in F.instruction({"direction": D.INTERFACE}) and F.INSTRUCTION in F.instruction({"direction": D.INTERFACE})
+
+
+def test_the_basis_gives_each_source_and_quote_once():
+    kept = ['Contract, clause 4 [S1 "a b"]', 'Contract, clause 4 [S1 "a c"]', "Invented note"]
+    assert F._each_once([*kept, 'Clause 4 again [S1  "a b"]', "Invented  note"]) == kept

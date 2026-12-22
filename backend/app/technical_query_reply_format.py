@@ -126,8 +126,8 @@ WRITING = (
     "form).\n"
     "- QUOTES: quote a whole clause or the exact operative words only (the requirement itself, with its value), introduced with a "
     "colon (Clause 5.3 states: \"...\"). Never stop a quote in the middle of a phrase or on a word such as 'the', 'of', 'to' or "
-    "'before'. Prefer a paraphrase with the clause number to a long quote. Never put a quote in a heading "
-    "sentence."
+    "'before'. Prefer a paraphrase with the clause number to a long quote. A heading sentence has no quote but the one inside its "
+    "[Sn] citation."
 )
 #: Two whole replies in the wanted length, on invented matters: they show the FORM only (scores of 22 Dec 2026: the rules above alone gave
 #: letters of 230 to 800 words). Neither names a route or a position that a real query asks for; both pass the checks of a reply
@@ -162,11 +162,19 @@ EXAMPLE_REPLIES: tuple[dict, ...] = (
         "stances": [{"paragraph": 1, "stance": "confirmed", "sources": [1]}, {"paragraph": 2, "stance": "not_yet_confirmed", "sources": [1]}],
     },
 )  # fmt: skip
+#: Told for a contractor's query only: an interface reply never rules, instructs or states a cost position as these do (`answer._call_model`).
 EXAMPLES = (
     "\n\nTWO EXAMPLES OF THE FORM (invented matters and clauses; copy their length and plainness, never their content or position):\n"
     + "\n".join(json.dumps(example, ensure_ascii=False) for example in EXAMPLE_REPLIES)
 )
-INSTRUCTION += WRITING + EXAMPLES
+INSTRUCTION += WRITING
+
+
+def instruction(direction: dict | None) -> str:
+    """What the app is told with the fields; the examples only for a contractor's query."""
+    from . import technical_query_direction as D
+
+    return INSTRUCTION if D.is_interface(direction) else INSTRUCTION + EXAMPLES
 
 
 class Unreadable(Exception):
@@ -276,6 +284,22 @@ def _bullet(line: str) -> str:
     return line if line.lstrip().startswith(("- ", "* ", "• ")) else f"- {line}"
 
 
+_WHOLE_CITE = re.compile(r"\[S\d{1,3}[^\[\]]{0,2000}\]")
+
+
+def _each_once(basis: list[str]) -> list[str]:
+    """The Basis without a line whose every citation, quote included, an earlier line already gives (the cost position's basis often
+    repeats one); a line that cites nothing is left out only when it is word for word the same."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for line in basis:
+        gives = {" ".join(c.split()) for c in _WHOLE_CITE.findall(line)} or {" ".join(line.split())}
+        if not gives <= seen:
+            out.append(line)
+        seen |= gives
+    return out
+
+
 def assemble(text: str, direction: dict | None = None) -> str:
     """The reply written from the fields of the app's answer object, under the headings of the query's frame (`direction`, from
     `technical_query_direction`; None: the contractor frame). The information the asking party must give is a numbered list under
@@ -316,6 +340,7 @@ def assemble(text: str, direction: dict | None = None) -> str:
         out += [info_heading(D.party_words(direction) if interface else "the contractor"),
                 *(f"{n}. {i}" for n, i in enumerate(info, start=1)), ""]
     basis = _lines(obj.get("basis")) + ([w[len("basis:"):].strip() if w.lower().startswith("basis:") else w for w in why] if proposal else [])
+    basis = _each_once(basis)
     if basis:
         out += [head_basis, *(_bullet(b) for b in basis), ""]
     return "\n".join(out).strip()
