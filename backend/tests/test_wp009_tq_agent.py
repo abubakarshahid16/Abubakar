@@ -658,3 +658,22 @@ def test_d5_with_every_drawing_read_nothing_is_said(library):
     run = TA.Investigation(item["id"], "Which seal for P-101A?", allowed=readable | {"pid"}, attachment_documents=frozenset(), provider=None)
     with db.connect() as conn:
         assert run.tag_places(conn, "Which seal for P-101A?") and run.tags_unread is None
+
+
+def test_the_plans_the_contract_names_are_listed_and_a_route_that_names_none_is_asked_about_once(library, monkeypatch):
+    """Scores of 22 Dec 2026: the app named a believable route it had words for, and never opened the plan the contract names."""
+    from app import technical_query_routes as R
+
+    item, readable = library
+    entry = {"name": "Widget Handover Plan", "count": 2, "document_id": sorted(readable)[0], "document": "Invented Scope", "page": 9, "words": "shall use it"}
+    monkeypatch.setattr(R, "named", lambda contracts: [entry])
+    search = [("search_library", {"query": "flush plan barrier fluid"})]
+    other = {"request_kind": "asks for data", "handled_by": "a check of the data", "sources": [1]}
+    for route, asked in ((other, True), (other | {"handled_by": "the Widget Handover Plan"}, False)):
+        app = App([search, [("finish", {"points": [], "route": route})], [_finish([])]])
+        _r, result = _run(item, readable, app)
+        assert "Widget Handover Plan (named 2 times; Invented Scope, page 9)" in app.seen[0]["transcript"]
+        assert ("names none of the plans" in app.seen[2]["transcript"]) is asked and result.stopped == "finished"
+    monkeypatch.setattr(R, "named", lambda contracts: 1 / 0)  # a list that cannot be read never loses the look-through
+    _r, result = _run(item, readable, App([search, [_finish([])], [_finish([])]]))
+    assert result.stopped == "finished"

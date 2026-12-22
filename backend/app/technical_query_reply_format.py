@@ -36,7 +36,8 @@ SCHEMA = {
                                       "items one answer settles, naming them: 'Items 1 to 3, 5 and 6 \u2013 ...'): its heading sentence "
                                       "('<subject> \u2013 <standing>.'), COMPANY's position in one sentence, at most two "
                                       "supporting sentences each citing one clause, then the contractor's action in one "
-                                      "sentence. A 'Numbers compared: ...' line is an item of its own."},
+                                      "sentence. A 'Numbers compared: ...' line is an item of its own. Usually 40 to 80 words in all when "
+                                      "one decision answers the query; every condition, limit and responsibility stays."},
         "resolution": {"type": "array", "items": {"type": "string"},
                        "description": "Resolution / instruction: what the contractor shall do next, one to four short lines, never the "
                                       "evaluation said again "
@@ -46,7 +47,8 @@ SCHEMA = {
                       "description": "The 'Next step: ...' line when a value or document is missing, else null."},
         "basis": {"type": "array", "items": {"type": "string"},
                   "description": "Basis: the one to five sources that decide the reply, most important first, each with its "
-                                 "citation; never a source that only gives background."},
+                                 "citation: the document and the clause only, no explanation and no reason "
+                                 "said again; never a source that only gives background."},
         "position": {"type": ["object", "null"],
                      "properties": {"proposal": {"type": "string"}, "basis": {"type": "string"}},
                      "description": "Always for a conflict query (CFC), whose form asks for the cost and schedule impact, unless "

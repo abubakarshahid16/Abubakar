@@ -160,6 +160,11 @@ CHALLENGE_ROUTE = (
     "procedure, the plan, the duty or the people who handle such a request, and without the subject's own words; read the complete clause "
     "found. Leave its sources empty only when those searches found nothing."
 )
+CHALLENGE_PLANS = (
+    " The route you gave names none of the plans, procedures and registers listed for you from the contract. A clause that is only about "
+    "the subject is not the route. Go through that list again: for each one that could govern a request of this kind, search its name and "
+    "read its clause. Then name the one that governs in handled_by, with its S number, or say there in one sentence why none of them does."
+)
 
 _STOPS: dict[str, threading.Event] = {}
 #: What a running investigation has done so far, for the query page (counts only): {query id: {...}}.
@@ -296,9 +301,10 @@ class Investigation(agentic_rag.Loop):
     # contract text deciding a proposed change's approval, cost and schedule
     # v6: how the project handles this kind of request (its route), looked for with the governing text
     # v5: earlier replies whose signing is not proven are offered too, labelled; the earlier query records as context
+    # v9: the plans, procedures and registers the held contract names are listed for the choice of the route
     # v8: the route is its own answer of `finish`, asked for again when it names no source
     # v7: the diagrams of the query and the drawings it names are looked at, in enlarged parts; what they show goes to the reply writer
-    PROMPT_VERSION = "tq-investigation-v8"
+    PROMPT_VERSION = "tq-investigation-v9"
     #: every round sends the query's own papers and the earlier rulings again: two of nine replies of 22 Dec 2026 ended at the shared limit
     #: after 3 and 6 rounds, before the deciding text was found. The time and the rounds still bound a run.
     READING_LIMIT = 4 * TOTAL_CHARS
@@ -347,6 +353,7 @@ class Investigation(agentic_rag.Loop):
         self.own, self.material = frozenset(own) | self.cited, material
         self.question_unread: str | None = None  # the tags the query itself names, not read yet (said in the opening message)
         self.consented: set[str] = set()
+        self.routes, self.plans = "", ()
         self.terms = technical_query_match.key_terms(question)
         self.found_for = technical_query_auto.key(question)  # the query's own wording, never the words Claude searched with
         self.began = clock()
@@ -385,6 +392,8 @@ class Investigation(agentic_rag.Loop):
         if found and found[0]["sources"]:  # a later finish that leaves the route out never takes it away
             self.result.route = found[0]
         self.CHALLENGE = CHALLENGE if self.result.route else CHALLENGE + CHALLENGE_ROUTE
+        if self.plans and not any(name in said.casefold() for name in self.plans):
+            self.CHALLENGE += CHALLENGE_PLANS
         seen = [p for p in inp.get("pictures_seen") or [] if isinstance(p, dict) and (str(p.get("document_id")), agentic_rag._page_of(p)) in self.looked_pages
                 and str(p.get("shows") or "").strip()]  # only pages really handed over in this run
         if seen:
@@ -454,7 +463,23 @@ class Investigation(agentic_rag.Loop):
                 self.number_row(conn, e)
             self.tag_places(conn, self.question)  # a tag the query names: where it stands on the drawings, as context
             self.question_unread = self.tags_unread
+        self.routes = self._routes()
         return self._head_text()
+
+    def _routes(self) -> str:
+        """The plans and procedures the held contract names (`technical_query_routes`), declared with every request; "" when it cannot be
+        read (logged by its class: a help, never a reason to lose the look-through)."""
+        from . import technical_query_routes as R
+        from .technical_query_contracts import contract_ids
+
+        try:
+            entries = R.named(contract_ids(self.readable))
+        except Exception as exc:  # noqa: BLE001
+            log.info("technical query: the contract's plans were not listed (%s)", type(exc).__name__)
+            return ""
+        self.named |= {e["document_id"] for e in entries}
+        self.plans = tuple(e["name"].casefold() for e in entries)
+        return R.text(entries)
 
     def _head_text(self) -> str:
         from . import technical_query_auto
@@ -468,6 +493,8 @@ class Investigation(agentic_rag.Loop):
             parts.append(f"THE QUERY'S OWN MAIL AND ATTACHMENTS (context, never an authority):\n{self.material}")
         if self.question_unread:
             parts.append(f"TAGS ON DRAWINGS: {self.question_unread}.")
+        if self.routes:
+            parts.append(self.routes)
         parts.append("Sources numbered S may be cited; passages numbered C are context, not an authority, and are never cited.")
         from .evidence_authority import PROMPT_RULE
 

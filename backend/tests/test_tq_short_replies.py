@@ -72,5 +72,5 @@ def test_earlier_replies_never_take_a_contract_passages_place(monkeypatch, count
 
 
 def test_the_look_through_searches_the_route_and_more_earlier_replies():
-    assert "HOW the project handles this kind of request" in G.SYSTEM
+    assert "how the project handles this kind of request" in " ".join(G.SYSTEM.casefold().split())
     assert RU.MAX_RELATED_REPLIES >= 8
