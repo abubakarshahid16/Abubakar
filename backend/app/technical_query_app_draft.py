@@ -137,12 +137,22 @@ def waiting() -> list[str]:
 
 def _scope(caller: dict):
     """The scope the person has NOW (their grants, read again), or the recorded one in development."""
+    import dataclasses
+
     from . import access
 
     if caller.get("unrestricted"):
         return access.AccessScope(user_id=caller["user_id"], allowed_document_ids=frozenset(caller.get("allowed") or ()),
                                   unrestricted=True)  # fmt: skip
-    return access.scope_for_user(caller["user_id"])
+    scope = access.scope_for_user(caller["user_id"])
+    within = caller.get("within")
+    if within is None:
+        return scope
+    # NARROWED (rule 5: intersection only, never wider): the redraft writes in what both the pressing administrator and the query's
+    # engineer may read, so the reply is never hidden from that engineer (review A of #2329)
+    keep = frozenset(str(d) for d in within)
+    return dataclasses.replace(scope, allowed_document_ids=scope.allowed_document_ids & keep,
+                               query_attachment_ids=scope.query_attachment_ids & keep)  # fmt: skip
 
 
 def _drafts(query_id: str) -> int:
@@ -167,9 +177,12 @@ def write(query_id: str, caller: dict) -> str:
     if claude_host.state(claude_host.TECHNICAL_QUERY) != "ready":
         return "wait"
     before = _drafts(query_id)
+    from . import technical_queries
+
     token = _ON_LINE.set(True)
     try:
-        api.generate_query_draft(query_id, _scope(caller), api.GenerateDraftIn(engine="claude", document_ids=[]))
+        with technical_queries.rulings_as(caller.get("rulings_viewer")):  # a redraft: earlier rulings the engineer may see too
+            api.generate_query_draft(query_id, _scope(caller), api.GenerateDraftIn(engine="claude", document_ids=[]))
     except HTTPException as exc:  # refused or not answered: the reason is said on the query (no document text in the log)
         log.info("technical query: the Claude app wrote no reply (%s)", exc.status_code)
         if claude_host.state(claude_host.TECHNICAL_QUERY) != "ready" or APP_NOT_READY in str(exc.detail):  # it went away: wait again
