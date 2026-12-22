@@ -707,6 +707,7 @@ READERS: dict[str, str] = {
     "ai_engineering_check": _WORK,
     "aim_review_child": _WORK,
     "aim_review_completeness": _ROUTE,
+    "aim_review_audit": _ROUTE + "; the read-only audit of one run (GET /api/reviews/runs/<run>/audit, scripts/review_audit.py)",
     "aim_review_history": "paper history: a gated run is its frame only (`api/aim_history`)",
     "aim_review_live": _ROUTE,
     "aim_review_runs": "run rows: gated rows reduced by `gated_row` (runs list, dashboard); chat drops them (chat_records)",

@@ -136,13 +136,13 @@ export function searchDisabledReason(egress: EgressState): string {
 
 /** The honest limit of the whole feature. Preserved verbatim. */
 export const PUBLIC_LIMIT =
-  "Public web findings cannot prove internal project compliance. Snippets are a first look only. The last column says whether the page was read.";
+  "Web results do not prove the project complies. Treat snippets as a first look. The last column shows if the page was read.";
 
 /** Nothing safe survived scrubbing. Says plainly that no search is possible,
  *  and refuses the obvious bad offer - sending the raw text anyway - before
  *  the reader can ask for it. */
 export const NO_SAFE_PHRASE =
-  "No safe search phrase could be formed from what you typed, so no search is possible. The text you typed will not be sent in its place, and nothing has been sent.";
+  "Your text cannot be searched safely, so nothing was sent.";
 
 /** The preview is a read on this machine. If it cannot be read, the payload
  *  cannot be shown, and this panel does not send what it cannot show. */
@@ -151,7 +151,7 @@ export const PREVIEW_UNREACHABLE =
 
 /** Confirm was pressed while the payload was unknown. Nothing left. */
 export const NOTHING_SENT_UNSHOWN =
-  "Nothing was sent. What would be sent was never shown, and this panel does not send what it cannot show.";
+  "Nothing was sent. We never send text we cannot show you first.";
 
 /** Cancel's own promise, next to the button, so it does not have to be taken
  *  on trust. */
@@ -161,7 +161,7 @@ export const CANCEL_SENDS_NOTHING = "Cancel closes this and sends nothing.";
  *  not answer") rather than what failed, because a tier returning nothing is
  *  not the same as a tier erroring, and the API does not distinguish them. */
 export const TIER_FALLBACK =
-  "One or more public sources did not answer. Each row shown names the source that gave it. They are background only, not proof that the project complies.";
+  "Some sources did not answer. Each row names its source. Results are background, not proof.";
 
 /** Printed under a failure, so the absence of rows is stated rather than left
  *  to be noticed. */

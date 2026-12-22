@@ -24,6 +24,8 @@ export interface OfferedSchedule {
   part: string;
   why: string;
   ticked: boolean;
+  /** A bare label held under the same name: it may be another contract's paper (shown as a warning). */
+  warn?: boolean;
 }
 
 export interface NotSentDocument {

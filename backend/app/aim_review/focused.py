@@ -36,7 +36,7 @@ import json
 import logging
 import re
 
-from . import EDITED
+from . import CHECKER_REMOVED, EDITED
 from . import comment_bar as CB
 from . import comment_style as CS
 from . import focused_answer as FA
@@ -583,7 +583,7 @@ def apply(
                 f"{KEPT_HOLDS_MERGE} {', '.join(c['absorbed'])} (checking engineer - {safe(ch['reason'])})"
             )
         elif ch["action"] == REMOVE:
-            c["off"] = f"{REMOVED} - {safe(ch['reason'])}"
+            c["notes"].append(f"{CHECKER_REMOVED}: {safe(ch['reason'])}")
         elif ch["action"] == FIX_BASIS:
             c["basis"] = {**c["basis"], **{k: v for k, v in ch["basis"].items() if v}}
             c["notes"].append(BASIS_FIXED)

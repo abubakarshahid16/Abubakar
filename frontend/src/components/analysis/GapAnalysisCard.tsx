@@ -130,7 +130,7 @@ const STATUS: Record<
     countWord: { one: "beyond requirement, not checked", many: "beyond requirement, not checked" },
     // #1055: the documents state it; no clause of the baseline asks for it,
     // so there was nothing to check it against. Never a met.
-    caption: "The documents state this; no clause of the baseline asks for it, so it was not checked.",
+    caption: "The documents state this, but the baseline has no matching clause. Not checked.",
     captionRequires: "project_evidence",
   },
   not_applicable: {
@@ -462,7 +462,7 @@ function ItemRow({
             </Button>
             {editing && (
               <form onSubmit={(e) => void saveFinding(e)} className="mt-2 space-y-2 rounded-[var(--radius-xs)] border border-ink-600 bg-ink-900 p-3">
-                <p className="text-xs text-slateish-400">Save this item with its sources, so an engineer can be given it to answer.</p>
+                <p className="text-xs text-slateish-400">Save this item with its sources for an engineer to answer.</p>
                 {templates.length > 0 && <label className="block text-xs text-slateish-400">Review template
                   <select value={templateId} onChange={(e) => setTemplateId(e.target.value)} className="mt-1 w-full rounded-[var(--radius-xs)] border border-ink-600 bg-ink-850 px-2 py-1.5 text-sm text-slateish-200">
                     <option value="">No template selected</option>
@@ -541,7 +541,7 @@ function NominateBaseline({
 
   return (
     <form onSubmit={submit} className="mt-3 space-y-3 rounded-[var(--radius-xs)] border border-ink-700 p-3">
-      <p className="text-xs text-slateish-400">Nominate a baseline: a document (optionally a section), or state the requirement.</p>
+      <p className="text-xs text-slateish-400">Choose a baseline document or section, or type the requirement.</p>
       <div>
         <label htmlFor={selectId} className="block text-xs text-slateish-400">
           Baseline document

@@ -6,6 +6,13 @@ would be passed), sends through `agent_claude._call` (`reader_transport` + `clau
 and settles with the real usage afterwards. A transport failure is retried and charged at its worst case (the safe
 side); a reply that came back, also a bad one the app paid for, is booked at its real usage. `CapLedger` is an
 in-process ledger with a hard stop; a shared, file-backed ledger is injected instead when one exists.
+
+CLAUDE-ONLY REASONING (owner, 16 Dec 2026): in the running app the call goes to the Claude app connected to this computer instead
+(`app_call`: the shared adapter `claude_host.HostProvider`, one app task, USD 0, booked on the ledger at USD 0), under the step of
+the standards lane's user that opened the call (`APP_STEPS`); a call outside the standards lane is refused before anything is
+written. The send gate is the same: the lane's declaration (`standards_lane.open_for`) is what `claude_approved.refusal` reads,
+asked before the request is written and again after any wait for the app. The answer comes back in the API's shape (one text
+block holding the JSON object {"answers": [...]}), so the label job, the rule approval step and its judge read it unchanged.
 """
 
 from __future__ import annotations
@@ -16,10 +23,94 @@ import time
 from collections.abc import Callable
 from typing import Protocol
 
-from . import agent_claude, claude_spend
+from . import agent_claude, claude_spend, rule_labels
 
 MAX_RETRIES = 2
 RETRY_BASE_SECONDS = 4.0
+#: The step name on the Claude app of each standards lane user (REVIEW.md: every reasoning step names itself).
+APP_STEPS = {
+    "standards converter": "rule-labels",
+    "rule approval": "rule-second-approval",
+    "rule approval judge": "rule-second-judge",
+}
+#: What every answer of this lane is: one object holding the list "answers" (the label passes, the approval step and its judge).
+ANSWER_SCHEMA = {
+    "type": "object",
+    "required": ["answers"],
+    "properties": {"answers": {"type": "array", "items": {"type": "object"}}},
+}
+
+
+#: Said when a step that needs a model of ANOTHER family than the ones that already answered would run on the Claude app (the app
+#: is always Claude): it is refused before anything is sent, and the rule stays unlabelled / not approved.
+SAME_FAMILY_WORDS = (
+    "not run on the Claude app: this step needs a model of another family than the Claude models that already answered, and "
+    "the app is always Claude; the rules stay unlabelled or not approved"
+)
+
+
+def app_refuses(models) -> str | None:
+    """Under Claude-only reasoning (the app answers), SAME_FAMILY_WORDS when any model that already answered is Claude; else None."""
+    from . import claude_only
+
+    if not claude_only.on():
+        return None
+    return (
+        SAME_FAMILY_WORDS
+        if any("claude" in str(m or "").lower() for m in models)
+        else None
+    )
+
+
+class NotInLane(RuntimeError):
+    """A call to the Claude app outside the standards lane: nothing was written."""
+
+    code = "not_in_standards_lane"
+
+
+def _packet(parts: dict, max_tokens: int, step: str):
+    """The API body parts as one app request: the system texts, the messages' text, their pictures."""
+    from .reasoning_provider import Packet, PageImage
+
+    def texts(blocks) -> list[str]:
+        if isinstance(blocks, str):
+            return [blocks]
+        return [
+            str(b.get("text") or "")
+            for b in blocks or ()
+            if isinstance(b, dict) and b.get("type") == "text"
+        ]
+
+    images = tuple(
+        PageImage(media_type=str((b.get("source") or {}).get("media_type") or "image/png"),
+                  data=str((b.get("source") or {}).get("data") or ""), width=0, height=0)
+        for m in parts.get("messages") or () for b in (m.get("content") if isinstance(m.get("content"), list) else ())
+        if isinstance(b, dict) and b.get("type") == "image"
+    )  # fmt: skip
+    prompt = "\n\n".join(
+        t for m in parts.get("messages") or () for t in texts(m.get("content"))
+    )
+    return Packet(prompt=prompt, num_ctx=0, num_predict=int(max_tokens), json_schema=ANSWER_SCHEMA,
+                  system="\n\n".join(texts(parts.get("system"))), step=step, prompt_version=step, images=images)  # fmt: skip
+
+
+def app_call(parts: dict, max_tokens: int) -> dict:
+    """One call of this lane on the connected Claude app; the answer in the API's shape (USD 0). Refused outside the standards
+    lane, before anything is written."""
+    from . import claude_only, standards_lane
+
+    step = APP_STEPS.get(standards_lane.current_user())
+    if step is None:
+        raise NotInLane(
+            "this call was not opened by a user of the standards lane; nothing is sent"
+        )
+    response = claude_only.app_provider(step).reason(_packet(parts, max_tokens, step))
+    return {
+        "model": response.model_tag,
+        "content": [{"type": "text", "text": response.text}],
+        "stop_reason": "max_tokens" if response.truncated else "end_turn",
+        "usage": {},
+    }
 
 
 class Ledger(Protocol):
@@ -187,6 +278,10 @@ class Lane:
             for k in ("messages", "system")
         )
         worst = claude_spend.worst_case_usd(model, chars, int(max_tokens))
+        from . import claude_only
+
+        if claude_only.on():  # the running app: the connected Claude app answers (USD 0), never the paid API
+            return self._on_app(parts, max_tokens, n_rules)
         for attempt in range(MAX_RETRIES + 1):
             rid = self.ledger.reserve(
                 worst
@@ -259,3 +354,57 @@ class Lane:
             )
             return answer, usd
         raise agent_claude.AgentTransportError("retries_exhausted")
+
+    def _on_app(self, parts: dict, max_tokens: int, n_rules: int) -> tuple[dict, float]:
+        """The call on the connected Claude app, booked on the ledger at USD 0 (nothing is billed). The app could not answer:
+        `agent_claude.AgentTransportError` with the closed code "claude_app", as a failed send (the job counts it by type)."""
+        from . import claude_host
+
+        rid = self.ledger.reserve(0.0)
+        try:
+            answer = app_call(parts, max_tokens)
+        except claude_host.HostRefused as exc:
+            self.ledger.settle(
+                0.0,
+                usd=0.0,
+                model="no answer",
+                kind="label",
+                ok=False,
+                ids=n_rules,
+                rid=rid,
+            )
+            raise agent_claude.AgentTransportError("claude_app") from exc
+        except Exception:
+            self.ledger.settle(
+                0.0,
+                usd=0.0,
+                model="no answer",
+                kind="label",
+                ok=False,
+                ids=n_rules,
+                rid=rid,
+            )
+            raise
+        if (
+            rule_labels.family(answer["model"]) == "unknown"
+        ):  # an app answer with no model name never settles anything
+            self.ledger.settle(
+                0.0,
+                usd=0.0,
+                model="no answer",
+                kind="label",
+                ok=False,
+                ids=n_rules,
+                rid=rid,
+            )
+            raise agent_claude.AgentBadReply("app_model_unknown")
+        self.ledger.settle(
+            0.0,
+            usd=0.0,
+            model=answer["model"],
+            kind="label",
+            ok=True,
+            ids=n_rules,
+            rid=rid,
+        )
+        return answer, 0.0

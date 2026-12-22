@@ -77,7 +77,7 @@ export function MeasuredBadge({ measured }: { measured: GeneralMeasured | null |
             Below goal
           </strong>
         )}
-        <span data-testid="general-measured-headline" className="font-semibold text-slateish-100">{measuredHeadline(measured)}</span>
+        <span data-testid="general-measured-headline" className="font-semibold text-slateish-100">{below ? measuredHeadline(measured).replace(/: below goal\.$/, "") : measuredHeadline(measured)}</span>{/* round 3: the chip already says "Below goal"; the line does not say it twice */}
       </p>
       {/* PLAIN WORDS FIRST: the score in one short line; the server's full sentence, with its date, version and round, under the fold.
           Nothing is dropped, and this note is never part of a comment. */}

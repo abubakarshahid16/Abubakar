@@ -50,6 +50,7 @@ from . import (
     claude_spend,
     compiled_rule_report,
     live_guard,
+    rule_label_lane,
     rule_label_ocr,
     rule_labels,
 )
@@ -414,7 +415,9 @@ class _Pass:
         self.system = system_text(self.fields)
         self.stop_event = threading.Event()
         self.stopped = ""
-        self.checked: frozenset = frozenset()  # the books the standards lane verified (`run_pass`, the main thread)
+        self.checked: frozenset = (
+            frozenset()
+        )  # the books the standards lane verified (`run_pass`, the main thread)
 
     def _row(self, r: Rule):
         return self.conn.execute(
@@ -468,7 +471,12 @@ class _Pass:
         reps = [g[0] for g in batch]
         try:
             with (
-                standards_lane.open_for(None, {r.sdid for r in reps}, checked=self.checked, user="standards converter"),
+                standards_lane.open_for(
+                    None,
+                    {r.sdid for r in reps},
+                    checked=self.checked,
+                    user="standards converter",
+                ),
                 claude_spend.for_run(run_id),
             ):
                 parts = build_parts(reps, self.system)
@@ -582,6 +590,13 @@ def run_pass(
     require_copy(conn)
     create_tables(conn)
     check_models(model, _models_of(conn, "b" if pass_ == "a" else "a"))
+    refused = rule_label_lane.app_refuses(
+        _models_of(conn, "b" if pass_ == "a" else "a")
+    )
+    if refused:  # on the Claude app (always Claude): the other pass was Claude, so this one would be the same family
+        out(refused)
+        return {"rules": len(rules), "sent": 0, "stopped": "app_same_family", "answered": 0, "unlabelled_error": 0,
+                "unlabelled_unreadable_or_wrong_rule": 0, "unlabelled_same_model_answered": len(rules)}  # fmt: skip
     run = _Pass(conn, pass_, model, lane, pages or PageText(conn), out)
     run.checked = _held_standards(conn, {r.sdid for r in rules})
     todo = run.todo(rules)

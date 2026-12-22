@@ -232,6 +232,8 @@ EGRESS_SAFE: dict[str, object] = {
     "chat_mcp_enabled": True,
     "technical_query_pictures_enabled": True,
     "tq_approval_modes_enabled": False,  # how replies are approved (22 Dec 2026): off = Individual only; its own tests turn it on
+    "technical_query_return_form_enabled": True,  # the reply in the contractor's own form (22 Dec 2026): local only, nothing sent
+    "tq_eml_export_enabled": False,  # the reply email file (22 Dec 2026): off by default; its tests turn it on; builds a file, sends nothing
     "library_pictures_enabled": True,
     "library_pictures_auto_enabled": False,  # the automatic lines: off by default (owner, 2 Dec 2026)  # needs the MCP host switch (off here); its own tests turn it on with a thread playing the app  # needs the query lane, so the host switch above, off here
     # the investigation (ON in code) needs the query lane, so the host switch above; off here too, so a test that plays the app
@@ -252,6 +254,7 @@ EGRESS_SAFE: dict[str, object] = {
     "chat_continuation_enabled": False,  # W19: an intent step on the turn's own engine + app-lane history; its own tests turn it on
     "chat_project_facts_enabled": True,  # W19 F2: no AI step of its own; project facts join chat's prompt on the app and local lanes only
     "chat_original_pages_enabled": True,  # W18 (e): local only, no AI step; the original page of a drawing instead of a sketch
+    "aim_contract_drafting_enabled": False,  # #2315: changes two AI prompts (contract checklist, bar's conflict sentence) and two routes; off by default
     "chat_calc_check_enabled": True,  # goal 6: local code only, no AI step of its own; chat arithmetic in a ```calc block worked out again by code
     "chat_gantt_enabled": True,  # W19: local code only, no AI step; Gantt charts and timelines in a chat answer, dates worked out by code
     "chat_visual_grammar_enabled": True,  # W19 P9-1: local code only, no AI step; the chat visual grammar, drawn as SVG, values by code

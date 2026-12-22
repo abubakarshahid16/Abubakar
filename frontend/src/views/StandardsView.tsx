@@ -114,7 +114,7 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
       {load.standards.length === 0 ? (
         <EmptyState
           title="No standards yet"
-          hint="A document appears here once an administrator sets its role to Company standard."
+          hint="Documents marked Company standard by an administrator appear here."
         />
       ) : (
         <>
@@ -123,12 +123,12 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search by name, number, title or family"
+              placeholder="Search by name, number or title"
               aria-label="Search the standards library"
               // the kit's input (H's audit 22: no visible border in the new look)
               className={NEW_LOOK ? "kit-input w-full max-w-md" : "w-full max-w-md rounded border border-white/10 bg-white/[0.02] px-3 py-1.5 text-sm"}
             />
-            {NEW_LOOK && <p className="text-xs text-slateish-400" data-testid="standards-in-force">Every standard here is in force unless it is marked Superseded.</p>}
+            {NEW_LOOK && <p className="text-xs text-slateish-400" data-testid="standards-in-force">Standards here are current unless marked Superseded.</p>}
             {NEW_LOOK && <p className="text-xs text-slateish-400" data-testid="standards-to-confirm-note">To confirm: not yet confirmed by an engineer.</p>}
             {/* the kit's toggle (H's audit 24) sits with the search it narrows, not at the top of the page where it read as the page's
                 main action (C's walk, 27 Nov 2026); pressed while superseded standards are listed */}
@@ -140,7 +140,7 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
             </p>
           </div>
           {matches.length === 0 && (
-            <p className="text-sm opacity-70">No standard in your library matches that search.</p>
+            <p className="text-sm text-slateish-300">No standard matches your search.</p>
           )}
           {groups.map((group) => {
             const limit = query.trim() !== "" ? group.rows.length : (shownOf.get(group.family) ?? GROUP_PREVIEW);
@@ -230,7 +230,7 @@ function StandardRow({
               standard.discipline
               && standard.discipline_canonical
               && standard.discipline !== standard.discipline_canonical
-                ? `The standard itself says "${standard.discipline}"`
+                ? `Discipline in the standard: ${standard.discipline}`
                 : undefined
             }
           >
@@ -248,7 +248,7 @@ function StandardRow({
       <p className="mt-1 text-xs opacity-70">
         {/* H's audit 23: the committee always on this line, so rows never jump between "beside the name" and "below it" */}
         {NEW_LOOK && (standard.discipline_canonical || standard.discipline) && (
-          <span title={standard.discipline && standard.discipline_canonical && standard.discipline !== standard.discipline_canonical ? `The standard itself says "${standard.discipline}"` : undefined}>
+          <span title={standard.discipline && standard.discipline_canonical && standard.discipline !== standard.discipline_canonical ? `Discipline in the standard: ${standard.discipline}` : undefined}>
             {standard.discipline_canonical || standard.discipline} ·{" "}
           </span>
         )}
@@ -438,7 +438,7 @@ function RequirementsTab({
                   </span>
                 )}
                 {row.extraction_method === "extracted" && !row.confirmed_by && !row.needs_verification && (
-                  <span className="kit-chip kit-chip--check" title="Read by the app, not yet confirmed by an engineer">
+                  <span className="kit-chip kit-chip--check" title="Not yet confirmed by an engineer">
                     To confirm
                   </span>
                 )}

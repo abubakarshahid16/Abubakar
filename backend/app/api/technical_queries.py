@@ -27,15 +27,17 @@ from .. import (
     claude_approved,
     errors,
     gmail_auth,
-    gmail_sync,
     gmail_import_jobs,
+    gmail_sync,
     technical_queries,
     technical_query_agent,
     technical_query_auto,
     technical_query_claude,
     technical_query_contracts,
     technical_query_docx,
+    technical_query_eml,
     technical_query_jobs,
+    technical_query_return,
     technical_query_unfinished,
     verified_passages,
 )
@@ -1365,7 +1367,9 @@ def generate_query_draft(
         # an approved earlier reply given as context carries the documents it cites: declared and recorded with the rest (rule 1), as
         # cited library documents, never as this query's own attachments (review A of #2268)
         cited_earlier = frozenset(d for r in rulings.records if r["text"] for d in r.get("cites") or [])
-        from .. import technical_query_pictures  # pictures not read yet are read in the background for the next reply
+        from .. import (
+            technical_query_pictures,  # pictures not read yet are read in the background for the next reply
+        )
 
         technical_query_pictures.enqueue(query_id, scope.allowed_document_ids, scope.user_id)
     if engine == "claude":
@@ -1809,10 +1813,9 @@ def decide_query(
     return _safe_item(item, scope)
 
 
-@router.get("/api/technical-queries/{query_id}/response.docx", response_class=FileResponse, responses={200: {"content": {"application/vnd.openxmlformats-officedocument.wordprocessingml.document": {"schema": {"type": "string", "format": "binary"}}}}})
-def query_response_docx(
-    query_id: str, scope: access.AccessScope = Depends(access.current_scope)
-):
+def _reply_item(query_id: str, scope: access.AccessScope) -> dict:
+    """THE access checks of every file made from a query's reply (the Word letter, the contractor's own form, the reply email): the
+    query must be visible, and every source, earlier ruling and attachment the reply rests on readable by this viewer; else nothing."""
     item = technical_queries.get(query_id, *_visible(scope))
     if item is None:
         raise HTTPException(status_code=404, detail="technical query not found")
@@ -1834,6 +1837,14 @@ def query_response_docx(
             status_code=403,
             detail="the response quotes an attachment you may not read",
         )
+    return item
+
+
+@router.get("/api/technical-queries/{query_id}/response.docx", response_class=FileResponse, responses={200: {"content": {"application/vnd.openxmlformats-officedocument.wordprocessingml.document": {"schema": {"type": "string", "format": "binary"}}}}})
+def query_response_docx(
+    query_id: str, scope: access.AccessScope = Depends(access.current_scope)
+):
+    item = _reply_item(query_id, scope)
     try:
         path = technical_query_docx.render(_off_subject(item, scope))
     except ValueError as exc:
@@ -1843,6 +1854,170 @@ def query_response_docx(
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         filename=f"technical-query-{query_id}.docx",
     )
+
+
+class ReturnChoiceOut(BaseModel):
+    attachment_id: str
+    filename: str | None
+    kind: str
+
+
+class ReturnedDocumentOut(BaseModel):
+    """The reply inside the contractor's own document (owner, 22 Dec 2026): what was made and where the answer is, in plain words."""
+
+    kind: Literal["word", "pdf", "letter"]
+    approved: bool
+    label: str | None
+    filename: str
+    sentence: str
+    placed: Literal["in_form", "appended", "letter"]
+    fallback: str | None
+    attachment_id: str | None
+    choices: list[ReturnChoiceOut]
+    email_enabled: bool
+    email_caution: str | None
+    email_ready: bool
+    email_why_not: str | None
+    email_how: str
+    reply_text: str | None
+    email_to: str | None
+    email_to_from: str
+    email_cc: list[str]
+
+
+class ReturnedViewOut(BaseModel):
+    pages: list[str]
+    total_pages: int
+    html: str | None
+    note: str | None
+
+
+def _returned(query_id: str, attachment_id: str | None, scope: access.AccessScope) -> tuple[dict, dict]:
+    """The query (after every reply-file access check) and its returned document, made from what this viewer may open."""
+    if not settings.technical_query_return_form_enabled:
+        raise _refuse(404, "the reply in the contractor's own form is switched off on this computer; use the reply letter", errors.NOT_FOUND)
+    # the viewer's own off-subject marks, as response.docx carries them (the letter fallback renders from this item)
+    item = _off_subject(_reply_item(query_id, scope), scope)
+    may_read = (lambda _d: True) if scope.unrestricted else scope.may_read_attachment
+    try:
+        return item, technical_query_return.build(item, may_read, attachment_id)
+    except LookupError as exc:
+        raise _refuse(404, str(exc), errors.NOT_FOUND) from exc
+    except ValueError as exc:
+        raise _refuse(409, str(exc)) from exc
+
+
+_NOT_APPROVED_EMAIL = technical_query_eml.NOT_APPROVED_WORDS
+
+
+def _email_state(item: dict, made: dict, scope: access.AccessScope) -> str | None:
+    """None when the reply email file can be made for this viewer now; else the plain reason (switch, approval, permission)."""
+    if not technical_query_eml.enabled():
+        return technical_query_eml.SWITCH_OFF_WORDS
+    if not made["approved"]:
+        return _NOT_APPROVED_EMAIL
+    if not technical_query_eml.may_export(scope.capabilities, scope.unrestricted, scope.user_id, item):
+        return technical_query_eml.NOT_PERMITTED_WORDS
+    if technical_query_eml.original_sender(item) is None:
+        return technical_query_eml.NO_SENDER_WORDS
+    return None
+
+
+@router.get("/api/technical-queries/{query_id}/returned-document", response_model=ReturnedDocumentOut)
+def query_returned_document(
+    query_id: str,
+    request: Request,
+    attachment_id: str | None = Query(None, max_length=80),
+    scope: access.AccessScope = Depends(access.current_scope),
+):
+    """What the contractor gets back: the approved reply written into their own Word or PDF form (a labelled team draft before
+    approval), where it was written in one plain sentence, and whether the reply email can be made. Nothing is sent or stored."""
+    reject_unknown_params(request, {"attachment_id"})
+    item, made = _returned(query_id, attachment_id, scope)
+    why_not = _email_state(item, made, scope)
+    text = None
+    if made["approved"] and why_not is None:
+        text = technical_query_return.reply_text(made["paras"], "letter" if made["kind"] == "letter" else "form")
+    people = technical_query_return.email_people(item)
+    return {
+        **{k: made[k] for k in ("kind", "approved", "label", "filename", "placed", "fallback", "attachment_id", "choices")},
+        "sentence": technical_query_return.sentence(made),
+        "email_enabled": technical_query_eml.enabled(),
+        "email_caution": technical_query_eml.caution(item) if why_not is None else None,
+        "email_ready": why_not is None,
+        "email_why_not": why_not,
+        "email_how": technical_query_return.EMAIL_HOW,
+        "reply_text": text,
+        "email_to": people["to"],
+        "email_to_from": technical_query_return.EMAIL_TO_FROM,
+        "email_cc": people["cc"],
+    }
+
+
+@router.get(
+    "/api/technical-queries/{query_id}/returned-document/file",
+    response_class=FileResponse,
+    responses={200: {"content": {"application/octet-stream": {}}, "description": "The contractor's form with the reply written in"}},
+)
+def query_returned_document_file(
+    query_id: str,
+    request: Request,
+    attachment_id: str | None = Query(None, max_length=80),
+    scope: access.AccessScope = Depends(access.current_scope),
+):
+    reject_unknown_params(request, {"attachment_id"})
+    _item, made = _returned(query_id, attachment_id, scope)
+    media = {"pdf": technical_query_return.PDF_MEDIA}.get(made["kind"], technical_query_return.WORD_MEDIA)
+    return FileResponse(made["path"], media_type=media, filename=made["filename"], headers={"Cache-Control": "private, no-store"})
+
+
+@router.get("/api/technical-queries/{query_id}/returned-document/view", response_model=ReturnedViewOut)
+def query_returned_document_view(
+    query_id: str,
+    request: Request,
+    attachment_id: str | None = Query(None, max_length=80),
+    scope: access.AccessScope = Depends(access.current_scope),
+):
+    """Pictures of the returned document's pages, for the in-app viewer (Word drawn by LibreOffice on this computer, sandboxed)."""
+    reject_unknown_params(request, {"attachment_id"})
+    _item, made = _returned(query_id, attachment_id, scope)
+    return technical_query_return.view(made)
+
+
+@router.get(
+    "/api/technical-queries/{query_id}/reply-email.eml",
+    response_class=FileResponse,
+    responses={200: {"content": {"message/rfc822": {"schema": {"type": "string", "format": "binary"}}}}},
+)
+def query_reply_email(
+    query_id: str,
+    request: Request,
+    attachment_id: str | None = Query(None, max_length=80),
+    scope: access.AccessScope = Depends(access.current_scope),
+):
+    """A ready reply email file for the engineer's own mail program, made ONLY after approval. The app sends nothing (sending stays
+    off until the owner writes "sending approved"): the engineer opens the file, checks it and presses Send in that program."""
+    from fastapi.responses import Response
+
+    reject_unknown_params(request, {"attachment_id"})
+    if not technical_query_eml.enabled():
+        raise _refuse(404, technical_query_eml.SWITCH_OFF_WORDS, errors.NOT_FOUND)
+    item, made = _returned(query_id, attachment_id, scope)
+    why_not = _email_state(item, made, scope)
+    if why_not is not None:
+        raise _refuse(403 if why_not == technical_query_eml.NOT_PERMITTED_WORDS else 409, why_not)
+    try:
+        data, info = technical_query_eml.build(item, made)
+    except technical_query_eml.EmlRefused as exc:
+        raise _refuse(409, str(exc)) from exc
+    with connect() as conn:  # the audit row: who, which query, which draft, counts and a short file mark; no text, no address
+        technical_queries._event(conn, query_id, technical_query_eml.AUDIT_EVENT, scope.user_id,
+                                 f"draft={made['draft_id']}; paragraphs={info['paragraphs']}; attachment={info['attachment_sha']}; "
+                                 f"draft_mark={'yes' if info['draft'] else 'no'}; not sent by the app")
+    return Response(content=data, media_type="message/rfc822", headers={
+        "Content-Disposition": f'attachment; filename="reply-{technical_query_return._safe_stem(made["filename"])}.eml"',
+        "Cache-Control": "private, no-store",
+    })
 
 
 @router.post("/api/technical-queries/{query_id}/send", response_model=SendOut)

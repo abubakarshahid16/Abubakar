@@ -42,6 +42,9 @@ CHUNK, MAX_TOKENS = 60, 6000
 SENTENCE_SIDE = 300
 REASON_MAX = 200
 ANSWERS = ("supported", "partly", "not")
+#: The note of a "partly" answer, and the flag it becomes on the team file and the screen card (`aim_review_ai_first`): a label only.
+PARTLY_NOTE = f"{NOTE}: the quote shows part of the claim"
+PARTLY_FLAG = "quote supports part of this comment"
 #: A retry's words as code accepts them (as the whole-paper check: `answered.QUOTE_WORDS`).
 QUOTE_WORDS = (3, 40)
 #: Under this share of the field's own words in the quote, code flags the line (order and note only).
@@ -182,7 +185,7 @@ def s4d_support(model, paper, lines: list[dict], lead: str) -> dict:
             kind = a["answer"] if a else "no answer"
             counts[kind] += 1
             if kind == "partly":
-                _add(pool[n], f"{NOTE}: the quote shows part of the claim")
+                _add(pool[n], PARTLY_NOTE)
             elif kind == "not":
                 why = f" ({a['reason']})" if a["reason"] else ""
                 seen = ", code also saw: " + " and ".join(flags[n]) if flags[n] else ""

@@ -207,13 +207,30 @@ def _names_item(t: str, tags: list[str], types: set[str]) -> bool:
     )
 
 
+#: WHY these pages were given (a record word per paper; plain words in `HOW_WORDS`).
+HOW_ALL, HOW_NAMED, HOW_ORDER = "all", "named", "order"
+HOW_WORDS = {
+    HOW_ALL: "every page was given",
+    HOW_NAMED: "the pages that name the paper's tag or subject, and the page after each, were given first, then the rest in order until the space ran out",
+    HOW_ORDER: "no page names the paper's tag or subject, so pages were given in order until the space ran out",
+}
+
+
 def pick(
     pages: dict[int, str], tags: list[str], types: set[str], budget: int
 ) -> dict[int, str]:
-    """The pages given within `budget` characters: all of them when they fit; else the pages that name the paper's recorded tag
-    or equipment type (and the page after each, where a sentence runs on) first, then the rest in order. Never by shared words."""
+    """The pages given within `budget` characters (see `pick_how`)."""
+    return pick_how(pages, tags, types, budget)[0]
+
+
+def pick_how(
+    pages: dict[int, str], tags: list[str], types: set[str], budget: int
+) -> tuple[dict[int, str], str]:
+    """The pages given within `budget` characters and WHY those: all of them when they fit; else the pages that name the paper's
+    recorded tag or equipment type (and the page after each, where a sentence runs on) first, then the rest in order. Never by
+    shared words."""
     if sum(len(t) for t in pages.values()) <= budget:
-        return dict(pages)
+        return dict(pages), HOW_ALL
     near = sorted(
         {
             q
@@ -227,7 +244,18 @@ def pick(
     for p in [*near, *sorted(pages)]:
         if p not in chosen and used + len(pages[p]) <= budget:
             chosen[p], used = pages[p], used + len(pages[p])
-    return dict(sorted(chosen.items()))
+    return dict(sorted(chosen.items())), (HOW_NAMED if near else HOW_ORDER)
+
+
+def not_read_words(name: str, given, held) -> str:
+    """ "The other N pages of <name> were not read." (empty when nothing was left out or the counts are unknown)."""
+    try:
+        n = int(held) - int(given)
+    except (TypeError, ValueError):
+        return ""
+    if n <= 0:
+        return ""
+    return f"The other {n} page{'' if n == 1 else 's'} of {name} {'was' if n == 1 else 'were'} not read."
 
 
 # ------------------------------------------------------------------ the run's step
@@ -241,6 +269,7 @@ def _row(
     given: int | None = None,
     held: int | None = None,
     code: str = "",
+    how: str = "",
 ) -> dict:
     return {
         "id": doc_id,
@@ -249,6 +278,7 @@ def _row(
         "reason": reason,
         "pages_given": given,
         "pages_held": held,
+        "pages_how": how,  # why these pages (`HOW_WORDS`); "" for a paper not used
         "code": code,  # team only: the technical word behind the reason (a gate code, an error name, a switch)
     }
 
@@ -321,7 +351,11 @@ def gather(conn, paper_id: str, ident: dict, allowed_books, text) -> Listed | No
         readable.append((d, name, pages, about))
     # a paper that names this paper's tag or equipment type is given first; then the others, each in id order
     for d, name, pages, _about in sorted(readable, key=lambda x: not x[3]):
-        given = pick(pages, tags, types, min(per, left)) if left >= MIN_CHARS else {}
+        given, how = (
+            pick_how(pages, tags, types, min(per, left))
+            if left >= MIN_CHARS
+            else ({}, "")
+        )
         if not given:
             out.record.append(
                 _row(
@@ -345,7 +379,7 @@ def gather(conn, paper_id: str, ident: dict, allowed_books, text) -> Listed | No
                 held=len(pages),
             )
         )
-        out.record.append(_row(d, name, USED, "", len(given), len(pages)))
+        out.record.append(_row(d, name, USED, "", len(given), len(pages), how=how))
     order = {d: i for i, (d, _e) in enumerate(found)}
     out.record.sort(key=lambda r: order.get(r["id"], len(order)))
     out.facts = _drawing_facts(conn, paper_id, out)
@@ -629,6 +663,8 @@ def view_of(conn, run: dict, scope) -> dict | None:
             "title": None if hidden else str(row["filename"] or ""),
             "status": str(r.get("status") or ""), "reason": str(r.get("reason") or ""),
             "pages_given": r.get("pages_given"), "pages_held": r.get("pages_held"),
+            "pages_how": HOW_WORDS.get(str(r.get("pages_how") or ""), "") if r.get("status") == USED else "",
+            "not_read": not_read_words(HIDDEN_PAPER_WORDS if hidden else str(r.get("name") or ""), r.get("pages_given"), r.get("pages_held")) if r.get("status") == USED else "",
             "comments": r.get("comments"), "quotes_not_found": r.get("quotes_not_found"),
             "code": str(r.get("code") or ""),  # team only, for the team file's note
         })  # fmt: skip

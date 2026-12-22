@@ -60,8 +60,7 @@ export function ReportsView({
       <header>
         {NEW_LOOK ? <h2 className="text-xl font-semibold text-slateish-200">Chat and analysis reports</h2> : <h1 className="text-xl font-semibold text-slateish-200">Chat and analysis reports</h1>}
         <p className="mt-1 text-sm text-slateish-400">
-          These are saved from Chat and from the Analysis Hub, and are separate from the review files above. Each report holds one question and its answer, with the quoted sources and their documents.
-          It stays as it was when it was made.
+          Saved from Chat and the Analysis Hub. Each report keeps one question, its answer and its quoted sources, as they were when saved.
         </p>
       </header>
 
@@ -87,7 +86,7 @@ export function ReportsView({
         {reports !== null && reports.length === 0 && (
           <EmptyState
             title="No reports yet"
-            hint="Make a report from an answer in Chat. It keeps the question, the answer and the quoted sources. It also keeps a fingerprint of each document, to spot later changes."
+            hint="Make a report from a Chat answer. It saves the question, answer and sources, and notes if a document changes later."
             action={
               onGenerate && (
                 <Button variant="primary"
@@ -222,7 +221,7 @@ function ReportRow({
 
       {verify.state === "failed" && (
         <div role="alert" className="border-t border-danger-500/30 bg-danger-500/10 px-4 py-3 text-sm">
-          <p className="font-medium text-danger-500">Verification could not be completed</p>
+          <p className="font-medium text-danger-500">Could not check this report. Try again.</p>
           <p className="mt-1 text-slateish-300">
             The check did not return a result. Nothing below is known about this report.
           </p>
@@ -250,8 +249,8 @@ function VerificationPanel({ v, fileMissing }: { v: ReportVerification; fileMiss
       <ul className="space-y-1">
         <Check
           ok={v.snapshot_intact}
-          okText="Saved report unchanged: its question, answer and sources are as they were made."
-          badText="Saved report changed since it was made: do not rely on it."
+          okText="Report unchanged since it was saved."
+          badText="Report changed since it was saved. Do not rely on it."
         />
         {fileMissing ? (
           <li data-testid="verify-file-missing" className="flex items-start gap-2 text-slateish-400">
@@ -260,8 +259,8 @@ function VerificationPanel({ v, fileMissing }: { v: ReportVerification; fileMiss
         ) : (
           <Check
             ok={v.file_intact}
-            okText="PDF unchanged: the file is as it was made."
-            badText="PDF changed since it was made: do not rely on it."
+            okText="PDF unchanged since it was saved."
+            badText="PDF changed since it was saved. Do not rely on it."
           />
         )}
         {drift > 0 ? (
@@ -279,7 +278,7 @@ function VerificationPanel({ v, fileMissing }: { v: ReportVerification; fileMiss
             <span aria-hidden="true" className={NEW_LOOK ? undefined : "font-mono"}>
               ✓
             </span>
-            <span>No cited document has changed since this report was made</span>
+            <span>All cited documents are unchanged</span>
           </li>
         )}
       </ul>
@@ -323,7 +322,7 @@ function CitedDetail({ report }: { report: ReportRecord }) {
                       {" "}
                       {d.passages_cited === 0
                         // Said plainly: "0 passages" next to a cited document reads as a contradiction.
-                        ? "· on the document list; no part of it is quoted in this report"
+                        ? "· listed, but not quoted here"
                         : `· ${nf.format(d.passages_cited)} quoted part${d.passages_cited === 1 ? "" : "s"}`}
                     </span>
                     {d.text_source && d.text_source !== "extracted" && (

@@ -465,6 +465,7 @@ def test_no_module_that_decides_a_verdict_reads_the_compiled_rules():
         "rulebook_v2_signed.py",
         "document_derived.py",  # a rule book's delete: removes held rules, retires decided ones; decides no verdict
         "document_refs.py",  # the delete registry names the table
+        "rule_approval.py",  # reads a rule's status to DISCLOSE it on the team sheet ("held; not yet approved"); decides no verdict
     }
 
 

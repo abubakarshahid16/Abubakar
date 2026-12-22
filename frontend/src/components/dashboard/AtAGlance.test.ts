@@ -55,6 +55,6 @@ describe("at a glance", () => {
 
   it("a figure that could not be loaded is unknown, never 0", () => {
     expect([reviewsRow(null).inCount, queriesRow(null)!.done, deliverablesRow(null, null).waiting]).toEqual([null, null, null]);
-    expect(glanceLine([reviewsRow(null), queriesRow({ awaiting_review: 3, approved: 0, send_pending: 0, total: 3, overdue: 0, open_with_due_date: 0 })!])).toBe("3 waiting (some figures could not be loaded), late unknown.");
+    expect(glanceLine([reviewsRow(null), queriesRow({ awaiting_review: 3, approved: 0, send_pending: 0, total: 3, overdue: 0, open_with_due_date: 0 })!])).toBe("3 waiting (some figures are missing, reload to try again), late unknown.");
   });
 });

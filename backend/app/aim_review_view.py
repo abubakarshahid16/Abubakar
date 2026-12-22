@@ -29,6 +29,7 @@ from . import (
 )
 from . import aim_review_pages_no_point as no_point
 from . import aim_review_to_confirm as to_confirm
+from . import aim_review_wording as wording
 from .aim_review import calc_flags, derived, focused_basis, listed_papers, unread
 from .aim_review import references as aim_review_references
 from .aim_review.faults import LEGACY_WORDS, NOT_APPLIED_WORDS, counted
@@ -137,6 +138,7 @@ def line_view(row: dict, n: int, hidden: bool = False) -> dict:
         "standard": row.get("standard") or "",
         "clause": row.get("clause") or "",
         "source": row.get("source") or "",
+        **wording.line_words(row, page, hidden, _named_books(row), listed_papers.NOTE),
         "topic": row.get("topic") or "",
         "code_note": "; ".join(
             x
@@ -514,6 +516,7 @@ def _same_point(members: list[dict], keep_order: bool = False) -> dict:
         # the Field cell names every member's field (a reader, and the score, find each field in its own cell)
         "field": "; ".join(dict.fromkeys(m.get("field") or "no field" for m in members)),
         "standard": "; ".join(dict.fromkeys(m["standard"] for m in members if m.get("standard"))),
+        "rule_book": "; ".join(dict.fromkeys(m["rule_book"] for m in members if m.get("rule_book"))),
         "clause": "; ".join(dict.fromkeys(m["clause"] for m in members if m.get("clause"))),
         "book_document_id": first.get("book_document_id")
         if len({m.get("book_document_id") for m in members}) == 1 else None,
@@ -691,6 +694,9 @@ def build(conn, run: dict, scope=None) -> dict:
     local = aim_review_local_view.engine_of(conn, run)
     books, hidden, carried = _books(conn, run, scope)
     unlisted = _json(run.get("unlisted_json"), [])
+    extra = wording.view_words(
+        conn, run, identity, status, steps_not_applied
+    )  # labels, never a block
     view = {
         "paper_document_id": run["paper_document_id"],
         "run_id": run["run_id"],
@@ -700,9 +706,6 @@ def build(conn, run: dict, scope=None) -> dict:
         "stop_reason": _blank(run.get("stop_reason")),
         # a stop for an account refusal says so in plain words, at the top of the page (never only the stop code)
         "stop_words": aim_review_gate.account_words(run.get("stop_reason")),
-        "identity": {
-            k: _blank(identity.get(k)) for k in ("kind", "equipment_type", "subject")
-        },
         # the measured score of this paper's kind ("below target" says so; a local run: not yet scored); None: no kind (piece G)
         "measured": aim_review_local_view.measured(identity, local),
         "engine": local,  # the local model the run's own calls name (never the setting); a Claude run: not local
@@ -735,8 +738,7 @@ def build(conn, run: dict, scope=None) -> dict:
             "sentence": UNLISTED_SENTENCE.format(n=len(unlisted)) if unlisted else None,
         },
         "checklist": _checklist(conn, run, points),
-        "calls": [c for c in _json(run.get("calls_json"), []) if isinstance(c, dict)],
-        "steps_not_applied": steps_not_applied(_json(run.get("calls_json"), [])),
+        **extra,  # identity, calls, checklist items not judged, the app's cost words, the paper's audience
         "pages_not_read": unread.from_calls(_json(run.get("calls_json"), [])),
         "pages_not_read_record": unread.record_state(_json(run.get("calls_json"), [])),
         "pages_without_points": no_point.pages(conn, run, points, rules),

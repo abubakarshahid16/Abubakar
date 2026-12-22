@@ -101,14 +101,14 @@ export function glanceLine(rows: GlanceRow[]): string {
   const counted = rows.filter((r) => r.lateStatus === "counted");
   const late = counted.reduce((n, r) => n + (r.late ?? 0), 0);
   const lateWords = late > 0 ? `${late} late` : counted.length ? "none late" : rows.some((r) => r.lateStatus === "unknown") ? "late unknown" : "nothing has a due date";
-  return `${waiting} waiting${someUnknown ? " (some figures could not be loaded)" : ""}, ${lateWords}.`;
+  return `${waiting} waiting${someUnknown ? " (some figures are missing, reload to try again)" : ""}, ${lateWords}.`;
 }
 
 /** The owner's headline over the tiles (27 Nov 2026 03:34): "41 items are waiting for a decision". An unknown figure is said, never 0. */
 export function waitingHeadline(rows: GlanceRow[]): string {
   const known = rows.filter((r) => r.waiting !== null);
   const n = known.reduce((sum, r) => sum + (r.waiting ?? 0), 0);
-  const unknown = known.length < rows.length ? " (some figures could not be loaded)" : "";
+  const unknown = known.length < rows.length ? " (some figures are missing, reload to try again)" : "";
   return `${n} item${n === 1 ? " is" : "s are"} waiting for a decision${unknown}`;
 }
 

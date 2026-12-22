@@ -7,6 +7,7 @@ cap (#1595); until then `spent_today` reads its ledger, every route of it.
 from __future__ import annotations
 
 import time
+from collections import Counter
 from datetime import UTC, datetime
 
 from . import claude_batch_run, claude_spend, standards_converter
@@ -98,4 +99,26 @@ def _spent_on(label: str) -> dict:
         ),
         "input_tokens": sum(int(e.get("input_tokens") or 0) for e in lines),
         "output_tokens": sum(int(e.get("output_tokens") or 0) for e in lines),
+    }
+
+
+def _sent_counts(outcome, chunks: int, worst: dict, label: str) -> dict:
+    """A compile's counts of what was sent and answered, and how (a batch, the cache, a normal send, the Claude app)."""
+    return {
+        "chunks": chunks,
+        "estimate": worst,
+        "batch_ids": outcome.batch_ids,
+        "answered": len(outcome.answers),
+        "from_response_cache": outcome.from_cache,
+        "requeued_once": outcome.requeued,
+        "failures_by_kind": dict(Counter(outcome.failures.values())),
+        "gave_up": sorted(outcome.gave_up),
+        "chunks_not_sent": len(outcome.over_budget),
+        "sent_at_normal_price": outcome.sent_normal,
+        "answered_by_claude_app": outcome.sent_app,
+        "batches_cancelled": outcome.batches_cancelled,
+        "late_results": outcome.late_results,
+        "resumed_batches": outcome.resumed_batches,
+        "unknown_results": outcome.unknown_results,
+        **_spent_on(label),
     }

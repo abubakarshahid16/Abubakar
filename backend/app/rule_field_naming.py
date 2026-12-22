@@ -33,7 +33,8 @@ from .compile_budget import _room_gate
 from .compiled_rule_report import compiled_rows, latest_compile
 from .config import settings
 from .db import add_column_if_missing
-from .reasoning_provider import ClaudeProvider, Packet, schema_errors
+from .claude_batch_app import FIELD_NAMING, answered_model, provider_for
+from .reasoning_provider import Packet, schema_errors
 
 PROMPT_VERSION = "field-role-v1"
 ENGINE_CLAUDE = "claude"
@@ -240,8 +241,12 @@ def outcome_report(outcome, rows) -> dict:
         "not_answered": len(rows) - answered,
         "not_sent_over_budget": over,
     }
-    if outcome.waiting:
-        return {**said, "status": "waiting"}
+    if outcome.waiting:  # a batch still out, or the Claude app away: the next run goes on from what is kept
+        return {
+            **said,
+            "status": "waiting",
+            **({"why": outcome.app_stopped} if outcome.app_stopped else {}),
+        }
     if over:
         return {
             **said,
@@ -266,7 +271,7 @@ def outcome_report(outcome, rows) -> dict:
 
 def _sent(conn, plans: dict, fields, model: str, send, max_usd, **wait) -> dict:
     """Ask, in one batch as the API allows, and store what came back. `wait`: the Batch run's own options."""
-    provider = ClaudeProvider(model, transport=send)
+    provider = provider_for(model, send, FIELD_NAMING)
     limit = settings.standards_compiler_max_usd_per_day if max_usd is None else max_usd
     outcomes = claude_batch_run.run_many(
         conn,
@@ -277,7 +282,10 @@ def _sent(conn, plans: dict, fields, model: str, send, max_usd, **wait) -> dict:
         declared={_job(doc, plan[4]): {doc} for doc, plan in plans.items()},
         **wait,
     )
-    reports = {}
+    reports, model = (
+        {},
+        answered_model(outcomes.values(), model),
+    )  # who really answered (the app names its model)
     for doc, (_label, rows, _packets_sent, base, run_id) in plans.items():
         outcome = outcomes[_job(doc, run_id)]
         replies = {c: _reply(a) for c, a in outcome.answers.items()}

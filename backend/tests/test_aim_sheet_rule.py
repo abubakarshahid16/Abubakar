@@ -20,6 +20,7 @@ from app import (
     aim_review_sheet,
     aim_review_store,
     aim_review_view,
+    aim_review_wording,
     db,
 )
 from app.config import settings
@@ -146,7 +147,7 @@ def test_the_page_json_has_the_contract_shape(world):
         "points": 6, "comments": 3, "confirmations": 2, "comment_lines": 3, "confirmation_lines": 2,
         # by code's own verdict: line 1 is shown "Fail, compared by code" (Must fix); the others hold no number at stake (a Question
         # and an AI opinion whose quote code did not find): clarification questions (the six classes, corrective action 5, 2 Dec 2026)
-        "by_severity": {"Must fix": 1, "Check a value": 0, "Missing information": 0, "Clarification question": 2,
+        "by_severity": {"Must fix": 1, "Should fix": 0, "Check a value": 0, "Missing information": 0, "Clarification question": 2,
                         "Recommendation": 0, "Please confirm": 2},
         "to_confirm": {"not_apply": 1, "met": 1, "accepted": 0, "rejected": 0, "waiting": 2},
         "not_sent": {"edited": 0, "answered": 0},
@@ -250,8 +251,8 @@ def test_a_null_page_renders_as_nothing_not_zero(world):
         for r in ws.iter_rows(min_row=aim_review_sheet.HEADER_ROW + 1, values_only=True)
         if r[0] is not None
     ]
-    # the page cell of comment 2 (line 3) is empty, never 0 (the column found by its header: "Lines" now stands before it)
-    assert rows[1][aim_review_sheet.COMMENT_HEADERS.index("Page")] is None
+    # the page cell of comment 2 (line 3) says there is no page (owner, 16 Dec 2026: never an empty cell), never 0
+    assert rows[1][aim_review_sheet.COMMENT_HEADERS.index("Page")] == "no page (checklist item)"
 
 
 def test_a_book_the_caller_may_not_read_is_a_count_never_named(world):
@@ -1650,6 +1651,7 @@ def test_the_severity_of_a_card_is_decided_by_code_never_by_its_words(world):
                    6: "Missing information", 7: "Missing information", 8: "Please confirm"}  # fmt: skip
     assert body["counts"]["by_severity"] == {
         "Must fix": 1,
+        "Should fix": 0,
         "Check a value": 2,
         "Missing information": 3,
         "Clarification question": 1,
@@ -1687,7 +1689,9 @@ def test_a_card_has_a_short_title_and_its_parts_as_fields(world):
     one = by[1]
     assert (
         one["title"] == "Design pressure limit"
-        and one["paper_says"] == ""  # the test paper holds no page text: code cannot find the quote, so PAPER SAYS says nothing (19 Nov, item 2)
+        # the test paper holds no page text: code cannot find the quote, so PAPER SAYS quotes nothing (19 Nov, item 2) and says why
+        # (16 Dec 2026, all-kinds audit: a blank cell on an issued row)
+        and one["paper_says"] == aim_review_wording.NO_USABLE_QUOTE_WORDS
     )
     assert one["rule_says"] == "Design pressure limit (STD-X clause 4.1): 25 bar <= 20 bar: false"  # the requirement in a few words first (planner 18 Nov 23:30)
     assert one["we_ask"] == "State a design pressure within the limit."

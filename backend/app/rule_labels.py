@@ -94,9 +94,17 @@ def answer_hash(answer: Mapping) -> str:
     ).hexdigest()
 
 
+#: The tag the connected Claude app's answers carry before the model's own name (`claude_host.MODEL_PREFIX`, lower case).
+_APP_PREFIX = "claude (through mcp)"
+
+
 def family(model: str | None) -> str:
-    """A model id without its date suffix, lower case: one model under any spelling is one family."""
-    return re.sub(r"-\d{8}$", "", (model or "").strip().lower())
+    """A model id without its date suffix, lower case: one model under any spelling is one family. An answer of the connected
+    Claude app is its model's family (the app's tag is taken off); an app answer with no model name is "unknown"."""
+    name = (model or "").strip().lower()
+    if name.startswith(_APP_PREFIX):
+        name = name[len(_APP_PREFIX) :].strip() or "unknown"
+    return re.sub(r"-\d{8}$", "", name)
 
 
 def first_words(quote: str | None, n: int = 3) -> str:

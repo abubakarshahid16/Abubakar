@@ -56,7 +56,7 @@ describe("MeasuredBadge", () => {
     render(<MeasuredBadge measured={{ ...BELOW, found: 5.79, sentence: "Measured on 1 planted test copy (measured 18 Nov 2026, version 0000abcd). Update 9 round cut short." }} />);
     // the sample says its size (F's gate, 27 Nov 2026): "Measured on 1 planted test copy" -> "On 1 test copy"
     expect(screen.getByTestId("general-measured-plain").textContent).toBe("On 1 test copy it found 5.7 of 10 known mistakes (goal 7).");
-    expect(screen.getByTestId("general-measured-headline").textContent).toBe("Quality of datasheet reviews: below goal.");
+    expect(screen.getByTestId("general-measured-headline").textContent).toBe("Quality of datasheet reviews"); // the chip says "Below goal" (round 3)
     expect(screen.getByTestId("general-measured-plain").textContent).not.toMatch(/version|round|strict reader/);
     expect(screen.getByText("How this is measured")).toBeTruthy();
     expect(screen.getByTestId("general-measured-sentence").textContent).toContain("version 0000abcd");

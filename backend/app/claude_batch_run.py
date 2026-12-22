@@ -44,7 +44,7 @@ import time
 import uuid
 from dataclasses import dataclass
 
-from . import claude_approved, claude_spend, reader_api
+from . import claude_approved, claude_batch_app, claude_spend, reader_api
 from .claude_batch_store import (
     FROM_CACHE,
     MAX_ATTEMPTS,
@@ -78,11 +78,7 @@ from .reasoning_provider import (
 log = logging.getLogger(__name__)
 
 #: Names other modules read from here.
-__all__ = [
-    "MAX_ATTEMPTS",
-    "stored_ids",
-    "stored_outcome",
-]
+__all__ = ["MAX_ATTEMPTS", "stored_ids", "stored_outcome"]
 
 #: The Batch API's own limits are 100,000 requests and 256 MB. The bytes here stay under that for the JSON around them.
 MAX_BATCH_REQUESTS = 100_000
@@ -721,11 +717,18 @@ def run_many(
     cache_system: dict[str, bool] | None = None,
     declared: dict[str, set[str]] | None = None,
     fallback_after_s: float | None = None,
+    progress=None,
 ) -> dict[str, Outcome]:
     """Answer every packet of every job, or say which were not, in as few batches as the API allows. Open batches are read
     first, so a run after a crash polls what it already paid for; only then is anything new sent. `room(step)` is
-    (USD free on this step, USD free in total and today): what does not fit is left out."""
+    (USD free on this step, USD free in total and today): what does not fit is left out. A provider that is the connected
+    Claude app answers one app task per request instead (`claude_batch_app`, USD 0; `progress(words)` told before each)."""
     ensure_schema(conn)
+    if claude_batch_app.on_app(provider):
+        run = _Run(conn, provider, work, None, None, declared or {}, {}, {job: Outcome() for job in work}, 0.0, sleep,
+                   clock, clock() + max_wait_s, None)  # fmt: skip
+        claude_batch_app.run(run, usable, progress)
+        return _results(run)
     if client is None:
         from . import reader_transport
 
