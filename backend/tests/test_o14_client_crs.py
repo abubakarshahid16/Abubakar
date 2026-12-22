@@ -567,7 +567,7 @@ def test_a_decision_after_the_sign_off_puts_the_sheet_back_to_the_ai_mark(world)
 @pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_a_sheet_class_above_the_pages_is_refused(world, monkeypatch):
     """PLANTED FAULT: an honest class may only lower the page's; a higher one is refused (409), never printed."""
-    monkeypatch.setattr(X, "honest_point", lambda p: (K.MUST_FIX, K.BASIS_CODE))
+    monkeypatch.setattr(X, "honest_point", lambda p, *_: (K.MUST_FIX, K.BASIS_CODE))
     r = _get(world, status=409)
     assert "more severe than the review's own comment" in r.json()["detail"]["message"]
     assert X.more_severe(K.MUST_FIX, K.CLARIFY)

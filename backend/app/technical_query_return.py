@@ -36,6 +36,7 @@ import json
 import logging
 import re
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -254,6 +255,9 @@ class Node:
 #: elements and tables two or three deep; past these the form is refused and the reply letter is used (reviewer A of #2325, round 2:
 #: 3,000 nested tables crashed the routes).
 MAX_WORD_ELEMENTS = 200_000
+#: An opening tag of a part the reader tracks that is longer than `_TAG` reads: the reader would not see it, so the form is refused
+#: (reviewer A of #2325, round 3). Each match starts at a '<' and runs over no '<', so the look is linear.
+_LONG_TAG = re.compile(r"<w:(?:tbl|tr|tc|p|t|sdt|txbxContent)(?=[\s>/])[^<>]{4001}")
 MAX_WORD_DEPTH = 80
 TOO_COMPLEX = "the form is too complex to fill safely"
 
@@ -261,6 +265,8 @@ TOO_COMPLEX = "the form is too complex to fill safely"
 def _tree(xml: str) -> list[Node]:
     """The paragraphs, tables, rows, cells and text runs of document.xml with their exact offsets (top-level nodes returned).
     FormError past MAX_WORD_ELEMENTS elements or MAX_WORD_DEPTH levels."""
+    if _LONG_TAG.search(xml):
+        raise FormError(TOO_COMPLEX)
     roots: list[Node] = []
     stack: list[Node] = []
     count = 0
@@ -524,6 +530,18 @@ def open_word(data: bytes) -> zipfile.ZipFile:
     return src
 
 
+def _well_formed(xml: bytes) -> None:
+    """The written document must read as XML, through a reader that refuses a DTD and entities and opens nothing (reviewer A of
+    #2325, round 3); FormError otherwise, so the reply letter is used and no broken file is ever handed out."""
+    from defusedxml import DefusedXmlException
+    from defusedxml.ElementTree import ParseError, fromstring
+
+    try:
+        fromstring(xml, forbid_dtd=True, forbid_entities=True, forbid_external=True)
+    except (ParseError, DefusedXmlException, ValueError) as exc:
+        raise FormError("the form could not be written as a valid Word file") from exc
+
+
 def fill_word(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, dict[str, Any]]:
     """The contractor's .docx with the reply written in; (new bytes, what was done). Only word/document.xml changes."""
     src = open_word(data)
@@ -549,10 +567,12 @@ def fill_word(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, dict[
         body = _BODY_OPEN.search(new)
         top = f'<w:p><w:r><w:rPr><w:b/><w:color w:val="B91C1C"/></w:rPr><w:t xml:space="preserve">{_xml_text(draft_top())}</w:t></w:r></w:p>'
         new = new[: body.end()] + top + new[body.end() :]
+    written = new.encode("utf-8")
+    _well_formed(written)
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as dst:
         for info in src.infolist():
-            body_bytes = new.encode("utf-8") if info.filename == "word/document.xml" else src.read(info.filename)
+            body_bytes = written if info.filename == "word/document.xml" else src.read(info.filename)
             dst.writestr(info, body_bytes)
     done["ticks"] = found.ticks
     return out.getvalue(), done
@@ -696,29 +716,61 @@ MAX_PDF_PAGES = 200
 MAX_PICTURE_PX = 2000
 
 
-#: Bounds on what is read from a contractor PDF before anything is drawn or searched (reviewer A of #2325, round 2): objects in the
-#: file, form fields and notes, and the packed size of one page's drawing instructions.
+#: Bounds on what is read from a contractor PDF before anything is drawn or searched (reviewer A of #2325, rounds 2 and 3): objects in
+#: the file, notes and fields, the UNPACKED size of every stream the reader may open (measured with a bounded decompressor before
+#: the reader touches it: a 0.76 MB page once unpacked to 780 MB), and the pixels of a picture.
 MAX_PDF_BYTES = 60 * 1024 * 1024
-MAX_PDF_OBJECTS = 300_000
+MAX_PDF_OBJECTS = 50_000  # a form has a few thousand; each is looked at once before any page is read
 MAX_PDF_ANNOTS = 3_000
-MAX_PAGE_CONTENT = 4 * 1024 * 1024
+MAX_PAGE_CONTENT = 8 * 1024 * 1024  # one stream, unpacked
+MAX_PDF_UNPACKED = 64 * 1024 * 1024  # all streams together, unpacked
+MAX_IMAGE_PIXELS = 40_000_000
+_FILTER_NAME = re.compile(r"/([A-Za-z0-9]{1,40})")
+#: Streams the reader never unpacks for this work (the file's own tables are read when it is opened; attached files are not read).
+_NOT_READ = {"/XRef", "/EmbeddedFile", "/Metadata"}
+
+
+def _unpacked_size(doc, xref: int, cap: int) -> int | None:
+    """The stream's unpacked size, at most cap + 1, measured from its raw bytes with a bounded decompressor (nothing larger than
+    cap + 1 bytes is ever made); None for a packing this check cannot measure (a filter other than one FlateDecode) or damaged."""
+    kind, value = doc.xref_get_key(xref, "Filter")
+    raw = doc.xref_stream_raw(xref)
+    if kind == "null":
+        return len(raw)
+    if _FILTER_NAME.findall(value) not in (["FlateDecode"], ["Fl"]):
+        return None
+    try:
+        return len(zlib.decompressobj().decompress(raw, cap + 1))
+    except zlib.error:
+        return None
 
 
 def _pdf_bounded(doc) -> None:
-    """FormError when the PDF is larger or more complex than a form: too many objects, fields or notes, or a page whose packed
-    drawing instructions are huge. Reads only the file's tables, never a page's content."""
+    """FormError when the PDF is larger or more complex than a form: too many objects, notes or fields; a stream (a page's drawing
+    instructions, a drawn form, a font) that unpacks past MAX_PAGE_CONTENT, or all of them past MAX_PDF_UNPACKED; a stream packed in
+    a way this check cannot measure; a picture of more than MAX_IMAGE_PIXELS. Runs before any page is read."""
+    complex_ = FormError("the PDF is too complex to fill safely")
     if doc.xref_length() > MAX_PDF_OBJECTS:
-        raise FormError("the PDF is too complex to fill safely")
+        raise complex_
     annots = 0
     for page in doc:
         annots += len(page.annot_xrefs())
         if annots > MAX_PDF_ANNOTS:
-            raise FormError("the PDF is too complex to fill safely")
-        packed = 0
-        for xref in page.get_contents():
-            kind, value = doc.xref_get_key(xref, "Length")
-            packed += int(value) if kind == "int" and value.isdigit() else MAX_PAGE_CONTENT + 1
-        if packed > MAX_PAGE_CONTENT:
+            raise complex_
+    total = 0
+    for xref in range(1, doc.xref_length()):
+        if not doc.xref_is_stream(xref) or doc.xref_get_key(xref, "Type")[1] in _NOT_READ:
+            continue
+        if doc.xref_get_key(xref, "Subtype")[1] == "/Image":
+            sizes = [doc.xref_get_key(xref, k) for k in ("Width", "Height")]
+            if not all(k == "int" and v.isdigit() for k, v in sizes) or int(sizes[0][1]) * int(sizes[1][1]) > MAX_IMAGE_PIXELS:
+                raise complex_
+            continue
+        size = _unpacked_size(doc, xref, MAX_PAGE_CONTENT)
+        if size is None:
+            raise FormError("the PDF is packed in a way the app cannot check safely")
+        total += size
+        if size > MAX_PAGE_CONTENT or total > MAX_PDF_UNPACKED:
             raise FormError("a page of the PDF is too complex to fill safely")
 
 

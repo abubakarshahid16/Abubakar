@@ -177,6 +177,7 @@ def test_the_class_is_never_decided_by_the_words():
 def test_a_comment_takes_its_most_severe_point_in_the_owners_order():
     assert C.SEVERITIES == (
         C.MUST_FIX,
+        C.SHOULD_FIX,  # the AI's own stored "should fix" (`RULE_STORED_SEVERITY`)
         C.CHECK,
         C.MISSING,
         C.CLARIFY,
@@ -319,6 +320,7 @@ def test_the_tiles_count_six_classes_with_their_boundary():
     counts = C.add(comments, [], points, V2)
     assert counts == {
         C.MUST_FIX: 1,
+        C.SHOULD_FIX: 0,
         C.CHECK: 1,
         C.MISSING: 0,
         C.CLARIFY: 1,
@@ -328,7 +330,7 @@ def test_the_tiles_count_six_classes_with_their_boundary():
     assert sum(counts.values()) == len(comments)  # every comment counted once
     words = S.severity_words(counts, "this paper, this review")
     assert words.startswith(
-        "Must fix 1 · Check a value 1 · Missing information 0 · Clarification question 1 · Recommendation 1"
+        "Must fix 1 · Should fix 0 · Check a value 1 · Missing information 0 · Clarification question 1 · Recommendation 1"
     )
     assert words.endswith("(counted over the comments of this paper, this review)")
     assert set(S.SEVERITY_FILLS) == set(C.SEVERITIES)  # one colour per class

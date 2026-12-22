@@ -247,8 +247,8 @@ def _reworded(text: str) -> str:
 def address(text: str) -> str:
     """The words of one comment on a company-issued paper: every ask that addresses the contractor at the start of a sentence becomes
     "COMPANY to ...". A quotation keeps its own words (only the text OUTSIDE quotation marks is reworded; when the marks do not pair,
-    nothing is reworded: `aim_review_card._quoted_spans`)."""
-    from .aim_review_card import _quoted_spans
+    nothing is reworded: `aim_review_quotes._quoted_spans`)."""
+    from .aim_review_quotes import _quoted_spans
 
     text = str(text or "")
     spans = _quoted_spans(text)

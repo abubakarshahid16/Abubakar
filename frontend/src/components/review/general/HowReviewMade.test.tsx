@@ -215,7 +215,7 @@ describe("H: How this review was made", () => {
     open(/Checked each point/);
     const shared = screen.getByTestId("how-checks-shared");
     expect(shared).toHaveTextContent("No values were compared by code in this review.");
-    expect(shared).toHaveTextContent("Basis of every point: engineering knowledge.");
+    expect(shared).toHaveTextContent("Basis of every point: engineering knowledge, no held rule book."); // one rule-book wording (#2315)
     const rows = dataRows("how-checks");
     expect(rows).toHaveLength(2);
     for (const r of rows) expect(r).not.toHaveTextContent("nothing compared by code");

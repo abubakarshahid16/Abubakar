@@ -220,12 +220,18 @@ def with_cited_not_held(conn, paper_id: str, cited, not_held: list[dict]) -> lis
     """The run's not-held list, plus each standard the paper ITSELF cites that no held document answers (18 Nov 2026: a paper
     citing a book with a new numbering three times never named it "cited, not held": the not-held list came only from the type's
     tables and the book choice, which never sees the paper). A cited name counts only when S1's quote naming it was found by code
-    on its page (`verified`) AND the name stands in that quote (no name-shape rule: the paper's own words decide); it is said once."""
+    on its page (`verified`) AND the name stands in that quote (no name-shape rule: the paper's own words decide); it is said once.
+    A held paper counts only when its whole name IS the cited name (`cited_papers`); no other paper is ever named here."""
     lib = L.library(conn, exclude=frozenset({str(paper_id)}))
     have = {
         L._fold(str(n.get("name") or "")) for n in not_held or [] if isinstance(n, dict)
     }
     out = list(not_held or [])
+    from .cited_papers import Held
+
+    held_paper = Held(
+        conn, paper_id
+    )  # a held schedule, attachment or specification the paper names (16 Dec 2026)
     for c in [*(cited or []), *L.citation_evidence(conn, paper_id)]:
         if not isinstance(c, dict) or not c.get("verified"):
             continue
@@ -240,8 +246,8 @@ def with_cited_not_held(conn, paper_id: str, cited, not_held: list[dict]) -> lis
         ):
             continue
         if (
-            L.resolve(lib, name) is not None
-        ):  # held (a rule book, or a paper of another role): never "not held"
+            L.resolve(lib, name) is not None or held_paper(name)
+        ):  # held (a rule book, a paper of another role, or a part of the package by its labels): never "not held"
             continue
         page = c.get("page") if isinstance(c.get("page"), int) else None
         out.append({"name": name, "why": WHY_CITED_NOT_HELD, "source": "the paper cites it (read on the paper, verified)",
@@ -268,8 +274,15 @@ def cited_points(not_held: list[dict]) -> list[dict]:
     ):
         page = nh.get("page")
         where = f" (page {page})" if page else ""
+        # a bare family word stays a standard name (the first sheet's "named without a number" line, W37); its point says so
+        kind = FAMILY_ONLY if family_only(nh["name"]) else reference_kind(nh["name"])
+        said = (
+            f"Cited by the paper{where}; {KIND_WORDS[kind]}: no rule book is missing, nothing was checked against it."
+            if kind in (FAMILY_ONLY, FORM)
+            else f"Cited by the paper{where}; the book is not held, so its requirements were not checked."
+        )
         out.append({"item_id": f"CNH{n:02d}", "label": "Question", "field": nh["name"], "page": page, "quote": nh.get("quote") or "",
-                    "comment": f"Cited by the paper{where}; the book is not held, so its requirements were not checked.",
+                    "comment": said,
                     "standard": nh["name"], "source": "cited by the paper (book not held)", "topic": f"Cited standard {nh['name']}",
                     "code": CITED_NOT_HELD, "code_compare": None, "deferred": False, "ask": ""})  # fmt: skip
     return out
@@ -328,12 +341,43 @@ STANDARD, PROJECT_DOCUMENT, CUT_OFF, DESCRIBED = (
     "cut_off",
     "described",
 )
+#: A family of standards named with no number ("the applicable ABC's", "XYZ standards"), and a form or a series of forms the paper
+#: names ("Form QZ-12", "QZ-700 series forms"): neither is a missing rule book (16 Dec 2026, owner's screens of a contract review).
+FAMILY_ONLY, FORM = "family_only", "form"
 #: Words for each kind that is not a rule book (plain, for the page and the files).
 KIND_WORDS = {
     PROJECT_DOCUMENT: "project document number",
     CUT_OFF: "cut-off reference",
     DESCRIBED: "document named by description",
+    FAMILY_ONLY: "family mentioned, no specific standard named",
+    FORM: "form named by the paper",
 }
+#: "Form", "forms": a form is filled in, it is no rule book.
+_FORM = re.compile(r"\bforms?\b", re.IGNORECASE)
+#: Words that only qualify a family name ("the applicable ABC standards").
+_FAMILY_FILLER = frozenset({
+    "applicable", "relevant", "latest", "the", "all", "standards", "standard", "specifications", "specification", "codes", "code",
+})  # fmt: skip
+
+
+def family_only(text: str) -> bool:
+    """The name is ONE issuing family word (the vocabulary's bodies, `_FAMILY_WORDS`), possibly possessive or plural, with no number
+    ("ABC's", "ABCs", "the applicable ABC standards"): a family is mentioned, no standard is named."""
+    from app import standard_ids as S
+
+    if any(ch.isdigit() for ch in text):
+        return False
+    words = re.findall(r"[A-Za-z]+", re.sub("[\u2019']s\\b", "", text))
+    words = [w for w in words if w.lower() not in _FAMILY_FILLER]
+    if len(words) != 1:
+        return False
+    word = words[0].upper()
+    bodies = {
+        b.upper() for b in S.vocabulary().get("citation_bodies") or []
+    } | _FAMILY_WORDS
+    return word in bodies or (word.endswith("S") and word[:-1] in bodies)
+
+
 #: A reference with no space whose parts are joined by dashes, at least three parts ("99-AB-4567", "ABC-DAS-E-9912"): the shape of
 #: the project's own document numbers, never of a standard's name (a standard is written with a space, or with two parts; a
 #: body's own dashed form is read by `standard_ids`).
@@ -361,18 +405,26 @@ def _names_a_body(text: str) -> bool:
     return bool(words & (bodies | _FAMILY_WORDS))
 
 
-def _reads_a_standard(text: str) -> bool:
-    """`standard_ids` reads an identifier in a reference NAME: found as a citation, or read by a family's own shape, or by the general
-    shape from the start with nothing but digits left after it ("HI 1.6"; but "AB1234-XYZ-A" is a project number: letters follow)."""
+def _cites_a_standard(text: str) -> bool:
+    """`standard_ids` reads a standard of a named family in the name (a citation, or a family's own shape; never the general
+    shape alone, which reads "Form QZ-12" too)."""
     from app import standard_ids as S
 
     if S.find_citations(text):
         return True
     found = S.parse_all(text)
-    if not found:
-        return False
-    if found[0].family in S.SPECIFIC_FAMILIES:
+    return bool(found) and found[0].family in S.SPECIFIC_FAMILIES
+
+
+def _reads_a_standard(text: str) -> bool:
+    """`standard_ids` reads an identifier in a reference NAME: found as a citation, or read by a family's own shape, or by the general
+    shape from the start with nothing but digits left after it ("HI 1.6"; but "AB1234-XYZ-A" is a project number: letters follow)."""
+    from app import standard_ids as S
+
+    if _cites_a_standard(text):
         return True
+    if not S.parse_all(text):
+        return False
     clean = S._clean(text)
     m = S._GENERIC.match(clean)
     return m is not None and not re.search(r"[A-Z]", clean[m.end() :])
@@ -388,6 +440,11 @@ def reference_kind(name) -> str:
     text = " ".join(str(name or "").split())
     if not text:
         return STANDARD
+    # first: a standard of a named family whose name holds "form" stays a rule book (review A of #2315)
+    if _cites_a_standard(text):
+        return STANDARD
+    if _FORM.search(text):
+        return FORM
     if _reads_a_standard(text):
         return STANDARD
     if _DANGLING.search(text):

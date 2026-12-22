@@ -299,7 +299,10 @@ def test_a_damaged_or_locked_pdf_is_refused_with_a_reason():
 def test_patterns_are_fast_on_long_runs(text):
     start = time.perf_counter()
     R.is_reply_label(text)
-    R._tree(text)
+    try:
+        R._tree(text)
+    except R.FormError:  # an opening tag longer than the reader reads is refused, never skipped
+        pass
     R._PPR.search(text)
     R._RPR_IN_PPR.search(text)
     R._BODY_SECT.search(text)

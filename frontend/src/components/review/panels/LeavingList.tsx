@@ -54,7 +54,7 @@ export function LeavingList({ leaving, notSent, notReadable, textLeaves, webSear
                 <label className="flex items-start gap-2">
                   <input type="checkbox" checked={o.ticked} onChange={(e) => onTick(o.id, e.target.checked)} aria-label={`Compare ${o.part}`} />
                   <span><span className="font-medium">{o.title}</span>
-                    <span className="text-slateish-400"> - {o.part}: {o.why}</span></span>
+                    <span className={o.warn ? "text-pill-review-fg" : "text-slateish-400"} data-warn={o.warn ? "true" : undefined}> - {o.part}: {o.why}</span></span>
                 </label>
               </li>
             ))}

@@ -183,8 +183,13 @@ OWN_PLACE_ANSWER = "own_place_answer"
 DERIVED_DISAGREES = (
     "calculation by code disagrees with the stated figure, pairing by AI, to be checked"
 )
+#: `code_note` part ("removed by the checker: <reason>") of a point the checking engineer asked to remove and the writer accepted
+#: (`focused.apply`, 16 Dec 2026: such points were taken off every sheet, one of them a true point). Goals first, label never
+#: block: HELD FOR THE ENGINEER with the checker's reason, never sent by itself, never lost. Older runs keep "edited: removed ...".
+CHECKER_REMOVED = "removed by the checker"
 #: The marks of a line held for the engineer (`held_for_engineer`): shown the same to every viewer.
 HELD_MARKS = (
+    CHECKER_REMOVED,
     STATED_NOT_VERIFIED,
     MAY_BE_UNREAD,
     DIFFERENT_ITEMS_HELD,
@@ -235,7 +240,7 @@ def held_for_engineer(line: dict) -> bool:
         return True  # two items named by the AI: the engineer decides (`items.py`); never dropped, never sent by itself
     if (
         QUOTE_NOT_SHOWN in parts
-        or OWN_PLACE_ANSWER in {p.split(":", 1)[0] for p in parts}
+        or {OWN_PLACE_ANSWER, CHECKER_REMOVED} & {p.split(":", 1)[0] for p in parts}
     ) and line.get("label") in SENDABLE:
         return True  # the quote does not show the claim (`support.py`), or the paper may state it on its own page (`answered`)
     if line.get("deferred"):
@@ -304,6 +309,7 @@ __all__ = [
     "AI_MET_UNPROVEN",
     "ANSWERED",
     "CALC_FLAG",
+    "CHECKER_REMOVED",
     "CITED_NOT_HELD",
     "CONTRACTOR_FILLED",
     "CONTRACT_REQUIREMENT",
