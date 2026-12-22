@@ -3262,19 +3262,19 @@ def _answer_from_documents(
 
             against = answer_denials.denied(text, passages)
             if against:
-                second_points = []
-                second = reread(prompt, raw.get("response") or "", against, passages, question, dropped_out=second_points)
-                # used only when it is whole, denies less and lost nothing the first reply confirmed (`answer_denials.keeps_all`)
-                if (second is not None and second[0].get("done_reason") != "length"
-                        and len(still := answer_denials.denied(second[1][0], passages)) < len(against)
-                        and answer_denials.keeps_all(text, second[1][0], against)):
-                    dropped_points, against = second_points, still
-                    raw, (text, verification, claims, claims_removed), extra_ms = second
-                    generation_ms = round(generation_ms + extra_ms, 2)
-                    truncated = raw.get("done_reason") == "length"
-                text = answer_denials.labelled(text, against)
+                second = reread(prompt, against, passages)
+                values = [] if second is None else answer_denials.found(
+                    second[0].get("response") or "", against, lambda one: verify_claims(one, passages, question=question, label_failed=True))
+                # only the confirmed sentences that give the value are taken; every other sentence stays exactly as the first reply had it
+                text, against, used = answer_denials.answered(text, against, values)
+                for _said, _kinds, counts, its_claims in used:
+                    verification["total"] += counts["total"]
+                    verification["verified"] += counts["verified"]
+                    claims = [*(claims or []), *its_claims]
+                generation_ms = round(generation_ms + (second[1] if second is not None else 0), 2)
                 listed = {d["text"] for d in dropped_points}
-                dropped_points += [{"text": d["text"], "why": f"a source given to the AI prints a {d['quantity']} near this subject", "kept": True} for d in against if d["text"] not in listed]
+                dropped_points += [{"text": d["text"], "why": f"a source given to the AI prints a {d['quantity']} near this subject", "kept": True}
+                                   for d in against if d["text"] not in listed]
         if verification["total"] and not verification["verified"]:
             return {
                 **base,

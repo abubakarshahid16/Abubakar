@@ -3,8 +3,9 @@ that the contract states no temperature for an operation, while ten of the sourc
 
 `denied(text, passages)` finds each sentence that denies a pressure, a temperature, a flow, a voltage or a thickness ("states no ...", "is not
 given") and the numbers of the sources that print such a value, with its unit, close to the words the sentence is about. Code decides
-nothing about the value: the connected Claude app is asked ONCE to read those sources again and write the reply again
-(`answer_correction.reread`), and a denial that still stands beside such a source is labelled, never deleted (`answer`). Nothing here
+nothing about the value: the connected Claude app is asked ONCE to read those sources again (`answer_correction.reread`). Only its confirmed
+sentences that give the value are taken, in the place of the denial; every other sentence of the first reply stays exactly as it was
+(`answered`), and a denial that still stands is labelled, never deleted. Nothing here
 leaves the machine and no text is logged.
 """
 
@@ -31,11 +32,7 @@ _NO_VALUE_DENIED = re.compile(rf"\b(?:if|when|where|unless|until)\b[^.;]{{0,80}}
 _WORD = re.compile(r"[A-Za-z][A-Za-z]+(?:-[A-Za-z]+)*")
 #: Words that name no subject: a source holding only these near a value says nothing about the point.
 _GENERAL = frozenset(
-    "company contractor contract contracts document documents source sources clause clauses schedule section table feed specification specifications "
-    "standard standards value values limit limits maximum minimum design operating operation condition conditions required requirement requirements state states "
-    "stated given gives specify specifies specified defined provided provide shown shows found listed there which their these those with from this that does "
-    "should shall must will been being have only also item query request requested case needed used under over between both each other more than either neither nor "
-    "pressure pressures temperature temperatures flow rate rates voltage thickness figure figures number confirm confirmed information data applicable exact specific".split())  # fmt: skip
+    ["company", "contractor", "contract", "contracts", "document", "documents", "source", "sources", "clause", "clauses", "schedule", "section", "table", "feed", "specification", "specifications", "standard", "standards", "value", "values", "limit", "limits", "maximum", "minimum", "design", "operating", "operation", "condition", "conditions", "required", "requirement", "requirements", "state", "states", "stated", "given", "gives", "specify", "specifies", "specified", "defined", "provided", "provide", "shown", "shows", "found", "listed", "there", "which", "their", "these", "those", "with", "from", "this", "that", "does", "should", "shall", "must", "will", "been", "being", "have", "only", "also", "item", "query", "request", "requested", "case", "needed", "used", "under", "over", "between", "both", "each", "other", "more", "than", "either", "neither", "nor", "pressure", "pressures", "temperature", "temperatures", "flow", "rate", "rates", "voltage", "thickness", "figure", "figures", "number", "confirm", "confirmed", "information", "data", "applicable", "exact", "specific"])  # fmt: skip
 NEAR = 160
 MAX_SOURCES = 6
 
@@ -100,51 +97,56 @@ def denied(text: str, passages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-_NEGATION = frozenset("no not none nor neither never cannot without unless except only until".split())
-SAME_WORDS = 0.85
+#: A denial that says nothing more: short, uncited, one clause. Any other keeps its place, so its second half is never lost.
+SIMPLE_WORDS = 25
+_JOINED = re.compile(r";|,\s*(?:and|but|so|therefore|which|while)\b|\b(?:but|therefore|hence|however|because|until|unless)\b|\b(?:shall|must|accepts?|agrees?)\b", re.I)
 
 
-def _said_again(sentence: str, others: list[set[str]]) -> bool:
-    """True when one of `others` says this sentence again: nearly all of the same words, and every number and negation the same."""
-    words = _bag(sentence)
-    hard = {w for w in words if w in _NEGATION or any(ch.isdigit() for ch in w)}
-    return any(len(words & o) >= SAME_WORDS * max(len(words), len(o)) and hard == {w for w in o if w in _NEGATION or any(ch.isdigit() for ch in w)} for o in others)
+def _simple(sentence: str) -> bool:
+    from .answer import _CITATION
+
+    own = _own_words(sentence)
+    return len(own.split()) <= SIMPLE_WORDS and not _JOINED.search(own) and not _CITATION.search(sentence)
 
 
-def _bag(sentence: str) -> set[str]:
-    return set(re.findall(r"[^\W_]+(?:[.,]\d+)*", sentence.lower()))
+def found(second: str, against: list[dict[str, Any]], check) -> list[tuple[str, set[str], dict, list]]:
+    """The sentences of the second reply that GIVE a denied value: each checked by itself (`check`, the unchanged quote check), confirmed whole,
+    with a value of that kind on that subject. [(sentence as checked, the kinds it gives, its counts, its claims)]."""
+    from .answer import QUERY_LABELS, _segments
+
+    out: list[tuple[str, set[str], dict, list]] = []
+    for line in (second or "").split("\n"):
+        for sentence in _segments(line):
+            own = _own_words(sentence)
+            kinds = {name for d in against for name in d["quantity"].split(" and ") if QUANTITIES[name][1].search(own) and _about(own, d["text"])}
+            if not kinds or _DENIES.search(own):
+                continue
+            text, counts, claims, _removed = check(sentence)
+            if counts["verified"] and counts["verified"] == counts["total"] and text.strip() and not any(label in text for label in QUERY_LABELS):
+                out.append((text.strip(), kinds, counts, claims))
+    return out
 
 
-def keeps_all(first: str, second: str, against: list[dict[str, Any]]) -> bool:
-    """True when the second checked reply says every sentence of the first one again, with its sources, except those about what was denied, and
-    still speaks about each of those: a second reply may never cost the first one a point, a condition or a position."""
-    from .answer import _CITATION, _QUOTED_CITATION, _segments
-
-    def sentences(text: str) -> list[tuple[str, set[str]]]:
-        """(words without their source marks, sources) of each sentence."""
-        marked = _QUOTED_CITATION.sub(lambda m: f"[S{m.group(1)}]", text)
-        return [(_CITATION.sub(" ", s), {m.group(1) for m in _CITATION.finditer(s)}) for line in marked.split("\n") for s in _segments(line) if s.strip()]
-
-    abouts = []
-    for d in against:
-        compound, single = _subject(_own_words(d["text"]))
-        for name in d["quantity"].split(" and "):
-            abouts.append((QUANTITIES[name][0], compound, single, 0 if compound else min(2, len(single))))
-
-    def speaks_of(words: str, about: tuple) -> bool:
-        kind, compound, single, need = about
-        return bool(kind.search(words)) and all(c.search(words) for c in compound) and sum(bool(w.search(words)) for w in single) >= need
-
-    new = sentences(second)
-    kept = all(any(sources <= theirs and _said_again(words, [_bag(said)]) for said, theirs in new)
-               for words, sources in sentences(first) if _bag(words) and not any(speaks_of(words, a) for a in abouts))
-    return kept and all(any(speaks_of(words, a) for words, _sources in new) for a in abouts)
+def _about(words: str, denial: str) -> bool:
+    compound, single = _subject(_own_words(denial))
+    return all(c.search(words) for c in compound) and sum(bool(w.search(words)) for w in single) >= (0 if compound else min(2, len(single)))
 
 
-def labelled(text: str, still: list[dict[str, Any]]) -> str:
-    """The reply with each such sentence carrying the one "to be checked" label; no word of it is changed."""
+def answered(text: str, against: list[dict[str, Any]], values: list[tuple[str, set[str], dict, list]]) -> tuple[str, list[dict[str, Any]], list]:
+    """(the first reply with each value said where it was denied, the denials that still stand, the values used). Every other sentence stays
+    exactly as it was. A denial that says nothing more, and whose every kind is now given, is replaced; any other stays, labelled, with the
+    value after it."""
     from .answer import _with_query_label
 
-    for sentence in dict.fromkeys(d["text"] for d in still):
-        text = text.replace(sentence, _with_query_label(sentence))
-    return text
+    still, used = [], []
+    for d in {d["text"]: d for d in against}.values():
+        wanted = set(d["quantity"].split(" and "))
+        mine = [v for v in values if v[1] & wanted and _about(_own_words(v[0]), d["text"]) and v[0] not in text][:2]
+        if mine and _simple(d["text"]) and wanted <= set().union(*(v[1] for v in mine)):
+            new = " ".join(v[0] for v in mine)
+        else:
+            new = " ".join([_with_query_label(d["text"]), *(v[0] for v in mine)])
+            still.append(d)
+        text = text.replace(d["text"], new)
+        used += mine
+    return text, still, used
