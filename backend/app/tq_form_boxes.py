@@ -45,6 +45,16 @@ def is_prompt(text: str) -> bool:
     return bool(one) and len(one) <= 60 and bool(_PROMPT.fullmatch(one))
 
 
+_FOOT = frozenset({"query", "tq", "cfc", "closed", "yes", "no"})
+
+
+def is_foot(text: str) -> bool:
+    """The form's own tick line at the foot of an answer box ("Query Closed: Yes / No"), or nothing at all. Any other word there is
+    somebody's answer, or somebody else's row: the box is then never used."""
+    low = [t.lower() for t in re.findall(r"[^\W_]{1,40}", str(text or "")[:200])]
+    return not str(text or "").strip() or ("closed" in low and len(low) <= 6 and set(low) <= _FOOT and len(text) <= 200)
+
+
 def label_kind(text: str) -> str | None:
     """"reply", "evaluation" or "resolution" when the line is the title of a COMPANY answer box, else None. A titled box names the
     owner's side and evaluation / resolution / instruction, and holds nothing but `_PART_ALLOWED` around them: a sentence, a name or
@@ -75,9 +85,10 @@ def targets(labels: Counter, places: list[Any]) -> list[Any] | None:
         return places if kinds[REPLY] == 1 else None
     if labels[REPLY] or kinds[EVALUATION] != 1 or labels[EVALUATION] != 1:
         return None
-    if labels[RESOLUTION] == 0 or (labels[RESOLUTION] == 1 and kinds[RESOLUTION] == 1):
-        return sorted(places, key=lambda p: p.kind != EVALUATION)
-    return None
+    if labels[RESOLUTION] == 0:
+        places[0].kind = REPLY  # the form's only box takes the whole reply, with its own headings
+        return places
+    return sorted(places, key=lambda p: p.kind != EVALUATION) if labels[RESOLUTION] == 1 and kinds[RESOLUTION] == 1 else None
 
 
 def split_parts(paras: list[Any]) -> dict[str, list[Any]]:
@@ -124,8 +135,6 @@ _PAD = 5
 #: Text sizes tried in the box as printed; an answer that needs less opens the box instead.
 _SIZES = (10, 9)
 _GROWN_SIZE = 9.5
-#: The most words the form's own foot of an answer box may hold ("Query Closed: Yes / No").
-_FOOT_WORDS = 12
 #: The most pages one page may become.
 _MAX_GROWN_PAGES = 30
 _DIGITS = re.compile(r"\d+")
@@ -187,33 +196,35 @@ def _titles(lines: list[Line]) -> list[tuple[str, Line]]:
     return out
 
 
-def _rules(page) -> tuple[list[tuple[float, float, float]], list[tuple[float, float, float]]]:
-    """The printed straight lines: across as (y, x0, x1), the pieces of one line joined; down as (x, y0, y1)."""
-    across: list[tuple[float, float, float]] = []
+def _rules(page) -> tuple[list[tuple[float, float, float, float]], list[tuple[float, float, float]]]:
+    """The printed straight lines: across as (its lower edge, x0, x1, its upper edge), the pieces of one line joined; down as
+    (x, y0, y1)."""
+    across: list[tuple[float, float, float, float]] = []
     down: list[tuple[float, float, float]] = []
 
-    def add(x0, y0, x1, y1) -> None:
+    def add(x0, y0, x1, y1, half=0.0) -> None:
         if abs(y1 - y0) <= 3 and abs(x1 - x0) > 3:
-            across.append((max(y0, y1), min(x0, x1), max(x0, x1)))
+            across.append((max(y0, y1) + half, min(x0, x1), max(x0, x1), min(y0, y1) - half))
         elif abs(x1 - x0) <= 3 and abs(y1 - y0) > 3:
             down.append(((x0 + x1) / 2, min(y0, y1), max(y0, y1)))
 
     for d in page.get_drawings():
+        half = min(float(d.get("width") or 0), 6) / 2 if "s" in str(d.get("type")) else 0.0
         for item in d.get("items", []):
             if item[0] == "l":
-                add(item[1].x, item[1].y, item[2].x, item[2].y)
+                add(item[1].x, item[1].y, item[2].x, item[2].y, half)
             elif item[0] == "re":
                 r = item[1]
                 if r.width <= 3 or r.height <= 3:
-                    add(r.x0, r.y0, r.x1, r.y1)
+                    add(r.x0, r.y0, r.x1, r.y1, half)
                 elif d.get("type") != "f" or d.get("color"):
                     for a in ((r.x0, r.y0, r.x1, r.y0), (r.x0, r.y1, r.x1, r.y1), (r.x0, r.y0, r.x0, r.y1), (r.x1, r.y0, r.x1, r.y1)):
-                        add(*a)
+                        add(*a, half)
                 else:  # a filled band: its edges close a box as a line does
                     add(r.x0, r.y0, r.x1, r.y0)
                     add(r.x0, r.y1, r.x1, r.y1)
-    joined: list[tuple[float, float, float]] = []
-    rows: list[list[tuple[float, float, float]]] = []
+    joined: list[tuple[float, float, float, float]] = []
+    rows: list[list[tuple[float, float, float, float]]] = []
     for rule in sorted(across):
         if rows and rule[0] - rows[-1][0][0] <= 1.5:
             rows[-1].append(rule)
@@ -221,14 +232,14 @@ def _rules(page) -> tuple[list[tuple[float, float, float]], list[tuple[float, fl
             rows.append([rule])
     for row in rows:
         row.sort(key=lambda r: r[1])
-        y, x0, x1 = row[0]
-        for ry, rx0, rx1 in row[1:]:
+        y, x0, x1, up = row[0]
+        for ry, rx0, rx1, rup in row[1:]:
             if rx0 <= x1 + 4:
-                y, x1 = max(y, ry), max(x1, rx1)
+                y, x1, up = max(y, ry), max(x1, rx1), min(up, rup)
             else:
-                joined.append((y, x0, x1))
-                y, x0, x1 = ry, rx0, rx1
-        joined.append((y, x0, x1))
+                joined.append((y, x0, x1, up))
+                y, x0, x1, up = ry, rx0, rx1, rup
+        joined.append((y, x0, x1, up))
     return joined, down
 
 
@@ -237,13 +248,11 @@ def _box_from(page, lines: list[Line], rules, top: float, x0: float, x1: float) 
     empty but for a prompt and a short foot."""
     import pymupdf
 
-    from .technical_query_return import _PLACEHOLDER
-
     across, down = rules
     walls = [next((v for v, a, b in down if abs(v - x) <= 4 and a <= top + 6 and b >= top + _MIN_FREE), None) for x in (x0, x1)]
     if None in walls:
         return None
-    foot = [y for y, a, b in across if y > top + _MIN_FREE and a <= x0 + 5 and b >= x1 - 5]
+    foot = [up for y, a, b, up in across if y > top + _MIN_FREE and a <= x0 + 5 and b >= x1 - 5]
     if not foot:
         return None
     bottom = min(foot)
@@ -254,7 +263,7 @@ def _box_from(page, lines: list[Line], rules, top: float, x0: float, x1: float) 
     held = [ln for ln in lines if inside.y0 <= (ln.rect.y0 + ln.rect.y1) / 2 <= inside.y1 and ln.rect.x1 > x0 and ln.rect.x0 < x1]
     prompts = [ln.rect for ln in held if is_prompt(ln.text)]
     held = [ln for ln in held if not is_prompt(ln.text)]
-    if sum(len(ln.text.split()) for ln in held) > _FOOT_WORDS or any(_PLACEHOLDER.fullmatch(ln.text[:60]) for ln in held):
+    if not is_foot(" ".join(ln.text for ln in held)):
         return None  # the box already holds somebody's words
     fields = [w for w in page.widgets() or [] if pymupdf.Rect(w.rect).intersects(inside)]
     if any(w.field_type == pymupdf.PDF_WIDGET_TYPE_TEXT for w in fields):
@@ -276,8 +285,10 @@ def _by_text(a: float, b: float, lines: list[Line]) -> bool:
     return b - a <= 14 and any(ln.rect.y0 < b and ln.rect.y1 > a for ln in lines)
 
 
-def _same(a: Line, b: Line) -> bool:
-    return abs(a.rect.y0 - b.rect.y0) <= 3 and abs(a.rect.x0 - b.rect.x0) <= 3 and _DIGITS.sub("#", a.text) == _DIGITS.sub("#", b.text)
+def _same(a: Line, b: Line, numbers: bool) -> bool:
+    """The same words at the same place on two pages; in a footer the page number may differ, in a header nothing may."""
+    one, two = (a.text, b.text) if numbers else (_DIGITS.sub("#", a.text), _DIGITS.sub("#", b.text))
+    return abs(a.rect.y0 - b.rect.y0) <= 3 and abs(a.rect.x0 - b.rect.x0) <= 3 and one == two
 
 
 def _running(page, lines: list[Line], other: list[Line] | None) -> tuple[float, float]:
@@ -287,16 +298,16 @@ def _running(page, lines: list[Line], other: list[Line] | None) -> tuple[float, 
     head, foot = 0.0, height
     if other:
         for ln in lines:
-            if ln.rect.y1 > 0.4 * height or not any(_same(ln, o) for o in other):
+            if ln.rect.y1 > 0.4 * height or not any(_same(ln, o, True) for o in other):
                 break
             head = max(head, ln.rect.y1)
         for ln in sorted(lines, key=lambda ln: -ln.rect.y1):
-            if ln.rect.y0 < 0.85 * height or not any(_same(ln, o) for o in other):
+            if ln.rect.y0 < 0.85 * height or not any(_same(ln, o, False) for o in other):
                 break
             foot = min(foot, ln.rect.y0)
     else:
         for ln in sorted(lines, key=lambda ln: -ln.rect.y1):
-            if ln.rect.y0 < height * 11 / 12:
+            if ln.rect.y0 < height * 11 / 12 or (foot < height and ln.rect.y1 < foot - 6):
                 break
             foot = min(foot, ln.rect.y0)
     body = max((ln.rect.y1 for ln in lines if ln.rect.y0 < foot - 1), default=0.0)
@@ -358,13 +369,35 @@ def _opens_next(page, lines: list[Line], previous: list[Line], x0: float, x1: fl
     head, _foot = _running(page, lines, previous)
     rules = _rules(page)
     body = min((ln.rect.y0 for ln in lines if ln.rect.y0 > head), default=page.rect.height)
-    for y, a, b in sorted(rules[0]):
+    for y, a, b, _up in sorted(rules[0]):
         if head - 1 <= y < body and abs(a - x0) <= 4 and abs(b - x1) <= 4 and (found := _box_from(page, lines, rules, y, x0, x1)):
             return found
     return None
 
 
 # ------------------------------------------------------------------------------------------------------------------ writing
+
+
+def _all_words(doc) -> Counter:
+    """Every printed word, joined letters ("fi") read as two."""
+    import pymupdf
+
+    return Counter(w for page in doc for w in page.get_text(flags=pymupdf.TEXT_PRESERVE_WHITESPACE).split())
+
+
+def nothing_lost(before, after, boxes: list[Box], paras: list[Any]) -> bool:
+    """The last check on a filled form: every printed word of the form is still there as often as before (the prompts excepted), and
+    so is every word of the reply. A word cut in two, or left between two strips, fails it."""
+    owed = _all_words(before)
+    for box in boxes:
+        for rect in box.prompts:
+            owed.subtract(before[box.page].get_textbox(rect).split())
+    held = _all_words(after)
+    if any(n > held[w] for w, n in owed.items() if n > 0):
+        return False
+    fields = " ".join(str(w.field_value or "") for page in after for w in page.widgets() or [])
+    joined = "".join(held) + fields
+    return all(w in held or w in joined for para in paras for run in para.runs for w in run[0].split())
 
 
 def _html(paras: list[Any], size: float) -> str:
@@ -476,13 +509,14 @@ class _Page:
         rules = _rules(page)[0]
         if head:  # the line that closes the header belongs to it
             first_body = min((ln.rect.y0 for ln in lines if ln.rect.y0 > head), default=foot)
-            closing = [y for y, a, b in rules if head - 1 <= y <= min(head + 6, first_body - 1) and b - a > self.size.width / 2]
+            closing = [y for y, a, b, _up in rules if head - 1 <= y <= min(head + 6, first_body - 1) and b - a > self.size.width / 2]
             head = min(max([head, *closing]) + 0.6, boxes[0].top - 1)
         self.head, self.foot = head, foot
         ends = [ln.rect.y1 + 2 for ln in lines if ln.rect.y0 < foot - 1] + [r[0] + 1 for r in rules if r[0] < foot - 1]
         ends += [i["bbox"][3] + 1 for i in page.get_image_info() if i["bbox"][3] < foot]
         ends += [d["rect"].y1 + 1 for d in page.get_drawings() if d["rect"].y1 < foot]
         self.end = min(max([boxes[-1].stop + 2, *ends]), foot)
+        self.links = [(pymupdf.Rect(k["from"]), k["uri"]) for k in page.get_links() if k.get("uri")]
         one = pymupdf.open()
         one.insert_pdf(doc, from_page=number, to_page=number)
         _clear_prompts(one[0], boxes)
@@ -548,6 +582,9 @@ class _Layout:
                                        clip=pymupdf.Rect(size.x0, y0, size.x1, y1))
         finally:
             piece.close()
+        for rect, uri in self.of.links:
+            if y0 <= rect.y0 and rect.y1 <= y1:
+                self.out[-1].insert_link({"kind": pymupdf.LINK_URI, "from": pymupdf.Rect(rect.x0, rect.y0 + at - y0, rect.x1, rect.y1 + at - y0), "uri": uri})
 
     def line(self, x0: float, y0: float, x1: float, y1: float) -> None:
         if abs(x1 - x0) + abs(y1 - y0) > 0.1:
@@ -641,6 +678,13 @@ _PARA_GAP = 3
 def _grow(doc, run: list[int], boxes: list[Box], parts: dict[str, list[Any]]):
     """The pages of the run laid out again with room opened at the foot of each box's empty band: (the new pages, {part: the new page it
     starts on, from 0})."""
+    import pymupdf
+
+    for number in run:
+        page = doc[number]
+        if any(w.field_type != pymupdf.PDF_WIDGET_TYPE_SIGNATURE for w in page.widgets() or []) or any(
+                a.type[0] not in (pymupdf.PDF_ANNOT_LINK, pymupdf.PDF_ANNOT_WIDGET) and (a.info.get("content") or "").strip() for a in page.annots() or []):
+            raise ValueError("the page holds fields or notes that would stop working")
     lay = None
     begins: dict[str, int] = {}
     y = 0.0  # where the next strip of the original goes

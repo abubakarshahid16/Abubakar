@@ -365,3 +365,134 @@ def test_the_worker_writes_the_boxes_in_time():
     t = time.perf_counter()
     _new, done = R.fill_pdf(pdf_cfc(), reply(8, 3), True)
     assert done["placed"] == "in_form" and time.perf_counter() - t < R.PDF_WORKER_SECONDS
+
+
+# ------------------------------------------------------------------------------------------------- the first review's findings
+
+
+def alter(form: bytes, change) -> bytes:
+    doc = pymupdf.open(stream=form, filetype="pdf")
+    change(doc)
+    return doc.tobytes()
+
+
+def test_a_form_with_only_an_evaluation_box_takes_the_whole_reply():
+    def one_box(doc):
+        doc.new_page(width=595, height=842)
+        furniture(doc[0], 1, 1)
+        sides(doc[0], band(doc[0], 300, EVAL), 360)
+
+    doc = pymupdf.open()
+    one_box(doc)
+    new, done = R._fill_pdf_here(doc.tobytes(), reply(), False)
+    body = tbl(tr(tc(p(EVAL))), tr(tc(p(), p())))
+    word, said = R.fill_word(docx(body), reply(), False)
+    for text, did in (("".join(q.get_text() for q in pymupdf.open(stream=new, filetype="pdf")), done), (doc_xml(word), said)):
+        assert did["placed"] == "in_form"
+        assert all(x in text for x in ("EVALPART0", "Resolution / instruction", "RESPART", "INFOPART", "BASISPART"))
+
+
+def test_word_hidden_merged_cell_is_never_the_box():
+    body = tbl(tr(tc(p("RESPONSE"), props='<w:vMerge w:val="restart"/>')), tr(tc(p(), props="<w:vMerge/>")), tr(tc(p("X"))))
+    assert R.fill_word(docx(body), reply(), False)[1]["placed"] == "appended"
+
+
+@pytest.mark.parametrize("words_below", ["Accepted, proceed as per Rev 2.", "Contractor signature and date:", "Pending", RES])
+def test_a_box_that_holds_any_words_but_its_own_foot_is_never_used(words_below):
+    body = tbl(tr(tc(p("RESPONSE"))), tr(tc(p(), p(), p(words_below))))
+    assert R.fill_word(docx(body), reply(), False)[1]["placed"] == "appended"
+
+    def answer_low(doc):
+        doc[1].insert_text((60, doc[1].search_for(RES)[0].y1 + 34), words_below, fontsize=8)
+
+    assert R._fill_pdf_here(alter(pdf_cfc(box=40), answer_low), reply(), False)[1]["placed"] == "appended"
+
+
+@pytest.mark.parametrize("change", [
+    lambda doc: doc[1].insert_text((70, doc[1].search_for("POSITION")[0].y0 - 6), "TIGHT", fontsize=8),  # words that touch the box
+    lambda doc: [doc[1].insert_text((570, 130 + 9 * i), f"m{i}", fontsize=7) for i in range(70)],  # line numbers beside it
+    lambda doc: doc[1].insert_text((575, 560), "MARGINNOTE vertical words here beside the invented box", fontsize=8, rotate=90),
+])
+def test_pdf_no_printed_word_is_ever_lost(change):
+    form = alter(pdf_cfc(), change)
+    for paras in (reply(), reply(6, 3)):
+        new, _done = R._fill_pdf_here(form, paras, False)
+        assert not words(form) - words(new)
+
+
+def test_pdf_two_pages_with_different_headers_keep_both():
+    def numbers(doc):
+        for i, page in enumerate(doc):
+            page.insert_text((400, 108), f"HDRREV {7 + i} sheet {11 + i}", fontsize=9)
+            page.insert_text((54, 122), f"Item {41 + i}: rating {91 + i} barg", fontsize=8)
+
+    form = alter(pdf_cfc_split_from_its_box(), numbers)
+    new, _done = R._fill_pdf_here(form, reply(4, 2), False)
+    text = "".join(q.get_text() for q in pymupdf.open(stream=new, filetype="pdf"))
+    assert text.count("Item 41: rating 91 barg") == 1 and text.count("Item 42: rating 92 barg") == 1 and "HDRREV 8 sheet 12" in text
+
+
+def test_pdf_page_with_live_fields_or_notes_is_not_laid_out_again():
+    def live(doc):
+        w = pymupdf.Widget()
+        w.field_type, w.field_name, w.rect = pymupdf.PDF_WIDGET_TYPE_TEXT, "date", pymupdf.Rect(300, 700, 400, 715)
+        doc[1].add_widget(w)
+
+    for change in (live, lambda doc: doc[1].add_text_annot((400, 700), "an invented note")):
+        form = alter(pdf_cfc(), change)
+        new, done = R._fill_pdf_here(form, reply(8, 3), False)
+        out = pymupdf.open(stream=new, filetype="pdf")
+        assert done["placed"] == "appended"
+        assert len(list(out[1].widgets())) + len(list(out[1].annots())) >= 1
+
+
+def test_pdf_links_still_work_after_the_page_is_laid_out_again():
+    link = {"kind": pymupdf.LINK_URI, "from": pymupdf.Rect(60, 600, 120, 612), "uri": "https://invented.example/"}
+    doc = check(alter(pdf_cfc(), lambda d: d[1].insert_link(link)), reply(6, 3))[0]
+    assert [k["uri"] for page in doc for k in page.get_links()] == ["https://invented.example/"]
+
+
+def test_pdf_answer_that_cannot_be_laid_out_leaves_the_form_as_it_was():
+    doc = pymupdf.open(stream=pdf_cfc(), filetype="pdf")
+    new, done = R._fill_pdf_here(pdf_cfc(), reply(200, 8), False)
+    out = pymupdf.open(stream=new, filetype="pdf")
+    assert done["placed"] == "appended" and [out[i].get_text() for i in range(2)] == [q.get_text() for q in doc]
+    assert "".join(q.get_text() for q in out).count("RESPART") == 1
+
+
+@pytest.mark.parametrize("width", [0.5, 2, 3])
+def test_pdf_a_thick_box_line_never_runs_through_the_answer(width):
+    doc = pymupdf.open()
+    page = blank(doc, 1)[0]
+    furniture(page, 1, 1)
+    page.insert_text((60, 295), "RESPONSE", fontsize=8)
+    page.draw_rect(pymupdf.Rect(50, 300, 554, 340), width=width)
+    signatures(page, 345)
+    out, done = R._fill_pdf_here(doc.tobytes(), reply(3, 2), False)
+    assert done["placed"] == "in_form"
+    page = pymupdf.open(stream=out, filetype="pdf")[0]
+    pix = page.get_pixmap(dpi=144, colorspace=pymupdf.csGRAY)
+    ruled = {y / 2 for y in range(pix.height) if sum(v < 128 for v in pix.samples[y * pix.stride + 110 : y * pix.stride + 1100]) > 950}
+    assert ruled  # the box's own lines are seen
+    for block in page.get_text("dict")["blocks"]:
+        for line in block.get("lines", []):
+            assert not any(line["bbox"][1] + 2 < y < line["bbox"][3] - 2 for y in ruled)
+
+
+@pytest.mark.parametrize("cell", [(p(), p("Write here"), p("Query Closed: Yes / No")),
+                                  (p("Write here").replace("<w:r>", '<w:bookmarkStart w:id="1" w:name="a"/><w:r>', 1), p())])
+def test_word_write_here_never_stays_under_the_answer(cell):
+    new, done = R.fill_word(docx(tbl(tr(tc(p("RESPONSE"))), tr(tc(*cell)))), reply(), False)
+    assert done["placed"] == "in_form" and "Write here" not in doc_xml(new)
+
+
+@pytest.mark.parametrize("y", [600, 740, 750])
+def test_pdf_one_page_form_with_the_box_near_its_foot(y):
+    doc = pymupdf.open()
+    page = blank(doc, 1)[0]
+    furniture(page, 1, 1)
+    top = band(page, y, "RESPONSE")
+    sides(page, top, top + 36)
+    page.insert_text((60, top + 30), "Query Closed: Yes / No", fontsize=8)
+    new, done = R._fill_pdf_here(doc.tobytes(), reply(3, 2), False)
+    assert done["placed"] == "in_form" and not words(doc.tobytes()) - words(new)

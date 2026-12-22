@@ -235,6 +235,7 @@ _NUMPR = re.compile(r"<w:numPr\s{0,5}/>|<w:numPr(?:\s[^<>]{0,200})?>(?:[^<]|<(?!
 _PSTYLE = re.compile(r"<w:pStyle\s[^<>]{0,200}w:val=\"([^\"<>]{1,200})\"[^<>]{0,100}/>")
 _STYLE_DEF = re.compile(r"<w:style\s[^<>]{0,300}w:styleId=\"([^\"<>]{1,200})\"[^<>]{0,300}>((?:[^<]|<(?!/?w:style[\s>/])){0,20000}?)"
                         r"</w:style>")
+_RUN_TEXT = re.compile(r"<w:t(?:\s[^<>]{0,200})?>[^<]{0,200}</w:t>")
 _HIGHLIGHT = re.compile(r"<w:highlight\s[^<>]{0,200}/>|<w:shd\s[^<>]{0,300}/>")
 _CHECKBOX = re.compile(r"w14:checkbox|FORMCHECKBOX|[☐☑☒]")
 _BODY_OPEN = re.compile(r"<w:body(?:\s[^<>]{0,400})?>")
@@ -357,16 +358,17 @@ class Found:
 
 
 def _place(xml: str, paras: list[Node], where: str, kind: str) -> Place:
-    keep = [xml[p.start : p.end] for p in paras if any(m in xml[p.start : p.end] for m in _KEEP_MARKS)]
-    plain = [p for p in paras if xml[p.start : p.end] not in keep]
+    marked = [p for p in paras if any(m in xml[p.start : p.end] for m in _KEEP_MARKS)]
+    keep = [_RUN_TEXT.sub("", xml[p.start : p.end]) if tq_form_boxes.is_prompt(p.text()) else xml[p.start : p.end] for p in marked]
+    plain = [p for p in paras if p not in marked]
     model = xml[plain[0].start : plain[0].end] if plain else None
     return Place(paras[0].start, paras[-1].end, model, where, keep, kind)
 
 
 def _open_lead(xml: str, cell: Node) -> list[Node]:
-    """The empty paragraphs (or the form's own "Write here") that open a box; [] when the box opens with words, already holds more than a
-    short foot ("Query Closed: Yes / No") or a placeholder, or holds a table, a picture or a field. One blank line stays before a foot."""
-    if any(k.kind != "p" for k in cell.children):
+    """The empty paragraphs (or the form's own "Write here") that open a box; [] when the box opens with words, holds anything but
+    the form's own foot ("Query Closed: Yes / No") under them, continues a merged cell, or holds a table, a picture or a field. One blank line stays before a foot."""
+    if any(k.kind != "p" for k in cell.children) or _continues_merge(xml, cell):
         return []
     paras = _kids(cell, "p")
     lead = 0
@@ -374,9 +376,9 @@ def _open_lead(xml: str, cell: Node) -> list[Node]:
             tq_form_boxes.is_prompt(paras[lead].text()) and not any(m in xml[paras[lead].start : paras[lead].end] for m in _NOT_EMPTY_MARKS))):
         lead += 1
     foot = [p for p in paras[lead:] if not _empty_para(xml, p)]
-    if sum(len(p.text().split()) for p in foot) > tq_form_boxes._FOOT_WORDS or any(_PLACEHOLDER.fullmatch(" ".join(p.text().split())[:60]) for p in foot):
+    if not all(tq_form_boxes.is_foot(p.text()) for p in foot):
         return []
-    if foot and lead > 1:
+    if foot and lead > 1 and _empty_para(xml, paras[lead - 1]):
         lead -= 1
     return paras[:lead]
 
@@ -417,6 +419,8 @@ def _places_in_table(xml: str, table: Node, number: int, found: Found) -> None:
             if kind is None:
                 continue
             found.labels[kind] += 1
+            lower = [tq_form_boxes.label_kind(q.text()) for q in paras[1:]]
+            found.labels.update(t for t in lower if t in {tq_form_boxes.EVALUATION, tq_form_boxes.RESOLUTION})
             label = _short(paras[0].text())
             right = cells[k + 1][1] if k + 1 < len(cells) else None
             where = f"table {number}, row {i + 1}"
@@ -957,26 +961,39 @@ def fill_pdf(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, dict[s
     return body, done
 
 
-def _into_boxes(doc, paras: list[Para]) -> tuple[dict[str, Any] | None, str | None]:
-    """The answer in the form's own ruled boxes (`tq_form_boxes`): (what was done, None), or (None, why not), or (None, None) when the
-    form has no such box and the older look for free space goes on."""
-    labels, boxes = tq_form_boxes.pdf_boxes(doc)
-    chosen = tq_form_boxes.targets(labels, boxes)
-    titled = labels[tq_form_boxes.EVALUATION] + labels[tq_form_boxes.RESOLUTION]
-    if not chosen:
-        return None, _why_appended(titled + labels[tq_form_boxes.REPLY] if titled > 2 or labels[tq_form_boxes.REPLY] else 0, 0) if titled else None
-    parts = {b.kind: tq_form_boxes.paras_for(b.kind, paras) for b in chosen}
-    pages = {b.kind: b.page + 1 for b in chosen}
+def _into_boxes(data: bytes, paras: list[Para]) -> tuple[Any, dict[str, Any] | None, str | None]:
+    """The answer in the form's own ruled boxes (`tq_form_boxes`), on a copy of the form: (the filled copy, what was done, None); or
+    (None, None, why not); or (None, None, None) when the form has no such box and the older look for free space goes on. The copy is
+    used only when no printed word and no word of the reply is missing from it."""
+    import pymupdf
+
+    form, filled = pymupdf.open(stream=data, filetype="pdf"), pymupdf.open(stream=data, filetype="pdf")
+    good = False
     try:
-        pages.update(tq_form_boxes.write(doc, chosen, parts))
-    except ValueError:
-        return None, "the answer could not be laid out inside the form's own box"
-    written = [b for b in chosen if parts[b.kind]]
-    if not written:
-        return None, None
-    where = " and ".join(f"page {pages[b.kind]}, in the box '{_short(b.title)}'" for b in written)
-    return {"placed": "in_form", "where": f"the contractor's PDF, {where}", "page": pages[written[0].kind],
-            "left_empty": [_part_name(b.kind) for b in chosen if not parts[b.kind]]}, None
+        labels, boxes = tq_form_boxes.pdf_boxes(filled)
+        titled = labels[tq_form_boxes.EVALUATION] + labels[tq_form_boxes.RESOLUTION]
+        chosen = tq_form_boxes.targets(labels, boxes)
+        if not chosen:
+            many = titled > 2 or (titled and labels[tq_form_boxes.REPLY])
+            return None, None, _why_appended(titled + labels[tq_form_boxes.REPLY] if many else 0, 0) if titled else None
+        parts = {b.kind: tq_form_boxes.paras_for(b.kind, paras) for b in chosen}
+        written = [b for b in chosen if parts[b.kind]]
+        if not written:
+            return None, None, None
+        try:
+            pages = tq_form_boxes.write(filled, chosen, parts)
+        except ValueError:
+            pages = None
+        if pages is None or not tq_form_boxes.nothing_lost(form, filled, written, [p for b in written for p in parts[b.kind]]):
+            return None, None, "the answer could not be laid out inside the form's own box without touching the contractor's print"
+        good = True
+        where = " and ".join(f"page {pages[b.kind]}, in the box '{_short(b.title)}'" for b in written)
+        return filled, {"placed": "in_form", "where": f"the contractor's PDF, {where}", "page": pages[written[0].kind],
+                        "left_empty": [_part_name(b.kind) for b in chosen if not parts[b.kind]]}, None
+    finally:
+        form.close()
+        if not good:
+            filled.close()
 
 
 def _fill_pdf_here(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, dict[str, Any]]:
@@ -1003,7 +1020,10 @@ def _fill_pdf_here(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, 
             done, fields = _pdf_field(doc, paras)
             why = "the form has more than one fillable answer field, so none was guessed" if fields > 1 else None
             if done is None and not why:
-                done, why = _into_boxes(doc, paras)
+                filled, done, why = _into_boxes(data, paras)
+                if filled is not None:
+                    doc.close()
+                    doc = filled
             if done is None and not why:
                 labels = _label_lines(doc)
                 if len(labels) == 1:
