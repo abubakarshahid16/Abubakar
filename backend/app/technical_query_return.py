@@ -514,7 +514,28 @@ def _xml_text(text: str) -> str:
     return html.escape(text, quote=False)
 
 
+#: What of the form's own look the answer never takes: the colour, weight and marks of a title or a heading row. A box whose empty line
+#: carried the white bold letters of the blue title above it gave an answer nobody could read (the owner's picture, 23 Dec 2026).
+_LOOK = re.compile(r"<w:(?:color|b|bCs|i|iCs|u|caps|smallCaps|strike|dstrike|vanish|webHidden|outline|shadow|emboss|imprint|effect|em)(?=[\s/>])[^<>]{0,300}/>")
+#: Said outright, because the paragraph's style may carry that look too; Word's own automatic colour is dark on light and light on dark.
+_PLAIN = '<w:b w:val="0"/><w:bCs w:val="0"/><w:i w:val="0"/><w:iCs w:val="0"/><w:color w:val="auto"/>'
+_FONT = re.compile(r"<w:rStyle\s[^<>]{0,300}/>|<w:rFonts(?:\s[^<>]{0,600})?/>")
+
+
+def _plain_look(rpr: str) -> str:
+    """The run properties of the form's paragraph with its font and size only, in the order Word asks for."""
+    inner = re.sub(r"^<w:rPr[^<>]{0,400}>|</w:rPr>$", "", rpr) if rpr else ""
+    if "<w:rPrChange" in inner:  # a tracked change of the look holds a second set of properties: only its font is taken
+        inner = inner[: inner.index("<w:rPrChange")]
+    font = _FONT.search(inner.replace("<w:rStyle", "<w:rStyleGone"))
+    rest = _LOOK.sub("", _FONT.sub("", inner))
+    return f"<w:rPr>{font.group(0) if font else ''}{_PLAIN}{rest}</w:rPr>"
+
+
 def _run_xml(text: str, rpr: str, bold: bool, highlight: bool) -> str:
+    if bold and '<w:b w:val="0"/>' in rpr:
+        rpr = rpr.replace('<w:b w:val="0"/><w:bCs w:val="0"/>', "<w:b/><w:bCs/>")
+        bold = False
     extra = ("<w:b/><w:bCs/>" if bold else "") + ('<w:highlight w:val="yellow"/>' if highlight else "")
     if extra:
         rpr = (rpr[: rpr.rindex("</w:rPr>")] + extra + "</w:rPr>") if rpr.endswith("</w:rPr>") else f"<w:rPr>{extra}</w:rPr>"
@@ -544,7 +565,8 @@ def _paras_xml(paras: list[Para], model: str | None, draft: bool, heading: str |
             ppr = ppr.replace(style.group(0), "")
         if r := _RPR_IN_PPR.search(ppr):  # never the shading of the form's own "Write here"
             rpr = _HIGHLIGHT.sub("", r.group(0))
-            ppr = ppr.replace(r.group(0), rpr)
+            ppr = ppr.replace(r.group(0), _plain_look(rpr))
+        rpr = _plain_look(rpr)
     out: list[str] = []
     if heading:
         out.append(f"<w:p>{ppr}{_run_xml(heading, rpr, True, False)}</w:p>")

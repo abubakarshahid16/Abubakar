@@ -120,8 +120,22 @@ def test_the_answer_takes_the_cells_own_look():
     form = tbl(tr(tc(p("Company reply")), tc(f'<w:p><w:pPr><w:jc w:val="left"/>{look}</w:pPr></w:p>')))
     out, _ = R.fill_word(docx(form), ANSWER, draft=False)
     xml = doc_xml(out)
-    seg = xml[xml.index("seal flush") - 400 : xml.index("seal flush")]
+    seg = xml[xml.index("seal flush") - 700 : xml.index("seal flush")]
     assert 'w:ascii="Arial"' in seg and '<w:jc w:val="left"/>' in seg
+
+
+@pytest.mark.parametrize("draft", [True, False])
+def test_the_answer_never_takes_the_white_bold_letters_of_a_title(draft):
+    look = ('<w:rPr><w:rStyle w:val="Title9"/><w:rFonts w:ascii="Arial"/><w:b/><w:bCs/><w:i/><w:color w:val="F2F2F2" w:themeColor="background1"/>'
+            '<w:sz w:val="22"/><w:u w:val="single"/><w:lang w:val="en-GB"/></w:rPr>')  # fmt: skip
+    form = tbl(tr(tc(p("Company reply")), tc(f'<w:p><w:pPr><w:jc w:val="left"/>{look}</w:pPr></w:p>')))
+    out, _ = R.fill_word(docx(form), paras("COMPANY agrees to the lid.", "The hatch is to be checked.", held=1), draft=draft)
+    xml = doc_xml(out)
+    runs = re.findall(r"<w:r>.*?</w:r>", xml[xml.index("Company reply") :])
+    assert runs and all('<w:color w:val="auto"/>' in run and "F2F2F2" not in run and "<w:u " not in run and "Title9" not in run and 'w:ascii="Arial"' in run and '<w:sz w:val="22"/>' in run for run in runs)
+    agreed = next(run for run in runs if "agrees" in run)
+    assert '<w:b w:val="0"/>' in agreed and "<w:b/>" not in agreed
+    assert not draft or any("<w:b/>" in run and "highlight" in run for run in runs)
 
 
 def test_two_similar_forms_each_find_their_own_place():
