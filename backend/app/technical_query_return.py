@@ -1358,7 +1358,7 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f\u2028\u2029\u0085]")
 _MESSAGE_ID = re.compile(r"<[^<>\s]{1,250}>")
 _RE_PREFIX = re.compile(r"^(?:[ \t]{0,5}(?:re|aw|fw|fwd)[ \t]{0,3}:[ \t]{0,5}){1,10}", re.IGNORECASE)
 #: How to use the reply email, in one plain line for the screen.
-EMAIL_HOW = ("Open the file in your mail program (Outlook, Apple Mail or Thunderbird), check it and press Send there. "
+EMAIL_HOW = ("Open the file in your mail program (Outlook, Apple Mail or Thunderbird), and check it. "
              "Using Gmail in the browser: copy the reply text and attach the downloaded document.")
 #: Where the reply email's address comes from, in the screen's words (reviewer A of #2325: say what the code does).
 EMAIL_TO_FROM = "the original sender of this query"

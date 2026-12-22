@@ -34,8 +34,8 @@ NOT_APPROVED_WORDS = "The reply email is made after an engineer approves the rep
 NOT_PERMITTED_WORDS = "Only a technical-query reviewer or the engineer assigned to this query may make the reply email file."
 NOT_SENT_WORDS = "This file is a draft email for you to check. The app has not sent it; nothing is sent until you press Send in your mail program."
 NO_SENDER_WORDS = (
-    "the original sender's address could not be read from the received email, so no reply email file is made; "
-    "write the reply in your mail program"
+    "The original sender's address could not be read from the received email, so no reply email file is made. "
+    "Write the reply in your mail program."
 )
 AUDIT_EVENT = "reply_email_file"
 _MARK_PREFIX = re.compile(
@@ -72,6 +72,34 @@ def original_sender(query: dict[str, Any]) -> str | None:
     return R._address((inbound[0] if inbound else {}).get("from_address"))
 
 
+_NO_REPLY = re.compile(
+    r"^(?:no[-_.]?reply|do[-_.]?not[-_.]?reply|donotreply|mailer-daemon|postmaster)",
+    re.IGNORECASE,
+)
+CAUTION_NO_REPLY = "The original sender's address looks like one nobody reads (no-reply or mail system). Check where the reply should go before you send it."
+CAUTION_OTHER_SENDER = (
+    "A later email on this query came from a different address. The file is addressed to the original sender only; "
+    "check that this is who should get the reply."
+)
+
+
+def caution(query: dict[str, Any]) -> str | None:
+    """One plain line when the address deserves a second look (the app still sends nothing), else None."""
+    sender = original_sender(query)
+    if sender is None:
+        return None
+    if _NO_REPLY.match(sender.split("@", 1)[0]):
+        return CAUTION_NO_REPLY
+    inbound = [m for m in query.get("messages") or [] if m.get("is_inbound", 1)]
+    others = {R._address(m.get("from_address")) for m in inbound[1:]}
+    if any(a is not None and a.lower() != sender.lower() for a in others) or any(
+        m.get("from_address") and R._address(m.get("from_address")) is None
+        for m in inbound[1:]
+    ):
+        return CAUTION_OTHER_SENDER
+    return None
+
+
 def _norm(text: str) -> str:
     return " ".join(str(text or "").split())
 
@@ -105,7 +133,7 @@ def build(
         "",
         R._header(
             (inbound[0] if inbound else {}).get("subject") or query.get("subject"), 250
-        ),
+        ).replace("=?", " "),
     )
     ids = [R._header(m.get("internet_message_id"), 260) for m in inbound]
     ids = [i for i in ids if R._MESSAGE_ID.fullmatch(i)]

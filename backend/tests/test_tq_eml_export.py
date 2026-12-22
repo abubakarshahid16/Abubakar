@@ -290,6 +290,42 @@ def test_a_sender_with_line_breaks_or_a_second_address_makes_no_file(tmp_path, s
         E.build(item, made)
 
 
+@pytest.mark.parametrize("sender", ["", "ann@example.com, bob@example.com"])
+def test_no_single_sender_address_shows_only_the_sentence_and_no_button(
+    tmp_path, client, sender
+):
+    _seed(tmp_path, form=docx(FORM_A), sender=sender)
+    shown = client.get(SHOWN).json()
+    assert (
+        shown["email_ready"] is False
+        and shown["email_why_not"] == E.NO_SENDER_WORDS
+        and shown["reply_text"] is None
+    )
+    assert shown["email_caution"] is None and E.NO_SENDER_WORDS[0].isupper()
+    assert client.get(URL).status_code == 409
+
+
+def test_the_caution_for_a_no_reply_address_or_a_later_mail_from_someone_else(
+    tmp_path, client
+):
+    _seed(tmp_path, form=docx(FORM_A))
+    assert client.get(SHOWN).json()["email_caution"] is None
+    _second_inbound()
+    assert client.get(SHOWN).json()["email_caution"] == E.CAUTION_OTHER_SENDER
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE query_messages SET from_address='noreply@example.com' WHERE id='m-q1'"
+        )
+    assert client.get(SHOWN).json()["email_caution"] == E.CAUTION_NO_REPLY
+
+
+def test_encoded_word_markers_are_taken_out_of_the_copied_subject(tmp_path):
+    item, made = _made(tmp_path)
+    item["messages"][0]["subject"] = "=?utf-8?b?RXZpbA==?= TQ-90012"
+    raw, _ = E.build(item, made)
+    assert b"=?" not in raw.split(b"\n\n", 1)[0]
+
+
 def test_the_regexes_stay_linear_on_50000_spaces(tmp_path):
     item, made = _made(tmp_path)
     item["messages"][0]["subject"] = " " * 50_000 + "TQ-90012"

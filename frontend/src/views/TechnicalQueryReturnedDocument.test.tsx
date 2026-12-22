@@ -11,8 +11,8 @@ const DRAFT = {
   kind: "word", approved: false, label: "AI draft, to be checked by an engineer", filename: "TQ-90012 form-DRAFT.docx",
   sentence: "Written into: the contractor's Word form, table 1, row 4, the box beside 'Company response'.", placed: "in_form",
   fallback: null, attachment_id: "a1", choices: [{ attachment_id: "a1", filename: "TQ-90012 form.docx", kind: "word" }],
-  email_enabled: true, email_ready: false, email_why_not: "The reply email is made after an engineer approves the reply.",
-  email_how: "Open the file in your mail program (Outlook, Apple Mail or Thunderbird), check it and press Send there.", reply_text: null,
+  email_enabled: true, email_caution: null as string | null, email_ready: false, email_why_not: "The reply email is made after an engineer approves the reply.",
+  email_how: "Open the file in your mail program (Outlook, Apple Mail or Thunderbird), and check it.", reply_text: null,
   email_to: "ann@contractor.test", email_to_from: "the original sender of this query", email_cc: [] as string[],
 };
 const APPROVED = { ...DRAFT, approved: true, label: null, filename: "TQ-90012 form.docx", email_ready: true, email_why_not: null,
@@ -59,7 +59,7 @@ describe("the reply inside the contractor's own document", () => {
     api.returnedDocument.mockResolvedValue({ ok: true, data: { ...APPROVED, email_cc: ["copy@contractor.test", "pm@contractor.test"] } });
     render(<TechnicalQueryReturnedDocument queryId="q1" status="approved" draftId="d1" />);
     expect(await screen.findByTestId("reply-email-cc")).toHaveTextContent(
-      "The original email had a Cc to copy@contractor.test, pm@contractor.test. Add them yourself if needed.");
+      "The latest email received was copied to copy@contractor.test, pm@contractor.test. Add them yourself if needed.");
   });
 
   it("says plainly when the sender's address cannot be used", async () => {
@@ -78,6 +78,18 @@ describe("the reply inside the contractor's own document", () => {
     api.returnedDocument.mockResolvedValue({ ok: true, data: { ...APPROVED, email_ready: false, email_why_not: why } });
     render(<TechnicalQueryReturnedDocument queryId="q1" status="approved" draftId="d1" />);
     expect(await screen.findByTestId("reply-email-why")).toHaveTextContent(why);
+    expect(screen.queryByTestId("reply-email-open")).toBeNull();
+  });
+
+  it("shows the one-line caution about the address, and no download when the sender has no usable address", async () => {
+    api.returnedDocument.mockResolvedValue({ ok: true, data: { ...APPROVED, email_caution: "Check where the reply should go before you send it." } });
+    const { unmount } = render(<TechnicalQueryReturnedDocument queryId="q1" status="approved" draftId="d1" />);
+    expect(await screen.findByTestId("reply-email-caution")).toHaveTextContent("Check where the reply should go");
+    unmount();
+    const none = "The original sender's address could not be read from the received email, so no reply email file is made. Write the reply in your mail program.";
+    api.returnedDocument.mockResolvedValue({ ok: true, data: { ...APPROVED, email_ready: false, email_why_not: none, email_to: null } });
+    render(<TechnicalQueryReturnedDocument queryId="q1" status="approved" draftId="d1" />);
+    expect(await screen.findByTestId("reply-email-why")).toHaveTextContent(none);
     expect(screen.queryByTestId("reply-email-open")).toBeNull();
   });
 

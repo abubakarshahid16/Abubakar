@@ -1875,6 +1875,7 @@ class ReturnedDocumentOut(BaseModel):
     attachment_id: str | None
     choices: list[ReturnChoiceOut]
     email_enabled: bool
+    email_caution: str | None
     email_ready: bool
     email_why_not: str | None
     email_how: str
@@ -1917,6 +1918,8 @@ def _email_state(item: dict, made: dict, scope: access.AccessScope) -> str | Non
         return _NOT_APPROVED_EMAIL
     if not technical_query_eml.may_export(scope.capabilities, scope.unrestricted, scope.user_id, item):
         return technical_query_eml.NOT_PERMITTED_WORDS
+    if technical_query_eml.original_sender(item) is None:
+        return technical_query_eml.NO_SENDER_WORDS
     return None
 
 
@@ -1940,6 +1943,7 @@ def query_returned_document(
         **{k: made[k] for k in ("kind", "approved", "label", "filename", "placed", "fallback", "attachment_id", "choices")},
         "sentence": technical_query_return.sentence(made),
         "email_enabled": technical_query_eml.enabled(),
+        "email_caution": technical_query_eml.caution(item) if why_not is None else None,
         "email_ready": why_not is None,
         "email_why_not": why_not,
         "email_how": technical_query_return.EMAIL_HOW,
@@ -2001,7 +2005,7 @@ def query_reply_email(
     item, made = _returned(query_id, attachment_id, scope)
     why_not = _email_state(item, made, scope)
     if why_not is not None:
-        raise _refuse(409 if not made["approved"] else 403, why_not)
+        raise _refuse(403 if why_not == technical_query_eml.NOT_PERMITTED_WORDS else 409, why_not)
     try:
         data, info = technical_query_eml.build(item, made)
     except technical_query_eml.EmlRefused as exc:
