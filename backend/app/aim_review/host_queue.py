@@ -146,9 +146,7 @@ def held_by_another(
 def capacity(root: Path) -> int:
     """How many steps the connected app answers at the same time: written by the supervisor (`host_status.json`), 1 when not said."""
     try:
-        return max(
-            1, int(_read(Path(root) / "host_status.json").get("capacity") or 1)
-        )
+        return max(1, int(_read(Path(root) / "host_status.json").get("capacity") or 1))
     except (TypeError, ValueError):
         return 1
 
@@ -442,7 +440,9 @@ def _next_request(root: Path, run_id: str | None, worker: str) -> dict | None:
     bodies = [(rid, body) for rid, body in bodies if body]
     if not bodies:
         return None
-    if worker:  # its own unanswered step first: nobody else is handed it while this worker runs
+    if (
+        worker
+    ):  # its own unanswered step first: nobody else is handed it while this worker runs
         for rid, body in bodies:
             mark = _read(root / "handed" / f"{rid}.json")
             if str(mark.get("worker") or "") == worker:

@@ -445,13 +445,17 @@ def _quote_lost(quote: str, segment: str) -> bool:
     return any(f not in rest for f in figures) if figures else len(missing) * 2 > len(said)
 
 
+#: "not less than 3 m" after "requires 3 m": a limit's own wording, not a refusal.
+_LIMIT_WORDS = re.compile(r"\bnot (?:less|more|greater|lower|higher) than\b", re.IGNORECASE)
+
+
 def _bearing_word_missing(quote: str, segment: str) -> bool:
     """A condition, a refusal or a cost word of the quote that the rest of its sentence does not have."""
     from .answer import _QUOTED_CITATION
 
     rest = _OTHER_MARK.sub(" ", _QUOTED_CITATION.sub(" ", segment)).lower()
     said = set(re.findall(r"[^\W\d_]+", rest))
-    return any(m.group(0).lower() not in said for m in _BEARS_ON_IT.finditer(quote) if m.group(0)[0].isalpha())
+    return any(m.group(0).lower() not in said for m in _BEARS_ON_IT.finditer(_LIMIT_WORDS.sub(" ", quote)) if m.group(0)[0].isalpha())
 
 
 def _class(cites: list[dict[str, Any]], rows: dict[str, dict[str, Any]], labels: list[str], recommended: bool,

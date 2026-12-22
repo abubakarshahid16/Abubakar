@@ -40,7 +40,7 @@ function Letter({ letter, active, onPick, checking }: { letter: ReplyLetter; act
             {pieces.map((piece, j) => {
               const text = j === 0 && bullet !== null ? `• ${bullet}` : piece.t;
               // no line under the words (owner, 22 Dec 2026: "underline not looking good"): a soft tint, only while the checks are shown
-              const mark = checking && piece.flag ? " rounded bg-warn-500/15 px-0.5 text-slateish-100" : "";
+              const mark = checking && piece.flag ? " rounded bg-ink-700 px-0.5 text-slateish-100" : "";
               const on = checking && piece.n !== null && piece.n === active ? " outline outline-1 outline-ink-500" : "";
               return (
                 <span key={j} data-testid={piece.flag ? "letter-flagged" : "letter-sentence"} data-n={piece.n ?? undefined}>
