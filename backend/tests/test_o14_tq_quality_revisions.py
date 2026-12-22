@@ -1,0 +1,116 @@
+"""TWO REVISIONS OF ONE CONTRACT PART, BOTH HELD (independent live read of 22 Dec 2026: a reply quoted a time limit from the OLDER revision
+of the general conditions; the newer one held says otherwise). The newest is ranked first, an older one carries a plain "older
+revision" mark, a reply citing it is flagged; stored facts only, and "revision not known" when they do not decide. Invented documents."""
+
+from __future__ import annotations
+
+import time
+
+from app import db
+from app import technical_queries as tq
+from app import technical_query_revisions as R
+from app import verified_passages
+from tests.test_tq_g_feature_off import (  # noqa: F401 - helpers, fixture
+    draft_ready,
+    hold_contract,
+    on,
+    storage,
+)
+
+
+def _facts(doc: str, **columns) -> None:
+    hold_contract(doc, f"{doc}.pdf")
+    sets = ",".join(f"{k}=?" for k in columns)
+    with db.connect() as conn:
+        conn.execute(f"UPDATE document_classification SET {sets} WHERE document_id=?", (*columns.values(), doc))
+
+
+def _standing(*ids: str) -> dict[str, str]:
+    with db.connect() as conn:
+        return R.standings(conn, set(ids))
+
+
+def test_the_recorded_revision_decides_which_copy_is_newer():
+    _facts("gc-old", document_number="ZQ-GC-001", revision="2")
+    _facts("gc-new", document_number="ZQ-GC-001", revision="Rev. 3")
+    _facts("other", document_number="ZQ-SPEC-009", revision="1")
+    assert _standing("gc-old", "gc-new", "other") == {"gc-old": R.OLDER, "gc-new": R.NEWEST}  # a part held once has no standing
+
+
+def test_one_part_by_its_title_without_revision_and_date_words_and_ordered_by_its_recorded_date():
+    _facts("a", title="Invented General Conditions Rev 2 2026-11-16", document_date="2026-11-16")
+    _facts("b", title="Invented General Conditions Rev 4 2026-12-02", document_date="2026-12-02")
+    assert _standing("a", "b") == {"a": R.OLDER, "b": R.NEWEST}
+
+
+def test_missing_facts_say_revision_not_known_never_a_guess():
+    _facts("x1", document_number="ZQ-JS-100", revision="2")
+    _facts("x2", document_number="ZQ-JS-100")  # no revision, no date: the order is not known
+    assert _standing("x1", "x2") == {"x1": R.UNKNOWN, "x2": R.UNKNOWN}
+    assert R.words(R.UNKNOWN) == "revision not known: another copy of this contract part is held"
+    # a recorded replacement decides on its own
+    with db.connect() as conn:
+        conn.execute("UPDATE document_classification SET superseded_by='x1' WHERE document_id='x2'")
+    assert _standing("x1", "x2") == {"x1": R.NEWEST, "x2": R.OLDER}
+
+
+def test_the_older_revision_is_ranked_after_the_rest_and_marked():
+    rows = [{"document_id": "gc-old", "n": 1}, {"document_id": "z", "n": 2}, {"document_id": "gc-new", "n": 3}]
+    got = R.ranked(rows, {"gc-old": R.OLDER, "gc-new": R.NEWEST})
+    assert [r["n"] for r in got] == [2, 3, 1]
+    assert got[-1]["revision_words"] == "older revision: a newer revision of this contract part is held"
+    assert got[0]["revision_words"] is None
+
+
+def test_a_reply_citing_the_older_revision_is_flagged_and_one_citing_the_newer_is_not():
+    passages = [{"revision_standing": R.NEWEST}, {"revision_standing": R.OLDER}, {"revision_standing": R.UNKNOWN}]
+    marks = R.reply_marks(passages, [2])
+    assert len(marks) == 1 and marks[0].startswith(R.MARK_START) and "OLDER revision" in marks[0] and "source 2" in marks[0]
+    assert R.reply_marks(passages, [1]) == []
+    assert "not known" in R.reply_marks(passages, [3])[0]
+    # the system's reply marks carry it, and they are read back with the stored draft
+    from app import technical_query_auto as auto
+
+    out = auto.reply_marks({"answer": "Invented reply [S2].", "passages": passages, "cited": [2]}, None)
+    assert any(m.startswith(R.MARK_START) for m in out)
+    read_back = auto.stored_reply_marks({"model": "m", "unresolved_json": __import__("json").dumps(out)})
+    assert [m for m in out if m.startswith(R.MARK_START)] == [m for m in read_back if m.startswith(R.MARK_START)] != []
+
+
+def test_the_ai_reads_the_older_revision_mark_where_it_reads_the_source_s_place():
+    _facts("gc-old", document_number="ZQ-GC-001", revision="2")
+    evidence = [{"id": "e1", "document_id": "gc-old", "page_start": 3, "page_end": 3, "locator": "4.1 Invented time limit",
+                 "exact_quote": "Invented notice within 14 days.", "revision_standing": R.OLDER, "revision_words": R.OLDER_WORDS}]  # fmt: skip
+    with db.connect() as conn:
+        hits = verified_passages.hits_from_evidence(conn, evidence)
+    assert hits[0]["revision_note"] == R.OLDER_WORDS and hits[0]["revision_standing"] == R.OLDER
+    from app.answer import _build_prompt
+
+    prompt = _build_prompt("Invented question?", [{**hits[0], "filename": "gc-old.pdf"}])
+    assert "4.1 Invented time limit; older revision: a newer revision of this contract part is held" in prompt
+
+
+def test_the_query_lists_the_newest_first_and_marks_the_older_one(monkeypatch):
+    item, _scope = draft_ready(monkeypatch, docs=("gc-old", "gc-new"))
+    with db.connect() as conn:
+        conn.execute("UPDATE document_classification SET document_number='ZQ-GC-001', revision='2' WHERE document_id='gc-old'")
+        conn.execute("UPDATE document_classification SET document_number='ZQ-GC-001', revision='3' WHERE document_id='gc-new'")
+        conn.execute("UPDATE query_evidence SET rank_score=5 WHERE document_id='gc-old'")  # the search scored the older one higher
+        conn.execute("UPDATE query_evidence SET rank_score=1 WHERE document_id='gc-new'")
+    got = tq.get(item["id"], "u1", True, False)
+    assert [e["document_id"] for e in got["evidence"]] == ["gc-new", "gc-old"]
+    assert got["evidence"][1]["revision_standing"] == R.OLDER and R.OLDER_WORDS in got["evidence"][1]["source_name"]
+    assert got["evidence"][0]["revision_words"] is None
+    # the draft's passages: the newer first, the older marked
+    from app import technical_query_auto as auto
+
+    passages = auto.draft_passages(got, frozenset({"gc-old", "gc-new"}), frozenset())
+    assert [p["document_id"] for p in passages] == ["gc-new", "gc-old"]
+    assert passages[1]["revision_words"] == R.OLDER_WORDS
+
+
+def test_the_title_pattern_reads_long_runs_once():
+    started = time.perf_counter()
+    R._title_key(" " * 50_000 + "x")
+    R._title_key("rev" + " " * 50_000 + "x")
+    assert time.perf_counter() - started < 2.0

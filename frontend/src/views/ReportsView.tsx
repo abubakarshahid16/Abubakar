@@ -35,7 +35,7 @@ function formatBytes(n: number): string {
  *  title (order 88c, #1097). Display only - the stored question is part of
  *  the report's frozen, hashed snapshot and is never rewritten. */
 export function displayQuestion(text: string | null): string | null {
-  return text === null ? null : text.replace(/[\\\s]+$/, "");
+  return text === null ? null : text.replace(/[\\\s]+$/, "").replace(/\s+\?$/, "?");
 }
 
 export function ReportsView({
@@ -206,10 +206,11 @@ function ReportRow({
           )}
           {/* "Open": the same report, shown in the app (owner, 17 Dec 2026); it needs only the saved sources, not the PDF file */}
           {(report.file_available !== false || report.recreation_available) && (
-            <OpenReport reportId={report.id} title={displayQuestion(report.question) || "Saved report"} onDownload={() => onDownload(report.id)} />
+            <OpenReport reportId={report.id} title={displayQuestion(report.question) || "Saved report"} ariaLabel={`Open report: ${displayQuestion(report.question) || "saved report"}`} onDownload={() => onDownload(report.id)} />
           )}
           <Button variant="secondary" size="sm"
            
+            aria-label={`Verify report: ${displayQuestion(report.question) || "saved report"}`}
             onClick={runVerify}
             disabled={verify.state === "checking"}
             aria-busy={verify.state === "checking"}

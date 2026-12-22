@@ -609,7 +609,8 @@ describe("AnalysisModeScreen: selected work is explicit", () => {
     await user.click(screen.getByRole("radio", { name: /Quote/ }));
 
     const plan = screen.getByRole("region", { name: "Selected analysis work" });
-    expect(within(plan).getByText("Quote: mechanical evidence comparison")).toBeInTheDocument();
+    // the mode is explained once, by the selector: the plan does not repeat it
+    expect(within(plan).queryByText(/mechanical evidence comparison/)).toBeNull();
     expect(within(plan).getByText("Quoted evidence")).toBeInTheDocument();
     expect(within(plan).getByText("Summary, recommendation and market")).toBeInTheDocument();
     // #607: Gap analysis is listed, and OFF, in Quote mode - it is not what runs.

@@ -239,13 +239,13 @@ function StandardRow({
         )}
       </div>
       {standard.title && displayName(standard) !== standard.title && (
-        <p className="mt-1 text-xs opacity-80">{standard.title}</p>
+        <p className="mt-1 text-sm text-slateish-300">{standard.title}</p>
       )}
       {/* the file's name only when it says more than the title above (C's walk: "File: x.pdf" under the title "x" on every row) */}
       {standard.filename.replace(/\.(pdf|docx?|xlsx?)$/i, "") !== displayName(standard) && (
-        <p className="mt-1 text-xs opacity-60">File: {standard.filename}</p>
+        <p className="mt-1 text-sm text-slateish-300">File: {standard.filename}</p>
       )}
-      <p className="mt-1 text-xs opacity-70">
+      <p className="mt-1 text-sm text-slateish-300">
         {/* H's audit 23: the committee always on this line, so rows never jump between "beside the name" and "below it" */}
         {NEW_LOOK && (standard.discipline_canonical || standard.discipline) && (
           <span title={standard.discipline && standard.discipline_canonical && standard.discipline !== standard.discipline_canonical ? `Discipline in the standard: ${standard.discipline}` : undefined}>
@@ -261,12 +261,20 @@ function StandardRow({
         {/* the sentence is said ONCE at the top of the list (owner, 7 Dec 2026); each standard carries only a small badge */}
         {standard.awaiting_verification > 0 && (
           <span className="kit-chip kit-chip--check ms-2" title="Not yet confirmed by an engineer" data-testid="to-confirm-badge">
-            {standard.awaiting_verification.toLocaleString("en-US")} to confirm
+            {confirmWords(standard.requirement_count, standard.awaiting_verification)}
           </span>
         )}
       </p>
     </button>
   );
+}
+
+/** The badge beside a standard's requirement count, in a manager's words: how many an engineer has checked and how many wait.
+ *  "1700 to confirm" next to "1709 requirements" read as "not usable" (walk 22 Dec 2026). */
+export function confirmWords(total: number, waiting: number): string {
+  const n = (v: number) => v.toLocaleString("en-US");
+  if (total > 0 && waiting < total) return `${n(total - waiting)} checked, ${n(waiting)} awaiting an engineer`;
+  return `${n(waiting)} awaiting an engineer's check`;
 }
 
 function StandardDetail({

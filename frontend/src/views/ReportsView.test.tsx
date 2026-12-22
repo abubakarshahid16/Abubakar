@@ -99,7 +99,7 @@ describe("ReportsView: verification", () => {
     expect(drifted.evidence_drift).toHaveLength(1);
     const user = userEvent.setup();
     renderView([makeReport()], { onVerify: vi.fn(async () => drifted) });
-    await user.click(screen.getByRole("button", { name: "Verify" }));
+    await user.click(screen.getByRole("button", { name: /^Verify/ }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/1 cited document has changed since this report was made/);
     expect(screen.queryByText(/All cited documents are unchanged/)).toBeNull();
@@ -108,7 +108,7 @@ describe("ReportsView: verification", () => {
   it("a PDF that is only missing from this computer is said so, never called changed, and raises no alert (H's read of #1979)", async () => {
     const user = userEvent.setup();
     renderView([makeReport({ file_available: false, recreation_available: true })], { onVerify: vi.fn(async () => ({ ...intact, file_intact: false })) });
-    await user.click(screen.getByRole("button", { name: "Verify" }));
+    await user.click(screen.getByRole("button", { name: /^Verify/ }));
     expect(await screen.findByTestId("verify-file-missing")).toHaveTextContent("The original PDF is not on this computer, so it cannot be checked.");
     expect(screen.queryByText(/PDF changed since it was made/)).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
@@ -117,14 +117,14 @@ describe("ReportsView: verification", () => {
   it("a PDF that is here but changed is said, as a problem", async () => {
     const user = userEvent.setup();
     renderView([makeReport()], { onVerify: vi.fn(async () => ({ ...intact, file_intact: false })) });
-    await user.click(screen.getByRole("button", { name: "Verify" }));
+    await user.click(screen.getByRole("button", { name: /^Verify/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent("PDF changed since it was saved. Do not rely on it.");
   });
 
   it("an intact report with no drift is a status, not an alert", async () => {
     const user = userEvent.setup();
     renderView([makeReport()]);
-    await user.click(screen.getByRole("button", { name: "Verify" }));
+    await user.click(screen.getByRole("button", { name: /^Verify/ }));
     expect(await screen.findByText(/All cited documents are unchanged/)).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
   });

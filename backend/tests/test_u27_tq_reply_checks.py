@@ -243,7 +243,10 @@ def test_the_generate_route_cuts_the_advice_and_marks_an_unsourced_company_posit
     _answers(monkeypatch, {"answer": f"1. Class 300 applies [S1]. COMPANY accepts the invented deviation.\n\n{ADVICE}"})
     api.generate_query_draft(item["id"], scope, api.GenerateDraftIn(engine="local"))
     draft = tq.get(item["id"], "u1", False, False)["drafts"][-1]
-    assert draft["answer"] == "1. Class 300 applies [S1]. COMPANY accepts the invented deviation."
+    # o14 22 Dec 2026 (live read): the unsourced COMPANY position is also LABELLED in the reply (never kept in the letter as fact)
+    from app.technical_query_unsupported import POSITION_LABEL
+
+    assert draft["answer"] == f"1. Class 300 applies [S1]. COMPANY accepts the invented deviation. {POSITION_LABEL}"
     unresolved = json.loads(draft["unresolved_json"])
     assert RC.UNSOURCED_MARK in unresolved and any(m.startswith(RC.ADVICE_MARK) for m in unresolved)
 

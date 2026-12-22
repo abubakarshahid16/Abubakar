@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { api, systemApi, type Health } from "../api/client";
+import { api, type Health } from "../api/client";
 import { claudeConnection, type ClaudeConnection } from "../api/claudeConnection";
 import type { AuthStatus } from "../types/api";
 import { NEW_LOOK } from "../look";
@@ -338,17 +338,7 @@ export function Shell({
   const fill = view === "chat";
   const side = useSidebarLayout();
   const sideShown = !fill || side.open;
-  // THE ANSWERING AI BY NAME (owner's design audit, 26 Nov 2026: "ready" with no name): read from the signed-in /api/metrics, never
-  // from the unauthenticated health check (which deliberately carries no name: see the comment by the line that shows it)
-  const [answerModel, setAnswerModel] = useState<string | null>(null);
   const online = connection.state === "online";
-  useEffect(() => {
-    if (!online) return;
-    let live = true;
-    if (!hasAdminCapability(auth)) return () => { live = false; };  // the model's name is for administrators only (owner, 7 Dec 2026)
-    void systemApi.metrics().then((r) => { if (live && r.ok) setAnswerModel(r.data.models?.answer_model || null); });
-    return () => { live = false; };
-  }, [online, auth]);
   // THE AI IN THE MENU (walk W2, 17 Dec 2026): every AI step runs on the Claude app, so the menu says whether the app is connected,
   // from the same status the chat and review screens show; the local model's name is technical detail for an administrator only
   const [claudeSeen, setClaudeSeen] = useState<ClaudeConnection | null>(null);
@@ -522,8 +512,7 @@ export function Shell({
               caller saw the whole corpus. Scoped as of the commit that
               corrected this comment. */}
           {connection.state === "online" && (
-            <p className="mt-1.5 text-xs text-slateish-500" data-testid="menu-ai-status"
-              title={answerModel ? `Technical detail: local model ${answerModel}` : undefined}>
+            <p className="mt-1.5 text-xs text-slateish-500" data-testid="menu-ai-status">
               {claudeSeen === null || !claudeSeen.enabled
                 ? "AI: Claude app"
                 : claudeSeen.connected ? "AI: Claude app (connected)" : "AI: waiting for the Claude app"}

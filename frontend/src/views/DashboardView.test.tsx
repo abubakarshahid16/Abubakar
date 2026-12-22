@@ -738,6 +738,13 @@ describe("rule 10: the Dashboard is unchanged when the AI reviewer's switch is o
 });
 
 import { readySentence } from "./DashboardViewContent";
+import dashboardSource from "./DashboardViewContent.tsx?raw";
+
+describe("the ready sentence is on the page once (walk 22 Dec 2026)", () => {
+  it("has no hidden copy beside the visible one", () => {
+    expect(dashboardSource).not.toMatch(/sr-only">\{readySentence\(/);
+  });
+});
 describe("readySentence: the screen-reader sentence has its numbers filled in", () => {
   it("says the document count and the warnings", () => {
     expect(readySentence(1, 0)).toBe("Ready to answer questions about 1 document. No system warnings.");

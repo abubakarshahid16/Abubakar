@@ -7,6 +7,7 @@ remain separate stages so untrusted messages cannot trigger actions.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import uuid
@@ -211,6 +212,9 @@ def _ensure_schema() -> None:
         from . import technical_query_pictures
 
         technical_query_pictures.ensure_table(conn)  # the attachment-picture pass record (ids and counts only)
+        from . import technical_query_redraft
+
+        technical_query_redraft.create_tables(conn)  # the administrator's "redraft on the Claude app" runs (ids and counts only)
         columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(technical_queries)")
         }
@@ -557,6 +561,36 @@ def _visible_where(
     if user_id is None:
         return " WHERE 1 = 0", []
     return " WHERE (owner_user_id = ? OR assignee_user_id = ?)", [user_id, user_id]
+
+
+#: Whose view of the OTHER queries an earlier-ruling lookup uses when narrower than the caller's (`rulings_as`): {"user_id", "is_admin"}.
+_RULINGS_VIEWER: ContextVar[dict | None] = ContextVar("tq_rulings_viewer", default=None)
+
+
+@contextlib.contextmanager
+def rulings_as(viewer: dict | None):
+    """Earlier rulings looked up, inside this block, only among the queries `viewer` may see too (the redraft on the Claude app: the
+    query's assigned engineer; review A of #2329, round 2). None: the caller's own view, as always."""
+    token = _RULINGS_VIEWER.set(viewer)
+    try:
+        yield
+    finally:
+        _RULINGS_VIEWER.reset(token)
+
+
+def rulings_visible(user_id: str | None, is_admin: bool, unrestricted: bool) -> tuple[str, list[Any]]:
+    """The query filter of an earlier-ruling lookup: the caller's own view, narrowed to `rulings_as`'s viewer when one is set (the
+    narrower of the two, never wider: an administrator sees every query, so the viewer's view is the intersection)."""
+    viewer = _RULINGS_VIEWER.get()
+    if viewer is None:
+        return _visible_where(user_id, is_admin, unrestricted)
+    if not (unrestricted or is_admin):  # the caller is narrower already: both filters
+        where, args = _visible_where(user_id, is_admin, unrestricted)
+        theirs, their_args = _visible_where(viewer.get("user_id"), bool(viewer.get("is_admin")), False)
+        if not theirs:
+            return where, args
+        return where + " AND" + theirs.replace(" WHERE", "", 1), args + their_args
+    return _visible_where(viewer.get("user_id"), bool(viewer.get("is_admin")), False)
 
 
 def _filtered_where(
@@ -1050,6 +1084,16 @@ def get(
             row["supersession_state"] = passage_standing(
                 row["supersession_state"], _source_supersession(conn, row["document_id"])
             )
+        # two revisions of one contract part both held (live read of 22 Dec 2026): the newest ranked first, an older one listed after
+        # the rest with a plain "older revision" mark, a copy whose order is not known said so (stored facts only; read now)
+        from . import technical_query_revisions as _rev
+
+        if result["evidence"]:
+            held = {r[0] for r in conn.execute("SELECT document_id FROM document_classification WHERE document_role='CONTRACT_DOCUMENT'")}
+            result["evidence"] = _rev.ranked(result["evidence"], _rev.standings(conn, held | {r["document_id"] for r in result["evidence"]}))
+            for row in result["evidence"]:  # said beside the source's name, where every screen and file already shows it
+                if row.get("revision_words"):
+                    row["source_name"] = f"{row.get('source_name') or ''} ({row['revision_words']})".strip()
         from . import technical_query_auto as _auto
 
         now_key = _auto.key(_auto.working(result)[0])
@@ -1409,12 +1453,17 @@ def propose_question(email_question: str, proposals: list[dict[str, Any]] | None
     fault). When the email asks nothing, a lead-in makes the list read as a question (owner, 26 Nov 2026 21:29, item 2): "About <the
     query's title>, the contractor asks for the following:". No attachment page is copied in bulk (F4), and no label or file name. It is a
     proposal, not an answer to anything."""
+    from .technical_query_questions import _CONTAINED_MIN, _item_key, fold, joined_already
+
     own = (email_question or "").strip()
-    said = _squash(own).casefold()
     extra: list[tuple[str, bool]] = []  # (words, is a lead-in line): a lead-in is shown unnumbered above the items it introduces
-    for p in proposals or []:
+    for p in fold(proposals or []):  # a request wholly inside another is shown once, as the longer (#2329, round 5)
         q = (p.get("question") or "").strip()
-        if q and _squash(q).casefold() not in said and _squash(q).casefold() not in {_squash(e).casefold() for e, _ in extra}:
+        k = _item_key(q)
+        # each request once: one the e-mail already says, or one listed already (equal, or inside a longer copy), is not listed again
+        # (live read of 22 Dec 2026: three items listed twice as six)
+        if q and k and not joined_already(q, [own]) and not any(
+                k == _item_key(e) or (len(k) >= _CONTAINED_MIN and joined_already(q, [e])) for e, _ in extra):  # whole words (#2329 r5)
             extra.append((q, bool(p.get("lead"))))
     while extra and extra[-1][1]:  # a lead-in with nothing after it introduces nothing: it is a request after all
         extra[-1] = (extra[-1][0], False)
@@ -1653,6 +1702,9 @@ def prepare_evidence(
     pages_sent = [{**c, "document_id": d} for c, d in zip(context, page_docs, strict=True)]
     technical_query_questions.record_consent(query_id, pages_sent, actor_user_id or user_id)  # before anything goes to the Claude app
     proposals, proposal_note = technical_query_questions.from_pages(pages_sent, progress)
+    # a question read from fewer pages of the form than ask something, or short beside its request section, is said on the query
+    # (live read of 22 Dec 2026: the real ask was on page 2)
+    reading += technical_query_questions.reading_notes(context, proposals)
     # when the mail asks nothing, the attached form's own question field: never the mail's introduction (lead-4, 26 Nov 2026)
     fallback = "" if proposals else technical_query_questions.form_question(context)
     proposal = propose_question(email_question or fallback, proposals, current.get("title_short") or current.get("subject"))
@@ -1720,7 +1772,7 @@ def prepare_evidence(
         with connect() as conn:
             rulings = technical_query_rulings.find(conn, {**current, "proposed_question": proposal, "attachment_context": context}, allowed,
                                                    unrestricted=unrestricted,
-                                                   visible=_visible_where(user_id, is_admin, unrestricted),
+                                                   visible=rulings_visible(user_id, is_admin, unrestricted),
                                                    attachment_documents=attachment_documents)  # fmt: skip
     with connect() as conn:
         conn.execute(
@@ -1790,8 +1842,11 @@ def store_found(conn, query_id: str, passage: dict[str, Any], *, terms: list[str
     Returns {"evidence_id", "score", "quote"}, or None when nothing of it stands on its pages. The caller checks read access."""
     import hashlib
 
-    from . import technical_query_match
+    from . import technical_query_entries, technical_query_match
 
+    # a passage of a clarification record is kept WHOLE, with COMPANY's answer (live read of 22 Dec 2026: a passage cut before the answer
+    # made the bidder's request read as the ruling)
+    passage = technical_query_entries.widened(conn, passage)
     quote = _verbatim_quote(conn, passage["document_id"], passage["page_start"], passage["page_end"], (passage.get("text") or "").strip())
     if not quote:
         return None

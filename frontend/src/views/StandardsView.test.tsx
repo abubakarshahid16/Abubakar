@@ -145,7 +145,7 @@ describe("the library list", () => {
     render(<StandardsView />);
     expect(await screen.findByText(/12 requirements/)).toBeTruthy();
     // said once at the top, a small badge per standard (owner, 7 Dec 2026)
-    expect(screen.getByTestId("to-confirm-badge").textContent).toBe("3 to confirm");
+    expect(screen.getByTestId("to-confirm-badge").textContent).toMatch(/awaiting an engineer/);
     expect(screen.getByTestId("to-confirm-badge")).toHaveAttribute("title", "Not yet confirmed by an engineer");
     expect(screen.queryByText(/not yet confirmed by an engineer\b/)).toBeNull();
   });

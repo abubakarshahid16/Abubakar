@@ -31,7 +31,7 @@ describe("dashboard warnings: manager words first, technical words for an admini
     expect(text).not.toMatch(/Technical detail|on this computer/);
   });
   it("an administrator is told where the detail is", () => {
-    expect(plainWarningFor(w, true)).toMatch(/Technical detail/);
+    expect(plainWarningFor(w, true)).toMatch(/An administrator can check which/);
   });
   it("the equation warning needs no technical clause", () => {
     expect(plainWarningFor({ code: "equation_pages", message: "31 pages are equation-heavy" })).toBe("31 pages are mostly equations. Open the page picture to read them.");

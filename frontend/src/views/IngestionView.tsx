@@ -353,7 +353,7 @@ export function scanSummary(status: WatchStatus): string | null {
  *  glyph beside it, so the three are told apart with the colour removed. */
 function outcomeStyle(outcome: string): { glyph: string; word: string; tone: string } {
   if (outcome === "ingested") return { glyph: "+", word: "ingested", tone: "text-signal-400" };
-  if (outcome === "duplicate") return { glyph: "=", word: "duplicate", tone: "text-slateish-300" };
+  if (outcome === "duplicate") return { glyph: "·", word: "already in the library", tone: "text-slateish-300" };
   if (outcome === "failed") return { glyph: "x", word: "failed", tone: "text-danger-500" };
   // An outcome this build does not know is reported as it arrived rather than
   // being folded into one of the three it does.
@@ -364,7 +364,7 @@ function WatchRow({ event }: { event: WatchEvent }) {
   const style = outcomeStyle(event.outcome);
   const when = relativeTime(event.at);
   return (
-    <li className="flex flex-wrap items-baseline gap-2 rounded-[var(--radius-xs)] border border-ink-700 bg-ink-800 px-2 py-1.5 text-xs">
+    <li className="flex flex-wrap items-baseline gap-2 rounded-[var(--radius-xs)] border border-ink-700 bg-ink-800 px-2 py-1.5 text-sm">
       <span aria-hidden className={`${NEW_LOOK ? "tabular-nums" : "font-mono"} ${style.tone}`}>
         {style.glyph}
       </span>
@@ -668,7 +668,7 @@ export function IngestionView({
           <Tile
             label="Finished"
             value={activeWorker?.documents_completed}
-            hint="since the document reader started"
+            hint="since the reader last started"
           />
         </div>
       </Section>

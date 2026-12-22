@@ -764,6 +764,8 @@ def _build_prompt(question: str, passages: list[dict], history: str = "") -> str
             if p["page_start"] == p["page_end"]
             else f"{p['filename']}, pages {p['page_start']}-{p['page_end']}"
         )
+        if p.get("revision_note"):  # a query's older revision of a contract part, said where its place is (technical_query_revisions)
+            where += f"; {p['revision_note']}"
         blocks.append(f"[S{i}] ({where}{kind})\n{p['text']}")
     sources = "\n\n".join(blocks)
     return f"{history}{sources}\n\nQuestion: {question}"
