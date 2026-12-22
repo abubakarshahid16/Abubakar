@@ -41,12 +41,14 @@ from . import (
     rulebook_v2,
     rulebook_v2_ingest,
     standards_converter,
+    standards_lane,
 )
 from .ai.json_reply import unfenced
+from .claude_batch_app import COMPILE, provider_for
 from .compile_budget import (
     STALE_HOLD_S,
     _room_gate,
-    _spent_on,
+    _sent_counts,
     release_left_over_holds,
 )
 from .compiled_rule_context import is_table_row
@@ -75,7 +77,7 @@ from .compiled_rule_rescue import rescued
 from .config import settings
 from .converter_gates import fold as _fold
 from .db import add_column_if_missing, connect
-from .reasoning_provider import ClaudeProvider, Packet, schema_errors
+from .reasoning_provider import Packet, schema_errors
 
 #: Names other modules read from here.
 __all__ = [
@@ -248,6 +250,12 @@ def require_allowed(conn, document_id: str, label: str) -> None:
             f"{label!r}: its family is not in STANDARDS_COMPILER_FAMILIES {_families()}; nothing was sent"
         )
     standards_converter.require_role(conn, document_id)
+    if standards_lane.not_standards(
+        conn, [document_id]
+    ):  # the family from the STORED book (number, file name), never the label
+        raise standards_converter.FamilyNotAllowed(
+            f"document {document_id} is not a held rule book of an allowed family by its own record; nothing was sent"
+        )
     found = conn.execute(
         "SELECT sha256 FROM documents WHERE id = ?", (document_id,)
     ).fetchone()
@@ -465,26 +473,6 @@ def _store(
     return run_id
 
 
-def _sent_counts(outcome, chunks: int, worst: dict, label: str) -> dict:
-    return {
-        "chunks": chunks,
-        "estimate": worst,
-        "batch_ids": outcome.batch_ids,
-        "answered": len(outcome.answers),
-        "from_response_cache": outcome.from_cache,
-        "requeued_once": outcome.requeued,
-        "failures_by_kind": dict(Counter(outcome.failures.values())),
-        "gave_up": sorted(outcome.gave_up),
-        "chunks_not_sent": len(outcome.over_budget),
-        "sent_at_normal_price": outcome.sent_normal,
-        "batches_cancelled": outcome.batches_cancelled,
-        "late_results": outcome.late_results,
-        "resumed_batches": outcome.resumed_batches,
-        "unknown_results": outcome.unknown_results,
-        **_spent_on(label),
-    }
-
-
 def _finish(
     conn, document_id, label, digest, outcome, chunks, readable, version=None
 ) -> dict:
@@ -625,8 +613,12 @@ def _reported(conn, plan: _Plan, outcome) -> dict:
         **plan.report,
         **_sent_counts(outcome, len(plan.chunks), plan.worst, plan.label),
     }
-    if outcome.waiting:
-        return {**report, "status": "waiting"}
+    if outcome.waiting:  # a batch still out, or the Claude app away: the next run goes on from what is kept
+        return {
+            **report,
+            "status": "waiting",
+            **({"why": outcome.app_stopped} if outcome.app_stopped else {}),
+        }
     if outcome.unconfirmed:
         unsure = sorted(outcome.unconfirmed)
         return {**report, "status": "unconfirmed", "unconfirmed": unsure}
@@ -658,6 +650,7 @@ def compile_many(
     resend_unconfirmed: bool = False,
     fallback_after_s: float | None = None,
     release_holds: bool = False,
+    progress=None,
 ) -> list[dict]:
     """Compile these standards TOGETHER: one Batch API batch, as the API's limits allow, each request reserved on its own
     standard's step. Every gate runs for every standard before anything is sent, so one refusal sends nothing. A refusal
@@ -666,7 +659,7 @@ def compile_many(
     for document_id, label in ordered:
         require_allowed(conn, document_id, label)
     ensure_schema(conn)
-    provider = ClaudeProvider(settings.standards_compiler_model, transport=send)
+    provider = provider_for(settings.standards_compiler_model, send, COMPILE)
     reports, plans = {}, []
     for document_id, label in ordered:
         report, plan = _plan(
@@ -711,6 +704,7 @@ def compile_many(
             },
             declared={p.job: {p.document_id} for p in plans},
             fallback_after_s=fallback_after_s,
+            progress=progress,  # "waiting for the Claude app (N of M)" on the app route
         )
         sent = any(o.answers or o.batch_ids or o.unconfirmed for o in outcomes.values())
         if not sent and any(o.over_budget for o in outcomes.values()):

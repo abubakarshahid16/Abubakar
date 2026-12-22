@@ -9,8 +9,9 @@ library step, with a backup, adds them.
     first (`standards_lane.check`: held, a company standard of an allowed family, not held for an administrator's confirmation); never a
     datasheet, procedure, contract, CRS, submittal or the client's register (the lane refuses them and the gate's blocks still win);
     never inside a review run or another declaration.
-  * Claude only through `reasoning_provider.ClaudeProvider` -> `reader_transport`, each call under the `claude_spend` caps with the
-    step `standards_convert:<book>`: the owner's USD 25 per standard, shared with that book's text conversion, and the day and month caps.
+  * Claude only through the Claude app connected to this computer (Claude-only reasoning, 16 Dec 2026: `claude_only.app_provider`,
+    step `rule-figure-reading`, USD 0; the same lane declaration and send gate, asked again after any wait for the app). The paid API
+    path (`ClaudeProvider` -> `reader_transport`) is reached only by the test suite, and its billed calls are refused.
   * A refused or failed page stops the rest of that book; the file says each page's state. No document text is logged.
 """
 
@@ -31,6 +32,13 @@ PROMPT_VERSION = "figure-rules-v1"
 MAX_OUTPUT_TOKENS = 1500
 TIMEOUT_S = 300.0
 MARK = "from a figure, page {page}"
+#: The step name of a figure page read by the connected Claude app, and the answer's shape asked of it (the app answers one object).
+APP_STEP = "rule-figure-reading"
+APP_SCHEMA = {
+    "type": "object",
+    "required": ["rules"],
+    "properties": {"rules": {"type": "array", "items": {"type": "object"}}},
+}
 READ, NONE, FAILED, REFUSED = "read", "no_rule", "failed", "refused"
 SYSTEM = (
     "You read ONE page of a held rule book (a standard), given as a picture. The page holds a figure, a chart or a table drawn as a "
@@ -165,10 +173,17 @@ def read_book(
     """Read the figure `pages` of one held book; write one JSON line per page to `out` (an open text file). Returns the counts.
     Raises `standards_lane.NotStandardsLane` for a document outside the lane, `NotFigurePage` for a page that is not a figure or
     picture page, `ClaudeNotOpen` when the app's own gate says Claude may not be used; in every case nothing is sent."""
-    from app import reasoning_provider
+    from app import claude_only, reasoning_provider
 
+    app = (
+        provider is None and claude_only.on()
+    )  # the running app: the connected Claude app reads the figures (USD 0)
+    if app and not claude_only.lane_on():
+        raise ClaudeNotOpen(
+            f"Claude may not be used here (APP_OFF): {claude_only.SWITCHED_OFF_WORDS}; nothing sent"
+        )
     if (
-        provider is None
+        provider is None and not app
     ):  # rule 1: the app's gate first (the provider, the egress flags, the key), before any lane is opened
         code, why = reasoning_provider.claude_unavailable()
         if code is not None:
@@ -183,7 +198,9 @@ def read_book(
     figure_pages_only(
         pdf_path, pages
     )  # only figure or picture pages (the owner's yes), checked before anything is sent
-    if provider is None:
+    if app:  # its own step name on the app; the same lane declaration and send gate (asked again after any wait)
+        provider = claude_only.app_provider(APP_STEP)
+    elif provider is None:
         provider = ClaudeProvider(
             settings.claude_reasoning_model, step=f"{STANDARD_STEP_PREFIX}{book_id}"
         )
@@ -202,7 +219,8 @@ def read_book(
                     response = provider.reason(Packet(
                         prompt=f"Rule book {name}, page {n}. Read its figure as rules.", system=SYSTEM, num_ctx=32768,
                         num_predict=MAX_OUTPUT_TOKENS, step=vision_reader.VISION_STEP, prompt_version=PROMPT_VERSION,
-                        images=(image,), timeout_s=TIMEOUT_S, effort=vision_reader.EFFORT))  # fmt: skip
+                        images=(image,), timeout_s=TIMEOUT_S, effort=vision_reader.EFFORT,
+                        json_schema=APP_SCHEMA if app else None))  # fmt: skip
                 except Exception as exc:  # noqa: BLE001 - a refusal (cap, lane, gate) or a failure: this page and the rest say so
                     log.info("figure reading: stopped (%s)", type(exc).__name__)
                     stopped = f"refused or failed ({type(exc).__name__})"
