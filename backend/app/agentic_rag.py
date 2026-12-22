@@ -122,13 +122,10 @@ def norm(number: str) -> str:
 def points_of(inp: dict, count: int) -> list[dict]:
     """The points of a `finish` call: each with the S numbers that exist (1..count), answered only when a source names it."""
     out = []
-    for p in inp.get("points") or []:
+    for p in inp.get("points") if isinstance(inp.get("points"), list) else []:
         if isinstance(p, dict) and str(p.get("point") or "").strip():
-            sources = [
-                int(n)
-                for n in p.get("sources") or []
-                if isinstance(n, int) and 1 <= n <= count
-            ]
+            named = p.get("sources") if isinstance(p.get("sources"), list) else []
+            sources = [n for n in named if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= count]
             text = " ".join(str(p["point"]).split())
             text = (
                 text
@@ -197,6 +194,10 @@ def text_size(value) -> int:
     return len(json.dumps(_without_pictures(value)))
 
 
+#: How a run that broke off for a reason of its own starts its `stopped` words.
+ERROR = "an error"
+
+
 def why(exc: BaseException) -> str:
     """Why a request ended the loop, in plain words (never the exception's own text: it may carry a path or a figure)."""
     from . import claude_host
@@ -210,7 +211,7 @@ def why(exc: BaseException) -> str:
     name = type(exc).__name__
     if name in ("DocumentNotApproved", "ProviderRefused"):
         return "a document may not be sent to the Claude app"
-    return "an error"
+    return f"{ERROR} ({name})"  # its class only, so the cause can be found
 
 
 class Loop:
@@ -223,6 +224,8 @@ class Loop:
     SYSTEM = ""
     TOOLS: ClassVar[tuple[dict, ...]] = ()
     PROMPT_VERSION = "agentic-rag-v1"
+    #: Characters of all of a run's requests together before it ends by itself.
+    READING_LIMIT = TOTAL_CHARS
     CHALLENGE = (
         "Before this ends, challenge your own conclusions. For each point: does the source you name really say it (its exact words)? "
         "Is there an exception, a later revision, a deviation, an order of precedence or another clause that changes it? Is it about the "
@@ -883,7 +886,7 @@ class Loop:
             return "the person stopped it"
         if self.clock() >= self.deadline:
             return "its time ran out"
-        if self.sent_chars >= TOTAL_CHARS:
+        if self.sent_chars >= self.READING_LIMIT:
             return "it reached its reading limit"
         return None
 
@@ -977,7 +980,8 @@ class Loop:
                 else 0
             )
             if idle >= IDLE_ROUNDS:
-                self.result.stopped = "two rounds brought nothing new"
+                if not finished:  # after a finish: the challenge's searches found nothing more, so its conclusions stand
+                    self.result.stopped = "two rounds brought nothing new"
                 return
             messages.append({"role": "user", "content": results})
 

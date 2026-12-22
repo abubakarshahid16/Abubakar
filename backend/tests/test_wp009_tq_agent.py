@@ -451,10 +451,30 @@ def test_the_route_of_the_request_is_its_own_answer_and_is_asked_for_again_when_
     item, readable = library
     _r, result = _run(item, readable, app)
     assert "You named no source for the ROUTE" in app.seen[2]["transcript"]
-    assert result.points[0]["point"].startswith("How the contract handles this kind of request (asks for data") and result.points[0]["sources"] == [1]
+    assert result.route == {"point": "asks for data another party holds: the plan the contract names", "sources": [1], "answered": False} and not result.points
+    assert "asks for data another party holds" in result.route_text() and TA.draft_evidence(item, result, []) == TA.draft_evidence(item, result, [])
     app = App([[("search_library", {"query": "flush plan barrier fluid"})], [("finish", {"points": [], "route": route})], [_finish([])]])
     _run(item, readable, app)
     assert "You named no source for the ROUTE" not in app.seen[2]["transcript"]
+    for odd in ({"sources": 1}, {"sources": True}, {"sources": "1"}, {"sources": [99, True]}, "text", None, [1]):
+        app = App([[("search_library", {"query": "flush plan barrier fluid"})], [("finish", {"points": 3, "route": odd})], [_finish([])]])
+        _r, result = _run(item, readable, app)
+        assert result.route is None and result.stopped == "finished"
+
+
+def test_a_look_through_that_breaks_off_by_an_error_is_tried_once_more(library, monkeypatch):
+    item, readable = library
+    app = App([[("search_library", {"query": "flush plan barrier fluid"})], [_finish([{"point": "Plan?", "sources": [1], "answered": True}])], [_finish([])]])
+    real, broken = app.reason, [1]
+
+    def reason(packet, cancel=None):
+        if broken and broken.pop():
+            raise KeyError("x")
+        return real(packet, cancel)
+
+    app.reason = reason
+    result = TA.investigate_for_draft(item["id"], item, "Which flush plan?", [], allowed=readable, attachment_documents=frozenset(), user_id="u1", provider=app)
+    assert result.stopped == "finished" and not broken
 
 
 def test_ra6_two_finish_calls_in_one_round_still_get_the_challenge_and_an_early_stop_says_no_point_check(library):

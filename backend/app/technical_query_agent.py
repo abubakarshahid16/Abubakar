@@ -204,10 +204,23 @@ PICTURES_HEAD = (
 )
 
 
+ROUTE_HEAD = (
+    "HOW THE CONTRACT HANDLES THIS KIND OF REQUEST (read by the look-through; its text is among the FIRST sources given, cite it from "
+    "there). When that text says so, the resolution sends the contractor to this route and names the plan or procedure; it never sends "
+    "the contractor another way:"
+)
+
+
 class Result(agentic_rag.Result):
     #: what the app saw on the page pictures it looked at, and every document looked at (only those in `pictures_seen` go into, and are declared with, the reply's request)
     pictures_seen: tuple | list = ()
     looked: frozenset = frozenset()
+    #: how the contract handles this KIND of request, as the app read it: {"point", "sources"}; None when no source was named
+    route: dict | None = None
+
+    def route_text(self) -> str:
+        """Told to the reply's writer: the route decides where the contractor is sent. Its sources stand first among the reply's sources."""
+        return f"{ROUTE_HEAD}\n{self.route['point']}" if self.route else ""
 
     def pictures_text(self) -> str:
         if not self.pictures_seen:
@@ -283,6 +296,9 @@ class Investigation(agentic_rag.Loop):
     # v8: the route is its own answer of `finish`, asked for again when it names no source
     # v7: the diagrams of the query and the drawings it names are looked at, in enlarged parts; what they show goes to the reply writer
     PROMPT_VERSION = "tq-investigation-v8"
+    #: every round sends the query's own papers and the earlier rulings again: two of nine replies of 22 Dec 2026 ended at the shared limit
+    #: after 3 and 6 rounds, before the deciding text was found. The time and the rounds still bound a run.
+    READING_LIMIT = 4 * TOTAL_CHARS
     PICTURES = True
     PICTURE_IS_SOURCE = False
     STOPS, PROGRESS, LOCK = _STOPS, _PROGRESS, _STOPS_LOCK
@@ -362,11 +378,10 @@ class Investigation(agentic_rag.Loop):
         super().on_finish(inp)
         route = inp.get("route") if isinstance(inp.get("route"), dict) else {}
         said = " ".join(f"{route.get('request_kind') or ''}: {route.get('handled_by') or ''}".split()).strip(": ")
-        found = agentic_rag.points_of({"points": [{"point": f"How the contract handles this kind of request ({said or 'not said'})",
-                                                   "sources": route.get("sources"), "answered": True}]}, len(self.sources))  # fmt: skip
-        if found[0]["sources"]:  # first: the reply is written from the sources of the points in their order
-            self.result.points = found + self.result.points
-        self.CHALLENGE = CHALLENGE if found[0]["sources"] else CHALLENGE + CHALLENGE_ROUTE
+        found = agentic_rag.points_of({"points": [{"point": said, "sources": route.get("sources")}]}, len(self.sources))
+        if found and found[0]["sources"]:  # a later finish that leaves the route out never takes it away
+            self.result.route = found[0]
+        self.CHALLENGE = CHALLENGE if self.result.route else CHALLENGE + CHALLENGE_ROUTE
         seen = [p for p in inp.get("pictures_seen") or [] if isinstance(p, dict) and (str(p.get("document_id")), agentic_rag._page_of(p)) in self.looked_pages
                 and str(p.get("shows") or "").strip()]  # only pages really handed over in this run
         if seen:
@@ -505,9 +520,9 @@ _why = agentic_rag.why
 
 
 def draft_evidence(item: dict[str, Any], result: Result, automatic: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The passages the reply is written from: the ones the investigation's final points name first, then every other source it read,
+    """The passages the reply is written from: the route's and the ones the investigation's final points name first, then every other source it read,
     then the automatic selection; each once, never a superseded or rejected row."""
-    named = [eid for p in result.points for n in p["sources"] if (eid := result.evidence_ids[n - 1] if n <= len(result.evidence_ids) else None)]
+    named = [eid for p in [*([result.route] if result.route else []), *result.points] for n in p["sources"] if (eid := result.evidence_ids[n - 1] if n <= len(result.evidence_ids) else None)]
     order = list(dict.fromkeys([*named, *result.evidence_ids]))
     rows = {e["id"]: e for e in item.get("evidence", [])}
     picked = [rows[i] for i in order if i in rows and rows[i]["evidence_state"] != "rejected" and rows[i]["supersession_state"] != "superseded"]
@@ -539,9 +554,12 @@ def investigate_for_draft(query_id: str, item: dict[str, Any], question: str, st
             material = "\n\n".join(t for t in (material, technical_query_rulings.app_context(conn, rulings)) if t)
     # the documents an approved earlier reply cites ride with every request (declared, recorded first) as CITED papers
     cited = frozenset(d for r in (rulings.records if rulings is not None else []) if r["text"] for d in r.get("cites") or [])
-    run = Investigation(query_id, question, allowed=allowed, attachment_documents=attachment_documents, own=own, material=material,
-                        user_id=user_id, item=item, cited=cited,
-                        provider=provider or claude_host.HostProvider(claude_host.TECHNICAL_QUERY, step=STEP))  # fmt: skip
-    result = run.run(start)
+    for _attempt in range(2):  # once more when it broke off by an error before any conclusion: never a reply on the thin first sources
+        run = Investigation(query_id, question, allowed=allowed, attachment_documents=attachment_documents, own=own, material=material,
+                            user_id=user_id, item=item, cited=cited,
+                            provider=provider or claude_host.HostProvider(claude_host.TECHNICAL_QUERY, step=STEP))  # fmt: skip
+        result = run.run(start)
+        if result.points or not result.stopped.startswith(agentic_rag.ERROR):
+            break
     record(query_id, result, user_id)
     return result

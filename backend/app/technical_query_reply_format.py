@@ -49,8 +49,9 @@ SCHEMA = {
                                  "citation; never a source that only gives background."},
         "position": {"type": ["object", "null"],
                      "properties": {"proposal": {"type": "string"}, "basis": {"type": "string"}},
-                     "description": "Only when the contractor raises a concession, deviation, waiver, extra cost or time, or a "
-                                    "change: COMPANY's position on it as one or two sentences of the reply (code puts them IN the "
+                     "description": "Always for a conflict query (CFC), whose form asks for the cost and schedule impact, unless "
+                                    "the reply above already states it; otherwise only when the contractor raises a concession, "
+                                    "deviation, waiver, extra cost or time, or a change: COMPANY's position on it as one or two sentences of the reply (code puts them IN the "
                                     "reply, under the resolution) and the clause it rests on with its citation; else null."},
         "information_required": {"type": "array", "items": {"type": "string"},
                                  "description": "The information the ASKING PARTY must give before a proposal, deviation or "

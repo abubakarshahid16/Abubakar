@@ -204,14 +204,21 @@ def test_a_form_is_read_already_only_when_another_copy_prints_all_its_words_in_o
     assert not B._prints(old + "\nCompany evaluation: agreed", old)
     line = "[ ] 3. Conflict between two of the held documents\n"
     body = "Subject: the invented pipe rack and its lining\nThe held specification and the drawing do not say the same.\n"
-    foot = "Attachments are listed in the transmittal of this form.\n"
+    foot = "Invented form foot\nInvented form head\n"
+    body += "Invented form head\n"
+    old += "\nInvented form foot"
+    lists = "Contractor shall supply:\n1. the actuator of the inlet valve with its cables\nCompany shall supply:\n2. the lining\n"
+    moved = "Contractor shall supply:\nCompany shall supply:\n1. the actuator of the inlet valve with its cables\n2. the lining\n"
+    assert not B._prints(body + lists + old, body + moved + old)  # moved from one list to another: another question
     assert B._prints(body + foot + line + old, body + line + foot + old)  # a tick-box line after the page break
     assert not B._prints(old + "\nThe wall shall be 9 mm thick", "The wall shall be 9 mm thick\n" + old)  # a figure's place matters
     assert not B._prints("The valve is not required to be tested.\n" + old, "The valve is required to be tested.\n" + old)
     assert not B._prints("Test for 30 minutes at the shop.\n" + old, "Test at the shop.\n" + old)
     assert B._prints(old + "\nEnvelope ID: 0A1B2C3D-0000-1111-2222-0123456789AB", old + "\nEnvelope ID: 9A1B2C3D-0000-1111-2222-0123456789AF")
-    signed = old + "\nPrepared by Reviewed by Approved by\nA. One, Lead Engineer B. Two, Project Manager"
-    more = signed.replace("the lining.\nDate", "the\nlining. Date").replace("A. One, Lead Engineer", "A. One, Lead Engineer C. Three, Quality Manager")
+    signed = old + "\nPrepared by Reviewed by Approved by\nLead Engineer Project Manager\nA. One B. Two"
+    more = signed.replace("the lining.\nDate", "the\nlining. Date").replace("Lead Engineer", "Lead Engineer Quality Manager").replace("A. One", "A. One C. Three")
+    top = "Prepared\nChecked\nApproved\nA. One\nB. Two\nC. Three\nPlease confirm that the PTFE seat is acceptable.\nCost Impact: High\n"
+    assert not B._prints(top + old, top.replace(" PTFE", "") + old) and not B._prints(top + old, top.replace(" High", "") + old)
     assert B._prints(more, signed)  # sent again with one more approver, its lines broken elsewhere
     for ask, was in [("The valve is required to be tested.", "The valve is not required to be tested."), ("Test at the shop.", "Test for 30 minutes at the shop."),
                      ("Work will start.", "Work will not start."), ("List:", "List:\n2 XV-102 6 600 A105")]:  # fmt: skip
