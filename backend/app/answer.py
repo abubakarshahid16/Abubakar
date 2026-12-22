@@ -793,7 +793,8 @@ _PROPOSAL_RULE = """- PROPOSALS, DEVIATIONS AND RELOCATIONS: a proposal, deviati
   not that approval. Otherwise write "not accepted" (no basis in the sources)
   or "not yet confirmed until the information listed is received"
   (always when the information required asks for what the decision depends on,
-  unless a cited clause already forbids the proposal), list
+  unless a cited clause already decides it: one that forbids the proposal, or
+  sets a requirement it does not meet, makes it "not accepted"), list
   exactly what the asking party must give as the information required
   (requests and questions, never verdicts), and defer the final decision until it is
   received. Never invent a clause, a reference or a value to justify either."""
