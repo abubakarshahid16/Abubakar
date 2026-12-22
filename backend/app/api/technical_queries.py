@@ -774,7 +774,7 @@ def gmail_oauth_complete(body: OauthCompleteIn, scope: access.AccessScope = Depe
     if body.error in gmail_auth.ADMIN_BLOCKS:  # the company's Google admin has not allowed the app: the screen says so in one line
         return {"result": "admin_must_allow"}
     if not body.code or not body.state:
-        raise HTTPException(status_code=400, detail="Gmail OAuth callback requires code and state")
+        raise HTTPException(status_code=400, detail="Google did not give the permission. Nothing was changed. You can press the button again.")
     if not scope.is_admin or not scope.user_id or gmail_auth.validate_state(body.state) != scope.user_id:
         raise _refuse(403, "this connection was started by another person; start it again from your own sign-in")
     try:

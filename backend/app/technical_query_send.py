@@ -60,7 +60,7 @@ QUERY_DOMAIN_WORDS = (
 AUDIT_EVENT = "reply_test_send"
 ROUTED_WORDS = "This address belongs to a contractor in the app's own list, so no test copy goes there."
 TICK_WORDS = "Tick that this is your own team's address, not a contractor's, to use it."
-SEEN_WORDS = "This address is in a query email, so it may be a contractor's. Tick that it is not a contractor's address to use it."
+SEEN_WORDS = "This address is in a query email, so it may be a contractor's. It cannot be the test address. Give an address no query email holds."
 AGAIN_HINT = "Confirm to send it again."
 
 SENDING, SENT, FAILED, UNCERTAIN = "sending", "sent", "failed", "uncertain"
@@ -167,9 +167,9 @@ def address_refusal(row: dict[str, Any]) -> str | None:
     why = domain_refusal(row["address"])
     if why is None and _routed(row["address"]):
         return ROUTED_WORDS
+    if why is None and seen_in_queries(row["address"]):
+        return SEEN_WORDS  # never, whatever was ticked (CLAUDE.md, privacy rule 1: "never an address ... seen in a query email")
     if why is None and not row.get("not_contractor"):
-        if seen_in_queries(row["address"]):
-            return SEEN_WORDS
         return TICK_WORDS  # every address: the app cannot know every contractor or every public mail service
     return why
 

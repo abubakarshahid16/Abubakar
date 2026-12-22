@@ -395,13 +395,15 @@ def test_an_approval_taken_back_while_the_press_is_going_sends_nothing(tmp_path,
 
 
 @pytest.mark.parametrize("seen, asked", [("Sam <s.ample@gmail.com>", "sample+x@gmail.com"), ("sample@outlook.com", "Sample+x@outlook.com"), ("sample@icloud.com", "sample@me.com")])
-def test_an_address_seen_in_a_query_email_is_used_only_when_the_administrator_says_it_is_no_contractors(tmp_path, google, seen, asked):
+def test_an_address_seen_in_a_query_email_is_never_used_whatever_was_ticked(tmp_path, google, seen, asked):
     _query(tmp_path)
     with db.connect() as conn:
         conn.execute("UPDATE query_messages SET cc_addresses=?", (json.dumps([seen]),))
     assert _not_set(asked) == (409, S.SEEN_WORDS)
-    done = api.put_test_address(api.TestAddressIn(address=asked, not_contractor=True), ADMIN)
-    assert done["not_contractor"] is True and done["problem"] is None and S.test_address() == asked
+    with pytest.raises(HTTPException) as refused:  # the tick never lets an address through that a query email holds
+        api.put_test_address(api.TestAddressIn(address=asked, not_contractor=True), ADMIN)
+    assert refused.value.status_code == 409 and refused.value.detail["message"] == S.SEEN_WORDS and S.test_address() is None
+    api.put_test_address(api.TestAddressIn(address="sample.unseen@gmail.com", not_contractor=True), ADMIN)
     with db.connect() as conn:
         audit = [str(tuple(r)) for r in conn.execute("SELECT * FROM audit_events")]
     assert any("not a contractor" in r for r in audit) and not any("sample" in r for r in audit)
@@ -457,8 +459,7 @@ def test_an_approval_or_the_switch_taken_back_while_google_answers_sends_nothing
 def test_an_address_that_turns_up_in_a_later_query_email_stops_being_used(tmp_path, google):
     _query(tmp_path)
     api.put_test_address(api.TestAddressIn(address="sample@gmail.com", not_contractor=True), ADMIN)
-    with db.connect() as conn:
-        conn.execute("UPDATE query_test_address SET not_contractor=0")
+    assert S.test_address() == "sample@gmail.com"
     with db.connect() as conn:
         conn.execute("UPDATE query_messages SET from_address='sample@gmail.com'")
     assert S.test_address() is None and api.get_test_address(ADMIN)["problem"] == S.SEEN_WORDS
