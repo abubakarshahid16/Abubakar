@@ -99,6 +99,9 @@ _GLUED = re.compile(r"[A-Za-z]{4,}\d{3,}[A-Za-z]?")
 _NOT_SHOWN = re.compile(r"quote support: the quote does not show the claim")
 #: Correspondence and submittals are never the rule book or specification a name stands for.
 _NOT_A_BOOK = frozenset({"tq", "cfc", "iq", "letter"})
+#: A material specification's number, written as one word ("A193", "SA516", "B148N") or as a letter and a number ("SA 516").
+_MAT_SPEC = re.compile(r"s?[ab]\d{2,4}[a-z]?")
+_MAT_NUMBER = re.compile(r"\d{2,4}[a-z]?")
 #: Words that mark a material grade written as a not-held name ("A193 Gr B7", "A216 WCB", "UNS S32750"): a grade, not a rule book.
 _GRADE_WORDS = frozenset({"gr", "grade", "uns", "wcb", "wcc", "lcb", "lcc", "cf8m", "cf3m", "cf8", "cf3", "b7", "b7m", "2h", "2hm",
                           "tp316", "tp316l", "tp304", "tp304l", "lf2", "f316", "f51", "f53", "f55"})  # fmt: skip
@@ -487,6 +490,21 @@ def _name(conn, run: dict, view: dict) -> list[dict]:
 # ------------------------------------------------------------------ rule books
 
 
+def _material_grade(toks: list[str]) -> bool:
+    """A grade word ("Gr", "WCB", "UNS") AFTER a material specification's number ("A193", "SA 516", "B 16"): a material grade.
+    A grade word with no material number before it ("API 2H", "INV-GR-100", "UNS Guide 5") is a rule book's name."""
+    for i, t in enumerate(toks):
+        if t in _GRADE_WORDS:
+            before = toks[:i]
+            if any(_MAT_SPEC.fullmatch(b) for b in before) or any(
+                before[j] in ("a", "sa", "b", "sb")
+                and _MAT_NUMBER.fullmatch(before[j + 1])
+                for j in range(len(before) - 1)
+            ):
+                return True
+    return False
+
+
 def _repeat(a: str, b: str) -> bool:
     """One book named twice: equal when folded, or one name plus a part ("INV-X-027" and "INV-X-027 Pt. 1&2"). A dash number is a
     different book ("INV 70001" and "INV 70001-1" are not repeats)."""
@@ -555,7 +573,7 @@ def _junk_name(name: str) -> str | None:
     ):
         return "a description with no number, not a rule book's name"
     short = text[:200]
-    if _GRADE_WORDS & set(_tokens(short)):
+    if _material_grade(_tokens(short)):
         return "a material grade, not a rule book's name"
     if "not readable" in short.lower():
         return "a name the scan did not read, not a rule book's name"
@@ -1177,8 +1195,8 @@ def _checklist(conn, run: dict, view: dict) -> list[dict]:
                           + ("." if not k else f" ({on_page} of them on All points as not judged, left for the engineer)."),
                           items=n, not_judged=k, on_all_points=on_page))  # fmt: skip
     else:
-        stored = {r["requirement_item_id"] for r in conn.execute(
-            f"SELECT requirement_item_id FROM {aim_review_store.LINES} WHERE run_id = ?", (run["run_id"],)) if r["requirement_item_id"]}  # fmt: skip
+        stored = {v for r in conn.execute(f"SELECT requirement_item_id, item_id FROM {aim_review_store.LINES} WHERE run_id = ?",
+                                          (run["run_id"],)) for v in (r["requirement_item_id"], r["item_id"]) if v}  # fmt: skip
         if items and not stored:
             out.append(_check("checklist_items_judged", g, "Every item on the list of checks answered", WARN,
                               f"The stored checklist holds {len(items)} items, but no line carries an item id and no account was kept: "
@@ -1560,7 +1578,14 @@ def _crs(conn, run: dict, view: dict, data: bytes | None, given: bool) -> list[d
         for x in _AS_COMMENTS.finditer(summary_text)
         if int(x.group(1)) != int(x.group(2))
     ]
-    files = sorted({int(x.group(1)) for x in _IN_FILE.finditer(summary_text)})
+    company_paper = _company(conn, run)[0]
+    # on a COMPANY-issued paper "the internal file" is a different file from this one: only "in this file" counts
+    files = sorted(
+        {
+            int(x.group(1))
+            for x in (_THIS_FILE if company_paper else _IN_FILE).finditer(summary_text)
+        }
+    )
     if len(files) > 1:
         clash.append(
             "the first sheet gives "
@@ -1776,6 +1801,7 @@ _KNOWLEDGE_ROW = re.compile(r"engineering (?:knowledge|advice)", re.IGNORECASE)
 _LISTED_QUOTE = "listed paper quote verified"
 _AS_COMMENTS = re.compile(r"\b(\d+) in this file, as (\d+) comments")
 _IN_FILE = re.compile(r"\b(\d+) in (?:this|the internal) file")
+_THIS_FILE = re.compile(r"\b(\d+) in this file")
 _RAISED_NO_COMMENT = re.compile(r"reported raised", re.IGNORECASE)
 _COVERED_BY = re.compile(r"(?:^|; )(K\d+) (?:covered|added) by ([WE]\d{3})\b")
 
