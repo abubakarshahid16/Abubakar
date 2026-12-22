@@ -1,7 +1,8 @@
 /**
  * Administration: "How replies are approved" (owner, 22 Dec 2026). One radio group of three plain options, one sentence each (the
  * server's own words), and who chose the current one and when. Only an administrator may change it, and only while the server's switch
- * is on; the server refuses anything else and its words are shown. Hidden when technical queries are switched off (404).
+ * is on; the server refuses anything else and its words are shown. Hidden when technical queries are switched off (404) and while
+ * TQ_APPROVAL_MODES_ENABLED is off (Administration exactly as before).
  */
 import { useEffect, useState } from "react";
 
@@ -22,7 +23,7 @@ export function ReplyApprovalModeSection() {
     });
   }, []);
 
-  if (setting === "off") return null;
+  if (setting === "off" || (setting !== null && !setting.enabled)) return null; // switched off on the server: Administration as before
   if (setting === null) return failure ? <Notice tone="problem">{failure}</Notice> : null;
 
   async function save() {
@@ -52,7 +53,6 @@ export function ReplyApprovalModeSection() {
           {setting.changed_by ? `, chosen by ${setting.changed_by}` : ""}
           {setting.changed_at ? ` on ${setting.changed_at.slice(0, 10)}` : ""}.
         </p>
-        {!setting.enabled ? <Notice tone="quiet">Switched off on this server: each reply is approved on its own page.</Notice> : null}
         {failure ? <Notice tone="problem">{failure}</Notice> : null}
         {setting.can_change ? (
           <div>

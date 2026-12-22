@@ -10,12 +10,16 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { replyApproval, type BulkResult, type Waiting, type WaitingRow } from "../api/replyApproval";
+import { replyApproval, type ApprovalMode, type BulkResult, type Waiting, type WaitingRow } from "../api/replyApproval";
 import { Button, Notice, Row, Stack, StatusChip, Tag } from "../components/kit/Kit";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export function TechnicalQueryBulkApproval({ onDone }: { onDone?: () => void }) {
+/** `onMode`: the mode the server answered (null while switched off), so the list's status words follow it without a second read.
+ *  `refreshKey`: change it when the list is read again, so the waiting replies are read again too. */
+export function TechnicalQueryBulkApproval({ onDone, onMode, refreshKey }: {
+  onDone?: () => void; onMode?: (mode: ApprovalMode | null) => void; refreshKey?: unknown;
+}) {
   const [data, setData] = useState<Waiting | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [selecting, setSelecting] = useState(false);
@@ -27,11 +31,12 @@ export function TechnicalQueryBulkApproval({ onDone }: { onDone?: () => void }) 
 
   const load = useCallback(async () => {
     const r = await replyApproval.waiting();
-    if (r.ok) { setData(r.data); setFailure(null); }
-    else if (!r.disconnected && r.error.code === "not_found") setData(null);
-    else setFailure(r.error.message);
-  }, []);
-  useEffect(() => { void load(); }, [load]);
+    if (r.ok) { setData(r.data); onMode?.(r.data.enabled ? r.data.mode : null); return; }
+    // the list stands without it: a failed read shows no bulk action (and no mode) rather than a second error over the list's own
+    setData(null);
+    onMode?.(null);
+  }, [onMode]);
+  useEffect(() => { void load(); }, [load, refreshKey]);
 
   const rows = useMemo(() => data?.rows ?? [], [data]);
   const selectable = useMemo(() => rows.filter((r) => !r.problem), [rows]);
@@ -39,7 +44,6 @@ export function TechnicalQueryBulkApproval({ onDone }: { onDone?: () => void }) 
   const warned = picked.filter((r) => r.warnings.length > 0);
   const going = withWarnings ? picked : picked.filter((r) => r.warnings.length === 0);
 
-  if (failure) return <Notice tone="problem">{failure}</Notice>;
   if (!data || !data.enabled || data.mode !== "bulk") return null;
 
   const verb = data.can_approve ? "Approve" : "Mark as checked";
@@ -53,10 +57,12 @@ export function TechnicalQueryBulkApproval({ onDone }: { onDone?: () => void }) 
 
   async function run() {
     setBusy(true);
+    setFailure(null);
     const r = await replyApproval.bulk(picked.map((x) => ({ query_id: x.query_id, draft_id: x.draft_id })), withWarnings);
     setBusy(false);
     setConfirming(false);
-    if (!r.ok) { setFailure(r.error.message); return; }
+    // the server's refusal in its words; the list is read again so it shows what the server now holds, whatever happened
+    if (!r.ok) { setFailure(r.error.message); await load(); onDone?.(); return; }
     setResult(r.data);
     setChosen(new Set());
     setWithWarnings(false);
@@ -73,6 +79,7 @@ export function TechnicalQueryBulkApproval({ onDone }: { onDone?: () => void }) 
           </Button>
           <span>{plural(rows.length, "reply", "replies")} waiting for approval{data.not_shown ? `; ${data.not_shown} more you may not open` : ""}.</span>
         </Row>
+        {failure ? <Notice tone="problem">{failure}</Notice> : null}
         {result ? <BulkOutcome result={result} /> : null}
         {selecting ? (
           <Stack gap={2} label="Replies waiting for approval">

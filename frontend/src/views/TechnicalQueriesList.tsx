@@ -11,6 +11,7 @@ import { formatWhen } from "../format/when";
 import { subjectView } from "../format/plainWords";
 import { NEW_LOOK } from "../look";
 import { countLine, listSubject, queryTag, quickMatch, statusChip, type QuickView } from "./technicalQueryQuestion";
+import { approvalChipWords, type ApprovalMode } from "../api/replyApproval";
 
 export interface ListPanels {
   /** The mailbox's details, shown when its chip is open. */
@@ -40,6 +41,8 @@ export function TechnicalQueriesList(props: {
   panels: ListPanels;
   /** An administrator sees the setup hints (who a query goes to); everyone else sees the work. */
   isAdmin?: boolean;
+  /** How replies are approved (null: switched off): in Optional mode a waiting reply's chip reads "Draft (not approved)". */
+  approvalMode?: ApprovalMode | null;
 }) {
   const { chip, items, quick } = props;
   const line = countLine(items);
@@ -99,7 +102,7 @@ export function TechnicalQueriesList(props: {
             <RowButton key={item.id} selected={props.selectedId === item.id} onClick={() => props.onOpen(item.id)}
               first={<>{tag ? <Tag testId="query-tag">{tag}</Tag> : null}{item.discipline_code ? <Tag>{item.discipline_code}</Tag> : null}{title ? <OneLine title={title} lines={NEW_LOOK ? 2 : 1}>{title}</OneLine> : null}</>}
               second={(common === null || statusChip(item.status, item.waiting_on_person).words !== common || item.contractor_name || who || item.due_at) ? <>
-                {common === null || statusChip(item.status, item.waiting_on_person).words !== common ? <StatusChip word={statusChip(item.status, item.waiting_on_person).words} testId="status-chip" /> : null}
+                {common === null || statusChip(item.status, item.waiting_on_person).words !== common ? <StatusChip word={approvalChipWords(item.status, props.approvalMode ?? null, statusChip(item.status, item.waiting_on_person).words)} testId="status-chip" /> : null}
                 {item.contractor_name || who ? <span>{[item.contractor_name, who].filter(Boolean).join(" · ")}</span> : null}
                 {item.due_at ? <span>due {formatWhen(item.due_at).split(",")[0]}</span> : null}
                 {/* SAID ONCE, NOT ON EVERY ROW (owner's written order, 27 Nov 2026 10:59): "No query number" is the count line's "N of them need a

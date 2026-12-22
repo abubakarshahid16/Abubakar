@@ -120,10 +120,11 @@ export async function downloadDraftReply(queryId: string): Promise<string | null
   return null;
 }
 
-/** The status chip's words for a query on the list: in Optional mode a reply waiting for approval reads "Draft (not approved)", never
- *  "Approved"; otherwise the list's own words stand (`fallback`). One home for the list and the page. */
+/** The status chip's words for a query on the list: in Optional mode a reply waiting for approval reads "Draft (not approved)" (it may
+ *  be downloaded, marked a draft, before anyone approves it), never "Approved"; otherwise the list's own words stand (`fallback`, which
+ *  keeps "needs a person" and the rest). */
 export function approvalChipWords(status: string, mode: ApprovalMode | null, fallback: string): string {
-  if (mode === "optional" && (status === "awaiting_review" || status === "changes_requested")) return "Draft (not approved)";
+  if (mode === "optional" && status === "awaiting_review" && fallback === "Waiting for approval") return "Draft (not approved)";
   return fallback;
 }
 

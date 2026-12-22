@@ -40,13 +40,17 @@ describe("Administration: how replies are approved", () => {
     expect(await screen.findByTestId("reply-approval-current")).toHaveTextContent("Now: Several at once");
   });
 
-  it("a person who may not change it sees it locked with no Save; switched off it says so; technical queries off: nothing", async () => {
-    req.mockResolvedValue(ok(setting({ can_change: false, enabled: false })));
+  it("a person who may not change it sees it locked with no Save; switched off or technical queries off: nothing", async () => {
+    req.mockResolvedValue(ok(setting({ can_change: false })));
     const { unmount } = render(<ReplyApprovalModeSection />);
     expect(await screen.findByTestId("reply-approval-modes")).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
-    expect(screen.getByText(/Switched off on this server/)).toBeInTheDocument();
     unmount();
+    req.mockResolvedValue(ok(setting({ enabled: false })));
+    const off = render(<ReplyApprovalModeSection />);
+    await vi.waitFor(() => expect(req).toHaveBeenCalledTimes(2));
+    expect(off.container).toBeEmptyDOMElement();
+    off.unmount();
     req.mockResolvedValue({ ok: false, disconnected: false, error: { code: "not_found", message: "x" } });
     const { container } = render(<ReplyApprovalModeSection />);
     await vi.waitFor(() => expect(req).toHaveBeenCalled());
@@ -126,11 +130,12 @@ describe("one reply's approval", () => {
     words: "Draft (not approved by COMPANY).", ai_written: true, version: 2, checks: [], released_without_approval: 0,
     can_approve: false, can_check: true, can_release: true, problem: null, ...over });
 
-  it("a draft says so with 'AI, to be checked', offers the draft download in Optional mode and Mark as checked", async () => {
+  it("a draft says so in one sentence, offers the draft download in Optional mode and Mark as checked", async () => {
     req.mockResolvedValue(ok(reply({ checks: [{ by: "Mo Member", role: "team member without the approval role", at: "x", mode: "optional" }] })));
     render(<TechnicalQueryApprovalStatus queryId="q1" />);
     expect(await screen.findByTestId("tq-approval-words")).toHaveTextContent("Draft (not approved by COMPANY).");
-    expect(screen.getByText("AI, to be checked")).toBeInTheDocument();
+    // the page's own "AI, to be checked" mark beside the reply is not repeated here
+    expect(screen.queryByText("AI, to be checked")).toBeNull();
     expect(screen.getByText(/Checked by Mo Member \(team member without the approval role\): not an approval by COMPANY/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Download the draft reply (not approved)" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Mark as checked" }));
@@ -145,6 +150,43 @@ describe("one reply's approval", () => {
     expect(screen.queryByText("AI, to be checked")).toBeNull();
     expect(screen.queryByRole("button", { name: /Download the draft/ })).toBeNull();
   });
+
+  it("switched off on the server: nothing is shown (the page is as before)", async () => {
+    req.mockResolvedValue(ok(reply({ enabled: false, mode: "individual" })));
+    render(<TechnicalQueryApprovalStatus queryId="q1" />);
+    await vi.waitFor(() => expect(req).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByTestId("tq-approval-status")).toBeNull();
+  });
+
+  it("the server's refusal of a draft download is shown in its words, and no file is claimed", async () => {
+    req.mockResolvedValue(ok(reply()));
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ detail: { message: "The reply still has points to check." } }),
+      { status: 409, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      render(<TechnicalQueryApprovalStatus queryId="q1" />);
+      await userEvent.click(await screen.findByRole("button", { name: "Download the draft reply (not approved)" }));
+      expect(await screen.findByText(/The draft reply could not be downloaded. The reply still has points to check./)).toBeInTheDocument();
+      expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("/technical-query-approval/q1/release.docx"), expect.objectContaining({ method: "POST" }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("the list", () => {
+  it("the bulk approval tells the list the server's mode; switched off it tells null", async () => {
+    req.mockResolvedValue(ok({ mode: "optional", enabled: true, can_approve: true, cap: 50, rows: [], not_shown: 0, more: false }));
+    const onMode = vi.fn();
+    const { unmount } = render(<TechnicalQueryBulkApproval onMode={onMode} />);
+    await vi.waitFor(() => expect(onMode).toHaveBeenCalledWith("optional"));
+    unmount();
+    req.mockResolvedValue(ok({ mode: "individual", enabled: false, can_approve: true, cap: 50, rows: [], not_shown: 0, more: false }));
+    const off = vi.fn();
+    render(<TechnicalQueryBulkApproval onMode={off} />);
+    await vi.waitFor(() => expect(off).toHaveBeenCalledWith(null));
+  });
 });
 
 describe("the list's status words", () => {
@@ -152,5 +194,8 @@ describe("the list's status words", () => {
     expect(approvalChipWords("awaiting_review", "optional", "Waiting for approval")).toBe("Draft (not approved)");
     expect(approvalChipWords("approved", "optional", "Approved")).toBe("Approved");
     expect(approvalChipWords("awaiting_review", "bulk", "Waiting for approval")).toBe("Waiting for approval");
+    expect(approvalChipWords("awaiting_review", null, "Waiting for approval")).toBe("Waiting for approval");
+    // a state the list words say more precisely keeps its words (never turned into "Draft")
+    expect(approvalChipWords("changes_requested", "optional", "Needs a person")).toBe("Needs a person");
   });
 });
