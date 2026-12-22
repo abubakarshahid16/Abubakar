@@ -111,7 +111,7 @@ WRITING = (
     "and every document among the sources that already gives what is asked for (a list, a summary, a datasheet), by its number and what it gives; (5) the cost and schedule position; "
     "(6) any cited clause that is not found, any document the query or the deciding clause names that the look-through or a code check "
     "SAYS is not held (by its number, and who shall follow or submit it), and what is still needed. Never say yourself that a document or "
-    "an answer is not held or not found: you see only a part of what is held. Check these six before you answer. Then take out everything else: "
+    "an answer is not held or not found: you see only a part of what is held. Never write that the contract states no pressure, temperature or other value before you have looked for it, by its unit, in every source you were given. Check these six before you answer. Then take out everything else: "
     "background, second reasons, how the sources were searched, and anything said twice. COMPANY's signed replies are 20 to 130 words; "
     "aim for that, and go over it only when the six points need it. The resolution never says the evaluation again, and `position` is "
     "null when the evaluation or resolution already states the cost and schedule position. Ask only for information the decision cannot "

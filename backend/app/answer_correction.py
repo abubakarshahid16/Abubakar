@@ -29,9 +29,9 @@ CORRECTION = (
 REREAD = (
     "\n\nREAD THESE SOURCES AGAIN. Your previous reply says a value is not stated, but sources you were given print such a value close to the "
     "same subject:\n{denied}\n"
-    "Read each named source in full. Write now ONLY the sentences that replace the ones above, as the evaluation; every other part of the reply is "
+    "Read each named source in full. Write now ONLY the sentences that give those values, as the evaluation; every other part of the reply is "
     "kept as it was and is not written again. When a source answers the point, give each value in one sentence with its unit, the name of the "
-    'value and what it applies to in the words of the sentence it replaces, and cite it as [S1 "exact words"]. When the value belongs to '
+    'value and what exactly it applies to (which item, which limit), and cite it as [S1 "exact words"]. When the value belongs to '
     "something else, say again that it is not stated."
 )
 

@@ -49,9 +49,7 @@ VALUE = 'The hot-wash temperature is 131 \u00b0C [S1 "hot wash at 131 \u00b0C"].
 
 @pytest.mark.parametrize("second, answered", [
     (VALUE, True), (f"COMPANY does not agree. {VALUE} The contractor may claim extra cost.", True),  # only the value is taken
-    ("The contract states no temperature for the hot-wash.", False),
-    (f"The contract states no temperature for the hot-wash. {VALUE}", "both"),  # still denied: both are shown, the denial labelled
-    ("I cannot say.", False),
+    ("The contract states no temperature for the hot-wash.", False), ("I cannot say.", False),
     ('The hot-wash temperature is 131 \u00b0C [S1 "words that are not there"].', False), ("The hot-wash temperature is 131 \u00b0C.", False),
     ('The hot-wash temperature is 999 \u00b0C [S1 "hot wash at 131 \u00b0C"].', False), (RuntimeError("invented"), False)])
 def test_the_app_is_asked_once_more_and_a_worse_second_reply_is_never_used(storage, monkeypatch, second, answered):  # noqa: F811
@@ -75,13 +73,13 @@ def test_the_app_is_asked_once_more_and_a_worse_second_reply_is_never_used(stora
     with verified_passages.given(given), answer.query_reply():
         out = answer.answer("hot-wash temperature", tier="generated", allowed_document_ids=frozenset({"d1"}))
     assert len(asked) == 2 and out["answer_type"] == "generated", out.get("reason")
-    replaced = answered is True
-    assert ("131" in out["answer"]) == bool(answered) and "999" not in out["answer"]
-    assert out["answer"].startswith("COMPANY agrees") and out["answer"].endswith("The contractor shall submit the check.")  # word for word
-    assert "does not agree" not in out["answer"] and "extra cost" not in out["answer"]
+    said = out["answer"]
+    assert ("131" in said) == answered and "999" not in said and "does not agree" not in said and "extra cost" not in said
+    # nothing of the first reply is taken away: its denial says it is to be checked, and the value stands after it
+    assert said.startswith("COMPANY agrees") and said.endswith("The contractor shall submit the check.")
+    assert f"The contract states no temperature for the hot-wash {answer.QUERY_UNCONFIRMED}." in said and len(out["unconfirmed_points"]) == 1
+    assert (f"{answer.QUERY_UNCONFIRMED}. {answer_denials.SECOND_READING}The hot-wash temperature is 131" in said) == answered
     assert out["verification"]["verified"] == (2 if answered else 1) and "read S1 (temperature)" in asked[1]
-    assert (answer.QUERY_UNCONFIRMED in out["answer"]) == (not replaced)  # the denial that stands says it is to be checked
-    assert len(out["unconfirmed_points"]) == (0 if replaced else 1)
 
 
 HELD = [HOT_WASH, OTHER]
@@ -91,31 +89,25 @@ def _values(*said):
     return [(f"The hot-wash {kind} is {value} [S1].", {kind}, {"total": 1, "verified": 1}, []) for kind, value in said]
 
 
-@pytest.mark.parametrize("denial, given, wanted", [
-    ("The contract states no temperature for the hot-wash.", [("temperature", "131 \u00b0C")], "The hot-wash temperature is 131 \u00b0C [S1]."),
-    # one kind of two given, or more said in the same sentence: the denial stays, labelled, with the value after it
-    ("The contract states no pressure or temperature for the hot-wash.", [("temperature", "131 \u00b0C")],
-     "The contract states no pressure or temperature for the hot-wash {L}. The hot-wash temperature is 131 \u00b0C [S1]."),
-    ("The contract states no temperature for the hot-wash, and CONTRACTOR shall bear the cost.", [("temperature", "131 \u00b0C")],
-     "The contract states no temperature for the hot-wash, and CONTRACTOR shall bear the cost {L}. The hot-wash temperature is 131 \u00b0C [S1]."),
-    ("COMPANY has no objection and no hot-wash temperature is stated in the contract.", [("temperature", "131 \u00b0C")],
-     "COMPANY has no objection and no hot-wash temperature is stated in the contract {L}. The hot-wash temperature is 131 \u00b0C [S1]."),
-    ("The contract states no temperature for the hot-wash and COMPANY rejects the request.", [("temperature", "131 \u00b0C")],
-     "The contract states no temperature for the hot-wash and COMPANY rejects the request {L}. The hot-wash temperature is 131 \u00b0C [S1]."),
-    ("The contract states no temperature for the hot-wash of the strainers.", [("temperature", "131 \u00b0C")],
-     "The contract states no temperature for the hot-wash of the strainers {L}. The hot-wash temperature is 131 \u00b0C [S1]."),
-    ("The contract states no temperature for the hot-wash.", [], "The contract states no temperature for the hot-wash {L}."),
+@pytest.mark.parametrize("denial", [
+    "The contract states no temperature for the hot-wash.",
+    "The contract states no minimum temperature for the hot-wash of P-102.",
+    "The contract states no temperature for the hot-wash, and CONTRACTOR shall bear the cost.",
+    "COMPANY has no objection and no hot-wash temperature is stated in the contract.",
 ])
-def test_only_a_bare_denial_is_replaced_and_every_other_sentence_stays(denial, given, wanted):
+def test_nothing_of_the_first_reply_is_ever_taken_away(denial):
     first = f"The hot-wash temperature shall be confirmed by the Licensor [S1]. {denial} COMPANY does not accept another hot-wash temperature."
-    against = [d for d in answer_denials.denied(first, HELD) if d["text"] == denial]
-    text, still, used = answer_denials.answered(first, against, _values(*given))
-    assert text == first.replace(denial, wanted.replace("{L}", answer.QUERY_UNCONFIRMED))
-    assert len(used) == len(given) and bool(still) == ("{L}" in wanted)
+    against = answer_denials.denied(first, HELD)
+    assert [d["text"] for d in against] == [denial]
+    text, used = answer_denials.answered(first, against, _values(("temperature", "131 \u00b0C")))
+    added = f" {answer_denials.SECOND_READING}The hot-wash temperature is 131 \u00b0C [S1]."
+    assert text.replace(f" {answer.QUERY_UNCONFIRMED}", "").replace(added, "") == first and added in text and len(used) == 1
+    text, used = answer_denials.answered(first, against, [])
+    assert text.replace(f" {answer.QUERY_UNCONFIRMED}", "") == first and used == []
 
 
-def test_a_bullet_that_begins_like_a_longer_one_is_not_replaced_inside_it():
+def test_a_bullet_that_begins_like_a_longer_one_is_not_changed_inside_it():
     first = "- The contract states no temperature for the hot-wash\n- The contract states no temperature for the hot-wash of the strainers"
-    text, _still, _used = answer_denials.answered(first, answer_denials.denied(first, HELD)[:1], _values(("temperature", "131 \u00b0C")))
+    text, _used = answer_denials.answered(first, answer_denials.denied(first, HELD)[:1], _values(("temperature", "131 \u00b0C")))
     assert text.split("\n")[1] == "- The contract states no temperature for the hot-wash of the strainers"
     assert text.split("\n")[0].startswith("- The contract states no temperature for the hot-wash (")

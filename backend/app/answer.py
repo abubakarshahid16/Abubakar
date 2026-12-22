@@ -3263,10 +3263,9 @@ def _answer_from_documents(
             against = answer_denials.denied(text, passages)
             if against:
                 second = reread(prompt, against, passages)
-                said_again = "" if second is None else second[0].get("response") or ""
-                values = answer_denials.found(said_again, against, lambda one: verify_claims(one, passages, question=question, label_failed=True))
-                # only the confirmed sentences that give the value are taken; every other sentence stays exactly as the first reply had it
-                text, against, used = answer_denials.answered(text, against, values, said_again)
+                values = [] if second is None else answer_denials.found(
+                    second[0].get("response") or "", against, lambda one: verify_claims(one, passages, question=question, label_failed=True))
+                text, used = answer_denials.answered(text, against, values)  # the denial stays, labelled; a value found stands after it
                 for _said, _kinds, counts, its_claims in used:
                     verification["total"] += counts["total"]
                     verification["verified"] += counts["verified"]
