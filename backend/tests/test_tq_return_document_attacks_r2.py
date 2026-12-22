@@ -371,6 +371,7 @@ def test_eml_to_origin_words(tmp_path, client):
 
 
 def test_pdf_with_too_many_objects_notes_or_a_huge_page_is_refused(monkeypatch):
+    # a lowered limit is seen only in this process: the cheap filter is called here, as the worker calls it
     import pymupdf
 
     monkeypatch.setattr(R, "MAX_PDF_ANNOTS", 5)  # the bound itself is 3,000; drawing that many notes here takes a minute
@@ -381,16 +382,16 @@ def test_pdf_with_too_many_objects_notes_or_a_huge_page_is_refused(monkeypatch):
         page.add_text_annot((10 + 20 * i, 10), "n")
     t = time.time()
     with pytest.raises(R.FormError, match="too complex"):
-        R.fill_pdf(doc.tobytes(), PARAS, False)
+        R._fill_pdf_here(doc.tobytes(), PARAS, False)
     assert time.time() - t < 2
     monkeypatch.setattr(R, "MAX_PAGE_CONTENT", 10)  # a page whose packed drawing instructions are over the bound
     small = pymupdf.open()
     small.new_page().insert_text((72, 72), "Company response: a long enough line of page text")
     with pytest.raises(R.FormError, match="page of the PDF is too complex"):
-        R.fill_pdf(small.tobytes(), PARAS, False)
+        R._fill_pdf_here(small.tobytes(), PARAS, False)
     monkeypatch.setattr(R, "MAX_PDF_BYTES", 100)
     with pytest.raises(R.FormError, match="too large"):
-        R.fill_pdf(small.tobytes(), PARAS, False)
+        R._fill_pdf_here(small.tobytes(), PARAS, False)
 
 
 def test_pdf_deep_page_tree_is_bounded():
