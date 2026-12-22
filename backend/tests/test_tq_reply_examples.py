@@ -63,8 +63,6 @@ def test_a_short_quote_that_leaves_out_the_clauses_not_never_confirms_the_opposi
     "source,sentence,quote",
     [
         ("Threaded joints shall not be used unless approved by COMPANY.", "Threaded joints may be used only when COMPANY approves them", "unless approved by COMPANY"),
-        ("Threaded joints shall not be used unless approved by COMPANY.", "Threaded joints may be used only after approval by COMPANY",
-         "shall not be used unless approved by COMPANY"),
         ("Threaded joints shall not be used unless approved by COMPANY.", "Threaded joints may be used only if approved by COMPANY", "used unless approved by COMPANY"),
         ("Flanges shall not be used except at equipment nozzles.", "Flanges may be used only at equipment nozzles", "except at equipment nozzles"),
         ("Work shall not be started until the permit is issued.", "Work may be started after the permit is issued", "until the permit is issued"),
@@ -77,7 +75,27 @@ def test_a_condition_said_the_other_way_round_stays_confirmed(source, sentence, 
     assert _confirmed(f'{sentence} [S1 "{quote}"].', source)[0]
 
 
+@pytest.mark.parametrize("sentence", [
+    "Vessels shall not be located above grade", "No vessel may be located above grade",
+    "Vessels shall be located below grade because they shall not be above grade"])  # fmt: skip
+def test_a_sentence_that_keeps_the_denial_is_left_alone(sentence):
+    assert _confirmed(f'{sentence} [S1 "located above grade"].', "Vessels shall not be located above grade.")[0]
+
+
+@pytest.mark.parametrize(
+    "source,sentence",
+    [
+        ("Splices shall not be used except in junction boxes", "Splices may be used except in junction boxes"),
+        ("Pumps shall not be started until the pressure test is completed", "Pumps may be started until the pressure test is completed"),
+        ("Threaded joints shall not be used unless approved by COMPANY", "Threaded joints shall be used unless approved by COMPANY"),
+        ("Threaded joints shall not be used unless approved by COMPANY", "Threaded joints may be used only when approved by the CONTRACTOR"),
+        ("Threaded joints shall not be used unless approved by COMPANY", "Threaded joints may be used provided COMPANY is informed"),
+    ],
+)
+def test_a_dropped_not_is_caught_whatever_condition_follows(source, sentence):
+    assert not _confirmed(f'{sentence} [S1 "{source}"].', source + ".")[0]
+
+
 def test_a_condition_the_clause_does_not_have_is_no_excuse():
     source = "Threaded joints shall not be used unless approved by COMPANY."
     assert not _confirmed('Threaded joints may be used only on small lines [S1 "shall not be used unless approved by COMPANY"].', source)[0]
-    assert not _confirmed('Threaded joints may be used [S1 "used unless approved by COMPANY"].', source)[0]

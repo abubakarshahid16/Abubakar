@@ -1810,8 +1810,6 @@ def verify_claims(text: str, passages: list[dict], *,
             # The sentence must not say the opposite of what it quotes
             # ("shall exceed" over a quote that says "shall not exceed").
             quoted_text = " ".join(m.group(2) or "" for m in cites)
-            if query_labels and _keeps_the_exception(plain, quoted_text):
-                quoted_text = ""  # the same condition said the other way round: nothing to compare
             if polarity_conflict(plain, quoted_text) is not None:
                 failed("says the opposite of the words it quotes")
                 continue
@@ -2304,6 +2302,11 @@ def polarity_conflict(claim_text: str, evidence_text: str) -> str | None:
 _DENIAL_GOVERNS = re.compile(r"\b(?:shall|must|may|should|will|is|are|does|do|can)\s+not\s+(?:be\s+|been\s+)?(?:[a-z]{2,20}ly\s+)?$")
 
 
+#: A sentence that denies something itself, and a quote that carries its exception: left to the older check of the quote alone.
+_OWN_DENIAL = re.compile(r"\b(?:not|no|never|nor|cannot)\b", re.IGNORECASE)
+_OWN_EXCEPTION = re.compile(r"\b(?:unless|except|until|without)\b", re.IGNORECASE)
+
+
 def _denied_at_source(claim_text: str, quote: str, source_text: str | None) -> bool:
     """A short quote can leave out the "not" that governs its own first word ("shall not be [located above grade]"): the sentence is then
     read against the source's words with that "not". True only when EVERY place the quote stands at denies it so. A denial further
@@ -2316,22 +2319,7 @@ def _denied_at_source(claim_text: str, quote: str, source_text: str | None) -> b
         before = _DENIAL_GOVERNS.search(source[max(0, at - 60) : at])
         return bool(before) and polarity_conflict(claim_text, before.group(0) + words) is not None
 
-    return bool(places) and not _keeps_the_exception(claim_text, quote) and all(denied(at) for at in places)
-
-
-_EXCEPTION = re.compile(r"\b(?:unless|except|until|without|other than)\b(.{3,200})", re.IGNORECASE)
-_CONDITIONAL = re.compile(r"\b(?:only|unless|except|provided|subject to|until|after|once)\b(.{3,200})", re.IGNORECASE)
-
-
-def _keeps_the_exception(claim_text: str, quoted_text: str) -> bool:
-    """"May be used only when the Company approves" says what "shall not be used unless approved by the Company" says: both are conditional
-    and the condition is the same one (a word of five letters or more in common after it), so the turned verb is no contradiction."""
-    theirs, mine = _EXCEPTION.search(quoted_text), _CONDITIONAL.search(claim_text)
-
-    def stems(m: re.Match) -> set[str]:
-        return {w[:5] for w in re.findall(r"[a-z]{5,}", m.group(1).lower())}
-
-    return bool(theirs and mine and stems(theirs) & stems(mine))
+    return bool(places) and not _OWN_DENIAL.search(claim_text) and not _OWN_EXCEPTION.search(quote) and all(denied(at) for at in places)
 
 
 def _first_unsupported_value(segment: str, spans: set[str]) -> str | None:
