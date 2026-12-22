@@ -485,7 +485,12 @@ def test_completeness_agrees_with_a_grouped_row(aim_db, monkeypatch):
         run_id="run_items_grp",
     )
     groups = [ln for ln in r.lines if ln["item_id"].startswith(FI.GROUP_ID)]
-    assert len(groups) == 1 and len(_not_judged(r)) == 1
+    # one group line per rule book (review A of #2334: each carries its book's id, so a viewer is withheld it by id)
+    from app.aim_review_view import _named_books
+
+    books = [tuple(b["id"] for b in _named_books(g)) for g in groups]
+    assert groups and len(set(books)) == len(groups) == len(_not_judged(r))
+    assert all(len(b) <= 1 for b in books)
     now = "2031-01-07T10:00:00Z"
     aim_db.execute("INSERT INTO review_runs (id, submittal_document_id, status, created_at, updated_at, started_at) VALUES (?,?,?,?,?,?)",
                    ("run_items_grp", PAPER, "completed", now, now, now))  # fmt: skip
