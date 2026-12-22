@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { hasNumberField, request, type Result } from "../api/core";
-import { Button } from "./kit/Kit";
+import { Button, SelectField } from "./kit/Kit";
 
 /** The administrator's "Redraft replies written by the local model on the Claude app" (on screen in everyday words) (backend `technical_query_redraft`).
  *
@@ -19,12 +19,16 @@ export interface RedraftRun { id: string; state: string; cap: number; total: num
   note: string | null; created_at: string; updated_at: string; items: RedraftItem[] }
 export interface RedraftStatus { run: RedraftRun | null; candidates: number; max_per_run: number; app: string | null }
 
+/** "How many at a time" choices; the first run starts small. */
+export const CAP_CHOICES = [3, 10, 25];
+const DEFAULT_CAP = 3;
 const PATH = "/technical-queries/redraft-local";
 const isStatus = hasNumberField("candidates");
 
 export const redraftApi = {
   status: (): Promise<Result<RedraftStatus>> => request(PATH, undefined, isStatus),
-  start: (): Promise<Result<RedraftStatus>> => request(PATH, { method: "POST" }, isStatus),
+  start: (cap: number = DEFAULT_CAP): Promise<Result<RedraftStatus>> =>
+    request(PATH, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cap }) }, isStatus),
   resume: (): Promise<Result<RedraftStatus>> => request(`${PATH}/resume`, { method: "POST" }, isStatus),
   cancel: (): Promise<Result<RedraftStatus>> => request(`${PATH}/cancel`, { method: "POST" }, isStatus),
 };
@@ -47,6 +51,7 @@ export function RedraftLocalReplies() {
   const [status, setStatus] = useState<RedraftStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [cap, setCap] = useState(DEFAULT_CAP);
 
   const load = useCallback(() => {
     void redraftApi.status().then((r) => {
@@ -99,9 +104,12 @@ export function RedraftLocalReplies() {
         </p>
       )}
       {status?.app && <p role="status" className="mt-1 text-warn-500" data-testid="redraft-app">{status.app}</p>}
-      <div className="mt-2 flex flex-wrap gap-2">
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <SelectField id="redraft-cap" label="How many at a time" value={cap} onChange={(e) => setCap(Number(e.target.value))}>
+          {CAP_CHOICES.map((n) => <option key={n} value={n}>{n}</option>)}
+        </SelectField>
         <Button variant="secondary" size="sm" disabled={busy || going || !status || status.candidates === 0 || status.app !== null}
-          onClick={() => act(redraftApi.start)}>Redraft on the Claude app</Button>
+          onClick={() => act(() => redraftApi.start(cap))}>Redraft on the Claude app</Button>
         {run && RESUMABLE.has(run.state) && left && (
           <Button variant="secondary" size="sm" disabled={busy || status?.app !== null} onClick={() => act(redraftApi.resume)}>Resume</Button>
         )}

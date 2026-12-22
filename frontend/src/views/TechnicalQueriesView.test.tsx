@@ -435,6 +435,29 @@ describe("Technical Queries screen", () => {
     expect((await screen.findByTestId("prepare-all-progress")).textContent).toContain("33 still to do");
   });
 
+  it("shows the redraft block in More for an administrator only, and sends the chosen cap", async () => {
+    const status = { run: null, candidates: 71, max_per_run: 25, app: null };
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(status), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    api.mailboxes.mockResolvedValue({ ok: true, data: { items: [] } });
+    const { unmount } = render(<TechnicalQueriesView />);
+    expect(await screen.findByTestId("redraft-local")).toBeTruthy();
+    const pick = screen.getByLabelText("How many at a time") as HTMLSelectElement;
+    expect(pick.value).toBe("3");
+    await screen.findByTestId("redraft-waiting");
+    fireEvent.change(pick, { target: { value: "10" } });
+    fireEvent.click(screen.getByRole("button", { name: "Redraft on the Claude app" }));
+    await waitFor(() => expect((fetchMock.mock.calls as unknown as [string, RequestInit?][]).some(([, init]) => init?.method === "POST")).toBe(true));
+    const post = (fetchMock.mock.calls as unknown as [string, RequestInit?][]).find(([, init]) => init?.method === "POST") as [string, RequestInit];
+    expect(JSON.parse(String(post[1].body))).toEqual({ cap: 10 });
+    unmount();
+    api.mailboxes.mockResolvedValue({ ok: false, error: { message: "no" } });
+    render(<TechnicalQueriesView />);
+    await screen.findByTestId("evidence-coverage");
+    expect(screen.queryByTestId("redraft-local")).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
   it("has a Check now button that queues one poll", async () => {
     const active = { id: "mb", email: "box@example.test", connection_state: "active", label_id: "L1", last_checked_at: null, import_job: { id: "j", kind: "import", state: "done", total: 3, done: 3, failed: 0, error: null, failures: [] } };
     api.mailboxes.mockResolvedValue({ ok: true, data: { items: [active] } });
@@ -453,7 +476,7 @@ describe("Technical Queries screen", () => {
     api.checkNow.mockResolvedValue({ ok: true, data: { import_job: "j" } });
     render(<TechnicalQueriesView />);
     fireEvent.click(await screen.findByTestId("mailbox-chip")); // the mailbox details sit behind its chip (owner, 27 Nov 2026)
-    expect((await screen.findByRole("alert")).textContent).toContain("try again by itself");
+    await waitFor(() => expect(screen.getAllByRole("alert").some((a) => (a.textContent ?? "").includes("try again by itself"))).toBe(true));
     expect(screen.queryByTestId("import-progress")).toBeNull();
     fireEvent.click(await screen.findByText("Check now"));
     await waitFor(() => expect(api.checkNow).toHaveBeenCalledWith("mb"));

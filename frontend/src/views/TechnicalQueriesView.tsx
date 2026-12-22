@@ -19,6 +19,7 @@ import { LetterWithEvidence } from "./TechnicalQueryLetter";
 import { TechnicalQueryApprovalStatus } from "./TechnicalQueryApprovalStatus";
 import { TechnicalQueryBulkApproval } from "./TechnicalQueryBulkApproval";
 import type { ApprovalMode } from "../api/replyApproval";
+import { RedraftLocalReplies } from "../components/RedraftLocalReplies";
 import { TechnicalQueryReturnedDocument } from "./TechnicalQueryReturnedDocument";
 import { splitMarks } from "./technicalQueryReadable";
 import { attachmentsRead, importDoneWords, isInlinePicture, notReadWhy, peopleLine, prepareAllWords, proposalNoteWords, type PrepareAll } from "../api/technicalQueries";
@@ -625,6 +626,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
           </div>}
           {prepareAll && !prepareAll.asking && <p role="status" className="mt-1" data-testid="prepare-all-progress">{prepareAll.plan.waiting_or_running > 0 ? `Finding sources in the background: ${prepareAll.plan.waiting_or_running} still to do.` : "Every query has been searched."}</p>}
         </div>}
+        {canManageGmail && <RedraftLocalReplies />}
           {rules !== null && <details className="rounded border border-ink-700 p-2 text-xs text-slateish-300"><summary className="cursor-pointer">Rules for who it goes to ({rules.length})</summary>
             <p className="mt-2 text-slateish-300">Set each rule once. It fills only empty fields, on new and existing queries.</p>
             <ul data-testid="rule-help" className="mt-1 list-disc space-y-0.5 pl-5 text-slateish-300">
