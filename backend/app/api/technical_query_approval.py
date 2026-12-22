@@ -64,7 +64,7 @@ class CheckIn(_Strict):
     draft_id: str = Field(min_length=1, max_length=200)
 
 
-class _Open(BaseModel):
+class _ApprovalOpen(BaseModel):
     model_config = ConfigDict(extra="allow")
 
 
@@ -113,7 +113,7 @@ def _ref(item: dict) -> str:
     return str(item.get("ref_display") or "").strip() or "a query without a number"
 
 
-@router.get("/api/technical-query-approval/mode", response_model=_Open)
+@router.get("/api/technical-query-approval/mode", response_model=_ApprovalOpen)
 def approval_mode(scope: access.AccessScope = Depends(access.current_scope)):
     with connect() as conn:
         out = approval.setting(conn)
@@ -121,7 +121,7 @@ def approval_mode(scope: access.AccessScope = Depends(access.current_scope)):
             "can_approve": tq_api._reviewer(scope)}  # fmt: skip
 
 
-@router.put("/api/technical-query-approval/mode", response_model=_Open)
+@router.put("/api/technical-query-approval/mode", response_model=_ApprovalOpen)
 def change_approval_mode(body: ModeIn, scope: access.AccessScope = Depends(access.current_scope)):
     """An administrator (a signed-in one: the audit names who) chooses the mode. It never approves or withdraws an approval."""
     if not scope.is_admin or not scope.user_id:
@@ -134,7 +134,7 @@ def change_approval_mode(body: ModeIn, scope: access.AccessScope = Depends(acces
     return {**out, "can_change": True, "can_approve": tq_api._reviewer(scope)}
 
 
-@router.get("/api/technical-query-approval/waiting", response_model=_Open)
+@router.get("/api/technical-query-approval/waiting", response_model=_ApprovalOpen)
 def waiting_for_approval(scope: access.AccessScope = Depends(access.current_scope)):
     """The replies waiting for approval this person may open: each with its warnings (left out of a bulk approval unless asked) and the
     reason an approval would be refused (never approvable in bulk). A query they may not open is counted, never named."""
@@ -162,7 +162,7 @@ def waiting_for_approval(scope: access.AccessScope = Depends(access.current_scop
             "rows": rows, "not_shown": hidden, "more": len(ids) > WAITING_LIMIT}  # fmt: skip
 
 
-@router.post("/api/technical-query-approval/bulk", response_model=_Open)
+@router.post("/api/technical-query-approval/bulk", response_model=_ApprovalOpen)
 def bulk_approve(body: BulkIn, scope: access.AccessScope = Depends(access.current_scope)):
     """Approve several replies at once (Bulk mode). Each reply passes the SAME checks as approving it on its own page and gets its OWN
     audit row (batch id, version, sha256). A row with an open warning is left out unless `include_warnings`; a row an approval would
@@ -219,7 +219,7 @@ def _bulk_one(chosen: BulkItem, item: dict, scope: access.AccessScope, *, review
     return {"outcome": "approved", "reason": None}
 
 
-@router.get("/api/technical-query-approval/{query_id}", response_model=_Open)
+@router.get("/api/technical-query-approval/{query_id}", response_model=_ApprovalOpen)
 def reply_approval(query_id: str, scope: access.AccessScope = Depends(access.current_scope)):
     item = _open(query_id, scope)
     if item is None:
@@ -235,7 +235,7 @@ def reply_approval(query_id: str, scope: access.AccessScope = Depends(access.cur
             "problem": problem}  # fmt: skip
 
 
-@router.post("/api/technical-query-approval/{query_id}/check", response_model=_Open)
+@router.post("/api/technical-query-approval/{query_id}/check", response_model=_ApprovalOpen)
 def check_reply(query_id: str, body: CheckIn, scope: access.AccessScope = Depends(access.current_scope)):
     """Mark the reply checked: recorded as checked by the person's role, in any mode; the status does not change and it never reads
     approved."""
