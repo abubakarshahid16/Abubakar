@@ -410,13 +410,20 @@ def test_an_address_seen_in_a_query_email_is_never_used_whatever_was_ticked(tmp_
 
 
 @pytest.mark.parametrize("seen, asked, words", [("From: Bob <bob@builder-invented.test>", "bob@builder-invented.test", "QUERY_DOMAIN_WORDS"), ("Regards, bob.private@gmail.com", "bobprivate@gmail.com", "SEEN_WORDS"),
-                                                ("'bob@gmail.com'", "bob@gmail.com", "SEEN_WORDS"), ("bob@protonmail.com", "bob@proton.me", "SEEN_WORDS")])  # fmt: skip
+                                                ("'bob@gmail.com'", "bob@gmail.com", "SEEN_WORDS"), ("bob@protonmail.com", "bob@proton.me", "SEEN_WORDS"),
+                                                ("Write to bob@gmail.com.Regards", "bob@gmail.com", "SEEN_WORDS"), ("bob@builder-invented.test.Regards", "bob@builder-invented.test", "QUERY_DOMAIN_WORDS"),
+                                                ("_bob@gmail.com_", "bob@gmail.com", "SEEN_WORDS"), ("mailto:bob%40gmail.com", "bob@gmail.com", "SEEN_WORDS")])  # fmt: skip
 def test_an_address_in_the_text_of_a_query_email_is_never_used_at_saving_or_at_sending(tmp_path, google, seen, asked, words):
     _query(tmp_path)
     api.put_test_address(api.TestAddressIn(address=asked, not_contractor=True), ADMIN)
     assert S.test_address() == asked
-    with db.connect() as conn:  # a forwarded query arrives later
-        conn.execute("UPDATE query_messages SET body=?", (f"Forwarded.\n{seen}\nPlease answer.",))
+    for place in ("subject", "body"):  # a forwarded query arrives later
+        with db.connect() as conn:
+            conn.execute("UPDATE query_messages SET subject='s', body='b'")
+        assert S.test_address() == asked
+        with db.connect() as conn:
+            conn.execute(f"UPDATE query_messages SET {place}=?", (f"Forwarded.\n{seen}\nPlease answer.",))
+        assert S.test_address() is None
     assert S.test_address() is None and google.sent == []
     with pytest.raises(HTTPException) as refused:
         api.put_test_address(api.TestAddressIn(address=asked, not_contractor=True), ADMIN)

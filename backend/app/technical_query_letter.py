@@ -396,6 +396,10 @@ _LEANS_ON = _FUNCTION_WORDS | frozenset("require requires state states say says 
     "specify specifies allow allows permit permits prohibit prohibits give gives define defines note notes subject".split())
 
 
+#: A denial beside the quoted words turns them round: "No reuse is allowed" does not say "reuse is allowed".
+_DENIES = re.compile(r"\b(?:not|no|never|nor|cannot|without|unless|except)\b|n't\b", re.IGNORECASE)
+
+
 def _not_said_twice(lines: list[list[dict[str, Any]]]) -> None:
     """An item's heading, and a line of the source list under Basis, do not print again the words a sentence of the letter prints (live,
     22 Dec 2026: the same quote stood after the heading, after its sentence and in the list). Judged on the letter as it is printed, so
@@ -409,7 +413,7 @@ def _not_said_twice(lines: list[list[dict[str, Any]]]) -> None:
         return len(row) == 1 and bool(_SECTION_TITLE.match(row[0]["t"]))
 
     def run(text: str) -> str:
-        return f" {' '.join(re.findall(r'[^\W_]+(?:[.,][0-9]+)*|[-+<>\u2212\u2264\u2265\u00b0%]', text.lower()))} "
+        return f" {' '.join(re.findall(r'[^\W_]+(?:[.,][0-9]+)*|[-+<>=~/\u00b1\u00d7\u2013\u2212\u2264\u2265\u00b0%]', text.lower()))} "
 
     def tidy(piece: dict[str, Any], printed: set[str], own: tuple[str, ...] = ()) -> None:
         """`own`: the sentences of the heading's own item: a quote one of them says word for word is not printed above it too."""
@@ -417,7 +421,7 @@ def _not_said_twice(lines: list[list[dict[str, Any]]]) -> None:
         if len(found) != 1:
             return
         quote = found[0].group(1)
-        if quote not in printed and not (run(quote) and any(run(quote) in run(s) for s in own)):
+        if quote not in printed and not (run(quote) and any(run(quote) in run(s) and not _DENIES.search(run(s).replace(run(quote), " ", 1)) for s in own)):
             return
         before = piece["t"][: found[0].start()]
         last = _TAIL_WORD.search(before[-60:])

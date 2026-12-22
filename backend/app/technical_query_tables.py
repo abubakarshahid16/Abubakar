@@ -222,7 +222,9 @@ _SAYS_WHO = re.compile(
 )
 
 
-_NUMBER = re.compile(r"^(\d{1,6})\.?$")
+#: The title of another part or table, never the rest of an answer.
+_PART = re.compile(r"(?:part|section|table|schedule|appendix|annex|attachment)\b", re.IGNORECASE)
+_ROW_NO = re.compile(r"^(\d{1,6})\.?$")
 
 
 def _rows_back(conn, document_id: str, page: int):
@@ -261,7 +263,7 @@ def columns(conn, document_id: str, page: int | None, quote: str) -> str:
            if end >= page and len(cells) == width and all(any(m in c for c in cells) for m in marks)]  # fmt: skip
     if not own or any(rows[i][2] != rows[own[0]][2] for i in own):
         return ""
-    at, number = rows[own[0]][0], _NUMBER.match(rows[own[0]][2][0])
+    at, number = rows[own[0]][0], _ROW_NO.match(rows[own[0]][2][0])
     if number is None:
         return ""
     last = int(number.group(1))
@@ -269,14 +271,14 @@ def columns(conn, document_id: str, page: int | None, quote: str) -> str:
         if end < at - 1:
             return ""  # a page without this table lies between
         at = min(at, start)
-        number = _NUMBER.match(cells[0])
+        number = _ROW_NO.match(cells[0])
         if number:
             if int(number.group(1)) > last:
                 return ""  # the numbers start again: another table
             last = int(number.group(1))
             continue
         alone = next((c for c in cells if c), "") if sum(map(bool, cells)) == 1 else ""
-        if not ruled and any(cells) and (not cells[0] or alone[:1].islower() or (len(alone.split()) > 12 and alone.endswith("."))):
+        if not ruled and any(cells) and (not cells[0] or alone[:1].islower() or (len(alone.split()) > 12 and alone.endswith("."))) and not _PART.match(alone):
             continue  # a row that goes on from the page before, or the rest of an answer read as a row of its own
         named = [c for c in cells if c]
         fits = len(cells) == width and not re.search(r"\d", cells[0]) and len(named) >= 2 and all(len(c.split()) <= 8 for c in named)
