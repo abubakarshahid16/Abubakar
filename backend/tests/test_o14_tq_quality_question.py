@@ -198,6 +198,22 @@ def test_two_printed_items_that_look_alike_are_both_kept_and_said(monkeypatch, f
     assert any("look alike" in n["line"] and "both are kept" in n["line"] for n in Q.reading_notes(_ctx(page), out))
 
 
+def test_the_section_paragraph_is_never_added_beside_the_listed_items_it_holds(monkeypatch):
+    # review B of #2329, round 3: two dash bullets and a closing line; the AI lists the three; the section reading of the paragraph
+    # (the last bullet and the closing line) must not come back as a fourth item
+    page = ("INVENTED QUERY FORM\nInvented project\nForm ZQ-TQ-0050\n\nQuery\nCONTRACTOR proposes the following changes to the invented "
+            "pump:\n- Seal plan 53B is used instead of seal plan 52 for the invented pump.\n- The casing drain valve of the invented pump "
+            "is deleted.\nPlease confirm the above changes are acceptable.\n")
+    listed = ["Seal plan 53B is used instead of seal plan 52 for the invented pump.", "The casing drain valve of the invented pump is deleted.",
+              "Please confirm the above changes are acceptable."]
+    monkeypatch.setattr(Q, "_ask", lambda text: list(listed))
+    out, _ = Q.from_pages(_ctx(page))
+    keys = [Q._item_key(p["question"]) for p in out]
+    assert not any(a != b and a in b for a in keys for b in keys), keys
+    assert len(out) <= 3
+    assert not any("look alike" in n["line"] for n in Q.reading_notes(_ctx(page), out))
+
+
 def test_a_bare_numbered_ask_is_not_listed_beside_the_real_requests(monkeypatch):
     page = "Question\n1. The invented pump speed shall be 2950 rpm at the invented rated flow.\n2. Please advise.\n"
     got = _listed(monkeypatch, page, ["1. The invented pump speed shall be 2950 rpm at the invented rated flow."])

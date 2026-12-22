@@ -104,13 +104,26 @@ def form_units(texts: list[str]) -> frozenset[str]:
     return frozenset(out)
 
 
-def _merge(out: list[dict[str, Any]], item: dict[str, Any], *, replace: bool = True, units: frozenset[str] = frozenset()) -> bool:
+def form_lines(texts: list[str]) -> frozenset[str]:
+    """Each single printed line of the form, folded, its opening mark left out (a subset of `form_units`)."""
+    out = {_unit_key(ln) for text in texts for ln in (text or "").splitlines() if ln.strip()}
+    out.discard("")
+    return frozenset(out)
+
+
+def _merge(out: list[dict[str, Any]], item: dict[str, Any], *, replace: bool = True, units: frozenset[str] = frozenset(),
+           lines: frozenset[str] = frozenset()) -> bool:
     """Add `item` to `out` unless it is a request already listed. Equal requests are one. A request INSIDE another is one with it
     (the whole kept, in place) ONLY when both come from the SAME reading of the form (`pass`: the AI's list, the list items, the
     request section) and the shorter is not printed as a unit of its own (`units`: a line, paragraph, bullet or numbered item of the
     form); otherwise both are kept (review A of #2329, round 2: items lost when only "1." or "(a)" told them apart) and
     `reading_notes` says two requests look alike. A text code took from ABOVE a hollow line is replaced by the request section's
-    text that holds it. `replace` False: a listed request is never replaced. True when `item` was added."""
+    text that holds it. `replace` False: a listed request is never replaced. True when `item` was added.
+    A CODE READING (`pass` "section" or "list") is never added beside a request another reading listed that it holds or that holds
+    it, when either is the same request (review B of #2329, round 3: 51 of 62 live pairs were an AI-listed item beside the section
+    paragraph that already held it): the listed one is not printed as a unit of its own, or the section's text is a paragraph of
+    several printed lines (`lines`: the single printed lines). Only a section item that is itself ONE printed line, beside a listed
+    printed item it extends or is part of ("1. X" and "2. X and Y"), is kept as a second item."""
     key = _item_key(item.get("question"))
     if not key:
         return False
@@ -126,6 +139,10 @@ def _merge(out: list[dict[str, Any]], item: dict[str, Any], *, replace: bool = T
             out[n] = {**{k: v for k, v in kept.items() if k != "from_above"}, **item}
             return False
         shorter = item if inside else kept
+        if item.get("pass") in ("section", "list") and kept.get("pass") != item.get("pass"):  # a code reading beside a listed one
+            if _unit_key(shorter.get("question")) not in units or _unit_key(item.get("question")) not in lines:
+                return False  # the same request: the listed one stands
+            continue  # two printed lines, one extending the other: two items, said
         if kept.get("pass") != item.get("pass") or _unit_key(shorter.get("question")) in units:
             continue  # not sure they are one: both kept, and said
         if inside:
@@ -199,6 +216,7 @@ def from_pages(
     out: list[dict[str, Any]] = []
     listed = 0
     units = form_units([str(part.get("text") or "") for part in context])
+    lines = form_lines([str(part.get("text") or "") for part in context])
     for n, part in enumerate(context, 1):
         if progress:
             progress(
@@ -229,7 +247,7 @@ def from_pages(
             for item in page_items(page_text):
                 if hollow(_LEADING_MARK.sub("", item.strip(), count=1)):
                     continue
-                _merge(out, {"question": item, "filename": part.get("filename"), "page": part.get("page"), "pass": "list"}, units=units)
+                _merge(out, {"question": item, "filename": part.get("filename"), "page": part.get("page"), "pass": "list"}, units=units, lines=lines)
         if len(out) >= MAX_TOTAL:
             return _clean(out[:MAX_TOTAL]), ""
     # THE FORM'S OWN REQUEST SECTION, read by code over ALL its pages (live read of 22 Dec 2026: the real ask was on page 2 and was never
@@ -240,7 +258,7 @@ def from_pages(
         for item in section_requests(context):
             if hollow(_LEADING_MARK.sub("", str(item.get("question") or "").strip(), count=1)):
                 continue  # "1. Please advise." only asks: the requests listed carry the content
-            _merge(out, {**item, "pass": "section"}, replace=False, units=units)
+            _merge(out, {**item, "pass": "section"}, replace=False, units=units, lines=lines)
             if len(out) >= MAX_TOTAL:
                 return _clean(out[:MAX_TOTAL]), ""
     if out or not any(str(part.get("text") or "").strip() for part in context):

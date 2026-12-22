@@ -53,9 +53,12 @@ _POSITION = re.compile(
     r"does\s+not\s+(?:accept|agree|approve|object)|cannot\s+accept|is\s+not\s+in\s+agreement)\b"
 )
 #: "COMPANY requires the CONTRACTOR to state ...": an ASKING verb only (review A of #2329, round 2: "requires the CONTRACTOR to use
-#: invented 316L" is a position, never a request).
+#: invented 316L" is a position, never a request). "provide" asks only for information ("provide the calculation"); "provide a 3 mm
+#: corrosion allowance" is COMPANY's requirement (review B of #2329, round 3).
 _REQUEST = re.compile(r"\b(?i:company)\s+(?:hereby\s+)?requires\s+(?:the\s+)?(?i:contractor|vendor|supplier|bidder|seller|manufacturer)\s+to\s+"
-                      r"(?:state|submit|confirm|provide|advise|clarify)\b")  # fmt: skip
+                      r"(?:state|submit|confirm|advise|clarify|provide\s+(?:[\w-]{1,30}\s+){0,3}?(?:details?|information|data|documents?|documentation|confirmation|calculations?|datasheets?|"
+                      r"data\s+sheets?|drawings?|justification|evidence|clarification|list|reports?|certificates?|records?|explanation|"
+                      r"proof|cop(?:y|ies)|references?|schedule)\b)\b")  # fmt: skip
 #: A sentence that only points at the source of the one before ("See [S1].", "Refer to [S2].", "[S1]").
 _SOURCE_LEAD = re.compile(r"^[ \t*(]{0,4}(?:(?:see|refer(?:\s+to)?|ref\.?|reference|source|as\s+per|per|cf\.?)\b[^.\n]{0,40}?)?\[S\d{1,4}",
                           re.IGNORECASE)  # fmt: skip

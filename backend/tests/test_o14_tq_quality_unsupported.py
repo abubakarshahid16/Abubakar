@@ -103,8 +103,13 @@ def test_mixed_kinds_on_one_line_each_get_their_own_label_once():
 
 def test_only_an_asking_request_is_spared_and_a_pointed_source_counts_only_when_it_says_so():
     # an ASKING verb: a request to the other party, not a position
-    asked = "COMPANY requires the CONTRACTOR to state the invented flange rating."
-    assert US.label(asked, [], [])[0] == asked
+    for asked in ("COMPANY requires the CONTRACTOR to state the invented flange rating.",
+                  "COMPANY requires the Vendor to provide the invented calculation for the invented nozzle.",
+                  "COMPANY requires the CONTRACTOR to provide updated invented datasheets."):
+        assert US.label(asked, [], [])[0] == asked
+    # "provide" with a value: COMPANY's requirement (review B of #2329, round 3)
+    assert US.POSITION_LABEL in US.label("COMPANY requires the CONTRACTOR to provide a 3 mm corrosion allowance.", [], [])[0]
+    assert US.POSITION_LABEL in US.label("COMPANY requires the CONTRACTOR to provide invented 316L trim.", [], [])[0]
     # "requires the CONTRACTOR to use ...": COMPANY's position (review A of #2329, round 2)
     assert US.POSITION_LABEL in US.label("COMPANY requires the CONTRACTOR to use invented 316L for the invented trim.", [], [])[0]
     assert US.POSITION_LABEL in US.label("COMPANY requires an invented hydrotest at site.", [], [])[0]
