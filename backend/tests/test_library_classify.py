@@ -102,12 +102,17 @@ def _doc(doc_id: str = DOC, role: str | None = None, pages=(PAGE_1, PAGE_2), sta
 
 
 def _host(root, answer, stop, seen=None):
+    """The connected app, played by a thread. Like the real app it answers a request id once: `host_queue.next_request` hands a
+    request over again until its answer is written, so a second reader of the same id (a slow earlier thread) is not a second ask."""
+    done: set[str] = set()
+
     def loop():
         while not stop.is_set():
             req = host_queue.next_request(root)
-            if req is None:
+            if req is None or req["id"] in done:
                 time.sleep(0.02)
                 continue
+            done.add(req["id"])
             if seen is not None:
                 seen.append(req)
             host_queue.submit_answer(root, req["id"], answer(req), "invented-host-model")
@@ -120,11 +125,12 @@ def _host(root, answer, stop, seen=None):
 def _run(root, answer_text, fn, seen=None):
     host_queue.touch_alive(root)
     stop = threading.Event()
-    _host(root, lambda r: answer_text, stop, seen)
+    thread = _host(root, lambda r: answer_text, stop, seen)
     try:
         return fn()
     finally:
         stop.set()
+        thread.join(5)  # gone before the next run starts: a stale thread could answer (and be counted for) the next run's request
 
 
 def _record(doc_id: str = DOC) -> dict:
