@@ -125,7 +125,7 @@ def test_what_the_mails_own_text_asks_goes_with_every_form(body, goes):
 
 
 def test_a_list_that_was_not_read_is_named_and_a_possible_form_keeps_the_mail_open():
-    mail = _mail("Forms", SIX, extra=("list.xlsx",))
+    mail = _mail("Forms", SIX, extra=("list.xlsx", f"{PRE}CFC-00903 list.xlsx"))
     F.split_query(mail)
     assert F.closed(mail) and "list.xlsx, which was not read" in tq.get(mail, "u1", True, True)["resolution_reason"]
     assert "list.xlsx, which was not read" in tq.get(_queries()[f"{PRE}CFC-901"], "u1", True, True)["messages"][0]["body"]
@@ -250,3 +250,8 @@ def test_reading_a_long_covering_text_takes_no_time():
     for text in ("please " * 20000 + "x", "a-" * 20000, "._" * 100000, "review, " * 5000 + "?", "Please review " + "a-b-TQ-5, " * 3000 + "pump."):
         F._asked(text)
     assert time.perf_counter() - start < 3
+
+
+def test_only_a_package_right_before_the_kind_makes_a_number_no_whole_number():
+    assert not F.whole_number(f"{PRE}PKG-3-CFC-8") and not F.whole_number("PKG-3-CFC-8")
+    assert F.whole_number(f"{PRE}CFC-901") and F.whole_number(f"PKG-1-{PRE}CFC-901")

@@ -427,9 +427,18 @@ def test_a_missing_an_earlier_and_a_long_claude_reply_are_taken_and_a_short_one_
     assert reads(f"{long}\n\n{NOTES_HEADING}\n- One note.") is None  # the new form: never written again and again
     assert reads("The pump stays as drawn.", question="Another question?") == "earlier"
     assert reads(long, model=None) is None  # an engineer's own words stand, however long
+    assert reads(long) == "long"
     with db.connect() as conn:
+        draft = conn.execute("SELECT id FROM query_drafts WHERE query_id=?", (item["id"],)).fetchone()[0]
+        assert R.candidates(conn) == [item["id"]]
+        conn.execute(f"INSERT INTO {R.RUNS}(id,state,caller_json,cap,created_at,updated_at) VALUES ('r','done','{{}}',1,'t','t')")
+        conn.execute(f"INSERT INTO {R.ITEMS}(run_id,query_id,position,state,new_draft_id,updated_at) VALUES ('r',?,0,'redrafted',?,'t')", (item["id"], draft))
+        assert R.candidates(conn) == []  # a run wrote this one: not again for its length
         conn.execute("DELETE FROM query_drafts WHERE query_id=?", (item["id"],))
         assert R.candidates(conn) == [item["id"]]
+        conn.execute("UPDATE technical_queries SET draft_note='COMPANY has already answered this form' WHERE id=?", (item["id"],))
+        assert R.candidates(conn) == []  # COMPANY's own answer stands: no place in a run
+        conn.execute("UPDATE technical_queries SET draft_note=NULL WHERE id=?", (item["id"],))
         conn.execute("UPDATE technical_queries SET confirmed_question=NULL, edited_question=NULL, proposed_question=NULL WHERE id=?", (item["id"],))
         assert R.candidates(conn) == []  # nothing to answer
 

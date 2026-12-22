@@ -135,8 +135,13 @@ def why_again(row) -> str | None:
 
 
 def candidates(conn) -> list[str]:
-    """The queries a run would take, oldest first (`why_again`): never one approved or closed, never an engineer's own reply."""
-    return [r["id"] for r in conn.execute(_ROWS + "ORDER BY q.created_at, q.id") if why_again(r)]
+    """The queries a run would take, oldest first (`why_again`): never one approved or closed, never an engineer's own reply. A form COMPANY
+    has answered (found so before) takes no place in a run, and a reply a run has written is not written again for its length."""
+    from .technical_query_files import ANSWERED_NOTE
+
+    written = {r[0] for r in conn.execute(f"SELECT new_draft_id FROM {ITEMS} WHERE new_draft_id IS NOT NULL")} if _have_tables(conn) else set()
+    rows = conn.execute(_ROWS + "AND COALESCE(q.draft_note,'')<>? ORDER BY q.created_at, q.id", (ANSWERED_NOTE,))
+    return [r["id"] for r in rows if (why := why_again(r)) and not (why == "long" and r["draft"] in written)]
 
 
 def still_eligible(conn, query_id: str) -> bool:

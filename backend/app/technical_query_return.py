@@ -1249,7 +1249,7 @@ def build(query: dict[str, Any], may_read, attachment_id: str | None = None) -> 
         raise LookupError("that attachment is not one of this query's forms you may open")
     others = {c["attachment_id"]: n for c in offered if (n := technical_query_files.other_form(query, c["filename"], c["document_id"]))}
     mine = [c for c in offered if c["attachment_id"] not in others]  # a reply is never written into another query's form
-    mine.sort(key=lambda c: c["kind"] == "pdf" and technical_query_files.several_forms(c["filename"], c["document_id"]))  # its own form first
+    mine.sort(key=lambda c: c["kind"] == "pdf" and technical_query_files.several_forms(query, c["filename"], c["document_id"]))  # its own form first
     picked = picked or next((c for c in mine if c["kind"] in {"word", "pdf"}), None) or next(iter(mine or offered), None)
     paras = reply_paragraphs(query, draft)
     base = {

@@ -54,8 +54,9 @@ _SENDS_TO_FILES = frozenset(
     "ten tq tqs cfc cfcs iq iqs query queries clarification clarifications conflict finding technical form forms file files document documents email mail earliest soonest "
     "soon possible prompt convenience submitted sent company contractor".split()
 )
-#: A part of a number that says it numbers a package of papers.
-_PACKAGE = re.compile(r"(?:^|-)(?:PKG|PACKAGE|PACK)[-_.]?\d{0,4}-", re.IGNORECASE)
+#: A part of a number, right before its kind (TQ, CFC), that says it numbers a package of papers; further to the left it is a project's code.
+_PACKAGE = re.compile(r"(?:^|-)(?:PKG|PACKAGE|PACK)[-_.]?\d{0,4}-(?=[A-Z]{1,5}-?\d{1,6}$)", re.IGNORECASE)
+_SHEETS = (".xlsx", ".xlsm", ".xls", ".csv")
 _TEXT = re.compile(r"<w:t(?:\s[^>]{0,80})?>([^<]*)</w:t>|<w:(tab|br)\b")
 
 
@@ -347,7 +348,8 @@ def _split(row: dict, files: list[File], free: bool, alone: bool, unread: list[s
         opened += 1
         moved += group
         numbers.append(group[0].number)
-    formlike = [n for n in unread if _named(n) or str(n).lower().endswith((".doc", ".pdf", ".docx"))]  # it may be a form nobody has read
+    # it may be a form nobody has read; a list in a sheet is none, whatever number its name carries (live copy, 23 Dec 2026)
+    formlike = [n for n in unread if str(n).lower().endswith((".doc", ".pdf", ".docx")) or (_named(n) and not str(n).lower().endswith(_SHEETS))]
     closes = alone and not todo.own and not kept and not formlike
     said = f"forms={len(todo.forms) + bool(todo.own)};opened={opened}" + (f";kept here, a person works on their query: {', '.join(kept)}" if kept else "")
     said += f";kept open, not read: {', '.join(formlike)}" if formlike else ""
@@ -461,6 +463,9 @@ def other_form(query: dict[str, Any], filename: str, document_id: str) -> str | 
     return number if reference and reference != own else None
 
 
-def several_forms(filename: str, document_id: str) -> bool:
-    """The file prints several forms' numbers: it is not one query's own form."""
-    return number_of(filename, pages_of(document_id))[2]
+def several_forms(query: dict[str, Any], filename: str, document_id: str) -> bool:
+    """The file prints several forms' numbers and does not open with the query's own: it is not this query's own form."""
+    from . import technical_query_bundle as B
+
+    pages = pages_of(document_id)
+    return number_of(filename, pages)[2] and [k for k, _printed in B.own_numbers(pages[0])] != [query.get("ref_key")]
