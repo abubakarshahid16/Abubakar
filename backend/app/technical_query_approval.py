@@ -51,6 +51,8 @@ NOT_IN_MODE = {
     OPTIONAL: "Downloading a reply before approval is not chosen in Administration (How replies are approved).",
 }
 ADMIN_WORDS = "An administrator is required to choose how replies are approved."
+#: Why an unapproved reply is not given as a letter while something in it is still held or labelled (Optional mode).
+HELD_WORDS = "The reply still has points to check, so no letter is made before approval. Clear them first."
 ROLE_REVIEWER, ROLE_ADMIN, ROLE_MEMBER = "Query reviewer", "administrator", "team member without the approval role"
 
 
@@ -273,6 +275,16 @@ def summary(conn, item: dict[str, Any]) -> dict[str, Any]:
         "released_without_approval": sum(1 for r in current if r["kind"] == RELEASED),
         "history": [{k: r[k] for k in ("kind", "mode", "batch_id", "draft_version", "actor", "actor_role", "created_at")} for r in history],
     }
+
+
+def release_refusal(item: dict[str, Any]) -> str | None:
+    """Optional mode: why the reply may not be given as a letter before approval, or None. THE ONE release check is
+    `technical_query_auto.letter_may_be_released` (False while the latest reply holds anything: a sentence its source does not
+    support, a position with no source, a quote not found, any "to be checked"); the clean letter takes those labels out, so a letter
+    released with one standing would show it as plain fact. Asked on every release and by the page before it offers one."""
+    from . import technical_query_auto
+
+    return None if technical_query_auto.letter_may_be_released(item) else HELD_WORDS
 
 
 def draft_line(draft: dict[str, Any] | None) -> str:

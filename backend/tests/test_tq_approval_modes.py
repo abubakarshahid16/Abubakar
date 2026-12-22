@@ -324,6 +324,31 @@ def test_optional_release_still_refuses_a_reply_that_fails_its_own_checks():
     assert r.status_code == 409 and rows(item["id"]) == []
 
 
+def test_optional_release_is_refused_while_a_hold_or_label_stands():
+    """A reply that still carries a "to be checked" label is never released as a clean letter: the release asks
+    `technical_query_auto.letter_may_be_released`, writes no audit row and no file, and the page does not offer it."""
+    set_mode("optional")
+    item = waiting(1, answer=ANSWER + " The seat is soft (not confirmed in the sources - to be checked).",
+                   model="claude-opus (through MCP)")  # fmt: skip
+    r = as_(MEM).post(f"/api/technical-query-approval/{item['id']}/release.docx")
+    assert r.status_code == 409 and rows(item["id"]) == []
+    assert not list((settings.data_dir / "query_responses").glob("*draft-not-approved*"))
+    assert as_(MEM).get(f"/api/technical-query-approval/{item['id']}").json()["can_release"] is False
+
+
+def test_optional_release_asks_the_one_release_check_itself(monkeypatch):
+    """Planted fault: even when every approval check passes, a False from `letter_may_be_released` refuses the release (the route
+    calls the one check, it does not rely on the approval checks happening to agree)."""
+    from app import technical_query_auto
+
+    set_mode("optional")
+    item = waiting(1)
+    monkeypatch.setattr(technical_query_auto, "letter_may_be_released", lambda query: False)
+    r = as_(MEM).post(f"/api/technical-query-approval/{item['id']}/release.docx")
+    assert r.status_code == 409 and approval.HELD_WORDS in r.text and rows(item["id"]) == []
+    assert as_(MEM).get(f"/api/technical-query-approval/{item['id']}").json()["can_release"] is False
+
+
 def test_optional_release_is_refused_to_a_person_who_may_not_open_the_query():
     set_mode("optional")
     item = waiting(1)

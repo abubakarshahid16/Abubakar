@@ -210,7 +210,8 @@ def reply_approval(query_id: str, scope: access.AccessScope = Depends(access.cur
     problem = technical_queries.approval_problem(item, latest["id"]) if latest else "No reply yet."
     return {**out, "query_id": query_id, "draft_id": latest["id"] if latest else None, "can_approve": tq_api._reviewer(scope),
             "can_check": bool(approval.enabled() and latest and item["status"] == _WAITING),
-            "can_release": bool(out["mode"] == approval.OPTIONAL and latest and item["status"] == _WAITING and not problem),
+            "can_release": bool(out["mode"] == approval.OPTIONAL and latest and item["status"] == _WAITING and not problem
+                                and approval.release_refusal(item) is None),
             "problem": problem}  # fmt: skip
 
 
@@ -241,8 +242,9 @@ def check_reply(query_id: str, body: CheckIn, scope: access.AccessScope = Depend
 )
 def release_reply(query_id: str, scope: access.AccessScope = Depends(access.current_scope)):
     """Optional mode: the reply as the clean letter BEFORE approval, its first line "DRAFT: not approved by COMPANY" (and "AI, to be
-    checked" when an AI wrote it). The reply's own checks still hold (a false quote or a missing source never goes into a letter); only
-    the person's approval is not needed. Each file produced writes a "released without approval" audit row. The status never changes."""
+    checked" when an AI wrote it). The reply's own checks still hold (a false quote or a missing source never goes into a letter), and
+    nothing is released while any hold or label stands (`technical_query_auto.letter_may_be_released`); only the person's approval is
+    not needed. No reply email file is ever made from it (that needs `technical_query_return.is_approved_version`). Each file produced writes a "released without approval" audit row. The status never changes."""
     from .. import technical_query_docx
 
     _require_identity_to_write(scope)
@@ -255,7 +257,7 @@ def release_reply(query_id: str, scope: access.AccessScope = Depends(access.curr
         raise tq_api._refuse(409, "There is no reply yet.")
     if item["status"] != _WAITING:
         raise tq_api._refuse(409, "Only a reply waiting for approval can be downloaded as a draft; an approved reply has its own download.")
-    problem = technical_queries.approval_problem(item, latest["id"])
+    problem = technical_queries.approval_problem(item, latest["id"]) or approval.release_refusal(item)
     if problem:
         raise tq_api._refuse(409, problem)
     target = settings.data_dir / "query_responses" / f"{query_id}-v{latest['version']}-draft-not-approved.docx"
