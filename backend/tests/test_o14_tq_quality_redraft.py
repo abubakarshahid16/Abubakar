@@ -440,3 +440,14 @@ def test_a_form_company_has_answered_is_never_written(local_reply, monkeypatch):
     R.start(_caller())
     _finish()
     assert not prepared and not written and R.status()["run"]["counts"]["skipped"] == 1
+
+
+def test_an_old_local_reply_is_not_approved_while_claude_writes_the_replies(monkeypatch):
+    from app import technical_query_auto as A
+
+    monkeypatch.setattr(app_draft, "claude_only", lambda: True)
+    old = {"answer": "The invented pump stays as drawn.", "model": "synthetic-local"}
+    assert A.approval_hold(old) == A.LOCAL_HOLD
+    assert A.approval_hold({**old, "model": None}) is None and A.approval_hold({**old, "model": "claude (through MCP) invented"}) is None
+    monkeypatch.setattr(app_draft, "claude_only", lambda: False)
+    assert A.approval_hold(old) is None

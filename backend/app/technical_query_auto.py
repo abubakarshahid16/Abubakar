@@ -387,6 +387,11 @@ def label_tags(answer: str, numbers: list[int]) -> str:
     return _TAG.sub(lambda m: SOURCE_LABEL if int(m.group(1)) in drop else m.group(0), answer or "")
 
 
+#: A reply of the older AI on this computer while Claude writes the replies (owner's list, 23 Dec 2026: 49 of them stood one press away
+#: from approval, one against COMPANY's signed answer, and none carried a mark).
+LOCAL_HOLD = "This is an old reply by the AI on this computer. Write it again with Claude, or write it yourself, before you approve."
+
+
 def approval_hold(draft: dict[str, Any] | None) -> str | None:
     """Why a draft may not be approved yet, in plain words, or None: it still holds SOURCE_LABEL (whoever is named as its writer), an
     AI draft still carries the mark of a source number it was not given, or an AI draft answers a request with a bare "Yes" / "No" (an engineer's own reply is only marked)."""
@@ -397,6 +402,10 @@ def approval_hold(draft: dict[str, Any] | None) -> str | None:
         return SOURCE_HOLD
     if draft.get("model") and RC.bare_answer(answer):  # an engineer's own (or edited) reply is a human decision: marked, never held
         return BARE_HOLD
+    if (draft.get("model") or "").strip() and "claude" not in draft["model"].lower():
+        from . import technical_query_app_draft
+
+        return LOCAL_HOLD if technical_query_app_draft.claude_only() else None  # with the Claude app off, its replies are the replies
     return None
 
 

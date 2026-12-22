@@ -459,3 +459,8 @@ def other_form(query: dict[str, Any], filename: str, document_id: str) -> str | 
         return None
     reference, number, _several = number_of(filename, pages_of(document_id))
     return number if reference and reference != own else None
+
+
+def several_forms(filename: str, document_id: str) -> bool:
+    """The file prints several forms' numbers: it is not one query's own form."""
+    return number_of(filename, pages_of(document_id))[2]

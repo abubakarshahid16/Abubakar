@@ -3,7 +3,7 @@
  * the page header, the mailbox chip, the count line that filters, one toolbar, and the queries as one- or two-line rows.
  * The mailbox panel, the filters, the new-query form and the More menu's contents are the page's own and come in as `panels`.
  */
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { ChipButton, LinkButton, MoreMenu, Notice, PageHeader, RowButton, Button, Small, Stack, StatusChip, Tag, OneLine } from "../components/kit/Kit";
 import type { TechnicalQuery, TechnicalQueryAssignee } from "../api/client";
@@ -48,7 +48,11 @@ export function TechnicalQueriesList(props: {
 }) {
   const { chip, items, quick } = props;
   const line = countLine(items);
-  const shown = quick ? items.filter((item) => quickMatch(quick, item)) : items;
+  // TQs AND CFCs APART (owner, 23 Dec 2026): one press, always in sight
+  const [kind, setKind] = useState<"TQ" | "CFC" | null>(null);
+  const ofKind = (k: "TQ" | "CFC") => items.filter((item) => item.ref_type === k).length;
+  const mixed = ofKind("TQ") > 0 && ofKind("CFC") > 0;
+  const shown = items.filter((item) => (!quick || quickMatch(quick, item)) && (!mixed || !kind || item.ref_type === kind));
   const width = numberWidth(items);
   const noContractor = items.filter((item) => !item.contractor_name).length;
   const nobodyAll = items.length > 1 && items.every((i) => !i.assignee_user_id);
@@ -89,6 +93,10 @@ export function TechnicalQueriesList(props: {
           {quick ? <> · <LinkButton onClick={() => props.onQuick(null)}>show all</LinkButton></> : null}
         </p>
       )}
+      {mixed ? <div role="group" aria-label="Show TQs or CFCs" className="kit-row kit-gap-2">
+        {([[null, `All ${items.length}`], ["TQ", `TQ ${ofKind("TQ")}`], ["CFC", `CFC ${ofKind("CFC")}`]] as const).map(([k, words]) => (
+          <Button key={words} size="sm" variant={kind === k ? "primary" : "secondary"} aria-pressed={kind === k} onClick={() => setKind(k)}>{words}</Button>))}
+      </div> : null}
       <div role="toolbar" aria-label="Query actions" className="kit-row kit-gap-2">
           <Button size="sm" onClick={props.onHand} aria-expanded={props.handOpen}>New query</Button>
           <Button size="sm" onClick={props.onFilters} aria-expanded={props.filtersOpen} aria-controls="query-filters">{props.activeFilters > 0 ? `Filters (${props.activeFilters} active)` : "Filters"}</Button>
@@ -101,7 +109,7 @@ export function TechnicalQueriesList(props: {
       {!NEW_LOOK ? setupNotes(noContractor, nobodyAll, items.length, props.isAdmin) : null}
       {props.rowsHidden ? null : <div className="kit-stack kit-gap-2" aria-label="Technical query list">
         {items.length === 0 ? <Small>{props.importing ? "The import is running: queries appear here as their messages arrive." : "No technical queries have been imported."}</Small> : null}
-        {items.length > 0 && quick && shown.length === 0 ? <Small>None right now.</Small> : null}
+        {items.length > 0 && shown.length === 0 ? <Small>None right now.</Small> : null}
         {shown.map((item) => {
           const tag = evenTag(queryTag(item), width);
           const reply = replyChip(item);

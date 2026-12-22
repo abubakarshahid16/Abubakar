@@ -88,6 +88,16 @@ describe("the query list page", () => {
     expect(within(more).getByText(/Rules for who it goes to/)).toBeTruthy();
   });
 
+  it("shows only the TQs or only the CFCs with one press, and the whole list again", async () => {
+    render(<TechnicalQueriesView />);
+    const kinds = await screen.findByRole("group", { name: "Show TQs or CFCs" });
+    const list = screen.getByLabelText("Technical query list");
+    fireEvent.click(within(kinds).getByRole("button", { name: "CFC 1" }));
+    expect(within(list).getAllByTestId("query-tag").map((t) => t.textContent)).toEqual(["CFC-00007"]);
+    fireEvent.click(within(kinds).getByRole("button", { name: "All 3" }));
+    expect(within(list).getAllByRole("button").length).toBe(3);
+  });
+
   it("marks a reply of the older AI and a query without a reply, and nothing on the others", () => {
     expect(replyChip({ status: "awaiting_review", reply_by: "local" })).toBe("Old reply");
     expect(replyChip({ status: "drafting", reply_by: null })).toBe("No reply yet");

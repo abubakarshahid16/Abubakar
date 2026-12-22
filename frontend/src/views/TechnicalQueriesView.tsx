@@ -202,6 +202,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   const activeFilters = [statusFilter, contractorFilter.trim(), departmentFilter.trim(), assigneeFilter, fromFilter, toFilter, evidenceFilter, typeFilter, disciplineFilter.trim(), numberFilter.trim()].filter(Boolean).length + (needsPersonFilter ? 1 : 0);
   const topRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLElement>(null);
+  const moreRef = useRef<HTMLDetailsElement>(null);
   // A click on a query shows it from its top: beside the list on a wide window (the list keeps its own place), below it on a narrow one
   // (owner, 23 Dec 2026: a query picked low in the list left the right side empty).
   const showDetail = () => detailRef.current?.scrollIntoView?.({ block: "start" });
@@ -557,7 +558,9 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   // EVERYTHING THE SYSTEM SAYS ABOUT ITSELF goes into ONE closed fold, counted; nothing is deleted (WP007). The page above it holds only:
   // the question, the reply, the sources it stands on.
   const teamNotes: Array<{ key: string; node: ReactNode }> = [];
-  const decisionMarks = selected ? splitMarks(questionMarks, unconfirmedNames.length > 0).shown : [];
+  // the reply states a cost or schedule position itself: one of the points to check, not a block of its own
+  const costSaid = Boolean(selected?.ready?.position?.reply_speaks && !selected.ready.position.proposed);
+  const decisionMarks = selected ? [...splitMarks(questionMarks, unconfirmedNames.length > 0).shown, ...(costSaid ? ["The reply states a cost or schedule position. Check it is COMPANY\u2019s before you approve."] : [])] : [];
   if (selected) {
     const marks = splitMarks(questionMarks, unconfirmedNames.length > 0);
     problemChips(selected).filter((p) => !(p.words === "No contractor" && items.length > 0 && items.every((i) => !i.contractor_name))).forEach((p) => teamNotes.push({ key: `problem-${p.words}`, node: <p data-testid="query-problem"><strong className="font-semibold">{p.words}.</strong> {p.why}</p> }));
@@ -744,8 +747,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             ? <p data-testid="reply-earlier-wording" className="mt-2 text-sm text-slateish-300">No reply for the question as it reads now. The old reply is under &ldquo;Earlier replies&rdquo; below.</p>
             : current.letter ? <LetterWithEvidence letter={current.letter} /> : <ReplyText answer={current.answer} />) : readyLine(selected.ready) ? null : <p className="mt-2 text-sm text-slateish-500" data-testid="no-reply-line">No reply has been written yet.</p>}
           {/* COMPANY's usual cost / schedule sentence, OFFERED (lead-4's final design): the engineer adds it to their own reply, never the code */}
-          {selected.drafts?.length ? <TechnicalQueryPosition position={selected.ready?.position} canEdit={EDITABLE.includes(selected.status)}
-            onAdd={(line) => { setEditedAnswer((current) => withPositionLine(current || selected.drafts?.at(-1)?.answer || "", line)); if (redoRef.current) redoRef.current.open = true; window.setTimeout(() => document.getElementById("technical-query-answer")?.focus(), 0); }} /> : null}
+          {selected.drafts?.length && !costSaid ? <TechnicalQueryPosition position={selected.ready?.position} canEdit={EDITABLE.includes(selected.status)}
+            onAdd={(line) => { setEditedAnswer((current) => withPositionLine(current || selected.drafts?.at(-1)?.answer || "", line)); if (moreRef.current) moreRef.current.open = true; if (redoRef.current) redoRef.current.open = true; window.setTimeout(() => document.getElementById("technical-query-answer")?.focus(), 0); }} /> : null}
           {!selected.drafts?.length && !searching && selected.ready?.draft !== "waiting_app" && <div className="mt-3" data-testid="first-reply"><Button variant="secondary" disabled={busy} onClick={() => writeWithClaude()}>{appAway(selected.draft_engines) ? "Retry: write the reply" : "Write the reply"}</Button><p className="mt-1 text-sm text-slateish-300">{appAway(selected.draft_engines) ? APP_AWAY : "Claude writes the reply through the Claude app on this computer, from the best sources found, at no extra cost."}</p></div>}
           {/* the Claude app's look-through, beside the reply it is writing (never only inside the closed Redo fold) */}
           {claudeWriting?.id === selected.id && <LookThrough queryId={selected.id} />}
@@ -767,7 +770,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
                 <Button variant="primary" disabled={busy || Boolean(hold)} onClick={approveOnce} title={hold ?? undefined}>Approve the reply</Button>
                 <Button variant="secondary" disabled={busy} onClick={() => setSendingBack(true)}>Send back with a note</Button>
               </div>
-              {hold && <p data-testid="approve-held" className="mt-1 text-xs text-warn-500">{hold}</p>}
+              {hold && (hold.length > 160 ? <details className="mt-2 text-sm text-warn-500"><summary className="cursor-pointer font-semibold">It cannot be approved yet: see why</summary><p data-testid="approve-held" className="mt-1">{hold}</p></details>
+                : <p data-testid="approve-held" className="mt-1 text-sm text-warn-500">{hold}</p>)}
               {!hold && approveRefused && approveRefused.queryId === selected.id && <p role="alert" data-testid="approve-refused" className="mt-1 text-xs text-warn-500">{approveRefused.message}</p>}
               <p data-testid="decision-hint" className="mt-1 text-xs text-slateish-400">{decision.hint}</p>
               {split.citesNone && currentSources(selected.evidence).length > 0 && <p data-testid="cites-none" className="mt-1 text-xs text-slateish-400">The reply cites none of the sources found, so approving keeps or sets aside none of them.</p>}
@@ -834,19 +838,6 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             <InfoFold title="About checking the question" className="mt-1 text-xs">Confirm is optional: approving the reply also records the question. Editing the question finds new sources and writes the reply again.</InfoFold>
             {!selected.can_review && <p className="mt-1 text-xs text-slateish-500">Only a reviewer can confirm the question.</p>}
           </div>}
-          {/* ORDER (owner's Part 3, item 2): the question, then the proposed reply and its decision, then the sources it stands on */}
-          {replySources}
-          {/* EARLIER REPLIES: every older draft, and one written for an earlier wording, labelled and folded away; never the current reply */}
-          <div className="mt-6 space-y-2">
-          {(earlier.length > 0 || (current && current.for_earlier_wording)) && <Fold title={`Earlier replies (${earlier.length + (current && current.for_earlier_wording ? 1 : 0)})`} testId="earlier-replies">
-            {current && current.for_earlier_wording && <div data-testid="earlier-reply" className="mt-3 border-l-2 border-ink-600 pl-4"><p className="text-xs font-semibold text-slateish-200">Written for an earlier wording of the question</p>{draftEngine(current) && <p data-testid="earlier-engine" className="text-xs text-slateish-400">{draftEngine(current)}</p>}<p className="mt-1 text-xs text-slateish-400">{EARLIER_DRAFT_QUOTES}</p><p className="mt-1 whitespace-pre-wrap text-sm text-slateish-400">{plainMarkdown(current.answer)}</p></div>}
-            {earlier.map(({ draft, label }) => <div key={draft.id} data-testid="earlier-reply" className="mt-3 border-l-2 border-ink-600 pl-4"><p className="text-xs font-semibold text-slateish-200">{label}</p>{draftEngine(draft) && <p data-testid="earlier-engine" className="text-xs text-slateish-400">{draftEngine(draft)}</p>}<p className="mt-1 text-xs text-slateish-400">{EARLIER_DRAFT_QUOTES}</p><p className="mt-1 whitespace-pre-wrap text-sm text-slateish-400">{draft.answer}</p></div>)}
-          </Fold>}
-          {/* ONE FOLD FOR EVERYTHING THE SYSTEM NOTES (WP007) */}
-          {teamNotes.length > 0 && <Fold title={`Notes for the team (${teamNotes.length})`} testId="team-notes">
-            {teamNotes.map((note) => <div key={note.key} className="mt-2 text-xs text-slateish-300">{note.node}</div>)}
-          </Fold>}
-          </div>
           {/* THE REPLY INSIDE THE CONTRACTOR'S OWN DOCUMENT (owner, 22 Dec 2026): a labelled draft before approval, the copy to send after */}
           {selected.drafts?.length ? <TechnicalQueryReturnedDocument queryId={selected.id} status={selected.status} draftId={selected.drafts[selected.drafts.length - 1]?.id ?? null} onKind={setReturnedKind} /> : null}
           {/* THE WORD REPLY (owner, 27 Nov 2026 00:02): what it is, in one line, and why it cannot be downloaded yet */}
@@ -862,6 +853,23 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
               <p id="word-reply-hint" className="mt-1 text-xs text-slateish-400">{whyNot ? `${whyNot} ` : ""}Send it to the contractor yourself. The app never emails the contractor.{["approved", "sent", "awaiting_confirmation"].includes(selected.status) && selected.can_review ? " After you have sent it, press Mark as answered." : ""}</p>
             </div>;
           })() : null}
+          {/* ONE FOLD FOR THE REST (owner, 23 Dec 2026: "so much noise"): the page is the number, the reply, the decision, the question and
+              the contractor's form; the sources, notes, earlier replies and other actions are one click away, all of them */}
+          <details ref={moreRef} data-testid="query-more" className="mt-8 border-t border-ink-700 pt-4">
+          <summary className="cursor-pointer text-base font-semibold text-slateish-100">Sources, notes and other actions</summary>
+          {/* ORDER (owner's Part 3, item 2): the question, then the proposed reply and its decision, then the sources it stands on */}
+          {replySources}
+          {/* EARLIER REPLIES: every older draft, and one written for an earlier wording, labelled and folded away; never the current reply */}
+          <div className="mt-6 space-y-2">
+          {(earlier.length > 0 || (current && current.for_earlier_wording)) && <Fold title={`Earlier replies (${earlier.length + (current && current.for_earlier_wording ? 1 : 0)})`} testId="earlier-replies">
+            {current && current.for_earlier_wording && <div data-testid="earlier-reply" className="mt-3 border-l-2 border-ink-600 pl-4"><p className="text-xs font-semibold text-slateish-200">Written for an earlier wording of the question</p>{draftEngine(current) && <p data-testid="earlier-engine" className="text-xs text-slateish-400">{draftEngine(current)}</p>}<p className="mt-1 text-xs text-slateish-400">{EARLIER_DRAFT_QUOTES}</p><p className="mt-1 whitespace-pre-wrap text-sm text-slateish-400">{plainMarkdown(current.answer)}</p></div>}
+            {earlier.map(({ draft, label }) => <div key={draft.id} data-testid="earlier-reply" className="mt-3 border-l-2 border-ink-600 pl-4"><p className="text-xs font-semibold text-slateish-200">{label}</p>{draftEngine(draft) && <p data-testid="earlier-engine" className="text-xs text-slateish-400">{draftEngine(draft)}</p>}<p className="mt-1 text-xs text-slateish-400">{EARLIER_DRAFT_QUOTES}</p><p className="mt-1 whitespace-pre-wrap text-sm text-slateish-400">{draft.answer}</p></div>)}
+          </Fold>}
+          {/* ONE FOLD FOR EVERYTHING THE SYSTEM NOTES (WP007) */}
+          {teamNotes.length > 0 && <Fold title={`Notes for the team (${teamNotes.length})`} testId="team-notes">
+            {teamNotes.map((note) => <div key={note.key} className="mt-2 text-xs text-slateish-300">{note.node}</div>)}
+          </Fold>}
+          </div>
           {/* REDO, folded and quiet (owner, 27 Nov 2026 00:02): each line says what it does and that it replaces the reply above */}
           <details ref={redoRef} data-testid="more-actions" className="mt-6 border-t border-ink-700 pt-3">
             <summary className="cursor-pointer text-base font-semibold text-slateish-100">Redo: change the reply or write it again</summary>
@@ -953,6 +961,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
           </details>
           <details data-testid="review-history" className="mt-6 border-t border-ink-700 pt-3"><summary className="cursor-pointer text-base font-semibold text-slateish-100">Approvals and notes</summary>
           {historyWords(selected.decisions).map((line, index) => <p key={`${index}-${line}`} className="mt-2 text-sm text-slateish-300">{line}</p>)}
+          </details>
           </details>
         </>}
       </section>
