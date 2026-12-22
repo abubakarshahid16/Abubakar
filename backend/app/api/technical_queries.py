@@ -1954,7 +1954,7 @@ def query_response_docx(
     shown = _off_subject(item, scope)
     if not technical_query_return.is_approved_version(item):
         # THE ONE APPROVAL CHECK (review A of #2328, M2): a status alone never gives the clean letter (a query closed by an answered
-        # mail with no approval of this version stays the team copy: DRAFT banner, "AI, to be checked"), as the returned form does
+        # mail with no approval of this version stays the team copy: DRAFT banner and the AI mark of aim_review_gate.AI_MARK), as the returned form does
         shown = {**shown, "status": "awaiting_review"}
     try:
         path = technical_query_docx.render(shown)
