@@ -25,7 +25,9 @@ QUANTITIES: dict[str, tuple[re.Pattern, re.Pattern]] = {
 _SAYS = r"(?:states?|gives?|specif(?:y|ies)|sets?|defines?|contains?|provides?|includes?|lists?|names?|shows?)"
 _DENIES = re.compile(
     rf"\b{_SAYS}\s+no(?:ne|t)?\b|\b(?:do|does|did)\s+not\s+{_SAYS}\b|\b(?:is|are|was|were)\s+(?:not|nowhere)\s+(?:yet\s+)?(?:stated|given|specified|set|defined|"
-    r"provided|included|listed|shown|found)\b|\bsilent\s+(?:on|about)\b|\bno\b[^.;]{1,60}\b(?:is|are)\s+(?:stated|given|specified|set|defined|provided|listed|shown|found)\b", re.I)  # fmt: skip
+    r"provided|included|listed|shown|found)\b|\bcould\s+not\s+be\s+found\b|\bno\s+(?:\w+\s+){0,2}(?:source|document|clause|part|page|section|schedule|specification|standard)s?\s+"
+    rf"(?:\w+\s+){{0,3}}(?:{_SAYS}|give|state|set|define|provide|contain|list|show)\b|"
+    r"\bsilent\s+(?:on|about)\b|\bno\b[^.;]{1,60}\b(?:is|are)\s+(?:stated|given|specified|set|defined|provided|listed|shown|found)\b", re.I)  # fmt: skip
 #: Not a denial of a value: a condition ("if it is not given, ..."), or a clause that does not say who, how or when.
 _NO_VALUE_DENIED = re.compile(rf"\b(?:if|when|where|unless|until)\b[^.;]{{0,80}}\bnot\b|\bnot\s+{_SAYS}\s+(?:who|whom|whose|how|when|whether|why|where)\b", re.I)
 _WORD = re.compile(r"[A-Za-z][A-Za-z]+(?:-[A-Za-z]+)*")
@@ -108,7 +110,7 @@ def found(second: str, against: list[dict[str, Any]], check) -> list[tuple[str, 
             kinds = {name for d in against for name in d["quantity"].split(" and ") if QUANTITIES[name][1].search(own) and _about(own, d["text"])}
             if not kinds or _DENIES.search(own):
                 continue
-            text, counts, claims, _removed = check(sentence)
+            text, counts, claims, _removed = check(re.sub(r"^\s*(?:[-*\u2022]|\d{1,2}[.)])\s+", "", sentence))
             if counts["verified"] and counts["verified"] == counts["total"] and text.strip() and not any(label in text for label in QUERY_LABELS):
                 out.append((text.strip(), kinds, counts, claims))
     return out
@@ -131,9 +133,9 @@ def answered(text: str, against: list[dict[str, Any]], values: list[tuple[str, s
     used: list = []
     for d in {d["text"]: d for d in against}.values():
         wanted = set(d["quantity"].split(" and "))
-        mine = [v for v in values if v[1] & wanted and _about(_own_words(v[0]), d["text"]) and v[0] not in text][:2]
+        mine = list({v[0]: v for v in values if v[1] & wanted and _about(_own_words(v[0]), d["text"]) and v[0] not in text}.values())[:2]
         new = _with_query_label(d["text"]) + (f" {SECOND_READING}{' '.join(v[0] for v in mine)}" if mine else "")
-        whole = re.escape(d["text"]) + ("" if d["text"].rstrip()[-1:] in ".!?" else r"(?=[ \t]*(?:\n|$))")  # never the head of a longer sentence
-        text = re.sub(whole, lambda _m, new=new: new, text)
-        used += mine
+        whole = re.escape(d["text"]) + ("" if d["text"].rstrip(" *_")[-1:] in ".!?" else r"(?=[ \t]*(?:\n|$))")  # never the head of a longer sentence
+        text, put = re.subn(whole, lambda _m, new=new: new, text)
+        used += mine if put else []  # only a value that is shown is counted
     return text, used
