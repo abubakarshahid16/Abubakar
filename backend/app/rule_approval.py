@@ -52,7 +52,9 @@ def status(conn, book_id: str, clause: str) -> str:
     held = _tables(conn)
     if {"rule_label", "standard_requirements"} <= held:
         agreed = conn.execute(
-            "SELECT 1 FROM standard_requirements sr JOIN rule_label rl ON rl.source = 'requirement' AND rl.rule_ref = sr.id"
+            # CROSS JOIN fixes the order: the book's rows first (by its index), then each one's label by primary key. A plain JOIN let
+            # SQLite scan every 'requirement' label (tens of thousands) for each clause: 18 ms a clause, a runs list of 12 s.
+            "SELECT 1 FROM standard_requirements sr CROSS JOIN rule_label rl ON rl.source = 'requirement' AND rl.rule_ref = sr.id"
             " WHERE sr.standard_document_id = ? AND sr.clause = ? AND rl.state = 'ai_approved' LIMIT 1",
             (str(book_id), str(clause or "").strip()),
         ).fetchone()
