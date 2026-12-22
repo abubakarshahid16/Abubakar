@@ -145,6 +145,9 @@ You do not write the reply. You find, in the project's documents on this compute
    That route often answers several points at once; give it in finish, with every plan or procedure that applies.
 3. When the contractor proposes a change or a deviation, also find the contract text that decides it: whether COMPANY's approval is
    needed, and who bears its cost and schedule (clauses on deviations, design development, the verification of the earlier design).
+   For each point ask also: who must supply, select, define or design this, and what the contractor must check or confirm again, and when,
+   before it relies on it. Search for each of those duties separately, naming the kind of data, material or equipment the point rests on.
+   Give what you find as points of their own, with their sources.
 4. When the evidence for a point is thin, search again with other words, the clause number, the equipment tag or the document number.
 5. When the query rests on a diagram, a P&ID or a sketch (its own attachment, or a drawing it names), LOOK at that page with
    look_at_page before you finish, in enlarged parts when the words are small. Crossed-out words no longer apply; say what a mark, a
@@ -333,13 +336,14 @@ class Investigation(agentic_rag.Loop):
     #: the plans and procedures the held contract names: the words for the app, and {name: its document} (`_routes` sets both, per run)
     routes: str = ""
     plans: dict[str, str] = {}  # noqa: RUF012 - never changed in place: replaced whole
+    # v13: who defines and who checks again is searched for each point
     # v12: the challenge names the listed ways the answer leaves out
     # v11: every plan or procedure that applies is listed on its own, and each one is named in the reply
     # v10: how far a listed plan reaches is read in its clause and its register, never judged by its name
     # v9: the plans, procedures and registers the held contract names are listed for the choice of the route
     # v8: the route is its own answer of `finish`, asked for again when it names no source
     # v7: the diagrams of the query and the drawings it names are looked at, in enlarged parts; what they show goes to the reply writer
-    PROMPT_VERSION = "tq-investigation-v12"
+    PROMPT_VERSION = "tq-investigation-v13"
     #: every round sends the query's own papers and the earlier rulings again: two of nine replies of 22 Dec 2026 ended at the shared limit
     #: after 3 and 6 rounds, before the deciding text was found. The time and the rounds still bound a run.
     READING_LIMIT = 4 * TOTAL_CHARS

@@ -115,6 +115,9 @@ def _letter(sentence, source):
     ('The reuse is accepted [S1 "should the vendor confirm the].', "The reuse is accepted (quoted only in part: should the vendor confirm the \u2026)."),
     # a failed quote that holds a condition stays beside its sentence
     ('The reuse is accepted [S1 "only if the maker tests it"].', "The reuse is accepted (cited words: only if the maker tests it)."),
+    # an item's heading that accepts nothing stays short (the next sentence explains it); one that accepts keeps its condition
+    ('1. Used pump - not accepted [S1 "shall not be reused"].', "1. Used pump - not accepted."),
+    ('1. Used pump - accepted [S1 "only if the maker tests it"].', "1. Used pump - accepted (cited words: only if the maker tests it)."),
     ('Clause 5.3 confirms that the pump [S1 "is reused"] [S1 "only if tested by the maker"].',
      "Clause 5.3 confirms that the pump is reused (cited words: only if tested by the maker)."),
     # a failed quote of two sentences: one sentence, so its label holds all of it

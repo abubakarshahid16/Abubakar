@@ -237,32 +237,44 @@ def test_another_querys_returned_reply_form_is_an_earlier_reply_never_this_query
 # ------------------------------------------------------------------ D. design responsibility, by search
 
 
-def test_design_responsibility_passages_are_found_by_search_above_the_floor_two_for_each_duty(monkeypatch):
+def test_design_responsibility_passages_are_found_by_search_above_the_floor_and_one_for_the_subject(monkeypatch):
     from app import search
     from app import technical_query_design_duty as D
     from app.technical_query_auto import RELEVANCE_FLOOR
 
     seen, asked = {}, []
 
+    def hit(doc, page, text, score):
+        return {"document_id": doc, "page_start": page, "page_end": page, "text": text, "rerank_score": score}
+
     def fake(words, **kw):
         seen["within"] = kw["allowed_document_ids"]
-        if words.startswith(D.MORE[0]):  # the FEED data checked again: by its own words alone, then with the query's
+        if not words.startswith(D.QUERY):
             asked.append(words)
-            return {"hits": [{"document_id": "c5", "page_start": n, "page_end": n, "text": f"invented check {n}", "rerank_score": RELEVANCE_FLOOR + 1}
-                             for n in (7, 8)]}  # fmt: skip
-        if words.startswith(D.MORE[1]):
-            raise RuntimeError("one search that fails never takes the others away")
+            return {"hits": [hit("c5", 6, "invented weak", D.SUBJECT_FLOOR - 0.1), *(hit("c5", n, f"invented check {n}", D.SUBJECT_FLOOR + 1) for n in (7, 8))]}
         return {"hits": [
-            {"document_id": "c1", "page_start": 2, "page_end": 2, "text": "invented a", "rerank_score": RELEVANCE_FLOOR + 1},
-            {"document_id": "c1", "page_start": 2, "page_end": 2, "text": "invented same page", "rerank_score": RELEVANCE_FLOOR + 1},
-            {"document_id": "c2", "page_start": 5, "page_end": 5, "text": "invented low", "rerank_score": RELEVANCE_FLOOR - 1},
-            {"document_id": "c3", "page_start": 1, "page_end": 1, "text": "invented b", "rerank_score": RELEVANCE_FLOOR + 0.5},
-            {"document_id": "c4", "page_start": 1, "page_end": 1, "text": "invented c", "rerank_score": RELEVANCE_FLOOR + 0.5}]}
+            hit("c1", 2, "invented a", RELEVANCE_FLOOR + 1), hit("c1", 2, "invented same page", RELEVANCE_FLOOR + 1),
+            hit("c2", 5, "invented low", RELEVANCE_FLOOR - 1), hit("c3", 1, "invented b", RELEVANCE_FLOOR + 0.5), hit("c4", 1, "invented c", RELEVANCE_FLOOR + 0.5)]}
 
     monkeypatch.setattr(search, "search", fake)
-    got = D.find("invented question", "invented subject", ["c1", "c2", "c3", "c4"])
-    assert [h["text"] for h in got] == ["invented a", "invented b", "invented check 7", "invented check 8"] and seen["within"] == frozenset({"c1", "c2", "c3", "c4"})
-    assert asked == [D.MORE[0], f"{D.MORE[0]}. invented subject invented question"]
+    held = ["c1", "c2", "c3", "c4"]
+    got = D.find("invented question", "RE: XX-YY-ZZ-TQ-0007 - PR_Invented tank level", held)
+    assert [h["text"] for h in got] == ["invented a", "invented b", "invented check 7"] and seen["within"] == frozenset(held)
+    assert asked == [D.SUBJECT_QUESTION.format(subject="Invented tank level")]  # its topic alone: no number, not the query's text
+    assert len(D.find("invented question", "XX-YY-ZZ-TQ-0007", held)) == 2 and len(asked) == 1  # a bare number has no topic
+
+
+def test_one_failed_duty_search_never_takes_the_other_away(monkeypatch):
+    from app import search
+    from app import technical_query_design_duty as D
+
+    def fake(words, **kw):
+        if words.startswith(D.QUERY):
+            raise RuntimeError("invented")
+        return {"hits": [{"document_id": "c5", "page_start": 7, "page_end": 7, "text": "invented check", "rerank_score": 5.0}]}
+
+    monkeypatch.setattr(search, "search", fake)
+    assert [h["text"] for h in D.find("q", "Invented tank level", ["c5"])] == ["invented check"]
     assert D.find("q", "s", []) == []
     rows = D.with_rows([{"id": "x"}], {"evidence": [{"id": "x"}, {"id": "k1"}, {"id": "other"}]}, ["k1"])
     assert [r["id"] for r in rows] == ["x", "k1"]
