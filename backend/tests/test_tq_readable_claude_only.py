@@ -378,3 +378,49 @@ def test_the_checks_marks_are_a_team_note_never_the_contractor_letter(tmp_path, 
     assert technical_query_docx.TEAM_POINTS in team and "Unresolved points" not in team and "Source check not run" in team
     letter = text(technical_query_docx.render({**query, "status": "approved"}, tmp_path / "letter.docx"))
     assert not any(m.split(":")[0] in letter for m in marks) and technical_query_docx.TEAM_POINTS not in letter
+
+
+def test_first_replies_are_written_side_by_side_and_one_query_never_twice_at_once(monkeypatch):
+    """17 new queries waited for one another (22 Dec 2026): the line now writes as many at once as a redraft run, never one query twice."""
+    import threading
+    import time
+
+    from app import technical_query_redraft as redraft
+
+    most = 1  # right after a start the app may still say one session
+    now, seen, peak, lock, release = [], [], [], threading.Lock(), threading.Event()
+
+    def write(qid, caller):
+        with lock:
+            assert qid not in now, "one query written twice at once"
+            now.append(qid)
+            peak.append(len(now))
+        release.wait(5)
+        with lock:
+            now.remove(qid)
+            seen.append((qid, caller["n"]))
+        return "claude"
+
+    monkeypatch.setattr(app_draft, "write", write)
+    monkeypatch.setattr(app_draft, "_note", lambda *a: None)
+    monkeypatch.setattr(app_draft, "RETRY_SECONDS", 0.02)
+    monkeypatch.setattr(redraft, "at_once", lambda: most)
+    monkeypatch.setattr(app_draft, "_pending", {})
+    monkeypatch.setattr(app_draft, "_writing", set())
+    monkeypatch.setattr(app_draft, "_threads", [])
+    for n in range(7):
+        app_draft.enqueue(f"q{n}", {"n": 1})
+    time.sleep(0.1)
+    assert len(now) == 1
+    most = 3  # now it says its real number: the replies already waiting are written side by side
+    until = time.monotonic() + 5
+    while len(now) < most and time.monotonic() < until:
+        time.sleep(0.01)
+    app_draft.enqueue(now[0], {"n": 2})  # asked again while it is being written: it waits for that reply to end
+    time.sleep(0.1)
+    assert len(now) == most and len(app_draft._threads) <= redraft.AT_ONCE
+    release.set()
+    while len(seen) < 8 and time.monotonic() < until:
+        time.sleep(0.01)
+    assert sorted(q for q, n in seen if n == 1) == [f"q{n}" for n in range(7)] and [n for _q, n in seen].count(2) == 1
+    assert max(peak) == most and not app_draft.waiting()

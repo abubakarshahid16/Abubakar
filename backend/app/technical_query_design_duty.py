@@ -4,9 +4,9 @@ stating the contractor's responsibility where the contract places it).
 
 Before the connected Claude app writes a reply on its own selection, code searches the HELD contract documents the person may read
 (`technical_query_contracts.contract_ids`; read access only narrows) for the passages on the contractor's responsibility for its
-design and for checking the data it designs from, with ONE search (`search.search`, dense and reranked, the evidence lane's relevance
-floor). The search words are general (`QUERY`) plus the query's own subject words; no clause number or contract wording is written in
-code: whatever the held contract says is found by the search, or nothing is. At most `MAX_PASSAGES` are kept as proposed sources of
+design and for checking the data it designs from, with one search for
+that duty (`QUERY`) and one for what it checks again about the query's subject (`SUBJECT_QUESTION`; `search.search`, dense and reranked, the evidence lane's relevance floor). The search words are general plus the query's own subject words; no clause number or contract wording is written in
+code: whatever the held contract says is found by the search, or nothing is. At most `MAX_PASSAGES` for the first and one for the second are kept as proposed sources of
 the query (`technical_queries.store_found`: verbatim on their pages, located at their clause), given to the draft with its other
 sources, and named in a line beside the draft (`MARK_START`). The reply prompt (`answer._QUERY_REPLY_LEAD`) tells the AI to use them
 where a governing value is not held. Local search only; nothing leaves the machine here; no document text is logged.
@@ -15,6 +15,7 @@ where a governing value is not held. Local search only; nothing leaves the machi
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -24,24 +25,57 @@ MARK_START = "Design responsibility:"
 #: General words of the search (no contract's wording): the contractor's responsibility for its design and for the data it uses.
 QUERY = ("Contractor responsibility for the design: the Contractor shall be responsible for the design, for verifying the data, "
          "information and drawings provided, and for any errors, omissions or discrepancies in them")  # fmt: skip
+#: One more search, made from the query's own SUBJECT (22 Dec 2026: fixed duty phrases brought the same unrelated pages to every query; a
+#: question about the subject itself brought the row that names who checks it). The query's text is left out: it pulls the search away.
+SUBJECT_QUESTION = "What must the Contractor confirm or verify again about {subject}?"
+#: Its own, stricter floor: an unrelated page still passed the evidence lane's one.
+SUBJECT_FLOOR = 1.0
+#: The form's own title at the head of a question read from it (`technical_queries.propose_question`).
+_TITLED = re.compile(r"\s*About (.{3,300}?), the contractor asks for the following:", re.IGNORECASE)
 MAX_PASSAGES = 2
 CANDIDATES = 12
 
 
+def _topic(question: str, subject: str) -> str | None:
+    """What the query is about: its subject as the letter shows it; when that is only a number or a file name (half of the live list), the
+    title its own form gave the question, else the line the screen shows for it. None when nothing says it."""
+    from . import technical_query_about, technical_query_docx
+
+    if not technical_query_about.only_a_number(subject):
+        return technical_query_docx.letter_subject({"subject": subject})
+    titled = _TITLED.match(question or "")
+    return titled.group(1) if titled else technical_query_about.of_question(question)
+
+
 def find(question: str, subject: str, contracts: list[str]) -> list[dict[str, Any]]:
-    """The best contract passages on design responsibility above the relevance floor, at most MAX_PASSAGES, one per page."""
-    from . import search
+    """The best contract passages above the relevance floor, one per page: at most MAX_PASSAGES on design responsibility, and one on what the
+    contractor checks again about this query's subject. A search that fails is left out, never the other."""
     from .technical_query_auto import RELEVANCE_FLOOR
+
+    seen: set[tuple[str, Any]] = set()
+    out: list[dict[str, Any]] = []
+    searches = [(f"{QUERY}. {subject or ''} {question or ''}", MAX_PASSAGES, RELEVANCE_FLOOR)]
+    title = _topic(question, subject)
+    if title:
+        searches.append((SUBJECT_QUESTION.format(subject=title), 1, SUBJECT_FLOOR))
+    for words, most, floor in searches:
+        try:
+            out += _search(words, most, floor, contracts, seen)
+        except Exception as exc:  # noqa: BLE001 - a help for the reply; logged by its class
+            log.info("technical query: one duty not searched (%s)", type(exc).__name__)
+    return out
+
+
+def _search(words: str, most: int, floor: float, contracts: list[str], seen: set) -> list[dict[str, Any]]:
+    from . import search
 
     if not contracts:
         return []
-    words = f"{QUERY}. {subject or ''} {question or ''}"[:1200]
-    res = search.search(words, limit=CANDIDATES, rerank=True, dense=True, allowed_document_ids=frozenset(contracts))
+    res = search.search(words[:1200], limit=CANDIDATES, rerank=True, dense=True, allowed_document_ids=frozenset(contracts))
     out: list[dict[str, Any]] = []
-    seen: set[tuple[str, Any]] = set()
     for hit in res.get("hits") or []:
         score = hit.get("rerank_score")
-        if score is not None and float(score) < RELEVANCE_FLOOR:
+        if score is not None and float(score) < floor:
             continue
         if hit.get("page_start") is None or hit.get("page_end") is None or not str(hit.get("text") or "").strip():
             continue
@@ -50,7 +84,7 @@ def find(question: str, subject: str, contracts: list[str]) -> list[dict[str, An
             continue
         seen.add(where)
         out.append(hit)
-        if len(out) >= MAX_PASSAGES:
+        if len(out) >= most:
             break
     return out
 
@@ -95,4 +129,4 @@ def mark(kept: list[str]) -> str | None:
     if not kept:
         return None
     n = len(kept)
-    return f"{MARK_START} {n} contract passage{'s' if n != 1 else ''} on the contractor's design responsibility found by search and given to the AI."
+    return f"{MARK_START} {n} contract passage{'s' if n != 1 else ''} on the contractor's responsibilities found by search and given to the AI."

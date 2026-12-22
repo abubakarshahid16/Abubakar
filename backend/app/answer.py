@@ -793,7 +793,9 @@ _PROPOSAL_RULE = """- PROPOSALS, DEVIATIONS AND RELOCATIONS: a proposal, deviati
   not that approval. Otherwise write "not accepted" (no basis in the sources)
   or "not yet confirmed until the information listed is received"
   (always when the information required asks for what the decision depends on,
-  unless a cited clause already forbids the proposal), list
+  unless a cited clause already decides it: one that forbids the proposal, or
+  sets a requirement it is shown not to meet, and leaves no exception or
+  approval route for it: then write "not accepted" and ask for nothing more on that point), list
   exactly what the asking party must give as the information required
   (requests and questions, never verdicts), and defer the final decision until it is
   received. Never invent a clause, a reference or a value to justify either."""
@@ -1430,6 +1432,38 @@ def _with_query_label(text: str, label: str = QUERY_UNCONFIRMED) -> str:
     return f"{body} {label}"
 
 
+#: "Clause 5.3 states that welded steel [S1 "shall be annealed"]": the statement opened by "that" has no verb before the citation.
+_OPEN_STATEMENT = re.compile(
+    r"\b(?:states?|says?|requires?|specif(?:y|ies)|provides?|confirms?|notes?|defines?|stipulates?|means?|shows?)[ \t]{1,3}that\b([^.;:]{0,200})$", re.IGNORECASE)
+_FINITE_VERB = re.compile(r"\b(?:shall|must|may|might|can|cannot|could|will|would|should|is|are|was|were|be|has|have|had|does|do|did|applies|apply|"
+                          r"governs?|includes?|covers?|needs?|requires?|remains?|follows?|takes?|sets?|gives?|operates?|rests?|exceeds?|comes?|uses?|allows?|meets?|agreed|accepted|approved|confirmed|submitted)\b", re.IGNORECASE)  # fmt: skip
+
+
+#: A refusal with one of these in its quote may have a way out: the quote stays beside it.
+_EXCEPTION_WORD = re.compile(r"\b(?:unless|except\w*|until|only|if|when|where|without|subject|provided|save|otherwise|prior|before|after)\b", re.IGNORECASE)
+
+
+def _needed_words(m: re.Match, segment: str) -> str:
+    """The citation as it stands, or its quote as plain words when the sentence is no sentence without them ("states that alloy pipe" was all a
+    reader saw once the failed quote was taken out). A failed quote with a condition the sentence does not have is kept beside it, so a
+    conditional decision never reads as an unconditional one; not in an item's heading that plainly refuses ("Vessel - not accepted"), which the
+    next sentence explains, unless the quote holds an exception to the refusal. The sentence keeps its label."""
+    from . import answer_sections
+
+    quote = " ".join((m.group(2) or "").split()).rstrip(".!?, ")
+    before = segment[: m.start()]
+    opened = _OPEN_STATEMENT.search(before) if _FINITE_VERB.search(quote) and not answer_sections._LEAD_IN_TAIL.search(before[-80:].rstrip(" \t*")) else None
+    if opened and not _FINITE_VERB.search(_QUOTED_CITATION.sub(" ", opened.group(1))):
+        return quote
+    from .technical_query_letter import _bearing_word_missing, heading_refuses
+
+    heading = answer_sections.without_citations(segment, _QUOTED_CITATION, found=lambda _m: True).strip()
+    if heading_refuses(heading) and not _EXCEPTION_WORD.search(quote):
+        return m.group(0)
+    kept = quote and not answer_sections._in_grammar(before) and _bearing_word_missing(quote, segment)
+    return f"(cited words: {quote})" if kept else m.group(0)
+
+
 def _query_kept(segment: str, why: str) -> str | None:
     """A failed sentence of a technical-query reply, KEPT with ONE label (`query_label_for`): `answer_sections.without_citations`
     (#2258) keeps a quote that is part of the sentence as plain words (no quotation marks, so they never read as the document's)
@@ -1439,11 +1473,16 @@ def _query_kept(segment: str, why: str) -> str | None:
     never rewrites the AI's words: it only takes out citations and labels."""
     from . import answer_sections
 
-    words = answer_sections.without_citations(segment, _QUOTED_CITATION, found=lambda _m: True)
+    words = answer_sections.without_citations(_QUOTED_CITATION.sub(lambda m: _needed_words(m, segment), segment), _QUOTED_CITATION, found=lambda _m: True)
     if not re.search(r"\w", _LIST_PREFIX.sub("", words)):
         return None
     if _hollow_markers(segment) and words.rstrip("* ")[-1:] not in (".", "!", "?"):
         words = words.rstrip() + "."
+    # ONE sentence with ONE label: a full stop that came out of a quote would cut it, and leave the first half without the label
+    start = _LIST_PREFIX.match(words)
+    lead = words[: start.end()] if start else ""
+    *first, last = split_outside_marks(_SEGMENT, words[len(lead) :])
+    words = lead + "; ".join([*(part.rstrip(".!? ") for part in first), last])
     return _with_query_label(words, query_label_for(why))
 
 
@@ -1810,6 +1849,9 @@ def verify_claims(text: str, passages: list[dict], *,
             quoted_text = " ".join(m.group(2) or "" for m in cites)
             if polarity_conflict(plain, quoted_text) is not None:
                 failed("says the opposite of the words it quotes")
+                continue
+            if query_labels and any(_denied_at_source(plain, m.group(2), passages[int(m.group(1)) - 1].get("text")) for m in cites if m.group(2)):
+                failed("says the opposite of the clause its quote is taken from")
                 continue
             if labelled:
                 cited_passages = [passages[int(m.group(1)) - 1] for m in cites]
@@ -2291,6 +2333,30 @@ def polarity_conflict(claim_text: str, evidence_text: str) -> str | None:
             return verb
     return None
 
+
+
+#: A denial that governs the first word of a quote: it ends right before it, with at most "be" / "been" and one adverb between.
+_DENIAL_GOVERNS = re.compile(r"\b(?:shall|must|may|should|will|is|are|does|do|can)\s+not\s+(?:be\s+|been\s+)?(?:[a-z]{2,20}ly\s+)?$")
+
+
+#: A sentence that denies something itself, and a quote that carries its exception: left to the older check of the quote alone.
+_OWN_DENIAL = re.compile(r"\b(?:not|no|never|nor|cannot)\b", re.IGNORECASE)
+_OWN_EXCEPTION = re.compile(r"\b(?:unless|except|until|without)\b", re.IGNORECASE)
+
+
+def _denied_at_source(claim_text: str, quote: str, source_text: str | None) -> bool:
+    """A short quote can leave out the "not" that governs its own first word ("shall not be [located above grade]"): the sentence is then
+    read against the source's words with that "not". True only when EVERY place the quote stands at denies it so. A denial further
+    back belongs to other words ("shall not be used [unless approved]", "not in pits but [in open areas]") and never counts. A
+    technical-query reply only: its sentence is kept and labelled, never removed."""
+    source, words = (" ".join((t or "").split()).lower() for t in (source_text, quote))
+    places = [m.start() for m in re.finditer(r"(?<!\w)" + re.escape(words), source)][:50] if words else []
+
+    def denied(at: int) -> bool:
+        before = _DENIAL_GOVERNS.search(source[max(0, at - 60) : at])
+        return bool(before) and polarity_conflict(claim_text, before.group(0) + words) is not None
+
+    return bool(places) and not _OWN_DENIAL.search(claim_text) and not _OWN_EXCEPTION.search(quote) and all(denied(at) for at in places)
 
 
 def _first_unsupported_value(segment: str, spans: set[str]) -> str | None:
