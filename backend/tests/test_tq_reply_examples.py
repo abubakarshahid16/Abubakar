@@ -157,14 +157,19 @@ def test_a_sentence_never_loses_the_words_it_needs(sentence, shown):
 
 
 @pytest.mark.parametrize("said, quote, opposite", [
-    ("COMPANY does not confirm the invented seal.", "the vendor shall confirm the seal", None),  # two parties, two duties
-    ("The vendor shall not confirm the invented seal.", "the vendor shall confirm the seal", "confirm"),
-    ("COMPANY does not confirm the invented seal.", "shall confirm the seal", "confirm"),  # its party not named: the check stays
-    ("COMPANY does not confirm it and the vendor shall not confirm it.", "the vendor shall confirm the seal", "confirm"),
-    ("The seal shall not be tested by the vendor.", "the seal shall be tested", "tested"),
+    ("COMPANY does not confirm the invented seal, which is the vendor's duty.", "the vendor shall confirm the seal", False),
+    ("The vendor shall not confirm the invented seal.", "the vendor shall confirm the seal", True),
+    ("COMPANY does not confirm the invented seal.", "each party shall confirm the seal", True),
+    ("COMPANY will not attend the invented test.", "COMPANY and CONTRACTOR shall attend the test", True),
+    ("COMPANY does not review the invented study.", "COMPANY and LICENSOR shall review the study", True),
+    ("The vendor does not provide the invented certificates.", "the SUPPLIER shall provide the certificates", True),
+    ("The vendor may use the invented steel.", "CONTRACTOR shall not use the steel", True),
+    ("COMPANY does not confirm it and the vendor shall not confirm it.", "the vendor shall confirm the seal", True),
 ])
-def test_two_parties_with_two_duties_are_no_contradiction(said, quote, opposite):
+def test_only_what_company_leaves_to_the_other_side_is_no_contradiction(said, quote, opposite):
     from app import answer
 
-    assert answer.polarity_conflict(said, quote, by_party=True) == opposite
-    assert answer.polarity_conflict("COMPANY does not confirm it.", "the vendor shall confirm it") == "confirm"  # every other lane: unchanged
+    text, _counts, _claims, _removed = answer.verify_claims(f'{said[:-1]} [S1 "{quote}"].', [{"text": f"{quote}.", "document_id": "d1"}], label_failed=True)
+    assert ("to be checked" in text) == opposite, text
+    if not opposite:
+        assert answer.polarity_conflict(said, quote) == "confirm"  # every other lane: unchanged

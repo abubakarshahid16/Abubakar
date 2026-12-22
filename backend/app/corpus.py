@@ -500,9 +500,7 @@ _DOC_KINDS = (r"(?:standards|specifications|specs|documents|files|datasheets|"
 #: Letter/digit lookarounds, not `\b`: an underscore is a WORD character to the
 #: regex engine, so `\b` finds no boundary inside "_twelve_" and Markdown's
 #: underscore emphasis would hide the count exactly as the bold did.
-#: A digit joined to letters by a hyphen is part of a document's own number ("XX-9001 Standards"), never a count (22 Dec 2026: the
-#: boundary was written into the middle of a procedure's name).
-COUNT_CLAIM = re.compile(r"(?<![A-Za-z0-9])(?!(?<=[A-Za-z0-9]-)\d{4}|(?<=[A-Za-z]-)\d)" + _NUMBER + _MD + r"\s+" + _MD
+COUNT_CLAIM = re.compile(r"(?<![A-Za-z0-9])" + _NUMBER + _MD + r"\s+" + _MD
                          + _COUNT_ADJ + _DOC_KINDS + r"(?![A-Za-z0-9])",
                          re.IGNORECASE)
 
@@ -522,6 +520,7 @@ DOC_COUNT_CLAIM = re.compile(r"(?<![A-Za-z0-9])" + _NUMBER + _MD + r"\s+" + _MD
 #: The words that make a count honest, required verbatim: the task says any
 #: count "must say so IN THOSE WORDS". A sentence already carrying one is
 #: left exactly as the model wrote it.
+_DOC_NUMBER_HEAD = re.compile(r"(?<![\w-])(?=[\w./-]*[A-Z])[A-Z0-9][\w./]*-(?:[\w./]+-)*$")
 _BOUNDED = re.compile(r"\bretrieved\b", re.IGNORECASE)
 
 #: Framing that asserts the LIBRARY, neutralised where it sits beside a count
@@ -570,7 +569,9 @@ def bound_counts(text: str, retrieved: int) -> tuple[str, int]:
     # passed through untouched.
     for i in range(0, len(parts), 2):
         sentence = parts[i]
-        match = COUNT_CLAIM.search(sentence)
+        # a number that ends a document's own number ("XX-9001 Standards ...") is no count (22 Dec 2026: the boundary was written into
+        # the middle of a procedure's name)
+        match = next((m for m in COUNT_CLAIM.finditer(sentence) if not _DOC_NUMBER_HEAD.search(sentence[max(0, m.start() - 60) : m.start()])), None)
         if match is None or _BOUNDED.search(sentence):
             continue
         corrected += 1

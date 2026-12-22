@@ -60,7 +60,7 @@ MUTATIONS: tuple[Mutation, ...] = (
     Mutation(id="M1997", phase=1997,
              description="a sentence may contradict the polarity of the quote it cites",
              path=APP / "answer.py",
-             anchor="            if polarity_conflict(plain, quoted_text, by_party=query_labels) is not None:",
+             anchor="            if polarity_conflict(plain, quoted_text, own_duty=query_labels) is not None:",
              replacement="            if False:",
              target=_F, keyword="shall_exceed or shall_be_used or no_more_than", tags=_TAG),
     Mutation(id="M1998", phase=1998,

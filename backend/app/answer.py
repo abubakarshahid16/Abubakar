@@ -1847,7 +1847,7 @@ def verify_claims(text: str, passages: list[dict], *,
             # The sentence must not say the opposite of what it quotes
             # ("shall exceed" over a quote that says "shall not exceed").
             quoted_text = " ".join(m.group(2) or "" for m in cites)
-            if polarity_conflict(plain, quoted_text, by_party=query_labels) is not None:
+            if polarity_conflict(plain, quoted_text, own_duty=query_labels) is not None:
                 failed("says the opposite of the words it quotes")
                 continue
             if query_labels and any(_denied_at_source(plain, m.group(2), passages[int(m.group(1)) - 1].get("text")) for m in cites if m.group(2)):
@@ -2318,23 +2318,23 @@ def _polarities(text: str) -> dict[str, set[bool]]:
 
 
 #: A named party that acts, before its modal verb ("the vendor shall confirm"); never a passive ("shall be confirmed").
-_PARTY_ACTS = re.compile(r"\b(company|contractor|subcontractor|vendor|supplier|manufacturer|licensor)s?\s+(?:shall|must|may|should|will|does|do|can)\s+"
-                         r"(?:not\s+)?(?P<verb>(?!be\b)[a-z]+)", re.IGNORECASE)  # fmt: skip
+_COMPANY_DOES_NOT = re.compile(r"\bCOMPANY\s+(?:shall|must|will|does|can)\s+not\s+(?P<verb>(?!be\b)[a-z]+)")
+_THEY_DO = re.compile(r"\b(?:contractor|subcontractor|vendor|supplier|manufacturer|licensor)s?\s+(?:shall|must|will|does|do)\s+(?P<verb>(?!not\b|be\b)[a-z]+)",
+                      re.IGNORECASE)  # fmt: skip
+_COMPANY_NAMED = re.compile(r"\b(?:company|client|owner|engineer|both|parties|jointly|together)\b", re.IGNORECASE)
 
 
-def _other_party(claim_text: str, evidence_text: str, verb: str) -> bool:
-    """True when every use of `verb` on both sides has a named party that acts, and no party is on both ("COMPANY does not confirm" beside
-    "the vendor shall confirm"): two duties, not a contradiction. Any use without its party named keeps the check."""
-    def acting(text: str) -> set[str] | None:
-        named = [m.group(1).lower() for m in _PARTY_ACTS.finditer(text) if m.group("verb").lower() == verb]
+def _their_duty(claim_text: str, evidence_text: str, verb: str) -> bool:
+    """True when COMPANY says that IT does not do what the quote gives to the other side alone ("COMPANY does not confirm" beside "the vendor
+    shall confirm"): two duties, not a contradiction. Every use of `verb` on both sides must read so, and the quote may not name COMPANY."""
+    def every(pattern: re.Pattern, text: str) -> bool:
         used = sum(m.group("verb").lower() == verb for m in _MODAL_VERB.finditer(text))
-        return set(named) if named and len(named) == used else None
+        return used > 0 and used == sum(m.group("verb").lower() == verb for m in pattern.finditer(text))
 
-    mine, theirs = acting(claim_text), acting(evidence_text)
-    return bool(mine and theirs) and not mine & theirs
+    return every(_COMPANY_DOES_NOT, claim_text) and every(_THEY_DO, evidence_text) and not _COMPANY_NAMED.search(evidence_text)
 
 
-def polarity_conflict(claim_text: str, evidence_text: str, *, by_party: bool = False) -> str | None:
+def polarity_conflict(claim_text: str, evidence_text: str, *, own_duty: bool = False) -> str | None:
     """The verb on which the sentence says the OPPOSITE of the evidence, or None.
 
     "The vibration shall exceed 3.0 mm/s" against a quote "shall not exceed
@@ -2342,12 +2342,12 @@ def polarity_conflict(claim_text: str, evidence_text: str, *, by_party: bool = F
     verb that BOTH state counts, and only when the evidence states it in one
     polarity alone: if the evidence uses it both ways the sentence may be
     quoting either, and nothing is said about it. No modal verb in the sentence
-    means nothing to compare - behaviour unchanged. `by_party` (a query reply): two
-    different named parties on that verb are not a contradiction (`_other_party`)."""
+    means nothing to compare - behaviour unchanged. `own_duty` (a query reply): what
+    COMPANY leaves to the other side is not a contradiction (`_their_duty`)."""
     mine, theirs = _polarities(claim_text), _polarities(evidence_text)
     for verb, polarity in mine.items():
         other = theirs.get(verb)
-        if other and len(other) == 1 and len(polarity) == 1 and polarity != other and not (by_party and _other_party(claim_text, evidence_text, verb)):
+        if other and len(other) == 1 and len(polarity) == 1 and polarity != other and not (own_duty and _their_duty(claim_text, evidence_text, verb)):
             return verb
     return None
 

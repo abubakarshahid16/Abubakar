@@ -279,6 +279,12 @@ def test_design_responsibility_passages_are_found_by_search_above_the_floor_and_
     ("Subject:\nSeal plan of the invented pump\n\nThe contractor asks.", "Seal plan of the invented pump"),
     ("| Subject: Seal plan change | Date: today |", "Seal plan change"),
     ("Subject: Seal plan change XX-YYY-ZZ-0001", "Seal plan change"),
+    ("Subject: PRC_GEN_Seal_plan change - Clarification", "Seal plan change"),
+    ("Subject: PRC_XX-YYY-ZZ-0001 Seal plan change", "Seal plan change"),
+    ("Subject: Step-by-step START-UP-PLAN change", "Step-by-step START-UP-PLAN change"),
+    ("Subject: Seal plan change\nQuestion\nPlease confirm it", "Seal plan change"),
+    ("Subject: Seal plan change\nPlease confirm it", "Seal plan change"),
+    ("Subject: Seal plan change\n1. Confirm it", "Seal plan change"),
     ("Subject: TQ-0007", ""),
     ("Subject: Seal plan scan.pdf", ""),
     ("The subject of this query is a pump", ""),
@@ -287,6 +293,22 @@ def test_the_topic_is_read_from_the_forms_own_title(page, title):
     from app.technical_query_questions import form_subject
 
     assert form_subject([{"filename": "f.pdf", "page": 1, "text": page}, {"filename": "f.pdf", "page": 2, "text": "Subject: Another second page"}]) == title
+
+
+def test_the_form_that_carries_the_query_number_gives_the_title_and_the_question_and_the_search_use_it(monkeypatch):
+    from app import technical_query_contracts
+    from app import technical_query_design_duty as D
+    from app import technical_query_questions as Q
+
+    pages = [{"filename": "letter.pdf", "page": 1, "text": "Subject: Invented vendor letter"},
+             {"filename": "form.pdf", "page": 1, "text": "TQ-0007\nSubject: Invented seal plan"}]
+    assert Q.topic("TQ-0007 - Some file words.pdf", pages) == "Invented seal plan"
+    assert Q.topic("Own title of the query", pages) == "Own title of the query" and Q.topic("TQ-0007.pdf", []) == "TQ-0007.pdf"
+    given = []
+    monkeypatch.setattr(technical_query_contracts, "contract_ids", lambda ids: ["c1"])
+    monkeypatch.setattr(D, "find", lambda *a: given.append(a) or [])
+    D.prepare({"id": "q", "status": "awaiting_review", "confirmed_question": "Confirm it.", "subject": "TQ-0007.pdf", "attachment_context": pages}, ["c1"])
+    assert given and given[0][3] == "Invented seal plan"
 
 
 def test_one_failed_duty_search_never_takes_the_other_away(monkeypatch):

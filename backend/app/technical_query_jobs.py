@@ -493,7 +493,7 @@ def question_would_change(conn, query_id: str) -> bool:
                 tidied.append({**p, **item})
     fallback = "" if tidied else tqq.form_question(context)
     composed = technical_queries.propose_question(
-        row[0] or fallback, tidied, row[5] or row[6]
+        row[0] or fallback, tidied, tqq.topic(row[5] or row[6], context)
     )
     return composed != (row[2] or "")
 
