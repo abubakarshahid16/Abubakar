@@ -434,15 +434,15 @@ def _not_said_twice(lines: list[list[dict[str, Any]]]) -> None:
 
 def _quote_lost(quote: str, segment: str) -> bool:
     """The quote says what the rest of its sentence does not (`answer._shown_citation`'s own rule: a figure of the quote missing from
-    the sentence, or most of its words), so taking it out would lose what the sentence states. Thousands separators and a limit's own wording
-    (`_LIMIT_WORDS`) are ignored."""
+    the sentence, or most of its words), so taking it out would lose what the sentence states. Thousands separators and, beside a figure, a limit's own
+    wording (`_LIMIT_WORDS`) are ignored."""
     from .answer import _QUOTED_CITATION
 
     def words(text: str) -> list[str]:
         return _FIGURE_WORD.findall(re.sub(r"(?<=\d),(?=\d{3})", "", text.lower()))
 
     rest = set(words(_OTHER_MARK.sub(" ", _QUOTED_CITATION.sub(" ", segment))))
-    said = [w for w in words(_LIMIT_WORDS.sub(" ", quote)) if len(w) > 2 or any(c.isdigit() for c in w)]
+    said = [w for w in words(_LIMIT_WORDS.sub(" ", quote) if any(c.isdigit() for c in quote) else quote) if len(w) > 2 or any(c.isdigit() for c in w)]
     figures = [w for w in said if any(c.isdigit() for c in w)]
     missing = [w for w in said if w not in rest]
     return any(f not in rest for f in figures) or len(missing) * 2 > len(said)

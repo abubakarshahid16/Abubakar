@@ -187,6 +187,8 @@ def test_a_quote_after_a_whole_sentence_stays_only_when_it_changes_what_the_sent
                            ("the substitution is agreed at CONTRACTOR risk", "The substitution is agreed"),
                            ("85 dBA, CONTRACTOR bearing all risk and rectification", "The deviation to 85 dBA is granted"),
                            ("Hydrotest is waived for the piping with full radiography", "Hydrotest is waived for the piping"),
+                           ("not less than two metres", "The clearance is two metres"),
+                           ("not less than design pressure", "The rating is the design pressure"),
                            ("316L is acceptable in dry gas service", "The use of 316L is acceptable")):  # fmt: skip
         assert says in letter_words(f'{decision} [S1 "{says}"].')[0]
     assert "a clear height" in letter_words('Clause 7.2 requires [S1 "a clear height of the pit"].')[0]
