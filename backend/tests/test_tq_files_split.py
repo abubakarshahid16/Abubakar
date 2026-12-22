@@ -82,6 +82,13 @@ def test_each_form_gets_its_own_query_with_its_word_file_and_its_pdf_and_the_mai
     assert F.split_query(mail) == 0 and F.split_stored() == 0 and B.split_stored() == 0 and _queries() == q  # a repeat changes nothing
 
 
+def test_a_package_number_with_project_contractor_and_company_in_it_is_still_a_package_number():
+    mail = _mail(f"FW: {PRE}PKG-3-CFC-00008", SIX)
+    assert F.split_query(mail) == 2 and F.closed(mail)
+    other = _mail(f"{PRE}CFC-00950 Tank", SIX, mid="m2")  # a real query that brings papers
+    assert F.split_query(other) == 0 and not F.closed(other)
+
+
 def test_a_stop_half_way_is_taken_up():
     mail = _mail("Forms", SIX)
     F.split_query(mail)

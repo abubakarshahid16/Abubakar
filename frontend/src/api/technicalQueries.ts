@@ -35,6 +35,8 @@ export interface TechnicalQuery {
   about?: string | null;
   /** 1 when the subject carried no TQ, CFC or IQ number: kept, and flagged for a person. */
   needs_person?: number | null;
+  /** In the list: who wrote the latest reply ("claude", "local": the older AI on this computer, "person"); null without a reply. */
+  reply_by?: string | null;
   /** Worked out by the server at read time: the stored status says "drafting", nothing is queued or running, and a person is next. */
   waiting_on_person?: boolean | null;
   routing_source?: string | null;

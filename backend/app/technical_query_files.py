@@ -9,7 +9,8 @@ WHEN THE E-MAIL'S SUBJECT DECIDES AND WHEN THE FORMS DO (`plan`):
     Forms with other numbers are split off only when the e-mail holds `MIN_FORMS` or more, all of one kind; with fewer they may be papers the
     query refers to, and nothing is changed;
   * the subject names no number, a range ("CFC-1 to 7") or a number of another series (a package or transmittal number): the forms decide,
-    whatever their kinds. A number with project, contractor and company in it is never taken for a package number.
+    whatever their kinds. A number with project, contractor and company in it is never taken for a package number, unless it says so
+    itself ("...-PKG-3-CFC-8": the third package, whose files begin with form 8).
 
 WHAT IS MADE: for each number a query of its own (or the query already there, while no person has worked on it), with every file of that
 number together (Word and PDF of one form are one form). A readable file that prints no number goes with every form of the e-mail. The
@@ -53,6 +54,8 @@ _SENDS_TO_FILES = frozenset(
     "ten tq tqs cfc cfcs iq iqs query queries clarification clarifications conflict finding technical form forms file files document documents email mail earliest soonest "
     "soon possible prompt convenience submitted sent company contractor".split()
 )
+#: A part of a number that says it numbers a package of papers.
+_PACKAGE = re.compile(r"(?:^|-)(?:PKG|PACKAGE|PACK)[-_.]?\d{0,4}-", re.IGNORECASE)
 _TEXT = re.compile(r"<w:t(?:\s[^>]{0,80})?>([^<]*)</w:t>|<w:(tab|br)\b")
 
 
@@ -194,7 +197,7 @@ def whole_number(reference: str | None) -> bool:
     """The number carries project, contractor and company: a real query's identity, never a package or transmittal number."""
     from . import technical_query_subject as S
 
-    return bool(reference) and S.parts_code(S.series(str(reference))) is not None
+    return bool(reference) and not _PACKAGE.search(str(reference)) and S.parts_code(S.series(str(reference))) is not None
 
 
 def _asked(body: str) -> str:

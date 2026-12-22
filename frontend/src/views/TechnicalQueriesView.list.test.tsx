@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TechnicalQueriesView } from "./TechnicalQueriesView";
 import { mostCommon } from "./TechnicalQueriesList";
 import { NEW_LOOK } from "../look";
-import { agoWords, countLine, mailboxChip, partSays, problemChips, queryTag, quickMatch, statusChip } from "./technicalQueryQuestion";
+import { agoWords, countLine, mailboxChip, partSays, problemChips, queryTag, quickMatch, replyChip, statusChip } from "./technicalQueryQuestion";
 
 const base = { contractor_name: null, department: null, assignee_user_id: null, priority: "normal", received_at: "2026-01-01T00:00:00Z", due_at: null, can_review: true, messages: [], evidence: [] };
 const rows = [
@@ -88,12 +88,18 @@ describe("the query list page", () => {
     expect(within(more).getByText(/Rules for who it goes to/)).toBeTruthy();
   });
 
+  it("marks a reply of the older AI and a query without a reply, and nothing on the others", () => {
+    expect(replyChip({ status: "awaiting_review", reply_by: "local" })).toBe("Old reply");
+    expect(replyChip({ status: "drafting", reply_by: null })).toBe("No reply yet");
+    for (const q of [{ status: "awaiting_review", reply_by: "claude" }, { status: "awaiting_review", reply_by: "person" }, { status: "approved", reply_by: "local" }, { status: "drafting" }]) expect(replyChip(q)).toBeNull();
+  });
+
   it("gives each query one or two lines: tag, discipline, short title, a status chip, who has it, the due date and short problem chips", async () => {
     render(<TechnicalQueriesView isAdmin />);
     const list = screen.getByLabelText("Technical query list");
     await waitFor(() => expect(within(list).getAllByRole("button").length).toBe(3));
     const [first, second, third] = within(list).getAllByRole("button");
-    expect(within(first).getByTestId("query-tag").textContent).toBe("CFC-7");
+    expect(within(first).getByTestId("query-tag").textContent).toBe("CFC-00007"); // one number style in one list (owner, 23 Dec 2026)
     expect(within(first).getByTestId("status-chip").textContent).toBe("Waiting for approval");
     expect(within(second).getByTestId("query-tag").textContent).toBe("TQ-00012"); // the number as written (review of #1938)
     expect(second.textContent).toContain("Invented Builders · Invented Engineer");
@@ -154,7 +160,7 @@ describe("the query list page", () => {
   it("opens the first match when the open query is not among a filter's matches (F's walk, 27 Nov 2026)", async () => {
     api.get.mockImplementation((id: string) => Promise.resolve({ ok: true, data: rows.find((r) => r.id === id) }));
     render(<TechnicalQueriesView />);
-    expect(await screen.findByText(rows[0].subject, { selector: "h2" })).toBeTruthy(); // the first query opens on arrival
+    expect(await screen.findByText("CFC-00007: Invented coating question", { selector: "h2" })).toBeTruthy(); // the first query opens on arrival
     fireEvent.click(within(await screen.findByTestId("count-line")).getByRole("button", { name: "1 of them needs a query number" }));
     await waitFor(() => expect(api.get).toHaveBeenLastCalledWith("q3"));
     expect(await screen.findByText("Please advise", { selector: "h2" })).toBeTruthy();

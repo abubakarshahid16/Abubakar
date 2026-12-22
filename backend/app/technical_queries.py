@@ -935,8 +935,12 @@ def list_queries(
             ).fetchall()
         ]
         waiting = technical_query_jobs.waiting_on_person(conn, rows)
+        by = {
+            r[0]: "person" if not (r[1] or "").strip() else "claude" if "claude" in r[1].lower() else "local"
+            for r in conn.execute("SELECT query_id, model FROM query_drafts d WHERE version=(SELECT MAX(version) FROM query_drafts WHERE query_id=d.query_id)")
+        }
     # "drafting" with nothing queued or running and the system's part done: the screens say it waits for a person (stored status kept)
-    return [{**row, "waiting_on_person": row["id"] in waiting} for row in rows]
+    return [{**row, "waiting_on_person": row["id"] in waiting, "reply_by": by.get(row["id"])} for row in rows]
 
 
 def contractor_code_of(subject: str | None) -> str | None:

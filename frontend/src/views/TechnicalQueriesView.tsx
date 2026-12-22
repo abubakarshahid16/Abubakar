@@ -1,7 +1,7 @@
 import { cleanPageWords, firstPageOf, plainMarkdown, usefulLocator } from "./technicalQueryPlain";
 import { InfoFold } from "../components/look/LookParts";
 import { APP_AWAY, TOP_SOURCES, appAway, draftAuthor, draftEngine, querySteps, sourceWhy, writtenLocally } from "./technicalQueryEngine";
-import { LIST_FOUND, itemSourcesLine, splitDrafts, statusNote, groupByItem, leadParagraphs, matchWords, pageHeaderSplit, replyBeingRewritten, mailboxChip, problemChips, quickMatch, approvalHold, type QuickView, askWords, boldSplit, decisionFor, fromSubjectHint, historyWords, markedPieces, shortQuote, wordReplyWhyNot, plainMark, citedSplit, currentSources, honestMarks, plainStatus, queryHeadline, queryTag, sharedSource, notInText, readableLines, readyLine, staleSources, startingText, withRequest } from "./technicalQueryQuestion";
+import { LIST_FOUND, itemSourcesLine, splitDrafts, statusNote, groupByItem, leadParagraphs, matchWords, pageHeaderSplit, replyBeingRewritten, mailboxChip, problemChips, quickMatch, approvalHold, type QuickView, askWords, boldSplit, decisionFor, fromSubjectHint, historyWords, markedPieces, shortQuote, wordReplyWhyNot, plainMark, citedSplit, currentSources, honestMarks, plainStatus, queryHeadline, evenTag, numberWidth, listSubject, queryTag, sharedSource, notInText, readableLines, readyLine, staleSources, startingText, withRequest } from "./technicalQueryQuestion";
 import { classification } from "../api/client";
 import { confirmBody } from "../components/classification/metadataBody";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -202,10 +202,9 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   const activeFilters = [statusFilter, contractorFilter.trim(), departmentFilter.trim(), assigneeFilter, fromFilter, toFilter, evidenceFilter, typeFilter, disciplineFilter.trim(), numberFilter.trim()].filter(Boolean).length + (needsPersonFilter ? 1 : 0);
   const topRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLElement>(null);
-  // On a narrow window the detail sits below the list: a click on a query brings it into view (otherwise the click seems to do nothing).
-  const showDetail = () => {
-    if (typeof window.matchMedia === "function" && window.matchMedia("(max-width: 1279px)").matches) detailRef.current?.scrollIntoView?.({ block: "start" });
-  };
+  // A click on a query shows it from its top: beside the list on a wide window (the list keeps its own place), below it on a narrow one
+  // (owner, 23 Dec 2026: a query picked low in the list left the right side empty).
+  const showDetail = () => detailRef.current?.scrollIntoView?.({ block: "start" });
 
   useEffect(() => {
     // The page always opens at its top (the shared scroll area can arrive halfway down from the page before).
@@ -534,7 +533,6 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             <p className="font-semibold text-slateish-200">What the contractor&rsquo;s form cites</p>
             <ul className="mt-1 space-y-0.5">{selected.ready.cited.map((c, i) => <li key={`${i}-${c.line}`} className={c.held ? "text-slateish-300" : "text-warn-500"}><span aria-hidden="true" className="mr-1 font-semibold">{c.held ? "\u2713" : ""}</span>{c.line}</li>)}</ul>
           </div> : null}
-          {itemLine && <p data-testid="item-sources" className="mt-1 text-xs text-slateish-300">{itemLine}</p>}
           {!replyCites.length ? <p className="mt-1 text-sm text-slateish-400" data-testid="no-source-line">{!noSource ? "No reply uses a source yet. All sources found are listed below." : "No source found yet. A reply has nothing to rest on."}</p>
             : <><ul data-testid="reply-sources" className="mt-3 space-y-6">{replyCites.slice(0, TOP_SOURCES).map(citeItem)}</ul>{replyCites.length > TOP_SOURCES && <details data-testid="reply-sources-more" className="mt-2"><summary className="cursor-pointer text-xs font-semibold text-signal-300">{replyCites.length - TOP_SOURCES} more source{replyCites.length - TOP_SOURCES === 1 ? "" : "s"} the reply cites</summary><ul className="mt-3 space-y-6">{replyCites.slice(TOP_SOURCES).map(citeItem)}</ul></details>}</>}
     </>
@@ -568,6 +566,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
     if (proposal) teamNotes.push({ key: "proposal", node: <p data-testid="proposal-note">{proposal}</p> });
     honestMarks(selected, questionDraft).evidence.filter((mark) => !(noSource && /^No source found for this question yet/.test(mark))).forEach((mark) => teamNotes.push({ key: `e-${mark}`, node: <p data-testid="evidence-mark">{mark}</p> }));
     if (unconfirmedNames.length) teamNotes.push({ key: "revisions", node: <RevisionLines documents={unconfirmedNames} isAdmin={Boolean(isAdmin)} /> });
+    if (itemLine) teamNotes.push({ key: "items", node: <p data-testid="item-sources">{itemLine}</p> });
     if (selected.evidence_coverage?.line) teamNotes.push({ key: "coverage", node: <p data-testid="evidence-coverage">{selected.evidence_coverage.line}</p> });
     selected.attachment_reading?.forEach((part) => teamNotes.push({ key: `read-${part.filename}`, node: <p data-testid="attachment-reading">{part.line}</p> }));
     if (selected.attachment_text_hidden) teamNotes.push({ key: "hidden", node: <p className="text-warn-500">The attached file&rsquo;s text is hidden: you cannot open that file.</p> });
@@ -580,7 +579,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   }
   return (
     <div ref={topRef} className="mx-auto grid w-full min-w-0 gap-5 px-2 py-6 sm:px-4 xl:grid-cols-[20rem_minmax(0,1fr)]" aria-labelledby="technical-queries-title" role="region">
-      <section className="min-w-0 [overflow-wrap:anywhere]">
+      <section className="min-w-0 [overflow-wrap:anywhere] xl:sticky xl:top-0 xl:max-h-screen xl:self-start xl:overflow-y-auto xl:pb-6 xl:pr-1">
         {/* THE LIST COLUMN, built only from the shared kit (TechnicalQueriesList.tsx, R1); the page's own panels come in as they were */}
         <TechnicalQueriesList isAdmin={isAdmin} chip={mailboxChip(mailboxes, canManageGmail)} mailboxOpen={mailboxOpen} onToggleMailbox={() => setMailboxOpen((open) => !open)}
           loading={visibleTotal === null} items={items} activeFilters={activeFilters} quick={quick} onQuick={setQuick}
@@ -713,8 +712,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
       <section ref={detailRef} className="kit-quiet-notes min-w-0 overflow-x-hidden rounded border border-ink-700 bg-ink-850 px-4 py-5 sm:p-6 [overflow-wrap:anywhere]">
         {!selected ? <p className="text-sm text-slateish-500">Choose a query to see its email and history.</p> : <>
           {/* READ IN TEN SECONDS (owner, 26 Nov 2026 22:41): one plain sentence first, then where it stands as four marks */}
-          <p data-testid="query-headline" className="text-xl font-semibold leading-snug text-slateish-100">{queryHeadline(selected, questionDraft)}</p>
-          <h2 className="mt-1 text-sm font-medium text-slateish-300">{selected.about ? queryTag(selected) ?? selected.subject : subjectView(selected.subject).text || selected.subject}</h2>
+          <h2 className="text-xl font-semibold leading-snug text-slateish-100">{[evenTag(queryTag(selected), numberWidth(items)), listSubject(selected)].filter(Boolean).join(": ")}</h2>
+          <p data-testid="query-headline" className="mt-1 text-sm text-slateish-300">{queryHeadline(selected, questionDraft)}</p>
           <p data-testid="query-status" className="mt-1 text-sm text-slateish-300">{plainStatus(selected.status, selected.priority, selected.waiting_on_person)}</p>
           {statusNote(selected) && <p data-testid="status-note" className="mt-1 text-sm text-warn-500">{statusNote(selected)}</p>}
           <ol data-testid="query-summary" aria-label="Where this query stands" className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">

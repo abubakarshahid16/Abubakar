@@ -1,9 +1,10 @@
-"""REDRAFT THE REPLIES THE LOCAL MODEL WROTE, ON THE CLAUDE APP (independent live read of 22 Dec 2026: the local model wrote 71 of 73
+"""WRITE THE MISSING, OLD AND LONG REPLIES (AGAIN), ON THE CLAUDE APP (independent live read of 22 Dec 2026: the local model wrote 71 of 73
 stored replies; owner, 16 Dec 2026: every reasoning step on Claude, through the Claude app on this computer, USD 0).
 
 An administrator's action, never automatic (nothing here runs at install or at server start). One run takes up to `MAX_PER_RUN`
-queries whose LATEST reply was written by a model on this computer (a model name that is not Claude's), that no engineer approved or
-closed, and that have no reply by the Claude app; then, up to `AT_ONCE` queries side by side (one of the app's
+queries that have no reply, or whose LATEST reply was written by a model on this computer, answers an earlier wording of the question, or
+is a long letter from before the engineer's notes (`why_again`; owner, 23 Dec 2026: one list held three kinds of reply), and that no
+engineer approved, closed or wrote; then, up to `AT_ONCE` queries side by side (one of the app's
 sessions is left free for a person: `at_once`), for each query:
   1. the query's sources are found again (the evidence job, which never writes a reply for a redraft: `no_local_draft`);
   2. the reply is written by the Claude app through its existing line (`technical_query_app_draft.write`: the same route, consent
@@ -101,26 +102,46 @@ def _have_tables(conn) -> bool:
     return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (RUNS,)).fetchone() is not None
 
 
-_LATEST_MODEL = "(SELECT d.model FROM query_drafts d WHERE d.query_id=q.id ORDER BY d.version DESC LIMIT 1)"
+#: A reply by Claude longer than this, with no engineer's notes of its own, is one of the long letters written before the notes existed.
+LONG_WORDS = 250
+_ROWS = (
+    "SELECT q.id, q.confirmed_question, q.edited_question, q.proposed_question, d.id AS draft, d.model, d.answer, d.question "
+    "FROM technical_queries q LEFT JOIN query_drafts d ON d.id=(SELECT id FROM query_drafts WHERE query_id=q.id ORDER BY version DESC LIMIT 1) "
+    "WHERE q.status IN ('drafting','awaiting_review','changes_requested') "
+    "AND NOT EXISTS (SELECT 1 FROM query_decisions x WHERE x.query_id=q.id AND x.decision IN ('approve','close')) "
+)
 
 
-def _eligible_sql() -> str:
-    return (
-        "SELECT q.id FROM technical_queries q WHERE q.status IN ('drafting','awaiting_review','changes_requested') "
-        f"AND {_LATEST_MODEL} IS NOT NULL AND lower({_LATEST_MODEL}) NOT LIKE 'claude%' "
-        "AND NOT EXISTS (SELECT 1 FROM query_drafts d2 WHERE d2.query_id=q.id AND lower(coalesce(d2.model,'')) LIKE 'claude%') "
-        "AND NOT EXISTS (SELECT 1 FROM query_decisions x WHERE x.query_id=q.id AND x.decision IN ('approve','close')) "
-    )
+def why_again(row) -> str | None:
+    """Why this query's reply is to be written (again) by the Claude app: "missing", "local" (by a model on this computer), "earlier" (it
+    answers an earlier wording of the question) or "long" (a letter from before the engineer's notes); None when it stands. An engineer's
+    own reply (no model) always stands."""
+    from . import technical_query_auto
+    from .technical_query_reply_format import NOTES_HEADING, letter_part
+
+    question = technical_query_auto.working(dict(row))[0]
+    if not question:
+        return None  # nothing to answer yet
+    if row["draft"] is None:
+        return "missing"
+    if not (row["model"] or "").strip():
+        return None
+    if "claude" not in row["model"].lower():
+        return "local"
+    if (row["question"] or "").strip() and " ".join(row["question"].split()) != " ".join(question.split()):
+        return "earlier"
+    answer = row["answer"] or ""
+    return "long" if NOTES_HEADING not in answer and len(letter_part(answer).split()) > LONG_WORDS else None
 
 
 def candidates(conn) -> list[str]:
-    """The queries a run would take, oldest first: the latest reply by a model on this computer (an engineer's own reply has no model
-    and is never replaced), no reply by Claude, never approved or closed, still being drafted or reviewed."""
-    return [r[0] for r in conn.execute(_eligible_sql() + "ORDER BY q.created_at, q.id")]
+    """The queries a run would take, oldest first (`why_again`): never one approved or closed, never an engineer's own reply."""
+    return [r["id"] for r in conn.execute(_ROWS + "ORDER BY q.created_at, q.id") if why_again(r)]
 
 
 def still_eligible(conn, query_id: str) -> bool:
-    return conn.execute(_eligible_sql() + "AND q.id=?", (query_id,)).fetchone() is not None
+    row = conn.execute(_ROWS + "AND q.id=?", (query_id,)).fetchone()
+    return row is not None and why_again(row) is not None
 
 
 def _latest_draft_id(conn, query_id: str) -> str | None:
@@ -261,7 +282,7 @@ def start(caller: dict, cap: int | None = None) -> dict[str, Any]:
         with connect() as conn:
             ids = candidates(conn)[:take]
             if not ids:
-                raise ValueError("No reply written by the AI on this computer is waiting to be written again.")
+                raise ValueError("No missing, old or long reply is waiting to be written.")
             run_id, at = str(uuid.uuid4()), _now()
             for old in conn.execute(f"SELECT id FROM {RUNS} WHERE state IN ('running','waiting_app')"):  # an earlier run left behind
                 _set_run(conn, old[0], "stopped")
@@ -370,7 +391,7 @@ def _prepare(query_id: str, caller: dict) -> str | None:
 
 def _one(run_id: str, query_id: str, caller: dict) -> str | None:
     """One query, to its end. Returns "waiting_app" (the run stops), "cancelled", or None (go on)."""
-    from . import technical_query_app_draft
+    from . import technical_query_app_draft, technical_query_files
 
     with connect() as conn:
         if not still_eligible(conn, query_id):
@@ -385,6 +406,10 @@ def _one(run_id: str, query_id: str, caller: dict) -> str | None:
     if away:  # never the local model: the run waits for the app (Resume)
         _set_item(run_id, query_id, "waiting_app")
         return "waiting_app"
+    if technical_query_files.given_answer(query_id):  # COMPANY's own answer stands in the form: shown instead
+        technical_query_app_draft._note(query_id, technical_query_files.ANSWERED_NOTE)
+        _set_item(run_id, query_id, "skipped", technical_query_files.ANSWERED_NOTE)
+        return None
     mine, scope_note = caller_for(query_id, caller)
     _set_item(run_id, query_id, "preparing", scope_note, prev_status=prev, previous_draft_id=before)
     try:

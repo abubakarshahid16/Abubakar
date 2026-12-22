@@ -10,7 +10,7 @@ import type { TechnicalQuery, TechnicalQueryAssignee } from "../api/client";
 import { formatWhen } from "../format/when";
 import { subjectView } from "../format/plainWords";
 import { NEW_LOOK } from "../look";
-import { countLine, listSubject, queryTag, quickMatch, statusChip, type QuickView } from "./technicalQueryQuestion";
+import { countLine, evenTag, listSubject, numberWidth, queryTag, quickMatch, replyChip, statusChip, type QuickView } from "./technicalQueryQuestion";
 import { approvalChipWords, type ApprovalMode } from "../api/replyApproval";
 
 export interface ListPanels {
@@ -49,6 +49,7 @@ export function TechnicalQueriesList(props: {
   const { chip, items, quick } = props;
   const line = countLine(items);
   const shown = quick ? items.filter((item) => quickMatch(quick, item)) : items;
+  const width = numberWidth(items);
   const noContractor = items.filter((item) => !item.contractor_name).length;
   const nobodyAll = items.length > 1 && items.every((i) => !i.assignee_user_id);
   const toggle = (view: QuickView) => props.onQuick(quick === view ? null : view);
@@ -102,7 +103,8 @@ export function TechnicalQueriesList(props: {
         {items.length === 0 ? <Small>{props.importing ? "The import is running: queries appear here as their messages arrive." : "No technical queries have been imported."}</Small> : null}
         {items.length > 0 && quick && shown.length === 0 ? <Small>None right now.</Small> : null}
         {shown.map((item) => {
-          const tag = queryTag(item);
+          const tag = evenTag(queryTag(item), width);
+          const reply = replyChip(item);
           const who = item.assignee_user_id ? (props.assignees.find((p) => p.id === item.assignee_user_id)?.display_name ?? "a person") : nobodyAll ? "" : "Nobody assigned";
           // the subject as words: underscores read as spaces; scan noise says it cannot be read (stored text is not changed)
           const own = listSubject(item);
@@ -116,10 +118,11 @@ export function TechnicalQueriesList(props: {
             <RowButton key={item.id} selected={props.selectedId === item.id} onClick={() => props.onOpen(item.id)}
               first={numberSmall ? <OneLine title={title} lines={2}>{title}</OneLine>
                 : <>{tag ? <Tag testId="query-tag">{tag}</Tag> : null}{discipline ? <Tag>{discipline}</Tag> : null}{title ? <OneLine title={title} lines={NEW_LOOK ? 2 : 1}>{title}</OneLine> : null}</>}
-              second={((numberSmall && (tag || discipline)) || common === null || statusChip(item.status, item.waiting_on_person).words !== common || item.contractor_name || who || item.due_at) ? <>
+              second={((numberSmall && (tag || discipline)) || common === null || statusChip(item.status, item.waiting_on_person).words !== common || reply || item.contractor_name || who || item.due_at) ? <>
                 {numberSmall && tag ? <span data-testid="query-tag" className="tabular-nums">{tag}</span> : null}
                 {numberSmall && discipline ? <span>{discipline}</span> : null}
                 {common === null || statusChip(item.status, item.waiting_on_person).words !== common ? <StatusChip word={approvalChipWords(item.status, props.approvalMode ?? null, statusChip(item.status, item.waiting_on_person).words)} testId="status-chip" /> : null}
+                {reply ? <StatusChip word={reply} testId="reply-chip" /> : null}
                 {item.contractor_name || who ? <span>{[item.contractor_name, who].filter(Boolean).join(" · ")}</span> : null}
                 {item.due_at ? <span>due {formatWhen(item.due_at).split(",")[0]}</span> : null}
                 {/* SAID ONCE, NOT ON EVERY ROW (owner's written order, 27 Nov 2026 10:59): "No query number" is the count line's "N of them need a

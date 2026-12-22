@@ -284,6 +284,7 @@ LIST_COLUMNS = (
     "received_at", "due_at", "routing_source", "confirmed_question_at",
     "ref_type", "ref_number", "discipline_code", "title_short", "needs_person", "contractor_code",
     "waiting_on_person", "ref_display",
+    "reply_by",  # who wrote the latest reply: "claude", "local" (a model on this computer), "person"; None without a reply
     "about",  # one line of the request, only for a caller who may read every attachment of the query (technical_query_about.lines)
 )  # fmt: skip
 
@@ -583,6 +584,7 @@ def list_technical_queries(
     for item, row in zip(items, rows, strict=True):
         item["about"] = about.get(row["id"])  # what a query is about, when its subject is only a number or a file name
         item["ref_display"] = display_number(row)  # the same number the Word letter prints
+        item["reply_by"] = row.get("reply_by")
     return {"items": items, "can_review": _reviewer(scope)}
 
 
