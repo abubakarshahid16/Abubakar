@@ -23,6 +23,7 @@ def test_only_a_number(subject, bare):
      "Review and approve the invented primer"),
     ("The contractor asks for the following:\n1. Please confirm that boxes are included.\n2. Another point.", "Confirm that boxes are included"),
     ("The contractor asks for the following:\n1. Submit the revised drawing.", "Submit the revised drawing"), ("Please, confirm the size.", "Confirm the size"),
+    ("Relief valve rating\n\n1. Please confirm the size.", "Confirm the size"), ("Relief valve rating\n1. Please confirm the size.", "Confirm the size"),
     ("", None), (None, None),
 ])
 def test_the_line_is_the_request_in_its_own_words(question, line):

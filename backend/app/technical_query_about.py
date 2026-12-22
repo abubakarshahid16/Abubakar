@@ -43,7 +43,7 @@ def of_question(question: str | None) -> str | None:
 
     text = "\n".join(ln for ln in str(question or "").splitlines() if not _LABEL.match(ln.strip()))
     items = items_of(text)
-    text = re.sub(r"(?m)^\s*\(?\d{1,2}[.):]\s+", "", text)  # a single numbered request: its number is not a sentence
+    text = re.sub(r"(?m)^[ \t]*\(?\d{1,2}[.):][ \t]+", "\n", text)  # one numbered request: its number goes, its paragraph stays
     if items:
         said = items[0]
     else:
