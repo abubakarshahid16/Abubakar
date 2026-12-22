@@ -699,3 +699,57 @@ def test_the_plans_the_contract_names_are_listed_and_a_route_that_names_none_is_
     monkeypatch.setattr(R, "named", lambda contracts: 1 / 0)  # a list that cannot be read never loses the look-through
     _r, result = _run(item, readable, App([search, [_finish([])], [_finish([])]]))
     assert result.stopped == "finished"
+
+
+def test_two_queries_storing_sources_side_by_side_never_wait_for_each_other(library):
+    """22 Dec 2026: one held the store lock and waited for the database, the other the reverse, until the database gave up after 30 s."""
+    import threading
+    import time
+
+    item, _readable = library
+    doc = "std"
+    with db.connect() as conn:
+        page = conn.execute("SELECT document_id,page_no,text FROM pages WHERE length(text) > 80 LIMIT 1").fetchone()
+    doc, text = page["document_id"], page["text"]
+    passage = {"document_id": doc, "page_start": page["page_no"], "page_end": page["page_no"]}
+    holds, errors, began = threading.Event(), [], time.monotonic()
+
+    def evidence_job():  # writes first, then stores
+        try:
+            with db.connect() as conn:
+                conn.execute("UPDATE technical_queries SET updated_at=updated_at WHERE id=?", (item["id"],))
+                holds.set()
+                time.sleep(0.5)  # the other one is at its store now
+                tq.store_found(conn, item["id"], passage | {"text": text}, terms=[], found_for="k")
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    def look_through():
+        try:
+            holds.wait(5)
+            with db.connect() as conn:
+                tq.store_found(conn, item["id"], passage | {"text": text[:70]}, terms=[], found_for="k", refresh=False)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    both = [threading.Thread(target=f) for f in (evidence_job, look_through)]
+    [t.start() for t in both]
+    [t.join(40) for t in both]
+    assert not errors and time.monotonic() - began < 10
+
+
+def test_a_conflict_is_said_only_with_both_requirements_and_what_is_still_asked_for_is_not_refused():
+    from app import answer as A
+
+    lead = " ".join(A._QUERY_REPLY_LEAD.split())
+    assert 'Say "There is a conflict" ONLY when you cite BOTH requirements' in lead and "never proof that there is one" in lead
+    assert "always when the information required asks for what the decision depends on" in lead
+
+
+def test_the_look_through_gives_the_database_back_after_each_source(library):
+    item, readable = library
+    run = TA.Investigation(item["id"], "a question", allowed=readable, attachment_documents=frozenset(), provider=None)
+    with db.connect() as conn:
+        page = conn.execute("SELECT document_id,page_no,text FROM pages WHERE length(text) > 80 LIMIT 1").fetchone()
+        stored = run.store(conn, {"document_id": page["document_id"], "page_start": page["page_no"], "page_end": page["page_no"], "text": page["text"]})
+        assert stored["evidence_id"] and not conn.in_transaction

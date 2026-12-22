@@ -460,9 +460,11 @@ class Investigation(agentic_rag.Loop):
         from . import technical_queries
 
         if passage.get("ai_reading"):
-            return technical_queries.store_reading(conn, self.query_id, passage, terms=self.terms, found_for=self.found_for)
-
-        return technical_queries.store_found(conn, self.query_id, passage, terms=self.terms, found_for=self.found_for, refresh=False)
+            stored = technical_queries.store_reading(conn, self.query_id, passage, terms=self.terms, found_for=self.found_for)
+        else:
+            stored = technical_queries.store_found(conn, self.query_id, passage, terms=self.terms, found_for=self.found_for, refresh=False)
+        conn.commit()  # a source is whole by itself: the database is not held for the rest of the tool's search
+        return stored
 
     def number_row(self, conn, row: dict) -> str | None:
         """Number a source the query already holds (the automatic selection), as it is: never stored again. Only an authority's."""
