@@ -794,7 +794,8 @@ _PROPOSAL_RULE = """- PROPOSALS, DEVIATIONS AND RELOCATIONS: a proposal, deviati
   or "not yet confirmed until the information listed is received"
   (always when the information required asks for what the decision depends on,
   unless a cited clause already decides it: one that forbids the proposal, or
-  sets a requirement it does not meet, makes it "not accepted"), list
+  sets a requirement it does not meet, and leaves no exception or approval route
+  for it, makes it "not accepted", with no information list), list
   exactly what the asking party must give as the information required
   (requests and questions, never verdicts), and defer the final decision until it is
   received. Never invent a clause, a reference or a value to justify either."""
@@ -1812,6 +1813,9 @@ def verify_claims(text: str, passages: list[dict], *,
             if polarity_conflict(plain, quoted_text) is not None:
                 failed("says the opposite of the words it quotes")
                 continue
+            if query_labels and any(_denied_at_source(plain, m.group(2), passages[int(m.group(1)) - 1].get("text")) for m in cites if m.group(2)):
+                failed("says the opposite of the sentence its quote is taken from")
+                continue
             if labelled:
                 cited_passages = [passages[int(m.group(1)) - 1] for m in cites]
                 sec = section()
@@ -2292,6 +2296,25 @@ def polarity_conflict(claim_text: str, evidence_text: str) -> str | None:
             return verb
     return None
 
+
+
+#: Where a sentence of a source starts: after a full stop, a semicolon or a colon with a space behind it.
+_SENTENCE_START = re.compile(r"[.;:!?] ")
+
+
+def _denied_at_source(claim_text: str, quote: str, source_text: str | None) -> bool:
+    """A short quote can leave out the "not" that stands a word or two before it ("shall not be [located above grade]"): the sentence is then
+    read against the source's own words from the start of that sentence to the end of the quote. True only when EVERY place the quote stands
+    at says the opposite. A technical-query reply only: its sentence is kept and labelled, never removed."""
+    source, words = (" ".join((t or "").split()).lower() for t in (source_text, quote))
+    places = [m.start() for m in re.finditer(re.escape(words), source)][:50] if words else []
+
+    def denied(at: int) -> bool:
+        lead = source[max(0, at - 300) : at]
+        begins = [m.end() for m in _SENTENCE_START.finditer(lead)]
+        return polarity_conflict(claim_text, lead[begins[-1] if begins else 0 :] + words) is not None
+
+    return bool(places) and all(denied(at) for at in places)
 
 
 def _first_unsupported_value(segment: str, spans: set[str]) -> str | None:
