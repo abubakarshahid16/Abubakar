@@ -1209,6 +1209,10 @@ def _in_worker(job: dict[str, Any], data: bytes) -> tuple[dict[str, Any], bytes]
 
     import psutil
 
+    from . import (
+        tq_pdf_worker,  # its own module name starts it (imports nothing of the app at the top)
+    )
+
     global last_worker_pid
     deadline = time.monotonic() + PDF_WORKER_SECONDS
     if not _WORKERS.acquire(timeout=PDF_WORKER_SECONDS):
@@ -1217,7 +1221,7 @@ def _in_worker(job: dict[str, Any], data: bytes) -> tuple[dict[str, Any], bytes]
     try:
         env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TQ_PDF_WORKER_MEMORY": str(PDF_WORKER_MEMORY),
                "TQ_PDF_WORKER_SECONDS": str(int(PDF_WORKER_SECONDS) + 2)}
-        proc = subprocess.Popen([sys.executable, "-E", "-s", "-m", "app.tq_pdf_worker"], cwd=str(Path(__file__).resolve().parent.parent),
+        proc = subprocess.Popen([sys.executable, "-E", "-s", "-m", tq_pdf_worker.__name__], cwd=str(Path(__file__).resolve().parent.parent),
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
                                 start_new_session=True)
         last_worker_pid = proc.pid
