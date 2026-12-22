@@ -121,6 +121,46 @@ def test_the_thirty_level_fan_out_through_every_route_then_a_normal_form(tmp_pat
     assert got["kind"] == "pdf" and got["placed"] == "in_form"
 
 
+def _inherited(depth: int) -> bytes:
+    """The same graph, its resources given by the page tree instead of the page."""
+    doc = pymupdf.open(stream=_fan_out(depth), filetype="pdf")
+    page = doc[0].xref
+    parent = int(doc.xref_get_key(page, "Parent")[1].split()[0])
+    doc.xref_set_key(parent, "Resources", doc.xref_get_key(page, "Resources")[1])
+    doc.xref_set_key(page, "Resources", "null")
+    return doc.tobytes()
+
+
+@pytest.mark.parametrize("data", [_fan_out(30), _inherited(30)], ids=["own resources", "inherited resources"])
+def test_a_page_that_draws_without_end_is_never_read_for_its_forms(tmp_path, client, data):
+    """Found 23 Dec 2026: the look for a form's own number read this page inside the PDF lock and never came back."""
+    from app import technical_query_bundle, technical_query_files
+    from app.db import connect
+
+    _seed(tmp_path, form=data, filename="TQ-90014 form.pdf")
+    with connect() as conn:
+        conn.execute("UPDATE technical_queries SET ref_key='TQ-90014'")
+        document_id, path = conn.execute("SELECT id, stored_path FROM documents WHERE filename LIKE 'TQ-90014%'").fetchone()
+    start = time.perf_counter()
+    assert technical_query_files.pages_of(document_id) == []
+    with pytest.raises(R.FormError):
+        technical_query_bundle._texts(path)
+    assert client.get(PATHS[0]).status_code == 200
+    assert time.perf_counter() - start < 12
+
+
+def test_an_ordinary_page_with_drawn_forms_is_read_whatever_its_packing(tmp_path):
+    from app import technical_query_bundle
+
+    doc = pymupdf.open(stream=_fan_out(5), filetype="pdf")
+    xref = doc[0].get_contents()[-1]
+    doc.update_stream(xref, zlib.compress(b"q /Top Do Q\n").hex().encode() + b">", compress=False)
+    doc.xref_set_key(xref, "Filter", "[/ASCIIHexDecode /FlateDecode]")
+    path = tmp_path / "a.pdf"
+    path.write_bytes(doc.tobytes())
+    assert "Contractor query" in technical_query_bundle._texts(str(path))[0]
+
+
 def test_a_worker_past_its_time_is_killed_and_nothing_stays_held(monkeypatch):
     monkeypatch.setattr(R, "PDF_WORKER_SECONDS", 0.05)
     with pytest.raises(R.FormError, match=R.PDF_NOT_SAFE):

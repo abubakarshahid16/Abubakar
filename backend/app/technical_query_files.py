@@ -102,6 +102,7 @@ def pages_of(document_id: str) -> list[str]:
     there or cannot be read."""
     from . import stored_paths, technical_query_bundle
     from . import technical_queries as tq
+    from .technical_query_return import FormError
 
     with connect() as conn:
         row = conn.execute("SELECT stored_path FROM documents WHERE id=?", (document_id,)).fetchone()
@@ -111,7 +112,10 @@ def pages_of(document_id: str) -> list[str]:
     try:
         if path.lower().endswith(".docx"):
             return word_pages(path)
-        pages = technical_query_bundle._texts(path)
+        try:
+            pages = technical_query_bundle._texts(path)
+        except FormError:  # it draws too much to be read here: what the app read when the file came in
+            pages = []
         if any(p.strip() for p in pages):
             return pages
         with connect() as conn:

@@ -849,6 +849,11 @@ def _unpacked_size(doc, xref: int, cap: int) -> int | None:
 def _xobjects(doc, xref: int) -> dict[str, int]:
     """The named drawn objects (XObjects) in an object's own resources: name -> object number."""
     kind, value = doc.xref_get_key(xref, "Resources")
+    for _level in range(20):  # a page without resources of its own takes those of the page tree above it
+        if kind != "null" or doc.xref_get_key(xref, "Parent")[0] != "xref":
+            break
+        xref = int(doc.xref_get_key(xref, "Parent")[1].split()[0])
+        kind, value = doc.xref_get_key(xref, "Resources")
     if kind == "xref":
         value = doc.xref_object(int(value.split()[0]), compressed=True)
     elif kind != "dict":
@@ -864,12 +869,32 @@ def _xobjects(doc, xref: int) -> dict[str, int]:
     return {name: int(num) for name, num in _REF.findall(rest[: end if end >= 0 else len(rest)])}
 
 
-def _draw_count(doc) -> int:
+#: The same count before a page is only READ (a package of drawings is no form): draws and unpacked bytes of ONE page.
+MAX_READ_DRAWS = 100_000
+MAX_READ_CONTENT = 16 * 1024 * 1024
+
+
+def readable(page) -> None:
+    """FormError when reading this page's text could take for ever: a drawn form that draws another twice, thirty deep, is a billion
+    draws, and the page's text is then never handed over (found 23 Dec 2026: a request stood still inside the PDF lock)."""
+    _draw_count(page.parent, [page], MAX_READ_DRAWS, MAX_READ_CONTENT, reading=True)
+
+
+def _draw_count(doc, pages=None, most: int = MAX_PDF_DRAWS, largest: int = MAX_PAGE_CONTENT, *, reading: bool = False) -> int:
     """How many drawn forms the pages reach, counted through the graph with each form's own count kept (so a form drawn by many is
-    worked out once); FormError past MAX_PDF_DRAWS draws, MAX_FORM_DEPTH levels, or a form that draws itself."""
+    worked out once); FormError past `most` draws, MAX_FORM_DEPTH levels, or a form that draws itself. `reading`: a stream packed in a
+    way `_unpacked` does not measure is unpacked by the PDF reader itself (it is only read, never filled)."""
     complex_ = FormError("the PDF is too complex to fill safely")
     memo: dict[int, int] = {}
     on_path: set[int] = set()
+
+    def content_of(xref: int) -> bytes:
+        content = _unpacked(doc, xref, largest)
+        if content is None and reading:
+            content = doc.xref_stream(xref) or b""
+        if content is None or len(content) > largest:
+            raise complex_
+        return content
 
     def draws_in(content: bytes, names: dict[str, int], depth: int) -> int:
         total = 0
@@ -878,7 +903,7 @@ def _draw_count(doc) -> int:
             if target is None:
                 continue
             total += 1 + (form(target, depth + 1) if doc.xref_get_key(target, "Subtype")[1] == "/Form" else 0)
-            if total > MAX_PDF_DRAWS:
+            if total > most:
                 raise complex_
         return total
 
@@ -887,25 +912,20 @@ def _draw_count(doc) -> int:
             return memo[xref]
         if depth > MAX_FORM_DEPTH or xref in on_path:
             raise complex_
-        content = _unpacked(doc, xref, MAX_PAGE_CONTENT)
-        if content is None or len(content) > MAX_PAGE_CONTENT:
-            raise complex_
+        content = content_of(xref)
         on_path.add(xref)
         memo[xref] = draws_in(content, _xobjects(doc, xref), depth)
         on_path.discard(xref)
         return memo[xref]
 
     total = 0
-    for page in doc:
+    for page in doc if pages is None else pages:
         names = _xobjects(doc, page.xref)
-        if not names:
+        if not names and not reading:  # `_pdf_bounded` has measured every stream; a page that is only read is measured here
             continue
         for xref in page.get_contents():
-            content = _unpacked(doc, xref, MAX_PAGE_CONTENT)
-            if content is None or len(content) > MAX_PAGE_CONTENT:
-                raise complex_
-            total += draws_in(content, names, 0)
-            if total > MAX_PDF_DRAWS:
+            total += draws_in(content_of(xref), names, 0)
+            if total > most:
                 raise complex_
     return total
 
