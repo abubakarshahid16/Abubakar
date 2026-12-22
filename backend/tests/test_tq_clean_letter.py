@@ -261,16 +261,32 @@ def test_design_responsibility_passages_are_found_by_search_above_the_floor_and_
     got = D.find("invented question", "RE: XX-YY-ZZ-TQ-0007 - PR_Invented tank level", held)
     assert [h["text"] for h in got] == ["invented a", "invented b", "invented check 7"] and seen["within"] == frozenset(held)
     assert asked == [D.SUBJECT_QUESTION.format(subject="Invented tank level")]  # its topic alone: no number, not the query's text
-    for bare in ("XX-YY-ZZ-TQ-0007", "TQ-0007 - XX-YY-ZZ-TQ-0007.pdf", "XX-YY-ZZ-TQ-0007 - Pump.pdf", ""):  # only a number: the form's own title, else what is asked
-        D.find("About Invented seal plan, the contractor asks for the following:\n1. Confirm it.", bare, held)
+    for bare in ("XX-YY-ZZ-TQ-0007", "TQ-0007 - Invented file words.pdf", ""):  # says nothing: the form's own title
+        D.find("invented question", bare, held, "Invented seal plan")
         assert asked[-1] == D.SUBJECT_QUESTION.format(subject="Invented seal plan")
-        D.find("The contractor kindly requests COMPANY to confirm the invented seal.", bare, held)
-        assert asked[-1] == D.SUBJECT_QUESTION.format(subject="Confirm the invented seal")
-    before = len(asked)
-    assert len(D.find("12", "TQ-0007", held)) == 2 and len(asked) == before  # nothing says what it is about
+        before = len(asked)
+        assert len(D.find("Confirm the invented seal.", bare, held)) == 2 and len(asked) == before  # never the asked text in its place
+    D.find("invented question", "XX-YY-ZZ-TQ-0007 - Pump", held, "Invented seal plan")  # one word: the form says more
+    assert "Invented seal plan" in asked[-1]
     for raw, topic in (("XX-YY-ZZ-TQ-0007 - PR_Invented tank_URGENT", "Invented tank"), ("XX-YY-ZZ-CFC-0002 - Tank level", "Tank level")):
         D.find("invented question", raw, held)
         assert topic in asked[-1] and "0007" not in asked[-1]
+
+
+@pytest.mark.parametrize("page, title", [
+    ("INVENTED FORM\nSubject: Seal plan of the invented pump\nContract No. 90000\nQuestion", "Seal plan of the invented pump"),
+    ("INVENTED FORM\nSubject: Seal plan of the\ninvented pump Contract No. 90000", "Seal plan of the invented pump"),
+    ("Subject:\nSeal plan of the invented pump\n\nThe contractor asks.", "Seal plan of the invented pump"),
+    ("| Subject: Seal plan change | Date: today |", "Seal plan change"),
+    ("Subject: Seal plan change XX-YYY-ZZ-0001", "Seal plan change"),
+    ("Subject: TQ-0007", ""),
+    ("Subject: Seal plan scan.pdf", ""),
+    ("The subject of this query is a pump", ""),
+])  # fmt: skip
+def test_the_topic_is_read_from_the_forms_own_title(page, title):
+    from app.technical_query_questions import form_subject
+
+    assert form_subject([{"filename": "f.pdf", "page": 1, "text": page}, {"filename": "f.pdf", "page": 2, "text": "Subject: Another second page"}]) == title
 
 
 def test_one_failed_duty_search_never_takes_the_other_away(monkeypatch):

@@ -633,6 +633,28 @@ _REQUEST = re.compile(
     r"kindly|whether|allow|permit|agree|consider|review|instruct|instruction|require|required|need|needs|can|could|may|shall)\b",
     re.IGNORECASE,
 )
+#: The form's own title: its "Subject:" field, up to its next field, an empty line or a document's code.
+_FORM_SUBJECT = re.compile(
+    r"(?:^|\n|\|)[ \t]*subject[ \t]*[:\-\u2013][ \t]*\n?(?P<said>[^\n]{1,300}(?:\n[^\n]{1,300}){0,2})", re.IGNORECASE)
+_SUBJECT_ENDS = re.compile(
+    r"\b(?:contract|project|document|doc|reference|ref|query|tq|cfc|date|rev|revision|page|discipline|location|unit)[ \t]*(?:no\b|number\b|name\b|title\b|ref\b|:|#)"
+    r"|\||\n[ \t]*[^\W\d][^\n:]{0,40}:|\b[A-Z0-9]{2,12}(?:[-_][A-Z0-9]{2,12}){2,}\b", re.IGNORECASE)  # fmt: skip
+MAX_SUBJECT = 200
+
+
+def form_subject(context: list[dict[str, Any]]) -> str:
+    """The title the attached form gives its query ("Subject: ..." on its first page), or "" when it has none that says something."""
+    from .technical_query_about import a_file_name, only_a_number
+    from .technical_query_items import cut_whole_words
+
+    for _filename, pages in _file_pages(context):
+        for found in _FORM_SUBJECT.finditer("\n".join(text for _page, text in pages[:1])):
+            said = " ".join(_SUBJECT_ENDS.split(found.group("said"), maxsplit=1)[0].split()).strip(" -\u2013:;.")
+            if len(re.findall(r"[^\W\d_]{3,}", said)) >= 2 and not only_a_number(said) and not a_file_name(said):
+                return cut_whole_words(said, MAX_SUBJECT, "") if len(said) > MAX_SUBJECT else said
+    return ""
+
+
 MAX_FIELD = 1200
 CUT = "… The rest of the question is in the email files."
 

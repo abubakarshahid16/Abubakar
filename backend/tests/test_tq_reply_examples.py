@@ -154,3 +154,17 @@ def test_a_sentence_never_loses_the_words_it_needs(sentence, shown):
     assert text == shown
     if "[S1" in sentence:  # still held for the engineer, every piece of it
         assert done["flagged"] and len([p for row in done["lines"] for p in row if p["t"].strip()]) == 1
+
+
+@pytest.mark.parametrize("said, quote, opposite", [
+    ("COMPANY does not confirm the invented seal.", "the vendor shall confirm the seal", None),  # two parties, two duties
+    ("The vendor shall not confirm the invented seal.", "the vendor shall confirm the seal", "confirm"),
+    ("COMPANY does not confirm the invented seal.", "shall confirm the seal", "confirm"),  # its party not named: the check stays
+    ("COMPANY does not confirm it and the vendor shall not confirm it.", "the vendor shall confirm the seal", "confirm"),
+    ("The seal shall not be tested by the vendor.", "the seal shall be tested", "tested"),
+])
+def test_two_parties_with_two_duties_are_no_contradiction(said, quote, opposite):
+    from app import answer
+
+    assert answer.polarity_conflict(said, quote, by_party=True) == opposite
+    assert answer.polarity_conflict("COMPANY does not confirm it.", "the vendor shall confirm it") == "confirm"  # every other lane: unchanged
