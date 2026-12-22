@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from functools import lru_cache
 
 #: Shown in place of a cell, a line of a cell or a row that is not on the page word for word.
 LEFT_OUT = "…"
@@ -52,6 +53,45 @@ def stands(piece: str, on: str) -> bool:
     return False
 
 
+#: Marks the library's reading of a page and the page's own text print differently: curly and straight quotes, joined letters.
+_SAME = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\ufb00": "ff", "\ufb01": "fi", "\ufb02": "fl", "\ufb03": "ffi", "\ufb04": "ffl"}
+
+
+def _even(text: str) -> tuple[str, list[int]]:
+    """(`text` without spaces, underscores and hidden marks and with one form of quote, the place in `text` of each of its characters)."""
+    out: list[str] = []
+    places: list[int] = []
+    for i, c in enumerate(text):
+        if c.isspace() or c in "_\u00ad\u200b\ufeff":
+            continue
+        for x in _SAME.get(c, c):
+            out.append(x)
+            places.append(i)
+    return "".join(out), places
+
+
+_even_page = lru_cache(maxsize=4)(_even)
+
+
+def own_words(piece: str, on: str) -> str | None:
+    """`piece` as the page itself prints it: as it is, or, for a LONG piece, the page's own words that differ from it only in spaces,
+    underscores and the form of a quote mark ("001 00" beside "001_00"). None when the page has neither. Never a word of the library's."""
+    if stands(piece, on):
+        return piece
+    if "|" in piece or len(plain := _even(piece)[0]) < LONG:
+        return None
+    page, places = _even_page(on)
+    at = page.find(plain)
+    while at >= 0:
+        words = on[places[at] : places[at + len(plain) - 1] + 1]
+        left = places[at] == 0 or not (words[0].isalnum() and on[places[at] - 1].isalnum())
+        end = places[at] + len(words)
+        if left and (end == len(on) or not (words[-1].isalnum() and on[end].isalnum())):
+            return words
+        at = page.find(plain, at + 1)
+    return None
+
+
 #: A lost piece that holds one of these may turn what stands beside it into its opposite: the whole cell is then left out.
 _TURNS = re.compile(
     r"\b(?:not|never|nor|no|none|cannot|without|unless|except|exclu\w*|omit\w*|cancel\w*|incorrect|contrary|only|if|until|subject|provided|instead|other than|"
@@ -78,8 +118,8 @@ def _marks_before(piece: str, on: str) -> set[bool]:
 def _cell(cell: str, on: str) -> tuple[str, list[str], int]:
     """(the cell as kept, its found pieces, the characters not found). A " - " the page prints itself ("- 29 °C", "10 - 20 bar") stays."""
     cell = _squash(cell)
-    if not cell or stands(cell, on):
-        return cell, [cell] if cell else [], 0
+    if not cell or (whole := own_words(cell, on)):
+        return (whole, [whole], 0) if cell else ("", [], 0)
     parts = [p.strip() for p in cell.split(_JOIN) if p.strip()]
     kept: list[str] = []
     found: list[str] = []
@@ -87,17 +127,16 @@ def _cell(cell: str, on: str) -> tuple[str, list[str], int]:
     broken = False
     at = 0
     while at < len(parts):
-        best = 0
+        best, piece = 0, ""
         for size in range(1, min(_MOST_JOINED, len(parts) - at) + 1):
-            if stands(_JOIN.join(parts[at : at + size]), on):
-                best = size
+            if words := own_words(_JOIN.join(parts[at : at + size]), on):
+                best, piece = size, words
         if not best:
             lost.append(parts[at])
             if not kept or kept[-1] != LEFT_OUT:
                 kept.append(LEFT_OUT)
             at += 1
             continue
-        piece = _JOIN.join(parts[at : at + best])
         broken = broken or (kept[-1:] == [LEFT_OUT] and not re.search(r"[.;:?!]$", parts[at - 1]))
         if at:
             before = _marks_before(piece, on)
@@ -114,19 +153,22 @@ def _cell(cell: str, on: str) -> tuple[str, list[str], int]:
     return "\n".join(kept), found, sum(map(len, lost))
 
 
-def _row(line: str, on: str) -> str | None:
-    """The row with each cell as it stands on the page; None when too little of it does."""
+def _row(line: str, on: str) -> tuple[str | None, bool]:
+    """(the row with each cell as it stands on the page, whether more of it is lost than kept). A cell that says something of its own keeps
+    the row whatever its other cells lose (COMPANY's short answer beside a long question that could not be read: the gap shows as "…");
+    None when no such cell stands there."""
     cells = [_cell(c, on) for c in line.strip()[1:-1].split("|")]
     found = [p for _k, pieces, _l in cells for p in pieces]
     lost = sum(n for _k, _p, n in cells)
-    if not found or (lost and (max(map(len, found)) < LONG or lost > sum(map(len, found)))):
-        return None
-    return "| " + " | ".join(k for k, _p, _l in cells) + " |"
+    if not found or (lost and max(map(len, found)) < LONG):
+        return None, bool(lost)
+    return "| " + " | ".join(k for k, _p, _l in cells) + " |", lost > sum(map(len, found))
 
 
 def on_page(text: str, on: str, run: Callable[[str], str | None]) -> str | None:
     """The passage `text` with its table rows kept cell by cell and its other lines verbatim (`run`: the longest verbatim run of other
-    text, or None); None when no table row of it stands on the page. `on`: the squashed text of the passage's pages."""
+    text, or None); None when no table row of it stands on the page. A row of which more is lost than kept is followed by its longest run,
+    marked as cut on both sides: a bidder's question is never shown as if it were the whole row. `on`: the squashed text of the pages."""
     out: list[str] = []
     rows = 0
     prose: list[str] = []
@@ -147,11 +189,15 @@ def on_page(text: str, on: str, run: Callable[[str], str | None]) -> str | None:
         flush()
         if _RULE.match(line):
             continue
-        row = _row(line, on)
-        rows += row is not None
+        row, poor = _row(line, on)
+        most = run(_squash(line)) if poor else None
+        most = None if most and row and stands(_squash(most), _squash(row)) else most
+        rows += bool(row or most)
         row = row or f"| {LEFT_OUT} |"
         if not (out and out[-1] == row == f"| {LEFT_OUT} |"):
             out.append(row)
+        if most:
+            out.append(f"{LEFT_OUT} {most} {LEFT_OUT}")
     flush()
     kept = "\n".join(out)
     return kept if rows and max(map(len, pieces(kept)), default=0) >= LONG else None
@@ -255,12 +301,12 @@ def columns(conn, document_id: str, page: int | None, quote: str) -> str:
     if first is None or page is None:
         return ""
     width = len(first.group(1).split("|"))
-    marks = [m for c in first.group(1).split("|") for m in map(_squash, c.replace(LEFT_OUT, "\n").splitlines()) if len(m) >= LONG]
+    marks = [_even(m)[0] for c in first.group(1).split("|") for m in map(_squash, c.replace(LEFT_OUT, "\n").splitlines()) if len(m) >= LONG]
     if not marks:
         return ""
     rows = list(_rows_back(conn, document_id, page))
     own = [i for i, (_s, end, cells, _r) in enumerate(rows)
-           if end >= page and len(cells) == width and all(any(m in c for c in cells) for m in marks)]  # fmt: skip
+           if end >= page and len(cells) == width and all(any(m in _even(c)[0] for c in cells) for m in marks)]  # fmt: skip
     if not own or any(rows[i][2] != rows[own[0]][2] for i in own):
         return ""
     at, number = rows[own[0]][0], _ROW_NO.match(rows[own[0]][2][0])
@@ -287,7 +333,7 @@ def columns(conn, document_id: str, page: int | None, quote: str) -> str:
 
 
 #: Said beside every source that is a table row.
-ROW_NOTE = f"table row: | parts its cells, quote inside one cell only; {LEFT_OUT} stands for words that could not be read there, so what is beside it may be incomplete"
+ROW_NOTE = f"table row: | parts its cells, quote inside one cell only; {LEFT_OUT} stands for words that could not be read there, so what is beside it may be incomplete; a question or a proposal whose answer is not shown decides nothing"
 
 
 def note(conn, document_id: str, page: int | None, quote: str) -> str:
@@ -295,4 +341,12 @@ def note(conn, document_id: str, page: int | None, quote: str) -> str:
     if not has_kept_rows(quote):
         return ""
     heads = columns(conn, document_id, page, quote)
-    return ROW_NOTE + (f"; its columns: {heads}" if heads else "")
+    lost = _lost_columns(quote, heads) if heads else []
+    return ROW_NOTE + (f"; its columns: {heads}" if heads else "") + (f"; NOT SHOWN here: {', '.join(lost)}" if lost else "")
+
+
+def _lost_columns(quote: str, heads: str) -> list[str]:
+    """The headings of the cells of the first row that could not be read at all."""
+    first = re.search(r"(?ms)^[ \t]*\|(.*?)\|[ \t]*$", quote)
+    cells = first.group(1).split("|") if first else []
+    return [h.strip() for h, c in zip(heads.strip()[1:-1].split("|"), cells, strict=False) if c.strip() == LEFT_OUT and h.strip()]

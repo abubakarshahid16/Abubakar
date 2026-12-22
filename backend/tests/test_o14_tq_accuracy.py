@@ -434,7 +434,7 @@ def test_the_look_through_asks_for_earlier_rulings_and_the_clause_deciding_a_cha
     assert "call earlier_replies for every subject" in G.SYSTEM
     assert "who bears its cost and schedule" in G.SYSTEM
     assert "4. For EVERY point of the query ask also: who must supply" in G.SYSTEM and "7. Call finish" in G.SYSTEM
-    assert G.Investigation.PROMPT_VERSION == "tq-investigation-v13"
+    assert G.Investigation.PROMPT_VERSION == "tq-investigation-v14"
 
 
 # ---- 5. the source check never rests on the local AI alone, and is never skipped silently (second reviewer of #2181)
