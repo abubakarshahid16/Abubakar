@@ -268,6 +268,8 @@ def test_design_responsibility_passages_are_found_by_search_above_the_floor_and_
         assert len(D.find("Confirm the invented seal.", bare, held)) == 2 and len(asked) == before  # never the asked text in its place
     D.find("invented question", "XX-YY-ZZ-TQ-0007 - Pump", held, "Invented seal plan")  # one word: the form says more
     assert "Invented seal plan" in asked[-1]
+    D.find("invented question", "XX-YY-ZZ-TQ-0007 - PR_Invented tank level per 90-XX-YYY-0001", held)
+    assert asked[-1] == D.SUBJECT_QUESTION.format(subject="Invented tank level per")  # a document's code never steers the search
     for raw, topic in (("XX-YY-ZZ-TQ-0007 - PR_Invented tank_URGENT", "Invented tank"), ("XX-YY-ZZ-CFC-0002 - Tank level", "Tank level")):
         D.find("invented question", raw, held)
         assert topic in asked[-1] and "0007" not in asked[-1]
@@ -282,6 +284,10 @@ def test_design_responsibility_passages_are_found_by_search_above_the_floor_and_
     ("Subject: DOC-90-XX-YYY-0001_Seal plan change", "Seal plan change"),
     ("Subject: PRC_DOC-90-XX-YYY-0001 Seal plan change", "Seal plan change"),
     ("Subject: DSS_Seal material per ABCD-L-310", "DSS Seal material per ABCD-L-310"),  # a material, a standard and a tag stay
+    ("Subject: Set point for Unit No. 12 overhead", "Set point for Unit No. 12 overhead"),
+    ("Subject: TQ-0007 - Seal plan change", "Seal plan change"),
+    ("Subject: Response to TQ-0007 Seal plan change", "Seal plan change"),
+    ("Subject: GEN set exhaust", "GEN set exhaust"),
     ("Subject: 90-P-101 Seal plan change", "90-P-101 Seal plan change"),
     ("Subject: PRC_GEN_Seal_plan change - Clarification", "Seal plan change"),
     ("Subject: PRC_XX-YYY-ZZ-0001 Seal plan change", "Seal plan change"),
@@ -307,8 +313,18 @@ def test_the_form_that_carries_the_query_number_gives_the_title_and_the_question
     from app import technical_query_questions as Q
 
     pages = [{"filename": "letter.pdf", "page": 1, "text": "Subject: Invented vendor letter"},
-             {"filename": "form.pdf", "page": 1, "text": "TQ-0007\nSubject: Invented seal plan"}]
+             {"filename": "form.pdf", "page": 1, "text": "TQ-0007\nSubject: Invented seal plan\n\nConfirm the invented seal is right."}]
     assert Q.topic("TQ-0007 - Some file words.pdf", pages) == "Invented seal plan"
+    import json
+
+    from app import technical_queries
+    from app import technical_query_jobs as J
+
+    asks = [{"question": "Confirm the invented seal is right.", "filename": "form.pdf", "page": 1}]
+    now = technical_queries.propose_question("", asks, "Invented seal plan")
+    row = ["", json.dumps(pages), now, json.dumps(asks), None, None, "TQ-0007 - Some file words.pdf"]
+    conn = type("C", (), {"execute": lambda self, *_a: type("R", (), {"fetchone": lambda self: row})()})()
+    assert "Invented seal plan" in now and J.question_would_change(conn, "q") is False  # composed as the preparation composes it
     assert Q.topic("Own title of the query", pages) == "Own title of the query" and Q.topic("TQ-0007.pdf", []) == "TQ-0007.pdf"
     given = []
     monkeypatch.setattr(technical_query_contracts, "contract_ids", lambda ids: ["c1"])

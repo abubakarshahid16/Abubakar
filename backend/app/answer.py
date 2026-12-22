@@ -3264,9 +3264,10 @@ def _answer_from_documents(
             if against:
                 second_points = []
                 second = reread(prompt, raw.get("response") or "", against, passages, question, dropped_out=second_points)
-                # used only when it denies less and confirms about as much: a second reply may never cost the first one's points
-                if (second is not None and len(still := answer_denials.denied(second[1][0], passages)) < len(against)
-                        and second[1][1]["verified"] >= 0.7 * verification["verified"]):
+                # used only when it is whole, denies less and lost nothing the first reply confirmed (`answer_denials.keeps_all`)
+                if (second is not None and second[0].get("done_reason") != "length"
+                        and len(still := answer_denials.denied(second[1][0], passages)) < len(against)
+                        and answer_denials.keeps_all((text, verification), second[1], against)):
                     dropped_points, against = second_points, still
                     raw, (text, verification, claims, claims_removed), extra_ms = second
                     generation_ms = round(generation_ms + extra_ms, 2)

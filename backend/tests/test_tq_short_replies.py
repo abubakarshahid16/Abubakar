@@ -37,6 +37,7 @@ def test_an_earlier_reply_guides_but_never_outranks_the_contract_and_lends_no_va
                   "whose signing is not proven, or a mail, is guidance only"):  # fmt: skip
         assert words in lead, words
     # the examples never lean to one route: a scored answer is never shown to the drafting model
+    assert "every document among the sources that already gives what is asked for" in F.WRITING
     assert "interface" not in (lead + F.WRITING + G.SYSTEM).lower().replace("interface reply", "")
 
 

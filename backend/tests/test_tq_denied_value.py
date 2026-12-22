@@ -17,6 +17,7 @@ OTHER = {"document_id": "d2", "text": "The pump casing is rated for 16 bar at 60
     ("The hot-wash temperature is not given in the contract.", "temperature"),
     ("The specification does not specify a hot-wash pressure.", "pressure"),
     ("No temperature for the hot-wash is stated.", "temperature"),
+    ("The contract is silent on the hot-wash temperature.", "temperature"),
 ])
 def test_a_denial_beside_a_source_that_prints_the_value_is_found(sentence, quantity):
     found = answer_denials.denied(f"COMPANY agrees. {sentence}", [OTHER, HOT_WASH])
@@ -29,6 +30,9 @@ def test_a_denial_beside_a_source_that_prints_the_value_is_found(sentence, quant
     "The contract states no voltage for the hot-wash.",  # no such value printed
     "The contract states no temperature for the acid-flush.",  # another subject
     "The contract states no temperature for it.",  # names no subject
+    "The hot-wash temperature is 131 \u00b0C, and no material is specified for it.",  # gives the value, denies something else
+    "The contract does not specify who confirms the hot-wash temperature.",
+    "If the hot-wash temperature is not given in the vendor data, ask for it.",
 ])
 def test_a_denial_no_source_speaks_against_is_left_alone(sentence):
     assert answer_denials.denied(sentence, [OTHER, HOT_WASH]) == []
@@ -38,7 +42,12 @@ FIRST = 'COMPANY agrees [S1 "checked for hot wash"]. The contract states no temp
 SECOND = 'COMPANY agrees [S1 "checked for hot wash"]. The hot-wash temperature is 131 \u00b0C [S1 "hot wash at 131 \u00b0C"].'
 
 
-@pytest.mark.parametrize("second, answered", [(SECOND, True), (FIRST, False), ("I cannot say.", False), (RuntimeError("invented"), False)])
+OMITS = 'COMPANY agrees [S1 "checked for hot wash"].'  # says nothing any more about what was denied
+LOSES = 'The hot-wash temperature is 131 \u00b0C, see the source.'  # the confirmed point is gone
+
+
+@pytest.mark.parametrize("second, answered", [(SECOND, True), (FIRST, False), ("I cannot say.", False), (OMITS, False), (LOSES, False),
+                                              ({"response": SECOND, "done_reason": "length"}, False), (RuntimeError("invented"), False)])
 def test_the_app_is_asked_once_more_and_a_worse_second_reply_is_never_used(storage, monkeypatch, second, answered):  # noqa: F811
     from app import chat_model, verified_passages
     from app.claude_host import HostProvider
@@ -50,6 +59,8 @@ def test_the_app_is_asked_once_more_and_a_worse_second_reply_is_never_used(stora
         said = FIRST if len(asked) == 1 else second
         if isinstance(said, Exception):
             raise said
+        if isinstance(said, dict):
+            return {"model": "invented", **said}
         return {"response": said, "done_reason": "stop", "model": "invented"}
 
     monkeypatch.setattr(answer, "_call_model", call)
@@ -82,3 +93,15 @@ def test_the_second_reading_names_the_sources_and_keeps_the_first_reply(monkeypa
 def test_a_denial_that_still_stands_is_labelled_and_loses_no_word():
     text = answer_denials.labelled(FIRST, answer_denials.denied(FIRST, [HOT_WASH]))
     assert text == FIRST[:-1] + f" {answer.QUERY_UNCONFIRMED}."
+
+
+@pytest.mark.parametrize("said, verified, kept", [
+    ("COMPANY agrees [S1]. Seal type B is required [S2]. The hot-wash temperature is 131 \u00b0C [S1].", 3, True),
+    ("COMPANY agrees [S1]. Seal type B is required [S2]. The hot-wash temperature is 131 \u00b0C [S1].", 1, False),  # fewer points confirmed
+    ("COMPANY agrees [S1]. COMPANY agrees again [S1]. The hot-wash temperature is 131 \u00b0C [S1].", 3, False),  # a source is gone
+    ("COMPANY agrees [S1]. Seal type B is required [S2]. The vessel is suitable for hot-wash [S1].", 3, False),  # the denied point is gone
+])
+def test_the_second_reply_may_cost_nothing_the_first_one_confirmed(said, verified, kept):
+    first = "COMPANY agrees [S1]. Seal type B is required [S2]. The contract states no temperature for the hot-wash."
+    against = answer_denials.denied(first, [HOT_WASH, OTHER])
+    assert answer_denials.keeps_all((first, {"verified": 2}), (said, {"verified": verified}), against) == kept

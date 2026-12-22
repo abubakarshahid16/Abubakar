@@ -636,11 +636,11 @@ _REQUEST = re.compile(
 #: The form's own title: its "Subject:" field with the lines it wraps onto (`form_subject` reads them one by one).
 _FORM_SUBJECT = re.compile(r"(?:^|\n|\|)[ \t]*subject[ \t]*[:|\-\u2013][ \t]*(?:\n(?![^\n:]{1,40}:))?(?P<said>[^\n]{1,300}(?:\n[^\n]{1,300}){0,2})", re.IGNORECASE)
 _SUBJECT_ENDS = re.compile(
-    r"\b(?:contract|project|document|doc|reference|ref|query|tq|cfc|date|rev|revision|page|discipline|location|unit)[ \t]*(?:no\b|number\b|name\b|title\b|ref\b|:|#)"
+    r"\b(?:contract|project|document|doc|reference|ref)[ \t]*(?:no\b\.?|number\b|:|#)|\b(?:date|rev|revision|page|discipline)[ \t]*:"
     r"|\|", re.IGNORECASE)  # fmt: skip
 #: What stands before the title: the discipline letters with GEN or DOC, and a document's own code (four parts or more joined by hyphens, a
 #: digit among them). Nothing is cut out of the title itself: a material, a standard's number or a tag is part of what it says.
-_TITLE_HEAD = re.compile(r"^(?:(?:[A-Z]{2,3}_)?(?:GEN|DOC)[-_ ]+)?(?:(?:[A-Z]{2,3}_)?(?=[A-Z0-9-]*\d)[A-Z0-9]{1,12}(?:-[A-Z0-9]{1,12}){3,8}(?![A-Za-z0-9-])[-_ :]*)?")
+_TITLE_HEAD = re.compile(r"^(?:(?:[A-Z]{2,3}_(?:GEN|DOC)[-_ ]+|(?:GEN|DOC)[-_]+))?(?:(?:[A-Z]{2,3}_)?(?=[A-Z0-9-]*\d)[A-Z0-9]{1,12}(?:-[A-Z0-9]{1,12}){3,8}(?![A-Za-z0-9-])[-_ :]*)?")
 _WRAP_ENDS = re.compile(r"^\s*(?:\(?\d{1,2}[.)]|[-\u2022\u2610\u2611\u2612]|(?:the\s+)?(?:contractor|company)\b|please\b|kindly\b|we\b|references?\b|[^\W\d][^:]{0,40}:)|[.?]\s*$",
                         re.IGNORECASE)  # fmt: skip
 _SAYS_NOTHING = re.compile(r"[\s\u2013-]+(?:clarifications?|query|queries)\s*$", re.IGNORECASE)
@@ -663,7 +663,9 @@ def form_subject(context: list[dict[str, Any]]) -> str:
                 if not line.strip() or _WRAP_ENDS.search(line) or _FIELD.match(line) or _NEXT_FIELD.match(line) or _SECTION_LABEL.match(line.strip()):
                     break
                 lines.append(line)
-            said = REF.split(_SUBJECT_ENDS.split("\n".join(lines), maxsplit=1)[0], maxsplit=1)[0]  # the form's own number after it
+            said = _SUBJECT_ENDS.split("\n".join(lines), maxsplit=1)[0]
+            if number := REF.search(said):  # the form's own number stands before or after its title
+                said = max(said[: number.start()], said[number.end() :], key=lambda part: len(part.split()))
             said = _TITLE_HEAD.sub("", " ".join(said.split()))
             said = _SAYS_NOTHING.sub("", said.replace("_", " ")).strip(" -\u2013:;.")
             if re.search(r"[^\W\d_]{4}", said) and not only_a_number(said) and not a_file_name(said):

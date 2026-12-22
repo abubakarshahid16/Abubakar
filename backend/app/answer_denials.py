@@ -25,7 +25,9 @@ QUANTITIES: dict[str, tuple[re.Pattern, re.Pattern]] = {
 _SAYS = r"(?:states?|gives?|specif(?:y|ies)|sets?|defines?|contains?|provides?|includes?|lists?|names?|shows?)"
 _DENIES = re.compile(
     rf"\b{_SAYS}\s+no(?:ne|t)?\b|\b(?:do|does|did)\s+not\s+{_SAYS}\b|\b(?:is|are|was|were)\s+(?:not|nowhere)\s+(?:yet\s+)?(?:stated|given|specified|set|defined|"
-    r"provided|included|listed|shown|found)\b|\bno\b[^.;]{1,60}\b(?:is|are)\s+(?:stated|given|specified|set|defined|provided|listed|shown|found)\b", re.I)  # fmt: skip
+    r"provided|included|listed|shown|found)\b|\bsilent\s+(?:on|about)\b|\bno\b[^.;]{1,60}\b(?:is|are)\s+(?:stated|given|specified|set|defined|provided|listed|shown|found)\b", re.I)  # fmt: skip
+#: Not a denial of a value: a condition ("if it is not given, ..."), or a clause that does not say who, how or when.
+_NO_VALUE_DENIED = re.compile(rf"\b(?:if|when|where|unless|until)\b[^.;]{{0,80}}\bnot\b|\bnot\s+{_SAYS}\s+(?:who|whom|whose|how|when|whether|why|where)\b", re.I)
 _WORD = re.compile(r"[A-Za-z][A-Za-z]+(?:-[A-Za-z]+)*")
 #: Words that name no subject: a source holding only these near a value says nothing about the point.
 _GENERAL = frozenset(
@@ -78,18 +80,41 @@ def denied(text: str, passages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for line in (text or "").split("\n"):
         for sentence in _segments(line):
             plain = _QUOTED_CITATION.sub(" ", sentence)
-            if not _DENIES.search(plain):
+            if not _DENIES.search(plain) or _NO_VALUE_DENIED.search(plain):
                 continue
-            found = {name: hits for name, (word, unit) in QUANTITIES.items() if word.search(plain) and (hits := _sources_with(plain, unit, passages))}
+            # a sentence that gives a value of that kind itself denies something else
+            found = {name: hits for name, (word, unit) in QUANTITIES.items() if word.search(plain) and not unit.search(plain) and (hits := _sources_with(plain, unit, passages))}
             if found:
                 out.append({"text": sentence, "quantity": " and ".join(found), "sources": sorted({n for hits in found.values() for n in hits})[:MAX_SOURCES]})
     return out
+
+
+def keeps_all(first: tuple[str, dict], second: tuple, against: list[dict[str, Any]]) -> bool:
+    """True when the second checked reply confirms at least as many points, still rests on every source the first one cited, and still speaks
+    about what each denial was about: a second reply may never cost the first one's points, nor leave the denied one out."""
+    from .answer import _CITATION, _QUOTED_CITATION, _segments
+
+    def cited(text: str) -> set[str]:
+        return {m.group(1) for m in _CITATION.finditer(_QUOTED_CITATION.sub(lambda m: f"[S{m.group(1)}]", text))}
+
+    said = second[0]
+    sentences = [_QUOTED_CITATION.sub(" ", s) for line in said.split("\n") for s in _segments(line)]
+
+    def spoken_of(denial: dict[str, Any]) -> bool:
+        compound, single = _subject(_QUOTED_CITATION.sub(" ", denial["text"]))
+        kinds = [QUANTITIES[name][0] for name in denial["quantity"].split(" and ")]
+        need = 0 if compound else min(2, len(single))
+        return all(any(kind.search(s) and all(c.search(s) for c in compound) and sum(bool(w.search(s)) for w in single) >= need for s in sentences)
+                   for kind in kinds)
+
+    about = all(spoken_of(d) for d in against)
+    return second[1]["verified"] >= first[1]["verified"] and cited(first[0]) <= cited(said) and about
 
 
 def labelled(text: str, still: list[dict[str, Any]]) -> str:
     """The reply with each such sentence carrying the one "to be checked" label; no word of it is changed."""
     from .answer import _with_query_label
 
-    for d in still:
-        text = text.replace(d["text"], _with_query_label(d["text"]), 1)
+    for sentence in dict.fromkeys(d["text"] for d in still):
+        text = text.replace(sentence, _with_query_label(sentence))
     return text
