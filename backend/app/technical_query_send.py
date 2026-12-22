@@ -123,8 +123,8 @@ def _query_texts(conn):
         text = " ".join(_UNSEEN.sub("", " ".join(str(v or "") for v in row)).split()).lower()
         for written in ("%40", "\uff20", "&#64;", "&#x40;", "(at)", "[at]"):
             text = text.replace(written, "@")
-        text = text.replace("%2b", "+").replace("*", "")
-        yield text.replace(" @", "@").replace("@ ", "@").replace('"@', "@")
+        for read in {text, text.replace("*", "")}:  # with and without the stars a mail puts round bold words
+            yield read.replace(" @", "@").replace("@ ", "@").replace('"@', "@")
 
 
 def domain_refusal(address: str) -> str | None:
@@ -156,7 +156,7 @@ def seen_in_queries(address: str) -> bool:
     domains = [service, *(d for d, same in _SAME_DOMAINS.items() if same == service)]
     seen = re.compile(rf"([a-z0-9._%+'-]{{1,64}})@(?:{'|'.join(map(re.escape, domains))})")
     with connect() as conn:  # "Email-bob@gmail.com", "+966-bob@gmail.com": a name, or a part of it between plus signs, that ENDS as the asked one
-        return any(_same_box(f"{part}@{service}").endswith(box) for text in _query_texts(conn) for m in seen.finditer(text) for part in m.group(1).split("+"))
+        return any(_same_box(f"{part}@{service}").endswith(box) for text in _query_texts(conn) for m in seen.finditer(text) for part in (m.group(1), *re.split(r"\+|%2b", m.group(1))))
 
 
 def _routed(address: str) -> bool:

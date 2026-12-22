@@ -418,6 +418,8 @@ def test_an_address_seen_in_a_query_email_is_never_used_whatever_was_ticked(tmp_
                                                 ("Email-bob@gmail.com", "bob@gmail.com", "SEEN_WORDS"), ("Email\u200bb.ob+x@gmail.com", "bob@gmail.com", "SEEN_WORDS"),
                                                 ("%3Cbob%40gmail.com%3E", "bob@gmail.com", "SEEN_WORDS"), ("bob @\u00a0gmail.com", "bob@gmail.com", "SEEN_WORDS"),
                                                 ("bob(at)gmail.com", "bob@gmail.com", "SEEN_WORDS"), ("+bob@gmail.com", "bob@gmail.com", "SEEN_WORDS"),
+                                                *((a, a, "SEEN_WORDS") for a in ("bob_+x@yahoo.com", "bob_+x@gmail.com", "bob.+x@icloud.com", "a%2bb@yahoo.com")),
+                                                ("bob-+x@outlook.com", "bob-+y@outlook.com", "SEEN_WORDS"), ("bob%2Bx@gmail.com", "bob@gmail.com", "SEEN_WORDS"),
                                                 ("Tel +966551234567b.ob+x@gmail.com", "bob@gmail.com", "SEEN_WORDS"), ("*bob*@gmail.com", "bob@gmail.com", "SEEN_WORDS"),
                                                 ("ann@x-co.test-Mobile: 055", "bob@x-co.test", "QUERY_DOMAIN_WORDS"), ("ann@mail.x-co.test", "bob@x-co.test", "QUERY_DOMAIN_WORDS"),
                                                 ("ann@x-co.test", "bob@mail.x-co.test", "QUERY_DOMAIN_WORDS")])  # fmt: skip
