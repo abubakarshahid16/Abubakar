@@ -792,7 +792,8 @@ _PROPOSAL_RULE = """- PROPOSALS, DEVIATIONS AND RELOCATIONS: a proposal, deviati
   design is in hand. A clause that only says such a change needs approval is
   not that approval. Otherwise write "not accepted" (no basis in the sources)
   or "not yet confirmed until the information listed is received"
-  (always when the information required asks for what the decision depends on), list
+  (always when the information required asks for what the decision depends on,
+  unless a cited clause already forbids the proposal), list
   exactly what the asking party must give as the information required
   (requests and questions, never verdicts), and defer the final decision until it is
   received. Never invent a clause, a reference or a value to justify either."""
@@ -850,15 +851,18 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
   conflict only when meeting one makes it impossible to meet the other; one
   that is silent, or only stricter, does not conflict. Say in the FIRST
   sentence whether the documents conflict. Say "There is a conflict" ONLY when
-  you cite BOTH requirements, each with its own words from its own source, and
+  you cite BOTH requirements, each with its own words (two clauses of one
+  document count), and
   can say why meeting the one makes it impossible to meet the other. A clause
   that ranks the documents, says that the most stringent one governs, or tells
   what to do when drawings conflict is the RULE for a conflict, never proof that
   there is one. When a document the contractor compares is not among the
   sources, or the difference it reports is not seen in them, say that no
-  conflict is shown in the contract documents seen, and what the contractor shall follow
-  or submit. Never raise a conflict the contractor did not report; mention
-  another clause only when it changes the answer. Where they do not conflict, say so plainly,
+  conflict is shown in the contract documents seen (then never the flat "There is
+  no conflict"), name the document or the difference that was not seen, and ask
+  for the two extracts. Do not open with a conflict the contractor did not
+  report; name one only when both requirements are cited and it changes what
+  the contractor must do. Where they do not conflict, say so plainly,
   then say what governs and who carries it out. Where the contractor in fact
   proposes a different requirement or asks for technical guidance, say that it
   is not a conflict and name the route it takes (a technical query or a
@@ -875,7 +879,7 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
 - Where the sources bear on a request but do not decide it outright, still give
   the position you recommend from them, with their citations, beginning with the
   words AI recommendation, to be checked: and never leave the request without
-  one ("not accepted until the information below is received" IS a position).
+  one ("not yet confirmed until the information below is received" IS a position).
   For any point that stays open, say who resolves it and how (the
   contractor, by submitting or confirming what is missing; COMPANY's engineer of
   the discipline concerned; or another party a source names). Only where nothing

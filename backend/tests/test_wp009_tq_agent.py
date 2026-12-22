@@ -744,3 +744,12 @@ def test_a_conflict_is_said_only_with_both_requirements_and_what_is_still_asked_
     lead = " ".join(A._QUERY_REPLY_LEAD.split())
     assert 'Say "There is a conflict" ONLY when you cite BOTH requirements' in lead and "never proof that there is one" in lead
     assert "always when the information required asks for what the decision depends on" in lead
+
+
+def test_the_look_through_gives_the_database_back_after_each_source(library):
+    item, readable = library
+    run = TA.Investigation(item["id"], "a question", allowed=readable, attachment_documents=frozenset(), provider=None)
+    with db.connect() as conn:
+        page = conn.execute("SELECT document_id,page_no,text FROM pages WHERE length(text) > 80 LIMIT 1").fetchone()
+        stored = run.store(conn, {"document_id": page["document_id"], "page_start": page["page_no"], "page_end": page["page_no"], "text": page["text"]})
+        assert stored["evidence_id"] and not conn.in_transaction
