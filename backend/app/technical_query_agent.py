@@ -160,11 +160,11 @@ CHALLENGE_ROUTE = (
     "procedure, the plan, the duty or the people who handle such a request, and without the subject's own words; read the complete clause "
     "found. Leave its sources empty only when those searches found nothing."
 )
+CHALLENGE_KEEP = " When none of them governs, give the route you gave before again, unchanged."
 CHALLENGE_PLANS = (
     " The route you gave names none of the plans, procedures and registers listed for you from the contract. A clause that is only about "
     "the subject is not the route. Go through that list again: for each one that could govern a request of this kind, search its name and "
-    "read its clause. Then name the one that governs in handled_by, with its S number. When none of them governs, give the route you gave "
-    "before again, unchanged."
+    "read its clause. Then name the one that governs in handled_by, with its S number."
 )
 
 _STOPS: dict[str, threading.Event] = {}
@@ -397,8 +397,9 @@ class Investigation(agentic_rag.Loop):
             self.result.route = found[0]
         self.CHALLENGE = CHALLENGE if self.result.route else CHALLENGE + CHALLENGE_ROUTE
         by, whole = (technical_query_routes.key(str(t or "")) for t in (route.get("handled_by"), said))
-        if self.plans and not any(name in by for name in self.plans if technical_query_routes.governs(name)):
-            self.CHALLENGE += CHALLENGE_PLANS
+        ways = [name for name in self.plans if technical_query_routes.governs(name)]
+        if ways and not any(name in by for name in ways):
+            self.CHALLENGE += CHALLENGE_PLANS + (CHALLENGE_KEEP if self.result.route else "")
         self.result.route_documents |= {doc for name, doc in self.plans.items() if name in whole}
         seen = [p for p in inp.get("pictures_seen") or [] if isinstance(p, dict) and (str(p.get("document_id")), agentic_rag._page_of(p)) in self.looked_pages
                 and str(p.get("shows") or "").strip()]  # only pages really handed over in this run

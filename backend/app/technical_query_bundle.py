@@ -344,6 +344,9 @@ def _lines(text: str) -> list[str]:
 #: A line of a sign-off row: nothing but its labels ("Prepared by  Reviewed by  Approved by"). The two lines after it are titles and names.
 _SIGN_LINE = re.compile(r"(?:(?:prepared|revised|reviewed|checked|approved)(?: by)?[ :/|]{0,4}){1,6}", re.IGNORECASE)
 _SIGN_LINES = 2
+#: Some forms name each line under the row instead ("Title: ...", "Name: ..."): then every line up to the first that is no name belongs to it.
+_LABELLED = re.compile(r"(?:title|name|position)s? ?: ?", re.IGNORECASE)
+_LABELLED_LINES = 8
 #: A name or a title: a capitalised word, no figure.
 _NAME = re.compile(r"[(]?[A-Z][A-Za-z.'\u2019-]{0,30}[),.]?|[&/,-]|of|and")
 _DECIDES = frozenset(["no", "not", "none", "never", "yes", "only", "without", "accepted", "acceptable", "rejected", "required", "hold"])
@@ -354,9 +357,12 @@ def _signers(lines: list[str]) -> set[int]:
     out: set[int] = set()
     at = 0
     for i, line in enumerate(lines):
-        for back in range(1, _SIGN_LINES + 1):
+        for back in range(1, _LABELLED_LINES + 1):
             row = i - back
-            under = " ".join(lines[max(0, row + 1) : i + 1]).split()
+            below = lines[max(0, row + 1) : i + 1]
+            if back > _SIGN_LINES and not _LABELLED.match(below[0]):
+                continue
+            under = " ".join(_LABELLED.sub("", b, count=1) if _LABELLED.match(b) else b for b in below).split()
             if row >= 0 and _SIGN_LINE.fullmatch(lines[row]) and all(_NAME.fullmatch(w) and w.casefold().strip("().,") not in _DECIDES for w in under):
                 labels = " ".join(lines[max(0, row - 2) : row + 1]).casefold()
                 if "approved" in labels and re.search(r"prepared|revised|reviewed|checked", labels):

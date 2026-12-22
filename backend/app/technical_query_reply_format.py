@@ -104,7 +104,8 @@ WRITING = (
     "(3) whether the contractor's understanding is right, and when it is not, what the scope really covers in full (every stream, area, "
     "item or list the contract names, never only the one asked about); (4) who does what: whose responsibility the design, the check or "
     "the validation is under the contract, and the contract's own route or plan for it, by name; (5) the cost and schedule position; "
-    "(6) any cited clause that is not found, and what is still needed. Check these six before you answer. Then take out everything else: "
+    "(6) any cited clause that is not found, any document that the query or the deciding clause names and that is not among the sources "
+    "(by its number, and who shall follow or submit it), and what is still needed. Check these six before you answer. Then take out everything else: "
     "background, second reasons, how the sources were searched, and anything said twice. COMPANY's signed replies are 20 to 130 words; "
     "aim for that, and go over it only when the six points need it. The resolution never says the evaluation again, and `position` is "
     "null when the evaluation or resolution already states the cost and schedule position. Ask only for information the decision cannot "
@@ -127,7 +128,19 @@ WRITING = (
     "'before'. Prefer a paraphrase with the clause number to a long quote. Never put a quote in a heading "
     "sentence."
 )
-INSTRUCTION += WRITING
+#: Two whole replies in the wanted length, on invented matters: they show the FORM only (scores of 22 Dec 2026: the rules above alone gave
+#: letters of 230 to 800 words). Neither names a route or a position that a real query asks for.
+EXAMPLES = (
+    "\n\nTWO EXAMPLES OF THE FORM (invented matters and clauses; copy their length and plainness, never their content or position):\n"
+    "1. One decision. evaluation: [\"COMPANY does not accept the shorter stair width. Clause 4.1 of the Building Specification requires "
+    "900 mm on every stair, and the drawing shows 750 mm [S2]. The contractor is responsible for the stair layout [S4].\"]; resolution: "
+    "[\"Revise the stair drawing to 900 mm and submit it for review.\", \"This is at no cost or schedule impact to COMPANY [S5].\"]; "
+    "basis: [\"Building Specification, clause 4.1 [S2]\", \"Contract, clause 12.3 [S4]\", \"Contract, clause 20.1 [S5]\"].\n"
+    "2. Two decisions. evaluation: [\"Items 1 and 2 \u2013 accepted. The paint colours follow table 3 of the Painting Specification [S1].\", "
+    "\"Item 3 \u2013 not yet confirmed. The specification names Sheet PX-7 for the roof colour [S1], and that sheet is not among the "
+    "documents held.\"]; resolution: [\"Proceed with items 1 and 2.\", \"For item 3, submit Sheet PX-7 with the proposed colour.\"]."
+)
+INSTRUCTION += WRITING + EXAMPLES
 
 
 class Unreadable(Exception):

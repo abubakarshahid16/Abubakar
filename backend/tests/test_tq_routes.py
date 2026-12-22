@@ -51,6 +51,18 @@ def test_one_spelling_and_only_a_way_of_working_is_a_route():
     assert R.governs("Widget Handover Plan") and not R.governs("Widget Development Program") and not R.governs("Spare Parts List")
 
 
+def test_a_labelled_sign_off_block_lets_more_names_pass_and_nothing_else():
+    from app import technical_query_bundle as B
+
+    form = "Confirm the lining.\nPrepared by\nRevised by\nApproved by\nTitle: Lead Engineer /\nProject Manager\nName: A. One /\nB. Two\nThe wall is 8 mm."
+    more = form.replace("Project Manager", "Project Manager /\nQuality Manager").replace("B. Two", "B. Two /\nC. Three")
+    assert B._prints([more], [form])
+    for wrong in (more.replace("8 mm", "9 mm"), more + "\nPlease hold.", more.replace("Quality Manager", "Not accepted"), more.replace("the lining", "the Soft lining")):
+        assert not B._prints([wrong], [form])
+    plain = form.replace("Title: ", "").replace("Name: ", "")
+    assert not B._prints([plain.replace("B. Two", "B. Two\nC. Three")], [plain])  # without the labels only two lines are names
+
+
 def test_nothing_named_says_nothing(monkeypatch, tmp_path):
     _db(
         monkeypatch,
