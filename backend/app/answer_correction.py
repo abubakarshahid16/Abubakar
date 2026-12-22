@@ -32,7 +32,7 @@ REREAD = (
     "Read each named source in full. Write now ONLY the sentences that give those values, as the evaluation; every other part of the reply is "
     "kept as it was and is not written again. When a source answers the point, give each value in one sentence with its unit, the name of the "
     'value and what exactly it applies to (which item, which limit), and cite it as [S1 "exact words"]. When the value belongs to '
-    "something else, say again that it is not stated."
+    "something else, say again that it is not stated. Give the item its stance as in your previous reply."
 )
 
 

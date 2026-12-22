@@ -17,6 +17,9 @@ OTHER = {"document_id": "d2", "text": "The pump casing is rated for 16 bar at 60
     ("The specification does not specify a hot-wash pressure.", "pressure"),
     ("No temperature for the hot-wash is stated.", "temperature"),
     ("The contract is silent on the hot-wash temperature.", "temperature"),
+    ("No source states a temperature for the hot-wash.", "temperature"),
+    ("No document held gives the hot-wash temperature.", "temperature"),
+    ("The hot-wash temperature could not be found.", "temperature"),
     ("AI recommendation, to be checked: the contract states no temperature for the hot-wash (clause not checked).", "temperature"),
 ])
 def test_a_denial_beside_a_source_that_prints_the_value_is_found(sentence, quantity):
@@ -31,6 +34,7 @@ def test_the_apps_own_label_is_no_word_of_the_subject():
 
 @pytest.mark.parametrize("sentence", [
     "The hot-wash temperature is 131 \u00b0C.",  # no denial
+    "No part of the vessel may reach the hot-wash temperature.",
     "The contract states no colour for the hot-wash.",  # no quantity
     "The contract states no voltage for the hot-wash.",  # no such value printed
     "The contract states no temperature for the acid-flush.",  # another subject
@@ -104,6 +108,25 @@ def test_nothing_of_the_first_reply_is_ever_taken_away(denial):
     assert text.replace(f" {answer.QUERY_UNCONFIRMED}", "").replace(added, "") == first and added in text and len(used) == 1
     text, used = answer_denials.answered(first, against, [])
     assert text.replace(f" {answer.QUERY_UNCONFIRMED}", "") == first and used == []
+
+
+def test_a_bold_denial_gets_its_label_and_a_value_said_twice_is_put_once():
+    first = "**The contract states no temperature for the hot-wash.** The contractor shall confirm."
+    text, used = answer_denials.answered(first, answer_denials.denied(first, HELD), _values(("temperature", "131 \u00b0C"), ("temperature", "131 \u00b0C")))
+    assert answer.QUERY_UNCONFIRMED in text and text.count("131") == 1 and len(used) == 1 and text.endswith("The contractor shall confirm.")
+
+
+def test_only_a_confirmed_sentence_on_the_same_subject_is_taken():
+    against = answer_denials.denied(FIRST, HELD)
+
+    def check(verified, total=1):
+        return lambda one: (one, {"verified": verified, "total": total}, [], 0)
+
+    said = "- The hot-wash temperature is 131 \u00b0C [S1]."
+    assert [v[0] for v in answer_denials.found(said, against, check(1))] == [said[2:]]
+    assert answer_denials.found(said, against, check(1, 2)) == [] and answer_denials.found(said, against, check(0)) == []
+    assert answer_denials.found("The pump temperature is 60 \u00b0C [S2].", against, check(1)) == []
+    assert answer_denials.found("The contract states no hot-wash temperature, only 131 \u00b0C for a tank [S1].", against, check(1)) == []
 
 
 def test_a_bullet_that_begins_like_a_longer_one_is_not_changed_inside_it():
