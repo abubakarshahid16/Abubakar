@@ -67,8 +67,8 @@ MUTATIONS: tuple[Mutation, ...] = (
                     "the REAL model's '**five** distinct standards' slipped "
                     "past the first version of the guard",
         path=APP / "corpus.py",
-        anchor='\nCOUNT_CLAIM = re.compile(r"(?<![A-Za-z0-9])" + _NUMBER + _MD + r"\\s+" + _MD',
-        replacement='\nCOUNT_CLAIM = re.compile(r"(?<![A-Za-z0-9])" + _NUMBER + r"\\s+" + _MD',
+        anchor='\nCOUNT_CLAIM = re.compile(r"(?<![A-Za-z0-9])(?!(?<=[A-Za-z]-)\\d)" + _NUMBER + _MD + r"\\s+" + _MD',
+        replacement='\nCOUNT_CLAIM = re.compile(r"(?<![A-Za-z0-9])(?!(?<=[A-Za-z]-)\\d)" + _NUMBER + r"\\s+" + _MD',
         target="tests/test_corpus_questions.py",
         keyword="real_models_own_words or markdown_around_the_count",
         tags=("honesty",),

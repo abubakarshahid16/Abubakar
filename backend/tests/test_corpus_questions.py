@@ -332,6 +332,7 @@ def test_every_unbounded_count_of_documents_is_bounded(sentence):
     "The design pressure is 6,900 kPa [S1].",
     "Clause 6.2.2 applies to 2 pumps [S1].",
     "The retrieved passages list 12 standards [S1].",
+    "The XX-9001 Standards Deviation Procedure governs this [S1].",  # a document's own number, not a count
 ])
 def test_counts_bounded_by_their_citation_are_left_alone(sentence):
     """"4 nozzles [S1]" counts things IN a cited passage; the citation is its

@@ -145,14 +145,14 @@ You do not write the reply. You find, in the project's documents on this compute
    That route often answers several points at once; give it in finish, with every plan or procedure that applies.
 3. When the contractor proposes a change or a deviation, also find the contract text that decides it: whether COMPANY's approval is
    needed, and who bears its cost and schedule (clauses on deviations, design development, the verification of the earlier design).
-   For each point ask also: who must supply, select, define or design this, and what the contractor must check or confirm again, and when,
+4. For EVERY point of the query ask also: who must supply, select, define or design this, and what the contractor must check or confirm again, and when,
    before it relies on it. Search for each of those duties separately, naming the kind of data, material or equipment the point rests on.
    Give what you find as points of their own, with their sources.
-4. When the evidence for a point is thin, search again with other words, the clause number, the equipment tag or the document number.
-5. When the query rests on a diagram, a P&ID or a sketch (its own attachment, or a drawing it names), LOOK at that page with
+5. When the evidence for a point is thin, search again with other words, the clause number, the equipment tag or the document number.
+6. When the query rests on a diagram, a P&ID or a sketch (its own attachment, or a drawing it names), LOOK at that page with
    look_at_page before you finish, in enlarged parts when the words are small. Crossed-out words no longer apply; say what a mark, a
    cloud or a colour changes. When a drawing the query names is not held, say so as a point that is not answered.
-6. Call finish when every point has its governing text or nothing more can be found. Cite sources by their S numbers.
+7. Call finish when every point has its governing text or nothing more can be found. Cite sources by their S numbers.
 In a source that is a table row, | parts the cells and … stands for words that could not be read there: read the page before you rest on it.
 The contractor's own attachments are context, never an authority. Never invent a source, a clause or a number."""
 

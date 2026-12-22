@@ -30,22 +30,33 @@ QUERY = ("Contractor responsibility for the design: the Contractor shall be resp
 SUBJECT_QUESTION = "What must the Contractor confirm or verify again about {subject}?"
 #: Its own, stricter floor: an unrelated page still passed the evidence lane's one.
 SUBJECT_FLOOR = 1.0
+#: The form's own title at the head of a question read from it (`technical_queries.propose_question`).
+_TITLED = re.compile(r"\s*About (.{3,300}?), the contractor asks for the following:", re.IGNORECASE)
 MAX_PASSAGES = 2
 CANDIDATES = 12
+
+
+def _topic(question: str, subject: str) -> str | None:
+    """What the query is about: its subject as the letter shows it; when that is only a number or a file name (half of the live list), the
+    title its own form gave the question, else the line the screen shows for it. None when nothing says it."""
+    from . import technical_query_about, technical_query_docx
+
+    if not technical_query_about.only_a_number(subject):
+        return technical_query_docx.letter_subject({"subject": subject})
+    titled = _TITLED.match(question or "")
+    return titled.group(1) if titled else technical_query_about.of_question(question)
 
 
 def find(question: str, subject: str, contracts: list[str]) -> list[dict[str, Any]]:
     """The best contract passages above the relevance floor, one per page: at most MAX_PASSAGES on design responsibility, and one on what the
     contractor checks again about this query's subject. A search that fails is left out, never the other."""
-    from . import technical_query_subject
     from .technical_query_auto import RELEVANCE_FLOOR
 
     seen: set[tuple[str, Any]] = set()
     out: list[dict[str, Any]] = []
     searches = [(f"{QUERY}. {subject or ''} {question or ''}", MAX_PASSAGES, RELEVANCE_FLOOR)]
-    parsed = technical_query_subject.parse(subject)
-    title = ((parsed["title"] if parsed else subject) or "").strip()  # the topic alone: never the query's number
-    if re.search(r"[^\W\d_]{3}", title):
+    title = _topic(question, subject)
+    if title:
         searches.append((SUBJECT_QUESTION.format(subject=title), 1, SUBJECT_FLOOR))
     for words, most, floor in searches:
         try:

@@ -226,6 +226,16 @@ def heading_accepts(text: str) -> bool:
     return bool(m) and bool(_ACCEPTING_STANDING.search(m.group("tail"))) and not _NEGATED_STANDING.search(m.group("tail"))
 
 
+#: The WHOLE standing of a plain refusal: every other standing ("permitted", "as proposed", "clarified") is never taken for one.
+_REFUSING_STANDING = re.compile(r"(?:not[ \t]{1,3}(?:accepted|acceptable|agreed|approved|permitted|allowed)|rejected|refused)", re.IGNORECASE)
+
+
+def heading_refuses(text: str) -> bool:
+    """True for an item heading whose whole standing is a plain refusal ("Used pump - not accepted.")."""
+    m = _heading_match(text)
+    return bool(m) and bool(_REFUSING_STANDING.fullmatch(m.group("tail").strip()))
+
+
 #: A quote that stops short (owner, 17 Dec 2026: '... checked by the CONTRACTOR before starting the".'): the quote check passes because
 #: the fragment IS on the page, so code says so beside it. A quote ending in one of these words, or a long quote (`CUT_MIN_WORDS`) that
 #: stops inside its source's sentence, is labelled `CUT_LABEL` in the evidence and its sentence carries the wavy mark. The AI's words are

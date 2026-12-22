@@ -261,7 +261,16 @@ def test_design_responsibility_passages_are_found_by_search_above_the_floor_and_
     got = D.find("invented question", "RE: XX-YY-ZZ-TQ-0007 - PR_Invented tank level", held)
     assert [h["text"] for h in got] == ["invented a", "invented b", "invented check 7"] and seen["within"] == frozenset(held)
     assert asked == [D.SUBJECT_QUESTION.format(subject="Invented tank level")]  # its topic alone: no number, not the query's text
-    assert len(D.find("invented question", "XX-YY-ZZ-TQ-0007", held)) == 2 and len(asked) == 1  # a bare number has no topic
+    for bare in ("XX-YY-ZZ-TQ-0007", "TQ-0007 - XX-YY-ZZ-TQ-0007.pdf", ""):  # only a number: the form's own title, else what is asked
+        D.find("About Invented seal plan, the contractor asks for the following:\n1. Confirm it.", bare, held)
+        assert asked[-1] == D.SUBJECT_QUESTION.format(subject="Invented seal plan")
+        D.find("The contractor kindly requests COMPANY to confirm the invented seal.", bare, held)
+        assert asked[-1] == D.SUBJECT_QUESTION.format(subject="Confirm the invented seal")
+    before = len(asked)
+    assert len(D.find("12", "TQ-0007", held)) == 2 and len(asked) == before  # nothing says what it is about
+    for raw, topic in (("XX-YY-ZZ-TQ-0007 - PR_Invented tank_URGENT", "Invented tank"), ("XX-YY-ZZ-CFC-0002 - Tank level", "Tank level")):
+        D.find("invented question", raw, held)
+        assert topic in asked[-1] and "0007" not in asked[-1]
 
 
 def test_one_failed_duty_search_never_takes_the_other_away(monkeypatch):

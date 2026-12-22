@@ -116,7 +116,11 @@ def _letter(sentence, source):
     # a failed quote that holds a condition stays beside its sentence
     ('The reuse is accepted [S1 "only if the maker tests it"].', "The reuse is accepted (cited words: only if the maker tests it)."),
     # an item's heading that accepts nothing stays short (the next sentence explains it); one that accepts keeps its condition
-    ('1. Used pump - not accepted [S1 "shall not be reused"].', "1. Used pump - not accepted."),
+    ('1. Used pump - not accepted [S1 "is only for new pumps"].', "1. Used pump - not accepted (cited words: is only for new pumps)."),
+    ('1. Used pump - not accepted [S1 "shall not be reused in any unit"].', "1. Used pump - not accepted."),
+    ('1. Used pump - not accepted [S1 "unless COMPANY approves it"].', "1. Used pump - not accepted (cited words: unless COMPANY approves it)."),
+    ('1. Used pump - permitted [S1 "only if the maker tests it"].', "1. Used pump - permitted (cited words: only if the maker tests it)."),
+    ('The pump is accepted - as proposed [S1 "only if the maker tests it"].', "The pump is accepted - as proposed (cited words: only if the maker tests it)."),
     ('1. Used pump - accepted [S1 "only if the maker tests it"].', "1. Used pump - accepted (cited words: only if the maker tests it)."),
     ('Clause 5.3 confirms that the pump [S1 "is reused"] [S1 "only if tested by the maker"].',
      "Clause 5.3 confirms that the pump is reused (cited words: only if tested by the maker)."),

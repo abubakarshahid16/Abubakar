@@ -1439,11 +1439,15 @@ _FINITE_VERB = re.compile(r"\b(?:shall|must|may|might|can|cannot|could|will|woul
                           r"governs?|includes?|covers?|needs?|requires?|remains?|follows?|takes?|sets?|gives?|operates?|rests?|exceeds?|comes?|uses?|allows?|meets?|agreed|accepted|approved|confirmed|submitted)\b", re.IGNORECASE)  # fmt: skip
 
 
+#: A refusal with one of these in its quote may have a way out: the quote stays beside it.
+_EXCEPTION_WORD = re.compile(r"\b(?:unless|except\w*|until|only|if|when|where|without|subject|provided|save|otherwise|prior|before|after)\b", re.IGNORECASE)
+
+
 def _needed_words(m: re.Match, segment: str) -> str:
     """The citation as it stands, or its quote as plain words when the sentence is no sentence without them ("states that alloy pipe" was all a
     reader saw once the failed quote was taken out). A failed quote with a condition the sentence does not have is kept beside it, so a
-    conditional decision never reads as an unconditional one; not in an item's heading that accepts nothing ("Vessel - not accepted"), which the
-    next sentence explains. The sentence keeps its label."""
+    conditional decision never reads as an unconditional one; not in an item's heading that plainly refuses ("Vessel - not accepted"), which the
+    next sentence explains, unless the quote holds an exception to the refusal. The sentence keeps its label."""
     from . import answer_sections
 
     quote = " ".join((m.group(2) or "").split()).rstrip(".!?, ")
@@ -1451,10 +1455,10 @@ def _needed_words(m: re.Match, segment: str) -> str:
     opened = _OPEN_STATEMENT.search(before) if _FINITE_VERB.search(quote) and not answer_sections._LEAD_IN_TAIL.search(before[-80:].rstrip(" \t*")) else None
     if opened and not _FINITE_VERB.search(_QUOTED_CITATION.sub(" ", opened.group(1))):
         return quote
-    from .technical_query_letter import _bearing_word_missing, heading_accepts, item_heading
+    from .technical_query_letter import _bearing_word_missing, heading_refuses
 
     heading = answer_sections.without_citations(segment, _QUOTED_CITATION, found=lambda _m: True).strip()
-    if item_heading(heading) and not heading_accepts(heading):
+    if heading_refuses(heading) and not _EXCEPTION_WORD.search(quote):
         return m.group(0)
     kept = quote and not answer_sections._in_grammar(before) and _bearing_word_missing(quote, segment)
     return f"(cited words: {quote})" if kept else m.group(0)
