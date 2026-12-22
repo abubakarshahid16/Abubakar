@@ -36,16 +36,17 @@ SCHEMA = {
                        "description": "The Company evaluation, one paragraph per DIFFERENT answer (one paragraph for all the "
                                       "items one answer settles, naming them: 'Items 1 to 3, 5 and 6 \u2013 ...'): its heading sentence "
                                       "('<subject> \u2013 <standing>.'), COMPANY's position in one sentence, at most two "
-                                      "supporting sentences each citing one clause, then the contractor's action in one "
-                                      "sentence. A 'Numbers compared: ...' line is an item of its own. Usually 40 to 80 words in all when "
+                                      "supporting sentences each citing one clause. What the contractor shall do stands in "
+                                      "the resolution only. A 'Numbers compared: ...' line is an item of its own. Usually 40 to 80 words in all when "
                                       "one decision answers the query; every condition, limit and responsibility stays."},
         "resolution": {"type": "array", "items": {"type": "string"},
-                       "description": "Resolution / instruction: what the contractor shall do next, one to four short lines, never the "
-                                      "evaluation said again "
+                       "description": "Resolution / instruction: what the contractor shall do next, one to four short lines, each action once, with every "
+                                      "limit it has, never the evaluation said again "
                                       "(an interface reply: the next steps between the two parties, never an instruction to our "
                                       "own contractor about the other party's proposal)."},
         "next_step": {"type": ["string", "null"],
-                      "description": "The 'Next step: ...' line when a value or document is missing, else null."},
+                      "description": "The 'Next step: ...' line, only for a step that neither the resolution nor the information list "
+                                     "already asks for; else null."},
         "basis": {"type": "array", "items": {"type": "string"},
                   "description": "Basis: the one to five sources that decide the reply, most important first, each with its "
                                  "citation: the document and the clause only, no explanation and no reason "
@@ -122,7 +123,10 @@ WRITING = (
     "- Then the answer first: ONE sentence stating COMPANY's position.\n"
     "- Then at most two supporting sentences, each resting on ONE clause with its [Sn] citation. Do not recite every clause "
     "found: name only the ones that decide the point.\n"
-    "- End with ONE sentence saying what the contractor shall do.\n"
+    "- SAY EACH THING ONCE, IN ITS OWN PLACE: the decision and its reason in the evaluation; what the contractor shall do in the "
+    "resolution, not in the evaluation; a document or value COMPANY needs before it can decide in the information list, not again in the "
+    "resolution or the next step. Nothing is left out by this: every action, limit and request still stands in one of the three.\n"
+    "- Items that need no decision ('noted', 'for information') share ONE sentence that names them.\n"
     "- No sentence longer than 22 words. No semicolons: write two sentences instead (the 'Numbers compared' line keeps its own "
     "form).\n"
     "- QUOTES: quote a whole clause or the exact operative words only (the requirement itself, with its value), introduced with a "

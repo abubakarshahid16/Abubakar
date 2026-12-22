@@ -116,6 +116,13 @@ def test_a_minus_sign_is_never_invented_from_another_place_on_the_page():
     assert _kept(row, page) == "| … | A second cell that is long enough to carry the row on its own, for this test only |"
 
 
+@pytest.mark.parametrize("dash", ["\u2212", "\u2013 ", "-"])
+def test_a_minus_the_page_prints_in_another_form_leaves_the_cell_out(dash):
+    page = f"The design temperature is {dash}29 °C at night\nA second cell that is long enough to carry the row on its own, for this test only"
+    kept = _kept("| The design temperature is - 29 °C at night | A second cell that is long enough to carry the row on its own, for this test only |", page)
+    assert kept == "| … | A second cell that is long enough to carry the row on its own, for this test only |"
+
+
 @pytest.mark.parametrize("lost", ["COMPANY doesn’t", "COMPANY refuses to", "Deleted:", "We dis-", "Bidders who"])
 def test_a_line_whose_beginning_is_lost_is_not_kept_alone(lost):
     page = "agree with this proposal of the bidder at all\nThe second cell of the row is here and it is much longer than the first one is"
@@ -143,7 +150,7 @@ def test_headings_are_given_only_when_the_rows_lead_back_to_them(conn):
 
     far, again = "| 30 | A question asked many pages later | Agreed so | y |", "| 3 | A question of a second table | Agreed so | y |"
     add(3, "| 18 | The next question of the bidder | Agreed. | x |", "| 19 | One more question of the bidder | Agreed. | x |")
-    add(4, "|  | which goes on from the page before | | |", "| 20 | The last question of the bidder | Agreed. | x |")
+    add(4, "| the rest of a long answer that was read as a row of its own |", "|  | which goes on from the page before | | |", "| 20 | The last question of the bidder | Agreed. | x |")
     add(5, again)
     add(9, far)
     assert T.columns(conn, "d", 4, "| 20 | The last question of the bidder | Agreed. | x |") == HEADS

@@ -676,6 +676,13 @@ def test_the_plans_the_contract_names_are_listed_and_a_route_that_names_none_is_
         assert "Widget Handover Plan (named 2 times; Invented Scope, page 9)" in app.seen[0]["transcript"]
         assert ("names none of the plans" in app.seen[2]["transcript"]) is asked and result.stopped == "finished"
         assert result.route_documents == (frozenset() if route is other else {entry["document_id"]})
+    # a listed way the answer leaves out is named in the challenge; one it names is not asked about again
+    monkeypatch.setattr(R, "named", lambda contracts: [entry, entry | {"name": "Gadget Release Procedure"}])
+    for handled, asked in (("the Widget Handover Plan", "gadget release procedure"), ("the Widget Handover Plan and the Gadget Release Procedure", None)):
+        app = App([search, [("finish", {"points": [], "route": other | {"handled_by": handled}})], [_finish([])]])
+        _run(item, readable, app)
+        assert (f"does not name these ways the contract lists: {asked}. Think" in app.seen[2]["transcript"]) if asked else ("does not name these ways" not in app.seen[2]["transcript"])
+    monkeypatch.setattr(R, "named", lambda contracts: [entry])
     # each plan that applies is told to the writer on its own line; odd values are left out
     both = other | {"handled_by": "first way. " + "A long reason. " * 60 + "And the last way.", "applies": ["the Widget Handover Plan: ask through it", "", 3, "the Paint Procedure: submit a sample"]}
     app = App([search, [("finish", {"points": [], "route": both})], [_finish([])]])

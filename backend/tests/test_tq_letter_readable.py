@@ -163,3 +163,18 @@ def test_a_bulleted_basis_line_keeps_its_bullet_and_is_never_a_heading():
     assert not any(p.get("head") for line in out["lines"] for p in line)
     xml = letter_xml(out, team=False)
     assert "ListBullet" in xml
+
+
+def test_a_heading_does_not_quote_what_its_own_item_says_but_never_loses_a_condition():
+    """Scores of 22 Dec 2026: each item opened with a long quote its next sentence said again."""
+    from app import technical_query_letter as L
+
+    def head(quote, sentence):
+        lines = [[{"t": "Evaluation"}], [{"t": f"Pit depth \u2013 accepted \u201c{quote}\u201d.", "head": True}, {"t": sentence}]]
+        L._not_said_twice(lines)
+        return lines[1][0]["t"]
+
+    said = "COMPANY accepts the invented pit depth of 3 m because the drawing allows a pit depth of 3 m."
+    assert "\u201c" not in head("the drawing allows a pit depth of 3 m", said)
+    for more in ("the drawing allows a pit depth of 4 m", "the drawing allows a pit depth of 3 m unless water is found", "the walls are lined with brick on every side"):
+        assert more in head(more, said)

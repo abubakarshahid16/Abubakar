@@ -171,6 +171,14 @@ CHALLENGE_PLANS = (
     "the subject is not the route. Go through that list again: for each one that could govern a request of this kind, search its name and "
     "read its clause. Then name the one that governs in handled_by, with its S number."
 )
+#: Asked whenever listed ways stay unnamed (22 Dec 2026: the same query named the governing plan in one run and left it out in the next).
+CHALLENGE_REST = (
+    " Your answer does not name these ways the contract lists: {names}. Think which of them could reach this request: by its kind, by who "
+    "holds the data asked for, by who must be asked or who approves. Read the clause, the register or the matrix of each of those, and add "
+    "every one that covers the request to route.applies; leave out the ones that do not."
+)
+#: The most unnamed ways listed in the challenge (the most often named in the contract come first).
+MOST_REST = 20
 
 _STOPS: dict[str, threading.Event] = {}
 #: What a running investigation has done so far, for the query page (counts only): {query id: {...}}.
@@ -323,12 +331,13 @@ class Investigation(agentic_rag.Loop):
     #: the plans and procedures the held contract names: the words for the app, and {name: its document} (`_routes` sets both, per run)
     routes: str = ""
     plans: dict[str, str] = {}  # noqa: RUF012 - never changed in place: replaced whole
+    # v12: the challenge names the listed ways the answer leaves out
     # v11: every plan or procedure that applies is listed on its own, and each one is named in the reply
     # v10: how far a listed plan reaches is read in its clause and its register, never judged by its name
     # v9: the plans, procedures and registers the held contract names are listed for the choice of the route
     # v8: the route is its own answer of `finish`, asked for again when it names no source
     # v7: the diagrams of the query and the drawings it names are looked at, in enlarged parts; what they show goes to the reply writer
-    PROMPT_VERSION = "tq-investigation-v11"
+    PROMPT_VERSION = "tq-investigation-v12"
     #: every round sends the query's own papers and the earlier rulings again: two of nine replies of 22 Dec 2026 ended at the shared limit
     #: after 3 and 6 rounds, before the deciding text was found. The time and the rounds still bound a run.
     READING_LIMIT = 4 * TOTAL_CHARS
@@ -426,6 +435,8 @@ class Investigation(agentic_rag.Loop):
         ways = [name for name in self.plans if technical_query_routes.governs(name)]
         if ways and not any(name in by for name in ways):
             self.CHALLENGE += CHALLENGE_PLANS + (CHALLENGE_KEEP if self.result.route else "")
+        elif rest := [name for name in ways if name not in by][:MOST_REST]:
+            self.CHALLENGE += CHALLENGE_REST.format(names="; ".join(rest))
         self.result.route_documents |= {doc for name, doc in self.plans.items() if name in whole}
         seen = [p for p in inp.get("pictures_seen") or [] if isinstance(p, dict) and (str(p.get("document_id")), agentic_rag._page_of(p)) in self.looked_pages
                 and str(p.get("shows") or "").strip()]  # only pages really handed over in this run
