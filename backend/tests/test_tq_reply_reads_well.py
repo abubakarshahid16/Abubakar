@@ -137,7 +137,7 @@ def test_chat_is_unchanged():
 def test_the_reply_rules_say_conflict_first_and_aim_short():
     from app.technical_query_reply_format import INSTRUCTION
 
-    assert "IS THERE A CONFLICT" in A._QUERY_REPLY_LEAD and "AIM FOR" in INSTRUCTION
+    assert "IS THERE A CONFLICT" in A._QUERY_REPLY_LEAD and "COMPLETE FIRST" in INSTRUCTION
 
 
 def test_the_reply_version_is_one_small_read_with_the_persons_own_view(monkeypatch):
@@ -165,75 +165,11 @@ import json as _json  # noqa: E402
 
 from app import technical_query_reply_format as _RF  # noqa: E402
 
-_LONG = {
-    "evaluation": ["Drain routing – no conflict. " + "The invented background goes on and on here. " * 30 + 'Clause 6.1 allows it [S1 "only in remote areas"].',
-                   "Second option – not accepted. It does not meet clause 5.2 [S2]."],
-    "resolution": ["Submit the revised layout."], "basis": ["Invented Standard Q [S1]"], "position": None, "information_required": [],
-    "stances": [{"paragraph": 1, "stance": "information_only", "sources": [1], "covers": [1]},
-                {"paragraph": 2, "stance": "not_accepted", "sources": [2], "covers": [2]}],
-}  # fmt: skip
-
-
-def _short(**more):
-    return _json.dumps({**_LONG, "evaluation": ['There is no conflict: clause 6.1 decides it [S1 "only in remote areas"].',
-                                                "The second option is not accepted under clause 5.2 [S2]."], **more})  # fmt: skip
-
-
-def test_a_long_reply_is_sent_back_once_and_a_short_one_is_not():
-    ask = _RF.shorten_prompt(_json.dumps(_LONG))
-    assert ask and "SHORTEN THE REPLY ABOVE" in ask and "only in remote areas" in ask
-    assert _RF.shorten_prompt(_short()) is None
-    assert _RF.shorten_prompt("no object here") is None  # `assemble` says that
-
-
-def test_the_shorter_reply_is_kept_only_when_it_brings_nothing_new_and_drops_no_refusal():
-    first = _json.dumps(_LONG)
-    assert _RF.shorter(first, _short()) == _short()
-    refused = {
-        "a new source": _short(resolution=["Submit it under the plan [S7]."]),
-        "a new figure": _short(resolution=["Submit it in 14 days."]),
-        "a new quote": _short(basis=['Invented Standard Q [S1 "in every area"]']),
-        "a dropped refusal": _short(stances=[{"paragraph": 1, "stance": "confirmed", "sources": [1]}]),
-        "longer": _json.dumps({**_LONG, "resolution": ["Submit the revised layout and one thing more."]}),
-        "no reply object": "sorry",
-    }
-    for why, second in refused.items():
-        assert _RF.shorter(first, second) == first, why
-
-
-def _one(first_stance, first_text, second_stance, second_text, first=None, second=None, covers=(1,)):
-    """A long first reply of one paragraph and its shorter form: is the shorter one used?"""
-    long = {**_LONG, "evaluation": [first_text + " The invented background goes on. " * 30], **(first or {}),
-            "stances": [{"paragraph": 1, "stance": first_stance, "sources": [1]}]}  # fmt: skip
-    short = {**_LONG, "evaluation": [second_text], **(second or {}),
-             "stances": [{"paragraph": 1, "stance": second_stance, "sources": [1], "covers": list(covers)}]}  # fmt: skip
-    return _RF.why_not_shorter(_json.dumps(long), _json.dumps(short))
-
-
-def test_shortening_never_loses_what_the_reply_decided():
-    ok = "Confirmed [S1]."
-    assert _one("confirmed", ok, "confirmed", ok) is None
-    assert _one("confirmed_with_condition", "Confirmed if tested first [S1].", "confirmed", ok) == "stance"
-    assert _one("confirmed_with_condition", "Confirmed if tested first [S1].", "confirmed_with_condition", ok) == "condition"
-    assert _one("confirmed", "Confirmed unless buried [S1].", "confirmed", ok) == "condition"
-    assert _one("not_accepted", "Not accepted [S1].", "confirmed", ok) == "stance"
-    assert _one("confirmed", ok, "confirmed", ok, covers=()) == "stance"
-    assert _one("confirmed", ok + " The cited clause was not found.", "confirmed", ok) == "not_found"
-    assert _one("confirmed", ok + " There is no conflict.", "confirmed", ok) == "conflict"
-    assert _one("confirmed", ok + " There is no conflict.", "confirmed", ok + " There is a conflict.") == "no_conflict"
-    assert _one("confirmed", ok, "confirmed", ok, first={"next_step": "No cost or schedule impact."}) in {"cost", None}
-    assert _one("confirmed", ok + " No schedule impact.", "confirmed", ok) == "cost"
-    asks = {"information_required": ["The invented duty point"]}
-    assert _one("not_yet_confirmed", "Not yet confirmed [S1].", "not_yet_confirmed", "Not yet confirmed [S1].", first=asks) == "information"
-
-
-def test_two_decisions_are_never_merged_or_swapped():
-    first = _json.dumps(_LONG)
-    s = _LONG["stances"]
-    swapped = [{**s[0], "covers": [2]}, {**s[1], "covers": [1]}]
-    merged = [{"paragraph": 1, "stance": "not_accepted", "sources": [1], "covers": [1, 2]}]
-    assert _RF.why_not_shorter(first, _short(stances=swapped)) == "stance"
-    assert _RF.why_not_shorter(first, _short(stances=merged)) == "stance"
+def test_the_rules_ask_for_a_complete_reply_before_a_short_one():
+    rules = _RF.INSTRUCTION
+    assert rules.index("COMPLETE FIRST") < rules.index("20 to 130 words")
+    for part in ("There is no conflict", "every condition", "what the scope really covers in full", "whose responsibility", "cost and schedule position"):
+        assert part in rules
 
 
 def test_a_quote_after_a_whole_sentence_stays_only_when_it_changes_what_the_sentence_says():
@@ -247,7 +183,8 @@ def test_a_quote_after_a_whole_sentence_stays_only_when_it_changes_what_the_sent
     assert "a clear height" in letter_words('Clause 7.2 requires [S1 "a clear height of the pit"].')[0]
 
 
-def test_the_app_is_asked_once_more_and_a_failed_shortening_keeps_the_first_reply(monkeypatch):
+def test_a_long_reply_is_kept_whole_and_the_app_is_asked_once(monkeypatch):
+    """Owner, 22 Dec 2026: "shorter doesn't mean incomplete". No second pass cuts a reply."""
     from app import answer as A
     from app import chat_model, claude_host
 
@@ -257,18 +194,48 @@ def test_the_app_is_asked_once_more_and_a_failed_shortening_keeps_the_first_repl
 
     host, asked = Host(), []
     monkeypatch.setattr(chat_model, "provider", lambda preference=None: host)
+    reply = {"evaluation": ["The change is not accepted [S1]. " + "The invented reason goes on. " * 60], "resolution": ["Submit the revised layout."],
+             "basis": ["Invented Standard Q [S1]"], "position": None, "information_required": [],
+             "stances": [{"paragraph": 1, "stance": "not_accepted", "sources": [1]}]}  # fmt: skip
 
     def generate(system, prompt, **kw):
         asked.append(prompt)
-        if len(asked) == 1:
-            return {"response": _json.dumps(_LONG)}
-        if fail:
-            raise RuntimeError("the app went away")
-        return {"response": _short()}
+        return {"response": _json.dumps(reply)}
 
     monkeypatch.setattr(chat_model, "generate", generate)
-    for fail, words in ((False, "The second option is not accepted"), (True, "The invented background")):
-        asked.clear()
-        with A.query_reply(None):
-            out = A._call_model("QUESTION: invented", 5)["response"]
-        assert len(asked) == 2 and "SHORTEN" in asked[1] and words in out
+    with A.query_reply(None):
+        out = A._call_model("QUESTION: invented", 5)["response"]
+    assert len(asked) == 1 and out.count("The invented reason goes on.") == 60
+
+
+_DOC_QUOTE = "Bidder shall follow the Design Basis (Doc. No. 12 Rev. 3) which forms the basis. It applies to all areas"
+
+
+def test_a_full_stop_inside_a_quotation_never_cuts_it_or_puts_a_label_in_it():
+    from app import answer as A
+    from app import technical_query_auto as T
+    from app import technical_query_unsupported as US
+
+    line = f'COMPANY accepts the basis [S1 "{_DOC_QUOTE}"]. The contractor shall revise the layout.'
+    assert A._segments(line) == [f'COMPANY accepts the basis [S1 "{_DOC_QUOTE}"].', "The contractor shall revise the layout."]
+    assert len(US.sentences(line)) == 2
+    text, verification, _claims, removed = A.verify_claims(line, [{"text": f"x {_DOC_QUOTE} y", "document_id": "d"}], question="q", label_failed=True)
+    assert removed == 0 and verification["verified"] == 1 and "to be checked" not in text.split("[S1")[0]
+    labelled, _ = US.label(line, [line.split(". The contractor")[0]], [])
+    again, counts = T.label_false_quotes(labelled, {1: f"x {_DOC_QUOTE} y"})
+    assert _DOC_QUOTE in again and counts["not_found"] == 0
+
+
+def test_a_false_quotation_with_a_full_stop_in_it_is_still_labelled():
+    from app import technical_query_auto as T
+
+    out, counts = T.label_false_quotes(f'COMPANY accepts it [S1 "{_DOC_QUOTE}"]. Next.', {1: "Doc. No. 12 only"})
+    assert counts["not_found"] == 1 and T.QUOTE_LABEL in out and f'"{_DOC_QUOTE}"' in out
+
+
+def test_a_decision_keeps_the_words_of_its_quote_whatever_they_are():
+    from app.technical_query_letter import letter_words
+
+    for says, words in (("pending a fresh stress calculation", "The change is accepted"), ("at the contractor's sole risk", "The change is allowed"),
+                        ("should COMPANY give its assent", "Accepted by the clause")):
+        assert says in letter_words(f'{words} [S1 "{says}"].')[0]

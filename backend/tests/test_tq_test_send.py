@@ -394,7 +394,7 @@ def test_an_approval_taken_back_while_the_press_is_going_sends_nothing(tmp_path,
     assert google.sent == []
 
 
-@pytest.mark.parametrize("seen, asked", [("Sam <s.ample@gmail.com>", "sample+x@gmail.com"), ("sample@outlook.com", "Sample@outlook.com")])
+@pytest.mark.parametrize("seen, asked", [("Sam <s.ample@gmail.com>", "sample+x@gmail.com"), ("sample@outlook.com", "Sample+x@outlook.com"), ("sample@icloud.com", "sample@me.com")])
 def test_an_address_seen_in_a_query_email_is_used_only_when_the_administrator_says_it_is_no_contractors(tmp_path, google, seen, asked):
     _query(tmp_path)
     with db.connect() as conn:
@@ -407,9 +407,40 @@ def test_an_address_seen_in_a_query_email_is_used_only_when_the_administrator_sa
     assert any("not a contractor" in r for r in audit) and not any("sample" in r for r in audit)
 
 
+def test_a_public_address_needs_the_administrators_word_and_a_listed_contractor_is_always_refused(tmp_path, google):
+    _query(tmp_path)
+    assert _not_set("never.seen@gmail.com") == (409, S.PUBLIC_WORDS)
+    with db.connect() as conn:
+        for n, (kind, value) in enumerate((("address", "bob@gmail.com"), ("domain", "bobco.test"))):
+            conn.execute("INSERT INTO query_routing_rules(id,match_type,match_value,contractor_name,created_at) VALUES (?,?,?,'Bobco','t')", (f"r{n}", kind, value))
+    for address in ("b.ob@gmail.com", "bob@bobco.test", "bob@mail.bobco.test"):
+        with pytest.raises(S.SendRefused, match="contractor in the app's own list"):
+            S.set_test_address(address, "u1", True)
+
+
+@pytest.mark.parametrize("change", ["approval", "switch"])
+def test_an_approval_or_the_switch_taken_back_while_google_answers_sends_nothing(tmp_path, google, monkeypatch, change):
+    _query(tmp_path)
+    real = GmailApiClient.profile
+
+    def profile(self):
+        answer = real(self)
+        if change == "switch":
+            monkeypatch.setattr(settings, "technical_query_test_send_enabled", False)
+        else:
+            with db.connect() as conn:
+                conn.execute("UPDATE technical_queries SET status='drafting' WHERE id='q1'")
+        return answer
+
+    monkeypatch.setattr(GmailApiClient, "profile", profile)
+    assert _press()["state"] == "failed" and google.sent == []
+
+
 def test_an_address_that_turns_up_in_a_later_query_email_stops_being_used(tmp_path, google):
     _query(tmp_path)
-    _set("sample@gmail.com")
+    api.put_test_address(api.TestAddressIn(address="sample@gmail.com", not_contractor=True), ADMIN)
+    with db.connect() as conn:
+        conn.execute("UPDATE query_test_address SET not_contractor=0")
     with db.connect() as conn:
         conn.execute("UPDATE query_messages SET from_address='sample@gmail.com'")
     assert S.test_address() is None and api.get_test_address(ADMIN)["problem"] == S.SEEN_WORDS

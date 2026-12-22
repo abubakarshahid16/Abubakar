@@ -320,7 +320,9 @@ def letter_words(segment: str, names: dict[str, str] | None = None, known: set[s
         # (owner, 22 Dec 2026: the letter was too long to read); every quote is in the evidence, whatever the letter shows
         last = _TAIL_WORD.search(before.rstrip()[-60:].rstrip(":,"))
         leans = AS._in_grammar(before) or bool(last and last.group(1).lower() in _LEANS_ON)
-        if quote and (leans or (_BEARS_ON_IT.search(quote) and (_quote_lost(quote, segment) or _bearing_word_missing(quote, segment)))):
+        decides = bool(_DECIDES.search(_OTHER_MARK.sub(" ", _QUOTED_CITATION.sub(" ", segment))))  # a decision: any words it may leave out stay
+        lost = _quote_lost(quote, segment) if quote else False
+        if quote and (leans or (lost and decides) or (_BEARS_ON_IT.search(quote) and (lost or _bearing_word_missing(quote, segment)))):
             return f"“{quote}”" if quoted else quote
         return AS._GONE
 
@@ -379,6 +381,9 @@ def _protect(line: str) -> str:
 _FIGURE_WORD = re.compile(r"[a-z0-9]+(?:\.[0-9]+)*")
 
 
+#: A sentence that accepts, allows, confirms or refuses: a condition can stand in its quote in any words.
+_DECIDES = re.compile(r"\b(?:accept\w*|allow\w*|permit\w*|confirm\w*|approv\w*|agree\w*|may|can|no objection|proceed\w*|not required|reject\w*|"
+                      r"refus\w*)\b", re.IGNORECASE)  # fmt: skip
 #: A figure or a condition in a quote: words that can change what the sentence before it means.
 _BEARS_ON_IT = re.compile(
     r"\d|\b(?:if|unless|only|except|exception|provided|subject|where|when|until|before|without|not|no|neither|nor|never|minimum|maximum|least|most|"

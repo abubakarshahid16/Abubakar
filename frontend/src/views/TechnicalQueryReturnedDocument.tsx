@@ -100,7 +100,7 @@ function TestAddressField({ onChanged }: { onChanged: () => void }) {
   return (
     <div className="mt-3 max-w-md" data-testid="test-address">
       <TextField id="test-address-field" type="email" label="Test address" hint="Test copies may also go here. Never a contractor's address." autoComplete="off"
-        maxLength={320} value={text} onChange={(e) => setText(e.target.value)} />
+        maxLength={320} value={text} onChange={(e) => { setText(e.target.value); setNotContractor(false); }} />
       <label className="mt-2 flex items-center gap-2"><input type="checkbox" data-testid="test-address-not-contractor" checked={notContractor} onChange={(e) => setNotContractor(e.target.checked)} /> This is my own team's address, not a contractor's</label>
       <div className="mt-2 flex flex-wrap gap-2">
         <Button data-testid="test-address-save" disabled={busy || !text.trim() || (text.trim() === stored && !notContractor)} onClick={() => void save(text.trim())}>Save the test address</Button>
@@ -134,7 +134,7 @@ export function SendTestCopy({ queryId, attachmentId, send, onAddressChanged }: 
     });
     setBusy(false);
     // the confirm box stays open with the SAME key when no answer came back, so pressing again cannot send twice
-    if (!r.ok) { setError(r.error.message); if (/already sent/i.test(r.error.message)) setSentElsewhere(true); return; } // sent from another page: the next press asks to send it again
+    if (!r.ok) { setError(r.error.message); if (/Confirm to send it again/i.test(r.error.message)) setSentElsewhere(true); return; } // sent from another page: the next press asks to send it again
     setResults((old) => ({ ...old, [choice]: { state: r.data.state, words: r.data.words, at: r.data.at } }));
     setConfirmKey(null);
   };
@@ -165,7 +165,7 @@ export function SendTestCopy({ queryId, attachmentId, send, onAddressChanged }: 
           <p>To: <strong>{to}</strong></p>
           <p>Subject: {send.subject}</p>
           <p>Attached file: {send.attachment}</p>
-          {again && <p>{sentElsewhere || result?.state === "sent" ? "This reply was already sent to this address." : "It is not known whether the last one was sent. Look in your mailbox first."}</p>}
+          {again && <p>{result?.state === "sent" || (sentElsewhere && result?.state !== "uncertain") ? "This reply was already sent to this address." : "It is not known whether the last one was sent. Look in your mailbox first."}</p>}
           <div className="mt-2 flex flex-wrap gap-2">
             <Button data-testid="test-send-yes" disabled={busy} onClick={() => void press()}>{busy ? "Sending…" : "Send now"}</Button>
             <Button data-testid="test-send-no" disabled={busy} onClick={() => { setConfirmKey(null); setError(null); }}>Cancel</Button>

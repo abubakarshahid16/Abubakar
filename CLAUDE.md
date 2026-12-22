@@ -144,6 +144,11 @@ contractor copy issued only after that sign-off. Until then every file is the te
    (the caller may read it) -- in addition to the contract documents the engineer already chooses for that query. Same
    lane, same `reader_transport.py`, same `claude_spend` caps, same per-request consent record for the files sent. A
    standard the caller may not read is still refused, counted never named, same as everywhere else in this file.
+   TEST EMAILS TO ONE ADDRESS (owner, 22 Dec 2026 18:21 PKT, written in the project chat; the owner writes it on #1584): "Test
+   emails of finished TQ and CFC replies may go to the one test address I set in the app. Nothing goes to contractors." So the test
+   send above may also go to the ONE address an administrator stores in the app (`query_test_address`; never in code, GitHub or a
+   log), still behind `TECHNICAL_QUERY_TEST_SEND_ENABLED`, only for a reply an engineer approved, one To, no Cc or Bcc, subject marked
+   as a test, never an address or a company domain seen in a query email or in the app's contractor list. Contractor sending is unchanged: off.
    THE RULE APPROVAL LANE (owner, 25 Nov 2026, #1584 comment 7169525003; `rule_second_approval.py`,
    `scripts/run_rule_second.py`): the second-model rule approval step and its blind sample judge send rule-book text of
    the SAES, ISO, API, ASME and NACE families only, through `standards_lane` and `reader_transport.py` under the

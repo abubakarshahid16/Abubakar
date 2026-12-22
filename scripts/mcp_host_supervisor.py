@@ -236,6 +236,7 @@ class Session:
     def __init__(self, proc: subprocess.Popen, started_at: float) -> None:
         self.proc, self.started_at = proc, started_at
         self.output = ("", "")
+        self.asked_to_stop = False
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
 
@@ -394,6 +395,8 @@ class Supervisor:
             )
             if kind in ("sign_in", "limit"):
                 self.extras_off_until = self.now() + LONG_PAUSE
+            elif s.asked_to_stop:
+                continue  # stopped on purpose: no failure of its own
             elif kind == "failure" or ran < self.min_healthy:
                 t = self.now()
                 self.extra_failures = [
@@ -411,6 +414,7 @@ class Supervisor:
             ):
                 self._start_extra()
             elif self._most_asked() < 1 + len(self.extras):  # the person asked for fewer: the newest goes, its step is given back
+                self.extras[-1].asked_to_stop = True
                 self.extras[-1].signal(signal.SIGTERM)
             self.set_state("running")
 

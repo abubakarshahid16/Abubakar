@@ -402,6 +402,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
         if ((fresh.drafts?.at(-1)?.version ?? 0) <= claudeWriting.from) { if (late) done(); return; }
         done();
         if (openId.current === fresh.id) setError(null);
+        setLateErrors((now) => { const { [fresh.id]: _gone, ...rest } = now; return rest; }); // the reply came after all
         setSelected((now) => now && now.id === fresh.id ? fresh : now);
         setItems((current) => current.map((item) => item.id === fresh.id ? fresh : item));
         if (openId.current === fresh.id) setEditedAnswer(fresh.drafts?.at(-1)?.answer || ""); // never over what is typed for another query

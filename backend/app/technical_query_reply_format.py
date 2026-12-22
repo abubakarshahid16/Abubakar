@@ -21,7 +21,6 @@ Only the app lane uses this. The Claude API and the local model (both behind the
 
 from __future__ import annotations
 
-import json
 import re
 
 #: Said when the app's answer holds no reply object (the person presses again; the line waits and tries again).
@@ -97,11 +96,16 @@ WRITING = (
     "one paragraph for all the items one answer settles ('Items 1 to 3 \u2013 not accepted.', with its [Sn] citation), never the same "
     "answer item by item. Group items only when the same decision AND the same source settle every one of them. In an interface reply, "
     "name every item number and its standing.\n"
-    "AIM FOR: one or two evaluation paragraphs, and evaluation and resolution together under 90 words (about 150 when several "
-    "requests need different decisions). The resolution never says the evaluation again, and `position` is null when the evaluation "
-    "or resolution already states the cost and schedule position. Ask only for information the decision cannot be made without. Before "
-    "you answer, take out background the reader does not need. These aims never leave out a request's answer, whether there is a "
-    "conflict, a needed cost position, a clause that is not found, or information the decision needs.\n"
+    "COMPLETE FIRST, THEN SHORT. The reply is complete when it has: (1) for every request, COMPANY's decision; in a conflict query, the "
+    "words 'There is no conflict' or 'There is a conflict' and between which documents; (2) every condition and limit on the decision; "
+    "(3) whether the contractor's understanding is right, and when it is not, what the scope really covers in full (every stream, area, "
+    "item or list the contract names, never only the one asked about); (4) who does what: whose responsibility the design, the check or "
+    "the validation is under the contract, and the contract's own route or plan for it, by name; (5) the cost and schedule position; "
+    "(6) any cited clause that is not found, and what is still needed. Check these six before you answer. Then take out everything else: "
+    "background, second reasons, how the sources were searched, and anything said twice. COMPANY's signed replies are 20 to 130 words; "
+    "aim for that, and go over it only when the six points need it. The resolution never says the evaluation again, and `position` is "
+    "null when the evaluation or resolution already states the cost and schedule position. Ask only for information the decision cannot "
+    "be made without.\n"
     "\nHOW EACH EVALUATION PARAGRAPH READS (a senior engineer's letter a manager understands at the first "
     "reading):\n"
     "- Write for a busy manager who is not a specialist: everyday words, the decision, the main reason, and what the contractor must "
@@ -121,133 +125,6 @@ WRITING = (
     "sentence."
 )
 INSTRUCTION += WRITING
-
-
-#: THE SHORTENING STEP (owner, 22 Dec 2026: "I can't understand anything because it is too long"). Told to write under 90 words, the app
-#: still wrote 600 on a real CFC with the right decision in it. So code COUNTS the words, and a reply over the limit goes back once to be
-#: shortened: the reply alone, no new source. Code keeps the shorter one only when it brings no new source, figure or quote.
-MAX_WORDS = 130
-MAX_INFO = 4
-SHORTEN = (
-    "\n\nSHORTEN THE REPLY ABOVE. It is {n} words long and its reader is a busy manager who will read ten lines. Give the same reply "
-    "fields again, with `evaluation` and `resolution` together at most 100 words (at most 150 when more than two requests need different "
-    "decisions).\n"
-    "- Keep every decision exactly as it is: whether there is a conflict, each different decision, who acts, the cost and schedule "
-    "position, and a cited clause that is not found. A condition on a decision stays with it.\n"
-    "- Give each decision ONE reason and ONE clause. Put requests with the same decision in one paragraph.\n"
-    "- Take out background, second reasons, what other documents also say, and anything the resolution repeats.\n"
-    "- `resolution`: at most three short lines. `position` is null when the cost position is already in the reply. `basis`: at most "
-    "three sources. `information_required`: at most four, only what the decision cannot be made without.\n"
-    "- In `stances`, give each new paragraph the stance of the paragraphs it covers and list them in `covers`. Never merge paragraphs with "
-    "different stances, and cover every paragraph of the reply above.\n"
-    "- Everyday words and whole sentences that read well without their quotes.\n"
-    "- Bring in NO new fact, clause, figure, source or quote: copy the [Sn] citations and their quotes from the reply above."
-)
-_MARK = re.compile(r"\[S\d{1,3}[^\]\n]{0,1200}\]")
-_FIGURE = re.compile(r"\d+(?:[.,]\d+)*")
-_QUOTED = re.compile(r"\[S(\d{1,3})[^\]\"\u201c\n]{0,6}[\"\u201c]([^\"\u201d\]\n]{1,1200})")
-
-
-def _fields(text: str) -> dict | None:
-    from .aim_review.prompts import parse_json
-
-    obj = parse_json(text or "", KEYS)
-    return obj if isinstance(obj, dict) and _lines(obj.get("evaluation")) else None
-
-
-def _reply_text(obj: dict) -> str:
-    position = obj.get("position") if isinstance(obj.get("position"), dict) else {}
-    parts = [obj.get("evaluation"), obj.get("resolution"), obj.get("next_step"), position.get("proposal"), position.get("basis"),
-             obj.get("information_required"), obj.get("basis")]  # fmt: skip
-    return "\n".join(line for part in parts for line in _lines(part))
-
-
-def words(obj: dict) -> int:
-    """The words a reader reads of the evaluation and the resolution (no source marks, no "Numbers compared" line)."""
-    lines = [*_lines(obj.get("evaluation")), *_lines(obj.get("resolution")), *_lines((obj.get("position") or {}).get("proposal")
-             if isinstance(obj.get("position"), dict) else None)]  # fmt: skip
-    return sum(len(re.findall(r"\w[\w'/-]*", _MARK.sub(" ", x))) for x in lines if not _NUMBERS_LINE.match(x))
-
-
-def shorten_prompt(text: str) -> str | None:
-    """What the app is asked when its reply is too long, or None (short enough, or no reply object: `assemble` says so)."""
-    obj = _fields(text)
-    if obj is None or (words(obj) <= MAX_WORDS and len(_lines(obj.get("information_required"))) <= MAX_INFO):
-        return None
-    return "THE REPLY:\n" + json.dumps(obj, ensure_ascii=False) + SHORTEN.format(n=words(obj))
-
-
-#: The shortening step's own answer shape: each new paragraph says which paragraphs of the reply above it covers.
-SHORT_SCHEMA = json.loads(json.dumps(SCHEMA))
-_SHORT_STANCE = SHORT_SCHEMA["properties"]["stances"]["items"]
-_SHORT_STANCE["required"].append("covers")
-_SHORT_STANCE["properties"]["covers"] = {
-    "type": "array", "items": {"type": "integer"},
-    "description": "The numbers (from 1) of the evaluation paragraphs of the reply above that this paragraph covers. Every one of them is "
-                   "covered by a paragraph with the SAME stance.",
-}  # fmt: skip
-_CONDITION = re.compile(
-    r"\b(?:if|unless|only|provided|subject to|on condition|until|before|after|except|prior to|within|once|when)\b", re.IGNORECASE)  # fmt: skip
-_NOT_FOUND = re.compile(r"\bnot (?:found|held|in the contract)\b|\bdoes not exist\b", re.IGNORECASE)
-_COST = re.compile(r"\b(?:cost|costs|schedule|time extension|expense)\b", re.IGNORECASE)
-_CONFLICT = re.compile(r"\bconflicts?\b", re.IGNORECASE)
-_NO_CONFLICT = re.compile(r"\b(?:no|not a|not an actual|not a real|does not|do not|is not in|never)\s+(?:\w+\s+)?conflicts?\b", re.IGNORECASE)
-
-
-def _covers(obj: dict) -> dict[int, set[int]]:
-    """{paragraph of the shorter reply: the paragraphs of the first one it says it covers}."""
-    out: dict[int, set[int]] = {}
-    for entry in obj.get("stances") or [] if isinstance(obj.get("stances"), list) else []:
-        if isinstance(entry, dict) and isinstance(entry.get("paragraph"), int):
-            out.setdefault(entry["paragraph"], set()).update(n for n in entry.get("covers") or [] if isinstance(n, int))
-    return out
-
-
-def why_not_shorter(first: str, second: str) -> str | None:
-    """Why the shortened reply is not used (a fixed word, for the log), or None when it is one: readable, shorter, no source, figure or
-    quote the first does not have, every paragraph of the first covered by one of the SAME stance, and its conditions, a clause not
-    found, the cost position, the word on conflict and the information asked still there. When unsure, the first reply stands."""
-    a, b = _fields(first), _fields(second)
-    if a is None or b is None:
-        return "unreadable"
-    if words(b) >= words(a):
-        return "not_shorter"
-    before, after = _reply_text(a), _reply_text(b)
-    if not set(_CITE.findall(after)) <= set(_CITE.findall(before)):
-        return "new_source"
-    if not set(_FIGURE.findall(_MARK.sub(" ", after))) <= set(_FIGURE.findall(before)):
-        return "new_figure"
-    flat = " ".join(before.split())
-    if any(" ".join(q.split()) not in flat for _n, q in _QUOTED.findall(after)):
-        return "new_quote"
-    old, new, covers = _lines(a.get("evaluation")), _lines(b.get("evaluation")), _covers(b)
-    old_stance, new_stance = stances_of(a), stances_of(b)
-    rest = " ".join(_MARK.sub(" ", x) for x in _lines(b.get("resolution")) + _lines(b.get("next_step")))
-    for n, para in enumerate(old, start=1):
-        if _NUMBERS_LINE.match(para):
-            if para not in new:
-                return "numbers_line"
-            continue
-        by = [m for m, covered in covers.items() if n in covered and 1 <= m <= len(new)]
-        stance = (old_stance.get(n) or {}).get("stance")
-        if not by or stance is None or any((new_stance.get(m) or {}).get("stance") != stance for m in by):
-            return "stance"
-        plain = _MARK.sub(" ", para)
-        kept = " ".join(_MARK.sub(" ", new[m - 1]) for m in by) + " " + rest
-        if (stance == "confirmed_with_condition" or _CONDITION.search(plain)) and not _CONDITION.search(kept):
-            return "condition"
-    said, says = _MARK.sub(" ", before), _MARK.sub(" ", after)
-    for word, pattern in (("not_found", _NOT_FOUND), ("cost", _COST), ("conflict", _CONFLICT), ("no_conflict", _NO_CONFLICT)):
-        if pattern.search(said) and not pattern.search(says):
-            return word
-    if _lines(a.get("information_required")) and not _lines(b.get("information_required")) and any(
-            s["stance"] == "not_yet_confirmed" for s in old_stance.values()):  # fmt: skip
-        return "information"
-    return None
-
-
-def shorter(first: str, second: str) -> str:
-    return first if why_not_shorter(first, second) else second
 
 
 class Unreadable(Exception):

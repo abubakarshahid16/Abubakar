@@ -260,6 +260,8 @@ def _ensure_schema() -> None:
         }
         if "scan_detail" not in attachment_columns:
             conn.execute("ALTER TABLE query_attachments ADD COLUMN scan_detail TEXT")
+        if "not_contractor" not in {r[1] for r in conn.execute("PRAGMA table_info(query_test_address)")}:
+            conn.execute("ALTER TABLE query_test_address ADD COLUMN not_contractor INTEGER NOT NULL DEFAULT 0")
         for column in ("filed_at", "filed_by"):  # set when an engineer files the attachment into the library on purpose
             if column not in attachment_columns:
                 conn.execute(f"ALTER TABLE query_attachments ADD COLUMN {column} TEXT")

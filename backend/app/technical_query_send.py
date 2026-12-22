@@ -57,6 +57,8 @@ QUERY_DOMAIN_WORDS = (
     "This address cannot be the test address: its mail domain appears in the emails of the technical queries, so it may be a contractor's."
 )
 AUDIT_EVENT = "reply_test_send"
+ROUTED_WORDS = "This address belongs to a contractor in the app's own list, so no test copy goes there."
+PUBLIC_WORDS = "Anyone can have an address on this mail service. Tick that it is not a contractor's address to use it."
 SEEN_WORDS = "This address is in a query email, so it may be a contractor's. Tick that it is not a contractor's address to use it."
 AGAIN_HINT = "Confirm to send it again."
 
@@ -66,7 +68,8 @@ STALE_AFTER = timedelta(minutes=5)
 #: The only header lines the message may carry; any other (a Cc, a Bcc, a Reply-To, a Resent line) refuses it.
 _ALLOWED_HEADERS = frozenset({"to", "subject", "date", "mime-version", "content-type", "content-transfer-encoding"})
 #: Public mail services: an address here says nothing about whose company it is. Every other domain seen in a query email is refused.
-_PUBLIC_DOMAINS = frozenset({"gmail.com", "outlook.com", "hotmail.com", "yahoo.com", "icloud.com"})
+_PUBLIC_DOMAINS = frozenset({"gmail.com", "outlook.com", "hotmail.com", "yahoo.com", "icloud.com", "googlemail.com", "me.com", "mac.com", "live.com", "msn.com", "ymail.com",
+                             "proton.me", "protonmail.com"})
 _ONE_ADDRESS = re.compile(r"[A-Za-z0-9._%+'-]{1,64}@(?:[A-Za-z0-9-]{1,63}\.){1,8}[A-Za-z]{2,24}")
 _DOMAIN = re.compile(r"@([A-Za-z0-9.-]{1,253})")
 
@@ -122,9 +125,10 @@ def domain_refusal(address: str) -> str | None:
 def _same_box(address: str) -> str:
     """The address as its mail service reads it: lower case; for Gmail without dots or a "+tag", googlemail.com as gmail.com."""
     name, _at, domain = address.strip().lower().rpartition("@")
+    domain = {"me.com": "icloud.com", "mac.com": "icloud.com"}.get(domain, domain)
     if domain in {"gmail.com", "googlemail.com"}:
         return f"{name.split('+', 1)[0].replace('.', '')}@gmail.com"
-    return f"{name}@{domain}"
+    return f"{name.split('+', 1)[0]}@{domain}"
 
 
 def seen_in_queries(address: str) -> bool:
@@ -135,12 +139,28 @@ def seen_in_queries(address: str) -> bool:
                    for seen in _ONE_ADDRESS.findall(" ".join(str(v or "") for v in row)))  # fmt: skip
 
 
+def _routed(address: str) -> bool:
+    """The address, or its domain, stands in the app's own list of contractors (`query_routing_rules`)."""
+    box, domain = _same_box(address), address.rpartition("@")[2].lower()
+    with connect() as conn:
+        for kind, value in conn.execute("SELECT match_type, match_value FROM query_routing_rules"):
+            value = str(value or "").strip().lower().lstrip("@")
+            if value and (_same_box(value) == box if kind == "address" else f".{domain}".endswith(f".{value}")):
+                return True
+    return False
+
+
 def address_refusal(row: dict[str, Any]) -> str | None:
     """Why the stored address is not used now: a query email's company domain, or an address seen in a query email that the
     administrator has not said is their own team's."""
     why = domain_refusal(row["address"])
-    if why is None and not row.get("not_contractor") and seen_in_queries(row["address"]):
-        return SEEN_WORDS
+    if why is None and _routed(row["address"]):
+        return ROUTED_WORDS
+    if why is None and not row.get("not_contractor"):
+        if seen_in_queries(row["address"]):
+            return SEEN_WORDS
+        if row["address"].rpartition("@")[2].lower() in _PUBLIC_DOMAINS:
+            return PUBLIC_WORDS
     return why
 
 
@@ -410,11 +430,13 @@ def _permission_gone(response: httpx.Response) -> bool:
 
 def _still_approved(query_id: str, draft_id: str) -> bool:
     """The reply is still approved and still the newest version, read now."""
+    from .technical_query_docx import APPROVED_STATES
+
     with connect() as conn:
         row = conn.execute(
             "SELECT q.status, (SELECT id FROM query_drafts d WHERE d.query_id=q.id ORDER BY version DESC LIMIT 1) AS newest"
             " FROM technical_queries q WHERE q.id=?", (query_id,)).fetchone()  # fmt: skip
-    return row is not None and row["status"] == "approved" and row["newest"] == draft_id
+    return row is not None and row["status"] in APPROVED_STATES and row["newest"] == draft_id
 
 
 def _call(mailbox_id: str, raw: bytes, own: str, client_for: Callable[[str], Any], still: Callable[[], bool]) -> tuple[str, str | None, str | None]:
@@ -434,7 +456,7 @@ def _call(mailbox_id: str, raw: bytes, own: str, client_for: Callable[[str], Any
             return FAILED, None, f"Nothing was sent. {NOT_APPROVED_WORDS}"
         test = test_address()  # as stored now: cleared or changed since the press sends nothing
         check_bytes(raw, own, test)
-        answer = client.send_raw(raw, mailbox_address=own, test_address=test)
+        answer = client.send_raw(raw, mailbox_address=own, test_address=test, still=still)
     except NotSent as exc:
         return FAILED, None, str(exc)
     except technical_queries.FeatureOff:  # switched off meanwhile: asked before every request

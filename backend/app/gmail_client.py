@@ -157,7 +157,8 @@ class GmailApiClient:
         )
 
     def send_raw(
-        self, raw: bytes, thread_id: str | None = None, *, mailbox_address: str | None = None, test_address: str | None = None
+        self, raw: bytes, thread_id: str | None = None, *, mailbox_address: str | None = None, test_address: str | None = None,
+        still: Callable[[], bool] | None = None,
     ) -> dict[str, Any]:
         """Send one finished message TO THIS MAILBOX ITSELF (owner, 26 Nov 2026) or to the one stored test address (owner, 22 Dec 2026),
         and nowhere else. Whoever calls it: both switches must be on, and the bytes are read back against the address Google gives for this
@@ -178,6 +179,9 @@ class GmailApiClient:
         # read again after Google's own answer, right before the send request: cleared or changed meanwhile sends nothing
         if test_address is not None and technical_query_send.test_address() != test_address:
             raise technical_query_send.NotSent("Nothing was sent: the test address was changed. Reload the page.")
+        technical_query_send.require_on()  # the switch and the approval too: that answer may have taken half a minute
+        if still is not None and not still():
+            raise technical_query_send.NotSent("Nothing was sent: the approval of this reply was taken back. Reload the page.")
         technical_query_send.check_bytes(raw, own, test_address)
         body = {"raw": base64.urlsafe_b64encode(raw).decode("ascii")}
         if thread_id:

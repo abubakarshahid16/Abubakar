@@ -72,11 +72,14 @@ def _squash(text: str) -> str:
 
 def sentences(answer: str) -> list[tuple[int, int]]:
     """(start, end) of each sentence of `answer`, a label that opens it skipped (a label belongs to the sentence BEFORE it)."""
+    from .answer import SOURCE_MARK
+
     out: list[tuple[int, int]] = []
     at = 0
     for line in (answer or "").split("\n"):
         start = 0
-        bounds = [m for m in _SENTENCE_END.finditer(line)]
+        marks = [m.span() for m in SOURCE_MARK.finditer(line)] if "[S" in line else []
+        bounds = [m for m in _SENTENCE_END.finditer(line) if not any(a < m.start() < b for a, b in marks)]
         for piece_end, next_start in [(m.start(), m.end()) for m in bounds] + [(len(line), len(line))]:
             s, e = start, piece_end
             while True:  # labels that open the piece belong to the sentence before
