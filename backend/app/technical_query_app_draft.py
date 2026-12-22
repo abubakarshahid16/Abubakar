@@ -7,8 +7,9 @@ While the Claude app lane is switched on (`claude_host.lane_on`), a reply is wri
     its consent record, send gate and checks). Never in bulk: an existing query is never handed to the app automatically
     (`NOT_AUTOMATIC`: the page offers "Write the reply");
   * a person's press while the app is away or answering a review step is queued here too, instead of being refused.
-The line writes ONE reply at a time, on its own thread (never the evidence thread: a look-through may take minutes), and only when the
-app is ready (`claude_host.state`); every request queues behind interactive work in the app's own queue. While a reply waits, the query
+The line writes as many replies side by side as a redraft run does (`technical_query_redraft.at_once`: the app's sessions less one, kept
+for a person), on its own threads (never the evidence thread: a look-through may take minutes), and only when the app is ready
+(`claude_host.state`); one query is never written twice at once, and every request queues behind interactive work in the app's own queue. While a reply waits, the query
 says so (`WAITING_NOTE`, its draft note; the page words it as "not connected" when the app is away). When the app is back, the waiting
 replies are written by themselves. When the app answers but writes no reply (a refusal, no sources), the query says why
 (`NOT_WRITTEN`) and the page offers "Write this reply with Claude" again. The AI on this computer never writes a reply on this path.
@@ -20,6 +21,7 @@ as before (`technical_query_auto.write_draft`), its replies labelled as its own.
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import logging
 import sqlite3
@@ -50,7 +52,9 @@ NOT_WRITTEN = "The Claude app did not write the reply"
 _lock = threading.Lock()
 _wake = threading.Event()
 _pending: dict[str, dict] = {}
-_thread: threading.Thread | None = None
+#: The queries this line is writing now.
+_writing: set[str] = set()
+_threads: list[threading.Thread] = []
 #: Set while this line itself asks the draft route (so a busy app never sends the request back onto the line it came from).
 _ON_LINE: contextvars.ContextVar[bool] = contextvars.ContextVar("tq_app_draft_on_line", default=False)
 
@@ -107,14 +111,22 @@ def _note(query_id: str, note: str | None) -> None:
 
 def enqueue(query_id: str, caller: dict) -> None:
     """Put the query on the app's line and say so on the query (a newer request for the same query replaces a waiting one)."""
-    global _thread
     _note(query_id, WAITING_NOTE)
+    from .technical_query_redraft import AT_ONCE  # not the sessions of this moment: right after a start the app may still say one; `_take` asks
+
     with _lock:
         _pending[str(query_id)] = dict(caller)
-        if _thread is None or not _thread.is_alive():
-            _thread = threading.Thread(target=_loop, name="tq-app-draft", daemon=True)
-            _thread.start()
+        _threads[:] = [t for t in _threads if t.is_alive()]
+        if len(_threads) < min(AT_ONCE, len(_pending) + len(_writing)):
+            _threads.append(threading.Thread(target=_loop, name=f"tq-app-draft-{len(_threads) + 1}", daemon=True))
+            _threads[-1].start()
     _wake.set()
+
+
+def _at_once() -> int:
+    from . import technical_query_redraft
+
+    return technical_query_redraft.at_once()
 
 
 def written(query_id: str) -> bool:
@@ -199,25 +211,40 @@ def write(query_id: str, caller: dict) -> str:
     return "not_written"
 
 
+def _take() -> tuple[str, dict] | None:
+    """The next query of the line, marked as being written; None when nothing waits or as many are being written as the app takes now (its
+    sessions can become fewer). A query being written is left on the line until that reply ends."""
+    most = _at_once()
+    with _lock:
+        if len(_writing) >= most:
+            return None
+        item = next(((q, caller) for q, caller in _pending.items() if q not in _writing), None)
+        if item is not None:
+            del _pending[item[0]]
+            _writing.add(item[0])
+        return item
+
+
 def _loop() -> None:
     while True:
-        with _lock:
-            item = next(iter(_pending.items()), None)
-            if item is not None:
-                del _pending[item[0]]
+        item = _take()
         if item is None:
             _wake.wait(RETRY_SECONDS)
             _wake.clear()
             continue
+        outcome = None
         try:
             outcome = write(*item)
-        except (sqlite3.Error, OSError, ValueError, RuntimeError) as exc:  # the line keeps going; the query says it was not written
+        except Exception as exc:  # noqa: BLE001 - logged by type; the line keeps going and the query says it was not written
             log.warning("technical query: the app draft line failed (%s)", type(exc).__name__)
-            _note(item[0], f"{NOT_WRITTEN}: it failed ({type(exc).__name__}); press Write this reply with Claude")
-            continue
-        if outcome == "wait":  # back on the line, behind any newer request for the same query, and looked at again later
+            with contextlib.suppress(sqlite3.Error):
+                _note(item[0], f"{NOT_WRITTEN}: it failed ({type(exc).__name__}); press Write this reply with Claude")
+        finally:
             with _lock:
-                _pending.setdefault(item[0], item[1])
+                _writing.discard(item[0])
+                if outcome == "wait":  # back on the line, behind any newer request for the same query, and looked at again later
+                    _pending.setdefault(item[0], item[1])
+        if outcome == "wait":
             _wake.wait(RETRY_SECONDS)
             _wake.clear()
 

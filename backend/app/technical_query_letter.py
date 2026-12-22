@@ -142,6 +142,10 @@ def _lead_in() -> re.Pattern:
         r"|as per|refer to|see|cf\.?)[ \t]*+" + _GONE, re.IGNORECASE)
 
 
+#: A full stop after a closing quotation mark that already ends in one ("... by COMPANY.".").
+_TWO_STOPS = re.compile(r"((?<!\.)[.!?][\"\u201d])\.(?=[ \t]|$)")
+
+
 def _tidy(text: str) -> str:
     from . import answer_sections as AS
 
@@ -154,6 +158,7 @@ def _tidy(text: str) -> str:
     text = AS._SPACE_PUNCT.sub(r"\1", text)
     text = AS._DANGLING_CONJ.sub("", text)
     text = AS._REPEAT_SEP.sub(r"\1", text)
+    text = _TWO_STOPS.sub(r"\1", text)
     text = AS._SEP_BEFORE_END.sub("", text)
     text = AS._SEP_AT_START.sub(lambda m: m.group(1) + (" " if m.group(1).strip() else ""), text)
     return AS._SPACE_PUNCT.sub(r"\1", AS._DOUBLE_SPACE.sub(" ", text)).rstrip()
@@ -279,6 +284,12 @@ def quote_cut_short(quote: str, passage: str | None = None) -> bool:
     return rest[0] not in _ENDS + ",)]"
 
 
+def _leans(before: str) -> bool:
+    """The words after `before` belong to its sentence: it ends on a word that needs them ("requires", "that", "of")."""
+    last = _TAIL_WORD.search(before.rstrip()[-60:].rstrip(":,"))
+    return bool(last and last.group(1).lower() in _LEANS_ON)
+
+
 def letter_words(segment: str, names: dict[str, str] | None = None, known: set[str] | None = None,
                  after: list[str] | None = None) -> tuple[str, list[str], list[dict[str, Any]], list[str]]:  # fmt: skip
     """(the segment as the letter shows it, the check labels taken out of it, its citations {label, quote}, the process notes taken out
@@ -319,8 +330,7 @@ def letter_words(segment: str, names: dict[str, str] | None = None, known: set[s
         # a quote after a sentence that is whole without it goes only when the sentence already says most of it (`_quote_lost`) with no
         # figure and no word that can carry a condition (`_BEARS_ON_IT`) left out: complete before short (owner, 22 Dec 2026). No list of deciding verbs: one word missing
         # from it ("granted", "concurs") made a conditional decision read as unconditional
-        last = _TAIL_WORD.search(before.rstrip()[-60:].rstrip(":,"))
-        leans = AS._in_grammar(before) or bool(last and last.group(1).lower() in _LEANS_ON)
+        leans = AS._in_grammar(before) or _leans(before)
         lost = _quote_lost(quote, segment) if quote else False
         if quote and (leans or lost or _bearing_word_missing(quote, segment)):
             return f"“{quote}”" if quoted else quote
@@ -341,6 +351,13 @@ def letter_words(segment: str, names: dict[str, str] | None = None, known: set[s
             cites.append({"label": f"S{n}", "quote": None})
         if MARK_LABEL not in labels:
             labels.append(MARK_LABEL)
+        before = text[: m.start()].rstrip()
+        quote = re.sub(r"\](?=[.!?]?$)", "", quote)
+        if quote and quote_cut_short(quote) and not AS._in_grammar(before) and not _leans(before):
+            # half a quote glued to a whole sentence read as a broken one (live, 22 Dec 2026): it stands apart and says so. Never dropped: it
+            # can hold the condition of the decision, and no list of words finds every condition. The sentence stays held
+            end = quote[-1] if quote[-1] in ".!?" else ""
+            return f" (quoted only in part: {quote.rstrip('.!?, ')} \u2026){end}"
         return shown(quote, text[: m.start()], False)
 
     def drop_paren(m: re.Match) -> str:

@@ -795,7 +795,7 @@ _PROPOSAL_RULE = """- PROPOSALS, DEVIATIONS AND RELOCATIONS: a proposal, deviati
   (always when the information required asks for what the decision depends on,
   unless a cited clause already decides it: one that forbids the proposal, or
   sets a requirement it is shown not to meet, and leaves no exception or
-  approval route for it: then write "not accepted" and ask for nothing), list
+  approval route for it: then write "not accepted" and ask for nothing more on that point), list
   exactly what the asking party must give as the information required
   (requests and questions, never verdicts), and defer the final decision until it is
   received. Never invent a clause, a reference or a value to justify either."""
@@ -1432,6 +1432,30 @@ def _with_query_label(text: str, label: str = QUERY_UNCONFIRMED) -> str:
     return f"{body} {label}"
 
 
+#: "Clause 5.3 states that welded steel [S1 "shall be annealed"]": the statement opened by "that" has no verb before the citation.
+_OPEN_STATEMENT = re.compile(
+    r"\b(?:states?|says?|requires?|specif(?:y|ies)|provides?|confirms?|notes?|defines?|stipulates?|means?|shows?)[ \t]{1,3}that\b([^.;:]{0,200})$", re.IGNORECASE)
+_FINITE_VERB = re.compile(r"\b(?:shall|must|may|might|can|cannot|could|will|would|should|is|are|was|were|be|has|have|had|does|do|did|applies|apply|"
+                          r"governs?|includes?|covers?|needs?|requires?|remains?|follows?|takes?|sets?|gives?|operates?|rests?|exceeds?|comes?|uses?|allows?|meets?|agreed|accepted|approved|confirmed|submitted)\b", re.IGNORECASE)  # fmt: skip
+
+
+def _needed_words(m: re.Match, segment: str) -> str:
+    """The citation as it stands, or its quote as plain words when the sentence is no sentence without them ("states that alloy pipe" was all a
+    reader saw once the failed quote was taken out). A failed quote with a condition the sentence does not have is kept beside it, so a
+    conditional decision never reads as an unconditional one. The sentence keeps its label."""
+    from . import answer_sections
+
+    quote = " ".join((m.group(2) or "").split()).rstrip(".!?, ")
+    before = segment[: m.start()]
+    opened = _OPEN_STATEMENT.search(before) if _FINITE_VERB.search(quote) and not answer_sections._LEAD_IN_TAIL.search(before[-80:].rstrip(" \t*")) else None
+    if opened and not _FINITE_VERB.search(_QUOTED_CITATION.sub(" ", opened.group(1))):
+        return quote
+    from .technical_query_letter import _bearing_word_missing
+
+    kept = quote and not answer_sections._in_grammar(before) and _bearing_word_missing(quote, segment)
+    return f"(cited words: {quote})" if kept else m.group(0)
+
+
 def _query_kept(segment: str, why: str) -> str | None:
     """A failed sentence of a technical-query reply, KEPT with ONE label (`query_label_for`): `answer_sections.without_citations`
     (#2258) keeps a quote that is part of the sentence as plain words (no quotation marks, so they never read as the document's)
@@ -1441,11 +1465,16 @@ def _query_kept(segment: str, why: str) -> str | None:
     never rewrites the AI's words: it only takes out citations and labels."""
     from . import answer_sections
 
-    words = answer_sections.without_citations(segment, _QUOTED_CITATION, found=lambda _m: True)
+    words = answer_sections.without_citations(_QUOTED_CITATION.sub(lambda m: _needed_words(m, segment), segment), _QUOTED_CITATION, found=lambda _m: True)
     if not re.search(r"\w", _LIST_PREFIX.sub("", words)):
         return None
     if _hollow_markers(segment) and words.rstrip("* ")[-1:] not in (".", "!", "?"):
         words = words.rstrip() + "."
+    # ONE sentence with ONE label: a full stop that came out of a quote would cut it, and leave the first half without the label
+    start = _LIST_PREFIX.match(words)
+    lead = words[: start.end()] if start else ""
+    *first, last = split_outside_marks(_SEGMENT, words[len(lead) :])
+    words = lead + "; ".join([*(part.rstrip(".!? ") for part in first), last])
     return _with_query_label(words, query_label_for(why))
 
 

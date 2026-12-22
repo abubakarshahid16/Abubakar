@@ -99,3 +99,48 @@ def test_a_dropped_not_is_caught_whatever_condition_follows(source, sentence):
 def test_a_condition_the_clause_does_not_have_is_no_excuse():
     source = "Threaded joints shall not be used unless approved by COMPANY."
     assert not _confirmed('Threaded joints may be used only on small lines [S1 "shall not be used unless approved by COMPANY"].', source)[0]
+
+
+def _letter(sentence, source):
+    from app import technical_query_letter
+
+    text, _counts, _claims, _removed = A.verify_claims(sentence, [{"text": source, "document_id": "d1"}], label_failed=True)
+    done = technical_query_letter.split({"answer": text, "citations": [{"n": 1, "label": "S1"}]}, [])
+    return " ".join(p["t"] for row in done["lines"] for p in row), done
+
+
+@pytest.mark.parametrize("sentence,shown", [
+    # the failed quote was taken out and "states that welded alloy pipe." was all that was left
+    ('Clause 5.3 states that welded alloy pipe [S1 "must be annealed twice"].', "Clause 5.3 states that welded alloy pipe must be annealed twice."),
+    ('The reuse is accepted [S1 "should the vendor confirm the].', "The reuse is accepted (quoted only in part: should the vendor confirm the \u2026)."),
+    # a failed quote that holds a condition stays beside its sentence
+    ('The reuse is accepted [S1 "only if the maker tests it"].', "The reuse is accepted (cited words: only if the maker tests it)."),
+    ('Clause 5.3 confirms that the pump [S1 "is reused"] [S1 "only if tested by the maker"].',
+     "Clause 5.3 confirms that the pump is reused (cited words: only if tested by the maker)."),
+    # a failed quote of two sentences: one sentence, so its label holds all of it
+    ('The pump is accepted [S1 "only if tested. Otherwise it is rejected."].', "The pump is accepted (cited words: only if tested; Otherwise it is rejected)."),
+    ('The maker confirms that the used pump [S1 "is accepted for reuse. Testing is waived."].',
+     "The maker confirms that the used pump is accepted for reuse; Testing is waived."),
+    ('The Contract confirms that the cost [S1 "shall be paid by the owner"] and the time is [S1 "extended. No claim is needed"].',
+     "The Contract confirms that the cost shall be paid by the owner and the time is extended; No claim is needed."),
+    ('The reuse is [S1 "accepted. Testing is waived."].', "The reuse is accepted; Testing is waived."),
+    ('The reuse is accepted [S1 "only if pump No. 3 is tested first"].', "The reuse is accepted (cited words: only if pump No. 3 is tested first)."),
+    # a quote's own closing full stop never cuts the sentence either
+    ('The reuse is [S1 "accepted by COMPANY."] [S1 "only if the maker tests it."].', "The reuse is accepted by COMPANY; (cited words: only if the maker tests it)."),
+    ('The used pump is [S1 "accepted for reuse."] and the maker tests it [S1 "only if COMPANY asks for it"].',
+     "The used pump is accepted for reuse; and the maker tests it (cited words: only if COMPANY asks for it)."),
+    # whole without its quote: the failed words stay out, as before
+    ('Clause 5.3 states that alloy pipe shall be annealed [S1 "must be annealed twice"].', "Clause 5.3 states that alloy pipe shall be annealed."),
+    # a mark whose quote never closes and stops half way: shown apart, whole, never dropped
+    ('The reuse is accepted [S1 "only if COMPANY gives its written approval to the].', "The reuse is accepted (quoted only in part: only if COMPANY gives its written approval to the \u2026)."),
+    ('The reuse is accepted [S1 "subject to written approval of the].', "The reuse is accepted (quoted only in part: subject to written approval of the \u2026)."),
+    ('The height is confirmed [S1 "not less than 3650 mm above the].', "The height is confirmed (quoted only in part: not less than 3650 mm above the \u2026)."),
+    ('Clause 5.3 states that the pipe operates at 5 bar [S1 "must not exceed 9 bar"].', "Clause 5.3 states that the pipe operates at 5 bar (cited words: must not exceed 9 bar)."),
+    ('Submit it under the Plan [S1 "the meeting between the parties is controlled by].', "Submit it under the Plan (quoted only in part: the meeting between the parties is controlled by \u2026)."),
+    ('The Plan is as written: "controlled by the manager of COMPANY.".', 'The Plan is as written: "controlled by the manager of COMPANY."'),
+])  # fmt: skip
+def test_a_sentence_never_loses_the_words_it_needs(sentence, shown):
+    text, done = _letter(sentence, "Welded alloy pipe shall be annealed. The Plan is controlled by the manager of COMPANY.")
+    assert text == shown
+    if "[S1" in sentence:  # still held for the engineer, every piece of it
+        assert done["flagged"] and len([p for row in done["lines"] for p in row if p["t"].strip()]) == 1

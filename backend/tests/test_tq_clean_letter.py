@@ -237,15 +237,21 @@ def test_another_querys_returned_reply_form_is_an_earlier_reply_never_this_query
 # ------------------------------------------------------------------ D. design responsibility, by search
 
 
-def test_design_responsibility_passages_are_found_by_search_above_the_floor_at_most_two(monkeypatch):
+def test_design_responsibility_passages_are_found_by_search_above_the_floor_two_for_each_duty(monkeypatch):
     from app import search
     from app import technical_query_design_duty as D
     from app.technical_query_auto import RELEVANCE_FLOOR
 
-    seen = {}
+    seen, asked = {}, []
 
     def fake(words, **kw):
         seen["within"] = kw["allowed_document_ids"]
+        if words.startswith(D.MORE[0]):  # the FEED data checked again: by its own words alone, then with the query's
+            asked.append(words)
+            return {"hits": [{"document_id": "c5", "page_start": n, "page_end": n, "text": f"invented check {n}", "rerank_score": RELEVANCE_FLOOR + 1}
+                             for n in (7, 8)]}  # fmt: skip
+        if words.startswith(D.MORE[1]):
+            raise RuntimeError("one search that fails never takes the others away")
         return {"hits": [
             {"document_id": "c1", "page_start": 2, "page_end": 2, "text": "invented a", "rerank_score": RELEVANCE_FLOOR + 1},
             {"document_id": "c1", "page_start": 2, "page_end": 2, "text": "invented same page", "rerank_score": RELEVANCE_FLOOR + 1},
@@ -255,7 +261,8 @@ def test_design_responsibility_passages_are_found_by_search_above_the_floor_at_m
 
     monkeypatch.setattr(search, "search", fake)
     got = D.find("invented question", "invented subject", ["c1", "c2", "c3", "c4"])
-    assert [h["text"] for h in got] == ["invented a", "invented b"] and seen["within"] == frozenset({"c1", "c2", "c3", "c4"})
+    assert [h["text"] for h in got] == ["invented a", "invented b", "invented check 7", "invented check 8"] and seen["within"] == frozenset({"c1", "c2", "c3", "c4"})
+    assert asked == [D.MORE[0], f"{D.MORE[0]}. invented subject invented question"]
     assert D.find("q", "s", []) == []
     rows = D.with_rows([{"id": "x"}], {"evidence": [{"id": "x"}, {"id": "k1"}, {"id": "other"}]}, ["k1"])
     assert [r["id"] for r in rows] == ["x", "k1"]

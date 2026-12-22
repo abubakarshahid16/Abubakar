@@ -1414,6 +1414,8 @@ def cited_by_contractor(item: dict[str, Any]) -> list[dict[str, Any]]:
 _APP_WAITING = "Waiting for the Claude app to write the reply. It writes one reply at a time, after any question a person is waiting on."
 
 
+_APP_WAITING_SHOWN = "Waiting for the Claude app to write the reply. It starts when the app is free."
+
 #: The same wait while the app is not connected (owner, 16 Dec 2026: Claude only; the reply is written when the app reconnects).
 _APP_AWAY_WAITING = "Waiting for the Claude app: it is not connected. The reply will be written when it reconnects."
 
@@ -1424,7 +1426,8 @@ def _waiting_words(note: str | None) -> str | None:
         return note
     from . import claude_host
 
-    return note if claude_host.state(claude_host.TECHNICAL_QUERY) != "not_connected" else _APP_AWAY_WAITING
+    # the stored note is a key (`technical_query_app_draft.recover` finds it after a restart); its old "one at a time" is no longer true
+    return _APP_WAITING_SHOWN if claude_host.state(claude_host.TECHNICAL_QUERY) != "not_connected" else _APP_AWAY_WAITING
 
 
 def backlog(conn) -> list[str]:
