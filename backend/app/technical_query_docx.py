@@ -126,6 +126,14 @@ def _heading_words(m: re.Match) -> str:
 _RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
 
 
+_DOUBLE_PAGE = re.compile(r"\b(pages?)[ ,.:;]+(?=pages?\b)", re.IGNORECASE)
+
+
+def shown_place(text: str) -> str:
+    """A clause / page cell with no doubled "page page"."""
+    return _DOUBLE_PAGE.sub("", text)
+
+
 def markdown(text: str) -> str:
     """The draft's markdown as Word paragraphs: headings (Heading 3), bullets, numbered lines, bold and italic. No literal * or #."""
     out: list[str] = []
@@ -498,7 +506,7 @@ def render(query: dict, output: Path | None = None, *, release: bool = False) ->
             [head] + [
                 _source_row(
                     n, names.get(e["document_id"], e["document_id"]),
-                    (f"{e['locator']}, " if e.get("locator") else "") + (e.get("pages_label") or f"page {e.get('page_start') or '?'}")
+                    shown_place((f"{e['locator']}, " if e.get("locator") else "") + (e.get("pages_label") or f"page {e.get('page_start') or '?'}"))
                     + (f" ({e['match_count']} of {e['match_terms']} key terms)" if e.get("match_terms") else ""),
                     e["exact_quote"],
                     f"{e.get('evidence_state', 'unknown')}; {e.get('supersession_state', 'unknown')}"

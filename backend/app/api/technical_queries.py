@@ -2001,6 +2001,8 @@ class ReturnedViewOut(BaseModel):
     total_pages: int
     html: str | None
     note: str | None
+    #: the page the reply was written on (1-based) when the placement names it; the viewer opens there
+    reply_page: int | None = None
 
 
 def _returned(query_id: str, attachment_id: str | None, scope: access.AccessScope) -> tuple[dict, dict]:

@@ -213,7 +213,7 @@ export type ReturnedDocument = {
   /** Who the LATEST received email was copied to: shown, never put on the reply. */
   email_cc: string[];
 };
-export type ReturnedDocumentView = { pages: string[]; total_pages: number; html: string | null; note: string | null };
+export type ReturnedDocumentView = { pages: string[]; total_pages: number; html: string | null; note: string | null; /** The page the reply was written on (1-based), when known: the viewer opens there. */ reply_page?: number | null };
 
 /** The download address of the returned document, or of the reply email made from it (only after approval). */
 export function returnedFileHref(id: string, attachmentId: string | null | undefined, what: "file" | "email"): string {
