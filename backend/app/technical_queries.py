@@ -747,7 +747,10 @@ def import_message(
             ):
                 threaded = None
         if threaded:
-            if join_if:  # asked and joined in one step: a person's work meanwhile keeps the query as it is
+            visible = get(threaded["query_id"], actor_user_id, is_admin, unrestricted) if join_if else {}
+            if visible is None:
+                raise PermissionError("technical query is not visible to this user")
+            if join_if:  # asked and joined in one step (nothing below commits): a person's work meanwhile keeps the query as it is
                 conn.execute("BEGIN IMMEDIATE")
                 if conn.execute(join_if, (threaded["query_id"],)).fetchone() is None:
                     raise NotJoined("a person has worked on this query")
@@ -757,7 +760,7 @@ def import_message(
                     " (SELECT 1 FROM query_messages m WHERE m.query_id=technical_queries.id AND m.provider<>'library')",
                     (actor_user_id, threaded["query_id"]),
                 )
-            visible = get(threaded["query_id"], actor_user_id, is_admin, unrestricted)
+            visible = visible or get(threaded["query_id"], actor_user_id, is_admin, unrestricted)
             if visible is None:
                 raise PermissionError("technical query is not visible to this user")
             conn.execute(

@@ -198,6 +198,43 @@ def test_a_changed_form_joins_its_query_or_the_whole_file_stays_readable():
     assert "own form=no" in said[0] and f"read only in the whole file: {PRE}CFC-00912" in said[0]
 
 
+def test_a_form_is_read_already_only_when_one_page_prints_all_its_lines():
+    old = "CFC form\nPage 1 of 3\nThe drawing shows 8 mm.\nConfirm the lining.\nDate: 1"
+    assert B._prints(old + "\nCompany evaluation: agreed", old.replace("Page 1 of 3", "Page 7 of 41"))
+    assert not B._prints(old + "\n16 mm\nshows 16", old.replace("8 mm", "16 mm"))
+    assert not B._prints(old, old + "\nSheet 4 also shows no drain: is one needed?")
+    other = _mail([_page("CFC-00902", old), "Data sheet\nThe drawing shows 16 mm."], number="CFC-00902", mid="m0")
+    B.split_stored()
+    _state(other, "approved")
+    first = _mail([BUNDLE[0], _page("CFC-00902", old.replace("8 mm", "16 mm")), BUNDLE[3]])
+    B.split_stored()
+    assert "shows 16 mm" in _reads(first)
+
+
+def test_a_person_who_takes_a_query_up_while_it_is_joined_keeps_it(monkeypatch):
+    other = _mail([_page("CFC-00902", "An older question.")], number="CFC-00902", mid="m0")
+    B.split_stored()
+    first, real = _mail(BUNDLE), B._stored
+    monkeypatch.setattr(B, "_stored", lambda part: (_state(other, "approved") if "902" in part["filename"] else None, real(part))[1])
+    for _again in range(2):
+        B.split_stored()
+        assert _state(other) == "approved" and "tank" not in _reads(other) and "tank lining" in _reads(first)
+        with db.connect() as conn:
+            conn.execute("UPDATE query_attachments SET bundle_checked_at=NULL")
+
+
+def test_a_joined_query_is_asked_and_changed_in_one_step(monkeypatch):
+    other = _mail([_page("CFC-00902", "An older question.")], number="CFC-00902", mid="m0")
+    real, open_now = tq._insert_attachments, []
+    monkeypatch.setattr(tq, "_insert_attachments", lambda conn, *a: (open_now.append(conn.in_transaction), real(conn, *a))[1])
+    begun = []
+    db.connect().set_trace_callback(lambda sql: begun.append(sql.split()[0]) if sql.split()[0] in ("BEGIN", "COMMIT") else None)
+    tq.import_message({"provider": "synthetic", "mailbox_id": "box", "provider_message_id": "x9", "from_address": "a@vendor.example",
+                       "subject": f"{PRE}CFC-00902", "body": "-", "attachments": []}, "u1", True, True, join_if=B._UNTOUCHED)  # fmt: skip
+    db.connect().set_trace_callback(None)
+    assert open_now == [True] and begun[-2:] == ["BEGIN", "COMMIT"] and len(tq.get(other, "u1", True, True)["messages"]) == 2
+
+
 def test_a_form_that_could_not_be_made_keeps_the_whole_file(monkeypatch):
     first, real = _mail(BUNDLE), B._part
     monkeypatch.setattr(B, "_part", lambda row, form: None if form["number"].endswith("902") else real(row, form))

@@ -35,7 +35,6 @@ import logging
 import re
 import threading
 import uuid
-from collections import Counter
 
 from .db import connect
 
@@ -236,14 +235,23 @@ def _open_query(row, form: dict) -> str | None:
         owner, True, True, join_if=_UNTOUCHED)  # fmt: skip
     message = next(m for m in item["messages"] if m["provider_message_id"] == _message_id(row, form))
     attachment = message["attachments"][0]
+    joined = len(item["messages"]) > 1
+    if attachment.get("split_at"):  # a person took the joined query up before the form was attached: it is not read there
+        return None
     if not attachment["document_id"]:
         document_id = _stored(part)
         if document_id is None:
             return None
         with connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            free = not joined or conn.execute(_UNTOUCHED, (item["id"],)).fetchone()
             _attach(conn, row, attachment["id"], document_id)
+            if not free:
+                conn.execute("UPDATE query_attachments SET split_at=? WHERE id=?", (tq.now(), attachment["id"]))
             tq._event(conn, item["id"], "attachment_linked", None, f"attachment={attachment['id']};document={document_id}")
-    if len(item["messages"]) > 1:  # it joined a query already there: that one is prepared again, with the new form
+        if not free:
+            return None
+    if joined:  # it joined a query already there: that one is prepared again, with the new form
         _write_again({"query_id": item["id"], "owner_user_id": item["owner_user_id"]})
     else:
         auto_prepare(item["id"], owner)
@@ -322,14 +330,20 @@ def _write_again(row) -> bool:
     return True
 
 
-def _said(text: str) -> Counter:
-    """The words and figures of a page, without its page-number lines."""
-    lines = [line for line in (text or "").splitlines() if not re.match(r"\s{0,20}(?:page|sheet)\b", line, re.IGNORECASE)]
-    return Counter(re.findall(r"[^\W_]+", " ".join(lines).casefold()))
+def _lines(text: str) -> list[str]:
+    """The printed lines of a page, spaces and capitals levelled, without a bare page counter ("Page 3 of 41")."""
+    levelled = (" ".join(line.split()).casefold() for line in (text or "").splitlines())
+    return [line for line in levelled if line and not re.fullmatch(r"(?:page|sheet)[: ]{0,2}\d{1,4}(?: ?(?:of|/) ?\d{1,4})?", line)]
 
 
-def _reads_already(query_id: str, words: Counter) -> bool:
-    """One paper of the query holds every word and figure of the form, as often as the form does."""
+def _prints(page: str, form_page: str) -> bool:
+    """`page` prints every line of `form_page`, whole and in the same order (an answered copy may print more in between)."""
+    rest = iter(_lines(page))
+    return all(line in rest for line in _lines(form_page))
+
+
+def _reads_already(query_id: str, form_pages: list[str]) -> bool:
+    """One paper the query reads prints every page of the form, each on one page of its own. A paper that cannot be read holds nothing."""
     from . import stored_paths
 
     with connect() as conn:
@@ -337,11 +351,19 @@ def _reads_already(query_id: str, words: Counter) -> bool:
             r[0]
             for r in conn.execute(
                 "SELECT d.stored_path FROM query_attachments a JOIN query_messages m ON m.id=a.message_id JOIN documents d ON d.id=a.document_id"
-                " WHERE m.query_id=? AND a.split_at IS NULL AND d.stored_path LIKE '%.pdf'",
+                " WHERE m.query_id=? AND m.is_inbound=1 AND a.split_at IS NULL AND d.stored_path LIKE '%.pdf'",
                 (query_id,),
             )
         ]
-    return any(not words - _said("\n".join(_texts(str(stored_paths.local(p))))) for p in paths)
+    for path in paths:
+        try:
+            pages = _texts(str(stored_paths.local(path)))
+        except Exception as exc:  # noqa: BLE001 - logged by its class; the form is then not counted as read here
+            log.warning("technical query: a paper was not compared with a form (%s)", type(exc).__name__)
+            continue
+        if all(any(_prints(page, form_page) for page in pages) for form_page in form_pages):
+            return True
+    return False
 
 
 def _place(row, form: dict, pages: list[str]) -> str:
@@ -358,8 +380,7 @@ def _place(row, form: dict, pages: list[str]) -> str:
             (form["reference"], row["mailbox_id"]),
         ).fetchone()
     if not ours and others:
-        words = _said("\n".join(pages[n - 1] for n in form["pages"]))
-        if any(_reads_already(q, words) for q in others):
+        if any(_reads_already(q, [pages[n - 1] for n in form["pages"]]) for q in others):
             return "held"
         if not joins:
             return ""
