@@ -200,33 +200,31 @@ def test_a_changed_form_joins_its_query_or_the_whole_file_stays_readable():
 
 def test_a_form_is_read_already_only_when_another_copy_prints_all_its_words_in_order():
     old = "CFC form\nPage 1 of 3\nThe drawing shows 8 mm.\nConfirm the lining.\nDate: 1"
-    assert B._prints(old, old.replace("Page 1 of 3", "Page 7 of 41"))
-    assert not B._prints(old + "\nCompany evaluation: agreed", old)
-    line = "[ ] 3. Conflict between two of the held documents\n"
-    body = "Subject: the invented pipe rack and its lining\nThe held specification and the drawing do not say the same.\n"
-    foot = "Invented form foot\nInvented form head\n"
-    body = "Invented form head\n" + body + "[ ] 2. Missing or unclear information\n"
-    old += "\nInvented form foot"
-    lists = "Contractor shall supply:\n1. the actuator of the inlet valve with its cables\nCompany shall supply:\n2. the lining\n"
-    moved = "Contractor shall supply:\nCompany shall supply:\n1. the actuator of the inlet valve with its cables\n2. the lining\n"
-    assert not B._prints(body + lists + old, body + moved + old)  # moved from one list to another: another question
-    assert B._prints(body + foot + line + old, body + line + foot + old)  # a tick-box line after the page break
-    assert not B._prints(old + "\nThe wall shall be 9 mm thick", "The wall shall be 9 mm thick\n" + old)  # a figure's place matters
-    assert not B._prints("The valve is not required to be tested.\n" + old, "The valve is required to be tested.\n" + old)
-    assert not B._prints("Test for 30 minutes at the shop.\n" + old, "Test at the shop.\n" + old)
-    assert B._prints(old + "\nEnvelope ID: 0A1B2C3D-0000-1111-2222-0123456789AB", old + "\nEnvelope ID: 9A1B2C3D-0000-1111-2222-0123456789AF")
     signed = old + "\nPrepared by Reviewed by Approved by\nLead Engineer Project Manager\nA. One B. Two"
     more = signed.replace("the lining.\nDate", "the\nlining. Date").replace("Lead Engineer", "Lead Engineer Quality Manager").replace("A. One", "A. One C. Three")
-    top = "Prepared\nChecked\nApproved\nA. One\nB. Two\nC. Three\nPlease confirm that the PTFE seat is acceptable.\nCost Impact: High\n"
-    assert not B._prints(top + old, top.replace(" PTFE", "") + old) and not B._prints(top + old, top.replace(" High", "") + old)
-    assert B._prints(more, signed)  # sent again with one more approver, its lines broken elsewhere
+    copy_id = "\nEnvelope ID: {}A1B2C3D-0000-1111-2222-0123456789AB"
+    for copy, form in ((old, old.replace("Page 1 of 3", "Page 7 of 41")), (old + copy_id.format(0), old + copy_id.format(9)), (more, signed)):
+        assert B._prints([copy], [form])
+    # the page break before or after a tick-box line: the head and the foot of the pages stand between it and its neighbours
+    lines = ["Subject: the invented pipe rack", "[ ] 1. Missing information", "[x] 2. Conflict between two documents", "Please confirm."]
+    pages = [[f"Form head\nPage {n} of 2\n" + "\n".join(part) + "\nForm foot" for n, part in enumerate((lines[:at], lines[at:]), 1)] for at in (2, 3)]
+    assert B._prints(*pages) and B._prints(*reversed(pages))
+    top = "Prepared\nChecked\nApproved\nA. One\nB. Two\nC. Three\n"
+    changed = [
+        (old + "\nCompany evaluation: agreed", old), (old, old + "\nSheet 4 also shows no drain: is one needed?"),
+        (old + "\n16 mm\nshows 16", old.replace("8 mm", "16 mm")), ("Thickness of the wall is\n8\nReply\n16", "Thickness of the wall is\n16"),
+        ("1. Supply by Contractor\n2. Cables by\n3. Lining by Contractor", "1. Supply by\n2. Cables by Contractor\n3. Lining by Contractor"),
+        ("Contractor\n1. the actuator\nCompany\n2. the lining\nContractor Company", "Contractor\nCompany\n1. the actuator\n2. the lining\nContractor Company"),
+        ("1. Fire test needed\nYes\n2. Soft seat needed\nYes", "1. Fire test needed\n2. Soft seat needed\nYes"),
+        ("1. Conflict X\n2. Missing", "1. Conflict\n2. Missing X"), (top + "Please use the PTFE seat.", top + "Please use the seat."),
+        (top + "Soft Seat Not Acceptable", top + "Soft Seat Acceptable"),
+    ]  # fmt: skip
     for ask, was in [("The valve is required to be tested.", "The valve is not required to be tested."), ("Test at the shop.", "Test for 30 minutes at the shop."),
                      ("Work will start.", "Work will not start."), ("List:", "List:\n2 XV-102 6 600 A105")]:  # fmt: skip
         for near in ("The datasheet was reviewed and approved by COMPANY.\n", "Prepared: A. One Checked: B. Two Approved: C. Three\n", signed + "\n"):
-            assert not B._prints(near + was + "\n" + old, near + ask + "\n" + old), (near, was)
-    assert not B._prints("Thickness of the wall is\n8\nReply\n16", "Thickness of the wall is\n16")  # a changed last value, found later
-    assert not B._prints(old + "\n16 mm\nshows 16", old.replace("8 mm", "16 mm"))
-    assert not B._prints(old, old + "\nSheet 4 also shows no drain: is one needed?")
+            changed.append((near + was + "\n" + old, near + ask + "\n" + old))
+    for copy, form in changed:
+        assert not B._prints([copy], [form]) and not B._prints([form, "Form"], [copy, "Form"]), form
     other = _mail([_page("CFC-00902", old), "Data sheet\nThe drawing shows 16 mm."], number="CFC-00902", mid="m0")
     B.split_stored()
     _state(other, "approved")

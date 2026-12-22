@@ -347,8 +347,6 @@ _SIGN_LINES = 2
 #: A name or a title: a capitalised word, no figure.
 _NAME = re.compile(r"[(]?[A-Z][A-Za-z.'\u2019-]{0,30}[),.]?|[&/,-]|of|and")
 _DECIDES = frozenset(["no", "not", "none", "never", "yes", "only", "without", "accepted", "acceptable", "rejected", "required", "hold"])
-#: A tick-box line of a form's own list ("[ ] 3. ...", "\u2610 ..."), which a page break may put before or after the page's foot and head.
-_TICK_LINE = re.compile(r"(?=[\[\u2610-\u2612\u25a0\u25a1\d])(?:\[[ xX]?\]|[\u2610-\u2612\u25a0\u25a1])?[ ]?(?:\d{1,2}[.)]?)?[ ]?(?P<said>[^\d]{12,300})")
 
 
 def _signers(lines: list[str]) -> set[int]:
@@ -356,10 +354,10 @@ def _signers(lines: list[str]) -> set[int]:
     out: set[int] = set()
     at = 0
     for i, line in enumerate(lines):
-        labels = " ".join(lines[max(0, i - 2) : i]).casefold()
         for back in range(1, _SIGN_LINES + 1):
             row = i - back
-            if row >= 0 and _SIGN_LINE.fullmatch(lines[row]) and all(_NAME.fullmatch(w) and w.casefold().strip("().,") not in _DECIDES for ln in lines[row + 1 : i + 1] for w in ln.split()):
+            under = " ".join(lines[max(0, row + 1) : i + 1]).split()
+            if row >= 0 and _SIGN_LINE.fullmatch(lines[row]) and all(_NAME.fullmatch(w) and w.casefold().strip("().,") not in _DECIDES for w in under):
                 labels = " ".join(lines[max(0, row - 2) : row + 1]).casefold()
                 if "approved" in labels and re.search(r"prepared|revised|reviewed|checked", labels):
                     out.update(range(at, at + len(line.split())))
@@ -367,34 +365,29 @@ def _signers(lines: list[str]) -> set[int]:
     return out
 
 
-def _repeated(words: list[str], everything: str) -> bool:
-    """The words are only a page's foot and the next page's head: each part is printed more than once in the paper."""
-    parts = [(" ".join(words[:n]), " ".join(words[n:])) for n in range(len(words) + 1)]
-    return any(all(not p or everything.count(p) > 1 for p in pair) for pair in parts)
+def _flat(pages: list[str]) -> list[str]:
+    """The lines of a paper as if it had one long page: the head and the foot every page repeats stand once, so a line that a page break
+    puts on the one or the other page stands in the same place."""
+    each = [_lines(p) for p in pages]
+    head = foot = 0
+    if len(each) > 1:
+        room = min(map(len, each))
+        while head < room and len({p[head] for p in each}) == 1:
+            head += 1
+        while foot < room - head and len({p[-1 - foot] for p in each}) == 1:
+            foot += 1
+    body = [line for p in each for line in p[head : len(p) - foot]]
+    return [*each[0][:head], *body, *each[0][len(each[0]) - foot :]] if each else []
 
 
-def _prints(copy: str, form: str) -> bool:
-    """`copy` is the same form: the same words in the same order, wherever its lines and pages break, with nothing added and nothing left out.
-    Two differences only are let pass: more titles and names under the sign-off row, and ONE tick-box line that a page break put on the
-    other side of the page's foot and head. Any other difference says no, and a no loses nothing: the form is then read by the e-mail's
-    query (`_split`)."""
-    said, copied = " ".join(_lines(form)).split(), _lines(copy)
-    held, people = " ".join(copied).split(), _signers(copied)
-    fold = [[w.casefold() for w in words] for words in (said, held)]
-    apart = [c for c in SequenceMatcher(None, *fold, autojunk=False).get_opcodes() if c[0] != "equal"]
-    apart = [c for c in apart if not (c[0] == "insert" and set(range(c[3], c[4])) <= people)]
-    if not said or not apart:
-        return bool(said)
-    if sorted(c[0] for c in apart) != ["delete", "insert"]:
-        return False
-    (gone,), (more,) = ([c for c in apart if c[0] == kind] for kind in ("delete", "insert"))
-    # two neighbouring stretches changed places: one is the tick-box line, the other the page's foot and head, whichever counts as moved
-    moved = held[more[3] : more[4]]
-    passed = held[gone[3] : more[3]] if gone[3] <= more[3] else held[more[4] : gone[3]]
-    printed = " ".join(fold[1])
-    return said[gone[1] : gone[2]] == moved and any(
-        _TICK_LINE.fullmatch(" ".join(line)) and _repeated([w.casefold() for w in other], printed) for line, other in ((moved, passed), (passed, moved))
-    )
+def _prints(copy: list[str], form: list[str]) -> bool:
+    """`copy` (its pages) is the same form as `form` (its pages): the same words in the same order, wherever lines and pages break, with
+    nothing added and nothing left out. One difference only is let pass: more titles and names under the sign-off row. Any other says no,
+    and a no loses nothing: the form is then read by the e-mail's query (`_split`)."""
+    copied = _flat(copy)
+    said, held, people = " ".join(_flat(form)).split(), " ".join(copied).split(), _signers(copied)
+    apart = [c for c in SequenceMatcher(None, said, held, autojunk=False).get_opcodes() if c[0] != "equal"]
+    return bool(said) and all(c[0] == "insert" and set(range(c[3], c[4])) <= people for c in apart)
 
 
 def _reads_already(query_id: str, form_pages: list[str]) -> bool:
@@ -416,7 +409,7 @@ def _reads_already(query_id: str, form_pages: list[str]) -> bool:
         except Exception as exc:  # noqa: BLE001 - logged by its class; the form is then not counted as read here
             log.warning("technical query: a paper was not compared with a form (%s)", type(exc).__name__)
             continue
-        if _prints("\n".join(pages), "\n".join(form_pages)):
+        if _prints(pages, form_pages):
             return True
     return False
 
