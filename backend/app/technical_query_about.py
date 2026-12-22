@@ -59,7 +59,8 @@ def of_question(question: str | None) -> str | None:
 
 def line(item: dict[str, Any]) -> str | None:
     """The line for one query the caller has already been cleared for; None when its own subject says what it is about."""
-    if str(item.get("title_short") or "").strip() or not only_a_number(item.get("subject")):
+    title = str(item.get("title_short") or "").strip()  # often the file name itself ("TQ-00012 - 90000-ABC-TQ-00012.pdf")
+    if (title and not only_a_number(title)) or not only_a_number(item.get("subject")):
         return None
     # the engineer's own wording first, in the order the evidence search uses
     return of_question(item.get("confirmed_question") or item.get("edited_question") or item.get("proposed_question") or item.get("extracted_question"))
