@@ -198,10 +198,14 @@ def test_a_changed_form_joins_its_query_or_the_whole_file_stays_readable():
     assert "own form=no" in said[0] and f"read only in the whole file: {PRE}CFC-00912" in said[0]
 
 
-def test_a_form_is_read_already_only_when_one_page_prints_all_its_lines():
+def test_a_form_is_read_already_only_when_another_copy_prints_all_its_words_in_order():
     old = "CFC form\nPage 1 of 3\nThe drawing shows 8 mm.\nConfirm the lining.\nDate: 1"
     assert B._prints(old + "\nCompany evaluation: agreed", old.replace("Page 1 of 3", "Page 7 of 41"))
     assert B._prints(old + "\nEnvelope ID: 0A1B2C3D-0000-1111-2222-0123456789AB", old + "\nEnvelope ID: 9A1B2C3D-0000-1111-2222-0123456789AF")
+    signed = old + "\nPrepared by Approved by Approved by\nA. One, Lead Engineer B. Two, Project Manager"
+    more = signed.replace("the lining.\nDate", "the\nlining. Date").replace("A. One, Lead Engineer", "A. One, Lead Engineer C. Three, Quality Manager")
+    assert B._prints(more, signed)  # sent again with one more approver, its lines broken elsewhere
+    assert not B._prints("Thickness of the wall is\n8\nReply\n16", "Thickness of the wall is\n16")  # a changed last value, found later
     assert not B._prints(old + "\n16 mm\nshows 16", old.replace("8 mm", "16 mm"))
     assert not B._prints(old, old + "\nSheet 4 also shows no drain: is one needed?")
     other = _mail([_page("CFC-00902", old), "Data sheet\nThe drawing shows 16 mm."], number="CFC-00902", mid="m0")

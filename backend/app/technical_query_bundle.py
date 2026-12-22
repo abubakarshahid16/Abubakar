@@ -35,6 +35,7 @@ import logging
 import re
 import threading
 import uuid
+from difflib import SequenceMatcher
 
 from .db import connect
 
@@ -340,14 +341,20 @@ def _lines(text: str) -> list[str]:
     return [line for line in levelled if line and not re.fullmatch(r"(?:page|sheet)[: ]{0,2}\d{1,4}(?: ?(?:of|/) ?\d{1,4})?", line)]
 
 
-def _prints(page: str, form_page: str) -> bool:
-    """`page` prints every line of `form_page`, whole and in the same order (an answered copy may print more in between)."""
-    rest = iter(_lines(page))
-    return all(line in rest for line in _lines(form_page))
+#: Words that must stand together, unbroken, for a stretch of a form to count as printed in another copy.
+_RUN = 4
+
+
+def _prints(copy: str, form: str) -> bool:
+    """`copy` prints every word of `form` in the same order, wherever its lines and pages break. The copy may print MORE (one more approver,
+    an answer), but only between unbroken stretches of `_RUN` words or more: a changed figure is never found somewhere else instead."""
+    said, held = " ".join(_lines(form)).split(), " ".join(_lines(copy)).split()
+    matched = [m.size for m in SequenceMatcher(None, said, held, autojunk=False).get_matching_blocks() if m.size]
+    return bool(said) and sum(matched) == len(said) and min(matched) >= min(_RUN, len(said))
 
 
 def _reads_already(query_id: str, form_pages: list[str]) -> bool:
-    """One paper the query reads prints every page of the form, each on one page of its own. A paper that cannot be read holds nothing."""
+    """One paper the query reads prints the whole form. A paper that cannot be read holds nothing."""
     from . import stored_paths
 
     with connect() as conn:
@@ -365,7 +372,7 @@ def _reads_already(query_id: str, form_pages: list[str]) -> bool:
         except Exception as exc:  # noqa: BLE001 - logged by its class; the form is then not counted as read here
             log.warning("technical query: a paper was not compared with a form (%s)", type(exc).__name__)
             continue
-        if all(any(_prints(page, form_page) for page in pages) for form_page in form_pages):
+        if _prints("\n".join(pages), "\n".join(form_pages)):
             return True
     return False
 
