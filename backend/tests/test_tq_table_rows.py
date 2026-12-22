@@ -160,6 +160,9 @@ def test_headings_are_given_only_when_the_rows_lead_back_to_them(conn):
     assert T.columns(conn, "d", 4, "| 9 | a row that is nowhere in the document | b | c |") == ""
     add(6, "| 90 | Row of a numbered table | b | c |", "| 2 | Row where the numbers start again | b | c |")
     assert T.columns(conn, "d", 6, "| 2 | Row where the numbers start again | b | c |") == ""
+    add(10, HEADS, "| 1 | The first question of part A | Agreed. | x |")
+    add(11, "| PART B: COMPANY ASKS AND THE BIDDER REPLIES |", "| 2 | The first question of part B | Agreed. | x |")
+    assert T.columns(conn, "d", 11, "| 2 | The first question of part B | Agreed. | x |") == ""  # a title begins another part
     assert "words that could not be read" in T.note(conn, "d", 4, again) and T.note(conn, "d", 4, "plain words") == ""
 
 

@@ -275,7 +275,8 @@ def columns(conn, document_id: str, page: int | None, quote: str) -> str:
                 return ""  # the numbers start again: another table
             last = int(number.group(1))
             continue
-        if not ruled and any(cells) and (not cells[0] or sum(map(bool, cells)) == 1):
+        alone = next((c for c in cells if c), "") if sum(map(bool, cells)) == 1 else ""
+        if not ruled and any(cells) and (not cells[0] or alone[:1].islower() or (len(alone.split()) > 12 and alone.endswith("."))):
             continue  # a row that goes on from the page before, or the rest of an answer read as a row of its own
         named = [c for c in cells if c]
         fits = len(cells) == width and not re.search(r"\d", cells[0]) and len(named) >= 2 and all(len(c.split()) <= 8 for c in named)

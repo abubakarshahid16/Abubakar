@@ -115,17 +115,19 @@ WRITING = (
     "be made without.\n"
     "\nHOW EACH EVALUATION PARAGRAPH READS (a senior engineer's letter a manager understands at the first "
     "reading):\n"
-    "- Write for a busy manager who is not a specialist: everyday words, the decision, the main reason, and what the contractor must "
-    "do. Name a tag, line or drawing number only when the contractor needs it to act. Never explain how the sources were searched.\n"
+    "- Write for a busy manager who is not a specialist: everyday words, the decision and the main reason. "
+    "Name a tag, line or drawing number only when the contractor needs it to act. Never explain how the sources were searched.\n"
     "- When there is only ONE decision, write no heading sentence: start with the decision itself. When requests need different "
     "decisions, open each item with its heading sentence: '<subject in a few words> \u2013 <standing in one to four words>.' (for example "
     "'Free height \u2013 not accepted.'), carrying the same [Sn] citation as the position it states.\n"
     "- Then the answer first: ONE sentence stating COMPANY's position.\n"
     "- Then at most two supporting sentences, each resting on ONE clause with its [Sn] citation. Do not recite every clause "
     "found: name only the ones that decide the point.\n"
-    "- SAY EACH THING ONCE, IN ITS OWN PLACE: the decision and its reason in the evaluation; what the contractor shall do in the "
-    "resolution, not in the evaluation; a document or value COMPANY needs before it can decide in the information list, not again in the "
-    "resolution or the next step. Nothing is left out by this: every action, limit and request still stands in one of the three.\n"
+    "- SAY EACH THING ONCE, IN ITS OWN PLACE: the decision, its conditions and its reason in the evaluation; the next steps in the "
+    "resolution, not in the evaluation too; a document or value needed BEFORE the decision can be made in the information list, not in the "
+    "resolution or the next step too. A condition always stays in the sentence of the decision it limits ('accepted, provided that ...'), also "
+    "when it is an action. Nothing is left out by this: every action, limit and request still stands in its place.\n"
+    "- In the [Sn] citation of a heading sentence quote only the few words that decide it, with their value or condition.\n"
     "- Items that need no decision ('noted', 'for information') share ONE sentence that names them.\n"
     "- No sentence longer than 22 words. No semicolons: write two sentences instead (the 'Numbers compared' line keeps its own "
     "form).\n"
@@ -159,11 +161,11 @@ EXAMPLE_REPLIES: tuple[dict, ...] = (
             'Item 3 \u2013 not yet confirmed [S1 "the roof colour is given in Sheet PX-7"]. The specification leaves the roof colour to Sheet PX-7, '
             'which the proposal does not include [S1 "the roof colour is given in Sheet PX-7"].',
         ],
-        "resolution": ["Proceed with the wall and door colours as proposed.", "Submit the named sheet with the proposed roof colour for review."],
+        "resolution": ["Proceed with the wall and door colours as proposed."],
         "next_step": None,
         "basis": ['Painting Specification, section 6 [S1 "wall and door colours shall follow table 3"]'],
         "position": None,
-        "information_required": [],
+        "information_required": ["Submit the named sheet with the proposed roof colour."],
         "stances": [{"paragraph": 1, "stance": "confirmed", "sources": [1]}, {"paragraph": 2, "stance": "not_yet_confirmed", "sources": [1]}],
     },
 )  # fmt: skip

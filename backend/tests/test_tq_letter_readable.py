@@ -174,7 +174,14 @@ def test_a_heading_does_not_quote_what_its_own_item_says_but_never_loses_a_condi
         L._not_said_twice(lines)
         return lines[1][0]["t"]
 
-    said = "COMPANY accepts the invented pit depth of 3 m because the drawing allows a pit depth of 3 m."
+    said = "COMPANY accepts it, because the Drawing allows a pit depth of 3 m."
     assert "\u201c" not in head("the drawing allows a pit depth of 3 m", said)
     for more in ("the drawing allows a pit depth of 4 m", "the drawing allows a pit depth of 3 m unless water is found", "the walls are lined with brick on every side"):
         assert more in head(more, said)
+    for quote, sentence in (
+        ("cable reuse is allowed for indoor areas", "COMPANY accepts the cable reuse, which is allowed."),
+        ("the cable shall not be reused in the north area", "The cable may be reused in the area. The north tray is not part of this query."),
+        ("5 m for pipes and 3 m for cables", "3 m for pipes and 5 m for cables."),
+        ("the temperature is - 5 degrees", "The temperature is 5 degrees."),
+    ):
+        assert quote in head(quote, sentence)

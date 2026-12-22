@@ -409,6 +409,20 @@ def test_an_address_seen_in_a_query_email_is_never_used_whatever_was_ticked(tmp_
     assert any("not a contractor" in r for r in audit) and not any("sample" in r for r in audit)
 
 
+@pytest.mark.parametrize("seen, asked, words", [("From: Bob <bob@builder-invented.test>", "bob@builder-invented.test", "QUERY_DOMAIN_WORDS"), ("Regards, bob.private@gmail.com", "bobprivate@gmail.com", "SEEN_WORDS"),
+                                                ("'bob@gmail.com'", "bob@gmail.com", "SEEN_WORDS"), ("bob@protonmail.com", "bob@proton.me", "SEEN_WORDS")])  # fmt: skip
+def test_an_address_in_the_text_of_a_query_email_is_never_used_at_saving_or_at_sending(tmp_path, google, seen, asked, words):
+    _query(tmp_path)
+    api.put_test_address(api.TestAddressIn(address=asked, not_contractor=True), ADMIN)
+    assert S.test_address() == asked
+    with db.connect() as conn:  # a forwarded query arrives later
+        conn.execute("UPDATE query_messages SET body=?", (f"Forwarded.\n{seen}\nPlease answer.",))
+    assert S.test_address() is None and google.sent == []
+    with pytest.raises(HTTPException) as refused:
+        api.put_test_address(api.TestAddressIn(address=asked, not_contractor=True), ADMIN)
+    assert refused.value.detail["message"] == getattr(S, words)
+
+
 def test_a_public_address_needs_the_administrators_word_and_a_listed_contractor_is_always_refused(tmp_path, google):
     _query(tmp_path)
     for address in ("never.seen@gmail.com", "c@aol.com", "c@yahoo.co.uk", "c@pm.me", "c@unseen-company.test"):

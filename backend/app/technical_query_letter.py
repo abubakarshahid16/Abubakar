@@ -408,13 +408,16 @@ def _not_said_twice(lines: list[list[dict[str, Any]]]) -> None:
     def title(row: list[dict[str, Any]]) -> bool:
         return len(row) == 1 and bool(_SECTION_TITLE.match(row[0]["t"]))
 
-    def tidy(piece: dict[str, Any], printed: set[str], own: str = "") -> None:
-        """`own`: what the heading's own item says; words it already says, with every figure and condition, are not quoted above it."""
+    def run(text: str) -> str:
+        return f" {' '.join(re.findall(r'[^\W_]+(?:[.,][0-9]+)*|[-+<>\u2212\u2264\u2265\u00b0%]', text.lower()))} "
+
+    def tidy(piece: dict[str, Any], printed: set[str], own: tuple[str, ...] = ()) -> None:
+        """`own`: the sentences of the heading's own item: a quote one of them says word for word is not printed above it too."""
         found = list(_PRINTED_QUOTE.finditer(piece["t"]))
         if len(found) != 1:
             return
         quote = found[0].group(1)
-        if quote not in printed and (not own or _quote_lost(quote, own) or _bearing_word_missing(quote, own)):
+        if quote not in printed and not (run(quote) and any(run(quote) in run(s) for s in own)):
             return
         before = piece["t"][: found[0].start()]
         last = _TAIL_WORD.search(before[-60:])
@@ -434,7 +437,7 @@ def _not_said_twice(lines: list[list[dict[str, Any]]]) -> None:
         for piece in lines[i] if i < basis or i >= after else []:
             if piece.get("head"):
                 item = lines[i : stops[n + 1]]
-                tidy(piece, said(item), " ".join(p["t"] for row in item for p in row if not p.get("head")))
+                tidy(piece, said(item), tuple(p["t"] for row in item for p in row if not p.get("head")))
 
 
 def _quote_lost(quote: str, segment: str) -> bool:

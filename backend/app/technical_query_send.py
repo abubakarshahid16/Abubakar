@@ -109,13 +109,17 @@ def require_on() -> None:
 # --------------------------------------------------------------------------------------------------- the one test address
 
 
+#: Every place of a query email that can hold a contractor's address: a forwarded query and a signature hold it only in the text.
+_IN_QUERIES = "SELECT from_address,to_addresses,cc_addresses,body FROM query_messages"
+
+
 def domain_refusal(address: str) -> str | None:
     """The plain reason when the address is on a company mail domain (or one above or below it) seen in any query email, else None."""
     domain = address.rpartition("@")[2].lower()
     if domain in _PUBLIC_DOMAINS:
         return None  # an address of a public service: judged whole (`seen_in_queries`)
     with connect() as conn:
-        for row in conn.execute("SELECT from_address,to_addresses,cc_addresses FROM query_messages"):
+        for row in conn.execute(_IN_QUERIES):
             for seen in _DOMAIN.findall(" ".join(str(v or "") for v in row)):
                 seen = seen.lower().strip(".-")
                 if seen and seen not in _PUBLIC_DOMAINS and (f".{domain}".endswith(f".{seen}") or f".{seen}".endswith(f".{domain}")):
@@ -126,17 +130,18 @@ def domain_refusal(address: str) -> str | None:
 def _same_box(address: str) -> str:
     """The address as its mail service reads it: lower case; for Gmail without dots or a "+tag", googlemail.com as gmail.com."""
     name, _at, domain = address.strip().lower().rpartition("@")
-    domain = {"me.com": "icloud.com", "mac.com": "icloud.com"}.get(domain, domain)
+    name = name.strip("'")
+    domain = {"me.com": "icloud.com", "mac.com": "icloud.com", "protonmail.com": "proton.me", "pm.me": "proton.me"}.get(domain, domain)
     if domain in {"gmail.com", "googlemail.com"}:
         return f"{name.split('+', 1)[0].replace('.', '')}@gmail.com"
     return f"{name.split('+', 1)[0]}@{domain}"
 
 
 def seen_in_queries(address: str) -> bool:
-    """This very address sent or received a query email: it may be a contractor's, so the administrator must say it is not."""
+    """This very address stands in a query email (From, To, Cc or its text): it may be a contractor's, so it is never used."""
     box = _same_box(address)
     with connect() as conn:
-        return any(_same_box(seen) == box for row in conn.execute("SELECT from_address,to_addresses,cc_addresses FROM query_messages")
+        return any(_same_box(seen) == box for row in conn.execute(_IN_QUERIES)
                    for seen in _ONE_ADDRESS.findall(" ".join(str(v or "") for v in row)))  # fmt: skip
 
 
