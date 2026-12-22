@@ -378,8 +378,10 @@ _FIGURE_WORD = re.compile(r"[a-z0-9]+(?:\.[0-9]+)*")
 #: A quote as the letter prints it, with the space before it.
 _PRINTED_QUOTE = re.compile(r"[ \t]{0,3}\u201c([^\u201c\u201d]{1,600})\u201d")
 _BASIS_HEAD = re.compile(r"^[ \t]{0,3}\*\*Basis\*\*[ \t]{0,8}$", re.IGNORECASE)
+_SECTION_TITLE = re.compile(r"^[ \t]{0,3}\*\*[^*\n]{1,80}\*\*[ \t]{0,8}$")
 _TAIL_WORD = re.compile(r"([^\W\d_]+)[ \t]{0,3}$")
-_LEANS_ON = _FUNCTION_WORDS | frozenset("require requires state states say says set sets read reads following below only least most because".split())
+_LEANS_ON = _FUNCTION_WORDS | frozenset("require requires state states say says set sets read reads following below only least most because provided providing provides confirm confirms "
+    "specify specifies allow allows permit permits prohibit prohibits give gives define defines note notes subject".split())
 
 
 def _not_said_twice(lines: list[list[dict[str, Any]]]) -> None:
@@ -388,25 +390,34 @@ def _not_said_twice(lines: list[list[dict[str, Any]]]) -> None:
     words leave a heading or the list only when a sentence still shows them; every entry keeps its quote for the engineer."""
     from . import answer_sections as AS
 
-    printed: set[str] = set()
-    again: list[dict[str, Any]] = []
-    in_basis = False
-    for line in lines:
-        in_basis = in_basis or (len(line) == 1 and bool(_BASIS_HEAD.match(line[0]["t"])))
-        for piece in line:
-            if in_basis or piece.get("head"):
-                again.append(piece)
-            else:
-                printed.update(m.group(1) for m in _PRINTED_QUOTE.finditer(piece["t"]))
+    def said(rows: list[list[dict[str, Any]]]) -> set[str]:
+        return {m.group(1) for row in rows for p in row if not p.get("head") for m in _PRINTED_QUOTE.finditer(p["t"])}
 
-    def out(m: re.Match) -> str:
-        before = m.string[: m.start()]
+    def title(row: list[dict[str, Any]]) -> bool:
+        return len(row) == 1 and bool(_SECTION_TITLE.match(row[0]["t"]))
+
+    def tidy(piece: dict[str, Any], printed: set[str]) -> None:
+        found = list(_PRINTED_QUOTE.finditer(piece["t"]))
+        if len(found) != 1 or found[0].group(1) not in printed:
+            return
+        before = piece["t"][: found[0].start()]
         last = _TAIL_WORD.search(before[-60:])
-        leans = AS._in_grammar(before) or (last and last.group(1).lower() in _LEANS_ON)
-        return m.group(0) if m.group(1) not in printed or leans else ""
+        if not (AS._in_grammar(before) or (last and last.group(1).lower() in _LEANS_ON)):
+            piece["t"] = before + piece["t"][found[0].end() :]
 
-    for piece in again:
-        piece["t"] = _PRINTED_QUOTE.sub(out, piece["t"])
+    starts = [i for i, row in enumerate(lines) if title(row)]
+    basis = next((i for i in starts if _BASIS_HEAD.match(lines[i][0]["t"])), len(lines))
+    after = next((i for i in starts if i > basis), len(lines))
+    text = lines[:basis] + lines[after:]
+    for row in lines[basis:after]:
+        for piece in row:
+            tidy(piece, said(text)) if "\u201c" in piece["t"] else None
+    # a heading: only what ITS OWN item says, up to the next heading or section, so an item never loses its condition to another one
+    stops = [i for i, row in enumerate(lines) if title(row) or any(p.get("head") for p in row)] + [len(lines)]
+    for n, i in enumerate(stops[:-1]):
+        for piece in lines[i] if i < basis or i >= after else []:
+            if piece.get("head"):
+                tidy(piece, said(lines[i : stops[n + 1]]))
 
 
 def _quote_lost(quote: str, segment: str) -> bool:

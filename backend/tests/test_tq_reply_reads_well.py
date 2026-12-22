@@ -40,6 +40,19 @@ def test_a_condition_never_leaves_the_whole_letter(body, raw):
     assert "only after a witnessed test" in out["text"]
 
 
+def test_an_item_never_loses_its_condition_to_another_item():
+    out = letter(f'**Company evaluation**\nPurge seal \u2013 accepted [S1 "{SAID}"]. COMPANY has no further comment.\n\n'
+                 f'Vent part \u2013 not accepted [S1 "{SAID}"]. COMPANY does not take the invented part [S1 "{SAID}"].')  # fmt: skip
+    first = out["text"].split("Vent part")[0]
+    assert "only after a witnessed test" in first and out["text"].count(SAID) == 2
+
+
+def test_a_section_after_the_source_list_is_text_again():
+    out = letter(f'COMPANY does not take the invented part [S1 "{SAID}"].\n\n**Basis**\n- Invented schedule [S1 "{SAID}"].\n\n'
+                 f'**Next steps**\nThe maker of the part agrees to this rule [S1 "{SAID}"].')  # fmt: skip
+    assert out["text"].count(SAID) == 2
+
+
 def test_a_source_line_that_leans_on_its_quote_keeps_it():
     out = letter(f'COMPANY does not take the invented part [S1 "{SAID}"].\n\n**Basis**\n- The invented schedule states [S1 "{SAID}"].')
     assert out["text"].count(SAID) == 2

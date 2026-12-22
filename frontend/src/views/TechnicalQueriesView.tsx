@@ -131,8 +131,12 @@ function readQuick(): QuickView | null {
 export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: string; isAdmin?: boolean }) {
   const [items, setItems] = useState<TechnicalQuery[]>([]);
   const [selected, setSelected] = useState<TechnicalQuery | null>(null);
+  const openId = useRef<string | undefined>(undefined);
+  openId.current = selected?.id;
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [acting, setBusy] = useState(false);
+  const [waitingFor, setWaitingFor] = useState<string[]>([]); // the queries whose reply Claude is writing: the others stay usable
+  const busy = acting || (selected !== null && waitingFor.includes(selected.id));
   // which file the returned-document block offers: with the contractor's form shown, the older letter is only a separate extra
   const [returnedKind, setReturnedKind] = useState<string | null>(null);
   const [editedAnswer, setEditedAnswer] = useState("");
@@ -356,12 +360,16 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   // the ask as shown differs from what the sources were found for (the confirmed wording, else the proposal)
   const questionEdited = Boolean(selected) && questionDraft.trim() !== (selected ? startingText(selected) : "").trim();
 
-  const act = (action: () => Promise<Result<TechnicalQuery>>, onRefused?: (message: string) => void) => {
+  // The answer belongs to the query it was asked for: one that comes minutes later never pulls the person back from another query
+  // they have opened meanwhile, nor puts its words in that one's box (live, 22 Dec 2026). `longRunning`: only this query waits for it.
+  const act = (action: () => Promise<Result<TechnicalQuery>>, onRefused?: (message: string) => void, longRunning = false) => {
     if (!selected) return;
-    setBusy(true);
+    const id = selected.id;
+    if (longRunning) setWaitingFor((now) => [...now, id]); else setBusy(true);
     setError(null);
     void action().then((result) => {
-      setBusy(false);
+      if (longRunning) setWaitingFor((now) => now.filter((one) => one !== id)); else setBusy(false);
+      if (openId.current !== id) { if (result.ok && result.data) setItems((current) => current.map((item) => item.id === id ? result.data : item)); return; }
       if (!result.ok) { const message = result.error?.message || "That did not work. Please try again."; if (onRefused) onRefused(message); else setError(message); return; }
       if (result.data) { setSelected(result.data); setEditedAnswer(result.data.drafts?.at(-1)?.answer || ""); setItems((current) => current.map((item) => item.id === result.data?.id ? result.data : item)); }
     });
@@ -374,7 +382,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   const writeWithClaude = (documentIds: string[] = []) => {
     if (!selected) return;
     if (selected.draft_engines?.claude?.via === "mcp" && !appAway(selected.draft_engines)) setClaudeWriting({ id: selected.id, from: selected.drafts?.at(-1)?.version ?? 0, since: Date.now() }); // away: the reply waits (said by the ready line)
-    act(() => technicalQueriesApi.generateDraft(selected.id, "claude", documentIds));
+    act(() => technicalQueriesApi.generateDraft(selected.id, "claude", documentIds), undefined, true);
   };
   useEffect(() => {
     if (!claudeWriting) return;
@@ -392,7 +400,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
         setError(null);
         setSelected((now) => now && now.id === fresh.id ? fresh : now);
         setItems((current) => current.map((item) => item.id === fresh.id ? fresh : item));
-        setEditedAnswer(fresh.drafts?.at(-1)?.answer || "");
+        if (openId.current === fresh.id) setEditedAnswer(fresh.drafts?.at(-1)?.answer || ""); // never over what is typed for another query
       });
     }, 4000);
   }, [claudeWriting]);

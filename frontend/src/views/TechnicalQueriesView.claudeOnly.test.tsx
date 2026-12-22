@@ -104,6 +104,25 @@ describe("Claude only, and a page that reads easily", () => {
     expect(screen.queryByTestId("claude-writing")).toBeNull();
   });
 
+  it("while Claude writes one reply another query can be opened and used, and the late answer never pulls the person back", async () => {
+    const other = { ...query, id: "q2", subject: "TQ-0043-ARC Invented door width", drafts: [localDraft] };
+    const first = { ...query, drafts: [localDraft] };
+    api.list.mockResolvedValue({ ok: true, data: { items: [first, other] } });
+    api.get.mockResolvedValue({ ok: true, data: first });
+    render(<TechnicalQueriesView />);
+    await screen.findByText(query.subject, { selector: "h2" });
+    let answer: (v: unknown) => void = () => undefined;
+    api.generateDraft.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    fireEvent.click(within(screen.getByTestId("claude-offer")).getByRole("button", { name: "Write this reply with Claude" }));
+    api.get.mockResolvedValue({ ok: true, data: other });
+    fireEvent.click((await screen.findAllByRole("button", { name: /Invented door width/ }))[0]!);
+    await screen.findByText(other.subject, { selector: "h2" });
+    expect((within(screen.getByTestId("claude-offer")).getByRole("button", { name: "Write this reply with Claude" }) as HTMLButtonElement).disabled).toBe(false);
+    await act(async () => { answer({ ok: true, data: { ...query, drafts: [localDraft, appDraft] } }); });
+    expect(screen.getByText(other.subject, { selector: "h2" })).toBeTruthy();
+    expect(screen.getByTestId("reply-text").textContent).toContain("Invented local reply.");
+  });
+
   it("a reply built from the app's fields opens on the page: its headings, the numbers line, the basis and the position box", async () => {
     // the shape `technical_query_reply_format.assemble` writes (invented text)
     const answer = [
