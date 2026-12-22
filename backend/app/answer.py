@@ -794,8 +794,8 @@ _PROPOSAL_RULE = """- PROPOSALS, DEVIATIONS AND RELOCATIONS: a proposal, deviati
   or "not yet confirmed until the information listed is received"
   (always when the information required asks for what the decision depends on,
   unless a cited clause already decides it: one that forbids the proposal, or
-  sets a requirement it does not meet, and leaves no exception or approval route
-  for it, makes it "not accepted", with no information list), list
+  sets a requirement it is shown not to meet, and leaves no exception or
+  approval route for it: then write "not accepted" and ask for nothing), list
   exactly what the asking party must give as the information required
   (requests and questions, never verdicts), and defer the final decision until it is
   received. Never invent a clause, a reference or a value to justify either."""
@@ -1810,11 +1810,13 @@ def verify_claims(text: str, passages: list[dict], *,
             # The sentence must not say the opposite of what it quotes
             # ("shall exceed" over a quote that says "shall not exceed").
             quoted_text = " ".join(m.group(2) or "" for m in cites)
+            if query_labels and _keeps_the_exception(plain, quoted_text):
+                quoted_text = ""  # the same condition said the other way round: nothing to compare
             if polarity_conflict(plain, quoted_text) is not None:
                 failed("says the opposite of the words it quotes")
                 continue
             if query_labels and any(_denied_at_source(plain, m.group(2), passages[int(m.group(1)) - 1].get("text")) for m in cites if m.group(2)):
-                failed("says the opposite of the sentence its quote is taken from")
+                failed("says the opposite of the clause its quote is taken from")
                 continue
             if labelled:
                 cited_passages = [passages[int(m.group(1)) - 1] for m in cites]
@@ -2298,23 +2300,38 @@ def polarity_conflict(claim_text: str, evidence_text: str) -> str | None:
 
 
 
-#: Where a sentence of a source starts: after a full stop, a semicolon or a colon with a space behind it.
-_SENTENCE_START = re.compile(r"[.;:!?] ")
+#: A denial that governs the first word of a quote: it ends right before it, with at most "be" / "been" and one adverb between.
+_DENIAL_GOVERNS = re.compile(r"\b(?:shall|must|may|should|will|is|are|does|do|can)\s+not\s+(?:be\s+|been\s+)?(?:[a-z]{2,20}ly\s+)?$")
 
 
 def _denied_at_source(claim_text: str, quote: str, source_text: str | None) -> bool:
-    """A short quote can leave out the "not" that stands a word or two before it ("shall not be [located above grade]"): the sentence is then
-    read against the source's own words from the start of that sentence to the end of the quote. True only when EVERY place the quote stands
-    at says the opposite. A technical-query reply only: its sentence is kept and labelled, never removed."""
+    """A short quote can leave out the "not" that governs its own first word ("shall not be [located above grade]"): the sentence is then
+    read against the source's words with that "not". True only when EVERY place the quote stands at denies it so. A denial further
+    back belongs to other words ("shall not be used [unless approved]", "not in pits but [in open areas]") and never counts. A
+    technical-query reply only: its sentence is kept and labelled, never removed."""
     source, words = (" ".join((t or "").split()).lower() for t in (source_text, quote))
-    places = [m.start() for m in re.finditer(re.escape(words), source)][:50] if words else []
+    places = [m.start() for m in re.finditer(r"(?<!\w)" + re.escape(words), source)][:50] if words else []
 
     def denied(at: int) -> bool:
-        lead = source[max(0, at - 300) : at]
-        begins = [m.end() for m in _SENTENCE_START.finditer(lead)]
-        return polarity_conflict(claim_text, lead[begins[-1] if begins else 0 :] + words) is not None
+        before = _DENIAL_GOVERNS.search(source[max(0, at - 60) : at])
+        return bool(before) and polarity_conflict(claim_text, before.group(0) + words) is not None
 
-    return bool(places) and all(denied(at) for at in places)
+    return bool(places) and not _keeps_the_exception(claim_text, quote) and all(denied(at) for at in places)
+
+
+_EXCEPTION = re.compile(r"\b(?:unless|except|until|without|other than)\b(.{3,200})", re.IGNORECASE)
+_CONDITIONAL = re.compile(r"\b(?:only|unless|except|provided|subject to|until|after|once)\b(.{3,200})", re.IGNORECASE)
+
+
+def _keeps_the_exception(claim_text: str, quoted_text: str) -> bool:
+    """"May be used only when the Company approves" says what "shall not be used unless approved by the Company" says: both are conditional
+    and the condition is the same one (a word of five letters or more in common after it), so the turned verb is no contradiction."""
+    theirs, mine = _EXCEPTION.search(quoted_text), _CONDITIONAL.search(claim_text)
+
+    def stems(m: re.Match) -> set[str]:
+        return {w[:5] for w in re.findall(r"[a-z]{5,}", m.group(1).lower())}
+
+    return bool(theirs and mine and stems(theirs) & stems(mine))
 
 
 def _first_unsupported_value(segment: str, spans: set[str]) -> str | None:

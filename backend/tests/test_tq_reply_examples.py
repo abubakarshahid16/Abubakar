@@ -41,18 +41,43 @@ def test_the_basis_leaves_out_only_a_line_given_twice():
     assert [" ".join(x.split()) for x in F._each_once(lines)] == [*lines[:3], *lines[4:]]
 
 
-def test_a_short_quote_that_leaves_out_the_clauses_not_never_confirms_the_opposite():
+def _confirmed(sentence, source):
     from app import answer
 
-    def confirmed(sentence, source):
-        text, counts, _claims, _removed = answer.verify_claims(sentence, [{"text": source, "document_id": "d1"}], label_failed=True)
-        return counts["verified"] == 1, text
+    text, counts, _claims, _removed = answer.verify_claims(sentence, [{"text": source, "document_id": "d1"}], label_failed=True)
+    return counts["verified"] == 1, text
 
+
+def test_a_short_quote_that_leaves_out_the_clauses_not_never_confirms_the_opposite():
     source = "Drain vessels shall not be located above grade. Pumps shall be located above grade in open areas."
-    assert not confirmed('Drain vessels shall be located above grade [S1 "located above grade."].', source)[0]
-    assert confirmed('Drain vessels shall not be located above grade [S1 "shall not be located above grade"].', source)[0]
-    assert confirmed('Pumps shall be located above grade [S1 "located above grade in open areas"].', source)[0]
+    assert not _confirmed('Drain vessels shall be located above grade [S1 "located above grade."].', source)[0]
+    assert _confirmed('Drain vessels shall not be located above grade [S1 "shall not be located above grade"].', source)[0]
+    assert _confirmed('Pumps shall be located above grade [S1 "located above grade in open areas"].', source)[0]
     # one place that agrees is enough: the quote may come from there
-    assert confirmed('Pumps shall be located above grade [S1 "located above grade"].', source)[0]
-    kept = confirmed('Drain vessels shall be located above grade [S1 "located above grade"].', "Drain vessels shall not be located above grade.")
+    assert _confirmed('Pumps shall be located above grade [S1 "located above grade"].', source)[0]
+    kept = _confirmed('Drain vessels shall be located above grade [S1 "located above grade"].', "Drain vessels shall not be located above grade.")
     assert not kept[0] and "Drain vessels shall be located above grade" in kept[1]  # kept and labelled, never deleted
+
+
+@pytest.mark.parametrize(
+    "source,sentence,quote",
+    [
+        ("Threaded joints shall not be used unless approved by COMPANY.", "Threaded joints may be used only when COMPANY approves them", "unless approved by COMPANY"),
+        ("Threaded joints shall not be used unless approved by COMPANY.", "Threaded joints may be used only after approval by COMPANY",
+         "shall not be used unless approved by COMPANY"),
+        ("Threaded joints shall not be used unless approved by COMPANY.", "Threaded joints may be used only if approved by COMPANY", "used unless approved by COMPANY"),
+        ("Flanges shall not be used except at equipment nozzles.", "Flanges may be used only at equipment nozzles", "except at equipment nozzles"),
+        ("Work shall not be started until the permit is issued.", "Work may be started after the permit is issued", "until the permit is issued"),
+        ("Valves shall not be installed in pits but in open areas above grade.", "Valves shall be installed in open areas", "in open areas above grade"),
+        ("Carbon steel shall not be used above 400 C, where low alloy steel is required.", "Low alloy steel shall be used above 400 C", "low alloy steel is required"),
+        ("Cast iron shall not be used Bronze trim shall be used in all water lines", "Bronze trim shall be used", "Bronze trim shall be used"),
+    ],
+)  # fmt: skip
+def test_a_condition_said_the_other_way_round_stays_confirmed(source, sentence, quote):
+    assert _confirmed(f'{sentence} [S1 "{quote}"].', source)[0]
+
+
+def test_a_condition_the_clause_does_not_have_is_no_excuse():
+    source = "Threaded joints shall not be used unless approved by COMPANY."
+    assert not _confirmed('Threaded joints may be used only on small lines [S1 "shall not be used unless approved by COMPANY"].', source)[0]
+    assert not _confirmed('Threaded joints may be used [S1 "used unless approved by COMPANY"].', source)[0]
