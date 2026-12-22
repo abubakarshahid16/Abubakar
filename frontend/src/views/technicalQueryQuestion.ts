@@ -89,7 +89,9 @@ export function readableLines(text: string, found: FoundQuestion[] | null | unde
       continue;
     }
     if (!m) {
-      out.push({ kind: "lead", text: line, source: where.get(line) || undefined });
+      // an older stored lead that names only a file ("About TQ-00012 - ....pdf, the contractor asks for the following:"): the file is said below
+      const bare = line.replace(/^About .{0,300}\.(?:pdf|docx?), the contractor asks for the following:$/i, "The contractor asks for the following:");
+      out.push({ kind: "lead", text: bare, source: where.get(line) || undefined });
       inItem = false;
       continue;
     }
@@ -291,9 +293,11 @@ function topicOf(q: { title_short?: string | null; subject?: string | null }): s
 
 /** ONE plain sentence on top: who asks, how many things, about what ("The contractor asks for 6 items about MP fuel gas tie-in
  *  details."). The count is the numbered requests of the ask the page shows (one when it is a single question). */
-export function queryHeadline(q: { contractor_name?: string | null; title_short?: string | null; subject?: string | null }, askText: string): string {
+export function queryHeadline(q: { contractor_name?: string | null; title_short?: string | null; subject?: string | null; about?: string | null }, askText: string): string {
   const who = (q.contractor_name ?? "").trim() || "The contractor";
   const n = readableLines(askText, []).filter((l) => l.kind === "item").length;
+  // a subject that is only a number or a file name says nothing: the request itself does
+  if (q.about && askText.trim()) return n > 1 ? `${who} asks for ${n} items. First: ${q.about}` : `${who} asks: ${q.about}`;
   const topic = topicOf(q);
   // no question found: never "asks one question" (a header must not claim more than the page holds)
   if (n === 0 && !askText.trim()) return `No question has been found in this query yet${topic ? `, which is about ${topic}` : ""}.`;
@@ -484,7 +488,8 @@ export function withoutOwnNumber(subject: string, tag: string | null): string {
  *  shows the file name's WORDS (no number, no extension, separators as spaces), because for most imported queries it is the only
  *  description held (owner, 7 Dec 2026: rows must not be empty). "" when nothing is left: the row then shows the query number alone, or
  *  "No subject" with no number. Stored text is not changed. */
-export function listSubject(q: { subject: string; title_short?: string | null; ref_type?: string | null; ref_number?: string | null; ref_display?: string | null }): string {
+export function listSubject(q: { subject: string; title_short?: string | null; ref_type?: string | null; ref_number?: string | null; ref_display?: string | null; about?: string | null }): string {
+  if (q.about) return q.about;
   const raw = (q.title_short ?? q.subject ?? "").trim();
   let words = FILE_NAME_SUBJECT.test(raw)
     ? raw.replace(FILE_NAME_SUBJECT, "").replace(LEADING_NUMBER, "").replace(/[_]+/g, " ").replace(/\s+/g, " ").trim()
