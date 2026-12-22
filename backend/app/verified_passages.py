@@ -88,6 +88,10 @@ def hits_from_evidence(conn, evidence: list[dict]) -> list[dict]:
             # an AI's reading of a picture says so on every passage made from it (never page text; the reply cites it as a reading)
             **({"ai_reading": True, "section": "AI reading of the picture, to be checked"}
                if e.get("evidence_kind") == "AI reading of the picture" else {}),
+            # an older revision of a contract part, or a copy whose revision is not known, says so where the AI reads its place
+            # (technical_query_revisions); a reply citing it is marked beside it
+            **({"revision_standing": e["revision_standing"], "revision_note": e.get("revision_words")}
+               if e.get("revision_standing") else {}),
         })  # fmt: skip
     return out
 

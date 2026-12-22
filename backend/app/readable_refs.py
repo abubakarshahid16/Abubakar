@@ -122,6 +122,10 @@ _IDS_ONLY = frozenset({"trace_json"})
 #: or timing, or they are not about a review run at all. Their rows are only shown through a run's content routes (gated).
 NOT_SCANNED: dict[str, str] = {
     "jobs": "queue state of the run's job",
+    "tq_redraft_runs": ("a technical-query redraft run: its state, cap and the pressing administrator's caller record (ids only), "
+                        "never served; the status route gives counts and query ids"),
+    "tq_redraft_items": ("a technical-query redraft run (run_id is that run, not a review run): query ids and states only, "
+                         "shown to administrators"),
     "standard_requirements": "requirements of a rule book, keyed by the book, shown only through a run's routes",
     "submittal_facts": "values read from the paper itself",
     "review_scope_decisions": "requirement ids and decisions; requirement text is shown only through gated routes",

@@ -322,12 +322,16 @@ def search_all(
         "failed": failed,
         "line": line
         + (
-            " Looked up first, as the form cites them: " + "; ".join(said) + "."
+            technical_query_cited.LOOKED_UP + "; ".join(said) + "."
             if said
             else ""
         ),
+        # the line without what was looked up, and the documents each looked-up line rests on: written PER VIEWER when the query is
+        # shown (`technical_query_cited.coverage_for`; review A of #2329, rule 5: the search ran in its runner's scope)
+        "line_base": line,
         "cited": first["cited"],
         "cited_first": said,
+        "cited_first_docs": first.get("said_docs") or [[] for _ in said],
         # each part that could not be searched, as a flag a caller can read (the review's question set: never "not found")
         "standards_failed": bool(std_failed),
         "replies_failed": bool(reply_failed),
