@@ -463,6 +463,7 @@ def _html(paras: list[Any], size: float) -> str:
     return _html_paras(paras, False, None, size)
 
 
+@pdf_guard.guarded
 def _fits(page, box: Box, html: str) -> bool:
     import pymupdf
 
@@ -543,6 +544,7 @@ def write(doc, boxes: list[Box], parts: dict[str, list[Any]]) -> dict[str, int]:
     return starts
 
 
+@pdf_guard.guarded
 def _strip(source: bytes, y0: float, y1: float):
     """The original page as its own file with only the words between y0 and y1 (so no word is in the file twice)."""
     import pymupdf
@@ -561,6 +563,7 @@ def _strip(source: bytes, y0: float, y1: float):
 class _Page:
     """One original page to lay out again: its words and lines, where its running header ends, its footer starts, its content ends."""
 
+    @pdf_guard.guarded
     def __init__(self, doc, number: int, boxes: list[Box]):
         import pymupdf
 
@@ -606,6 +609,7 @@ class _Layout:
     """The new pages: strips of the original drawn as they are, and the answer's words flowed between them (`words`, one text layer per
     new page, laid over it at the end)."""
 
+    @pdf_guard.guarded
     def __init__(self, page: _Page):
         import pymupdf
 
@@ -661,6 +665,7 @@ class _Layout:
         if abs(x1 - x0) + abs(y1 - y0) > 0.1:
             self.out[-1].draw_line((x0, y0), (x1, y1), color=(0, 0, 0), width=0.6)
 
+    @pdf_guard.guarded
     def close(self, owed: Counter):
         """The finished pages. `owed`: the printed words the original pages held; ValueError when one is missing."""
         import pymupdf
@@ -697,6 +702,7 @@ def _chunks(paras: list[Any]) -> list[list[Any]]:
     return [*out, waiting] if waiting else out
 
 
+@pdf_guard.guarded
 def _flow(lay: _Layout, box: Box, paras: list[Any], y: float) -> tuple[float, int]:
     """The answer flowed into the opened box from the foot of its printed band (`y`), over following pages when needed: (where the box
     now ends, the new page the answer starts on)."""

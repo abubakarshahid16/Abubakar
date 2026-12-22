@@ -974,6 +974,7 @@ def fill_pdf(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, dict[s
     return body, done
 
 
+@pdf_guard.guarded
 def _into_boxes(data: bytes, paras: list[Para]) -> tuple[Any, dict[str, Any] | None, str | None]:
     """The answer in the form's own ruled boxes (`tq_form_boxes`), on a copy of the form: (the filled copy, what was done, None); or
     (None, None, why not); or (None, None, None) when the form has no such box and the older look for free space goes on. The copy is

@@ -1502,7 +1502,7 @@ def generate_query_draft(
                 # alone (claude_app_lane), never to the Claude API should the app drop after this point
                 lane(),
                 query_reply(direction),
-                app_passages_at_least(len(usable_evidence) if investigated else 0),
+                app_passages_at_least(len(usable_evidence) if automatic else 0),
                 query_material(material, own | cited_earlier),
             ):
                 return verified_passages.answer(

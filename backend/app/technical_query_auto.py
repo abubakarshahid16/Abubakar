@@ -1337,7 +1337,7 @@ def ready(item: dict[str, Any]) -> dict[str, Any]:
 
 
 _NUMBER_WORDS = re.compile(
-    r"\b(?:items?|requests?|points?)\s+((?:\d{1,2})(?:\s*(?:,\s*and|,|and|&|to|through|-|\u2013|\u2014)\s*\d{1,2})*)",
+    r"\b(?:item|request|point)(s?)\s+(\d{1,2}(?!\d)(?:\s*(?:,\s*and|,|and|&|to|through|-|\u2013|\u2014)\s*\d{1,2}(?!\d))*)",
     re.IGNORECASE,
 )
 _NUMBER_RANGE = re.compile(r"(\d{1,2})(?:\s*(?:to|through|-|\u2013|\u2014)\s*(\d{1,2}))?", re.IGNORECASE)
@@ -1351,7 +1351,9 @@ def answered_items(answer: str) -> set[int]:
 
     answer = before_information(answer)  # the numbered information-required list is requests to the asking party, never items answered
     found = {int(n) for n in _NUMBERED_LINE.findall(answer or "")}
-    for group in _NUMBER_WORDS.findall(answer or ""):
+    for plural, group in _NUMBER_WORDS.findall(answer or ""):
+        if not plural:  # "Item 1 - 24 inch line": after one item a dash opens its text, it is not a range of items
+            group = re.split(r"[-\u2013\u2014]", group)[0]
         for first, last in _NUMBER_RANGE.findall(group):  # "1 to 3, 5 and 6": each range, then each number
             low, high = int(first), int(last or first)
             found.update(range(low, high + 1) if low <= high <= 30 else (low, high))
