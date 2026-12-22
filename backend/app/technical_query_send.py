@@ -146,18 +146,18 @@ def _routed(address: str) -> bool:
     box, domain = _same_box(address), address.rpartition("@")[2].lower()
     with connect() as conn:
         for kind, value in conn.execute("SELECT match_type, match_value FROM query_routing_rules"):
-            # a rule typed as "Bob <bob@company.test>", with a last full stop or as a web address still names its company
-            found = _ONE_ADDRESS.search(str(value or ""))
-            value = (found.group(0) if found else re.sub(r"^[a-z]{1,8}://|[/:].*$", "", str(value or "").strip().lower()).lstrip("@")).lower().strip(". ")
-            if not value or kind not in {"address", "domain"}:
-                continue
-            if kind == "address" and _same_box(value) == box:
-                return True
-            listed = value.rpartition("@")[2]
-            if kind == "address" and listed in _PUBLIC_DOMAINS:
-                continue
-            if f".{domain}".endswith(f".{listed}") or f".{listed}".endswith(f".{domain}"):
-                return True
+            # a rule typed with two addresses, as "Bob <bob@company.test>", with a last full stop or as a web address: every reading of
+            # it counts, so no way of writing a rule lets its contractor through
+            text = str(value or "").strip().lower()
+            readings = {text.lstrip("@"), re.sub(r"^[a-z]{1,8}://|[/:].*$", "", text).lstrip("@"), *_ONE_ADDRESS.findall(text)}
+            for value in filter(None, (r.strip(". ") for r in readings)):
+                if kind == "address" and _same_box(value) == box:
+                    return True
+                listed = value.rpartition("@")[2]
+                if not listed or (kind == "address" and listed in _PUBLIC_DOMAINS):
+                    continue
+                if f".{domain}".endswith(f".{listed}") or f".{listed}".endswith(f".{domain}"):
+                    return True
     return False
 
 

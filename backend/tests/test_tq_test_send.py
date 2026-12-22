@@ -413,9 +413,10 @@ def test_a_public_address_needs_the_administrators_word_and_a_listed_contractor_
         assert _not_set(address) == (409, S.TICK_WORDS)
     with db.connect() as conn:
         for n, (kind, value) in enumerate((("address", "bob@gmail.com"), ("domain", "bobco.test"), ("address", "bob@acme-valves.test"), ("domain", "sub.bigco.test"),
-                                              ("address", "Al <al@one.test>"), ("domain", "two.test."), ("domain", "https://three.test/x"))):
+                                              ("address", "Al <al@one.test>"), ("domain", "two.test."), ("domain", "https://three.test/x"),
+                                              ("address", "a@gmail.com; b@four.test, c@five.test"))):
             conn.execute("INSERT INTO query_routing_rules(id,match_type,match_value,contractor_name,created_at) VALUES (?,?,?,'Bobco','t')", (f"r{n}", kind, value))
-    for address in ("b.ob@gmail.com", "bob@bobco.test", "bob@mail.bobco.test", "sue@acme-valves.test", "sue@mail.acme-valves.test", "x@bigco.test", "al@one.test", "x@two.test", "x@three.test"):
+    for address in ("b.ob@gmail.com", "bob@bobco.test", "bob@mail.bobco.test", "sue@acme-valves.test", "sue@mail.acme-valves.test", "x@bigco.test", "al@one.test", "x@two.test", "x@three.test", "a@gmail.com", "x@four.test", "c@five.test"):
         with pytest.raises(S.SendRefused, match="contractor in the app's own list"):
             S.set_test_address(address, "u1", True)
 
