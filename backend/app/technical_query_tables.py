@@ -191,7 +191,9 @@ def on_page(text: str, on: str, run: Callable[[str], str | None]) -> str | None:
             continue
         row, poor = _row(line, on)
         most = run(_squash(line)) if poor else None
-        most = None if most and row and stands(_squash(most), _squash(row)) else most
+        while most and not stands(most := _squash(most), on):  # never the first half of a word or of "150mm"
+            most = most.rpartition(" ")[0]
+        most = None if most and row and stands(most, _squash(row)) else most
         rows += bool(row or most)
         row = row or f"| {LEFT_OUT} |"
         if not (out and out[-1] == row == f"| {LEFT_OUT} |"):

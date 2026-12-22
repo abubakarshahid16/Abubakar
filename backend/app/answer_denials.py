@@ -29,7 +29,7 @@ _DENIES = re.compile(
     rf"(?:\w+\s+){{0,3}}(?:{_SAYS}|give|state|set|define|provide|contain|list|show)\b|"
     r"\bsilent\s+(?:on|about)\b|\bno\b[^.;]{1,60}\b(?:is|are)\s+(?:stated|given|specified|set|defined|provided|listed|shown|found)\b", re.I)  # fmt: skip
 #: Not a denial of a value: a condition ("if it is not given, ..."), that no OTHER value is given, or a clause that does not say who, how or when.
-_NO_VALUE_DENIED = re.compile(rf"\b(?:different|another|no other|otherwise|contrary|conflicting)\b|\b(?:if|when|where|unless|until)\b[^.;]{{0,80}}\bnot\b|\bnot\s+{_SAYS}\s+(?:who|whom|whose|how|when|whether|why|where)\b", re.I)
+_NO_VALUE_DENIED = re.compile(rf"\b(?:no|an?|any)\s+(?:different|other|contrary|conflicting)\b(?:\s+[\w-]+){{0,4}}\s+(?:pressure|temperature|flow|voltage|thickness)|\b{_SAYS}\s+(?:otherwise|another)\b|\b(?:if|when|where|unless|until)\b[^.;]{{0,80}}\bnot\b|\bnot\s+{_SAYS}\s+(?:who|whom|whose|how|when|whether|why|where)\b", re.I)
 _WORD = re.compile(r"[A-Za-z][A-Za-z]+(?:-[A-Za-z]+)*")
 #: Words that name no subject: a source holding only these near a value says nothing about the point.
 _GENERAL = frozenset(

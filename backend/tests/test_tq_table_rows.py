@@ -243,3 +243,10 @@ def test_a_question_whose_answer_is_not_readable_is_never_shown_as_the_whole_row
 def test_a_minus_the_page_prints_without_a_space_stays_a_minus():
     assert _kept("| The design temperature is - 29 \u00b0C at night |", "The design temperature is -29 \u00b0C at night") == "| The design temperature is -29 \u00b0C at night |"
     assert _kept("| The design temperature is - 29 \u00b0C at night |", "The design temperature is\n29 \u00b0C at night") == "| The design temperature is\n29 \u00b0C at night |"
+
+
+def test_the_longest_run_never_ends_inside_a_word_of_the_page():
+    answer = "COMPANY confirms the size."
+    page = f"{answer}\nBidder proposes for the invented davit of the pump house a nozzle size of 150mm flanged and painted"
+    kept = _keep(f"| 8 | Bidder proposes for the invented davit of the pump house a nozzle size of 150 mm flanged and pa1nted | {answer} |", page)
+    assert kept.endswith("a nozzle size of …") and T.still_on_page(kept, T._squash(page))
