@@ -287,14 +287,15 @@ def _box_from(page, lines: list[Line], rules, top: float, x0: float, x1: float) 
 
 
 def _looks(page, clip) -> tuple[int, int, bytes]:
-    """A part of the page as it looks, in grey: (width, height, one byte a pixel)."""
+    """A part of the page as it looks: (width, height, three bytes a pixel)."""
     import pymupdf
 
-    pix = page.get_pixmap(clip=clip, colorspace=pymupdf.csGRAY, alpha=False, annots=True)
-    return pix.width, pix.height, b"".join(pix.samples[r * pix.stride : r * pix.stride + pix.width] for r in range(pix.height))
+    pix = page.get_pixmap(clip=clip, colorspace=pymupdf.csRGB, alpha=False, annots=True)
+    samples = pix.samples
+    return pix.width, pix.height, b"".join(samples[r * pix.stride : r * pix.stride + 3 * pix.width] for r in range(pix.height))
 
 
-#: Grey pixels of another shade a box may show and still count as blank (the edge of a printed line).
+#: Pixels of another shade a box may show and still count as blank (the edge of a printed line).
 _SPECKS = 3
 
 
@@ -306,19 +307,22 @@ def _blank(page, inside, known: list[Any]) -> bool:
     clip = pymupdf.Rect(inside.x0 + 1.5, inside.y0 + 1.5, inside.x1 - 1.5, inside.y1 - 2)
     if clip.is_empty:
         return False
-    width, height, grey = _looks(page, clip)
+    width, height, seen = _looks(page, clip)
     if not width or not height:
         return False
     x_of, y_of = width / clip.width, height / clip.height
-    rows = [bytearray(grey[r * width : (r + 1) * width]) for r in range(height)]
-    shade = max(set(grey), key=grey.count)
+    near, planes = [], []
+    for part in (seen[0::3], seen[1::3], seen[2::3]):  # red, green, blue: a yellow mark shows in blue only
+        shade = max(set(part), key=part.count)
+        near.append((shade, bytes(v for v in range(256) if abs(v - shade) <= 24)))
+        planes.append([bytearray(part[r * width : (r + 1) * width]) for r in range(height)])
     for k in known:
         x0, x1 = max(0, int((k.x0 - clip.x0) * x_of) - 1), min(width, int((k.x1 - clip.x0) * x_of) + 2)
         for r in range(max(0, int((k.y0 - clip.y0) * y_of) - 1), min(height, int((k.y1 - clip.y0) * y_of) + 2)):
             if x1 > x0:
-                rows[r][x0:x1] = bytes([shade]) * (x1 - x0)
-    near = bytes(v for v in range(256) if abs(v - shade) <= 24)
-    return sum(len(row.translate(None, near)) for row in rows) <= _SPECKS
+                for (shade, _same), rows in zip(near, planes, strict=True):
+                    rows[r][x0:x1] = bytes([shade]) * (x1 - x0)
+    return all(sum(len(row.translate(None, same)) for row in rows) <= _SPECKS for (_shade, same), rows in zip(near, planes, strict=True))
 
 
 def _by_text(a: float, b: float, lines: list[Line]) -> bool:

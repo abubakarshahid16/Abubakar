@@ -33,7 +33,7 @@ SCHEMA = {
     "properties": {
         "evaluation": {"type": "array", "items": {"type": "string"},
                        "description": "The Company evaluation, one paragraph per DIFFERENT answer (one paragraph for all the "
-                                      "items one answer settles, naming them: 'Items 1 to 6 \u2013 ...'): its heading sentence "
+                                      "items one answer settles, naming them: 'Items 1 to 3, 5 and 6 \u2013 ...'): its heading sentence "
                                       "('<subject> \u2013 <standing>.'), COMPANY's position in one sentence, at most two "
                                       "supporting sentences each citing one clause, then the contractor's action in one "
                                       "sentence. A 'Numbers compared: ...' line is an item of its own."},
@@ -93,8 +93,9 @@ INSTRUCTION = (
 #: line (`technical_query_letter.item_heading`) and labels a quote that stops short (`technical_query_letter.quote_cut_short`).
 WRITING = (
     "\n\nHOW LONG: as COMPANY's own signed replies, one to five sentences for the whole request when one decision answers it. Write "
-    "one paragraph for all the items one answer settles ('Items 1 to 6 \u2013 through interface.'), never the same answer item by "
-    "item.\n"
+    "one paragraph for all the items one answer settles ('Items 1 to 3 \u2013 not accepted.', with its [Sn] citation), never the same "
+    "answer item by item. Group items only when the same decision AND the same source settle every one of them. In an interface reply, "
+    "name every item number and its standing.\n"
     "\nHOW EACH EVALUATION PARAGRAPH READS (a senior engineer's letter a manager reads in one pass):\n"
     "- Open the item with its heading sentence: '<subject in a few words> \u2013 <standing in one to four words>.' (for example "
     "'Free height \u2013 not accepted.'), carrying the same [Sn] citation as the position it states.\n"

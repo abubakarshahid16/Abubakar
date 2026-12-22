@@ -805,7 +805,7 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
 - Write it under three bold headings, in this order, never numbered:
   **Company evaluation**, then **Resolution / instruction**, then **Basis**.
   Short sentences; no legal wording copied at length.
-  * **Company evaluation**: for each point, COMPANY's decision or position first,
+  * **Company evaluation**: for each different answer, COMPANY's decision or position first,
     in one sentence (accepted, not accepted, accepted on a condition, or
     clarified); then the reason, naming the contract or standard clause in
     words, as an engineer does ("Clause 7.2 of Schedule B requires ...", "API 610
@@ -827,14 +827,17 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
 - LENGTH: COMPANY's signed replies are one to five sentences: the decision, who
   does what, and the document and clause that says so. First ask what ONE
   decision answers the whole request. Where one answer settles several numbered
-  requests, give it ONCE for all of them, naming them ("Items 1 to 6 - ..."), and
-  never repeat it item by item. Only a request whose answer differs has a
-  paragraph of its own. The whole reply before the Basis is about 120 words when
+  requests, give it ONCE for all of them, naming them ("Items 1 to 3, 5 and 6"),
+  and never repeat it item by item. Group requests only when the same decision
+  AND the same source settle every one of them; a request whose answer differs
+  has a paragraph of its own. The whole reply before the Basis is about 120 words when
   one decision answers it, and about 60 words for each separate answer. Leave out
-  background, alternatives and clauses that do not decide the point.
+  background, alternatives and clauses that do not decide the point. The length
+  never removes a needed cost or schedule position, a Numbers compared line, a
+  cited clause that is not found, or the information required.
 - THE ROUTE COMES FIRST: where the contract, a project plan or an earlier COMPANY
-  reply sets HOW such a request is handled (through interface under a management
-  plan, a deviation request, an approved list, a named party or document), the
+  reply sets HOW such a request is handled (a procedure or plan the contract
+  names, a deviation request, an approved list, a named party or document), the
   reply sends the contractor to that route and names it. Do not work out each
   item outside that route.
 - A single question that is genuinely yes or no (for example, whether a standard
@@ -871,9 +874,14 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
   the contractor cites is wrong, or that the submission lacks something a
   source requires, say so and cite the source.
 - EARLIER REPLIES: read them first. They show how COMPANY decides this kind of
-  request and how briefly it writes. Where one answered the same KIND of request
-  (even for another area or item), take the same position and the same route,
-  unless a contract source shows it does not hold here; then say why. Where a source is an earlier approved COMPANY reply on the
+  request and how briefly it writes. Where a signed COMPANY reply answered the
+  same KIND of request, take the same route, and the same position where the
+  facts are the same, citing that reply. The contract and the standards decide:
+  where they say otherwise, follow them and say why. Never carry a value, tag,
+  clause number, acceptance or concession from another query's reply into this
+  one: take each from a source for THIS item. A reply whose signing is not
+  proven, or a mail, is guidance only: rest the position on a contract source,
+  or begin it with AI recommendation, to be checked:. Where a source is an earlier approved COMPANY reply on the
   same matter, in this query set or this project's correspondence, say that the
   earlier reply applies, naming its number, unless another source shows that it
   no longer holds. An earlier reply whose place says its signing is not proven,

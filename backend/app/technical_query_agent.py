@@ -116,7 +116,7 @@ You do not write the reply. You find, in the project's documents on this compute
    often continues, or is qualified, in the next clause); when a passage or the question names another document by its number (a
    specification, a standard, a schedule, a drawing), open that document; look at earlier approved COMPANY replies on the same subject
    as precedents (call earlier_replies for every subject of the query: COMPANY's reply is expected to agree with its earlier rulings).
-   Find also HOW the project handles this kind of request: a management plan, an interface or deviation procedure, an approved list, or
+   Find also HOW the project handles this kind of request: a procedure or plan the contract names, a deviation procedure, an approved list, or
    the way an earlier COMPANY reply sent the same kind of request. That route often answers several points at once.
 3. When the contractor proposes a change or a deviation, also find the contract text that decides it: whether COMPANY's approval is
    needed, and who bears its cost and schedule (clauses on deviations, design development, the verification of the earlier design).

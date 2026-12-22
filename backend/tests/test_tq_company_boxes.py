@@ -543,6 +543,10 @@ def _ink(page, y):
     page.add_ink_annot([[(60, y + 45), (100, y + 65), (150, y + 45), (300, y + 70)]])
 
 
+def _yellow(page, y):
+    page.draw_line((60, y + 20), (500, y + 50), width=3, color=(1, 1, 0))
+
+
 def _drawn(points):
     def mark(page, y):
         shape = page.new_shape()
@@ -553,7 +557,7 @@ def _drawn(points):
     return mark
 
 
-@pytest.mark.parametrize("mark", [_strike, _ink, _drawn([(50 + 50.4 * i, 8 + 5 * i) for i in range(11)]),
+@pytest.mark.parametrize("mark", [_strike, _ink, _yellow, _drawn([(50 + 50.4 * i, 8 + 5 * i) for i in range(11)]),
                                   _drawn([(50 + 12.6 * i, 10 if i % 2 else 60) for i in range(41)]),
                                   _drawn([(150 + 5 * i, 35 if i % 2 else 60) for i in range(41)]),
                                   _drawn([(50 + i, 6 + 0.13 * i) for i in range(505)]),  # many tiny, nearly level pieces
