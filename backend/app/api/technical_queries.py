@@ -35,6 +35,7 @@ from .. import (
     technical_query_claude,
     technical_query_contracts,
     technical_query_docx,
+    technical_query_eml,
     technical_query_jobs,
     technical_query_return,
     technical_query_unfinished,
@@ -1873,6 +1874,7 @@ class ReturnedDocumentOut(BaseModel):
     fallback: str | None
     attachment_id: str | None
     choices: list[ReturnChoiceOut]
+    email_enabled: bool
     email_ready: bool
     email_why_not: str | None
     email_how: str
@@ -1904,7 +1906,18 @@ def _returned(query_id: str, attachment_id: str | None, scope: access.AccessScop
         raise _refuse(409, str(exc)) from exc
 
 
-_NOT_APPROVED_EMAIL = "The reply email is made after an engineer approves the reply."
+_NOT_APPROVED_EMAIL = technical_query_eml.NOT_APPROVED_WORDS
+
+
+def _email_state(item: dict, made: dict, scope: access.AccessScope) -> str | None:
+    """None when the reply email file can be made for this viewer now; else the plain reason (switch, approval, permission)."""
+    if not technical_query_eml.enabled():
+        return technical_query_eml.SWITCH_OFF_WORDS
+    if not made["approved"]:
+        return _NOT_APPROVED_EMAIL
+    if not technical_query_eml.may_export(scope.capabilities, scope.unrestricted, scope.user_id, item):
+        return technical_query_eml.NOT_PERMITTED_WORDS
+    return None
 
 
 @router.get("/api/technical-queries/{query_id}/returned-document", response_model=ReturnedDocumentOut)
@@ -1918,15 +1931,17 @@ def query_returned_document(
     approval), where it was written in one plain sentence, and whether the reply email can be made. Nothing is sent or stored."""
     reject_unknown_params(request, {"attachment_id"})
     item, made = _returned(query_id, attachment_id, scope)
+    why_not = _email_state(item, made, scope)
     text = None
-    if made["approved"]:
+    if made["approved"] and why_not is None:
         text = technical_query_return.reply_text(made["paras"], "letter" if made["kind"] == "letter" else "form")
     people = technical_query_return.email_people(item)
     return {
         **{k: made[k] for k in ("kind", "approved", "label", "filename", "placed", "fallback", "attachment_id", "choices")},
         "sentence": technical_query_return.sentence(made),
-        "email_ready": made["approved"],
-        "email_why_not": None if made["approved"] else _NOT_APPROVED_EMAIL,
+        "email_enabled": technical_query_eml.enabled(),
+        "email_ready": why_not is None,
+        "email_why_not": why_not,
         "email_how": technical_query_return.EMAIL_HOW,
         "reply_text": text,
         "email_to": people["to"],
@@ -1981,10 +1996,20 @@ def query_reply_email(
     from fastapi.responses import Response
 
     reject_unknown_params(request, {"attachment_id"})
+    if not technical_query_eml.enabled():
+        raise _refuse(404, technical_query_eml.SWITCH_OFF_WORDS, errors.NOT_FOUND)
     item, made = _returned(query_id, attachment_id, scope)
-    if not made["approved"]:
-        raise _refuse(409, _NOT_APPROVED_EMAIL)
-    data, _info = technical_query_return.reply_email(item, made)
+    why_not = _email_state(item, made, scope)
+    if why_not is not None:
+        raise _refuse(409 if not made["approved"] else 403, why_not)
+    try:
+        data, info = technical_query_eml.build(item, made)
+    except technical_query_eml.EmlRefused as exc:
+        raise _refuse(409, str(exc)) from exc
+    with connect() as conn:  # the audit row: who, which query, which draft, counts and a short file mark; no text, no address
+        technical_queries._event(conn, query_id, technical_query_eml.AUDIT_EVENT, scope.user_id,
+                                 f"draft={made['draft_id']}; paragraphs={info['paragraphs']}; attachment={info['attachment_sha']}; "
+                                 f"draft_mark={'yes' if info['draft'] else 'no'}; not sent by the app")
     return Response(content=data, media_type="message/rfc822", headers={
         "Content-Disposition": f'attachment; filename="reply-{technical_query_return._safe_stem(made["filename"])}.eml"',
         "Cache-Control": "private, no-store",

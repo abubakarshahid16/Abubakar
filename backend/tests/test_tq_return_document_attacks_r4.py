@@ -264,3 +264,10 @@ def test_a_worker_past_its_memory_is_killed(monkeypatch):
     assert time.perf_counter() - start < R.PDF_WORKER_SECONDS
     with pytest.raises(ProcessLookupError):
         os.kill(R.last_worker_pid, 0)
+
+
+@pytest.fixture(autouse=True)
+def _reply_email_switch_on(monkeypatch):
+    from app.config import settings as _s
+
+    monkeypatch.setattr(_s, "tq_eml_export_enabled", True)

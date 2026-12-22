@@ -157,13 +157,19 @@ def test_the_reply_email_threads_attaches_the_returned_form_and_holds_no_ai_word
     assert attached[0].get_content() == client.get("/api/technical-queries/q1/returned-document/file").content
 
 
-def test_a_hostile_subject_or_sender_never_adds_a_header(tmp_path, client):
-    _seed(tmp_path, form=docx(FORM_A), subject=HOSTILE_SUBJECT, sender="ann@contractor.test\r\nBcc: someone@evil.test")
+def test_a_hostile_subject_never_adds_a_header_and_a_hostile_sender_makes_no_file(tmp_path, client):
+    _seed(tmp_path, form=docx(FORM_A), subject=HOSTILE_SUBJECT)
     raw = client.get("/api/technical-queries/q1/reply-email.eml").content
     msg = email.message_from_bytes(raw, policy=policy.default)
     assert msg["Bcc"] is None and msg["X-Injected"] is None and b"\nBcc:" not in raw and b"\nX-Injected:" not in raw
     assert msg["Subject"].startswith("Re: TQ-90012 pump seal") and msg["Subject"].count("Re:") == 1
-    assert msg["To"] is None  # two addresses in one stored From line: no address is guessed; the engineer fills it in
+    assert msg["To"] == "ann@contractor.test"
+
+
+def test_two_addresses_in_the_stored_sender_make_no_file(tmp_path, client):
+    _seed(tmp_path, form=docx(FORM_A), sender="ann@contractor.test\r\nBcc: someone@evil.test")
+    got = client.get("/api/technical-queries/q1/reply-email.eml")
+    assert got.status_code == 409 and "original sender's address could not be read" in got.text  # no address is guessed
 
 
 def test_another_query_never_leaks_into_this_ones_files(tmp_path, client):
@@ -263,7 +269,7 @@ def test_the_screen_gets_the_address_where_it_came_from_and_the_cc_names(tmp_pat
     _seed(tmp_path, form=docx(FORM_A))
     body = client.get("/api/technical-queries/q1/returned-document").json()
     assert body["email_to"] == "ann@contractor.test" and body["email_cc"] == ["copy@contractor.test"]
-    assert body["email_to_from"] == "the sender of the latest email received on this query"
+    assert body["email_to_from"] == "the original sender of this query"
     msg = email.message_from_bytes(client.get("/api/technical-queries/q1/reply-email.eml").content, policy=policy.default)
     assert msg["Cc"] is None  # shown on screen, never put on the reply
 
@@ -275,3 +281,10 @@ def test_the_letter_fallback_is_its_own_file_not_the_shared_response_docx(tmp_pa
     made = list((settings.data_dir / "query_returns").glob("q1-d-q1-letter-*-approved.docx"))
     assert len(made) == 1
     assert not list((settings.data_dir / "query_responses").glob("*")) if (settings.data_dir / "query_responses").exists() else True
+
+
+@pytest.fixture(autouse=True)
+def _reply_email_switch_on(monkeypatch):
+    from app.config import settings as _s
+
+    monkeypatch.setattr(_s, "tq_eml_export_enabled", True)

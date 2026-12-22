@@ -198,11 +198,13 @@ export type ReturnedDocument = {
   fallback: string | null;
   attachment_id: string | null;
   choices: Array<{ attachment_id: string; filename: string | null; kind: string }>;
+  /** The way-back switch TQ_EML_EXPORT_ENABLED: false hides the whole reply-email block. */
+  email_enabled: boolean;
   email_ready: boolean;
   email_why_not: string | null;
   email_how: string;
   reply_text: string | null;
-  /** The reply email's one address: the sender of the latest email received on this query (null: none usable). */
+  /** The reply email's one address: the original sender of this query (null: none usable). */
   email_to: string | null;
   /** Where that address comes from, in plain words. */
   email_to_from: string;
