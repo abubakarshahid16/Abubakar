@@ -534,10 +534,6 @@ def quote_span(conn, document_id: str, start: int | None, end: int | None, quote
     reading (nothing is guessed) or the passage is one page."""
     if start is None or end is None or end <= start:
         return start, end
-    from . import technical_query_tables
-
-    if technical_query_tables.has_kept_rows(quote or ""):  # a table row stands on its page cell by cell: its longest cell says where
-        quote = max((line for p in technical_query_tables.pieces(quote) for line in technical_query_tables.quote_lines(quote, p)), key=len, default="")
     wanted = _squash(quote)
     if not wanted:
         return start, end

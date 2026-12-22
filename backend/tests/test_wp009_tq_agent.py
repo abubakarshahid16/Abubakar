@@ -684,6 +684,11 @@ def test_the_plans_the_contract_names_are_listed_and_a_route_that_names_none_is_
     assert "And the last way." in told
     assert "- the Widget Handover Plan: ask through it\n- the Paint Procedure: submit a sample" in told and "names every one of them" in told
     assert "names none of the plans" not in app.seen[2]["transcript"] and result.route_documents == {entry["document_id"]}
+    # the last finish: the same route without its list keeps the list; an empty list, or another route, takes it away
+    same = {k: v for k, v in both.items() if k != "applies"}
+    for last, kept in ((same, 2), (both | {"applies": []}, 0), (same | {"handled_by": "Procedure C only"}, 0)):
+        _r, result = _run(item, readable, App([search, [("finish", {"points": [], "route": both})], [("finish", {"points": [], "route": last})]]))
+        assert len(result.route["applies"]) == kept
     monkeypatch.setattr(R, "named", lambda contracts: 1 / 0)  # a list that cannot be read never loses the look-through
     _r, result = _run(item, readable, App([search, [_finish([])], [_finish([])]]))
     assert result.stopped == "finished"
