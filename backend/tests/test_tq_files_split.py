@@ -210,7 +210,7 @@ def test_a_scanned_form_is_judged_by_the_apps_own_reading_of_it(asked):
     with db.connect() as conn:
         doc = conn.execute("SELECT document_id FROM query_attachments WHERE split_from IS NOT NULL").fetchone()[0]
         conn.execute("DELETE FROM pages WHERE document_id=?", (doc,))
-        conn.execute("INSERT INTO pages(document_id, page_no, text, char_count) VALUES (?, 1, ?, 99)", (doc, f"Which lining?\n{EVAL}\n{ANSWER}\nQuery Closed: Yes / No"))
+        conn.execute("INSERT INTO pages(document_id, page_no, text, char_count, batch_no) VALUES (?, 1, ?, 99, 1)", (doc, f"Which lining?\n{EVAL}\n{ANSWER}\nQuery Closed: Yes / No"))
     assert "painted lining is not required" in F.given_answer(done)
     assert D.after_preparation(done, {"user_id": "u1"}) and asked == []
 
