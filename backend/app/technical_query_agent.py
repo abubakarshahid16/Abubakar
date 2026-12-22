@@ -307,6 +307,9 @@ class Investigation(agentic_rag.Loop):
     # contract text deciding a proposed change's approval, cost and schedule
     # v6: how the project handles this kind of request (its route), looked for with the governing text
     # v5: earlier replies whose signing is not proven are offered too, labelled; the earlier query records as context
+    #: the plans and procedures the held contract names: the words for the app, and {name: its document} (`_routes` sets both, per run)
+    routes: str = ""
+    plans: dict[str, str] = {}  # noqa: RUF012 - never changed in place: replaced whole
     # v10: how far a listed plan reaches is read in its clause and its register, never judged by its name
     # v9: the plans, procedures and registers the held contract names are listed for the choice of the route
     # v8: the route is its own answer of `finish`, asked for again when it names no source
@@ -360,7 +363,6 @@ class Investigation(agentic_rag.Loop):
         self.own, self.material = frozenset(own) | self.cited, material
         self.question_unread: str | None = None  # the tags the query itself names, not read yet (said in the opening message)
         self.consented: set[str] = set()
-        self.routes, self.plans = "", {}
         self.terms = technical_query_match.key_terms(question)
         self.found_for = technical_query_auto.key(question)  # the query's own wording, never the words Claude searched with
         self.began = clock()
