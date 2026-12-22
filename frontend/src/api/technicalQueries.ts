@@ -186,6 +186,37 @@ function queryPath(filters: TechnicalQueryFilters): string {
   return `/technical-queries${params.size ? `?${params}` : ""}`;
 }
 
+export type ReturnedDocument = {
+  kind: "word" | "pdf" | "letter";
+  approved: boolean;
+  /** "AI draft, to be checked by an engineer" until an engineer approves; null after. */
+  label: string | null;
+  filename: string;
+  /** Where the answer was written, in one plain sentence. */
+  sentence: string;
+  placed: "in_form" | "appended" | "letter";
+  fallback: string | null;
+  attachment_id: string | null;
+  choices: Array<{ attachment_id: string; filename: string | null; kind: string }>;
+  email_ready: boolean;
+  email_why_not: string | null;
+  email_how: string;
+  reply_text: string | null;
+  /** The reply email's one address: the sender of the latest email received on this query (null: none usable). */
+  email_to: string | null;
+  /** Where that address comes from, in plain words. */
+  email_to_from: string;
+  /** Who the latest received email was copied to: shown, never put on the reply. */
+  email_cc: string[];
+};
+export type ReturnedDocumentView = { pages: string[]; total_pages: number; html: string | null; note: string | null };
+
+/** The download address of the returned document, or of the reply email made from it (only after approval). */
+export function returnedFileHref(id: string, attachmentId: string | null | undefined, what: "file" | "email"): string {
+  const base = `/api/technical-queries/${encodeURIComponent(id)}/${what === "file" ? "returned-document/file" : "reply-email.eml"}`;
+  return attachmentId ? `${base}?attachment_id=${encodeURIComponent(attachmentId)}` : base;
+}
+
 export const technicalQueriesApi = {
   list: (filters: TechnicalQueryFilters = {}): Promise<Result<{ items: TechnicalQuery[]; can_review?: boolean | null }>> =>
     request(queryPath(filters), undefined, hasArrayField("items")),
@@ -247,6 +278,12 @@ export const technicalQueriesApi = {
     request(`/technical-queries/${encodeURIComponent(id)}/investigation`),
   stopInvestigation: (id: string): Promise<Result<{ stopped: boolean }>> =>
     request(`/technical-queries/${encodeURIComponent(id)}/stop-investigation`, { method: "POST" }),
+  /** The reply inside the contractor's own Word or PDF form (owner, 22 Dec 2026): what was made and where the answer is. */
+  returnedDocument: (id: string, attachmentId?: string | null): Promise<Result<ReturnedDocument>> =>
+    request(`/technical-queries/${encodeURIComponent(id)}/returned-document${attachmentId ? `?attachment_id=${encodeURIComponent(attachmentId)}` : ""}`, undefined, hasArrayField("choices")),
+  /** Pictures of that document's pages for the in-app viewer (or, with no converter on the computer, its words). */
+  returnedDocumentView: (id: string, attachmentId?: string | null): Promise<Result<ReturnedDocumentView>> =>
+    request(`/technical-queries/${encodeURIComponent(id)}/returned-document/view${attachmentId ? `?attachment_id=${encodeURIComponent(attachmentId)}` : ""}`, undefined, hasArrayField("pages")),
   /** A query entered by hand with its papers, so the feature works with no mailbox. */
   createByHand: (form: FormData): Promise<Result<{ item: TechnicalQuery; uploaded: number }>> =>
     request("/technical-queries/manual", { method: "POST", body: form }),

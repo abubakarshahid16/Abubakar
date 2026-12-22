@@ -767,6 +767,10 @@ class SettingsExt(BaseModel):
     #: replies (owner, 1 Dec 2026, WORK PACKAGE 007 AUTHORIZATION, purpose 2; `technical_query_pictures`). Needs the query lane
     #: above. The way-back switch of this one use. Env: TECHNICAL_QUERY_PICTURES_ENABLED.
     technical_query_pictures_enabled: bool = True
+    #: The approved reply written into the contractor's own Word or PDF form, shown in the app and downloadable, and a ready reply
+    #: email file (owner, 22 Dec 2026; `technical_query_return`). Local only; nothing is sent. The way-back switch: off = only the
+    #: generated letter, as before. Env: TECHNICAL_QUERY_RETURN_FORM_ENABLED.
+    technical_query_return_form_enabled: bool = True
     #: Owner order, 2 Dec 2026: every library page that is mainly a drawing or sketch (a PDF page drawn as lines, a picture covering
     #: the page, a page with no text; a Word file's pictures) is read as a picture by the connected Claude app at ingestion and in
     #: idle time (`drawing_pictures`), through the app's own send gate and a consent record, never the Claude API (USD 0); the
