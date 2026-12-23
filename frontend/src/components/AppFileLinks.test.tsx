@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as client from "../api/client";
 import * as core from "../api/core";
 import { AppFileLinks } from "./AppFileLinks";
+import { fetchEvidencePage } from "../api/evidencePage";
+
+vi.mock("../api/evidencePage", () => ({ fetchEvidencePage: vi.fn() }));
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -29,6 +32,35 @@ describe("a link to one of the app's own files", () => {
     expect(asked).toEqual(["/api/documents/doc_1/pages/49/image", "/api/documents/doc_1/pages/50/image"]);
     fireEvent.click(screen.getByRole("button", { name: "Close (Esc)" }));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  const NONE = { url: null, located: null, box: null, page: null, scanned: false, refused: "failed" as const };
+  const quoted = <><a href="/api/documents/doc_1/original#page=4" data-quote="The lid is round." title="Open Invented Book, page 4">Open page 4</a><AppFileLinks /></>;
+
+  it("a link that knows the quoted words shows the page with them outlined; the words are never in an address", async () => {
+    const asked: string[] = [];
+    vi.spyOn(client, "fetchImageObjectUrl").mockImplementation(async (url: string) => { asked.push(url); return { url: `blob:${url}`, answerLocated: null, marksLocated: null, marksTotal: null }; });
+    vi.mocked(fetchEvidencePage).mockResolvedValue({ ...NONE, url: "blob:marked", located: true, page: 4, refused: null });
+    render(quoted);
+    fireEvent.click(screen.getByText("Open page 4"));
+    await waitFor(() => expect(screen.getByAltText("Page 4 of Invented Book")).toHaveAttribute("src", "blob:marked"));
+    expect(fetchEvidencePage).toHaveBeenCalledWith({ documentId: "doc_1", page: 4, quote: "The lid is round." });
+    expect(screen.getByTestId("drawing-location")).toHaveTextContent("outlined on the page");
+    expect(asked).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(screen.getByAltText("Page 5 of Invented Book")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Back to page 4" }));
+    await waitFor(() => expect(screen.getByAltText("Page 4 of Invented Book")).toHaveAttribute("src", "blob:marked"));
+    expect(asked).toEqual(["/api/documents/doc_1/pages/5/image"]);
+  });
+
+  it("shows the plain page when the marked one cannot be had", async () => {
+    vi.spyOn(client, "fetchImageObjectUrl").mockResolvedValue({ url: "blob:plain", answerLocated: null, marksLocated: null, marksTotal: null });
+    vi.mocked(fetchEvidencePage).mockResolvedValue(NONE);
+    render(quoted);
+    fireEvent.click(screen.getByText("Open page 4"));
+    await waitFor(() => expect(screen.getByAltText("Page 4 of Invented Book")).toHaveAttribute("src", "blob:plain"));
+    expect(screen.getByTestId("drawing-location")).toHaveTextContent("Location not marked");
   });
 
   it("says so when the page cannot be shown, and offers the file", async () => {

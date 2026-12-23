@@ -6,7 +6,7 @@ import type { ReactElement } from "react";
 
 import { Fold } from "../components/kit/Kit";
 import { SourceText } from "./TechnicalQuerySourceLinks";
-import { boldPieces, bulletText, plainTitle, replyBlocks } from "./technicalQueryReadable";
+import { boldPieces, bulletText, plainTitle, pointGroups, replyBlocks } from "./technicalQueryReadable";
 
 function Inline({ text }: { text: string }) {
   return <>{boldPieces(text).map((p, i) => (p.bold ? <strong key={i} className="font-semibold text-slateish-100">{p.text}</strong> : <SourceText key={i} text={p.text} />))}</>;
@@ -146,6 +146,22 @@ export function RevisionLines({ documents, isAdmin }: { documents: string[]; isA
           : "An administrator confirms it under Documents, Details. Until then, a reviewer checks the revision by hand."}
       </Fold>
     </div>
+  );
+}
+
+/** What to check before approval: each point once; several of one kind are one line with their count, which opens to all of them. */
+export function PointsToCheck({ marks, listedAbove }: { marks: string[]; listedAbove?: string[] }) {
+  const { total, groups } = pointGroups(marks, listedAbove);
+  const open = groups.filter((g) => g.title !== g.marks[0]);
+  return (
+    <>
+      <h4 className="text-base font-semibold text-slateish-100">{`${total} point${total === 1 ? "" : "s"} to check before approval`}</h4>
+      <ul className="mt-2 max-w-prose list-disc space-y-1 pl-5 text-base">
+        {groups.map((g) => open.includes(g)
+          ? <li key={g.title} className="list-none"><Fold title={g.title} testId="question-mark-group"><ul className="list-disc space-y-1 pl-5">{g.marks.map((mark) => <li key={mark} data-testid="question-mark">{mark}</li>)}</ul></Fold></li>
+          : <li key={g.title} data-testid="question-mark">{g.title}</li>)}
+      </ul>
+    </>
   );
 }
 

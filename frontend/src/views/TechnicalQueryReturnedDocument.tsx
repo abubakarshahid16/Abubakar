@@ -30,6 +30,10 @@ function switchedOff(message: string): boolean {
 
 type View = { state: "loading" } | { state: "ready"; view: ReturnedDocumentView } | { state: "refused"; message: string };
 
+/** The Word form's text in its frame: tables shrink to the frame's width and long words break; a table of many columns keeps readable
+ *  columns and the frame scrolls sideways, so nothing is ever cut off. */
+const FORM_CSS = "body{font:16px/1.5 sans-serif;color:#111;overflow-wrap:anywhere}table{border-collapse:collapse;max-width:100%;font-size:14px}td{border:1px solid #999;padding:4px 8px;vertical-align:top;min-width:4.5rem}img{max-width:100%;height:auto}";
+
 /** The filled document's pages, asked for only once this is on the screen (they can take a while to draw). It opens at the page the reply
  *  was written on, never page 1 of a long form (22 Dec 2026 walk). `inline`: inside the query page, in its own scrolling box. */
 function ReturnedPages({ queryId, attachmentId, title, downloadHref, inline = false }: {
@@ -67,10 +71,10 @@ function ReturnedPages({ queryId, attachmentId, title, downloadHref, inline = fa
     {pages.length > 0 && <div ref={boxRef} tabIndex={0} role="group" aria-label={`Pages of ${title}`} data-testid="returned-pages"
       className={inline ? "relative mt-2 h-[75vh] overflow-auto bg-ink-700 p-3" : "overflow-x-auto"}>
       {pages.map((src, i) => <img key={i} ref={replyPage === i + 1 ? replyPageRef : undefined} src={src} alt={`Page ${i + 1}`} data-testid="returned-page"
-        onLoad={inline && replyPage && i < replyPage ? toReply : undefined} className="mb-3 w-full min-w-[40rem] max-w-none bg-white shadow" />)}
+        onLoad={inline && replyPage && i < replyPage ? toReply : undefined} className={`mb-3 w-full max-w-none bg-white shadow${inline ? "" : " min-w-[40rem]"}`} />)}
     </div>}
     {html !== null && <iframe title={title} sandbox="" data-testid="returned-frame"
-      srcDoc={reportPage({ html, css: "body{font:16px/1.5 sans-serif;color:#111}table{border-collapse:collapse}td{border:1px solid #999;padding:4px 8px;vertical-align:top}", report_id: "", recreated: false })}
+      srcDoc={reportPage({ html, css: FORM_CSS, report_id: "", recreated: false })}
       className={`w-full bg-white ${inline ? "mt-2 h-[75vh]" : "min-h-[70vh] flex-1"}`} />}
   </>;
 }

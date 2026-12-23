@@ -29,6 +29,34 @@ _POLITE = re.compile(
 )
 _LABEL = re.compile(r"^about .{0,300}?, the contractor asks for the following:?\s*$|^the contractor asks for the following:?\s*$", re.IGNORECASE)
 
+#: An e-signature service's stamp on a page, its id included: never what a query asks. The id is letters and digits in groups, or one long code.
+_E_SIGN = re.compile(
+    r"\b(?:(?:docusign|(?:adobe\s+)?(?:acrobat\s+)?sign|adobesign|hellosign|pandadoc|signnow)\s+)?(?:envelope|transaction)\s+id\b\s*[:#]?"
+    r"(?:\s*(?=[A-Z0-9-]*\d)[A-Z0-9]{4,}(?:-[A-Z0-9]+)*)?",
+    re.IGNORECASE,
+)
+#: The words a form heads its columns with. A run of them is a table's heading, not a sentence.
+_HEADS = frozenset(
+    "area by category code contractor date department description discipline doc document drawing equipment item line location name no number page plant "
+    "project qty quantity ref reference remarks rev revision section service sheet size status subject system tag title type unit".split()
+)
+_INSTRUCTION = re.compile(
+    r"^\W*(?:please\s+|kindly\s+)?(?:advise|answer|approve|clarify|comment|confirm|note|provide|reply|respond|review|see|submit)\b"
+    r"(?:\W+(?:item|no|point|query|question|request))?[\W\d_]*$",
+    re.IGNORECASE,
+)
+
+
+def _says_nothing(text: str) -> bool:
+    """True for a form's column heads ("ITEM TYPE AREA REF") and for a bare instruction word with a number ("Confirm: 1")."""
+    if _INSTRUCTION.match(text):
+        return True
+    words = re.findall(r"[^\W\d_]+", text)
+    if len(words) < 3 or "?" in text:
+        return False
+    heads = sum(w.lower() in _HEADS for w in words)
+    return heads == len(words) or (text == text.upper() and heads * 2 >= len(words) and not _ASKS.search(text))
+
 
 def only_a_number(subject: str | None) -> bool:
     """True when nothing readable is left of a subject once its query numbers and file endings are taken off."""
@@ -46,13 +74,13 @@ def of_question(question: str | None) -> str | None:
     """One line saying what a question asks, in its own words; None when it holds none."""
     from .technical_query_items import items_of
 
-    text = "\n".join(ln for ln in str(question or "").splitlines() if not _LABEL.match(ln.strip()))
+    text = "\n".join(ln for ln in _E_SIGN.sub(" ", str(question or "")).splitlines() if not _LABEL.match(ln.strip()))
     items = items_of(text)
     text = re.sub(r"(?m)^[ \t]*\(?\d{1,2}[.):][ \t]+", "\n", text)  # one numbered request: its number goes, its paragraph stays
-    if items:
-        said = items[0]
-    else:
+    said = next((i for i in items if not _says_nothing(i)), "")
+    if not said:
         sentences = [s.strip() for p in re.split(r"\n\s*\n", text) for s in _SENTENCE.split(" ".join(p.split())) if s.strip()]
+        sentences = [s for s in sentences if not _says_nothing(s)]
         said = next((s for s in sentences if _ASKS.search(s)), sentences[0] if sentences else "")
     said = _POLITE.sub("", " ".join(said.split())).strip(" -\u2013:;.")
     if not _WORD.search(said):
@@ -68,7 +96,8 @@ def line(item: dict[str, Any]) -> str | None:
     if (title and not only_a_number(title)) or not only_a_number(item.get("subject")):
         return None
     # the engineer's own wording first, in the order the evidence search uses
-    return of_question(item.get("confirmed_question") or item.get("edited_question") or item.get("proposed_question") or item.get("extracted_question"))
+    asks = (item.get(k) for k in ("confirmed_question", "edited_question", "proposed_question", "extracted_question"))
+    return next((said for ask in asks if (said := of_question(ask))), None)
 
 
 def lines(rows: list[dict[str, Any]], readable: frozenset[str] | None) -> dict[str, str]:
