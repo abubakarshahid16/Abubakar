@@ -457,7 +457,8 @@ def test_the_title_shown_is_the_best_one_any_readable_copy_holds(monkeypatch):
 
 @pytest.mark.parametrize("stored,shown", [
     ("SHED DOC-X1-AB-01 ABCD Blue Lid", "ABCD Blue Lid"), ("AB_CD_Shed Paint 6Lx Walls", "Shed Paint 6Lx Walls"),
-    ("AB CD Paint of the Lid for the Shed", "AB CD Paint of the Lid for the Shed"), ("6!N~x1-rSa-00z oe", None), (None, None),
+    ("AB CD Paint of the Lid for the Shed", "AB CD Paint of the Lid for the Shed"), ("Change of valve XV-1001-A material", "Change of valve XV-1001-A material"), ("Lid support for 12-AB-7 line", "Lid support for 12-AB-7 line"),
+    ("Relocation of P-101-A", "Relocation of P-101-A"), ("Change to the DOC-X1-AB-01 shed lid", "Change to the DOC-X1-AB-01 shed lid"), ("6!N~x1-rSa-00z oe", None), (None, None),
 ])
 def test_a_title_reads_plainly_or_is_left_out(stored, shown):
     assert R.plain_title(stored) == shown

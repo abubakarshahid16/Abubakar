@@ -52,8 +52,8 @@ def _group(conn, document_id: str) -> list:
     ).fetchall()
 
 
-#: A document's own number ("DOC-X1-AB-01"), and what a scan makes of a word it could not read.
-_DOC_NUMBER = re.compile(r"^(?=.*\d)[A-Za-z0-9]+(?:-[A-Za-z0-9]+){2,}$")
+#: A document's own number ("DOC-X1-AB-01": four parts or more, so that a tag such as "P-101-A" stays in the title), and what a scan makes of a word it could not read.
+_DOC_NUMBER = re.compile(r"^(?=.*\d)[A-Za-z0-9]+(?:-[A-Za-z0-9]+){3,}$")
 _WORD = re.compile(r"^\(?(?:[A-Z]?[a-z]+|[A-Z]{2,}|\d{1,4}[A-Za-z]{0,3}|[A-Z]\d{1,4})(?:[-/](?:[A-Z]?[a-z]+|[A-Z]{2,}|\d{1,4}[A-Za-z]{0,3}))?\)?[.,:]?$|^[&+/-]$")
 
 
@@ -61,7 +61,7 @@ def _title(stored: str | None) -> tuple[float, str]:
     """(how much of the stored title reads as words, the title without the codes in front of it)."""
     words = (stored or "")[:400].replace("_", " ").split()
     numbered = next((i for i, w in reversed(list(enumerate(words[:5]))) if _DOC_NUMBER.match(w)), None)
-    if numbered is not None:
+    if numbered is not None and all(w.isupper() and len(w) <= 4 for w in words[:numbered]):  # only codes stand before it
         words = words[numbered + 1 :]
     elif "_" in (stored or ""):  # "AB_CD_Shed Paint": the codes joined to the first word
         while len(words) > 2 and words[0].isupper() and len(words[0]) <= 4:
