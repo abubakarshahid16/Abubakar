@@ -239,6 +239,20 @@ def _facts_joined(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{**p, "question": p["question"] + joined[id(p)]} if id(p) in joined else p for p in out]
 
 
+#: The words a query form's own headings are made of; closed, so a heading that names anything of the project stays a request.
+_HEADING_WORDS = frozenset(
+    """a and by details description for from in of on or the to background basis brief clarification clarifications company conflict contractor contractors
+    document documents drawing drawings attachment attachments finding findings information issue justification proposal proposed query question questions reason
+    reasons reference references request requested requests resolution solution statement subject supporting suggested technical title evaluation""".split()
+)
+
+
+def _form_heading(said: str) -> bool:
+    """A heading printed on the form ("Contractor's Proposed Solution:"), listed as if it asked something: made of the form's own words only."""
+    words = re.findall(r"[^\W\d_]+", re.sub(r"['\u2019]s\b", "", said.casefold()))
+    return "?" not in said and 0 < len(words) <= 8 and all(w in _HEADING_WORDS for w in words)
+
+
 def settled(proposals: list[dict[str, Any]], context: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The requests found, tidied as the module note says. Each keeps its file and page."""
     _pages, files = pages_of(context)
@@ -256,7 +270,7 @@ def settled(proposals: list[dict[str, Any]], context: list[dict[str, Any]]) -> l
             continue
         out.append({**p, "question": said})
     out = _facts_joined(_once(out))
-    out = [p for p in out if not _title_line(p["question"])] or out  # never the last one: a query keeps something to read
+    out = [p for p in out if not _title_line(p["question"]) and not _form_heading(p["question"])] or out  # never the last one: a query keeps something to read
     return out + unread(files, [p["question"] for p in out]) if out else out
 
 

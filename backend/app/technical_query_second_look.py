@@ -702,8 +702,8 @@ AGAIN = (
     "Write the whole reply again from the sources above. For each of these points look in every source for the words that decide it. Decide "
     "by them and cite them; words that support the decision in general are enough. Only when no source bears on it, do not "
     "decide that fact: say that it is not yet confirmed and what is needed (stance not_yet_confirmed). STILL give the contract's rule that is written for this case, with its citation, when it decides "
-    "what the contractor does either way: the order of precedence, an earlier COMPANY answer. Leave out a rule whose condition nobody says is met."
-    "  Every other point is answered in full, as before."
+    "what the contractor does either way: the order of precedence, an earlier COMPANY answer. Leave out a rule whose condition nobody says is met. "
+    "Every other point is answered in full, as before."
 )
 #: Opens the note on a decision that stands in the letter although the comparison found it not proven: it holds approval until the decision is
 #: corrected, or the engineer takes the note out (`technical_query_auto.approval_reasons`).

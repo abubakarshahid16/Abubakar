@@ -413,3 +413,11 @@ def test_a_form_that_timed_out_once_is_drawn_again(monkeypatch, tmp_path):
 
     monkeypatch.setattr(R, "_pdf_pages", pages)
     assert R._view({"path": str(path)})["pages"] and len(calls) == 2
+
+
+def test_a_heading_of_the_form_is_no_request_and_every_real_one_stays():
+    from app import technical_query_wording as W
+
+    rows = [{"question": q, "filename": "a.pdf", "page": 1} for q in ("Confirm the lid width of 40 mm.", "Contractor's Proposed Solution:", "3. Description of Conflict", "Lid material", "Attachments")]
+    assert [p["question"] for p in W.settled(rows, [])] == ["Confirm the lid width of 40 mm.", "Lid material"]
+    assert W.settled([{"question": "Technical Query"}], [])  # never the last one

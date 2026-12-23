@@ -25,8 +25,14 @@ log = logging.getLogger(__name__)
 _RESTS_ON_A_RULE = re.compile(
     r"\b(?:precedence|priority|prevail\w*|govern\w*|stringent|strict(?:er|est)|onerous|demanding|supersed\w*|offshore|onshore|rank\w*|change order|compensation|costs?|"
     r"schedule impact|extension of time|contract price|waiver|appl(?:y|ies|icable)|compl(?:y|ies|iance))\b", re.IGNORECASE)  # fmt: skip
-#: A sentence that surely decides by a rule which chooses: the app must have listed at least one decision then.
-_CHOOSES = re.compile(r"\b(?:precedence|prevail\w*|overrid\w*|(?:more|most) (?:stringent|onerous|demanding)|takes? priority)\b", re.IGNORECASE)
+#: A sentence that surely decides by a rule which chooses: the app must have listed at least one decision then, and a "yes" needs the words that show the case.
+_CHOOSES = re.compile(
+    r"\b(?:precedence|priority|prevail\w*|govern\w*|supersed\w*|rank(?:s|ed|ing)?|overrid\w*|overrul\w*|stringent|onerous|demanding|strict(?:er|est)|"
+    r"(?:higher|highest|tighter|tightest)[ ](?:requirement|standard|limit|value)|controls?|controlling)\b", re.IGNORECASE)  # fmt: skip
+#: The rules for the stricter paper: not shown to fit, the letter is better without them, and is written once more.
+_STRICTEST = re.compile(r"\b(?:stringent|onerous|demanding|strict(?:er|est)|overrid\w*)\b", re.IGNORECASE)
+#: Told to the writer only, never in a note.
+LEAVE_OUT = " Leave this rule out, or say on what it depends, unless a source shows that it is written for this case."
 #: The passages in which a paper says what it is for.
 _SCOPE = re.compile(r"\b(?:scope|applies|apply|applicable|applicability|excludes?|excluded|does not cover|covers|in case of conflict|precedence|days)\b", re.IGNORECASE)
 #: The only decisions a rule's words may be put behind as their source: which paper governs, and that there is no conflict. The WHOLE sentence must be made of
@@ -41,7 +47,7 @@ _OTHER_DECISION = re.compile(
     r"\b(?:accept\w*|agree\w*|approv\w*|permit\w*|allow\w*|proceed\w*|waiv\w*|reject\w*|costs?|pay\w*|price\w*|charg\w*|expense\w*|compensat\w*|reimburs\w*|chang\w*|"
     r"variation\w*|days?|delay\w*|extension\w*|schedule impact|propos\w*|deviat\w*|objection\w*|claim\w*|entitle\w*|consent\w*|grant\w*|may|can|ok|okay)\b", re.IGNORECASE)  # fmt: skip
 #: A sentence that states its own condition decides nothing for a case in which the condition is not met.
-_CONDITION = re.compile(r"\b(?:if|where|when|unless|provided that|to the extent|any)\b[ ]\w", re.IGNORECASE)
+_CONDITION = re.compile(r"\b(?:if|where|when|unless|provided that|to the extent|in case of any|for any conflict)\b[ ]\w", re.IGNORECASE)
 _BLOCK = re.compile(r"^\[S(\d{1,3})\] \(", re.MULTILINE)
 MAX_SOURCE_CHARS, MAX_SCOPE_BLOCKS = 60_000, 12
 #: Opens the note on a decision whose rule was not shown to fit; it holds approval until the engineer has looked and takes it out.
@@ -144,9 +150,9 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str]) -> tupl
             wrong.append(line)
         elif not (d.get("fits") == "yes" and shown and said):
             unshown.setdefault(_short(d.get("missing"), 120).casefold() or line, []).append(line)  # also a finding on a sentence that is not there: said, never dropped
-            if _CHOOSES.search(said):
-                loose.append(f"{line} Leave this rule out, or say on what it depends, unless a source shows that it is written for this case.")
-        elif _WHICH_GOVERNS.fullmatch(said.replace("*", "").rstrip(" .") + " ") and not re.search(r"\[[ \t]{0,3}S\d", letter[n - 1]) and not re.search(r"[\[\]\"\u201c\u201d\n]", words[0]):
+            if _STRICTEST.search(said):
+                loose.append(line + LEAVE_OUT)
+        elif case and _WHICH_GOVERNS.fullmatch(said.replace("*", "").rstrip(" .") + " ") and not re.search(r"\[[ \t]{0,3}S\d", letter[n - 1]) and not re.search(r"[\[\]\"\u201c\u201d\n]", words[0]):
             at = [number for number, block in blocks if claim_quote_verified(words[0], block)]
             if at:
                 proofs[letter[n - 1]] = (at[0], " ".join(words[0].split()))
@@ -192,19 +198,24 @@ def checked(text: str, question: str, prompt: str, ask: Callable[..., str], agai
 
     if not settings.technical_query_rule_fit_enabled:
         return text
-    wrong: list[str] = []  # stands as found until the letter written again has been looked at: a failure in between never loses it
+    wrong: list[str] = []
+    unshown: list[str] = []  # both stand as found until the letter written again has been looked at: a failure in between never loses it
+
+    def held() -> list[str]:
+        return [*(UNPROVEN + w for w in dict.fromkeys(wrong)), *(NOT_SHOWN + u for u in dict.fromkeys(unshown))]
+
     try:
         found = look(text, question, prompt, ask)
         if found is None:
             return text
-        wrong = found[0]
+        wrong, unshown = found[0], found[1]
         if (wrong or found[3]) and (new := again([*wrong, *found[3], *_unproven(text)])) is not None:
             text = new
             found = look(text, question, prompt, ask) or ([], [], {}, [])
-            wrong = found[0]
+            wrong, unshown = found[0], found[1]
     except Exception as exc:  # noqa: BLE001 - the reply stands, and says that this check did not finish; the kind of failure is logged
-        return errors.fell_back("technical_query_rule_fit: the rule check did not finish; the reply stands", exc, _noted(text, [*(UNPROVEN + w for w in dict.fromkeys(wrong)), NOT_RUN]))
-    return _noted(_with_proofs(text, found[2]), [*(UNPROVEN + w for w in dict.fromkeys(wrong)), *(NOT_SHOWN + u for u in dict.fromkeys(found[1]))])
+        return errors.fell_back("technical_query_rule_fit: the rule check did not finish; the reply stands", exc, _noted(text, [*held(), NOT_RUN]))
+    return _noted(_with_proofs(text, found[2]), held())
 
 
 def _unproven(text: str) -> list[str]:
