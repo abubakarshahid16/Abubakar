@@ -338,10 +338,18 @@ def _only_print(box: list[str]) -> bool:
                     return 1 + size
         return 0
 
+    if len(box) == 1 and _SIGN_PLACE.match(box[0]) and re.match(r"\W*(?:date|position|designation)\b", box[0], re.IGNORECASE) and not re.search(r"\bdate\s*:\s*(?=.{0,20}\d)[\w./-]{1,12}(?:[ ][\w./-]{1,12}){0,2}\W*$", box[0], re.IGNORECASE):
+        return False  # "Position: option B" with nothing else of a signing block is an answer
     own = 0
     while own < len(box) and (size := printed(own)):
         own += size
     return own == len(box) or (own > 0 and bool(_FORM_NOTE.match(box[own])) and not _DECISION.search(" ".join(box[own:])))
+
+
+def printed_apart(text: str) -> str:
+    """The reply as `reply_text` gives it, or "" when it is only what the form prints of itself."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return "" if _only_print(lines) else " ".join(lines)
 
 
 _PAGE_NUMBER = re.compile(r"^\W*(?:page|sheet)\W{0,3}\d{1,3}(?:\s?(?:of|/)\s?\d{1,3})?\W*$|^\W?[-\u2013\u2014]\s?\d{1,3}\s?[-\u2013\u2014]\W?$", re.IGNORECASE)

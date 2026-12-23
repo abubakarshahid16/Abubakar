@@ -275,8 +275,11 @@ def test_companys_words_are_taken_whole_and_nothing_of_the_contractors(monkeypat
     twice = [f"Which?\n7. {EVAL}\nThe red lid is refused.", f"{EVAL}\nSee\nAttachment 3: the blue lid is refused.\nQuery Closed: No"]
     assert C.own_reply(twice)[0] == "The red lid is refused. See Attachment 3: the blue lid is refused."
     assert not any("refused" in page for page in C.own_reply(twice)[1])
-    short = [f"Which lid is right for the shed?\n{EVAL}\nUse the red lid.\n{box2}\nNo blue lid.\nQuery Closed: No"]
-    assert F.own_reply_of("none", "f.pdf", short)[0] == "Use the red lid. No blue lid."
+    short = [f"Which lid is right for the shed?\n{EVAL}\nCOMPANY confirms that the red lid shall be used on the shed.\n{box2}\nCONTRACTOR shall proceed with the red lid.\nQuery Closed: No"]
+    assert F.own_reply_of("none", "f.pdf", short)[0] == "COMPANY confirms that the red lid shall be used on the shed. CONTRACTOR shall proceed with the red lid."
+    # in a printed form a word in the box may be the form's own: only what reads like a reply is one
+    for own in ("Approved \u2610 Rejected \u2610", "Initials:", "For COMPANY:", "Lead Engineer    Project Manager", "Attachments: None"):
+        assert F.own_reply_of("none", "f.pdf", [f"Which lid is right for the shed?\nCOMPANY Response:\n{own}\nName:\nSignature:\nDate:"]) is None, own
     assert F.own_reply_of("none", "f.pdf", [f"Which lid is right for the shed?\n{EVAL}\n{box2}\nShed Works form 2"]) is None  # a page's foot is no answer
     with db.connect() as conn:  # an enclosure is given whole, whatever it reads like
         conn.execute("INSERT INTO documents(id, filename, sha256, size_bytes, stored_path, status, uploaded_at) VALUES ('enc', 'e.pdf', 'enc', 1, '/nowhere/e.pdf', 'completed', '2026-01-01')")
@@ -300,7 +303,7 @@ def test_what_the_form_prints_of_itself_under_a_box_is_no_answer(under):
     assert C.own_reply(pages)[0] == "" and C.own_reply(pages)[1] == pages and F.own_reply_of("none", "f.pdf", pages) is None
     for beside in ("TBA", "Date: 12 Mar 2026", "Shed Engineer"):
         assert C.own_reply(["Which lid is right?\nCOMPANY Response: " + beside + "\n" + "\n".join([*under, "Query Closed: No"])])[0] == ""
-    for words in (["The red lid stays."], ["No."], ["Yes, and no blue lid."], ["The blue lid is accepted. Cost effect: Yes No"], ["Blue lid is accepted.", "Cost effect: Yes No"], ["Use the flat head"], ["Name: use the red lid"], ["Red lid", "Lead Engineer"], ["Date: the lid is accepted from May."], ["Yes"], ["LID IMPACT", "Yes"], ["Blue lid may be used: \uf0fe Yes \uf0a8 No"], ["Blue lid may be used: \u2705 Yes No"], ["LID IMPACT", "\u2612 Yes", "\u2610 No"], ["The lid has no impact", "Yes No"], ["CONTRACTOR may use steel lids here: \u2612 Yes \u2610 No"], ["Senior Engineer", "Note: the blue lid is acceptable for all boxes"], ["-" * 200 + " Yes, the blue lid."], ["Approved", "Note: the red lid only."], ["The lid is chosen by the", "project manager"], ["Lid effect Yes No", "The red lid stays."]):
+    for words in (["The red lid stays."], ["No."], ["Yes, and no blue lid."], ["The blue lid is accepted. Cost effect: Yes No"], ["Blue lid is accepted.", "Cost effect: Yes No"], ["Use the flat head"], ["Name: use the red lid"], ["Red lid", "Lead Engineer"], ["Date: the lid is accepted from May."], ["Yes"], ["LID IMPACT", "Yes"], ["Position: option B"], ["Date: 14 days after delivery"], ["Blue lid may be used: \uf0fe Yes \uf0a8 No"], ["Blue lid may be used: \u2705 Yes No"], ["LID IMPACT", "\u2612 Yes", "\u2610 No"], ["The lid has no impact", "Yes No"], ["CONTRACTOR may use steel lids here: \u2612 Yes \u2610 No"], ["Senior Engineer", "Note: the blue lid is acceptable for all boxes"], ["-" * 200 + " Yes, the blue lid."], ["Approved", "Note: the red lid only."], ["The lid is chosen by the", "project manager"], ["Lid effect Yes No", "The red lid stays."]):
         assert C.own_reply([f"Which?\n{EVAL}", "\n".join([EVAL, *words, "Query Closed: No"])])[0] == " ".join(words)
 
 
@@ -308,6 +311,8 @@ def test_what_the_form_prints_of_itself_under_a_box_is_no_answer(under):
 @pytest.mark.parametrize("ask", ["Question:", "Contractor Question:", "Clarification Required:"])
 @pytest.mark.parametrize("answer", ["Response:", "COMPANY Response:"])
 def test_an_empty_form_of_two_pages_that_prints_its_titles_on_each_is_not_answered(ask, answer, foot):
+    from app import correspondence as C
+
     head = f"Blue Shed Works\nTechnical Query\nQuery No: 9\nSubject: lid\n{ask}\n"
     for number in ("\nPage {} of 2", ""):
         for one, two in (("Can the lid be blue here instead of red?", "Please confirm the hinge is made of steel.\n"), ("Can the lid be blue here instead of red?", "")):
@@ -315,8 +320,8 @@ def test_an_empty_form_of_two_pages_that_prints_its_titles_on_each_is_not_answer
             assert F.own_reply_of("none", "f.pdf", pages) is None
     runs_on = [f"{head}The lid is blue and\n{answer}\nPage 1 of 2", f"Blue Shed Works\nmust the hinge be steel as well?\n{answer}\n{foot}\nPage 2 of 2"]
     assert F.own_reply_of("none", "f.pdf", runs_on) is None
-    written = [pages[0], f"{head}Please confirm the hinge.\n{answer}\nThe hinge is steel.\n{foot}"]
-    assert F.own_reply_of("none", "f.pdf", written)[0] == "The hinge is steel."
+    written = [pages[0], f"{head}Please confirm the hinge.\n{answer}\nCOMPANY confirms that the hinge shall be of steel as shown.\n{foot}"]
+    assert C.own_reply(written)[0] == "COMPANY confirms that the hinge shall be of steel as shown."
     for number in ("Page 1 of 2", "- 1 -"):
         over = [f"{head}Can the lid be blue here?\nCOMPANY Response:\n{number}", "Blue Shed Works\nTechnical Query\nCOMPANY has no objection to the blue lid.\nThe hinge shall be of steel as shown.\nDate: 3 May 2026"]
         assert F.own_reply_of("none", "f.pdf", over)[0].startswith("COMPANY has no objection to the blue lid. The hinge shall be of steel as shown.")

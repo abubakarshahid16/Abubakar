@@ -570,6 +570,10 @@ def _section_bodies(lines: list[str]) -> list[list[str]]:
     ("Question", a heading naming the clarification) gives its lines up to the next section heading; a field with its text on the same
     line ("Question: ...") gives that text up to the next field or a blank line. A references block first is skipped."""
     out: list[list[str]] = []
+    # where COMPANY's answer begins: its title with nothing asked under it before the next one. An answer the contractor quotes in the question does not end it
+    titles = [n for n, line in enumerate(lines) if _ANSWER_LINE.match(line)]
+    under = lambda n, after: itertools.takewhile(lambda line: not _SECTION_LABEL.match(line.strip()) and not _FIELD.match(line), lines[n + 1 : after])  # noqa: E731
+    answers = {n for n, after in itertools.zip_longest(titles, titles[1:]) if after is None or not any(_asks_here(line) or _NUMBERED.match(line) for line in under(n, after))}
     i = 0
     while i < len(lines):
         line = lines[i]
@@ -587,7 +591,7 @@ def _section_bodies(lines: list[str]) -> list[list[str]]:
             following = lines[j]
             if rest and (_NEXT_FIELD.match(following) or not following.strip()):
                 break
-            if not rest and (_SECTION_END.match(following) or _ANSWER_LINE.match(following) or (j > i + 1 and len(following.split()) <= 6
+            if not rest and (_SECTION_END.match(following) or j in answers or (j > i + 1 and len(following.split()) <= 6
                                                               and _SECTION_LABEL.match(following.strip()))):
                 break
             body.append(following)
@@ -750,12 +754,13 @@ TITLE_LINES = 3
 _REFERENCES = re.compile(r"^\s*references?\s*:?\s*$", re.IGNORECASE)
 #: A section heading that ends a question SECTION (a label standing alone, the form's next part): the answer, approval or sign-off part.
 _SECTION_END = re.compile(
-    r"^\s*(answer|reply|response|approved|approval|signature|name|position|date|company|company('s)? (response|reply|answer|evaluation|resolution)\b[^.;?]{0,60}|contractor('s)? (proposal|response)|"
+    r"^\s*(answer|reply|response|approved|approval|signature|name|position|date|company|contractor('s)? (proposal|response)|"
     r"proposed (answer|solution)|query no\.?|to be (answered|completed|filled)\b.*)\s*[:\-]?\s*$",
     re.IGNORECASE,
 )
 #: The line on which the answer begins, its words beside the title or under it: "COMPANY Response: ...", "Response by COMPANY:", "Company Comments".
-_ANSWER_LINE = re.compile(r"^\s*(?:(?:company(?:['\u2019]?s)?\s+)(?:answer|reply|response|comments?|evaluation|resolution)\b|(?:answer|reply|response|comments?)\s+by\s+(?:the\s+)?company\b|(?:answer|reply|response))\s*(?:\([^()]{0,60}\)\s*)?(?::|$)", re.IGNORECASE)
+_ANSWER_LINE = re.compile(r"^\s*(?:(?:company(?:['\u2019]?s)?\s+)(?:answer|reply|response|comments?|evaluation|resolution)\b(?:\s+(?:of|and|to|/)\b[^.;?:]{0,60})?|(?:answer|reply|response|comments?)\s+by\s+(?:the\s+)?company\b|(?:answer|reply|response))\s*(?:\([^()]{0,60}\)\s*)?(?::|$)", re.IGNORECASE)
+_NUMBERED = re.compile(r"^\s*\(?(?:\d{1,2}|[a-z])[.)]\s", re.IGNORECASE)
 #: What the contractor means to do, put to COMPANY without a word that asks.
 _INTENDS = re.compile(r"\b(?:contractor|we)\b[^.;?]{0,40}\b(?:intends?|plans?)\s+to\b", re.IGNORECASE)
 #: The form's foot on a line of its own: only the words of a sign-off table ("Prepared Revised", "Approved by:"), never a sentence.

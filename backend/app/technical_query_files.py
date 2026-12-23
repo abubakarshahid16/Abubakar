@@ -477,26 +477,28 @@ def _reads(query_id: str) -> tuple[Any, list[Any]]:
 
 def own_reply_of(document_id: str, filename: str, pages: list[str]) -> tuple[str, list[str]] | None:
     """(COMPANY's words in the reply boxes of this form, its pages without them), or None when no box is written. A Word form says which of its boxes are empty, and
-    that decides (23 Dec 2026: one form of twenty had its evaluation written and its resolution empty). In any other file whatever stands in a box whose end the
-    form shows is written there; where no end is seen, the text itself has to read like a reply (`correspondence.reply_state`), because a page's foot may follow."""
+    that decides (23 Dec 2026: one form of twenty had its evaluation written and its resolution empty). Any other file shows no empty places: there the text itself has
+    to read like a reply (`correspondence.reply_state`, the one judge of that), and the boxes only say which words are COMPANY's (24 Dec 2026: every rule that
+    judged a printed form by what stands in its boxes took some form's own print, or the contractor's text, for an answer)."""
     from . import correspondence, tq_form_boxes
     from . import technical_query_return as R
 
     said, rest, ended = correspondence.own_reply(pages)
+    judged = correspondence.reply_state(pages)[0] in ("approved", "reply_unsigned")
+    if not str(filename).lower().endswith(".docx"):
+        said = said or correspondence.printed_apart(correspondence.reply_text(pages))
+        return (said, rest) if judged and said else None
     if not said:
         return None
-    judged = ended or correspondence.reply_state(pages)[0] in ("approved", "reply_unsigned")
-    if str(filename).lower().endswith(".docx"):
-        try:
-            with R.open_word(R._stored_bytes(document_id) or b"") as book:
-                found = R.locate_word(book.read("word/document.xml").decode("utf-8", "replace"))
-        except (R.FormError, KeyError, zipfile.BadZipFile):
-            return None
-        titles = found.labels[tq_form_boxes.EVALUATION] + found.labels[tq_form_boxes.RESOLUTION]
-        if len(found.places) >= max(titles, 1):
-            return None
-        judged = judged or (titles > 0 and not found.placeholders)
-    return (said, rest) if judged else None
+    try:
+        with R.open_word(R._stored_bytes(document_id) or b"") as book:
+            found = R.locate_word(book.read("word/document.xml").decode("utf-8", "replace"))
+    except (R.FormError, KeyError, zipfile.BadZipFile):
+        return None
+    titles = found.labels[tq_form_boxes.EVALUATION] + found.labels[tq_form_boxes.RESOLUTION]
+    if len(found.places) >= max(titles, 1):
+        return None
+    return (said, rest) if judged or ended or (titles > 0 and not found.placeholders) else None
 
 
 def given_answer(query_id: str) -> str | None:
