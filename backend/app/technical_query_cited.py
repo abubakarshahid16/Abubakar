@@ -330,8 +330,8 @@ def _openings(lines: list[str], own: tuple[int, ...], prior: str | None = None) 
         if number is None or "..." in line:
             continue
         n = tuple(map(int, number.split(".")))
-        if max(n[1:], default=0) > 99:
-            continue  # a paper's own number ("... in line with GI" / "2.710 ..."), never a clause (302.3.5 of a piping code is one)
+        if max(n[1:], default=0) > 99 and not (own and (n[: len(own)] == own or _follows(n, own))) and not re.search(r"[.;:?!][\"'\u201d\u2019)\]]*\s*$", before):
+            continue  # a paper's own number ("... in line with GI" / "2.710 ..."), inside a sentence that is not finished
         kind = OWN if own and n[: len(own)] == own else NEXT if own and _follows(n, own) else OTHER
         if chapter and i not in known:
             if kind == NEXT or chapter.group(2).isupper():

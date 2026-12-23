@@ -185,3 +185,13 @@ def test_a_book_that_numbers_its_clauses_above_99_is_read_like_any_other(monkeyp
         later = [(2, f"{above}The loads are limited as follows:\n(a) one,\n(b) two.\n302.3.6 Limits of Lids\nOTHER\n303 TOOLS\nOTHER")]
         monkeypatch.setattr(TC, "_part_pages", lambda _conn, _doc, later=later: later)
         assert TC.run_on(None, _found("The loads are limited as follows:", page=2))["text"].endswith("(b) two.")
+
+
+@pytest.mark.parametrize("first,second", [("250.102", "250.104"), ("4.101", "4.102"), ("6.101.1", "6.101.2"), ("6.99", "6.100"), ("22.101", "22.102"), ("302.3.5", "302.3.6")])
+@pytest.mark.parametrize("own_words", ["Bolts of Sheds\nBolts are dry.", "Bolts of the shed are kept dry and are painted in\nthe invented colour of the works."])
+def test_clause_numbers_above_99_end_a_clause_like_any_other(monkeypatch, first, second, own_words):
+    pages = [(1, f"{first} {own_words}\n{second} Lids of Sheds\nOTHER")]
+    assert TC.whole_clause(pages, first)["text"] == f"{first} {own_words}"
+    colon = [(1, f"{first} Bolts of Sheds\nBolts are as follows:\n(a) one.\n{second} Lids of Sheds\nOTHER")]
+    monkeypatch.setattr(TC, "_part_pages", lambda _conn, _doc: colon)
+    assert TC.run_on(None, _found("Bolts are as follows:", page=1))["text"].endswith("(a) one.")
