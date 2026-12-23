@@ -192,6 +192,7 @@ def _search_again(query_id: str, caller: dict) -> None:
         technical_query_agent,
         technical_query_items,
         technical_query_jobs,
+        technical_query_redraft,
         technical_query_wording,
     )
     from .technical_query_auto import evidence_outdated
@@ -220,9 +221,7 @@ def _search_again(query_id: str, caller: dict) -> None:
         log.warning("technical query: its sources were not found again before the reply (%s)", type(exc).__name__)
     finally:  # the search changes no state: what a new reply reopens is decided where it is written
         if before is not None:
-            with connect() as conn:
-                conn.execute("UPDATE technical_queries SET status=? WHERE id=? AND status='drafting' AND COALESCE((SELECT d.id FROM query_drafts d WHERE "
-                             "d.query_id=technical_queries.id ORDER BY d.version DESC LIMIT 1),'')=?", (before[0], query_id, before[1] or ""))
+            technical_query_redraft._put_back(query_id, *before)
 
 
 def write(query_id: str, caller: dict) -> str:
