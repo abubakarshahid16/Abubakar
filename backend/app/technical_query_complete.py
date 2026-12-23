@@ -13,6 +13,7 @@ that is not held, or what this search did not find (which never means that it is
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from typing import Any
@@ -43,32 +44,64 @@ REASON_WORDS = {
 PAPER_NOT_HELD = "Paper not held, compare it when it comes: "
 
 
+#: Words of a name that name no paper of their own, and a part of the contract: it is in the contract held, so "not found" is all that can be said.
+_NO_NAME = frozenset(
+    "the and for with from this that its project spec specs rev revision edition issue latest document documents paper papers specification specifications standard standards contract contracts contractor "
+    "company text none unknown not applicable named given held available drawing drawings report section clause paragraph query form".split())
+_CONTRACT_PART = re.compile(r"\b(?:schedule|attachment|appendix|annex|exhibit|volume|part|division|form of agreement)\b", re.IGNORECASE)
+#: A query, a clarification or a letter asks about a paper, and a list of contents names it: neither is the paper.
+_ASKS_OF_IT = re.compile(r"(?<![A-Za-z])(?:TQ|CFC|IQ|RFI)(?![A-Za-z])|\b(?:letter|transmittal|minutes)\b", re.IGNORECASE)
+_LISTS_IT = re.compile(r"\b(?:contents|index|list of|documents? list|references?)\b|\.{5}", re.IGNORECASE)
+#: How far into a page a paper prints its own name.
+_HEAD = 600
+
+
 def truly_not_held(paper: object) -> bool:
-    """Code's own look at the whole library: no held document is, names in its title, or prints on a page the paper of this name. False too when the name cannot be
-    looked for, or when a document is held that the person may not read: then it is "not found", which stays a thing to look at and never says more."""
+    """Code's own look at every held document, each kind of it: none is the paper of this name, has its number in its own name or as a drawing's own number, or prints its name at the head of a page. A paper that is only
+    mentioned (in a query, a list, another paper) is not held.
+    True only after a look that could have found it: a name that names no paper ("none", "the contract"), a part of the contract and a look that failed are
+    False. So is a held document that the person may not read: it is "not found", a thing to look at, and nothing more is said."""
     from types import SimpleNamespace
 
     from . import agentic_rag, applicability, errors
-    from .aim_review import library as L
     from .db import connect
     from .standard_ids import cited_standards
-    from .technical_query_rule_fit import _papers
 
-    name = " ".join(str(paper or "").split())[:200]
-    words = {w for w in re.findall(r"[a-z0-9]+", name.casefold()) if len(w) > 3 or any(c.isdigit() for c in w)}
-    if not words:
+    name = re.sub(r"\b(?:rev(?:ision)?|issue|edition)\b\.?[ ]?\w{1,4}\b", " ", " ".join(str(paper or "").split())[:200], flags=re.IGNORECASE)
+
+    def words_in(text: str) -> list[str]:
+        return [w for w in re.findall(r"[a-z0-9]+", text.casefold()) if (len(w) > 2 or w.isdigit()) and w not in _NO_NAME]
+
+    numbers = {n for n in re.findall(r"(?<![\w-])[A-Za-z0-9]+(?:[-_/][A-Za-z0-9]+)*(?![\w-])", name) if re.search(r"[A-Za-z]", n) and re.search(r"\d", n) and len(n) > 4}
+    title = words_in(re.sub("|".join(map(re.escape, [*cited_standards(name), *numbers])) or r"(?!)", " ", name))
+    words = title if len(title) > 1 else words_in(name)  # its title, looked for apart from a number that stands beside it
+    if _CONTRACT_PART.search(name) or not words or (len(words) < 2 and not numbers):
         return False
+
+    def flat(text: object) -> str:
+        return re.sub(r"[^a-z0-9]", "", str(text or "").casefold())
+
     try:
         with connect() as conn:
-            held = L.library(conn)
-            ids, numbers = cited_standards(name), _papers(name)
-            if ids:
-                return not any(applicability.find_standard(held, i) for i in ids)
-            titles = [set(re.findall(r"[a-z0-9]+", f"{e.get('title') or ''} {e.get('filename') or ''} {e.get('document_number') or ''}".casefold())) for e in held]
-            if any(words <= t for t in titles):
+            held = [dict(r) for r in conn.execute("SELECT d.id AS id, d.filename AS filename, c.document_number AS document_number, c.title AS title "
+                                                  "FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id").fetchall()]  # fmt: skip
+            if any(applicability.find_standard(held, i) for i in cited_standards(name)):
+                return False
+            held = [e for e in held if not _ASKS_OF_IT.search(f"{e['filename'] or ''} {e['title'] or ''}".replace("_", " "))]
+            named = [" ".join(str(e.get(k) or "") for k in ("title", "filename", "document_number")) for e in held]
+            if any(flat(n) in flat(t) for n in numbers for t in named) or any(set(words) <= set(re.findall(r"[a-z0-9]+", t.casefold())) for t in named):
                 return False
             everything = SimpleNamespace(readable=frozenset(e["id"] for e in held))
-            return not any(any(agentic_rag.Loop.pages_numbered(everything, conn, n)) for n in numbers)
+            if any(agentic_rag.Loop.pages_numbered(everything, conn, n)[0] for n in numbers if re.search(r"[-_/]", n)):
+                return False
+            # its name stands there as a title: a short line of its own, not a sentence about it
+            phrase = re.compile(r"\W+(?:\w+\W+){0,2}?".join(map(re.escape, words)), re.IGNORECASE)
+            rows = conn.execute("SELECT page FROM (SELECT p.document_id AS doc, substr(COALESCE(NULLIF(TRIM(p.text), ''), o.text, ''), 1, ?) AS page FROM pages p LEFT JOIN page_ocr o "
+                                "ON o.document_id = p.document_id AND o.page_no = p.page_no AND o.error IS NULL) WHERE doc IN (SELECT value FROM json_each(?)) AND "
+                                + " AND ".join("page LIKE ?" for _ in words), (_HEAD, json.dumps(sorted(everything.readable)), *(f"%{w}%" for w in words)))  # fmt: skip
+            if len(words) > 1 and any(not _LISTS_IT.search(page) and any(phrase.search(ln) and len(re.findall(r"\w+", ln)) <= len(words) + 4 for ln in page.splitlines()) for (page,) in rows):
+                return False
+            return True
     except Exception as exc:  # noqa: BLE001 - logged by its kind: a look that failed proves nothing, so the point stays a thing to look at
         return errors.fell_back("technical_query_complete: whether a paper is held was not looked at", exc, False)
 

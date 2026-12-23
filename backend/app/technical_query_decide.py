@@ -193,7 +193,7 @@ def settled(sheet: dict) -> dict:
 
 
 #: To handle "the conflict" as one: with the decision that there is none, the letter would say both.
-_HANDLES_IT = re.compile(r"\b(?:record|report|register|log|list|raise|notify|submit|refer|resolve|settle|close)\w*\b(?:[ ][\w/-]+){0,4}[ ](?:conflicts?|discrepanc(?:y|ies))\b(?![ ]of[ ]interest)", re.IGNORECASE)
+_HANDLES_IT = re.compile(r"^\W*(?:(?:CONTRACTOR|the contractor)[ ](?:shall|must|has to)[ ])?(?:record|report|register|log|list|raise|notify|refer|resolve|settle|close|treat)\b(?:[ ][\w/-]+){0,3}?[ ](?:this|the)[ ](?:\w+[ ])?(?:conflict|discrepancy)\b(?![ ]of[ ]interest)", re.IGNORECASE)
 NO_SUCH = "Not in the letter, because it says there is no conflict: "
 ASIDE = "Not in the letter, because it says there is no cost and no schedule impact: "
 
@@ -248,13 +248,19 @@ def needed_things(sheet: dict) -> dict:
     return {**sheet, "requests": requests, "notes": [*_strings(sheet.get("notes")), *(FURTHER + thing for thing in general)]}
 
 
+_NOT = re.compile(r"\b(?:not|no|never|neither|nor|without|unless|except)\b", re.IGNORECASE)
+
+
 def with_known_marks(sheet: dict, prompt: str, question: str) -> dict:
     """Each decided sentence with the mark of its figure too, where the same decisions already prove that figure with another mark (23 Dec 2026: most "not
     confirmed" labels stood on a true value whose sentence cited only the rule that decides, while the sentence before it cited the value). No word changes,
-    nothing is searched: the figure has to stand in that mark's own quotation, the name of a paper in its source. The reply's figure check judges, unchanged."""
-    from .answer import _without_printed_names, ground_numbers
+    nothing is searched: the figure has to stand in that mark's own quotation, the name of a paper in its source, and the source has to speak of the same thing: the
+    same number of days or millimetres of something else is no proof. The reply's figure check judges, unchanged."""
+    from .answer import _without_printed_names, ground_numbers, polarity_conflict
+    from .technical_query_complete import sentences_of
     from .technical_query_rule_fit import blocks_of
-    from .technical_query_second_look import _MARK
+    from .technical_query_second_look import _MARK, _plain_words
+    from .technical_query_source_fit import _terms
 
     blocks = blocks_of(prompt)
     last = max(blocks, default=0)
@@ -272,6 +278,15 @@ def with_known_marks(sheet: dict, prompt: str, question: str) -> dict:
             return not ground_numbers(f"{plain.rstrip(' .')} [S{n}].", rows)[1]
         return not ground_numbers(plain, rows)[1] or not ground_numbers(_without_printed_names(plain, [rows[k - 1] for k in cited if 1 <= k <= last], question), rows)[1]
 
+    def same_subject(value: str, n: int, mark: str) -> bool:
+        """Half of the words that name the subject of the sentence stand in the quoted sentence of the source, and neither says "not" where the other does not."""
+        said = " ".join(_MARK.sub(" ", value).split())
+        quote = _plain_words(_MARK.fullmatch(mark).group(2))
+        there = " ".join(s for s in sentences_of(blocks[n]) if quote and quote in _plain_words(s)) or mark
+        about = {w[:6] for w in _terms(said) if not re.search(r"\d", w)}
+        theirs = {w[:6] for w in _terms(f"{there} {blocks[n].splitlines()[0]}")}
+        return bool(about) and 2 * len(about & theirs) >= len(about) and bool(_NOT.search(said)) == bool(_NOT.search(there)) and polarity_conflict(said, there) is None
+
     def proved(value: object) -> object:
         if isinstance(value, dict):
             return {k: proved(v) for k, v in value.items()}
@@ -280,7 +295,7 @@ def with_known_marks(sheet: dict, prompt: str, question: str) -> dict:
         if not isinstance(value, str) or not re.search(r"\d", _MARK.sub("", value)) or not _MARK.search(value) or clean(value):
             return value
         has = {int(m.group(1)) for m in _MARK.finditer(value)}
-        mark = next((mark for n, mark in known if n not in has and clean(value, (n, mark))), None)
+        mark = next((mark for n, mark in known if n not in has and same_subject(value, n, mark) and clean(value, (n, mark))), None)
         if mark is None:
             return value
         body = value.rstrip()
@@ -626,7 +641,7 @@ def written(question: str, prompt: str, ask: Callable[..., str], beside: Callabl
     from .aim_review.prompts import parse_json
     from .answer import _PROPOSAL_RULE
     from .claude_host import HostTimeout
-    from .technical_query_complete import PAPER_NOT_HELD
+    from .technical_query_complete import PAPER_NOT_HELD, truly_not_held
     from .technical_query_items import items_of
     from .technical_query_second_look import _texts, letter_lines, words
 
@@ -645,7 +660,7 @@ def written(question: str, prompt: str, ask: Callable[..., str], beside: Callabl
         if not isinstance(sheet, dict) or not any(isinstance(r, dict) and str(r.get("decision") or "").strip() for r in _asked(sheet)):
             log.warning("technical query decide first: no decision was given, the reply is written the old way")
             return None
-        missing = [PAPER_NOT_HELD + str(e["paper"]).strip() for e in sheet.get("exceptions") or [] if isinstance(e, dict) and e.get("here") == "paper_not_held" and str(e.get("paper") or "").strip()]
+        missing = [PAPER_NOT_HELD + str(e["paper"]).strip() for e in sheet.get("exceptions") or [] if isinstance(e, dict) and e.get("here") == "paper_not_held" and truly_not_held(e.get("paper"))]
         unsettled = [*(NOT_DECIDED + r for r in not_decided(sheet, question)), *(EXCEPTION_OPEN + e for e in open_exceptions(sheet, prompt))]
         sheet = with_known_marks(without_claims(needed_things(settled(sheet))), prompt, question)
         listed, points = numbered(sheet)

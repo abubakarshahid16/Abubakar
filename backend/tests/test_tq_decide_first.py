@@ -400,6 +400,8 @@ def test_a_figure_that_the_decisions_prove_elsewhere_gets_that_mark_and_no_other
     got = told(f"The hinge load of 7 kPa is not used {order}.")
     assert got["decision"] == f"The lid load of 1.2 kPa applies {order} {load}."
     assert got["their_reasons"] == [f"The hinge load of 7 kPa is not used {order}."]  # no mark of the decisions has it: it stays, and its label with it
+    assert told("x", f"The hinge bolts carry 1.2 kPa {order}.")["decision"] == f"The hinge bolts carry 1.2 kPa {order}."  # the same figure of another thing proves nothing
+    assert told("x", f"The lid load is not 1.2 kPa {order}.")["decision"] == f"The lid load is not 1.2 kPa {order}."
     assert told("x", f"The lid load of 1.3 kPa applies {order}.")["decision"] == f"The lid load of 1.3 kPa applies {order}."
     assert told("x", "The lid load of 1.2 kPa applies.")["decision"] == "The lid load of 1.2 kPa applies."  # no mark of its own: nothing is guessed
 
@@ -488,7 +490,8 @@ def test_a_change_order_never_stands_beside_no_impact():
 
 def test_a_conflict_that_is_none_is_not_recorded_or_settled_by_the_contractor():
     keep = ["Record the lid width on the drawing.", 'Follow the lid order [S1 "settle each conflict by the order of lids"].', "Send the settled lid list."]
-    aside = ["Record this conflict in the lid register.", "Report each lid discrepancy to COMPANY."]
+    keep += ["Submit the corrected lid sheet that closes the discrepancy.", "Report any later discrepancy between drawings.", "Submit the lid list and resolve conflicts with piping."]
+    aside = ["Record this conflict in the lid register.", "Settle the lid conflict by the order of lids."]
     sheet = {**SHEET, "conflict": {"asked": True, "answer": "none"}, "cost": {"answer": "depends"}, "requests": [{**SHEET["requests"][0], "to_do": keep + aside}], "notes": []}
     got = D.without_claims(sheet)
     assert got["requests"][0]["to_do"] == keep and got["notes"] == [D.NO_SUCH + t for t in aside]
