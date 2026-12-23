@@ -312,8 +312,10 @@ def letter_xml(letter: dict, team: bool) -> str:
             return ""
         runs = []
         for j, piece in enumerate(pieces):
-            while shown and shown[0].tag in (-1, j):
+            begun = False  # the space after a sentence goes with the next one, so the evidence number stands right behind its own sentence
+            while shown and (shown[0].tag == j or (shown[0].tag == -1 and not begun)):
                 r = shown.pop(0)
+                begun = begun or r.tag == j
                 marked = team and r.tag == j and bool(piece.get("flag")) and not piece.get("wide")
                 runs.append(_run(r.text, bold=r.bold, italic=r.italic, mono=r.mono, mark=marked))
             if team and piece.get("n"):
@@ -396,7 +398,7 @@ def render(query: dict, output: Path | None = None, *, release: bool = False) ->
         ("Query number", number),
         ("Subject", letter_subject(query)),
         ("Date", today),
-        ("Revision", f"Draft {draft['version']}"),
+        ("Revision", str(draft["version"]) if approved else f"Draft {draft['version']}"),
     ]
     if query.get("received_at"):
         info.insert(4, ("Query received", str(query["received_at"])[:10]))
@@ -428,7 +430,7 @@ def render(query: dict, output: Path | None = None, *, release: bool = False) ->
         # the question read from the attachment (or an engineer's own wording) when nobody has confirmed one (live read, 16 Dec 2026)
         read = next((str(query.get(c) or "").strip() for c in ("edited_question", "proposed_question") if str(query.get(c) or "").strip()), "")
         if read and not (query.get("confirmed_question") or "").strip():
-            body += [_p("Question as read from the query and its attachment (not yet confirmed by an engineer)", True), markdown(read, own=False)]
+            body += [_p("Question as read from the query and its attachment" + ("" if approved else " (not yet confirmed by an engineer)"), True), markdown(read, own=False)]
     confirmed = (query.get("confirmed_question") or "").strip()
     if confirmed:
         body += [_p("Question answered (confirmed by the engineer)", True), markdown(confirmed, own=False)]
@@ -438,15 +440,16 @@ def render(query: dict, output: Path | None = None, *, release: bool = False) ->
     from . import technical_query_letter
 
     letter = draft.get("letter") or technical_query_letter.split(draft, query.get("evidence") or [])
+    answer_heading = "2. Response" if approved else "2. Proposed answer"
     if letter:
-        body.append(_heading("2. Proposed answer"))
+        body.append(_heading(answer_heading))
         if not clean and letter.get("header"):
             body.append(_p(LETTER_HEADER, True))
         body.append(letter_xml(letter, team=not clean))
         if not clean:
             body += [_heading("Evidence for each sentence (team note, not for the contractor)", 2), evidence_table(letter)]
     else:
-        body += [_heading("2. Proposed answer"), markdown(draft["answer"])]
+        body += [_heading(answer_heading), markdown(draft["answer"])]
     from .technical_query_reply_checks import turned_back_mark
 
     handed_back = None if clean else turned_back_mark(draft["answer"] or "")

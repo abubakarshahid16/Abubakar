@@ -149,15 +149,21 @@ def test_code_says_not_held_only_after_a_look_that_could_have_found_the_paper(mo
 
     conn = _pages(("d0", 1, "The lids follow the Hinge Philosophy and LID-QX-41-74."), ("d3", 40, "SPRING LOCKING PHILOSOPHY\nGeneral."), ("d4", 2, "CONTENTS\nLid Paint Philosophy ..... 9"),
                   ("d5", 1, "Bolt Philosophy: please confirm."), ("d6", 1, "DRAWING NO: LID-QX-41-73"),
-                  ("d3", 60, "SPX-9310-0001 Rev 0\nSPECIFICATION FOR PAINT OF LIDS"), ("d1", 9, "2.1 References\nNFPA 924\nLatch Philosophy\nmore"))  # fmt: skip
+                  ("d3", 60, "SPX-9310-0001 Rev 0\nSPECIFICATION FOR PAINT OF LIDS"), ("d1", 9, "2.1 References\nNFPA 924\nLatch Philosophy\nmore"),
+                  ("d3", 70, "LID LINING DATA SHEET\nTag 1"), ("d3", 71, "LID PRESSURE CALCULATION\n1 Input"), ("d3", 72, "DATASHEET FOR LID HINGES\nTag 2"),
+                  ("d3", 73, "QXSPEC\u2011LL\u2011001 Invented Specification for Lid Seals and their Coating Rev 2\nGeneral"),
+                  ("d3", 74, "REFERENCE DRAWINGS\nLID-QX-51-80 LID PLAN\nLID-QX-51-81 LID SECTION\nLID-QX-51-82 LID DETAIL\nDRAWING NO. LID-QX-51-73 REV 1"),
+                  ("d3", 80, "Bidder question 4\nRef 1: LATCH DESIGN CRITERIA &\n(Doc No: QXCN-0006)\nPlease confirm."),
+                  ("d3", 81, "Procedures\nDoc No QXP-3414\nDoc No QXP-3415\nDoc No QXP-3416\n"))  # fmt: skip
     _library(conn, ("Lid Coating Philosophy.pdf", "", ""), ("SAES-Q-901.pdf", "SAES-Q-901", ""), ("LIDSPEC-77_Rev2.pdf", "", ""), ("volume 2.pdf", "", ""), ("volume 3.pdf", "", ""),
              ("TQ-00012 Bolt Philosophy.pdf", "", ""), ("merged.pdf", "", ""), ("AB123456.pdf", "", ""), ("Lid Pump Data Sheets.pdf", "", ""), ("HingeLockCalculation.pdf", "", ""))  # fmt: skip
     monkeypatch.setattr(db, "connect", lambda: nullcontext(conn))
     # only mentioned: in another paper, in a list of contents, in a query about it
-    for absent in ("Hinge Philosophy", "SAES-Q-902", "LID-QX-41-75", "Lid Paint Philosophy", "Bolt Philosophy", "Lid specification LIDSPEC-78", "NFPA 924", "Latch Philosophy"):
+    for absent in ("Hinge Philosophy", "SAES-Q-902", "LID-QX-41-75", "Lid Paint Philosophy", "Bolt Philosophy", "Lid specification LIDSPEC-78", "NFPA 924", "Latch Philosophy", "Latch design criteria", "Latch design criteria QXCN-0006", "QXP-3415"):
         assert C.truly_not_held(absent), absent
     for held in ("Lid Coating Philosophy", "The Lid Coating Philosophy document, Rev 3", "Lid Coating Philosophy (SAES-Q-902)", "Project specification for lid coating", "SAES-Q-901", "LID-QX-41-73", "Lid specification LIDSPEC-77",
-                 "Drawing AB123456, lid general arrangement", "Spring Locking Philosophy", "Lid paint specification SPX-9310-0001", "Lid pump datasheet", "Hinge lock calculations"):  # fmt: skip
+                 "Drawing AB123456, lid general arrangement", "Spring Locking Philosophy", "Lid paint specification SPX-9310-0001", "Lid pump datasheet", "Hinge lock calculations", "LID-QX-51-73", "Lid lining data sheet", "Lid lining datasheet", "Lid pressure calculations",
+                 "Lid hinges data sheet", "Lid seal specification QXSPEC-LL-001"):  # fmt: skip
         assert not C.truly_not_held(held), held
     for no_name in ("", None, "none", "unknown", "Not applicable", "not named", "the contract", "Schedule Q, lid design basis", "philosophy"):
         assert not C.truly_not_held(no_name), no_name

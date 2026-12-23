@@ -145,7 +145,7 @@ def test_the_word_team_copy_has_the_clean_letter_and_the_evidence_table_the_appr
     assert "an engineer checks and signs before it is sent" in team and "Claude" not in team and 'w:highlight w:val="yellow"' in team
     approved = text(technical_query_docx.render({**query, "status": "approved"}, tmp_path / "letter.docx"))
     assert "Evidence for each sentence" not in approved and "w:highlight" not in approved and "Draft by Claude" not in approved
-    letter_part = approved.split("2. Proposed answer", 1)[1].split("3. Sources", 1)[0]
+    letter_part = approved.split("2. Response", 1)[1].split("3. Sources", 1)[0]
     assert "[S1" not in letter_part and "to be checked" not in letter_part
 
 

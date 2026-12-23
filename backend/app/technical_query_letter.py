@@ -89,6 +89,9 @@ _MARK_QUOTE = re.compile(r"[\"“]([^\n]{3,600})[\"”]|[\"“]([^\n]{3,600})$")
 #: A BARE source mark standing as a sentence's subject ("[S1] requires ..."): read as the cited document's name when the page has
 #: it. A mark carrying a quote is never replaced: its words stay (review A of #2303).
 _SUBJECT_MARK = re.compile(r"^([ \t*_]*+)\[S(\d{1,3})\][ \t]++(?=[a-z])")
+#: The same inside a sentence, where the mark is the word a verb or a preposition waits for ("noting that [S1] requires ...", "the conditions set in [S2] before ..."):
+#: taken out, it left a hole (23 Dec 2026).
+_NOUN_MARK = re.compile(r"(?<![\w\]])(that|in|of|by|under|with|from|per|to|on)([ \t]{1,3})\[S(\d{1,3})\](?=[ \t]{1,3}(?!(?:the|an?|when|is|are|and|or|it|this)\b)(?-i:[a-z]))", re.IGNORECASE)
 #: Words before "(S2)" that make it a name, not a citation ("zone (S2)", "grade (S355)").
 _NAME_BEFORE = re.compile(
     r"\b(?:zone|class|grade|type|category|level|group|series|section|schedule|annex|appendix|item|stage|phase|steel|material|"
@@ -324,6 +327,14 @@ def letter_words(segment: str, names: dict[str, str] | None = None, known: set[s
         cites.append({"label": f"S{subject.group(2)}", "quote": None})
         text = f"{subject.group(1)}{names[f'S{subject.group(2)}']} " + text[subject.end() :]
 
+    def named(m: re.Match) -> str:
+        label = f"S{m.group(3)}"
+        if not (names or {}).get(label):
+            return m.group(0)
+        cites.append({"label": label, "quote": None})
+        return f"{m.group(1)}{m.group(2)}{names[label]}"
+
+    text = _NOUN_MARK.sub(named, text)
     # a sentence a check holds never shows a quote as the document's words, and a quote under three words proves nothing
     # (`model_evidence.MIN_CLAIM_QUOTE_WORDS`): its words stay plain and it never makes the sentence verified (review A of #2303)
     held = any(_FAILED.search(lab) for lab in [*labels, *(after or [])])

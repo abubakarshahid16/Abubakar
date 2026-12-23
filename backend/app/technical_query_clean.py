@@ -55,7 +55,7 @@ _FRONT = re.compile(
 _ACCORDING = re.compile(rf"(?:,[ \t])?\b(?:according to|as (?:stated|noted|advised|confirmed) by)[ \t](?:the[ \t])?{_MODEL}{_BRACKET}(?:,[ \t]?|(?=[ \t]{{0,2}}[.;]))", re.IGNORECASE)
 #: What may not be in an approved file: a program's name, with the word after it ("Claude Martin" is a person when the mail says so).
 _NAME = re.compile(
-    r"(?<![A-Za-z])(?:(?:(?i:claude|anthropic|chatgpt|qwen|ollama)[\w.:-]{0,40}|(?i:gpt)-?\d[\w.-]{0,20}|(?:Sonnet|SONNET|Opus|OPUS|Haiku|HAIKU)(?!\w))(?:[ \t\n][\w.]{1,30})?"
+    r"(?<![A-Za-z])(?:(?:(?i:claude|anthropic|chatgpt|qwen|ollama)[\w.:-]{0,40}|(?i:gpt)-?\d[\w.-]{0,20}|(?:Sonnet|SONNET|Opus|OPUS|Haiku|HAIKU)(?!\w))(?:[ \t][\w.]{1,30})?"
     r"|(?i:ai[ \t-](?:draft|generated|written))(?!\w)|(?i:(?:written|drafted|generated|answered|replied) by (?:an? |the )?ai)(?!\w))")  # fmt: skip
 
 
@@ -124,10 +124,18 @@ def _quoted(text: str) -> bytearray:
     return out
 
 
+#: What stands behind "**" when it raises to a power ("r**2", "10**-6", "(D/2)**n").
+_EXPONENT = re.compile(r"[-+]?(?:\d{1,4}(?:\.\d{1,4})?|[A-Za-z]|\()(?![\w*])|\(")
+
+
 def _times(text: str, a: int, b: int) -> bool:
-    """A star between two spaces that multiplies: a figure or a one-letter symbol stands beside it ("2 * 3", "L * W")."""
+    """A star that multiplies: what stands on both sides is an operand (a figure, a one-letter or capital symbol, a bracket), or the line has "="."""
     before, after = text[max(0, a - 40) : a].split(), text[b : b + 40].split()
-    return bool(before and after) and any(len(w) == 1 or any(c.isdigit() for c in w) for w in (before[-1], after[0]))
+    if not before or not after or not re.search(r"[\w)\]%]$", before[-1]) or not re.match(r"[-+.]?[\w(\[]", after[0]):
+        return False
+    if text[b].isspace() and not text[a - 1].isspace():
+        return False  # "5* applies": a footnote star
+    return "=" in text or any(len(w) == 1 or any(c.isdigit() or c in "()[]%" for c in w) or w.isupper() for w in (before[-1], after[0]))
 
 
 def inline(pieces: Iterable[tuple[str, Any]], *, bold: bool = False, own: bool = True) -> list[Run]:
@@ -162,7 +170,7 @@ def inline(pieces: Iterable[tuple[str, Any]], *, bold: bool = False, own: bool =
     def lone(a: int, b: int) -> None:
         between = a > 0 and b < n
         if not own or quoted[a] or (between and text[a - 1].isalnum() and text[b].isalnum()) \
-                or (between and text[a - 1].isspace() and text[b].isspace() and _times(text, a, b)):
+                or (between and (_times(text, a, b) or re.fullmatch(r"\w[ \t]\*[ \t]\w", text[max(0, a - 2) : b + 2]))):
             return
         drop(a, b)
 
@@ -205,7 +213,7 @@ def inline(pieces: Iterable[tuple[str, Any]], *, bold: bool = False, own: bool =
             if len(sign) >= 2:
                 if opened["**"]:
                     close("**", a, b)
-                elif len(sign) == 2 and before.isdigit() and after.isdigit():
+                elif len(sign) == 2 and ((re.search(r"[\w)\]]$", before) and _EXPONENT.match(text, b)) or (before.isspace() and after.isspace() and _times(text, a, b))):
                     continue
                 elif (not after or after.isspace()) and before and not before.isspace():
                     drop(a, b)
