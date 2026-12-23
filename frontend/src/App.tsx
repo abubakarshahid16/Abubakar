@@ -408,8 +408,8 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
-    // THE LOOK (owner, 26 Nov 2026): the new style applies when the way-back switch VITE_UI_NEW_LOOK is "true" (off by default, off on
-    // live). The same pages, menu and routes either way: only colours, type, spacing and shapes change.
+    // THE LOOK (owner, 26 Nov 2026): the new style applies in every copy of the app unless the way-back switch VITE_UI_NEW_LOOK is
+    // "false" (look.ts). The same pages, menu and routes either way: only colours, type, spacing and shapes change.
     document.documentElement.setAttribute("data-look", NEW_LOOK ? "new" : "classic");
     // A forgotten preference is a nuisance; a crash on a blocked storage API
     // is a broken app. The theme still applies for this session either way.

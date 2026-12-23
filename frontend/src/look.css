@@ -3,7 +3,7 @@
    ~/project/planner/NEW-LOOK-SPEC-26nov.md). The SAME app: all 11 menu items, the same page names, pages and routes.
 
    One file of tokens. It changes nothing by itself: it applies only while <html> carries data-look="new", which the app stamps when
-   the way-back switch VITE_UI_NEW_LOOK is "true" (OFF by default, OFF on live). Every screen already draws from these token names
+   the way-back switch VITE_UI_NEW_LOOK is not "false" (ON by default in every copy of the app). Every screen already draws from these token names
    (ink-* surfaces, slateish-* text, signal-* action colour, pill-* status colours, radius, shadow, type), so the whole app changes together.
 
    Contrast, measured (WCAG AA): white on the action colour 5.18:1; link text 6.92:1; secondary text 6.98:1 on the page ground; side menu
