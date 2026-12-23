@@ -526,6 +526,8 @@ def test_a_value_is_the_same_in_calendar_days_and_a_second_unit_of_the_source_is
     assert not S._values_lost(leans, {"900mm"}) and S._values_lost(leans, set())
     both = 'The lid follows the book [S1 "350 kPa (51 psi) and 60 °C for 30 min"].'
     assert not S._values_lost(both, {"350kpa", "60°c", "30min"}) and S._values_lost(both, {"60°c", "30min"})
+    limits = 'The lid follows the book [S1 "minimum 10 mm and maximum 50 mm"].'
+    assert S._values_lost(limits, {"10mm"}) and not S._values_lost(limits, {"10mm", "50mm"})
 
 
 def test_the_writer_is_told_at_the_first_try_what_the_letter_never_loses():
@@ -565,3 +567,18 @@ def test_a_quotation_inside_the_words_of_a_source_mark_does_not_break_the_mark()
         assert "COMPANY with" not in L.letter_words(shown.split(" (")[0])[0]
     two = 'Both [S1 "a lid of 900 mm", "a door of 2 m"].'
     assert F._lines(two) == [two]
+
+
+def test_a_fault_the_first_letter_has_too_is_a_note_and_does_not_cost_the_short_letter():
+    fault = {"sentence": "Each hinge shall carry 40 kg.", "why": "the source says it of doors only"}
+    out, asked, _ = _judged([{**fault, "in_first": True}])
+    assert out["evaluation"] == PRINTED["evaluation"] and out["notes"][0] == S.DOUBT + "Each hinge shall carry 40 kg. (the source says it of doors only)"
+    assert len(asked) == 2
+    out, asked, _ = _judged([fault])  # a fault of the shorter letter goes back to the writer
+    assert len(asked) == 4 and not out["notes"][0].startswith(S.DOUBT)
+    word_for_word = {"sentence": "Revise the lid drawing before the next issue.", "why": "no source"}
+    assert len(_judged([word_for_word])[1]) == 2
+    assert len(_judged([{**fault, "in_first": True, "unproven": True}])[1]) == 4  # an unproven decision is never only a note
+    leans = _reply('The lid is accepted [S1 "only when the lid test is witnessed"].')
+    lost = {"sentence": "The lid is accepted.", "why": "the condition is only in the source words", "in_first": True}
+    assert "are wrong" in S.compared("q", leans, leans, lambda *a: json.dumps({"points": [{"n": 1, "verdict": "same", "where": ["The lid"]}], "against": [lost]}))

@@ -99,7 +99,9 @@ COMPARE = (
     "know, or whose stance in brackets is not what the paragraph says. A paper that was not seen or not held is no reason for a decision (\"no conflict, as the "
     "drawing was not seen\" proves nothing). Copy the sentence and say `why` in a few words. `unproven`: true only when the sentence gives a decision on "
     "something the query asks (accepted or not, a conflict or none, which document or material applies, who pays), the FIRST letter gives the same decision, and "
-    "the words of its source mark or its reason do not prove it. Else false. With nothing to say, an empty list."
+    "the words of its source mark CONTRADICT it, or are about another item, area or stage than the decision, or its reason is only that a paper was not seen. "
+    "A source that supports the decision in general, or a decision that applies the contract's rule (order of precedence, most stringent requirement), is NOT "
+    "unproven: the engineer checks it. Else false. `in_first`: true when the FIRST letter says the same thing with the same fault, so the shortening did not make it. With nothing to say, an empty list."
 )
 COMPARED = {
     "type": "object", "required": ["points", "against"],
@@ -108,7 +110,7 @@ COMPARED = {
             "n": {"type": "integer"}, "verdict": {"type": "string", "enum": ["same", "changed", "left_out"]}, "where": {"type": "array", "items": {"type": "string"}},
             "needed": {"type": "boolean"}, "what": {"type": "string"}}}},
         "against": {"type": "array", "items": {"type": "object", "required": ["sentence", "why"], "properties": {
-            "sentence": {"type": "string"}, "why": {"type": "string"}, "unproven": {"type": "boolean"}}}},
+            "sentence": {"type": "string"}, "why": {"type": "string"}, "unproven": {"type": "boolean"}, "in_first": {"type": "boolean"}}}},
     },
 }  # fmt: skip
 
@@ -352,17 +354,22 @@ _LABEL = re.compile(r"^\s{0,3}(?:Evaluation, paragraph \d{1,3} \([^)]{1,60}\)|Re
 _KINDS = tuple(frozenset(kind.split()) for kind in ("mpa kpa pa bar barg bara psi psig psia ksi", "°c °f", "mm cm m km in inch inches ft", "kg g t ton tons tonnes", "kn n"))
 
 
+def _unit(value: str) -> str:
+    return re.sub(r"^[\d.,]+", "", value)
+
+
 def _kind(value: str) -> frozenset[str]:
-    unit = re.sub(r"^[\d.,]+", "", value)
+    unit = _unit(value)
     return next((kind for kind in _KINDS if unit in kind), frozenset({unit}))
 
 
 def _values_lost(sentence: str, given: set[str]) -> bool:
-    """A value of a sentence of the first letter that the shorter one does not give. Of the values its source mark lent it, one of each kind is enough: a
+    """A value of a sentence of the first letter that the shorter one does not give. Of the values its source mark lent it, those of one unit of each kind are enough: a
     source prints the same value in two units (scored on 23 Dec 2026: two good letters were refused for a value in psi)."""
     own = values(sentence)
     lent = values(" ".join(m.group(2) for m in _MARK.finditer(sentence))) if prints_its_quote(sentence) else set()
-    return bool(own - given or {_kind(v) for v in lent} - {_kind(v) for v in lent & given} - {_kind(v) for v in own})
+    said = {_unit(v) for v in lent & given}
+    return bool(own - given or {_kind(v) for v in lent} - {_kind(v) for v in [*(lent & given), *own]} or any(_unit(v) in said for v in lent - given))
 
 
 def _plain_words(text: str) -> str:
@@ -435,9 +442,11 @@ def _not_printed(obj: dict) -> dict:
     return out
 
 
-def compared(question: str, first: dict, second: dict, ask: Callable[..., str], opened: Iterable[str] = (), unproven: list[str] | None = None) -> str | None:
+def compared(question: str, first: dict, second: dict, ask: Callable[..., str], opened: Iterable[str] = (), unproven: list[str] | None = None,
+             doubts: list[str] | None = None) -> str | None:  # fmt: skip
     """What the shorter letter lost, changed or added, in words for the writer, or None. `opened`: decisions found not proven, which the shorter letter
-    may leave open. `unproven` receives each decision of the first letter that the comparison finds not proven by its source or its reason. The app compares; code holds it to an answer for
+    may leave open. `unproven` receives each decision of the first letter that the comparison finds not proven by its source or its reason. `doubts` receives
+    each other fault the first letter has too: the first letter would not be better for it, so it is a note for the engineer and no refusal. The app compares; code holds it to an answer for
     every sentence, to words that stand in the shorter letter, and to every value of a sentence it calls the same."""
     from .aim_review.prompts import parse_json
 
@@ -472,7 +481,10 @@ def compared(question: str, first: dict, second: dict, ask: Callable[..., str], 
     if unproven is not None:
         unproven += [f"{str(a.get('sentence') or '')[:300]} ({str(a.get('why') or '')[:200]})" for a in answer["against"] if isinstance(a, dict) and a.get("unproven") is True]
         unproven += _nothing_proven(s for s in _sentences(letter_lines(second)) if proves_nothing(s))
-    against = [f"{str(a.get('sentence') or '')[:300]} ({str(a.get('why') or '')[:200]})" if isinstance(a, dict) else str(a)[:300] for a in answer["against"]]
+    faulty = [a for a in answer["against"] if not _in_first(a, first)]
+    if doubts is not None:
+        doubts += [f"{_plain(str(a.get('sentence') or ''))[:300]} ({str(a.get('why') or '')[:200]})" for a in answer["against"] if _in_first(a, first)]
+    against = [f"{str(a.get('sentence') or '')[:300]} ({str(a.get('why') or '')[:200]})" if isinstance(a, dict) else str(a)[:300] for a in faulty]
     out = []
     if changed:
         out.append("the short letter does not say these in full. Say each one whole, in short words, once:" + _listed(changed))
@@ -484,6 +496,17 @@ def compared(question: str, first: dict, second: dict, ask: Callable[..., str], 
     if against:
         out.append("these sentences of the short letter are wrong. Set each right:" + _listed(against))
     return "\n".join(out) or None
+
+
+def _in_first(found, first: dict) -> bool:
+    """A fault the first letter has too, by the comparison's word or because the sentence stands in it word for word; never an unproven decision."""
+    if not isinstance(found, dict) or found.get("unproven") is True:
+        return False
+    sentence = _as_written(_plain(_LABEL.sub("", str(found.get("sentence") or ""))))
+    printed = [s for s in _sentences(letter_lines(first)) if _as_written(_plain(s)) == sentence]
+    if any(prints_its_quote(s) for s in printed):  # the first letter printed the words of its source, the shorter one does not: a fault of its own
+        return False
+    return bool(sentence) and (found.get("in_first") is True or bool(printed))
 
 
 def _listed(lines: Iterable[str]) -> str:
@@ -527,15 +550,17 @@ def _as_written(sentence: str) -> str:
 
 #: For the reply written once more from its sources: what the comparison found in the first one.
 AGAIN = (
-    "\n\nA CHECKING ENGINEER READ YOUR FIRST REPLY TO THIS QUESTION AND FOUND DECISIONS THAT ARE NOT PROVEN:{said}\n"
-    "Write the whole reply again from the sources above. For each of these points look in every source for the words that decide it. When they are there, decide "
-    "by them and cite them. When a source only says it in general, or covers another item or area, or the paper that decides it is not among the sources, do not "
+    "\n\nA CHECKING ENGINEER READ YOUR FIRST REPLY TO THIS QUESTION AND FOUND DECISIONS WHOSE SOURCE SAYS SOMETHING ELSE:{said}\n"
+    "Write the whole reply again from the sources above. For each of these points look in every source for the words that decide it. Decide "
+    "by them and cite them; words that support the decision in general are enough. Only when no source bears on it, do not "
     "decide that fact: say that it is not yet confirmed and what is needed (stance not_yet_confirmed). STILL give the contract's rule that decides what the contractor "
     "does in either case, with its citation: the order of precedence, the most stringent requirement, an earlier COMPANY answer. Every other point is answered in full, as before."
 )
 #: Opens the note on a decision that stands in the letter although the comparison found it not proven: it holds approval until the decision is
 #: corrected, or the engineer takes the note out (`technical_query_auto.approval_reasons`).
 UNPROVEN = "Check this decision first, its source may not prove it: "
+#: Opens the note on another sentence of the letter that the comparison doubts, in the first letter as in the shorter one.
+DOUBT = "Look at this sentence, its source may say less: "
 #: Opens the note on a decision of the first answer that was decided again from the sources.
 DECIDED_AGAIN = "Decided again from the sources, because the first answer to this was not proven: "
 
@@ -590,22 +615,24 @@ def better(text: str, question: str, ask: Callable[..., str], again: Callable[[s
                 found = {"unproven": opened}
             second = parse_json(ask(SYSTEM, request(question, first, found, refusal, last)) or "", KEYS)
             unproven: list[str] = []
+            doubts: list[str] = []
             if not isinstance(second, dict):
                 refusal, last = "it was not the JSON object asked for.", None
             else:
                 last = second = marks_inside(second)
                 refusal = refused(first, second, bool(opened))
                 if refusal is None:
-                    refusal = compared(question, first, second, ask, opened, unproven)
+                    refusal = compared(question, first, second, ask, opened, unproven, doubts)
                     judged = True
             if refusal is None:
                 log.info("technical query second look: used at try %d, letter %d to %d words, found %s", attempt, words(letter_lines(first)),
                          words(letter_lines(second)), {k: len(v) for k, v in found.items()})  # fmt: skip
-                # said in the letter itself when it opened as many points as were found and none of the sentences stands. Else each one found stands noted, also one that may be right now
+                # said in the letter itself when the one point found was opened and its sentence is gone. Else each one found stands noted, also one that may be right now
                 stands = tuple(_plain_words(s) for s in _sentences(letter_lines(second)))
-                gone = _open_points(second) - _open_points(first) >= len(opened) and not any(_plain_words(_LABEL.sub("", u)).startswith(stands) for u in opened)
+                gone = len(opened) == 1 and _open_points(second) > _open_points(first) and not any(_plain_words(_LABEL.sub("", u)).startswith(stands) for u in opened)
                 kept = [] if gone else opened
-                return _said_unproven(_not_printed(put_back(first, second)), kept)
+                used = _not_printed(put_back(first, second))
+                return _said_unproven({**used, "notes": [*(DOUBT + d for d in dict.fromkeys(doubts)), *_texts(used, "notes")]}, kept)
             opened = list(dict.fromkeys([*opened, *unproven]))
             if (new := renewed()) is not None:
                 return new
