@@ -152,6 +152,19 @@ def number_of(filename: str, pages: list[str]) -> tuple[str | None, str | None, 
     return (*named, False) if named else (None, None, False)
 
 
+def same_number(form: str | None, own: str | None) -> bool:
+    """The form's number is the query's own. One letter left out or written twice in one code of the prefix ("ABCD" and "ABBCD") is the same
+    number when its type, its running number and every other code agree (live, 23 Dec 2026: an e-mail wrote its own form's number that way)."""
+    if not form or not own or form == own:
+        return bool(form) and form == own
+    a, b = form.split("-"), own.split("-")
+    apart = [(x, y) for x, y in zip(a, b, strict=False) if x != y]
+    if len(a) != len(b) or len(a) < 5 or a[-2:] != b[-2:] or len(apart) != 1:
+        return False
+    x, y = sorted(apart[0], key=len)
+    return x.isalpha() and y.isalpha() and len(x) >= 3 and len(y) == len(x) + 1 and any(y[:i] + y[i + 1 :] == x for i in range(len(y)))
+
+
 def _files(rows) -> list[File]:
     from . import technical_query_bundle as B
 
@@ -453,7 +466,7 @@ def given_answer(query_id: str) -> str | None:
         if kind not in ("pdf", "docx"):
             continue
         pages = pages_of(document_id)
-        if number_of(filename, pages)[0] != query[0]:
+        if not same_number(number_of(filename, pages)[0], query[0]):
             continue
         if kind == "docx":
             try:
@@ -487,7 +500,7 @@ def other_form(query: dict[str, Any], filename: str, document_id: str) -> str | 
     if not own:
         return None
     reference, number, _several = number_of(filename, pages_of(document_id))
-    return number if reference and reference != own else None
+    return number if reference and not same_number(reference, own) else None
 
 
 def several_forms(query: dict[str, Any], filename: str, document_id: str) -> bool:

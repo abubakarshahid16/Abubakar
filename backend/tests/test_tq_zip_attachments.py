@@ -192,6 +192,7 @@ def _locked() -> bytes:
 @pytest.mark.parametrize(
     ("content", "why"),
     [(b"no zip at all", "damaged"), (_zip({}), "empty"), (_locked(), "password"), (_zip({f"{i}.txt": b"" for i in range(Z.MAX_FILES + 1)}), "too many")],
+    ids=["damaged", "empty", "password", "too many"],  # never the zip's own bytes: they hold the time of the run
 )  # fmt: skip
 def test_a_zip_that_cannot_be_opened_says_why_and_the_mail_is_still_taken_in(prepared, content, why):
     done = _bring(_Client({"papers.zip": content}, f"{PRE}CFC-00901 Pipe"))
@@ -212,3 +213,16 @@ def test_a_name_inside_is_never_a_path():
     names = [n for n, _ in Z.files_in(_zip({"../../etc/a.pdf": b"x", "C:\\in\\b.pdf": b"x", "c\n\x07d.pdf": b"x", "e" * 300 + ".pdf": b"x"}))]
     assert names[:3] == ["a.pdf", "b.pdf", "c d.pdf"] and len(names[3]) <= 200 and names[3].endswith(".pdf")
     assert hashlib.sha256(Z.files_in(_zip({"a.pdf": b"x"}))[0][1]).hexdigest() == hashlib.sha256(b"x").hexdigest()
+
+
+def test_a_piece_one_token_too_long_is_cut_again_and_keeps_its_place(monkeypatch):
+    from app import chunker, docx_chunks
+    from app.config import settings
+
+    monkeypatch.setattr(chunker, "count_tokens", lambda text: len(text.split()))
+    top = settings.chunk_max_tokens
+    long = chunker.Block("prose", " ".join(f"w{i}" for i in range(top + 1)), 1, 1, "S", top + 1, locator="1 > para 3", context="Scope")
+    short = chunker.Block("prose", "short", 1, 1, "S", 1, locator="1 > para 4")
+    out = docx_chunks._within_ceiling([long, short])
+    assert " ".join(c.text for c in out[:-1]) == long.text and out[-1] is short
+    assert all(c.tokens <= top and c.locator == "1 > para 3" and c.context == "Scope" for c in out[:-1])
