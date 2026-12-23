@@ -271,10 +271,9 @@ def _with_proofs(text: str, proofs: dict[str, tuple[int, str]]) -> str:
     return json.dumps({k: put(v) if k not in ("notes", "basis") else v for k, v in obj.items()}, ensure_ascii=False)
 
 
-def checked(text: str, question: str, prompt: str, ask: Callable[..., str], again: Callable[[list[str]], str | None], prove: bool = False) -> str:
+def checked(text: str, question: str, prompt: str, ask: Callable[..., str], again: Callable[[list[str]], str | None]) -> str:
     """The reply's object as it may stand: written once more when a rule was used for another case (`again`: the new object, looked at like the first, or
-    None), and with a first note on each decision still not shown. The first reply stands when the step itself fails, and a note says so. `prove`: the same
-    request also asks which decisions their source does not prove; each is a note that holds approval, and alone never has the reply written again."""
+    None), and with a first note on each decision still not shown. The first reply stands when the step itself fails, and a note says so."""
     from . import errors
     from .config import settings
     from .technical_query_second_look import UNPROVEN
@@ -283,23 +282,53 @@ def checked(text: str, question: str, prompt: str, ask: Callable[..., str], agai
         return text
     wrong: list[str] = []
     unshown: list[str] = []  # both stand as found until the letter written again has been looked at: a failure in between never loses it
-    doubted: list[str] | None = [] if prove else None
 
     def held() -> list[str]:
-        return [*(UNPROVEN + w for w in dict.fromkeys([*wrong, *(doubted or [])])), *(NOT_SHOWN + u for u in dict.fromkeys(unshown))]
+        return [*(UNPROVEN + w for w in dict.fromkeys(wrong)), *(NOT_SHOWN + u for u in dict.fromkeys(unshown))]
 
     try:
-        found = look(text, question, prompt, ask, doubted)
+        found = look(text, question, prompt, ask)
         if found is None:
             return text
         wrong, unshown = found[0], found[1]
-        if (wrong or found[3]) and (new := again([*wrong, *found[3], *(doubted or []), *_unproven(text)])) is not None:
-            text, fresh = new, [] if prove else None
-            found = look(text, question, prompt, ask, fresh) or ([], [], {}, [])
-            wrong, unshown, doubted = found[0], found[1], fresh
+        if (wrong or found[3]) and (new := again([*wrong, *found[3], *_unproven(text)])) is not None:
+            text = new
+            found = look(text, question, prompt, ask) or ([], [], {}, [])
+            wrong, unshown = found[0], found[1]
     except Exception as exc:  # noqa: BLE001 - the reply stands, and says that this check did not finish; the kind of failure is logged
         return errors.fell_back("technical_query_rule_fit: the rule check did not finish; the reply stands", exc, _noted(text, [*held(), NOT_RUN]))
     return _noted(_with_proofs(text, found[2]), held())
+
+
+def beside(decisions: str, question: str, prompt: str, ask: Callable[..., str]) -> Callable[[str], str]:
+    """The same look for a reply that is decided first, begun on its decisions while the letter is written from them (the two waited for each other, up to
+    two minutes a reply: trials of 23 Dec 2026). What it gives puts the findings into the letter as notes that hold approval; it never raises and never has
+    anything written again. A letter whose decisions rest on no such rule, and that itself does, is held as not looked at."""
+    import contextvars
+    from concurrent.futures import ThreadPoolExecutor
+
+    from . import errors
+    from .config import settings
+    from .technical_query_second_look import UNPROVEN
+
+    if not settings.technical_query_rule_fit_enabled:
+        return lambda text: text
+    doubted: list[str] = []
+    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tq-rule-check")
+    looking = pool.submit(contextvars.copy_context().run, look, decisions, question, prompt, ask, doubted)
+    pool.shutdown(wait=False)
+
+    def finish(text: str) -> str:
+        try:
+            found = looking.result()
+            if found is None:
+                return not_looked_at(text)
+            wrong, unshown, proofs = found[0], found[1], found[2]
+            return _noted(_with_proofs(text, proofs), [*(UNPROVEN + w for w in dict.fromkeys([*wrong, *doubted])), *(NOT_SHOWN + u for u in dict.fromkeys(unshown))])
+        except Exception as exc:  # noqa: BLE001 - as in `checked`: the letter stands and says that this check did not finish
+            return errors.fell_back("technical_query_rule_fit: the rule check did not finish; the reply stands", exc, _noted(text, [*(UNPROVEN + w for w in dict.fromkeys(doubted)), NOT_RUN]))
+
+    return finish
 
 
 def _unproven(text: str) -> list[str]:

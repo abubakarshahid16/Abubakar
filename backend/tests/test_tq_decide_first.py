@@ -70,6 +70,27 @@ def _asks(*answers):
     return told, ask
 
 
+def _app(monkeypatch, *letters, check=None, decide=SHEET, calls=None):
+    """The app by the task it is given: the rule check runs beside the writing, so the order of the requests is not fixed."""
+    asked, _host = _app_writes(monkeypatch)
+    _told, ask = _asks(*letters)
+    calls = [] if calls is None else calls
+
+    def generate(rules, prompt, **kw):
+        task = "decide" if rules.startswith(D.DECIDE[:60]) else "check" if rules.startswith(R.SYSTEM[:60]) else "write"
+        asked.append(task)
+        calls.append((rules, prompt, kw))
+        if task == "write":
+            return {"response": ask(rules, prompt, None)}
+        got = decide if task == "decide" else check() if callable(check) else check or {"decisions": [], "unproven": []}
+        if isinstance(got, Exception):
+            raise got
+        return {"response": json.dumps(got)}
+
+    monkeypatch.setattr(chat_model, "generate", generate)
+    return asked
+
+
 def _held(reply: dict | str) -> list[str]:
     return T.approval_reasons({"answer": F.assemble(reply if isinstance(reply, str) else json.dumps(reply))})
 
@@ -80,14 +101,16 @@ def _on(monkeypatch):
 
 
 def test_the_reply_is_decided_from_the_sources_and_written_from_the_decisions_only(monkeypatch):
-    asked, host = _app_writes(monkeypatch, SHEET, LETTER, FITS)
+    asked: list = []
+    _app(monkeypatch, LETTER, check=FITS, calls=asked)
+    host = chat_model.provider()
     with A.query_reply(None):
         reply = A._call_model(PROMPT)["response"]
     assert "not accepted" in F.letter_part(reply) and "Compare the lid drawing." not in F.letter_part(reply) and "Compare the lid drawing." in reply
-    (rules, prompt, kw), (rules2, prompt2, kw2) = asked[:2]
+    (rules, prompt, kw), (rules2, prompt2, kw2), look = sorted(asked, key=lambda c: (c[0] != asked[0][0], c[0] != D.WRITE))
     assert rules.startswith(D.DECIDE) and prompt == PROMPT and kw["json_schema"] is D.SHEET and kw["engine"] is host
     assert rules2 == D.WRITE and "carried" in kw2["json_schema"]["required"] and "[S1] (book" not in prompt2 and prompt2.startswith("THE QUERY:\nMay the lid be shorter?")
-    assert len(asked) == 3 and asked[2][0] == R.SYSTEM + R.PROVED  # the look whether each rule fits still runs; nothing is written a second time
+    assert look[0] == R.SYSTEM + R.PROVED and look[2]['engine'] is host  # the look whether each rule fits still runs; nothing is written a second time
 
 
 def test_a_decision_the_letter_leaves_out_goes_back_once_and_then_holds_approval():
@@ -179,28 +202,23 @@ def test_an_app_that_does_not_answer_in_time_is_not_asked_again(monkeypatch):
     short = {**LETTER, "position": None}
     assert D.HELD in D.written("q", PROMPT, _asks(SHEET, short, late)[1])  # the first letter is used, with what is missing said
 
-    def app(*answers):
-        asked, _host = _app_writes(monkeypatch)
-        _told, ask = _asks(*answers)
-        monkeypatch.setattr(chat_model, "generate", lambda rules, prompt, **_kw: asked.append(rules) or {"response": ask(rules, prompt, None)})
-        return asked
-
-    asked = app(late)
+    asked = _app(monkeypatch, decide=late)
     with A.query_reply(None), pytest.raises(H.HostTimeout):
         A._call_model(PROMPT)
     assert len(asked) == 1  # never the old long request after it
-    asked = app(SHEET, short, late)
+    asked = _app(monkeypatch, short, late, check=late)
     with A.query_reply(None):
         reply = A._call_model(PROMPT)["response"]
-    assert len(asked) == 3 and D.HELD.strip() in reply
+    assert T.RULE_NOT_RUN_REASON in _reasons(reply)  # a check that did not finish is said
+    assert sorted(asked) == ["check", "decide", "write", "write"] and D.HELD.strip() in reply
 
 
 def test_a_decision_its_source_does_not_prove_is_found_in_the_same_request_and_holds_approval(monkeypatch):
-    asked, _host = _app_writes(monkeypatch, SHEET, LETTER, {"decisions": [], "unproven": [{"n": 1, "why": "The words are about a door."}]})
+    asked = _app(monkeypatch, LETTER, check={"decisions": [], "unproven": [{"n": 1, "why": "The words are about a door."}]})
     with A.query_reply(None):
         reply = A._call_model(PROMPT)["response"]
     assert len(asked) == 3 and S.UNPROVEN.strip() in reply and "about a door" in reply and T.UNPROVEN_REASON in _reasons(reply)
-    asked, _host = _app_writes(monkeypatch, SHEET, LETTER, {"decisions": []})  # not answered: not finished, never silent
+    _app(monkeypatch, LETTER, check={"decisions": []})  # not answered: not finished, never silent
     with A.query_reply(None):
         assert T.RULE_NOT_RUN_REASON in _reasons(A._call_model(PROMPT)["response"])
     unseen = f"There is no conflict, as the lid drawing was not seen {WIDE}."
@@ -247,7 +265,7 @@ def test_a_correction_an_interface_reply_and_the_way_back_are_as_before(monkeypa
 def test_a_rule_for_another_case_is_a_note_that_holds_approval_and_never_a_second_decision(monkeypatch):
     wrong = {"decisions": [{"n": 1, "rule_words": "invented lid shall be at least 900 mm wide", "case_words": "Lids are designed by CONTRACTOR", "fits": "no",
                             "why": "It is for another lid.", "missing": ""}], "unproven": []}  # fmt: skip
-    asked, _host = _app_writes(monkeypatch, SHEET, LETTER, wrong)
+    asked = _app(monkeypatch, LETTER, check=wrong)
     with A.query_reply(None):
         reply = A._call_model(PROMPT)["response"]
     assert len(asked) == 3 and "contractor's cost" in F.letter_part(reply)
@@ -353,3 +371,29 @@ def test_the_letter_has_every_thing_to_do_its_decision_needs_and_the_engineer_re
     got = D.needed_things({"requests": [request], "notes": ["old"]})
     assert got["requests"] == [{**request, "to_do": ["one", "two", "three", "four", "five", "six"]}]  # no limit; one without a reason stays
     assert got["notes"] == ["old", D.FURTHER + "Keep minutes."]
+
+
+def test_the_rule_check_runs_while_the_letter_is_written_and_reads_every_decision(monkeypatch):
+    import threading
+
+    begun, seen = threading.Event(), []
+    asked = _app(monkeypatch, LETTER, check=lambda: begun.set() or {"decisions": [], "unproven": []})
+    before = chat_model.generate
+
+    def generate(rules, prompt, **kw):
+        if rules == D.WRITE:
+            assert begun.wait(10)  # the letter is not answered before the check has begun
+        elif rules.startswith(R.SYSTEM[:60]):
+            seen.append(prompt)
+        return before(rules, prompt, **kw)
+
+    monkeypatch.setattr(chat_model, "generate", generate)
+    with A.query_reply(None):
+        reply = A._call_model(PROMPT)["response"]
+    assert sorted(asked) == ["check", "decide", "write"] and "contractor's cost" in F.letter_part(reply)
+    assert all(S._plain(p.text).rstrip(".") in S._plain(seen[0]) for p in D.numbered(D.settled(SHEET))[1])
+
+
+def test_a_letter_that_rests_on_a_rule_no_decision_named_is_held_as_not_looked_at():
+    finish = R.beside(json.dumps({"evaluation": ["The lid is blue."], "resolution": []}), "q", PROMPT, None)
+    assert D.HELD not in finish(json.dumps(LETTER)) and R.NOT_RUN.split(". ")[0] in finish(json.dumps({**LETTER, "evaluation": ["The most stringent paper governs."]}))

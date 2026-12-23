@@ -199,6 +199,17 @@ def numbered(sheet: dict) -> tuple[dict, list[Point]]:
     return {**listed, "notes": _strings(sheet.get("notes"))}, points
 
 
+def as_letter(points: list[Point]) -> str:
+    """The decisions in the reply's own fields: what the rule check reads while the letter is being written."""
+
+    def of(*kinds: str) -> list[str]:
+        return [p.text for p in points if any(f".{kind}" in p.id for kind in kinds)]
+
+    cost = next((p.text for p in points if p.id == "K"), "")
+    rest = [p.text for p in points if p.id != "K" and p.text not in {*of("T", "S")}]
+    return json.dumps({"evaluation": rest, "resolution": of("T"), "information_required": of("S"), "position": {"proposal": cost, "basis": ""} if cost else None}, ensure_ascii=False)
+
+
 def _proofs(text: str) -> list[tuple[int, str]]:
     from .technical_query_second_look import _MARK, _WORD
 
@@ -400,10 +411,10 @@ def _letter(sheet: dict, points: list[Point], request: str, most: int, ask: Call
     return best
 
 
-def written(question: str, prompt: str, ask: Callable[..., str]) -> str | None:
+def written(question: str, prompt: str, ask: Callable[..., str], beside: Callable[[str], Callable[[str], str]] | None = None) -> str | None:
     """The reply's object, decided first and written from the decisions, as text; None when a step gave nothing that can be used (the reply is then
     written the old way). An app that did not answer in time is raised: the old way would only wait for it again. `prompt`: the reply's whole request
-    with its sources."""
+    with its sources. `beside`: begins the rule check on the decisions and gives what puts its findings into the letter."""
     from . import errors
     from .aim_review.prompts import parse_json
     from .answer import _PROPOSAL_RULE
@@ -420,6 +431,7 @@ def written(question: str, prompt: str, ask: Callable[..., str]) -> str | None:
         # never less room than the decisions themselves take: "say all of it" and "too long" had every letter written twice (23 Dec 2026)
         most = max(most_words(sheet), words([p.text for p in points]))
         request = f"THE QUERY:\n{question.strip()}\n\nTHE DECISIONS:\n{json.dumps(listed, ensure_ascii=False)}\n\nThe letter (evaluation, resolution, position, information_required) has at most {most} words."
+        finish = beside(as_letter(points)) if beside else None
         done = _letter(sheet, points, request, most, ask)
         if done is None:
             return None
@@ -428,7 +440,8 @@ def written(question: str, prompt: str, ask: Callable[..., str]) -> str | None:
         notes = list(dict.fromkeys([*done.notes(), *_texts(done.letter, "notes"), *listed["notes"], *told]))
         log.warning("technical query decide first: %d request(s), %d point(s), letter %d of %d words, %d left out, %d turned, %d added", len(listed["requests"]), len(points),
                     words(letter_lines(done.letter)), most, len(done.left), len(done.turned), len(done.more))  # fmt: skip
-        return json.dumps({**done.letter, "notes": notes}, ensure_ascii=False)
+        text = json.dumps({**done.letter, "notes": notes}, ensure_ascii=False)
+        return finish(text) if finish else text
     except (HostTimeout, TimeoutError):
         raise
     except Exception as exc:  # noqa: BLE001 - the reply is written the old way; the kind of failure is logged
