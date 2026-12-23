@@ -5,7 +5,7 @@
  * program. With its own switch on, the app can also send a TEST copy to the connected mailbox itself or the one stored test address
  * (`SendTestCopy`), never to the contractor. The viewer is the one #2314 added for reports (`FullscreenDialog`, `reportPage`).
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { returnedFileHref, technicalQueriesApi, type ReturnedDocument, type ReturnedDocumentView } from "../api/client";
 import type { TestSend, TestSendResult } from "../api/technicalQueries";
 import { FullscreenDialog } from "../components/chat/FullscreenDialog";
@@ -19,8 +19,8 @@ const KIND_WORDS: Record<ReturnedDocument["kind"], string> = { word: "Word file"
 
 /** The download button's own words: what the file is, never a bare "Download" (review B of #2325). */
 export function downloadWords(kind: ReturnedDocument["kind"]): string {
-  if (kind === "letter") return "Download the reply letter (Word)";
-  return `Download the form with the reply (${kind === "pdf" ? "PDF" : "Word"})`;
+  if (kind === "letter") return "Download Word (reply letter)";
+  return kind === "pdf" ? "Download PDF" : "Download Word";
 }
 
 /** Is the server's "switched off" answer (the way-back switch): then nothing is shown and the reply letter stays as before. */
@@ -185,10 +185,13 @@ export function SendTestCopy({ queryId, attachmentId, send, onAddressChanged }: 
   );
 }
 
-export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKind }: {
+export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKind, letter, approval, after }: {
   queryId: string; status: string; draftId: string | null;
   /** Tells the page which file this block offers (null: none), so the page shows ONE main download, not two. */
   onKind?: (kind: ReturnedDocument["kind"] | null) => void;
+  /** The page's own parts, put in the owner's order of actions (23 Dec 2026): Open form, Download Word (the reply letter), Engineering
+   *  approval, Prepare email, and what follows once it is sent. They show whatever this block could load. */
+  letter?: ReactNode; approval?: ReactNode; after?: ReactNode;
 }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [attachmentId, setAttachmentId] = useState<string | null>(null);
@@ -210,10 +213,19 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKin
   const shownKind = load.state === "ready" ? load.doc.kind : null;
   useEffect(() => { onKind?.(shownKind); }, [onKind, shownKind]);
 
-  if (load.state === "off") return null;
-  return (
-    <section data-testid="returned-document" aria-labelledby="returned-document-title" className="mt-6 text-base text-slateish-100">
-      <h3 id="returned-document-title" className="text-lg font-semibold">The reply inside the contractor's own document</h3>
+  // no email file can be offered: the button stays in its place, off, with why
+  const emailOff = <div className="mt-2">
+    <Button disabled aria-describedby="email-off-why">Prepare email</Button>
+    <p id="email-off-why" className="mt-1">{load.state === "loading" ? "Making the document\u2026" : load.state === "refused" ? "Not possible until the document above can be made."
+      : "The email file is switched off in this app."}</p>
+  </div>;
+  const ready = load.state === "ready" ? load.doc : null;
+  return (<>
+    {load.state === "off" ? <div data-testid="returned-off" className="mt-3 text-base">
+      <Button disabled aria-describedby="returned-off-why">Open form</Button>
+      <p id="returned-off-why" className="mt-1 text-sm">The reply inside the contractor's form is switched off in this app. Use the reply letter.</p>
+    </div> : <section data-testid="returned-document" aria-labelledby="returned-document-title" className="mt-4 text-base text-slateish-100">
+      <h4 id="returned-document-title" className="text-base font-semibold">The reply inside the contractor's own document</h4>
       {load.state === "loading" && <p className="mt-2">Making the document…</p>}
       {load.state === "refused" && <p role="alert" className="mt-2 text-danger-500">{load.message}</p>}
       {load.state === "ready" && (() => {
@@ -229,16 +241,28 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKin
             </SelectField>
           </div>}
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button onClick={() => setOpen(true)} data-testid="returned-open">Open the {KIND_WORDS[doc.kind]}</Button>
+            <Button onClick={() => setOpen(true)} data-testid="returned-open" title={`Open the ${KIND_WORDS[doc.kind]}`}>{doc.kind === "letter" ? "Open reply letter" : "Open form"}</Button>
+            {doc.kind === "pdf" && <ButtonLink href={returnedFileHref(queryId, doc.attachment_id, "word")} download data-testid="returned-word">Download Word</ButtonLink>}
             <ButtonLink variant={doc.approved ? "primary" : undefined} href={fileHref} download data-testid="returned-download">{downloadWords(doc.kind)}</ButtonLink>
-            {doc.kind === "pdf" && <ButtonLink href={returnedFileHref(queryId, doc.attachment_id, "word")} download data-testid="returned-word">Download as Word, to edit</ButtonLink>}
           </div>
           {doc.kind === "pdf" && <p className="mt-2" data-testid="returned-word-note">The Word copy is made from the PDF, so its layout can differ. Pictures and drawings are not copied.
             {doc.choices.some((c) => c.kind === "word") && " The email also brought a Word file: choose it in the list above to get that one with the reply."}</p>}
-          {doc.email_enabled && <div className="mt-4" data-testid="reply-email">
+          {open && <ReturnedDocumentViewer queryId={queryId} attachmentId={doc.attachment_id} downloadHref={fileHref}
+            title={`${doc.filename}${doc.label ? " (draft)" : ""}`} onClose={() => setOpen(false)} />}
+        </>;
+      })()}
+    </section>}
+    {letter}
+    {approval}
+    <div data-testid="prepare-email" className="mt-6 text-base text-slateish-100">
+      <h4 className="text-base font-semibold">Prepare email</h4>
+      {ready ? (() => {
+        const doc = ready;
+        return <>
+          {doc.email_enabled ? <div className="mt-2" data-testid="reply-email">
             {doc.email_ready ? <>
               <div className="flex flex-wrap items-center gap-2">
-                <ButtonLink href={returnedFileHref(queryId, doc.attachment_id, "email")} download data-testid="reply-email-open">Download the reply email file (.eml)</ButtonLink>
+                <ButtonLink href={returnedFileHref(queryId, doc.attachment_id, "email")} download data-testid="reply-email-open">Prepare email</ButtonLink>
                 {doc.reply_text && <Button data-testid="reply-copy" onClick={() => { void navigator.clipboard?.writeText(doc.reply_text ?? "").then(() => setCopied(true)); }}>{copied ? "Copied" : "Copy the reply text"}</Button>}
               </div>
               <p className="mt-2">{doc.email_how} {doc.test_send ? "This file is not sent by the app" : "Not sent: the app sends no email"}; nothing goes out until you press Send in your mail program.</p>
@@ -248,13 +272,15 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKin
               {doc.email_caution && <p className="mt-1" role="note" data-testid="reply-email-caution">{doc.email_caution}</p>}
               {doc.email_cc.length > 0 && <p className="mt-1" data-testid="reply-email-cc">
                 The latest email received was copied to {doc.email_cc.join(", ")}. Add them yourself if needed.</p>}
-            </> : <p data-testid="reply-email-why">{doc.email_why_not}</p>}
-          </div>}
+            </> : <>
+              <Button disabled aria-describedby="reply-email-why">Prepare email</Button>
+              <p id="reply-email-why" className="mt-1" data-testid="reply-email-why">{doc.email_why_not}</p>
+            </>}
+          </div> : emailOff}
           {doc.approved && doc.test_send && <SendTestCopy onAddressChanged={() => setAddressChanges((n) => n + 1)} key={`${doc.test_send.draft_id}-${doc.attachment_id ?? ""}-${doc.test_send.test_to ?? ""}-${addressChanges}`} queryId={queryId} attachmentId={doc.attachment_id} send={doc.test_send} />}
-          {open && <ReturnedDocumentViewer queryId={queryId} attachmentId={doc.attachment_id} downloadHref={fileHref}
-            title={`${doc.filename}${doc.label ? " (draft)" : ""}`} onClose={() => setOpen(false)} />}
         </>;
-      })()}
-    </section>
-  );
+      })() : emailOff}
+      {after}
+    </div>
+  </>);
 }

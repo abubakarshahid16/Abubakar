@@ -17,7 +17,7 @@ type Position = { line: string; hint: string | null; reply_speaks?: boolean; pro
 function ProposedPosition({ position, canEdit, onAdd }: { position: Position; canEdit: boolean; onAdd: (line: string) => void }) {
   if (!position.proposed) return null;
   return (
-    <div data-testid="position-proposed" className="mt-4 border-y border-ink-700 py-3 text-sm text-slateish-300">
+    <div data-testid="position-proposed" className="mt-6 text-sm text-slateish-300">
       <p className="font-semibold text-slateish-200">{position.proposed_label || "Proposed position, engineer to confirm"}</p>
       <p className="mt-1 whitespace-pre-wrap">{position.proposed}</p>
       <div className="mt-2">
@@ -42,13 +42,13 @@ export function TechnicalQueryPosition({ position, canEdit, onAdd }: {
   // only that is said; otherwise the usual sentence, headed by the hint when the request mentions money or time
   if (position.reply_speaks) {
     return (
-      <>{proposed}<div data-testid="position-offer" className="mt-4 border-y border-ink-700 py-3 text-sm text-slateish-300">
+      <>{proposed}<div data-testid="position-offer" className="mt-6 text-sm text-slateish-300">
         <p data-testid="position-reply-speaks">The reply already states a cost or schedule position. Check it is COMPANY&rsquo;s before you approve.</p>
       </div></>
     );
   }
   return (
-    <>{proposed}<div data-testid="position-offer" className="mt-4 border-y border-ink-700 py-3 text-sm text-slateish-300">
+    <>{proposed}<div data-testid="position-offer" className="mt-6 text-sm text-slateish-300">
       <p data-testid={position.hint ? "position-hint" : undefined} className="font-semibold text-slateish-200">
         {position.hint ? `${position.hint.replace(/:.*$/, ".")} COMPANY\u2019s usual position:` : "COMPANY\u2019s usual position on cost and schedule"}
       </p>

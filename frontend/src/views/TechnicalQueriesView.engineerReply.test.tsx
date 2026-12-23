@@ -98,16 +98,16 @@ describe("the reply a company engineer would sign", () => {
     expect(screen.getByTestId("draft-engine").textContent).not.toMatch(/Claude/);
   });
 
-  it("answer first; the question is a short summary that opens in full; the reply's sources are the top five with why, the rest folded", async () => {
+  it("the contractor's complete question first, which can be made short (owner, 23 Dec 2026); the reply's sources are the top five with why, the rest folded", async () => {
     await open({ drafts: [localDraft] });
-    const reply = screen.getByRole("heading", { name: /^Proposed reply/ });
-    const question = screen.getByRole("heading", { name: "What the contractor is asking" });
-    expect(reply.compareDocumentPosition(question) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const reply = screen.getByRole("heading", { name: /^Proposed COMPANY response/ });
+    const question = screen.getByRole("heading", { name: "Contractor\u2019s question" });
+    expect(question.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const readable = await screen.findByTestId("question-readable");
-    expect(readable.getAttribute("data-folded")).toBe("true");
-    expect(within(readable).getByText(/Invented request number 12/)).toBeTruthy(); // folded, never removed
+    expect(readable.getAttribute("data-folded")).toBe("false");
+    expect(within(readable).getByText(/Invented request number 12/)).toBeTruthy(); // whole on arrival
     fireEvent.click(screen.getByTestId("question-toggle"));
-    expect(screen.getByTestId("question-readable").getAttribute("data-folded")).toBe("false");
+    expect(screen.getByTestId("question-readable").getAttribute("data-folded")).toBe("true");
     expect(within(screen.getByTestId("reply-sources")).getAllByTestId("reply-source")).toHaveLength(5);
     const more = screen.getByTestId("reply-sources-more");
     expect(more.tagName).toBe("DETAILS");

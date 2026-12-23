@@ -195,7 +195,12 @@
 .kit-row-btn__first:has(.kit-two-lines) { align-items: flex-start; }
 /* BLUE MEANS "NEEDS YOUR ACTION" (owner, 27 Nov 2026 12:32: the whole query panel read blue). In a reading panel marked
    kit-quiet-notes, a note reads quiet; a real alert keeps its colour; the one place to act is the kit-action-area. New look only. */
-:root[data-look="new"] .kit-quiet-notes .text-warn-500:not([role="alert"]) { color: var(--color-slateish-400); }
+:root[data-look="new"] .kit-quiet-notes .text-warn-500:not([role="alert"]) { color: var(--color-slateish-200); }
+/* NO FAINT GREY PARAGRAPHS (owner, 23 Dec 2026): in the same reading panel a secondary line is body-dark, a caption one step under it, and
+   no sentence is smaller than 15px. Buttons, chips and fields keep their own colours. */
+:root[data-look="new"] .kit-quiet-notes :is(.text-slateish-300, .kit-fold, .kit-small) { color: var(--color-slateish-200); }
+:root[data-look="new"] .kit-quiet-notes :is(.text-slateish-400, .text-slateish-500):not(.inline-note-number) { color: var(--color-slateish-300); }
+:root[data-look="new"] .kit-quiet-notes :is(.text-xs, .kit-fold, .kit-small, .kit-link--xs) { font-size: 15px; line-height: 1.55; }
 :root[data-look="new"] .kit-action-area { background: var(--kit-check-bg); border: 1px solid var(--kit-check-bd); border-radius: var(--kit-radius-lg); padding: var(--kit-space-3) var(--kit-space-4); }
 
 /* ---- a folded menu of less-used actions ---- */

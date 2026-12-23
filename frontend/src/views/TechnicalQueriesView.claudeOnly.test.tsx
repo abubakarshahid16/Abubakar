@@ -239,11 +239,11 @@ describe("Claude only, and a page that reads easily", () => {
     expect(screen.getByText(/Invented next step/)).toBeTruthy(); // after the Basis: still shown
   });
 
-  it("the notes under the reply are one line with their list folded inside", async () => {
+  it("the points to check before approval are counted and listed in plain sight, never inside a closed fold (owner, 23 Dec 2026)", async () => {
     const marks = ["Invented point one to check.", "Invented point two to check.", "Invented point three to check."];
     await open({ drafts: [appDraft], ready: { question: "Please confirm the invented room height?", evidence: "ready", draft: "ready", draft_fresh: true, marks } });
-    const fold = await screen.findByTestId("decision-marks-fold");
-    expect(fold.tagName).toBe("DETAILS");
+    const fold = await screen.findByTestId("decision-marks");
+    expect(fold.closest("details")).toBeNull();
     expect(within(fold).getByText("3 points to check before approval")).toBeTruthy();
     expect(within(fold).getAllByTestId("question-mark").length).toBeGreaterThanOrEqual(3);
   });

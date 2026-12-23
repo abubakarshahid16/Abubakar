@@ -27,7 +27,7 @@ describe("the reply inside the contractor's own document", () => {
     expect(await screen.findByTestId("returned-label")).toHaveTextContent("AI draft, to be checked by an engineer. Not for sending");
     expect(screen.getByTestId("returned-sentence")).toHaveTextContent("table 1, row 4, the box beside 'Company response'");
     expect(screen.getByTestId("returned-download").getAttribute("href")).toBe("/api/technical-queries/q1/returned-document/file?attachment_id=a1");
-    expect(screen.getByTestId("returned-download")).toHaveTextContent("Download the form with the reply (Word)");
+    expect(screen.getByTestId("returned-download")).toHaveTextContent(/^Download Word$/);
     expect(screen.getByTestId("returned-download").className).not.toContain("kit-btn--primary");  // a draft is never the main action
     expect(screen.queryByTestId("reply-email-open")).toBeNull();
     expect(screen.getByTestId("reply-email-why")).toHaveTextContent("after an engineer approves");
@@ -46,7 +46,7 @@ describe("the reply inside the contractor's own document", () => {
     expect(document.querySelectorAll(".kit-btn--primary")).toHaveLength(1);
     expect(screen.getByTestId("reply-email-to")).toHaveTextContent(
       "The file is addressed to ann@contractor.test, the original sender of this query, with no Cc and no Bcc.");
-    expect(email).toHaveTextContent("Download the reply email file (.eml)");
+    expect(email).toHaveTextContent("Prepare email");
     expect(screen.queryByTestId("reply-email-cc")).toBeNull();
     expect(screen.queryByTestId("returned-label")).toBeNull();
     expect(screen.getByTestId("reply-email")).toHaveTextContent("Not sent: the app sends no email");
@@ -61,7 +61,7 @@ describe("the reply inside the contractor's own document", () => {
     const word = await screen.findByTestId("returned-word");
     expect(word.getAttribute("href")).toBe("/api/technical-queries/q1/returned-document/word?attachment_id=a1");
     expect(word.className).not.toContain("kit-btn--primary");
-    expect(screen.getByTestId("returned-download")).toHaveTextContent("(PDF)");
+    expect(screen.getByTestId("returned-download")).toHaveTextContent("Download PDF");
     expect(screen.getByTestId("returned-word-note")).toHaveTextContent("its layout can differ");
     expect(screen.getByTestId("returned-word-note")).not.toHaveTextContent("also brought a Word file");
     unmount();
@@ -113,7 +113,7 @@ describe("the reply inside the contractor's own document", () => {
     api.returnedDocument.mockResolvedValue({ ok: true, data: { ...APPROVED, kind: "letter", placed: "letter" } });
     const onKind = vi.fn();
     render(<TechnicalQueryReturnedDocument queryId="q1" status="approved" draftId="d1" onKind={onKind} />);
-    expect(await screen.findByTestId("returned-download")).toHaveTextContent("Download the reply letter (Word)");
+    expect(await screen.findByTestId("returned-download")).toHaveTextContent("Download Word (reply letter)");
     await waitFor(() => expect(onKind).toHaveBeenLastCalledWith("letter"));
   });
 

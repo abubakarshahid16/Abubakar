@@ -27,20 +27,18 @@ const SECTION = /^\**(Company evaluation|Resolution \/ instruction|Basis|Interfa
 /** READABLE (owner, 17 Dec 2026): each item is its own block (its heading on a bold line, its sentences under it) and the evidence
  *  number never changes the height of a line: a fixed line height, the number raised by position, not by `vertical-align`. */
 function Letter({ letter, active, onPick, checking }: { letter: ReplyLetter; active: number | null; onPick: (n: number) => void; checking: boolean }) {
-  let inBasis = false;
   return (
     <div data-testid="letter-text" className="max-w-prose text-base leading-7 text-slateish-100">
       {letter.lines.map((pieces, i) => {
         if (!pieces.length) return <div key={i} className="h-2" />;
         const first = pieces[0]?.t ?? "";
         const section = pieces.length === 1 ? SECTION.exec(first.trim()) : null;
-        if (section) inBasis = /^basis$/i.test(section[1]);
         const bullet = bulletText(first);
         const head = pieces.length === 1 && Boolean(pieces[0]?.head);
         return (
           <p key={i} data-testid={head ? "letter-item-heading" : undefined}
             className={section ? "mt-5 border-t border-ink-700 pt-3 text-base font-semibold text-slateish-100 first:mt-0 first:border-t-0 first:pt-0"
-              : head ? "mt-3 font-semibold text-slateish-100" : `mt-1${bullet !== null ? " pl-4" : ""}${inBasis ? " text-sm leading-6 text-slateish-400" : ""}`}>
+              : head ? "mt-3 font-semibold text-slateish-100" : `mt-1${bullet !== null ? " pl-4" : ""}`}>
             {pieces.map((piece, j) => {
               const text = j === 0 && bullet !== null ? `• ${bullet}` : piece.t;
               // no line under the words (owner, 22 Dec 2026: "underline not looking good"): a soft tint, only while the checks are shown
