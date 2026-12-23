@@ -220,3 +220,18 @@ def test_label_patterns_read_long_runs_once():
     for pattern in (US.UNSUPPORTED_LOOSE, US.POSITION_LOOSE, US.ABBREVIATION_LOOSE, US._REQUEST):
         pattern.search("(" + hostile)
     assert time.perf_counter() - started < 2.0
+
+
+def test_a_request_for_a_paper_and_a_paper_not_found_are_not_held_for_their_source(monkeypatch):
+    """Scored on 23 Dec 2026: 8 of 19 held sentences could have no source (invented values)."""
+    from app import technical_query_source_fit as SF
+
+    monkeypatch.setattr(SF, "_shown", lambda claim, source: False)
+    sources = {1: "nothing of the kind stands here"}
+    for free in ("Submit the extract of the round lid drawing sheet [S1].", "Next step: Provide the round lid drawing with its hinge plan [S1].",
+                 "Clause 9.7 on round lids was not found in the hinge book [S1].", "**Basis**\n- Hinge book, chapter four, round lids and hinges [S1]"):  # fmt: skip
+        assert SF.judge(free, sources)[1] == [], free
+    for held in ("Submit the round lid drawing within 7 days of hinge delivery [S1].", "Provide the round hinge drawing in duplex steel lettering [S1].",
+                 "Vents were not located beside the round hinge plate [S1].", "The round lid drawing was not found, so painted hinges are accepted [S1].",
+                 "Provide round brass hinges along every lid [S1].", "**Basis**\n- Hinge book: round lids shall carry brass hinges [S1]"):  # fmt: skip
+        assert SF.judge(held, sources)[1], held

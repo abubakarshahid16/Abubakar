@@ -50,6 +50,24 @@ _WORD = re.compile(r"[A-Za-z][A-Za-z0-9\-/.]{3,}")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
 _TAG = re.compile(r"\[S(\d+)[^\]]*\]")
 _NOT_FOUND = re.compile(r"not found in the documents|do(?:es)? not (?:contain|state|specify|mention)", re.IGNORECASE)
+#: A plain request ("Submit the extract of the drawing.") and a remark that a paper or a clause was not found claim nothing a source could say (scored on
+#: 23 Dec 2026: 8 of 19 held sentences were such). Never one that also decides, sets a duty, a time or a value (`_CLAIMS`, a figure with a unit).
+_ASKS = re.compile(r"^[\s>*\-•]{0,6}(?:\(?\d{1,3}[.)][ \t]{0,3})?(?:next step:[ \t]*)?(?:please[ \t]+)?(?:submit|send|share|provide[ \t]+(?:the|a|an|your)[ \t]+(?:[\w-]+[ \t]+){0,3}"
+                   r"(?:extracts?|cop(?:y|ies)|drawings?|documents?|pages?|datasheets?|calculations?|lists?|references?))\b", re.IGNORECASE)  # fmt: skip
+_ABSENT = re.compile(r"\b(?:clause|section|page|table|figure|drawing|document|standard|specification|procedure|datasheet|extract|revision|paper|report|philosophy)s?\b(?:[^.;]|\.(?=\d)){0,100}?"
+                     r"\b(?:is|are|was|were|has|have)[ \t]+not[ \t]+(?:been[ \t]+)?(?:found|seen|held|located|identified|among)\b", re.IGNORECASE)  # fmt: skip
+_CLAIMS = re.compile(r"\b(?:shall|must|should|required?|requires|accept\w*|reject\w*|approv\w*|confirm\w*|conflicts?|govern\w*|preva\w+|preced\w+|appl(?:y|ies|ied)|costs?|"
+                     r"schedule|delay\w*|before|after|until|prior|within|unless|only|so|therefore|because|as|since|per|to|but|and[ \t]+(?:use|keep|install|revise|change|remove))\b",
+                     re.IGNORECASE)  # fmt: skip
+
+
+def _claims_nothing(sentence: str) -> bool:
+    """The sentence only asks for a paper, or only says that one was not found."""
+    from .technical_query_unsupported import _VALUE
+
+    plain = _TAG.sub(" ", sentence)
+    return bool((_ASKS.match(plain) or _ABSENT.search(plain)) and not _CLAIMS.search(plain) and not _VALUE.search(plain))
+
 
 MARK = "The AI found no support in {tags}. Check that source, then approve."
 #: Every label of a check that did not run starts so (the screen and `stored_reply_marks` read it back by this start).
@@ -151,11 +169,16 @@ def judge(answer: str, sources: dict[int, str], app=None, backed: list[str] | No
     said: list[str] = []
     pointed: list[bool] = []
     past = 0
+    basis = False
     for line in (answer or "").split("\n"):
+        if line.startswith("**"):
+            basis = line.strip().lower() == "**basis**"
+        if basis and not _CLAIMS.search(_TAG.sub(" ", line)):  # a paper and its clause: the quote check reads its words, and it decides nothing
+            continue
         before = ""  # the sentence just before on this line, when it cites nothing itself
         for sentence in _SENTENCE.split(line):
             tags = [int(n) for n in _TAG.findall(sentence)]
-            if not tags or _NOT_FOUND.search(sentence):
+            if not tags or _NOT_FOUND.search(sentence) or _claims_nothing(sentence):
                 before = sentence if not tags else ""
                 continue
             claim = _TAG.sub(" ", sentence).replace("*", "").strip()

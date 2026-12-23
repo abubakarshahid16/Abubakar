@@ -1130,7 +1130,13 @@ def _call_model(prompt: str, timeout: float = 180.0) -> dict:
                     return chat_model.generate(rules, again, temperature=settings.chat_temperature_document, preference=_PREFERENCE.get(),
                                                timeout=timeout, engine=engine, json_schema=schema or reply_format.SCHEMA).get("response") or ""  # fmt: skip
 
-            text = technical_query_second_look.better(text, prompt.rsplit("\n\nQuestion: ", 1)[-1], ask)
+            def again(finding: str) -> str:  # the first request once more, the same sources under the same send gate, with what was found
+                with claude_approved.carrying(carried) if use and carried else contextlib.nullcontext():
+                    return chat_model.generate(system + told, (f"{material}\n\n{prompt}" if use else prompt) + finding,
+                                               temperature=settings.chat_temperature_document, preference=_PREFERENCE.get(), timeout=timeout,
+                                               engine=engine, json_schema=reply_format.SCHEMA).get("response") or ""  # fmt: skip
+
+            text = technical_query_second_look.better(text, prompt.rsplit("\n\nQuestion: ", 1)[-1], ask, again)
         raw = {**raw, "response": reply_format.assemble(text, _QUERY_DIRECTION.get())}  # raises Unreadable: said, never "no evidence"
     return raw
 

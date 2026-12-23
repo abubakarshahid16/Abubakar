@@ -11,6 +11,9 @@ each it says whether the shorter letter still says it, WHERE (code looks the wor
 rules in code did this before and refused 7 of 9 good letters (scored on 23 Dec 2026) while missing real losses. What fails goes back to the
 writer with its own last text, so only that is set right; when no text passes, the first reply stands, whole. Whatever the second text does
 not say word for word comes back as a note in the first reply's own words (`put_back`), so the engineer sees every change.
+A DECISION ITS SOURCE DOES NOT PROVE (scored on 23 Dec 2026: one query got two opposite decisions in two runs, each with a real quotation that did
+not say it) is not a matter of wording. The comparison says when the FIRST letter has such a fault; then the reply is written once more from its
+sources with that finding (`again`), and when it is still not proven the letter may say that the point is not yet confirmed, never more.
 Every check of a reply runs after this, unchanged. Way back: TECHNICAL_QUERY_SECOND_LOOK_ENABLED=false.
 """
 
@@ -21,6 +24,8 @@ import logging
 import re
 from collections import Counter
 from collections.abc import Callable, Iterable
+
+from .sentence_guard import NOT_AN_ABBREVIATION
 
 log = logging.getLogger(__name__)
 
@@ -58,7 +63,8 @@ SYSTEM = (
     "short sentence in all, and only when a decision hangs on it.\n"
     "3. YOUR OWN WORDS. Each sentence says the whole requirement itself, with its value and its condition, in plain everyday words. The words inside a "
     'source mark [S1 "..."] are proof for the engineer, never read by the contractor: a sentence must be complete without them. Write no other quotation. A '
-    "sentence never says more than the words of its source: no wider item, area or duty. When a source leaves the point open, say it is open. A reason after \"as\" or \"because\" must be one that proves the statement. Name people "
+    "sentence never says more than the words of its source: no wider item, area or duty. When a source leaves the point open, say it is open. A reason after \"as\" or \"because\" must be one that proves the statement. That a paper was not seen proves nothing: \"no conflict, as the drawing was not seen\" "
+    "is wrong, the point is then not yet confirmed. Name people "
     "and papers so that the contractor knows who or what is meant.\n"
     "4. SOURCE MARKS. Every sentence with a decision, a requirement, a value or a clause ends with the source mark that proves it, copied from the draft "
     "character for character. Use only marks that are in the draft. Never write a new quotation and never change one.\n"
@@ -90,7 +96,10 @@ COMPARE = (
     "sentence of the short letter, that gives a decision without the condition it has elsewhere, whose \"it\" or \"this\" points at the wrong item, "
     "that is not complete without the words of its source mark, or leaves out a condition, a limit or a value of them that the contractor has to meet, "
     "that says more than those words (a wider item, area or duty; an open point given as decided), that gives a reason which does not prove it, that names someone or something the contractor cannot "
-    "know, or whose stance in brackets is not what the paragraph says. Copy the sentence and say `why` in a few words. Else an empty list."
+    "know, or whose stance in brackets is not what the paragraph says. A paper that was not seen or not held is no reason for a decision (\"no conflict, as the "
+    "drawing was not seen\" proves nothing). Copy the sentence and say `why` in a few words. `unproven`: true only when the sentence gives a decision on "
+    "something the query asks (accepted or not, a conflict or none, which document or material applies, who pays), the FIRST letter gives the same decision, and "
+    "the words of its source mark or its reason do not prove it. Else false. With nothing to say, an empty list."
 )
 COMPARED = {
     "type": "object", "required": ["points", "against"],
@@ -99,7 +108,7 @@ COMPARED = {
             "n": {"type": "integer"}, "verdict": {"type": "string", "enum": ["same", "changed", "left_out"]}, "where": {"type": "array", "items": {"type": "string"}},
             "needed": {"type": "boolean"}, "what": {"type": "string"}}}},
         "against": {"type": "array", "items": {"type": "object", "required": ["sentence", "why"], "properties": {
-            "sentence": {"type": "string"}, "why": {"type": "string"}}}},
+            "sentence": {"type": "string"}, "why": {"type": "string"}, "unproven": {"type": "boolean"}}}},
     },
 }  # fmt: skip
 
@@ -114,6 +123,26 @@ def letter_lines(obj: dict) -> list[str]:
     """What the contractor reads: every field of the letter but the Basis (a list of sources)."""
     position = obj.get("position")
     return [*_texts(obj, *_LETTER), *(_texts(position, "proposal") if isinstance(position, dict) else [])]
+
+
+#: A source mark written after the full stop of the sentence it proves ("The lid is accepted. [S1 "..."] Next.", "**Accepted.** [S1]").
+_AFTER_STOP = re.compile(r"([.!?])" + NOT_AN_ABBREVIATION + r"(\*{0,3})[ \t]{1,4}(\[[ \t]{0,3}S\d{1,3}\b[^\[\]\n]{0,900}\](?:[ \t]{0,3}\[[ \t]{0,3}S\d{1,3}\b[^\[\]\n]{0,900}\]){0,7})"
+                         r"(?=[ \t]*$|[ \t]+[^a-z\s.,;:)])")
+
+
+def marks_inside(obj: dict) -> dict:
+    """The reply with each source mark that stands after a full stop moved into the sentence before it. No word changes; without this the mark's
+    words belong to no sentence, and the comparison never sees them (review of 23 Dec 2026)."""
+    def line(text: str) -> str:
+        return _AFTER_STOP.sub(r" \3\1\2", text)
+
+    def lines(value):
+        return [line(x) if isinstance(x, str) else x for x in value] if isinstance(value, list) else line(value) if isinstance(value, str) else value
+
+    out = {**obj, **{name: lines(obj[name]) for name in (*_LETTER, "notes") if name in obj}}
+    if isinstance(obj.get("position"), dict):
+        out["position"] = {name: lines(value) for name, value in obj["position"].items()}
+    return out
 
 
 def _plain(text: str) -> str:
@@ -157,6 +186,16 @@ def prints_its_quote(sentence: str) -> bool:
     return "\u201c" in letter_words(sentence)[0] and "\u201c" not in _MARK.sub("", sentence)
 
 
+#: "No conflict is shown, as the drawings were not among the documents seen": not seeing a paper decides nothing. ("As the clause is not found in
+#: the standard" is another matter: a clause that is not there can be the reason.)
+_UNSEEN = re.compile(r"\bno[ \t]+conflict\b[^.;]{0,120}\b(?:as|because|since|for)\b[^.;]{0,160}\b(?:not|never|without)\b[^.;]{0,40}\b(?:seen|among|held|available|provided|"
+                     r"received|read)\b", re.IGNORECASE)  # fmt: skip
+
+
+def proves_nothing(sentence: str) -> bool:
+    return bool(_UNSEEN.search(_plain(sentence)))
+
+
 def faults(obj: dict) -> dict[str, list[str]]:
     """What code finds in a reply's fields, by kind; empty when there is nothing to set right."""
     from .technical_query_letter import _needs_source
@@ -169,6 +208,7 @@ def faults(obj: dict) -> dict[str, list[str]]:
         "notes": [n for n in _texts(obj, "notes") if _DUTY.search(_plain(n)) or values(n) - values(letter) or _clause_not_there(n)],
         "quoted": [s for s in sentences if prints_its_quote(s)],
         "unsourced": [s for s in sentences if s not in asked and not _MARK.search(s) and _needs_source(s)],
+        "unproven": [s for s in sentences if proves_nothing(s)],
         "length": [str(words(lines))] if words(lines) > limit(obj) + SLACK else [],
     }
     return {kind: found for kind, found in out.items() if found}
@@ -179,6 +219,7 @@ _SAID = {
     "quoted": "SENTENCES that are not complete without the words of their source mark (rule 3):",
     "unsourced": "SENTENCES with no source mark (rule 4: give the mark of the draft that proves it, join it to the sentence that has one, or leave it out when "
                  "it is not needed; when no mark of the draft proves it, leave it as it is):",
+    "unproven": "DECISIONS whose reason proves nothing (rule 3: a paper that was not seen decides nothing):",
 }  # fmt: skip
 
 
@@ -225,9 +266,9 @@ _DASH = re.compile(r"^(?:[-*•–—]{1,3}[ \t]{1,8}){1,4}")
 MAX_SENTENCES = 150
 
 
-def refused(first: dict, second: dict) -> str | None:
+def refused(first: dict, second: dict, may_open: bool = False) -> str | None:
     """Why code does not take the second text, in words for the writer (the first five name the kind and hold no document text: the log), or
-    None: then it is compared."""
+    None: then it is compared. `may_open`: a decision was found not proven, so a paragraph may now say it is not yet confirmed; never any other change."""
     from .technical_query_reply_format import stances_of
 
     paragraphs = _texts(second, "evaluation")
@@ -236,6 +277,8 @@ def refused(first: dict, second: dict) -> str | None:
     if _unsaid(paragraphs, stances_of(second)):
         return "a paragraph of the evaluation has no stance."
     was, now = _decisions(first), _decisions(second)
+    if may_open and now <= was | {"not_yet_confirmed"}:
+        now = was
     if was != now and not (was <= now and _unsaid(_texts(first, "evaluation"), stances_of(first))):  # a draft that gave a paragraph no stance gets it here
         return "its decisions are not those of the draft."
     known: dict[int, list[str]] = {}
@@ -273,8 +316,8 @@ def reworded(first: dict, second: dict) -> list[str]:
 
 
 def _bare(text: str) -> str:
-    """The text as the contractor reads it: the words of a source mark only where a sentence is not complete without them."""
-    return " ".join(" ".join((s if prints_its_quote(s) or _HEADING.match(_plain(s)) else _MARK.sub(lambda m: f"[S{m.group(1)}]", s)).split()) for s in _sentences([text]))
+    """The text as the contractor reads it: the words of a source mark only where a sentence is not complete without them, or where it stands alone."""
+    return " ".join(" ".join((s if prints_its_quote(s) or _HEADING.match(_plain(s)) or not _plain(s).strip(" .*") else _MARK.sub(lambda m: f"[S{m.group(1)}]", s)).split()) for s in _pieces([text]))
 
 
 def _letter(obj: dict, shown: Callable[[str], str]) -> str:
@@ -370,8 +413,9 @@ def _not_printed(obj: dict) -> dict:
     return out
 
 
-def compared(question: str, first: dict, second: dict, ask: Callable[..., str]) -> str | None:
-    """What the shorter letter lost, changed or added, in words for the writer, or None. The app compares; code holds it to an answer for
+def compared(question: str, first: dict, second: dict, ask: Callable[..., str], opened: Iterable[str] = (), unproven: list[str] | None = None) -> str | None:
+    """What the shorter letter lost, changed or added, in words for the writer, or None. `opened`: decisions found not proven, which the shorter letter
+    may leave open. `unproven` receives each decision of the first letter that the comparison finds not proven by its source or its reason. The app compares; code holds it to an answer for
     every sentence, to words that stand in the shorter letter, and to every value of a sentence it calls the same."""
     from .aim_review.prompts import parse_json
 
@@ -380,6 +424,9 @@ def compared(question: str, first: dict, second: dict, ask: Callable[..., str]) 
     prompt = (f"THE QUERY:\n{question.strip()}\n\nTHE FIRST LETTER:\n{_letter(first, _bare)}\n\nTHE SHORT LETTER:\n{_letter(second, str)}\n\n"
               f"NOTES OF THE FIRST REPLY (they may be moved into the letter):{_listed(_bare(n) for n in _texts(first, 'notes')) or ' none'}\n\n"
               f"THE NUMBERED SENTENCES of the first letter:\n{numbered or '(none)'}")  # fmt: skip
+    if opened := list(opened):
+        prompt += ("\n\nFOUND NOT PROVEN by their source: the short letter is RIGHT when it says that these points are not yet confirmed and what is still "
+                   f"needed. Call such a sentence `same`, with `where` it says so:{_listed(opened)}")
     answer = parse_json(ask(COMPARE, prompt, COMPARED) or "", frozenset({"points"}))
     if not isinstance(answer, dict) or not isinstance(answer.get("points"), list) or not isinstance(answer.get("against"), list):
         raise ValueError("the comparison was not the object asked for")
@@ -400,12 +447,18 @@ def compared(question: str, first: dict, second: dict, ask: Callable[..., str]) 
             elif verdict != "same" or not where or any(w not in after for w in where) or _read_values(sentence) - given:
                 what = str(p.get("what") or "").strip()
                 changed.append(_bare(sentence) + (f" (lost or changed: {what[:200]})" if what else ""))
+    if unproven is not None:
+        unproven += [f"{str(a.get('sentence') or '')[:300]} ({str(a.get('why') or '')[:200]})" for a in answer["against"] if isinstance(a, dict) and a.get("unproven") is True]
+        unproven += [f"{_plain(s)} (that a paper was not seen decides nothing)" for s in _sentences(letter_lines(second)) if proves_nothing(s)]
     against = [f"{str(a.get('sentence') or '')[:300]} ({str(a.get('why') or '')[:200]})" if isinstance(a, dict) else str(a)[:300] for a in answer["against"]]
     out = []
     if changed:
         out.append("the short letter does not say these in full. Say each one whole, in short words, once:" + _listed(changed))
     if gone:
         out.append("these left the letter and are needed. Put each back in short words:" + _listed(gone))
+    nothing = [_plain(s) for s in _sentences(letter_lines(second)) if proves_nothing(s)]
+    if nothing:
+        out.append("that a paper was not seen decides nothing. Say that the point is not yet confirmed and what is needed:" + _listed(nothing))
     if against:
         out.append("these sentences of the short letter are wrong. Set each right:" + _listed(against))
     return "\n".join(out) or None
@@ -450,10 +503,22 @@ def _as_written(sentence: str) -> str:
     return " ".join(sentence.split()).strip(" .;-")
 
 
-def better(text: str, question: str, ask: Callable[..., str]) -> str:
+#: For the reply written once more from its sources: what the comparison found in the first one.
+AGAIN = (
+    "\n\nA CHECKING ENGINEER READ YOUR FIRST REPLY TO THIS QUESTION AND FOUND DECISIONS THAT ARE NOT PROVEN:{said}\n"
+    "Write the whole reply again from the sources above. For each of these points look in every source for the words that decide it. When they are there, decide "
+    "by them and cite them. When a source only says it in general, or covers another item or area, or the paper that decides it is not among the sources, do not "
+    "decide: say that the point is not yet confirmed and what is needed (stance not_yet_confirmed). Every other point is answered in full, as before."
+)
+#: Opens the note on a decision that stands in the letter although the comparison found it not proven.
+UNPROVEN = "Check this decision first, its source may not prove it: "
+
+
+def better(text: str, question: str, ask: Callable[..., str], again: Callable[[str], str] | None = None) -> str:
     """The reply's object after the second look, as text; the first text when nothing is wrong with it, when no second text may be used, or
     when the step itself fails (said in the log by its kind). `ask(system, prompt, schema=None)`: the same Claude app, under the same send
-    gate; no schema means the reply's own."""
+    gate; no schema means the reply's own. `again(finding)`: the first request once more, its sources included, with what was found: asked once at
+    most, when a decision of the reply is not proven."""
     from . import errors
     from .aim_review.prompts import parse_json
     from .config import settings
@@ -461,25 +526,54 @@ def better(text: str, question: str, ask: Callable[..., str]) -> str:
 
     if not settings.technical_query_second_look_enabled:
         return text
-    first = parse_json(text or "", KEYS)
-    if not isinstance(first, dict) or not _texts(first, "evaluation"):
+    read = parse_json(text or "", KEYS)
+    if not isinstance(read, dict) or not _texts(read, "evaluation"):
         return text  # said by the reader of the reply (`Unreadable`)
+    first = marks_inside(read)
     found = faults(first)
     if not found or len(_sentences(letter_lines(first))) > MAX_SENTENCES:
         return text
     refusal, last = None, None
+    opened: list[str] = []  # the decisions found not proven, once the reply cannot be written again
     for attempt in range(1, TRIES + 1):
         try:
             second = parse_json(ask(SYSTEM, request(question, first, found, refusal, last)) or "", KEYS)
+            unproven: list[str] = []
             if not isinstance(second, dict):
                 refusal, last = "it was not the JSON object asked for.", None
             else:
-                last, refusal = second, refused(first, second) or compared(question, first, second, ask)
+                last = second = marks_inside(second)
+                refusal = refused(first, second, bool(opened)) or compared(question, first, second, ask, opened, unproven)
             if refusal is None:
                 log.info("technical query second look: used at try %d, letter %d to %d words, found %s", attempt, words(letter_lines(first)),
                          words(letter_lines(second)), {k: len(v) for k, v in found.items()})  # fmt: skip
                 return json.dumps(_not_printed(put_back(first, second)), ensure_ascii=False)
+            opened = list(dict.fromkeys([*opened, *unproven]))
+            if unproven and again is not None:
+                log.info("technical query second look: %d decision(s) not proven, the reply is written again from its sources", len(unproven))
+                redone = _readable(again(AGAIN.format(said=_listed(unproven))))
+                if redone is not None:
+                    return better(redone, question, ask)
+                again = None
         except Exception as exc:  # noqa: BLE001 - the first reply stands, whole; the kind of failure is logged
-            return errors.fell_back("technical_query_second_look: the second look did not finish; the first reply stands", exc, text)
+            return errors.fell_back("technical_query_second_look: the second look did not finish; the first reply stands", exc, _said_unproven(text, read, opened))
+        if unproven:
+            refusal += ("\nThe sources do not prove these decisions. Say of each that it is not yet confirmed and what is needed, with the stance not_yet_confirmed:"
+                        + _listed(unproven))
         log.info("technical query second look: try %d not used (%s)", attempt, " ".join(refusal.split()[:5]).split(":")[0])
-    return text
+    return _said_unproven(text, read, opened)
+
+
+def _readable(text: str) -> str | None:
+    from .aim_review.prompts import parse_json
+    from .technical_query_reply_format import KEYS
+
+    obj = parse_json(text or "", KEYS)
+    return text if isinstance(obj, dict) and _texts(obj, "evaluation") else None
+
+
+def _said_unproven(text: str, obj: dict, unproven: list[str]) -> str:
+    """The reply that stands, with a first note on each decision found not proven: never silent about it."""
+    if not unproven:
+        return text
+    return json.dumps({**obj, "notes": [*(UNPROVEN + u for u in dict.fromkeys(unproven)), *_texts(obj, "notes")]}, ensure_ascii=False)

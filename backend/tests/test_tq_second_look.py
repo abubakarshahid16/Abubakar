@@ -385,3 +385,94 @@ def test_the_list_of_sources_never_prints_again_what_a_sentence_says_but_keeps_a
     text = f"**Company evaluation**\nEvery lid shall be at least 900 mm wide {quote}.\n\n**Basis**\n- Lid book, clause 4.1 {quote}\n- Lid book, clause 4.2 {hidden}"
     shown = A.verify_claims(text, [page], question="q", label_failed=True)[0]
     assert "- Lid book, clause 4.1 [S1]" in shown and "“No lid shall be used unless COMPANY approves it”" in shown
+
+
+@pytest.mark.parametrize("written", [
+    'COMPANY accepts the round lid. [S1 "only when the lid test is witnessed"]',
+    '**COMPANY accepts the round lid.** [S1 "only when the lid test is witnessed"]',
+    'The drawing is fine. **COMPANY accepts the round lid.** [S1 "only when the lid test is witnessed"]',
+    'COMPANY accepts the round lid. [S1 "only when the lid test is witnessed"] The door stays.',
+    'COMPANY accepts the round lid. [S2 "x"] [S1 "only when the lid test is witnessed"]',
+])  # fmt: skip
+def test_the_comparison_reads_the_words_of_a_source_mark_that_stands_after_the_full_stop(written):
+    seen = []
+
+    def ask(rules, prompt, schema=None):
+        if rules == S.COMPARE:
+            seen.append(prompt)
+            return json.dumps(_same(prompt))
+        return json.dumps({**GOOD, "evaluation": ["COMPANY accepts the round lid [S1]."]})
+
+    draft = {**DRAFT, "evaluation": [written, *LONG_TAIL]}
+    S.better(json.dumps(draft), "q", ask)
+    first, numbered = seen[0].split("THE SHORT LETTER:")[0], seen[0].split("THE NUMBERED SENTENCES")[1]
+    assert "only when the lid test is witnessed" in first and "only when the lid test is witnessed" in numbered
+
+
+LONG_TAIL = ["The contractor also asked in passing about colours of the lid and the door. " * 20]
+
+
+@pytest.mark.parametrize("text", ['The width is approx. [S1 "900 mm"] at the hinge.', 'It is wide [S1]. The door stays.', "See clause 4.1 [S1]", "Is it wide? Yes."])
+def test_a_source_mark_inside_its_sentence_stays_where_it_is(text):
+    assert S.marks_inside({"evaluation": [text]})["evaluation"] == [text]
+
+
+UNPROVEN = {"sentence": "COMPANY does not accept the shorter lid.", "why": "its words name no width", "unproven": True}
+
+
+def _judged(*rounds, again=None, writer=GOOD):
+    """(the reply, how often the writer was asked, the findings the reply was written again with)."""
+    left, asked, findings = list(rounds), [], []
+
+    def ask(rules, prompt, schema=None):
+        if rules == S.COMPARE:
+            asked.append(("compare", prompt))
+            return json.dumps({**_same(prompt), "against": left.pop(0) if left else []})
+        asked.append(("write", prompt))
+        return json.dumps(writer)
+
+    def redo(finding):
+        findings.append(finding)
+        if isinstance(again, Exception):
+            raise again
+        return again if isinstance(again, str) else json.dumps(again)
+
+    return json.loads(S.better(json.dumps(DRAFT), "May the lid be shorter?", ask, redo if again is not None else None)), asked, findings
+
+
+def test_a_decision_its_source_does_not_prove_is_written_again_from_the_sources_once():
+    open_reply = {**DRAFT, "evaluation": ["Whether the shorter lid is accepted is not yet confirmed [S1]."], "notes": [],
+                  "stances": [{"paragraph": 1, "stance": "not_yet_confirmed", "sources": [1]}]}  # fmt: skip
+    out, asked, findings = _judged([UNPROVEN], again=open_reply)
+    assert out == open_reply and len(findings) == 1  # nothing wrong with the new reply: it is taken as it is
+    assert "COMPANY does not accept the shorter lid. (its words name no width)" in findings[0] and len(asked) == 2
+    # the new reply is judged too, and is never written a third time
+    _out, asked, findings = _judged([UNPROVEN], [UNPROVEN], again=DRAFT)
+    assert len(findings) == 1
+
+
+def test_a_decision_still_not_proven_may_become_an_open_point_and_nothing_else():
+    opened = {**GOOD, "stances": [{"paragraph": 1, "stance": "not_yet_confirmed", "sources": [1]}]}
+    accepted = {**GOOD, "stances": [{"paragraph": 1, "stance": "confirmed", "sources": [1]}]}
+    assert S.refused(DRAFT, opened) and S.refused(DRAFT, opened, may_open=True) is None and S.refused(DRAFT, accepted, may_open=True)
+    out, asked, _ = _judged([UNPROVEN])
+    assert "stance not_yet_confirmed" in asked[2][1] and "FOUND NOT PROVEN" in asked[3][1] and "FOUND NOT PROVEN" not in asked[1][1]
+    assert out["evaluation"] == PRINTED["evaluation"]
+
+
+def test_a_reply_that_stands_with_a_decision_not_proven_says_so_first():
+    for again in (None, ValueError("no answer"), "not an object"):
+        out, _, _ = _judged(*[[UNPROVEN]] * S.TRIES, again=again)
+        assert out["notes"][0].startswith(S.UNPROVEN) and out["notes"][1:] == DRAFT["notes"] and out["evaluation"] == DRAFT["evaluation"]
+
+
+def test_that_a_paper_was_not_seen_is_no_reason_for_no_conflict():
+    assert S.proves_nothing("No conflict is shown, as the lid drawings were not among the documents seen.")
+    assert S.proves_nothing('There is no conflict, because the lid drawing has not been seen [S1 "lid"].')
+    for right in ("There is no conflict, as clause 9.7 is not found in the lid book.", "The lid drawing was not seen. Whether there is a conflict is not yet confirmed.",
+                  "There is no conflict, as both papers ask for 900 mm."):  # fmt: skip
+        assert not S.proves_nothing(right)
+    bad = {**GOOD, "evaluation": ["There is no conflict, as the lid drawings were not seen [S1]."]}
+    assert "unproven" in S.faults(bad)
+    own = []
+    assert "decides nothing" in S.compared("q", bad, bad, lambda *a: json.dumps(_verdicts(0)), unproven=own) and own
