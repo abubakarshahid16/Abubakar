@@ -1,8 +1,8 @@
 """Preparing a technical query's evidence runs as a JOB with progress, not inside the web request (reviewer's R6).
 
 It reads each attachment page with the local model and searches every readable contract (dense + rerank): minutes of work that also
-needs the one local model. So the request only queues the job and returns at once; one job runs at a time on its own thread; it WAITS
-while a review is running (one big local model at a time) and says so in its progress label; the screen polls the query and shows
+needs the one local model. So the request only queues the job and returns at once; each job runs on its own thread, up to `AT_ONCE`
+side by side while the Claude app reads the questions (one at a time with the local model); it WAITS while a review is running (one big local model at a time) and says so in its progress label; the screen polls the query and shows
 "N of M". The job runs with the permissions the person had when they asked (their readable documents are stored with the job), and a job
 that was running when the server stopped is marked failed, never silently lost.
 
@@ -18,6 +18,7 @@ import logging
 import sqlite3
 import threading
 import uuid
+from collections.abc import Collection
 
 from . import technical_queries
 from .db import connect
@@ -324,24 +325,49 @@ def _prepare_and_draft(job_id: str, query_id: str, caller: dict, progress) -> bo
     return True
 
 
-def next_ready(conn) -> str | None:
-    """The oldest queued job whose query's papers are read, or which has waited READING_WAIT for them; a job still waiting for its papers
+def next_ready(conn, taken: Collection[str] = ()) -> str | None:
+    """The next queued job, one of a query that came in the last day before any older one, else in the order they were asked for: one whose query's papers are read, or which has waited READING_WAIT for them; a job still waiting for its papers
     is passed over (it says so) and taken again on a later turn, so it never holds back the queries behind it (recheck of update 12, R5)."""
     from datetime import UTC, datetime, timedelta
 
     create_table(conn)
-    cutoff = (datetime.now(UTC) - timedelta(seconds=READING_WAIT)).strftime(
-        "%Y-%m-%dT%H:%M:%S"
-    )
+    cutoff, today = ((datetime.now(UTC) - ago).strftime("%Y-%m-%dT%H:%M:%S") for ago in (timedelta(seconds=READING_WAIT), timedelta(days=1)))
     for row in conn.execute(
-        f"SELECT id, query_id, created_at FROM {TABLE} WHERE state='queued' ORDER BY created_at"
+        f"SELECT j.id, j.query_id, j.created_at FROM {TABLE} j LEFT JOIN technical_queries q ON q.id = j.query_id WHERE j.state='queued' "
+        "ORDER BY COALESCE(q.received_at, '') > ? DESC, j.created_at", (today,)  # fmt: skip
     ).fetchall():
+        if row["id"] in taken:  # a line of this server has it already, also while it waits for a review to end
+            continue
         if (row["created_at"] or "") <= cutoff or not _attachments_reading(
             row["query_id"]
         ):
             return row["id"]
         _set(row["id"], label=READING_WORDS)
     return None
+
+
+#: Preparations side by side while the connected Claude app reads the questions (twenty e-mails came at once and the last waited 13 minutes for
+#: its turn, 23 Dec 2026). The AI on this computer runs one job at a time.
+AT_ONCE = 3
+
+
+def _width() -> int:
+    from . import claude_only, technical_query_app_draft
+
+    return AT_ONCE if technical_query_app_draft.claude_only() and claude_only.on() else 1
+
+
+def _one(job_id: str, taken: set[str]) -> None:
+    try:
+        run_job(job_id)
+    except Exception as exc:  # noqa: BLE001 - logged by its class; the job says it failed and the line goes on
+        log.warning("technical query job: stopped by an error (%s)", type(exc).__name__)
+        with contextlib.suppress(Exception):
+            _set(job_id, state="failed", error="the evidence could not be prepared; try again", label="stopped")
+    finally:
+        with _lock:
+            taken.discard(job_id)
+        _wake.set()
 
 
 def _loop() -> None:
@@ -353,24 +379,33 @@ def _loop() -> None:
         technical_query_bundle.split_stored(_stop.is_set)  # once per stored attachment: a file of many forms gives each its own query
     except Exception as exc:  # noqa: BLE001 - logged by its class; the preparations below go on
         log.warning("technical query: stored files were not checked for several forms (%s)", type(exc).__name__)
+    taken: set[str] = set()
     while not _stop.is_set():
+        with _lock:
+            full, busy = len(taken) >= _width(), frozenset(taken)
+        if full:
+            _wake.wait(15)
+            _wake.clear()
+            continue
         try:
             technical_query_files.check_stored(_stop.is_set)  # a paper from the library comes without the upload's safety check
         except Exception as exc:  # noqa: BLE001 - logged by its class; an unchecked paper stays closed, the preparations go on
             log.warning("technical query: stored files were not safety checked (%s)", type(exc).__name__)
         with connect() as conn:
-            nxt = next_ready(conn)
+            nxt = next_ready(conn, busy)
         if nxt is None:
             _wake.wait(
                 15
             )  # nothing ready: a new job or a paper read in a moment wakes the turn again
             _wake.clear()
             continue
-        run_job(nxt)
+        with _lock:
+            taken.add(nxt)
+        threading.Thread(target=_one, args=(nxt, taken), daemon=True, name="technical-query-prepare").start()
 
 
 def start() -> None:
-    """Start the one job thread (idempotent). Only while the feature is switched on."""
+    """Start the line that hands the jobs out (idempotent). Only while the feature is switched on."""
     global _thread
     if not technical_queries.enabled():
         return

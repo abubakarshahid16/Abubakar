@@ -218,7 +218,7 @@ _HEADING_NUMBER = re.compile(r"^(?:[A-Za-z]+\s+)?(\d+(?:\.\d+)*)\b")
 #: A contents line: a title running into leader dots or ending in a page number ("4.2.1 Painting ........ 12").
 _CONTENTS = re.compile(r"(?:\.{3,}|\s{2,})\s*\d+\s*$|\s\d{1,3}\s*$")
 #: The longest clause text kept as one passage; a longer clause is cut at a line, and the cut is said (`shortened`), never silent.
-MAX_CLAUSE_CHARS = 1500
+MAX_CLAUSE_CHARS = 3000
 #: A clause with no part, held by more parts than this: the best-fitting ones are listed, the rest counted.
 CITED_PARTS_LISTED = 3
 
@@ -253,7 +253,7 @@ def find_clause(pages: list[tuple[int, str]], number: str, max_chars: int = MAX_
                     break
                 kept.append(line)
                 size += len(line) + 1
-            found = {"page": page_no, "heading": heading, "text": "\n".join(kept), "shortened": len(kept) < len(body), "size": len("\n".join(body))}  # fmt: skip
+            found = {"page": page_no, "heading": heading, "text": "\n".join(kept), "shortened": len(kept) < len(body), "size": len("\n".join(body)), "line": i}  # fmt: skip
             if best is None or found["size"] > best["size"]:
                 best = found
     return best or _clause_by_number(pages, number, max_chars)
@@ -263,9 +263,182 @@ def find_clause(pages: list[tuple[int, str]], number: str, max_chars: int = MAX_
 _OPENS = re.compile(r"^\s*(?:clause|article|section|paragraph|sub-?clause)?\s*(\d{1,3}(?:\.\d{1,3}){1,5})\.?(?=\s|$)[ \t]*(.*)$", re.IGNORECASE)
 _WORDS = re.compile(r"[A-Za-z]{2,}")
 #: The line before ends as a reference to what follows it.
-_REFERS = re.compile(r"(?:\b(?:clauses?|sub-?clauses?|sections?|articles?|para(?:graph)?s?|items?|tables?|figures?|and|or|to|of|in|with|see|per|by|under|the)|,)\s*$", re.IGNORECASE)
+_REFERS = re.compile(r"(?:\b(?:clauses?|sub-?clauses?|sections?|articles?|para(?:graph)?s?|items?|tables?|figures?|and|or|to|of|in|with|see|per|by|under|the|this|that|its|(?-i:an?)|for|from|at|on|as)|,|\w-)\s*$", re.IGNORECASE)
 #: A neighbour clause stands within this many numbered lines of a real clause.
 NEAR = 40
+
+
+def _opening_lines(lines: list[str]) -> list[tuple[int, str]]:
+    """(line, number) of each line that opens a clause with a sentence."""
+    out = []
+    for i, line in enumerate(lines):
+        m = _OPENS.match(line)
+        if m is None:
+            continue
+        before = next((x for x in reversed(lines[max(0, i - 3) : i]) if x.strip()), "")
+        after = next((x for x in lines[i + 1 : i + 3] if x.strip()), "")
+        said = m.group(2).strip() or after
+        # a contents line ("10.2 Below grade 26"); a long line that only ends with a number ("... of Table 4") is a sentence
+        # and the second half of "in line with clauses / 10.2 and 10.3 of ..." is a reference: no clause opens with a small letter
+        first = next((c for c in said if c.isalpha()), "")
+        if not first.isupper() or _REFERS.search(before) or len(_WORDS.findall(said)) < 2 or (_CONTENTS.search(said.rstrip()) and (len(said.split()) <= 9 or "..." in said)):
+            continue
+        out.append((i, m.group(1)))
+    return out
+
+
+#: The pages after its own on which the rest of a clause is looked for, the lines at a page's edge where its own number stands, and the most lines of a
+#: next page that may end a sentence when that page does not show whose text it is.
+PAGES_ON, EDGE, TO_ITS_END = 3, 3, 12
+_ENDED = re.compile(r"[.?!][\"'\u201d\u2019)\]]*$")
+#: The title line of the next part of a contract: "APPENDIX A PUMPS", "Attachment 2", "Annex B - Pump list".
+_NEXT_PART = re.compile(r"^\s*(?:(?:APPENDIX|ATTACHMENT|ANNEX(?:URE)?|EXHIBIT|SCHEDULE)[\s-]+[\"'\u201c]?[A-Z0-9]{1,4}\b"
+                        r"|(?:Appendix|Attachment|Annex(?:ure)?|Exhibit|Schedule)[\s-]+[\"'\u201c]?[A-Z0-9]{1,4}[\"'\u201d]?\s*(?:[-:\u2013\u2014].*)?$)")  # fmt: skip
+#: A chapter title with a full stop behind its number ("5. Notices"), and the line of a page that holds nothing but its number.
+_CHAPTER = re.compile(r"^\s*(\d{1,2})\.\s+([A-Z][A-Za-z ,&-]{2,60})$")
+_PAGE_NO = re.compile(r"^\W*(?:page\s*)?\d{1,4}(?:\s*(?:of|/)\s*\d{1,4})?\W*$", re.IGNORECASE)
+_JOINS = re.compile(r"(?:\b(?:and|or)|[,;:])\s*$", re.IGNORECASE)
+_TITLED = re.compile(r"[A-Za-z]{4,}")  # a clause's own words ("4.2 Painting"), not a value with its unit ("4.2 MPa")
+OWN, NEXT, OTHER = "own", "next", "other"
+
+
+def _follows(n: tuple[int, ...], own: tuple[int, ...]) -> bool:
+    """`n` is the number that comes after clause `own` on some level, or the first below it: 4.2.4, 4.3, 5 or 5.1 after 4.2.3."""
+    return any(n[: k + 1] == (*own[:k], own[k] + 1) and set(n[k + 1 :]) <= {1} for k in range(len(own)))
+
+
+def _openings(lines: list[str], own: tuple[int, ...], prior: str | None = None) -> list[tuple[int, str]]:
+    """(line, OWN, NEXT or OTHER) of each line that opens a clause: one of clause `own` itself, the one that follows it, any other. A number that only
+    goes on with a sentence ("subject to Sub-" / "Article 2.2 of ..."), a table's value or the page's own number opens none. `prior`: the last words of
+    the page before, for a page after the clause's own: there the title of a next part or chapter counts too, unless it stands in a list or a sentence."""
+    from .technical_query_match import _headings
+
+    heads = {i: _number_of(h) for i, h in _headings(lines)}
+    known = {i: n for i, n in heads.items() if n} | dict(_opening_lines(lines))
+    said = [i for i, line in enumerate(lines) if line.strip()]
+    edge, top = {*said[:EDGE], *said[-EDGE:]}, set(said[:EDGE])
+    out = []
+    for at, i in enumerate(said):
+        line, before, after = lines[i], lines[said[at - 1]] if at else prior or "", lines[said[at + 1]] if at + 1 < len(said) else ""
+        refers = bool(_REFERS.search(before))
+        if prior is not None and i in top and _NEXT_PART.match(line) and not (refers or before.rstrip().endswith(":") or _NEXT_PART.match(before) or re.fullmatch(r"\s*\d+(?:\.\d+)+\.?\s*", before)):
+            out.append((i, OTHER))
+            continue
+        chapter = _CHAPTER.match(line) if prior is not None and i in top and not refers else None
+        opens = _OPENS.match(line)
+        number = opens.group(1) if opens else known.get(i) or (chapter.group(1) if chapter else None)
+        if number is None or "..." in line:
+            continue
+        n = tuple(map(int, number.split(".")))
+        if max(n[1:], default=0) > 99 and not (own and (n[: len(own)] == own or _follows(n, own))) and not re.search(r"[.;:?!][\"'\u201d\u2019)\]]*\s*$", before):
+            continue  # a paper's own number ("... in line with GI" / "2.710 ..."), inside a sentence that is not finished
+        kind = OWN if own and n[: len(own)] == own else NEXT if own and _follows(n, own) else OTHER
+        if chapter and i not in known:
+            if kind == NEXT or chapter.group(2).isupper():
+                out.append((i, kind))
+            continue
+        words = opens.group(2).strip() if opens else line.strip().lstrip("0123456789. ")
+        first = next((c for c in words or after if c.isalpha()), "")
+        if not first.isupper() or (not words and (kind == OTHER or (len(n) == 1 and i in edge))):
+            continue  # a table's value or the page's own number, alone on its line
+        titled = bool(_TITLED.search(words or after))
+        if i not in known and (kind == OTHER or not titled):
+            continue
+        if refers and not (kind != OTHER and line.lstrip()[:1].isdigit() and _JOINS.search(before) and titled):
+            continue
+        out.append((i, kind))
+    return out
+
+
+def _rest(pages: list[tuple[int, str]], page: int, line: int, number: str | None, *, inside: bool, max_chars: int) -> tuple[list[str], int, bool]:
+    """(the lines of the clause from `line` of `page` on, the page of the last one, cut short). The page's end is passed only where the clause is shown to
+    go on: the next number on the pages after it is its own sub-clause or the one that follows it, so what stands before that is its own; else only a
+    sentence that is not finished is read to its end. `inside`: its sub-clauses belong to it."""
+    own = tuple(map(int, number.split("."))) if number else ()
+    near = [(no, (text or "").splitlines()) for no, text in pages if page - 1 <= no <= page + PAGES_ON]
+    alike = [{re.sub(r"\d+", "#", x.strip()) for x in lines} for _no, lines in near]
+    printed = {x for x in set().union(*alike) if sum(x in one for one in alike) > 1}
+
+    def frame(x: str) -> bool:  # printed on every page: a running title, the page's own number
+        return bool(_PAGE_NO.match(x)) or re.sub(r"\d+", "#", x.strip()) in printed
+
+    def ends(kind: str) -> bool:
+        return kind != OWN or not inside
+
+    kept: list[str] = []
+    size, last = 0, page
+
+    def take(no: int, lines: list[str]) -> bool:
+        nonlocal size, last
+        for x in (x for x in lines if x.strip()):
+            if kept and size + len(x) > max_chars:
+                return False
+            kept.append(x)
+            size, last = size + len(x) + 1, no
+        return True
+
+    here = next((lines for no, lines in near if no == page), [])[line:]
+    stop = next((i for i, kind in _openings(here, own) if i and ends(kind)), None)
+    if not take(page, here[:stop]) or stop is not None:
+        return kept, last, stop is None or len(kept) < len([x for x in here[:stop] if x.strip()])
+    prior = next((x for x in reversed(kept) if not frame(x)), "")
+    later = [(no, lines, [(i, kind) for i, kind in _openings(lines, own, prior) if not (kind == OTHER and frame(lines[i]))]) for no, lines in near if no > page]
+    for at, (no, lines, opens) in enumerate(later):
+        first = next((kind for _no, _lines, more in later[at:] for _i, kind in more), None)
+        stop = next((i for i, kind in opens if ends(kind)), len(lines))
+        if first in (None, OTHER):
+            words = [x for x in kept if not frame(x)]
+            if not words or _ENDED.search(words[-1].rstrip()):
+                break
+            end = next((i for i, x in enumerate(lines[: min(stop, TO_ITS_END)]) if _ENDED.search(x.rstrip())), None)
+            if end is not None:
+                take(no, lines[: end + 1])
+            break
+        if not take(no, lines[:stop]):
+            return kept, last, True
+        if stop < len(lines):
+            break
+    return kept, last, False
+
+
+def whole_clause(pages: list[tuple[int, str]], number: str, max_chars: int = MAX_CLAUSE_CHARS, *, inside: bool = True) -> dict | None:
+    """`find_clause`, with what stands on the next pages (23 Dec 2026: the contract's order of precedence runs over a page; only its first half, which
+    stops inside a sentence, was ever given, and which paper controls stands in the second). `inside`: with its sub-clauses. Verbatim lines, `page_end`
+    the page of the last one."""
+    found = find_clause(pages, number, max_chars)
+    if found is None:
+        return None
+    kept, last, cut = _rest(pages, found["page"], found["line"], number, inside=inside, max_chars=max_chars)
+    return {**found, "text": "\n".join(kept), "page_end": last, "shortened": cut}
+
+
+#: The longest passage that is given its rest (what one source hands to the reply's writer), and the lines a page may print under its last sentence.
+MOST_PASSAGE, FOOT_LINES = 3000, 4
+
+
+def run_on(conn, passage: dict) -> dict:
+    """A found passage that stops at a colon, or inside a sentence at the foot of its page, with the rest of its clause; else unchanged."""
+    text, doc = str(passage.get("text") or "").strip(), passage.get("document_id")
+    start = passage.get("page_start")
+    end = passage.get("page_end") or start
+    words = " ".join(text.split())
+    if not doc or start is None or passage.get("evidence_kind") or passage.get("whole_entry") or passage.get("cited") or "|" in text or not words or _ENDED.search(words) or len(text) >= MOST_PASSAGE:
+        return passage
+    pages = [(no, said) for no, said in _part_pages(conn, doc) if start <= no <= end + PAGES_ON]
+    lines = next(((said or "").splitlines() for no, said in pages if no == end), [])
+    tail = words[-60:]
+    at = next((i for i in range(len(lines) - 1, -1, -1) if tail in " ".join(" ".join(lines[max(0, i - 8) : i + 1]).split())), None)
+    while at and tail in " ".join(" ".join(lines[max(0, at - 9) : at]).split()):
+        at -= 1  # the line on which it ends, not one below it
+    if at is None or (not words.endswith(":") and len([x for x in lines[at + 1 :] if x.strip()]) > FOOT_LINES):
+        return passage
+    from .technical_query_match import _headings
+
+    opens = {i: n for i, h in _headings(lines[: at + 1]) if (n := _number_of(h)) and not (i and _REFERS.search(lines[i - 1]))} | dict(_opening_lines(lines[: at + 1]))
+    kept, last, _cut = _rest(pages, end, at, opens[max(opens)] if opens else None, inside=True, max_chars=MOST_PASSAGE - len(text))
+    ending = " ".join(" ".join(lines[max(0, at - 8) : at + 1]).split())
+    rest = " ".join(f"{ending[ending.rindex(tail) + len(tail) :]} {' '.join(kept[1:])}".split())
+    return {**passage, "text": f"{text} {rest}", "page_end": last} if rest and (last > end or words.endswith(":")) else passage
 
 
 def _clause_by_number(pages: list[tuple[int, str]], number: str, max_chars: int) -> dict | None:
@@ -274,23 +447,8 @@ def _clause_by_number(pages: list[tuple[int, str]], number: str, max_chars: int)
     stands near it, so a value in a table is never read as a clause."""
     if "." not in number:
         return None
-    starts: list[tuple[int, int, str]] = []
     by = {no: (text or "").splitlines() for no, text in pages}
-    for no, lines in by.items():
-        for i, line in enumerate(lines):
-            m = _OPENS.match(line)
-            if m is None:
-                continue
-            before = next((x for x in reversed(lines[max(0, i - 3) : i]) if x.strip()), "")
-            after = next((x for x in lines[i + 1 : i + 3] if x.strip()), "")
-            own = m.group(2).strip()
-            said = own or after
-            # a contents line ("10.2 Below grade 26"); a long line that only ends with a number ("... of Table 4") is a sentence
-            # and the second half of "in line with clauses / 10.2 and 10.3 of ..." is a reference: no clause opens with a small letter
-            first = next((c for c in said if c.isalpha()), "")
-            if not first.isupper() or _REFERS.search(before) or len(_WORDS.findall(said)) < 2 or (_CONTENTS.search(said.rstrip()) and (len(said.split()) <= 9 or "..." in said)):
-                continue
-            starts.append((no, i, m.group(1)))
+    starts = [(no, i, n) for no, lines in by.items() for i, n in _opening_lines(lines)]
     places: dict[str, list[int]] = {}
     for k, (_no, _i, n) in enumerate(starts):
         places.setdefault(n, []).append(k)
@@ -309,7 +467,7 @@ def _clause_by_number(pages: list[tuple[int, str]], number: str, max_chars: int)
                 break
             kept.append(line)
         opening = " ".join(" ".join(body[:2]).split()[:9])
-        found = {"page": no, "heading": opening, "text": "\n".join(kept), "shortened": len(kept) < len(body), "size": len("\n".join(body))}
+        found = {"page": no, "heading": opening, "text": "\n".join(kept), "shortened": len(kept) < len(body), "size": len("\n".join(body)), "line": i}
         if best is None or found["size"] > best["size"]:
             best = found
     return best
@@ -388,7 +546,7 @@ def in_every_part(
                 )
                 c["failed"] += 1
                 continue
-            found = find_clause(pages, clause)
+            found = whole_clause(pages, clause)
             if not found:
                 continue
             if not same_title(found["heading"], words):
@@ -396,7 +554,7 @@ def in_every_part(
                 continue
             c["found_in"] += 1
             c["shortened"] += 1 if found["shortened"] else 0
-            found_here.append({"document_id": document_id, "page_start": found["page"], "page_end": found["page"], "text": found["text"],
+            found_here.append({"document_id": document_id, "page_start": found["page"], "page_end": found["page_end"], "text": found["text"],
                                "locator": found["heading"], "cited": clause})  # fmt: skip
     _scored(question, found_here)
     if len(found_here) > CITED_PARTS_LISTED:
@@ -469,7 +627,7 @@ def _standards_first(
             continue
         try:
             with connect() as conn:
-                found = find_clause(_part_pages(conn, doc), clause)
+                found = whole_clause(_part_pages(conn, doc), clause)
         except Exception as exc:  # noqa: BLE001 - one unreadable document is said; the form's other citations go on (review of builder C)
             log.warning(
                 "technical query: a cited document could not be read (%s)",
@@ -480,7 +638,7 @@ def _standards_first(
         if found is None:
             said.append(f"{where}: the clause was not found in that standard")
             continue
-        hit = {"document_id": doc, "page_start": found["page"], "page_end": found["page"], "text": found["text"],
+        hit = {"document_id": doc, "page_start": found["page"], "page_end": found["page_end"], "text": found["text"],
                "locator": f"{name}, {found['heading']}", "cited": clause}  # fmt: skip
         _scored(question, [hit])
         hits.append(hit)
@@ -582,7 +740,7 @@ def cited_first(
             continue
         try:
             with connect() as conn:
-                found = find_clause(_part_pages(conn, doc), clause)
+                found = whole_clause(_part_pages(conn, doc), clause)
         except Exception as exc:  # noqa: BLE001 - one unreadable document is said; the form's other citations go on (review of builder C)
             log.warning(
                 "technical query: a cited document could not be read (%s)",
@@ -593,7 +751,7 @@ def cited_first(
         if found is None:
             said.append(f"{where}: the clause was not found in that contract")
             continue
-        hit = {"document_id": doc, "page_start": found["page"], "page_end": found["page"], "text": found["text"],
+        hit = {"document_id": doc, "page_start": found["page"], "page_end": found["page_end"], "text": found["text"],
                "locator": f"{name}, {found['heading']}", "cited": clause}  # fmt: skip
         _scored(question, [hit])
         hits.append(hit)

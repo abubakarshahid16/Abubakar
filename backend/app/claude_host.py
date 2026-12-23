@@ -220,6 +220,10 @@ class HostRefused(rp.ProviderRefused):
     """The connected Claude app could not answer (not connected, switched off, timed out, no answer)."""
 
 
+class HostTimeout(HostRefused):
+    """The connected Claude app did not answer in time: asking it again at once only waits again."""
+
+
 def _png(image: rp.PageImage) -> bytes:
     """A packet's picture as PNG bytes (the MCP server hands pictures over as PNG)."""
     data = base64.b64decode(image.data)
@@ -349,7 +353,7 @@ class HostProvider(rp.ClaudeProvider):
             return self._response("", packet, "cancelled", MODEL_PREFIX, seconds)
         if body is None:
             _usage({**row, "seconds": seconds, "code": "timeout"})
-            raise HostRefused(
+            raise HostTimeout(
                 "claude_mcp: the connected Claude app did not answer in time"
             )
         model = str(body.get("host_model") or "").strip()[:80]

@@ -460,13 +460,14 @@ def given_answer(query_id: str) -> str | None:
     if query is None or not query[0]:
         return None
     said = None
+    others = other_forms({"ref_key": query[0]}, [{"attachment_id": r["document_id"], **dict(r)} for r in rows])
     for row in rows:
         filename, document_id = row["filename"], row["document_id"]
         kind = str(filename).lower().rsplit(".", 1)[-1]
         if kind not in ("pdf", "docx"):
             continue
         pages = pages_of(document_id)
-        if not same_number(number_of(filename, pages)[0], query[0]):
+        if document_id in others or number_of(filename, pages)[0] is None:
             continue
         if kind == "docx":
             try:
@@ -494,13 +495,16 @@ def with_answer(item: dict[str, Any]) -> dict[str, Any]:
     return {**item, "draft_note": note, "ready": ready}
 
 
-def other_form(query: dict[str, Any], filename: str, document_id: str) -> str | None:
-    """The number of the form in this file when it is NOT the query's own: a reply is never written into another query's form."""
+def other_forms(query: dict[str, Any], offered: list[dict[str, Any]]) -> dict[str, str]:
+    """{attachment id: the number of the form in it} for each file that is NOT the query's own form: a reply is never written into another
+    query's form. A number with a slip of the pen counts as the query's own only when no file carries the number itself."""
     own = query.get("ref_key")
     if not own:
-        return None
-    reference, number, _several = number_of(filename, pages_of(document_id))
-    return number if reference and not same_number(reference, own) else None
+        return {}
+    found = {c["attachment_id"]: number_of(c["filename"], pages_of(c["document_id"])) for c in offered}
+    exact = any(reference == own for reference, _number, _several in found.values())
+    return {a: str(number) for a, (reference, number, _several) in found.items()
+            if reference and reference != own and (exact or not same_number(reference, own))}  # fmt: skip
 
 
 def several_forms(query: dict[str, Any], filename: str, document_id: str) -> bool:

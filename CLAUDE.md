@@ -329,6 +329,22 @@ How it is built: `backend/app/crs_completeness.py` is the one home of the compar
 - One review round, by a different model in a fresh session, for the PR that goes live.
 - One PR per live update. No new switch except a way-back switch. General fixes only, never for one sheet or one wording.
 
+## Delivery rules (owner, 23 Dec 2026, permanent; the binding privacy and safety rules above are untouched)
+1. TQ and CFC first, as one complete workflow, and new e-mails before old ones. Finish a usable feature before starting another; the same for all 22 goals.
+2. Independent jobs run side by side, each with its own files and its own copy; one session joins them. No two sessions study the same thing. No idle waiting.
+3. Real data decides: a feature is accepted on real papers on the Mac, in a protected copy. Invented data only for faults, security and automated tests. Real
+   papers never go to GitHub. Signed COMPANY answers stay hidden from the AI that writes.
+4. Test small and near: the touched tests on the Mac in minutes, only failed ones again, a shaky test repaired at its cause. The whole suite once per release.
+5. GitHub is the source of the code. Push once when a change is ready, never over a running release test. Record the live commit, the time and the evidence.
+6. Sonnet for routine work, Opus for engineering reasoning, root causes and critical reviews. Code instead of AI where code can decide.
+7. Repair the shared engine, never one query. A reply is decided once and written once; one failed step is repeated alone and valid work is kept. Say what is
+   missing instead of guessing a decision. An engineer approves every reply.
+8. Release: targeted test, independent review, joined test, one verified way back, install, health check, a walk as a user. No needless full database copy.
+9. Measure (development, AI, review, test, GitHub, install and rework minutes; strict accuracy) and report before and after. Targets, never a reason to skip
+   a check: feedback within 10 minutes, install 2 to 5 minutes, one reply under 5 minutes, 90% strict accuracy with no wrong decision.
+10. LIVE PREVIEW: the branch runs beside the live app on http://localhost:5175, marked PREVIEW, on existing practice data, with mail and sending off. Finished
+   work is visible there within minutes; the live app changes only after the required checks.
+
 ## Standing order (owner, 6 Dec 2026)
 1. Model per task: Haiku for mechanical work, Sonnet for routine coding, Opus for engineering logic, verdicts, security and hard bugs. App reviews always use the smartest allowed engine. Report the real model used; never claim a switch that did not happen.
 2. Two similar failures = stop, find the root cause, change approach. No retry loops, no repeated identical AI runs.

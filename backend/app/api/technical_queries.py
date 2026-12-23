@@ -17,7 +17,7 @@ from fastapi import (
     Request,
     UploadFile,
 )
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import (
@@ -43,6 +43,7 @@ from .. import (
     technical_query_send,
     technical_query_unfinished,
     technical_query_wording,
+    tq_word_copy,
     verified_passages,
 )
 from .. import upload as upload_mod
@@ -1646,6 +1647,7 @@ def generate_query_draft(
     # (also when the other attempt failed for the first person, a source it was not given or a bare answer); only when neither
     # attempt is of that kind is the draft stopped with the last fault
     # ONE "being written" span over both attempts, so the background draft never races into the gap between them (review A of #2181)
+    decided_first = settings.technical_query_decide_first_enabled and via_app and not technical_query_direction.is_interface(direction)
     labelled = None
     app_dropped = False
     with technical_query_jobs.drafting_now(query_id):
@@ -1684,6 +1686,10 @@ def generate_query_draft(
                 break
             if fault in technical_query_auto.LABELLED_FAULTS:  # kept, labelled, should the retry not do better
                 labelled = technical_query_auto.kept_attempt(technical_query_auto.labelled_reply(raw, usable_evidence, question), labelled)
+                log.info("technical query draft: attempt %d has a fault that is labelled (%s)", attempt + 1, fault)
+                if decided_first and labelled is not None:  # its faulty sentence is labelled and holds approval: writing it again would decide it again (5 to 6 minutes, and
+                    result, citations, advice, fault = labelled  # a decision that was right can turn, 23 Dec 2026)
+                    break
             if attempt == technical_query_auto.FALSE_QUOTE_RETRIES:
                 if labelled is None:  # nothing could be kept (an empty reply): the reason is said
                     raise _refuse(409, fault)
@@ -2237,6 +2243,28 @@ def query_returned_document_file(
     return FileResponse(made["path"], media_type=media, filename=made["filename"], headers={"Cache-Control": "private, no-store"})
 
 
+@router.get(
+    "/api/technical-queries/{query_id}/returned-document/word",
+    response_class=Response,
+    responses={200: {"content": {technical_query_return.WORD_MEDIA: {"schema": {"type": "string", "format": "binary"}}}}},
+)
+def query_returned_document_word(
+    query_id: str,
+    request: Request,
+    attachment_id: str | None = Query(None, max_length=80),
+    scope: access.AccessScope = Depends(access.current_scope),
+):
+    """An editable Word copy of the filled PDF form (`tq_word_copy`): the same access checks, form and approval state as the PDF."""
+    reject_unknown_params(request, {"attachment_id"})
+    _item, made = _returned(query_id, attachment_id, scope)
+    try:
+        data, name = tq_word_copy.make(made)
+    except (LookupError, technical_query_return.FormError) as exc:
+        raise _refuse(409, str(exc)) from exc
+    return Response(data, media_type=technical_query_return.WORD_MEDIA,
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "private, no-store"})
+
+
 @router.get("/api/technical-queries/{query_id}/returned-document/view", response_model=ReturnedViewOut)
 def query_returned_document_view(
     query_id: str,
@@ -2263,8 +2291,6 @@ def query_reply_email(
 ):
     """A ready reply email file for the engineer's own mail program, made ONLY after approval. The app sends nothing (sending stays
     off until the owner writes "sending approved"): the engineer opens the file, checks it and presses Send in that program."""
-    from fastapi.responses import Response
-
     reject_unknown_params(request, {"attachment_id"})
     if not technical_query_eml.enabled():
         raise _refuse(404, technical_query_eml.SWITCH_OFF_WORDS, errors.NOT_FOUND)

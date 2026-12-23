@@ -707,8 +707,8 @@ def _fill_widget(w, paras: list[Para]) -> None:
     w.update()
 
 
-def _pdf_field(doc, paras: list[Para]):
-    """The one empty text field NAMED as a reply label, filled; None when there is not exactly one."""
+def _reply_fields(doc) -> list[tuple[Any, Any]]:
+    """The empty text fields NAMED as a reply label, each with its page (a field works only while its page is held)."""
     import pymupdf
 
     hits = []
@@ -716,10 +716,17 @@ def _pdf_field(doc, paras: list[Para]):
         for w in page.widgets() or []:
             if w.field_type == pymupdf.PDF_WIDGET_TYPE_TEXT and is_reply_label(w.field_label or w.field_name or "") \
                     and not str(w.field_value or "").strip():
-                hits.append((page.number, w))
+                hits.append((page, w))
+    return hits
+
+
+def _pdf_field(doc, paras: list[Para]):
+    """The one empty text field NAMED as a reply label, filled; None when there is not exactly one."""
+    hits = _reply_fields(doc)
     if len(hits) != 1:
         return None, len(hits)
-    number, w = hits[0]
+    page, w = hits[0]
+    number = page.number
     _fill_widget(w, paras)
     return {"placed": "in_form", "where": f"the form field '{_short(w.field_label or w.field_name)}' on page {number + 1} of the "
             "contractor's PDF", "page": number + 1}, 1
@@ -1062,6 +1069,29 @@ def _into_boxes(data: bytes, paras: list[Para]) -> tuple[Any, dict[str, Any] | N
             filled.close()
 
 
+@pdf_guard.guarded
+def _open_form(data: bytes) -> Any:
+    """The PDF opened and checked before any page is read; FormError with the plain reason. The caller holds `pdf_guard` and closes it."""
+    import pymupdf
+
+    try:
+        doc = pymupdf.open(stream=data, filetype="pdf")
+    except Exception as exc:
+        raise FormError("the PDF could not be opened (it may be damaged)") from exc
+    try:
+        if doc.needs_pass or doc.is_encrypted:
+            raise FormError("the PDF is locked with a password")
+        if doc.page_count == 0:
+            raise FormError("the PDF has no pages")
+        if doc.page_count > MAX_PDF_PAGES:
+            raise FormError(f"the PDF has more than {MAX_PDF_PAGES} pages")
+        _pdf_bounded(doc)
+    except BaseException:
+        doc.close()
+        raise
+    return doc
+
+
 def _fill_pdf_here(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, dict[str, Any]]:
     """`fill_pdf`'s work, in THIS process: only the PDF worker calls it. The place and the type size are chosen from the reply alone,
     so the draft and the approved file put the answer in the same place; the draft line goes on a free band."""
@@ -1070,18 +1100,8 @@ def _fill_pdf_here(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, 
     if len(data) > MAX_PDF_BYTES:
         raise FormError("the PDF is too large to fill safely")
     with pdf_guard.held():
+        doc = _open_form(data)
         try:
-            doc = pymupdf.open(stream=data, filetype="pdf")
-        except Exception as exc:
-            raise FormError("the PDF could not be opened (it may be damaged)") from exc
-        try:
-            if doc.needs_pass or doc.is_encrypted:
-                raise FormError("the PDF is locked with a password")
-            if doc.page_count == 0:
-                raise FormError("the PDF has no pages")
-            if doc.page_count > MAX_PDF_PAGES:
-                raise FormError(f"the PDF has more than {MAX_PDF_PAGES} pages")
-            _pdf_bounded(doc)
             first_new = 0
             done, fields = _pdf_field(doc, paras)
             why = "the form has more than one fillable answer field, so none was guessed" if fields > 1 else None
@@ -1275,7 +1295,7 @@ def build(query: dict[str, Any], may_read, attachment_id: str | None = None) -> 
     picked = next((c for c in offered if c["attachment_id"] == attachment_id), None) if attachment_id else None
     if attachment_id and picked is None:
         raise LookupError("that attachment is not one of this query's forms you may open")
-    others = {c["attachment_id"]: n for c in offered if (n := technical_query_files.other_form(query, c["filename"], c["document_id"]))}
+    others = technical_query_files.other_forms(query, offered)
     mine = [c for c in offered if c["attachment_id"] not in others]  # a reply is never written into another query's form
     mine.sort(key=lambda c: c["kind"] == "pdf" and technical_query_files.several_forms(query, c["filename"], c["document_id"]))  # its own form first
     picked = picked or next((c for c in mine if c["kind"] in {"word", "pdf"}), None) or next(iter(mine or offered), None)
@@ -1312,7 +1332,7 @@ def build(query: dict[str, Any], may_read, attachment_id: str | None = None) -> 
                     meta.write_text(json.dumps(done))
                 log.info("technical query: returned document made (%s, %s)", ext, done.get("placed"))
                 name = f"{_safe_stem(picked['filename'])}{'' if approved else '-DRAFT'}.{ext}"
-                return {**base, "kind": picked["kind"], "attachment_id": picked["attachment_id"], "filename": name,
+                return {**base, "kind": picked["kind"], "attachment_id": picked["attachment_id"], "document_id": picked["document_id"], "filename": name,
                         "path": str(target), "where": done["where"], "placed": done["placed"], "page": done.get("page"), "why_appended": done.get("why"),
                         "ticks": bool(done.get("ticks")), "left_empty": done.get("left_empty") or [], "fallback": None}
             except FormError as exc:

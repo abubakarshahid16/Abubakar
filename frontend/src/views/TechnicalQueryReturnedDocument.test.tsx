@@ -55,6 +55,22 @@ describe("the reply inside the contractor's own document", () => {
     expect(await screen.findByText("Copied")).toBeInTheDocument();
   });
 
+  it("a PDF form can also be downloaded as Word, with its layout limit said; the PDF stays the main download", async () => {
+    api.returnedDocument.mockResolvedValue({ ok: true, data: { ...APPROVED, kind: "pdf", choices: [{ attachment_id: "a1", filename: "form.pdf", kind: "pdf" }] } });
+    const { unmount } = render(<TechnicalQueryReturnedDocument queryId="q1" status="approved" draftId="d1" />);
+    const word = await screen.findByTestId("returned-word");
+    expect(word.getAttribute("href")).toBe("/api/technical-queries/q1/returned-document/word?attachment_id=a1");
+    expect(word.className).not.toContain("kit-btn--primary");
+    expect(screen.getByTestId("returned-download")).toHaveTextContent("(PDF)");
+    expect(screen.getByTestId("returned-word-note")).toHaveTextContent("its layout can differ");
+    expect(screen.getByTestId("returned-word-note")).not.toHaveTextContent("also brought a Word file");
+    unmount();
+    api.returnedDocument.mockResolvedValue({ ok: true, data: APPROVED });  // a Word form is given back as Word already
+    render(<TechnicalQueryReturnedDocument queryId="q1" status="approved" draftId="d1" />);
+    await screen.findByTestId("returned-download");
+    expect(screen.queryByTestId("returned-word")).toBeNull();
+  });
+
   it("names the people the original email was copied to, without putting them on the reply", async () => {
     api.returnedDocument.mockResolvedValue({ ok: true, data: { ...APPROVED, email_cc: ["copy@contractor.test", "pm@contractor.test"] } });
     render(<TechnicalQueryReturnedDocument queryId="q1" status="approved" draftId="d1" />);

@@ -74,8 +74,18 @@ def lane(tmp_path, monkeypatch):
     return root
 
 
+class _Stop(threading.Event):
+    """Ends the invented app and waits until it has ended: a loop still looking would take the next request a test puts down."""
+
+    line = None
+
+    def set(self):
+        super().set()
+        self.line.join(10)
+
+
 def _app(root, seen, answer=None):
-    stop = threading.Event()
+    stop = _Stop()
 
     def loop():
         while not stop.is_set():
@@ -88,7 +98,8 @@ def _app(root, seen, answer=None):
                 root, req["id"], json.dumps(answer or DRAWING), "invented-model"
             )
 
-    threading.Thread(target=loop, daemon=True).start()
+    stop.line = threading.Thread(target=loop, daemon=True)
+    stop.line.start()
     return stop
 
 

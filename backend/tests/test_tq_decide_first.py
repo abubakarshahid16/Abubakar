@@ -7,9 +7,13 @@ import json
 import pytest
 
 from app import answer as A
+from app import chat_model
+from app import claude_host as H
+from app import technical_query_auto as T
 from app import technical_query_decide as D
 from app import technical_query_reply_format as F
 from app import technical_query_rule_fit as R
+from app import technical_query_second_look as S
 from app.config import settings
 from tests.test_tq_second_look import _app_writes
 
@@ -26,12 +30,48 @@ SHEET = {
 }  # fmt: skip
 LETTER = {
     "evaluation": [f"The shorter lid is not accepted, every lid is at least 900 mm wide {WIDE}."],
-    "resolution": [f"Draw the lid at least 900 mm wide {WIDE}."],
+    "resolution": [f"Draw the lid at least 900 mm wide {WIDE}.", f"The contractor designs the lids {OWN}."],
     "position": {"proposal": f"This is at the contractor's cost {OWN}.", "basis": f"Book {OWN}"},
     "next_step": None, "basis": [f"Book {WIDE}"], "information_required": [], "notes": ["Compare the lid drawing."],
     "stances": [{"paragraph": 1, "stance": "not_accepted", "sources": [1]}],
 }  # fmt: skip
-FITS = {"decisions": []}
+CARRIED = [
+    {"id": "R1", "sentences": LETTER["evaluation"], "answer": "not_accepted"},
+    {"id": "R1.T1", "sentences": LETTER["resolution"][:1], "answer": "point"},
+    {"id": "K", "sentences": [LETTER["position"]["proposal"]], "answer": "contractor"},
+    {"id": "D", "sentences": LETTER["resolution"][1:], "answer": "point"},
+]
+LETTER["carried"] = CARRIED
+FITS = {"decisions": [], "unproven": []}
+
+
+def _named(**changed):
+    """CARRIED with some entries changed (None: taken out); "__" stands for the dot of an id."""
+    changed = {k.replace("__", "."): v for k, v in changed.items()}
+    return [{**c, **(changed.get(c["id"]) or {})} for c in CARRIED if changed.get(c["id"], {}) is not None]
+
+
+def _compared(sheet, letter):
+    left, turned = D.compared(D.numbered(sheet)[1], letter, letter.get("carried"))
+    return [p.id for p in left], [p.id for p in turned]
+
+
+def _asks(*answers):
+    """(the requests as told, the app that gives these answers in turn; an exception is raised)."""
+    told, left = [], list(answers)
+
+    def ask(_rules, request, _schema):
+        told.append(request)
+        got = left.pop(0)
+        if isinstance(got, Exception):
+            raise got
+        return json.dumps(got)
+
+    return told, ask
+
+
+def _held(reply: dict | str) -> list[str]:
+    return T.approval_reasons({"answer": F.assemble(reply if isinstance(reply, str) else json.dumps(reply))})
 
 
 @pytest.fixture(autouse=True)
@@ -46,35 +86,142 @@ def test_the_reply_is_decided_from_the_sources_and_written_from_the_decisions_on
     assert "not accepted" in F.letter_part(reply) and "Compare the lid drawing." not in F.letter_part(reply) and "Compare the lid drawing." in reply
     (rules, prompt, kw), (rules2, prompt2, kw2) = asked[:2]
     assert rules.startswith(D.DECIDE) and prompt == PROMPT and kw["json_schema"] is D.SHEET and kw["engine"] is host
-    assert rules2 == D.WRITE and kw2["json_schema"] is F.SCHEMA and "[S1] (book" not in prompt2 and prompt2.startswith("THE QUERY:\nMay the lid be shorter?")
-    assert len(asked) == 3 and asked[2][0] == R.SYSTEM  # the look whether each rule fits still runs; nothing is written a second time
+    assert rules2 == D.WRITE and "carried" in kw2["json_schema"]["required"] and "[S1] (book" not in prompt2 and prompt2.startswith("THE QUERY:\nMay the lid be shorter?")
+    assert len(asked) == 3 and asked[2][0] == R.SYSTEM + R.PROVED  # the look whether each rule fits still runs; nothing is written a second time
 
 
-def test_a_decision_the_letter_leaves_out_goes_back_once_and_then_stands_as_the_first_note():
+def test_a_decision_the_letter_leaves_out_goes_back_once_and_then_holds_approval():
     short = {**LETTER, "position": None}
-    told: list[str] = []
-
-    def ask(answers):
-        left = [json.dumps(a) for a in answers]
-
-        def one(_rules, request, _schema):
-            told.append(request)
-            return left.pop(0)
-
-        return one
-
-    assert "position" in D.written("q", PROMPT, ask([SHEET, short, LETTER])) and "contractor's cost" in told[-1]
-    got = json.loads(D.written("q", PROMPT, ask([SHEET, short, short])))
-    assert got["notes"][0].startswith(D.LEFT_OUT) and "contractor's cost" in got["notes"][0]
+    told, ask = _asks(SHEET, short, LETTER)
+    assert _held(D.written("q", PROMPT, ask)) == [] and "K: This is at the contractor's cost" in told[-1]
+    got = json.loads(D.written("q", PROMPT, _asks(SHEET, short, short)[1]))
+    assert got["notes"][0].startswith(D.HELD) and "contractor's cost" in got["notes"][0] and "carried" not in got
+    assert _held(got) == [T.DECIDED_REASON]
 
 
-def test_what_no_decision_says_and_a_long_letter_go_back():
+def test_a_reversed_decision_goes_back_and_then_holds_approval():
+    text = f"The shorter lid is accepted, every lid is at least 900 mm wide {WIDE}."
+    honest = {**LETTER, "evaluation": [text], "stances": [{"paragraph": 1, "stance": "confirmed", "sources": [1]}],
+              "carried": _named(R1={"sentences": [text], "answer": "confirmed"})}  # fmt: skip
+    only_words = {**LETTER, "evaluation": [text], "carried": _named(R1={"sentences": [text]})}
+    only_stance = {**LETTER, "stances": honest["stances"]}
+    for turned in (honest, only_words, only_stance, {**LETTER, "stances": []}):
+        assert _compared(SHEET, turned) == ([], ["R1"])
+    assert _compared(SHEET, LETTER) == ([], [])
+    told, ask = _asks(SHEET, honest, honest)
+    got = json.loads(D.written("q", PROMPT, ask))
+    assert "Said another way than it was decided" in told[-1] and got["notes"][0].startswith(D.HELD) and _held(got) == [T.DECIDED_REASON]
+
+
+def test_the_conflict_and_the_cost_are_compared_yes_with_yes():
+    clash = {**SHEET, "conflict": {"asked": True, "answer": "none", "text": "There is no conflict between the two books."}}
+    said = "There is a conflict between the two books."
+    letter = {**LETTER, "evaluation": [said, *LETTER["evaluation"]], "stances": [{"paragraph": 1, "stance": "information_only", "sources": []}, {**LETTER["stances"][0], "paragraph": 2}],
+              "carried": [*_named(K={"answer": "company"}), {"id": "C", "sentences": [said], "answer": "real"}]}  # fmt: skip
+    assert _compared(clash, letter) == ([], ["C", "K"])
+
+
+def test_a_condition_and_a_second_decision_that_vanish_are_found_whatever_source_they_share():
+    first = {**SHEET["requests"][0], "to_do": [], "conditions": [f"Hinges are made of brass {WIDE}."]}
+    second = {"asks": "a blue lid", "stance": "confirmed", "decision": "The blue lid is accepted.", "conditions": [], "to_do": []}
+    sheet = {**SHEET, "requests": [first, second]}
+    base = {**LETTER, "resolution": LETTER["resolution"][1:]}
+    assert _compared(sheet, {**base, "carried": _named(R1__T1=None)}) == (["R1.C1", "R2"], [])
+    # named for a sentence that does not say it, or for one that is not in the letter
+    claimed = [*_named(R1__T1=None), {"id": "R1.C1", "sentences": LETTER["evaluation"], "answer": "point"}, {"id": "R2", "sentences": ["The blue lid is accepted."], "answer": "confirmed"}]
+    assert _compared(sheet, {**base, "carried": claimed}) == (["R1.C1", "R2"], [])
+    got = json.loads(D.written("q", PROMPT, _asks(sheet, {**base, "carried": claimed}, {**base, "carried": claimed})[1]))
+    assert sum(n.startswith(D.HELD) for n in got["notes"]) == 2 and _held(got) == [T.DECIDED_REASON]
+    whole = {**base, "evaluation": [LETTER["evaluation"][0] + f" Hinges are made of brass {WIDE}.", "The blue lid is accepted."],
+             "stances": [*LETTER["stances"], {"paragraph": 2, "stance": "confirmed", "sources": []}],
+             "carried": [*claimed[:-2], {**claimed[-2], "sentences": [f"Hinges are made of brass {WIDE}."]}, claimed[-1]]}  # fmt: skip
+    assert _compared(sheet, whole) == ([], [])
+
+
+@pytest.mark.parametrize("position", [LETTER["position"]["proposal"], [LETTER["position"]["proposal"]], {"text": LETTER["position"]["proposal"], "basis": "Book"}])
+def test_a_cost_position_in_another_form_is_never_dropped(position):
+    told, ask = _asks(SHEET, {**LETTER, "position": position})
+    got = D.written("q", PROMPT, ask)
+    assert json.loads(got)["position"]["proposal"] == LETTER["position"]["proposal"] and len(told) == 2
+    assert "contractor's cost" in F.letter_part(F.assemble(got))
+
+
+def test_a_decision_without_a_sentence_and_the_cost_of_a_conflict_query_are_still_asked_for():
+    empty = {**SHEET, "conflict": {"asked": True, "answer": "none", "text": ""}, "cost": {"needed": False, "answer": "no_impact", "text": ""}}
+    assert {"C", "K"} <= {p.id for p in D.numbered(empty)[1]}
+    assert "K" not in {p.id for p in D.numbered({**SHEET, "cost": {"needed": False, "answer": "no_impact", "text": ""}})[1]}
+
+
+def test_what_no_decision_says_and_a_long_letter_go_back_and_what_stays_is_a_note():
     more = {**LETTER, "resolution": [*LETTER["resolution"], 'Ask the licensor first [S7 "ask the licensor first"].', "Fit a bolt of 12 mm."]}
-    assert len(D.added(SHEET, more)) == 2 and D.added(SHEET, LETTER) == [] and D.missing(SHEET, LETTER) == []
-    seen: list[str] = []
-    answers = [json.dumps(a) for a in (SHEET, {**LETTER, "evaluation": [LETTER["evaluation"][0], "word " * 200]}, LETTER)]
-    D.written("q", PROMPT, lambda _r, request, _s: seen.append(request) or answers.pop(0))
-    assert "too long" in seen[-1]
+    assert len(D.added(SHEET, more)) == 2 and D.added(SHEET, LETTER) == []
+    assert D.added({**SHEET, "cost": {"needed": False, "answer": "no_impact", "text": ""}}, LETTER) == [LETTER["position"]["proposal"]]
+    got = json.loads(D.written("q", PROMPT, _asks(SHEET, more, more)[1]))
+    assert sum(n.startswith(D.ADDED) for n in got["notes"]) == 2 and T.DECIDED_REASON not in _held(got)
+    told, ask = _asks(SHEET, {**LETTER, "evaluation": [LETTER["evaluation"][0], "word " * 200]}, LETTER)
+    D.written("q", PROMPT, ask)
+    assert "too long" in told[-1]
+    told, ask = _asks(SHEET, {**LETTER, "evaluation": [LETTER["evaluation"][0], "word " * 70]})
+    D.written("q", PROMPT, ask)
+    assert len(told) == 2  # a little too long: used as it is, never written a second time for that alone
+
+
+def test_a_thing_to_do_or_a_duty_that_is_not_said_is_a_note_and_a_duty_alone_is_not_asked_for_again():
+    told, ask = _asks(SHEET, {**LETTER, "carried": _named(D=None)})
+    got = json.loads(D.written("q", PROMPT, ask))
+    assert len(told) == 2 and got["notes"][0].startswith(D.LEFT_OUT) and _held(got) == []
+
+
+def test_an_app_that_does_not_answer_in_time_is_not_asked_again(monkeypatch):
+    late = H.HostTimeout("late")
+    with pytest.raises(H.HostTimeout):
+        D.written("q", PROMPT, _asks(late)[1])
+    short = {**LETTER, "position": None}
+    assert D.HELD in D.written("q", PROMPT, _asks(SHEET, short, late)[1])  # the first letter is used, with what is missing said
+
+    def app(*answers):
+        asked, _host = _app_writes(monkeypatch)
+        _told, ask = _asks(*answers)
+        monkeypatch.setattr(chat_model, "generate", lambda rules, prompt, **_kw: asked.append(rules) or {"response": ask(rules, prompt, None)})
+        return asked
+
+    asked = app(late)
+    with A.query_reply(None), pytest.raises(H.HostTimeout):
+        A._call_model(PROMPT)
+    assert len(asked) == 1  # never the old long request after it
+    asked = app(SHEET, short, late)
+    with A.query_reply(None):
+        reply = A._call_model(PROMPT)["response"]
+    assert len(asked) == 3 and D.HELD.strip() in reply
+
+
+def test_a_decision_its_source_does_not_prove_is_found_in_the_same_request_and_holds_approval(monkeypatch):
+    asked, _host = _app_writes(monkeypatch, SHEET, LETTER, {"decisions": [], "unproven": [{"n": 1, "why": "The words are about a door."}]})
+    with A.query_reply(None):
+        reply = A._call_model(PROMPT)["response"]
+    assert len(asked) == 3 and S.UNPROVEN.strip() in reply and "about a door" in reply and T.UNPROVEN_REASON in _reasons(reply)
+    asked, _host = _app_writes(monkeypatch, SHEET, LETTER, {"decisions": []})  # not answered: not finished, never silent
+    with A.query_reply(None):
+        assert T.RULE_NOT_RUN_REASON in _reasons(A._call_model(PROMPT)["response"])
+    unseen = f"There is no conflict, as the lid drawing was not seen {WIDE}."
+    got = D.written("q", PROMPT, _asks(SHEET, *[{**LETTER, "resolution": [*LETTER["resolution"], unseen]}] * 2)[1])
+    assert T.UNPROVEN_REASON in _held(got)
+
+
+def _reasons(reply: str) -> list[str]:
+    return T.approval_reasons({"answer": reply})
+
+
+@pytest.mark.parametrize("letter,again", [
+    (["Book QX-7 and the lid do not conflict.", "According to the contractor, the door is blue."], True),
+    (["According to the contractor, book QX-7 asks for a blue lid.", "Book QX-7 and the lid do not conflict."], False),
+    (["According to the contractor, book QX-7 and the lid do not conflict."], False),
+])  # fmt: skip
+def test_only_a_sentence_on_that_paper_shows_whose_report_a_decision_rests_on(letter, again):
+    n = next(n for n, s in enumerate(letter, 1) if "do not conflict" in s)
+    answer = {"decisions": [{"n": n, "rule_words": "", "case_words": "", "fits": "not_shown", "why": "It is not held.", "missing": "the text of book QX-7"}]}
+    reply = {**LETTER, "evaluation": letter, "resolution": ["The invented clause applies."], "position": None}
+    assert bool(R.look(json.dumps(reply), "q", PROMPT, lambda *_a: json.dumps(answer))[3]) is again
 
 
 @pytest.mark.parametrize("bad", [["no object"], [{"requests": [], "conflict": {}}], [SHEET, ["no"], ["no"]]])
@@ -97,10 +244,74 @@ def test_a_correction_an_interface_reply_and_the_way_back_are_as_before(monkeypa
     assert not A._decides_first()
 
 
-def test_a_rule_for_another_case_is_decided_again_with_what_was_found(monkeypatch):
+def test_a_rule_for_another_case_is_a_note_that_holds_approval_and_never_a_second_decision(monkeypatch):
     wrong = {"decisions": [{"n": 1, "rule_words": "invented lid shall be at least 900 mm wide", "case_words": "Lids are designed by CONTRACTOR", "fits": "no",
-                            "why": "It is for another lid.", "missing": ""}]}  # fmt: skip
-    asked, _host = _app_writes(monkeypatch, SHEET, LETTER, wrong, SHEET, LETTER, FITS)
+                            "why": "It is for another lid.", "missing": ""}], "unproven": []}  # fmt: skip
+    asked, _host = _app_writes(monkeypatch, SHEET, LETTER, wrong)
     with A.query_reply(None):
-        A._call_model(PROMPT)
-    assert len(asked) == 6 and asked[3][0].startswith(D.DECIDE) and "It is for another lid." in asked[3][1] and asked[3][1].startswith(PROMPT)
+        reply = A._call_model(PROMPT)["response"]
+    assert len(asked) == 3 and "contractor's cost" in F.letter_part(reply)
+    assert S.UNPROVEN.strip() in reply and "It is for another lid." in reply and "It is for another lid." not in F.letter_part(reply)
+
+
+def test_code_puts_the_mark_on_each_deciding_paper():
+    points = D.numbered(SHEET)[1]
+    lines = [{"paper": "Book, clause 4.", "source": 1}, {"paper": "Other", "source": 9}, f"Book {OWN}", {"paper": f"Book {OWN}", "source": 1}, {"paper": " ", "source": 5}]
+    assert D._with_basis({"basis": lines}, points)["basis"] == [f"Book, clause 4 {WIDE}", "Other", f"Book {OWN}", f"Book {OWN}"]
+    assert D._with_basis({"basis": None}, points)["basis"] == [] and D._with_basis({"basis": "Book"}, points)["basis"] == ["Book"]
+    _told, ask = _asks(SHEET, {**LETTER, "basis": [{"paper": "Book, clause 4", "source": 1}]})
+    assert json.loads(D.written("May the lid be shorter?", PROMPT, ask))["basis"] == [f"Book, clause 4 {WIDE}"]
+
+
+def test_a_background_line_gets_no_answer_and_is_named_to_the_engineer():
+    told = {"asks": "The invented lid was drawn in May.", "kind": "background", "stance": "information_only", "decision": "", "conditions": [], "to_do": []}
+    sheet = {**SHEET, "requests": [told, {**SHEET["requests"][0], "kind": "asks_company"}, told]}
+    listed, points = D.numbered(sheet)
+    assert [r["asks"] for r in listed["requests"]] == ["a shorter lid"] and {p.id for p in points} == {"D", "K", "R1", "R1.T1"}
+    assert D.most_words(sheet) == D.ONE_REQUEST and len(D.numbered({**SHEET, "requests": [told]})[0]["requests"]) == 1
+    said, ask = _asks(sheet, LETTER)
+    notes = json.loads(D.written("May the lid be shorter?", PROMPT, ask))["notes"]
+    assert notes[-1] == D.BACKGROUND + told["asks"] and "drawn in May" not in said[1]
+
+
+def test_a_conflict_or_a_cost_that_was_found_but_not_asked_for_is_told():
+    ids = lambda sheet: {p.id for p in D.numbered(sheet)[1]}  # noqa: E731
+    found = {**SHEET, "conflict": {"asked": False, "answer": "real", "text": "The two books conflict."}, "cost": {"needed": False, "answer": "company", "text": "COMPANY pays."}}
+    assert {"C", "K"} <= ids(found) and not {"C", "K"} & ids({**SHEET, "cost": {"needed": False, "answer": "no_impact", "text": ""}})
+
+
+@pytest.mark.parametrize(("condition", "said"), [("It is accepted only for indoor lids", "It is accepted for indoor lids"), ("The lid is not made of tin", "The lid is made of tin")])
+def test_a_condition_without_its_limit_holds_approval(condition, said):
+    sheet = {**SHEET, "requests": [{**SHEET["requests"][0], "conditions": [f"{condition} {WIDE}."]}]}
+    letter = {**LETTER, "resolution": [*LETTER["resolution"], f"{said} {WIDE}."], "carried": [*CARRIED, {"id": "R1.C1", "sentences": [f"{said} {WIDE}."], "answer": "point"}]}
+    left, turned = _compared(sheet, letter)
+    assert [*left, *turned] == ["R1.C1"]
+    whole = {**letter, "resolution": [*LETTER["resolution"], f"{condition} {WIDE}."], "carried": [*CARRIED, {"id": "R1.C1", "sentences": [f"{condition} {WIDE}."], "answer": "point"}]}
+    assert _compared(sheet, whole) == ([], [])
+
+
+@pytest.mark.parametrize("decided,said,lost", [
+    ("Work may proceed only after COMPANY approves the test.", "Work may proceed after COMPANY approves the test.", True),
+    ("Accepted unless the first test fails.", "Accepted, the first test fails.", True),
+    ("Only Grade B bolts may be used after heat treatment.", "Grade B bolts may be used after heat treatment.", True),
+    ("Fit the lid after the test.", "Fit the lid and do the test.", True),
+    ("Work may proceed only after the test.", "Work may not proceed before the test.", False),
+    ("Fit the lid after the test.", "After the test, fit the lid.", False),
+])  # fmt: skip
+def test_a_condition_that_lost_its_only_or_its_time_is_seen(decided, said, lost):
+    assert D._loses_a_limit(decided, said) is lost
+
+
+def test_two_papers_of_one_package_are_settled_by_the_contracts_own_rule_first():
+    assert "are no `real` conflict when a rule of the contract itself settles such a difference" in D.DECIDE
+
+
+def test_a_letter_that_only_says_all_that_was_decided_is_never_sent_back_as_too_long():
+    duties = [f"Draw invented part {chr(65 + n)} of the lid with every one of its bolts, rings, seals and covers in the invented list of the shed {WIDE}." for n in range(14)]
+    sheet = {**SHEET, "requests": [{**SHEET["requests"][0], "to_do": duties}]}
+    points = D.numbered(sheet)[1]
+    assert S.words([p.text for p in points]) > D.most_words(sheet) * D.FAR_TOO_LONG
+    carried = [*LETTER["carried"], *({"id": p.id, "sentences": [p.text], "answer": "point"} for p in points if ".T" in p.id)]
+    told, ask = _asks(sheet, {**LETTER, "resolution": duties, "carried": carried})
+    D.written("q", PROMPT, ask)
+    assert not any("too long" in t for t in told)

@@ -6,6 +6,7 @@ order of precedence, "the most stringent", a cost or time rule with its conditio
 copies the words that show what the rule is written for and that this case is such a case. Code checks that both are really in the sources or in the
 query: without them the rule is NOT SHOWN to fit, whatever the app says.
   * the words show another case: the reply is written once more from its sources with that said; when it still stands, it holds approval;
+    a reply that was decided first (`technical_query_decide`) is never written again: what was found is the note that holds approval;
   * a decision that shows no source, whose rule fits: the rule's own copied words become its source (the letter's words do not change; the quote check
     reads them like every other quotation);
   * not shown: the letter stands, and a note holds approval until the engineer has looked.
@@ -87,6 +88,14 @@ SCHEMA = {
         "n": {"type": "integer"}, "rule_words": {"type": "string"}, "case_words": {"type": "string"},
         "fits": {"type": "string", "enum": ["yes", "no", "not_shown"]}, "why": {"type": "string"}, "missing": {"type": "string"}}}}},
 }  # fmt: skip
+#: Asked in the same request for a letter written from decisions, which has no other comparison with its sources (`technical_query_decide`).
+PROVED = (
+    "\n`unproven`: one entry for each sentence of the LETTER that gives a decision on something the query asks while the words of its source mark CONTRADICT it, or are "
+    "about another item, area or stage, or its reason is only that a paper was not seen. A source that supports the decision in general is NOT unproven. "
+    "`n`: its number; `why`: at most 25 words. With nothing to say, an empty list."
+)
+WITH_PROVED = {"type": "object", "required": ["decisions", "unproven"], "properties": {**SCHEMA["properties"], "unproven": {
+    "type": "array", "items": {"type": "object", "required": ["n", "why"], "properties": {"n": {"type": "integer"}, "why": {"type": "string"}}}}}}  # fmt: skip
 
 
 def for_notes(told: str) -> str:
@@ -155,10 +164,31 @@ def not_looked_at(text: str) -> str:
     return _noted(text, [NOT_RUN])
 
 
-def look(text: str, question: str, prompt: str, ask: Callable[..., str]) -> tuple[list[str], list[str], dict[str, tuple[int, str]], list[str]] | None:
+def _sentence(letter: list[str], n: object) -> str:
+    """The sentence of the letter with this number, as the contractor reads it; empty when there is none."""
+    from .technical_query_second_look import _plain
+
+    m = re.fullmatch(r"\s*(\d{1,4})(?:\.0)?\s*", str(n))
+    return _plain(letter[int(m.group(1)) - 1]) if m and 0 < int(m.group(1)) <= len(letter) else ""
+
+
+def _reported(said: str, missing: str, letter: list[str]) -> bool:
+    """The judged sentence itself, or one that names the paper that is missing, says that it rests on the contractor's report."""
+    from .standard_ids import cited_standards, same_standard
+    from .technical_query_second_look import _plain, numbers, values
+
+    def papers(text: str) -> set[str]:  # a document's own number: letters and digits, never a clause or a value
+        return {c for c in numbers(text) - values(text) if re.search(r"[A-Z]", c)}
+
+    ids, codes = cited_standards(missing), papers(missing)
+    names = [s for s in map(_plain, letter) if codes & papers(s) or any(same_standard(i, c) for i in ids for c in cited_standards(s))]
+    return any("according to the contractor" in s.casefold() for s in [said, *names])
+
+
+def look(text: str, question: str, prompt: str, ask: Callable[..., str], unproven: list[str] | None = None) -> tuple[list[str], list[str], dict[str, tuple[int, str]], list[str]] | None:
     """(the decisions whose rule is for another case, those whose rule was not shown to fit), each with its reason, and the source and words of the rule
     for each fitting decision that shows none, and what the writer is told of a choosing rule (precedence, most stringent) not shown to fit; None when nothing
-    was asked."""
+    was asked. `unproven`: a list to fill, in the same one request, with the decisions whose own source does not prove them."""
     from .aim_review.prompts import parse_json
     from .model_evidence import claim_quote_verified
     from .technical_query_reply_format import KEYS
@@ -172,16 +202,22 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str]) -> tupl
         return None
     sources = sources_for(prompt, {n for n, _words in _marks(obj)}, " ".join(map(_plain, letter)))
     asked = f"THE QUERY:\n{question.strip()}\n\nTHE SOURCES:\n{sources}\n\nTHE LETTER:\n" + "\n".join(f"{n}. {s}" for n, s in enumerate(letter, 1))
-    answer = parse_json(ask(SYSTEM, asked, SCHEMA) or "", frozenset({"decisions"}))
+    answer = parse_json(ask(*((SYSTEM, asked, SCHEMA) if unproven is None else (SYSTEM + PROVED, asked, WITH_PROVED))) or "", frozenset({"decisions"}))
     if not isinstance(answer, dict) or not isinstance(answer.get("decisions"), list):
         raise ValueError("the rule check gave no object")
+    if unproven is not None:
+        if not isinstance(answer.get("unproven"), list):
+            raise ValueError("the rule check did not say which decisions are not proven")
+        for u in answer["unproven"]:
+            u = u if isinstance(u, dict) else {}
+            unproven.append(f"{_short(_sentence(letter, u.get('n')), 300) or 'a decision of this letter'} ({_short(u.get('why'), 240) or 'no reason given'})")
     wrong, proofs, loose = [], {}, []
     unshown: dict[str, list[str]] = {}  # one note for each missing fact, however many sentences wait for it
     blocks = [(int(m.group(1)), part) for part in re.split(r"\n\n(?=\[S\d{1,3}\] \()", sources) if (m := _BLOCK.match(part))]
     for d in answer["decisions"]:
         d = d if isinstance(d, dict) else {}
-        n = int(m.group(1)) if (m := re.fullmatch(r"\s*(\d{1,4})(?:\.0)?\s*", str(d.get("n")))) else None
-        said = _plain(letter[n - 1]) if n and n <= len(letter) else ""
+        said = _sentence(letter, d.get("n"))
+        n = int(float(str(d.get("n")))) if said else 0
         words = [str(d.get(k) or "") for k in ("rule_words", "case_words")]
         case = claim_quote_verified(words[1], f"{question}\n{sources}") and words[0].split() != words[1].split()
         shown = claim_quote_verified(words[0], sources) and (case or (d.get("fits") == "yes" and (not _CHOOSES.search(said) or (_conditional(said) and not _OTHER_DECISION.search(said)))))
@@ -191,7 +227,7 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str]) -> tupl
         elif not (d.get("fits") == "yes" and shown and said):
             unshown.setdefault(_short(d.get("missing"), 120).casefold() or line, []).append(line)  # also a finding on a sentence that is not there: said, never dropped
             if _AGREES.search(said) and re.search(r"\btext\b", str(d.get("missing") or ""), re.IGNORECASE):
-                if any("according to the contractor" in _plain(s).casefold() for s in letter):
+                if _reported(said, str(d.get("missing")), letter):
                     continue  # the letter says already whose report it rests on: noted for the engineer, nothing to write again
                 loose.append(line + NOT_HELD + (LEAVE_OUT if _STRICTEST.search(said) else ""))
             elif _STRICTEST.search(said):
@@ -235,9 +271,10 @@ def _with_proofs(text: str, proofs: dict[str, tuple[int, str]]) -> str:
     return json.dumps({k: put(v) if k not in ("notes", "basis") else v for k, v in obj.items()}, ensure_ascii=False)
 
 
-def checked(text: str, question: str, prompt: str, ask: Callable[..., str], again: Callable[[list[str]], str | None]) -> str:
+def checked(text: str, question: str, prompt: str, ask: Callable[..., str], again: Callable[[list[str]], str | None], prove: bool = False) -> str:
     """The reply's object as it may stand: written once more when a rule was used for another case (`again`: the new object, looked at like the first, or
-    None), and with a first note on each decision still not shown. The first reply stands when the step itself fails, and a note says so."""
+    None), and with a first note on each decision still not shown. The first reply stands when the step itself fails, and a note says so. `prove`: the same
+    request also asks which decisions their source does not prove; each is a note that holds approval, and alone never has the reply written again."""
     from . import errors
     from .config import settings
     from .technical_query_second_look import UNPROVEN
@@ -246,19 +283,20 @@ def checked(text: str, question: str, prompt: str, ask: Callable[..., str], agai
         return text
     wrong: list[str] = []
     unshown: list[str] = []  # both stand as found until the letter written again has been looked at: a failure in between never loses it
+    doubted: list[str] | None = [] if prove else None
 
     def held() -> list[str]:
-        return [*(UNPROVEN + w for w in dict.fromkeys(wrong)), *(NOT_SHOWN + u for u in dict.fromkeys(unshown))]
+        return [*(UNPROVEN + w for w in dict.fromkeys([*wrong, *(doubted or [])])), *(NOT_SHOWN + u for u in dict.fromkeys(unshown))]
 
     try:
-        found = look(text, question, prompt, ask)
+        found = look(text, question, prompt, ask, doubted)
         if found is None:
             return text
         wrong, unshown = found[0], found[1]
-        if (wrong or found[3]) and (new := again([*wrong, *found[3], *_unproven(text)])) is not None:
-            text = new
-            found = look(text, question, prompt, ask) or ([], [], {}, [])
-            wrong, unshown = found[0], found[1]
+        if (wrong or found[3]) and (new := again([*wrong, *found[3], *(doubted or []), *_unproven(text)])) is not None:
+            text, fresh = new, [] if prove else None
+            found = look(text, question, prompt, ask, fresh) or ([], [], {}, [])
+            wrong, unshown, doubted = found[0], found[1], fresh
     except Exception as exc:  # noqa: BLE001 - the reply stands, and says that this check did not finish; the kind of failure is logged
         return errors.fell_back("technical_query_rule_fit: the rule check did not finish; the reply stands", exc, _noted(text, [*held(), NOT_RUN]))
     return _noted(_with_proofs(text, found[2]), held())
