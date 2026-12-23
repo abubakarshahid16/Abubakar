@@ -450,7 +450,7 @@ def compared(question: str, first: dict, second: dict, ask: Callable[..., str], 
                 changed.append(_bare(sentence) + (f" (lost or changed: {what[:200]})" if what else ""))
     if unproven is not None:
         unproven += [f"{str(a.get('sentence') or '')[:300]} ({str(a.get('why') or '')[:200]})" for a in answer["against"] if isinstance(a, dict) and a.get("unproven") is True]
-        unproven += [f"{_plain(s)} (that a paper was not seen decides nothing)" for s in _sentences(letter_lines(second)) if proves_nothing(s)]
+        unproven += _nothing_proven(s for s in _sentences(letter_lines(second)) if proves_nothing(s))
     against = [f"{str(a.get('sentence') or '')[:300]} ({str(a.get('why') or '')[:200]})" if isinstance(a, dict) else str(a)[:300] for a in answer["against"]]
     out = []
     if changed:
@@ -545,9 +545,21 @@ def better(text: str, question: str, ask: Callable[..., str], again: Callable[[s
         return _said_unproven(first, redone) if redone else text
     refusal, last = None, None
     judged = not redone  # a second reply whose decisions no comparison has read: what was found in the first one stands for it
-    opened: list[str] = []  # the decisions found not proven, once the reply cannot be written again
+    opened = _nothing_proven(found.get("unproven", []))  # the decisions found not proven: by code at once, else by the comparison
+
+    def renewed() -> str | None:
+        """The reply written once more from its sources with what was found, looked at in its turn; None when that is not possible (again)."""
+        nonlocal again
+        if not opened or again is None:
+            return None
+        log.info("technical query second look: %d decision(s) not proven, the reply is written again from its sources", len(opened))
+        new, again = _readable(again(AGAIN.format(said=_listed(opened)))), None
+        return better(new, question, ask, redone=opened) if new is not None else None
+
     for attempt in range(1, TRIES + 1):
         try:
+            if (new := renewed()) is not None:
+                return new
             if not found:  # a second reply with nothing for the writer to do: its decisions are still held against their sources
                 compared(question, first, first, ask, unproven=opened)
                 judged = True
@@ -571,12 +583,8 @@ def better(text: str, question: str, ask: Callable[..., str], again: Callable[[s
                 kept = [] if len(opened) == 1 and "not_yet_confirmed" in _decisions(second) - _decisions(first) else opened
                 return _said_unproven(_not_printed(put_back(first, second)), kept)
             opened = list(dict.fromkeys([*opened, *unproven]))
-            if unproven and again is not None:
-                log.info("technical query second look: %d decision(s) not proven, the reply is written again from its sources", len(unproven))
-                new = _readable(again(AGAIN.format(said=_listed(unproven))))
-                if new is not None:
-                    return better(new, question, ask, redone=unproven)
-                again = None
+            if (new := renewed()) is not None:
+                return new
         except Exception as exc:  # noqa: BLE001 - the first reply stands, whole; the kind of failure is logged
             return errors.fell_back("technical_query_second_look: the second look did not finish; the first reply stands", exc, _said_unproven(first, opened or redone))
         if unproven:
@@ -584,6 +592,10 @@ def better(text: str, question: str, ask: Callable[..., str], again: Callable[[s
                         + _listed(unproven))
         log.info("technical query second look: try %d not used (%s)", attempt, " ".join(refusal.split()[:5]).split(":")[0])
     return _said_unproven(first, opened if judged else list(dict.fromkeys([*redone, *opened])))
+
+
+def _nothing_proven(sentences: Iterable[str]) -> list[str]:
+    return [f"{_plain(s)} (that a paper was not seen decides nothing)" for s in sentences]
 
 
 def _readable(text: str) -> str | None:

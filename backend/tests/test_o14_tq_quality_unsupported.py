@@ -245,6 +245,8 @@ def test_a_request_for_a_paper_and_a_paper_not_found_are_not_held_for_their_sour
                  "Submit the revised calculation at Contractor's own expense [S1].",
                  "Submit the revised lid drawing at least two weeks ahead of fabrication [S1].",
                  "The hinge standard is not among the mandatory standards of the contract [S1].",
+                 "Provide a section of removable stainless handrail [S1].", "Submit the revised calculation for review free of charge [S1].",
+                 "Submit the report of third-party inspection for round welds [S1].", "The standard hinge is not found in the approved vendor list [S1].",
                  "**Basis**\n- Clause 4.2: stainless lids are mandatory [S1]", "**Basis**\n- The hinge change is at Contractor's risk [S1]",
                  "Provide round brass hinges along every lid [S1].", "**Basis**\n- Hinge book: round lids shall carry brass hinges [S1]"):  # fmt: skip
         assert SF.judge(held, sources)[1], held

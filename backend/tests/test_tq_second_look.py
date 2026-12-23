@@ -498,3 +498,20 @@ def test_that_a_paper_was_not_seen_is_no_reason_for_no_conflict():
     assert "unproven" in S.faults(bad)
     own = []
     assert "decides nothing" in S.compared("q", bad, bad, lambda *a: json.dumps(_verdicts(0)), unproven=own) and own
+
+
+def test_a_decision_only_code_finds_not_proven_is_written_again_at_once_and_is_never_silent():
+    bad = {**DRAFT, "evaluation": ["There is no conflict, as the lid drawings were not seen [S1]."], "stances": DRAFT["stances"][:1]}
+    findings = []
+
+    def ask(rules, prompt, schema=None):
+        return json.dumps(_same(prompt)) if rules == S.COMPARE else json.dumps({**GOOD, "stances": []})
+
+    json.loads(S.better(json.dumps(bad), "q", ask, lambda finding: findings.append(finding) or json.dumps(DRAFT)))
+    assert len(findings) == 1 and "the lid drawings were not seen" in findings[0]
+    for again in (None, lambda finding: "no object"):  # not possible: the first reply stands, and says so first
+        out = json.loads(S.better(json.dumps(bad), "q", ask, again))
+        assert out["evaluation"] == bad["evaluation"] and out["notes"][0].startswith(S.UNPROVEN)
+    opened = {**GOOD, "evaluation": ["Whether there is a conflict is not yet confirmed [S1]."], "stances": [{"paragraph": 1, "stance": "not_yet_confirmed", "sources": [1]}]}
+    out = json.loads(S.better(json.dumps(bad), "q", lambda rules, prompt, schema=None: json.dumps(_same(prompt) if rules == S.COMPARE else opened)))
+    assert out["evaluation"] == opened["evaluation"] and not out["notes"][0].startswith(S.UNPROVEN)

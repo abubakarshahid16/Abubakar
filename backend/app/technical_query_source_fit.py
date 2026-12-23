@@ -54,12 +54,12 @@ _NOT_FOUND = re.compile(r"not found in the documents|do(?:es)? not (?:contain|st
 #: 23 Dec 2026: 8 of 19 held sentences were such). Two short forms and no other, read whole: the thing asked for is the paper itself, and a name follows
 #: with no joining word but "of" and "for" (`_JOINS` is a closed class: "with", "at", "in line with", "following" open a duty, a cost or a time). A
 #: list of forbidden words let a new wording through each time (two reviews of 23 Dec 2026); what does not fit these forms is judged as before.
-_PAPER = (r"(?:extracts?|cop(?:y|ies)|drawings?|diagrams?|documents?|papers?|pages?|sheets?|datasheets?|calculations?|clauses?|sections?|standards?|specifications?|procedures?|"
+_PAPER = (r"(?:extracts?|cop(?:y|ies)|drawings?|diagrams?|documents?|papers?|pages?|datasheets?|calculations?|clauses?|specifications?|procedures?|"
           r"reports?|attachments?)")
 _JOINS = (r"(?:about|above|across|after|against|ahead|along|alongside|amid|among|around|as|at|and|because|before|behind|below|beneath|beside|besides|between|beyond|but|by|considering|"
           r"despite|down|due|during|except|excluding|following|from|given|if|in|including|inside|instead|into|like|near|nor|not|off|on|onto|or|out|outside|over|owing|pending|per|plus|"
           r"regarding|showing|since|so|subject|than|that|through|throughout|to|toward|towards|under|unless|until|up|upon|using|versus|via|when|where|whereas|which|while|who|with|"
-          r"within|without|is|are|was|were|be|been|being|has|have|had|shall|must|should|may|can|will|would|could|might|do|does|did|no|only)")
+          r"within|without|free|charge|third-party|is|are|was|were|be|been|being|has|have|had|shall|must|should|may|can|will|would|could|might|do|does|did|no|only)")
 _NAME = r"(?!" + _JOINS + r"\b)(?:[\w&/'’()-]|\.(?=\d)){1,40}"
 _ASKS = re.compile(r"[\s>*\-•]{0,6}(?:\(?\d{1,3}[.)][ \t]{0,3})?(?:next step:[ \t]*)?(?:please[ \t]+)?(?:submit|send|share|provide)[ \t]+(?:the|a|an)[ \t]+(?:(?:revised|updated|missing|"
                    r"relevant|complete|full|current|latest)[ \t]+)?" + _PAPER + r"(?:[ \t]+(?:of|for)(?:[ \t]+" + _NAME + r"){1,8})?[ \t]*\.?\s*", re.IGNORECASE)  # fmt: skip
