@@ -574,3 +574,7 @@ def test_an_exception_of_a_deciding_clause_that_nobody_settled_holds_approval(mo
         monkeypatch.setattr(C, "truly_not_held", lambda _p, truly=truly: truly)
         assert bool(D.open_exceptions({**sheet, "exceptions": [{**entry, "here": "paper_not_held", "paper": "Lid Philosophy"}]}, prompt)) is not truly
 
+
+def test_an_exception_that_applies_is_told_to_the_engineer():
+    told, ask = _asks({**SHEET, "exceptions": [{"words": "except hot lids", "here": "applies", "text": "Hot lids stay blue."}]}, LETTER)
+    assert D.EXCEPTION_APPLIES + "Hot lids stay blue." in json.loads(D.written("q", PROMPT, ask))["notes"]

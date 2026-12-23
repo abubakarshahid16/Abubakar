@@ -51,6 +51,8 @@ _NO_NAME = frozenset(
 _CONTRACT_PART = re.compile(r"\b(?:schedule|attachment|appendix|annex|exhibit|volume|part|division|form of agreement)\b", re.IGNORECASE)
 #: A query, a clarification or a letter asks about a paper, and a list of contents names it: neither is the paper.
 _ASKS_OF_IT = re.compile(r"(?<![A-Za-z])(?:TQ|CFC|IQ|RFI)(?![A-Za-z])|\b(?:letter|transmittal|minutes)\b", re.IGNORECASE)
+#: A revision written onto the number ("...-73_Rev1", "...-73-R1"), as file names have it.
+_REV_JOINED = re.compile(r"(?<=\d)[ _-]*(?:rev(?:ision)?|r)[ ._-]*(?:\d{1,2}[a-z]?|[a-z])(?![a-z0-9])", re.IGNORECASE)
 #: A paper that came with a query (a drawing the contractor attached) is a held paper; the query itself is not.
 _ATTACHED = re.compile(r"(?<![A-Za-z])(?:attachments?|att|annex|enclosures?|encl)(?![A-Za-z])", re.IGNORECASE)
 _LISTS_IT = re.compile(r"\b(?:contents|index|list of|documents? list|references?)\b|\.{5}", re.IGNORECASE)
@@ -108,7 +110,7 @@ def truly_not_held(paper: object) -> bool:
     from .db import connect
     from .standard_ids import cited_standards
 
-    name = re.sub(r"\b(?:rev(?:ision)?|issue|edition)\b\.?[ ]?\w{1,4}\b", " ", " ".join(str(paper or "").split())[:200], flags=re.IGNORECASE)
+    name = re.sub(r"\b(?:rev(?:ision)?|issue|edition)\b\.?[ ]?\w{1,4}\b", " ", _REV_JOINED.sub(" ", " ".join(str(paper or "").split())[:200]), flags=re.IGNORECASE)
 
     def words_in(text: str) -> list[str]:
         return [w for w in re.findall(r"[a-z0-9]+", text.casefold()) if (len(w) > 2 or w.isdigit()) and w not in _NO_NAME]

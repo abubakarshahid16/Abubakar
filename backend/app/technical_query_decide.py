@@ -41,6 +41,7 @@ HELD = "Check this decision first, the letter does not say it as it was decided:
 #: Two findings on the decisions themselves; both hold approval.
 NOT_DECIDED = "Check this first, this request of the contractor was not decided: "
 EXCEPTION_OPEN = "Check this first, a clause this answer rests on has an exception that was not settled: "
+EXCEPTION_APPLIES = "An exception of a clause applies here, see that the answer keeps to it: "
 MISSED = "\n\nYOUR LAST ANSWER LEFT OUT these items of the query. Return the whole object again, with every item number in the `items` of one entry:\n"
 
 _POINTS = {"type": "array", "items": {"type": "string"}}
@@ -714,7 +715,8 @@ def written(question: str, prompt: str, ask: Callable[..., str], beside: Callabl
             return None
         asked = _asked(sheet)
         told = [BACKGROUND + str(r.get("asks") or "").strip() for r in sheet.get("requests") or [] if isinstance(r, dict) and r not in asked]
-        notes = list(dict.fromkeys([*unsettled, *done.notes(), *_texts(done.letter, "notes"), *listed["notes"], *missing, *told]))
+        applies = [EXCEPTION_APPLIES + str(e.get("text") or "").strip() for e in sheet.get("exceptions") or [] if isinstance(e, dict) and e.get("here") == "applies" and str(e.get("text") or "").strip()]
+        notes = list(dict.fromkeys([*unsettled, *done.notes(), *_texts(done.letter, "notes"), *listed["notes"], *applies, *missing, *told]))
         log.warning("technical query decide first: %d request(s), %d point(s), letter %d of %d words, %d left out, %d turned, %d added", len(listed["requests"]), len(points),
                     words(letter_lines(done.letter)), most, len(done.left), len(done.turned), len(done.more))  # fmt: skip
         text = json.dumps({**_proof_only(done.letter), "notes": notes}, ensure_ascii=False)
