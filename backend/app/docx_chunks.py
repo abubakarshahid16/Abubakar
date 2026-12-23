@@ -166,7 +166,21 @@ def build_chunks(structure: Structure) -> list[Block]:
         for piece in pieces:
             piece.locator = f.locator
             chunks.append(piece)
-    return _stamp_real_pages(chunks, structure)
+    return _stamp_real_pages(_within_ceiling(chunks), structure)
+
+
+def _within_ceiling(chunks: list[Block]) -> list[Block]:
+    """A window cut from a long text can measure one token more than it was cut to: such a piece is cut again, at a space, and keeps its
+    place (live, 23 Dec 2026: one piece of 481 tokens kept a whole Word form out of the search)."""
+    out: list[Block] = []
+    for chunk in chunks:
+        if chunk.tokens <= settings.chunk_max_tokens:
+            out.append(chunk)
+            continue
+        for piece in chunker._enforce_ceiling([chunk]):
+            piece.locator, piece.context = chunk.locator, chunk.context
+            out.append(piece)
+    return out
 
 
 def _stamp_real_pages(chunks: list[Block], structure: Structure) -> list[Block]:

@@ -86,10 +86,14 @@ def enqueue(
     with connect() as conn:
         create_table(conn)
         active = conn.execute(
-            f"SELECT id FROM {TABLE} WHERE query_id=? AND state IN ('queued','running') ORDER BY created_at LIMIT 1",
+            f"SELECT id, state, caller_json FROM {TABLE} WHERE query_id=? AND state IN ('queued','running') ORDER BY created_at LIMIT 1",
             (query_id,),
         ).fetchone()
         if active:
+            waiting = json.loads(active["caller_json"]) if active["state"] == "queued" else {}
+            if waiting and waiting.get("user_id") == user_id and not (rulings_viewer or waiting.get("rulings_viewer")):  # the same person may read files that came in since (a zip just opened)
+                waiting["allowed"] = sorted(allowed_document_ids)
+                conn.execute(f"UPDATE {TABLE} SET caller_json=? WHERE id=? AND state='queued'", (json.dumps(waiting), active["id"]))
             return active["id"]
         job_id, at = str(uuid.uuid4()), technical_queries.now()
         caller = {
@@ -341,9 +345,10 @@ def next_ready(conn) -> str | None:
 
 
 def _loop() -> None:
-    from . import technical_query_bundle, technical_query_files
+    from . import technical_query_bundle, technical_query_files, technical_query_zip
 
     try:
+        technical_query_zip.open_stored(_stop.is_set)  # once per stored zip: the forms inside are read, nobody sends the e-mail twice
         technical_query_files.split_stored(_stop.is_set)  # once per stored e-mail: one with a file per form gives each its own query
         technical_query_bundle.split_stored(_stop.is_set)  # once per stored attachment: a file of many forms gives each its own query
     except Exception as exc:  # noqa: BLE001 - logged by its class; the preparations below go on

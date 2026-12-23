@@ -12,7 +12,7 @@ from typing import Any
 
 import httpx
 
-from . import access, attachment_safety, technical_query_bundle, technical_query_files
+from . import access, attachment_safety, technical_query_bundle, technical_query_files, technical_query_zip
 from . import upload as upload_mod
 from .config import settings
 from .db import connect
@@ -93,6 +93,49 @@ def attach_own(
     return ATTACHED if kept else NO_QUERY
 
 
+def take_in(
+    query_id: str, attachment_id: str, filename: str, content: bytes, actor_user_id: str | None, admin_role
+) -> dict[str, Any] | None:
+    """One Word or PDF file of an e-mail: checked, stored in the library and linked to its attachment row. None when it was not linked."""
+    checked = attachment_safety.check_before_library(content)
+    if (
+        checked["status"] != attachment_safety.CLEAN
+    ):  # flagged or unreadable: it never enters the library
+        with connect() as conn:
+            conn.execute(
+                "UPDATE query_attachments SET scan_status=?,scan_detail=? WHERE id=?",
+                (
+                    checked["status"],
+                    ", ".join(checked["findings"]) or None,
+                    attachment_id,
+                ),
+            )
+        return None
+    with connect() as conn:
+        flagged_before = unfiled_attachment_ids(conn)
+    row, _, duplicate_of = upload_mod.ingest(
+        BytesIO(content), filename, split_merged=False
+    )
+    if duplicate_of is not None and settings.auth_mode != access.AUTH_DISABLED:
+        if not access.scope_for_user(actor_user_id).may_read_attachment(row["id"]):
+            raise PermissionError(
+                "the duplicate attachment document is not readable"
+            )
+    elif admin_role is not None:
+        access.grant_uploaded_document_to_admin(
+            row["id"], admin_role, actor_user_id
+        )
+    item = link_attachment(
+        query_id, attachment_id, row["id"], actor_user_id, actor_user_id, False, settings.auth_mode == access.AUTH_DISABLED
+    )
+    if duplicate_of is not None and row["id"] not in flagged_before:
+        with (
+            connect() as conn
+        ):  # a paper the library already held is not hidden by being attached to a query
+            mark_filed(conn, row["id"], actor_user_id)
+    return item
+
+
 def _process_message(
     client: GmailApiClient,
     message_id: str,
@@ -147,14 +190,15 @@ def _process_message(
         if row["provider_message_id"] == message.provider_message_id
     )
     for source, stored in zip(
-        message.attachments, [a for a in stored_message["attachments"] if not a.get("split_from")], strict=True
+        message.attachments, [a for a in stored_message["attachments"] if not a.get("split_from") and not a.get("from_zip")], strict=True
     ):
-        # a PDF or a Word (.docx) attachment is read; a picture, a macro file or another format is not (the page names each one not read)
+        # a PDF or a Word (.docx) attachment is read, also inside a .zip; a picture, a macro file or another format is not (the page names each one not read)
         if (
             stored["document_id"]
             or stored.get("split_at")
             or source.get("inline_picture")
-            or not source["filename"].lower().endswith((".pdf", ".docx"))
+            or not source["filename"].lower().endswith((".pdf", ".docx", ".zip"))
+            or stored.get("scan_status") in (technical_query_zip.OPENED, technical_query_zip.NOT_OPENED)
         ):
             continue
         if source.get("attachment_id"):
@@ -168,51 +212,10 @@ def _process_message(
             continue
         if source["size_bytes"] and len(content) != source["size_bytes"]:
             raise ValueError("the Gmail attachment size did not match its metadata")
-        checked = attachment_safety.check_before_library(content)
-        if (
-            checked["status"] != attachment_safety.CLEAN
-        ):  # flagged or unreadable: it never enters the library
-            with connect() as conn:
-                conn.execute(
-                    "UPDATE query_attachments SET scan_status=?,scan_detail=? WHERE id=?",
-                    (
-                        checked["status"],
-                        ", ".join(checked["findings"]) or None,
-                        stored["id"],
-                    ),
-                )
+        if technical_query_zip.is_zip(source["filename"]):  # the forms inside are read like any other attachment
+            technical_query_zip.open_attachment(item["id"], stored["id"], content, actor_user_id, admin_role)
             continue
-        with connect() as conn:
-            flagged_before = unfiled_attachment_ids(conn)
-        row, _, duplicate_of = upload_mod.ingest(
-            BytesIO(content), source["filename"], split_merged=False
-        )
-        if duplicate_of is not None and settings.auth_mode != access.AUTH_DISABLED:
-            if not access.scope_for_user(actor_user_id).may_read_attachment(row["id"]):
-                raise PermissionError(
-                    "the duplicate attachment document is not readable"
-                )
-        elif admin_role is not None:
-            access.grant_uploaded_document_to_admin(
-                row["id"], admin_role, actor_user_id
-            )
-        item = (
-            link_attachment(
-                item["id"],
-                stored["id"],
-                row["id"],
-                actor_user_id,
-                actor_user_id,
-                False,
-                settings.auth_mode == access.AUTH_DISABLED,
-            )
-            or item
-        )
-        if duplicate_of is not None and row["id"] not in flagged_before:
-            with (
-                connect() as conn
-            ):  # a paper the library already held is not hidden by being attached to a query
-                mark_filed(conn, row["id"], actor_user_id)
+        item = take_in(item["id"], stored["id"], source["filename"], content, actor_user_id, admin_role) or item
     if item.get("id"):  # a file holding many query forms gives each form its own query; a fault never stops the import
         technical_query_files.split_query(item["id"])  # and so does an e-mail with one file per form
         technical_query_bundle.split_query(item["id"])

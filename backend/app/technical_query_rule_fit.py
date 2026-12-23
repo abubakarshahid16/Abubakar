@@ -191,6 +191,8 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str]) -> tupl
         elif not (d.get("fits") == "yes" and shown and said):
             unshown.setdefault(_short(d.get("missing"), 120).casefold() or line, []).append(line)  # also a finding on a sentence that is not there: said, never dropped
             if _AGREES.search(said) and re.search(r"\btext\b", str(d.get("missing") or ""), re.IGNORECASE):
+                if any("according to the contractor" in _plain(s).casefold() for s in letter):
+                    continue  # the letter says already whose report it rests on: noted for the engineer, nothing to write again
                 loose.append(line + NOT_HELD + (LEAVE_OUT if _STRICTEST.search(said) else ""))
             elif _STRICTEST.search(said):
                 loose.append(line + LEAVE_OUT)

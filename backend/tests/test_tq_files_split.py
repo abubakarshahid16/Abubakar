@@ -255,3 +255,12 @@ def test_reading_a_long_covering_text_takes_no_time():
 def test_only_a_package_right_before_the_kind_makes_a_number_no_whole_number():
     assert not F.whole_number(f"{PRE}PKG-3-CFC-8") and not F.whole_number("PKG-3-CFC-8")
     assert F.whole_number(f"{PRE}CFC-901") and F.whole_number(f"PKG-1-{PRE}CFC-901")
+
+
+def test_one_letter_written_twice_in_the_forms_number_is_still_the_querys_own_form():
+    assert F.same_number("ZZ-ACME-INV-CFC-7", "ZZ-ACME-INV-CFC-7") and F.same_number("ZZ-ACME-INV-CFC-7", "ZZ-ACMME-INV-CFC-7")
+    for other in ("ZZ-ACME-INV-CFC-8", "ZZ-ACME-INV-TQ-7", "ZZ-ACNE-INV-CFC-7", "ZZ-BETA-INV-CFC-7", "ZZ-ACMMME-INV-CFC-7", "Z-ACME-INV-CFC-7", "ACME-CFC-7", "CFC-7", None):
+        assert not F.same_number(other, "ZZ-ACME-INV-CFC-7") and not F.same_number("ZZ-ACME-INV-CFC-7", other)
+    query = _mail(f"{PRE.replace('ACME', 'ACMME')}CFC-00907 Lining", {"w.docx": _word("CFC-00907", "Which lining?", ANSWER.replace("\n", " "))})
+    held = tq.get(query, "u1", True, True)
+    assert F.given_answer(query) and F.other_form(held, "w.docx", held["messages"][0]["attachments"][0]["document_id"]) is None

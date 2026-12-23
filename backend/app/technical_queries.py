@@ -283,8 +283,8 @@ def _ensure_schema() -> None:
         if "not_contractor" not in {r[1] for r in conn.execute("PRAGMA table_info(query_test_address)")}:
             conn.execute("ALTER TABLE query_test_address ADD COLUMN not_contractor INTEGER NOT NULL DEFAULT 0")
         # filed_at / filed_by: an engineer filed the attachment into the library on purpose; split_at / split_from / bundle_checked_at: a file
-        # holding many query forms and the one form cut from it (`technical_query_bundle`)
-        for column in ("filed_at", "filed_by", "split_at", "split_from", "bundle_checked_at"):
+        # holding many query forms and the one form cut from it (`technical_query_bundle`); from_zip: the zip a file came in (`technical_query_zip`)
+        for column in ("filed_at", "filed_by", "split_at", "split_from", "bundle_checked_at", "from_zip"):
             if column not in attachment_columns:
                 conn.execute(f"ALTER TABLE query_attachments ADD COLUMN {column} TEXT")
         conn.executescript(_PART_READERS)

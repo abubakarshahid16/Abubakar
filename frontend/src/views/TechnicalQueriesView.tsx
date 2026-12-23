@@ -79,6 +79,7 @@ const SCAN_LABELS: Record<string, string> = {
   static_check_flagged: "macros or scripts found: its text is not used",
   static_check_unreadable: "could not be checked",
   not_scanned: "not checked",
+  zip_opened: "the files inside are listed here",
   pending: "not checked yet",
 };
 

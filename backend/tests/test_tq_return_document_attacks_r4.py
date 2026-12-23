@@ -199,7 +199,7 @@ def test_an_ordinary_page_with_drawn_forms_is_read_whatever_its_packing(tmp_path
 
 
 def test_a_worker_past_its_time_is_killed_and_nothing_stays_held(monkeypatch):
-    monkeypatch.setattr(R, "PDF_WORKER_SECONDS", 0.05)
+    monkeypatch.setattr(R, "PDF_WORKER_SECONDS", 0.0)  # over at the first look, however fast the computer is
     with pytest.raises(R.FormError, match=R.PDF_NOT_SAFE):
         R.fill_pdf(PF.pdf_flat_box(), PARAS, False)
     pid = R.last_worker_pid

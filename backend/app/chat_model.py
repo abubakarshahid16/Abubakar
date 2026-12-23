@@ -304,7 +304,9 @@ def provider(preference: str | None = None) -> rp.ReasoningProvider:
         # CLAUDE ONLY (owner, 16 Dec 2026): while the app lane is on, ONLY the app; when it dropped since the route's check, the request
         # is refused at once (`HostProvider`: not connected) and the reply waits for the app, never the paid API (#2294 review A)
         if claude_host.lane_on(claude_host.TECHNICAL_QUERY) or claude_host.ready(claude_host.TECHNICAL_QUERY)[0]:
-            return claude_host.HostProvider(claude_host.TECHNICAL_QUERY, step=TQ_DRAFT)
+            # a whole reply read from up to 30 sources takes the app 3 to 4 minutes, and one took more than the 5 every request has: it was
+            # given up while the app was still writing, and the query had no reply (23 Dec 2026). A reply may take twice as long.
+            return claude_host.HostProvider(claude_host.TECHNICAL_QUERY, step=TQ_DRAFT, timeout=2 * settings.claude_host_task_timeout_seconds)
         if rp.claude_unavailable_for_task(settings.technical_query_draft_engine)[0] is None:
             return rp.ClaudeProvider(settings.claude_reasoning_model, step=TQ_DRAFT)
         return rp.OllamaProvider()
