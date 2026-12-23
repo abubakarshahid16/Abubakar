@@ -801,7 +801,7 @@ class SettingsExt(BaseModel):
     technical_query_rule_fit_enabled: bool = True
     #: A new query reply of the connected Claude app is decided first (which papers fit, conflict, duty, cost, answer), then written from those
     #: decisions only (`technical_query_decide`, 23 Dec 2026). The way-back switch. Env: TECHNICAL_QUERY_DECIDE_FIRST_ENABLED.
-    technical_query_decide_first_enabled: bool = False
+    technical_query_decide_first_enabled: bool = True
     #: Owner order, 2 Dec 2026: every library page that is mainly a drawing or sketch (a PDF page drawn as lines, a picture covering
     #: the page, a page with no text; a Word file's pictures) is read as a picture by the connected Claude app at ingestion and in
     #: idle time (`drawing_pictures`), through the app's own send gate and a consent record, never the Claude API (USD 0); the

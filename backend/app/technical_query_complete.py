@@ -39,6 +39,40 @@ REASON_WORDS = {
     NOT_LOOKED: "it was not looked for",
 }
 
+#: The engineer's note for a paper that is truly not held (owner, 23 Dec 2026: that is no fault and holds nothing). Followed by its name.
+PAPER_NOT_HELD = "Paper not held, compare it when it comes: "
+
+
+def truly_not_held(paper: object) -> bool:
+    """Code's own look at the whole library: no held document is, names in its title, or prints on a page the paper of this name. False too when the name cannot be
+    looked for, or when a document is held that the person may not read: then it is "not found", which stays a thing to look at and never says more."""
+    from types import SimpleNamespace
+
+    from . import agentic_rag, applicability, errors
+    from .aim_review import library as L
+    from .db import connect
+    from .standard_ids import cited_standards
+    from .technical_query_rule_fit import _papers
+
+    name = " ".join(str(paper or "").split())[:200]
+    words = {w for w in re.findall(r"[a-z0-9]+", name.casefold()) if len(w) > 3 or any(c.isdigit() for c in w)}
+    if not words:
+        return False
+    try:
+        with connect() as conn:
+            held = L.library(conn)
+            ids, numbers = cited_standards(name), _papers(name)
+            if ids:
+                return not any(applicability.find_standard(held, i) for i in ids)
+            titles = [set(re.findall(r"[a-z0-9]+", f"{e.get('title') or ''} {e.get('filename') or ''} {e.get('document_number') or ''}".casefold())) for e in held]
+            if any(words <= t for t in titles):
+                return False
+            everything = SimpleNamespace(readable=frozenset(e["id"] for e in held))
+            return not any(any(agentic_rag.Loop.pages_numbered(everything, conn, n)) for n in numbers)
+    except Exception as exc:  # noqa: BLE001 - logged by its kind: a look that failed proves nothing, so the point stays a thing to look at
+        return errors.fell_back("technical_query_complete: whether a paper is held was not looked at", exc, False)
+
+
 _SAYING = r"(?:requir|specif|permit|allow|not|stat|indicat|provid|describ|giv|show|defin|modif|cover|list|agre|approv)\w*"
 #: The words that open an exception, up to the end of what they say.
 EXCEPTION = re.compile(rf"\b(?:except(?:ions?|ed)?|unless|other than|save as|notwithstanding)\b[^.;\n]{{0,160}}|\bwhere (?:noted|{_SAYING} otherwise)\b[^.;\n]{{0,80}}|\bor otherwise {_SAYING}\b[^.;\n]{{0,60}}", re.IGNORECASE)

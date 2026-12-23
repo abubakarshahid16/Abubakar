@@ -42,6 +42,18 @@ def test_a_yes_without_words_that_are_really_there_is_not_shown_and_holds_approv
         assert RULE_REASON in approval_reasons({"answer": "The lid.\n\nNotes\n- " + got["notes"][0]})
 
 
+def test_a_paper_that_is_truly_not_held_is_named_once_and_holds_nothing(monkeypatch):
+    from app import technical_query_complete as C
+    from app.technical_query_auto import RULE_REASON, approval_reasons
+
+    answer = json.dumps({"decisions": [{**json.loads(_answer("not_shown", case=""))["decisions"][0], "missing": "text of the lid philosophy", "paper": "Lid Philosophy"}]})
+    for truly in (True, False):
+        monkeypatch.setattr(C, "truly_not_held", lambda _p, truly=truly: truly)
+        note = _run([answer])[0]["notes"][0]
+        assert note.startswith(C.PAPER_NOT_HELD + "Lid Philosophy" if truly else F.NOT_SHOWN)
+        assert (RULE_REASON in approval_reasons({"answer": "The lid.\n\nNotes\n- " + note})) is not truly  # one the app may hold and did not find still holds
+
+
 def test_a_rule_for_another_case_is_decided_again_once_and_held_when_it_still_stands():
     new = {**LETTER, "evaluation": ['The lid follows the standard, as standards rank first and so prevail [S2 "the standards rank before the design papers"].']}
     told: list[list[str]] = []

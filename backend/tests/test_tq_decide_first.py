@@ -534,7 +534,7 @@ def test_a_request_no_entry_answers_is_asked_for_once_more_and_then_holds_approv
     assert json.loads(D.written(asked, PROMPT, ask))["notes"][0].startswith(D.NOT_DECIDED)  # the first decisions stand
 
 
-def test_an_exception_of_a_deciding_clause_that_nobody_settled_holds_approval():
+def test_an_exception_of_a_deciding_clause_that_nobody_settled_holds_approval(monkeypatch):
     prompt = "[S1] (Book.pdf, page 1)\nEvery lid shall be at least 900 mm wide, except as required by this invented book.\n\n[S2] (Book.pdf, page 2)\nThe lids are red.\n\nQuestion: q"
     sheet = {**SHEET, "requests": [{**SHEET["requests"][0], "decision": 'It is not accepted [S1 "Every lid shall be at least 900 mm wide"].'}], "duty": {}}
     (found,) = D.open_exceptions(sheet, prompt)
@@ -546,4 +546,9 @@ def test_an_exception_of_a_deciding_clause_that_nobody_settled_holds_approval():
     assert said == 'Book 1: "except as required by this invented book"'
     assert D.open_exceptions({**sheet, "requests": [{**sheet["requests"][0], "decision": 'It is red [S2 "The lids are red"].'}]}, prompt) == []
     assert any("exception" in r for r in _reasons(json.dumps({**LETTER, "notes": [D.EXCEPTION_OPEN + found]})))
+    from app import technical_query_complete as C
+
+    for truly in (True, False):  # the owner's rule of 23 Dec 2026: a paper that is not held is no fault; one that is held and was not found is
+        monkeypatch.setattr(C, "truly_not_held", lambda _p, truly=truly: truly)
+        assert bool(D.open_exceptions({**sheet, "exceptions": [{**entry, "here": "paper_not_held", "paper": "Lid Philosophy"}]}, prompt)) is not truly
 

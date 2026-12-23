@@ -132,3 +132,16 @@ def test_the_last_round_never_takes_away_a_point_that_was_answered():
     assert [(p["point"], p["answered"]) for p in run.result.points] == [("Which lid?", False), ("Which plan?", True)] and run.result.points[0]["open_because"] == C.CONTRACTOR
     run.on_finish({"points": []})
     assert len(run.result.points) == 2
+
+
+def test_code_says_not_held_only_after_it_looked_through_the_whole_library(monkeypatch):
+    from contextlib import nullcontext
+
+    from app import db
+    from app.aim_review import library as L
+
+    conn = _pages(("merged", 7, "x"), ("spec", 3, "The lid is made to drawing LID-QX-41-73."))
+    monkeypatch.setattr(db, "connect", lambda: nullcontext(conn))
+    monkeypatch.setattr(L, "library", lambda _c: [{"id": "spec", "filename": "Lid Coating Philosophy.pdf"}, {"id": "book", "filename": "SAES-Q-901.pdf", "document_number": "SAES-Q-901"}])
+    assert [C.truly_not_held(p) for p in ("Hinge Philosophy", "SAES-Q-902", "LID-QX-41-74")] == [True, True, True]
+    assert [C.truly_not_held(p) for p in ("Lid Coating Philosophy", "SAES-Q-901", "LID-QX-41-73", "", None)] == [False] * 5

@@ -63,7 +63,7 @@ SHEET = {
         "cost": {"type": "object", "required": ["needed", "answer", "text"], "properties": {
             "needed": {"type": "boolean"}, "answer": {"type": "string", "enum": ["no_impact", "contractor", "company", "depends"]}, "text": {"type": "string"}}},
         "exceptions": {"type": "array", "items": {"type": "object", "required": ["clause", "words", "here"], "properties": {
-            "clause": {"type": "string"}, "words": {"type": "string"}, "here": {"type": "string", "enum": ["does_not_change_it", "applies", "open"]}, "text": {"type": "string"}}}},
+            "clause": {"type": "string"}, "words": {"type": "string"}, "here": {"type": "string", "enum": ["does_not_change_it", "applies", "paper_not_held", "open"]}, "paper": {"type": "string"}, "text": {"type": "string"}}}},
         "requests": {"type": "array", "items": {"type": "object", "required": ["items", "asks", "kind", "stance", "decision", "their_reasons", "conditions", "to_do"], "properties": {
             "items": {"type": "array", "items": {"type": "integer"}}, "asks": {"type": "string"}, "kind": {"type": "string", "enum": ["asks_company", "background"]},
             "stance": {"type": "string", "enum": ["confirmed", "confirmed_with_condition", "not_yet_confirmed", "not_accepted", "information_only"]},
@@ -100,9 +100,11 @@ DECIDE = (
     "AND the paper that governs asks for more than the contract already did. `depends` only then.\n"
     "`exceptions`: before you decide the requests, go through each clause your decisions rest on: when its words hold an exception, a condition or a pointer to another clause or paper (\"except as\", "
     "\"unless\", \"as required by\"), one entry. `words`: those words with their mark. Find among ALL sources what they point to. `here`: does_not_change_it or applies, and `text` says why with its mark; "
-    "open when no source shows it: then no decision may rest on that clause alone.\n"
+    "paper_not_held when it stands in a paper that is not among the sources: `paper` is its name and number, and you decide on what is held. open ONLY when it could turn this decision round "
+    "and no source shows what it means: then no decision may rest on that clause alone.\n"
     "5. `requests`: one entry for each thing asked, once, in the contractor's order; requests that one decision answers are one entry. `items`: the numbers of the query's items it answers, by the list THE ITEMS OF THE QUERY at the end; every item stands in one entry, empty only for a query without numbers. `kind`: `background` for a listed line that only tells facts or is a title or heading of the form, also when it has a number; it gets no decision. "
-    "`decision`: COMPANY's answer first, as COMPANY says it (it is accepted, not accepted, confirmed, or what applies), in one sentence with the one reason that decides it. When an earlier COMPANY answer in the sources decides it, "
+    "`decision`: COMPANY's answer first, as COMPANY says it (it is accepted, not accepted, confirmed, or what applies), in one sentence with the one reason that decides it. Asked whether something is required, accepted or applies, it says yes, no, or yes when a named condition is met, with what the "
+    "contract and its design papers already say of this very item; who has to find it out is never the answer, only a thing to do. When an earlier COMPANY answer in the sources decides it, "
     "name it. When the contract sets a route or a plan for such a request, or a paper that already gives what is asked, that is the answer. "
     "`not_yet_confirmed` is ONLY for a proposal whose impact cannot be judged without data the contractor holds, or when two answers are possible and no rule of the contract picks one; the decision then says what holds until then.\n"
     "A request to use something else or something lighter than the contract or its design papers require is decided by them: `not_accepted`, the requirement stays, and the route the contract itself gives for a deviation is the contractor's own choice. "
@@ -307,12 +309,12 @@ def _unmarked(text: object) -> str:
 
 def open_exceptions(sheet: dict, prompt: str) -> list[str]:
     """The exceptions of the clauses the decisions quote that nobody settled: said to be open, or in the quoted sentence of the source and passed over."""
-    from .technical_query_complete import EXCEPTION, points_elsewhere, sentences_of
+    from .technical_query_complete import EXCEPTION, points_elsewhere, sentences_of, truly_not_held
     from .technical_query_rule_fit import _short, blocks_of
     from .technical_query_second_look import _plain_words
 
     told = [e for e in sheet.get("exceptions") or [] if isinstance(e, dict)]
-    out = [f"{_short(e.get('clause'), 120)}: {_short(_unmarked(e.get('words')), 240)}" for e in told if e.get("here") not in ("does_not_change_it", "applies")]
+    out = [f"{_short(e.get('clause'), 120)}: {_short(_unmarked(e.get('words')), 240)}" for e in told if e.get("here") not in ("does_not_change_it", "applies") and not (e.get("here") == "paper_not_held" and truly_not_held(e.get("paper")))]
     looked_at = [(n, q) for e in told for n, q in _proofs(str(e.get("words") or ""))]
     plain = [w for e in told if not _proofs(str(e.get("words") or "")) and len((w := _plain_words(str(e.get("words") or ""))).split()) > 2]
     blocks = blocks_of(prompt)
@@ -624,6 +626,7 @@ def written(question: str, prompt: str, ask: Callable[..., str], beside: Callabl
     from .aim_review.prompts import parse_json
     from .answer import _PROPOSAL_RULE
     from .claude_host import HostTimeout
+    from .technical_query_complete import PAPER_NOT_HELD
     from .technical_query_items import items_of
     from .technical_query_second_look import _texts, letter_lines, words
 
@@ -642,6 +645,7 @@ def written(question: str, prompt: str, ask: Callable[..., str], beside: Callabl
         if not isinstance(sheet, dict) or not any(isinstance(r, dict) and str(r.get("decision") or "").strip() for r in _asked(sheet)):
             log.warning("technical query decide first: no decision was given, the reply is written the old way")
             return None
+        missing = [PAPER_NOT_HELD + str(e["paper"]).strip() for e in sheet.get("exceptions") or [] if isinstance(e, dict) and e.get("here") == "paper_not_held" and str(e.get("paper") or "").strip()]
         unsettled = [*(NOT_DECIDED + r for r in not_decided(sheet, question)), *(EXCEPTION_OPEN + e for e in open_exceptions(sheet, prompt))]
         sheet = with_known_marks(without_claims(needed_things(settled(sheet))), prompt, question)
         listed, points = numbered(sheet)
@@ -654,7 +658,7 @@ def written(question: str, prompt: str, ask: Callable[..., str], beside: Callabl
             return None
         asked = _asked(sheet)
         told = [BACKGROUND + str(r.get("asks") or "").strip() for r in sheet.get("requests") or [] if isinstance(r, dict) and r not in asked]
-        notes = list(dict.fromkeys([*unsettled, *done.notes(), *_texts(done.letter, "notes"), *listed["notes"], *told]))
+        notes = list(dict.fromkeys([*unsettled, *done.notes(), *_texts(done.letter, "notes"), *listed["notes"], *missing, *told]))
         log.warning("technical query decide first: %d request(s), %d point(s), letter %d of %d words, %d left out, %d turned, %d added", len(listed["requests"]), len(points),
                     words(letter_lines(done.letter)), most, len(done.left), len(done.turned), len(done.more))  # fmt: skip
         text = json.dumps({**done.letter, "notes": notes}, ensure_ascii=False)
