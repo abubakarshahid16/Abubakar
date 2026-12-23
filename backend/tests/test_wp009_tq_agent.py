@@ -768,25 +768,39 @@ def test_a_query_with_many_points_gets_all_its_look_ups_in_one_round(library):
     assert result.tools == {"search_library": 16} and "not run in this round (at most 16 a round)" in app.seen[1]["transcript"]
 
 
-def test_after_the_first_finish_there_is_one_round_of_look_ups_and_what_it_finds_is_a_source(library):
+def _settled(points, route=True):
+    return ("finish", {"points": points, **({"route": {"request_kind": "a flush plan", "handled_by": "clause 7.2", "sources": [1]}} if route else {})})
+
+
+def test_after_the_first_finish_a_settled_look_through_ends_with_its_last_look_ups(library):
     """45 % of the look-through came after the first finish, three requests each time (9 queries, 23 Dec 2026)."""
     item, readable = library
-    settled = [{"point": "Which flush plan?", "sources": [1], "answered": True}]
-    app = App([
-        [("search_library", {"query": "flush plan hazardous"})], [_finish(settled)],
-        [("search_library", {"query": "synthetic grade"}), ("read_clause", {"document_id": "spec", "clause": "7.3"})],
-        [_finish([])],
-    ])  # fmt: skip
+    done = [{"point": "Which flush plan?", "sources": [1], "answered": True}]
+    ask, more = [("search_library", {"query": "flush plan hazardous"})], [("search_library", {"query": "synthetic grade"}), ("read_clause", {"document_id": "spec", "clause": "7.3"})]
+    app = App([ask, [_settled(done)], more, [_finish([])]])
     run, result = _run(item, readable, app)
     assert result.requests == 3 and result.stopped == "finished" and [p["point"] for p in result.points] == ["Which flush plan?"]
     assert any("grade 32" in s["text"] for s in run.sources) and any("7.3 Testing" in s["text"] for s in run.sources)
     assert len(result.evidence_ids) == len(run.sources)  # the one who decides gets them all
-    # a point that is open for no good reason still gets its last round, with the results in front of it
-    still = [*settled, {"point": "Which barrier fluid?", "sources": [], "answered": False, "open_because": "not_searched_yet"}]
-    app = App([[("search_library", {"query": "flush plan hazardous"})], [_finish(still)], [("search_library", {"query": "synthetic grade"})],
-               [("search_library", {"query": "barrier drums"})], [_finish([])]])  # fmt: skip
+
+
+def test_what_only_the_app_can_say_after_its_last_look_ups_is_asked_for(library):
+    """Reviews of 23 Dec 2026: a way found only then, a point said to stand in a paper not held that was opened then, a look-up not made, were lost."""
+    item, readable = library
+    done = {"point": "Which flush plan?", "sources": [1], "answered": True}
+    ask, more = [("search_library", {"query": "flush plan hazardous"})], [("search_library", {"query": "synthetic grade"})]
+    app = App([ask, [_settled([done], route=False)], more, [_settled([done])]])  # the way is named only after the challenge
     _run_, result = _run(item, readable, app)
-    assert result.requests == 4 and "These points are still open" in app.seen[3]["transcript"]
+    assert result.requests == 4 and result.route["sources"] == [1]
+    for why in ("paper_not_held", "contractor_must_give", "not_searched_yet"):
+        still = {"point": "Which barrier fluid?", "sources": [], "answered": False, "open_because": why}
+        answered = {"point": "Which barrier fluid?", "sources": [2], "answered": True}
+        app = App([ask, [_settled([done, still])], more, [_settled([done, answered])], [_settled([done, answered])]])
+        _run_, result = _run(item, readable, app)
+        assert result.requests == 4 and [p["answered"] for p in result.points] == [True, True], why
+    app = App([ask, [_settled([done])], [("search_library", {"query": f"barrier fluid {n}"}) for n in range(18)], [_settled([done])]])
+    _run_, result = _run(item, readable, app)
+    assert result.requests == 4 and "not run in this round" in app.seen[3]["transcript"]
 
 
 def test_a_picture_asked_for_in_the_last_round_is_shown_before_the_run_ends(library, monkeypatch):

@@ -193,10 +193,13 @@ def test_a_heading_does_not_quote_what_its_own_item_says_but_never_loses_a_condi
 def test_a_clause_quoted_after_a_whole_sentence_stands_under_basis_and_a_condition_stays_beside_it():
     from app import technical_query_letter as L
 
+    twice: list[tuple[str, str]] = []
+    only = "\u201cthe lid is taken only after a witnessed test\u201d"
+
     def shown(text: str, *rest: str) -> list[str]:
-        entry = {"sources": [{"label": "S1", "page": 7, "quote": "any invented change is sent to COMPANY"}]}
+        entry = {"sources": [{"label": "S1", "page": 7}, {"label": "S2", "page": 9}], "cited_as": [(q.strip("\u201c\u201d"), "S1") for q in (a, b, only)] + twice}
         lines = [[{"t": t, "n": entry}] for t in (text, *rest)]
-        L._quotes_to_basis(lines, {"S1": "Invented plan"})
+        L._quotes_to_basis(lines, {"S1": "Invented plan", "S2": "Invented list"})
         return [" ".join(p["t"] for p in row) for row in lines]
 
     a, b = "\u201cany invented change is sent to COMPANY\u201d", "\u201cCONTRACTOR keeps the invented lid closed\u201d"
@@ -205,8 +208,16 @@ def test_a_clause_quoted_after_a_whole_sentence_stands_under_basis_and_a_conditi
     assert shown(f"The lid goes to COMPANY {a}.", "**Basis**", "- Invented schedule", "", "**Next steps**") == [
         "The lid goes to COMPANY.", "**Basis**", "- Invented schedule", f"- Invented plan, page 7: {a}", "", "**Next steps**"]  # fmt: skip
     assert shown(f"The lid goes to COMPANY {a}.", "**Basis**", f"- Invented plan {a}") == ["The lid goes to COMPANY.", "**Basis**", f"- Invented plan: {a}"]
-    only = "\u201cthe lid is taken only after a witnessed test\u201d"
     assert shown(f"The lid is accepted {only}.") == [f"The lid is accepted ({only})."]
     assert shown(f"The lid is accepted only after a test {only}.")[0] == "The lid is accepted only after a test."
     for same in (f"The invented clause states that {a}.", f"The invented clause says: {a}.", "The lid is listed as \u201cClass 300\u201d.", f"The lid {a} is blue.", "\u201cinvented"):
         assert shown(same) == [same]
+    # the paper is the one the quote was given with; a quote with no paper to name stays where it is
+    twice.append(("the lid is painted in blue", "S2"))
+    assert shown("The lid is painted blue \u201cthe lid is painted in blue\u201d.")[-1] == "- Invented list, page 9: \u201cthe lid is painted in blue\u201d"
+    assert shown("The lid is painted blue \u201cthe lid is painted green all over\u201d.") == ["The lid is painted blue (\u201cthe lid is painted green all over\u201d)."]
+    # words that turn a decision: a risk, a time, a limit, a receipt
+    for turn in ("the lid is taken at CONTRACTOR risk alone", "the lid is taken following receipt of the drawing", "the lid is taken during the first year",
+                 "the lid is taken provided a test is made", "the lid is not less than 4 mm thick", "the lid is taken in writing by COMPANY"):  # fmt: skip
+        twice.append((turn, "S1"))
+        assert shown(f"The lid is accepted \u201c{turn}\u201d.") == [f"The lid is accepted (\u201c{turn}\u201d)."], turn

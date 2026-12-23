@@ -521,14 +521,15 @@ DOC_COUNT_CLAIM = re.compile(r"(?<![A-Za-z0-9])" + _NUMBER + _MD + r"\s+" + _MD
 _DOC_NUMBER_HEAD = re.compile(r"(?<![\w-])(?=[\w./-]*[A-Z])[A-Z0-9][\w./]*-(?:[\w./]+-)*$")
 _LETTERS_HEAD = re.compile(r"(?<![\w-])[A-Z]{2,6}[ \t]$")
 #: A number that is the name of a thing, not a count: "Package 3 documents", "the Phase 2 drawings" (live, 23 Dec 2026: the boundary stood in a letter).
+#: Only written as a name (a capital): "in the package 3 documents are missing" counts.
 _NUMBERED_THING = re.compile(
-    r"(?<![A-Za-z])(?<!\bthis )(?<!\beach )(?<!\bthat )(?<!\bour )(?<!\bits )(?:package|phase|part|item|unit|stage|area|zone|train|lot|class|category|level|type|group|section|clause|schedule|"
-    r"appendix|annex|attachment|volume|chapter|table|figure|revision|rev\.?|addendum|division|no\.)[ \t]{0,2}(?:-[ \t]?)?$", re.IGNORECASE)  # fmt: skip
+    r"(?<![A-Za-z])(?<!\b[Tt]his )(?<!\b[Ee]ach )(?<!\b[Tt]hat )(?<!very )(?:Package|Phase|Part|Item|Unit|Stage|Area|Zone|Train|Lot|Class|Category|Level|Type|Group|Section|Clause|Schedule|Appendix|"
+    r"Annex|Attachment|Volume|Chapter|Table|Figure|Revision|Rev\.?|Addendum|Division|No\.)[ \t]{0,2}(?:-[ \t]?)?$")  # fmt: skip
 
 
 def _names_a_document(sentence: str, match: re.Match) -> bool:
     before = sentence[max(0, match.start() - 60) : match.start()]
-    return bool(_NUMBERED_THING.search(before) or _DOC_NUMBER_HEAD.search(before) or (_LETTERS_HEAD.search(before) and re.match(r"\d{3,}", match.group(0))))
+    return bool((_NUMBERED_THING.search(before) and match.group(0)[:1].isdigit()) or _DOC_NUMBER_HEAD.search(before) or (_LETTERS_HEAD.search(before) and re.match(r"\d{3,}", match.group(0))))
 
 
 #: The words that make a count honest, required verbatim: the task says any

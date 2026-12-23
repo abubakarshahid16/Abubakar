@@ -385,8 +385,6 @@ class Investigation(agentic_rag.Loop):
     READING_LIMIT = 4 * TOTAL_CHARS
     #: a look-up costs this computer a second or two, a further round costs a whole request to the app (23 Dec 2026)
     CALLS_PER_ROUND = 16
-    #: the rounds after the first `finish` took 45 % of the look-through, three requests each time (measured on 9 queries, 23 Dec 2026)
-    ONE_CHALLENGE_ROUND = True
     PICTURES = True
     PICTURE_IS_SOURCE = False
     STOPS, PROGRESS, LOCK = _STOPS, _PROGRESS, _STOPS_LOCK
@@ -438,6 +436,7 @@ class Investigation(agentic_rag.Loop):
         self.title = str((item or {}).get("title_short") or (item or {}).get("subject") or "")
         self.followed = technical_query_complete.Followed()
         self.item, self.looked_first = item or {}, ""
+        self.route_settled = False
         self.failed: dict[tuple[str, str], str] = {}  # the look-ups that did not work and were not made since
 
     def new_result(self) -> Result:
@@ -484,13 +483,14 @@ class Investigation(agentic_rag.Loop):
                 applies = before.get("applies") or []
             self.result.route = found[0] | {"point": agentic_rag.cut(said, ROUTE_CHARS), "applies": applies}
             said = " ".join([said, *applies])
-        self.CHALLENGE = CHALLENGE if self.result.route else CHALLENGE + CHALLENGE_ROUTE
+        self.CHALLENGE = plain = CHALLENGE if self.result.route else CHALLENGE + CHALLENGE_ROUTE
         by, whole = (technical_query_routes.key(str(t or "")) for t in (f"{route.get('handled_by') or ''} {route.get('applies') or ''}", said))
         ways = [name for name in self.plans if technical_query_routes.governs(name)]
         if ways and not any(name in by for name in ways):
             self.CHALLENGE += CHALLENGE_PLANS + (CHALLENGE_KEEP if self.result.route else "")
         elif rest := [name for name in ways if name not in by][:MOST_REST]:
             self.CHALLENGE += CHALLENGE_REST.format(names="; ".join(rest))
+        self.route_settled = bool(self.result.route) and plain == self.CHALLENGE  # nothing about the way was asked back
         self.CHALLENGE += self._completed(found[0]["sources"] if found else [])
         self.result.route_documents |= {doc for name, doc in self.plans.items() if name in whole}
         seen = [p for p in inp.get("pictures_seen") or [] if isinstance(p, dict) and (str(p.get("document_id")), agentic_rag._page_of(p)) in self.looked_pages
@@ -533,6 +533,12 @@ class Investigation(agentic_rag.Loop):
         got = super().run_tool(name, inp)
         self.failed.pop(self._call_key(name, inp), None)
         return got
+
+    def settled(self) -> bool:
+        """Every point is answered with a source, the way that handles the request is named with its source and was not asked back, no page picture was looked at
+        and every look-up was made. Anything else only the app can say, once it has seen what its last look-ups found (reviews of 23 Dec 2026)."""
+        points = self.result.points
+        return self.route_settled and bool(points) and all(p["answered"] for p in points) and not self.looked and not self.failed and not self.asked_last
 
     def last_round(self) -> str:
         """Once more for the points that are open without an honest end (not the contractor's to give, not in a paper that is not held)."""
