@@ -156,3 +156,14 @@ def test_a_title_alone_is_its_own_wording_and_without_one_the_rare_words_are(lib
         asked.clear()
         B.nearest(conn, ["spec"], "Orchard fence", "The lead", ["one?", "two?"])
     assert asked == ["Orchard fence The lead one?", "Orchard fence", "Orchard fence The lead two?", "Orchard fence"]
+
+
+def test_the_writer_and_the_look_through_use_the_forms_own_item_numbers():
+    from app import technical_query_agent, technical_query_reply_format
+
+    writing = " ".join(technical_query_reply_format.WRITING.split())
+    assert "name each item by the number its form gives it" in writing
+    assert "Answer each request once, and where the numbers differ the form's count." in writing
+    system = " ".join(technical_query_agent.SYSTEM.split())
+    assert "Take the requests and their numbers from the contractor's own form" in system
+    assert "Read the drawing's own notes too" in system

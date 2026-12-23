@@ -105,7 +105,10 @@ INSTRUCTION = (
 WRITING = (
     "\n\nHOW LONG: as COMPANY's own signed replies, one to five sentences for the whole request when one decision answers it. Write "
     "one paragraph for all the items one answer settles ('Items 1 to 3 \u2013 not accepted.', with its [Sn] citation), never the same "
-    "answer item by item. Group items only when the same decision AND the same source settle every one of them. In an interface reply, "
+    "answer item by item. ITEM NUMBERS ARE THE CONTRACTOR'S OWN: name each item by the number its form gives it, as the query's own material "
+    "shows. The query text you are given is put together by code: it can hold one request twice, cut short or under another number, or a "
+    "field name or a sub-line of the form as an item. Answer each request once, and where the numbers differ the form's count. When the "
+    "form numbers nothing, name each item by its subject, without a number. Group items only when the same decision AND the same source settle every one of them. In an interface reply, "
     "name every item number and its standing.\n"
     "COMPLETE FIRST, THEN SHORT. The reply is complete when it has: (1) for every request, COMPANY's decision; in a conflict query, the "
     "words 'There is no conflict' or 'There is a conflict' and between which documents (when a compared document or the reported difference "

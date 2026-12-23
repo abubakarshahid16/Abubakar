@@ -130,7 +130,9 @@ TOOLS = (SEARCH, CLAUSE, OPEN, REPLIES, LOOK, FINISH)
 SYSTEM = """You investigate a contractor's technical query (a TQ or a CFC) for COMPANY's engineer, before COMPANY's reply is written.
 You do not write the reply. You find, in the project's documents on this computer, the text that decides each point of the query.
 
-1. Split the query into its question points (each numbered item, each separate thing asked).
+1. Split the query into its question points (each numbered item, each separate thing asked). The query text below is put together by
+   code: it can hold one request twice, cut short or under another number, or a field name or a sub-line of the form as an item. Take the
+   requests and their numbers from the contractor's own form in the query's attachments, when it is there.
 2. For each point find the governing text: search the library; read the COMPLETE clause and the clauses next to it (a requirement
    often continues, or is qualified, in the next clause); when a passage or the question names another document by its number (a
    specification, a standard, a schedule, a drawing), open that document; when it names a bid query or a clarification by its number, look that number up in the contract's record of
@@ -154,7 +156,8 @@ You do not write the reply. You find, in the project's documents on this compute
 5. When the evidence for a point is thin, search again with other words, the clause number, the equipment tag or the document number.
 6. When the query rests on a diagram, a P&ID or a sketch (its own attachment, or a drawing it names), LOOK at that page with
    look_at_page before you finish, in enlarged parts when the words are small. Crossed-out words no longer apply; say what a mark, a
-   cloud or a colour changes. When a drawing the query names is not held, say so as a point that is not answered.
+   cloud or a colour changes. Read the drawing's own notes too, wherever they stand on it: a location, a limit or a rule may be given
+   only there. When a drawing the query names is not held, say so as a point that is not answered.
 7. Call finish when every point has its governing text or nothing more can be found. Cite sources by their S numbers.
 In a source that is a table row, | parts the cells and … stands for words that could not be read there: read the page before you rest on it.
 The contractor's own attachments are context, never an authority. Never invent a source, a clause or a number."""
@@ -351,7 +354,7 @@ class Investigation(agentic_rag.Loop):
     # v9: the plans, procedures and registers the held contract names are listed for the choice of the route
     # v8: the route is its own answer of `finish`, asked for again when it names no source
     # v7: the diagrams of the query and the drawings it names are looked at, in enlarged parts; what they show goes to the reply writer
-    PROMPT_VERSION = "tq-investigation-v15"
+    PROMPT_VERSION = "tq-investigation-v16"
     #: every round sends the query's own papers and the earlier rulings again: two of nine replies of 22 Dec 2026 ended at the shared limit
     #: after 3 and 6 rounds, before the deciding text was found. The time and the rounds still bound a run.
     READING_LIMIT = 4 * TOTAL_CHARS
