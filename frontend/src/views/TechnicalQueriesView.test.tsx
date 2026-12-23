@@ -697,6 +697,21 @@ describe("Technical Queries screen", () => {
     expect((await screen.findByTestId("keep-cited-done")).textContent).toBe("Kept 1 source the draft cites and marked 2 others as not used. Each can still be changed below before you approve.");
   });
 
+  it("a clause the app found only by its number is shown beside Approve and waits for Keep or Do not use", async () => {
+    const drafted = { ...query, status: "awaiting_review", can_review: true,
+      evidence: [{ id: "e1", document_id: "c1", page_start: 2, exact_quote: "Invented clause.", evidence_state: "proposed", supersession_state: "current", for_current_question: true }],
+      drafts: [{ id: "d1", version: 1, answer: "Invented answer.", assumptions_json: "[]", unresolved_json: "[]", citations_json: JSON.stringify([{ label: "S1", evidence_id: "e1", document_id: "c1", page: 2, exact_quote: "Invented clause.", suggested: true }]), model: "invented", system: true }] };
+    api.get.mockResolvedValue({ ok: true, data: drafted });
+    api.classifyEvidence.mockResolvedValue({ ok: true, data: drafted });
+    render(<TechnicalQueriesView queryId="q1" />);
+    const box = await screen.findByTestId("approve-once");
+    expect((within(box).getByRole("button", { name: "Approve the reply" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId("approve-held").textContent).toBe("First check the clause below: press Keep or Do not use.");
+    fireEvent.click(within(screen.getByTestId("suggested-clauses")).getByRole("button", { name: "Keep" }));
+    await waitFor(() => expect(api.classifyEvidence).toHaveBeenCalledWith("q1", "e1", "verified", "current"));
+    expect(api.decide).not.toHaveBeenCalled();
+  });
+
   it("one Approve keeps the cited sources, rejects the others for this question, then approves; said before the press", async () => {
     const ev = (id: string, extra: object = {}) => ({ id, document_id: "c1", page_start: 2, exact_quote: `Invented quote ${id}.`, evidence_state: "proposed", supersession_state: "current", for_current_question: true, ...extra });
     const drafted = { ...query, status: "awaiting_review", can_review: true, evidence: [ev("e1"), ev("e2"), ev("e9", { for_current_question: false })],

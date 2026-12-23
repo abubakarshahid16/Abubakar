@@ -3,10 +3,11 @@ evidence requirements"). The loaded letter carries no source marks, so code link
   * A CLAUSE THE LETTER NAMES belongs to the ONE paper that stands directly beside it, in the plain ways to cite one: "Schedule X (Rev 07) clause
     4.2", "clauses 4.1 and 4.2 of the Schedule X". Any other word between them, a paper that is not held, or a name the app does not know: nothing is linked. It is looked up in that
     paper with the app's own clause finder and taken only when its text is about the same thing; a quantity ("3.2 mm") and a table of changes at the
-    front of a standard are no clause. Several held copies of the paper count only when all say the same: which revision governs is a person's to say.
+    front of a standard are no clause. Of several held copies that read differently, the one no other is newer than is suggested; which revision governs is a person's to say.
   * A QUOTATION is taken where it stands word for word on a page of a paper the letter names, or of one already found for the query.
   * A PASSAGE the corrected reply cited stays when the letter still names its paper; a passage a person kept for this query always stays.
-Everything new is only PROPOSED; an engineer's approval keeps it. A missing link is said and holds the approval; a wrong one must never be made.
+A CLAUSE FOUND BY ITS NUMBER IS ONLY A SUGGESTION (`suggested`): wording can always mislead a rule, so it counts for nothing until a person looks at
+it and presses Keep or Do not use beside it; the approval waits for that and never presses it for them. A missing link is said and holds the approval.
 Only papers the person may read. No network, no AI, no text in a log."""
 
 from __future__ import annotations
@@ -32,12 +33,14 @@ _RUN = re.compile(rf"(?<![\w.]){_NUMBER_WITH_LETTER}(?:\s{{0,2}}(?:,|/|&|\band\b
 #: ONLY THE PLAIN WAYS TO CITE A CLAUSE ARE READ (free wording can always be built to mislead a rule; what is not read is only not linked):
 #: "clause 4.2 of the PAPER" (of, in, under), and "PAPER (Rev 07), clause 4.2". A number of two levels needs the word "clause": alone it can be a quantity.
 _POINTS = re.compile(r"\s{0,2},?\s{0,2}(?:of|in|under)\s{1,2}(?:the\s{1,2})?", re.IGNORECASE)
-_AFTER = re.compile(r"\s{0,2},?\s{0,2}(?:of|in|under|from|as\s+per|per|to)\b|\s{0,2}[(\u2013\u2014-]", re.IGNORECASE)
+_AFTER = re.compile(r"\s{0,2},?\s{0,2}(?:of|in|under|from|as\s+per|per|to|on)\b|\s{0,2}[(\u2013\u2014-]", re.IGNORECASE)
 _BESIDE = re.compile(rf"\s{{0,2}}(?:\(\s?rev(?:ision)?\.?\s?\w{{1,4}}\s?\)|,?\s?rev(?:ision)?\.?\s?\w{{1,4}})?\s{{0,2}}[,:]?\s{{0,2}}(?:{_WORD}\s{{0,2}}(?:no\.?\s{{0,2}})?)?", re.IGNORECASE)
 _CLAUSE_WORD = re.compile(rf"\b{_WORD}\s{{0,2}}(?:no\.?\s{{0,2}})?$", re.IGNORECASE)
 #: Said of a paper that the clause after it does not belong to; and a contract that is not named as this one.
 _SET_APART = re.compile(r"\b(?:in addition to|unlike|without prejudice to|besides|apart from|other than|except(?: for)?|instead of|notwithstanding|contrary to|not (?:in|by|under|from))\s{1,2}(?:the\s{1,2})?$", re.IGNORECASE)
-_OTHER_CONTRACT = re.compile(r"\b(?!(?:the|this|our|of|to|in|under|by|a|that|main|said|present|and|or|with|per|from|company|its|for)\b)[\w-]+\s{1,2}(?:sub-?)?contracts?\b", re.IGNORECASE)
+_OTHER_CONTRACT = re.compile(r"\b(?!(?:the|this|our|of|to|in|under|by|a|that|main|said|present|and|or|with|per|from|company|its|for)\b)[\w-]+\s{1,2}(?:sub-?)?contracts?\b|\bsub-?contract|\bagreements?\b|\bpurchase orders?\b|\bcontracts? for\b", re.IGNORECASE)
+#: A paper that is told by what it is, not by a name the app knows.
+_SOME_PAPER = re.compile(r"\b(?:manual|specification|procedure|drawing|data ?sheet|standard|agreement|order|calculation|report|plan|code|letter|list|bill|document|query|query form|vendor|supplier)s?\b", re.IGNORECASE)
 #: Two names with only this between them are one paper; "Schedule X-1", "Schedule X/Y" and "Schedule X of the other contract" are none we know.
 _SAME_NAME = re.compile(r"[\s,(/\u2013\u2014-]{0,4}")
 _GOES_ON = re.compile(r"[-/]\w|\s{1,2}(?:of|to|for)\s{1,2}(?!(?:the\s{1,2}|this\s{1,2})?contract\b)|\s{0,2}(?:or|and|&|/|,)\s{0,2}(?-i:[A-Z]|\d{1,2})(?!\w|\.\d)"
@@ -158,9 +161,12 @@ class _Papers:
             if docs:
                 out, last = out + [(docs, m.group(0)) for m in numbers], (docs, numbers[-1].group(0), run.end())
             elif (last and not before and not points and sentence[run.start() - 1 : run.start()] == "(" and sentence[run.end() : run.end() + 1] == ")"
-                  and all(m.group(0).startswith(last[1] + ".") for m in numbers) and not any(last[2] <= s < run.start() for s, _e, _d in papers)):  # fmt: skip
+                  and all(m.group(0).startswith(last[1] + ".") for m in numbers) and not any(last[2] <= s < run.start() for s, _e, _d in papers)
+                  and not _SOME_PAPER.search(sentence, last[2], run.start())):  # fmt: skip
                 # "Schedule X, clause 4.2 ranks this (4.2.3) above that (4.2.7)": the parts of the clause named just before, no other paper between
                 out += [(last[0], m.group(0)) for m in numbers]
+            else:
+                last = None
         return list(dict.fromkeys(out)), [d for _s, _e, docs in papers for d in docs]
 
     def clause(self, document: str, number: str, about: set[str], need: int) -> dict[str, Any] | None:
@@ -183,18 +189,20 @@ class _Papers:
         return best[1] if best and best[0] >= need else None
 
     def same_in_all(self, documents: tuple[str, ...], number: str, about: set[str], need: int) -> tuple[str, dict[str, Any]] | None:
-        """(a held copy, its clause); None unless every copy says the same. Never the copy the app itself calls an older revision when another is
-        there: that one can be the only one a person confirmed, and the approval must ask for the paper in use."""
+        """(a held copy, its clause); None when copies that could each be in use read differently. Never the copy the app itself calls an older
+        revision when another is there: that one can be the only one a person confirmed, and the approval must ask for the paper in use."""
         from . import technical_queries as tq
         from . import technical_query_revisions as REV
         from .db import connect
 
-        hits = [(d, self.clause(d, number, about, need)) for d in documents]
+        with connect() as conn:
+            standing = REV.standings(conn, documents) if len(documents) > 1 else {}
+        in_use = [d for d in documents if standing.get(d) != REV.OLDER] or list(documents)
+        hits = [(d, self.clause(d, number, about, need)) for d in in_use]
         if not hits or any(h is None for _d, h in hits) or len({tq._squash(h["text"]).casefold() for _d, h in hits}) != 1:
             return None
         with connect() as conn:
-            standing = REV.standings(conn, documents) if len(documents) > 1 else {}
-            return min(hits, key=lambda one: (standing.get(one[0]) == REV.OLDER, tq._source_supersession(conn, one[0]) != "current"))
+            return min(hits, key=lambda one: tq._source_supersession(conn, one[0]) != "current")
 
 
 def _runs(text: str) -> set[tuple[str, ...]]:
@@ -226,6 +234,7 @@ def sources_for(item: dict[str, Any], answer: str, *, user_id: str | None, visib
     solid = [r for r in item.get("evidence") or [] if r["evidence_state"] in usable and may_read(r["document_id"]) and r["supersession_state"] != "superseded"
              and r.get("authority") in (EA.CONTRACT, EA.STANDARD, EA.COMPANY_APPROVED)]  # fmt: skip
     chosen: list[str] = []
+    by_number: set[str] = set()
 
     def add(document: str, page: int, quote: str, locator: str | None) -> bool:
         said = tq._squash(quote)
@@ -257,7 +266,8 @@ def sources_for(item: dict[str, Any], answer: str, *, user_id: str | None, visib
             for documents, number in clauses:
                 if found := papers.same_in_all(documents, number, about, need):
                     document, hit = found
-                    add(document, hit["page"], hit["text"], hit["heading"][:200])
+                    if add(document, hit["page"], hit["text"], hit["heading"][:200]):
+                        by_number.add(chosen[-1])
     for quote in dict.fromkeys(" ".join(m.group(1).split()) for m in _QUOTE.finditer(answer)):
         if len(quote.split()) < 3:
             continue
@@ -275,7 +285,9 @@ def sources_for(item: dict[str, Any], answer: str, *, user_id: str | None, visib
     for n, r in enumerate([by_id[i] for i in dict.fromkeys(chosen) if i in by_id and may_read(by_id[i]["document_id"])][:MAX_SOURCES], start=1):
         first = r.get("quote_page_start") or r["page_start"]
         last = r.get("quote_page_end") or r.get("page_end") or first
+        suggested = r["id"] in by_number and r["evidence_state"] != "verified"
         out.append({"label": f"S{n}", "evidence_id": r["id"], "document_id": r["document_id"], "page": first, "page_end": last,
                     "pages": tq.pages_words(first, last), "exact_quote": r["exact_quote"],
+                    **({"suggested": True} if suggested else {}),
                     **({"evidence_kind": r["evidence_kind"], "ai_reading": True} if r.get("evidence_kind") else {})})  # fmt: skip
     return out

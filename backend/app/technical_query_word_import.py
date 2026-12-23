@@ -58,7 +58,7 @@ _MARKS = re.compile(r"to be checked|no source given|the source says|cited words|
 #: The draft line at the top of a draft file, the app's or an engineer's own words of it; it leaves the file when the reply is approved.
 _DRAFT_LINE = re.compile(r"DRAFT\b.{0,80}\bnot for sending until (?:an|the) engineer approves it\.?(?: Delete this line(?: then)?\.?)?", re.IGNORECASE)
 _DRAFT_LEFT = re.compile(r"not for sending until", re.IGNORECASE)
-_INTERNAL = re.compile(r"\bdraft\b|\binternal (?:use|review|note|only)\b|\bnot (?:for|to be) (?:sen[dt]|sending|issued?)\b|\bdo not (?:send|issue)\b", re.IGNORECASE)
+_INTERNAL = re.compile(r"^\W{0,5}internal\b|\bdraft\b|\binternal (?:use|review|note|only)\b|\bnot (?:for|to be) (?:sen[dt]|sending|issued?)\b|\bdo not (?:send|issue)\b", re.IGNORECASE)
 #: What a COMPANY box can hold that its text does not say: the page, the check and the e-mail's words would miss it.
 _UNREAD = {
     "a table": r"<w:tbl[\s>]", "a field or tick box": r"<w:sdt[\s>]", "a formula": r"<m:oMath[\s>]", "a symbol": r"<w:sym[\s>/]",
@@ -353,10 +353,14 @@ def _own_form(item: dict[str, Any], data: bytes, may_read) -> tuple[dict[str, An
     return best
 
 
-def _sources_words(count: int) -> str:
+def _sources_words(count: int, ask: int) -> str:
     if not count:
-        return "No source passage of this query was found in this reply: find and keep its source on the page, then load the file again. Without a source it cannot be approved."
-    return f"{count} source passage{'s are' if count != 1 else ' is'} linked to it: check {'them' if count != 1 else 'it'} before you approve."
+        return "No source passage of this query was found in this reply: press \u201cFind the sources again\u201d, keep the right one, then load the file again. Without a source it cannot be approved."
+    if ask:
+        ask_words = f" {ask} of them {'are' if ask != 1 else 'is'} found by the clause number: press Keep or Do not use beside {'each' if ask != 1 else 'it'}."
+    else:
+        ask_words = ""
+    return f"{count} source passage{'s are' if count != 1 else ' is'} linked to it: check {'them' if count != 1 else 'it'} before you approve.{ask_words}"
 
 
 def load(query_id: str, filename: str, data: bytes, *, user_id: str | None, visible: tuple[Any, ...], may_read) -> dict[str, Any]:
@@ -391,7 +395,7 @@ def load(query_id: str, filename: str, data: bytes, *, user_id: str | None, visi
     linked = sources_for(item, answer, user_id=user_id, visible=visible, may_read=may_read)
     if same and item["status"] != "changes_requested" and not linked:  # loaded again after a source was added: a new version only when one is found
         return already
-    told = ["This reply was corrected in Word and loaded from that file. Its clauses are named in the text; read them before you approve.", _sources_words(len(linked))]
+    told = ["This reply was corrected in Word and loaded from that file. Its clauses are named in the text; read them before you approve.", _sources_words(len(linked), sum(bool(c.get("suggested")) for c in linked))]
     if apart:
         told.append(f"{apart} line{'s' if apart != 1 else ''} outside the COMPANY boxes differ from the contractor's form: compare the two files.")
 

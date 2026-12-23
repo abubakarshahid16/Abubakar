@@ -237,7 +237,9 @@ def test_a_clause_that_is_not_in_the_named_paper_or_is_about_something_else_is_n
         "clause 4.2.1 of Schedule Z to the pipeline contract.", "clause 4.2.1 of Schedule Z in the pipeline contract.", "Schedule Z (Pipeline Contract), clause 4.2.1.",
         "the vendor manual clause 4.2.1 - Schedule Z does not ask for it.", "the vendor manual clause 4.2.1 (Schedule Z is silent).", "Schedule Z Part 2, clause 4.2.1.",
         "in addition to Schedule Z, clause 4.2.1 asks for it.", "clause 4.2.1 of Schedule Z or Y.", "clause 4.2.1 of the Schedule Z and Y.", "Schedule Z, 4.2.1 to 4.2.3 mm.",
-        "clause 4.2.1 of Schedule Z/Y.", "clause 4.2.1 of Schedule Z of the pipeline contract.")),
+        "clause 4.2.1 of Schedule Z/Y.", "clause 4.2.1 of Schedule Z in the pipeline agreement.", "under the contract for the pipeline, Schedule Z, clause 4.2.1.",
+        "by the subcontractor's Schedule Z, clause 4.2.1.", "clause 4.2.1 of Schedule Z in Purchase Order 77.", "Schedule Z, item 4.2.1 on your drawing.",
+        "Schedule Z, clause 4.2, and by the vendor manual (4.2.1).", "Schedule Z, clause 4.2, and by clause 4.2 of the vendor manual (4.2.1).", "clause 4.2.1 of Schedule Z of the pipeline contract.")),
     "The tank lining is painted as Schedule Z and clause 4.2.1 of the Scope of Work ask.",
     "The tank lining is painted as Schedule Z and the Scope of Work clause 4.2.1 ask.",
     "The tank lining is painted as Schedule Z and clause 4.2.1 under the vendor procedure ask.",
@@ -318,7 +320,7 @@ def test_a_passage_a_person_set_aside_in_whole_or_part_stays_aside(query, aside)
     assert "No source passage" in _load(_good(evaluation=NAMED))["words"] and len(_item(query)["evidence"]) == 1
 
 
-@pytest.mark.parametrize("line", ["DRAFT", "DRAFT - internal use only, do not issue", "Internal note: ask the planner.", "This is a draft for review.", "FOR INTERNAL USE ONLY", "Status: DRAFT", "Not to be sent to the contractor", "DRAFT for COMPANY review. Not for sending before an engineer approves it."])
+@pytest.mark.parametrize("line", ["DRAFT", "DRAFT - internal use only, do not issue", "Internal note: ask the planner.", "Internal: ask the planner.", "This is a draft for review.", "FOR INTERNAL USE ONLY", "Status: DRAFT", "Not to be sent to the contractor", "DRAFT for COMPANY review. Not for sending before an engineer approves it."])
 def test_another_draft_line_or_an_internal_note_is_refused(query, line):
     out = _load(_form("CFC-00901", ("Tank lining.", FIRST), (SECOND,), top=line))
     assert out["state"] == "refused" and "internal note" in out["words"] and _item(query)["drafts"] == []
@@ -392,6 +394,16 @@ def test_the_copy_the_app_calls_older_is_never_the_source_when_another_is_held(q
     monkeypatch.setattr(REV, "standings", lambda _c, _ids: {"old": REV.OLDER, "new": REV.NEWEST})
     monkeypatch.setattr(tq, "_source_supersession", lambda _c, d: "current" if d == "old" else "unknown")
     assert papers.same_in_all(("old", "new"), "4.2", set(), 3)[0] == "new"
+
+
+def test_a_clause_found_by_its_number_is_a_suggestion_until_a_person_keeps_it(query):
+    _contract(query)
+    out = _load(_good(evaluation=NAMED))
+    draft = _item(query)["drafts"][-1]
+    assert "found by the clause number" in out["words"] and json.loads(draft["citations_json"])[0]["suggested"] is True
+    with pytest.raises(HTTPException):
+        api.decide_query(query, api.DecisionIn(decision="approve", draft_id=draft["id"]), _scope())
+    assert _approve(query)["status"] == "approved"
 
 
 def test_a_quantity_is_never_a_clause(query):

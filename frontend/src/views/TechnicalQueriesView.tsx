@@ -330,7 +330,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
   const [approveRefused, setApproveRefused] = useState<{ queryId: string; message: string } | null>(null);
   const approveOnce = () => {
     // held for a fault the engineer must fix: nothing is saved and nothing is asked of the server (`approvalHold` reads the server's own marks)
-    if (approvalHold(selected?.ready)) return;
+    if (approvalHold(selected?.ready) || citedSplit(selected?.evidence, selected?.drafts?.at(-1)?.citations_json).ask.length) return;
     setApproveRefused(null);
     const split = citedSplit(selected?.evidence, selected?.drafts?.at(-1)?.citations_json);
     const id = selected!.id;
@@ -960,7 +960,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
             if (decision.kind !== "decide") return selected.status === "approved" && selected.can_review ? null
               : <p data-testid="approval-not-now" className="mt-2 text-base">{selected.status === "awaiting_review" ? "This reply cannot be approved: it is an older one. Write the reply again first." : `Nothing to approve now. ${plainStatus(selected.status, null, selected.waiting_on_person)}.`}</p>;
             const split = citedSplit(selected.evidence, selected.drafts?.at(-1)?.citations_json);
-            const hold = approvalHold(selected.ready);
+            const hold = approvalHold(selected.ready) ?? (split.ask.length ? `First check the ${split.ask.length === 1 ? "clause" : `${split.ask.length} clauses`} below: press Keep or Do not use.` : null);
             return <div className="kit-action-area mt-2" data-testid="approve-once">
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="primary" disabled={busy || Boolean(hold)} onClick={approveOnce} title={hold ?? undefined}>Approve the reply</Button>
@@ -968,6 +968,10 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
               </div>
               {hold && <p data-testid="approve-held" className="mt-1 text-sm text-warn-500">{hold}</p>}
               {!hold && approveRefused && approveRefused.queryId === selected.id && <p role="alert" data-testid="approve-refused" className="mt-1 text-xs text-warn-500">{approveRefused.message}</p>}
+              {split.ask.length > 0 && <div data-testid="suggested-clauses" className="mt-2">
+                <p className="text-sm">The app found {split.ask.length === 1 ? "this clause" : "these clauses"} by the number written in the reply. Is it the clause the reply means?</p>
+                {split.ask.map((e) => renderEvidence(e as EvidenceRow))}
+              </div>}
               <p data-testid="decision-hint" className="mt-1 text-xs text-slateish-400">{decision.hint}</p>
               {split.citesNone && currentSources(selected.evidence).length > 0 && <p data-testid="cites-none" className="mt-1 text-xs text-slateish-400">The reply cites none of the sources found, so approving keeps or sets aside none of them.</p>}
               {split.keep.length + split.reject.length > 0 && <p className="mt-1 text-xs text-slateish-400">Approving keeps the {split.keep.length} source{split.keep.length === 1 ? "" : "s"} the reply cites. The other {split.reject.length} found stay listed as not used; nothing is deleted. Change any first under &ldquo;All sources found&rdquo;.</p>}
