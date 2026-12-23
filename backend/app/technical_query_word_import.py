@@ -25,7 +25,6 @@ import hashlib
 import io
 import logging
 import re
-import unicodedata
 import zipfile
 from collections import Counter
 from email import policy
@@ -38,6 +37,7 @@ from typing import Any
 from . import technical_query_clean as C
 from . import technical_query_return as R
 from . import tq_form_boxes as B
+from .word_fold import fold_compat
 
 log = logging.getLogger(__name__)
 
@@ -69,6 +69,13 @@ _ALIGN = re.compile(r'<w:vertAlign\s[^<>]{0,60}w:val="(superscript|subscript)"')
 _CHANGES = re.compile(r"<w:(?:ins|del|moveFrom|moveTo)[\s>]")
 _COMMENTS = re.compile(r"<w:commentReference[\s>/]")
 _CLAUSE = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){1,6}(?![\w]|\.\d)")
+#: A document or equipment number of any family: what stands after it is never taken for a clause of the paper named before it.
+_LIKE_A_NUMBER = re.compile(r"\b[A-Z0-9]{1,8}(?:-[A-Z0-9]{1,8}){1,6}\b")
+#: "clause 4.1 and 4.2 of ...", "4.2 in the ...".
+_OF = re.compile(r"(?:\s{0,2}(?:,|and|or|&|to)\s{0,2}\d{1,3}(?:\.\d{1,3}){1,6}){0,6}\s{1,2}(?:of|in)\s{1,2}(?:the\s{1,2})?")
+_BELONGS_TO = re.compile(r"\s{0,2},?\s{0,2}(?:of|to|in|under)\b", re.IGNORECASE)
+#: A quantity ("3.2 mm", "4.5 bar") is no clause number, in the letter or at the start of a line of the paper.
+_UNIT = re.compile(r"\s?(?:[mckµ]?m[23\u00b2\u00b3]?|inch(?:es)?|in\.|ft|feet|bar[ag]?|psi[ag]?|[kmMG]?Pa|k?g|tons?|tonnes?|[kMG]?[WVAJN]|[kMG]?Hz|k?VA|dB[A]?|ppm|l|lit(?:er|re)s?|h|hrs?|hours?|min(?:utes)?|days?|years?|times|x)(?![\w.])|\s?[%\u00b0\u00ba\"\u2033]")
 _QUOTE = re.compile(r"[\u201c\"]([^\u201c\u201d\"\n]{12,600})[\u201d\"]")
 MAX_SOURCES = 40
 _BULLET = re.compile(r"[\u2022\u00b7\u25aa\uf0b7][ \t\u00a0]*")
@@ -159,7 +166,7 @@ def _line(xml: str, para: Any) -> str:
         words += said
         bold = bold and (not said.strip() or bool(_BOLD_ON.search(run.group(1))))
     def bare(text: str) -> str:
-        return "".join(unicodedata.normalize("NFKC", text).replace("\u2212", "-").split())
+        return "".join(fold_compat(text).replace("\u2212", "-").split())
 
     if bare(words) != bare(para.text()):  # words outside plain runs (a link, a field): the paragraph's own text
         words, bold = para.text(), False
@@ -241,7 +248,7 @@ def refuse_unfinished(data: bytes, form: bytes) -> None:
         for what, pattern in _UNREAD.items():
             if len(re.findall(pattern, here)) > len(re.findall(pattern, there)):
                 raise Refused(f"the {R._part_name(kind)} box of this file holds {what}, which the page cannot show: write it as plain text and load the file again")
-    if any(_DRAFT_LEFT.search(C.part_text(part)) for part in (_document(without_draft_line(data)), *_around(data))):
+    if any(_DRAFT_LEFT.search(" ".join(C.part_text(part).split())) for part in (_document(without_draft_line(data)), *_around(data))):
         raise Refused("the draft line of this file stands where it cannot be taken off after the approval: put it on a line of its own at the top, or delete it")
 
 
@@ -361,7 +368,7 @@ _COMMON = frozenset(re.findall(r"[a-z]+", "shall contractor company clause claus
                     "with that this from have been only also when such must than they were will what each into does more most over upon them"))  # fmt: skip
 #: A clause the letter names is linked only when its text shares this many telling words with the paragraph that names it, or with the whole
 #: letter when that paragraph is only a line of references.
-_SHARED, _SHARED_WITH_ALL, _REFERENCES_ONLY = 3, 5, 5
+_SHARED, _SHARED_WITH_ALL, _REFERENCES_ONLY = 3, 5, 3
 
 
 def _telling(text: str) -> set[str]:
@@ -393,21 +400,56 @@ class _Papers:
                 self._pages[document] = TQC._part_pages(conn, document)
         return self._pages[document]
 
-    def named_in(self, sentence: str) -> tuple[list[str], str]:
-        """(the one held document of each paper the sentence names, the sentence without the standards' own numbers)."""
-        from . import applicability
+    def _held(self, part: Any) -> tuple[str, ...]:
+        """The held documents that are this part, more than one when copies of it are held; none: not held or not readable."""
         from . import technical_query_cited as TQC
 
-        found: list[str] = []
-        for part in TQC._line_parts(sentence):
-            if part not in self._part:
-                self._part[part] = TQC.which(self.contracts, part)
-            found += self._part[part] if len(self._part[part]) == 1 else []
-        for name in TQC._names_on(sentence, self.families):
+        if part not in self._part:
+            self._part[part] = TQC.which(self.contracts, part)
+        return tuple(self._part[part])
+
+    def _last_named(self, words: str) -> tuple[int, tuple[str, ...]] | None:
+        """(where the last paper named in these words stands, its held copies): a paper that is not held is still that paper, so its
+        clause is never looked up in another one."""
+        from . import applicability
+        from . import contract_checks as CC
+        from . import technical_query_cited as TQC
+
+        found: list[tuple[int, int, tuple[str, ...]]] = [(m.start(), 0, ()) for m in _LIKE_A_NUMBER.finditer(words) if re.search(r"\d", m.group(0))]
+        at = {key: place for (key, _parent), place in CC.parts(words)}
+        found += [(at[part[0]], 1, self._held(part)) for part in TQC._line_parts(words) if part[0] in at]
+        for name in TQC._names_on(words, self.families):
             entry = applicability.find_standard(self.standards, name)
-            found += [entry["id"]] if entry else []
-            sentence = sentence.replace(name, " ")
-        return list(dict.fromkeys(found)), sentence
+            found.append((words.rfind(name), 1, (entry["id"],) if entry else ()))
+        return (last[0], last[2]) if found and (last := max(found, key=lambda f: f[:2])) else None
+
+    def clauses_in(self, sentence: str) -> list[tuple[tuple[str, ...], str]]:
+        """(the held copies, clause number) of each clause the sentence names with its paper: the paper right after it ("clause 4.2 of Schedule X"), else the
+        last one named before it."""
+        from . import technical_query_cited as TQC
+
+        out = []
+        for m in _CLAUSE.finditer(sentence):
+            paper = None
+            if _UNIT.match(sentence, m.end()):
+                continue
+            if of := _OF.match(sentence, m.end()):
+                after = re.split(r"[,;:()]|\d\.\d", sentence[of.end() :], maxsplit=1)[0]
+                paper = self._first_named(after)
+            paper = paper or self._last_named(sentence[: m.start()])
+            inside = any((n := sentence.find(name)) >= 0 and n <= m.start() < n + len(name) for name in TQC._names_on(sentence, self.families))
+            if paper and paper[1] and not inside:
+                out.append((paper[1], m.group(0)))
+        return list(dict.fromkeys(out))
+
+    def _first_named(self, words: str) -> tuple[int, tuple[str, ...]] | None:
+        """The paper these words open with ("Attachment 3 of Schedule X ...")."""
+        for n in range(1, min(len(words.split()), 10) + 1):
+            opening = " ".join(words.split()[:n])
+            if self._last_named(opening):
+                more = " ".join(words.split()[: n + 4])  # its higher part or its whole number may follow
+                return self._last_named(more) if _BELONGS_TO.match(more[len(opening) :]) else self._last_named(opening)
+        return None
 
     def clause(self, document: str, number: str, about: set[str], need: int) -> dict[str, Any] | None:
         """The clause of this number whose text is about the same thing (one file can number its clauses from 1 more than once); None: not there."""
@@ -417,11 +459,23 @@ class _Papers:
         for _again in range(6):
             if (hit := TQC.find_clause(pages, number)) is None:
                 break
-            shared = len(about & _telling(hit["text"]))
+            opened = re.search(rf"(?<![\d.]){re.escape(number)}(?![\d])", hit["text"])
+            shared = 0 if opened and _UNIT.match(hit["text"], opened.end()) else len(about & _telling(hit["text"]))
             if shared >= need and (best is None or shared > best[0]):
                 best = (shared, hit)
             pages = [(n, t) for n, t in pages if n != hit["page"]]
         return best[1] if best else None
+
+    def same_in_all(self, documents: tuple[str, ...], number: str, about: set[str], need: int) -> tuple[str, dict[str, Any]] | None:
+        """(a held copy, its clause). Of several copies the clause is taken only when each says the same: which revision governs is a person's to say."""
+        from . import technical_queries as tq
+        from .db import connect
+
+        hits = [(d, self.clause(d, number, about, need)) for d in documents]
+        if not hits or any(h is None for _d, h in hits) or len({tq._squash(h["text"]).casefold() for _d, h in hits}) != 1:
+            return None
+        with connect() as conn:  # the copy a person confirmed first
+            return min(hits, key=lambda one: tq._source_supersession(conn, one[0]) != "current")
 
 
 def sources_for(item: dict[str, Any], answer: str, *, user_id: str | None, visible: tuple[Any, ...], may_read) -> list[dict[str, Any]]:
@@ -442,8 +496,11 @@ def sources_for(item: dict[str, Any], answer: str, *, user_id: str | None, visib
 
     def add(document: str, page: int, quote: str, locator: str | None) -> bool:
         said = tq._squash(quote)
-        held = next((r["id"] for r in item["evidence"] if r["document_id"] == document and r["evidence_state"] in ("proposed", "verified")
-                     and (r["page_start"] or 0) <= page <= (r["page_end"] or 0) and said[:120] in tq._squash(r["exact_quote"])), None)  # fmt: skip
+        there = [r for r in item["evidence"] if r["document_id"] == document and (r["page_start"] or 0) <= page <= (r["page_end"] or 0)
+                 and said[:120] in tq._squash(r["exact_quote"])]  # fmt: skip
+        held = next((r["id"] for r in there if r["evidence_state"] in ("proposed", "verified")), None)
+        if held is None and there:  # a person set this passage aside: it stays so
+            return False
         if held is None:
             before = {r["id"] for r in item["evidence"]}
             try:
@@ -462,12 +519,11 @@ def sources_for(item: dict[str, Any], answer: str, *, user_id: str | None, visib
         if len(about) <= _REFERENCES_ONLY:
             about, need = _telling(answer), _SHARED_WITH_ALL
         for sentence in _SENTENCE.split(line):
-            documents, bare = papers.named_in(sentence)
-            named += documents
-            for number in dict.fromkeys(_CLAUSE.findall(bare)):
-                for document in documents:
-                    if hit := papers.clause(document, number, about, need):
-                        add(document, hit["page"], hit["text"], hit["heading"][:200])
+            for documents, number in papers.clauses_in(sentence):
+                named += documents
+                if found := papers.same_in_all(documents, number, about, need):
+                    document, hit = found
+                    add(document, hit["page"], hit["text"], hit["heading"][:200])
     for quote in dict.fromkeys(" ".join(m.group(1).split()) for m in _QUOTE.finditer(answer)):
         if len(quote.split()) < 3:
             continue
@@ -506,6 +562,7 @@ def load(query_id: str, filename: str, data: bytes, *, user_id: str | None, visi
     """Store the file as the query's newest reply version. Returns {query_id, reference, state: loaded | same, words}."""
     from . import technical_queries as tq
     from .db import connect
+    from .technical_query_auto import key, working
 
     _safe(data)
     answer = read_reply(data)
@@ -528,6 +585,7 @@ def load(query_id: str, filename: str, data: bytes, *, user_id: str | None, visi
     form, apart = _own_form(item, data, may_read)
     if form is None:
         raise Refused("this query has no Word form of the contractor to compare the file with")
+    wording = key(working(item)[0])
     linked = sources_for(item, answer, user_id=user_id, visible=visible, may_read=may_read)
     if same and item["status"] != "changes_requested" and not linked:  # loaded again after a source was added: a new version only when one is found
         return already
@@ -539,6 +597,8 @@ def load(query_id: str, filename: str, data: bytes, *, user_id: str | None, visi
         conn.execute(f"INSERT INTO query_reply_files(draft_id,query_id,{_KEPT_WITH}) VALUES (?,?,?,?,?,?,?,?,?)",
                      (draft_id, query_id, form["attachment_id"], form["filename"] or Path(filename).name, digest,
                       hashlib.sha256(answer.encode()).hexdigest(), data, user_id, tq.now()))  # fmt: skip
+        # looked at for the wording answered now, so the approval keeps them with the rest
+        conn.executemany("UPDATE query_evidence SET found_for=? WHERE id=? AND evidence_state='proposed'", [(wording, c["evidence_id"]) for c in linked if wording])
         tq._event(conn, query_id, LOADED_EVENT, user_id, f"draft={draft_id};file={digest[:16]};lines_apart={apart}")
 
     tq.add_draft(query_id, answer, [], told, user_id, *visible, citations=linked, model=(latest or {}).get("model") or NO_MODEL,
@@ -583,7 +643,7 @@ def stored(draft: dict[str, Any] | None) -> dict[str, Any] | None:
 # ------------------------------------------------------------------------------------------------------------ the internal review
 
 REVIEW_BODY = (
-    "Dear Sir,\n\nPlease find attached the draft COMPANY response to {name} for internal engineering review.\n\n"
+    "Dear Sir,\n\nPlease find attached the COMPANY response to {name} for internal engineering review.\n\n"
     "{stand} It has not been issued to the contractor. Please confirm the response, or mark your "
     "corrections in the attached {file}.\n\nRegards\n"
 )

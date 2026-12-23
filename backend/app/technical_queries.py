@@ -2445,7 +2445,7 @@ def _require_cited(current: dict[str, Any]) -> None:
     }
     ids = {c.get("evidence_id") for c in cited if isinstance(c, dict)}
     if not ids & good and any(r["id"] in ids and r["evidence_state"] == "verified" and r["supersession_state"] == "unknown" for r in current.get("evidence", [])):
-        raise ValueError("no source of this reply is confirmed as the revision in use yet: press \u201cConfirm source document\u201d beside one of its sources, then approve")
+        raise ValueError("no source of this reply is confirmed as the revision in use yet: press \u201cConfirm source document\u201d beside one of its sources (an administrator), then approve")
     if not ids & good:
         raise ValueError("the draft cites no verified, current evidence of this query; add a citation before approval")
 

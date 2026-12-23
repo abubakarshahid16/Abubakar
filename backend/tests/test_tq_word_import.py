@@ -217,6 +217,46 @@ def test_a_clause_that_is_not_in_the_named_paper_or_is_about_something_else_is_n
     assert "No source passage" in _load(_good(evaluation=NAMED))["words"] and _item(query)["evidence"] == []
 
 
+@pytest.mark.parametrize("words", [
+    "The lining and the paint of the tank follow API 650 clause 4.2.1 where asked, and the cars follow Schedule Z.",
+    "The lining and the paint of the tank follow Schedule Y clause 4.2.1 where asked, and the cars follow Schedule Z clause 9.9.",
+    "The lining and the paint of the tank follow Schedule Z, and QQQQ-A-123 clause 4.2.1 where asked.",
+])  # fmt: skip
+def test_a_clause_is_never_looked_up_in_another_paper_than_its_own(query, words):
+    _contract(query)
+    assert "No source passage" in _load(_good(evaluation=(words,)))["words"] and _item(query)["evidence"] == []
+
+
+@pytest.mark.parametrize("words", [
+    "The lining of the tank is painted only where Appendix 7 asks for paint: clause 4.2.1 of Schedule Z.",
+    "The lining of the tank is painted only where asked, by Schedule Z clause 4.2.1; see also Attachment 3.",
+    "The lining of the tank is painted only where asked, by clauses 9.9 and 4.2.1 of Schedule Z.",
+])  # fmt: skip
+def test_a_clause_is_found_whichever_way_its_paper_is_named(query, words):
+    _contract(query)
+    assert "1 source passage is linked" in _load(_good(evaluation=(words,)))["words"]
+
+
+def test_of_two_copies_of_one_paper_a_clause_is_a_source_only_when_both_say_the_same(query):
+    _contract(query)
+    with db.connect() as conn:
+        conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at,page_count) VALUES ('c2','Z copy.pdf',?,1,'c2.pdf','ready','x',3)", ("d" * 64,))
+        conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,batch_no) SELECT 'c2',page_no,text,char_count,1 FROM pages WHERE document_id='c1'")
+        conn.execute("INSERT INTO document_classification(document_id,document_role,suggested_by) VALUES ('c2','CONTRACT_DOCUMENT','t')")
+    assert "1 source passage is linked" in _load(_good(evaluation=NAMED))["words"] and _item(query)["evidence"][0]["document_id"] == "c1"  # the confirmed one
+    with db.connect() as conn:
+        conn.execute("DELETE FROM query_evidence")
+        conn.execute("UPDATE query_drafts SET citations_json='[]'")
+        conn.execute("UPDATE pages SET text=text||' Now changed.' WHERE document_id='c2' AND page_no=2")
+    assert "No source passage" in _load(_good(evaluation=(*NAMED, "A word more.")))["words"]
+
+
+def test_a_quantity_is_never_a_clause(query):
+    _contract(query, text="4.2 mm of paint is put on the tank lining where Appendix 7 asks for it\nin two coats.\n4.3 Next\nMore words.")
+    said = "The tank lining has paint of 4.2 mm where Appendix 7 of Schedule Z asks for it."
+    assert "No source passage" in _load(_good(evaluation=(said,)))["words"]
+
+
 def test_a_quotation_found_on_the_contracts_page_becomes_its_source_and_one_that_is_not_there_holds_the_approval(query):
     _contract(query, text="Lining. " + "Other words of this page. " * 4 + CLAUSE, found=True)
     _load(_good(evaluation=(f"The contract says \u201c{CLAUSE}\u201d",)))

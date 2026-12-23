@@ -180,7 +180,7 @@ _CONTRACT = re.compile(rf"{_HINT}[\s:;.,\-\u2013\u2014_|]{{0,20}}(?:as?\s+)?per\
 _NOT = re.compile(r"\b(?:no|not|without)\s+(?:any\s+|a\s+)?$", re.IGNORECASE)
 #: Between two dates on one line, when the second is another reading of the same deadline and not another label's date.
 _OR_DATE = re.compile(r"(?:[\W\d_]|\b(?:or|and|then|now|to|hrs?|hours|am|pm)\b){0,40}", re.IGNORECASE)
-_CHANGED = re.compile(r"\b(?:revis|rev\b|exten|new\b|chang|postpon|supersed|replac|re-?sched|mov(?:ed|ing)|till?\b|until|instead|delay)", re.IGNORECASE)
+_CHANGED = re.compile(r"\b(?:revis|rev\b|exten|new\b|chang|postpon|supersed|replac|re-?sched|mov(?:ed|ing)|till?\b|until|instead|delay|defer|shift|amend|updat|adjust|now due|latest)", re.IGNORECASE)
 _BLANK = re.compile(rf"{_HINT}[\s:;.,\-\u2013\u2014_|*]*$")
 _ONLY_HINT = re.compile(r"[\s:_.\-]*[(\[]?\s*(?:d{1,2}|m{1,3}|y{2,4})[-/. ](?:d{1,2}|m{1,3}|y{2,4})[-/. ](?:d{1,2}|m{1,3}|y{2,4})\s*[)\]]?[\s:]*", re.IGNORECASE)
 
@@ -219,9 +219,12 @@ def _beside(text: str, start: int) -> dict[str, Any] | None:
     m = _DATE.match(text, _GAP.match(text, start).end())
     if m is None:
         return None
-    said, other = _read(m), next((d for d in _DATE.finditer(text, m.end()) if _read(d)["dates"]), None)
-    apart = text[m.end() : other.start()][:80] if other else ""
-    if other and (_OR_DATE.fullmatch(apart) or _CHANGED.search(apart)) and (more := _read(other))["dates"] and more["dates"] != said["dates"]:
+    said = _read(m)
+    for other in _DATE.finditer(text, m.end()):  # a changed date counts without its year too
+        apart, more = text[m.end() : other.start()][:80], _read(other)
+        changed = bool(_CHANGED.search(apart))
+        if more["dates"] == said["dates"] or not (changed or (more["dates"] and _OR_DATE.fullmatch(apart))) or not (more["dates"] or more["why"] == "year"):
+            continue
         return {"dates": sorted({*said["dates"], *more["dates"]}, reverse=True)[:1], "why": "two_dates"}
     return said
 
