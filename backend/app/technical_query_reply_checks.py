@@ -368,14 +368,15 @@ def cost_left_open(sentence: str) -> bool:
     from .technical_query_position import raises_cost
 
     rest, said = _COST_LEFT_OPEN.subn(" ", " ".join(sentence.split()))
-    return bool(said) and not raises_cost(rest) and not _COST_POSITION.search(rest) and not _POSITION.search(rest)
+    return bool(said) and not re.search(r"\b(?:bear|pay|grant|accept|reject|reimburs)\w*", rest, re.IGNORECASE) and not raises_cost(rest) and not _COST_POSITION.search(rest) and not _POSITION.search(rest)
 
 
 def split_unsourced_cost(answer: str) -> tuple[str, str | None]:
-    """The reply without its cost or schedule POSITION sentences that cite no source, and those sentences (None when there were none).
+    """The reply without its cost or schedule POSITION sentences, sourced or not (`technical_query_cost`: a person confirms each), and those sentences (None when there were none).
     The page offers COMPANY's usual sentence beside the reply, so an unsourced one in it would be a second, and maybe a different,
     message (builder H's table, 27 Nov 2026: 16 replies held their own sentence beside the usual one)."""
     from .answer import split_outside_marks
+    from .technical_query_cost import unproved
     from .technical_query_position import raises_cost
 
     kept_lines: list[str] = []
@@ -393,8 +394,7 @@ def split_unsourced_cost(answer: str) -> tuple[str, str | None]:
         pieces = _join_stranded(pieces)
         keep = []
         for piece in pieces:
-            bare = _QUOTED.sub(" ", piece)
-            if raises_cost(bare) and _COST_POSITION.search(bare) and not _LABEL.search(piece) and not cost_left_open(bare):
+            if unproved(piece):
                 moved.append(piece.strip())
             else:
                 keep.append(piece)

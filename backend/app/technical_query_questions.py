@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import difflib
 import functools
+import itertools
 import json
 import logging
 import re
@@ -67,8 +68,13 @@ def page_items(page_text: str) -> list[str]:
     return items_of("\n".join(kept))
 
 
+#: A number broken at a line's end after its hyphen ("12-LIDS-" / "005") is the number on one line.
+_BROKEN_NUMBER = re.compile(r"(?<=[\w]-)[ \t]*\n[ \t]*(?=\d)(?!\d{1,2}[.)](?:\s|$))|(?<=[A-Za-z]-)[ \t]+(?=\d)(?!\d{1,2}[.)](?:\s|$))|(?<=\d-)[ \t]*\n[ \t]*(?=[A-Z])")
+
+
 def _squash(text: str | None) -> str:
-    return " ".join((text or "").split()).casefold()
+    text = text or ""
+    return " ".join((_BROKEN_NUMBER.sub("", text) if "-" in text else text).split()).casefold()
 
 
 #: A leading item mark ("1.", "(b)", "ii)", "-") and the end punctuation of a request: not part of what the request says.
@@ -154,6 +160,10 @@ def _within(short: tuple[tuple[str, int], ...], long: tuple[tuple[str, int], ...
     return False
 
 
+_OPPOSITES = (("increase", "decrease"), ("increased", "decreased"), ("upper", "lower"), ("maximum", "minimum"), ("max", "min"), ("inlet", "outlet"), ("add", "remove"),
+              ("inside", "outside"), ("internal", "external"), ("upstream", "downstream"), ("above", "below"), ("larger", "smaller"), ("open", "closed"))  # fmt: skip
+
+
 def _near(a: tuple[tuple[str, int], ...], b: tuple[tuple[str, int], ...]) -> bool:
     """Two requests that read almost alike but are not joined: one inside the other by its letters only ("316" and "316L") or with a
     limiting word added ("Do not use ..."), or 85% of their first 60 words the same, in order (a plural "s" left out)."""
@@ -164,6 +174,8 @@ def _near(a: tuple[tuple[str, int], ...], b: tuple[tuple[str, int], ...]) -> boo
         return False  # one request, joined (`fold`)
     if " ".join(x) in " ".join(y) or " ".join(y) in " ".join(x):
         return True
+    if any((a in x and b in y and b not in x and a not in y) or (b in x and a in y and a not in x and b not in y) for a, b in _OPPOSITES):
+        return False  # "increase the lid" and "decrease the lid": two requests
     x, y = [w.rstrip("s") for w in x[:60]], [w.rstrip("s") for w in y[:60]]
     if min(len(x), len(y)) * 10 < max(len(x), len(y)) * 8:
         return False
@@ -465,6 +477,42 @@ def hollow(line: str) -> bool:
 #: An asking paragraph of a form's request section (an unnumbered request): a question mark, or a word that asks.
 _ASKING = re.compile(r"\?|\b(?:confirm|clarify|advise|approve|accept|agree|whether|indicate|specify|instruct)\w*\b", re.IGNORECASE)
 
+#: A party asks, whatever the word: "CONTRACTOR requests approval to ...", "kindly asks to provide ...", "Owner to extend ...". A cell that leaves a value to a supplier asks nobody.
+_PARTY_ASKS = re.compile(
+    r"\bcontractor\b[^.;?]{0,60}\b(?:requests?|asks?|seeks?|proposes?|wish(?:es)?)\b|\b(?:company|owner|client|you)\b[^.;?]{0,40}\b(?:to|kindly|please|requested|shall)\s+(?:kindly\s+|please\s+)?"
+    r"(?:confirm|provide|extend|evaluate|concur|approve|clarify|advise|review|issue|send|give|accept|instruct)\b|\b(?:kindly|please)\s+(?:asks?|requests?|confirm|provide|extend|evaluate|advise|"
+    r"clarify|approve|send|issue|give|review)\b|\b(?:approval|concurrence|confirmation|clarification)\s+(?:is|are)\s+(?:kindly\s+)?(?:requested|sought|required)\b", re.IGNORECASE)  # fmt: skip
+_LEFT_TO_OTHERS = re.compile(r"\b(?:to be |tb)?(?:confirmed|advised|specified|indicated|approved)\s+(?:by|with)\s+(?:the\s+)?(?:vendor|supplier|manufacturer|others)\w*", re.IGNORECASE)
+
+
+_LIST_UNDER = 12
+_BREAKS_OFF = re.compile(r"\b(?:asks?|requests?|requested|to|that|the|of|for|and|or|with|whether|if|is|are)$", re.IGNORECASE)
+
+
+def _asks_here(paragraph: str) -> bool:
+    said = _LEFT_TO_OTHERS.sub(" ", " ".join(paragraph.split()))
+    return bool(_ASKING.search(said) or _PARTY_ASKS.search(said))
+
+
+def _asking_paragraphs(text: str) -> list[str]:
+    """Each paragraph that asks, as printed; one that only asks ("Owner to confirm.") goes with the paragraph above it, which says what; one that ends in a colon goes
+    with the list under it, and one the end of a page broke with its other half (132 stored forms, 24 Dec 2026: "send the following papers:" was kept without the papers)."""
+    out: list[str] = []
+    blocks = [" ".join(p.split()) for p in _BLANK.split(text) if p.strip()]
+    for n, said in enumerate(blocks):
+        if not _asks_here(said):
+            continue
+        short = hollow(said) or len(_WORDS.findall(said)) < 4 or bool(_POINTS_BACK.search(said) and len(said.split()) < 8)
+        if short and n and not _header([blocks[n - 1]]) and blocks[n - 1] not in out:
+            said = f"{blocks[n - 1]} {said}"
+        for more in blocks[n + 1 : n + 1 + _LIST_UNDER]:
+            broken = not re.search(r"[.?!:;)\"\u201d]$", said) and (more[:1].islower() or bool(_BREAKS_OFF.search(said)))
+            if foot(more) or not (broken or (_LEAD_IN.search(blocks[n]) and not _asks_here(more) and not _HEADER_LINE.match(more))):
+                break
+            said = f"{said} {more}"
+        out.append(said)
+    return out
+
 
 def _file_pages(context: list[dict[str, Any]]) -> list[tuple[Any, list[tuple[Any, str]]]]:
     """The attachments' pages grouped by file, in reading order: [(filename, [(page, text)])]."""
@@ -561,23 +609,61 @@ def _page_of(question: str, pages: list[tuple[Any, str]]) -> Any:
     return next((p for p, text in pages if head and head in _squash(text)), pages[0][0] if pages else None)
 
 
+#: The start of a line that goes on with the question before it ("If so, ...", "Otherwise ..."), never a request of its own.
+_GOES_ON = re.compile(r"^\W*(?:if|otherwise|else|and|or|also|this|that|these|those|it|its|in (?:this|that|such) case|where|when|then|so)\b", re.IGNORECASE)
+
+
+def _own_lines(lines: list[str]) -> list[str]:
+    """The lines of a request section, with a mark before each unnumbered request that stands right under a numbered one ("2. ... ?" / "Can the lid ... ?"): no blank
+    line parts them on the form, and the two were read as one request (23 Dec 2026)."""
+    from .technical_query_items import _ITEM_START
+
+    out: list[str] = []
+    last, inside = "", False  # the line before; within a numbered item
+    for n, line in enumerate(lines):
+        said = line.strip()
+        marked = bool(_ITEM_START.match(line))
+        if inside and not marked and last.endswith("?") and re.match(r"[A-Z]", said) and not _GOES_ON.match(said):
+            rest = []
+            for following in lines[n:]:
+                if not following.strip() or _ITEM_START.match(following):
+                    break
+                rest.append(following.strip())
+            if "?" in " ".join(rest) and len(_WORDS.findall(" ".join(rest))) >= 4:
+                line = f"- {said}"
+        inside = marked or (inside and bool(said))
+        last = said
+        out.append(line)
+    return out
+
+
 def section_requests(context: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The requests of each attached form's request section(s), read by code over ALL the form's pages joined (a section that runs onto
-    page 2 is read whole): each numbered item as printed, else each asking paragraph. `{"question", "filename", "page"}`; every one
+    page 2 is read whole, without what the pages print at their head and foot): each numbered item as printed with every question that stands beside the list, else each
+    asking paragraph. `{"question", "filename", "page"}`; every one
     stands on the form as printed. No model, nothing sent."""
-    from .technical_query_items import items_of
+    from .technical_query_items import _ITEM_START, items_of
+    from .technical_query_wording import one_text
 
     out: list[dict[str, Any]] = []
     for filename, pages in _file_pages(context):
-        joined = "\n".join(text for _p, text in pages)
-        for body in _section_bodies(joined.splitlines()):
-            text = "\n".join(body)
+        bodies = _section_bodies(one_text([text for _p, text in pages]).splitlines())
+        before = len(out)
+        for body in bodies:
+            text = _BROKEN_NUMBER.sub("", "\n".join(_own_lines(body)))
             found = items_of(text)
-            if not found:
-                found = [" ".join(p.split()) for p in _BLANK.split(text) if p.strip() and _ASKING.search(p)]
+            if found:
+                loose = ["\n".join(itertools.takewhile(lambda ln: not _ITEM_START.match(ln), p.splitlines())) for p in _BLANK.split(text)]  # a paragraph, or what stands above its first number
+                found += [said for p in loose if p.strip()
+                          and ((said := " ".join(p.split())).endswith("?") or (_PARTY_ASKS.search(_LEFT_TO_OTHERS.sub(" ", said)) and not _LEAD_IN.search(said)))]  # fmt: skip
+            else:
+                found = _asking_paragraphs(text)
             for q in found:
                 if len(_WORDS.findall(q)) >= 4 and not hollow(q):
                     out.append({"question": _capped(q), "filename": filename, "page": _page_of(q, pages)})
+        if len(out) == before:  # nothing on the form asks: then what the contractor intends is what COMPANY is to answer
+            said = [" ".join(p.split()) for body in bodies for p in _BLANK.split("\n".join(_own_lines(body)))]
+            out += [{"question": _capped(q), "filename": filename, "page": _page_of(q, pages)} for q in said if _INTENDS.search(q)]
     return out
 
 
@@ -668,6 +754,8 @@ _SECTION_END = re.compile(
     r"proposed (answer|solution)|query no\.?|to be (answered|completed|filled)\b.*)\s*[:\-]?\s*$",
     re.IGNORECASE,
 )
+#: What the contractor means to do, put to COMPANY without a word that asks.
+_INTENDS = re.compile(r"\b(?:contractor|we)\b[^.;?]{0,40}\b(?:intends?|plans?)\s+to\b", re.IGNORECASE)
 #: The form's foot on a line of its own: only the words of a sign-off table ("Prepared Revised", "Approved by:"), never a sentence.
 _FOOT = re.compile(
     r"^[\W_]*(?:prepared|revised|originator|originated|signature|signed|distribution|approved|reviewed|checked|issued|response)"

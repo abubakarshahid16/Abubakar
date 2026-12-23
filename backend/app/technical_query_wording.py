@@ -13,6 +13,7 @@ reply is about to be written and no person has confirmed or written the wording.
 
 from __future__ import annotations
 
+import itertools
 import json
 import re
 from collections import Counter
@@ -169,21 +170,29 @@ def pages_of(context: list[dict[str, Any]]) -> tuple[dict[tuple, str], dict[Any,
     of_file: dict[Any, list[str]] = {}
     for (filename, _page), text in pages.items():
         of_file.setdefault(filename, []).append(text)
-    return pages, {name: _joined(texts) for name, texts in of_file.items()}
+    return pages, {name: one_text(texts) for name, texts in of_file.items()}
 
 
-_COUNTER = re.compile(r"^\W{0,3}page\W{0,3}\d{1,3}\W{0,3}$|\b(?:page|sheet)\W{0,3}\d{1,3}\s?(?:of|/)\s?\d{1,3}\b|^\W{0,3}\d{1,3}\s?of\s?\d{1,3}\W{0,3}$")
+_COUNTER = re.compile(r"^\W{0,3}page\W{0,3}\d{1,3}\W{0,3}$|\b(?:page|sheet)\W{0,3}\d{1,3}\s?(?:of|/)\s?\d{1,3}\b|^\W{0,3}\d{1,3}\s?of\s?\d{1,3}\W{0,3}$|^\W?[-\u2013\u2014]\s?\d{1,3}\s?[-\u2013\u2014]\W?$")
+#: A line that asks is never a page's printed head or foot, also when two pages hold the same one.
+_ASKS_HERE = re.compile(r"\?|\b(?:please|kindly|confirm|clarify|advise)\b", re.IGNORECASE)
+#: The title of the part that answers: it ends the request above it.
+_ANSWER_TITLE = re.compile(r"^\W*(?:(?:company|contractor)\W{0,2}s?\s+)?(?:(?:proposed|final)\s+)?(?:answer|reply|response|solution|evaluation|resolution)\b[^.;?]{0,60}$", re.IGNORECASE)
+_FORM_NOTE = re.compile(r"^\W{0,3}notes?\s*:", re.IGNORECASE)
+#: The form's own name, printed at the top of every page.
+_FORM_TITLE = re.compile(r"^\W*technical\s+quer(?:y|ies)\b", re.IGNORECASE)
 #: How many lines at the head and at the foot of a page may be its printed head and foot.
 EDGE = 12
 
 
 def _edges(lines: list[str]) -> tuple[set[int], set[int]]:
-    """The places of a page's first EDGE lines that hold something, and of its last ones below them."""
+    """The places of a page's first EDGE lines that hold something, and of the last ones in its lower half (a short page's foot stands among its first ones)."""
     filled = [i for i, line in enumerate(lines) if line.strip()]
-    return set(filled[:EDGE]), set(filled[EDGE:][-EDGE:])
+    return set(filled[:EDGE]), set(filled[min(EDGE, (len(filled) + 1) // 2) :][-EDGE:])
 
 
-def _joined(texts: list[str]) -> str:
+def one_text(texts: list[str]) -> str:
+    """The pages of one file as one text, without the lines they print at their head and foot between two halves of it."""
     def same(line: str) -> str:
         flat = _flat(line).casefold()  # another number is another line (a size, a tag of a list), but for a page count
         return re.sub(r"\d+", "#", flat) if _COUNTER.search(flat) else flat
@@ -192,13 +201,34 @@ def _joined(texts: list[str]) -> str:
     for text in texts:
         lines = text.splitlines()
         seen.update({same(lines[i]) for i in set().union(*_edges(lines))} - {""})
-    out = []
+    from .technical_query_questions import _FIELD, _SECTION_END, _SECTION_LABEL
+
+    out: list[str] = []
+    opening = texts[0].splitlines() if texts else []
+    first = {same(opening[i]) for i in sorted(_edges(opening)[0] - _edges(opening)[1])[: EDGE // 2]}  # what stands at the top of page 1 is the form's own head
     for n, text in enumerate(texts):
         lines = text.splitlines()
         head, tail = _edges(lines)
+        # a section's title left at the end of the page, above its foot, and printed again on the next one: this copy opens the section
+        tail = {i for i in tail if not (_SECTION_LABEL.match(lines[i].strip()) and same(lines[i]) not in first)}
         # the head of a later page and the foot of an earlier one stand between two halves of one text
         between = (head if n else set()) | (tail if n < len(texts) - 1 else set())
-        drop = {i for i in between if seen[same(lines[i])] > 1}
+        drop = {i for i in between if seen[same(lines[i])] > 1 and not _ASKS_HERE.search(lines[i])}
+        filled = [i for i, line in enumerate(lines) if line.strip()]
+        run = {i for part in (filled, filled[::-1]) for i in itertools.takewhile(drop.__contains__, part)}  # a head or foot stands at the edge itself, unbroken
+        top = set(itertools.takewhile(drop.__contains__, filled)) if n else set()
+        if top:  # the form's titles printed again at the top of this page: the answer's title ends the request, and a request's title opens the next one
+            before = [line.strip() for text_ in out for line in text_.splitlines() if line.strip()]
+            title = next((line for line in reversed(before) if _ANSWER_TITLE.match(line) or _SECTION_END.match(line) or _SECTION_LABEL.match(line) or _FIELD.match(line)), "")
+            closed = bool(_ANSWER_TITLE.match(title) or _SECTION_END.match(title))
+            asked = bool(before) and bool(re.search(r"\?\W*$|[.]\W*$", before[-1])) and bool(_ASKS_HERE.search(before[-1]))
+            opens = {i for i in top if _SECTION_LABEL.match(lines[i].strip())}
+            named = {i for i in opens if not _FORM_TITLE.match(lines[i].strip())}
+            under = next((lines[i] for i in filled if i not in top), "")
+            if _FORM_NOTE.match(under):  # under its own title the form prints only its closing note: no request opens there
+                opens = named
+            drop -= {i for i in top if _ANSWER_TITLE.match(lines[i].strip())} | ((named or opens) if closed else named if asked else set())
+        drop = {i for i in drop if i in run or _COUNTER.search(_flat(lines[i]).casefold())}
         out.append("\n".join(line for i, line in enumerate(lines) if i not in drop).strip("\n"))
     return "\n".join(out)
 

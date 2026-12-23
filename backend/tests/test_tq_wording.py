@@ -424,3 +424,87 @@ def test_a_heading_of_the_form_is_no_request_and_every_real_one_stays():
     for said in ("Clarification on Drawing 4521.", "Clarification requested on drawings 4521 and 4522", "Request for information on drawing 4521-07", "Contractor requests clarification on document 4521", "Request to issue drawing 4521",
                  "Request for supporting documents", "Company to issue the drawings", "Contractor requests the reference documents", "Reference drawing 12"):  # fmt: skip
         assert not W._form_heading(said), said
+
+
+def test_every_request_is_kept_over_a_page_break_and_right_under_a_numbered_one():
+    """23 Dec 2026: of five requests one was joined with the page's foot, one with the unnumbered question under it, and the clean copies went."""
+    from app import technical_query_questions as Q
+
+    top, foot = "Shed Lid Works\nForm LID-Q\nNorth yard", "Shed Lid Works Ltd\nPage {} of 2"
+    one = "CLARIFICATION REQUEST\n1. Can the invented lid of the north shed be made of\n"
+    two = "\n".join(["painted steel instead of plain steel?", "2. Shall the lid height be increased by the invented 40 mm?", "Which of the two invented lid lists is to be followed?",
+                     "3. Shall the lid height be decreased by the invented 40 mm?", "4. Is the lid standard 12-LIDS-", "005 to be followed for the south shed?"])  # fmt: skip
+    pages = [{"filename": "f.pdf", "page": n, "text": f"{top}\n{t}\n{foot.format(n)}"} for n, t in ((1, one), (2, two))]
+    asked = ["Can the invented lid of the north shed be made of painted steel instead of plain steel?", "Shall the lid height be increased by the invented 40 mm?",
+             "Which of the two invented lid lists is to be followed?", "Shall the lid height be decreased by the invented 40 mm?", "Is the lid standard 12-LIDS-005 to be followed for the south shed?"]
+    found = Q.section_requests(pages)
+    assert [r["question"] for r in found] == asked
+    listed = [{"question": q, "filename": "f.pdf", "page": 2} for q in asked]
+    assert [r["question"] for r in W.settled(Q.fold([*listed, *(r for r in found if not any(Q._unit_key(r["question"]) == Q._unit_key(q) for q in asked))]), pages)] == asked
+    assert not Q._near(Q._tokens(asked[1]), Q._tokens(asked[3]))
+    assert Q._unit_key("Is the lid standard 12-LIDS-\n005 held?") == Q._unit_key("Is the lid standard 12-LIDS-005 held?")
+    goes_on = Q.section_requests([{"filename": "f.pdf", "page": 1, "text": "Head\nForm\nYard\nCLARIFICATION REQUEST\n1. Is the red lid allowed?\nIf not, which lid is to be used?\n2. Is the bolt list of the shed held?"}])
+    assert len(goes_on) == 2
+    same = "Which of the two sheets shall be followed?"
+    red, blue = "The red lid is 5 mm on one sheet and 6 mm on the other.", "The blue lid is 7 mm on one sheet and 8 mm on the other."
+    for a, b in (("1. ", "2. "), ("", "")):
+        got = Q.section_requests([{"filename": "f.pdf", "page": 1, "text": f"Head\nForm\nYard\nCLARIFICATION REQUEST\n{a}{red}\n{same}"}, {"filename": "f.pdf", "page": 2, "text": f"\n{b}{blue}\n{same}"}])
+        assert " ".join(r["question"] for r in got).count(same) == 2
+    listed = "Head\nForm\nYard\nCLARIFICATION REQUEST\nKindly answer the items as follows-\n1. Is the red lid allowed here?\n2. Is the bolt right, by sheet LID-\n3. Is the blue lid allowed here?"
+    assert len(Q.section_requests([{"filename": "f.pdf", "page": 1, "text": listed}])) == 3
+
+
+def test_every_asking_paragraph_is_a_request_whole_with_what_it_points_at():
+    """24 Dec 2026, 132 stored forms: requests with other asking words were not seen, a list under a colon was lost, and a page's end cut a sentence. Invented words."""
+    from app import technical_query_questions as Q
+
+    said = lambda *blocks: [r["question"] for r in Q.section_requests([{"filename": "f.pdf", "page": 1, "text": "Form 1\nShed Works\nOne\n\nQuestion\n" + "\n\n".join(blocks)}])]  # noqa: E731
+    assert said("The shed has two lids today.", "Contractor requests approval to use the red lid.") == ["Contractor requests approval to use the red lid."]
+    assert said("The red lid is the only one that fits the shed.", "Owner to confirm.") == ["The red lid is the only one that fits the shed. Owner to confirm."]
+    assert said("Please send the following papers:", "Lid list", "Shed drawing", "Prepared Revised", "Owner to extend the date of the lid list by two weeks.") == [
+        "Please send the following papers: Lid list Shed drawing", "Owner to extend the date of the lid list by two weeks."]  # fmt: skip
+    assert said("For this reason the contractor kindly asks", "to use the red lid on both sheds.") == ["For this reason the contractor kindly asks to use the red lid on both sheds."]
+    assert said("The lid weight is to be confirmed by the vendor of the lid.") == []
+    assert said("1. The lid is red.\n2. The shed is blue.", "Contractor asks to keep both colours of the lid.")[-1] == "Contractor asks to keep both colours of the lid."
+
+
+def test_a_section_title_printed_on_both_sides_of_a_page_break_still_opens_its_section():
+    from app import technical_query_questions as Q
+
+    pages = ["TECHNICAL QUERY\nQuery No: 1\nSubject: lids\nProject: blue\nReference: none\nQuestion", "Question\nThe box has a steel lid.\nCan the lid be blue?\nQuery Closed: Yes / No"]
+    head = "Blue shed\nTechnical Query\n9\nBackground of the matter:\nThe lid is old.\nThe pump is new.\nThe seal is worn.\nThe cap is blue.\nClarification Required:"
+    for one, two in (pages, *((f"{head}{foot}\nPage 1 of 2", "Blue shed\nTechnical Query\n9\nClarification Required:\nThe box has a steel lid.\nCan the lid be blue?\nCOMPANY Response:\nPage 2 of 2") for foot in ("", "\nForm 12 rev 0"))):
+        got = Q.section_requests([{"filename": "f.pdf", "page": n, "text": t} for n, t in enumerate((one, two), 1)])
+        assert [r["question"] for r in got] and "Can the lid be blue?" in got[-1]["question"]
+    for title in ("Response:", "Reply:", "Proposed Solution:"):  # the title that ends the section too: the answer under it is no part of the request
+        pages = [f"Blue Shed Works\nTechnical Query\nQuery No: 9\nSubject: lid\nQuestion:\nThe lid drawing gives no colour.\nCan the lid be blue here?\n{title}\nPage 1 of 2",
+                 f"Blue Shed Works\nTechnical Query\n{title}\nThe lid shall be red as shown on the shed drawing.\nName Position Signature\nPage 2 of 2"]
+        got = Q.section_requests([{"filename": "f.pdf", "page": n, "text": t} for n, t in enumerate(pages, 1)])
+        assert [r["question"] for r in got] == ["The lid drawing gives no colour. Can the lid be blue here?"], title
+
+
+@pytest.mark.parametrize("title", ["Response:", "Proposed Solution:", "Answer"])
+def test_a_form_that_prints_its_titles_on_every_page_keeps_the_requests_of_every_page(title):
+    from app import technical_query_questions as Q
+
+    def said(one, two):
+        head = "Blue Shed Works\nTechnical Query\n"
+        pages = (f"{head}Query No: 9\nSubject: lid\nQuestion:\n{one}\nPage 1 of 2", f"{head}{two}\nPage 2 of 2")
+        return [r["question"] for r in Q.section_requests([{"filename": "f.pdf", "page": n, "text": t} for n, t in enumerate(pages, 1)])]
+
+    lid, hinge = "Can the lid be blue here instead of red?", "Please confirm the hinge is made of steel."
+    for a, b in (("\nThe lid stays red.", "\nSteel it is."), ("\nRed", "\nSteel"), ("", "")):
+        assert said(f"{lid}\n{title}{a}", f"Query No: 9\nSubject: lid\nQuestion:\n{hinge}\n{title}{b}") == [lid, hinge]
+    assert len(said(f"1. {lid}\n2. Please confirm the hinge size here.\n{title}", f"3. {hinge}\n4. Please confirm the lock is made of brass.\n{title}")) == 4
+    for gap in ("", "\n", "\n- 1 -"):
+        got = said(f"{lid}{gap}", f"Query No: 9\n1. {hinge}\n2. Please confirm the lock size for the shed.\n{title}")
+        assert len(got) == 3 and any(lid in r for r in got), got
+    quoted = "Another query was closed with this answer.\nCOMPANY Response: Use a 12 mm lid.\nThe vendor can only supply a 10 mm lid.\nPlease confirm that a 10 mm lid is acceptable."
+    assert "10 mm lid is acceptable" in " ".join(said(f"{quoted}\nCOMPANY Response:\nName:", "The lid list is attached here for the shed."))
+    assert len(said(f"1. {lid}\nCOMPANY comments: lid drawing to be followed.\n2. {hinge}\nCOMPANY Response:", "The lid list is attached here for the shed.")) == 2
+    assert said("CONTRACTOR intends to use a blue lid on the shed.", f"{title}\nThe lid stays red.") == ["CONTRACTOR intends to use a blue lid on the shed."]
+    assert said(f"{lid}\n{title}", "Note: If this query changes the price of the lid, a separate order is needed.") == [lid]
+    for number in ("- 1 -", "- 2 -"):
+        assert said(f"{lid}\n{number}", f"The shed sketch is attached for information.\n{title}")[0].startswith(lid)
+    got = " ".join(said(f"The lid drawing gives no colour.\nCan the lid be blue here and\n{title}", f"must the hinge be steel as well?\nPlease confirm the handle size.\n{title}"))
+    assert "blue here and must the hinge be steel as well?" in got and "handle size" in got

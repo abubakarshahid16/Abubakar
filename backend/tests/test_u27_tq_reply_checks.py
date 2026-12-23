@@ -292,11 +292,12 @@ def test_a_reply_cut_off_mid_sentence_or_with_a_bare_no_is_not_shown():
     assert not RC.bare_answer("No. The invented datasheet does not state a rating [S1].")
 
 
-def test_an_unsourced_cost_or_schedule_position_leaves_the_reply_and_a_sourced_one_stays():
+def test_a_cost_or_schedule_position_leaves_the_reply_whether_it_has_a_source_or_not():
+    """The owner, 23 Dec 2026: a source beside it does not show who pays here, so a person confirms every such position."""
     reply, moved = RC.split_unsourced_cost("1. Class 300 applies [S1]. COMPANY will issue a change order for the extra cost.")
     assert reply == "1. Class 300 applies [S1]." and moved == "COMPANY will issue a change order for the extra cost."
     sourced = "1. Under the invented clause a change order covers the extra cost [S2]."
-    assert RC.split_unsourced_cost(sourced) == (sourced, None)
+    assert RC.split_unsourced_cost(sourced) == ("", sourced[3:])
     assert RC.split_unsourced_cost("1. The pipe is schedule 80 [S1].")[1] is None  # a pipe schedule is not a schedule position
     from app.technical_query_position import POSITION_LINE, offer
 
@@ -473,7 +474,7 @@ def test_bold_inside_a_sourced_sentence_never_splits_it_and_a_cost_heading_goes_
     from app import technical_query_reply_checks as R
 
     for sourced in ("No additional cost shall apply per **ISO 9001** Clause 4 [S1].", "No additional cost applies **per CFC** [S1]."):
-        assert R.split_unsourced_cost(sourced) == (sourced, None)
+        assert R.split_unsourced_cost(sourced) == ("", sourced.replace("*", ""))  # moved out whole, never in two halves
     for sourced in ("COMPANY confirms **ISO 9001** Clause 4 applies [S1].", "COMPANY accepts the **Rev B** Drawing as shown [S2]."):
         assert R.unsourced_positions(sourced) == 0
     for headed in ("**No additional cost** COMPANY confirms the contractor bears it.",

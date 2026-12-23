@@ -199,6 +199,6 @@ def test_a_clause_quoted_after_a_whole_sentence_is_joined_to_it_and_a_quote_insi
         return lines[0][0]["t"]
 
     a, b = "\u201cany invented change is sent to COMPANY\u201d", "\u201cCONTRACTOR keeps the invented lid closed\u201d"
-    assert shown(f"The lid is sent for approval {a} {b}.") == f"The lid is sent for approval (the source says: {a}) (and: {b})."
+    assert shown(f"The lid is sent for approval {a} {b}.") == f"The lid is sent for approval ({a}) ({b})."
     for same in (f"The invented clause states that {a}.", f"The invented clause says: {a}.", "The lid is listed as \u201cClass 300\u201d.", f"The lid {a} is blue.", "\u201cinvented"):
         assert shown(same) == same

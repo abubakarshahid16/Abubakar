@@ -25,12 +25,12 @@ def _form(number: str, body: str, answer: str = "", title="Invented tank") -> by
     return _pdf([f"Code: {PRE}{number}\nSubject: {title}\n{body}\n{EVAL}\n{answer}\nQuery Closed: Yes / No"])
 
 
-def _word(number: str, body: str, answer: str = "") -> bytes:
+def _word(number: str, body: str, answer: str = "", *more: str) -> bytes:
     def p(t):
         return f"<w:p><w:r><w:t>{t}</w:t></w:r></w:p>" if t else "<w:p/>"
 
     ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
-    rows = "".join(f"<w:tr><w:tc>{p(t)}</w:tc></w:tr>" for t in (body, EVAL, answer))
+    rows = "".join(f"<w:tr><w:tc>{p(t)}</w:tc></w:tr>" for t in (body, EVAL, answer, *more))
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as z:
         z.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')
@@ -210,8 +210,12 @@ def test_a_form_company_answered_shows_that_answer_and_no_reply_is_asked_for(ask
     assert asked == [new] and F.given_answer(new) is None and _note(done) == F.ANSWERED_NOTE  # its words are never stored with the query
     item = {"id": done, "draft_note": _note(done), "ready": {"draft_note": _note(done)}}
     shown = F.with_answer(item)
-    assert "painted lining is not required for the tank and the drawing stands" in shown["ready"]["draft_note"] == shown["draft_note"]
+    assert "painted lining is not required for the tank and the drawing stands" in shown["company_text"] and shown["ready"]["draft_note"] == shown["draft_note"] != F.ANSWERED_NOTE
     assert F.with_answer({**item, "attachment_text_hidden": True})["draft_note"] == F.ANSWERED_NOTE  # a viewer who may not read the file
+    # once the app has a reply of its own, COMPANY's words stay beside it for the engineer to compare
+    both = F.with_answer({"id": done, "drafts": [{"answer": "Accepted."}]})
+    assert "drawing stands" in both["company_text"] and "company_text" not in F.with_answer({"id": done, "drafts": [1], "attachment_text_hidden": True})
+    assert "company_text" not in F.with_answer({"id": new, "drafts": [1]})
     D.written(done)
     assert _note(done) is None
 
@@ -231,6 +235,96 @@ def test_a_scanned_form_is_judged_by_the_apps_own_reading_of_it(asked):
 def test_a_word_form_with_an_empty_company_box_is_not_answered():
     F.split_query(_mail("Response", {"w.docx": _word("CFC-00907", "Which lining?"), "x.docx": _word("CFC-00908", "Which?", ANSWER.replace("\n", " "))}))
     assert set(_queries()) == {None, f"{PRE}CFC-907", f"{PRE}CFC-908"} and F.given_answer(_queries()[f"{PRE}CFC-908"]) and F.given_answer(_queries()[f"{PRE}CFC-907"]) is None
+
+
+def test_a_form_whose_one_box_company_has_filled_is_answered_and_its_words_never_reach_the_writer():
+    """23 Dec 2026: one of twenty forms held COMPANY's evaluation and an empty resolution box; the app took it as open and wrote its reply with those words before it."""
+    from app import correspondence as C
+    from app import technical_query_material as M
+
+    words, box2 = ANSWER.replace("\n", " "), "COMPANY RESOLUTION/INSTRUCTION TO PROCEED ACCORDING TO EVALUATION"
+    F.split_query(_mail("Response", {"x.docx": _word("CFC-00908", "Which lining?", words, box2, ""), "y.docx": _word("CFC-00907", "Which roof?", "", box2, "")}))
+    begun, empty = _queries()[f"{PRE}CFC-908"], _queries()[f"{PRE}CFC-907"]
+    assert "painted lining is not required" in F.given_answer(begun) and F.given_answer(empty) is None
+    with db.connect() as conn:
+        for q in (begun, empty):
+            doc = conn.execute("SELECT a.document_id FROM query_attachments a JOIN query_messages m ON m.id=a.message_id WHERE m.query_id=?", (q,)).fetchone()[0]
+            for n, text in enumerate(F.pages_of(doc), start=1):
+                conn.execute("INSERT INTO pages(document_id, page_no, text, char_count, batch_no) VALUES (?, ?, ?, 99, 1)", (doc, n, text))
+        given = M.material(conn, begun, None)[0]
+        assert "Which lining?" in given and C.REPLY_HIDDEN in given and "painted lining" not in given
+        assert C.REPLY_HIDDEN not in M.material(conn, empty, None)[0]
+        of = lambda q: conn.execute("SELECT a.document_id FROM query_attachments a JOIN query_messages m ON m.id=a.message_id WHERE m.query_id=?", (q,)).fetchone()[0]  # noqa: E731
+        assert M.form_begun(of(begun)) and not M.form_begun(of(empty))  # and no picture of that form's page is shown either
+
+
+def test_companys_words_are_taken_whole_and_nothing_of_the_contractors(monkeypatch):
+    """Two reviews, 23 Dec 2026: words behind "Note:" or "CONTRACTOR shall:" were left in, and an enclosure lost its own text."""
+    from app import correspondence as C
+    from app import technical_query_material as M
+
+    box2 = "COMPANY RESOLUTION/INSTRUCTION TO PROCEED ACCORDING TO EVALUATION"
+    inside = ["Not accepted at all.", "Note: the lid stays.", "CONTRACTOR shall do the following:", "Position the lid at the shed."]
+    pages = ["Header\nWhich lining?", "\n".join(["Header", f"{EVAL}:", *inside[:2], box2, *inside[2:], "Query Closed: No", "Note: kept"]), "Header\nAttachment 1\nThe lid data."]
+    said, rest, _ended = C.own_reply(pages)
+    assert said == " ".join(inside) and rest == [pages[0], f"Header\n{EVAL}:\n{C.REPLY_HIDDEN}\n{box2}\n{C.REPLY_HIDDEN}\nQuery Closed: No\nNote: kept", pages[2]]
+    for foot in ("Position Name Signature", "Attachment 2: lid list", "CONTRACTOR'S RESPONSE", "Contractor final comments:", "CONTRACTOR'S PROPOSAL", "Question:"):
+        assert C.own_reply([f"Which?\n{EVAL}\nKeep it.\n{box2}\nAs above.\n{foot}\nThe lid data."])[1][0].endswith(f"{foot}\nThe lid data."), foot
+    assert C.own_reply([f"Which?\n{EVAL}\n{box2}\nWrite here", "The contractor's next page."])[0] == ""
+    # a title printed again by the page break, a wrapped line that starts like a foot, a numbered title
+    twice = [f"Which?\n7. {EVAL}\nThe red lid is refused.", f"{EVAL}\nSee\nAttachment 3: the blue lid is refused.\nQuery Closed: No"]
+    assert C.own_reply(twice)[0] == "The red lid is refused. See Attachment 3: the blue lid is refused."
+    assert not any("refused" in page for page in C.own_reply(twice)[1])
+    short = [f"Which lid is right for the shed?\n{EVAL}\nCOMPANY confirms that the red lid shall be used on the shed.\n{box2}\nCONTRACTOR shall proceed with the red lid.\nQuery Closed: No"]
+    assert F.own_reply_of("none", "f.pdf", short)[0] == "COMPANY confirms that the red lid shall be used on the shed. CONTRACTOR shall proceed with the red lid."
+    # in a printed form a word in the box may be the form's own: only what reads like a reply is one
+    for own in ("Approved \u2610 Rejected \u2610", "Initials:", "For COMPANY:", "Lead Engineer    Project Manager", "Attachments: None"):
+        assert F.own_reply_of("none", "f.pdf", [f"Which lid is right for the shed?\nCOMPANY Response:\n{own}\nName:\nSignature:\nDate:"]) is None, own
+    assert F.own_reply_of("none", "f.pdf", [f"Which lid is right for the shed?\n{EVAL}\n{box2}\nShed Works form 2"]) is None  # a page's foot is no answer
+    with db.connect() as conn:  # an enclosure is given whole, whatever it reads like
+        conn.execute("INSERT INTO documents(id, filename, sha256, size_bytes, stored_path, status, uploaded_at) VALUES ('enc', 'e.pdf', 'enc', 1, '/nowhere/e.pdf', 'completed', '2026-01-01')")
+        conn.execute("INSERT INTO pages(document_id, page_no, text, char_count, batch_no) VALUES ('enc', 1, ?, 9, 1)", (f"{EVAL}\nThe old lid was not accepted by COMPANY.\nQuery Closed: Yes",))
+        assert "The old lid was not accepted" in M._attachment(conn, "enc", 1, "application/pdf")
+        conn.execute("UPDATE pages SET text='', needs_ocr=1 WHERE document_id='enc'")  # a scanned form: the app's own reading of the page tells
+        conn.execute("INSERT INTO page_ocr(document_id, page_no, text, char_count, engine, model, dpi, box_count, seconds, recognised_at, batch_no) VALUES ('enc', 1, ?, 9, 'x', 'x', 300, 1, 1, '2026-01-01', 1)", (f"Which?\n{EVAL}\nThe old lid was not accepted by COMPANY.\nQuery Closed: Yes",))
+        monkeypatch.setattr(M.part_search, "readings_of", lambda *a, **k: [{"label": "Page picture", "document_id": "enc", "page_no": 1, "status": "read", "text": "The old lid was not accepted."}])
+        assert "not accepted" not in M._attachment(conn, "enc", 1, "application/pdf", "enc.pdf") and "not accepted" in M._attachment(conn, "enc", 1, "application/pdf")
+
+
+@pytest.mark.parametrize("under", [["Senior Engineer", "Owner Rep.", "Note: if this query changes the lid list, a separate order is needed", "and nobody starts before it."],
+                                   ["Lid effect Yes No", "Shed effect: Yes / No"], ["Lid effect:", "Yes No", "Effect on the shed (if any):", "Yes No"], ["Lid effect: Yes No / Shed effect: Yes No"], ["Lead Engineer", "Shed Manager:"],
+                                   ["LID IMPACT", "Yes", "No", "SHED IMPACT", "Yes", "No"], ["LID IMPACT:", "Yes", "No"], ["LID IMPACT", "Yes No"],
+                                   ["Name:", "Signature:", "Date:"], ["Name: J. Doe", "Position: Shed Engineer", "Signature:", "Date:"], ["Responsible Engineer: J. Doe"], ["J. Doe", "Lead Engineer"], ["Date: 12 Mar 2026"], ["Prepared by: Reviewed by: Approved by:"]])  # fmt: skip
+def test_what_the_form_prints_of_itself_under_a_box_is_no_answer(under):
+    """24 Dec 2026, 132 stored forms: a page break inside the table of signatures left the signing places and the printed note under the title printed again."""
+    from app import correspondence as C
+
+    pages = [f"Which lid is right?\n{EVAL}\nWrite here", "\n".join([EVAL, *under, "Query Closed: No"])]
+    assert C.own_reply(pages)[0] == "" and C.own_reply(pages)[1] == pages and F.own_reply_of("none", "f.pdf", pages) is None
+    for beside in ("TBA", "Date: 12 Mar 2026", "Shed Engineer"):
+        assert C.own_reply(["Which lid is right?\nCOMPANY Response: " + beside + "\n" + "\n".join([*under, "Query Closed: No"])])[0] == ""
+    for words in (["The red lid stays."], ["No."], ["Yes, and no blue lid."], ["The blue lid is accepted. Cost effect: Yes No"], ["Blue lid is accepted.", "Cost effect: Yes No"], ["Use the flat head"], ["Name: use the red lid"], ["Red lid", "Lead Engineer"], ["Date: the lid is accepted from May."], ["Yes"], ["LID IMPACT", "Yes"], ["Position: option B"], ["Date: 14 days after delivery"], ["Blue lid may be used: \uf0fe Yes \uf0a8 No"], ["Blue lid may be used: \u2705 Yes No"], ["LID IMPACT", "\u2612 Yes", "\u2610 No"], ["The lid has no impact", "Yes No"], ["CONTRACTOR may use steel lids here: \u2612 Yes \u2610 No"], ["Senior Engineer", "Note: the blue lid is acceptable for all boxes"], ["-" * 200 + " Yes, the blue lid."], ["Approved", "Note: the red lid only."], ["The lid is chosen by the", "project manager"], ["Lid effect Yes No", "The red lid stays."]):
+        assert C.own_reply([f"Which?\n{EVAL}", "\n".join([EVAL, *words, "Query Closed: No"])])[0] == " ".join(words)
+
+
+@pytest.mark.parametrize("foot", ["Name Position Signature", "Query closed", "Approved by:"])
+@pytest.mark.parametrize("ask", ["Question:", "Contractor Question:", "Clarification Required:"])
+@pytest.mark.parametrize("answer", ["Response:", "COMPANY Response:"])
+def test_an_empty_form_of_two_pages_that_prints_its_titles_on_each_is_not_answered(ask, answer, foot):
+    from app import correspondence as C
+
+    head = f"Blue Shed Works\nTechnical Query\nQuery No: 9\nSubject: lid\n{ask}\n"
+    for number in ("\nPage {} of 2", ""):
+        for one, two in (("Can the lid be blue here instead of red?", "Please confirm the hinge is made of steel.\n"), ("Can the lid be blue here instead of red?", "")):
+            pages = [f"{head}{one}\n{answer}{number.format(1)}", f"{head}{two}{answer}\n{foot}{number.format(2)}"]
+            assert F.own_reply_of("none", "f.pdf", pages) is None
+    runs_on = [f"{head}The lid is blue and\n{answer}\nPage 1 of 2", f"Blue Shed Works\nmust the hinge be steel as well?\n{answer}\n{foot}\nPage 2 of 2"]
+    assert F.own_reply_of("none", "f.pdf", runs_on) is None
+    written = [pages[0], f"{head}Please confirm the hinge.\n{answer}\nCOMPANY confirms that the hinge shall be of steel as shown.\n{foot}"]
+    assert C.own_reply(written)[0] == "COMPANY confirms that the hinge shall be of steel as shown."
+    for number in ("Page 1 of 2", "- 1 -"):
+        over = [f"{head}Can the lid be blue here?\nCOMPANY Response:\n{number}", "Blue Shed Works\nTechnical Query\nCOMPANY has no objection to the blue lid.\nThe hinge shall be of steel as shown.\nDate: 3 May 2026"]
+        assert F.own_reply_of("none", "f.pdf", over)[0].startswith("COMPANY has no objection to the blue lid. The hinge shall be of steel as shown.")
 
 
 def test_a_reply_is_never_written_into_another_queries_form():

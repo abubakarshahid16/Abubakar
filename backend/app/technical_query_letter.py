@@ -38,6 +38,8 @@ import re
 from functools import lru_cache
 from typing import Any
 
+from . import technical_query_cost
+
 #: The one line above every model-written letter (the model from the draft's own run record, `model_words`).
 HEADER = "Draft by {who} — an engineer checks and signs before it is sent."
 
@@ -397,11 +399,16 @@ def letter_words(segment: str, names: dict[str, str] | None = None, known: set[s
     if "S" in text:
         text = _OTHER_MARK.sub(drop_other, text)
         text = _PAREN_MARK.sub(drop_paren, text)
+    for m in _COUNT_BOUNDARY.finditer(text):  # what a count covers is for the engineer: a letter to a contractor never speaks of passages
+        notes.append(f"Check this number: it was {m.group(1)}.")
+    text = _COUNT_BOUNDARY.sub("", text)
     if unquote:  # a quote the check did not find is never shown as the document's words: its words stay, without quotation marks
         text = _QUOTE_MARKS.sub("", text)
     return _capitalised(segment, _tidy(text).lstrip(" \t")), labels, cites, notes
 
 
+#: `corpus.bound_counts`' words behind a count of documents.
+_COUNT_BOUNDARY = re.compile(r"[ \t]?\((counted in the \d+ passages? retrieved for this question, not in the library)\)")
 #: Kept in place of a space after a full stop INSIDE a source mark while a line is split into sentences ("[S1, p. 4]", a quote of
 #: two sentences): the mark is never cut in two (a raw mark with its quote was left in a letter, 16 Dec 2026).
 _HELD = "\x01"
@@ -498,7 +505,7 @@ def _joined_quotes(lines: list[list[dict[str, Any]]]) -> None:
             follows = end and end == m.start()  # straight after another quote that was joined
             whole = before[-1:].isalnum() or before[-1:] in ("%", ")", "\u00b0")
             if len(m.group(1).split()) >= _QUOTE_WORDS and _AFTER_QUOTE.match(text[m.end() :]) and (follows or (whole and not AS._in_grammar(before) and not _leans(before) and not re.search(r"\bsee$", before, re.IGNORECASE))):
-                out += text[end : m.start()] + (" (and: " if follows else " (the source says: ") + f"\u201c{m.group(1)}\u201d)"
+                out += text[end : m.start()] + f" (\u201c{m.group(1)}\u201d)"
                 end = m.end()
         return out + text[end:]
 
@@ -563,18 +570,9 @@ def _class(cites: list[dict[str, Any]], rows: dict[str, dict[str, Any]], labels:
     return "interpretation"
 
 
-def _cost_unsourced(segment: str) -> bool:
-    """A cost or schedule POSITION with no source of its own (`technical_query_reply_checks`): kept in the letter, highlighted."""
-    from . import technical_query_reply_checks as RC
-    from .technical_query_position import raises_cost
-
-    bare = RC._QUOTED.sub(" ", segment)
-    return bool(raises_cost(bare) and RC._COST_POSITION.search(bare) and not RC._LABEL.search(segment))
-
-
 PART_WHY = ("The part's evidence note could not be matched to its sentences: every sentence of the part with no source of its own "
             "is marked.")  # fmt: skip
-COST_WHY = "A cost or schedule position with no source of its own: the engineer confirms it or adds its clause."
+COST_WHY = "A cost or schedule position that no contract words on cost prove: the engineer decides it (who bears it, and whether notice was given in time)."
 _EXTENSION = re.compile(r"\.(?:pdf|docx?|xlsx?|txt|msg|eml)$", re.IGNORECASE)
 
 
@@ -713,7 +711,7 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
             if prefix and not pieces:
                 shown = prefix + shown.lstrip()
             recommended = any(lab.startswith("AI recommendation") for lab in labels)
-            cost = _cost_unsourced(segment)
+            cost = technical_query_cost.unproved(segment)
             if not labels and not cost and structure_line(segment):
                 pieces.append({"t": shown, "n": None, "flag": False})  # a pure heading or address line: structure
                 continue

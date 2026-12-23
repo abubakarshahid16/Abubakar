@@ -255,6 +255,22 @@ def _reply_area(lines: list[str], whole: bool = False) -> tuple[bool, str, list[
     """(a reply heading was found, the reply text, the lines after the reply area). A COMPANY heading ("Company response", "Company
     evaluation ...") wins wherever it is; with none, the LAST reply heading counts (a form names its sections in order and the reply
     comes last). A reply written on the heading's own line ("Reply: Agreed, proceed") counts. `whole`: short lines too (the end of a sentence)."""
+    pick = _reply_span(lines)
+    if pick is None:
+        return False, "", []
+    start, inline, end = pick
+    keep = inline and (len(inline.split()) >= _PROSE_WORDS or _DECISION.search(inline))
+    body = [inline] if keep else []
+    for ln in lines[start + 1 : end]:
+        if ln.casefold().rstrip(" :") in _REPLY_SUBHEADINGS or _PLACEHOLDER.match(ln):
+            continue
+        if whole or len(ln.split()) >= _PROSE_WORDS or _DECISION.search(ln):
+            body.append(ln)
+    return True, " ".join(body).strip(), lines[end:]
+
+
+def _reply_span(lines: list[str]) -> tuple[int, str, int] | None:
+    """(the line of the reply heading, the reply written on it, the first line after the reply), or None."""
     last = company = None
     for i, ln in enumerate(lines):
         head, rest = _heading(ln)
@@ -265,24 +281,141 @@ def _reply_area(lines: list[str], whole: bool = False) -> tuple[bool, str, list[
             company = (i, rest)
     pick = company or last
     if pick is None:
-        return False, "", []
-    start, inline = pick
-    keep = inline and (len(inline.split()) >= _PROSE_WORDS or _DECISION.search(inline))
-    body, end = ([inline] if keep else []), len(lines)
-    for j in range(start + 1, len(lines)):
-        ln = lines[j]
-        if (
-            _REPLY_END.match(ln)
-            or _heading(ln)[0] is not None
-            or _OTHER_PARTY.match(ln)
-        ):
-            end = j  # the form's next label, another reply heading, or the contractor's own section ends the reply
-            break
-        if ln.casefold().rstrip(" :") in _REPLY_SUBHEADINGS or _PLACEHOLDER.match(ln):
-            continue
-        if whole or len(ln.split()) >= _PROSE_WORDS or _DECISION.search(ln):
-            body.append(ln)
-    return True, " ".join(body).strip(), lines[end:]
+        return None
+    # the form's next label, another reply heading, or the contractor's own section ends the reply
+    end = next((j for j in range(pick[0] + 1, len(lines))
+                if _REPLY_END.match(lines[j]) or _heading(lines[j])[0] is not None or _OTHER_PARTY.match(lines[j])), len(lines))  # fmt: skip
+    return pick[0], pick[1], end
+
+
+#: Stands in place of COMPANY's words where the one who writes a reply reads the form.
+REPLY_HIDDEN = "(COMPANY has begun its own answer in this box. It is not shown here: decide from the contract, on your own.)"
+#: What ends a reply box for certain: the form's closing line, a part of the contractor's own, the form's question field.
+_BOX_ENDS = re.compile(
+    r"^\W*(?:query closed\b|contractor(?:['\u2019]?s)?\s+(?:(?:final|further|proposed|own)\s+)?(?:reply|response|comments?|remarks|section|part|answer|acceptance|acknowledge?ment|proposal|solution|"
+    r"question|query|clarification|request)\W*$|(?:technical\s+)?(?:question|query|clarification required|(?:description|details) of (?:the )?(?:question|query))\s*(?::|$))", re.IGNORECASE)  # fmt: skip
+#: What may stand under a box, and may open a line of COMPANY's own words too: the table of signatures, an annex. It ends the box only where no closing line follows.
+_BOX_FOOT = re.compile(
+    r"^\W*(?:docusign envelope id\b|(?:position|name|signature|approved(?: by)?|date)\W*(?:$|\b(?:position|name|date|signature)\b)|(?:position|name|approved by|responsible engineer)\b.*\bsignature\b"
+    r"|(?:attachment|annex|appendix|enclosure)\b\W*\w{0,3}\W*(?:$|[:\u2013-]))", re.IGNORECASE)  # fmt: skip
+_CLOSED = re.compile(r"^\W*query closed\b", re.IGNORECASE)
+#: What a form prints of itself under a box: who signs ("Senior Engineer"), a tick line ("Time effect: Yes No"), and then its own closing note.
+_SIGNS = re.compile(r"^(?:[A-Z][\w.'\u2019()-]{0,20}[ /&,]{1,3}(?:(?:of|and)[ ])?){0,4}(?:Engineer|ENGINEER|Rep|REP|Representative|REPRESENTATIVE|Manager|MANAGER|Coordinator|COORDINATOR|Director|DIRECTOR)[\s.:)]*$")
+#: A place of the signing block, empty or with a name or a date in it ("Name: J. Doe", "Date:"), and a person's name alone on its line.
+_PLACE = r"(?:name|signatures?|signed(?:[ ]by)?|date|position|designation|responsible[ ]engineer|(?:approved|reviewed|prepared|checked|issued)[ ]by)"
+_SIGN_ROW = re.compile(rf"^\W{{0,5}}(?:{_PLACE}\b\W{{0,40}}){{1,8}}$", re.IGNORECASE)
+_SIGN_PLACE = re.compile(rf"^\W{{0,5}}{_PLACE}\s{{0,5}}:[^.;?!:]{{0,40}}\.?[^;?!:]{{0,30}}$", re.IGNORECASE)
+_PERSON = re.compile(r"^(?:[A-Z][\w'\u2019-]{0,20}\.?[ ]){1,3}[A-Z][\w'\u2019-]{1,20}$")
+_TICK = re.compile(r"\b(?:yes|y)\W{1,8}(?:no|n)\b", re.IGNORECASE)
+#: A box somebody has marked: that is an answer.
+_MARKED = re.compile(r"[\u2611\u2612\u2713\u2714\u2716\u2717\u2718\u22a0\u2297\u25a0\u25a3\u25fc\u2b1b\u25cf\u25c9\u2705\u221a\u2327\U0001f5f8\U0001f5f9\U0001f5f7\U0001f5f5\U0001f5f4\uf0fb\uf0fc\uf0fd\uf0fe\uf051\uf052\uf053\uf054]|[\[(]\s?[xX]\s?[\])]")
+#: The name of a tick line that stands above its boxes, and the words that make such a line a sentence instead.
+_TICK_LABEL = re.compile(r":\s*$|\b(?:impact|effect|affected|delay|change)s?\b", re.IGNORECASE)
+_SAYS = re.compile(r"\b(?:is|are|was|has|have|had|shall|will|may|can|must|does|do|no|not|none|use)\b|[.;?!]\s*$", re.IGNORECASE)
+_FORM_NOTE = re.compile(r"^\W*notes?\s*:", re.IGNORECASE)
+
+
+def _ticks(line: str) -> bool:
+    """The line is only labels and their "Yes No": no sentence, no word of a decision beside them."""
+    *labels, after = _TICK.split(line)
+    return bool(labels) and not _MARKED.search(line) and not re.search(r"\w", after) and all(len(p.split()) <= 8 and not re.search(r"[.;?!]\s", p.strip() + " ") and not _DECISION.search(p) for p in labels)
+
+
+def _only_print(box: list[str]) -> bool:
+    """Nothing in the box is COMPANY's: only the form's signing places and tick lines, and behind them the form's printed note (132 stored forms, 24 Dec 2026: a page
+    break inside the table of signatures left these under the title printed again, and nine empty forms read as answered)."""
+    def printed(n: int) -> int:
+        """How many lines from here are print: a label may stand above its "Yes No", or above "Yes" and "No" on a line each. A "Yes" alone is an answer."""
+        ln = box[n]
+        if _ticks(ln) or _SIGNS.match(ln) or _SIGN_ROW.match(ln):
+            return 1
+        if not _DECISION.search(ln) and not _SAYS.search(ln) and (_SIGN_PLACE.match(ln) or (_PERSON.match(ln) and n + 1 < len(box) and _SIGNS.match(box[n + 1]))):
+            return 1
+        if len(ln.split()) <= 8 and _TICK_LABEL.search(ln) and not _SAYS.search(ln) and not _DECISION.search(ln):
+            for size in (1, 2):
+                under = " ".join(box[n + 1 : n + 1 + size])
+                if len(under) <= 40 and re.fullmatch(r"\W*(?:yes|y)\W{1,8}(?:no|n)\W*", under, re.IGNORECASE) and not _MARKED.search(under):
+                    return 1 + size
+        return 0
+
+    if len(box) == 1 and _SIGN_PLACE.match(box[0]) and re.match(r"\W*(?:date|position|designation)\b", box[0], re.IGNORECASE) and not re.search(r"\bdate\s*:\s*(?=.{0,20}\d)[\w./-]{1,12}(?:[ ][\w./-]{1,12}){0,2}\W*$", box[0], re.IGNORECASE):
+        return False  # "Position: option B" with nothing else of a signing block is an answer
+    own = 0
+    while own < len(box) and (size := printed(own)):
+        own += size
+    return own == len(box) or (own > 0 and bool(_FORM_NOTE.match(box[own])) and not _DECISION.search(" ".join(box[own:])))
+
+
+def printed_apart(text: str) -> str:
+    """The reply as `reply_text` gives it, or "" when it is only what the form prints of itself."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return "" if _only_print(lines) else " ".join(lines)
+
+
+_PAGE_NUMBER = re.compile(r"^\W*(?:page|sheet)\W{0,3}\d{1,3}(?:\s?(?:of|/)\s?\d{1,3})?\W*$|^\W?[-\u2013\u2014]\s?\d{1,3}\s?[-\u2013\u2014]\W?$", re.IGNORECASE)
+
+
+def own_reply(pages: list[str]) -> tuple[str, list[str], bool]:
+    """(the words COMPANY has written in the reply boxes of ONE query's own form, the form's pages without them, whether each box has its end on the form). Every
+    box is read, also one whose title a page break prints again. Its title stays; a "Note:", a "CONTRACTOR shall:" or a wrapped "Attachment 3 ..." inside COMPANY's
+    words does not end them. A box with nothing under it that ends it goes to the end of its page."""
+    from . import tq_form_boxes
+
+    skip = _repeated_lines(pages)
+    raw = [(n, ln) for n, page in enumerate(pages) for ln in page.splitlines()]
+    # a title printed again on every page still ends the box above it, a page's own number is nobody's words
+    kept = [i for i, (_n, ln) in enumerate(raw) if (said := ln.strip()) and not _PAGE_NUMBER.match(said)
+            and (said.casefold() not in skip or tq_form_boxes.label_kind(said) or (_BOX_ENDS.match(said) and not said.casefold().startswith("technical")))]  # fmt: skip
+    lines = [raw[i][1].strip() for i in kept]
+
+    def title(ln: str) -> tuple[bool, str]:
+        head, rest = _heading(ln)
+        if head is not None:
+            return True, rest
+        if tq_form_boxes.label_kind(ln) is not None or ln.casefold().rstrip(" :") in _REPLY_SUBHEADINGS:
+            return True, ""
+        name, colon, rest = ln.partition(":")
+        return (True, rest.strip()) if colon and tq_form_boxes.label_kind(name) is not None else (False, "")
+
+    titles = {j: rest for j, ln in enumerate(lines) if (found := title(ln))[0] for rest in (found[1],)}
+    if company := {j: rest for j, rest in titles.items() if "company" in lines[j].casefold()}:
+        titles = {j: rest for j, rest in titles.items() if j in company or tq_form_boxes.label_kind(lines[j]) is not None}  # "Response" beside COMPANY's own titles is the contractor's
+    words: list[str] = []
+    gone: set[int] = set()
+    marked: dict[int, str] = {}
+    ended = bool(titles)
+    order = sorted(titles)
+    for at, start in enumerate(order):
+        limit = order[at + 1] if at + 1 < len(order) else len(lines)
+        end = next((j for j in range(start + 1, limit) if _BOX_ENDS.match(lines[j])), None)
+        if end is None or not _CLOSED.match(lines[end]):
+            end = next((j for j in range(start + 1, limit if end is None else end) if _BOX_FOOT.match(lines[j])), end)
+        if end is None and limit == len(lines):
+            page = raw[kept[start + 1]][0] if start + 1 < limit and not titles[start] else raw[kept[start]][0]  # a title at a page's end: its answer may stand on the next page
+            end, ended = next((j for j in range(start + 1, limit) if raw[kept[j]][0] != page), limit), False
+        box = [j for j in range(start + 1, limit if end is None else end)
+               if not _PLACEHOLDER.match(lines[j]) and not tq_form_boxes.is_prompt(lines[j]) and not tq_form_boxes.is_foot(lines[j])]  # fmt: skip
+        beside = "" if _PLACEHOLDER.match(titles[start]) or tq_form_boxes.is_prompt(titles[start]) else titles[start]
+        if _only_print([part for part in (beside, *(lines[j] for j in box)) if part]):
+            box = []
+        elif beside:
+            words.append(titles[start])
+            marked[kept[start]] = titles[start]
+        else:
+            marked[kept[start]] = ""
+        if box and not titles[start] and raw[kept[box[0]]][0] != raw[kept[start]][0]:
+            ended = False  # nothing under the title on its own page: what the next page opens with may be the contractor's text that runs on
+        words += [lines[j] for j in box]
+        gone |= {kept[j] for j in box}
+    if not words:
+        return "", pages, ended
+    out: list[list[str]] = [[] for _ in pages]
+    for i, (n, ln) in enumerate(raw):
+        if i in marked:
+            out[n] += [ln[: ln.rindex(marked[i])].rstrip() if marked[i] else ln, REPLY_HIDDEN]
+        elif i not in gone:
+            out[n].append(ln)
+    return " ".join(words), ["\n".join(page) for page in out], ended
 
 
 def _heading(line: str) -> tuple[str | None, str]:
