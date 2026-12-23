@@ -13,7 +13,7 @@ THE APP SENDS NOTHING: no Gmail sending, no SMTP, no socket, no AI; the file is 
 Who may make it: a technical-query reviewer, or the query's own assigned engineer, who may also open the query (`may_export`).
 The one other user of the message built here is the test copy to the engineer's OWN mailbox or the one stored test address
 (`build_test_copy`): its address is decided by `technical_query_send`, never by the caller, and that module does the sending.
-Behind its own way-back switch `TQ_EML_EXPORT_ENABLED` (off by default). Every download writes an audit row (ids and counts only).
+Behind its own way-back switch `TQ_EML_EXPORT_ENABLED` (on by default since 23 Dec 2026). Every download writes an audit row (ids and counts only).
 """
 
 from __future__ import annotations

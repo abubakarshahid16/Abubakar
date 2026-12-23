@@ -366,6 +366,7 @@ class Investigation(agentic_rag.Loop):
     # v8: the route is its own answer of `finish`, asked for again when it names no source
     # v7: the diagrams of the query and the drawings it names are looked at, in enlarged parts; what they show goes to the reply writer
     PROMPT_VERSION = "tq-investigation-v17"
+    asked_last = False  # the one last round for the points left open, not yet asked
     #: every round sends the query's own papers and the earlier rulings again: two of nine replies of 22 Dec 2026 ended at the shared limit
     #: after 3 and 6 rounds, before the deciding text was found. The time and the rounds still bound a run.
     READING_LIMIT = 4 * TOTAL_CHARS
@@ -420,7 +421,6 @@ class Investigation(agentic_rag.Loop):
         self.title = str((item or {}).get("title_short") or (item or {}).get("subject") or "")
         self.followed = technical_query_complete.Followed()
         self.failed: dict[tuple[str, str], str] = {}  # the look-ups that did not work and were not made since
-        self.asked_last = False
 
     def new_result(self) -> Result:
         return Result()
