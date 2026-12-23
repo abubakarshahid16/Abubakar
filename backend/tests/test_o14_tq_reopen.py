@@ -429,3 +429,48 @@ def test_the_offer_ignores_an_approved_row_of_an_older_recogniser(monkeypatch):
     with db.connect() as conn:
         conn.execute("UPDATE correspondence_items SET recogniser_version=? WHERE document_id='d_old_ok'", (R.RECOGNISER_VERSION,))
     assert api.reopen_offers(scope)["items"] == []
+
+
+def test_a_number_already_waiting_in_the_queries_list_is_not_offered(monkeypatch):
+    """24 Dec 2026: six of nineteen offers stood in the list already, waiting for review: "closed" was not true of them."""
+    from types import SimpleNamespace
+
+    from app import correspondence_queue as queue
+
+    _library(monkeypatch)
+    queue._open("d_none", SimpleNamespace(reference="PRJ-CTR-CMP-CFC-90001"), [])
+    assert [i["reference"] for i in api.reopen_offers(REV)["items"]] == ["PRJ-CTR-CMP-CFC-90002"]
+
+
+def test_the_title_shown_is_the_best_one_any_readable_copy_holds(monkeypatch):
+    """24 Dec 2026: one form is stored twice and the poorer scan's title was shown, with the document number in front."""
+    _library(monkeypatch)
+    _item("d_copy", "PRJ-CTR-CMP-CFC-90001", "reply_unsigned", "answered_in_library")
+    words = {"d_none": "ABC DOC-X1-AB-01 6!N~x1-rSd 0oe z-0", "d_copy": "AB_CD_DOC-X1-AB-01 Invented Shed Lid Material", "d_hidden": "Words nobody may read here at all"}
+    with db.connect() as conn:
+        for doc, subject in words.items():
+            conn.execute("UPDATE correspondence_items SET subject=? WHERE document_id=?", (subject, doc))
+    scope = AccessScope("u1", frozenset({"d_none", "d_copy", "d_closed"}), capabilities=REVIEWER)
+    shown = {i["reference"]: i["subject"] for i in api.reopen_offers(scope)["items"]}
+    assert shown["PRJ-CTR-CMP-CFC-90001"] == "Invented Shed Lid Material"
+
+
+@pytest.mark.parametrize("stored,shown", [
+    ("SHED DOC-X1-AB-01 ABCD Blue Lid", "ABCD Blue Lid"), ("AB_CD_Shed Paint 6Lx Walls", "Shed Paint 6Lx Walls"),
+    ("AB CD Paint of the Lid for the Shed", "AB CD Paint of the Lid for the Shed"), ("6!N~x1-rSa-00z oe", None), (None, None),
+])
+def test_a_title_reads_plainly_or_is_left_out(stored, shown):
+    assert R.plain_title(stored) == shown
+
+
+@pytest.mark.parametrize("status", ["duplicate", "cancelled"])
+def test_a_query_that_is_shut_does_not_hide_the_offer(monkeypatch, status):
+    from types import SimpleNamespace
+
+    from app import correspondence_queue as queue
+
+    _library(monkeypatch)
+    qid = queue._open("d_none", SimpleNamespace(reference="PRJ-CTR-CMP-CFC-90001"), [])
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET status=? WHERE id=?", (status, qid))
+    assert "PRJ-CTR-CMP-CFC-90001" in [i["reference"] for i in api.reopen_offers(REV)["items"]]
