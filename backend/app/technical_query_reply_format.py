@@ -208,7 +208,7 @@ class Unreadable(Exception):
 _LIST_PREFIX = re.compile(r"^[ \t]{0,8}(?:[-*•][ \t]{1,8}|\(?\d{1,3}[.)][ \t]{1,8})")
 
 #: The same for a note, however many marks it opens with ("- - Clause 4 agrees").
-_NOTE_PREFIX = re.compile(r"^(?:[-*•][ \t]{1,8}){0,4}(?:\(?\d{1,3}[.)][ \t]{1,8})?")
+_NOTE_PREFIX = re.compile(r"^(?:[-*•–—]{1,3}[ \t]{1,8}){0,4}(?:\(?\d{1,3}[.)][ \t]{1,8})?")
 
 #: The headings of each frame (`technical_query_direction`): COMPANY's ruling on its contractor's query, or the receiving side's reply
 #: to another party's interface query (no "instruction": the other party is not our contractor).

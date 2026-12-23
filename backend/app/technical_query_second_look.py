@@ -169,6 +169,8 @@ def _decisions(obj: dict) -> set[str]:
 _SOMETIMES = re.compile(r"\b(?:unless|except\w*|only|if|when|where|whether|provided|providing|subject[ \t]+to|until|till|before|prior|after|upon|once|without|"
                         r"within|during|in[ \t]+case|exclud\w+|other[ \t]+than|pending|as[ \t]+long[ \t]+as|following)\b", re.IGNORECASE)  # fmt: skip
 _NOT = re.compile(r"\b(?:not|no|never|nor|neither|none|cannot|declin\w+|refus\w+|reject\w+|prohibit\w+|forbid\w+|forbidden|outside|exclud\w+)\b", re.IGNORECASE)
+#: "without extra cost" is "at no extra cost": said one way before two sentences are compared, and only of cost and schedule ("without delay" is "at once").
+_FREE_OF = re.compile(r"\b(?:without|free[ \t]+(?:of|from))(?=[ \t]+(?:any[ \t]+)?(?:(?:additional|extra|further)[ \t]+)?(?:costs?|charges?|schedule)\b)", re.IGNORECASE)
 _AT_LEAST = re.compile(r"\b(?:at[ \t]+least|min(?:imum|\.)?|not[ \t]+(?:be[ \t]+)?(?:less|lower|below|smaller|fewer)|no[ \t]+less|or[ \t]+(?:more|greater|higher|above)|above|exceed\w*|more[ \t]+than|greater[ \t]+than|over)\b", re.IGNORECASE)  # fmt: skip
 _AT_MOST = re.compile(r"\b(?:at[ \t]+most|max(?:imum|\.)?|not[ \t]+(?:be[ \t]+)?(?:more|exceed\w*|higher|above|greater|over)|no[ \t]+more|or[ \t]+(?:less|lower|below)|below|less[ \t]+than|up[ \t]+to|within)\b", re.IGNORECASE)  # fmt: skip
 _LIMIT_NOT = re.compile(r"\bnot[ \t]+(?:be[ \t]+)?(?:less|lower|below|smaller|fewer|more|exceed\w*|higher|above|greater|over)\b|\bno[ \t]+(?:less|more)\b", re.IGNORECASE)
@@ -199,7 +201,7 @@ def _limits(text: str) -> tuple[bool, bool]:
 
 def _changed(old: str, new: str) -> bool:
     """`new` is about the same thing as `old` but lost its value, its limit, its condition, its "not" or its party."""
-    before, after = _plain(old), _plain(new)
+    before, after = _FREE_OF.sub("no", _plain(old)), _FREE_OF.sub("no", _plain(new))
     if values(old) - values(new) or (values(old) and any(o and not n for o, n in zip(_limits(old), _limits(new), strict=True))):
         return True
     if _NOT.search(_LIMIT_NOT.sub(" ", before)) and not _NOT.search(_LIMIT_NOT.sub(" ", after)):
@@ -232,12 +234,25 @@ def _weighs(sentence: str) -> bool:
     return bool(numbers(sentence) or any(p.search(plain) for p in (_DUTY, _SOMETIMES, _CONDITION, _NOT, _PAYS, _DECIDES)))
 
 
+def _about(sentence: str, run: str) -> bool:
+    """`run` says at least half of the sentence's words, or it is the sentence cut short (nearly all its own words come from it)."""
+    said, new = _stems(sentence), _stems(run)
+    return bool(new) and (_shares(said, new) or (len(said & new) > 1 and len(said & new) * 4 >= len(new) * 3))
+
+
+def _same_matter(sentence: str, run: str) -> bool:
+    """`_about`, or two decisions of which one says of the other's matter nearly nothing else, in whatever word of decision ("hot work is
+    allowed" and "hot work is permitted only after the test")."""
+    if _about(sentence, run):
+        return True
+    matter = _stems(_DECIDES.sub(" ", _plain(run))) - _stems("COMPANY")
+    return bool(matter and _DECIDES.search(_plain(run)) and _DECIDES.search(_plain(sentence))) and len(matter & _stems(sentence)) * 4 >= len(matter) * 3
+
+
 def fate(sentence: str, runs: list[str]) -> str:
     """What became of a sentence of the first reply in `runs` of the second: "kept", "changed" (said, without its value, limit, condition,
     "not" or party) or "gone"."""
-    said = _stems(sentence)
-    # it says at least half of the words, or it is the sentence cut short (nearly all its own words come from it)
-    about = [r for r in runs if (new := _stems(r)) and (_shares(said, new) or (len(said & new) > 1 and len(said & new) * 4 >= len(new) * 3))]
+    about = [r for r in runs if _about(sentence, r)]
     if not about:
         return "gone"
     return "kept" if any(not _changed(sentence, r) for r in about) else "changed"
@@ -250,6 +265,7 @@ def _own_words(sentence: str, others: list[str]) -> frozenset[str]:
 
 #: Opens a note that holds a sentence of the first letter the shorter one does not say in the same words.
 BEFORE = "Wording before the letter was shortened: "
+_DASH = re.compile(r"^(?:[-*•–—]{1,3}[ \t]{1,8}){1,4}")
 _NAMED = 12
 #: A letter of more sentences than this is not sent back (a runaway reply: the comparison would take long).
 MAX_SENTENCES = 150
@@ -280,10 +296,7 @@ def refused(first: dict, second: dict, *, considered: bool = False) -> str | Non
     given = " ".join([*before, *_texts(first, "notes", "basis"), *(q for _n, q in _marks(first, plain=False))])
     if values(" ".join(after)) - values(given):
         return "it gives a value the draft does not give."
-    runs = _runs(after)
-    olds, letter = _sentences(before), _stems(" ".join(after))
-    fates = [(s, "gone" if _DECIDES.search(_plain(s)) and not _shares(_own_words(s, olds), letter) else fate(s, runs)) for s in olds if _weighs(s)]
-    changed = [s for s, f in fates if f == "changed"]
+    changed, gone = lost(first, second, considered=considered)
     if changed:
         return ("these sentences lost their value, limit, condition, exception, \"not\" or party. Say each one whole, in short words:"
                 + "".join(f"\n- {s}" for s in changed[:_NAMED]))  # fmt: skip
@@ -291,13 +304,77 @@ def refused(first: dict, second: dict, *, considered: bool = False) -> str | Non
     turned = [s for s in _sentences(after) if _refuses(s) and not any(_shares(_stems(s), o) or _shares(o, _stems(s)) for o in noes)]
     if turned:
         return "it says \"not\" in a decision where the draft does not:" + "".join(f"\n- {s}" for s in turned[:_NAMED])
-    gone = [s for s, f in fates if f == "gone" and (not considered or _DECIDES.search(_plain(s)))]
     if gone:
         return ("these left the letter. Put each back in short words when it is a decision, when the contractor has to meet it, or when a decision "
                 "depends on it; else keep it whole in the notes:" + "".join(f"\n- {s}" for s in gone[:_NAMED]))  # fmt: skip
     if words(after) > max(words(before), limit(first)) + SLACK:
         return "the letter became longer."
     return None
+
+
+def lost(first: dict, second: dict, *, considered: bool) -> tuple[list[str], list[str]]:
+    """The sentences of the first letter the second says without their value, limit, condition, "not" or party; and those it does not say."""
+    runs, olds = _runs(letter_lines(second)), _sentences(letter_lines(first))
+    letter = _stems(" ".join(letter_lines(second)))
+    fates = [(s, "gone" if _DECIDES.search(_plain(s)) and not _shares(_own_words(s, olds), letter) else fate(s, runs)) for s in olds if _weighs(s)]
+    return [s for s, f in fates if f == "changed"], [s for s, f in fates if f == "gone" and (not considered or _DECIDES.search(_plain(s)))]
+
+
+def mended(first: dict, second: dict) -> dict | None:
+    """The second text with each sentence it lost or changed standing in the letter in its old words again (whole sentences of the first
+    letter, never new ones): the changed one in the place of what it became, a lost one in the field and the paragraph it came from. One such
+    sentence does not cost the whole shorter letter (scoring of 23 Dec 2026: a cost sentence did, three times). What the mending itself takes
+    out (the other half of two sentences joined in one) is put back the same way; None when something the second text said is still lost.
+    `refused` judges the result like any other."""
+    changed, gone = lost(first, second, considered=True)
+    out = {**second, **{name: _texts(second, name) for name in _LETTER}}
+    kept = {_as_written(s) for s in _sentences(letter_lines(first))}
+
+    def of_it(sentence: str, s: str) -> bool:
+        """`s` is what became of this sentence, and not of another one it shares more words with (the next item said in like words)."""
+        near = max(len(_stems(s) & _stems(o)) for o in _sentences(letter_lines(first)))
+        return len(_stems(s) & _stems(sentence)) == near and _same_matter(sentence, s) and _changed(sentence, s)
+
+    taken: set[str] = set()  # the words that left with what was replaced
+    for sentence in [*changed, *gone]:
+        stale = [(len(_stems(sentence) & _stems(s)), name, i, s) for name in _LETTER for i, line in enumerate(out[name]) for s in _sentences([line])
+                 if _as_written(s) not in kept and of_it(sentence, s)]  # fmt: skip
+        best = max(stale, key=lambda f: f[0], default=None)
+        for found in stale:  # every version of it goes, or the letter would say it twice, or two ways
+            _score, name, i, old = found
+            taken |= _stems(old) - _stems(sentence)
+            out[name][i] = " ".join(out[name][i].replace(old, f" {sentence.strip()} " if found is best else " ", 1).split())
+        if best is None:
+            _join(first, out, sentence)
+    known = {s for group in lost(first, second, considered=False) for s in group}
+    again = {s for group in lost(first, out, considered=False) for s in group if s not in known or s in changed}
+    for sentence in _sentences(letter_lines(first)):  # a word that left with it, and that no sentence of the letter says now, brings its own back
+        if sentence in again or (_stems(sentence) & taken) - _stems(" ".join(letter_lines(out))):
+            _join(first, out, sentence)
+    if any(s not in known or s in changed for group in lost(first, out, considered=False) for s in group) or not all(_BARE.sub("", p).strip() for p in out["evaluation"]):
+        return None  # an evaluation paragraph that is empty now would shift the stance of every one after it
+    left = [s for s in _sentences(letter_lines(out)) if _as_written(s) not in kept]
+    if any(of_it(sentence, s) for sentence in [*changed, *gone] for s in left):
+        return None  # the letter would say it with and without its condition
+    return {**out, **{name: [line for line in out[name] if line] for name in _LETTER if name != "evaluation"}}
+
+
+#: A bold heading: a paragraph of nothing else is empty.
+_BARE = re.compile(r"\*\*[^*\n]{1,120}\*\*[ \t:]{0,3}")
+
+
+def _join(first: dict, out: dict, sentence: str) -> None:
+    """The sentence at the end of the field it came from; in the evaluation, where each paragraph has its stance, in the one it is nearest
+    to (of two alike, the one it stood in)."""
+    name, at = next(((n, i) for n in _LETTER for i, line in enumerate(_texts(first, n)) if sentence in _sentences([line])), (None, 0))
+    if name is None or sentence.strip() in " ".join(out[name]):
+        return  # in the position: judged as it is
+    lines = out[name]
+    if name != "evaluation" or not lines:
+        lines.append(sentence.strip())
+        return
+    at = max(range(len(lines)), key=lambda n: (len(_stems(sentence) & _stems(lines[n])), n == at))
+    lines[at] = f"{lines[at]} {sentence.strip()}".strip()
 
 
 def put_back(first: dict, second: dict) -> dict:
@@ -311,7 +388,7 @@ def put_back(first: dict, second: dict) -> dict:
         if left[_as_written(sentence)] > 0:
             left[_as_written(sentence)] -= 1
         else:
-            notes.append(BEFORE + sentence.strip())
+            notes.append(BEFORE + _DASH.sub("", sentence.strip()))
     kept = {_as_written(s) for s in _pieces([*_printed(second), *notes])}
     notes += [s.strip() for s in _pieces(_texts(first, "notes")) if _weighs(s) and _as_written(s) not in kept]
     return {**second, "notes": list(dict.fromkeys(notes))}
@@ -356,6 +433,9 @@ def better(text: str, question: str, ask: Callable[[str, str], str]) -> str:
         try:
             second = parse_json(ask(SYSTEM, request(question, first, found, refusal)) or "", KEYS)
             refusal = refused(first, second, considered=attempt > 1) if isinstance(second, dict) else "it was not the JSON object asked for."
+            if refusal and attempt > 1 and isinstance(second, dict) and (whole := mended(first, second)) and refused(first, whole, considered=True) is None:
+                second, refusal = whole, None
+                log.info("technical query second look: sentences it had lost were put back")
             if refusal is None:
                 done = json.dumps(put_back(first, second), ensure_ascii=False)
                 log.info("technical query second look: used at try %d, letter %d to %d words, found %s", attempt, words(letter_lines(first)),

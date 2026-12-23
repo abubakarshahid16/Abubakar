@@ -63,8 +63,6 @@ def test_a_reply_with_nothing_wrong_is_not_sent_back():
     ({"stances": []}, "no stance"),
     ({"evaluation": ['The lid must be 900 mm wide [S7 "every lid shall be"].']}, "does not name"),
     ({"evaluation": ['The lid must be 900 mm wide [S1 "a lid of 900 mm is best"].']}, "quotation"),
-    ({"evaluation": ['COMPANY does not accept the shorter lid unless it is wide [S1 "every lid shall be at least 900 mm wide"].'],
-      "resolution": ["Revise the lid drawing."]}, "lost their"),
     ({"resolution": [*GOOD["resolution"], "And more words follow here. " * 60]}, "longer"),
 ])  # fmt: skip
 def test_a_second_text_that_changes_the_reply_is_refused_and_the_first_stands_whole(change, why):
@@ -72,6 +70,94 @@ def test_a_second_text_that_changes_the_reply_is_refused_and_the_first_stands_wh
     second, asked = _looked(*[{**GOOD, **change}] * S.TRIES)
     assert second == DRAFT and len(asked) == S.TRIES and "was not used" in asked[1]
     assert _looked({**GOOD, **change}, GOOD)[0]["evaluation"] == GOOD["evaluation"]
+
+
+def test_one_lost_condition_is_put_back_and_the_rest_of_the_short_letter_is_kept():
+    """Scoring of 23 Dec 2026: one cost sentence that lost two words cost a reply its whole shorter letter, three times."""
+    first = _reply("COMPANY accepts the round lid [S1].", "The lid is tested at 40 bar only during the invented check [S1].", "A long story about colours that nobody asked for is told here again and again. " * 25, stances=("confirmed", "confirmed", "information_only"))
+    short = _reply("COMPANY accepts the round lid [S1].", "The lid is tested at 40 bar [S1].", stances=("confirmed", "confirmed"))
+    assert "lost their" in S.refused(first, short)
+    second, asked = _looked(short, short, draft=first)
+    assert second["evaluation"] == ["COMPANY accepts the round lid [S1].", first["evaluation"][1]] and len(asked) == 2
+
+
+COAT = "The contractor shall coat the buried flange bolts before backfilling [S1]."
+SEND = "The contractor shall submit the coating procedure for review 14 days before the work [S1]."
+
+
+@pytest.mark.parametrize(("lines", "short"), [
+    ([COAT, SEND], ["The contractor shall coat the buried flange bolts [S1] and submit the coating procedure for review 14 days before the work [S1]."]),
+    (["The contractor shall repeat the leak test at 40 bar before start-up [S1].", "The contractor shall submit the test report to COMPANY [S1]."],
+     ["The contractor shall repeat the leak test at 40 bar and submit the report [S1]."]),
+    (["The contractor shall submit the pump drawing for review [S1].", "The contractor shall submit the pump drawing for review within 14 days [S1].",
+      "The contractor shall supply spare bolts for each flange joint [S1]."],
+     ["The contractor shall submit the pump drawing for review [S1].", "The contractor shall supply spare bolts for every joint [S1]."]),
+])  # fmt: skip
+def test_putting_one_sentence_back_never_takes_another_duty_out(lines, short):
+    first, second = {**_reply("COMPANY accepts the lid [S1]."), "resolution": lines}, {**_reply("COMPANY accepts the lid [S1]."), "resolution": short}
+    whole = S.mended(first, second)
+    if whole is not None:
+        said = " ".join(whole["resolution"])
+        for duty in ("submit", "coat the buried flange bolts before", "14 days", "before start-up", "spare bolts", "report"):
+            assert (duty in said) == (duty in " ".join(lines)), (duty, said)
+
+
+@pytest.mark.parametrize(("old", "new", "stance"), [
+    ("COMPANY cannot approve the alternative coating because the salt spray certificate is missing [S1].", "COMPANY approves the alternative coating [S1].", "not_accepted"),
+    ("COMPANY accepts the replacement valve only if the contractor repeats the leak test at 40 bar [S1].", "COMPANY accepts the replacement valve [S1].", "confirmed"),
+    ("COMPANY accepts the misaligned flange as it is only if the bolt holes can be aligned by hand without force before final assembly [S1].", "The misaligned flange is accepted as it is [S1].", "confirmed"),
+    ("Hot work is permitted in the unit only after the gas test reads below 5 % and the invented permit is signed [S1].", "Hot work is allowed in the unit [S1].", "confirmed"),
+    ("COMPANY accepts the revised routing without cost and schedule impact [S1].", "COMPANY accepts the revised routing [S1].", "confirmed"),
+])  # fmt: skip
+def test_a_decision_never_stands_beside_itself_without_its_condition(old, new, stance):
+    first, second = _reply(old, "The lid is round.", stances=(stance, "information_only")), _reply(new, "The lid is round.", stances=(stance, "information_only"))
+    whole = S.mended(first, second)
+    assert whole is None or (old in " ".join(whole["evaluation"]) and new not in " ".join(whole["evaluation"]))
+
+
+def test_no_paragraph_is_left_empty_so_each_keeps_its_stance():
+    first = _reply("Here is the reply.", "The suction line wall thickness shall be 8 mm when the line is buried [S1].", "The discharge line wall thickness shall be 8 mm [S1].",
+                   "COMPANY does not accept the flare line [S1].", stances=("information_only", "confirmed", "confirmed", "not_accepted"))  # fmt: skip
+    second = _reply("The suction line wall must be 8 mm thick [S1].", "The discharge line wall must be 8 mm thick [S1].", "COMPANY does not accept the flare line [S1].",
+                    stances=("confirmed", "confirmed", "not_accepted"))  # fmt: skip
+    whole = S.mended(first, second)
+    assert whole is None or all(whole["evaluation"]) and "flare" in whole["evaluation"][2]
+
+
+def test_the_next_item_said_in_like_words_keeps_its_own_paragraph():
+    first = _reply("**Vessels:** The invented pressure is 50 kPa at 149 °C for vessels unless the vendor states a higher one [S1].", "**Coolers:** The invented pressure is 100 kPa at 149 °C for coolers [S1].", stances=("confirmed", "confirmed"))
+    second = _reply("**Vessels:** The invented pressure is 50 kPa at 149 °C [S1].", "**Coolers:** The invented pressure is 100 kPa at 149 °C [S1].", stances=("confirmed", "confirmed"))
+    whole = S.mended(first, second)
+    assert whole["evaluation"] == [first["evaluation"][0], second["evaluation"][1]]
+
+
+def test_a_reversed_sentence_said_twice_never_leaves_two_answers():
+    first = _reply("The spiral gasket is not accepted for hydrogen service [S1].", stances=("not_accepted",))
+    second = {**_reply("The spiral gasket is accepted for hydrogen service [S1].", stances=("not_accepted",)), "resolution": ["The spiral gasket is accepted for hydrogen service [S1]."]}
+    whole = S.mended(first, second)
+    assert whole["evaluation"] == first["evaluation"] and whole["resolution"] == []
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    ("The contractor shall replace the gasket without additional cost to COMPANY [S1].", "The contractor shall replace the gasket [S1]."),
+    ("The contractor shall complete the repair without cost or schedule impact [S1].", "The contractor shall complete the repair [S1]."),
+    ("Welding shall not start without COMPANY approval [S1].", "Welding may start without COMPANY approval [S1]."),
+    ("COMPANY will not pay the extra cost of the coating [S1].", "COMPANY will pay the extra cost of the coating without delay to the invented work [S1]."),
+])  # fmt: skip
+def test_a_lost_no_cost_and_a_turned_not_are_refused(old, new):
+    assert S.refused(_reply(old), _reply(new), considered=True)
+
+
+def test_a_decision_that_is_gone_comes_back_in_the_paragraph_it_is_nearest_to():
+    first = _reply("COMPANY accepts the gasket material [S1]. COMPANY accepts the bolt length [S1].")
+    whole = S.mended(first, _reply("COMPANY accepts the gasket material [S1]."))
+    assert whole["evaluation"] == first["evaluation"] and S.refused(first, whole, considered=True) is None
+
+
+@pytest.mark.parametrize(("old", "new"), [("no additional cost or schedule impact", "without any additional cost or schedule impact"),
+                                          ("without additional cost", "at no extra cost")])  # fmt: skip
+def test_without_cost_is_no_cost(old, new):
+    assert S.refused(_reply(f"The contractor revises the lid at {old} [S1]."), _reply(f"The contractor revises the lid, {new} [S1].")) is None
 
 
 def test_a_value_that_leaves_the_letter_is_asked_about_once_and_never_lost():

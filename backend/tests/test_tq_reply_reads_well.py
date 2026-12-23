@@ -196,10 +196,11 @@ def test_a_quote_after_a_whole_sentence_stays_only_when_it_changes_what_the_sent
     assert "a clear height" in letter_words('Clause 7.2 requires [S1 "a clear height of the pit"].')[0]
 
 
-def test_a_long_reply_whose_second_look_is_not_used_is_kept_whole(monkeypatch):
-    """Owner, 22 Dec 2026: "shorter doesn't mean incomplete". A second text that drops a condition of the letter never replaces it."""
+def test_a_condition_the_second_look_drops_stands_in_the_letter_again(monkeypatch):
+    """Owner, 22 Dec 2026: "shorter doesn't mean incomplete". A condition a second text drops is asked for once, then put back in its old words."""
     from app import answer as A
     from app import chat_model, claude_host
+    from app import technical_query_reply_format as T
 
     class Host(claude_host.HostProvider):
         def __init__(self):  # no queue: nothing is written
@@ -219,7 +220,9 @@ def test_a_long_reply_whose_second_look_is_not_used_is_kept_whole(monkeypatch):
     monkeypatch.setattr(chat_model, "generate", generate)
     with A.query_reply(None):
         out = A._call_model("QUESTION: invented", 5)["response"]
-    assert len(asked) == 4 and out.count("The invented reason goes on.") == 60 and "unless the invented owner approves it first" in out
+    letter = T.letter_part(out)
+    assert len(asked) == 3 and "unless the invented owner approves it first" in letter and "The invented reason" not in letter
+    assert "The invented reason goes on." in out  # beside it, for the engineer
 
 
 _DOC_QUOTE = "Bidder shall follow the Design Basis (Doc. No. 12 Rev. 3) which forms the basis. It applies to all areas"
