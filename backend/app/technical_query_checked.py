@@ -5,12 +5,14 @@ A label says that code could not confirm a sentence. A person can: the reviewer 
 sentence at a time. Then its label leaves the sentence, in a NEW version of the reply (the version before stays in the history), and the
 sentence is written down as checked, with who and when (`query_drafts.created_by`, the event). Not one word of the reply changes, no
 sentence is checked by code, and every other hold stands. Never for a quotation that is not in its source, nor for a source the AI was not
-given: those are wrong as they stand, and are corrected or written again. Approving stays its own step.
+given: those are wrong as they stand, and are corrected or written again. Nor for a mark this module does not know: a bracket the writer
+wrote ("(the map is to be checked by the vendor)") is part of the sentence and is never taken out. Approving stays its own step.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 #: Opens the record beside the reply, one per sentence (read back by its start).
@@ -21,6 +23,7 @@ _WHY = (
     ("quote", "The words it quotes were not found in the source."),
     ("unsupported", "The source it names may not say this."),
     ("position", "It gives COMPANY's position without a source."),
+    ("no_position", "It gives COMPANY's position without a source."),
     ("abbreviation", "The meaning of an abbreviation was written by the AI."),
     ("no_source", "No source is given for it."),
     ("unconfirmed", "It was not confirmed in the sources."),
@@ -30,8 +33,9 @@ _WHY = (
     ("cost", "It speaks of cost or schedule without a source."),
     ("marked", "It is marked to be checked."),
 )
-#: Wrong as they stand: no tick, the sentence is corrected or the reply is written again.
-NEVER = frozenset({"quote", "source_missing"})
+#: No tick: wrong as they stand, a note over a whole part (older replies: it names none of its sentences), or a mark not known here.
+NEVER = frozenset({"quote", "source_missing", "part", "marked"})
+_LONGEST = 4000
 
 
 def _patterns() -> dict[str, Any]:
@@ -39,14 +43,22 @@ def _patterns() -> dict[str, Any]:
     from . import technical_query_unsupported as US
 
     return {"source_missing": A._SOURCE_LABEL_LOOSE, "quote": A._QUOTE_LABEL_LOOSE, **US.LOOSE, "no_source": A._NO_SOURCE_LABEL_LOOSE,
-            "unconfirmed": A._UNCONFIRMED_LABEL_LOOSE, "clause": A._CLAUSE_LABEL_LOOSE, "part": A._PART_LABEL_LOOSE}  # fmt: skip
+            "no_position": _NO_POSITION_SOURCE, "unconfirmed": A._UNCONFIRMED_LABEL_LOOSE, "clause": A._CLAUSE_LABEL_LOOSE}  # fmt: skip
+
+
+#: `answer.QUERY_POSITION_LABEL`, as a person may retype it.
+_NO_POSITION_SOURCE = re.compile(r"\(\s*position\s+with\s+no\s+source\s+cited\b[^()\n]{0,40}\)", re.IGNORECASE)
 
 
 def _without_labels(text: str) -> str:
-    """The sentence with its check labels out and every other character as it was."""
-    from .technical_query_letter import _BARE_LABEL, _LABEL, _RECOMMENDATION
+    """The sentence with the app's own check labels out, those a person may clear, and every other character as it was."""
+    from .technical_query_letter import _RECOMMENDATION
 
-    return _RECOMMENDATION.sub("", _BARE_LABEL.sub("", _LABEL.sub("", text)))
+    for kind, pattern in _patterns().items():
+        if kind not in NEVER:
+            for label in {m.group(0) for m in pattern.finditer(text)}:
+                text = text.replace(f" {label}", "").replace(label, "")
+    return _RECOMMENDATION.sub("", text)
 
 
 def _found(answer: str, checked: set[str], by_ai: bool) -> list[dict[str, Any]]:
@@ -55,15 +67,24 @@ def _found(answer: str, checked: set[str], by_ai: bool) -> list[dict[str, Any]]:
     from . import technical_query_unsupported as US
     from .answer import _AI_RECOMMENDATION_LOOSE
     from .technical_query_auto import _TO_BE_CHECKED
+    from .sentence_guard import NOT_AN_ABBREVIATION
     from .technical_query_letter import _LABEL
     from .technical_query_reply_format import notes_span
 
+    whole = re.compile(NOT_AN_ABBREVIATION)
     lines = answer.split("\n")
     first, last = notes_span(lines)  # the notes for the engineer never leave with the letter: nothing in them is held
     notes = range(len("\n".join(lines[:first])), len("\n".join(lines[:last])) + 1) if first != last else range(0)
     out: list[dict[str, Any]] = []
     past = 0
+    spans: list[tuple[int, int]] = []
     for start, end in US.sentences(answer):
+        line = answer.rfind("\n", 0, start) + 1
+        if RC.PART_LABEL_HEAD in answer[line:start] or (spans and "\n" not in answer[spans[-1][1] : start] and not whole.match(answer, spans[-1][1])):
+            spans[-1] = (spans[-1][0], end)  # one note, or a break after "Fig." or "No.": never half a sentence
+        else:
+            spans.append((start, end))
+    for start, end in spans:
         start = max(start, past)  # a label that opens this piece belongs to the sentence before it
         start += len(answer[start:end]) - len(answer[start:end].lstrip(" \t"))
         if start in notes or start >= end:
@@ -72,13 +93,16 @@ def _found(answer: str, checked: set[str], by_ai: bool) -> list[dict[str, Any]]:
             end = label.end()
         past = end
         text = answer[start:end]
+        if text.lstrip().startswith(RC.PART_LABEL_HEAD):
+            out.append({"kinds": ["part"], "text": text, "bare": text, "start": start, "end": end})
+            continue
         kinds = [kind for kind, pattern in _patterns().items() if pattern.search(text)]
         if _AI_RECOMMENDATION_LOOSE.search(text):
             kinds.append("recommendation")
         bare = _without_labels(text).strip()
         if by_ai and bare not in checked and RC.split_unsourced_cost(bare)[1]:
             kinds.append("cost")
-        if not kinds and _TO_BE_CHECKED.search(text):
+        if _TO_BE_CHECKED.search(bare) and not NEVER & set(kinds):  # a mark that is not one of the app's own: part of the sentence
             kinds.append("marked")
         if kinds:
             out.append({"kinds": kinds, "text": text, "bare": bare, "start": start, "end": end})
@@ -111,7 +135,7 @@ def without_checked(draft: dict[str, Any], letter: str) -> str:
 def points(draft: dict[str, Any] | None) -> list[dict[str, Any]]:
     """The held sentences as the page lists them: {"n", "kinds", "sentence" (labels and quotations out), "sources" (S numbers), "why",
     "can_check"}."""
-    from .technical_query_letter import _MARK_LABELS, _OTHER_MARK
+    from .technical_query_letter import _MARK_LABELS, _OTHER_MARK, letter_words
     from .technical_query_unsupported import named
 
     if not draft:
@@ -119,7 +143,9 @@ def points(draft: dict[str, Any] | None) -> list[dict[str, Any]]:
     out = []
     for n, held in enumerate(_found(_answer(draft), checked_sentences(draft), bool(draft.get("model"))), start=1):
         tags = [f"S{s}" for mark in _OTHER_MARK.findall(held["bare"]) for s in _MARK_LABELS.findall(mark)[:1]]
-        out.append({"n": n, "kinds": held["kinds"], "sentence": named(_OTHER_MARK.sub(" ", held["bare"]).replace("*", ""), 600),
+        # as the contractor reads it (words a source mark lends the sentence included); with a mark in it, as it is written
+        shown = _OTHER_MARK.sub(" ", held["bare"]) if {"marked", "part"} & set(held["kinds"]) else letter_words(held["bare"])[0]
+        out.append({"n": n, "kinds": held["kinds"], "sentence": named(shown.replace("*", ""), _LONGEST),
                     "sources": list(dict.fromkeys(tags)), "why": " ".join(words for kind, words in _WHY if kind in held["kinds"]),
                     "can_check": not NEVER & set(held["kinds"])})  # fmt: skip
     return out

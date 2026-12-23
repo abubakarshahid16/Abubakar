@@ -818,10 +818,6 @@ def checked_reply(
         if not label_quotes:
             return result, citations, advice, RC.BARE_NOTE
         labels.append(BARE_MARK)
-    # one evidence line per fully-quoted part instead of a "no source" label on each of its sentences (`RC.group_part_labels`)
-    grouped, n_grouped = RC.group_part_labels(result.get("answer") or "")
-    if n_grouped:
-        result = {**result, "answer": grouped, "labels_grouped": n_grouped}
     if labels:
         result = {**result, "fault_marks": labels}
     # each "Numbers compared:" line's difference worked out again by code and labelled in place (technical_query_numbers)

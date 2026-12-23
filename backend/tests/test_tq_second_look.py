@@ -29,6 +29,7 @@ GOOD = {
     "notes": [],
     "stances": [{"paragraph": 1, "stance": "not_accepted", "sources": [1]}],
 }
+PRINTED = json.loads(json.dumps(GOOD).replace('[S1 \\"', '[S1 : \\"').replace('[S2 \\"', '[S2 : \\"'))
 
 
 def _same(prompt):
@@ -57,7 +58,7 @@ def _looked(*answers, draft=DRAFT, found=()):
 
 def test_a_needed_note_and_a_sentence_that_leans_on_its_quote_go_back_to_the_writer_and_the_better_text_is_used():
     second, asked = _looked(GOOD)
-    assert second["evaluation"] == GOOD["evaluation"] and second["resolution"] == GOOD["resolution"]
+    assert second["evaluation"] == PRINTED["evaluation"] and second["resolution"] == PRINTED["resolution"]
     assert "May the lid be shorter?" in asked[0] and "The hinge shall carry 40 kg" in asked[0].split("NOTES to look at")[1]
     assert "not complete without the words" in asked[0]
     # what the second text left out comes back as a note, in the first reply's own words
@@ -82,7 +83,7 @@ def test_a_second_text_that_changes_the_reply_is_refused_and_the_first_stands_wh
     assert why in S.refused(DRAFT, {**GOOD, **change})
     second, asked = _looked(*[{**GOOD, **change}] * S.TRIES)
     assert second == DRAFT and len(asked) == S.TRIES and "was not used" in asked[1]
-    assert _looked({**GOOD, **change}, GOOD)[0]["evaluation"] == GOOD["evaluation"]
+    assert _looked({**GOOD, **change}, GOOD)[0]["evaluation"] == PRINTED["evaluation"]
 
 
 LONG = "A long story about colours that nobody asked for is told here again and again. " * 25
@@ -134,7 +135,7 @@ def test_a_sentence_the_short_letter_adds_or_turns_round_is_refused_also_when_no
     first, second = _reply("COMPANY accepts the round lid [S1]."), _reply("COMPANY accepts the round lid [S1]. The door is also accepted [S1].")
     said = {"points": [], "against": [{"sentence": "The door is also accepted.", "why": "not in the first letter"}]}
     assert "The door is also accepted. (not in the first letter)" in S.compared("q", first, second, lambda *a: json.dumps(said))
-    assert S.compared("q", first, first, None) is None  # word for word: nothing to compare
+    assert S.compared("q", first, first, lambda *a: json.dumps({"points": [], "against": []})) is None
 
 
 @pytest.mark.parametrize("answer", ["no object", '{"points": 1, "against": []}', '{"points": []}'])
@@ -171,12 +172,35 @@ def test_a_draft_that_gave_a_paragraph_no_stance_gets_it_in_the_second_text():
     assert "decisions" in S.refused(_reply("COMPANY accepts the lid [S1]."), _reply("COMPANY accepts the lid [S1].", stances=("not_accepted",)))
 
 
-def test_a_usable_text_that_still_leans_on_its_quotes_gets_one_more_try_and_is_never_lost_by_it():
-    leans = {**GOOD, "evaluation": DRAFT["evaluation"][:1]}
-    assert _looked(leans, GOOD)[0]["evaluation"] == GOOD["evaluation"]
-    for worse in ("I cannot do that.", TimeoutError("late"), {**GOOD, "evaluation": []}):
-        second, asked = _looked(leans, worse, worse)
-        assert second["evaluation"] == leans["evaluation"] and "rule 3" in asked[1]
+def test_what_a_letter_never_loses_is_asked_for_whatever_the_comparison_says():
+    """Scoring of 23 Dec 2026: "no conflict" and the rule that decides were called not needed and left two letters."""
+    said = ["No conflict is shown between the two books [S1].", "The lid book governs [S1].", "There is no cost impact [S1].", "Clause 9.7 is not in the lid book [S1].", "The wall is grey [S1]."]
+    first, second = _reply("COMPANY accepts the lid [S1]. " + " ".join(said)), _reply("COMPANY accepts the lid [S1].")
+    refusal = S.compared("Does clause 9.7 apply?", first, second, lambda rules, prompt, schema: json.dumps(_verdicts(5)))
+    assert all(s in refusal for s in said[:4]) and said[4] not in refusal
+    assert S.must_stay("Does clause 9.7 apply?", first, first) == [] and S.must_stay("q", first, second) == said[:3]
+
+
+def test_the_words_of_a_source_are_proof_and_never_printed_once_the_letter_was_judged_without_them():
+    from app import answer as A
+
+    quote = "Every lid shall be at least 900 mm wide"
+    short = {**_reply(f'The lid is too narrow [S1 "{quote}"].'), "basis": [f'Lid book [S1 "{quote}"]', 'Door book [S2 "each hinge shall carry 40 kg"]']}
+    first = {**short, "evaluation": [f'The lid is too narrow, as it is said at length here [S1 "{quote}"].'], "resolution": ['Weld it [S2 "each hinge shall carry 40 kg"].', LONG]}
+    out, _asked = _looked(short, draft=first)
+    assert out["evaluation"] == [f'The lid is too narrow [S1 : "{quote}"].'] and out["basis"] == [f'Lid book [S1 : "{quote}"]', short["basis"][1]]
+    page = {"text": quote + ".", "filename": "book.pdf", "document_id": "d1", "page_start": 1, "page_end": 1, "section": None}
+    shown, *rest = A.verify_claims(out["evaluation"][0], [page], question="q", label_failed=True)
+    assert shown == "The lid is too narrow [S1]."  # checked in its source, its words not printed
+    false = A.verify_claims('The lid is too narrow [S1 : "every lid shall be at least 700 mm wide"].', [page], question="q", label_failed=True)[0]
+    assert "to be checked" in false  # and still held when they are not there
+    assert "\u201c" in A.verify_claims(f'The lid is too narrow [S1 "{quote}"].', [page], question="q", label_failed=True)[0]
+
+
+def test_the_comparison_sees_the_proof_of_the_short_letter():
+    seen = []
+    S.compared("q", _reply("The lid [S1]."), _reply('The lid is wide [S1 "at least 900 mm"].'), lambda rules, prompt, schema: seen.append(prompt) or json.dumps(_verdicts(1)))
+    assert '[S1 "at least 900 mm"]' in seen[0].split("THE SHORT LETTER")[1]
 
 
 def test_values_are_read_one_way():

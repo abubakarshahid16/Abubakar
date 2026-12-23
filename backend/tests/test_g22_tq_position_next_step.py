@@ -158,31 +158,8 @@ def test_a_reply_that_is_only_the_proposal_is_never_left_as_decided_and_is_held(
 # ------------------------------------------------------------------ (3) one evidence line per fully-quoted part
 
 
-def test_a_fully_quoted_part_gets_one_line_and_a_failed_part_keeps_each_label():
-    text = (
-        "1. The invented rating is class 300 [S1 \"the invented flange rating shall be class 300\"].\n"
-        f"The invented pressure is 40 bar {NOSRC}.\nThe invented size is DN 50 {NOSRC}.\nThe invented test is at 60 bar {NOSRC}.\n\n"
-        f"2. The invented coating is system B (quote not confirmed in its source - to be checked).\nThe invented thickness is 250 um {NOSRC}.\n"
-        f"The invented primer is P1 {NOSRC}.\n"
-        f"3. The invented gasket is G2 {NOSRC}.\nThe invented bolt is B7 {NOSRC}."
-    )
-    out, grouped = RC.group_part_labels(text)
-    assert grouped == 3
-    part1, part2, part3 = out.split("\n2. ")[0], out.split("\n2. ")[1].split("\n3. ")[0], out.split("\n3. ")[1]
-    assert NOSRC not in part1 and part1.count(RC.PART_LABEL_HEAD) == 1 and "3 statements" in part1
-    assert part2.count(NOSRC) == 2 and RC.PART_LABEL_HEAD not in part2  # something failed there: each keeps its label
-    assert part3.count(NOSRC) == 2 and RC.PART_LABEL_HEAD not in part3  # nothing cited there: each keeps its label
-    assert out.count("to be checked") == text.count("to be checked") - 2
-    assert RC.group_part_labels(out) == (out, 0)  # run twice: no change
-
-
-def test_a_part_with_a_source_the_ai_was_not_given_is_not_grouped():
-    text = (f"1. Class 300 [S1 \"x y z\"]. The invented seal is S2 {auto.SOURCE_LABEL}.\nA is 4 {NOSRC}.\nB is 5 {NOSRC}.")
-    assert RC.group_part_labels(text) == (text, 0)
-
-
 def test_the_part_line_holds_approval_with_its_own_reason():
-    out, _n = RC.group_part_labels(f"1. Class 300 [S1 \"x y z\"].\nA is 4 {NOSRC}.\nB is 5 {NOSRC}.")
+    out = f"1. Class 300 [S1 \"x y z\"].\nA is 4.\nB is 5.\n{RC.PART_LABEL.format(n=2)}"  # as an older reply holds it
     reasons = auto.approval_reasons({"model": None, "answer": out, "unresolved_json": "[]"})
     assert auto.PART_REASON in reasons and auto.NO_SOURCE_REASON not in reasons
 

@@ -51,11 +51,15 @@ SYSTEM = (
     "explains or records a search, it stays a note.\n"
     "2. THEN SHORT. The letter (evaluation, resolution, next_step, information_required, position) has at most the number of words given. Say each thing "
     "once. A thing the contractor did not ask about, a second reason, a clause that only agrees, standing contract procedure nobody asked "
-    "about (how to ask for a deviation, review stages, rights in case of delay): to the notes. A conflict query needs ONE sentence on cost and "
-    "schedule. What was not found or not seen takes ONE "
+    "about (how to ask for a deviation, review stages, rights in case of delay): to the notes. A CONFLICT QUERY always keeps in the letter, each in one short "
+    "sentence: whether there is a conflict; the contract's rule that decides it (which document governs, or the most stringent requirement); the cost "
+    "and schedule position; and, when a clause or a document the contractor cites does not exist or does not say that, a remark that says so. When the "
+    "contractor asks to change or deviate, one short sentence says how to submit it. What was not found or not seen takes ONE "
     "short sentence in all, and only when a decision hangs on it.\n"
     "3. YOUR OWN WORDS. Each sentence says the whole requirement itself, with its value and its condition, in plain everyday words. The words inside a "
-    'source mark [S1 "..."] are proof for the engineer, never read by the contractor: a sentence must be complete without them. Write no other quotation.\n'
+    'source mark [S1 "..."] are proof for the engineer, never read by the contractor: a sentence must be complete without them. Write no other quotation. A '
+    "sentence never says more than the words of its source: no wider item, area or duty. When a source leaves the point open, say it is open. Name people "
+    "and papers so that the contractor knows who or what is meant.\n"
     "4. SOURCE MARKS. Every sentence with a decision, a requirement, a value or a clause ends with the source mark that proves it, copied from the draft "
     "character for character. Use only marks that are in the draft. Never write a new quotation and never change one.\n"
     "5. CHANGE NOTHING ELSE. No decision, value, condition, exception, responsibility, document number or cost position changes, and nothing new is added. "
@@ -68,22 +72,25 @@ SYSTEM = (
 #: The comparison: a task of its own, never the writer's word for its own text.
 COMPARE = (
     "You are the checking engineer. A colleague shortened COMPANY's letter to a contractor. You compare the SHORT letter with the FIRST letter. You are "
-    "strict about meaning and do not care about wording: a decision that lost its condition may cost lives or money. Words in quotation marks inside a "
-    'source mark [S1 "..."] are printed in the letter, so the contractor reads them; a bare [S1] is only the number of a source. Return the object '
-    "only.\n"
+    "strict about meaning and do not care about wording: a decision that lost its condition may cost lives or money. The contractor never "
+    'sees the words inside a source mark of the SHORT letter ([S1 "..."]): they are the proof, for you. Return the object only.\n'
     "`points`: one entry for EVERY numbered sentence of the first letter, with its number `n` and a `verdict`:\n"
     "- same: the short letter says all of it that matters, in any words, in one sentence or in several. `where`: a list of the words of the short letter that "
     "say it, each copied exactly from one sentence, without the heading before the colon and without '...': two places are two entries.\n"
     "- changed: the short letter speaks of the matter, but a decision, value, limit, condition, exception, deadline, item, \"not\", cost position or "
     "responsible party is lost, weaker, stronger or another one. `what`: what is lost or changed, in a few words.\n"
     "- left_out: the short letter does not say it. `needed` is true when it is a decision or an answer on something the query asks, a thing the "
-    "contractor must do, meet, avoid or submit for this query, a condition or a limit of a decision, or the cost and schedule position. `needed` is "
+    "contractor must do, meet, avoid or submit for this query, a condition or a limit of a decision, or the cost and schedule position; in a conflict query "
+    "also whether there is a conflict and the contract's rule that decides it; a remark that a clause or a document the contractor cites does not exist or "
+    "does not say that; and, when the contractor asks to change or deviate, how to submit it. `needed` is "
     "false for a second reason, a clause that only agrees, what was not found, standing contract procedure the query did not ask about (how to "
-    "ask for a deviation, review stages, rights in case of delay), or what the short letter's own decision makes pointless.\n"
+    "deviate when nobody asks to, review stages, rights in case of delay), or what the short letter's own decision makes pointless.\n"
     "`against`: every sentence of the short letter that says something neither the first letter nor its notes say (a note moved into the letter is "
     "right, never a fault), that contradicts the first letter or another "
-    "sentence of the short letter, that gives a decision without the condition it has elsewhere, whose \"it\" or \"this\" points at the wrong item, or "
-    "whose stance in brackets is not what the paragraph says. Copy the sentence and say `why` in a few words. Else an empty list."
+    "sentence of the short letter, that gives a decision without the condition it has elsewhere, whose \"it\" or \"this\" points at the wrong item, "
+    "that is not complete without the words of its source mark, or leaves out a condition, a limit or a value of them that the contractor has to meet, "
+    "that says more than those words (a wider item, area or duty; an open point given as decided), that names someone or something the contractor cannot "
+    "know, or whose stance in brackets is not what the paragraph says. Copy the sentence and say `why` in a few words. Else an empty list."
 )
 COMPARED = {
     "type": "object", "required": ["points", "against"],
@@ -269,16 +276,16 @@ def _bare(text: str) -> str:
     return " ".join(" ".join((s if prints_its_quote(s) else _MARK.sub(lambda m: f"[S{m.group(1)}]", s)).split()) for s in _sentences([text]))
 
 
-def _letter(obj: dict) -> str:
+def _letter(obj: dict, shown: Callable[[str], str]) -> str:
     from .technical_query_reply_format import stances_of
 
     stances = stances_of(obj)
-    said = [f"Evaluation, paragraph {n} (stance: {stances[n]['stance'] if n in stances else 'none given'}): {_bare(p)}"
+    said = [f"Evaluation, paragraph {n} (stance: {stances[n]['stance'] if n in stances else 'none given'}): {shown(p)}"
             for n, p in enumerate(_texts(obj, "evaluation"), start=1)]  # fmt: skip
     for name, head in (("resolution", "Resolution"), ("next_step", "Next step"), ("information_required", "Information required")):
-        said += [f"{head}: {_bare(p)}" for p in _texts(obj, name)]
+        said += [f"{head}: {shown(p)}" for p in _texts(obj, name)]
     position = obj.get("position")
-    said += [f"Position: {_bare(p)}" for p in (_texts(position, "proposal") if isinstance(position, dict) else [])]
+    said += [f"Position: {shown(p)}" for p in (_texts(position, "proposal") if isinstance(position, dict) else [])]
     return "\n".join(said)
 
 
@@ -290,16 +297,56 @@ def _plain_words(text: str) -> str:
     return f" {' '.join(_WORD.findall(_plain(text).casefold()))} "
 
 
+#: What a letter never loses, whoever judges it (scored on 23 Dec 2026: the comparison called these "not needed", and they are what COMPANY
+#: writes first): conflict or no conflict, the rule that decides, the cost.
+_STAYS = (re.compile(r"\bconflicts?\b", re.IGNORECASE), re.compile(r"\b(?:govern\w*|precedence|prevail\w*|stringent|stricter|strictest)\b", re.IGNORECASE),
+          re.compile(r"\bcosts?\b", re.IGNORECASE))  # fmt: skip
+_CLAUSE = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){1,5}(?![\w])")
+
+
+def must_stay(question: str, first: dict, second: dict) -> list[str]:
+    """The first sentence of the first letter on each of those, and on each clause the query names, when the second letter has no word on it."""
+    after, out = _plain(" ".join(letter_lines(second))), []
+    sentences = _sentences(letter_lines(first))
+    for stays in _STAYS:
+        if not stays.search(after):
+            out += [s for s in sentences if stays.search(_plain(s))][:1]
+    for clause in dict.fromkeys(_CLAUSE.findall(question)):
+        if clause not in _CLAUSE.findall(after):
+            out += [s for s in sentences if clause in _CLAUSE.findall(_plain(s))][:1]
+    return out
+
+
+#: Between a source's number and its words: the sentence was judged complete without them, so the letter never prints them
+#: (`answer._shown_citation`); they are checked in their source and shown to the engineer like every quotation.
+NOT_PRINTED = " : "
+
+
+def _not_printed(obj: dict) -> dict:
+    """The accepted text with the words of each source mark of its letter kept as proof only; a Basis line's too when the letter has them."""
+    judged = {(int(m.group(1)), m.group(2)) for line in letter_lines(obj) for m in _MARK.finditer(line)}
+
+    def proof(m: re.Match) -> str:
+        words = m.group(2).lstrip(" \t:,")
+        return f"[S{m.group(1)}{NOT_PRINTED}{words}]" if words and (int(m.group(1)), m.group(2)) in judged else m.group(0)
+
+    def lines(value):
+        return [_MARK.sub(proof, line) for line in value] if isinstance(value, list) else _MARK.sub(proof, value) if isinstance(value, str) else value
+
+    out = {**obj, **{name: lines(obj.get(name)) for name in (*_LETTER, "basis") if name in obj}}
+    if isinstance(obj.get("position"), dict):
+        out["position"] = {name: lines(value) for name, value in obj["position"].items()}
+    return out
+
+
 def compared(question: str, first: dict, second: dict, ask: Callable[..., str]) -> str | None:
     """What the shorter letter lost, changed or added, in words for the writer, or None. The app compares; code holds it to an answer for
     every sentence, to words that stand in the shorter letter, and to every value of a sentence it calls the same."""
     from .aim_review.prompts import parse_json
 
     points = reworded(first, second)
-    if not points and not set(_sentences(letter_lines(second))) - set(_sentences(letter_lines(first))):
-        return None
     numbered = "\n".join(f"{n}. {_bare(s)}" for n, s in enumerate(points, start=1))
-    prompt = (f"THE QUERY:\n{question.strip()}\n\nTHE FIRST LETTER:\n{_letter(first)}\n\nTHE SHORT LETTER:\n{_letter(second)}\n\n"
+    prompt = (f"THE QUERY:\n{question.strip()}\n\nTHE FIRST LETTER:\n{_letter(first, _bare)}\n\nTHE SHORT LETTER:\n{_letter(second, str)}\n\n"
               f"NOTES OF THE FIRST REPLY (they may be moved into the letter):{_listed(_bare(n) for n in _texts(first, 'notes')) or ' none'}\n\n"
               f"THE NUMBERED SENTENCES of the first letter:\n{numbered or '(none)'}")  # fmt: skip
     answer = parse_json(ask(COMPARE, prompt, COMPARED) or "", frozenset({"points"}))
@@ -309,9 +356,9 @@ def compared(question: str, first: dict, second: dict, ask: Callable[..., str]) 
     for p in answer["points"]:
         if isinstance(p, dict) and isinstance(p.get("n"), int):
             said.setdefault(p["n"], []).append(p)
-    read = " ".join([*letter_lines(second), *(q for s in _sentences(letter_lines(second)) if prints_its_quote(s) for _n, q in _MARK.findall(s))])
+    read = " ".join(letter_lines(second))
     after, given = _plain_words(read), values(read)
-    changed, gone = [], []
+    changed, gone = [], [_bare(s) for s in must_stay(question, first, second)]
     for n, sentence in enumerate(points, start=1):
         for p in said.get(n) or [{}]:
             verdict, where = p.get("verdict"), p.get("where") if isinstance(p.get("where"), list) else [p.get("where")]
@@ -389,27 +436,19 @@ def better(text: str, question: str, ask: Callable[..., str]) -> str:
     found = faults(first)
     if not found or len(_sentences(letter_lines(first))) > MAX_SENTENCES:
         return text
-    refusal, last, used = None, None, None
+    refusal, last = None, None
     for attempt in range(1, TRIES + 1):
         try:
             second = parse_json(ask(SYSTEM, request(question, first, found, refusal, last)) or "", KEYS)
-            if used is not None and second == used:
-                break  # nothing more to gain
             if not isinstance(second, dict):
                 refusal, last = "it was not the JSON object asked for.", None
             else:
                 last, refusal = second, refused(first, second) or compared(question, first, second, ask)
             if refusal is None:
-                used = second
-                leans = faults(second).get("quoted")  # good enough to use; with a try left, its sentences are made whole without their quotes
                 log.info("technical query second look: used at try %d, letter %d to %d words, found %s", attempt, words(letter_lines(first)),
                          words(letter_lines(second)), {k: len(v) for k, v in found.items()})  # fmt: skip
-                if not leans:
-                    break
-                refusal = "these sentences are not complete without the words of their source mark (rule 3). Say the whole requirement:" + _listed(leans)
-                continue
-        except Exception as exc:  # noqa: BLE001 - the text that stands is kept, whole; the kind of failure is logged
-            errors.fell_back("technical_query_second_look: the second look did not finish; the text before it stands", exc, None)
-            break
+                return json.dumps(_not_printed(put_back(first, second)), ensure_ascii=False)
+        except Exception as exc:  # noqa: BLE001 - the first reply stands, whole; the kind of failure is logged
+            return errors.fell_back("technical_query_second_look: the second look did not finish; the first reply stands", exc, text)
         log.info("technical query second look: try %d not used (%s)", attempt, " ".join(refusal.split()[:5]).split(":")[0])
-    return text if used is None else json.dumps(put_back(first, used), ensure_ascii=False)
+    return text

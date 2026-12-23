@@ -10,7 +10,7 @@ from app import technical_queries as TQ
 from app import technical_query_auto as A
 from app import technical_query_checked as C
 from app import technical_query_unsupported as US
-from app.answer import QUERY_NO_SOURCE_LABEL, QUERY_QUOTE_LABEL
+from app.answer import QUERY_NO_SOURCE_LABEL, QUERY_POSITION_LABEL, QUERY_QUOTE_LABEL
 from app.technical_query_reply_format import NOTES_HEADING
 
 OWNER = ("owner", True, False)
@@ -87,10 +87,8 @@ def test_odd_replies_list_nothing_wrong(answer):
 
 
 def test_every_label_that_holds_a_sentence_is_listed_with_a_reason():
-    from app.technical_query_reply_checks import PART_LABEL
-
     for label in (US.UNSUPPORTED_LABEL, US.POSITION_LABEL, US.ABBREVIATION_LABEL.format(abbr="ABC"), QUERY_NO_SOURCE_LABEL, "(not confirmed in the sources - to be checked)",
-                  "(clause not checked)", PART_LABEL.format(n=2), "(invented - to be checked)", QUERY_QUOTE_LABEL):  # fmt: skip
+                  "(clause not checked)", QUERY_POSITION_LABEL, QUERY_QUOTE_LABEL):  # fmt: skip
         draft = {"answer": f"The lid is grey [S1]. {label}", "model": None, "unresolved_json": "[]"}
         (point,) = C.points(draft)
         assert A.approval_reasons(draft) and point["why"] and point["sentence"] == "The lid is grey.", label
@@ -98,3 +96,32 @@ def test_every_label_that_holds_a_sentence_is_listed_with_a_reason():
             assert A.approval_reasons({**draft, "answer": C._without_labels(draft["answer"])}) == [], label
     ai = {"answer": "AI recommendation, to be checked: paint the lid.", "model": None, "unresolved_json": "[]"}
     assert C.points(ai)[0]["kinds"] == ["recommendation"] and C._without_labels(ai["answer"]) == "paint the lid."
+
+
+def test_the_note_of_an_older_reply_over_a_whole_part_is_one_point_and_has_no_tick():
+    from app.technical_query_letter import split
+    from app.technical_query_reply_checks import PART_LABEL
+
+    draft = {"answer": f"1. The lid is grey [S1].\nThe wall is 12 mm.\nThe bolt is 20 mm.\n{PART_LABEL.format(n=2)}", "model": "m", "unresolved_json": "[]"}
+    assert [(p["kinds"], p["can_check"]) for p in C.points(draft)] == [(["part"], False)]
+    assert "Evidence for this part" not in split(draft, [])["text"]
+
+
+def test_a_new_reply_keeps_each_statements_own_label_so_each_can_be_checked():
+    result = {"answer_type": "generated", "model": "m", "cited": [1], "passages": [{"document_id": "d1", "page_start": 1, "page_end": 1, "text": "The lid is grey."}],
+              "answer": f"1. The lid is grey [S1].\nThe wall is 12 mm {QUERY_NO_SOURCE_LABEL}.\nThe bolt is 20 mm {QUERY_NO_SOURCE_LABEL}."}  # fmt: skip
+    out, *_ = A.checked_reply(result, [{"id": "e1", "document_id": "d1", "page_start": 1, "page_end": 1, "exact_quote": "The lid is grey."}], "q", label_quotes=True)
+    assert [p["sentence"] for p in C.points({"answer": out["answer"], "model": "m", "unresolved_json": "[]"})] == ["The wall is 12 mm.", "The bolt is 20 mm."]
+
+
+def test_a_bracket_the_writer_wrote_is_shown_and_never_taken_out():
+    draft = {"answer": f"The lid is accepted (the weld map is to be checked by the vendor before delivery) [S1]. {US.UNSUPPORTED_LABEL}", "model": "m", "unresolved_json": "[]"}
+    (point,) = C.points(draft)
+    assert "before delivery" in point["sentence"] and not point["can_check"]
+    assert "before delivery" in C._without_labels(draft["answer"])
+
+
+def test_a_sentence_is_shown_whole_also_past_an_abbreviation():
+    for whole in ("The gap is 3 m as shown in Fig. 4 of the book.", "Valve No. 5 shall be of 40 bar.", "Bolts, e.g. those of the lid, are grey."):
+        draft = {"answer": f"The door is red [S1]. {whole} {US.UNSUPPORTED_LABEL}", "model": "m", "unresolved_json": "[]"}
+        assert [p["sentence"] for p in C.points(draft)] == [whole]

@@ -1239,7 +1239,7 @@ def _shown_citation(match: re.Match, segment: str) -> str:
     belonged ("listed as 10"). A figure of the quote missing from the rest of the sentence keeps it; a quote with no figure is kept
     when most of its words are missing from the sentence."""
     n, quote = match.group(1), (match.group(2) or "").strip()
-    if not quote:
+    if not quote or match.group(0).startswith(f"[S{n} : "):  # judged complete without it (`technical_query_second_look.NOT_PRINTED`)
         return f"[S{n}]"
     rest = set(_QUOTE_WORD.findall(_QUOTED_CITATION.sub(" ", segment).lower()))
     words = [w for w in _QUOTE_WORD.findall(quote.lower()) if len(w) > 2 or any(c.isdigit() for c in w)]

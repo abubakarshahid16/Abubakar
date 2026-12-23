@@ -202,7 +202,7 @@ class DraftIn(BaseModel):
 
 class CheckedIn(BaseModel):
     n: int = Field(ge=1, le=1000)
-    sentence: str = Field(min_length=1, max_length=1000)
+    sentence: str = Field(min_length=1, max_length=5000)
 
 
 class RoutingRuleIn(BaseModel):
