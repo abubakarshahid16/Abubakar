@@ -1144,7 +1144,10 @@ def _call_model(prompt: str, timeout: float = 180.0) -> dict:
         text = raw.get("response") or ""
         # one small second task for a whole new reply to our contractor: its letter complete, short and in its own words; never for a
         # correction, whose answer is only a part (`answer_correction`)
-        if _SECOND_LOOK.get() and not technical_query_direction.is_interface(_QUERY_DIRECTION.get()):
+        ours = not technical_query_direction.is_interface(_QUERY_DIRECTION.get())
+        if ours and not _SECOND_LOOK.get():
+            text = technical_query_rule_fit.not_looked_at(text)
+        elif ours:
             def ask(rules: str, again: str, schema: dict | None = None) -> str:
                 with claude_approved.carrying(carried) if use and carried else contextlib.nullcontext():
                     return chat_model.generate(rules, again, temperature=settings.chat_temperature_document, preference=_PREFERENCE.get(),

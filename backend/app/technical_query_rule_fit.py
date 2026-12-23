@@ -133,13 +133,34 @@ def sources_for(prompt: str, cited: set[int], named: str = "") -> str:
     return "\n\n".join(out)
 
 
+def _rests(letter: list[str]) -> bool:
+    """A sentence of the letter may decide by a rule which chooses or limits, or names a standard."""
+    from .standard_ids import cited_standards
+    from .technical_query_second_look import _plain
+
+    return any(_RESTS_ON_A_RULE.search(_plain(s)) or _CHOOSES.search(_plain(s)) or cited_standards(_plain(s)) for s in letter)
+
+
+def not_looked_at(text: str) -> str:
+    """A whole reply that takes the place of a looked-at one without a look of its own (the one correction of its quotes): when it rests on such
+    a rule it says so, and is held like a check that did not finish (review of 23 Dec 2026: the note of the first reply was lost with it)."""
+    from .aim_review.prompts import parse_json
+    from .config import settings
+    from .technical_query_reply_format import KEYS
+    from .technical_query_second_look import _sentences, letter_lines
+
+    obj = parse_json(text or "", KEYS)
+    if not settings.technical_query_rule_fit_enabled or not isinstance(obj, dict) or not _rests(_sentences(letter_lines(obj))):
+        return text
+    return _noted(text, [NOT_RUN])
+
+
 def look(text: str, question: str, prompt: str, ask: Callable[..., str]) -> tuple[list[str], list[str], dict[str, tuple[int, str]], list[str]] | None:
     """(the decisions whose rule is for another case, those whose rule was not shown to fit), each with its reason, and the source and words of the rule
     for each fitting decision that shows none, and what the writer is told of a choosing rule (precedence, most stringent) not shown to fit; None when nothing
     was asked."""
     from .aim_review.prompts import parse_json
     from .model_evidence import claim_quote_verified
-    from .standard_ids import cited_standards
     from .technical_query_reply_format import KEYS
     from .technical_query_second_look import _marks, _plain, _sentences, letter_lines
 
@@ -147,7 +168,7 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str]) -> tupl
     if not isinstance(obj, dict):
         return None
     letter = _sentences([line for line in letter_lines(obj) if not line.lower().startswith("numbers compared")])
-    if not any(_RESTS_ON_A_RULE.search(_plain(s)) or _CHOOSES.search(_plain(s)) or cited_standards(_plain(s)) for s in letter):
+    if not _rests(letter):
         return None
     sources = sources_for(prompt, {n for n, _words in _marks(obj)}, " ".join(map(_plain, letter)))
     asked = f"THE QUERY:\n{question.strip()}\n\nTHE SOURCES:\n{sources}\n\nTHE LETTER:\n" + "\n".join(f"{n}. {s}" for n, s in enumerate(letter, 1))

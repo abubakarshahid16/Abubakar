@@ -1515,7 +1515,9 @@ def _view(result: dict[str, Any]) -> dict[str, Any]:
         try:
             try:
                 shown["pages"], shown["total_pages"] = _pdf_pages(pdf)
-            except FormError:  # a busy computer can pass the worker's time once (live, 23 Dec 2026): one more try, with the same limits
+            except FormError as exc:  # one more try, with the same limits; not after the long wait of a busy computer
+                if str(exc) == PDF_BUSY:
+                    raise
                 shown["pages"], shown["total_pages"] = _pdf_pages(pdf)
         except FormError as exc:
             shown["note"] = f"The pages cannot be shown here: {exc}. Download the file to read it."

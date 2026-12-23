@@ -703,6 +703,8 @@ AGAIN = (
     "by them and cite them; words that support the decision in general are enough. Only when no source bears on it, do not "
     "decide that fact: say that it is not yet confirmed and what is needed (stance not_yet_confirmed). STILL give the contract's rule that is written for this case, with its citation, when it decides "
     "what the contractor does either way: the order of precedence, an earlier COMPANY answer. Leave out a rule whose condition nobody says is met. "
+    "BEGIN with COMPANY's answer to the request itself: yes, no, or yes for one part and no for the other, as the rule that is written for this case gives it. A fact "
+    "that is still open is said after that answer and never takes its place; only when no source decides the request at all, say that first. "
     "Every other point is answered in full, as before."
 )
 #: Opens the note on a decision that stands in the letter although the comparison found it not proven: it holds approval until the decision is
