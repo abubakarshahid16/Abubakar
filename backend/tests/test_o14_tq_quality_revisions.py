@@ -206,3 +206,15 @@ def test_the_search_done_again_before_a_reply_changes_no_state_and_never_touches
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET evidence_search_version=?, evidence_library=?", (str(I.SEARCH_VERSION), I.library_stamp(conn)))
     assert state("claude (invented)") == "awaiting_review" and len(asked) == 1
+
+
+def test_where_the_older_copy_reads_otherwise_the_engineer_confirms_which_revision_governs():
+    for doc, rev, days in (("g7", "07", "175"), ("g8", "08", "90")):
+        hold_contract(doc, f"{doc}.pdf")
+        _pages(doc, [*_paper(rev, "same"), f"SCHEDULE K\nInvented contract\nRev {rev}\n2.2 The invented check is done within {days} days of the start of the yard."])
+    said = {"document_id": "g8", "text": "2.2 The invented check is done within 90 days of the start of the yard."}
+    same = {"document_id": "g8", "text": "same0x1 is an invented word of the yard same0x2 is an invented word of the yard"}
+    with db.connect() as conn:
+        marks = R.doubts(conn, [same, said], [1, 2], {"g7", "g8"})
+        assert len(marks) == 1 and marks[0].startswith(R.MARK_START + "source 2 is from the newer copy") and "Confirm which revision" in marks[0]
+        assert R.doubts(conn, [same, said], [1], {"g7", "g8"}) == [] == R.doubts(conn, [same, said], [2], {"g8"})

@@ -202,7 +202,7 @@ def _order(group: list[str], facts: dict[str, dict[str, Any]], conn) -> dict[str
         revs = {d: printed_revision(conn, d) if r is None else r for d, r in revs.items()}
     if all(r is not None for r in revs.values()) and len({type(r) for r in revs.values()}) == 1:
         top = max(revs.values())
-        if len(set(revs.values())) == 1:
+        if len(set(revs.values())) == 1 and len({str(facts[d].get("document_date") or "")[:10] for d in live}) == 1:
             return out  # the same revision held twice: neither is older, and there is nothing to warn of
         newest = [d for d in live if revs[d] == top]
         dates = {d: str(facts[d].get("document_date") or "").strip()[:10] for d in live}
@@ -292,6 +292,50 @@ def reply_marks(passages: list[dict[str, Any]], cited: list[int]) -> list[str]:
         out.append(f"{MARK_START}the revision of {_sources(unknown)} is not known: another copy of that contract part is held. "
                    "Check which revision applies before approval.")
     return out
+
+
+def doubts(conn, passages: list[dict[str, Any]], cited: list[int], allowed) -> list[str]:
+    """The mark on each cited source that comes from the newer copy of a contract part while the older copy, also held, reads otherwise there. The higher
+    number was USED; that it is the contractual one is for the engineer to confirm (owner, 23 Dec 2026: never assume that the highest revision governs).
+    Where both copies say the same words there is nothing to decide, and nothing is said."""
+    standing = standings(conn, allowed or ())
+    old = [d for d, s in standing.items() if s == OLDER]
+    if not old:
+        return []
+    keys: dict[str, set[tuple]] = {}
+    facts = _facts(conn, sorted(standing))
+
+    def part(d: str) -> set[tuple]:
+        if d not in keys:
+            keys[d] = _part_keys(conn, d, facts[d])
+        return keys[d]
+
+    out = []
+    for n in dict.fromkeys(c for c in cited if isinstance(c, int) and 1 <= c <= len(passages)):
+        doc = str(passages[n - 1].get("document_id") or "")
+        if standing.get(doc) != NEWEST:
+            continue
+        others = [d for d in old if part(d) & part(doc) and _one_paper(conn, d, doc)]
+        if others and any(_reads_otherwise(str(passages[n - 1].get("text") or ""), _once(conn, "said", d, _said)) for d in others):
+            out.append(n)
+    if not out:
+        return []
+    one = len(out) == 1
+    return [f"{MARK_START}{_sources(out)} {'is' if one else 'are'} from the newer copy of a contract part; the older copy held reads differently there. The newer "
+            "one was used. Confirm which revision is the contractual one before approval."]
+
+
+def _said(texts: list[str]) -> str:
+    return f" {' '.join(_WORD.findall(' '.join(texts).lower()))} "
+
+
+def _reads_otherwise(passage: str, other: str) -> bool:
+    """A number of the passage stands in other words there, or a tenth of the passage does (page heads aside)."""
+    said = _WORD.findall(passage.lower())
+    groups = [said[i : i + _GROUP] for i in range(max(1, len(said) - _GROUP + 1))]
+    groups = [g for g in groups if g and not {"rev", "revision", "page"} & set(g)]
+    missing = [g for g in groups if f" {' '.join(g)} " not in other]
+    return any(w.isdigit() for g in missing for w in g) or len(missing) * 10 > len(groups)
 
 
 def _sources(numbers: list[int]) -> str:

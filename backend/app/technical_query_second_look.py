@@ -528,22 +528,24 @@ def _units(obj: dict) -> dict[tuple[str, int], str]:
 
 
 #: The items a paragraph answers, in its heading: "Items 1 to 3, 5 and 6 - accepted".
-_ITEMS = re.compile(r"^[\s*]{0,4}items?[ \t]{1,3}(\d{1,2}(?:[ \t]{0,3}(?:,|and|&|to|-|\u2013)[ \t]{0,3}(?:and[ \t]{1,3})?\d{1,2}(?![\w.])){0,12})", re.IGNORECASE)
+_ITEMS = re.compile(r"^[\s*]{0,4}items?[ \t]{1,3}(\d{1,2}(?!\d)(?:[ \t]{0,3}(?:,|and|&|to|-|\u2013)[ \t]{0,3}(?:and[ \t]{1,3})?\d{1,2}(?![\w.])){0,12})", re.IGNORECASE)
 
 
 def _items(line: str) -> set[int]:
     m = _ITEMS.match(_plain(line))
-    said = re.sub(r"(\d+)\s*(?:to|-|\u2013)\s*(\d+)", lambda r: ",".join(map(str, range(int(r[1]), int(r[2]) + 1))), m.group(1)) if m else ""
+    said = re.sub(r"(\d+)\s*(?:to|-|\u2013)\s*(\d+)", lambda r: ",".join(map(str, range(int(r[1]), int(r[2]) + 1))) or r[1], m.group(1)) if m else ""
     return {int(n) for n in re.findall(r"\d+", said)}
 
 
 def _by_items(old: dict, new: dict) -> tuple[dict, dict]:
-    """The evaluation paragraphs of both letters that answer the same items, as one unit each; those that name none are one unit together."""
+    """The evaluation paragraphs of both letters that answer the same items, as one unit each; one that names none belongs to
+    the one above it; those before the first item are one unit together."""
     none: tuple[set[int], list, list] = (set(), [], [])
     units: list[tuple[set[int], list, list]] = []
     for at, texts in ((1, old), (2, new)):
+        last: set[int] = set()  # a paragraph that names no item goes on with the one above it
         for key in (k for k in texts if k[0] == "evaluation"):
-            named = _items(texts[key])
+            named = last = _items(texts[key]) or last
             if not named:
                 none[at].append(key)
                 continue

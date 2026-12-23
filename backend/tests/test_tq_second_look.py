@@ -654,7 +654,12 @@ def test_paragraphs_are_matched_by_the_items_they_answer_when_their_number_diffe
     out = json.loads(S.better(json.dumps(draft), "May the lid be shorter?", lambda rules, prompt, schema=None: said(prompt) if rules == S.COMPARE else json.dumps(short)))
     assert out["evaluation"] == [short["evaluation"][0], texts[1], short["evaluation"][2]]
     assert [s["stance"] for s in out["stances"]] == list(stances[:3]) and [s["paragraph"] for s in out["stances"]] == [1, 2, 3]
-    assert S._items("**Items 1 to 3, 5 and 6 \u2013 accepted.**") == {1, 2, 3, 5, 6} and S._items("Item 4 mm") == {4} and S._items("The item 4") == set()
+    assert S._items("**Items 1 to 3, 5 and 6 \u2013 accepted.**") == {1, 2, 3, 5, 6} and S._items("Item 4 mm") == {4} and S._items("The item 4") == set() == S._items("Item 100")
+    assert S._items("Item 4 \u2013 3 bolts") == {4}
+    # a paragraph with no item goes on with the one above it: its condition never lands under another item
+    old = {("evaluation", n): t for n, t in enumerate(["Item 1 \u2013 accepted.", "It must be coated with zinc.", "Item 2 \u2013 accepted."], start=1)}
+    was, now = S._by_items(old, {("evaluation", 1): "Item 1 \u2013 accepted.", ("evaluation", 2): "Item 2 \u2013 accepted."})
+    assert was[("evaluation", 1)] == was[("evaluation", 2)] == now[("evaluation", 1)] != was[("evaluation", 3)] == now[("evaluation", 2)]
 
 
 def test_the_log_names_the_kinds_of_a_refusal_and_never_a_word_of_the_reply():

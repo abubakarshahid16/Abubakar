@@ -907,6 +907,11 @@ def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> lis
 
     # a reply citing an older revision of a contract part while a newer one is held (or a copy whose revision is not known): flagged
     out += revision_marks([p if isinstance(p, dict) else {} for p in passages], list(result.get("cited") or []))
+    from .technical_query_revisions import doubts
+
+    if allowed:
+        with connect() as conn:
+            out += doubts(conn, [p if isinstance(p, dict) else {} for p in passages], list(result.get("cited") or []), allowed)
     if any(isinstance(passages[n - 1], dict) and passages[n - 1].get("ai_reading")
            for n in (result.get("cited") or []) if isinstance(n, int) and 1 <= n <= len(passages)):
         out.append(evidence_authority.READING_MARK)  # said on the item and in the file, whatever the sentence states
