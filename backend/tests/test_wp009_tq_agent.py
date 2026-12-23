@@ -124,10 +124,10 @@ def test_g1_g2_the_loop_searches_reads_whole_clauses_follows_a_number_looks_at_r
         [("open_document", {"number": "INV-STD-200", "looking_for": "barrier fluid"})],
         [("earlier_replies", {"query": "Plan 53B barrier fluid"})],
         [_finish([{"point": "Which flush plan?", "sources": [1], "answered": True},
-                  {"point": "Which barrier fluid?", "sources": [], "answered": False}])],
+                  {"point": "Which barrier fluid?", "sources": [], "answered": False, "open_because": "paper_not_held"}])],
         [_finish([{"point": "Which flush plan?", "sources": [1], "answered": True},
                   {"point": "Which barrier fluid?", "sources": [5], "answered": True},
-                  {"point": "Who witnesses the test?", "sources": [], "answered": False}])],
+                  {"point": "Who witnesses the test?", "sources": [], "answered": False, "open_because": "paper_not_held"}])],
     ])  # fmt: skip
     run, result = _run(item, readable, app)
     assert result.stopped == "finished" and result.requests == 6 == result.rounds
@@ -144,7 +144,7 @@ def test_g1_g2_the_loop_searches_reads_whole_clauses_follows_a_number_looks_at_r
     assert result.unanswered() == ["Who witnesses the test?"]
     marks = result.marks()
     assert marks[0].startswith("Looked through the documents with the Claude app first: 6 question(s) to the Claude app, no cost;")
-    assert marks[1] == "Still unanswered after the look-through: Who witnesses the test?"
+    assert marks[1] == "Still unanswered after the look-through: Who witnesses the test? (the paper that says it is not held)"
     with db.connect() as conn:  # every source is a proposed source of the query, found for the current wording
         rows = {r["id"]: dict(r) for r in conn.execute("SELECT * FROM query_evidence WHERE query_id=?", (item["id"],))}
     question, _ = technical_query_auto.working(item)
@@ -259,7 +259,7 @@ def test_g6_the_draft_route_investigates_first_and_writes_from_its_sources(libra
     app = App([[("read_clause", {"document_id": "spec", "clause": "7.2"})],
                [_finish([{"point": "Which flush plan?", "sources": [2], "answered": True}])],
                [_finish([{"point": "Which flush plan?", "sources": [2], "answered": True},
-                         {"point": "Which grade?", "sources": [], "answered": False}])]])  # fmt: skip
+                         {"point": "Which grade?", "sources": [], "answered": False, "open_because": "paper_not_held"}])]])  # fmt: skip
     out, sent = _route(monkeypatch, item, readable, app)
     assert len(app.seen) == 3
     evidence = sent[0]["evidence"]
@@ -271,7 +271,7 @@ def test_g6_the_draft_route_investigates_first_and_writes_from_its_sources(libra
         unresolved = json.loads(conn.execute("SELECT unresolved_json FROM query_drafts WHERE query_id=? ORDER BY version DESC",
                                              (item["id"],)).fetchone()[0])  # fmt: skip
     assert any(u.startswith("Looked through the documents with the Claude app first: 3 question(s)") for u in unresolved)
-    assert "Still unanswered after the look-through: Which grade?" in unresolved
+    assert "Still unanswered after the look-through: Which grade? (the paper that says it is not held)" in unresolved
     with db.connect() as conn:
         event = conn.execute("SELECT detail FROM query_events WHERE query_id=? AND event='investigated'", (item["id"],)).fetchone()
     assert json.loads(event["detail"])["requests"] == 3  # counts only in the history
@@ -482,13 +482,13 @@ def test_a_look_through_that_breaks_off_by_an_error_is_tried_once_more(library, 
 
 def test_ra6_two_finish_calls_in_one_round_still_get_the_challenge_and_an_early_stop_says_no_point_check(library):
     item, readable = library
-    app = App([[_finish([{"point": "x" * 500, "sources": [], "answered": False}]), _finish([])], [_finish([])]])
+    app = App([[_finish([{"point": "x" * 500, "sources": [], "answered": False, "open_because": "paper_not_held"}]), _finish([])], [_finish([])]])
     _r, result = _run(item, readable, app)
     assert len(app.seen) == 2 and "challenge your own conclusions" in app.seen[1]["transcript"]
     stopped_early = App([[("search_library", {"query": "zzzz nothing"})]] * 3)
     _r, early = _run(item, readable, stopped_early)
     assert "No point-by-point check was made" in " ".join(early.marks())
-    assert TA._points({"points": [{"point": "y" * 500, "sources": [], "answered": False}]}, 0)[0]["point"].endswith(" [cut]")
+    assert TA._points({"points": [{"point": "y" * 500, "sources": [], "answered": False, "open_because": "paper_not_held"}]}, 0)[0]["point"].endswith(" [cut]")
 
 
 def test_ra7_a_clause_number_is_short(library):

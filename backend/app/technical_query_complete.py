@@ -1,0 +1,168 @@
+"""IS THE EVIDENCE COMPLETE? A look-through that ran to its end is not one that found what decides (owner's audit, 23 Dec 2026: most look-throughs were
+recorded as finished with points still open, and one reply refused a design on a clause whose own exception nobody had read).
+
+One check, made once the app has given its points and before anything is decided. Code goes through the sources those points rest on:
+  * a clause that decides "except as required by this standard", "unless otherwise specified": the same paper is searched for what the exception means;
+  * a clause that sends the reader to another clause of its paper that was not read: that clause is read;
+  * a look-up the app asked for that was not run, or whose document could not be opened;
+  * a point that is still open, with the app's own reason for it.
+What was found is put among the sources and handed back with the challenge that every look-through gets anyway, so no request is added for it. A point that
+is open for no good reason gets one more round. What stays open is told to the one who decides, each with its kind: what only the contractor can give, a paper
+that is not held, or what this search did not find (which never means that it is not there). No answer is forced. Nothing of a query is logged but counts.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from typing import Any
+
+log = logging.getLogger(__name__)
+
+#: Look-ups made by code at most, for one query: each is a search on this computer. What is over it is said, never dropped in silence.
+MOST_LOOKUPS = 8
+
+#: Why a point is open, as the app says it. The first four are honest ends; the last two are this search's own.
+CONTRACTOR, NOT_HELD, NOT_SET, NO_REPLY, NOT_FOUND, NOT_LOOKED = (
+    "contractor_must_give_it", "paper_not_held", "read_and_no_paper_sets_it", "no_earlier_reply", "searched_not_found", "not_searched_yet")
+REASONS = (CONTRACTOR, NOT_HELD, NOT_SET, NO_REPLY, NOT_FOUND, NOT_LOOKED)
+HONEST = frozenset({CONTRACTOR, NOT_HELD, NOT_SET, NO_REPLY})
+REASON_WORDS = {
+    CONTRACTOR: "the contractor has to give it",
+    NOT_HELD: "the paper that says it is not held",
+    NOT_SET: "the papers for it were read and none sets it",
+    NO_REPLY: "no earlier COMPANY reply on it is held",
+    NOT_FOUND: "the search did not find it; it may still be there",
+    NOT_LOOKED: "it was not looked for",
+}
+
+_SAYING = r"(?:requir|specif|permit|allow|not|stat|indicat|provid|describ|giv|show|defin|modif|cover|list|agre|approv)\w*"
+#: The words that open an exception, up to the end of what they say.
+EXCEPTION = re.compile(rf"\b(?:except(?:ions?|ed)?|unless|other than|save as|notwithstanding)\b[^.;\n]{{0,160}}|\bwhere (?:noted|{_SAYING} otherwise)\b[^.;\n]{{0,80}}|\bor otherwise {_SAYING}\b[^.;\n]{{0,60}}", re.IGNORECASE)
+#: An exception that says itself where its meaning stands: in this paper, in another clause, elsewhere.
+_ELSEWHERE = re.compile(rf"\b(?:{_SAYING}|below|above|elsewhere|herein|otherwise)\b", re.IGNORECASE)
+_REFERS = re.compile(r"\b(?:paragraphs?|sections?|clauses?|sub-?clauses?|sub-?sections?|para\.?)[ \t]{1,3}(\d{1,2}(?:\.\d{1,3}){1,5})(?![\w%]|[.,]\d)", re.IGNORECASE)
+_SENTENCE = re.compile(r"(?<=[.;:])\s+(?=[A-Z(\d])|\n{2,}")
+
+
+def sentences_of(text: str) -> list[str]:
+    return [" ".join(s.split()) for s in _SENTENCE.split(text or "") if s.strip()]
+
+
+def exceptions_in(text: str) -> list[tuple[str, str]]:
+    """[(the sentence, its exception)] of a source's text."""
+    return [(s, m.group(0).strip()) for s in sentences_of(text) for m in [EXCEPTION.search(s)] if m]
+
+
+def points_elsewhere(exception: str) -> bool:
+    """The exception's meaning stands somewhere else ("as required by this standard", "unless otherwise specified"), not in its own words."""
+    return bool(_ELSEWHERE.search(exception))
+
+
+def referred_in(text: str) -> list[str]:
+    """The clause numbers this text sends its reader to, each once; not its own headings (a number is taken only behind the word clause or its like)."""
+    return list(dict.fromkeys(m.group(1) for m in _REFERS.finditer(text or "")))
+
+
+class Followed:
+    """What code looked up for one query: {what: refs found}, and what it could not."""
+
+    def __init__(self) -> None:
+        self.done: set[tuple] = set()
+        self.found: list[tuple[str, list[str]]] = []
+        self.nothing: list[str] = []
+        self.over = 0
+
+
+def follow_up(run: Any, conn, numbers: list[int], title: str) -> Followed:
+    """Look up the exceptions and the referred clauses of the sources `numbers` (1-based) with the loop's own tools (`agentic_rag.Loop`): the same scope, the
+    same store, the same authority label. What it finds is numbered like every other source."""
+    out = run.followed
+    lookups: list[tuple[tuple, str, Any]] = []
+    for n in numbers:
+        source = run.sources[n - 1]
+        doc, text = source["document_id"], source["text"]
+        for said, exception in exceptions_in(text):
+            if points_elsewhere(exception):
+                rest = said.replace(exception, " ")
+                lookups.append((("exception", doc, said[:200]), f'[S{n}] says "{exception[:160]}"', lambda doc=doc, rest=rest: _search(run, conn, doc, f"{rest[:300]} {title}")))
+        for clause in referred_in(text):
+            if not _read_already(run, doc, clause):
+                lookups.append((("clause", doc, clause), f"[S{n}] sends to its clause {clause}", lambda doc=doc, clause=clause: _clause(run, conn, doc, clause)))
+    for key, what, look in lookups:
+        if key in out.done:
+            continue
+        if len(out.done) >= MOST_LOOKUPS or run._over(run.cancel):
+            out.over += 1
+            continue
+        out.done.add(key)
+        refs = look()
+        if refs:
+            out.found.append((what, refs))
+        else:
+            out.nothing.append(what)
+    return out
+
+
+def _new(run: Any, before: int, context: int) -> list[str]:
+    return [*(f"S{n}" for n in range(before + 1, len(run.sources) + 1)), *(f"C{n}" for n in range(context + 1, len(run.context) + 1))]
+
+
+def _search(run: Any, conn, doc: str, query: str) -> list[str]:
+    """The passages of this one paper for the clause's own subject and the query's title: known ones count too, the app may have passed over them."""
+    return list(dict.fromkeys(r for h in run._search(query, run.readable & {doc}) if (r := run.add(conn, h)) is not None))
+
+
+def _clause(run: Any, conn, doc: str, clause: str) -> list[str]:
+    before, context = len(run.sources), len(run.context)
+    run.tool_clause(conn, {"document_id": doc, "clause": clause})
+    return _new(run, before, context) or ([f"S{n}" for n, s in enumerate(run.sources, 1) if s["document_id"] == doc and _heads(s, clause)])
+
+
+def _heads(source: dict, clause: str) -> bool:
+    return re.search(rf"(?m)^\W{{0,3}}{re.escape(clause)}(?!\d|\.\d)", f"{source.get('locator') or ''}\n{source['text']}") is not None
+
+
+def _read_already(run: Any, doc: str, clause: str) -> bool:
+    return any(s["document_id"] == doc and _heads(s, clause) for s in run.sources)
+
+
+def told(followed: Followed, points: list[dict], failed: list[str]) -> str:
+    """What is added to the challenge; "" when nothing is open."""
+    lines = [f"- {what}: read {', '.join(f'[{r}]' for r in refs)} for what that means here." for what, refs in followed.found]
+    lines += [f"- {what}: a search of that paper brought nothing. Look for it in other words, or say in the point that it is open." for what in followed.nothing]
+    lines += [f"- This look-up did not work, do it again another way: {f}" for f in failed]
+    lines += [f"- Still open: {p['point']} ({REASON_WORDS.get(p.get('open_because'), REASON_WORDS[NOT_LOOKED])})" for p in points if not p.get("answered")]
+    if not lines:
+        return ""
+    return "\nCHECKED BY CODE, go through each before you finish again:\n" + "\n".join(lines)
+
+
+def unfinished(points: list[dict]) -> list[dict]:
+    """The open points without an honest end: the search has not found it, or nobody says why."""
+    return [p for p in points if not p.get("answered") and p.get("open_because") not in HONEST]
+
+
+LAST_ROUND = (
+    "These points are still open, and nothing says that the contractor has to give them or that the paper is not held. Search each once more in the words the "
+    "contract itself would use, and by the clause or document it names. Then call finish: a point you now can answer with its sources; each other one with "
+    "`open_because`. Do not answer a point without a source:\n"
+)
+OPEN_HEAD = (
+    "WHAT THE LOOK-THROUGH LEFT OPEN (checked by code). An open point is never a reason to invent, and never a reason to leave open what the other sources decide:"
+)
+OPEN_RULES = {
+    CONTRACTOR: "only the contractor can give it: ask for it in `to_submit` when the decision waits for it",
+    NOT_HELD: "the paper is not held: decide on what the contractor reports of it, and put the comparison in `notes`",
+    NOT_SET: "the papers for it were read and none sets it: say who has to settle it under the contract, never invent a rule",
+    NOT_FOUND: "this search did not find it: never write that it does not exist or is not required; when a decision rests on it, say so in `notes`",
+}
+
+
+def open_text(points: list[dict], followed: Followed) -> str:
+    """Told to the one who decides; "" when nothing is open."""
+    lines = [f"- {p['point']}: {OPEN_RULES.get(p.get('open_because'), OPEN_RULES[NOT_FOUND])}." 
+             for p in points if not p.get("answered") and p.get("open_because") != NO_REPLY]  # fmt: skip
+    # without the look-through's own source numbers: the reply numbers its sources again
+    lines += [f"- {re.sub(r'^\[S\d+\]', 'a source', what)}, and what that means was not found: name it in `exceptions` as open." for what in followed.nothing]
+    return "\n".join([OPEN_HEAD, *lines]) if lines else ""

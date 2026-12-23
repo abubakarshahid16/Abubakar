@@ -94,8 +94,16 @@ def test_a_reason_is_cut_with_a_mark_and_carries_no_half_source_mark():
     assert line.endswith(" ...") and len(line) <= 240 and "[S" not in F._short('It is for lids [S1 "abc', 240)
 
 
-def test_the_same_papers_other_places_come_along():
-    assert "rank before" in F.sources_for(PROMPT, {1}) and "at sea" not in F.sources_for(PROMPT, {1}) and "Question" not in F.sources_for(PROMPT, {3})
+def test_the_same_papers_other_places_come_first_and_then_every_other_source(monkeypatch):
+    whole = F.sources_for(PROMPT, {1})
+    assert whole.index("rank before") < whole.index("at sea") and "Question" not in F.sources_for(PROMPT, {3})
+    monkeypatch.setattr(F, "MAX_SOURCE_CHARS", len(whole) - 10)
+    assert "rank before" in F.sources_for(PROMPT, {1}) and "at sea" not in F.sources_for(PROMPT, {1})
+
+
+def test_one_missing_fact_in_other_words_is_one_remark():
+    assert F._same_fact("the date of the invented notice", "date the invented notice was given") and not F._same_fact("the date of the notice", "the wall thickness of the lid")
+    assert not F._same_fact("the text of paper X-001", "the text of paper X-002")
 
 
 def test_the_comparison_no_longer_excuses_every_decision_by_a_rule():
@@ -211,7 +219,8 @@ def test_controls_with_a_source_mark_before_the_full_stop_needs_proof():
 
 def test_the_source_of_a_standard_the_letter_names_without_citing_it_comes_along():
     prompt = PROMPT.replace("(Schedule Z, part 3.pdf, page 1)", "(SAES-X-001 rev 2.pdf, page 1)")
-    assert "at sea" in F.sources_for(prompt, {1}, "There is no conflict with SAES-X-001.") and "at sea" not in F.sources_for(prompt, {1}, "There is no conflict with SAES-X-002.")
+    named, other = (F.sources_for(prompt, {1}, f"There is no conflict with SAES-X-00{n}.") for n in (1, 2))
+    assert named.index("at sea") < named.index("rank before") and other.index("rank before") < other.index("at sea")
 
 
 def test_a_negative_or_an_open_answer_is_no_claim_that_papers_agree():

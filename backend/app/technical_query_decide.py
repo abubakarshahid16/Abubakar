@@ -38,11 +38,16 @@ FURTHER = "A general duty, not in the letter because this decision does not need
 ADDED = "Look at this first, the letter says it but it was not decided: "
 HELD = "Check this decision first, the letter does not say it as it was decided: "
 
+#: Two findings on the decisions themselves; both hold approval.
+NOT_DECIDED = "Check this first, this request of the contractor was not decided: "
+EXCEPTION_OPEN = "Check this first, a clause this answer rests on has an exception that was not settled: "
+MISSED = "\n\nYOUR LAST ANSWER LEFT OUT these items of the query. Return the whole object again, with every item number in the `items` of one entry:\n"
+
 _POINTS = {"type": "array", "items": {"type": "string"}}
 _THINGS = {"type": "array", "items": {"type": "object", "required": ["text", "needed_for"], "properties": {
     "text": {"type": "string"}, "needed_for": {"type": "string", "enum": ["this_decision", "general_duty"]}}}}  # fmt: skip
 SHEET = {
-    "type": "object", "required": ["papers", "conflict", "duty", "cost", "requests", "notes"],
+    "type": "object", "required": ["papers", "conflict", "duty", "cost", "exceptions", "requests", "notes"],
     "properties": {
         "papers": {"type": "array", "items": {"type": "object", "required": ["paper", "written_for", "fits"], "properties": {
             "paper": {"type": "string"}, "written_for": {"type": "string"}, "fits": {"type": "string", "enum": ["whole", "part", "not"]},
@@ -53,10 +58,12 @@ SHEET = {
             "whose": {"type": "string", "enum": ["contractor", "company", "both", "no_duty_asked"]}, "text": {"type": "string"}}},
         "cost": {"type": "object", "required": ["needed", "answer", "text"], "properties": {
             "needed": {"type": "boolean"}, "answer": {"type": "string", "enum": ["no_impact", "contractor", "company", "depends"]}, "text": {"type": "string"}}},
-        "requests": {"type": "array", "items": {"type": "object", "required": ["asks", "kind", "stance", "decision", "conditions", "to_do"], "properties": {
-            "asks": {"type": "string"}, "kind": {"type": "string", "enum": ["asks_company", "background"]},
+        "exceptions": {"type": "array", "items": {"type": "object", "required": ["clause", "words", "here"], "properties": {
+            "clause": {"type": "string"}, "words": {"type": "string"}, "here": {"type": "string", "enum": ["does_not_change_it", "applies", "open"]}, "text": {"type": "string"}}}},
+        "requests": {"type": "array", "items": {"type": "object", "required": ["items", "asks", "kind", "stance", "decision", "their_reasons", "conditions", "to_do"], "properties": {
+            "items": {"type": "array", "items": {"type": "integer"}}, "asks": {"type": "string"}, "kind": {"type": "string", "enum": ["asks_company", "background"]},
             "stance": {"type": "string", "enum": ["confirmed", "confirmed_with_condition", "not_yet_confirmed", "not_accepted", "information_only"]},
-            "decision": {"type": "string"}, "their_reason": {"type": "string"}, "conditions": _POINTS, "to_do": _THINGS, "to_submit": _POINTS}}},
+            "decision": {"type": "string"}, "their_reasons": _POINTS, "conditions": _POINTS, "to_do": _THINGS, "to_submit": _POINTS}}},
         "not_there": _POINTS,
         "notes": _POINTS,
     },
@@ -87,11 +94,15 @@ DECIDE = (
     "4. `cost`: `needed` is true for every conflict query and whenever cost, time, a change, a deviation or a waiver is raised. Decide it LAST and from the steps above. No conflict, or the "
     "contractor's own duty, or a requirement the contract already holds: `no_impact`, with the clause. The date of a notice or a change order comes in ONLY when there is a real conflict "
     "AND the paper that governs asks for more than the contract already did. `depends` only then.\n"
-    "5. `requests`: one entry for each thing asked, once, in the contractor's order; requests that one decision answers are one entry. `kind`: `background` for a listed line that only tells facts or is a title or heading of the form, also when it has a number; it gets no decision. "
+    "`exceptions`: before you decide the requests, go through each clause your decisions rest on: when its words hold an exception, a condition or a pointer to another clause or paper (\"except as\", "
+    "\"unless\", \"as required by\"), one entry. `words`: those words with their mark. Find among ALL sources what they point to. `here`: does_not_change_it or applies, and `text` says why with its mark; "
+    "open when no source shows it: then no decision may rest on that clause alone.\n"
+    "5. `requests`: one entry for each thing asked, once, in the contractor's order; requests that one decision answers are one entry. `items`: the numbers of the query's items it answers, as the query numbers them; every item stands in one entry, empty only for a query without numbers. `kind`: `background` for a listed line that only tells facts or is a title or heading of the form, also when it has a number; it gets no decision. "
     "`decision`: COMPANY's answer first, as COMPANY says it (it is accepted, not accepted, confirmed, or what applies), in one sentence with the one reason that decides it. When an earlier COMPANY answer in the sources decides it, "
     "name it. When the contract sets a route or a plan for such a request, or a paper that already gives what is asked, that is the answer. "
     "`not_yet_confirmed` is ONLY for a proposal whose impact cannot be judged without data the contractor holds, or when two answers are possible and no rule of the contract picks one; the decision then says what holds until then.\n"
-    "`their_reason`: when the contractor gives a reason or quotes a clause or a note for its view that the decision does not follow, one sentence that answers that very reason, with its mark; else empty. "
+    "A request to use something else or something lighter than the contract or its design papers require is decided by them: `not_accepted`, the requirement stays, and the route the contract itself gives for a deviation is the contractor's own choice. "
+    "`their_reasons`: for each reason, clause or note the contractor gives for its view that the decision does not follow, one sentence that answers that very reason, with its mark. Say what is true in it first (the standard does list it), then why the decision stands. Empty when the decision follows them all. "
     "`conditions`: only limits that stand in the clause that decides, or values the contractor has to meet for this item. Everything a general reader would add for safety (another review, "
     "another party's approval, a waiver route, a procedure for deviations, repeated duties) is NOT a condition unless the deciding clause demands it for this case or the contractor asks to deviate. "
     "`to_do`: each thing the contractor has to do to carry out this decision, naming its paper, however many; at least what the decision asks it to follow, change or submit. When the answer is that the contractor finds, chooses or gets something itself, say from whom or where, and what it does with it. What the contractor has to do under the contract anyway is left out; `needed_for` is `general_duty` only where you are not sure of that. `to_submit`: only the data that this decision still waits for, the fewest that settle it; nothing when it is decided.\n"
@@ -104,7 +115,8 @@ DECIDE = (
 WRITE = (
     "You are COMPANY's senior engineer. You write COMPANY's letter to a contractor from decisions that are already taken. Return the JSON object only.\n"
     "- Say every decision, condition, duty that is asked about, cost position and thing to do that is listed, once. Change none and add nothing: no reason, no advice, no further condition.\n"
-    "- `evaluation`: FIRST the answer to the request, or in a conflict query whether there is a conflict; then the one reason. One paragraph for each different answer, at most two sentences each. "
+    "- `evaluation`: FIRST the answer to the request, or in a conflict query whether there is a conflict; then the one reason. One paragraph for each different answer, at most two sentences each and one more for each of `their_reasons`. "
+    "When the query has more than one item, a paragraph opens with \"Item 2: \" by the numbers in `items`, never by another count. "
     "`resolution`: what the contractor does next, one short line for each thing to do, and never the evaluation again. `position`: the cost and schedule position, one sentence in `proposal` and its clause with its mark in `basis`; null when no cost is listed. "
     "`information_required`: only what is listed to submit. `basis`: the one to five deciding papers: `paper`, its name and clause, and `source`, the number of the mark that proves it. `next_step`: null. `notes`: the notes, as listed.\n"
     "- `stances`: one entry for every evaluation paragraph, the stance that is listed for that answer and the numbers of its marks.\n"
@@ -204,6 +216,34 @@ def needed_things(sheet: dict) -> dict:
     return {**sheet, "requests": requests, "notes": [*_strings(sheet.get("notes")), *(FURTHER + thing for thing in general)]}
 
 
+def not_decided(sheet: dict, question: str) -> list[str]:
+    """The query's own numbered items that stand in no entry of the decisions, not even as background: nothing asked is ever lost on the way."""
+    from .technical_query_items import items_of
+
+    has = {n for r in sheet.get("requests") or [] if isinstance(r, dict) for n in (r.get("items") if isinstance(r.get("items"), list) else [])}
+    return [f"{n}. {text}" for n, text in enumerate(items_of(question), start=1) if n not in has]
+
+
+def open_exceptions(sheet: dict, prompt: str) -> list[str]:
+    """The exceptions of the clauses the decisions quote that nobody settled: said to be open, or in the quoted sentence of the source and passed over."""
+    from .technical_query_complete import EXCEPTION, points_elsewhere, sentences_of
+    from .technical_query_rule_fit import _short, blocks_of
+    from .technical_query_second_look import _plain_words
+
+    told = [e for e in sheet.get("exceptions") or [] if isinstance(e, dict)]
+    out = [f"{_short(e.get('clause'), 120)}: {_short(e.get('words'), 240)}" for e in told if e.get("here") not in ("does_not_change_it", "applies")]
+    looked_at = [(n, q) for e in told for n, q in _proofs(str(e.get("words") or ""))]
+    blocks = blocks_of(prompt)
+    rests_on = _strings([sheet.get("conflict"), sheet.get("duty"), [[r.get("decision"), r.get("conditions")] for r in _asked(sheet)]])
+    for n, quote in dict.fromkeys(p for text in rests_on for p in _proofs(text)):
+        for sentence in sentences_of(blocks.get(n, "")):
+            said = _plain_words(sentence)
+            found = EXCEPTION.search(sentence) if quote and quote in said else None
+            if found and points_elsewhere(found.group(0)) and not any(n == m and (q in said or said in q) for m, q in looked_at):
+                out.append(_short(sentence, 300))
+    return list(dict.fromkeys(out))
+
+
 def numbered(sheet: dict) -> tuple[dict, list[Point]]:
     """(the decisions as the writer gets them, each with its id; the same as points). A decision without a sentence is never dropped: its answer stands for it."""
     points: list[Point] = []
@@ -223,11 +263,9 @@ def numbered(sheet: dict) -> tuple[dict, list[Point]]:
         listed["cost"] = {"id": "K", "answer": cost.get("answer"), "text": put("K", cost.get("text"), "Cost and schedule position", cost.get("answer"), True)}
     listed["requests"] = []
     for n, r in enumerate(_asked(sheet), start=1):
-        entry = {"id": f"R{n}", "asks": r.get("asks"), "stance": r.get("stance"),
+        entry = {"id": f"R{n}", "items": r.get("items") or [], "asks": r.get("asks"), "stance": r.get("stance"),
                  "decision": put(f"R{n}", r.get("decision"), str(r.get("asks") or "Request"), r.get("stance"), True)}  # fmt: skip
-        if reason := str(r.get("their_reason") or "").strip():
-            entry["answer_to_their_reason"] = {"id": f"R{n}.A", "text": put(f"R{n}.A", reason)}
-        for key, letter in (("conditions", "C"), ("to_do", "T"), ("to_submit", "S")):
+        for key, letter in (("their_reasons", "A"), ("conditions", "C"), ("to_do", "T"), ("to_submit", "S")):
             entry[key] = [{"id": f"R{n}.{letter}{k}", "text": put(f"R{n}.{letter}{k}", text, holds=key == "conditions")} for k, text in enumerate(_strings(r.get(key)), start=1)]
         listed["requests"].append(entry)
     listed["not_there"] = [{"id": f"N{k}", "text": put(f"N{k}", text)} for k, text in enumerate(_strings(sheet.get("not_there")), start=1)]
@@ -330,7 +368,7 @@ def compared(points: list[Point], letter: dict, carried: object) -> tuple[list[P
         here = {n for n, said in paragraphs.items() if said & set(sentences)}
         used |= here
         if p.answer is None:
-            if (p.holds or p.id.endswith(".A")) and polarity_conflict(_plain(" ".join(sentences)), _plain(p.text)):
+            if (p.holds or ".A" in p.id) and polarity_conflict(_plain(" ".join(sentences)), _plain(p.text)):
                 turned.append(p)
             continue
         stands = {stances[n]["stance"] if n in stances else "" for n in here} if p.id.startswith("R") else set()
@@ -398,16 +436,36 @@ def _with_position(letter: dict) -> dict:
     return {**letter, "position": {"proposal": " ".join(said), "basis": basis} if said else None}
 
 
-def _with_absent(done: _Try) -> _Try:
-    """The letter with each "this clause is not there" it did not say, as decided, after its evaluation: a checked fact, which needs no other words."""
+def _filled(done: _Try, carried: object) -> _Try:
+    """The letter with each small point it did not say, in the decided words: a clause that is not there, a thing to do or to submit, an answer to the
+    contractor's own reason. It takes the place of a sentence that was meant to say only this one, else it is added in its own field. A decision, a condition and
+    the cost position are never put in by code. (23 Dec 2026: 7 of 11 letters were written a second time, up to 77 s, for one or two such points.)"""
     from .technical_query_second_look import _texts
 
-    absent = [p for p in done.left if p.id.startswith("N")]
-    if not absent:
+    small = [p for p in done.left if re.match(r"N|R\d+\.[TSA]\d", p.id)]
+    if not small:
         return done
-    *first, last = _texts(done.letter, "evaluation")
-    evaluation = [*first, " ".join([last, *(p.text for p in absent)])]
-    return done._replace(letter={**done.letter, "evaluation": evaluation}, left=[p for p in done.left if p not in absent])
+    at = _carriers(done.letter, carried)
+    fields = {name: _texts(done.letter, name) for name in ("evaluation", "resolution", "information_required")}
+    said = []
+    for p in small:
+        mine = at.get(p.id, ([], ""))[0]
+        if any(set(mine) & set(sentences) for ident, (sentences, _a) in at.items() if ident != p.id):
+            continue  # its sentence says another point too: only the writer can part them
+        place = next(((name, n) for name, lines in fields.items() for n, line in enumerate(lines) if len(mine) == 1 and line.count(mine[0]) == 1), None)
+        if mine and place is None:
+            continue
+        said.append(p)
+        if place:
+            name, n = place
+            fields[name][n] = fields[name][n].replace(mine[0], p.text)
+        elif ".T" in p.id or ".S" in p.id:
+            fields["resolution" if ".T" in p.id else "information_required"].append(p.text)
+        else:  # beside the answer to its request, else at the end of the evaluation
+            decided = at.get(p.id.split(".")[0], ([], ""))[0]
+            n = next((n for n, line in enumerate(fields["evaluation"]) if any(d in line for d in decided)), -1)
+            fields["evaluation"][n] = f"{fields['evaluation'][n]} {p.text}"
+    return done._replace(letter={**done.letter, **{k: v for k, v in fields.items() if v}}, left=[p for p in done.left if p not in said])
 
 
 class _Try(NamedTuple):
@@ -418,7 +476,7 @@ class _Try(NamedTuple):
     long: bool
 
     def faults(self) -> tuple[int, int, bool]:
-        """How far it is from the decisions; a duty that is not said is noted, a clause that is not there is added by code (`_with_absent`), and neither alone
+        """How far it is from the decisions; a duty that is not said is noted, what is small is added by code (`_filled`), and neither alone
         costs one more request (7 letters were written again on 23 Dec 2026, one for a real loss)."""
         return sum(p.holds for p in self.left) + len(self.turned), sum(p.id[0] not in "DN" for p in self.left) + len(self.more), self.long
 
@@ -465,7 +523,7 @@ def _letter(sheet: dict, points: list[Point], request: str, most: int, ask: Call
             refusal = refusal or "\n\nYour last answer was not the JSON object asked for."
             continue
         letter = marks_inside(_with_basis(_with_position({k: v for k, v in got.items() if k != "carried"}), points))
-        now = _Try(letter, *compared(points, letter, got.get("carried")), added(sheet, letter), words(letter_lines(letter)) > most * FAR_TOO_LONG)
+        now = _filled(_Try(letter, *compared(points, letter, got.get("carried")), added(sheet, letter), words(letter_lines(letter)) > most * FAR_TOO_LONG), got.get("carried"))
         best = now if best is None or now.faults() <= best.faults() else best
         if not any(now.faults()):
             break
@@ -485,9 +543,14 @@ def written(question: str, prompt: str, ask: Callable[..., str], beside: Callabl
 
     try:
         sheet = parse_json(ask(DECIDE + _PROPOSAL_RULE, prompt, SHEET) or "", SHEET_KEYS)
+        if isinstance(sheet, dict) and (missed := not_decided(sheet, question)):  # once more, for a request no entry answers
+            again = parse_json(ask(DECIDE + _PROPOSAL_RULE, prompt + MISSED + "\n".join(missed), SHEET) or "", SHEET_KEYS)
+            if isinstance(again, dict) and len(not_decided(again, question)) < len(missed):
+                sheet = again
         if not isinstance(sheet, dict) or not any(isinstance(r, dict) and str(r.get("decision") or "").strip() for r in _asked(sheet)):
             log.warning("technical query decide first: no decision was given, the reply is written the old way")
             return None
+        unsettled = [*(NOT_DECIDED + r for r in not_decided(sheet, question)), *(EXCEPTION_OPEN + e for e in open_exceptions(sheet, prompt))]
         sheet = without_claims(needed_things(settled(sheet)))
         listed, points = numbered(sheet)
         # never less room than the decisions themselves take: "say all of it" and "too long" had every letter written twice (23 Dec 2026)
@@ -497,10 +560,9 @@ def written(question: str, prompt: str, ask: Callable[..., str], beside: Callabl
         done = _letter(sheet, points, request, most, ask)
         if done is None:
             return None
-        done = _with_absent(done)
         asked = _asked(sheet)
         told = [BACKGROUND + str(r.get("asks") or "").strip() for r in sheet.get("requests") or [] if isinstance(r, dict) and r not in asked]
-        notes = list(dict.fromkeys([*done.notes(), *_texts(done.letter, "notes"), *listed["notes"], *told]))
+        notes = list(dict.fromkeys([*unsettled, *done.notes(), *_texts(done.letter, "notes"), *listed["notes"], *told]))
         log.warning("technical query decide first: %d request(s), %d point(s), letter %d of %d words, %d left out, %d turned, %d added", len(listed["requests"]), len(points),
                     words(letter_lines(done.letter)), most, len(done.left), len(done.turned), len(done.more))  # fmt: skip
         text = json.dumps({**done.letter, "notes": notes}, ensure_ascii=False)

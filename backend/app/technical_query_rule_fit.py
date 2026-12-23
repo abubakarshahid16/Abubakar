@@ -74,6 +74,8 @@ SYSTEM = (
     "used for a late one); not_shown when what is given does not show it, for example a date nobody gives.\n"
     "- `why`: at most 25 words: what the rule is for, and what this case is.\n"
     "- `missing`: only for not_shown: the one fact that is missing, at most 12 words, in the SAME words for every sentence that waits for the same fact; else empty.\n"
+    "A rule whose own words hold an exception or a condition (\"except as\", \"unless\") fits only when what is given shows what the exception points to and that this case is "
+    "not in it: look for it among ALL the sources. When they do not show it, it is not_shown, and `missing` is what the exception points to.\n"
     "A sentence that says two papers agree or do not conflict, or that a paper is confirmed or complies, needs the words of BOTH papers. What the query says "
     "about a paper is not that paper's text: when the paper's own words stand neither among the SOURCES nor as attached text in the QUERY, it is not_shown, and `missing` is the text of that paper.\n"
     "A sentence that itself says what the outcome depends on (\"if the notice was given in time ...\", \"where the standard gives no rule ...\") is yes, with that "
@@ -120,12 +122,18 @@ def _short(text: object, most: int) -> str:
     return line if len(line) <= most else line[: most - 4].rsplit(" ", 1)[0] + " ..."
 
 
-def sources_for(prompt: str, cited: set[int], named: str = "") -> str:
-    """The cited sources of the reply's own request, whole, those of a standard the letter names (`named`) without citing it, and the places where those same papers say what they are for."""
+def blocks_of(prompt: str) -> dict[int, str]:
+    """{source number: its whole block} of a reply's request."""
     starts = [(int(m.group(1)), m.start()) for m in _BLOCK.finditer(prompt)]
     end = prompt.rfind("\n\nQuestion: ")
     end = end if end > 0 else len(prompt)
-    blocks = {n: prompt[at : (starts[k + 1][1] if k + 1 < len(starts) else end)].strip() for k, (n, at) in enumerate(starts)}
+    return {n: prompt[at : (starts[k + 1][1] if k + 1 < len(starts) else end)].strip() for k, (n, at) in enumerate(starts)}
+
+
+def sources_for(prompt: str, cited: set[int], named: str = "") -> str:
+    """The cited sources of the reply's own request, whole, those of a standard the letter names (`named`) without citing it, the places where those same papers
+    say what they are for, and then every other source as far as there is room: the exception that turns a decision often stands in a clause nobody cited."""
+    blocks = blocks_of(prompt)
     cited = cited & blocks.keys() or set(blocks)  # a letter that shows no source: all of them, as far as there is room
     from .standard_ids import cited_standards, same_standard
 
@@ -134,7 +142,8 @@ def sources_for(prompt: str, cited: set[int], named: str = "") -> str:
     papers = {_paper(blocks[n]) for n in {*cited, *uncited}}
     scope = [n for n, b in blocks.items() if n not in cited and n not in uncited and _paper(b) in papers and _SCOPE.search(b)][:MAX_SCOPE_BLOCKS]
     out, room = [], MAX_SOURCE_CHARS
-    for n in [*(n for n in blocks if n in cited), *uncited, *scope]:
+    first = [*(n for n in blocks if n in cited), *uncited, *scope]
+    for n in [*first, *(n for n in blocks if n not in first)]:
         if len(blocks[n]) > room:
             continue
         out.append(blocks[n])
@@ -170,6 +179,12 @@ def _sentence(letter: list[str], n: object) -> str:
 
     m = re.fullmatch(r"\s*(\d{1,4})(?:\.0)?\s*", str(n))
     return _plain(letter[int(m.group(1)) - 1]) if m and 0 < int(m.group(1)) <= len(letter) else ""
+
+
+def _same_fact(one: str, other: str) -> bool:
+    """Two missing facts in slightly different words are one ("the date of the notice", "date the notice was given"): one remark for each fact."""
+    a, b = ({w for w in re.findall(r"[a-z0-9][a-z0-9.-]+", t) if len(w) > 3 or any(c.isdigit() for c in w)} for t in (one, other))
+    return one == other or (bool(a and b) and 3 * len(a & b) >= 2 * min(len(a), len(b)) and len(a & b) >= 2 and {w for w in a if re.search(r"\d", w)} == {w for w in b if re.search(r"\d", w)})
 
 
 def _reported(said: str, missing: str, letter: list[str]) -> bool:
@@ -225,7 +240,8 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str], unprove
         if d.get("fits") == "no" and shown and said:
             wrong.append(line)
         elif not (d.get("fits") == "yes" and shown and said):
-            unshown.setdefault(_short(d.get("missing"), 120).casefold() or line, []).append(line)  # also a finding on a sentence that is not there: said, never dropped
+            fact = _short(d.get("missing"), 120).casefold() or line
+            unshown.setdefault(next((known for known in unshown if _same_fact(known, fact)), fact), []).append(line)  # also a finding on a sentence that is not there: said, never dropped
             if _AGREES.search(said) and re.search(r"\btext\b", str(d.get("missing") or ""), re.IGNORECASE):
                 if _reported(said, str(d.get("missing")), letter):
                     continue  # the letter says already whose report it rests on: noted for the engineer, nothing to write again

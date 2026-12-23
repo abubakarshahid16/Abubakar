@@ -648,6 +648,9 @@ RULE_REASON = ("A rule this reply decides by was not shown to fit this case: see
                "out when the rule does fit.")
 DECIDED_REASON = ("The letter leaves out a decision, a condition or the cost position, or says it another way than it was decided: see the first note for the "
                   "engineer. Correct the letter, or take the note out when the letter is right.")
+NOT_DECIDED_REASON = ("A request of the contractor was not decided: see the first note for the engineer. Answer it in the letter, or take the note out when it is answered.")
+EXCEPTION_REASON = ("A clause this reply rests on has an exception that was not settled: see the first note for the engineer. Look at what the exception points to, then "
+                    "correct the decision or take the note out.")
 #: A check that did not finish is no check passed (independent audit, 23 Dec 2026: this note alone held nothing).
 RULE_NOT_RUN_REASON = ("The check that each contract rule fits this case did not finish, so nothing is shown yet: press Write the reply again, or look at "
                        "the rules this reply uses and take that note out.")
@@ -679,13 +682,17 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
         out.append(NO_SOURCE_REASON)
     if _UNCONFIRMED_LABEL_LOOSE.search(answer):
         out.append(UNCONFIRMED_REASON)
-    from .technical_query_decide import HELD
+    from .technical_query_decide import EXCEPTION_OPEN, HELD, NOT_DECIDED
     from .technical_query_rule_fit import NOT_RUN, NOT_SHOWN
     from .technical_query_second_look import UNPROVEN
 
     told = " ".join(whole.lower().split())
     if HELD.strip().lower() in told:
         out.append(DECIDED_REASON)
+    if NOT_DECIDED.strip().lower() in told:
+        out.append(NOT_DECIDED_REASON)
+    if EXCEPTION_OPEN.strip().lower() in told:
+        out.append(EXCEPTION_REASON)
     if NOT_SHOWN.strip().lower() in told:
         out.append(RULE_REASON)
     if NOT_RUN.split(". ")[0].lower() in told:
