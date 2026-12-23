@@ -1605,9 +1605,9 @@ _PLAIN_FIGURE = re.compile(r"(?<![\w.,/-])\d[\d,]*(?:\.\d+)?(?![\w/-]|[.,]\d)")
 def _without_item_names(plain: str, question: str | None) -> str:
     """A query reply's sentence without the query's item number that opens it, a part of the works the question names, and, in a heading that only
     refuses or leaves open, the contractor's own values: each stands in the question and claims nothing of the source (live, 23 Dec 2026)."""
-    asked = " ".join((question or "").split())
+    asked = " ".join(f"{question or ''} {_QUERY_MATERIAL.get()[0]}".split())  # the contractor's names and values stand in the attached form too
     plain = _ITEM_OPENS.sub(lambda m: m.group("lead") + "Item", plain[:2000], count=1) + plain[2000:]
-    plain = _WORKS_PART.sub(lambda m: "named" if re.search(r"(?<!\w)" + re.escape(m.group(0)) + r"(?!\w|[.,]\d)", asked, re.IGNORECASE) else m.group(0), plain)
+    plain = _WORKS_PART.sub(lambda m: "named" if re.search(r"(?<!\w)" + re.escape(m.group(0)).replace("\\ ", "[ ]?") + r"(?!\w|[.,]\d)", asked, re.IGNORECASE) else m.group(0), plain)
     head = _REFUSED_HEAD.match(" ".join(plain.split())) if len(plain) <= 400 else None
     if head and not re.search(r"\b(?:contract|clause|schedule|specified|specification|requires?|required|limit|minimum|maximum|shall|standard)\b", head.group("what"), re.IGNORECASE):
         theirs = set(_PLAIN_FIGURE.findall(asked))
@@ -1872,7 +1872,7 @@ def verify_claims(text: str, passages: list[dict], *,
                     kept_segments.append([segment, "plain", []])
                     lost_tail = False
                     continue
-                if query_labels and not _states_position(segment) and not accepts_proposal(segment) and (left_open(bare) or (informing and asks_only(bare, question)) or compared_from(
+                if query_labels and not _states_position(segment) and not accepts_proposal(segment) and (left_open(bare, f"{question or ''} {_QUERY_MATERIAL.get()[0]}") or (informing and asks_only(bare, question)) or compared_from(
                         segment, question, [t for ln in lines for s in ln["segments"] if s[1] == "verified" for t in (s[0], *(c["quote"] or "" for c in s[2]))])):
                     kept_segments.append([segment, "plain", []])  # a point left open, a request for information, a line of figures proven above
                     lost_tail = False

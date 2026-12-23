@@ -396,6 +396,8 @@ def _clause_not_there(sentence: str) -> bool:
 
 def must_stay(question: str, first: dict, second: dict) -> list[str]:
     """The first sentence of the first letter on each of those, and on each clause the query names, when the second letter has no word on it."""
+    from .standard_ids import cited_standards
+
     after, out = _plain(" ".join(letter_lines(second))), []
     sentences = _sentences(letter_lines(first))
     for stays in _STAYS:
@@ -405,6 +407,9 @@ def must_stay(question: str, first: dict, second: dict) -> list[str]:
     for clause in dict.fromkeys([*_CLAUSE.findall(question), *absent]):
         if clause not in _CLAUSE.findall(after):
             out += [s for s in sentences if clause in _CLAUSE.findall(_plain(s))][:1]
+    # which of two standards governs here, named in no other sentence (live, 23 Dec 2026: one letter said it only in the engineer notes)
+    named = {s.casefold() for s in cited_standards(after)}
+    out += [s for s in sentences if _STAYS[1].search(_plain(s)) and {n.casefold() for n in cited_standards(_plain(s))} - named][:1]
     return list(dict.fromkeys(out))
 
 

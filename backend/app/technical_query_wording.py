@@ -205,12 +205,31 @@ def _joined(texts: list[str]) -> str:
 
 #: The form's own title line read as a request: one line that opens with "Subject:" and gives the contract's number. It asks for nothing.
 _TITLE_LINE = re.compile(r"^\W*subject\s*:[^\n?]{1,400}\bcontract\s?(?:no|number|ref)\b[^\n?]{0,200}$", re.IGNORECASE)
-_ASKING = re.compile(r"\b(?:confirm|clarif|advi[sc]e|approv|accept|provid|specif|inform|indicat|request|kindly|please|concur|agree|whether|propos|shall|should|need|requir|decid|seek|which|"
+_ASKING = re.compile(r"\b(?:verif|waiv|conflict|discrepan|instead|extension|differ|can|may|confirm|clarif|advi[sc]e|approv|accept|provid|specif|inform|indicat|request|kindly|please|concur|agree|whether|propos|shall|should|need|requir|decid|seek|which|"
                      r"what|how|would like|wish|discuss|missing|deviat|review)\w*", re.IGNORECASE)  # fmt: skip
 
 
 def _title_line(question: str) -> bool:
     return bool(_TITLE_LINE.match(question.strip())) and not _ASKING.search(question)
+
+
+#: A plain statement of the form read as a request of its own: "However, for the red lid this is not shown on its sheet."
+_FACT = re.compile(r"^\W{0,3}However,[ ](?!.*[?\n])", re.IGNORECASE)
+_ORDERS = re.compile(r"\b(?:shall|should|must|to be|need\w*|please|kindly|whether|propos\w*|would|wish\w*|seek\w*|request\w*|company)\b|\bconfirm\b|\bclarify\b", re.IGNORECASE)
+
+
+def _facts_joined(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Such a statement stands with the request of its page that asks COMPANY, never as one more request to answer. No word is lost."""
+    out: list[dict[str, Any]] = []
+    asking = [p for p in items if _ASKS_COMPANY.search(p["question"]) or "?" in p["question"]]
+    joined: dict[int, str] = {}
+    for p in items:
+        near = [a for a in asking if a is not p and (a.get("filename"), a.get("page")) == (p.get("filename"), p.get("page"))]
+        if near and p not in asking and len(p["question"]) <= 500 and _FACT.match(p["question"]) and not _ORDERS.search(p["question"]):
+            joined[id(near[-1])] = f"{joined.get(id(near[-1]), '')}\n   {p['question'].strip()}"
+        else:
+            out.append(p)
+    return [{**p, "question": p["question"] + joined[id(p)]} if id(p) in joined else p for p in out]
 
 
 def settled(proposals: list[dict[str, Any]], context: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -229,7 +248,7 @@ def settled(proposals: list[dict[str, Any]], context: list[dict[str, Any]]) -> l
             out[-1] = {**{k: v for k, v in above.items() if k != "lead"}, "question": above["question"] + line}
             continue
         out.append({**p, "question": said})
-    out = _once(out)
+    out = _facts_joined(_once(out))
     out = [p for p in out if not _title_line(p["question"])] or out  # never the last one: a query keeps something to read
     return out + unread(files, [p["question"] for p in out]) if out else out
 
@@ -247,7 +266,7 @@ _WISHES = re.compile(
     r"|\b(?:contractor|we)\W{1,3}(?:seeks?|asks? for)\W{1,3}company(?:['\u2019]s)?\W{1,3}(?:confirmation|clarification|approval|acceptance|concurrence|agreement|advice|guidance|decision)\b"
     r"|\b(?:confirmation|approval|acceptance|concurrence) (?:of|from|by) company\b(?:(?!\band\b)[^.;]){0,60}\bis (?:hereby |kindly )?(?:sought|requested)\b", re.IGNORECASE)  # fmt: skip
 _TOLD = re.compile(r"^\W*(?:if|where|when|as per|under)\b|\b(?:shall|any|every)\b|\balready (?:agreed|approved|accepted)\b|\bwas (?:received|obtained|granted|discussed)\b"
-                   r"|\b(?:would like|wish(?:es)?) to (?:inform|state|highlight|note|clarify that|point out)\b", re.IGNORECASE)  # fmt: skip
+                   r"|\b(?:would like|wish(?:es)?) to (?:confirm that|refer|bring|share|thank|proceed|comply|continue|inform|state|highlight|note|clarify that|point out)\b", re.IGNORECASE)  # fmt: skip
 _OTHERS = re.compile(r"[\"\u201c\u201d]|\bto be confirmed by\b|\b(?:vendor|supplier|sub-?contractor|licensor)s? (?:shall|will|to|is|are)\b", re.IGNORECASE)
 _BOX = r"(?:evaluation|resolution|response|reply|answer|decision|disposition|comments?|remarks|clarifications?|status|representative|approval)"
 #: Where the contractor's words end: a short heading or field that names an answer, or a sign-off, with whatever stands on the line. Too early only leaves

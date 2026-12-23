@@ -106,7 +106,7 @@ def _paper(passage: dict) -> str:
 #: A part of the contract a sentence names ("Schedule B", "Attachment V", "Appendix 3").
 _PART = re.compile(r"\b(?i:schedule|attachment|appendix|annex|exhibit|volume|division)[ ](?:[A-Z]{1,4}|\d{1,3})\b")
 #: Several named at once ("Clauses 4.3 and 7.9", "Schedules B and C"): which of them holds the words is not known.
-_SEVERAL = re.compile(r"\b(?:clauses|sections|paragraphs|articles|schedules|attachments|appendices|annexes|exhibits|volumes)[ ](?:[A-Z]{1,4}\b|\d)", re.IGNORECASE)
+_SEVERAL = re.compile(r"\b(?i:clauses|sections|paragraphs|articles|schedules|attachments|appendices|annexes|exhibits|volumes)[ ](?:[A-Z]{1,4}\b|\d)")
 
 
 def names_its_paper(sentence: str, cited: list[dict]) -> bool:
