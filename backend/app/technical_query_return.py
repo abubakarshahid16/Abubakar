@@ -912,11 +912,12 @@ def _draw_count(doc, pages=None, most: int = MAX_PDF_DRAWS, largest: int = MAX_P
 
     def form(xref: int, depth: int, names: dict[str, int], owner: int) -> int:
         # a form without resources of its own takes the names of what draws it (`owner`: the page or form whose names they are)
-        if doc.xref_get_key(xref, "Resources")[0] != "null":
-            names, owner = _xobjects(doc, xref), xref
+        own = doc.xref_get_key(xref, "Resources")[0] != "null"
+        owner = xref if own else owner
         key = (xref, owner)
         if key in memo:
             return memo[key]
+        names = _xobjects(doc, xref) if own else names
         if depth > MAX_FORM_DEPTH or xref in on_path:
             raise complex_
         content = content_of(xref)

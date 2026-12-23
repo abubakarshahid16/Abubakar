@@ -37,7 +37,7 @@ _WORD = re.compile(r"[^\W_]+(?:[-'’./][^\W_]+)*")
 _VALUE = re.compile(r"(?<![\w.\-])\d+(?:[.,]\d+)?[ \t]?(?:%|°[ \t]?[CF]|[a-zA-Zµ]{1,7}(?:[²³/][a-zA-Z²³\d]{0,4})?)(?![\w-])")
 _UNITS = frozenset("% °c °f mm cm m km in inch inches ft m2 m² m³ m3 kg g t ton tons tonnes kn n nm mpa kpa pa bar barg bara psi psig psia ksi kv v a ma kva "
                    "mva kw mw w hz db dba ppm ppb s sec second seconds min mins minute minutes h hr hrs hour hours day days week weeks month months year years rpm m/s l l/s mol wt%".split())  # fmt: skip
-_NUMBER = re.compile(r"(?<![\w.\-])(?:\d+(?:\.\d+)+|\d{3,}|(?=[A-Z0-9-]*\d)[A-Z0-9]{1,24}(?:-[A-Z0-9]{1,24})+)(?![\w-])")
+_CITED = re.compile(r"(?<![\w.\-])(?:\d+(?:\.\d+)+|\d{3,}|(?=[A-Z0-9-]*\d)[A-Z0-9]{1,24}(?:-[A-Z0-9]{1,24})+)(?![\w-])")
 _DUTY = re.compile(r"\b(?:shall|must|should|required?|requires|responsib\w+|not[ \t]+(?:allowed|permitted|accepted|acceptable)|prohibited)\b", re.IGNORECASE)
 _CONDITION = re.compile(r"\b(?:unless|except|provided|subject[ \t]+to|only|until|prior[ \t]+to|before|without|minimum|maximum|at[ \t]+least|not[ \t]+(?:less|more|exceed))\b", re.IGNORECASE)
 _HEADING = re.compile(r"^[^.:]{1,90}[ \t][\u2013\u2014-][ \t][^.]{1,60}\.?$")
@@ -96,7 +96,7 @@ def values(text: str) -> set[str]:
 
 
 def numbers(text: str) -> set[str]:
-    return {m.group(0).upper() for m in _NUMBER.finditer(_plain(text))} | values(text)
+    return {m.group(0).upper() for m in _CITED.finditer(_plain(text))} | values(text)
 
 
 def _sentences(lines: list[str]) -> list[str]:
