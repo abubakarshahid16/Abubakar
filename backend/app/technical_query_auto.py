@@ -646,6 +646,9 @@ UNPROVEN_REASON = ("A decision of this reply may not be proven by its source: se
                    "the note out when the source does prove it.")
 RULE_REASON = ("A rule this reply decides by was not shown to fit this case: see the first note for the engineer. Correct the decision, or take the note "
                "out when the rule does fit.")
+#: A check that did not finish is no check passed (independent audit, 23 Dec 2026: this note alone held nothing).
+RULE_NOT_RUN_REASON = ("The check that each contract rule fits this case did not finish, so nothing is shown yet: press Write the reply again, or look at "
+                       "the rules this reply uses and take that note out.")
 #: What follows the reasons when approval is refused for them (the decision and the screen's `approval_hold` say the same words).
 REASONS_TAIL = (" Correct each and remove its label, press Write the reply again (under Redo), or write the reply yourself, "
                 "before approval.")
@@ -674,12 +677,15 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
         out.append(NO_SOURCE_REASON)
     if _UNCONFIRMED_LABEL_LOOSE.search(answer):
         out.append(UNCONFIRMED_REASON)
-    from .technical_query_rule_fit import NOT_SHOWN
+    from .technical_query_rule_fit import NOT_RUN, NOT_SHOWN
     from .technical_query_second_look import UNPROVEN
 
-    if NOT_SHOWN.strip().lower() in " ".join(whole.lower().split()):
+    told = " ".join(whole.lower().split())
+    if NOT_SHOWN.strip().lower() in told:
         out.append(RULE_REASON)
-    if UNPROVEN.strip().lower() in " ".join(whole.lower().split()):  # a decision the comparison found not proven: no tick clears it
+    if NOT_RUN.split(". ")[0].lower() in told:
+        out.append(RULE_NOT_RUN_REASON)
+    if UNPROVEN.strip().lower() in told:  # a decision the comparison found not proven: no tick clears it
         out.append(UNPROVEN_REASON)
     if _PART_LABEL_LOOSE.search(answer):
         out.append(PART_REASON)
