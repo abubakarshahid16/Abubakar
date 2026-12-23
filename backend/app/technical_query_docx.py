@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import re
 from datetime import UTC, datetime
@@ -10,6 +11,7 @@ from xml.sax.saxutils import escape
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from . import document_names
+from . import technical_query_clean as C
 from .aim_review_gate import AI_MARK
 from .config import settings
 from .technical_query_tables import shown
@@ -51,7 +53,7 @@ def _style(sid: str, name: str, *, based: str | None = "Normal", ppr: str = "", 
 
 _STYLES = (
     f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles {_NS}>'
-    '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="21"/></w:rPr></w:rPrDefault>'
+    '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:color w:val="000000"/><w:sz w:val="21"/></w:rPr></w:rPrDefault>'
     '<w:pPrDefault><w:pPr><w:spacing w:after="100" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>'
     '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>'
     + _style("Title", "Title", ppr='<w:spacing w:before="0" w:after="160"/>', rpr='<w:b/><w:color w:val="12384F"/><w:sz w:val="36"/>', nxt="Normal")
@@ -71,35 +73,22 @@ _STYLES = (
 
 APPROVED_STATES = {"approved", "sent", "awaiting_confirmation", "resolved"}
 DRAFT_BANNER = "DRAFT - AI, to be checked - not for issue until an engineer approves"
+#: The line over the reply in the team copy (the screen names the program that wrote it; a file never does).
+LETTER_HEADER = "Draft: an engineer checks and signs before it is sent."
 #: The heading of the checks' marks in the team copy: they are never part of the reply.
 TEAM_POINTS = "Team note, not part of the reply: points to check before issue"
 
-_INLINE = re.compile(r"((?<!\w)\*\*[^*\n]+?\*\*(?!\w)|(?<!\w)__[^_\n]+?__(?!\w)|`[^`\n]+?`|(?<![\w*])\*[^*\s][^*\n]*?\*(?![\w*])|(?<![\w])_[^_\s][^_\n]*?_(?![\w]))")
-
-
-def _run(text: str, *, bold: bool = False, italic: bool = False, mono: bool = False) -> str:
-    props = ("<w:b/>" if bold else "") + ("<w:i/>" if italic else "") + ('<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>' if mono else "")
+def _run(text: str, *, bold: bool = False, italic: bool = False, mono: bool = False, mark: bool = False) -> str:
+    """One run; `mark`: the yellow of a sentence the engineer must check (team copy only). Properties in the order Word asks for."""
+    props = (('<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>' if mono else "") + ("<w:b/>" if bold else "") + ("<w:i/>" if italic else "")
+             + ('<w:highlight w:val="yellow"/>' if mark else ""))  # fmt: skip
     props = f"<w:rPr>{props}</w:rPr>" if props else ""
     return f'<w:r>{props}<w:t xml:space="preserve">{escape(text)}</w:t></w:r>'
 
 
-def _inline(text: str, bold: bool = False) -> str:
-    """Markdown emphasis to Word runs: **bold**, *italic*, `code`; the marks themselves never reach the page."""
-    out, pos = [], 0
-    for m in _INLINE.finditer(text):
-        if m.start() > pos:
-            out.append(_run(text[pos : m.start()], bold=bold))
-        tok = m.group(0)
-        if tok.startswith(("**", "__")):
-            out.append(_run(tok[2:-2], bold=True))
-        elif tok.startswith("`"):
-            out.append(_run(tok[1:-1], bold=bold, mono=True))
-        else:
-            out.append(_run(tok[1:-1], bold=bold, italic=True))
-        pos = m.end()
-    if pos < len(text):
-        out.append(_run(text[pos:], bold=bold))
-    return "".join(out)
+def _inline(text: str, bold: bool = False, own: bool = True) -> str:
+    """One line with its Markdown signs read as Word runs (`technical_query_clean.inline`); `own` False: the contractor's words."""
+    return "".join(_run(r.text, bold=r.bold, italic=r.italic, mono=r.mono) for r in C.inline([(text, None)], bold=bold, own=own))
 
 
 def _para(runs: str, style: str | None = None, extra: str = "") -> str:
@@ -107,11 +96,11 @@ def _para(runs: str, style: str | None = None, extra: str = "") -> str:
     return f"<w:p>{f'<w:pPr>{ppr}</w:pPr>' if ppr else ''}{runs}</w:p>"
 
 
-def _p(text: str, bold: bool = False, style: str | None = None, md: bool = False) -> str:
+def _p(text: str, bold: bool = False, style: str | None = None, md: bool = False, own: bool = True) -> str:
     """PLAIN by default (quotes, appendix text, labels, ids stay character for character); md=True only for the AI's own prose."""
     # Word shows a newline inside one text run as a space, so each line is its own run with an explicit break between them.
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    one = _inline if md else (lambda line, b: _run(line, bold=b))
+    one = (lambda line, b: _inline(line, b, own)) if md else (lambda line, b: _run(line, bold=b))
     return _para("<w:r><w:br/></w:r>".join(one(line, bold) for line in lines), style)
 
 
@@ -119,7 +108,7 @@ _BULLET = re.compile(r"^\s*[-*+\u2022]\s+(.*\S)\s*$")
 _NUMBERED = re.compile(r"^\s*(\d{1,3})[.)]\s+(.*\S)\s*$")
 #: A heading line. The closing hashes and spaces are taken off in code (`_heading_words`), never by the pattern: a lazy group
 #: before `\s*#*\s*$` was quadratic on a long line of hashes (10.6 s on 50,000; reviewer A of #2325, round 2).
-_HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*)$")
+_HEADING = re.compile(r"^\s{0,3}(#{1,6}(?=\s)|#{2,6}(?=[^\s#\d]))\s*(.*)$")
 
 
 def _heading_words(m: re.Match) -> str:
@@ -135,28 +124,31 @@ def shown_place(text: str) -> str:
     return _DOUBLE_PAGE.sub("", text)
 
 
-def markdown(text: str) -> str:
-    """The draft's markdown as Word paragraphs: headings (Heading 3), bullets, numbered lines, bold and italic. No literal * or #."""
+def markdown(text: str, own: bool = True) -> str:
+    """Markdown as Word paragraphs: headings (Heading 3), bullets, numbered lines, bold and italic. `own` False: the contractor's words. A
+    line that only named the AI that wrote it is left out."""
     out: list[str] = []
     plain: list[str] = []
 
     def flush() -> None:
         if plain:
-            out.append(_p("\n".join(plain), md=True))
+            out.append(_p("\n".join(plain), md=True, own=own))
             plain.clear()
 
     for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         if not line.strip() or _RULE.match(line):
             flush()
+        elif own and not C.inline([(line, None)]):
+            continue
         elif m := _HEADING.match(line):
             flush()
-            out.append(_para(_inline(_heading_words(m)), "Heading3"))
+            out.append(_para(_inline(_heading_words(m), own=own), "Heading3"))
         elif m := _BULLET.match(line):
             flush()
-            out.append(_para(_run("\u2022\t") + _inline(m.group(1)), "ListBullet", '<w:tabs><w:tab w:val="left" w:pos="540"/></w:tabs>'))
+            out.append(_para(_run("\u2022\t") + _inline(m.group(1), own=own), "ListBullet", '<w:tabs><w:tab w:val="left" w:pos="540"/></w:tabs>'))
         elif m := _NUMBERED.match(line):
             flush()
-            out.append(_para(_run(f"{m.group(1)}.\t") + _inline(m.group(2)), "ListNumber", '<w:tabs><w:tab w:val="left" w:pos="540"/></w:tabs>'))
+            out.append(_para(_run(f"{m.group(1)}.\t") + _inline(m.group(2), own=own), "ListNumber", '<w:tabs><w:tab w:val="left" w:pos="540"/></w:tabs>'))
         else:
             plain.append(line.strip())
     flush()
@@ -298,14 +290,6 @@ def _source_row(n: int, source: str, where: str, quote: str, check: str) -> list
     return [str(n), source, where, _p(quote) if not check else _para(_run(quote) + _run(f"  [{check}]", italic=True))]
 
 
-_HIGHLIGHT_RUN = re.compile(r"<w:r>(<w:rPr>)?")
-
-
-def _highlighted(runs: str) -> str:
-    """The runs with a yellow highlight (a sentence the engineer must check; team copy only)."""
-    return _HIGHLIGHT_RUN.sub(lambda m: '<w:r><w:rPr><w:highlight w:val="yellow"/>' + ("" if m.group(1) else "</w:rPr>"), runs)
-
-
 def letter_xml(letter: dict, team: bool) -> str:
     """The clean letter (`technical_query_letter`) as Word paragraphs. In the team copy each sentence carries its evidence number
     (superscript) and a sentence that failed a check is highlighted; the contractor's letter carries neither."""
@@ -318,11 +302,22 @@ def letter_xml(letter: dict, team: bool) -> str:
             out.append(_para("<w:r><w:br/></w:r>".join(plain)))
             plain.clear()
 
-    def runs_of(pieces: list[dict], first: str) -> str:
+    def runs_of(pieces: list[dict], first: str, bold: bool = False) -> str:
+        # the whole line at once (bold may open in one sentence and close in the next); the space between two sentences is never marked
+        line: list[tuple[str, int]] = []
+        for j, piece in enumerate(pieces):
+            line += [(" ", -1)] * bool(j) + [(first if j == 0 else str(piece.get("t") or "").strip(), j)]
+        shown = C.inline(line, bold=bold)
+        if not shown:
+            return ""
         runs = []
         for j, piece in enumerate(pieces):
-            one = _inline((" " if j else "") + (first if j == 0 else str(piece.get("t") or "").strip()))
-            runs.append(_highlighted(one) if team and piece.get("flag") else one)
+            begun = False  # the space after a sentence goes with the next one, so the evidence number stands right behind its own sentence
+            while shown and (shown[0].tag == j or (shown[0].tag == -1 and not begun)):
+                r = shown.pop(0)
+                begun = begun or r.tag == j
+                marked = team and r.tag == j and bool(piece.get("flag")) and not piece.get("wide")
+                runs.append(_run(r.text, bold=r.bold, italic=r.italic, mono=r.mono, mark=marked))
             if team and piece.get("n"):
                 runs.append(f'<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:t xml:space="preserve">{int(piece["n"])}</w:t></w:r>')
         return "".join(runs)
@@ -333,7 +328,7 @@ def letter_xml(letter: dict, team: bool) -> str:
             flush()
         elif len(pieces) == 1 and pieces[0].get("head"):  # an item's heading sentence: a bold line of its own (`technical_query_letter`)
             flush()
-            out.append(_para(runs_of(pieces, f"**{lead.strip().strip('*').strip()}**")))
+            out.append(_para(runs_of(pieces, lead.strip().strip("*").strip(), bold=True)))
         elif m := _HEADING.match(lead):
             flush()
             out.append(_para(runs_of(pieces, _heading_words(m)), "Heading3"))
@@ -344,7 +339,8 @@ def letter_xml(letter: dict, team: bool) -> str:
             flush()
             out.append(_para(_run(f"{m.group(1)}.\t") + runs_of(pieces, m.group(2)), "ListNumber", tabs))
         else:
-            plain.append(runs_of(pieces, lead.strip()))
+            if runs := runs_of(pieces, lead.strip()):
+                plain.append(runs)
     flush()
     return "".join(out) or _p("")
 
@@ -359,11 +355,11 @@ def evidence_table(letter: dict) -> str:
             + (f": “{s['quote']}”" if s.get("quote") else "")
             for s in e.get("sources") or []
         )
-        checks = " ".join([*(e.get("checks") or []), *([e["why"]] if e.get("why") else [])])
+        checks = C.our_line(" ".join([*(e.get("checks") or []), *([e["why"]] if e.get("why") else [])]))
         rows.append([_p(f"{e['n']}{' (note, not in the letter)' if e.get('note') else ''}"), _p(e.get("sentence") or "", md=True), _p(("CHECK: " if e.get("flag") else "") + (e.get("class_words") or "")),
                      _p(sources or "-"), _p(checks or "-")])  # fmt: skip
     out = [_table(rows, [700, 3100, 1600, 2600, 1360], header=True)] if len(rows) > 1 else []
-    out += [_p(line) for line in letter.get("checks") or []]
+    out += [_p(C.our_line(str(line))) for line in letter.get("checks") or []]
     return "".join(out)
 
 
@@ -402,7 +398,7 @@ def render(query: dict, output: Path | None = None, *, release: bool = False) ->
         ("Query number", number),
         ("Subject", letter_subject(query)),
         ("Date", today),
-        ("Revision", f"Draft {draft['version']}"),
+        ("Revision", str(draft["version"]) if approved else f"Draft {draft['version']}"),
     ]
     if query.get("received_at"):
         info.insert(4, ("Query received", str(query["received_at"])[:10]))
@@ -416,21 +412,16 @@ def render(query: dict, output: Path | None = None, *, release: bool = False) ->
     if not clean:
         body.append(_para(_run(DRAFT_BANNER), "Banner"))
         # Until a reviewer approves, the words are an AI's: say so in the file (one home for the label: aim_review_gate.AI_MARK)
+        # which program wrote it is on the app's own screen (`technical_query_writer`), never in a file (owner, 23 Dec 2026)
         body.append(_p(f"{AI_MARK}: not yet approved by an engineer.", True))
-        # which model wrote it, from the draft's own run record (team copy only; never in the contractor's letter)
-        from .technical_query_writer import written_by
-
-        writer = written_by({**draft, "system": bool(draft.get("model")) if draft.get("system") is None else draft.get("system")})
-        if writer:
-            body.append(_p(f"Team note: {writer}", True))
     # a reply written before its search had finished says so at the top of the file too (owner, 2 Dec 2026)
-    body += [_p(line, True) for line in unfinished(draft)]
+    body += [_p(C.our_line(line), True) for line in unfinished(draft)]
 
     # 2. the question: the extracted question the query page shows, never the raw attachment text
     body.append(_heading("1. Question"))
     asked = (query.get("extracted_question_main") or "").strip()
     if asked:
-        body += [_p("Original question (from the email)", True), markdown(asked)]
+        body += [_p("Original question (from the email)", True), markdown(asked, own=False)]
     else:
         body.append(_p(
             "No question could be extracted from the email text; the query text as received is in Appendix A. "
@@ -439,32 +430,34 @@ def render(query: dict, output: Path | None = None, *, release: bool = False) ->
         # the question read from the attachment (or an engineer's own wording) when nobody has confirmed one (live read, 16 Dec 2026)
         read = next((str(query.get(c) or "").strip() for c in ("edited_question", "proposed_question") if str(query.get(c) or "").strip()), "")
         if read and not (query.get("confirmed_question") or "").strip():
-            body += [_p("Question as read from the query and its attachment (not yet confirmed by an engineer)", True), markdown(read)]
+            body += [_p("Question as read from the query and its attachment" + ("" if approved else " (not yet confirmed by an engineer)"), True), markdown(read, own=False)]
     confirmed = (query.get("confirmed_question") or "").strip()
     if confirmed:
-        body += [_p("Question answered (confirmed by the engineer)", True), markdown(confirmed)]
+        body += [_p("Question answered (confirmed by the engineer)", True), markdown(confirmed, own=False)]
 
     # 3. the proposed answer: the clean letter (technical_query_letter) and, in the team copy, the evidence of each of its sentences;
     # markdown of the stored text only when no letter can be read from it
     from . import technical_query_letter
 
     letter = draft.get("letter") or technical_query_letter.split(draft, query.get("evidence") or [])
+    answer_heading = "2. Response" if approved else "2. Proposed answer"
     if letter:
-        body.append(_heading("2. Proposed answer"))
+        body.append(_heading(answer_heading))
         if not clean and letter.get("header"):
-            body.append(_p(letter["header"], True))
+            body.append(_p(LETTER_HEADER, True))
         body.append(letter_xml(letter, team=not clean))
         if not clean:
             body += [_heading("Evidence for each sentence (team note, not for the contractor)", 2), evidence_table(letter)]
     else:
-        body += [_heading("2. Proposed answer"), markdown(draft["answer"])]
+        body += [_heading(answer_heading), markdown(draft["answer"])]
     from .technical_query_reply_checks import turned_back_mark
 
     handed_back = None if clean else turned_back_mark(draft["answer"] or "")
     if handed_back:  # the team's draft only, never an approved letter; labelled for the engineer, never rewritten
         body.append(_p("Check before issue: " + handed_back, True))
     if any(c.get("evidence_kind") for c in citations):
-        body.append(_p("This reply cites an AI's reading of a picture (AI reading of the picture, to be checked); see the cited passages.", True))
+        body.append(_p("This reply cites a reading of a picture; see the cited passages." if approved
+                       else "This reply cites an AI's reading of a picture (AI reading of the picture, to be checked); see the cited passages.", True))
     assumptions = json.loads(draft.get("assumptions_json") or "[]")
     if assumptions:
         body += [_heading("Assumptions", 2)] + [markdown("\n".join(f"- {x}" for x in assumptions))]
@@ -473,10 +466,11 @@ def render(query: dict, output: Path | None = None, *, release: bool = False) ->
     # process words only in a team-only note; #2294 review B)
     unresolved = [] if clean else json.loads(draft.get("unresolved_json") or "[]")
     if unresolved:
-        body += [_heading(TEAM_POINTS, 2)] + [markdown("\n".join(f"- {x}" for x in unresolved))]
+        body += [_heading(TEAM_POINTS, 2)] + [markdown("\n".join(f"- {C.our_line(str(x))}" for x in unresolved))]
 
     # 4. sources as numbered tables (source, clause or page, quote), keeping the quote-check labels
     body.append(_heading("3. Sources"))
+    picture = "read from the picture" if approved else "AI reading of the picture, to be checked"
     sw = [500, 2600, 1700, 4560]
     head = ["No.", "Source", "Clause / page", "Quote and check"]
     if citations:
@@ -485,20 +479,20 @@ def render(query: dict, output: Path | None = None, *, release: bool = False) ->
                 _source_row(
                     # the source number is the team's key to the evidence panel: never in the approved letter (#2294 review B)
                     n, (f"[{c['label']}] " if not clean else "") + names.get(c["document_id"], c["document_id"]), c.get("pages") or by_id.get(c.get("evidence_id"), {}).get("pages_label") or f"page {c['page']}",
-                    shown(c["exact_quote"]), "AI reading of the picture, to be checked" if c.get("evidence_kind") else "",
+                    shown(c["exact_quote"]), picture if c.get("evidence_kind") else "",
                 )
                 for n, c in enumerate(citations, 1)
             ], sw, header=True)]
     body.append(_heading("Evidence", 2))
     coverage = query.get("evidence_coverage") or {}
     if coverage.get("line"):
-        body.append(_p(str(coverage["line"])))
+        body.append(_p(C.our_line(str(coverage["line"]))))
     if coverage.get("top_rerank_score") is not None:
         body.append(_p(f"Best passage's relevance score (the search reranker's own score, a number and not a verdict): {coverage['top_rerank_score']}."))
     if not clean:  # found passages the draft was not given (not on the question's subject by a word check): counted, team copy
         left_out = query.get("off_subject_mark")  # set by the route for the person exporting (technical_query_auto.annotate_off_subject)
         if left_out:
-            body.append(_p(left_out))
+            body.append(_p(C.our_line(str(left_out))))
     listed = [e for e in query.get("evidence") or [] if e.get("evidence_state", "verified") == "verified"]
     if not listed:
         body.append(_p(no_evidence_line(citations)))
@@ -511,7 +505,7 @@ def render(query: dict, output: Path | None = None, *, release: bool = False) ->
                     + (f" ({e['match_count']} of {e['match_terms']} key terms)" if e.get("match_terms") else ""),
                     shown(e["exact_quote"]),
                     f"{e.get('evidence_state', 'unknown')}; {e.get('supersession_state', 'unknown')}"
-                    + ("; AI reading of the picture, to be checked" if e.get("evidence_kind") else ""),
+                    + (f"; {picture}" if e.get("evidence_kind") else ""),
                 )
                 for n, e in enumerate(listed, 1)
             ], sw, header=True))
@@ -544,7 +538,8 @@ def render(query: dict, output: Path | None = None, *, release: bool = False) ->
     if release:
         header_left = f"{_query_number(query)}  |  {letter_subject(query)}"[:140] + f"  |  {DRAFT_LINE}"
     footer = "RAG Intelligence System" + ("" if approved else f" - {DRAFT_LINE}" if release else " - team copy, AI, to be checked")
-    with ZipFile(target, "w", ZIP_DEFLATED) as package:
+    made = io.BytesIO()
+    with ZipFile(made, "w", ZIP_DEFLATED) as package:
         package.writestr("[Content_Types].xml", _CONTENT)
         package.writestr("_rels/.rels", _RELS)
         package.writestr("word/_rels/document.xml.rels", _DOC_RELS)
@@ -552,4 +547,7 @@ def render(query: dict, output: Path | None = None, *, release: bool = False) ->
         package.writestr("word/header1.xml", _header_xml(header_left))
         package.writestr("word/footer1.xml", _footer_xml(footer))
         package.writestr("word/document.xml", document)
+    if approved:  # every part of the finished file is read before it exists: no name of an AI program leaves in it
+        C.refuse_docx(made.getvalue(), C.known_words(query, *names.values(), *(c.get("exact_quote") for c in citations)))
+    target.write_bytes(made.getvalue())
     return target

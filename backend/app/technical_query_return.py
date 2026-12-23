@@ -22,7 +22,7 @@ NO USABLE FORM (no attachment, an old .doc, a damaged or locked file, a missing 
 (`technical_query_docx.render`) and one sentence on screen saying why.
 
 THE WORDS are the clean letter (`technical_query_letter.split`, #2303): no source numbers, no check labels, no AI opening. Before an
-engineer approves, the file says "AI draft, to be checked by an engineer" at the top and at the answer, and the sentences the checks
+engineer approves, the file says "Draft, to be checked by an engineer" at the top and at the answer, and the sentences the checks
 held are highlighted (Word); after approval it carries the letter only, as the contractor's copy of #2303.
 LOCAL ONLY: the attachment is read on this computer; nothing is sent; no AI is asked. Nothing is logged but kinds and counts.
 """
@@ -45,11 +45,12 @@ from typing import Any
 # Only pdf_guard at import time: the PDF worker process (`tq_pdf_worker`) imports this module and must load no settings, database or
 # secrets; `config` and `stored_paths` are imported where they are used.
 from . import pdf_guard, tq_form_boxes
+from . import technical_query_clean as C
 
 log = logging.getLogger(__name__)
 
 #: The label every produced file carries until an engineer approves (owner, 22 Dec 2026).
-DRAFT_LABEL = "AI draft, to be checked by an engineer"
+DRAFT_LABEL = "Draft, to be checked by an engineer"
 DRAFT_TOP = f"{DRAFT_LABEL}. Not for sending until an engineer approves it."
 
 
@@ -136,7 +137,7 @@ _BULLET = re.compile(r"^\s{0,8}[-*+•]\s+(.*\S)\s*$")
 _NUMBERED = re.compile(r"^\s{0,8}(\d{1,3})[.)]\s+(.*\S)\s*$")
 # The heading's opening marks only; its words are cut with str.strip/rstrip, never by a pattern with two open-ended runs (reviewer A
 # of #2325: the old `(.*?)\s*#*\s*$` took 45 s on '# ' + 50,000 '#' + 'x').
-_HEADING = re.compile(r"[ \t]{0,3}#{1,6}[ \t]")
+_HEADING = C.HEADING
 #: The longest reply line the line patterns look at; a longer line is kept as plain words.
 _LINE_CAP = 4000
 _RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
@@ -155,24 +156,6 @@ class Para:
 
     def text(self) -> str:
         return self.prefix + "".join(r[0] for r in self.runs)
-
-
-def _inline(text: str, held: bool, bold: bool = False) -> list[tuple[str, bool, bool]]:
-    """Markdown emphasis taken off (the marks never reach the form); **bold** kept as bold."""
-    from .technical_query_docx import _INLINE
-
-    out: list[tuple[str, bool, bool]] = []
-    pos = 0
-    for m in _INLINE.finditer(text):
-        if m.start() > pos:
-            out.append((text[pos : m.start()], bold, held))
-        tok = m.group(0)
-        inner = tok[2:-2] if tok.startswith(("**", "__")) else tok[1:-1]
-        out.append((inner, bold or tok.startswith(("**", "__")), held))
-        pos = m.end()
-    if pos < len(text):
-        out.append((text[pos:], bold, held))
-    return out
 
 
 def reply_paragraphs(query: dict[str, Any], draft: dict[str, Any]) -> list[Para]:
@@ -200,12 +183,16 @@ def reply_paragraphs(query: dict[str, Any], draft: dict[str, Any]) -> list[Para]
             lead, para.prefix = m.group(1), "• "
         elif m := _NUMBERED.match(lead):
             lead, para.prefix = m.group(2), f"{m.group(1)}. "
+        line: list[tuple[str, bool]] = []
         for j, piece in enumerate(pieces):
-            words = lead.strip() if j == 0 else " " + str(piece.get("t") or "").strip()
+            words = lead.strip() if j == 0 else str(piece.get("t") or "").strip()
             if bold and j == 0:
                 words = words.strip("*").strip()
-            para.runs += _inline(words, bool(piece.get("flag")), bold)
-        out.append(para)
+            line += [(" ", False)] * bool(j) + [(words, bool(piece.get("flag")) and not piece.get("wide"))]  # the space between two sentences is never held
+        # the whole line at once: bold may open in one sentence and close in the next
+        para.runs = [(r.text, r.bold, bool(r.tag)) for r in C.inline(line, bold=bold)]
+        if para.runs:
+            out.append(para)
     return out
 
 
@@ -343,6 +330,7 @@ class Place:
     where: str
     keep: list[str] = field(default_factory=list)
     kind: str = tq_form_boxes.REPLY
+    box: Node | None = None
 
 
 @dataclass
@@ -362,7 +350,7 @@ def _place(xml: str, paras: list[Node], where: str, kind: str) -> Place:
     keep = [_RUN_TEXT.sub("", xml[p.start : p.end]) if tq_form_boxes.is_prompt(p.text()) else xml[p.start : p.end] for p in marked]
     plain = [p for p in paras if p not in marked]
     model = xml[plain[0].start : plain[0].end] if plain else None
-    return Place(paras[0].start, paras[-1].end, model, where, keep, kind)
+    return Place(paras[0].start, paras[-1].end, model, where, keep, kind, paras[0])
 
 
 def _open_lead(xml: str, cell: Node) -> list[Node]:
@@ -517,8 +505,9 @@ def _xml_text(text: str) -> str:
 #: What of the form's own look the answer never takes: the colour, weight and marks of a title or a heading row. A box whose empty line
 #: carried the white bold letters of the blue title above it gave an answer nobody could read (the owner's picture, 23 Dec 2026).
 _LOOK = re.compile(r"<w:(?:color|b|bCs|i|iCs|u|caps|smallCaps|strike|dstrike|vanish|webHidden|outline|shadow|emboss|imprint|effect|em)(?=[\s/>])[^<>]{0,300}/>")
+_RED = '<w:color w:val="B91C1C"/>'  # the draft line at the top of a file: never yellow, which marks a sentence to check
 #: Said outright, because the paragraph's style may carry that look too; Word's own automatic colour is dark on light and light on dark.
-_PLAIN = '<w:b w:val="0"/><w:bCs w:val="0"/><w:i w:val="0"/><w:iCs w:val="0"/><w:color w:val="auto"/>'
+_PLAIN = '<w:b w:val="0"/><w:bCs w:val="0"/><w:i w:val="0"/><w:iCs w:val="0"/><w:vanish w:val="0"/><w:color w:val="auto"/>'
 _FONT = re.compile(r"<w:rStyle\s[^<>]{0,300}/>|<w:rFonts(?:\s[^<>]{0,600})?/>")
 
 
@@ -535,6 +524,7 @@ def _plain_look(rpr: str) -> str:
 
 
 def _run_xml(text: str, rpr: str, bold: bool, highlight: bool) -> str:
+    rpr = rpr or _plain_look("")  # never the look of the form's own standard style: it can be white
     if bold and '<w:b w:val="0"/>' in rpr:
         rpr = rpr.replace('<w:b w:val="0"/><w:bCs w:val="0"/>', "<w:b/><w:bCs/>")
         bold = False
@@ -545,7 +535,8 @@ def _run_xml(text: str, rpr: str, bold: bool, highlight: bool) -> str:
 
 
 def _numbered_styles(src: zipfile.ZipFile) -> set[str]:
-    """The paragraph styles that number their paragraphs (a list style): the answer never takes one (reviewer B of #2325, form i)."""
+    """The paragraph styles the answer never takes: one that numbers its paragraphs (reviewer B of #2325, form i), and one that hides its
+    words or puts a colour behind them."""
     try:
         if src.getinfo("word/styles.xml").file_size > MAX_WORD_XML:
             raise FormError(TOO_COMPLEX)
@@ -554,10 +545,79 @@ def _numbered_styles(src: zipfile.ZipFile) -> set[str]:
         return set()
     if styles.count("<w:style") > MAX_WORD_ELEMENTS:
         raise FormError(TOO_COMPLEX)
-    return {m.group(1) for m in _STYLE_DEF.finditer(styles) if "<w:numPr" in m.group(2)}
+    found = {m.group(1): m.group(2) for m in _STYLE_DEF.finditer(styles)}
+    unfit = {s for s, body in found.items() if "<w:numPr" in body or _HIDES.search(body) or any(map(_shaded, _SHD.findall(body)))}
+    for _level in range(20):  # a style takes what the style it is based on says
+        more = {s for s, body in found.items() if s not in unfit and (b := _BASED.search(body)) and b.group(1) in unfit}
+        if not more:
+            break
+        unfit |= more
+    return unfit
 
 
-def _paras_xml(paras: list[Para], model: str | None, draft: bool, heading: str | None, numbered: set[str] | frozenset = frozenset()) -> str:
+_BASED = re.compile(r"<w:basedOn\s[^<>]{0,100}w:val=\"([^\"<>]{1,200})\"")
+_HIDES = re.compile(r"<w:highlight\s|<w:(?:vanish|webHidden)(?:\s{0,3}/>|\s{1,3}w:val=\"(?:1|true|on)\")")
+_SHD = re.compile(r"<w:shd\s[^<>]{0,300}/>")
+_FILL = re.compile(r"w:fill=\"([0-9A-Fa-f]{6})\"")
+_AFTER_SHD = re.compile(r"<w:(?:tabs|suppressAutoHyphens|kinsoku|wordWrap|overflowPunct|topLinePunct|autoSpaceDE|autoSpaceDN|bidi|adjustRightInd|snapToGrid|spacing|"
+                        r"ind|contextualSpacing|mirrorIndents|suppressOverlap|jc|textDirection|textAlignment|textboxTightWrap|outlineLvl|divId|cnfStyle|rPr|sectPr|"
+                        r"pPrChange)(?=[\s/>])|</w:pPr>")
+_WHITE = '<w:shd w:val="clear" w:color="auto" w:fill="FFFFFF"/>'
+
+
+def _shaded(shd: str) -> bool:
+    """The shading puts a colour other than white behind the words."""
+    fill = _FILL.search(shd)
+    return "w:themeFill=" in shd or bool(fill and fill.group(1).upper() != "FFFFFF") or not re.search(r"w:val=\"(?:clear|nil)\"", shd)
+
+
+def _dark(shd: str) -> bool:
+    fill = _FILL.search(shd)
+    if not fill:
+        return "w:themeFill=" in shd or 'w:val="solid"' in shd
+    r, g, b = (int(fill.group(1)[i : i + 2], 16) for i in (0, 2, 4))
+    return 0.299 * r + 0.587 * g + 0.114 * b < 150 or 'w:val="solid"' in shd
+
+
+def _on_dark(xml: str, first: Node, src: zipfile.ZipFile) -> bool:
+    """The box the answer goes in is dark (its own shading, its table's, or a dark part of its table's style): Word then writes automatic
+    letters white, and another reader writes them black on the dark. The answer's paragraphs get white behind them instead."""
+    cell = first.parent
+    while cell is not None and cell.kind != "tc":
+        cell = cell.parent
+    if cell is None:
+        return False
+    own = _SHD.findall(_props(xml, cell))
+    if own:
+        return _dark(own[-1])
+    table = cell
+    while table is not None and table.kind != "tbl":
+        table = table.parent
+    if table is None:
+        return False
+    head = xml[table.open_end : table.children[0].start if table.children else table.end]
+    style = re.search(r"<w:tblStyle\s[^<>]{0,100}w:val=\"([^\"<>]{1,200})\"", head)
+    if any(map(_dark, _SHD.findall(head))):
+        return True
+    if style is None or "word/styles.xml" not in src.namelist():
+        return False
+    body = next((m.group(2) for m in _STYLE_DEF.finditer(src.read("word/styles.xml").decode("utf-8", "replace")) if m.group(1) == style.group(1)), "")
+    return any(map(_dark, _SHD.findall(body)))
+
+
+def _behind(ppr: str, white: bool) -> str:
+    """The paragraph's properties without the form's own shading (a yellow or dark band meant for its own words), white when asked."""
+    ppr = _SHD.sub("", ppr)
+    if not white:
+        return ppr
+    if not ppr.endswith("</w:pPr>"):
+        return f"<w:pPr>{_WHITE}</w:pPr>"
+    at = _AFTER_SHD.search(ppr).start()
+    return ppr[:at] + _WHITE + ppr[at:]
+
+
+def _paras_xml(paras: list[Para], model: str | None, draft: bool, heading: str | None, numbered: set[str] | frozenset = frozenset(),
+               white: bool = False) -> str:
     """The reply's paragraphs in the model paragraph's look, without its list numbering (the reply carries its own numbers)."""
     ppr = rpr = ""
     if model and (m := _PPR.search(model)):
@@ -568,12 +628,13 @@ def _paras_xml(paras: list[Para], model: str | None, draft: bool, heading: str |
         if r := _RPR_IN_PPR.search(ppr):  # never the shading of the form's own "Write here"
             rpr = _HIGHLIGHT.sub("", r.group(0))
             ppr = ppr.replace(r.group(0), _plain_look(rpr))
-        rpr = _plain_look(rpr)
+    rpr = _plain_look(rpr)
+    ppr = _behind(ppr, white)
     out: list[str] = []
     if heading:
         out.append(f"<w:p>{ppr}{_run_xml(heading, rpr, True, False)}</w:p>")
     if draft:
-        out.append(f"<w:p>{ppr}{_run_xml(draft_label(), rpr, True, True)}</w:p>")
+        out.append(f"<w:p>{ppr}{_run_xml(draft_label(), rpr, True, False)}</w:p>")
     for para in paras:
         runs = (_run_xml(para.prefix, rpr, False, False) if para.prefix else "") + "".join(
             _run_xml(t, rpr, b, draft and held) for t, b, held in para.runs if t
@@ -638,7 +699,7 @@ def fill_word(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, dict[
         empty = [p for p in chosen if not tq_form_boxes.paras_for(p.kind, paras)]
         for place in sorted((p for p in chosen if p not in empty), key=lambda p: -p.start):
             words = tq_form_boxes.paras_for(place.kind, paras)
-            new = new[: place.start] + _paras_xml(words, place.model, draft, None, numbered) + "".join(place.keep) + new[place.end :]
+            new = new[: place.start] + _paras_xml(words, place.model, draft, None, numbered, bool(place.box) and _on_dark(xml, place.box, src)) + "".join(place.keep) + new[place.end :]
         done = {"placed": "in_form", "where": "the contractor's Word form, " + " and ".join(p.where for p in chosen if p not in empty),
                 "left_empty": [_part_name(p.kind) for p in empty]}
     else:
@@ -693,7 +754,7 @@ def _html_paras(paras: list[Para], draft: bool, heading: str | None, size: float
             (f"<b>{_xml_text(t)}</b>" if b else _xml_text(t)) for t, b, _held in para.runs if t
         )
         parts.append(f"<p style='margin:0 0 4pt 0'>{runs}</p>")
-    return f"<div style='font-family:sans-serif;font-size:{size}pt;line-height:1.25'>{''.join(parts)}</div>"
+    return f"<div style='font-family:sans-serif;font-size:{size}pt;line-height:1.25;color:#000000'>{''.join(parts)}</div>"
 
 
 def _fill_widget(w, paras: list[Para]) -> None:
@@ -703,6 +764,9 @@ def _fill_widget(w, paras: list[Para]) -> None:
 
     w.field_flags |= pymupdf.PDF_TX_FIELD_IS_MULTILINE
     w.text_fontsize = 0
+    w.text_color = (0, 0, 0)  # the form's field may be set to white letters
+    if w.fill_color and len(w.fill_color) in (1, 3) and sum(w.fill_color) / len(w.fill_color) < 0.6:
+        w.fill_color = (1, 1, 1)
     w.field_value = "\n".join(p.text() for p in paras)
     w.update()
 
@@ -1102,6 +1166,7 @@ def _fill_pdf_here(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, 
     with pdf_guard.held():
         doc = _open_form(data)
         try:
+            before = Counter() if draft else _pdf_names(doc)
             first_new = 0
             done, fields = _pdf_field(doc, paras)
             why = "the form has more than one fillable answer field, so none was guessed" if fields > 1 else None
@@ -1124,7 +1189,9 @@ def _fill_pdf_here(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, 
                         why = "the answer place on the form is a form field that is already filled or not alone"
                     else:
                         area = _free_area(page, rect)
-                        if area is not None:
+                        if area is not None and _dark_page(page, area):
+                            why = "the answer space on the form is dark, so the words could not be read there"
+                        elif area is not None:
                             for size in (10, 9, 8, MIN_PT):
                                 probe = pymupdf.open()
                                 trial = probe.new_page(width=page.rect.width, height=page.rect.height)
@@ -1150,9 +1217,27 @@ def _fill_pdf_here(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, 
                 done["draft_mark"] = _draft_mark(doc, first_new - 1 if done["placed"] == "appended" else None)
             done["ticks"] = any(w.field_type in (pymupdf.PDF_WIDGET_TYPE_CHECKBOX, pymupdf.PDF_WIDGET_TYPE_RADIOBUTTON)
                                 for page in doc for w in (page.widgets() or []))
+            if not draft:
+                done["names"] = dict(_pdf_names(doc) - before)
             return doc.tobytes(garbage=0, deflate=True), done
         finally:
             doc.close()
+
+
+@pdf_guard.guarded
+def _dark_page(page, rect) -> bool:
+    """The place on the page is dark: black words could not be read on it."""
+    import pymupdf
+
+    pix = page.get_pixmap(dpi=20, clip=rect, colorspace=pymupdf.csGRAY, alpha=False)
+    return bool(pix.samples) and sum(pix.samples) / len(pix.samples) < 150
+
+
+@pdf_guard.guarded
+def _pdf_names(doc) -> Counter:
+    """The names of AI programs in the PDF's words, fields and file properties, counted."""
+    fields = [str(w.field_value or "") for page in doc for w in page.widgets() or []]
+    return C._bare("\n".join([*(page.get_text() for page in doc), *fields, *(str(v or "") for v in (doc.metadata or {}).values())]))
 
 
 @pdf_guard.guarded
@@ -1251,6 +1336,9 @@ def _safe_stem(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9._ -]{1,50}", "_", stem)[:80].strip() or "form"
 
 
+#: Part of a made file's name: raised when the writing changes, so a file made by an older version is never handed out again.
+_WRITER = "clean-1"
+
 #: The decisions that settle a reply version: the latest of them says whether the latest reply is approved.
 _SETTLING = {"approve", "request_changes", "reject"}
 
@@ -1300,7 +1388,11 @@ def build(query: dict[str, Any], may_read, attachment_id: str | None = None) -> 
     mine.sort(key=lambda c: c["kind"] == "pdf" and technical_query_files.several_forms(query, c["filename"], c["document_id"]))  # its own form first
     picked = picked or next((c for c in mine if c["kind"] in {"word", "pdf"}), None) or next(iter(mine or offered), None)
     paras = reply_paragraphs(query, draft)
+    ours, known = "\n".join(p.text() for p in paras), C.known_words(query)
+    if approved:
+        C.refuse_words(ours, known)
     base = {
+        "known": known,
         "approved": approved,
         "label": None if approved else draft_label(),
         "choices": [{k: c[k] for k in ("attachment_id", "filename", "kind")} for c in offered],
@@ -1319,7 +1411,7 @@ def build(query: dict[str, Any], may_read, attachment_id: str | None = None) -> 
         if data is None:
             why = "the form's file is no longer on this computer"
         else:
-            digest = hashlib.sha256(data + json.dumps([p.text() for p in paras]).encode() + bytes([approved])).hexdigest()[:16]
+            digest = hashlib.sha256(data + json.dumps([_WRITER, *([p.prefix, p.runs] for p in paras)]).encode() + bytes([approved])).hexdigest()[:16]
             ext = "docx" if picked["kind"] == "word" else "pdf"
             target = _folder() / f"{query['id']}-{draft['id']}-{digest}.{ext}"
             meta = target.with_suffix(".json")
@@ -1328,6 +1420,10 @@ def build(query: dict[str, Any], may_read, attachment_id: str | None = None) -> 
                     done = json.loads(meta.read_text())
                 else:
                     filled, done = (fill_word if ext == "docx" else fill_pdf)(data, paras, not approved)
+                    if approved and ext == "docx":
+                        C.refuse_docx(filled, form=data, ours=ours)
+                    elif approved and (more := Counter(done.pop("names", {})) - C._bare(ours)):
+                        C.refuse_words(next(iter(more)))
                     target.write_bytes(filled)
                     meta.write_text(json.dumps(done))
                 log.info("technical query: returned document made (%s, %s)", ext, done.get("placed"))

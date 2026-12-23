@@ -21,8 +21,8 @@ export function pageHref(documentId: string, page?: number | null): string {
 
 /** The page a stored source states: a number, or words such as "pages 12-13". */
 export function pageNumber(page: string | number | null | undefined): number | null {
-  if (page === null || page === undefined || page === "") return null;
-  return typeof page === "number" ? page : firstPageOf(page) ?? (/^\d+/.test(page.trim()) ? parseInt(page, 10) : null);
+  const n = typeof page === "number" ? page : firstPageOf(page) ?? parseInt(/^\s*(?:pp?\.\s*)?(\d+)/i.exec(page ?? "")?.[1] ?? "", 10);
+  return Number.isInteger(n) && n > 0 ? n : null; // 0, "n/a" and an empty page are no page
 }
 
 /** "page 4" for a number, the stored words when they already say it. */

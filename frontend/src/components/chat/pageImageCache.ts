@@ -25,7 +25,7 @@ export function clearPageImages(): void {
   cache.clear();
 }
 
-export interface PageImage { src: string | null; loading: boolean; failed: boolean; answerLocated: boolean | null }
+export interface PageImage { src: string | null; loading: boolean; failed: boolean; answerLocated: boolean | null; why?: string }
 
 export function usePageImage(url: string | null): PageImage {
   const [state, setState] = useState<PageImage & { for: string | null }>({ src: null, loading: url !== null, failed: false, answerLocated: null, for: url });
@@ -37,7 +37,7 @@ export function usePageImage(url: string | null): PageImage {
     let live = true;
     setState({ src: null, loading: true, failed: false, answerLocated: null, for: url });
     void loadPageImage(url).then((r) => {
-      if (live) setState({ src: r.url, loading: false, failed: r.url === null, answerLocated: r.answerLocated, for: url });
+      if (live) setState({ src: r.url, loading: false, failed: r.url === null, answerLocated: r.answerLocated, why: r.why, for: url });
     });
     return () => { live = false; };
   }, [url]);

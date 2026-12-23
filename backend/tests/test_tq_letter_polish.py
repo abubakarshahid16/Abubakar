@@ -259,7 +259,7 @@ def test_the_new_patterns_read_once_on_50000_spaces():
     spaces = " " * 50_000
     started = time.perf_counter()
     for pattern in (L._RECOMMENDATION, L._NUMBERS_LINE, L._BARE_LABEL, L._OTHER_MARK, L._PAREN_MARK, L._MARK_QUOTE,
-                    L._SUBJECT_MARK, L._LEAD_COMMA, L._FIRST_WORD, L._LEADING_LABEL, L._NAME_BEFORE, L._ANY_MARK,
+                    L._SUBJECT_MARK, L._NOUN_MARK, L._LEAD_COMMA, L._FIRST_WORD, L._LEADING_LABEL, L._NAME_BEFORE, L._ANY_MARK,
                     L._QUOTE_MARKS):  # fmt: skip
         for text in (spaces + "x", "(" + spaces + "x", "[S1" + spaces + "x", "- " + spaces + "x", '"' + spaces + "x"):
             pattern.search(text)
@@ -292,3 +292,12 @@ def test_the_part_note_counts_what_the_quote_check_labels_no_source():
         text = answer.verify_claims(sentence, [], label_failed=True)[0]
         assert (answer.QUERY_NO_SOURCE_LABEL in text) is labelled, (sentence, text)
         assert L._needs_source(sentence) is labelled, sentence
+
+
+def test_a_mark_used_as_a_word_reads_as_the_name_of_its_paper():
+    """Taken out, it left a hole: "noting that requires a clear height" (23 Dec 2026)."""
+    lead = L.split(_draft("[S1] requires a clear height of 3,650 mm."), EVIDENCE)["lines"][0][0]["t"]
+    name = lead.split(" requires")[0].strip()
+    said = L.split(_draft("The height is settled by noting that [S1] requires 3,650 mm. Keep the limits set in [S1] before you order. The lid is 3 m [S1]."), EVIDENCE)
+    text = " ".join(x["t"].strip() for line in said["lines"] for x in line)
+    assert f"noting that {name} requires" in text and f"set in {name} before you order" in text and "The lid is 3 m." in text

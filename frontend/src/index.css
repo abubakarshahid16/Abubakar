@@ -623,3 +623,32 @@ table {
 .fullscreen-block svg:not([data-testid="gantt-svg"]):not([data-testid="timeline-svg"]) { width: 100% !important; max-width: none !important; height: auto !important; max-height: calc(100dvh - 9rem); }
 .fullscreen-block [data-testid="visual-block"] { max-width: none; }
 @media (min-width: 768px) { .tight-targets-md :where(button, select, textarea, input, a, [role="button"]) { min-height: 32px; } }
+
+/* THE ANSWER IS ALWAYS READABLE (owner, 23 Dec 2026: "the answer was disappearing in white"). A marked sentence has its own ground and its
+   own text colour in both themes (the browser's own <mark> is black on bright yellow, whatever the theme); a link in it keeps its line and
+   takes the same colour. Measured in src/contrastAnswer.test.ts: 7 : 1 or more. */
+mark {
+  background-color: color-mix(in srgb, var(--color-pill-review-border) 35%, var(--color-pill-review-bg)); /* seen on a dark ground too */
+  color: var(--color-slateish-100);
+  border-radius: 2px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+mark a, mark strong { color: inherit; }
+
+/* PRINTED, OR SAVED AS A PDF FROM THE BROWSER: paper is white in both themes. The dark theme printed its near-white words on it, so the
+   answer was not there. The text and surface colours of the light theme are used on paper. */
+@media print {
+  :root, body, #root, [data-theme] {
+    --color-ink-950: #ffffff !important; --color-ink-900: #ffffff !important; --color-ink-850: #ffffff !important; --color-ink-800: #ffffff !important;
+    --color-ink-700: #e1e5e8 !important; --color-ink-600: #c8ced4 !important; --color-ink-500: #9aa4b2 !important;
+    --color-slateish-100: #0b1220 !important; --color-slateish-200: #111827 !important; --color-slateish-300: #374151 !important;
+    --color-slateish-400: #4b5563 !important; --color-slateish-500: #4b5563 !important;
+    --color-signal-500: #0a544b !important; --color-signal-400: #0a544b !important; --color-signal-300: #0a544b !important;
+    --color-warn-500: #24508f !important; --color-danger-500: #8a2a12 !important; --color-info-500: #4b5563 !important;
+    --color-pill-review-fg: #1d3f6e !important; --color-pill-review-bg: #e8eff8 !important; --color-pill-review-border: #8fb0da !important;
+    color-scheme: light !important;
+  }
+  html, body { background: #ffffff !important; }
+  mark { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

@@ -2,6 +2,7 @@
  *  hint when the request mentions money or time, and ONE action that adds the sentence to the engineer's own reply. The code never puts it
  *  in a draft; the engineer reads it, decides, and saves the reply as any other edit. Kit parts only. */
 import { Button, Small } from "../components/kit/Kit";
+import { plainMarkdown } from "./technicalQueryPlain";
 
 /** The reply with the sentence as its last paragraph, added once (a second press changes nothing). */
 export function withPositionLine(reply: string, line: string): string {
@@ -19,7 +20,7 @@ function ProposedPosition({ position, canEdit, onAdd }: { position: Position; ca
   return (
     <div data-testid="position-proposed" className="mt-6 text-sm text-slateish-300">
       <p className="font-semibold text-slateish-200">{position.proposed_label || "Proposed position, engineer to confirm"}</p>
-      <p className="mt-1 whitespace-pre-wrap">{position.proposed}</p>
+      <p className="mt-1 whitespace-pre-wrap text-slateish-100">{plainMarkdown(position.proposed)}</p>
       <div className="mt-2">
         {canEdit
           ? <Button variant="secondary" size="sm" data-testid="position-proposed-add" onClick={() => onAdd(position.proposed ?? "")}>Add this position to the reply</Button>

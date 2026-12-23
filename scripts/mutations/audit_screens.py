@@ -140,9 +140,9 @@ MUTATIONS: tuple[Mutation, ...] = (
              path=_CORE,
              anchor="    if (!response.ok) {\n"
                     "      signOutOn401(response.status);\n"
-                    "      return { url: null, answerLocated: null, marksLocated: null, marksTotal: null };",
+                    "      return { url: null, answerLocated: null, marksLocated: null, marksTotal: null, why: ",
              replacement="    if (!response.ok) {\n"
-                         "      return { url: null, answerLocated: null, marksLocated: null, marksTotal: null };",
+                         "      return { url: null, answerLocated: null, marksLocated: null, marksTotal: null, why: ",
              target=_T_CLIENT, keyword="page image is refused",
              tags=("auth",)),
     Mutation(id="M1518", phase=1518, runner="vitest",

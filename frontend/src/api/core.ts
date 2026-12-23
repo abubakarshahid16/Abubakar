@@ -263,6 +263,28 @@ export interface ImageObjectResult {
    *  null when the endpoint is not the Sheet's page image. */
   marksLocated: number | null;
   marksTotal: number | null;
+  /** Why there is no picture, in one plain sentence (`pageRefusal`). */
+  why?: string;
+}
+
+/** Why a page is not shown, in one plain sentence, from the server's status and message. A document the person may not read and one that
+ *  is not held read the same. */
+export function pageRefusal(status: number, message: string): string {
+  if (status === 401) return "You are signed out. Sign in, then open the page again.";
+  if (GATEWAY_STATUSES.has(status)) return "The app did not answer. Try again.";
+  const range = /page (\d+) is out of range .*?has (\d+)/.exec(message);
+  if (range) return `The file has ${range[2]} page${range[2] === "1" ? "" : "s"}, so it has no page ${range[1]}.`;
+  if (/no longer on disk/.test(message)) return "The file itself is no longer stored in the app. Ask an administrator to add it again.";
+  if (/no printed pages/.test(message)) return "This kind of file has no fixed pages to show.";
+  if (/could not be read as a PDF/.test(message)) return "The stored file is damaged, or it is not a real PDF.";
+  if (/word file/i.test(message)) return `${message[0].toUpperCase()}${message.slice(1).replace(/\.$/, "")}.`;
+  if (status === 404 || status === 403) return "This document is not there any more, or you may not read it.";
+  return "The page could not be drawn. Try again.";
+}
+
+/** The server's own message in a refused answer ("" when it sent none). */
+export async function refusalMessage(response: Response): Promise<string> {
+  try { return String(((await response.json()) as { detail?: { message?: string } })?.detail?.message ?? ""); } catch { return ""; }
 }
 
 export function count(value: string | null): number | null {
@@ -276,7 +298,7 @@ export async function fetchImageObjectUrl(url: string): Promise<ImageObjectResul
     const response = await fetch(url, { headers });
     if (!response.ok) {
       signOutOn401(response.status);
-      return { url: null, answerLocated: null, marksLocated: null, marksTotal: null };
+      return { url: null, answerLocated: null, marksLocated: null, marksTotal: null, why: pageRefusal(response.status, await refusalMessage(response)) };
     }
     const located = response.headers.get("X-Answer-Located");
     return {

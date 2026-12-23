@@ -73,7 +73,7 @@ SYSTEM = (
     "for a stricter design paper used where the standard is the stricter one; a standard for one place used at another; a rule for a notice given in time "
     "used for a late one); not_shown when what is given does not show it, for example a date nobody gives.\n"
     "- `why`: at most 25 words: what the rule is for, and what this case is.\n"
-    "- `missing`: only for not_shown: the one fact that is missing, at most 12 words, in the SAME words for every sentence that waits for the same fact; else empty.\n"
+    "- `missing`: only for not_shown: the one fact that is missing, at most 12 words, in the SAME words for every sentence that waits for the same fact; else empty. `paper`: only when that fact stands in a paper that is not among the SOURCES: its name and number; else empty.\n"
     "A rule whose own words hold an exception or a condition (\"except as\", \"unless\") fits only when what is given shows what the exception points to and that this case is "
     "not in it: look for it among ALL the sources. When they do not show it, it is not_shown, and `missing` is what the exception points to.\n"
     "A sentence that says two papers agree or do not conflict, or that a paper is confirmed or complies, needs the words of BOTH papers. What the query says "
@@ -88,7 +88,7 @@ SCHEMA = {
     "type": "object", "required": ["decisions"],
     "properties": {"decisions": {"type": "array", "items": {"type": "object", "required": ["n", "rule_words", "case_words", "fits", "why", "missing"], "properties": {
         "n": {"type": "integer"}, "rule_words": {"type": "string"}, "case_words": {"type": "string"},
-        "fits": {"type": "string", "enum": ["yes", "no", "not_shown"]}, "why": {"type": "string"}, "missing": {"type": "string"}}}}},
+        "fits": {"type": "string", "enum": ["yes", "no", "not_shown"]}, "why": {"type": "string"}, "missing": {"type": "string"}, "paper": {"type": "string"}}}}},
 }  # fmt: skip
 #: Asked in the same request for a letter written from decisions, which has no other comparison with its sources (`technical_query_decide`).
 PROVED = (
@@ -151,12 +151,20 @@ def sources_for(prompt: str, cited: set[int], named: str = "") -> str:
     return "\n\n".join(out)
 
 
+def _papers(text: str) -> set[str]:
+    """The documents' own numbers in a text: letters and digits, never a clause or a value; also of a series the reader of standards does not know."""
+    from .technical_query_second_look import numbers, values
+
+    return {c for c in numbers(text) - values(text) if re.search(r"[A-Z]", c)}
+
+
 def _rests(letter: list[str]) -> bool:
-    """A sentence of the letter may decide by a rule which chooses or limits, or names a standard."""
+    """A sentence of the letter may decide by a rule which chooses or limits, or names a standard or any other numbered paper (23 Dec 2026: a letter that named
+    only papers with a letter behind their number was not looked at, and did not say so)."""
     from .standard_ids import cited_standards
     from .technical_query_second_look import _plain
 
-    return any(_RESTS_ON_A_RULE.search(_plain(s)) or _CHOOSES.search(_plain(s)) or cited_standards(_plain(s)) for s in letter)
+    return any(_RESTS_ON_A_RULE.search(_plain(s)) or _CHOOSES.search(_plain(s)) or cited_standards(_plain(s)) or _papers(_plain(s)) for s in letter)
 
 
 def not_looked_at(text: str) -> str:
@@ -190,14 +198,18 @@ def _same_fact(one: str, other: str) -> bool:
 def _reported(said: str, missing: str, letter: list[str]) -> bool:
     """The judged sentence itself, or one that names the paper that is missing, says that it rests on the contractor's report."""
     from .standard_ids import cited_standards, same_standard
-    from .technical_query_second_look import _plain, numbers, values
+    from .technical_query_second_look import _plain
 
-    def papers(text: str) -> set[str]:  # a document's own number: letters and digits, never a clause or a value
-        return {c for c in numbers(text) - values(text) if re.search(r"[A-Z]", c)}
-
-    ids, codes = cited_standards(missing), papers(missing)
-    names = [s for s in map(_plain, letter) if codes & papers(s) or any(same_standard(i, c) for i in ids for c in cited_standards(s))]
+    ids, codes = cited_standards(missing), _papers(missing)
+    names = [s for s in map(_plain, letter) if codes & _papers(s) or any(same_standard(i, c) for i in ids for c in cited_standards(s))]
     return any("according to the contractor" in s.casefold() for s in [said, *names])
+
+
+def _remarks(unshown: list[str]) -> list[str]:
+    """The engineer's notes on what was not shown: they hold approval, but not where the only thing missing is a paper that is not held."""
+    from .technical_query_complete import PAPER_NOT_HELD
+
+    return [u if u.startswith(PAPER_NOT_HELD) else NOT_SHOWN + u for u in dict.fromkeys(unshown)]
 
 
 def look(text: str, question: str, prompt: str, ask: Callable[..., str], unproven: list[str] | None = None) -> tuple[list[str], list[str], dict[str, tuple[int, str]], list[str]] | None:
@@ -205,7 +217,9 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str], unprove
     for each fitting decision that shows none, and what the writer is told of a choosing rule (precedence, most stringent) not shown to fit; None when nothing
     was asked. `unproven`: a list to fill, in the same one request, with the decisions whose own source does not prove them."""
     from .aim_review.prompts import parse_json
+    from .config import settings
     from .model_evidence import claim_quote_verified
+    from .technical_query_complete import PAPER_NOT_HELD, truly_not_held
     from .technical_query_reply_format import KEYS
     from .technical_query_second_look import _marks, _plain, _sentences, letter_lines
 
@@ -227,6 +241,7 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str], unprove
             u = u if isinstance(u, dict) else {}
             unproven.append(f"{_short(_sentence(letter, u.get('n')), 300) or 'a decision of this letter'} ({_short(u.get('why'), 240) or 'no reason given'})")
     wrong, proofs, loose = [], {}, []
+    looked_for: dict[str, bool] = {}  # {a paper the check misses: code found that it is truly not held}
     unshown: dict[str, list[str]] = {}  # one note for each missing fact, however many sentences wait for it
     blocks = [(int(m.group(1)), part) for part in re.split(r"\n\n(?=\[S\d{1,3}\] \()", sources) if (m := _BLOCK.match(part))]
     for d in answer["decisions"]:
@@ -241,7 +256,11 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str], unprove
             wrong.append(line)
         elif not (d.get("fits") == "yes" and shown and said):
             fact = _short(d.get("missing"), 120).casefold() or line
-            unshown.setdefault(next((known for known in unshown if _same_fact(known, fact)), fact), []).append(line)  # also a finding on a sentence that is not there: said, never dropped
+            paper = _short(d.get("paper"), 120) if said and d.get("fits") == "not_shown" else ""
+            if paper and paper not in looked_for:
+                looked_for[paper] = settings.technical_query_decide_first_enabled and truly_not_held(paper)  # goes live with the deciding engine
+            fact = PAPER_NOT_HELD + paper if looked_for.get(paper) else fact
+            unshown.setdefault(fact if looked_for.get(paper) else next((known for known in unshown if not known.startswith(PAPER_NOT_HELD) and _same_fact(known, fact)), fact), []).append(line)  # also a finding on a sentence that is not there: said, never dropped
             if _AGREES.search(said) and re.search(r"\btext\b", str(d.get("missing") or ""), re.IGNORECASE):
                 if _reported(said, str(d.get("missing")), letter):
                     continue  # the letter says already whose report it rests on: noted for the engineer, nothing to write again
@@ -257,7 +276,7 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str], unprove
     if left:  # the app passed over a sentence that says which paper wins: said in one note, never silent
         unshown["left out"] = [f"{_short(s, 300)} (the check named no rule for it)" for s in left]
     log.warning("technical query rule check: %d decision(s) by a rule, %d for another case, %d not shown", len(answer["decisions"]), len(wrong), sum(map(len, unshown.values())))
-    return wrong, [" / ".join(dict.fromkeys(lines)) for lines in unshown.values()], proofs, loose
+    return wrong, [(f"{fact}. It would show: " if fact.startswith(PAPER_NOT_HELD) else "") + " / ".join(dict.fromkeys(lines)) for fact, lines in unshown.items()], proofs, loose
 
 
 def _with_proofs(text: str, proofs: dict[str, tuple[int, str]]) -> str:
@@ -300,7 +319,7 @@ def checked(text: str, question: str, prompt: str, ask: Callable[..., str], agai
     unshown: list[str] = []  # both stand as found until the letter written again has been looked at: a failure in between never loses it
 
     def held() -> list[str]:
-        return [*(UNPROVEN + w for w in dict.fromkeys(wrong)), *(NOT_SHOWN + u for u in dict.fromkeys(unshown))]
+        return [*(UNPROVEN + w for w in dict.fromkeys(wrong)), *_remarks(unshown)]
 
     try:
         found = look(text, question, prompt, ask)
@@ -398,7 +417,7 @@ def beside(decisions: str, question: str, prompt: str, ask: Callable[..., str]) 
                 return not_looked_at(text)
             wrong, unshown, proofs = found[0], found[1], found[2]
             new = [f"{_short(s, 300)} (this rule is in the letter, not in the decisions that were checked)" for s in _undecided(text, decisions)]
-            return _noted(_with_proofs(text, proofs), [*(UNPROVEN + w for w in dict.fromkeys([*wrong, *doubted])), *(NOT_SHOWN + u for u in dict.fromkeys([*unshown, *new]))])
+            return _noted(_with_proofs(text, proofs), [*(UNPROVEN + w for w in dict.fromkeys([*wrong, *doubted])), *_remarks([*unshown, *new])])
         except Exception as exc:  # noqa: BLE001 - as in `checked`: the letter stands and says that this check did not finish
             log.warning("technical query rule check beside the letter: not finished, %d finding(s) kept", len(doubted))
             return errors.fell_back("technical_query_rule_fit: the rule check did not finish; the reply stands", exc, _noted(text, [*(UNPROVEN + w for w in dict.fromkeys(doubted)), NOT_RUN]))

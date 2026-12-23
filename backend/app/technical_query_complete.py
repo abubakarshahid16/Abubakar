@@ -13,6 +13,7 @@ that is not held, or what this search did not find (which never means that it is
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from typing import Any
@@ -38,6 +39,118 @@ REASON_WORDS = {
     NOT_FOUND: "the search did not find it; it may still be there",
     NOT_LOOKED: "it was not looked for",
 }
+
+#: The engineer's note for a paper that is truly not held (owner, 23 Dec 2026: that is no fault and holds nothing). Followed by its name.
+PAPER_NOT_HELD = "Paper not held, compare it when it comes: "
+
+
+#: Words of a name that name no paper of their own, and a part of the contract: it is in the contract held, so "not found" is all that can be said.
+_NO_NAME = frozenset(
+    "the and for with from this that its project spec specs rev revision edition issue latest document documents paper papers specification specifications standard standards contract contracts contractor "
+    "company text none unknown not applicable named given vendor vendors manufacturer manufacturers certified approved held available drawing drawings report section clause paragraph query form".split())
+_CONTRACT_PART = re.compile(r"\b(?:schedule|attachment|appendix|annex|exhibit|volume|part|division|form of agreement)\b", re.IGNORECASE)
+#: A query, a clarification or a letter asks about a paper, and a list of contents names it: neither is the paper.
+_ASKS_OF_IT = re.compile(r"(?<![A-Za-z])(?:TQ|CFC|IQ|RFI)(?![A-Za-z])|\b(?:letter|transmittal|minutes)\b", re.IGNORECASE)
+#: A paper that came with a query (a drawing the contractor attached) is a held paper; the query itself is not.
+_ATTACHED = re.compile(r"(?<![A-Za-z])(?:attachments?|att|annex|enclosures?|encl)(?![A-Za-z])", re.IGNORECASE)
+_LISTS_IT = re.compile(r"\b(?:contents|index|list of|documents? list|references?)\b|\.{5}", re.IGNORECASE)
+#: How far into a page a paper prints its own name.
+_HEAD = 600
+#: The words with which a page points to another paper: "Ref 1: ...", "(Doc. No: ...".
+_POINTS_TO_IT = re.compile(r"\bref(?:erence)?\b\.?[ ]?(?:no\.?[ ]?)?\d|\([ ]?doc(?:ument)?\b\.?[ ]?(?:no|number)\b", re.IGNORECASE)
+_POINTED = re.compile(r"(?:\b(?:as per|per|refer(?:red)?(?: to)?|see|in accordance with|according to|compl(?:y|ies) with|ref(?:erence)?\b\.?[ ]?(?:no\.?[ ]?)?\d{1,2})\b\W+(?:\w+\W+){0,4}|\([ ]?doc(?:ument)?\b[\W_]{0,3}(?:no|number)?\W{0,4})$", re.IGNORECASE)
+_IN_A_SENTENCE = re.compile(r"(?<![A-Za-z])(?!(?:number|no|document|drawing|specification|title|rev)\b)[a-z]{2,}[\s(]{1,3}$")
+#: A drawing sheet's own label, and the same when it opens its line right before the number.
+_DRAWING_LABEL = re.compile(r"\b(?:dr[ao]wing|drg|dwg)s?\b[\s.:]{0,4}(?:number\b|num\b|no\b|n\u00b0|n\u00ba|#)|\bdocument[ \t]+(?=[A-Z0-9]+[-_/])", re.IGNORECASE)
+_LABEL_ALONE = re.compile(r"(?:^|\n)(?![^\n]{0,40}\b(?:per|refer|see|ref)\b)[^\n(]{0,40}?\b(?:dr[ao]wing|drg|dwg|document|doc)\b[\s.:]{0,4}(?:number|num|no|id|n\u00b0|n\u00ba|#)?[\s.:]{0,6}$", re.IGNORECASE)
+_POINTED_ABOVE = re.compile(r"\b(?:as per|per|refer to|see|in accordance with|according to|compl(?:y|ies) with)[ \t]*\n\s*$", re.IGNORECASE)
+
+
+def _may_be_its_own(number: str, page: str) -> bool:
+    """The page may be the paper of this number: it stands there at least once without a sign that the page only speaks of it (words that point to it, a
+    bracket, running text, a list of papers). A doubt is a yes: "not held" is never said on a doubt (23 Dec 2026: no word rule told every title block from a note)."""
+    parts = re.findall(r"[A-Za-z]+|\d+", number)
+    spaced = r"[\W_]{0,3}"
+    like = re.compile(rf"(?<![A-Za-z0-9]){spaced.join(rf'[0-9]{{{len(p)}}}' if p.isdigit() else re.escape(p) for p in parts)}(?![A-Za-z0-9])", re.IGNORECASE)
+    labelled = _DRAWING_LABEL.search(page)
+    hits = list(re.finditer(rf"(?<![A-Za-z0-9]){spaced.join(map(re.escape, parts))}(?![A-Za-z0-9])", page, re.IGNORECASE))
+    top = len(page) - len(page.lstrip())
+    if any(_LABEL_ALONE.search(page[max(0, m.start() - 120) : m.start()]) or m.start() == top for m in hits):
+        return True
+    if not labelled and _LISTS_IT.search(page[:_HEAD]):
+        return False
+    for m in hits:
+        before = page[max(0, m.start() - 120) : m.start()]
+        line = before.rsplit("\n", 1)[-1]  # the notes above a title block point to other papers
+        if _POINTED.search(line) or _IN_A_SENTENCE.search(line) or (not line.strip() and _POINTED_ABOVE.search(before)):
+            continue
+        near = {re.sub(r"[\W_]", "", o.group(0)).casefold() for o in like.finditer(page[max(0, m.start() - 200) : m.end() + 200])}
+        if labelled or len(near) < 3:
+            return True
+    return False
+
+
+def truly_not_held(paper: object) -> bool:
+    """Code's own look at every held document, each kind of it: none is the paper of this name, has its number in its own name or as a drawing's own number, or prints its name at the head of a page. A paper that is only
+    mentioned (in a query, a list, another paper) is not held.
+    True only after a look that could have found it: a name that names no paper ("none", "the contract"), a part of the contract and a look that failed are
+    False. So is a held document that the person may not read: it is "not found", a thing to look at, and nothing more is said."""
+    from types import SimpleNamespace
+
+    from . import agentic_rag, applicability, errors
+    from .db import connect
+    from .standard_ids import cited_standards
+
+    name = re.sub(r"\b(?:rev(?:ision)?|issue|edition)\b\.?[ ]?\w{1,4}\b", " ", " ".join(str(paper or "").split())[:200], flags=re.IGNORECASE)
+
+    def words_in(text: str) -> list[str]:
+        return [w for w in re.findall(r"[a-z0-9]+", text.casefold()) if (len(w) > 2 or w.isdigit()) and w not in _NO_NAME]
+
+    numbers = {n for n in re.findall(r"(?<![\w-])[A-Za-z0-9]+(?:[-_/][A-Za-z0-9]+)*(?![\w-])", name) if re.search(r"[A-Za-z]", n) and re.search(r"\d", n) and len(n) > 4}
+    title = words_in(re.sub("|".join(map(re.escape, [*cited_standards(name), *numbers])) or r"(?!)", " ", name))
+    words = title if len(title) > 1 else words_in(name)  # its title, looked for apart from a number that stands beside it
+    if _CONTRACT_PART.search(name) or not words or (len(words) < 2 and not numbers):
+        return False
+
+    def flat(text: object) -> str:
+        return re.sub(r"[^a-z0-9]", "", str(text or "").casefold())
+
+    try:
+        with connect() as conn:
+            held = [dict(r) for r in conn.execute("SELECT d.id AS id, d.filename AS filename, c.document_number AS document_number, c.title AS title "
+                                                  "FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id").fetchall()]  # fmt: skip
+            standards = cited_standards(name)
+            if any(applicability.find_standard(held, i) for i in standards):
+                return False
+            called = {e["id"]: f"{e['filename'] or ''} {e['title'] or ''}".replace("_", " ") for e in held}
+            held = [e for e in held if not _ASKS_OF_IT.search(called[e["id"]]) or _ATTACHED.search(called[e["id"]])]
+            named = [flat(" ".join(str(e.get(k) or "") for k in ("title", "filename", "document_number"))) for e in held]
+            stems = [flat(w[:-1] if len(w) > 3 and w.endswith("s") else w) for w in words]  # "Data Sheets" in a file's name is the "datasheet" of the query
+            if any(flat(n) in t for n in numbers for t in named) or any(all(w in t for w in stems) for t in named):
+                return False
+            # it may stand inside a bound volume. A standard is only looked for by its number: the other standards list it on short lines of their own, and so they do
+            # any paper they refer to
+            books = [e["id"] for e in held if not cited_standards(str(e["filename"] or "").replace("_", " "))]
+            loop = SimpleNamespace(readable=frozenset(books))
+            for n in (n for n in numbers if re.search(r"[-_/]", n)):
+                own, others = agentic_rag.Loop.pages_numbered(loop, conn, n)
+                if any(_may_be_its_own(n, p["text"]) for p in [*own, *others]):
+                    return False
+            wanted = [(re.findall(r"[A-Za-z0-9]+", n), n, 12, 40) for n in numbers if n not in standards] + ([(stems, None, 2, 4)] if len(title) > 1 and not standards else [])
+            for look, number, more, first in wanted:
+                rows = conn.execute("SELECT page FROM (SELECT p.document_id AS doc, substr(COALESCE(NULLIF(TRIM(p.text), ''), o.text, ''), 1, ?) AS page FROM pages p LEFT JOIN page_ocr o "
+                                    "ON o.document_id = p.document_id AND o.page_no = p.page_no AND o.error IS NULL) WHERE doc IN (SELECT value FROM json_each(?)) AND "
+                                    + " AND ".join("replace(replace(page, ' ', ''), '-', '') LIKE ?" for _ in look), (_HEAD, json.dumps(books), *(f"%{w}%" for w in look)))  # fmt: skip
+                most = more + len(look)
+                for (page,) in rows:
+                    lines = [ln for ln in page.splitlines() if ln.strip()][:first]
+                    if not _LISTS_IT.search(page) and any(all(w in flat(ln) for w in ([flat(number)] if number else look)) and not _POINTS_TO_IT.search(ln) and len(re.findall(r"[^\W_]+", ln)) <= most
+                                                          and (not number or _may_be_its_own(number, page)) for ln in lines):  # fmt: skip
+                        return False
+            return True
+    except Exception as exc:  # noqa: BLE001 - logged by its kind: a look that failed proves nothing, so the point stays a thing to look at
+        return errors.fell_back("technical_query_complete: whether a paper is held was not looked at", exc, False)
+
 
 _SAYING = r"(?:requir|specif|permit|allow|not|stat|indicat|provid|describ|giv|show|defin|modif|cover|list|agre|approv)\w*"
 #: The words that open an exception, up to the end of what they say.
@@ -77,7 +190,7 @@ class Followed:
         self.over = 0
 
 
-def follow_up(run: Any, conn, numbers: list[int], title: str) -> Followed:
+def follow_up(run: Any, conn, numbers: list[int], subject: str) -> Followed:
     """Look up the exceptions and the referred clauses of the sources `numbers` (1-based) with the loop's own tools (`agentic_rag.Loop`): the same scope, the
     same store, the same authority label. What it finds is numbered like every other source."""
     out = run.followed
@@ -88,8 +201,9 @@ def follow_up(run: Any, conn, numbers: list[int], title: str) -> Followed:
         doc, text = source["document_id"], source["text"]
         for said, exception in exceptions_in(text):
             if points_elsewhere(exception):
-                rest = said.replace(exception, " ")
-                lookups.append((("exception", doc, said[:200]), f'[S{n}] says "{exception[:160]}"', lambda doc=doc, rest=rest: _search(run, conn, doc, f"{rest[:300]} {title}", GENERAL_HITS if doc in general else HITS)))
+                # what the query is about, then the exception's own words: with the clause's sentence in front the clause it means came eighth (23 Dec 2026)
+                words = f"{subject} {exception}" if subject else said
+                lookups.append((("exception", doc, said[:200]), f'[S{n}] says "{exception[:160]}"', lambda doc=doc, words=words: _search(run, conn, doc, words[:400], GENERAL_HITS if doc in general else HITS)))
         for clause in referred_in(text):
             if not _read_already(run, doc, clause):
                 lookups.append((("clause", doc, clause), f"[S{n}] sends to its clause {clause}", lambda doc=doc, clause=clause: _clause(run, conn, doc, clause)))
@@ -110,7 +224,7 @@ def follow_up(run: Any, conn, numbers: list[int], title: str) -> Followed:
 
 
 def _search(run: Any, conn, doc: str, query: str, hits: int = HITS) -> list[str]:
-    """The passages of this one paper for the clause's own subject and the query's title: known ones count too, the app may have passed over them."""
+    """The passages of this one paper for an exception: known ones count too, the app may have passed over them."""
     return list(dict.fromkeys(r for h in run._search(query, run.readable & {doc})[:hits] if (r := run.add(conn, h)) is not None))
 
 

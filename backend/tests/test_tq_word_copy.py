@@ -189,7 +189,7 @@ def test_the_route_gives_the_draft_before_and_the_clean_copy_after_approval(tmp_
 def test_a_held_sentence_is_marked_in_the_draft_only():
     held = [R.Para(runs=[("The invented flange is class 300.", False, True)])]
     data = form(pdf_query())
-    assert W._document(data, held, True).count("highlight") == 3 and "highlight" not in W._document(data, held, False)
+    assert W._document(data, held, True).count("highlight") == 1 and "highlight" not in W._document(data, held, False)
 
 
 def test_a_word_form_needs_no_copy_and_a_bad_pdf_is_refused_plainly(tmp_path, client):  # noqa: F811

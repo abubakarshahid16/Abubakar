@@ -44,7 +44,7 @@ describe("a link to one of the app's own files", () => {
     render(quoted);
     fireEvent.click(screen.getByText("Open page 4"));
     await waitFor(() => expect(screen.getByAltText("Page 4 of Invented Book")).toHaveAttribute("src", "blob:marked"));
-    expect(fetchEvidencePage).toHaveBeenCalledWith({ documentId: "doc_1", page: 4, quote: "The lid is round." });
+    expect(fetchEvidencePage).toHaveBeenCalledWith({ documentId: "doc_1", page: 4, quote: "The lid is round.", findQuote: true });
     expect(screen.getByTestId("drawing-location")).toHaveTextContent("outlined on the page");
     expect(asked).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
@@ -69,6 +69,60 @@ describe("a link to one of the app's own files", () => {
     fireEvent.click(screen.getByText("Open page 49"));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Page 49 cannot be shown here"));
     expect(screen.getByRole("button", { name: "Download the file" })).toBeEnabled();
+  });
+
+  it.each([["#page=12-13", 12], ["#page=0", null], ["", null], ["?download=true#page=7", 7]])("a page range, page 0 and a missing page (%s) still open the document", async (tail, page) => {
+    vi.mocked(fetchEvidencePage).mockResolvedValue({ ...NONE, url: "blob:marked", located: true, page: 5, refused: null, note: "The quoted words are on page 5." });
+    render(<><a href={`/api/documents/doc_1/original${tail}`} data-quote="The lid is round." title="Open Invented Book">source</a><AppFileLinks /></>);
+    fireEvent.click(screen.getByText("source"));
+    await waitFor(() => expect(screen.getByAltText("Page 5 of Invented Book")).toHaveAttribute("src", "blob:marked"));
+    expect(vi.mocked(fetchEvidencePage).mock.lastCall![0].page).toBe(page);
+    expect(screen.getByText("The quoted words are on page 5.")).toBeInTheDocument();
+  });
+
+  it("a refusal is said with its reason, once, with the quoted words and the file offered; never asked again", async () => {
+    const plain = vi.spyOn(client, "fetchImageObjectUrl");
+    vi.mocked(fetchEvidencePage).mockResolvedValue({ ...NONE, refused: "no_page", reason: "The file has 3 pages, so it has no page 4." });
+    render(quoted);
+    fireEvent.click(screen.getByText("Open page 4"));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Page 4 cannot be shown here. The file has 3 pages, so it has no page 4. Use Download the file."));
+    expect(screen.getByTestId("quoted-words")).toHaveTextContent("The lid is round.");
+    expect(screen.queryByTestId("drawing-unavailable")).toBeNull();
+    expect(screen.getByRole("button", { name: "Download the file" })).toBeEnabled();
+    expect(plain).not.toHaveBeenCalled();
+  });
+
+  it("an attached PDF or picture is shown in the app; a link that says download saves it", async () => {
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:file"), revokeObjectURL: vi.fn() }));
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    vi.spyOn(core, "downloadReport").mockResolvedValue({ ok: true, blob: new Blob(["x"], { type: "application/pdf" }), filename: "sketch.pdf", filenameFromServer: true });
+    render(<><a href="/api/technical-queries/q1/attachments/a2/original">sketch.pdf</a><a href="/api/technical-queries/q1/returned" download>save it</a><AppFileLinks /></>);
+    fireEvent.click(screen.getByText("save it"));
+    await waitFor(() => expect(HTMLAnchorElement.prototype.click).toHaveBeenCalled());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByText("sketch.pdf"));
+    await waitFor(() => expect(screen.getByTestId("file-frame")).toHaveAttribute("src", "blob:file"));
+    fireEvent.click(screen.getByRole("button", { name: "Close (Esc)" }));
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:file");
+  });
+
+  it("an expired session is said in words", async () => {
+    vi.spyOn(core, "downloadReport").mockResolvedValue({ ok: false, failure: { kind: "unauthenticated" } });
+    render(page);
+    fireEvent.click(screen.getByText("form.docx"));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("You are signed out"));
+  });
+
+  it("every refusal of the server is one plain sentence", () => {
+    const say = core.pageRefusal;
+    expect(say(404, "page 9 is out of range (document has 1)")).toBe("The file has 1 page, so it has no page 9.");
+    expect(say(404, "no document with that id")).toBe(say(403, "")); // a hidden paper reads as one that is not there
+    expect(say(404, "this kind of file has no printed pages to show")).toMatch(/no fixed pages/);
+    expect(say(404, "the stored original is no longer on disk")).toMatch(/no longer stored/);
+    expect(say(404, "this Word file's page cannot be drawn: it took too long")).toBe("This Word file's page cannot be drawn: it took too long.");
+    expect(say(401, "x")).toMatch(/signed out/);
+    expect(say(502, "x")).toMatch(/did not answer/);
+    for (const [status, text] of [[500, "{\"detail\":1}"], [422, "x"]] as const) expect(say(status, text)).toBe("The page could not be drawn. Try again.");
   });
 
   it("fetches any other file with the sign-in and says in words what is refused", async () => {

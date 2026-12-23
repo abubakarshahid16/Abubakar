@@ -3,6 +3,7 @@
  *  new version of the reply that says who checked it. A false quotation has no such button: it is corrected. Approving stays its own step. */
 import type { HeldSentence, LetterEvidence } from "../api/technicalQueries";
 import { Button } from "../components/kit/Kit";
+import { plainWords } from "./technicalQueryReadable";
 import { InlineQuote, StoredSource, pageWords } from "./TechnicalQuerySourceLinks";
 
 export const HELD_TITLE = (n: number) => `${n} sentence${n === 1 ? "" : "s"} to check before you approve`;
@@ -28,7 +29,7 @@ export function HeldSentences({ points, evidence, busy, onCheck }: {
           const sources = (p.sources ?? []).map((label) => known.find((s) => s.label === label && s.document)).filter((s): s is Source => Boolean(s));
           return (
             <li key={`${p.n}:${p.sentence}`} data-testid="held-sentence" className="text-base text-slateish-100">
-              <p>{p.sentence}</p>
+              <p>{plainWords(p.sentence)}</p>
               <p className="mt-1 text-sm text-warn-500">{p.why}</p>
               {sources.map((s) => (
                 <div key={s.label} className="mt-1 text-sm text-slateish-300">Source: <StoredSource source={s}>{whereItIs(s)}</StoredSource>{s.quote ? <> <InlineQuote text={s.quote} /></> : null}</div>

@@ -515,6 +515,10 @@ def write(doc, boxes: list[Box], parts: dict[str, list[Any]]) -> dict[str, int]:
     boxes = [b for b in boxes if b.form_field is None]
     if any(a.page == b.page and a.stop > b.top for a, b in pairwise(sorted(boxes, key=lambda b: (b.page, b.top)))):
         raise ValueError("boxes side by side")
+    from .technical_query_return import _dark_page
+
+    if any(_dark_page(doc[b.page], _inner(b)) for b in boxes):
+        raise ValueError("a dark box")
     size = next((s for s in _SIZES if all(_fits(doc[b.page], b, _html(parts[b.kind], s)) for b in boxes)), None)
     if size is not None:
         for number in {b.page for b in boxes}:

@@ -7,10 +7,10 @@ import { useState } from "react";
 
 import type { LetterEvidence, LetterPiece, ReplyLetter } from "../api/technicalQueries";
 import { InlineQuote, PageLink, SourceText, StoredSource, linkedPieces, pageNumber, pageWords, type SourceRef } from "./TechnicalQuerySourceLinks";
-import { boldPieces, bulletText } from "./technicalQueryReadable";
+import { boldPieces, boldRuns, bulletText, plainWords, type BoldPiece } from "./technicalQueryReadable";
 
-function Inline({ text, own }: { text: string; own?: SourceRef[] }) {
-  return <>{boldPieces(text).map((p, i) => (p.bold ? <strong key={i} className="font-semibold text-slateish-100">{p.text}</strong> : <SourceText key={i} text={p.text} own={own} />))}</>;
+function Inline({ text, runs, own }: { text?: string; runs?: BoldPiece[]; own?: SourceRef[] }) {
+  return <>{(runs ?? boldPieces(text ?? "")).map((p, i) => (p.bold ? <strong key={i} className="font-semibold">{p.text}</strong> : <SourceText key={i} text={p.text} own={own} />))}</>;
 }
 
 /** One sentence's own sources, each with the document and page it opens. */
@@ -53,20 +53,22 @@ function Letter({ letter, active, onPick, checking }: { letter: ReplyLetter; act
         const first = pieces[0]?.t ?? "";
         const section = headings[i];
         const bullet = bulletText(first);
+        // the marks of a whole line are read together: one opened in a sentence and closed in the next never shows as "**"
+        const runs = boldRuns(pieces.map((p, j) => (j === 0 && bullet !== null ? bullet : p.t).trim()));
         const head = pieces.length === 1 && Boolean(pieces[0]?.head);
         return (
           <p key={i} data-testid={head ? "letter-item-heading" : undefined}
             className={section ? "mt-5 border-t border-ink-700 pt-3 text-base font-semibold text-slateish-100 first:mt-0 first:border-t-0 first:pt-0"
               : head ? "mt-3 font-semibold text-slateish-100" : `mt-1${bullet !== null ? " pl-4" : ""}`}>
             {pieces.map((piece, j) => {
-              const text = j === 0 && bullet !== null ? `• ${bullet}` : piece.t;
               // no line under the words (owner, 22 Dec 2026: "underline not looking good"): a soft tint, only while the checks are shown
-              const mark = checking && piece.flag ? " rounded bg-ink-700 px-0.5 text-slateish-100" : "";
-              const on = checking && piece.n !== null && piece.n === active ? " outline outline-1 outline-ink-500" : "";
+              // the tint covers that sentence's own words: never the bullet, the space before it or the number after it
+              const words = <Inline runs={runs[j]} own={piece.n === null ? undefined : sourcesOf(evidence.get(piece.n))} />;
+              const on = checking && piece.n !== null && piece.n === active ? "outline outline-1 outline-ink-500" : undefined;
               return (
                 <span key={j} data-testid={piece.flag ? "letter-flagged" : "letter-sentence"} data-n={piece.n ?? undefined}>
-                  {j ? " " : ""}
-                  <span className={`${mark}${on}`}><Inline text={text.trim()} own={piece.n === null ? undefined : sourcesOf(evidence.get(piece.n))} /></span>
+                  {j ? " " : bullet !== null ? "• " : ""}
+                  {checking && piece.flag ? <mark className={on}>{words}</mark> : <span className={on}>{words}</span>}
                   {checking && piece.n !== null && (
                     <button type="button" onClick={() => onPick(piece.n as number)} aria-label={`Evidence for sentence ${piece.n}`}
                       data-testid="evidence-number"
@@ -91,7 +93,7 @@ function Entry({ e, active }: { e: LetterEvidence; active: boolean }) {
         {e.flag && <span className="mr-1 font-semibold text-warn-500">Check:</span>}
         <span className={e.flag ? "font-semibold text-warn-500" : "text-slateish-300"}>{e.class_words}</span>
         {!e.in_letter && <span className="ml-1 text-slateish-500">(not in the letter{e.after ? `; it stands under sentence ${e.after}` : ""})</span>}</p>
-      <p className="mt-1 text-xs text-slateish-300">{e.sentence}</p>
+      <p className="mt-1 text-sm text-slateish-100">{plainWords(e.sentence)}</p>
       {e.sources.map((s, k) => (
         <div key={k} className="mt-1 text-xs text-slateish-300">
           {(() => {
@@ -101,8 +103,8 @@ function Entry({ e, active }: { e: LetterEvidence; active: boolean }) {
           {s.quote ? <span className="text-slateish-400"> <InlineQuote text={s.quote} /></span> : null}
         </div>
       ))}
-      {e.checks.map((c) => <p key={c} className="mt-1 text-xs text-warn-500">{c}</p>)}
-      {e.why && <p className="mt-1 text-xs text-slateish-300">{e.why}</p>}
+      {e.checks.map((c) => <p key={c} className="mt-1 text-xs text-warn-500">{plainWords(c)}</p>)}
+      {e.why && <p className="mt-1 text-xs text-slateish-300">{plainWords(e.why)}</p>}
     </li>
   );
 }
@@ -132,8 +134,8 @@ export function LetterWithEvidence({ letter }: { letter: ReplyLetter }) {
       {/* READABILITY (owner, 22 Dec 2026): no box around the letter and none around each evidence entry; one rule parts the letter
           from its evidence (beside it on a wide screen, under it on a narrow one) */}
       <div className="space-y-1">
-        {letter.direction && <p data-testid="letter-direction" className="text-sm font-semibold text-slateish-200">{letter.direction}</p>}
-        {letter.header && <p data-testid="letter-header" className="text-sm text-slateish-300">{letter.header}</p>}
+        {letter.direction && <p data-testid="letter-direction" className="text-sm font-semibold text-slateish-200">{plainWords(letter.direction)}</p>}
+        {letter.header && <p data-testid="letter-header" className="text-sm text-slateish-300">{plainWords(letter.header)}</p>}
       </div>
       {/* THE ANSWER ALONE FIRST (owner, 22 Dec 2026: "I can't understand anything because it is too long and the text is not written
           cleanly"): the letter with no marks in it; how many sentences need a check always in plain sight (rule 4: never hidden from the
@@ -163,7 +165,7 @@ export function LetterWithEvidence({ letter }: { letter: ReplyLetter }) {
         {checking && <aside data-testid="evidence-panel" aria-label={EVIDENCE_TITLE} className="max-h-[32rem] min-w-0 overflow-y-auto border-t border-ink-700 pt-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
           <p className="text-sm font-semibold text-slateish-200">{EVIDENCE_TITLE}</p>
           {letter.checks?.length ? (
-            <div data-testid="evidence-checks" className="mt-1">{letter.checks.map((c) => <p key={c} className="text-xs text-slateish-300">{c}</p>)}</div>
+            <div data-testid="evidence-checks" className="mt-1">{letter.checks.map((c) => <p key={c} className="text-xs text-slateish-300">{plainWords(c)}</p>)}</div>
           ) : null}
           <ol className="mt-3 space-y-3">{letter.evidence.map((e) => <Entry key={e.n} e={e} active={e.n === active} />)}</ol>
         </aside>}

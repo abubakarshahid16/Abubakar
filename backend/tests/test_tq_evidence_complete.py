@@ -47,13 +47,16 @@ class _Run:
         self.add(None, {"document_id": "book", "text": f"{inp['clause']} An invented clause."})
 
 
-def test_the_exception_is_searched_in_its_own_paper_with_the_clauses_subject_and_the_queries_title():
+def test_the_exception_is_searched_in_its_own_paper_with_the_queries_subject_and_the_exceptions_words():
     run = _Run("7.6.6 Lids shall be red, except as required by this invented book.")
     got = C.follow_up(run, None, [1], "Blue lids")
     (query, within), = run.asked
-    assert within == {"book"} and "Lids shall be red" in query and "Blue lids" in query and got.found[0][1] == ["S2"]
+    assert within == {"book"} and query == "Blue lids except as required by this invented book" and got.found[0][1] == ["S2"]
     assert "[S2]" in C.told(got, [], []) and C.open_text([], got) == ""
     C.follow_up(run, None, [1], "Blue lids")
+    bare = _Run("7.6.6 Lids shall be red, except as required by this invented book.")
+    C.follow_up(bare, None, [1], "")
+    assert "Lids shall be red" in bare.asked[0][0]  # no subject line: the whole sentence
     assert len(run.asked) == 1  # looked up once, also when the points are given again
 
 
@@ -129,3 +132,43 @@ def test_the_last_round_never_takes_away_a_point_that_was_answered():
     assert [(p["point"], p["answered"]) for p in run.result.points] == [("Which lid?", False), ("Which plan?", True)] and run.result.points[0]["open_because"] == C.CONTRACTOR
     run.on_finish({"points": []})
     assert len(run.result.points) == 2
+
+
+def _library(conn, *books: tuple[str, str, str]) -> None:
+    conn.execute("CREATE TABLE IF NOT EXISTS documents (id TEXT, filename TEXT)")
+    conn.execute("CREATE TABLE IF NOT EXISTS document_classification (document_id TEXT, document_number TEXT, title TEXT)")
+    for n, (filename, number, title) in enumerate(books):
+        conn.execute("INSERT INTO documents VALUES(?, ?)", (f"d{n}", filename))
+        conn.execute("INSERT INTO document_classification VALUES(?, ?, ?)", (f"d{n}", number, title))
+
+
+def test_code_says_not_held_only_after_a_look_that_could_have_found_the_paper(monkeypatch):
+    from contextlib import nullcontext
+
+    from app import db
+
+    conn = _pages(("d0", 1, "The lids follow the Hinge Philosophy and LID-QX-41-74."), ("d3", 40, "SPRING LOCKING PHILOSOPHY\nGeneral."), ("d4", 2, "CONTENTS\nLid Paint Philosophy ..... 9"),
+                  ("d5", 1, "Bolt Philosophy: please confirm."), ("d6", 1, "DRAWING NO: LID-QX-41-73"),
+                  ("d3", 60, "SPX-9310-0001 Rev 0\nSPECIFICATION FOR PAINT OF LIDS"), ("d1", 9, "2.1 References\nNFPA 924\nLatch Philosophy\nmore"),
+                  ("d3", 70, "LID LINING DATA SHEET\nTag 1"), ("d3", 71, "LID PRESSURE CALCULATION\n1 Input"), ("d3", 72, "DATASHEET FOR LID HINGES\nTag 2"),
+                  ("d3", 73, "QXSPEC\u2011LL\u2011001 Invented Specification for Lid Seals and their Coating Rev 2\nGeneral"),
+                  ("d3", 74, "REFERENCE DRAWINGS\nLID-QX-51-80 LID PLAN\nLID-QX-51-81 LID SECTION\nLID-QX-51-82 LID DETAIL\nDRAWING NO. LID-QX-51-73 REV 1"),
+                  ("d3", 90, "REFERENCE DRAWINGS\nLID-QX-81-80\nLID-QX-81-81\nLID-QX-81-82\n1. WELDING AS PER ASME IX\nDOCUMENT NO.: LID-QX-81-73"),
+                  ("d3", 91, "Specification for crank paint\nSPX-7310\nRev 0"), ("d3", 92, "1. FOR HINGES SEE NOTE 3\nLID-QX-91-73 REV 1"), ("d10", 1, "LAYOUT\nLID-QX-31-73"),
+                  ("d3", 80, "Bidder question 4\nRef 1: LATCH DESIGN CRITERIA &\n(Doc No: QXCN-0006)\nPlease confirm."),
+                  ("d3", 81, "Procedures\nQXP-3414 Lids\nQXP-3415 Bolts\nQXP-3416 Keys\n"),
+                  ("d3", 82, "A waiver is asked for as per QXP 3415 and\nTHE COATING SHALL BE AS PER PROJECT\nDOC. NO. QXLS-0231."),
+                  ("d3", 83, "REFERENCE DRAWINGS\nLID-QX-61-80 PLAN\nLID-QX-61-81 SECTION\nLID-QX-61-82 DETAIL\nDRAWING NO. REV\nLID-QX-61-73 1"),
+                  ("d3", 84, "LID-QX-71-80 LID-QX-71-81 LID-QX-71-82 DOCUMENT LQX-011-05 SHEET"))  # fmt: skip
+    _library(conn, ("Lid Coating Philosophy.pdf", "", ""), ("SAES-Q-901.pdf", "SAES-Q-901", ""), ("LIDSPEC-77_Rev2.pdf", "", ""), ("volume 2.pdf", "", ""), ("volume 3.pdf", "", ""),
+             ("TQ-00012 Bolt Philosophy.pdf", "", ""), ("merged.pdf", "", ""), ("AB123456.pdf", "", ""), ("Lid Pump Data Sheets.pdf", "", ""), ("HingeLockCalculation.pdf", "", ""), ("CFC-00012-ATTACHMENT_1.pdf", "", ""))  # fmt: skip
+    monkeypatch.setattr(db, "connect", lambda: nullcontext(conn))
+    # only mentioned: in another paper, in a list of contents, in a query about it
+    for absent in ("Hinge Philosophy", "SAES-Q-902", "LID-QX-41-75", "Lid Paint Philosophy", "Bolt Philosophy", "Lid specification LIDSPEC-78", "NFPA 924", "Latch Philosophy", "Latch design criteria", "Latch design criteria QXCN-0006", "QXP-3415"):
+        assert C.truly_not_held(absent), absent
+    for held in ("Lid Coating Philosophy", "The Lid Coating Philosophy document, Rev 3", "Lid Coating Philosophy (SAES-Q-902)", "Project specification for lid coating", "SAES-Q-901", "LID-QX-41-73", "Lid specification LIDSPEC-77",
+                 "Drawing AB123456, lid general arrangement", "Spring Locking Philosophy", "Lid paint specification SPX-9310-0001", "Lid pump datasheet", "Hinge lock calculations", "LID-QX-51-73", "LID-QX-61-73", "LID-QX-81-73", "Latch grease specification SPX-7310", "LID-QX-91-73", "LID-QX-31-73", "LQX-011-05", "Lid lining data sheet", "Lid lining datasheet", "Lid pressure calculations",
+                 "Lid hinges data sheet", "Lid seal specification QXSPEC-LL-001"):  # fmt: skip
+        assert not C.truly_not_held(held), held
+    for no_name in ("", None, "none", "unknown", "Not applicable", "not named", "the contract", "Schedule Q, lid design basis", "philosophy"):
+        assert not C.truly_not_held(no_name), no_name

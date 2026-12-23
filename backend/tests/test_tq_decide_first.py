@@ -344,7 +344,8 @@ def test_without_a_conflict_the_cost_position_follows_from_the_decision_and_brin
     assert got["cost"]["answer"] == "no_impact" and got["cost"]["text"] == f"{D.NO_IMPACT}{kept}."
     assert [n for n in got["notes"] if was in n] == [(D.HELD if answer == "depends" else D.COST_WAS) + was]
     two = {**sheet, "requests": [SHEET["requests"][0], {**SHEET["requests"][0], "asks": "a second lid"}]}
-    assert (D.settled(two) is two) is (answer == "depends")  # it may be the other request that it depends on
+    said = D.settled(two)
+    assert ("cost" not in D.numbered(said)[0] and D.HELD + was in said["notes"]) is (answer == "depends")  # the other request may be what it depends on: not said, and held
     notice = f'{was[:-1]} [S2 "a notice in 14 days"].'.replace(f" {OWN}", "")
     assert D.settled({**sheet, "cost": {"needed": True, "answer": answer, "text": notice}})["cost"]["text"] == f"{D.NO_IMPACT}."  # no proof of it: held as unsourced
 
@@ -372,16 +373,44 @@ def test_the_notes_say_once_that_they_have_no_source_and_the_letter_keeps_its_la
     assert F.plain_notes(F.letter_part(reply)) == F.letter_part(reply)
 
 
-def test_the_letter_has_every_thing_to_do_its_decision_needs_and_the_engineer_reads_the_general_duties():
-    def thing(text, why):
-        return {"text": text, "needed_for": why}
+def test_the_letter_has_every_thing_to_do_its_decision_needs_and_the_engineer_reads_the_rest():
+    def thing(text, kind):
+        return {"text": text, "is": kind}
 
-    own = [thing(t, "this_decision") for t in ("one", "two", "three", "four", "five")]
-    request = {"asks": "a", "kind": "asks_company", "stance": "confirmed", "decision": "The lid is accepted.", "conditions": ["Only dry."],
-               "to_do": [*own, thing("Keep minutes.", "general_duty"), "six", {"thing": "seven", "needed_for": "this_decision"}], "to_submit": ["The sheet."]}  # fmt: skip
+    own = [thing(t, D.DO) for t in ("one", "two", "three", "four", "five")]
+    rest = [thing(f"Not needed {n}.", kind) for n, kind in enumerate(D._KINDS[2:])]
+    request = {"asks": "a", "kind": "asks_company", "stance": "not_accepted", "decision": "The lid is not accepted.", "conditions": ["Only dry."],
+               "to_do": [*own, *rest, "six", thing("Ask for a waiver.", D.OWN_CHOICE), thing("No waiver before approval.", D.OWN_CHOICE)], "to_submit": ["The sheet."]}  # fmt: skip
     got = D.needed_things({"requests": [request], "notes": ["old"]})
-    assert got["requests"] == [{**request, "to_do": ["one", "two", "three", "four", "five", "six", "seven"]}]  # no limit; one without a reason stays
-    assert got["notes"] == ["old", D.FURTHER + "Keep minutes."]
+    assert got["requests"] == [{**request, "to_do": ["one", "two", "three", "four", "five", "six", "Ask for a waiver."]}]  # no limit; one of no kind stays
+    assert got["notes"] == ["old", *(D.FURTHER + t for t in ("Not needed 0.", "Not needed 1.", "Not needed 2.", "No waiver before approval."))]
+    only = D.needed_things({"requests": [{**request, "to_do": [thing("Keep the red lid on the list.", D.AGAIN), thing("Ask for a waiver.", D.OWN_CHOICE)]}], "notes": []})
+    assert only["requests"][0]["to_do"] == ["Keep the red lid on the list.", "Ask for a waiver."]  # else the answer would say nothing to do
+    kept = D.needed_things({"requests": [{**request, "to_do": [thing("Update the lid sheet.", D.DO), thing("Keep the red lid.", D.AGAIN)]}], "notes": []})
+    assert kept["requests"][0]["to_do"] == ["Keep the red lid.", "Update the lid sheet."]
+    accepted = D.needed_things({"requests": [{**request, "stance": "confirmed"}], "notes": []})
+    assert "Ask for a waiver." not in accepted["requests"][0]["to_do"] and D.FURTHER + "Ask for a waiver." in accepted["notes"]
+
+
+def test_a_figure_that_the_decisions_prove_elsewhere_gets_that_mark_and_no_other():
+    prompt = ("Sources:\n\n[S1] (contract document: order.pdf)\nThe lid order ranks the lid book above the data sheet.\n\n[S2] (standard: LID-BOOK-001.pdf)\nThe lid load is at least 1.2 kPa.\n\n"
+              "[S3] (standard: other.pdf)\nThe hinge load is 7 kPa.\n\nQuestion: q")
+    order, load = '[S1 "ranks the lid book above the data sheet"]', '[S2 "at least 1.2 kPa"]'
+
+    def told(reason, decision=f"The lid load of 1.2 kPa applies {order}."):
+        sheet = {"conflict": {"text": f"There is no conflict {order}."}, "notes": ["7 kPa"], "requests": [{"decision": decision, "conditions": [f"The load is at least 1.2 kPa {load}."], "their_reasons": [reason]}]}
+        return D.with_known_marks(sheet, prompt, "q")["requests"][0]
+
+    got = told(f"The hinge load of 7 kPa is not used {order}.")
+    assert got["decision"] == f"The lid load of 1.2 kPa applies {order} {load}."
+    assert got["their_reasons"] == [f"The hinge load of 7 kPa is not used {order}."]  # no mark of the decisions has it: it stays, and its label with it
+    cell = prompt.replace("The lid load is at least 1.2 kPa.", "1.2 kPa (25 psf)")
+    row = {"conflict": {}, "requests": [{"decision": f"The lid load of 1.2 kPa applies {order}.", "conditions": ['The lid load is at least 1.2 kPa [S2 "1.2 kPa (25 psf)"].']}]}
+    assert '[S2 "1.2 kPa (25 psf)"]' in D.with_known_marks(row, cell, "q")["requests"][0]["decision"]  # a cell of a table: the sentence that rests on it names the subject
+    assert told("x", f"The hinge bolts carry 1.2 kPa {order}.")["decision"] == f"The hinge bolts carry 1.2 kPa {order}."  # the same figure of another thing proves nothing
+    assert told("x", f"The lid load is not 1.2 kPa {order}.")["decision"] == f"The lid load is not 1.2 kPa {order}."
+    assert told("x", f"The lid load of 1.3 kPa applies {order}.")["decision"] == f"The lid load of 1.3 kPa applies {order}."
+    assert told("x", "The lid load of 1.2 kPa applies.")["decision"] == "The lid load of 1.2 kPa applies."  # no mark of its own: nothing is guessed
 
 
 def test_the_rule_check_runs_while_the_letter_is_written_and_reads_every_decision(monkeypatch):
@@ -466,6 +495,16 @@ def test_a_change_order_never_stands_beside_no_impact():
         assert D.without_claims({**sheet, **other})["requests"] == [r]
 
 
+def test_a_conflict_that_is_none_is_not_recorded_or_settled_by_the_contractor():
+    keep = ["Record the lid width on the drawing.", 'Follow the lid order [S1 "settle each conflict by the order of lids"].', "Send the settled lid list."]
+    keep += ["Submit the corrected lid sheet that closes the discrepancy.", "Report any later discrepancy between drawings.", "Submit the lid list and resolve conflicts with piping."]
+    aside = ["Record this conflict in the lid register.", "Settle the lid conflict by the order of lids."]
+    sheet = {**SHEET, "conflict": {"asked": True, "answer": "none"}, "cost": {"answer": "depends"}, "requests": [{**SHEET["requests"][0], "to_do": keep + aside}], "notes": []}
+    got = D.without_claims(sheet)
+    assert got["requests"][0]["to_do"] == keep and got["notes"] == [D.NO_SUCH + t for t in aside]
+    assert D.without_claims({**sheet, "conflict": {"asked": True, "answer": "real"}}) == {**sheet, "conflict": {"asked": True, "answer": "real"}}
+
+
 def test_every_reason_of_the_contractor_is_answered_in_the_letter():
     reasons = [f"The note the contractor quotes does not change this, every lid is at least 900 mm wide {WIDE}.", f"The second note is about another lid {OWN}."]
     sheet = {**SHEET, "requests": [{**SHEET["requests"][0], "their_reasons": reasons}]}
@@ -505,7 +544,7 @@ def test_a_request_no_entry_answers_is_asked_for_once_more_and_then_holds_approv
     assert json.loads(D.written(asked, PROMPT, ask))["notes"][0].startswith(D.NOT_DECIDED)  # the first decisions stand
 
 
-def test_an_exception_of_a_deciding_clause_that_nobody_settled_holds_approval():
+def test_an_exception_of_a_deciding_clause_that_nobody_settled_holds_approval(monkeypatch):
     prompt = "[S1] (Book.pdf, page 1)\nEvery lid shall be at least 900 mm wide, except as required by this invented book.\n\n[S2] (Book.pdf, page 2)\nThe lids are red.\n\nQuestion: q"
     sheet = {**SHEET, "requests": [{**SHEET["requests"][0], "decision": 'It is not accepted [S1 "Every lid shall be at least 900 mm wide"].'}], "duty": {}}
     (found,) = D.open_exceptions(sheet, prompt)
@@ -517,4 +556,9 @@ def test_an_exception_of_a_deciding_clause_that_nobody_settled_holds_approval():
     assert said == 'Book 1: "except as required by this invented book"'
     assert D.open_exceptions({**sheet, "requests": [{**sheet["requests"][0], "decision": 'It is red [S2 "The lids are red"].'}]}, prompt) == []
     assert any("exception" in r for r in _reasons(json.dumps({**LETTER, "notes": [D.EXCEPTION_OPEN + found]})))
+    from app import technical_query_complete as C
+
+    for truly in (True, False):  # the owner's rule of 23 Dec 2026: a paper that is not held is no fault; one that is held and was not found is
+        monkeypatch.setattr(C, "truly_not_held", lambda _p, truly=truly: truly)
+        assert bool(D.open_exceptions({**sheet, "exceptions": [{**entry, "here": "paper_not_held", "paper": "Lid Philosophy"}]}, prompt)) is not truly
 
