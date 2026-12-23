@@ -43,6 +43,35 @@ def test_the_entries_on_the_subject_are_found_whatever_the_file_is_called(librar
     assert all(e["page_start"] != 1 for e in got) and len(got) <= B.PER_REQUEST
 
 
+def test_a_long_record_whose_heading_stands_once_a_page_is_read_from_end_to_end(library):  # noqa: F811
+    head = "No. Bidder query COMPANY response"
+    lines = [f"{n} Is lamp type {n} blue? Lamps are green." for n in range(1, 25)]
+    pages = {n: [head + "\n" + line] for n, line in enumerate(lines, 1)}
+    pages[25] = ["41 May the orchard fence be of willow? Willow ends at the orchard corner."]  # its page repeats no heading
+    _chunks("spec", {**pages, 1: [head + "\n1 General"]})
+    with db.connect() as conn:
+        got = B.nearest(conn, ["spec"], "Fence", ["Can willow be used at the orchard?"])
+    assert got[0]["page_start"] == 25
+    few = {n: ("Query and COMPANY response" if n == 40 else "plain words") for n in range(1, 90)}
+    assert B.record_pages(list(few.items()), "Invented scope") == set()  # one labelled page alone is no record
+    assert B.record_pages([*few.items(), (41, few[40])], "Invented scope") == {40, 41}
+
+
+def test_the_apps_own_search_brings_an_entry_that_shares_no_word(library, monkeypatch):  # noqa: F811
+    _record()
+    asked = []
+
+    def search(query, *, allowed_document_ids, **_kw):
+        asked.append(query)
+        assert allowed_document_ids == {"spec"}
+        return {"hits": [{"chunk_id": "spec-31"}, {"chunk_id": "not in the record"}]}
+
+    monkeypatch.setattr("app.search.search", search)
+    with db.connect() as conn:
+        got = B.nearest(conn, ["spec"], "Paling", ["Could osier serve? Lamps are not asked about."])
+    assert FENCE in [e["text"] for e in got] and len(asked) == 2 and asked[1] == "Paling Lamps"
+
+
 def test_the_same_entry_in_two_files_is_given_once_and_each_request_has_its_turn(library):  # noqa: F811
     _record()
     _record("std")

@@ -650,6 +650,7 @@ def draft_evidence(item: dict[str, Any], result: Result, automatic: list[dict[st
     then the automatic selection; each once, never a superseded or rejected row."""
     named = [eid for p in [*([result.route] if result.route else []), *result.points] for n in p["sources"] if (eid := result.evidence_ids[n - 1] if n <= len(result.evidence_ids) else None)]
     unasked = result.bid_answers if result.points else frozenset()  # given by code, and no point rests on them: not this reply's sources
+    unasked = {e["id"] for e in item.get("evidence", []) if e["id"] in unasked and e.get("rank_score") is None and e["evidence_state"] == "proposed"}
     order = list(dict.fromkeys([*named, *(i for i in result.evidence_ids if i not in unasked)]))
     rows = {e["id"]: e for e in item.get("evidence", [])}
     picked = [rows[i] for i in order if i in rows and rows[i]["evidence_state"] != "rejected" and rows[i]["supersession_state"] != "superseded"]

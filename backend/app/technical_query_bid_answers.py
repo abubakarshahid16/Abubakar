@@ -2,11 +2,11 @@
 answers in the contract's record of clarifications were never handed over: among all documents they stood outside the hits a search
 gives, and the look-through did not know that they exist).
 
-Read by code from the held contract documents the person may read: the pages that are a record of clarifications
-(`technical_query_entries.is_record`: by their answer labels, whatever the file is called), then the entries on the query's subject,
-each request of the query looked for on its own: by its distinctive words (rare words count more), then by the reranker when it is
-there. Entries that stand together on a page support each other. The same entry held in two files is given once. The caller keeps each
-one as a source (whole, with COMPANY's answer). Local reading only; nothing is stored or logged here.
+Read by code from the held contract documents the person may read: the pages of its record of clarifications, known by the answer
+and request labels that stand on them page after page, whatever the file is called; then the entries on the query's subject. Each
+request of the query is looked for on its own, with its whole wording and with its few rare words, by code's word count and by the
+app's own search inside those documents. Entries that stand together on a page support each other. The same entry held in two files is
+given once. The caller keeps each one as a source (whole, with COMPANY's answer). Local reading only; nothing is stored or logged here.
 """
 
 from __future__ import annotations
@@ -17,12 +17,13 @@ from collections import Counter
 
 #: Entries given for one request of the query, and for the whole query.
 PER_REQUEST, MOST = 8, 14
-#: Entries the words choose for the reranker, for one request.
-SHORTLIST = 40
-#: The entry's text the reranker reads.
-READ_CHARS = 2000
+#: Places of one ranking that count, and the rare words that say a request's subject.
+PLACES, RARE_WORDS = 40, 6
 #: The most requests of one query looked for on their own.
-MOST_REQUESTS = 8
+MOST_REQUESTS = 6
+#: A file with this many labelled pages, and this share of its pages, is a record from end to end (a heading is not repeated on each
+#: page); in another file a labelled page counts when another one stands within `NEAR` pages.
+RECORD_PAGES, RECORD_SHARE, NEAR = 10, 0.1, 2
 _K1, _B = 1.2, 0.6
 
 HEAD = (
@@ -40,62 +41,103 @@ def _words(text: str) -> list[str]:
             if w.casefold() not in STOP and (len(w) >= MIN_TERM_LEN or any(c.isdigit() for c in w))]  # fmt: skip
 
 
-def entries(conn, contracts: list[str]) -> list[dict]:
-    """The passages standing on a page of a record of clarifications, in the documents' own order; the same one held twice, once."""
-    from .technical_query_entries import is_record
+def record_pages(pages: list[tuple[int, str]], title: str) -> set[int]:
+    """The pages of one document that belong to a record of clarifications (labels of an answer and of a request, page after page)."""
+    from .technical_query_entries import is_labelled, is_record
 
+    labelled = {no for no, text in pages if is_labelled(text)}
+    if len(labelled) >= RECORD_PAGES and len(labelled) >= RECORD_SHARE * len(pages):
+        return {no for no, _text in pages}
+    return {no for no, text in pages if no in labelled
+            and (is_record(title, text) or any(no + d in labelled for d in range(-NEAR, NEAR + 1) if d))}  # fmt: skip
+
+
+def entries(conn, contracts: list[str]) -> list[dict]:
+    """The passages standing on a page of a record of clarifications, in the documents' own order; the same one held twice, once
+    (`ids`: every stored passage it stands for)."""
     if not contracts:
         return []
     marks = ",".join("?" for _ in contracts)
     titles = {r[0]: " ".join(str(x or "") for x in r[1:]) for r in conn.execute(
         f"SELECT d.id, d.filename, c.title FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id WHERE d.id IN ({marks})",
         contracts)}  # fmt: skip
-    records = {(r[0], r[1]) for r in conn.execute(f"SELECT document_id, page_no, text FROM pages WHERE document_id IN ({marks})", contracts)
-               if is_record(titles.get(r[0]), r[2] or "")}  # fmt: skip
+    records = {}
+    for doc in contracts:
+        pages = [(r[0], r[1] or "") for r in conn.execute("SELECT page_no, text FROM pages WHERE document_id=?", (doc,))]
+        if found := record_pages(pages, titles.get(doc, "")):
+            records[doc] = found
     if not records:
         return []
-    out, known = [], set()
+    known: dict[str, dict] = {}
     for r in conn.execute(
-        f"SELECT document_id, page_start, page_end, text FROM chunks WHERE retrievable=1 AND document_id IN ({marks}) ORDER BY document_id, ordinal",
+        f"SELECT id, document_id, page_start, page_end, text FROM chunks WHERE retrievable=1 AND document_id IN ({marks}) ORDER BY document_id, ordinal",
         contracts,
     ):
-        text = str(r[3] or "").strip()
+        text = str(r[4] or "").strip()
         same = re.sub(r"\W+", "", text).casefold()
-        if (r[0], r[1]) in records and same and same not in known:
-            known.add(same)
-            out.append({"document_id": r[0], "page_start": r[1], "page_end": r[2], "text": text})
-    return out
+        if not same or r[2] not in records.get(r[1], ()):
+            continue
+        entry = known.setdefault(same, {"document_id": r[1], "page_start": r[2], "page_end": r[3], "text": text, "ids": set()})
+        entry["ids"].add(r[0])
+    return list(known.values())
 
 
-def _by_words(asked: list[str], held: list[Counter]) -> list[tuple[int, float]]:
-    """(entry, score), best first: the asked words an entry holds, a rare one counting more, a long entry gaining nothing by its length."""
-    mean = sum(sum(h.values()) for h in held) / max(1, len(held)) or 1.0
-    weight = {}
-    for term in set(asked):
-        n = sum(1 for h in held if term in h)
-        if n:
-            weight[term] = math.log(1 + (len(held) - n + 0.5) / (n + 0.5))
-    scored = []
-    for at, h in enumerate(held):
-        size = _K1 * (1 - _B + _B * sum(h.values()) / mean)
-        score = sum(w * h[t] * (_K1 + 1) / (h[t] + size) for t, w in weight.items() if h[t])
-        if score > 0:
-            scored.append((at, score))
-    return sorted(scored, key=lambda s: (-s[1], s[0]))
+class _Record:
+    """The entries of one query's contract, with the two ways to rank them: by words and by the app's own search."""
 
+    def __init__(self, found: list[dict]) -> None:
+        self.found = found
+        self.held = [Counter(_words(e["text"])) for e in found]
+        self.mean = sum(sum(h.values()) for h in self.held) / max(1, len(found)) or 1.0
+        self.having = Counter(t for h in self.held for t in h)
+        self.place_of = {i: at for at, e in enumerate(found) for i in e["ids"]}
+        self.documents = frozenset(e["document_id"] for e in found)
 
-def _best(request: str, found: list[dict], held: list[Counter]) -> list[int]:
-    """The entries nearest one request, best first (`PER_REQUEST` at most)."""
-    from . import reranker
+    def weight(self, term: str) -> float:
+        """A rare word counts more; a word no entry holds counts nothing."""
+        n = self.having.get(term, 0)
+        return math.log(1 + (len(self.found) - n + 0.5) / (n + 0.5)) if n else 0.0
 
-    short = [at for at, _s in _by_words(_words(request), held)[:SHORTLIST]]
-    place = {at: 1 / (10 + n) for n, at in enumerate(short)}
-    read = reranker.rerank(request, [(str(at), found[at]["text"][:READ_CHARS]) for at in short])
-    for n, (at, _s) in enumerate(sorted(read, key=lambda r: -r[1])):
-        place[int(at)] += 1 / (10 + n)
-    page = {at: (found[at]["document_id"], found[at]["page_start"]) for at in short}
-    beside = {at: max((place[o] for o in short if o != at and page[o] == page[at]), default=0.0) for at in short}
-    return sorted(short, key=lambda at: (-(place[at] + beside[at] / 4), at))[:PER_REQUEST]
+    def by_words(self, asked: str) -> list[int]:
+        """Best first: the asked words an entry holds; a long entry gains nothing by its length."""
+        weights = {t: self.weight(t) for t in set(_words(asked))}
+        scored = []
+        for at, h in enumerate(self.held):
+            size = _K1 * (1 - _B + _B * sum(h.values()) / self.mean)
+            score = sum(w * h[t] * (_K1 + 1) / (h[t] + size) for t, w in weights.items() if h[t])
+            if score > 0:
+                scored.append((-score, at))
+        return [at for _score, at in sorted(scored)[:PLACES]]
+
+    def by_search(self, asked: str) -> list[int]:
+        """The app's own search (meaning and words, then its reranker) inside the record's documents alone."""
+        from . import search
+        from .technical_query_contracts import WIDE_CANDIDATES
+
+        hits = search.search(asked, limit=PLACES, rerank=True, dense=True, allowed_document_ids=self.documents,
+                             candidates=2 * WIDE_CANDIDATES, rerank_candidates=WIDE_CANDIDATES).get("hits") or []  # fmt: skip
+        return list(dict.fromkeys(at for h in hits if (at := self.place_of.get(h.get("chunk_id"))) is not None))
+
+    def rare(self, text: str) -> str:
+        """The request's few rarest words the record knows, as they were written: its subject without its sentence."""
+        from .technical_query_match import WORD, stem
+
+        written = {stem(w): w for w in reversed(WORD.findall(text or ""))}
+        ranked = sorted(set(_words(text)), key=lambda t: (-self.weight(t), t))
+        return " ".join(written[t] for t in ranked[:RARE_WORDS] if self.weight(t))
+
+    def best(self, subject: str, request: str) -> list[int]:
+        """The entries nearest one request, best first (`PER_REQUEST` at most)."""
+        whole = " ".join(f"{subject} {request}".split())
+        few = " ".join(f"{subject} {self.rare(request)}".split())
+        place: dict[int, float] = {}
+        for asked in dict.fromkeys((whole, few)):
+            for ranking in (self.by_words(asked), self.by_search(asked)):
+                for n, at in enumerate(ranking):
+                    place[at] = place.get(at, 0.0) + 1 / (10 + n)
+        page = {at: (self.found[at]["document_id"], self.found[at]["page_start"]) for at in place}
+        beside = {at: max((place[o] for o in place if o != at and page[o] == page[at]), default=0.0) for at in place}
+        return sorted(place, key=lambda at: (-(place[at] + beside[at] / 4), at))[:PER_REQUEST]
 
 
 def nearest(conn, contracts: list[str], subject: str, requests: list[str]) -> list[dict]:
@@ -104,8 +146,7 @@ def nearest(conn, contracts: list[str], subject: str, requests: list[str]) -> li
     found = entries(conn, contracts)
     if not found:
         return []
-    held = [Counter(_words(e["text"])) for e in found]
-    asked = [" ".join(f"{subject} {r}".split()) for r in requests[:MOST_REQUESTS] if r.strip()] or [subject]
-    ranked = [_best(a, found, held) for a in asked]
+    record = _Record(found)
+    ranked = [record.best(subject, r) for r in requests[:MOST_REQUESTS] if r.strip()] or [record.best(subject, "")]
     order = dict.fromkeys(r[n] for n in range(PER_REQUEST) for r in ranked if n < len(r))
-    return [found[at] for at in list(order)[:MOST]]
+    return [{k: v for k, v in found[at].items() if k != "ids"} for at in list(order)[:MOST]]
