@@ -292,9 +292,3 @@ def named(sentence: str, limit: int = 120) -> str:
     """The sentence as an approval reason names it: tags out, one line, cut with a visible mark."""
     plain = " ".join(re.sub(r"\[S\d{1,4}\]", " ", sentence).split()).replace(" .", ".")
     return plain if len(plain) <= limit else plain[: limit - 1].rstrip() + "…"
-
-
-def shown(answer: str) -> list[dict]:
-    """The holds as the page lists them, read only: {"n", "kinds", "sentence" (named)}; no offsets. The engineer edits the reply to
-    clear one (one-click resolutions come later, with their own design)."""
-    return [{"n": h["n"], "kinds": h["kinds"], "sentence": named(h["sentence"])} for h in holds(answer)]

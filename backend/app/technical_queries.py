@@ -2075,8 +2075,10 @@ def add_draft(
     question: str | None = None,
     earlier_rulings: dict[str, list[str]] | None = None,
     direction: dict[str, Any] | None = None,
+    checked_from: str | None = None,
 ) -> dict[str, Any] | None:
-    """`earlier_rulings`: what the draft rests on besides its sources, ids only (`technical_query_rulings.refs_of`): the earlier query
+    """`checked_from`: the reply this version is, with one sentence checked by an engineer (`technical_query_checked`): written only while
+    that reply is still the latest and awaits approval. `earlier_rulings`: what the draft rests on besides its sources, ids only (`technical_query_rulings.refs_of`): the earlier query
     records and the documents their replies cite; a viewer who may not see each is not shown the draft (`api._safe_item`).
     `direction`: who asks whom, the frame the draft was written in (`technical_query_direction`; fixed words only)."""
     current = get(query_id, user_id, is_admin, unrestricted)
@@ -2085,7 +2087,8 @@ def add_draft(
     # an engineer's OWN typed reply (no model) may also replace a reply that awaits approval (lead-4, 27 Nov 2026): it becomes the new
     # version awaiting approval, the old one stays in the history and the event names it; approving is unchanged
     typed_under_review = current["status"] == "awaiting_review" and model is None
-    if current["status"] not in {"received", "triage", "drafting", "changes_requested"} and not typed_under_review:
+    checked = checked_from is not None and current["status"] == "awaiting_review"
+    if current["status"] not in {"received", "triage", "drafting", "changes_requested"} and not typed_under_review and not checked:
         raise ValueError("a draft cannot be added in the current query state")
     if citations is None and model is None:
         citations = carried_citations(current, answer)
@@ -2094,6 +2097,12 @@ def add_draft(
 
         question = working(current)[0] or None
     with connect() as conn:
+        if checked_from is not None:
+            conn.execute("UPDATE technical_queries SET updated_at=updated_at WHERE id=?", (query_id,))  # the write lock first: no two at once
+            last = conn.execute("SELECT d.id, q.status FROM query_drafts d JOIN technical_queries q ON q.id=d.query_id WHERE d.query_id=? "
+                                "ORDER BY d.version DESC LIMIT 1", (query_id,)).fetchone()  # fmt: skip
+            if last is None or last["id"] != checked_from or last["status"] != "awaiting_review":
+                raise ValueError("this reply changed or was decided a moment ago; open it again")
         version = conn.execute(
             "SELECT COALESCE(MAX(version),0)+1 AS v FROM query_drafts WHERE query_id=?",
             (query_id,),
@@ -2127,7 +2136,7 @@ def add_draft(
             query_id,
             "draft_created",
             actor_user_id,
-            f"draft={did};version={version}" + (";replaces_reply_awaiting_approval" if typed_under_review else ""),
+            f"draft={did};version={version}" + (f";one_sentence_checked_in={checked_from}" if checked_from else ";replaces_reply_awaiting_approval" if typed_under_review else ""),
         )
     return get(query_id, user_id, is_admin, unrestricted)
 

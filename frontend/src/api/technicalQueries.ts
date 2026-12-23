@@ -13,6 +13,9 @@ export interface ReplyLetter { header: string | null; text: string; lines: Lette
   /** Who asks whom, the frame the reply was written in ("Interface query from another project's contractor (read by the AI, to be checked)"; `technical_query_direction`); null for an older draft. */
   direction?: string | null }
 
+/** One sentence of the reply a check could not confirm; `can_check` false: wrong as it stands, it is corrected. */
+export interface HeldSentence { n: number; kinds: string[]; sentence: string; sources?: string[]; why?: string; can_check?: boolean }
+
 export interface TechnicalQuery {
   id: string;
   subject: string;
@@ -110,6 +113,8 @@ export interface TechnicalQuery {
   /** Of the numbered requests, how many have a kept source / any source not rejected, counted from the stored sources of the current wording;
    *  null when the request has no numbered items or no source carries an item number (nothing is then claimed). */
   item_sources?: { items: number; with_kept_source: number; with_found_source: number } | null;
+  /** The sentences of the latest reply that hold its approval (`technical_query_checked`). */
+  reply_holds?: { draft_id: string; points: HeldSentence[] } | null;
   decisions?: Array<{ decision: string; comment: string | null; created_at: string }>;
   source_access_revoked?: boolean;
   /** True when the attachment text was left out because the signed-in person may not read that attachment. */
@@ -332,6 +337,8 @@ export const technicalQueriesApi = {
   /** A query entered by hand with its papers, so the feature works with no mailbox. */
   createByHand: (form: FormData): Promise<Result<{ item: TechnicalQuery; uploaded: number }>> =>
     request("/technical-queries/manual", { method: "POST", body: form }),
+  /** A reviewer read one held sentence beside its source: a new version of the reply without that sentence's label. Nothing is approved. */
+  checkSentence: (id: string, draftId: string, point: { n: number; sentence: string }): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/drafts/${encodeURIComponent(draftId)}/checked`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(point) }),
   createDraft: (id: string, answer: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/drafts`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answer }) }),
   decide: (id: string, decision: string, draftId?: string, comment?: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/decisions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(comment ? { decision, draft_id: draftId, comment } : { decision, draft_id: draftId }) }),
   confirmResolution: (id: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/confirm-resolution`, { method: "POST" }),

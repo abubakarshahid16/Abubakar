@@ -699,7 +699,9 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
     if _CLAUSE_LABEL_LOOSE.search(answer):
         out.append(CLAUSE_REASON)
     # an AI's cost / schedule position with no source of its own stays in its reply (highlighted) and holds approval by itself
-    if draft.get("model") and RC.split_unsourced_cost(answer)[1]:
+    from .technical_query_checked import without_checked
+
+    if draft.get("model") and RC.split_unsourced_cost(without_checked(draft, answer))[1]:
         out.append(COST_REASON)
     return out
 
@@ -1212,6 +1214,7 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
         return []
     fit_start = MARK.split("{tags}")[0]
     from .evidence_authority import MARK_STARTS
+    from .technical_query_checked import CHECKED
     from .technical_query_clause_exists import MARK_START as CLAUSE_MARK_START
     from .technical_query_design_duty import MARK_START as DESIGN_MARK_START
     from .technical_query_revisions import MARK_START as REVISION_MARK_START
@@ -1221,7 +1224,7 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
     starts = (*_OLD_MARK_STARTS, *_UNKNOWN_SOURCE_STARTS, BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.COST_KEPT_MARK, CLAUSE_MARK_START,
               DESIGN_MARK_START, RC.REMOVED_MARK, RC.UNCONFIRMED_MARK, RECOMMENDATION_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
               RC.MID_SENTENCE_MARK, fit_start, NOT_RUN, OLDER_NOT_CHECKED, *MARK_STARTS, RULING_MARK_START,
-              REVISION_MARK_START, KEPT_OUT_MARK_START)  # fmt: skip
+              REVISION_MARK_START, KEPT_OUT_MARK_START, CHECKED)  # fmt: skip
     return [m for m in stored if isinstance(m, str) and m.startswith(starts)]
 
 
