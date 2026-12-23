@@ -227,6 +227,10 @@ def test_a_clause_that_opens_with_a_sentence_is_found_and_a_table_value_is_not()
     assert found["page"] == 26 and found["text"] == f"10.2 {long}\nand its second line." and found["heading"].startswith("10.2 All below grade")
     assert TC.find_clause([(26, page)], "10.3")["text"].startswith("10.3\nAll below")
     assert TC.find_clause([(26, page)], "12.5") is None and TC.find_clause([(26, page)], "10.4") is None
+    refers = "10.1 Invented piping shall be painted in line with clauses\n10.2 and 10.3 of the invented book unless told otherwise, as " + long
+    assert TC.find_clause([(1, refers)], "10.2") is None
+    refers = f"10.1 Invented piping shall be painted, see\n10.2 Invented Book {long} {long}\n10.2 {long}"
+    assert TC.find_clause([(1, refers)], "10.2")["text"] == f"10.2 {long}"
     contents = "10.1 Invented slopes 25\n10.2 Invented pits 26\n10.3 Invented drains 27"
     assert TC.find_clause([(2, contents)], "10.2") is None
     assert len(TC.find_clause([(26, page)], "10.2", max_chars=130)["text"]) <= 130

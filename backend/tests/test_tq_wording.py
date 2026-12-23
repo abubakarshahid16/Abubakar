@@ -56,6 +56,8 @@ def test_reading_a_request_whole_stops_at_the_foot_and_at_the_next_request():
         assert not Q.foot(sentence)
     for line in ("Prepared  Revised", "Approved by:", "| Prepared | Checked | Approved |", "COMPANY RESPONSE", "Company evaluation:", "COMPANY EVALUATION OF THE INVENTED POINT"):
         assert Q.foot(line)
+    wrapped = "Please confirm whether the invented roof shall be\nreviewed and approved.\nPlease also confirm the invented door is red."
+    assert Q.form_question([_c(f"Invented form\nInvented\nInvented\n\nQuestion\n{wrapped}")]) == " ".join(wrapped.split())
     # with no full stop before it, COMPANY's own box still ends the question: its answer is never read as the contractor's words
     asked = Q.form_question([_c("Invented form\nInvented\nInvented\n\nQuestion\nPlease confirm the invented roof is blue\nCOMPANY RESPONSE\nInvented answer.")])
     assert asked == "Please confirm the invented roof is blue"
@@ -84,6 +86,16 @@ def test_the_values_of_a_list_over_two_pages_are_no_page_heads():
     context = [_c(f"Page 1 of 2\n{LONG}\nSize 50 mm: 100 N\nSize 80 mm: 200 N"), _c("Page 2 of 2\nSize 100 mm: 300 N\nand only when empty.", page=2)]
     got = W.settled([_p(cut)], context)[0]["question"]
     assert got.endswith("Size 50 mm: 100 N Size 80 mm: 200 N Size 100 mm: 300 N and only when empty.")
+
+
+def test_a_request_in_prose_beside_the_list_is_added_and_nothing_twice():
+    form = ("Invented form\nInvented\nInvented\n\nQuestion\n1. Confirm the invented wall height of 3 m.\n2. Confirm the invented door is red.\n\n"
+            "The shed stands at the gate. CONTRACTOR would like to send the rain water of the shed to the existing invented pond.\n"
+            "Please confirm the invented wall height of 3 m.\nPrepared Revised\nPlease sign here with the full invented name of the person")  # fmt: skip
+    found = [_p("Confirm the invented wall height of 3 m."), _p("Confirm the invented door is red.")]
+    kept = [k["question"] for k in W.settled(found, [_c(form), _c(form, "inv.docx")])]
+    assert kept == [f["question"] for f in found] + ["CONTRACTOR would like to send the rain water of the shed to the existing invented pond."]
+    assert W.settled([], [_c(form)]) == []  # nothing found at all: the form's own question field is the fallback, as before
 
 
 def test_a_list_of_one_tag_or_size_a_line_goes_on_over_the_page():

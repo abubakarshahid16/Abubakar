@@ -262,6 +262,8 @@ def find_clause(pages: list[tuple[int, str]], number: str, max_chars: int = MAX_
 #: A line that opens with a clause number of two levels or more, whatever follows it.
 _OPENS = re.compile(r"^\s*(?:clause|article|section|paragraph|sub-?clause)?\s*(\d{1,3}(?:\.\d{1,3}){1,5})\.?(?=\s|$)[ \t]*(.*)$", re.IGNORECASE)
 _WORDS = re.compile(r"[A-Za-z]{2,}")
+#: The line before ends as a reference to what follows it.
+_REFERS = re.compile(r"(?:\b(?:clauses?|sub-?clauses?|sections?|articles?|para(?:graph)?s?|items?|tables?|figures?|and|or|to|of|in|with|see|per|by|under|the)|,)\s*$", re.IGNORECASE)
 #: A neighbour clause stands within this many numbered lines of a real clause.
 NEAR = 40
 
@@ -279,11 +281,14 @@ def _clause_by_number(pages: list[tuple[int, str]], number: str, max_chars: int)
             m = _OPENS.match(line)
             if m is None:
                 continue
+            before = next((x for x in reversed(lines[max(0, i - 3) : i]) if x.strip()), "")
             after = next((x for x in lines[i + 1 : i + 3] if x.strip()), "")
             own = m.group(2).strip()
             said = own or after
             # a contents line ("10.2 Below grade 26"); a long line that only ends with a number ("... of Table 4") is a sentence
-            if len(_WORDS.findall(said)) < 2 or (_CONTENTS.search(said.rstrip()) and (len(said.split()) <= 9 or "..." in said)):
+            # and the second half of "in line with clauses / 10.2 and 10.3 of ..." is a reference: no clause opens with a small letter
+            first = next((c for c in said if c.isalpha()), "")
+            if not first.isupper() or _REFERS.search(before) or len(_WORDS.findall(said)) < 2 or (_CONTENTS.search(said.rstrip()) and (len(said.split()) <= 9 or "..." in said)):
                 continue
             starts.append((no, i, m.group(1)))
     places: dict[str, list[int]] = {}

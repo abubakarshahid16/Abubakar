@@ -640,7 +640,9 @@ _COMPANY_BOX = re.compile(r"^[\W_]*company(?:['\u2019]s)?\s+(?:evaluation|resolu
 def foot(line: str) -> bool:
     if len(line) > 140:
         return False
-    return bool(_FOOT.match(line)) or (bool(_COMPANY_BOX.match(line)) and (line.isupper() or len(line.split()) <= 3))
+    first = next((c for c in line if c.isalpha()), "")
+    label = first.isupper() and not line.rstrip().endswith((".", ";", ",", "?"))  # never the wrapped end of a sentence ("... reviewed and approved.")
+    return (label and bool(_FOOT.match(line))) or (bool(_COMPANY_BOX.match(line)) and (line.isupper() or len(line.split()) <= 3))
 
 
 #: A question or a request in a field's text.
