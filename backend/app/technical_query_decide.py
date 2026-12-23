@@ -181,23 +181,38 @@ def settled(sheet: dict) -> dict:
     return {**sheet, "cost": {**cost, "needed": True, "answer": "no_impact", "text": text}, "notes": [*told, *_strings(sheet.get("notes"))]}
 
 
+#: To handle "the conflict" as one: with the decision that there is none, the letter would say both.
+_HANDLES_IT = re.compile(r"\b(?:record|report|register|log|list|raise|notify|submit|refer|resolve|settle|close)\w*\b(?:[ ][\w/-]+){0,4}[ ](?:conflicts?|discrepanc(?:y|ies))\b(?![ ]of[ ]interest)", re.IGNORECASE)
+NO_SUCH = "Not in the letter, because it says there is no conflict: "
 ASIDE = "Not in the letter, because it says there is no cost and no schedule impact: "
 
 
+def _unmarked_words(text: str) -> str:
+    """The words without the marks and their quotations: what a source says there is not what the letter says."""
+    from .technical_query_second_look import _MARK
+
+    return " ".join(_MARK.sub(" ", text).split())
+
+
 def without_claims(sheet: dict) -> dict:
-    """In a conflict query without a conflict and without impact, a thing to do or to submit about a change order or a claim contradicts the letter's own cost
-    position: it stands in the notes, whole (marks of 23 Dec 2026). Decisions and conditions are never touched."""
+    """In a conflict query without a conflict, a thing to do or to submit that handles the conflict as one contradicts the decision, and without impact one about
+    a change order or a claim contradicts the cost position: it stands in the notes, whole (marks of 23 Dec 2026). Decisions and conditions are never touched."""
     conflict, cost = (v if isinstance(v := sheet.get(k), dict) else {} for k in ("conflict", "cost"))
-    if conflict.get("asked") is not True or conflict.get("answer") != "none" or cost.get("answer") != "no_impact":
+    if conflict.get("asked") is not True or conflict.get("answer") != "none":
         return sheet
+    claims = cost.get("answer") == "no_impact"
     aside: list[str] = []
 
     def rest(things: list[str]) -> list[str]:
-        aside.extend(t for t in things if _CLAIM.search(t))
-        return [t for t in things if not _CLAIM.search(t)]
+        out = []
+        for t in things:
+            words = _unmarked_words(t)
+            head = ASIDE if claims and _CLAIM.search(t) else NO_SUCH if _HANDLES_IT.search(words) else None
+            aside.append(head + t) if head else out.append(t)
+        return out
 
     requests = [{**r, **{key: rest(_strings(r.get(key))) for key in ("to_do", "to_submit")}} if isinstance(r, dict) else r for r in sheet.get("requests") or []]
-    return {**sheet, "requests": requests, "notes": [*_strings(sheet.get("notes")), *(ASIDE + t for t in aside)]} if aside else sheet
+    return {**sheet, "requests": requests, "notes": [*_strings(sheet.get("notes")), *aside]} if aside else sheet
 
 
 def needed_things(sheet: dict) -> dict:

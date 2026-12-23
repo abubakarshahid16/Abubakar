@@ -466,6 +466,15 @@ def test_a_change_order_never_stands_beside_no_impact():
         assert D.without_claims({**sheet, **other})["requests"] == [r]
 
 
+def test_a_conflict_that_is_none_is_not_recorded_or_settled_by_the_contractor():
+    keep = ["Record the lid width on the drawing.", 'Follow the lid order [S1 "settle each conflict by the order of lids"].', "Send the settled lid list."]
+    aside = ["Record this conflict in the lid register.", "Report each lid discrepancy to COMPANY."]
+    sheet = {**SHEET, "conflict": {"asked": True, "answer": "none"}, "cost": {"answer": "depends"}, "requests": [{**SHEET["requests"][0], "to_do": keep + aside}], "notes": []}
+    got = D.without_claims(sheet)
+    assert got["requests"][0]["to_do"] == keep and got["notes"] == [D.NO_SUCH + t for t in aside]
+    assert D.without_claims({**sheet, "conflict": {"asked": True, "answer": "real"}}) == {**sheet, "conflict": {"asked": True, "answer": "real"}}
+
+
 def test_every_reason_of_the_contractor_is_answered_in_the_letter():
     reasons = [f"The note the contractor quotes does not change this, every lid is at least 900 mm wide {WIDE}.", f"The second note is about another lid {OWN}."]
     sheet = {**SHEET, "requests": [{**SHEET["requests"][0], "their_reasons": reasons}]}
