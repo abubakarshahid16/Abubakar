@@ -95,6 +95,13 @@ def test_a_request_in_prose_beside_the_list_is_added_and_nothing_twice():
     found = [_p("Confirm the invented wall height of 3 m."), _p("Confirm the invented door is red.")]
     kept = [k["question"] for k in W.settled(found, [_c(form), _c(form, "inv.docx")])]
     assert kept == [f["question"] for f in found] + ["CONTRACTOR would like to send the rain water of the shed to the existing invented pond."]
+    listed = form.split("The shed stands")[0]
+    for foot in ("Prepared by: Invented One Checked by: Invented Two Approved by: Invented Three Date: 1/2/26",
+                 "Company Evaluation and Resolution\nCOMPANY confirms that the invented pond governs and the pump shall be moved.",
+                 "COMPANY Response / Resolution: COMPANY agrees with the invented new place of the pump.",
+                 "3.0 Company Evaluation and Resolution\nCOMPANY confirms the invented new place of the pump and the pond.",
+                 "Please return this form signed to the invented document centre within seven days."):  # fmt: skip
+        assert len(W.settled(found, [_c(listed + foot)])) == 2
     assert W.settled([], [_c(form)]) == []  # nothing found at all: the form's own question field is the fallback, as before
 
 

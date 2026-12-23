@@ -227,6 +227,12 @@ _SENTENCE_END = re.compile(r"(?<=[.?!])\s+(?=[A-Z])")
 #: A sentence that asks COMPANY for something, beside the words the question reader knows (`technical_query_questions._ASKING`).
 _ASKS_ALSO = re.compile(r"\b(?:would like to|concurrence|(?:contractor|we)\W{1,3}(?:hereby |kindly |also |therefore )?requests?\b|requests? (?:the )?company|please|kindly|"
                         r"company (?:is|are) (?:hereby |kindly )?requested|company to (?:provide|send|share|give|decide|inform|state))\b", re.IGNORECASE)  # fmt: skip
+#: Where the contractor's words end for `unread`: COMPANY's part of the form, or a sign-off line, with whatever stands on it. Too early only
+#: leaves an addition out.
+_STOP = re.compile(r"^\W*(?:\d{1,2}(?:\.\d{1,2}){0,3}\W+)?(?:(?:company|kjo)(?:['\u2019]s)?\s+(?:evaluation|resolution|response|reply|answer|decision|comments?)\b"
+                   r"|(?:prepared|checked|reviewed|approved|issued|signed|originated|submitted)\s+by\b|(?:originator|signature|name|position|answer|reply|response)\s*[:|])", re.IGNORECASE)  # fmt: skip
+#: The form's own standing text asks for nothing of the project.
+_FORM_TEXT = re.compile(r"\b(?:this form|supporting documents|(?:prompt|early|earliest|soonest)\b.{0,20}\b(?:response|reply|convenience)|(?:cost|schedule|time) impact)\b", re.IGNORECASE)
 #: A request is read already when this share of its words stands in the requests listed; at most this many are added for one form.
 READ, MOST_ADDED = 0.6, 6
 
@@ -243,12 +249,12 @@ def unread(files: dict[Any, str], shown: list[str]) -> list[dict[str, Any]]:
     for filename, text in files.items():
         added = 0
         for body in _section_bodies(text.splitlines()):
-            end = next((n for n, line in enumerate(body) if foot(line)), len(body))
+            end = next((n for n, line in enumerate(body) if foot(line) or _STOP.match(line)), len(body))
             for block in _BLANK.split("\n".join(body[:end])):
                 for said in _SENTENCE_END.split(_flat(block)):
                     said = _MARK.sub("", said, count=1).strip()
                     mine = words(said)
-                    if len(mine) < 5 or said.endswith(":") or "|" in said or hollow(said) or not (_ASKING.search(said) or _ASKS_ALSO.search(said)):
+                    if len(mine) < 5 or said.endswith(":") or "|" in said or hollow(said) or _FORM_TEXT.search(said) or not (_ASKING.search(said) or _ASKS_ALSO.search(said)):
                         continue
                     if len(mine & known) < READ * len(mine) and added < MOST_ADDED:
                         out.append({"question": said, "filename": filename, "page": None})
