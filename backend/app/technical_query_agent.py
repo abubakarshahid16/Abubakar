@@ -160,6 +160,7 @@ You do not write the reply. You find, in the project's documents on this compute
    more than one kind of equipment, search for the rule of each kind: each has its own standard.
    Give what you find as points of their own, with their sources.
 5. When the evidence for a point is thin, search again with other words, the clause number, the equipment tag or the document number.
+   Send all the look-ups you already know you need together in one turn, for every point at once (up to 16), not one after another.
 6. When the query rests on a diagram, a P&ID or a sketch (its own attachment, or a drawing it names), LOOK at that page with
    look_at_page before you finish, in enlarged parts when the words are small. Crossed-out words no longer apply; say what a mark, a
    cloud or a colour changes. Read the drawing's own notes too, wherever they stand on it: a location, a limit or a rule may be given
@@ -361,6 +362,7 @@ class Investigation(agentic_rag.Loop):
     plans: dict[str, str] = {}  # noqa: RUF012 - never changed in place: replaced whole
     #: the source numbers of COMPANY's answers to bidders nearest the query (`_bid_answers`), named in the opening message
     bid_refs: tuple[str, ...] = ()
+    # v18: the look-ups already known to be needed go together in one round
     # v17: the exceptions and referred clauses of the deciding sources are looked up by code, and each open point says why it is open
     # v15: COMPANY's answers to bidders on the subject are sources from the start
     # v14: a clarification named by its number, the rule of each kind of equipment, the documents to revise
@@ -370,11 +372,13 @@ class Investigation(agentic_rag.Loop):
     # v9: the plans, procedures and registers the held contract names are listed for the choice of the route
     # v8: the route is its own answer of `finish`, asked for again when it names no source
     # v7: the diagrams of the query and the drawings it names are looked at, in enlarged parts; what they show goes to the reply writer
-    PROMPT_VERSION = "tq-investigation-v17"
+    PROMPT_VERSION = "tq-investigation-v18"
     asked_last = False  # the one last round for the points left open, not yet asked
     #: every round sends the query's own papers and the earlier rulings again: two of nine replies of 22 Dec 2026 ended at the shared limit
     #: after 3 and 6 rounds, before the deciding text was found. The time and the rounds still bound a run.
     READING_LIMIT = 4 * TOTAL_CHARS
+    #: a look-up costs this computer a second or two, a further round costs a whole request to the app (23 Dec 2026)
+    CALLS_PER_ROUND = 16
     PICTURES = True
     PICTURE_IS_SOURCE = False
     STOPS, PROGRESS, LOCK = _STOPS, _PROGRESS, _STOPS_LOCK

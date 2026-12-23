@@ -753,3 +753,16 @@ def test_the_look_through_gives_the_database_back_after_each_source(library):
         page = conn.execute("SELECT document_id,page_no,text FROM pages WHERE length(text) > 80 LIMIT 1").fetchone()
         stored = run.store(conn, {"document_id": page["document_id"], "page_start": page["page_no"], "page_end": page["page_no"], "text": page["text"]})
         assert stored["evidence_id"] and not conn.in_transaction
+
+
+def test_a_query_with_many_points_gets_all_its_look_ups_in_one_round(library):
+    """23 Dec 2026: at most six a round made the app ask for the rest again, one whole request later."""
+    item, readable = library
+    many = [("search_library", {"query": f"barrier fluid {n}"}) for n in range(12)]
+    app = App([many, [_finish([])], [_finish([])]])
+    _run_, result = _run(item, readable, app)
+    assert result.tools == {"search_library": 12} and result.requests == 3
+    assert "not run in this round" not in app.seen[1]["transcript"]
+    app = App([many + many[:6], [_finish([])], [_finish([])]])
+    _run_, result = _run(item, readable, app)
+    assert result.tools == {"search_library": 16} and "not run in this round (at most 16 a round)" in app.seen[1]["transcript"]

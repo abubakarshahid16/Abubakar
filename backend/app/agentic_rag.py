@@ -237,6 +237,8 @@ class Loop:
     PROMPT_VERSION = "agentic-rag-v1"
     #: Characters of all of a run's requests together before it ends by itself.
     READING_LIMIT = TOTAL_CHARS
+    #: Look-ups run in one round (a user of the loop may allow more: each round is a request, a look-up is not).
+    CALLS_PER_ROUND: ClassVar[int] = CALLS_PER_ROUND
     CHALLENGE = (
         "Before this ends, challenge your own conclusions. For each point: does the source you name really say it (its exact words)? "
         "Is there an exception, a later revision, a deviation, an order of precedence or another clause that changes it? Is it about the "
@@ -1028,8 +1030,8 @@ class Loop:
                 ):  # the time is checked inside a round too
                     text = f"not run: {late}"
                     self.not_run(name, inp)
-                elif ran >= CALLS_PER_ROUND:
-                    text = f"not run in this round (at most {CALLS_PER_ROUND} a round): ask again"
+                elif ran >= self.CALLS_PER_ROUND:
+                    text = f"not run in this round (at most {self.CALLS_PER_ROUND} a round): ask again"
                     self.not_run(name, inp)
                 else:
                     ran += 1
