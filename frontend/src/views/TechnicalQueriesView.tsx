@@ -771,6 +771,10 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
           {current && selected.can_review && selected.status === "awaiting_review" && selected.reply_holds?.draft_id === current.id && !selected.ready?.draft_old && !replyBeingRewritten(selected.ready) && !current.for_earlier_wording
             ? <HeldSentences points={selected.reply_holds.points} evidence={current.letter?.evidence ?? []} busy={busy} onCheck={(point) => act(() => technicalQueriesApi.checkSentence(selected.id, current.id, point))} /> : null}
           {decisionMarks.length > 0 && <div data-testid="decision-marks" className="mt-4 text-xs text-warn-500"><Fold testId="decision-marks-fold" title={`${decisionMarks.length} point${decisionMarks.length === 1 ? "" : "s"} to check before approval`}>{decisionMarks.map((mark) => <p key={mark} data-testid="question-mark">{mark}</p>)}</Fold></div>}
+          {selected.status === "approved" && selected.can_review && selected.drafts?.length ? <div data-testid="take-back" className="mt-4">
+            <Button variant="secondary" disabled={busy} onClick={() => act(() => technicalQueriesApi.decide(selected.id, "request_changes", selected.drafts?.at(-1)?.id))}>Take back the approval to correct the reply</Button>
+            <p className="mt-1 text-xs text-slateish-400">The reply waits for approval again. Change it under &ldquo;Redo&rdquo;, then approve it again.</p>
+          </div> : null}
           {(() => {
             const decision = decisionFor(selected);
             if (decision.kind === "no_role") return <p data-testid="decision-no-role" className="mt-4 text-sm text-slateish-300">{decision.hint}</p>;

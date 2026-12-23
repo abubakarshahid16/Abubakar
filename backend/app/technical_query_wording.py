@@ -215,18 +215,22 @@ def _title_line(question: str) -> bool:
 
 #: A plain statement of the form read as a request of its own: "However, for the red lid this is not shown on its sheet."
 _FACT = re.compile(r"^\W{0,3}However,[ ](?!.*[?\n])", re.IGNORECASE)
-_ORDERS = re.compile(r"\b(?:shall|should|must|to be|need\w*|please|kindly|whether|propos\w*|would|wish\w*|seek\w*|request\w*|company)\b|\bconfirm\b|\bclarify\b", re.IGNORECASE)
+_ORDERS = re.compile(r"\b(?:shall|should|must|to be|need\w*|please|kindly|whether|propos\w*|would|wish\w*|seek\w*|request\w*|company|required|requires|sought|unclear|not clear|instead|alternative\w*|deviat\w*|intends?|plans?|"
+                     r"confirm|clarify)\b|\b(?:clarification|approval|acceptance|confirmation|agreement)\b.{0,40}\b(?:is|are|was|were)\b", re.IGNORECASE)
 
 
 def _facts_joined(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Such a statement stands with the request of its page that asks COMPANY, never as one more request to answer. No word is lost."""
+    """Such a statement stands with the request before it on its page that asks (the next one when none stands before), never as one more request to
+    answer. No word is lost."""
     out: list[dict[str, Any]] = []
     asking = [p for p in items if _ASKS_COMPANY.search(p["question"]) or "?" in p["question"]]
     joined: dict[int, str] = {}
-    for p in items:
-        near = [a for a in asking if a is not p and (a.get("filename"), a.get("page")) == (p.get("filename"), p.get("page"))]
+    for n, p in enumerate(items):
+        near = [a for a in asking if (a.get("filename"), a.get("page")) == (p.get("filename"), p.get("page"))]
+        before = [a for a in near if any(a is q for q in items[:n])]
         if near and p not in asking and len(p["question"]) <= 500 and _FACT.match(p["question"]) and not _ORDERS.search(p["question"]):
-            joined[id(near[-1])] = f"{joined.get(id(near[-1]), '')}\n   {p['question'].strip()}"
+            to = id(before[-1] if before else near[0])
+            joined[to] = f"{joined.get(to, '')}\n   {p['question'].strip()}"
         else:
             out.append(p)
     return [{**p, "question": p["question"] + joined[id(p)]} if id(p) in joined else p for p in out]
@@ -266,7 +270,7 @@ _WISHES = re.compile(
     r"|\b(?:contractor|we)\W{1,3}(?:seeks?|asks? for)\W{1,3}company(?:['\u2019]s)?\W{1,3}(?:confirmation|clarification|approval|acceptance|concurrence|agreement|advice|guidance|decision)\b"
     r"|\b(?:confirmation|approval|acceptance|concurrence) (?:of|from|by) company\b(?:(?!\band\b)[^.;]){0,60}\bis (?:hereby |kindly )?(?:sought|requested)\b", re.IGNORECASE)  # fmt: skip
 _TOLD = re.compile(r"^\W*(?:if|where|when|as per|under)\b|\b(?:shall|any|every)\b|\balready (?:agreed|approved|accepted)\b|\bwas (?:received|obtained|granted|discussed)\b"
-                   r"|\b(?:would like|wish(?:es)?) to (?:confirm that|refer|bring|share|thank|proceed|comply|continue|inform|state|highlight|note|clarify that|point out)\b", re.IGNORECASE)  # fmt: skip
+                   r"|\b(?:would like|wish(?:es)?) to (?:confirm that|thank|inform|state|highlight|note|clarify that|point out)\b", re.IGNORECASE)  # fmt: skip
 _OTHERS = re.compile(r"[\"\u201c\u201d]|\bto be confirmed by\b|\b(?:vendor|supplier|sub-?contractor|licensor)s? (?:shall|will|to|is|are)\b", re.IGNORECASE)
 _BOX = r"(?:evaluation|resolution|response|reply|answer|decision|disposition|comments?|remarks|clarifications?|status|representative|approval)"
 #: Where the contractor's words end: a short heading or field that names an answer, or a sign-off, with whatever stands on the line. Too early only leaves

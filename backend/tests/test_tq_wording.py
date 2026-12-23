@@ -311,7 +311,7 @@ def test_a_subject_line_that_asks_or_holds_a_list_stays(line):
 
 @pytest.mark.parametrize("line", [
     "CONTRACTOR would like to confirm that the red lid was agreed with COMPANY in the May meeting.",
-    "CONTRACTOR wishes to share the invented red lid drawing with COMPANY for information only.",
+    "CONTRACTOR would like to thank COMPANY for the invented red lid meeting held with COMPANY in May.",
 ])
 def test_a_thing_told_is_no_request(line):
     ask = "1. Please confirm the invented blue width of the tank."
@@ -326,6 +326,26 @@ def test_a_plain_fact_stands_with_the_request_and_no_word_is_lost():
     for own in ("However, COMPANY to state the width of the blue lid.", "However, which sheet holds the blue lid?", "However, the blue lid should be left out."):
         assert len(W.settled([_p(ask), _p(own)], [_c("\n".join([own, ask]))])) == 2
     assert [p["question"] for p in W.settled([_p(fact)], [_c(fact)])] == [fact]
+
+
+def test_a_fact_joins_the_request_before_it_and_a_point_of_its_own_stays():
+    lid, paint = "1. Please confirm the height of the red lid.", "2. Please confirm the paint colour of the outer fence."
+    fact = "However, the blue lid sheet does not show this height."
+    got = [p["question"] for p in W.settled([_p(lid), _p(fact), _p(paint)], [_c("\n".join([lid, fact, paint]))])]
+    assert len(got) == 2 and fact in got[0]
+    for own in ("However, clarification is required on the blue lid width.", "However, approval is sought for a wooden lid.", "However, it is unclear what width applies to the blue lid.",
+                "However, CONTRACTOR intends to use a wooden lid instead."):  # fmt: skip
+        assert len(W.settled([_p(lid), _p(own), _p(paint)], [_c("\n".join([lid, own, paint]))])) == 3
+
+
+@pytest.mark.parametrize("line", [
+    "CONTRACTOR would like to proceed with welded red lids for the outer basin and we seek COMPANY approval.",
+    "CONTRACTOR would like to refer to the red lid sheet and agree its height with COMPANY.",
+])
+def test_a_wish_that_goes_on_to_ask_stays_a_request(line):
+    ask = "1. Please confirm the invented blue width of the tank."
+    text = "Invented works\nInvented form\nInvented lid\nRef ZQ\nA\nB\nC\nD\nQuestion\n" + ask + "\n\n" + line
+    assert len(W.settled([_p(ask)], [_c(text)])) == 2
 
 
 def test_a_clause_proven_absent_from_the_named_part_needs_no_boundary_label():

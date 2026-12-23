@@ -876,6 +876,14 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
   proposes a different requirement or asks for technical guidance, say that it
   is not a conflict and name the route it takes (a technical query or a
   deviation request), with the technical details it must bring.
+- USE A RULE ONLY FOR ITS OWN CASE. A rule that the stricter DESIGN paper
+  prevails does not decide a case where a STANDARD is the stricter one: there
+  the ranking of the two papers decides, and you name the rank of each. A rule
+  for the case where the ranking leads to the cheaper paper is used only then.
+  A standard applies where its own scope clause says: read that clause first,
+  and where two standards share the subject say which one governs here and why.
+  Where cost turns on the date of the contractor's notice and no date is given,
+  do not decide the cost by it: say that it depends on that date.
 - WHICH REQUIREMENT APPLIES to an item depends on what the contract CALLS that
   item (a ditch or a channel, a building or a shelter, a spare or a standby).
   Look in the scope of work and the lists for the name it has there before you

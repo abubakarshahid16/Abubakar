@@ -724,3 +724,17 @@ def test_s4_a_follow_up_mail_that_reopens_an_approved_reply_writes_approval_with
     tq.import_message({**envelope("msg-follow-up-2"), "provider_thread_id": "thread-rev1-2", "subject": "TQ-90002 Invented valve query"},
                       "rev1")  # fmt: skip
     assert status(other["id"]) == "triage" and rows(other["id"]) == []
+
+
+def test_an_approval_is_taken_back_to_correct_the_reply():
+    item = waiting(77)
+    assert approve_one(item).json()["status"] == "approved"
+    url = f"/api/technical-queries/{item['id']}/decisions"
+    assert as_(MEM).post(url, json={"decision": "request_changes", "draft_id": latest_id(item)}).status_code == 403
+    back = as_(REV).post(url, json={"decision": "request_changes", "draft_id": latest_id(item)})
+    assert back.status_code == 200 and back.json()["status"] == "awaiting_review"
+    assert [r["kind"] for r in rows(item["id"])] == ["approved", "approval_withdrawn"]
+    typed = tq.add_draft(item["id"], ANSWER + " Corrected.", [], [], "rev1", "rev1", False, False,
+                         citations=json.loads(back.json()["drafts"][-1]["citations_json"]))  # fmt: skip
+    assert typed["status"] == "awaiting_review" and latest_id(typed) != latest_id(item)
+    assert approve_one(typed).json()["status"] == "approved"

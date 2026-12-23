@@ -126,7 +126,8 @@ def asks_only(bare: str, question: str | None = None) -> bool:
 #: A heading that names what is left open: "Pipe and tube of 316/316L, lid content \u2013 not yet confirmed."
 _OPEN_HEAD = re.compile(r"\W{0,6}(?P<what>[^.;:\n\u2013\u2014]{3,120}?)[ ](?:-|\u2013|\u2014)[ ]not[ ]yet[ ](?:confirmed|accepted|approved|agreed|decided)[\s.*]*", re.IGNORECASE)
 _HEAD_SAYS = re.compile(r"\b(?:is|are|was|were|be|has|have|had|do|does|did|shall|must|may|can|will|would|should|not|no|that|which|because|since|company|we|under|per|if|as|when|while|but|or|so|"
-                        r"proceed|agreed|reject\w*|accept\w*|approv\w*|grant\w*|allow\w*|permit\w*|requir\w*|contract\w*|clause|specified|limit\w*|minimum|maximum)\b", re.IGNORECASE)  # fmt: skip
+                        r"proceed|agreed|reject\w*|accept\w*|approv\w*|grant\w*|allow\w*|permit\w*|requir\w*|contract\w*|clause|specified|limit\w*|minimum|maximum|govern\w*|prevail\w*|meets?|fails?|compl\w*|exceed\w*|appl(?:y|ies)|"
+                        r"needs?|suits?)\b", re.IGNORECASE)  # fmt: skip
 
 
 def left_open(bare: str, question: str | None = None) -> bool:

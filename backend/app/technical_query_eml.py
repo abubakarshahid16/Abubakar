@@ -168,13 +168,31 @@ def reply_subject(query: dict[str, Any], *, own_mailbox_test: bool = False) -> s
     return f"{TEST_MARK} {line}" if own_mailbox_test else line
 
 
+def _stored_message_id(message: dict[str, Any]) -> str | None:
+    """The Message-ID of the original email as it is kept on this computer: the mailbox import never recorded it in the row (walk of 23 Dec
+    2026), and without it the reply does not join the email's thread. None when the file is not there or is not the one that was stored."""
+    from .config import settings
+
+    folder = (settings.data_dir / "technical_query_mail").resolve()
+    try:
+        path = Path(message.get("raw_storage_ref") or "").resolve()
+        if not path.is_relative_to(folder) or not path.is_file():
+            return None
+        raw = path.read_bytes()
+    except (OSError, ValueError):
+        return None
+    if hashlib.sha256(raw).hexdigest() != message.get("raw_message_hash"):
+        return None
+    return str(BytesParser(policy=policy.compat32).parsebytes(raw, headersonly=True).get("Message-ID") or "").strip() or None
+
+
 def _compose(
     query: dict[str, Any], result: dict[str, Any], *, to: str, own_mailbox_test: bool
 ) -> tuple[bytes, dict[str, Any]]:
     """The message itself. PRIVATE: `to` was decided by one of the two builders above, each with its own refusal of any other address."""
     sender = to
     inbound = [m for m in query.get("messages") or [] if m.get("is_inbound", 1)]
-    ids = [R._header(m.get("internet_message_id"), 260) for m in inbound]
+    ids = [R._header(m.get("internet_message_id") or _stored_message_id(m), 260) for m in inbound]
     ids = [i for i in ids if R._MESSAGE_ID.fullmatch(i)]
     draft = (query.get("drafts") or [None])[-1] or {}
     paras = result.get("paras") or R.reply_paragraphs(query, draft)

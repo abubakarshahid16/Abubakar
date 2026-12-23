@@ -408,8 +408,14 @@ def must_stay(question: str, first: dict, second: dict) -> list[str]:
         if clause not in _CLAUSE.findall(after):
             out += [s for s in sentences if clause in _CLAUSE.findall(_plain(s))][:1]
     # which of two standards governs here, named in no other sentence (live, 23 Dec 2026: one letter said it only in the engineer notes)
-    named = {s.casefold() for s in cited_standards(after)}
-    out += [s for s in sentences if _STAYS[1].search(_plain(s)) and {n.casefold() for n in cited_standards(_plain(s))} - named][:1]
+    def names(text: str) -> set[str]:
+        return {re.sub(r"[^a-z0-9]", "", n.casefold()) for n in cited_standards(text)}
+
+    named = names(after)
+    for s in sentences:
+        if _STAYS[1].search(_plain(s)) and names(_plain(s)) - named:
+            out.append(s)
+            named |= names(_plain(s))
     return list(dict.fromkeys(out))
 
 
