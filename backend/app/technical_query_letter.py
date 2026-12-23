@@ -483,10 +483,10 @@ def _joined_quotes(lines: list[list[dict[str, Any]]]) -> None:
     def joined(text: str) -> str:
         out, end = "", 0
         for m in _PRINTED_QUOTE.finditer(text):
-            before = text[: m.start()].rstrip()
+            before = text[max(0, m.start() - 300) : m.start()].rstrip()
             follows = end and end == m.start()  # straight after another quote that was joined
             whole = before[-1:].isalnum() or before[-1:] in ("%", ")", "\u00b0")
-            if len(m.group(1).split()) >= _QUOTE_WORDS and _AFTER_QUOTE.match(text[m.end() :]) and (follows or (whole and not AS._in_grammar(before) and not _leans(before))):
+            if len(m.group(1).split()) >= _QUOTE_WORDS and _AFTER_QUOTE.match(text[m.end() :]) and (follows or (whole and not AS._in_grammar(before) and not _leans(before) and not re.search(r"\bsee$", before, re.IGNORECASE))):
                 out += text[end : m.start()] + (" (and: " if follows else " (the source says: ") + f"\u201c{m.group(1)}\u201d)"
                 end = m.end()
         return out + text[end:]
