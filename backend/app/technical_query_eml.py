@@ -169,6 +169,16 @@ def reply_subject(query: dict[str, Any], *, own_mailbox_test: bool = False) -> s
     return f"{TEST_MARK} {line}" if own_mailbox_test else line
 
 
+def preview(query: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
+    """The contractor's e-mail as `build` will write it, to be read before the approval: subject, body, and whether it joins the thread."""
+    draft = (query.get("drafts") or [None])[-1] or {}
+    paras = result.get("paras") or R.reply_paragraphs(query, draft)
+    inbound = [m for m in query.get("messages") or [] if m.get("is_inbound", 1)]
+    ids = [R._header(m.get("internet_message_id") or _stored_message_id(m), 260) for m in inbound]
+    return {"subject": reply_subject(query), "body": R.reply_text(paras, "letter" if result["kind"] == "letter" else "form"),
+            "in_thread": any(R._MESSAGE_ID.fullmatch(i) for i in ids)}  # fmt: skip
+
+
 def _newest_ids(ids: list[str]) -> list[str]:
     """The newest ids of the thread that fit one header line."""
     kept: list[str] = []

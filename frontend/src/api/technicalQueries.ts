@@ -250,9 +250,17 @@ export type ReturnedDocument = {
   email_to_from: string;
   /** Who the LATEST received email was copied to: shown, never put on the reply. */
   email_cc: string[];
+  /** The contractor's e-mail as it will be, to read before the approval. */
+  email_subject?: string | null;
+  email_body?: string | null;
+  email_in_thread?: boolean;
+  /** The draft for internal engineering review: its own e-mail, status and permission. */
+  review?: { to: null; to_words: string; subject: string; body: string; attachment: string; in_thread: boolean; permitted: boolean; locked: string; draft_id: string; status: string; sent_at: string | null } | null;
   /** The test copy to the connected mailbox itself; null or missing while TECHNICAL_QUERY_TEST_SEND_ENABLED is off (nothing is shown). */
   test_send?: TestSend | null;
 };
+/** One corrected Word file and what became of it. */
+export type WordReplyResult = { filename: string; query_id: string | null; reference: string | null; state: "loaded" | "same" | "refused"; words: string };
 export type TestSendResult = { state: string; words: string; at: string | null };
 /** The one extra address a test copy may go to; `address` null: none is set. `problem`: why it is not used now. */
 export type TestAddress = { address: string | null; set_by: string | null; set_at: string | null; problem: string | null };
@@ -278,8 +286,8 @@ export type TestSend = {
 export type ReturnedDocumentView = { pages: string[]; total_pages: number; html: string | null; note: string | null; /** The page the reply was written on (1-based), when known: the viewer opens there. */ reply_page?: number | null };
 
 /** The download address of the returned document, or of the reply email made from it (only after approval). */
-export function returnedFileHref(id: string, attachmentId: string | null | undefined, what: "file" | "email" | "word"): string {
-  const base = `/api/technical-queries/${encodeURIComponent(id)}/${what === "email" ? "reply-email.eml" : `returned-document/${what}`}`;
+export function returnedFileHref(id: string, attachmentId: string | null | undefined, what: "file" | "email" | "word" | "review"): string {
+  const base = `/api/technical-queries/${encodeURIComponent(id)}/${what === "email" ? "reply-email.eml" : what === "review" ? "review-email.eml" : `returned-document/${what}`}`;
   return attachmentId ? `${base}?attachment_id=${encodeURIComponent(attachmentId)}` : base;
 }
 
@@ -370,6 +378,10 @@ export const technicalQueriesApi = {
   checkSentence: (id: string, draftId: string, point: { n: number; sentence: string }): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/drafts/${encodeURIComponent(draftId)}/checked`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(point) }),
   createDraft: (id: string, answer: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/drafts`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answer }) }),
   decide: (id: string, decision: string, draftId?: string, comment?: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/decisions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(comment ? { decision, draft_id: draftId, comment } : { decision, draft_id: draftId }) }),
+  /** A corrected Word form: the server finds its query by the number printed in it and stores it as the newest reply. */
+  loadWordReply: (file: File): Promise<Result<WordReplyResult>> => { const body = new FormData(); body.append("file", file); return request("/technical-query-word-replies", { method: "POST", body }); },
+  /** The person sent the internal review e-mail from their own mail program: recorded once per version. */
+  reviewSent: (id: string, draftId: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/review-sent`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draft_id: draftId }) }),
   confirmResolution: (id: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/confirm-resolution`, { method: "POST" }),
 };
 

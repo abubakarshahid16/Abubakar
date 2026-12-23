@@ -1376,7 +1376,7 @@ def build(query: dict[str, Any], may_read, attachment_id: str | None = None) -> 
     draft = (query.get("drafts") or [None])[-1]
     if draft is None:
         raise ValueError("a reply is needed before the contractor's document can be made")
-    from . import technical_query_files
+    from . import technical_query_files, technical_query_word_import
 
     approved = is_approved_version(query)
     offered = choices(query, may_read)
@@ -1400,6 +1400,26 @@ def build(query: dict[str, Any], may_read, attachment_id: str | None = None) -> 
         "paras": paras,
     }
     why = None
+    # a reply corrected in Word IS its file: the very file is given back, never written into the form a second time
+    word = technical_query_word_import.stored(draft)
+    if word and attachment_id in (None, word["attachment_id"]):
+        own = next((c for c in offered if c["attachment_id"] == word["attachment_id"]), None)
+        if own is None:
+            raise LookupError("the contractor's form this reply was written in is not one you may open")
+        data = bytes(word["data"])
+        if approved:
+            data = technical_query_word_import.without_draft_line(data)
+            form = _stored_bytes(own["document_id"])
+            if form is None:
+                raise ValueError("the contractor's form is no longer on this computer, so the approved file cannot be checked against it")
+            C.refuse_docx(data, form=form, ours=ours)
+        target = _folder() / f"{query['id']}-{draft['id']}-{hashlib.sha256(data).hexdigest()[:16]}.docx"
+        if not target.is_file() or target.read_bytes() != data:
+            target.write_bytes(data)
+        return {**base, "kind": "word", "attachment_id": own["attachment_id"], "document_id": own["document_id"],
+                "filename": f"{_safe_stem(own['filename'])}{'' if approved else '-DRAFT'}.docx", "path": str(target), "from_word": True,
+                "where": "both COMPANY boxes of the contractor's Word form", "placed": "in_form", "page": None, "why_appended": None,
+                "ticks": False, "left_empty": [], "fallback": None}
     if picked is None:
         why = "the query has no Word or PDF attachment you may open"
     elif picked["attachment_id"] in others:

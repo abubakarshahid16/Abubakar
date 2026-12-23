@@ -24,6 +24,7 @@ import { TechnicalQueryApprovalStatus } from "./TechnicalQueryApprovalStatus";
 import { TechnicalQueryBulkApproval } from "./TechnicalQueryBulkApproval";
 import type { ApprovalMode } from "../api/replyApproval";
 import { RedraftLocalReplies } from "../components/RedraftLocalReplies";
+import { TechnicalQueryWordReplies } from "./TechnicalQueryWordReplies";
 import { TechnicalQueryReturnedDocument } from "./TechnicalQueryReturnedDocument";
 import { LINK, SourceRefs, SourceText, pageHref, pageNumber, type SourceRef } from "./TechnicalQuerySourceLinks";
 import { splitMarks } from "./technicalQueryReadable";
@@ -422,6 +423,11 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
       setSelected(detail.data); showDetail(); setEditedAnswer(detail.data.drafts?.at(-1)?.answer || "");
     });
   };
+  /** Corrected Word replies were loaded: the list again, and the open query when it is one of them. */
+  const wordLoaded = (ids: string[]) => {
+    void technicalQueriesApi.list(chosenFilters()).then((result) => { if (result.ok) { setItems(result.data.items); setToday(result.data.today ?? null); } });
+    if (openId.current && ids.includes(openId.current)) openQuery(openId.current);
+  };
   const showInbox = () => { wanted.current = undefined; setSelected(null); if (queryId) onShow?.(undefined); };
   /** The server's new copy of a query (its deadline was set), in the list and on the page. */
   const keepChanged = (saved: TechnicalQuery) => {
@@ -762,6 +768,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
             </div></details>}
             </> : null,
             handForm: <>
+          {(isAdmin || canReview) && <TechnicalQueryWordReplies onOpen={openQuery} onLoaded={wordLoaded} />}
           {handOpen && <div className="mt-2 space-y-1 rounded border border-ink-700 p-3 text-xs text-slateish-300" aria-label="New query by hand">
             <p className="text-slateish-400">For a query that did not come by email. Files you add are checked for macros and scripts. This is not a virus scan.</p>
             <label className="block">Subject<input value={handSubject} onChange={(event) => setHandSubject(event.target.value)} className="mt-1 w-full rounded border border-ink-600 bg-ink-900 p-1.5" /></label>

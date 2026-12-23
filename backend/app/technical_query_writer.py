@@ -23,6 +23,8 @@ def written_by(draft: dict[str, Any] | None) -> str | None:
     if not draft:
         return None
     model = str(draft.get("model") or "").strip()
+    if str(draft.get("prompt_version") or "").startswith("word-import-"):
+        return "An AI draft, corrected in Word and loaded from that file."
     system = draft.get("system")
     if system is False or (system is None and not model):
         return "Written by an engineer."

@@ -239,6 +239,9 @@ def _ensure_schema() -> None:
         technical_query_pictures.ensure_table(conn)  # the attachment-picture pass record (ids and counts only)
         from . import technical_query_approval
 
+        from . import technical_query_word_import
+
+        technical_query_word_import.create_tables(conn)  # corrected Word replies and their internal review (23 Dec 2026)
         technical_query_approval.create_tables(conn)  # how replies are approved: one audit row per reply and act (22 Dec 2026)
         from . import technical_query_redraft
 
@@ -1276,7 +1279,9 @@ def _mark_draft_currency(drafts: list[dict[str, Any]], question: str) -> None:
         draft["is_current"] = index == len(drafts) - 1
         draft["replaced_by_newer"] = index < len(drafts) - 1
         wrote_for = (draft.get("question") or "").strip()
-        draft["for_earlier_wording"] = (wrote_for != question.strip()) if (wrote_for and question.strip()) else None
+        # a corrected Word reply was checked against the contractor's form itself, not against the question the app read out of it
+        loaded = str(draft.get("prompt_version") or "").startswith("word-import-")
+        draft["for_earlier_wording"] = (wrote_for != question.strip() and not loaded) if (wrote_for and question.strip()) else None
 
 
 def item_source_counts(item: dict[str, Any]) -> dict[str, Any] | None:
@@ -2105,8 +2110,10 @@ def add_draft(
     earlier_rulings: dict[str, list[str]] | None = None,
     direction: dict[str, Any] | None = None,
     checked_from: str | None = None,
+    from_word=None,
 ) -> dict[str, Any] | None:
-    """`checked_from`: the reply this version is, with one sentence checked by an engineer (`technical_query_checked`): written only while
+    """`from_word`: called as (conn, draft id) in the same write, by `technical_query_word_import` only: the reply is a corrected Word file, which may
+    replace a reply that awaits approval. `checked_from`: the reply this version is, with one sentence checked by an engineer (`technical_query_checked`): written only while
     that reply is still the latest and awaits approval. `earlier_rulings`: what the draft rests on besides its sources, ids only (`technical_query_rulings.refs_of`): the earlier query
     records and the documents their replies cite; a viewer who may not see each is not shown the draft (`api._safe_item`).
     `direction`: who asks whom, the frame the draft was written in (`technical_query_direction`; fixed words only)."""
@@ -2117,7 +2124,8 @@ def add_draft(
     # version awaiting approval, the old one stays in the history and the event names it; approving is unchanged
     typed_under_review = current["status"] == "awaiting_review" and model is None
     checked = checked_from is not None and current["status"] == "awaiting_review"
-    if current["status"] not in {"received", "triage", "drafting", "changes_requested"} and not typed_under_review and not checked:
+    loaded = from_word is not None and current["status"] == "awaiting_review"
+    if current["status"] not in {"received", "triage", "drafting", "changes_requested"} and not typed_under_review and not checked and not loaded:
         raise ValueError("a draft cannot be added in the current query state")
     if citations is None and model is None:
         citations = carried_citations(current, answer)
@@ -2156,6 +2164,16 @@ def add_draft(
                 _direction.dumps(direction),
             ),
         )
+        if from_word is not None:
+            moved = conn.execute(
+                "UPDATE technical_queries SET status='awaiting_review',updated_at=? WHERE id=? AND status IN "
+                "('received','triage','drafting','awaiting_review','changes_requested') AND NOT EXISTS (SELECT 1 FROM query_drafts d WHERE "
+                "d.query_id=technical_queries.id AND d.version=? AND COALESCE(d.model,'')='')",
+                (now(), query_id, version - 1),
+            ).rowcount
+            if not moved:
+                raise ValueError("this reply changed or was decided a moment ago; open it again")
+            from_word(conn, did)
         conn.execute(
             "UPDATE technical_queries SET status='awaiting_review',updated_at=? WHERE id=?",
             (now(), query_id),

@@ -615,6 +615,7 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
     `authority`, document and page), read to class each cited sentence."""
     import json
 
+    from . import technical_query_word_import
     from .answer import _segments, structure_line
     from .technical_query_reply_checks import PART_LABEL_HEAD
     from .technical_query_reply_format import notes_span
@@ -808,7 +809,7 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
     text = "\n".join(" ".join(p["t"].strip() if j else p["t"].rstrip() for j, p in enumerate(pieces)) for pieces in tidy)
     writer = who(draft)
     return {
-        "header": HEADER.format(who=writer) if writer else None,
+        "header": technical_query_word_import.HEADER if technical_query_word_import.is_import(draft) else HEADER.format(who=writer) if writer else None,
         "text": text,
         "lines": tidy,
         "notes": [pieces for pieces in noted if pieces],  # for COMPANY's engineer only: beside the letter, never in it, the form or an e-mail

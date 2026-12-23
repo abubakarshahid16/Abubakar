@@ -112,6 +112,7 @@ _ROWS = (
     "FROM technical_queries q LEFT JOIN query_drafts d ON d.id=(SELECT id FROM query_drafts WHERE query_id=q.id ORDER BY version DESC LIMIT 1) "
     "WHERE q.status IN ('drafting','awaiting_review','changes_requested') "
     "AND NOT EXISTS (SELECT 1 FROM query_decisions x WHERE x.query_id=q.id AND x.decision IN ('approve','close')) "
+    "AND COALESCE(d.prompt_version,'') NOT LIKE 'word-import-%' "  # a corrected Word reply stands until a person changes it
 )
 
 

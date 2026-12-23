@@ -12,6 +12,7 @@ import { FullscreenDialog } from "../components/chat/FullscreenDialog";
 import { reportPage } from "../components/viewer/ReportViewer";
 import { Button, ButtonLink, Notice, Row, SelectField, TextField } from "../components/kit/Kit";
 import { formatWhen } from "../format/when";
+import { ContractorEmailPreview, InternalReviewEmail } from "./TechnicalQueryEmails";
 
 type Load = { state: "loading" } | { state: "off" } | { state: "ready"; doc: ReturnedDocument } | { state: "refused"; message: string };
 
@@ -289,9 +290,11 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKin
       })()}
     </section>}
     {letter}
+    {ready && <InternalReviewEmail queryId={queryId} doc={ready} onChanged={() => setAddressChanges((n) => n + 1)} />}
     {approval}
     <div data-testid="prepare-email" className="mt-6 text-base text-slateish-100">
-      <h4 className="text-base font-semibold">Prepare email</h4>
+      <h4 className="text-base font-semibold">E-mail to the contractor</h4>
+      {ready && <ContractorEmailPreview doc={ready} />}
       {ready ? (() => {
         const doc = ready;
         return <>
