@@ -31,7 +31,7 @@ describe("LetterWithEvidence", () => {
     expect(screen.getByTestId("reply-letter").innerHTML).not.toMatch(/decoration-wavy|bg-warn/);
     showChecks();
     expect(screen.getByTestId("evidence-panel")).toBeInTheDocument();
-    expect(screen.getByTestId("letter-flagged").innerHTML).toContain("bg-ink-700");
+    expect(screen.getByTestId("letter-flagged").querySelector("mark")).not.toBeNull();
     expect(screen.getByTestId("reply-letter").innerHTML).not.toContain("decoration-wavy");
     fireEvent.click(screen.getByRole("button", { name: HIDE_CHECKS }));
     expect(screen.queryByTestId("evidence-panel")).toBeNull();

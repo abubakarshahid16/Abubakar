@@ -25,5 +25,7 @@ export function plainMarkdown(text: string): string {
     .replace(/(?<![\w*])\*\*(?=\S)([^*\n]*?\S)\*\*(?![\w*])/g, "$1")
     .replace(/(?<![\w_])__(?=\S)([^_\n]*?\S)__(?![\w_])/g, "$1")
     .replace(/^[ \t]{0,3}#{1,6}[ \t]+(?=[^\d\s#])/gm, "")
-    .replace(/^([ \t]*)\*[ \t]+(?=[^\d\s])/gm, "$1• ");
+    .replace(/^([ \t]*)\*[ \t]+(?=[^\d\s])/gm, "$1• ")
+    // a bold mark left with no partner on its line goes, its words stay; "10**6" and "a ** b" are signs the writer meant
+    .replace(/(?<![\d*])\*{2,3}(?=[^\s*])|(?<=[^\s*])\*{2,3}(?![\d*])/g, "");
 }

@@ -23,7 +23,7 @@ import { TechnicalQueryBulkApproval } from "./TechnicalQueryBulkApproval";
 import type { ApprovalMode } from "../api/replyApproval";
 import { RedraftLocalReplies } from "../components/RedraftLocalReplies";
 import { TechnicalQueryReturnedDocument } from "./TechnicalQueryReturnedDocument";
-import { LINK, SourceRefs, SourceText, pageHref, type SourceRef } from "./TechnicalQuerySourceLinks";
+import { LINK, SourceRefs, SourceText, pageHref, pageNumber, type SourceRef } from "./TechnicalQuerySourceLinks";
 import { splitMarks } from "./technicalQueryReadable";
 import { attachmentsRead, importDoneWords, isInlinePicture, notReadWhy, peopleLine, prepareAllWords, proposalNoteWords, type PrepareAll } from "../api/technicalQueries";
 import { technicalQueriesApi, type GmailLabel, type RoutingRule, type RoutingRuleType, type Result, type TechnicalQuery, type TechnicalQueryAssignee, type TechnicalQueryMailbox } from "../api/client";
@@ -46,7 +46,7 @@ const EARLIER_DRAFT_QUOTES = "Earlier draft, quotes not re-checked.";
 
 /** Where a cited quote stands: the pages the quote check matched ("page 12", "pages 12-13"), else the stored page. */
 function citeWords(citation: { page: number; pages?: string }, evidence?: { pages_label?: string }): string {
-  return citation.pages ?? evidence?.pages_label ?? "page " + citation.page;
+  return citation.pages || evidence?.pages_label || (citation.page > 0 ? "page " + citation.page : "page not stated");
 }
 
 function evidenceWords(evidence: { pages_label?: string; page_start: number | null }): string {
@@ -54,8 +54,8 @@ function evidenceWords(evidence: { pages_label?: string; page_start: number | nu
 }
 
 /** The ONE page a cited source opens at: the page its label states (the quote check's), so the label and the button never differ. */
-function citePage(citation: { page: number; pages?: string }, evidence?: { pages_label?: string; quote_page_start?: number | null }): number {
-  return firstPageOf(citeWords(citation, evidence)) ?? evidence?.quote_page_start ?? citation.page;
+function citePage(citation: { page: number; pages?: string }, evidence?: { pages_label?: string; quote_page_start?: number | null }): number | null {
+  return pageNumber(firstPageOf(citeWords(citation, evidence))) ?? pageNumber(evidence?.quote_page_start) ?? pageNumber(citation.page);
 }
 
 function draftCitations(raw: string | undefined): Array<{ label: string; document_id: string; page: number; page_end?: number; pages?: string; exact_quote: string }> {
@@ -134,10 +134,13 @@ const ORIGINALS_SHOWN = 4;
 function OriginalDocuments({ query }: { query: TechnicalQuery }) {
   const base = `/api/technical-queries/${encodeURIComponent(query.id)}`;
   const received = (query.messages ?? []).filter((m) => m.is_inbound !== 0 && m.is_inbound !== false);
-  const files = received.flatMap((m) => m.attachments).filter((a) => a.document_id && !isInlinePicture(a))
+  const attached = received.flatMap((m) => m.attachments).filter((a) => !isInlinePicture(a));
+  const files = attached.filter((a) => a.document_id)
     .map((a) => ({ key: a.id, name: a.filename, href: `${base}/attachments/${encodeURIComponent(a.id)}/original` }));
-  const links = files.length ? files : received.filter((m) => m.raw_message_hash)
+  // a file that has no page of its own to open (split into its queries, not opened) is still inside the e-mail it came in
+  const inMail = received.filter((m) => m.raw_message_hash && (!files.length || m.attachments.some((a) => !a.document_id && !isInlinePicture(a))))
     .map((m) => ({ key: m.id, name: `E-mail received ${formatWhen(m.received_at)}`, href: `${base}/messages/${encodeURIComponent(m.id)}/original.eml` }));
+  const links = [...files, ...inMail];
   if (!links.length) return null;
   const row = (link: (typeof links)[number]) => <li key={link.key}><a className={LINK} href={link.href} target="_blank" rel="noreferrer">{link.name}</a></li>;
   return <div data-testid="original-documents" className="mt-3 text-base">
@@ -569,7 +572,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   const citeItem = (citation: (typeof replyCites)[number]) => { const e = (citation as { evidence_id?: string }).evidence_id ? replyEvidence.get((citation as { evidence_id?: string }).evidence_id!) : undefined; const confirm = Boolean(e && e.supersession_state === "unknown" && isAdmin && confirmOnce(e.document_id)); const href = pageHref(citation.document_id, citePage(citation, e)); const openTitle = "Open " + (e?.source_name || "the source document") + ", " + citeWords(citation, e); return <li key={citation.label} data-testid="reply-source" className="border-l-2 border-ink-500 pl-4">
               {/* the document first, by name and place, then its words (short), then what can be pressed; why the search found it is in the
                   closed list of all sources */}
-              <div className="mb-1 flex flex-wrap items-start justify-between gap-x-3 gap-y-1"><p className="min-w-0 flex-1 basis-60 text-base text-slateish-200"><span className="mr-1 text-slateish-400">{marksOf(citation)}</span><a className={LINK} data-testid="basis-link" title={openTitle} href={href} data-quote={citation.exact_quote || undefined} target="_blank" rel="noreferrer">{cleanPageWords(`${e?.source_name || e?.source_kind ? sourceLinkLabel(e?.source_name, e?.source_kind) : "Source document"}, ${usefulLocator(e?.locator) ? `${usefulLocator(e?.locator)}, ` : ""}${citeWords(citation, e)}`)}</a>{e?.authority_words ? <span data-testid="citation-authority"> · {e.authority_words}</span> : null}</p><ButtonLink variant="secondary" size="sm" href={href} data-quote={citation.exact_quote || undefined} title={openTitle} target="_blank" rel="noreferrer">Open page {citePage(citation, e)}</ButtonLink></div>
+              <div className="mb-1 flex flex-wrap items-start justify-between gap-x-3 gap-y-1"><p className="min-w-0 flex-1 basis-60 text-base text-slateish-200"><span className="mr-1 text-slateish-400">{marksOf(citation)}</span><a className={LINK} data-testid="basis-link" title={openTitle} href={href} data-quote={citation.exact_quote || undefined} target="_blank" rel="noreferrer">{cleanPageWords(`${e?.source_name || e?.source_kind ? sourceLinkLabel(e?.source_name, e?.source_kind) : "Source document"}, ${usefulLocator(e?.locator) ? `${usefulLocator(e?.locator)}, ` : ""}${citeWords(citation, e)}`)}</a>{e?.authority_words ? <span data-testid="citation-authority"> · {e.authority_words}</span> : null}</p><ButtonLink variant="secondary" size="sm" href={href} data-quote={citation.exact_quote || undefined} title={openTitle} target="_blank" rel="noreferrer">{citePage(citation, e) ? `Open page ${citePage(citation, e)}` : "Open the document"}</ButtonLink></div>
               <Quote text={citation.exact_quote} words={askWords(questionDraft)} />
               {confirm
                 ? <div className="mt-2 flex flex-wrap items-center gap-2"><Button variant="secondary" size="sm" data-testid="confirm-source" disabled={busy} onClick={() => confirmSource(e!.document_id)}>Confirm source document</Button>{hintOnce() && <span data-testid="confirm-source-hint" className="basis-full text-xs text-slateish-400">{CONFIRM_SOURCE_HINT}</span>}</div>
@@ -851,9 +854,9 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
           {current && selected.ready?.unfinished?.length ? <div data-testid="reply-unfinished" className="mt-2"><Notice tone="warn" title="This reply may be missing points">{selected.ready.unfinished.map((line) => <p key={line}>{line}</p>)}</Notice></div> : null}
           {/* THE OLD REPLY WHILE IT IS REWRITTEN (owner's live walk, 27 Nov 2026 01:15): greyed and said, never shown as the current one */}
           {current ? (selected.ready?.draft_old
-            ? <div data-testid="reply-old" className="mt-2 border-l-2 border-dashed border-ink-500 pl-3"><p className="text-sm font-semibold text-pill-review-fg">Old reply, written before today&rsquo;s checks: do not send it. Press Redo, then Write the reply again, or write it yourself.</p><p className="mt-1 whitespace-pre-wrap text-sm text-slateish-400">{plainMarkdown(current.answer)}</p></div>
+            ? <div data-testid="reply-old" className="mt-2 border-l-2 border-dashed border-ink-500 pl-3"><p className="text-sm font-semibold text-pill-review-fg">Old reply, written before today&rsquo;s checks: do not send it. Press Redo, then Write the reply again, or write it yourself.</p><p className="mt-1 whitespace-pre-wrap text-sm text-slateish-100">{plainMarkdown(current.answer)}</p></div>
             : replyBeingRewritten(selected.ready)
-            ? <div data-testid="reply-being-rewritten" className="mt-2 border-l-2 border-dashed border-ink-500 pl-3"><p className="text-sm font-semibold text-slateish-200">Old reply. A new one is being written and will replace it.</p><p className="mt-1 whitespace-pre-wrap text-sm text-slateish-400">{plainMarkdown(current.answer)}</p></div>
+            ? <div data-testid="reply-being-rewritten" className="mt-2 border-l-2 border-dashed border-ink-500 pl-3"><p className="text-sm font-semibold text-slateish-200">Old reply. A new one is being written and will replace it.</p><p className="mt-1 whitespace-pre-wrap text-sm text-slateish-100">{plainMarkdown(current.answer)}</p></div>
             : current.for_earlier_wording
             ? <p data-testid="reply-earlier-wording" className="mt-2 text-sm text-slateish-300">No reply for the question as it reads now. The old reply is under &ldquo;Earlier replies&rdquo; below.</p>
             : current.letter ? <LetterWithEvidence letter={current.letter} /> : <ReplyText answer={current.answer} />) : readyLine(selected.ready) ? null : <p className="mt-2 text-sm text-slateish-500" data-testid="no-reply-line">No reply has been written yet.</p>}
@@ -947,8 +950,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
           {/* EARLIER REPLIES: every older draft, and one written for an earlier wording, labelled and folded away; never the current reply */}
           <div className="mt-6 space-y-2">
           {(earlier.length > 0 || (current && current.for_earlier_wording)) && <Fold title={`Earlier replies (${earlier.length + (current && current.for_earlier_wording ? 1 : 0)})`} testId="earlier-replies">
-            {current && current.for_earlier_wording && <div data-testid="earlier-reply" className="mt-3 border-l-2 border-ink-600 pl-4"><p className="text-xs font-semibold text-slateish-200">Written for an earlier wording of the question</p>{draftEngine(current) && <p data-testid="earlier-engine" className="text-xs text-slateish-400">{draftEngine(current)}</p>}<p className="mt-1 text-xs text-slateish-400">{EARLIER_DRAFT_QUOTES}</p><p className="mt-1 whitespace-pre-wrap text-sm text-slateish-400">{plainMarkdown(current.answer)}</p></div>}
-            {earlier.map(({ draft, label }) => <div key={draft.id} data-testid="earlier-reply" className="mt-3 border-l-2 border-ink-600 pl-4"><p className="text-xs font-semibold text-slateish-200">{label}</p>{draftEngine(draft) && <p data-testid="earlier-engine" className="text-xs text-slateish-400">{draftEngine(draft)}</p>}<p className="mt-1 text-xs text-slateish-400">{EARLIER_DRAFT_QUOTES}</p><p className="mt-1 whitespace-pre-wrap text-sm text-slateish-400">{draft.answer}</p></div>)}
+            {current && current.for_earlier_wording && <div data-testid="earlier-reply" className="mt-3 border-l-2 border-ink-600 pl-4"><p className="text-xs font-semibold text-slateish-200">Written for an earlier wording of the question</p>{draftEngine(current) && <p data-testid="earlier-engine" className="text-xs text-slateish-400">{draftEngine(current)}</p>}<p className="mt-1 text-xs text-slateish-400">{EARLIER_DRAFT_QUOTES}</p><p className="mt-1 whitespace-pre-wrap text-sm text-slateish-100">{plainMarkdown(current.answer)}</p></div>}
+            {earlier.map(({ draft, label }) => <div key={draft.id} data-testid="earlier-reply" className="mt-3 border-l-2 border-ink-600 pl-4"><p className="text-xs font-semibold text-slateish-200">{label}</p>{draftEngine(draft) && <p data-testid="earlier-engine" className="text-xs text-slateish-400">{draftEngine(draft)}</p>}<p className="mt-1 text-xs text-slateish-400">{EARLIER_DRAFT_QUOTES}</p><p className="mt-1 whitespace-pre-wrap text-sm text-slateish-100">{plainMarkdown(draft.answer)}</p></div>)}
           </Fold>}
           {/* ONE FOLD FOR EVERYTHING THE SYSTEM NOTES (WP007) */}
           {teamNotes.length > 0 && <Fold title={`Notes for the team (${teamNotes.length})`} testId="team-notes">

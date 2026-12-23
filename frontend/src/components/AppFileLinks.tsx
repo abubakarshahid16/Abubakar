@@ -4,7 +4,8 @@
  * Found on the live app (owner, 23 Dec 2026: "when I click the source page it does not open"): a browser follows a plain link without
  * the header a signed-in request must carry, so the server answered "no document with that id" to every source page, original e-mail,
  * attachment and Word file. Mounted once (`App.tsx`), this takes the click of any such link: a document's page opens inside the app
- * (its own picture, with zoom and the pages beside it), any other file is fetched with the sign-in and saved. The link keeps its
+ * (its own picture, with zoom and the pages beside it), an attached PDF or picture is fetched with the sign-in and shown, any other file is
+ * fetched the same way and saved. The link keeps its
  * address, so it still reads as a link. A link that knows the quoted words carries them as `data-quote` (never in its address): they are
  * sent in the body of the evidence-page request, and the server outlines them on the page; what the server refuses is said in words, never a blank tab.
  */
@@ -17,17 +18,24 @@ import { DrawingViewer } from "./chat/drawing/DrawingViewer";
 import { clearPageImages, usePageImage } from "./chat/pageImageCache";
 import { Button, Notice } from "./kit/Kit";
 
-interface OpenPage { documentId: string; page: number; name: string; quote?: string }
+/** `page` null: the source states none; the quoted words decide it, else page 1. */
+interface OpenPage { documentId: string; page: number | null; name: string; quote?: string }
+/** A PDF or picture that is not a library page (an e-mail's attachment), fetched with the sign-in and shown here. */
+interface OpenFile { url: string; name: string; picture: boolean }
 
-const PAGE_LINK = /^\/api\/documents\/([^/?#]+)\/original(?:\?[^#]*)?(?:#page=(\d+))?$/;
+const PAGE_LINK = /^\/api\/documents\/([^/?#]+)\/original(?:\?[^#]*)?(?:#(?:page=(\d+))?.*)?$/;
 
-/** The document and page a link names, or null when it is any other file. A document link with no page opens on page 1. */
-function pageOfLink(href: string): { documentId: string; page: number } | null {
+/** The document and page a link names, or null when it is any other file. "12-13" opens 12; no page, or page 0, is no page. */
+function pageOfLink(href: string): { documentId: string; page: number | null } | null {
   const m = PAGE_LINK.exec(href);
-  return m ? { documentId: decodeURIComponent(m[1]), page: Math.max(1, Number(m[2] ?? 1)) } : null;
+  if (!m) return null;
+  let documentId = m[1];
+  try { documentId = decodeURIComponent(m[1]); } catch { /* an id with a stray "%" is used as it is */ }
+  return { documentId, page: Number(m[2] ?? 0) || null };
 }
 
-async function save(path: string, fallback: string): Promise<string | null> {
+/** Fetches a file and saves it, or (with `show`) hands over one the browser can show. Returns what went wrong, in words. */
+async function save(path: string, fallback: string, show?: (file: OpenFile) => void): Promise<string | null> {
   const result = await downloadReport(path, fallback);
   if (!result.ok) {
     return result.failure.kind === "network" ? "The file could not be fetched: the app did not answer. Try again."
@@ -36,6 +44,11 @@ async function save(path: string, fallback: string): Promise<string | null> {
       : "This file cannot be opened: it is not there any more, or you may not read it.";
   }
   const url = URL.createObjectURL(result.blob);
+  const type = result.blob.type;
+  if (show && (type.startsWith("application/pdf") || /^image\/(png|jpeg|gif|webp)/.test(type))) {
+    show({ url, name: result.filename, picture: type.startsWith("image/") }); // its viewer frees the address
+    return null;
+  }
   const a = document.createElement("a");
   a.href = url;
   a.download = result.filename;
@@ -44,17 +57,19 @@ async function save(path: string, fallback: string): Promise<string | null> {
   return null;
 }
 
-interface Marked { loading: boolean; url: string | null; located: boolean | null; page: number; note: string | null }
+interface Marked { loading: boolean; url: string | null; located: boolean | null; page: number; note: string | null; refused: string | null }
 
 /** The cited page with its quote outlined by the server. No quote, or no answer: `url` stays null and the plain page is shown. */
-function useMarkedPage(documentId: string, page: number, quote: string | undefined): Marked {
-  const [marked, setMarked] = useState<Marked>({ loading: Boolean(quote), url: null, located: null, page, note: null });
+function useMarkedPage(documentId: string, page: number | null, quote: string | undefined): Marked {
+  const [marked, setMarked] = useState<Marked>({ loading: Boolean(quote), url: null, located: null, page: page ?? 1, note: null, refused: null });
   useEffect(() => {
     if (!quote) return;
     let live = true;
     let made: string | null = null;
-    void import("../api/evidencePage").then((m) => m.fetchEvidencePage({ documentId, page, quote })).then((a) => {
-      if (live) { made = a.url; setMarked({ loading: false, url: a.url, located: a.located, page: a.page ?? page, note: a.note ?? null }); }
+    void import("../api/evidencePage").then((m) => m.fetchEvidencePage({ documentId, page, quote, findQuote: true })).then((a) => {
+      if (live) { made = a.url; setMarked({ loading: false, url: a.url, located: a.located, page: a.page ?? page ?? 1, note: a.note ?? null,
+        // no answer at all: the plain page is tried; a refusal with its reason is said, never asked again
+        refused: a.url || a.refused === "failed" ? null : a.reason ?? "This document is not there any more, or you may not read it." }); }
       else if (a.url) URL.revokeObjectURL(a.url);
     }, () => { if (live) setMarked((now) => ({ ...now, loading: false })); });
     return () => { live = false; if (made) URL.revokeObjectURL(made); };
@@ -66,9 +81,9 @@ function PageDialog({ open, onClose, onSave, problem }: { open: OpenPage; onClos
   const marked = useMarkedPage(open.documentId, open.page, open.quote);
   const [chosen, setPage] = useState<number | null>(null); // null: the cited page (a Word file's quote can stand on another printed page)
   const page = chosen ?? marked.page;
-  const onMarked = page === marked.page && (marked.loading || marked.url !== null);
+  const onMarked = page === marked.page && (marked.loading || marked.url !== null || marked.refused !== null);
   const plain = usePageImage(onMarked ? null : api.pageImageUrl(open.documentId, page));
-  const image = onMarked ? { src: marked.url, loading: marked.loading, failed: false, answerLocated: marked.located } : plain;
+  const image = onMarked ? { src: marked.url, loading: marked.loading, failed: marked.refused !== null, answerLocated: marked.located, why: marked.refused ?? undefined } : plain;
   useEffect(() => clearPageImages, []);
   return (
     <FullscreenDialog title={`${open.name}, page ${page}`} onClose={onClose}>
@@ -79,15 +94,33 @@ function PageDialog({ open, onClose, onSave, problem }: { open: OpenPage; onClos
         <Button size="sm" onClick={onSave}>Download the file</Button>
       </div>
       {problem && <p role="alert" className="mb-3 text-sm text-warn-500">{problem}</p>}
-      {image.failed && <p role="alert" className="mb-3 text-sm text-warn-500">Page {page} cannot be shown here. Use Download the file.</p>}
+      {image.failed && <p role="alert" className="mb-3 text-sm text-warn-500">Page {page} cannot be shown here. {image.why ? `${image.why} ` : ""}Use Download the file.</p>}
       {onMarked && marked.note && <p className="mb-3 text-sm text-slateish-300">{marked.note}</p>}
-      <DrawingViewer image={image} page={page} serverBoxed={onMarked ? marked.located : null} alt={`Page ${page} of ${open.name}`} />
+      {open.quote && page === marked.page && !image.loading && (image.failed || image.answerLocated !== true) && (
+        <blockquote data-testid="quoted-words" className="mb-3 max-w-prose border-l-2 border-ink-500 pl-3 text-base text-slateish-100">
+          <p className="text-sm font-semibold">The words the reply quotes from it</p><p className="whitespace-pre-wrap">{open.quote}</p>
+        </blockquote>)}
+      {!image.failed && <DrawingViewer image={image} page={page} serverBoxed={onMarked ? marked.located : null} alt={`Page ${page} of ${open.name}`} />}
+    </FullscreenDialog>
+  );
+}
+
+function FileDialog({ file, onClose }: { file: OpenFile; onClose: () => void }) {
+  useEffect(() => () => URL.revokeObjectURL(file.url), [file]);
+  return (
+    <FullscreenDialog title={file.name} onClose={onClose}>
+      <div className="flex h-full flex-col gap-3">
+        <p><a href={file.url} download={file.name} className="font-semibold text-signal-300 underline">Download the file</a></p>
+        {file.picture ? <img src={file.url} alt={file.name} className="mx-auto h-auto max-w-full bg-white" />
+          : <iframe title={file.name} src={file.url} data-testid="file-frame" className="min-h-[70vh] w-full flex-1 bg-white" />}
+      </div>
     </FullscreenDialog>
   );
 }
 
 export function AppFileLinks() {
   const [open, setOpen] = useState<OpenPage | null>(null);
+  const [file, setFile] = useState<OpenFile | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
@@ -101,7 +134,7 @@ export function AppFileLinks() {
       const page = pageOfLink(href);
       const name = (link.title || link.textContent || "").trim();
       if (page) setOpen({ ...page, quote: link.dataset.quote, name: name.replace(/^Open /, "").replace(/,? pages? [\d\s,to\u2013-]+$/, "") || "The document" });
-      else void save(href.slice(BASE.length), link.getAttribute("download") || name || "file").then(setProblem);
+      else void save(href.slice(BASE.length), link.getAttribute("download") || name || "file", link.hasAttribute("download") ? undefined : setFile).then(setProblem);
     };
     document.addEventListener("click", onClick);
     document.addEventListener("auxclick", onClick);
@@ -112,6 +145,7 @@ export function AppFileLinks() {
     <>
       {open && <PageDialog key={`${open.documentId}-${open.page}`} open={open} problem={problem} onClose={() => { setOpen(null); setProblem(null); }}
         onSave={() => void save(`/documents/${encodeURIComponent(open.documentId)}/original?download=true`, open.name).then(setProblem)} />}
+      {file && <FileDialog key={file.url} file={file} onClose={() => setFile(null)} />}
       {problem && !open && <div role="alert" className="fixed bottom-4 left-1/2 z-50 max-w-xl -translate-x-1/2">
         <Notice tone="warn">{problem} <Button size="sm" onClick={() => setProblem(null)}>Close</Button></Notice>
       </div>}

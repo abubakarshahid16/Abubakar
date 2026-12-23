@@ -382,8 +382,9 @@ export function askWords(ask: string): string[] {
 /** The passage in pieces, each piece marked when it is one of the ask's words (whole words, any case). */
 export function markedPieces(text: string, words: string[]): Array<{ text: string; hit: boolean }> {
   if (!words.length || !text) return [{ text, hit: false }];
-  const escaped = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const re = new RegExp(`\\b(${escaped.join("|")})\\b`, "gi");
+  // the longest first, and a hyphen joins a word: "coating" is not marked inside "pre-coating" or "coating-free"
+  const escaped = [...words].sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const re = new RegExp(`(?<![\\p{L}\\p{N}_-])(${escaped.join("|")})(?![\\p{L}\\p{N}_]|-[\\p{L}\\p{N}])`, "giu");
   const out: Array<{ text: string; hit: boolean }> = [];
   let last = 0;
   for (const m of text.matchAll(re)) {
