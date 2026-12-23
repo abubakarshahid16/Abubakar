@@ -61,6 +61,12 @@ def test_a_letter_that_rests_on_no_rule_is_not_asked_about():
     assert _run([], letter=plain) == (plain, 0)
 
 
+def test_a_letter_that_names_a_paper_of_any_series_is_looked_at():
+    for paper in ("LIDX-H-901V", "LIDX-A-913"):
+        assert F._rests([f"The lid coat follows {paper} [S3]."])
+    assert not F._rests(["The lid is 40 mm wide [S3].", "COMPANY confirms item 2."])
+
+
 def test_a_step_that_fails_is_said_and_the_letter_stands():
     got, _n = _run(["no object"])
     assert got["notes"][0] == F.NOT_RUN and got["evaluation"] == LETTER["evaluation"]

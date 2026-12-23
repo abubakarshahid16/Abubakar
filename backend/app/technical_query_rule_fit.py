@@ -151,12 +151,20 @@ def sources_for(prompt: str, cited: set[int], named: str = "") -> str:
     return "\n\n".join(out)
 
 
+def _papers(text: str) -> set[str]:
+    """The documents' own numbers in a text: letters and digits, never a clause or a value; also of a series the reader of standards does not know."""
+    from .technical_query_second_look import numbers, values
+
+    return {c for c in numbers(text) - values(text) if re.search(r"[A-Z]", c)}
+
+
 def _rests(letter: list[str]) -> bool:
-    """A sentence of the letter may decide by a rule which chooses or limits, or names a standard."""
+    """A sentence of the letter may decide by a rule which chooses or limits, or names a standard or any other numbered paper (23 Dec 2026: a letter that named
+    only papers with a letter behind their number was not looked at, and did not say so)."""
     from .standard_ids import cited_standards
     from .technical_query_second_look import _plain
 
-    return any(_RESTS_ON_A_RULE.search(_plain(s)) or _CHOOSES.search(_plain(s)) or cited_standards(_plain(s)) for s in letter)
+    return any(_RESTS_ON_A_RULE.search(_plain(s)) or _CHOOSES.search(_plain(s)) or cited_standards(_plain(s)) or _papers(_plain(s)) for s in letter)
 
 
 def not_looked_at(text: str) -> str:
@@ -190,13 +198,10 @@ def _same_fact(one: str, other: str) -> bool:
 def _reported(said: str, missing: str, letter: list[str]) -> bool:
     """The judged sentence itself, or one that names the paper that is missing, says that it rests on the contractor's report."""
     from .standard_ids import cited_standards, same_standard
-    from .technical_query_second_look import _plain, numbers, values
+    from .technical_query_second_look import _plain
 
-    def papers(text: str) -> set[str]:  # a document's own number: letters and digits, never a clause or a value
-        return {c for c in numbers(text) - values(text) if re.search(r"[A-Z]", c)}
-
-    ids, codes = cited_standards(missing), papers(missing)
-    names = [s for s in map(_plain, letter) if codes & papers(s) or any(same_standard(i, c) for i in ids for c in cited_standards(s))]
+    ids, codes = cited_standards(missing), _papers(missing)
+    names = [s for s in map(_plain, letter) if codes & _papers(s) or any(same_standard(i, c) for i in ids for c in cited_standards(s))]
     return any("according to the contractor" in s.casefold() for s in [said, *names])
 
 
