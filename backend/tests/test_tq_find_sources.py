@@ -186,10 +186,11 @@ def test_a_clause_named_by_its_paper_alone_is_a_name_when_the_cited_source_is_th
 def test_a_paper_that_was_not_seen_needs_no_source_and_all_else_does():
     from app.answer_structure import paper_not_seen
 
-    for line in ("Drawing AB-1234 is not held.", "The invented lid sheet AB-12 was not compared.", "Not held: lid sheet AB-12 and ISO 99999", "Sheets AB-1 and AB-2 are not held, so they were not compared."):
+    for line in ("Drawing AB-1234 is not held.", "The lid sheet AB-12 was not compared.", "Not held: lid sheet AB-12 and ISO 99999", "Sheets AB-1 and AB-2 are not held, so they were not compared."):
         assert paper_not_seen(line), line
     for line in ("Drawing AB-1234 is not held and the lid is accepted.", "The lid limit of 40 mm is not held.", "ISO 99999 is not compared because AB-12 governs.", "COMPANY approval is not available.",
-                 "Drawing AB-12 is not held. The width is 40 mm.", "Drawing AB-12 is not required."):  # fmt: skip
+                 "Drawing AB-12 is not held. The width is 40 mm.", "Drawing AB-12 is not required.", "A deviation from SAES-X-001 is not available.", "The 30 day extension is not available.", "Relief from ISO 99999 is not held.",
+                 "The 40 mm lid is not held.", "Use of UNS 31603 is not seen."):  # fmt: skip
         assert not paper_not_seen(line), line
 
 

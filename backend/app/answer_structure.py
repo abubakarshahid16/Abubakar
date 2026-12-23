@@ -144,17 +144,21 @@ def left_open(bare: str, question: str | None = None) -> bool:
     return all(re.search(r"(?<![\w./-])" + re.escape(name.strip("./-").casefold()) + r"(?![\w-]|[./]\w)", asked) for name in _NAMED.findall(head.group("what")))
 
 
-#: "Drawing AB-12 is not held", "Not compared: the lid sheet AB-12": a paper that was not seen. It can have no source.
-_NOT_SEEN = r"(?:held|seen|compared|available|among[ ](?:the[ ])?(?:sources|papers|documents)(?:[ ](?:held|given|searched))?)"
-_PAPER_NOT_SEEN = re.compile(
-    rf"(?:the[ ])?(?P<what>[^.;:\n]{{3,200}}?)[ ](?:is|are|was|were)[ ]not[ ]{_NOT_SEEN}(?:[ ](?:here|for[ ]this[ ]reply))?(?:,?[ ](?:so|and)[ ](?:it[ ]|they[ ])?(?:was|were)[ ]not[ ](?:compared|checked|read))?[\s.]*"
-    rf"|(?:papers?[ ]|documents?[ ]|sources?[ ])?not[ ]{_NOT_SEEN}:[ ](?P<list>[^.;:\n]{{3,200}})[\s.]*", re.IGNORECASE)  # fmt: skip
+#: "Drawing AB-12 is not held", "Not compared: lid sheet AB-12": a paper that was not seen can have no source. Closed: a paper word or a paper's number, plain
+#: describing words round it, and nothing else ("A deviation from SAES-X-001 is not available" refuses something and is no such line).
+_PAPER_NOUN = r"(?:drawings?|sheets?|data[ ]?sheets?|diagrams?|specifications?|standards?|procedures?|reports?|calculations?|documents?|papers?|cop(?:y|ies)|extracts?|registers?)"
+_PAPER_NUMBER = r"(?:[A-Z]{2,6}[ ]\d{3,6}(?:-\d{1,3})?|[A-Z0-9]{1,24}(?:-[A-Z0-9]{1,24}){1,9})"
+_ONE_PAPER = rf"(?:(?:the[ ]|contractor's[ ])?(?:[a-z]{{3,14}}[ ]){{0,2}}{_PAPER_NOUN}(?:[ ]{_PAPER_NUMBER})?|{_PAPER_NUMBER})"
+_PAPERS = rf"{_ONE_PAPER}(?:(?:,[ ](?:and[ ])?|[ ]and[ ]){_ONE_PAPER}){{0,5}}"
+_NOT_SEEN = r"not[ ](?:held|seen|compared)"
+_PAPER_NOT_SEEN = re.compile(rf"(?:{_PAPERS})[ ](?:is|are|was|were)[ ]{_NOT_SEEN}(?:,?[ ](?:so|and)[ ](?:it[ ]|they[ ])?(?:was|were)[ ]not[ ](?:compared|checked|read))?\.?|[Nn]ot[ ](?:held|seen|compared):[ ](?:{_PAPERS})\.?")
+_NO_PAPER = re.compile(r"\b(?:deviat\w*|exten[sd]\w*|relief|waiver\w*|relax\w*|substitut\w*|alternativ\w*|equivalent\w*|use|exempt\w*|approv\w*|accept\w*|required|valid|binding|applicable)\b", re.IGNORECASE)
 
 
 def paper_not_seen(bare: str) -> bool:
-    """The whole line says that a paper was not held, seen or compared, and nothing else: no verb, value with a rule, or decision beside it."""
-    m = _PAPER_NOT_SEEN.fullmatch(" ".join(bare.replace("*", "").split())) if len(bare) <= 300 else None
-    return m is not None and not _HEAD_SAYS.search(m.group("what") or m.group("list"))
+    """The whole line says that a paper was not held, seen or compared, and nothing else."""
+    line = " ".join(bare.replace("*", "").split())
+    return len(line) <= 300 and not _NO_PAPER.search(line) and bool(_PAPER_NOT_SEEN.fullmatch(line[:1].lower() + line[1:]) or _PAPER_NOT_SEEN.fullmatch(line))
 
 
 def asked_names(question: str | None) -> frozenset[str]:

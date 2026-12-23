@@ -1139,7 +1139,7 @@ def _call_model(prompt: str, timeout: float = 180.0) -> dict:
                                   preference=_PREFERENCE.get(), timeout=timeout, engine=engine,
                                   **({"json_schema": reply_format.SCHEMA} if app else {}))  # app only: every other call is as before
     if app:
-        from . import technical_query_direction, technical_query_second_look
+        from . import technical_query_direction, technical_query_rule_fit, technical_query_second_look
 
         text = raw.get("response") or ""
         # one small second task for a whole new reply to our contractor: its letter complete, short and in its own words; never for a
@@ -1156,7 +1156,14 @@ def _call_model(prompt: str, timeout: float = 180.0) -> dict:
                                                temperature=settings.chat_temperature_document, preference=_PREFERENCE.get(), timeout=timeout,
                                                engine=engine, json_schema=reply_format.SCHEMA).get("response") or ""  # fmt: skip
 
-            text = technical_query_second_look.better(text, prompt.rsplit("\n\nQuestion: ", 1)[-1], ask, again)
+            asked = prompt.rsplit("\n\nQuestion: ", 1)[-1]
+
+            def rewritten(wrong: list[str]) -> str | None:  # a rule used for another case: once more from the sources, then finished like the first
+                new = technical_query_second_look.once_more(again, wrong)
+                return None if new is None else technical_query_second_look.better(new, asked, ask, redone=wrong)
+
+            text = technical_query_second_look.better(text, asked, ask, again)
+            text = technical_query_rule_fit.checked(text, f"{material}\n\n{asked}" if use else asked, prompt, ask, rewritten)
         raw = {**raw, "response": reply_format.assemble(text, _QUERY_DIRECTION.get())}  # raises Unreadable: said, never "no evidence"
     return raw
 
@@ -1631,13 +1638,19 @@ _CLAUSE_OF = re.compile(r"\b(?P<paper>(?:Schedule|Attachment|Appendix|Annex|Exhi
                         r"hours?|hrs?|days?|minutes?|years?|times|percent)\b))")
 
 
+def _names_a_given_paper(line: str, passages: list[dict]) -> bool:
+    """The line calls a paper not held or not compared that stands among the sources given: that is no such line, and keeps its label."""
+    titles = re.sub(r"[^a-z0-9]", "", " ".join(str(p.get(k) or "") for p in passages for k in ("filename", "title")).casefold())
+    return any(re.sub(r"[^a-z0-9]", "", m.group(0).casefold()) in titles for m in re.finditer(r"[A-Z]{2,6}[ ]\d{3,6}|\w+(?:-\w+)+", line))
+
+
 def _without_paper_clauses(plain: str, cited: list[dict]) -> str:
     """The number is a name when the cited source IS that paper and prints that clause (its heading counts: the passage often starts under it)."""
     from . import answer_sections
-    from .answer_sourcing import names_its_paper
 
     def name(m: re.Match) -> str:
-        shown = answer_sections.resolves(m.group("number"), cited) and names_its_paper(m.group("paper"), cited)
+        titles = re.sub(r"[_\s]+", " ", " ".join(str(p.get(k) or "") for p in cited for k in ("filename", "title")))
+        shown = answer_sections.resolves(m.group("number"), cited) and re.search(r"(?<![\w-])" + re.escape(m.group("paper")) + r"(?![\w-])", titles, re.IGNORECASE)
         return m.group("paper") + m.group("between") + "named" if shown else m.group(0)
 
     return _CLAUSE_OF.sub(name, plain[:2000]) + plain[2000:]
@@ -1900,7 +1913,7 @@ def verify_claims(text: str, passages: list[dict], *,
                     kept_segments.append([segment, "plain", []])
                     lost_tail = False
                     continue
-                if query_labels and not _states_position(segment) and not accepts_proposal(segment) and (left_open(bare, f"{question or ''} {_QUERY_MATERIAL.get()[0]}") or paper_not_seen(bare)
+                if query_labels and not _states_position(segment) and not accepts_proposal(segment) and (left_open(bare, f"{question or ''} {_QUERY_MATERIAL.get()[0]}") or (paper_not_seen(bare) and not _names_a_given_paper(bare, passages))
                                                                                                                      or (informing and asks_only(bare, f"{question or ''} {_QUERY_MATERIAL.get()[0]}")) or compared_from(
                         segment, question, [t for ln in lines for s in ln["segments"] if s[1] == "verified" for t in (s[0], *(c["quote"] or "" for c in s[2]))])):
                     kept_segments.append([segment, "plain", []])  # a point left open, a request for information, a line of figures proven above

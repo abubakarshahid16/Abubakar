@@ -211,8 +211,7 @@ def _compose(
     body = R.reply_text(paras, attached_word)
     if label:
         body = f"{R._header(label, 120)}. Not for sending until an engineer approves it.\n\n{body}"
-    # one header line up to the standard's 998 characters: a folded Message-ID is written as an encoded word, which no mail program joins to its thread
-    message = EmailMessage(policy=policy.EmailPolicy(max_line_length=998))
+    message = EmailMessage()
     message["To"] = sender
     message["Subject"] = reply_subject(query, own_mailbox_test=own_mailbox_test)
     message["Date"] = formatdate(localtime=True)
@@ -231,7 +230,8 @@ def _compose(
     subtype = "pdf" if result["kind"] == "pdf" else R.WORD_MEDIA.split("/", 1)[1]
     name = R._header(result["filename"], 120)
     message.add_attachment(data, maintype="application", subtype=subtype, filename=name)
-    raw = message.as_bytes()
+    # one header line up to the standard's 998 characters: a folded Message-ID can be written as an encoded word, which no mail program joins to its thread
+    raw = message.as_bytes(policy=policy.EmailPolicy(max_line_length=998))
     checks = verify(
         raw,
         sender=sender,

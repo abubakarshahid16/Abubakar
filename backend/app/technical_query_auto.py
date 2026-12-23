@@ -644,6 +644,8 @@ _CLAUSE_LABEL_LOOSE = re.compile(r"\(\s*clause\s++not\s++checked\s*\)", re.IGNOR
 _TO_BE_CHECKED = re.compile(r"\bto\s++be\s++checked\b", re.IGNORECASE)
 UNPROVEN_REASON = ("A decision of this reply may not be proven by its source: see the first note for the engineer. Correct the decision, or take "
                    "the note out when the source does prove it.")
+RULE_REASON = ("A rule this reply decides by was not shown to fit this case: see the first note for the engineer. Correct the decision, or take the note "
+               "out when the rule does fit.")
 #: What follows the reasons when approval is refused for them (the decision and the screen's `approval_hold` say the same words).
 REASONS_TAIL = (" Correct each and remove its label, press Write the reply again (under Redo), or write the reply yourself, "
                 "before approval.")
@@ -672,8 +674,11 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
         out.append(NO_SOURCE_REASON)
     if _UNCONFIRMED_LABEL_LOOSE.search(answer):
         out.append(UNCONFIRMED_REASON)
+    from .technical_query_rule_fit import NOT_SHOWN
     from .technical_query_second_look import UNPROVEN
 
+    if NOT_SHOWN.strip().lower() in " ".join(whole.lower().split()):
+        out.append(RULE_REASON)
     if UNPROVEN.strip().lower() in " ".join(whole.lower().split()):  # a decision the comparison found not proven: no tick clears it
         out.append(UNPROVEN_REASON)
     if _PART_LABEL_LOOSE.search(answer):
