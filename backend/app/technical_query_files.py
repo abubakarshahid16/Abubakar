@@ -165,6 +165,17 @@ def same_number(form: str | None, own: str | None) -> bool:
     return x.isalpha() and y.isalpha() and len(x) >= 3 and len(y) == len(x) + 1 and any(y[:i] + y[i + 1 :] == x for i in range(len(y)))
 
 
+def own_forms(own: str | None, files: list[tuple[str, list[str]]]) -> list[int]:
+    """The places in `files` [(file name, its pages' text)] of the query's own form: the files whose first page prints the query's number, else those whose name
+    starts with it; [] when none does. Everything else is an enclosure."""
+    from . import technical_query_bundle as B
+
+    if not own:
+        return []
+    printed = [n for n, (_name, pages) in enumerate(files) if any(same_number(key, own) for key, _said in B.own_numbers(pages[0] if pages else ""))]
+    return printed or [n for n, (name, _pages) in enumerate(files) if (named := _named(name)) and same_number(named[0], own)]
+
+
 def _files(rows) -> list[File]:
     from . import technical_query_bundle as B
 

@@ -251,6 +251,8 @@ class Loop:
     #: W19 P4 (trace-A A1): an answer given as text with no tool call is taken as a `finish` call, so the challenge round still runs
     #: (the connected app answered every batch of the whole-contract sweep with text and the challenge never ran). Off by default.
     TEXT_IS_FINISH: ClassVar[bool] = False
+    #: An answer with no readable tool call is asked once more (`NO_CALL`). Only where such a text is never the answer itself: chat shows it.
+    ASK_AGAIN: ClassVar[bool] = False
 
     def __init__(self, key: str, question: str, *, readable, authority, provider, minutes: float, clock=time.monotonic) -> None:  # fmt: skip
         self.key, self.question = str(key), question
@@ -939,7 +941,7 @@ class Loop:
                     return
                 messages.append({"role": "user", "content": self.CHALLENGE})
                 continue
-            if not calls and not told:  # asked once more: a round whose calls could not be read must not end the search (23 Dec 2026)
+            if not calls and self.ASK_AGAIN and not told:  # asked once more: a round whose calls could not be read must not end the search (23 Dec 2026)
                 told = True
                 messages.append({"role": "user", "content": NO_CALL})
                 continue

@@ -476,6 +476,17 @@ def _file_pages(context: list[dict[str, Any]]) -> list[tuple[Any, list[tuple[Any
     return list(files.items())
 
 
+def asking(context: list[dict[str, Any]], own: str | None) -> list[dict[str, Any]]:
+    """The pages the query's question is read from: those of its own form when that form states a request, never an enclosure's (live, 23 Dec 2026: 87 % of one
+    query's question was the text of its enclosure). All pages when no file is known to be its form, or the form asks nothing itself."""
+    from .technical_query_files import own_forms
+
+    files = _file_pages(context)
+    names = {files[n][0] for n in own_forms(own, [(str(name or ""), [text for _page, text in pages]) for name, pages in files])}
+    form = [part for part in context if part.get("filename") in names]
+    return form if len(names) < len(files) and form_question(form) else context
+
+
 def _section_bodies(lines: list[str]) -> list[list[str]]:
     """Every request SECTION of a form's text (`form_question`'s reading, all of them, not only the first): a label standing alone
     ("Question", a heading naming the clarification) gives its lines up to the next section heading; a field with its text on the same

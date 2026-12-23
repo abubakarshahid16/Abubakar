@@ -244,6 +244,17 @@ def _attachment(conn, doc: str, n: int, media_type: str) -> str:
     )
 
 
+def _form_first(conn, query_id: str, rows: list) -> list:
+    """The query's own form before its enclosures, each in the order it came: a long enclosure stored first took all the room, and the form with the
+    contractor's question was not given at all (23 Dec 2026)."""
+    from .technical_query_files import own_forms
+
+    own = conn.execute("SELECT ref_key FROM technical_queries WHERE id = ?", (query_id,)).fetchone()
+    first = [conn.execute("SELECT text FROM pages WHERE document_id = ? ORDER BY page_no LIMIT 1", (r[0],)).fetchone() for r in rows]
+    forms = own_forms(own[0] if own else None, [(str(r[2] or ""), [str(p[0] or "")] if p else []) for r, p in zip(rows, first, strict=True)])
+    return [rows[n] for n in forms] + [r for n, r in enumerate(rows) if n not in forms]
+
+
 def material(conn, query_id: str, allowed_document_ids) -> tuple[str, frozenset[str]]:
     """(the material as one labelled text block, the attachment documents it actually carries). ("", {}) when the query has none.
     An attachment the caller may not send, a blocked one and one not read yet are left out and counted, never named; one cut out
@@ -259,10 +270,11 @@ def material(conn, query_id: str, allowed_document_ids) -> tuple[str, frozenset[
     )
     emails = _cut("\n\n".join(given_mail), MAX_EMAIL_CHARS, "the e-mails")
     rows = conn.execute(
-        "SELECT a.document_id, a.media_type FROM query_attachments a JOIN query_messages m ON m.id = a.message_id "
+        "SELECT a.document_id, a.media_type, a.filename FROM query_attachments a JOIN query_messages m ON m.id = a.message_id "
         "WHERE m.query_id = ? AND m.is_inbound = 1 AND a.split_at IS NULL AND a.scan_status <> 'zip_opened' ORDER BY a.created_at, a.id",
         (query_id,),
     ).fetchall()
+    rows = _form_first(conn, query_id, rows)
     room = MAX_CHARS - len(emails)
     given: list[str] = []
     carried: set[str] = set()

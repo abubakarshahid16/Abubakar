@@ -22,6 +22,7 @@ INPUT = WANTED["input"]
     {"tool_name": "find_clause", "args": INPUT, "id": "7"},
     {"type": "function", "function": {"name": "find_clause", "arguments": json.dumps(INPUT)}},
     {"name": "find_clause", "input": {"query": "invented lid"}, "document_ids": ["d1"]},
+    {"name": "find_clause", "input": {}, "arguments": INPUT},
     {"name": "find_clause", "query": "invented lid", "document_ids": ["d1"]},
 ])  # fmt: skip
 def test_a_call_is_read_in_each_form_it_comes_in(call):
@@ -41,8 +42,10 @@ class _Answer:
         self.content_blocks = [{"type": "tool_use", "id": str(n), **c} for n, c in enumerate(calls)]
 
 
-def _run(monkeypatch, *answers):
+def _run(monkeypatch, *answers, again=True):
     class Loop(agentic_rag.Loop):
+        ASK_AGAIN = again
+
         def __init__(self):
             pass
 
@@ -68,3 +71,11 @@ def test_an_answer_without_a_readable_call_is_asked_once_more_and_then_said(monk
     loop = _run(monkeypatch, _Answer("I look further."), _Answer("", finish), _Answer("", finish))
     assert loop.result.stopped == "finished" and sum(m["content"] == agentic_rag.NO_CALL for m in loop.messages) == 1
     assert _run(monkeypatch, _Answer("words"), _Answer("words")).result.stopped == "the app answered without calling finish"
+
+
+def test_chat_keeps_the_text_it_answered_with_and_is_never_asked_again(monkeypatch):
+    from app import chat_agentic, technical_query_agent
+
+    loop = _run(monkeypatch, _Answer("The whole answer."), again=False)
+    assert loop.last_text == "The whole answer." and loop.result.stopped == "the app answered without calling finish"
+    assert not chat_agentic.ChatInvestigation.ASK_AGAIN and technical_query_agent.Investigation.ASK_AGAIN

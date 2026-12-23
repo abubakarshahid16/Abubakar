@@ -334,6 +334,7 @@ class Investigation(agentic_rag.Loop):
     `technical_query_auto._held_out(item)`, the same rule as the evidence job's); `held` replaces that set when given."""
 
     STEP = STEP
+    ASK_AGAIN = True
     SYSTEM = SYSTEM
     TOOLS = TOOLS
     CHALLENGE = CHALLENGE

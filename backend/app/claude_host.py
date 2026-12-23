@@ -712,7 +712,7 @@ def tools_format(tools, tool_choice) -> str:
 
 
 #: The other names the app gives a call's two parts (6 look-ups of one query were lost to them, 23 Dec 2026).
-_CALL_NAME, _CALL_INPUT = ("name", "tool", "tool_name", "function"), ("input", "arguments", "args", "parameters")
+_CALL_NAME, _CALL_INPUT = ("name", "tool", "tool_name", "function"), ("input", "arguments", "args", "parameters", "params")
 
 
 def _call(raw: dict, inputs: dict[str, frozenset[str]]) -> dict | None:
@@ -723,7 +723,8 @@ def _call(raw: dict, inputs: dict[str, frozenset[str]]) -> dict | None:
     name = next((raw[k] for k in _CALL_NAME if isinstance(raw.get(k), str) and raw[k] in inputs), None)
     if name is None:
         return None
-    key = next((k for k in _CALL_INPUT if k in raw and k not in inputs[name]), None)
+    named = [k for k in _CALL_INPUT if k in raw and k not in inputs[name]]
+    key = next((k for k in named if raw[k]), named[0] if named else None)  # a filled one before an empty "input"
     given = raw[key] if key else {}
     if isinstance(given, str):
         try:

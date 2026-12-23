@@ -305,8 +305,8 @@ def checked(text: str, question: str, prompt: str, ask: Callable[..., str], agai
 _KINDS = tuple(re.compile(rf"\b(?:{words})\b", re.IGNORECASE) for words in (
     r"precedence|priority|prevail\w*|govern\w*|supersed\w*|rank(?:s|ed|ing)?|overrid\w*|overrul\w*|controls|comes?[ ](?:first|before)|instead of|in place of",
     r"stringent|onerous|demanding|strict(?:er|est)|(?:higher|highest|tighter|tightest)[ ](?:requirement|standard|limit|value)",
-    r"costs?|contract price|charges?|expense", r"schedule impact", r"change orders?|variations?|variation orders?", r"compensat\w*|claim\w*|entitle\w*|reimburs\w*",
-    r"extension of time|(?:extra|more|additional) time", r"waivers?|waived?", r"offshore", r"onshore", r"later|latest|newer|newest"))  # fmt: skip
+    r"costs?|contract price|charges?|expense", r"schedule impact", r"change orders?|variations?|variation orders?", r"compensat\w*|claim\w*|entitle\w*|reimburs\w*|pay(?:s|ing|ment)?|company['\u2019]?s? (?:expense|cost|account)",
+    r"extension of time|(?:extra|more|additional) time|time for completion|completion date|extend(?:s|ed)?", r"waivers?|waived?", r"offshore", r"onshore", r"later|latest|newer|newest"))  # fmt: skip
 
 
 def _undecided(text: str, decisions: str) -> list[str]:
