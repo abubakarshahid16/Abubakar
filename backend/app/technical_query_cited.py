@@ -330,8 +330,8 @@ def _openings(lines: list[str], own: tuple[int, ...], prior: str | None = None) 
         if number is None or "..." in line:
             continue
         n = tuple(map(int, number.split(".")))
-        if max(n) > 99 >= max(own, default=0):
-            continue  # a paper's own number ("... in line with GI" / "2.710 ..."), never a clause of a book that numbers below 100
+        if max(n[1:], default=0) > 99:
+            continue  # a paper's own number ("... in line with GI" / "2.710 ..."), never a clause (302.3.5 of a piping code is one)
         kind = OWN if own and n[: len(own)] == own else NEXT if own and _follows(n, own) else OTHER
         if chapter and i not in known:
             if kind == NEXT or chapter.group(2).isupper():

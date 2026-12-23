@@ -181,3 +181,7 @@ def test_a_book_that_numbers_its_clauses_above_99_is_read_like_any_other(monkeyp
     assert TC.whole_clause(pages, "302.3")["text"].endswith("Lids are dry.")
     monkeypatch.setattr(TC, "_part_pages", lambda _conn, _doc: pages)
     assert TC.run_on(None, _found("The limits of the shed are as follows:", page=1))["text"].endswith("Lids are dry.")
+    for above in ("", "3 DESIGN RULES\n"):  # no clause, or only a chapter, stands above the passage on its page
+        later = [(2, f"{above}The loads are limited as follows:\n(a) one,\n(b) two.\n302.3.6 Limits of Lids\nOTHER\n303 TOOLS\nOTHER")]
+        monkeypatch.setattr(TC, "_part_pages", lambda _conn, _doc, later=later: later)
+        assert TC.run_on(None, _found("The loads are limited as follows:", page=2))["text"].endswith("(b) two.")
