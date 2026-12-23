@@ -43,7 +43,7 @@ from . import technical_query_reply_format
 from . import search as search_mod
 from .sentence_guard import NOT_AN_ABBREVIATION
 from .config import settings
-from .answer_structure import INFORMATION_HEAD, LIST_LINE, asked_names, asks_only, checkable, compared_from, left_open, names_printed
+from .answer_structure import INFORMATION_HEAD, LIST_LINE, asked_names, asks_only, checkable, compared_from, left_open, names_printed, paper_not_seen
 from .rates import Timer
 
 #: System prompt variant B, measured at 122 net tokens. Kept short because at
@@ -1425,6 +1425,8 @@ POSITION_WHY = "accepts a proposal with no cited basis"
 QUERY_LABELS = (QUERY_QUOTE_LABEL, QUERY_NO_SOURCE_LABEL, QUERY_UNCONFIRMED, QUERY_POSITION_LABEL)
 #: The reasons whose label is QUERY_QUOTE_LABEL / QUERY_NO_SOURCE_LABEL (every other reason: QUERY_UNCONFIRMED).
 _QUOTE_REASONS = frozenset({"quoted words not found on the cited page", "quote from a page image not found"})
+#: A query reply's sentence that names a source and quotes no words of it: unproven, but never a false quote (23 Dec 2026).
+NO_WORDS_WHY = "names a source without its words"
 _NO_SOURCE_REASONS = frozenset({"states a figure, code or abbreviation with no quoted source", "states COMPANY's position with no source"})
 #: The opening the reply prompt asks Claude to give a recommended position with (`_QUERY_REPLY_LEAD`); it is its own label.
 AI_RECOMMENDATION = "AI recommendation, to be checked:"
@@ -1623,6 +1625,24 @@ def _without_item_names(plain: str, question: str | None) -> str:
     return plain
 
 
+#: A clause named by its paper alone, without the word "clause": "Schedule Z 4.3", "SAES-X-001 5.8.4"; never a value with a unit.
+_CLAUSE_OF = re.compile(r"\b(?P<paper>(?:Schedule|Attachment|Appendix|Annex|Exhibit|Volume)[ ][A-Z]{1,4}|[A-Z]{2,5}-[A-Z0-9]{1,4}(?:-[A-Z0-9]{1,5}){0,3})(?P<between>(?:,?[ ]Rev\.?[ ]\d{1,2})?,?[ ])"
+                        r"(?P<number>\d{1,2}(?:\.\d{1,3}){1,5})(?![\w%\u00b0]|[.,/]\d|[ ]?(?:%|\u00b0|[A-Za-z]{1,4}\d?/|(?:mm|cm|m|km|in|inch(?:es)?|ft|kg|g|t|tons?|bar[ag]?|psi[ag]?|[kM]?Pa|[kM]?[VWN]|MPag|Hz|"
+                        r"hours?|hrs?|days?|minutes?|years?|times|percent)\b))")
+
+
+def _without_paper_clauses(plain: str, cited: list[dict]) -> str:
+    """The number is a name when the cited source IS that paper and prints that clause (its heading counts: the passage often starts under it)."""
+    from . import answer_sections
+    from .answer_sourcing import names_its_paper
+
+    def name(m: re.Match) -> str:
+        shown = answer_sections.resolves(m.group("number"), cited) and names_its_paper(m.group("paper"), cited)
+        return m.group("paper") + m.group("between") + "named" if shown else m.group(0)
+
+    return _CLAUSE_OF.sub(name, plain[:2000]) + plain[2000:]
+
+
 def _without_printed_names(plain: str, cited: list[dict], question: str | None = None) -> str:
     """A query reply's sentence for the figure check, without the NAMES in it that the sources print: a document's number and the number
     of an entry in a list of questions and answers are names, not measurements (live, 22 Dec 2026: right sentences were held for "a figure
@@ -1630,7 +1650,7 @@ def _without_printed_names(plain: str, cited: list[dict], question: str | None =
     proves nothing about this one (both reviewers of 22 Dec 2026), so it holds its sentence as before, and the reply prompt asks for the
     source that prints the name. The whole cited page and the document's own title count for a document's number (its head is not in the
     passage), and so does a number the question names: naming the contractor's paper claims nothing (label count, 23 Dec 2026). A word stands in its place, so the figure after it is still checked. The words shown never change."""
-    plain = _without_item_names(plain, question)
+    plain = _without_paper_clauses(_without_item_names(plain, question), cited)
 
     def text_of(rows: list[dict]) -> str:
         return re.sub(r" ?- ?", "-", " ".join(" ".join(str(p.get("text") or "").split()) for p in rows))
@@ -1880,7 +1900,8 @@ def verify_claims(text: str, passages: list[dict], *,
                     kept_segments.append([segment, "plain", []])
                     lost_tail = False
                     continue
-                if query_labels and not _states_position(segment) and not accepts_proposal(segment) and (left_open(bare, f"{question or ''} {_QUERY_MATERIAL.get()[0]}") or (informing and asks_only(bare, question)) or compared_from(
+                if query_labels and not _states_position(segment) and not accepts_proposal(segment) and (left_open(bare, f"{question or ''} {_QUERY_MATERIAL.get()[0]}") or paper_not_seen(bare)
+                                                                                                                     or (informing and asks_only(bare, f"{question or ''} {_QUERY_MATERIAL.get()[0]}")) or compared_from(
                         segment, question, [t for ln in lines for s in ln["segments"] if s[1] == "verified" for t in (s[0], *(c["quote"] or "" for c in s[2]))])):
                     kept_segments.append([segment, "plain", []])  # a point left open, a request for information, a line of figures proven above
                     lost_tail = False
@@ -1986,7 +2007,8 @@ def verify_claims(text: str, passages: list[dict], *,
                 continue
             total += 1
             if not quotes_ok:
-                failed("quoted words not found on the cited page")
+                false_quote = any(m.group(2) and not quote_found(m) for m in textual)
+                failed("quoted words not found on the cited page" if false_quote or not query_labels else NO_WORDS_WHY)
                 continue
             _figures_ok, figures_removed = ground_numbers(plain, passages)
             if figures_removed and query_labels:  # a query reply: again without the names its own cited pages print

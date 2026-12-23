@@ -144,6 +144,19 @@ def left_open(bare: str, question: str | None = None) -> bool:
     return all(re.search(r"(?<![\w./-])" + re.escape(name.strip("./-").casefold()) + r"(?![\w-]|[./]\w)", asked) for name in _NAMED.findall(head.group("what")))
 
 
+#: "Drawing AB-12 is not held", "Not compared: the lid sheet AB-12": a paper that was not seen. It can have no source.
+_NOT_SEEN = r"(?:held|seen|compared|available|among[ ](?:the[ ])?(?:sources|papers|documents)(?:[ ](?:held|given|searched))?)"
+_PAPER_NOT_SEEN = re.compile(
+    rf"(?:the[ ])?(?P<what>[^.;:\n]{{3,200}}?)[ ](?:is|are|was|were)[ ]not[ ]{_NOT_SEEN}(?:[ ](?:here|for[ ]this[ ]reply))?(?:,?[ ](?:so|and)[ ](?:it[ ]|they[ ])?(?:was|were)[ ]not[ ](?:compared|checked|read))?[\s.]*"
+    rf"|(?:papers?[ ]|documents?[ ]|sources?[ ])?not[ ]{_NOT_SEEN}:[ ](?P<list>[^.;:\n]{{3,200}})[\s.]*", re.IGNORECASE)  # fmt: skip
+
+
+def paper_not_seen(bare: str) -> bool:
+    """The whole line says that a paper was not held, seen or compared, and nothing else: no verb, value with a rule, or decision beside it."""
+    m = _PAPER_NOT_SEEN.fullmatch(" ".join(bare.replace("*", "").split())) if len(bare) <= 300 else None
+    return m is not None and not _HEAD_SAYS.search(m.group("what") or m.group("list"))
+
+
 def asked_names(question: str | None) -> frozenset[str]:
     """The document numbers the question itself names (three parts or more with a run of three digits)."""
     return _doc_numbers(question)
