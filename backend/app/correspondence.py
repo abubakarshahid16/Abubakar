@@ -301,6 +301,11 @@ _BOX_FOOT = re.compile(
 _CLOSED = re.compile(r"^\W*query closed\b", re.IGNORECASE)
 #: What a form prints of itself under a box: who signs ("Senior Engineer"), a tick line ("Time effect: Yes No"), and then its own closing note.
 _SIGNS = re.compile(r"^(?:[A-Z][\w.'\u2019()-]{0,20}[ /&,]{1,3}(?:(?:of|and)[ ])?){0,4}(?:Engineer|ENGINEER|Rep|REP|Representative|REPRESENTATIVE|Manager|MANAGER|Coordinator|COORDINATOR|Director|DIRECTOR)[\s.:)]*$")
+#: A place of the signing block, empty or with a name or a date in it ("Name: J. Doe", "Date:"), and a person's name alone on its line.
+_PLACE = r"(?:name|signatures?|signed(?:[ ]by)?|date|position|designation|responsible[ ]engineer|(?:approved|reviewed|prepared|checked|issued)[ ]by)"
+_SIGN_ROW = re.compile(rf"^\W{{0,5}}(?:{_PLACE}\b\W{{0,40}}){{1,8}}$", re.IGNORECASE)
+_SIGN_PLACE = re.compile(rf"^\W{{0,5}}{_PLACE}\s{{0,5}}:[^.;?!:]{{0,40}}\.?[^;?!:]{{0,30}}$", re.IGNORECASE)
+_PERSON = re.compile(r"^(?:[A-Z][\w'\u2019-]{0,20}\.?[ ]){1,3}[A-Z][\w'\u2019-]{1,20}$")
 _TICK = re.compile(r"\b(?:yes|y)\W{1,8}(?:no|n)\b", re.IGNORECASE)
 #: A box somebody has marked: that is an answer.
 _MARKED = re.compile(r"[\u2611\u2612\u2713\u2714\u2716\u2717\u2718\u22a0\u2297\u25a0\u25a3\u25fc\u2b1b\u25cf\u25c9\u2705\u221a\u2327\U0001f5f8\U0001f5f9\U0001f5f7\U0001f5f5\U0001f5f4\uf0fb\uf0fc\uf0fd\uf0fe\uf051\uf052\uf053\uf054]|[\[(]\s?[xX]\s?[\])]")
@@ -322,7 +327,9 @@ def _only_print(box: list[str]) -> bool:
     def printed(n: int) -> int:
         """How many lines from here are print: a label may stand above its "Yes No", or above "Yes" and "No" on a line each. A "Yes" alone is an answer."""
         ln = box[n]
-        if _ticks(ln) or _SIGNS.match(ln):
+        if _ticks(ln) or _SIGNS.match(ln) or _SIGN_ROW.match(ln):
+            return 1
+        if not _DECISION.search(ln) and not _SAYS.search(ln) and (_SIGN_PLACE.match(ln) or (_PERSON.match(ln) and n + 1 < len(box) and _SIGNS.match(box[n + 1]))):
             return 1
         if len(ln.split()) <= 8 and _TICK_LABEL.search(ln) and not _SAYS.search(ln) and not _DECISION.search(ln):
             for size in (1, 2):
@@ -380,11 +387,12 @@ def own_reply(pages: list[str]) -> tuple[str, list[str], bool]:
             end, ended = next((j for j in range(start + 1, limit) if raw[kept[j]][0] != page), limit), False
         box = [j for j in range(start + 1, limit if end is None else end)
                if not _PLACEHOLDER.match(lines[j]) and not tq_form_boxes.is_prompt(lines[j]) and not tq_form_boxes.is_foot(lines[j])]  # fmt: skip
-        if titles[start] and not _PLACEHOLDER.match(titles[start]) and not tq_form_boxes.is_prompt(titles[start]):
+        beside = "" if _PLACEHOLDER.match(titles[start]) or tq_form_boxes.is_prompt(titles[start]) else titles[start]
+        if _only_print([part for part in (beside, *(lines[j] for j in box)) if part]):
+            box = []
+        elif beside:
             words.append(titles[start])
             marked[kept[start]] = titles[start]
-        elif _only_print([lines[j] for j in box]):
-            box = []
         else:
             marked[kept[start]] = ""
         if box and not titles[start] and raw[kept[box[0]]][0] != raw[kept[start]][0]:

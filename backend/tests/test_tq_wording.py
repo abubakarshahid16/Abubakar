@@ -496,6 +496,12 @@ def test_a_form_that_prints_its_titles_on_every_page_keeps_the_requests_of_every
     for a, b in (("\nThe lid stays red.", "\nSteel it is."), ("\nRed", "\nSteel"), ("", "")):
         assert said(f"{lid}\n{title}{a}", f"Query No: 9\nSubject: lid\nQuestion:\n{hinge}\n{title}{b}") == [lid, hinge]
     assert len(said(f"1. {lid}\n2. Please confirm the hinge size here.\n{title}", f"3. {hinge}\n4. Please confirm the lock is made of brass.\n{title}")) == 4
+    for gap in ("", "\n", "\n- 1 -"):
+        got = said(f"{lid}{gap}", f"Query No: 9\n1. {hinge}\n2. Please confirm the lock size for the shed.\n{title}")
+        assert len(got) == 3 and any(lid in r for r in got), got
+    for company in ("COMPANY Response:", "Response by COMPANY:", "Company Comments:", "COMPANY Response: Steel."):
+        assert said(f"{lid}\n{company}\nThe lid stays red.", "The lid list is attached here for the shed.") == [lid]
+    assert said("CONTRACTOR intends to use a blue lid on the shed.", f"{title}\nThe lid stays red.") == ["CONTRACTOR intends to use a blue lid on the shed."]
     assert said(f"{lid}\n{title}", "Note: If this query changes the price of the lid, a separate order is needed.") == [lid]
     for number in ("- 1 -", "- 2 -"):
         assert said(f"{lid}\n{number}", f"The shed sketch is attached for information.\n{title}")[0].startswith(lid)

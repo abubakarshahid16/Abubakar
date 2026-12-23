@@ -290,14 +290,17 @@ def test_companys_words_are_taken_whole_and_nothing_of_the_contractors(monkeypat
 
 @pytest.mark.parametrize("under", [["Senior Engineer", "Owner Rep.", "Note: if this query changes the lid list, a separate order is needed", "and nobody starts before it."],
                                    ["Lid effect Yes No", "Shed effect: Yes / No"], ["Lid effect:", "Yes No", "Effect on the shed (if any):", "Yes No"], ["Lid effect: Yes No / Shed effect: Yes No"], ["Lead Engineer", "Shed Manager:"],
-                                   ["LID IMPACT", "Yes", "No", "SHED IMPACT", "Yes", "No"], ["LID IMPACT:", "Yes", "No"], ["LID IMPACT", "Yes No"]])  # fmt: skip
+                                   ["LID IMPACT", "Yes", "No", "SHED IMPACT", "Yes", "No"], ["LID IMPACT:", "Yes", "No"], ["LID IMPACT", "Yes No"],
+                                   ["Name:", "Signature:", "Date:"], ["Name: J. Doe", "Position: Shed Engineer", "Signature:", "Date:"], ["Responsible Engineer: J. Doe"], ["J. Doe", "Lead Engineer"], ["Date: 12 Mar 2026"], ["Prepared by: Reviewed by: Approved by:"]])  # fmt: skip
 def test_what_the_form_prints_of_itself_under_a_box_is_no_answer(under):
     """24 Dec 2026, 132 stored forms: a page break inside the table of signatures left the signing places and the printed note under the title printed again."""
     from app import correspondence as C
 
     pages = [f"Which lid is right?\n{EVAL}\nWrite here", "\n".join([EVAL, *under, "Query Closed: No"])]
     assert C.own_reply(pages)[0] == "" and C.own_reply(pages)[1] == pages and F.own_reply_of("none", "f.pdf", pages) is None
-    for words in (["The red lid stays."], ["No."], ["Yes, and no blue lid."], ["The blue lid is accepted. Cost effect: Yes No"], ["Blue lid is accepted.", "Cost effect: Yes No"], ["Use the flat head"], ["Yes"], ["LID IMPACT", "Yes"], ["Blue lid may be used: \uf0fe Yes \uf0a8 No"], ["Blue lid may be used: \u2705 Yes No"], ["LID IMPACT", "\u2612 Yes", "\u2610 No"], ["The lid has no impact", "Yes No"], ["CONTRACTOR may use steel lids here: \u2612 Yes \u2610 No"], ["Senior Engineer", "Note: the blue lid is acceptable for all boxes"], ["-" * 200 + " Yes, the blue lid."], ["Approved", "Note: the red lid only."], ["The lid is chosen by the", "project manager"], ["Lid effect Yes No", "The red lid stays."]):
+    for beside in ("TBA", "Date: 12 Mar 2026", "Shed Engineer"):
+        assert C.own_reply(["Which lid is right?\nCOMPANY Response: " + beside + "\n" + "\n".join([*under, "Query Closed: No"])])[0] == ""
+    for words in (["The red lid stays."], ["No."], ["Yes, and no blue lid."], ["The blue lid is accepted. Cost effect: Yes No"], ["Blue lid is accepted.", "Cost effect: Yes No"], ["Use the flat head"], ["Name: use the red lid"], ["Red lid", "Lead Engineer"], ["Date: the lid is accepted from May."], ["Yes"], ["LID IMPACT", "Yes"], ["Blue lid may be used: \uf0fe Yes \uf0a8 No"], ["Blue lid may be used: \u2705 Yes No"], ["LID IMPACT", "\u2612 Yes", "\u2610 No"], ["The lid has no impact", "Yes No"], ["CONTRACTOR may use steel lids here: \u2612 Yes \u2610 No"], ["Senior Engineer", "Note: the blue lid is acceptable for all boxes"], ["-" * 200 + " Yes, the blue lid."], ["Approved", "Note: the red lid only."], ["The lid is chosen by the", "project manager"], ["Lid effect Yes No", "The red lid stays."]):
         assert C.own_reply([f"Which?\n{EVAL}", "\n".join([EVAL, *words, "Query Closed: No"])])[0] == " ".join(words)
 
 

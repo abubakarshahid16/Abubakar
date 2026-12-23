@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import difflib
 import functools
+import itertools
 import json
 import logging
 import re
@@ -586,7 +587,7 @@ def _section_bodies(lines: list[str]) -> list[list[str]]:
             following = lines[j]
             if rest and (_NEXT_FIELD.match(following) or not following.strip()):
                 break
-            if not rest and (_SECTION_END.match(following) or (j > i + 1 and len(following.split()) <= 6
+            if not rest and (_SECTION_END.match(following) or _ANSWER_LINE.match(following) or (j > i + 1 and len(following.split()) <= 6
                                                               and _SECTION_LABEL.match(following.strip()))):
                 break
             body.append(following)
@@ -646,17 +647,23 @@ def section_requests(context: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
     out: list[dict[str, Any]] = []
     for filename, pages in _file_pages(context):
-        for body in _section_bodies(one_text([text for _p, text in pages]).splitlines()):
+        bodies = _section_bodies(one_text([text for _p, text in pages]).splitlines())
+        before = len(out)
+        for body in bodies:
             text = _BROKEN_NUMBER.sub("", "\n".join(_own_lines(body)))
             found = items_of(text)
             if found:
-                found += [said for p in _BLANK.split(text) if not any(_ITEM_START.match(ln) for ln in p.splitlines())
+                loose = ["\n".join(itertools.takewhile(lambda ln: not _ITEM_START.match(ln), p.splitlines())) for p in _BLANK.split(text)]  # a paragraph, or what stands above its first number
+                found += [said for p in loose if p.strip()
                           and ((said := " ".join(p.split())).endswith("?") or (_PARTY_ASKS.search(_LEFT_TO_OTHERS.sub(" ", said)) and not _LEAD_IN.search(said)))]  # fmt: skip
             else:
                 found = _asking_paragraphs(text)
             for q in found:
                 if len(_WORDS.findall(q)) >= 4 and not hollow(q):
                     out.append({"question": _capped(q), "filename": filename, "page": _page_of(q, pages)})
+        if len(out) == before:  # nothing on the form asks: then what the contractor intends is what COMPANY is to answer
+            said = [" ".join(p.split()) for body in bodies for p in _BLANK.split("\n".join(_own_lines(body)))]
+            out += [{"question": _capped(q), "filename": filename, "page": _page_of(q, pages)} for q in said if _INTENDS.search(q)]
     return out
 
 
@@ -747,6 +754,10 @@ _SECTION_END = re.compile(
     r"proposed (answer|solution)|query no\.?|to be (answered|completed|filled)\b.*)\s*[:\-]?\s*$",
     re.IGNORECASE,
 )
+#: The line on which the answer begins, its words beside the title or under it: "COMPANY Response: ...", "Response by COMPANY:", "Company Comments".
+_ANSWER_LINE = re.compile(r"^\s*(?:(?:company(?:['\u2019]?s)?\s+)(?:answer|reply|response|comments?|evaluation|resolution)\b|(?:answer|reply|response|comments?)\s+by\s+(?:the\s+)?company\b|(?:answer|reply|response))\s*(?:\([^()]{0,60}\)\s*)?(?::|$)", re.IGNORECASE)
+#: What the contractor means to do, put to COMPANY without a word that asks.
+_INTENDS = re.compile(r"\b(?:contractor|we)\b[^.;?]{0,40}\b(?:intends?|plans?)\s+to\b", re.IGNORECASE)
 #: The form's foot on a line of its own: only the words of a sign-off table ("Prepared Revised", "Approved by:"), never a sentence.
 _FOOT = re.compile(
     r"^[\W_]*(?:prepared|revised|originator|originated|signature|signed|distribution|approved|reviewed|checked|issued|response)"
