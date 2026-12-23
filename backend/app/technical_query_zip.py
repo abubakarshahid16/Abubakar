@@ -137,8 +137,9 @@ def _rows(zip_row: dict[str, Any], files: list[tuple[str, bytes | None]]) -> lis
         return [dict(r) for r in conn.execute("SELECT * FROM query_attachments WHERE from_zip=? ORDER BY rowid", (zip_row["id"],))]
 
 
-def open_attachment(query_id: str, attachment_id: str, content: bytes, actor_user_id: str | None, admin_role) -> bool:
-    """Open one zip row of a query and take in the forms it holds. True when it was opened by this call."""
+def open_attachment(query_id: str, attachment_id: str, content: bytes, actor_user_id: str | None, admin_role, after=lambda: None) -> bool:
+    """Open one zip row of a query and take in the forms it holds, then do `after`; only then is it marked opened, so a stop anywhere is
+    taken up again. True when it was opened by this call."""
     from . import attachment_safety, gmail_worker
     from .upload import UploadError
 
@@ -153,7 +154,11 @@ def open_attachment(query_id: str, attachment_id: str, content: bytes, actor_use
             _close(attachment_id, NOT_OPENED, str(why))
             return False
         for stored, (name, data) in zip(_rows(dict(row), files), files, strict=True):
-            if stored["document_id"] or stored["scan_status"] != "pending" or not _readable(name):
+            if stored["document_id"] or stored["scan_status"] != "pending":
+                continue
+            if is_zip(name):
+                _close(stored["id"], NOT_OPENED, "a zip inside a zip is not opened")
+            if not _readable(name):
                 continue
             if not data:
                 _close(stored["id"], attachment_safety.UNREADABLE)
@@ -163,6 +168,7 @@ def open_attachment(query_id: str, attachment_id: str, content: bytes, actor_use
             except UploadError as exc:  # this one file is no real PDF or Word file; the others go on
                 log.info("technical query: a file in a zip was not accepted (%s)", type(exc).__name__)
                 _close(stored["id"], attachment_safety.UNREADABLE)
+        after()
         _close(attachment_id, OPENED)
         return True
 
@@ -178,12 +184,14 @@ def _from_mail(row) -> bytes | None:
     raw = path.read_bytes()
     if hashlib.sha256(raw).hexdigest() != row["raw_message_hash"]:
         return None
-    for part in BytesParser(policy=policy.default).parsebytes(raw).walk():
-        if part.get_filename() == row["filename"] and not part.is_multipart():
-            data = part.get_payload(decode=True) or b""
-            if not row["size_bytes"] or len(data) == row["size_bytes"]:
-                return data
-    return None
+    found = [
+        (part.get_filename(), part.get_payload(decode=True) or b"")
+        for part in BytesParser(policy=policy.default).parsebytes(raw).walk()
+        if not part.is_multipart() and is_zip(part.get_filename())
+    ]
+    found = [(name, data) for name, data in found if not row["size_bytes"] or len(data) == row["size_bytes"]]
+    named = [data for name, data in found if name == row["filename"]] or [data for _name, data in found]  # a name can be decoded two ways
+    return named[0] if len(set(named)) == 1 else None
 
 
 def open_stored(stopping=lambda: False) -> int:
@@ -222,12 +230,13 @@ def _open_stored(row) -> bool:
         admin_role, held = access.upload_admin_role(row["owner_user_id"])
         if not held:
             raise PermissionError("the query's owner must hold the administrator role")
-    if not open_attachment(row["query_id"], row["id"], content, row["owner_user_id"], admin_role):
-        return False
-    with connect() as conn:  # its files are looked at again: a form may belong to another number
-        conn.execute("UPDATE query_messages SET files_checked_at=NULL WHERE id=?", (row["message_id"],))
-    technical_query_files.split_query(row["query_id"])
-    technical_query_bundle.split_query(row["query_id"])
-    if not technical_query_files.closed(row["query_id"]):
-        technical_query_bundle._write_again(row)
-    return True
+
+    def prepare() -> None:
+        with connect() as conn:  # its files are looked at again: a form may belong to another number
+            conn.execute("UPDATE query_messages SET files_checked_at=NULL WHERE id=?", (row["message_id"],))
+        technical_query_files.split_query(row["query_id"])
+        technical_query_bundle.split_query(row["query_id"])
+        if not technical_query_files.closed(row["query_id"]):
+            technical_query_bundle._write_again(row)
+
+    return open_attachment(row["query_id"], row["id"], content, row["owner_user_id"], admin_role, prepare)

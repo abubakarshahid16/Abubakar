@@ -132,6 +132,23 @@ def test_a_stored_mails_zip_is_opened_once_from_the_kept_original_and_its_query_
     assert Z.open_stored() == 0 and again == [query]
 
 
+def test_a_stored_zip_stopped_before_its_query_was_prepared_is_taken_up_at_the_next_start(again, monkeypatch):
+    query = _old(_Client({"papers.zip": _zip(ONE)}, f"{PRE}CFC-00901 Pipe"))
+    with monkeypatch.context() as m:
+        m.setattr("app.technical_query_files.split_query", lambda _q: 1 / 0)
+        assert Z.open_stored() == 0 and again == []
+    assert Z.open_stored() == 1 and again == [query] and len(_rows()) == 3
+
+
+def test_a_preparation_already_waiting_sees_the_files_that_came_in_since():
+    query = _old(_Client({"papers.zip": _zip(ONE)}, f"{PRE}CFC-00901 Pipe"))
+    job = technical_query_jobs.enqueue(query, {"d1"}, "u1", True, False, start_thread=False)
+    assert technical_query_jobs.enqueue(query, {"d1", "d2"}, "u1", True, False, start_thread=False) == job
+    technical_query_jobs.enqueue(query, {"d1", "d2", "d3"}, "u2", True, False, start_thread=False)  # another person's scope is never lent
+    with db.connect() as conn:
+        assert '["d1", "d2"]' in conn.execute(f"SELECT caller_json FROM {technical_query_jobs.TABLE} WHERE id=?", (job,)).fetchone()[0]
+
+
 def test_a_query_a_person_has_worked_on_keeps_its_reply_and_a_changed_original_is_not_used(again):
     query = _old(_Client({"papers.zip": _zip(ONE)}, f"{PRE}CFC-00901 Pipe"))
     with db.connect() as conn:
@@ -158,7 +175,12 @@ def test_a_file_that_is_no_real_form_is_named_and_the_others_are_read(prepared):
     rows = _rows()
     assert _held(done["query_id"]) == {"form.docx", "form.pdf"} and rows["papers.zip"]["scan_status"] == Z.OPENED
     assert rows["bad.pdf"]["scan_status"] == rows["empty.pdf"]["scan_status"] == attachment_safety.UNREADABLE
-    assert rows["more.zip"]["document_id"] is None and len(rows) == 6  # a zip in the zip is listed, never opened
+    assert rows["more.zip"]["scan_status"] == Z.NOT_OPENED and rows["more.zip"]["document_id"] is None and len(rows) == 6  # listed, never opened
+
+
+def test_a_zip_in_the_zip_does_not_keep_the_other_forms_from_their_own_queries(prepared):
+    _bring(_Client({"papers.zip": _zip({**ONE, "b.pdf": _form("CFC-00902", "Please confirm the tank."), "more.zip": _zip(ONE)})}, "Two forms"))
+    assert {f"{PRE}CFC-901", f"{PRE}CFC-902"} <= set(_queries())
 
 
 def _locked() -> bytes:

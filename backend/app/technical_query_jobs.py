@@ -86,10 +86,14 @@ def enqueue(
     with connect() as conn:
         create_table(conn)
         active = conn.execute(
-            f"SELECT id FROM {TABLE} WHERE query_id=? AND state IN ('queued','running') ORDER BY created_at LIMIT 1",
+            f"SELECT id, state, caller_json FROM {TABLE} WHERE query_id=? AND state IN ('queued','running') ORDER BY created_at LIMIT 1",
             (query_id,),
         ).fetchone()
         if active:
+            waiting = json.loads(active["caller_json"]) if active["state"] == "queued" else {}
+            if waiting and waiting.get("user_id") == user_id:  # the same person may read files that came in since (a zip just opened)
+                waiting["allowed"] = sorted(allowed_document_ids)
+                conn.execute(f"UPDATE {TABLE} SET caller_json=? WHERE id=? AND state='queued'", (json.dumps(waiting), active["id"]))
             return active["id"]
         job_id, at = str(uuid.uuid4()), technical_queries.now()
         caller = {

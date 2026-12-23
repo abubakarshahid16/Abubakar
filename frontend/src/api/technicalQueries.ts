@@ -375,8 +375,8 @@ export function notReadWhy(a: QueryAttachment): string | null {
 /** "3 of 7 attachments read" over every message of the query (the boundary: this query's attachments), with each one not read and why. */
 export function attachmentsRead(messages: Array<{ attachments: QueryAttachment[] }> | undefined): { line: string; notRead: Array<{ filename: string; why: string }> } | null {
   const every = (messages ?? []).flatMap((m) => m.attachments);
-  const all = every.filter((a) => !isInlinePicture(a));
-  const pictures = every.length - all.length;
+  const all = every.filter((a) => !isInlinePicture(a) && a.scan_status !== "zip_opened"); // an opened zip is its files, counted one by one
+  const pictures = every.filter(isInlinePicture).length;
   if (!every.length) return null;
   const notRead = all.flatMap((a) => { const why = notReadWhy(a); return why ? [{ filename: a.filename, why }] : []; });
   const read = all.length ? `${all.length - notRead.length} of ${all.length} attachment${all.length === 1 ? "" : "s"} read` : "No attachments";
