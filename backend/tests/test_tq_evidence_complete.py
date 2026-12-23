@@ -92,10 +92,12 @@ def test_a_drawing_inside_a_merged_file_is_found_by_the_number_on_its_page():
 
 
 def test_a_scanned_drawing_is_found_by_its_recognised_text_and_running_text_is_no_title_block():
-    conn = _pages(("merged", 7, "x"), ("spec", 3, "Lids shall follow this document notwithstanding LID-QX-41-73."))
-    conn.execute("INSERT INTO page_ocr VALUES('merged', 7, 'DWG NO: LID-QX-41-73', NULL)")
+    conn = _pages(("merged", 7, "x"), ("merged", 8, "x"), ("merged", 9, "x"), ("spec", 3, "Lids shall follow this document notwithstanding LID-QX-41-73."))
+    conn.execute("INSERT INTO page_ocr VALUES('merged', 7, ?, NULL)", ("a lid " * 60 + "LID-QX-41-73",))
+    conn.execute("INSERT INTO page_ocr VALUES('merged', 8, ?, NULL)", ("a list " * 60 + "LID-QX-41-73 LID-QX-41-74",))  # a list has several at its edge
+    conn.execute("INSERT INTO page_ocr VALUES('merged', 9, ?, NULL)", ("a lid " * 60 + "LID-QX-41-73",))  # an exact copy: once
     own, named = R.Loop.pages_numbered(SimpleNamespace(readable=frozenset({"merged", "spec"})), conn, "LID-QX-41-73")
-    assert [p["page"] for p in own] == [7] and [p["page"] for p in named] == [3]
+    assert [p["page"] for p in own] == [7] and [p["page"] for p in named] == [8, 3]
 
 
 def test_a_clause_that_only_has_neighbours_here_is_not_called_found():

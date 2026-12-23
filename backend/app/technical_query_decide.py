@@ -454,7 +454,7 @@ def _filled(done: _Try, carried: object) -> _Try:
     if not small:
         return done
     at = _carriers(done.letter, carried)
-    small = [p._replace(text=p.text if p.text.rstrip("*")[-1:] in (".", "!", "?", "]") else p.text + ".") for p in small]
+    small = [p._replace(text=p.text if re.search(r"[.!?]\**\s*(?:\[[^\]\n]*\]\s*)*$", p.text) else p.text.rstrip(" ;:,") + ".") for p in small]
     fields = {name: _texts(done.letter, name) for name in ("evaluation", "resolution", "information_required")}
     said = []
     for p in small:

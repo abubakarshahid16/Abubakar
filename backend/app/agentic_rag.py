@@ -163,6 +163,8 @@ def _page_of(inp: dict) -> int | None:
     return page if page >= 1 else None
 
 
+#: The first and last characters of a scanned page's text: where a drawing's frame prints its own number.
+PAGE_EDGE = 100
 #: The words in front of a drawing's own number in its title block, as text recognition gives them.
 _TITLE_BLOCK = re.compile(r"\b(?:dr[ao]wing|drg|[do]wg|doc(?:ument)?)\b[\s.:]{0,4}(?:number\b|num\b|no\b|n\u00b0|n\u00ba|#)", re.IGNORECASE)
 
@@ -681,22 +683,32 @@ class Loop:
 
     def pages_numbered(self, conn, number: str) -> tuple[list[dict], list[dict]]:
         """(the pages whose title block prints `number`, the other pages that name it) in the readable documents: a drawing inside a merged file has its number
-        only on its page, never in a file's name (23 Dec 2026: three drawings were called not held while they were). Any dash or space between the parts counts."""
+        only on its page, never in a file's name (23 Dec 2026: three drawings were called not held while they were). Any dash or space between the parts counts. On a
+        scan the words "drawing no" are seldom beside the number: there a page is the drawing's own when the number stands at the very start or end of the page's
+        text and no other number of its form does (a list of drawings has several). These come first; exact copies of a page are given once."""
         parts = re.findall(r"[A-Za-z0-9]+", number)
         if len(parts) < 2 or len(norm(number)) < 6 or not re.search(r"\d", number):
             return [], []
         whole_text = "COALESCE(p.text, '') || char(10) || COALESCE(o.text, '')"  # a scanned page has its words in `page_ocr`
         likes = " AND ".join(f"{whole_text} LIKE ?" for _ in parts)
         rows = conn.execute(
-            f"SELECT p.document_id, p.page_no, {whole_text} FROM pages p LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no AND o.error IS NULL WHERE p.document_id IN (SELECT value FROM json_each(?)) AND {likes} ORDER BY p.document_id, p.page_no",
+            f"SELECT p.document_id, p.page_no, {whole_text}, CASE WHEN length(COALESCE(p.text, '')) < 100 THEN o.text END FROM pages p LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no AND o.error IS NULL WHERE p.document_id IN (SELECT value FROM json_each(?)) AND {likes} ORDER BY p.document_id, p.page_no",
             (json.dumps(sorted(self.readable)), *(f"%{part}%" for part in parts))).fetchall()  # fmt: skip
         whole = re.compile(r"(?<![A-Za-z0-9])" + r"[\W_]{1,3}".join(map(re.escape, parts)) + r"(?![A-Za-z0-9]|[-\u2013]\d)", re.IGNORECASE)
-        own, named = [], []
-        for doc, page, text in rows:
+        alike = re.compile(r"(?<![A-Za-z0-9])" + r"[\W_]{1,3}".join(rf"\d{{{len(p)}}}" if p.isdigit() else rf"[A-Za-z0-9]{{{len(p)}}}" for p in parts) + r"(?![A-Za-z0-9])")
+        scans, own, named, seen = [], [], [], set()
+        for doc, page, text, scan in rows:
             at = list(whole.finditer(text or ""))
-            if at:
-                block = any(_TITLE_BLOCK.search(text[max(0, m.start() - 160) : m.start()]) for m in at)
+            if not at or norm(text) in seen:
+                continue
+            seen.add(norm(text))
+            edges = f"{scan[:PAGE_EDGE]}\n\n{scan[-PAGE_EDGE:]}" if scan else ""
+            if whole.search(edges) and {norm(m.group(0)) for m in alike.finditer(edges)} == {norm(number)}:
+                scans.append({"document_id": doc, "page": page, "text": text})
+            else:
+                block = not scan and any(_TITLE_BLOCK.search(text[max(0, m.start() - 160) : m.start()]) for m in at)
                 (own if block else named).append({"document_id": doc, "page": page, "text": text})
+        own = [*scans, *own]
         return own, named
 
     def _inside(self, conn, number: str) -> str | None:

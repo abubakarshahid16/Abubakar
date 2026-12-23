@@ -21,6 +21,8 @@ log = logging.getLogger(__name__)
 
 #: Look-ups made by code at most, for one query: each is a search on this computer. What is over it is said, never dropped in silence.
 MOST_LOOKUPS = 8
+#: The passages one search for an exception brings: more made every request longer and told no more (measured on 8 queries, 23 Dec 2026).
+HITS = 3
 
 #: Why a point is open, as the app says it. The first four are honest ends; the last two are this search's own.
 CONTRACTOR, NOT_HELD, NOT_SET, NO_REPLY, NOT_FOUND, NOT_LOOKED = (
@@ -89,7 +91,9 @@ def follow_up(run: Any, conn, numbers: list[int], title: str) -> Followed:
         for clause in referred_in(text):
             if not _read_already(run, doc, clause):
                 lookups.append((("clause", doc, clause), f"[S{n}] sends to its clause {clause}", lambda doc=doc, clause=clause: _clause(run, conn, doc, clause)))
-    for key, what, look in lookups:
+    # a technical standard's exceptions first: the contract's general clauses ("notwithstanding", "unless agreed") are nearly the same in every query
+    general = {run.sources[n - 1]["document_id"] for n in numbers if "contract" in str(run.sources[n - 1].get("label") or "").split(":")[0].casefold()}
+    for key, what, look in sorted(lookups, key=lambda one: one[0][1] in general):
         if key in out.done:
             continue
         if len(out.done) >= MOST_LOOKUPS or run._over(run.cancel):
@@ -106,7 +110,7 @@ def follow_up(run: Any, conn, numbers: list[int], title: str) -> Followed:
 
 def _search(run: Any, conn, doc: str, query: str) -> list[str]:
     """The passages of this one paper for the clause's own subject and the query's title: known ones count too, the app may have passed over them."""
-    return list(dict.fromkeys(r for h in run._search(query, run.readable & {doc}) if (r := run.add(conn, h)) is not None))
+    return list(dict.fromkeys(r for h in run._search(query, run.readable & {doc})[:HITS] if (r := run.add(conn, h)) is not None))
 
 
 def _clause(run: Any, conn, doc: str, clause: str) -> list[str]:
