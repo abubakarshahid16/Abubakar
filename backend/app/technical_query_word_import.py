@@ -25,6 +25,7 @@ import hashlib
 import io
 import logging
 import re
+import sqlite3
 import zipfile
 from collections import Counter
 from email import policy
@@ -57,7 +58,7 @@ _MARKS = re.compile(r"to be checked|no source given|the source says|cited words|
 #: The draft line at the top of a draft file, the app's or an engineer's own words of it; it leaves the file when the reply is approved.
 _DRAFT_LINE = re.compile(r"DRAFT\b.{0,80}\bnot for sending until (?:an|the) engineer approves it\.?(?: Delete this line(?: then)?\.?)?", re.IGNORECASE)
 _DRAFT_LEFT = re.compile(r"not for sending until", re.IGNORECASE)
-_INTERNAL = re.compile(r"\W{0,5}(?:draft\b|internal\b|not for (?:sending|issue)\b|do not (?:send|issue)\b)", re.IGNORECASE)
+_INTERNAL = re.compile(r"\bdraft\b|\binternal (?:use|review|note|only)\b|\bnot (?:for|to be) (?:sen[dt]|sending|issued?)\b|\bdo not (?:send|issue)\b", re.IGNORECASE)
 #: What a COMPANY box can hold that its text does not say: the page, the check and the e-mail's words would miss it.
 _UNREAD = {
     "a table": r"<w:tbl[\s>]", "a field or tick box": r"<w:sdt[\s>]", "a formula": r"<m:oMath[\s>]", "a symbol": r"<w:sym[\s>/]",
@@ -239,7 +240,7 @@ def refuse_unfinished(data: bytes, form: bytes) -> None:
         for what, pattern in _UNREAD.items():
             if len(re.findall(pattern, here)) > len(re.findall(pattern, there)):
                 raise Refused(f"the {R._part_name(kind)} box of this file holds {what}, which the page cannot show: write it as plain text and load the file again")
-    if any(_INTERNAL.match(line) for line in _outside(data) - _outside(form)):
+    if any(_INTERNAL.search(line) for line in _outside(data) - _outside(form)):
         raise Refused("a draft line or an internal note stands outside the COMPANY boxes of this file: delete it, save the file and load it again")
     if any(_DRAFT_LEFT.search(" ".join(C.part_text(part).split())) for part in (_document(without_draft_line(data)), *_around(data))):
         raise Refused("the draft line of this file stands where it cannot be taken off after the approval: put it on a line of its own at the top, or delete it")
@@ -402,8 +403,11 @@ def load(query_id: str, filename: str, data: bytes, *, user_id: str | None, visi
         conn.executemany("UPDATE query_evidence SET found_for=? WHERE id=? AND evidence_state='proposed'", [(wording, c["evidence_id"]) for c in linked if wording])
         tq._event(conn, query_id, LOADED_EVENT, user_id, f"draft={draft_id};file={digest[:16]};lines_apart={apart}")
 
-    tq.add_draft(query_id, answer, [], told, user_id, *visible, citations=linked, model=(latest or {}).get("model") or NO_MODEL,
-                 prompt_version=PROMPT_VERSION, from_word=keep)  # fmt: skip
+    try:
+        tq.add_draft(query_id, answer, [], told, user_id, *visible, citations=linked, model=(latest or {}).get("model") or NO_MODEL,
+                     prompt_version=PROMPT_VERSION, from_word=keep)  # fmt: skip
+    except sqlite3.IntegrityError:
+        raise Refused("another file was loaded for this query at the same moment: look at the query, then load this one again") from None
     log.info("technical query: a corrected Word reply was loaded")
     return {"query_id": query_id, "reference": reference, "state": "loaded",
             "words": " ".join(["Loaded. It waits for an engineer's approval.", *told[1:]])}  # fmt: skip

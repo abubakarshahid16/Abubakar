@@ -1,7 +1,7 @@
 """THE SOURCES OF A REPLY LOADED FROM A WORD FILE (owner, 24 Dec 2026: "Resolve the missing-source approval problem without bypassing engineering
 evidence requirements"). The loaded letter carries no source marks, so code links the passages it rests on, by strict rules:
-  * A CLAUSE THE LETTER NAMES belongs to the ONE paper that stands directly beside it: "Schedule X (Rev 07) clause 4.2", "clauses 4.1 and 4.2 of the
-    Schedule X". Any other word between them, a paper that is not held, or a name the app does not know: nothing is linked. It is looked up in that
+  * A CLAUSE THE LETTER NAMES belongs to the ONE paper that stands directly beside it, in the plain ways to cite one: "Schedule X (Rev 07) clause
+    4.2", "clauses 4.1 and 4.2 of the Schedule X". Any other word between them, a paper that is not held, or a name the app does not know: nothing is linked. It is looked up in that
     paper with the app's own clause finder and taken only when its text is about the same thing; a quantity ("3.2 mm") and a table of changes at the
     front of a standard are no clause. Several held copies of the paper count only when all say the same: which revision governs is a person's to say.
   * A QUOTATION is taken where it stands word for word on a page of a paper the letter names, or of one already found for the query.
@@ -20,24 +20,28 @@ MAX_SOURCES = 40
 MAX_SENTENCE, MAX_NUMBERS = 2000, 40
 _CLAUSE = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){1,6}(?![\w]|\.\d)")
 #: A quantity ("3.2 mm", "4.5 bar") is no clause number, in the letter or at the start of a line of the paper.
-_UNIT = re.compile(r"\s?(?:(?:milli|centi|kilo)?met(?:re|er)s?|N\s?m|[mckµ]?m[23\u00b2\u00b3]?|inch(?:es)?|in\.|ft|feet|bar[ag]?|psi[ag]?|[kmMG]?Pa|k?g|tons?|tonnes?|[kMG]?[WVAJN]|[kMG]?Hz|k?VA|dB[A]?|ppm|l|lit(?:er|re)s?|h|hrs?|hours?|min(?:utes)?|days?|years?|times|x)(?![\w.])|\s?[%\u00b0\u00ba\"\u2033]")
+_UNIT = re.compile(r"\s?(?:(?:milli|centi|kilo)?met(?:re|er)s?|N\s?m|[mckµ]?m[23\u00b2\u00b3]?|inch(?:es)?|in\.|ft|feet|bar[ag]?|psi[ag]?|[kmMG]?Pa|k?g|tons?|tonnes?|[kMG]?[WVAJN]|[kMG]?Hz|k?VA|dB[A]?|ppm|l|lit(?:er|re)s?|h|hrs?|hours?|min(?:utes)?|days?|years?|times|x)(?!\w|\.\w)|\s?[%\u00b0\u00ba\"\u2033]")
 _QUOTE = re.compile(r"[\u201c\"]([^\u201c\u201d\"\n]{12,600})[\u201d\"]")
 #: A document or equipment number of any family; when it is no held paper, a clause beside it belongs to nothing.
 _LIKE_A_NUMBER = re.compile(r"(?<![\w-])[A-Z0-9]{1,8}(?:-[A-Z0-9]{1,8}){1,6}(?![\w-])")
 _SCOPE = re.compile(r"\bscope[ _-]{1,2}of[ _-]{1,2}work\b", re.IGNORECASE)
-_WORD = r"(?:(?:sub-?)?clauses?|sections?|sub-?sections?|para(?:graph)?s?\.?|items?|articles?)"
+_WORD = r"(?:(?:sub-?)?clauses?|sections?|sub-?sections?|para(?:graph)?s?\.?|items?|(?:sub-?)?articles?)"
 _NUMBER_WITH_LETTER = r"\d{1,3}(?:\.\d{1,3}){1,6}(?:\s?\(?[a-z]\))?"
 #: "4.1, 4.2 (a) and clause 4.3": one run of clause numbers, all of one paper.
 _RUN = re.compile(rf"(?<![\w.]){_NUMBER_WITH_LETTER}(?:\s{{0,2}}(?:,|/|&|\band\b|\bor\b|\bto\b|\bthrough\b){{1,2}}\s{{0,2}}(?:{_WORD}\s{{1,2}})?{_NUMBER_WITH_LETTER}){{0,12}}(?!\w|\.\d)", re.IGNORECASE)
-#: After the numbers: their paper follows. "of", "in", "under", "from", "per" always point to it; a bracket or a dash only when a paper stands there.
-_POINTS = re.compile(r"\s{0,2},?\s{0,2}(?P<word>of|in|under|from|as\s+per|per)\s{1,2}(?:the\s{1,2})?", re.IGNORECASE)
-_MAY_POINT = re.compile(r"\s{0,2}[(\u2013\u2014-]\s{0,2}(?:the\s{1,2})?", re.IGNORECASE)
-#: Between a paper and its numbers: a bracket or revision, a comma or colon, the word "clause". Nothing else.
-_BESIDE = re.compile(rf"\s{{0,2}}(?:\([^()]{{0,60}}\)|,?\s?rev(?:ision)?\.?\s?\w{{1,4}})?\s{{0,2}}[,:]?\s{{0,2}}(?:{_WORD})?\s{{0,2}}(?:no\.?)?\s{{0,2}}", re.IGNORECASE)
+#: ONLY THE PLAIN WAYS TO CITE A CLAUSE ARE READ (free wording can always be built to mislead a rule; what is not read is only not linked):
+#: "clause 4.2 of the PAPER" (of, in, under), and "PAPER (Rev 07), clause 4.2". A number of two levels needs the word "clause": alone it can be a quantity.
+_POINTS = re.compile(r"\s{0,2},?\s{0,2}(?:of|in|under)\s{1,2}(?:the\s{1,2})?", re.IGNORECASE)
+_AFTER = re.compile(r"\s{0,2},?\s{0,2}(?:of|in|under|from|as\s+per|per|to)\b|\s{0,2}[(\u2013\u2014-]", re.IGNORECASE)
+_BESIDE = re.compile(rf"\s{{0,2}}(?:\(\s?rev(?:ision)?\.?\s?\w{{1,4}}\s?\)|,?\s?rev(?:ision)?\.?\s?\w{{1,4}})?\s{{0,2}}[,:]?\s{{0,2}}(?:{_WORD}\s{{0,2}}(?:no\.?\s{{0,2}})?)?", re.IGNORECASE)
+_CLAUSE_WORD = re.compile(rf"\b{_WORD}\s{{0,2}}(?:no\.?\s{{0,2}})?$", re.IGNORECASE)
+#: Said of a paper that the clause after it does not belong to; and a contract that is not named as this one.
+_SET_APART = re.compile(r"\b(?:in addition to|unlike|without prejudice to|besides|apart from|other than|except(?: for)?|instead of|notwithstanding|contrary to|not (?:in|by|under|from))\s{1,2}(?:the\s{1,2})?$", re.IGNORECASE)
+_OTHER_CONTRACT = re.compile(r"\b(?!(?:the|this|our|of|to|in|under|by|a|that|main|said|present|and|or|with|per|from|company|its|for)\b)[\w-]+\s{1,2}(?:sub-?)?contracts?\b", re.IGNORECASE)
 #: Two names with only this between them are one paper; "Schedule X-1", "Schedule X/Y" and "Schedule X of the other contract" are none we know.
 _SAME_NAME = re.compile(r"[\s,(/\u2013\u2014-]{0,4}")
-_GOES_ON = re.compile(r"[-/]\w|\s{1,2}of\s{1,2}(?!(?:the\s{1,2}|this\s{1,2})?contract\b)", re.IGNORECASE)
-_REPLACED = re.compile(r"replac|supersed|delet|cancel|instead|\bnot\b", re.IGNORECASE)
+_GOES_ON = re.compile(r"[-/]\w|\s{1,2}(?:of|to|for)\s{1,2}(?!(?:the\s{1,2}|this\s{1,2})?contract\b)|\s{0,2}(?:or|and|&|/|,)\s{0,2}(?-i:[A-Z]|\d{1,2})(?!\w|\.\d)"
+                      r"|[\s,(]{1,3}(?:part|volume|vol|book|chapter)\b", re.IGNORECASE)
 #: "Table 4.2", "Figure 4.2", "Rev. 4.2": a number, but no clause.
 _NO_CLAUSE = re.compile(r"\b(?:tables?|fig(?:ure)?s?|notes?|pages?|sheets?|rev(?:ision)?|version|ver)\.?\s{0,2}(?:no\.?\s{0,2})?$", re.IGNORECASE)
 #: A wrapped line that opens with a clause number and goes on in small letters ("4.2 of Schedule X as the ...") only speaks of that clause.
@@ -135,21 +139,28 @@ class _Papers:
         if len(sentence) > MAX_SENTENCE:
             return [], []
         papers, out = self.named_in(sentence), []
-        runs = list(_RUN.finditer(sentence))
+        if _OTHER_CONTRACT.search(sentence):
+            return [], []
+        runs, last = list(_RUN.finditer(sentence)), None
         for run in runs if sum(len(_CLAUSE.findall(r.group(0))) for r in runs) <= MAX_NUMBERS else []:
             if any(s < run.end() and run.start() < e for s, e, _d in papers):
                 continue  # digits of a paper's own number
             if _NO_CLAUSE.search(sentence, max(0, run.start() - 20), run.start()):
                 continue
-            before = [d for _s, e, d in papers if e <= run.start() and (m := _BESIDE.fullmatch(sentence, e, run.start())) and not _REPLACED.search(m.group(0))]
+            numbers, called = list(_CLAUSE.finditer(sentence, run.start(), run.end())), _CLAUSE_WORD.search(sentence, max(0, run.start() - 25), run.start())
+            if any(_UNIT.match(sentence, m.end()) or (not called and m.group(0).count(".") < 2) for m in numbers):
+                continue  # "1.5 to 3.0 mm", "a factor of 1.5": no clause
+            before = [d for s, e, d in papers if e <= run.start() and _BESIDE.fullmatch(sentence, e, run.start()) and not _SET_APART.search(sentence, max(0, s - 40), s)]
             points = _POINTS.match(sentence, run.end())
-            at = points or _MAY_POINT.match(sentence, run.end())
-            after = [d for s, _e, d in papers if at and s == at.end()]
-            # a paper on both sides, or "of" something the app does not know: whose clause it is cannot be told
-            docs = () if (before and after) or (points and not after) else next(iter(before or after), ())
-            for m in _CLAUSE.finditer(sentence, run.start(), run.end()) if docs else ():
-                if not _UNIT.match(sentence, m.end()):
-                    out.append((docs, m.group(0)))
+            after = [d for s, _e, d in papers if points and called and s == points.end()]
+            # a paper on both sides, or something after the numbers that could own them: whose clause it is cannot be told
+            docs = after[0] if after and not before else before[0] if before and not _AFTER.match(sentence, run.end()) else ()
+            if docs:
+                out, last = out + [(docs, m.group(0)) for m in numbers], (docs, numbers[-1].group(0), run.end())
+            elif (last and not before and not points and sentence[run.start() - 1 : run.start()] == "(" and sentence[run.end() : run.end() + 1] == ")"
+                  and all(m.group(0).startswith(last[1] + ".") for m in numbers) and not any(last[2] <= s < run.start() for s, _e, _d in papers)):  # fmt: skip
+                # "Schedule X, clause 4.2 ranks this (4.2.3) above that (4.2.7)": the parts of the clause named just before, no other paper between
+                out += [(last[0], m.group(0)) for m in numbers]
         return list(dict.fromkeys(out)), [d for _s, _e, docs in papers for d in docs]
 
     def clause(self, document: str, number: str, about: set[str], need: int) -> dict[str, Any] | None:
@@ -186,6 +197,12 @@ class _Papers:
             return min(hits, key=lambda one: (standing.get(one[0]) == REV.OLDER, tq._source_supersession(conn, one[0]) != "current"))
 
 
+def _runs(text: str) -> set[tuple[str, ...]]:
+    """Every six words in a row: two passages that share one overlap."""
+    words = re.findall(r"\w+", text.casefold())
+    return {tuple(words[i : i + 6]) for i in range(len(words) - 5)}
+
+
 def _flat(text: str) -> str:
     return re.sub(r"[^A-Z0-9]", "", text.upper())
 
@@ -215,7 +232,7 @@ def sources_for(item: dict[str, Any], answer: str, *, user_id: str | None, visib
         here = [r for r in item["evidence"] if r["document_id"] == document and (r["page_start"] or 0) <= page <= (r["page_end"] or 0)]
         held = next((r["id"] for r in here if r["evidence_state"] in usable and r["supersession_state"] != "superseded" and said[:120] in tq._squash(r["exact_quote"])), None)
         aside = [tq._squash(r["exact_quote"]) for r in here if r["evidence_state"] not in usable]
-        if held is None and any(said[:120] in a or a in said for a in aside if a):  # a person set this passage, or a part of it, aside: it stays so
+        if held is None and any(said[:120] in a or a in said or _runs(a) & _runs(said) for a in aside if a):  # a person set this passage, or a part of it, aside: it stays so
             return False
         if held is None:
             before = {r["id"] for r in item["evidence"]}

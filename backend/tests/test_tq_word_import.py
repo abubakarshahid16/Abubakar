@@ -234,6 +234,9 @@ def test_a_clause_that_is_not_in_the_named_paper_or_is_about_something_else_is_n
         "clause 4.2.1 of Schedule Z, Attachment 3.", "clause 4.2.1 of Schedule Z Attachment 3.", "clause 4.2.1 of Schedule Z (Attachment 3).",
         "Schedule Z (Attachment 3) clause 4.2.1.", "Schedule Y clause 4.2.1 (Schedule Z covers the cars).", "API 650 clause 4.2.1 - Schedule Z covers the cars.",
         "Schedule Z (replaced by Schedule Y) clause 4.2.1.", "Schedule Z: 4.2.1 metres of paint.", "Table 4.2.1 of Schedule Z.", "clause 4.2.1 of Schedule Z-1.",
+        "clause 4.2.1 of Schedule Z to the pipeline contract.", "clause 4.2.1 of Schedule Z in the pipeline contract.", "Schedule Z (Pipeline Contract), clause 4.2.1.",
+        "the vendor manual clause 4.2.1 - Schedule Z does not ask for it.", "the vendor manual clause 4.2.1 (Schedule Z is silent).", "Schedule Z Part 2, clause 4.2.1.",
+        "in addition to Schedule Z, clause 4.2.1 asks for it.", "clause 4.2.1 of Schedule Z or Y.", "clause 4.2.1 of the Schedule Z and Y.", "Schedule Z, 4.2.1 to 4.2.3 mm.",
         "clause 4.2.1 of Schedule Z/Y.", "clause 4.2.1 of Schedule Z of the pipeline contract.")),
     "The tank lining is painted as Schedule Z and clause 4.2.1 of the Scope of Work ask.",
     "The tank lining is painted as Schedule Z and the Scope of Work clause 4.2.1 ask.",
@@ -250,7 +253,6 @@ def test_a_clause_is_never_looked_up_in_another_paper_than_its_own(query, words)
     "The lining of the tank is painted only where asked, by Schedule Z clause 4.2.1; see also Attachment 3.",
     "The lining of the tank is painted only where asked, by clauses 9.9 and 4.2.1 of Schedule Z.",
     "The lining of the tank is painted only where asked, by Schedule Z (Rev 07), clause 4.2.1.",
-    "The lining of the tank is painted only where asked, by clause 4.2.1 (Schedule Z), not by Schedule Y.",
 ])  # fmt: skip
 def test_a_clause_is_found_whichever_way_its_paper_is_named(query, words):
     _contract(query)
@@ -292,6 +294,16 @@ def test_an_attachment_belongs_to_its_own_schedule_and_a_number_is_never_a_piece
         assert papers.clauses_in(said)[0] == [(("c1",), "4.2.1")], said
 
 
+def test_the_parts_of_a_named_clause_in_brackets_belong_to_its_paper_until_another_paper_is_named(query):
+    from app.technical_query_word_sources import _Papers
+
+    _contract(query)
+    papers = _Papers(lambda _d: True, "")
+    ranked = "Red books govern over blue: Schedule Z, Sub-Article 7.1 ranks the red books (7.1.3) and the blue books (7.1.4) above the forms (7.1.14)."
+    assert [n for d, n in papers.clauses_in(ranked)[0] if d == ("c1",)] == ["7.1", "7.1.3", "7.1.4", "7.1.14"]
+    assert [n for _d, n in papers.clauses_in("Schedule Z, Sub-Article 7.1 ranks the red books (7.2.3) above Schedule Y and the forms (7.1.4).")[0]] == ["7.1"]
+
+
 def test_a_wrapped_line_that_only_speaks_of_the_clause_is_not_the_clause(query):
     _contract(query, text=f"The tank lining is painted only where asked under\n4.2.1 of Schedule C as the basis for it.\n{CLAUSE}")
     assert "No source passage" in _load(_good(evaluation=NAMED))["words"]
@@ -306,10 +318,30 @@ def test_a_passage_a_person_set_aside_in_whole_or_part_stays_aside(query, aside)
     assert "No source passage" in _load(_good(evaluation=NAMED))["words"] and len(_item(query)["evidence"]) == 1
 
 
-@pytest.mark.parametrize("line", ["DRAFT", "DRAFT - internal use only, do not issue", "Internal note: ask the planner.", "DRAFT for COMPANY review. Not for sending before an engineer approves it."])
+@pytest.mark.parametrize("line", ["DRAFT", "DRAFT - internal use only, do not issue", "Internal note: ask the planner.", "This is a draft for review.", "FOR INTERNAL USE ONLY", "Status: DRAFT", "Not to be sent to the contractor", "DRAFT for COMPANY review. Not for sending before an engineer approves it."])
 def test_another_draft_line_or_an_internal_note_is_refused(query, line):
     out = _load(_form("CFC-00901", ("Tank lining.", FIRST), (SECOND,), top=line))
     assert out["state"] == "refused" and "internal note" in out["words"] and _item(query)["drafts"] == []
+
+
+@pytest.mark.parametrize("said", ["with a safety factor of 1.5 as per Schedule Z.", "for a density of 1.5 (Schedule Z).", "for the thickness given in Schedule Z, 1.5 to 3.0 mm.",
+                                  "for the thickness of Schedule Z: 1.5 to 3.0 mm.", "with a factor of 1.5 in Schedule Z.", "as Schedule Z 1.5 asks."])  # fmt: skip
+def test_a_bare_number_of_two_levels_is_no_clause(query, said):
+    _contract(query, text=f"1.5 Tank design\n{CLAUSE}")
+    assert "No source passage" in _load(_good(evaluation=("The tank lining is painted only where asked " + said,)))["words"]
+
+
+def test_a_clause_of_two_levels_is_linked_when_it_is_called_a_clause(query):
+    _contract(query, text=f"1.5 Tank design\n{CLAUSE}")
+    assert "1 source passage is linked" in _load(_good(evaluation=("The tank lining is painted only where asked in clause 1.5 of Schedule Z.",)))["words"]
+
+
+def test_a_passage_that_overlaps_one_set_aside_stays_aside(query):
+    _contract(query, text=f"4.2.1 Tank lining\n{CLAUSE}\n4.2.2 Doors\nEvery door is green and is closed at night.")
+    tq.add_evidence(query, "c1", CLAUSE[20:] + "\n4.2.2 Doors\nEvery door is green", 2, 2, None, frozenset(), *ME, "u1")
+    with db.connect() as conn:
+        conn.execute("UPDATE query_evidence SET evidence_state='rejected'")
+    assert "No source passage" in _load(_good(evaluation=NAMED))["words"]
 
 
 def test_a_quotation_of_a_named_paper_needs_no_clause_number(query):
