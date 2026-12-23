@@ -743,7 +743,7 @@ TITLE_LINES = 3
 _REFERENCES = re.compile(r"^\s*references?\s*:?\s*$", re.IGNORECASE)
 #: A section heading that ends a question SECTION (a label standing alone, the form's next part): the answer, approval or sign-off part.
 _SECTION_END = re.compile(
-    r"^\s*(answer|reply|response|approved|approval|signature|name|position|date|company|contractor('s)? (proposal|response)|"
+    r"^\s*(answer|reply|response|approved|approval|signature|name|position|date|company|company('s)? (response|reply|answer|evaluation|resolution)\b[^.;?]{0,60}|contractor('s)? (proposal|response)|"
     r"proposed (answer|solution)|query no\.?|to be (answered|completed|filled)\b.*)\s*[:\-]?\s*$",
     re.IGNORECASE,
 )

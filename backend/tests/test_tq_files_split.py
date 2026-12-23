@@ -301,6 +301,21 @@ def test_what_the_form_prints_of_itself_under_a_box_is_no_answer(under):
         assert C.own_reply([f"Which?\n{EVAL}", "\n".join([EVAL, *words, "Query Closed: No"])])[0] == " ".join(words)
 
 
+@pytest.mark.parametrize("foot", ["Name Position Signature", "Query closed", "Approved by:"])
+@pytest.mark.parametrize("ask", ["Question:", "Contractor Question:", "Clarification Required:"])
+@pytest.mark.parametrize("answer", ["Response:", "COMPANY Response:"])
+def test_an_empty_form_of_two_pages_that_prints_its_titles_on_each_is_not_answered(ask, answer, foot):
+    head = f"Blue Shed Works\nTechnical Query\nQuery No: 9\nSubject: lid\n{ask}\n"
+    for number in ("\nPage {} of 2", ""):
+        for one, two in (("Can the lid be blue here instead of red?", "Please confirm the hinge is made of steel.\n"), ("Can the lid be blue here instead of red?", "")):
+            pages = [f"{head}{one}\n{answer}{number.format(1)}", f"{head}{two}{answer}\n{foot}{number.format(2)}"]
+            assert F.own_reply_of("none", "f.pdf", pages) is None
+    runs_on = [f"{head}The lid is blue and\n{answer}\nPage 1 of 2", f"Blue Shed Works\nmust the hinge be steel as well?\n{answer}\n{foot}\nPage 2 of 2"]
+    assert F.own_reply_of("none", "f.pdf", runs_on) is None
+    written = [pages[0], f"{head}Please confirm the hinge.\n{answer}\nThe hinge is steel.\n{foot}"]
+    assert F.own_reply_of("none", "f.pdf", written)[0] == "The hinge is steel."
+
+
 def test_a_reply_is_never_written_into_another_queries_form():
     mail = _mail(f"{PRE}CFC-00901 - Pipes", {"CFC-00902.docx": SIX["b.docx"], "a.docx": SIX["a.docx"]})
     query = tq.get(mail, "u1", True, True) | {"drafts": [{"id": "d1", "answer": "Accepted.", "model": "m", "version": 1}]}

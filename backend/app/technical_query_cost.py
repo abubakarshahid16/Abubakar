@@ -59,12 +59,14 @@ def states(segment: str) -> bool:
 
     if is_open(segment):
         return False
+    if COST_OPEN in _QUOTED.sub(" ", segment):  # the open sentence with anything joined to it: "..., but CONTRACTOR shall absorb it"
+        return True
 
-    bare = " ".join(_NAMES.sub(" ", _QUOTED.sub(" ", _CITED.sub(" ", segment)).replace(COST_OPEN, " ")).split())
+    bare = " ".join(_NAMES.sub(" ", _QUOTED.sub(" ", _CITED.sub(" ", segment))).split())
     alone = _ITEM.sub("", bare, count=1)
     if _DECIDES_NOTHING.fullmatch(alone) or _REVIEWED_APART.fullmatch(_COST_LEFT_OPEN.sub("", alone, count=1)):  # "any cost or schedule impact is not confirmed by this reply", and nothing else
         return False
-    said = " ".join(_QUOTED.sub(" ", _CITED.sub(" ", segment)).replace(COST_OPEN, "cost").split())  # with the names of papers and tests too: "the impact test will not delay the works"
+    said = " ".join(_QUOTED.sub(" ", _CITED.sub(" ", segment)).split())  # with the names of papers and tests too: "the impact test will not delay the works"
     return bool(_POSITION.search(bare) or (raises_cost(said) and _COST_POSITION.search(said)))
 
 

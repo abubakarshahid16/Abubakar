@@ -337,6 +337,9 @@ def _only_print(box: list[str]) -> bool:
     return own == len(box) or (own > 0 and bool(_FORM_NOTE.match(box[own])) and not _DECISION.search(" ".join(box[own:])))
 
 
+_PAGE_NUMBER = re.compile(r"^\W*(?:page|sheet)\W{0,3}\d{1,3}(?:\s?(?:of|/)\s?\d{1,3})?\W*$", re.IGNORECASE)
+
+
 def own_reply(pages: list[str]) -> tuple[str, list[str], bool]:
     """(the words COMPANY has written in the reply boxes of ONE query's own form, the form's pages without them, whether each box has its end on the form). Every
     box is read, also one whose title a page break prints again. Its title stays; a "Note:", a "CONTRACTOR shall:" or a wrapped "Attachment 3 ..." inside COMPANY's
@@ -345,7 +348,9 @@ def own_reply(pages: list[str]) -> tuple[str, list[str], bool]:
 
     skip = _repeated_lines(pages)
     raw = [(n, ln) for n, page in enumerate(pages) for ln in page.splitlines()]
-    kept = [i for i, (_n, ln) in enumerate(raw) if ln.strip() and (ln.strip().casefold() not in skip or tq_form_boxes.label_kind(ln.strip()))]
+    # a title printed again on every page still ends the box above it, a page's own number is nobody's words
+    kept = [i for i, (_n, ln) in enumerate(raw) if (said := ln.strip()) and not _PAGE_NUMBER.match(said)
+            and (said.casefold() not in skip or tq_form_boxes.label_kind(said) or (_BOX_ENDS.match(said) and not said.casefold().startswith("technical")))]  # fmt: skip
     lines = [raw[i][1].strip() for i in kept]
 
     def title(ln: str) -> tuple[bool, str]:
@@ -381,6 +386,8 @@ def own_reply(pages: list[str]) -> tuple[str, list[str], bool]:
             box = []
         else:
             marked[kept[start]] = ""
+        if box and not titles[start] and raw[kept[box[0]]][0] != raw[kept[start]][0]:
+            ended = False  # nothing under the title on its own page: what the next page opens with may be the contractor's text that runs on
         words += [lines[j] for j in box]
         gone |= {kept[j] for j in box}
     if not words:
