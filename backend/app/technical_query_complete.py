@@ -107,9 +107,12 @@ def truly_not_held(paper: object) -> bool:
     from types import SimpleNamespace
 
     from . import agentic_rag, applicability, errors
+    from .config import settings
     from .db import connect
     from .standard_ids import cited_standards
 
+    if not settings.technical_query_not_held_look_enabled:
+        return False  # nothing is said, and the point stays a thing for the engineer to look at
     name = re.sub(r"\b(?:rev(?:ision)?|issue|edition)\b\.?[ ]?\w{1,4}\b", " ", _REV_JOINED.sub(" ", " ".join(str(paper or "").split())[:200]), flags=re.IGNORECASE)
 
     def words_in(text: str) -> list[str]:
@@ -118,7 +121,7 @@ def truly_not_held(paper: object) -> bool:
     numbers = {n for n in re.findall(r"(?<![\w-])[A-Za-z0-9]+(?:[-_/][A-Za-z0-9]+)*(?![\w-])", f"{name} {paper}"[:400]) if re.search(r"[A-Za-z]", n) and re.search(r"\d", n) and len(n) > 4}
     title = words_in(re.sub("|".join(map(re.escape, [*cited_standards(name), *numbers])) or r"(?!)", " ", name))
     words = title if len(title) > 1 else words_in(name)  # its title, looked for apart from a number that stands beside it
-    if _CONTRACT_PART.search(name) or not words or (len(words) < 2 and not numbers):
+    if _CONTRACT_PART.search(name) or not words or (len(words) < 2 and not any(n in name for n in numbers)):
         return False
 
     def flat(text: object) -> str:

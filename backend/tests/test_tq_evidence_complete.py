@@ -146,7 +146,10 @@ def test_code_says_not_held_only_after_a_look_that_could_have_found_the_paper(mo
     from contextlib import nullcontext
 
     from app import db
+    from app.config import settings
 
+    assert not C.truly_not_held("Spring Locking Handbook")  # off: nothing is said
+    monkeypatch.setattr(settings, "technical_query_not_held_look_enabled", True)
     conn = _pages(("d0", 1, "The lids follow the Hinge Philosophy and LID-QX-41-74."), ("d3", 40, "SPRING LOCKING PHILOSOPHY\nGeneral."), ("d4", 2, "CONTENTS\nLid Paint Philosophy ..... 9"),
                   ("d5", 1, "Bolt Philosophy: please confirm."), ("d6", 1, "DRAWING NO: LID-QX-41-73"),
                   ("d3", 60, "SPX-9310-0001 Rev 0\nSPECIFICATION FOR PAINT OF LIDS"), ("d1", 9, "2.1 References\nNFPA 924\nLatch Philosophy\nmore"),
@@ -154,7 +157,7 @@ def test_code_says_not_held_only_after_a_look_that_could_have_found_the_paper(mo
                   ("d3", 73, "QXSPEC\u2011LL\u2011001 Invented Specification for Lid Seals and their Coating Rev 2\nGeneral"),
                   ("d3", 74, "REFERENCE DRAWINGS\nLID-QX-51-80 LID PLAN\nLID-QX-51-81 LID SECTION\nLID-QX-51-82 LID DETAIL\nDRAWING NO. LID-QX-51-73 REV 1"),
                   ("d3", 90, "REFERENCE DRAWINGS\nLID-QX-81-80\nLID-QX-81-81\nLID-QX-81-82\n1. WELDING AS PER ASME IX\nDOCUMENT NO.: LID-QX-81-73"),
-                  ("d3", 91, "Specification for crank paint\nSPX-7310\nRev 0"), ("d3", 96, "DRAWING NO. LID-QX-13-73R1\nLAYOUT"), ("d3", 92, "1. FOR HINGES SEE NOTE 3\nLID-QX-91-73 REV 1"), ("d10", 1, "LAYOUT\nLID-QX-31-73"),
+                  ("d3", 91, "Specification for crank paint\nSPX-7310\nRev 0"), ("d3", 97, "DRAWING NO. P101 REV 1"), ("d3", 96, "DRAWING NO. LID-QX-13-73R1\nLAYOUT"), ("d3", 92, "1. FOR HINGES SEE NOTE 3\nLID-QX-91-73 REV 1"), ("d10", 1, "LAYOUT\nLID-QX-31-73"),
                   ("d3", 93, "1. WELDING AS PER ASME IX DOCUMENT NO. LID-QX-21-73 REV 1 SHEET 1"), ("d3", 94, "Specification for crank paint LID-QX-11-73 Rev 0\nGeneral"),
                   ("d3", 95, "REFERENCE DRAWINGS\nHinges\nLID-QX-12-73\nLayout"),
                   ("d3", 80, "Bidder question 4\nRef 1: LATCH DESIGN CRITERIA &\n(Doc No: QXCN-0006)\nPlease confirm."),
@@ -169,7 +172,7 @@ def test_code_says_not_held_only_after_a_look_that_could_have_found_the_paper(mo
     for absent in ("Hinge Philosophy", "SAES-Q-902", "LID-QX-41-75", "Lid Paint Philosophy", "Bolt Philosophy", "Lid specification LIDSPEC-78", "NFPA 924", "Latch Philosophy", "Latch design criteria", "Latch design criteria QXCN-0006", "QXP-3415"):
         assert C.truly_not_held(absent), absent
     for held in ("Lid Coating Philosophy", "The Lid Coating Philosophy document, Rev 3", "Lid Coating Philosophy (SAES-Q-902)", "Project specification for lid coating", "SAES-Q-901", "LID-QX-41-73", "Lid specification LIDSPEC-77",
-                 "Drawing AB123456, lid general arrangement", "Spring Locking Philosophy", "Lid paint specification SPX-9310-0001", "Lid pump datasheet", "Hinge lock calculations", "LID-QX-51-73", "LID-QX-61-73", "LID-QX-81-73", "Latch grease specification SPX-7310", "LID-QX-91-73", "LID-QX-31-73", "LID-QX-13-73R1", "LID-QX-41-73_Rev1", "Drawing LID-QX-41-73-R1", "LID-QX-41-73_Rev.1", "LID-QX-21-73", "LID-QX-11-73", "LID-QX-12-73", "LQX-011-05", "Lid lining data sheet", "Lid lining datasheet", "Lid pressure calculations",
+                 "Drawing AB123456, lid general arrangement", "Spring Locking Philosophy", "Lid paint specification SPX-9310-0001", "Lid pump datasheet", "Hinge lock calculations", "LID-QX-51-73", "LID-QX-61-73", "LID-QX-81-73", "Latch grease specification SPX-7310", "LID-QX-91-73", "LID-QX-31-73", "P101R1", "P101-R1", "LID-QX-13-73R1", "LID-QX-41-73_Rev1", "Drawing LID-QX-41-73-R1", "LID-QX-41-73_Rev.1", "LID-QX-21-73", "LID-QX-11-73", "LID-QX-12-73", "LQX-011-05", "Lid lining data sheet", "Lid lining datasheet", "Lid pressure calculations",
                  "Lid hinges data sheet", "Lid seal specification QXSPEC-LL-001"):  # fmt: skip
         assert not C.truly_not_held(held), held
     for no_name in ("", None, "none", "unknown", "Not applicable", "not named", "the contract", "Schedule Q, lid design basis", "philosophy"):
