@@ -41,7 +41,7 @@ _OTHER_DECISION = re.compile(
     r"\b(?:accept\w*|agree\w*|approv\w*|permit\w*|allow\w*|proceed\w*|waiv\w*|reject\w*|costs?|pay\w*|price\w*|charg\w*|expense\w*|compensat\w*|reimburs\w*|chang\w*|"
     r"variation\w*|days?|delay\w*|extension\w*|schedule impact|propos\w*|deviat\w*|objection\w*|claim\w*|entitle\w*|consent\w*|grant\w*|may|can|ok|okay)\b", re.IGNORECASE)  # fmt: skip
 #: A sentence that states its own condition decides nothing for a case in which the condition is not met.
-_CONDITION = re.compile(r"\b(?:if|where|when|unless|provided that|to the extent)\b[ ]\w", re.IGNORECASE)
+_CONDITION = re.compile(r"\b(?:if|where|when|unless|provided that|to the extent|any)\b[ ]\w", re.IGNORECASE)
 _BLOCK = re.compile(r"^\[S(\d{1,3})\] \(", re.MULTILINE)
 MAX_SOURCE_CHARS, MAX_SCOPE_BLOCKS = 60_000, 12
 #: Opens the note on a decision whose rule was not shown to fit; it holds approval until the engineer has looked and takes it out.
@@ -65,7 +65,8 @@ SYSTEM = (
     "- `why`: at most 25 words: what the rule is for, and what this case is.\n"
     "- `missing`: only for not_shown: the one fact that is missing, at most 12 words, in the SAME words for every sentence that waits for the same fact; else empty.\n"
     "A sentence that itself says what the outcome depends on (\"if the notice was given in time ...\", \"where the standard gives no rule ...\") is yes, with that "
-    "condition as `case_words`. The title of a project or a contract alone never shows where an item stands: that is not_shown, never no. A sentence that only "
+    "condition as `case_words`. The title of a project alone never shows where an item stands: that is not_shown, never no. The contract's own "
+    "scope of work does show that the items in it are inside that scope. A sentence that only "
     "reports what a data sheet or the query says decides nothing: no entry. A decision that also names another rule which does "
     "fit is still no when the rule it rests on first does not."
 )
