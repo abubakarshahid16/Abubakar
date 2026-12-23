@@ -80,7 +80,7 @@ DECIDE = (
     "3. `duty`: who has to choose, design, calculate, check or supply what is asked about under the contract, and the clause that says so. A gap, a missing value or a choice inside the contractor's own "
     "design is the contractor's to settle, not a question back to COMPANY.\n"
     "4. `cost`: `needed` is true for every conflict query and whenever cost, time, a change, a deviation or a waiver is raised. Decide it LAST and from the steps above. No conflict, or the "
-    "contractor's own duty, or a requirement the contract already holds: no impact, at the contractor's cost, with the clause. The date of a notice or a change order comes in ONLY when there is a real conflict "
+    "contractor's own duty, or a requirement the contract already holds: `no_impact`, with the clause. The date of a notice or a change order comes in ONLY when there is a real conflict "
     "AND the paper that governs asks for more than the contract already did. `depends` only then.\n"
     "5. `requests`: one entry for each thing asked, once, in the contractor's order; requests that one decision answers are one entry. `kind`: `background` for a listed line that only tells facts or is a title or heading of the form, also when it has a number; it gets no decision. "
     "`decision`: COMPANY's answer first, as COMPANY says it (it is accepted, not accepted, confirmed, or what applies), in one sentence with the one reason that decides it. When an earlier COMPANY answer in the sources decides it, "
@@ -130,6 +130,26 @@ class Point(NamedTuple):
     text: str
     answer: str | None = None
     holds: bool = False
+
+
+#: The cost position of a conflict query without a conflict: it follows from that decision, so it is said the same way every time.
+NO_IMPACT = "There is no cost impact and no schedule impact, because this is already part of the contractor's work"
+
+
+def settled(sheet: dict) -> dict:
+    """The sheet with the cost position that its own decisions already give: the contractor asked about a conflict and there is none, so nothing is added to
+    its work (23 Dec 2026: from the same sources the app said "contractor", "no impact" or "depends" by turns, and the letter then brought a change order
+    back). "company" stays as it was decided. The marks of its own sentence stay as the proof."""
+    from .technical_query_second_look import _MARK
+
+    conflict, cost = sheet.get("conflict"), sheet.get("cost")
+    if not isinstance(conflict, dict) or conflict.get("asked") is not True or conflict.get("answer") != "none":
+        return sheet
+    cost = cost if isinstance(cost, dict) else {}
+    if cost.get("answer") == "company":
+        return sheet
+    proof = "".join(f" {m.group(0)}" for m in list(_MARK.finditer(str(cost.get("text") or "")))[:1])
+    return {**sheet, "cost": {**cost, "needed": True, "answer": "no_impact", "text": f"{NO_IMPACT}{proof}."}}
 
 
 def numbered(sheet: dict) -> tuple[dict, list[Point]]:
@@ -376,6 +396,7 @@ def written(question: str, prompt: str, ask: Callable[..., str]) -> str | None:
         if not isinstance(sheet, dict) or not any(isinstance(r, dict) and str(r.get("decision") or "").strip() for r in _asked(sheet)):
             log.warning("technical query decide first: no decision was given, the reply is written the old way")
             return None
+        sheet = settled(sheet)
         listed, points = numbered(sheet)
         # never less room than the decisions themselves take: "say all of it" and "too long" had every letter written twice (23 Dec 2026)
         most = max(most_words(sheet), words([p.text for p in points]))

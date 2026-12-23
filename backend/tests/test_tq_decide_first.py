@@ -315,3 +315,29 @@ def test_a_letter_that_only_says_all_that_was_decided_is_never_sent_back_as_too_
     told, ask = _asks(sheet, {**LETTER, "resolution": duties, "carried": carried})
     D.written("q", PROMPT, ask)
     assert not any("too long" in t for t in told)
+
+
+@pytest.mark.parametrize("answer", ["contractor", "no_impact", "depends", None])
+def test_without_a_conflict_the_cost_position_follows_from_the_decision_and_brings_no_change_order(answer):
+    sheet = {**SHEET, "conflict": {"asked": True, "answer": "none", "text": "There is no conflict."},
+             "cost": {"needed": True, "answer": answer, "text": f"A change order needs a notice in 14 days {OWN}."}}
+    got = D.settled(sheet)["cost"]
+    assert got["answer"] == "no_impact" and got["text"] == f"{D.NO_IMPACT} {OWN}."
+
+
+def test_any_other_cost_position_stays_as_it_was_decided():
+    cost = {"needed": True, "answer": "depends", "text": "It depends."}
+    for conflict in ({"asked": True, "answer": "real"}, {"asked": False, "answer": "none"}, {"asked": True, "answer": "either_way"}):
+        assert D.settled({**SHEET, "conflict": conflict, "cost": cost})["cost"] is cost
+    company = {**SHEET, "conflict": {"asked": True, "answer": "none"}, "cost": {**cost, "answer": "company"}}
+    assert D.settled(company) is company
+
+
+def test_the_notes_say_once_that_they_have_no_source_and_the_letter_keeps_its_labels():
+    label = A.QUERY_NO_SOURCE_LABEL
+    reply = f"The lid is 900 mm. {label}\n\n{F.NOTES_HEADING}\n- Compare the lid. {label}\n- {S.UNPROVEN}The lid is dry. {label}\n- A quote {T.QUOTE_LABEL}\n"
+    got = F.plain_notes(reply)
+    assert got.count(label) == 1 and label in F.letter_part(got) and got.count(F.NOTES_ARE_THE_AIS) == 1
+    assert T.QUOTE_LABEL in got and S.UNPROVEN in got and F.letter_part(got) == F.letter_part(reply)
+    assert T.approval_reasons({"answer": got}) == T.approval_reasons({"answer": reply}) and F.plain_notes(got) == got
+    assert F.plain_notes(F.letter_part(reply)) == F.letter_part(reply)

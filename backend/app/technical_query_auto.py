@@ -855,7 +855,9 @@ def checked_reply(
     numbered, counts = technical_query_numbers.check(result.get("answer") or "")
     if any(counts.values()):
         result = {**result, "answer": numbered, "number_check": counts, "number_marks": technical_query_numbers.marks(counts)}
-    return result, citations, advice, None
+    from .technical_query_reply_format import plain_notes
+
+    return {**result, "answer": plain_notes(result.get("answer") or "")}, citations, advice, None
 
 
 def labelled_reply(
