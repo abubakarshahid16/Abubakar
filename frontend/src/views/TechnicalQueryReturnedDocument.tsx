@@ -231,7 +231,10 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKin
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Button onClick={() => setOpen(true)} data-testid="returned-open">Open the {KIND_WORDS[doc.kind]}</Button>
             <ButtonLink variant={doc.approved ? "primary" : undefined} href={fileHref} download data-testid="returned-download">{downloadWords(doc.kind)}</ButtonLink>
+            {doc.kind === "pdf" && <ButtonLink href={returnedFileHref(queryId, doc.attachment_id, "word")} download data-testid="returned-word">Download as Word, to edit</ButtonLink>}
           </div>
+          {doc.kind === "pdf" && <p className="mt-2" data-testid="returned-word-note">The Word copy is made from the PDF, so its layout can differ. Pictures and drawings are not copied.
+            {doc.choices.some((c) => c.kind === "word") && " The email also brought a Word file: choose it in the list above to get that one with the reply."}</p>}
           {doc.email_enabled && <div className="mt-4" data-testid="reply-email">
             {doc.email_ready ? <>
               <div className="flex flex-wrap items-center gap-2">

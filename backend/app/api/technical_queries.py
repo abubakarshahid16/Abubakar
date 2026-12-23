@@ -17,7 +17,7 @@ from fastapi import (
     Request,
     UploadFile,
 )
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import (
@@ -43,6 +43,7 @@ from .. import (
     technical_query_send,
     technical_query_unfinished,
     technical_query_wording,
+    tq_word_copy,
     verified_passages,
 )
 from .. import upload as upload_mod
@@ -2237,6 +2238,28 @@ def query_returned_document_file(
     return FileResponse(made["path"], media_type=media, filename=made["filename"], headers={"Cache-Control": "private, no-store"})
 
 
+@router.get(
+    "/api/technical-queries/{query_id}/returned-document/word",
+    response_class=Response,
+    responses={200: {"content": {technical_query_return.WORD_MEDIA: {"schema": {"type": "string", "format": "binary"}}}}},
+)
+def query_returned_document_word(
+    query_id: str,
+    request: Request,
+    attachment_id: str | None = Query(None, max_length=80),
+    scope: access.AccessScope = Depends(access.current_scope),
+):
+    """An editable Word copy of the filled PDF form (`tq_word_copy`): the same access checks, form and approval state as the PDF."""
+    reject_unknown_params(request, {"attachment_id"})
+    _item, made = _returned(query_id, attachment_id, scope)
+    try:
+        data, name = tq_word_copy.make(made)
+    except (LookupError, technical_query_return.FormError) as exc:
+        raise _refuse(409, str(exc)) from exc
+    return Response(data, media_type=technical_query_return.WORD_MEDIA,
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "private, no-store"})
+
+
 @router.get("/api/technical-queries/{query_id}/returned-document/view", response_model=ReturnedViewOut)
 def query_returned_document_view(
     query_id: str,
@@ -2263,8 +2286,6 @@ def query_reply_email(
 ):
     """A ready reply email file for the engineer's own mail program, made ONLY after approval. The app sends nothing (sending stays
     off until the owner writes "sending approved"): the engineer opens the file, checks it and presses Send in that program."""
-    from fastapi.responses import Response
-
     reject_unknown_params(request, {"attachment_id"})
     if not technical_query_eml.enabled():
         raise _refuse(404, technical_query_eml.SWITCH_OFF_WORDS, errors.NOT_FOUND)

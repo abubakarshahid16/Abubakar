@@ -252,8 +252,8 @@ export type TestSend = {
 export type ReturnedDocumentView = { pages: string[]; total_pages: number; html: string | null; note: string | null; /** The page the reply was written on (1-based), when known: the viewer opens there. */ reply_page?: number | null };
 
 /** The download address of the returned document, or of the reply email made from it (only after approval). */
-export function returnedFileHref(id: string, attachmentId: string | null | undefined, what: "file" | "email"): string {
-  const base = `/api/technical-queries/${encodeURIComponent(id)}/${what === "file" ? "returned-document/file" : "reply-email.eml"}`;
+export function returnedFileHref(id: string, attachmentId: string | null | undefined, what: "file" | "email" | "word"): string {
+  const base = `/api/technical-queries/${encodeURIComponent(id)}/${what === "email" ? "reply-email.eml" : `returned-document/${what}`}`;
   return attachmentId ? `${base}?attachment_id=${encodeURIComponent(attachmentId)}` : base;
 }
 

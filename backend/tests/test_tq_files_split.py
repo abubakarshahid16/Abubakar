@@ -263,4 +263,13 @@ def test_one_letter_written_twice_in_the_forms_number_is_still_the_querys_own_fo
         assert not F.same_number(other, "ZZ-ACME-INV-CFC-7") and not F.same_number("ZZ-ACME-INV-CFC-7", other)
     query = _mail(f"{PRE.replace('ACME', 'ACMME')}CFC-00907 Lining", {"w.docx": _word("CFC-00907", "Which lining?", ANSWER.replace("\n", " "))})
     held = tq.get(query, "u1", True, True)
-    assert F.given_answer(query) and F.other_form(held, "w.docx", held["messages"][0]["attachments"][0]["document_id"]) is None
+    offered = [{"attachment_id": a["id"], **a} for a in held["messages"][0]["attachments"]]
+    assert F.given_answer(query) and F.other_forms(held, offered) == {}
+
+
+def test_beside_a_form_with_the_number_itself_a_near_number_is_another_querys_form(monkeypatch):
+    monkeypatch.setattr(F, "pages_of", lambda document_id: [document_id])
+    monkeypatch.setattr(F, "number_of", lambda name, pages: (pages[0], pages[0], False))
+    own, near = "ZZ-ACME-INV-CFC-7", "ZZ-ACMME-INV-CFC-7"
+    rows = [{"attachment_id": n, "filename": n, "document_id": n} for n in (own, near)]
+    assert F.other_forms({"ref_key": own}, rows) == {near: near} and F.other_forms({"ref_key": own}, rows[1:]) == {}
