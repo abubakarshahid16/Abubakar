@@ -126,7 +126,7 @@ def letter_lines(obj: dict) -> list[str]:
 
 
 #: A source mark written after the full stop of the sentence it proves ("The lid is accepted. [S1 "..."] Next.", "**Accepted.** [S1]").
-_AFTER_STOP = re.compile(r"([.!?])" + NOT_AN_ABBREVIATION + r"(\*{0,3})[ \t]{1,4}(\[[ \t]{0,3}S\d{1,3}\b[^\[\]\n]{0,900}\](?:[ \t]{0,3}\[[ \t]{0,3}S\d{1,3}\b[^\[\]\n]{0,900}\]){0,7})"
+_AFTER_STOP = re.compile(r"(?<!^\d)(?<!^\d\d)([.!?])" + NOT_AN_ABBREVIATION + r"(\*{0,3})[ \t]{1,4}(\[[ \t]{0,3}S\d{1,3}\b[^\[\]\n]{0,900}\](?:[ \t]{0,3}\[[ \t]{0,3}S\d{1,3}\b[^\[\]\n]{0,900}\]){0,7})"
                          r"(?=[ \t]*$|[ \t]+[^a-z\s.,;:)])")
 
 
@@ -188,8 +188,9 @@ def prints_its_quote(sentence: str) -> bool:
 
 #: "No conflict is shown, as the drawings were not among the documents seen": not seeing a paper decides nothing. ("As the clause is not found in
 #: the standard" is another matter: a clause that is not there can be the reason.)
-_UNSEEN = re.compile(r"\bno[ \t]+conflict\b[^.;]{0,120}\b(?:as|because|since|for)\b[^.;]{0,160}\b(?:not|never|without)\b[^.;]{0,40}\b(?:seen|among|held|available|provided|"
-                     r"received|read)\b", re.IGNORECASE)  # fmt: skip
+_UNSEEN = re.compile(r"\bno[ \t]+conflict\b[^.;]{0,120}\b(?:as|because|since|for)\b[^.;]{0,120}\b(?:papers?|documents?|drawings?|diagrams?|"
+                     r"datasheets?|standards?|specifications?|procedures?|extracts?|pages?|files?|sheets?|attachments?|reports?|FEED|P&IDs?)\b[^.;]{0,60}\b(?:not|never)[ \t]+(?:yet[ \t]+)?(?:been[ \t]+)?"
+                     r"(?:seen|among|held|available|provided(?![ \t]+for)|received|read)\b", re.IGNORECASE)  # fmt: skip
 
 
 def proves_nothing(sentence: str) -> bool:
@@ -277,7 +278,7 @@ def refused(first: dict, second: dict, may_open: bool = False) -> str | None:
     if _unsaid(paragraphs, stances_of(second)):
         return "a paragraph of the evaluation has no stance."
     was, now = _decisions(first), _decisions(second)
-    if may_open and now <= was | {"not_yet_confirmed"}:
+    if may_open and "not_yet_confirmed" in now and now <= was | {"not_yet_confirmed"}:
         now = was
     if was != now and not (was <= now and _unsaid(_texts(first, "evaluation"), stances_of(first))):  # a draft that gave a paragraph no stance gets it here
         return "its decisions are not those of the draft."
@@ -510,15 +511,19 @@ AGAIN = (
     "by them and cite them. When a source only says it in general, or covers another item or area, or the paper that decides it is not among the sources, do not "
     "decide: say that the point is not yet confirmed and what is needed (stance not_yet_confirmed). Every other point is answered in full, as before."
 )
-#: Opens the note on a decision that stands in the letter although the comparison found it not proven.
+#: Opens the note on a decision that stands in the letter although the comparison found it not proven: it holds approval until the decision is
+#: corrected, or the engineer takes the note out (`technical_query_auto.approval_reasons`).
 UNPROVEN = "Check this decision first, its source may not prove it: "
+#: Opens the note on a decision of the first answer that was decided again from the sources.
+DECIDED_AGAIN = "Decided again from the sources, because the first answer to this was not proven: "
 
 
-def better(text: str, question: str, ask: Callable[..., str], again: Callable[[str], str] | None = None) -> str:
+def better(text: str, question: str, ask: Callable[..., str], again: Callable[[str], str] | None = None, redone: Iterable[str] = ()) -> str:
     """The reply's object after the second look, as text; the first text when nothing is wrong with it, when no second text may be used, or
     when the step itself fails (said in the log by its kind). `ask(system, prompt, schema=None)`: the same Claude app, under the same send
     gate; no schema means the reply's own. `again(finding)`: the first request once more, its sources included, with what was found: asked once at
-    most, when a decision of the reply is not proven."""
+    most, when a decision of the reply is not proven. `redone`: `text` is that second reply, and this was found in the first one: it is always
+    compared with its sources too, and a note says what was decided again."""
     from . import errors
     from .aim_review.prompts import parse_json
     from .config import settings
@@ -531,10 +536,23 @@ def better(text: str, question: str, ask: Callable[..., str], again: Callable[[s
         return text  # said by the reader of the reply (`Unreadable`)
     first = marks_inside(read)
     found = faults(first)
-    if not found or len(_sentences(letter_lines(first))) > MAX_SENTENCES:
+    redone = list(redone)
+    if redone:
+        read = {**read, "notes": [*(DECIDED_AGAIN + u for u in redone), *_texts(read, "notes")]}
+        first = marks_inside(read)
+        text = json.dumps(first, ensure_ascii=False)
+    if len(_sentences(letter_lines(first))) > MAX_SENTENCES or not (found or redone):
         return text
     refusal, last = None, None
     opened: list[str] = []  # the decisions found not proven, once the reply cannot be written again
+    if not found:  # a second reply with nothing for the writer to do: its decisions are still held against their sources
+        try:
+            compared(question, first, first, ask, unproven=opened)
+        except Exception as exc:  # noqa: BLE001 - never silent: what was found in the first reply stands as not proven
+            return errors.fell_back("technical_query_second_look: the new reply was not compared", exc, _said_unproven(first, redone))
+        if not opened:
+            return text
+        found = {"unproven": opened}
     for attempt in range(1, TRIES + 1):
         try:
             second = parse_json(ask(SYSTEM, request(question, first, found, refusal, last)) or "", KEYS)
@@ -547,21 +565,22 @@ def better(text: str, question: str, ask: Callable[..., str], again: Callable[[s
             if refusal is None:
                 log.info("technical query second look: used at try %d, letter %d to %d words, found %s", attempt, words(letter_lines(first)),
                          words(letter_lines(second)), {k: len(v) for k, v in found.items()})  # fmt: skip
-                return json.dumps(_not_printed(put_back(first, second)), ensure_ascii=False)
+                kept = [] if "not_yet_confirmed" in _decisions(second) - _decisions(first) else opened  # not opened: it still stands as it was
+                return _said_unproven(_not_printed(put_back(first, second)), kept)
             opened = list(dict.fromkeys([*opened, *unproven]))
             if unproven and again is not None:
                 log.info("technical query second look: %d decision(s) not proven, the reply is written again from its sources", len(unproven))
-                redone = _readable(again(AGAIN.format(said=_listed(unproven))))
-                if redone is not None:
-                    return better(redone, question, ask)
+                new = _readable(again(AGAIN.format(said=_listed(unproven))))
+                if new is not None:
+                    return better(new, question, ask, redone=unproven)
                 again = None
         except Exception as exc:  # noqa: BLE001 - the first reply stands, whole; the kind of failure is logged
-            return errors.fell_back("technical_query_second_look: the second look did not finish; the first reply stands", exc, _said_unproven(text, read, opened))
+            return errors.fell_back("technical_query_second_look: the second look did not finish; the first reply stands", exc, _said_unproven(first, opened or redone))
         if unproven:
             refusal += ("\nThe sources do not prove these decisions. Say of each that it is not yet confirmed and what is needed, with the stance not_yet_confirmed:"
                         + _listed(unproven))
         log.info("technical query second look: try %d not used (%s)", attempt, " ".join(refusal.split()[:5]).split(":")[0])
-    return _said_unproven(text, read, opened)
+    return _said_unproven(first, opened)
 
 
 def _readable(text: str) -> str | None:
@@ -572,8 +591,7 @@ def _readable(text: str) -> str | None:
     return text if isinstance(obj, dict) and _texts(obj, "evaluation") else None
 
 
-def _said_unproven(text: str, obj: dict, unproven: list[str]) -> str:
-    """The reply that stands, with a first note on each decision found not proven: never silent about it."""
-    if not unproven:
-        return text
-    return json.dumps({**obj, "notes": [*(UNPROVEN + u for u in dict.fromkeys(unproven)), *_texts(obj, "notes")]}, ensure_ascii=False)
+def _said_unproven(obj: dict, unproven: list[str]) -> str:
+    """The reply that is used, with a first note on each decision found not proven: never silent about it."""
+    notes = [*(UNPROVEN + u for u in dict.fromkeys(unproven)), *_texts(obj, "notes")]
+    return json.dumps({**obj, "notes": notes} if unproven else obj, ensure_ascii=False)

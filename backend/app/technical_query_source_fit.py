@@ -51,22 +51,26 @@ _SENTENCE = re.compile(r"(?<=[.!?])\s+")
 _TAG = re.compile(r"\[S(\d+)[^\]]*\]")
 _NOT_FOUND = re.compile(r"not found in the documents|do(?:es)? not (?:contain|state|specify|mention)", re.IGNORECASE)
 #: A plain request ("Submit the extract of the drawing.") and a remark that a paper or a clause was not found claim nothing a source could say (scored on
-#: 23 Dec 2026: 8 of 19 held sentences were such). Never one that also decides, sets a duty, a time or a value (`_CLAIMS`, a figure with a unit).
-_ASKS = re.compile(r"^[\s>*\-•]{0,6}(?:\(?\d{1,3}[.)][ \t]{0,3})?(?:next step:[ \t]*)?(?:please[ \t]+)?(?:submit|send|share|provide[ \t]+(?:the|a|an|your)[ \t]+(?:[\w-]+[ \t]+){0,3}"
-                   r"(?:extracts?|cop(?:y|ies)|drawings?|documents?|pages?|datasheets?|calculations?|lists?|references?))\b", re.IGNORECASE)  # fmt: skip
-_ABSENT = re.compile(r"\b(?:clause|section|page|table|figure|drawing|document|standard|specification|procedure|datasheet|extract|revision|paper|report|philosophy)s?\b(?:[^.;]|\.(?=\d)){0,100}?"
-                     r"\b(?:is|are|was|were|has|have)[ \t]+not[ \t]+(?:been[ \t]+)?(?:found|seen|held|located|identified|among)\b", re.IGNORECASE)  # fmt: skip
-_CLAIMS = re.compile(r"\b(?:shall|must|should|required?|requires|accept\w*|reject\w*|approv\w*|confirm\w*|conflicts?|govern\w*|preva\w+|preced\w+|appl(?:y|ies|ied)|costs?|"
-                     r"schedule|delay\w*|before|after|until|prior|within|unless|only|so|therefore|because|as|since|per|to|but|and[ \t]+(?:use|keep|install|revise|change|remove))\b",
-                     re.IGNORECASE)  # fmt: skip
+#: 23 Dec 2026: 8 of 19 held sentences were such). The WHOLE sentence is that and nothing more: one that also decides, states a fact, sets a duty, a time
+#: or a value is judged as before (`_CLAIMS`, a figure with a unit).
+_PAPER = (r"(?:extracts?|cop(?:y|ies)|drawings?|diagrams?|documents?|papers?|pages?|sheets?|datasheets?|calculations?|references?|clauses?|sections?|tables?|figures?|"
+          r"standards?|specifications?|procedures?|revisions?|reports?|philosophy|attachments?|appendix|annex)")
+_WORDS = r"(?:[^\s.;:,]|[.,](?=\d)){1,40}"
+_ASKS = re.compile(r"[\s>*\-•]{0,6}(?:\(?\d{1,3}[.)][ \t]{0,3})?(?:next step:[ \t]*)?(?:please[ \t]+)?(?:submit|send|share|provide)[ \t]+(?:" + _WORDS + r"[ \t]+){0,6}?" + _PAPER
+                   + r"(?:[ \t]+" + _WORDS + r"){0,14}[ \t]*[.;]?\s*", re.IGNORECASE)  # fmt: skip
+_ABSENT = re.compile(r"[\s>*\-•]{0,6}(?:the|this|that)?[ \t]*(?:" + _WORDS + r"[ \t]+){0,4}?" + _PAPER + r"(?:[ \t]+" + _WORDS + r"){0,10}?[ \t]+(?:is|are|was|were|has|have)[ \t]+not[ \t]+"
+                     r"(?:been[ \t]+)?(?:found|seen|among)(?:[ \t]+" + _WORDS + r"){0,10}[ \t]*[.;]?\s*", re.IGNORECASE)  # fmt: skip
+_CLAIMS = re.compile(r"\b(?:shall|must|should|may|can|will|required?|requires|accept\w*|reject\w*|approv\w*|confirm\w*|conflicts?|contradict\w*|govern\w*|preva\w+|preced\w+|"
+                     r"appl(?:y|ies|ied)|permit\w*|allow\w*|compl(?:y|ies)|meets?|suitable|pays?|costs?|schedule|delay\w*|shows?|states?|says?|gives?|proves?|covers?|before|after|until|"
+                     r"prior|within|unless|only|if|when|so|therefore|because|as|since|per|to|but|which|and|with[ \t]+no|no|need\w*|instead|without)\b", re.IGNORECASE)  # fmt: skip
 
 
 def _claims_nothing(sentence: str) -> bool:
     """The sentence only asks for a paper, or only says that one was not found."""
     from .technical_query_unsupported import _VALUE
 
-    plain = _TAG.sub(" ", sentence)
-    return bool((_ASKS.match(plain) or _ABSENT.search(plain)) and not _CLAIMS.search(plain) and not _VALUE.search(plain))
+    plain = re.sub(r"[ \t]+(?=[.;]?\s*$)", "", _TAG.sub(" ", sentence))
+    return bool(len(plain) <= 300 and (_ASKS.fullmatch(plain) or _ABSENT.fullmatch(plain)) and not _CLAIMS.search(plain) and not _VALUE.search(plain))
 
 
 MARK = "The AI found no support in {tags}. Check that source, then approve."
@@ -165,6 +169,8 @@ def judge(answer: str, sources: dict[int, str], app=None, backed: list[str] | No
     sentence found SAID by its source is added to `backed` (its words as in the reply), so a COMPANY position it states is not labelled;
     one not judged, or not shown, is not added (the position label stays)."""
     weak: list[int] = []
+    from .technical_query_unsupported import _VALUE
+
     items: list[tuple[str, str, list[int]]] = []
     said: list[str] = []
     pointed: list[bool] = []
@@ -173,7 +179,8 @@ def judge(answer: str, sources: dict[int, str], app=None, backed: list[str] | No
     for line in (answer or "").split("\n"):
         if line.startswith("**"):
             basis = line.strip().lower() == "**basis**"
-        if basis and not _CLAIMS.search(_TAG.sub(" ", line)):  # a paper and its clause: the quote check reads its words, and it decides nothing
+        named = re.sub(r"\band\b", ",", _TAG.sub(" ", line))
+        if basis and not _CLAIMS.search(named) and not _VALUE.search(named):  # a paper and its clause: the quote check reads its words, and it decides nothing
             continue
         before = ""  # the sentence just before on this line, when it cites nothing itself
         for sentence in _SENTENCE.split(line):

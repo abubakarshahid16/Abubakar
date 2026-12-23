@@ -412,7 +412,7 @@ def test_the_comparison_reads_the_words_of_a_source_mark_that_stands_after_the_f
 LONG_TAIL = ["The contractor also asked in passing about colours of the lid and the door. " * 20]
 
 
-@pytest.mark.parametrize("text", ['The width is approx. [S1 "900 mm"] at the hinge.', 'It is wide [S1]. The door stays.', "See clause 4.1 [S1]", "Is it wide? Yes."])
+@pytest.mark.parametrize("text", ['The width is approx. [S1 "900 mm"] at the hinge.', 'It is wide [S1]. The door stays.', "See clause 4.1 [S1]", "Is it wide? Yes.", '1. [S1 "x"] Lid', "[S1] asks for a lid. [S2] asks for a door."])
 def test_a_source_mark_inside_its_sentence_stays_where_it_is(text):
     assert S.marks_inside({"evaluation": [text]})["evaluation"] == [text]
 
@@ -444,8 +444,14 @@ def test_a_decision_its_source_does_not_prove_is_written_again_from_the_sources_
     open_reply = {**DRAFT, "evaluation": ["Whether the shorter lid is accepted is not yet confirmed [S1]."], "notes": [],
                   "stances": [{"paragraph": 1, "stance": "not_yet_confirmed", "sources": [1]}]}  # fmt: skip
     out, asked, findings = _judged([UNPROVEN], again=open_reply)
-    assert out == open_reply and len(findings) == 1  # nothing wrong with the new reply: it is taken as it is
-    assert "COMPANY does not accept the shorter lid. (its words name no width)" in findings[0] and len(asked) == 2
+    said = "COMPANY does not accept the shorter lid. (its words name no width)"
+    assert out == {**open_reply, "notes": [S.DECIDED_AGAIN + said]} and len(findings) == 1 and said in findings[0]
+    assert [kind for kind, _ in asked] == ["write", "compare", "compare"]  # nothing for the writer to do, its decisions are still judged
+    # the same decision again, in a reply with no other fault: found again, never silent
+    short = {**GOOD, "evaluation": ["COMPANY does not accept the shorter lid [S1]."], "resolution": ["Revise the lid drawing."]}
+    assert not S.faults(short)
+    out, _asked, _ = _judged([UNPROVEN], *[[UNPROVEN]] * (S.TRIES + 1), again=short, writer=short)
+    assert out["notes"][0].startswith(S.UNPROVEN) and out["evaluation"] == short["evaluation"]
     # the new reply is judged too, and is never written a third time
     _out, asked, findings = _judged([UNPROVEN], [UNPROVEN], again=DRAFT)
     assert len(findings) == 1
@@ -457,7 +463,16 @@ def test_a_decision_still_not_proven_may_become_an_open_point_and_nothing_else()
     assert S.refused(DRAFT, opened) and S.refused(DRAFT, opened, may_open=True) is None and S.refused(DRAFT, accepted, may_open=True)
     out, asked, _ = _judged([UNPROVEN])
     assert "stance not_yet_confirmed" in asked[2][1] and "FOUND NOT PROVEN" in asked[3][1] and "FOUND NOT PROVEN" not in asked[1][1]
-    assert out["evaluation"] == PRINTED["evaluation"]
+    assert out["evaluation"] == PRINTED["evaluation"] and out["notes"][0].startswith(S.UNPROVEN)  # it decides as before: said first
+    both = {**DRAFT, "stances": [{"paragraph": 1, "stance": "not_accepted", "sources": [1]}, {"paragraph": 2, "stance": "confirmed", "sources": [1]}]}
+    assert S.refused(both, accepted, may_open=True)  # a decision never just goes
+
+
+def test_a_decision_not_proven_holds_approval_until_it_is_corrected_or_the_note_is_taken_out():
+    letter = "**Company evaluation**\nThe lid drawing is noted.\n\n**Notes for the engineer (not sent)**\n- "
+    draft = {"answer": letter + S.UNPROVEN + "the lid is accepted.", "model": "claude", "unresolved_json": "[]"}
+    assert Q.UNPROVEN_REASON in Q.approval_reasons(draft)
+    assert Q.UNPROVEN_REASON not in Q.approval_reasons({**draft, "answer": letter + "The lid is grey."})
 
 
 def test_a_reply_that_stands_with_a_decision_not_proven_says_so_first():
@@ -470,7 +485,8 @@ def test_that_a_paper_was_not_seen_is_no_reason_for_no_conflict():
     assert S.proves_nothing("No conflict is shown, as the lid drawings were not among the documents seen.")
     assert S.proves_nothing('There is no conflict, because the lid drawing has not been seen [S1 "lid"].')
     for right in ("There is no conflict, as clause 9.7 is not found in the lid book.", "The lid drawing was not seen. Whether there is a conflict is not yet confirmed.",
-                  "There is no conflict, as both papers ask for 900 mm."):  # fmt: skip
+                  "There is no conflict, as both papers ask for 900 mm.",
+                  "No conflict exists, as the lid is not held by bolts.", "No conflict, as the drawing was not provided for approval."):  # fmt: skip
         assert not S.proves_nothing(right)
     bad = {**GOOD, "evaluation": ["There is no conflict, as the lid drawings were not seen [S1]."]}
     assert "unproven" in S.faults(bad)

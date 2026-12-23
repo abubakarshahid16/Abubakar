@@ -233,5 +233,12 @@ def test_a_request_for_a_paper_and_a_paper_not_found_are_not_held_for_their_sour
         assert SF.judge(free, sources)[1] == [], free
     for held in ("Submit the round lid drawing within 7 days of hinge delivery [S1].", "Provide the round hinge drawing in duplex steel lettering [S1].",
                  "Vents were not located beside the round hinge plate [S1].", "The round lid drawing was not found, so painted hinges are accepted [S1].",
+                 "The hinge specification permits the shorter round lid, and the lid drawing was not seen [S1].",
+                 "The shorter round lid is allowed and the lid drawing was not among the documents seen [S1].",
+                 "The contractor pays for the round lid, and the lid drawing was not seen [S1].",
+                 "The layout drawing shows that the cooling pump is not located in the hazardous area [S1].",
+                 "The datasheet shows the round gasket is not held by hinge bolts [S1].",
+                 "Submit the round lid in brass, no paint needed on hinges [S1].", "The hinge drawing is not held in force beside round lids [S1].",
+                 "**Basis**\n- Hinge book: minimum round lid thickness 12 mm [S1]",
                  "Provide round brass hinges along every lid [S1].", "**Basis**\n- Hinge book: round lids shall carry brass hinges [S1]"):  # fmt: skip
         assert SF.judge(held, sources)[1], held
