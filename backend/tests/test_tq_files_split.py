@@ -288,6 +288,18 @@ def test_companys_words_are_taken_whole_and_nothing_of_the_contractors(monkeypat
         assert "not accepted" not in M._attachment(conn, "enc", 1, "application/pdf", "enc.pdf") and "not accepted" in M._attachment(conn, "enc", 1, "application/pdf")
 
 
+@pytest.mark.parametrize("under", [["Senior Engineer", "Owner Rep.", "Note: if this query changes the lid list, a separate order is needed", "and nobody starts before it."],
+                                   ["Lid effect Yes No", "Shed effect: Yes / No"], ["Lead Engineer", "Shed Manager:"]])  # fmt: skip
+def test_what_the_form_prints_of_itself_under_a_box_is_no_answer(under):
+    """24 Dec 2026, 132 stored forms: a page break inside the table of signatures left the signing places and the printed note under the title printed again."""
+    from app import correspondence as C
+
+    pages = [f"Which lid is right?\n{EVAL}\nWrite here", "\n".join([EVAL, *under, "Query Closed: No"])]
+    assert C.own_reply(pages)[0] == "" and C.own_reply(pages)[1] == pages and F.own_reply_of("none", "f.pdf", pages) is None
+    for words in (["The red lid stays."], ["Approved", "Note: the red lid only."], ["The lid is chosen by the", "project manager"], ["Lid effect Yes No", "The red lid stays."]):
+        assert C.own_reply([f"Which?\n{EVAL}", "\n".join([EVAL, *words, "Query Closed: No"])])[0] == " ".join(words)
+
+
 def test_a_reply_is_never_written_into_another_queries_form():
     mail = _mail(f"{PRE}CFC-00901 - Pipes", {"CFC-00902.docx": SIX["b.docx"], "a.docx": SIX["a.docx"]})
     query = tq.get(mail, "u1", True, True) | {"drafts": [{"id": "d1", "answer": "Accepted.", "model": "m", "version": 1}]}

@@ -476,6 +476,32 @@ def hollow(line: str) -> bool:
 #: An asking paragraph of a form's request section (an unnumbered request): a question mark, or a word that asks.
 _ASKING = re.compile(r"\?|\b(?:confirm|clarify|advise|approve|accept|agree|whether|indicate|specify|instruct)\w*\b", re.IGNORECASE)
 
+#: A party asks, whatever the word: "CONTRACTOR requests approval to ...", "kindly asks to provide ...", "Owner to extend ...". A cell that leaves a value to a supplier asks nobody.
+_PARTY_ASKS = re.compile(
+    r"\bcontractor\b[^.;?]{0,60}\b(?:requests?|asks?|seeks?|proposes?|wish(?:es)?)\b|\b(?:company|owner|client|you)\b[^.;?]{0,40}\b(?:to|kindly|please|requested|shall)\s+(?:kindly\s+|please\s+)?"
+    r"(?:confirm|provide|extend|evaluate|concur|approve|clarify|advise|review|issue|send|give|accept|instruct)\b|\b(?:kindly|please)\s+(?:asks?|requests?|confirm|provide|extend|evaluate|advise|"
+    r"clarify|approve|send|issue|give|review)\b|\b(?:approval|concurrence|confirmation|clarification)\s+(?:is|are)\s+(?:kindly\s+)?(?:requested|sought|required)\b", re.IGNORECASE)  # fmt: skip
+_LEFT_TO_OTHERS = re.compile(r"\b(?:to be |tb)?(?:confirmed|advised|specified|indicated|approved)\s+(?:by|with)\s+(?:the\s+)?(?:vendor|supplier|manufacturer|others)\w*", re.IGNORECASE)
+
+
+def _asks_here(paragraph: str) -> bool:
+    said = _LEFT_TO_OTHERS.sub(" ", " ".join(paragraph.split()))
+    return bool(_ASKING.search(said) or _PARTY_ASKS.search(said))
+
+
+def _asking_paragraphs(text: str) -> list[str]:
+    """Each paragraph that asks, as printed; one that only asks ("Owner to confirm.") goes with the paragraph above it, which says what."""
+    out: list[str] = []
+    blocks = [" ".join(p.split()) for p in _BLANK.split(text) if p.strip()]
+    for n, said in enumerate(blocks):
+        if not _asks_here(said):
+            continue
+        short = hollow(said) or len(_WORDS.findall(said)) < 4 or bool(_POINTS_BACK.search(said) and len(said.split()) < 8)
+        if short and n and not _header([blocks[n - 1]]) and blocks[n - 1] not in out:
+            said = f"{blocks[n - 1]} {said}"
+        out.append(said)
+    return out
+
 
 def _file_pages(context: list[dict[str, Any]]) -> list[tuple[Any, list[tuple[Any, str]]]]:
     """The attachments' pages grouped by file, in reading order: [(filename, [(page, text)])]."""
@@ -614,9 +640,10 @@ def section_requests(context: list[dict[str, Any]]) -> list[dict[str, Any]]:
             text = _BROKEN_NUMBER.sub("", "\n".join(_own_lines(body)))
             found = items_of(text)
             if found:
-                found += [said for p in _BLANK.split(text) if not any(_ITEM_START.match(ln) for ln in p.splitlines()) and (said := " ".join(p.split())).endswith("?")]
+                found += [said for p in _BLANK.split(text) if not any(_ITEM_START.match(ln) for ln in p.splitlines())
+                          and ((said := " ".join(p.split())).endswith("?") or (_PARTY_ASKS.search(_LEFT_TO_OTHERS.sub(" ", said)) and not _LEAD_IN.search(said)))]  # fmt: skip
             else:
-                found = [" ".join(p.split()) for p in _BLANK.split(text) if p.strip() and _ASKING.search(p)]
+                found = _asking_paragraphs(text)
             for q in found:
                 if len(_WORDS.findall(q)) >= 4 and not hollow(q):
                     out.append({"question": _capped(q), "filename": filename, "page": _page_of(q, pages)})

@@ -299,6 +299,17 @@ _BOX_FOOT = re.compile(
     r"^\W*(?:docusign envelope id\b|(?:position|name|signature|approved(?: by)?|date)\W*(?:$|\b(?:position|name|date|signature)\b)|(?:position|name|approved by|responsible engineer)\b.*\bsignature\b"
     r"|(?:attachment|annex|appendix|enclosure)\b\W*\w{0,3}\W*(?:$|[:\u2013-]))", re.IGNORECASE)  # fmt: skip
 _CLOSED = re.compile(r"^\W*query closed\b", re.IGNORECASE)
+#: What a form prints of itself under a box: who signs ("Senior Engineer"), a tick line ("Time effect Yes No"), and then its own closing note.
+_SIGNS = re.compile(r"^[^\W\d_][\w .,/&'\u2019()-]{0,40}\b(?:engineer|rep|representative|manager|coordinator|director|lead|head)\b[\s.:)]*$", re.IGNORECASE)
+_TICKS = re.compile(r"^[^\n.;]{1,60}?\W(?:yes|y)\W{1,8}(?:no|n)\W*$", re.IGNORECASE)
+_FORM_NOTE = re.compile(r"^\W*notes?\s*:", re.IGNORECASE)
+
+
+def _only_print(box: list[str]) -> bool:
+    """Nothing in the box is COMPANY's: only the form's signing places and tick lines, and behind them the form's printed note (132 stored forms, 24 Dec 2026: a page
+    break inside the table of signatures left these under the title printed again, and nine empty forms read as answered)."""
+    own = [n for n, ln in enumerate(box) if not (_TICKS.match(ln) or (len(ln.split()) < _PROSE_WORDS and _SIGNS.match(ln) and not _DECISION.search(ln)))]
+    return not own or (own[0] > 0 and bool(_FORM_NOTE.match(box[own[0]])))
 
 
 def own_reply(pages: list[str]) -> tuple[str, list[str], bool]:
@@ -341,7 +352,9 @@ def own_reply(pages: list[str]) -> tuple[str, list[str], bool]:
         if titles[start] and not _PLACEHOLDER.match(titles[start]) and not tq_form_boxes.is_prompt(titles[start]):
             words.append(titles[start])
             marked[kept[start]] = titles[start]
-        elif box:
+        elif _only_print([lines[j] for j in box]):
+            box = []
+        else:
             marked[kept[start]] = ""
         words += [lines[j] for j in box]
         gone |= {kept[j] for j in box}

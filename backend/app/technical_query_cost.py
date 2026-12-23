@@ -26,9 +26,14 @@ _WHO = (r"responsib\w*|bears?|borne|carr(?:y|ies|ied)|covers?|covered|absorb\w*|
 _NONE = r"no|not|nor|never|neither|nil|zero|without|free[ ]of|unaffected|unchanged|remains?|stays?|stands|same|neutral|cannot"
 _POSITION = re.compile(
     rf"\b(?:{_WHO}|{_NONE})\b.{{0,45}}?\b(?:{_MONEY}|{_TIME})\b|\b(?:{_MONEY}|{_TIME})\b.{{0,45}}?\b(?:{_WHO}|{_NONE})\b"
-    r"|\bfor[ ](?:the[ ])?(?:contractor|company)(?:['\u2019]?s)?[ ](?:own[ ]|sole[ ])?account\b|\b(?:no|not|never)\b.{0,20}\b(?:variation|change[ ]to[ ]the[ ]contract)\b", re.IGNORECASE)  # fmt: skip
+    r"|\bfor[ ](?:the[ ])?(?:contractor|company)(?:['\u2019]?s)?[ ](?:own[ ]|sole[ ])?account\b|\b(?:no|not|never)\b.{0,20}\b(?:variation|change[ ]to[ ]the[ ]contract)\b"
+    r"|\bbasis[ ]for[ ](?:any[ ]|an?[ ]|the[ ])?(?:delays?|claims?|extensions?|additional|extra)\b|\b(?:contractor|company)[ ](?:shall[ ]|will[ ]|must[ ])?pays?[ ]for\b"
+    r"|\b(?:contract[ ]price|price|completion[ ]dates?|delivery[ ]dates?)[ ](?:is|are|will[ ]be|shall[ ]be|will|shall)?[ ]?(?:adjusted|moves?|moved|extended|increased?|increases|reduced|reduces)\b"
+    r"|\bchange[ ](?:in|of)[ ](?:the[ ])?scope\b", re.IGNORECASE)  # fmt: skip
 _CLAUSES = re.compile(r"[.;:](?:\s|$)|,?\s(?:and|but)\s(?=(?:the|a|an|this|these|it|each|all)\s)", re.IGNORECASE)
-_UNDECIDED = re.compile(r"\bnot[ ](?:yet[ ])?(?:been[ ])?(?:decided|settled|assessed)\b|\b(?:does|do)[ ]not[ ]decide\b", re.IGNORECASE)
+#: The contractor is asked for a figure, a date or its claim: nothing is decided on it.
+_ASKED_FOR = re.compile(r"^\W*(?:(?:the[ ])?contractor[ ](?:shall|is[ ]to|to|must)[ ])?(?:also[ ])?(?:submit|give|provide|state|send|show|list)\b(?!.*\b(?:entitle\w*|waive\w*|accept\w*|reject\w*)\b)", re.IGNORECASE)
+_UNDECIDED = re.compile(r"\bno[ ](?:cost[ ]|schedule[ ]|cost[ ]or[ ]schedule[ ])?position[ ](?:is|was)[ ](?:given|taken)\b|\bnot[ ](?:yet[ ])?(?:been[ ])?(?:decided|settled|assessed)\b|\b(?:does|do)[ ]not[ ]decide\b", re.IGNORECASE)
 _ITEM = re.compile(r"^\W*(?:items?[ ]\d{1,3}(?:\W{1,3}\d{1,3})?|\d{1,2})[.:)]\s+", re.IGNORECASE)
 _CITED = re.compile(r"\[S\d{1,3}[^\[\]\n]{0,900}\]")
 
@@ -48,7 +53,7 @@ def states(segment: str) -> bool:
         return False
     bare = " ".join(_NAMES.sub(" ", _QUOTED.sub(" ", _CITED.sub(" ", segment)).replace(COST_OPEN, " ")).split())
     parts = [c for c in _CLAUSES.split(bare) if c and not _UNDECIDED.search(c)]
-    whole = " ".join(parts)
+    whole = " ".join(c for c in parts if not _ASKED_FOR.match(_ITEM.sub("", c, count=1)))
     return any(_POSITION.search(c) for c in parts) or bool(raises_cost(whole) and _COST_POSITION.search(whole))
 
 

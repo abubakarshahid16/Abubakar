@@ -87,3 +87,15 @@ def test_a_refusal_stays_open_while_its_clause_has_an_exception_nobody_settled()
         assert D.kept_open(settled) is settled
     other = {**sheet, "exceptions": [{"clause": "LID-9 7.7", "words": 'except red ones [S4 "except the red ones here"]', "here": "open"}]}
     assert D.kept_open(other) is other
+
+
+@pytest.mark.parametrize("words", ["Late lids are not a basis for delay.", "The waiver time shall not be a basis for delay.", "The contractor pays for this.", "The completion date moves by two weeks.",
+    "The price is adjusted.", "This is a change in scope.", "Submit the second lid at no additional cost.", "CONTRACTOR shall submit its claim and is not entitled to extra cost."])  # fmt: skip
+def test_the_positions_the_stored_replies_worded_otherwise_are_seen(words):
+    assert K.states(words)
+
+
+@pytest.mark.parametrize("words", ["The contractor raised no claim, so no cost position is given.", "Give the estimated cost impact of the second lid.", "Item 2: CONTRACTOR shall submit any claim with its contractual basis and proof of timely notice.",
+    "CONTRACTOR shall submit any claim with its contractual basis and proof of timely notice for COMPANY's separate review."])  # fmt: skip
+def test_a_request_for_a_figure_or_a_claim_decides_nothing(words):
+    assert not K.states(words)
