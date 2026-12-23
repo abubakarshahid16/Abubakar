@@ -1,6 +1,6 @@
 """The Linux CI workflow (`.github/workflows/tests.yml`) after the speed-up (#584).
 
-The backend suite runs in eight parallel shards, and `backend (pytest)` - the
+The backend suite runs in twelve parallel shards, and `backend (pytest)` - the
 check `main` requires - is an aggregate job. These tests pin the properties that
 keep that safe: the required check still fails when any shard fails, every
 shard runs a distinct part of the suite, the caches really skip the installs,
@@ -57,11 +57,11 @@ def test_the_app_start_check_runs_the_real_server(jobs):
 
 def test_every_shard_runs_its_own_part_of_the_suite(jobs):
     shard = jobs["backend-shard"]
-    assert shard["strategy"]["matrix"]["group"] == list(range(1, 9))
+    assert shard["strategy"]["matrix"]["group"] == list(range(1, 13))
     assert shard["strategy"]["fail-fast"] is False
     run = next(r for r in _runs(shard) if "python -m pytest" in r)
     assert "-n auto" in run
-    assert "--splits 8 --group ${{ matrix.group }}" in run
+    assert "--splits 12 --group ${{ matrix.group }}" in run
 
 
 def test_benchmarks_lint_and_anchors_still_gate_the_required_check(jobs):
@@ -114,7 +114,7 @@ def test_each_shard_records_and_uploads_the_tests_it_ran(jobs):
 def test_the_required_check_proves_every_test_ran_exactly_once(jobs):
     agg = jobs["backend"]
     audit = next(s for s in agg["steps"] if "ci_test_ids.py compare" in s.get("run", ""))
-    for f in ("test-ids/full.txt", *(f"test-ids/shard-{n}.txt" for n in range(1, 9))):
+    for f in ("test-ids/full.txt", *(f"test-ids/shard-{n}.txt" for n in range(1, 13))):
         assert f in audit["run"].split()
 
 
@@ -273,7 +273,7 @@ def test_a_nightly_run_refreshes_the_durations_for_the_next_runs(jobs):
     steps = job["steps"]
     merge = next(s for s in steps if "merge-durations" in s.get("run", ""))
     assert merge["run"].index("ci_test_ids.py compare") < merge["run"].index("merge-durations"), "audit first"
-    assert "--shards 8" in merge["run"]
+    assert "--shards 12" in merge["run"]
     save = next(s for s in steps if str(s.get("uses", "")).startswith("actions/cache/save"))
     assert steps.index(merge) < steps.index(save)
     assert save["with"]["path"] == "backend/.test_durations"

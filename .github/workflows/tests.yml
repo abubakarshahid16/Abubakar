@@ -17,7 +17,7 @@
 
 #
 # SPEED (owner decision 2026-10-08, #584). The backend suite runs in three
-# parallel shards (three then, eight since 23 Dec 2026; pytest-split by measured duration, each with -n auto) beside one job for lint,
+# parallel shards (three then, twelve since 23 Dec 2026; pytest-split by measured duration, each with -n auto) beside one job for lint,
 # mutation anchors and benchmarks. `backend (pytest)` - the name `main`
 # requires - is now an AGGREGATE job that passes only if every shard and that
 # job pass, so branch protection still gates on the whole suite. The installed
@@ -30,7 +30,7 @@
 # set in minutes: one backend job (the tests mapped to the changed files, the
 # whole suite when a file that can affect any test changed, and the cheap
 # checks) and one frontend job (tsc, lint, vitest for the changed files). The
-# FULL set (eight shards with the ci_test_ids audit, benchmarks, does the app
+# FULL set (twelve shards with the ci_test_ids audit, benchmarks, does the app
 # start, frontend suite and build, accessibility) runs on a push to main, the
 # nightly schedule, a manual start, and a pull request carrying the label
 # `full-checks` or `live-update`. Before a live update the lead adds the label
@@ -42,7 +42,7 @@
 # LESS WAITING (owner request 2026-12-23). Measured on 22-23 Dec: 14 minutes per
 # full run, the same code tested again after every merge, merges cancelling each
 # other's run on main. Now:
-#   * eight shards instead of three;
+#   * twelve shards instead of three;
 #   * a pull request whose change needs the whole suite (`mode` asks
 #     scripts/test_changed.py) gets the full set on the shards, instead of the
 #     whole suite in the one fast job, which took longer than its time limit;
@@ -141,13 +141,13 @@ jobs:
 
   # A shard that never starts (fast mode skips it; a run cancelled while `mode`
   # runs never expands it) is recorded under the raw name
-  # "backend shard ${{ matrix.group }}/8": GitHub expands a matrix only for a job
+  # "backend shard ${{ matrix.group }}/12": GitHub expands a matrix only for a job
   # it starts. That record is not a shard; scripts/auto_label.py ignores it.
   # Every job that a ruleset requires keeps a FIXED name (no `${{ }}`): a skipped
   # job is recorded under its raw name text, so a templated required name would
   # never appear (tests/test_ci_workflow.py pins this).
   backend-shard:
-    name: backend shard ${{ matrix.group }}/8
+    name: backend shard ${{ matrix.group }}/12
     needs: mode
     if: needs.mode.outputs.full == 'true'
     runs-on: ubuntu-latest
@@ -155,7 +155,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [1, 2, 3, 4, 5, 6, 7, 8]
+        group: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@v7
 
@@ -209,7 +209,7 @@ jobs:
       # (duration_based_chunks) so a file's shared fixtures are set up in one
       # shard, not paid again in each shard a dealt-out file would land in. The nightly run refreshes
       # them through the cache - main's ruleset forbids a bot commit - and a PR
-      # run restores the newest refresh over the committed file. All eight
+      # run restores the newest refresh over the committed file. All twelve
       # shards must split from the same file; the audit in `backend (pytest)`
       # fails loudly if they ever did not.
       - name: Restore the latest test durations
@@ -219,7 +219,7 @@ jobs:
           key: test-durations-${{ github.run_id }}
           restore-keys: test-durations-
 
-      # pytest-split gives every collected test to exactly one of the eight
+      # pytest-split gives every collected test to exactly one of the twelve
       # groups; pytest.ini's default `-m "not slow and not benchmark"` applies.
       # scripts/ci_test_ids.py records the node id of every test that RAN, so
       # the aggregate job can prove none was dropped or run twice. On the
@@ -232,7 +232,7 @@ jobs:
           STORE_DURATIONS: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '--store-durations' || '' }}
         run: |
           mkdir -p ../test-ids
-          python -m pytest -q -n auto -p ci_test_ids --splits 8 --group ${{ matrix.group }} --splitting-algorithm duration_based_chunks $STORE_DURATIONS --durations=10
+          python -m pytest -q -n auto -p ci_test_ids --splits 12 --group ${{ matrix.group }} --splitting-algorithm duration_based_chunks $STORE_DURATIONS --durations=10
 
       - name: Keep this shard's durations (nightly / on demand)
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -385,7 +385,7 @@ jobs:
   # it stands for failed or was cancelled, instead of being skipped (a skipped
   # required check would leave the merge blocked with no reason shown).
   #   mode failed      -> this fails (never a green aggregate on a skipped job)
-  #   full mode        -> all eight shards, the checks job (with the
+  #   full mode        -> all twelve shards, the checks job (with the
   #                       benchmarks), the app start and the test-id audit passed
   #   fast mode        -> the checks job, the fast backend job and the fast
   #                       frontend job passed
@@ -438,7 +438,7 @@ jobs:
       # without being collected (#589). Full mode only.
       - name: Every collected test ran in exactly one shard
         if: needs.mode.outputs.full == 'true'
-        run: python3 scripts/ci_test_ids.py compare --full test-ids/full.txt test-ids/shard-1.txt test-ids/shard-2.txt test-ids/shard-3.txt test-ids/shard-4.txt test-ids/shard-5.txt test-ids/shard-6.txt test-ids/shard-7.txt test-ids/shard-8.txt
+        run: python3 scripts/ci_test_ids.py compare --full test-ids/full.txt test-ids/shard-1.txt test-ids/shard-2.txt test-ids/shard-3.txt test-ids/shard-4.txt test-ids/shard-5.txt test-ids/shard-6.txt test-ids/shard-7.txt test-ids/shard-8.txt test-ids/shard-9.txt test-ids/shard-10.txt test-ids/shard-11.txt test-ids/shard-12.txt
 
   # The nightly (or on-demand) run refreshes the durations the next runs split by.
   # A job of its own: it needs every shard green and the audit, not the lint job. In
@@ -462,7 +462,7 @@ jobs:
       - name: Audit the shards, then merge their durations
         run: |
           python3 scripts/ci_test_ids.py compare --full test-ids/full.txt test-ids/shard-*.txt
-          python3 scripts/ci_test_ids.py merge-durations --shards 8 --ids test-ids --out backend/.test_durations
+          python3 scripts/ci_test_ids.py merge-durations --shards 12 --ids test-ids --out backend/.test_durations
 
       - name: Save the refreshed durations for the next runs
         uses: actions/cache/save@v6

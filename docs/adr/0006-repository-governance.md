@@ -19,7 +19,7 @@ controls are active.
 - `.github/pull_request_template.md` requires an issue link and verification
   evidence.
 - `tests.yml` runs backend, frontend, typecheck, and production-build checks on
-  pull requests and pushes to `main`; the backend suite runs in eight shards
+  pull requests and pushes to `main`; the backend suite runs in twelve shards
   behind the aggregate `backend (pytest)`, and `slow` tests run nightly (#584).
   A push to `main` whose files are identical to those the pull request's full run
   passed on reuses that result (`scripts/ci_reuse.py`, 23 Dec 2026).
