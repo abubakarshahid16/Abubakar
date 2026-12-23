@@ -72,7 +72,7 @@ DECIDE = (
     "that is silent, more detailed or only stricter does not conflict: meeting the stricter one meets both. `real`: meeting one makes it impossible to meet the other, and you cite both. "
     "Two papers of the same contract or design package that give different values are no `real` conflict when a rule of the contract itself settles such a difference "
     "(its order of precedence, the stricter requirement, what the price already holds): then the answer is `none`, `text` names the paper that applies and that rule, each item is decided by it and "
-    "not left open, and it is work the contractor already has. Asking another party which value it meant is never the decision, at most one thing to do. "
+    "not left open, and unless a source says otherwise it is work the contractor already has. Asking another party which value it meant is never the decision, at most one thing to do. "
     "`either_way`: only when nobody can tell from the sources and the query whether they differ AND the answer to the contractor is the same in both cases; then `text` gives that answer. "
     "`text`: one sentence that says it plainly ('There is no conflict: ...') with the reason.\n"
     "A PAPER YOU WERE NOT GIVEN is no reason to leave the answer open. What the contractor reports of it is taken as reported: begin with 'According to the contractor', decide on "

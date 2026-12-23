@@ -68,3 +68,38 @@ def test_a_found_passage_that_stops_inside_a_sentence_at_the_foot_of_its_page_ge
 ])  # fmt: skip
 def test_any_other_passage_stays_as_it_was_found(paged, passage):
     assert TC.run_on(None, passage) == passage
+
+
+@pytest.mark.parametrize("after", [
+    "4.2 Rules for Zone 2\nOTHER", "4.2 Valves of Class 150\nOTHER", "6.1 Steel\nOTHER", "APPENDIX A PUMPS\n1.1 Scope\nOTHER", "1.1 Scope of Forms\nOTHER",
+    "Attachment 2\nOTHER", "5 NOTICES\nOTHER words are here."])  # fmt: skip
+@pytest.mark.parametrize("over", ["\n", None])
+def test_nothing_of_another_clause_or_part_is_ever_taken(monkeypatch, after, over):
+    body = "4.1 Paint of Sheds\nSheds are painted, and the paint is kept by his"
+    pages = [(1, body + "\n" + after)] if over else [(1, body), (2, after)]
+    got = TC.whole_clause(pages, "4.1")
+    assert "OTHER" not in got["text"] and got["page_end"] == 1
+    monkeypatch.setattr(TC, "_part_pages", lambda _conn, _doc: pages)
+    assert "OTHER" not in TC.run_on(None, _found("the paint is kept by his", page=1))["text"]
+
+
+def test_a_running_part_title_and_a_page_number_do_not_end_a_clause():
+    pages = [(1, "SCHEDULE A\n4.1 Paint of Sheds\nThe paint is kept by the\n12"), (2, "SCHEDULE A\n13\nInvented Works\nowner in the shed.\n4.2 Tools\nOTHER")]
+    got = TC.whole_clause(pages, "4.1")
+    assert got["text"].endswith("owner in the shed.") and got["page_end"] == 2
+
+
+def test_the_rest_is_kept_only_where_nothing_found_is_lost(monkeypatch):
+    from app import technical_queries as tq
+
+    found = {"document_id": "d", "page_start": 1, "page_end": 2, "text": "first half second half"}
+    monkeypatch.setattr(tq, "_titled", lambda _c, _p, where: where)
+    monkeypatch.setattr(tq, "_matched_clause", lambda *_a: "4.1")
+    monkeypatch.setattr(tq, "_begin_write", lambda _c: None)
+    monkeypatch.setattr(tq, "_store_row", lambda _c, _q, passage, quote, *_a: (passage["page_end"], quote))
+    for name in ("technical_query_tables.joined", "technical_query_entries.widened"):
+        monkeypatch.setattr(f"app.{name}", lambda _c, p: p)
+    monkeypatch.setattr(TC, "run_on", lambda _c, p: {**p, "text": p["text"] + " and its rest", "page_end": 3})
+    for whole, kept in (("second half and its rest", (2, "first half")), ("first half second half and its rest", (3, "first half second half and its rest"))):
+        monkeypatch.setattr(tq, "_verbatim_quote", lambda _c, _d, _s, end, _t, whole=whole: whole if end == 3 else "first half")
+        assert tq.store_found(None, "q", found, terms=[], found_for=None) == kept

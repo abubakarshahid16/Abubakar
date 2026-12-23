@@ -1979,8 +1979,13 @@ def store_found(conn, query_id: str, passage: dict[str, Any], *, terms: list[str
 
     # a passage of a clarification record is kept WHOLE, with COMPANY's answer (live read of 22 Dec 2026: a passage cut before the answer
     # made the bidder's request read as the ruling)
-    passage = technical_query_cited.run_on(conn, technical_query_tables.joined(conn, technical_query_entries.widened(conn, passage)))
+    passage = technical_query_tables.joined(conn, technical_query_entries.widened(conn, passage))
     quote = _verbatim_quote(conn, passage["document_id"], passage["page_start"], passage["page_end"], (passage.get("text") or "").strip())
+    longer = technical_query_cited.run_on(conn, passage) if quote else passage
+    if quote and longer is not passage:  # with the rest of its clause, only where nothing that was kept without it is lost
+        whole = _verbatim_quote(conn, longer["document_id"], longer["page_start"], longer["page_end"], longer["text"].strip())
+        if whole and len(_squash(whole)) > len(_squash(quote)) and _squash(quote) in _squash(whole):
+            passage, quote = longer, whole
     if not quote:
         return None
     sc = technical_query_match.score(terms, quote)

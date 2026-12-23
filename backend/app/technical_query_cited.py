@@ -298,18 +298,31 @@ def _openings(lines: list[str]) -> dict[int, str]:
     def refers(i: int) -> bool:
         return bool(_REFERS.search(next((x for x in reversed(lines[max(0, i - 3) : i]) if x.strip()), "")))
 
-    heads = {i: n for i, h in _headings(lines) if (n := _number_of(h)) and not _CONTENTS.search(lines[i].rstrip()) and not refers(i)}
+    heads = {i: n for i, h in _headings(lines) if (n := _number_of(h)) and "..." not in lines[i] and not refers(i)}
     return heads | dict(_opening_lines(lines))
 
 
-def _leaves(lines: list[str], number: str | None, *, inside: bool) -> int | None:
-    """The first line that opens another clause than `number`: a later one of its chapter or of the next (a page number, a list or a reference with a
-    number of its own opens none). `inside`: its own sub-clauses belong to it. None when the page holds no other."""
+#: The title line of the next part of a contract ("APPENDIX A PUMPS", "Attachment 2"), and the lines at a page's edge where its own number stands.
+_NEXT_PART = re.compile(r"^\s*(?:(?:APPENDIX|ATTACHMENT|ANNEX|EXHIBIT|SCHEDULE)\s+[\"'\u201c]?[A-Z0-9]{1,4}\b|(?:Appendix|Attachment|Annex|Exhibit|Schedule)\s+[A-Z0-9]{1,4}\s*$)")
+EDGE = 3
+
+
+def _leaves(lines: list[str], number: str | None, *, inside: bool, printed: frozenset[str] = frozenset()) -> int | None:
+    """The first line that opens anything else than the clause `number`. `inside`: its own sub-clauses belong to it. `printed`: the lines every page
+    prints (a running "SCHEDULE A"). A number of one level at the page's edge is the page's own. None when the page holds no other."""
     opens = _openings(lines)
     own = tuple(map(int, number.split("."))) if number else ()
-    for i in sorted(opens):
+    said = [i for i, line in enumerate(lines) if line.strip()]
+    edge = {*said[:EDGE], *said[-EDGE:]}
+    for i in said:
+        if _NEXT_PART.match(lines[i]) and lines[i].strip() not in printed and not (i and _REFERS.search(lines[i - 1])):
+            return i
+        if i not in opens:
+            continue
         n = tuple(map(int, opens[i].split(".")))
-        if not own or (n > own and n[0] - own[0] <= 1 and not (inside and n[: len(own)] == own)):
+        its_own = n == own or (inside and bool(own) and n[: len(own)] == own)
+        page_number = len(n) == 1 and i in edge and not (own and n[0] == own[0] + 1)
+        if not its_own and not page_number:
             return i
     return None
 
@@ -318,10 +331,13 @@ def _rest(pages: list[tuple[int, str]], page: int, line: int, number: str | None
     """(the lines of the clause from `line` of `page` on, over the page's end to where another clause opens; the page of the last one; cut short)."""
     kept: list[str] = []
     size, last = 0, page
-    for no, text in ((no, text) for no, text in pages if page <= no <= page + PAGES_ON):
+    near = [(no, text) for no, text in pages if page <= no <= page + PAGES_ON]
+    lines_of = [{x.strip() for x in (text or "").splitlines()} for _no, text in near]
+    printed = frozenset(x for x in set().union(*lines_of) if sum(x in one for one in lines_of) > 1)
+    for no, text in near:
         lines = (text or "").splitlines()
         first = line if no == page else 0
-        end = _leaves(lines[first + 1 :] if no == page else lines, number, inside=inside)
+        end = _leaves(lines[first + 1 :] if no == page else lines, number, inside=inside, printed=printed)
         stop = len(lines) if end is None else end + (first + 1 if no == page else 0)
         for said in (x for x in lines[first:stop] if x.strip()):
             if kept and size + len(said) > max_chars:
