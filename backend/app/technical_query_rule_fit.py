@@ -217,6 +217,7 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str], unprove
     for each fitting decision that shows none, and what the writer is told of a choosing rule (precedence, most stringent) not shown to fit; None when nothing
     was asked. `unproven`: a list to fill, in the same one request, with the decisions whose own source does not prove them."""
     from .aim_review.prompts import parse_json
+    from .config import settings
     from .model_evidence import claim_quote_verified
     from .technical_query_complete import PAPER_NOT_HELD, truly_not_held
     from .technical_query_reply_format import KEYS
@@ -257,7 +258,7 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str], unprove
             fact = _short(d.get("missing"), 120).casefold() or line
             paper = _short(d.get("paper"), 120) if said and d.get("fits") == "not_shown" else ""
             if paper and paper not in looked_for:
-                looked_for[paper] = truly_not_held(paper)
+                looked_for[paper] = settings.technical_query_decide_first_enabled and truly_not_held(paper)  # goes live with the deciding engine
             fact = PAPER_NOT_HELD + paper if looked_for.get(paper) else fact
             unshown.setdefault(fact if looked_for.get(paper) else next((known for known in unshown if not known.startswith(PAPER_NOT_HELD) and _same_fact(known, fact)), fact), []).append(line)  # also a finding on a sentence that is not there: said, never dropped
             if _AGREES.search(said) and re.search(r"\btext\b", str(d.get("missing") or ""), re.IGNORECASE):

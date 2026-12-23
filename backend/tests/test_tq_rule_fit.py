@@ -44,11 +44,13 @@ def test_a_yes_without_words_that_are_really_there_is_not_shown_and_holds_approv
 
 def test_a_paper_that_is_truly_not_held_is_named_once_and_holds_nothing(monkeypatch):
     from app import technical_query_complete as C
+    from app.config import settings
     from app.technical_query_auto import RULE_REASON, approval_reasons
 
     answer = json.dumps({"decisions": [{**json.loads(_answer("not_shown", case=""))["decisions"][0], "missing": "text of the lid philosophy", "paper": "Lid Philosophy"}]})
-    for truly in (True, False):
-        monkeypatch.setattr(C, "truly_not_held", lambda _p, truly=truly: truly)
+    for truly, engine in ((True, True), (False, True), (False, False)):  # with the deciding engine off nothing is looked up and the point holds
+        monkeypatch.setattr(settings, "technical_query_decide_first_enabled", engine)
+        monkeypatch.setattr(C, "truly_not_held", lambda _p, found=truly or not engine: found)
         note = _run([answer])[0]["notes"][0]
         assert note.startswith(C.PAPER_NOT_HELD + "Lid Philosophy" if truly else F.NOT_SHOWN)
         assert (RULE_REASON in approval_reasons({"answer": "The lid.\n\nNotes\n- " + note})) is not truly  # one the app may hold and did not find still holds

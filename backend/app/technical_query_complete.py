@@ -51,6 +51,8 @@ _NO_NAME = frozenset(
 _CONTRACT_PART = re.compile(r"\b(?:schedule|attachment|appendix|annex|exhibit|volume|part|division|form of agreement)\b", re.IGNORECASE)
 #: A query, a clarification or a letter asks about a paper, and a list of contents names it: neither is the paper.
 _ASKS_OF_IT = re.compile(r"(?<![A-Za-z])(?:TQ|CFC|IQ|RFI)(?![A-Za-z])|\b(?:letter|transmittal|minutes)\b", re.IGNORECASE)
+#: A paper that came with a query (a drawing the contractor attached) is a held paper; the query itself is not.
+_ATTACHED = re.compile(r"(?<![A-Za-z])(?:attachments?|att|annex|enclosures?|encl)(?![A-Za-z])", re.IGNORECASE)
 _LISTS_IT = re.compile(r"\b(?:contents|index|list of|documents? list|references?)\b|\.{5}", re.IGNORECASE)
 #: How far into a page a paper prints its own name.
 _HEAD = 600
@@ -60,7 +62,8 @@ _POINTED = re.compile(r"(?:\b(?:as per|per|refer(?:red)?(?: to)?|see|in accordan
 _IN_A_SENTENCE = re.compile(r"(?<![A-Za-z])(?!(?:number|no|document|drawing|specification|title|rev)\b)[a-z]{2,}[\s(]{1,3}$")
 #: A drawing sheet's own label, and the same when it opens its line right before the number.
 _DRAWING_LABEL = re.compile(r"\b(?:dr[ao]wing|drg|dwg)s?\b[\s.:]{0,4}(?:number\b|num\b|no\b|n\u00b0|n\u00ba|#)|\bdocument[ \t]+(?=[A-Z0-9]+[-_/])", re.IGNORECASE)
-_LABEL_ALONE = re.compile(r"(?:^|\n)[ \t]*(?:dr[ao]wing|drg|dwg)\b[\s.:]{0,4}(?:number|num|no|n\u00b0|n\u00ba|#)?[\s.:]{0,6}$", re.IGNORECASE)
+_LABEL_ALONE = re.compile(r"(?:^|\n)(?![^\n]{0,40}\b(?:per|refer|see|ref)\b)[^\n(]{0,40}?\b(?:dr[ao]wing|drg|dwg|document|doc)\b[\s.:]{0,4}(?:number|num|no|id|n\u00b0|n\u00ba|#)?[\s.:]{0,6}$", re.IGNORECASE)
+_POINTED_ABOVE = re.compile(r"\b(?:as per|per|refer to|see|in accordance with|according to|compl(?:y|ies) with)[ \t]*\n\s*$", re.IGNORECASE)
 
 
 def _may_be_its_own(number: str, page: str) -> bool:
@@ -70,13 +73,16 @@ def _may_be_its_own(number: str, page: str) -> bool:
     spaced = r"[\W_]{0,3}"
     like = re.compile(rf"(?<![A-Za-z0-9]){spaced.join(rf'[0-9]{{{len(p)}}}' if p.isdigit() else re.escape(p) for p in parts)}(?![A-Za-z0-9])", re.IGNORECASE)
     labelled = _DRAWING_LABEL.search(page)
+    hits = list(re.finditer(rf"(?<![A-Za-z0-9]){spaced.join(map(re.escape, parts))}(?![A-Za-z0-9])", page, re.IGNORECASE))
+    top = len(page) - len(page.lstrip())
+    if any(_LABEL_ALONE.search(page[max(0, m.start() - 120) : m.start()]) or m.start() == top for m in hits):
+        return True
     if not labelled and _LISTS_IT.search(page[:_HEAD]):
         return False
-    for m in re.finditer(rf"(?<![A-Za-z0-9]){spaced.join(map(re.escape, parts))}(?![A-Za-z0-9])", page, re.IGNORECASE):
+    for m in hits:
         before = page[max(0, m.start() - 120) : m.start()]
-        if _LABEL_ALONE.search(before):
-            return True
-        if _POINTED.search(before) or _IN_A_SENTENCE.search(before):
+        line = before.rsplit("\n", 1)[-1]  # the notes above a title block point to other papers
+        if _POINTED.search(line) or _IN_A_SENTENCE.search(line) or (not line.strip() and _POINTED_ABOVE.search(before)):
             continue
         near = {re.sub(r"[\W_]", "", o.group(0)).casefold() for o in like.finditer(page[max(0, m.start() - 200) : m.end() + 200])}
         if labelled or len(near) < 3:
@@ -116,7 +122,8 @@ def truly_not_held(paper: object) -> bool:
             standards = cited_standards(name)
             if any(applicability.find_standard(held, i) for i in standards):
                 return False
-            held = [e for e in held if not _ASKS_OF_IT.search(f"{e['filename'] or ''} {e['title'] or ''}".replace("_", " "))]
+            called = {e["id"]: f"{e['filename'] or ''} {e['title'] or ''}".replace("_", " ") for e in held}
+            held = [e for e in held if not _ASKS_OF_IT.search(called[e["id"]]) or _ATTACHED.search(called[e["id"]])]
             named = [flat(" ".join(str(e.get(k) or "") for k in ("title", "filename", "document_number"))) for e in held]
             stems = [flat(w[:-1] if len(w) > 3 and w.endswith("s") else w) for w in words]  # "Data Sheets" in a file's name is the "datasheet" of the query
             if any(flat(n) in t for n in numbers for t in named) or any(all(w in t for w in stems) for t in named):
