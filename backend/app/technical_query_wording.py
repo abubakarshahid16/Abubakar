@@ -239,18 +239,15 @@ def _facts_joined(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{**p, "question": p["question"] + joined[id(p)]} if id(p) in joined else p for p in out]
 
 
-#: The words a query form's own headings are made of; closed, so a heading that names anything of the project stays a request.
-_HEADING_WORDS = frozenset(
-    """a and by details description for from in of on or the to background basis brief clarification clarifications company conflict contractor contractors
-    document documents drawing drawings attachment attachments finding findings information issue justification proposal proposed query question questions reason
-    reasons reference references request requested requests resolution solution statement subject supporting suggested technical title evaluation""".split()
-)
+#: Whole headings printed on a query form, nothing else: a line with one more word or a number may be a request.
+_FORM_HEADING = re.compile(
+    r"\W*(?:\(?\w{1,2}[.)]\s*)?(?:(?:contractor|company)(?:['\u2019]s)?\s+)?(?:(?:proposed|suggested)\s+(?:solution|resolution)s?|(?:description|details|background|basis|reason)s?\s+(?:of|for)\s+(?:the\s+)?"
+    r"(?:conflict|query|issue|request|clarification)(?:\s+finding)?|(?:technical\s+)?query\s+(?:description|details)|(?:supporting|reference|attached)\s+(?:documents|drawings)|attachments?|references?|background|subject|"
+    r"conflict\s+finding(?:\s+clarification)?|technical\s+query)\W*", re.IGNORECASE)  # fmt: skip
 
 
 def _form_heading(said: str) -> bool:
-    """A heading printed on the form ("Contractor's Proposed Solution:"), listed as if it asked something: made of the form's own words only."""
-    words = re.findall(r"[^\W\d_]+", re.sub(r"['\u2019]s\b", "", said.casefold()))
-    return "?" not in said and 0 < len(words) <= 8 and all(w in _HEADING_WORDS for w in words)
+    return "?" not in said and len(said) <= 90 and _FORM_HEADING.fullmatch(said) is not None
 
 
 def settled(proposals: list[dict[str, Any]], context: list[dict[str, Any]]) -> list[dict[str, Any]]:

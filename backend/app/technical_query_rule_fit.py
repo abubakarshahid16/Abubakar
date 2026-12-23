@@ -28,7 +28,7 @@ _RESTS_ON_A_RULE = re.compile(
 #: A sentence that surely decides by a rule which chooses: the app must have listed at least one decision then, and a "yes" needs the words that show the case.
 _CHOOSES = re.compile(
     r"\b(?:precedence|priority|prevail\w*|govern\w*|supersed\w*|rank(?:s|ed|ing)?|overrid\w*|overrul\w*|stringent|onerous|demanding|strict(?:er|est)|"
-    r"(?:higher|highest|tighter|tightest)[ ](?:requirement|standard|limit|value)|controls?|controlling)\b", re.IGNORECASE)  # fmt: skip
+    r"(?:higher|highest|tighter|tightest)[ ](?:requirement|standard|limit|value)|controls(?=[ ](?:over|here|in this)\b|[.,;]|$)|comes?[ ](?:first|before))\b", re.IGNORECASE)  # fmt: skip
 #: The rules for the stricter paper: not shown to fit, the letter is better without them, and is written once more.
 _STRICTEST = re.compile(r"\b(?:stringent|onerous|demanding|strict(?:er|est)|overrid\w*)\b", re.IGNORECASE)
 #: Told to the writer only, never in a note.
@@ -84,6 +84,11 @@ SCHEMA = {
 }  # fmt: skip
 
 
+def _conditional(said: str) -> bool:
+    """The sentence says itself for which case it holds. "... governs, unless COMPANY says otherwise" states no case."""
+    return bool(_CONDITION.search(re.sub(r"\bunless\b", " ", said, flags=re.IGNORECASE)))
+
+
 def _paper(block: str) -> str:
     """The paper a source block is from: its opening line up to the page, or up to the first comma where no page is given."""
     head = block.split("(", 1)[-1].split("\n", 1)[0]
@@ -128,7 +133,7 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str]) -> tupl
     if not isinstance(obj, dict):
         return None
     letter = _sentences([line for line in letter_lines(obj) if not line.lower().startswith("numbers compared")])
-    if not any(_RESTS_ON_A_RULE.search(_plain(s)) or cited_standards(_plain(s)) for s in letter):
+    if not any(_RESTS_ON_A_RULE.search(_plain(s)) or _CHOOSES.search(_plain(s)) or cited_standards(_plain(s)) for s in letter):
         return None
     sources = sources_for(prompt, {n for n, _words in _marks(obj)})
     asked = f"THE QUERY:\n{question.strip()}\n\nTHE SOURCES:\n{sources}\n\nTHE LETTER:\n" + "\n".join(f"{n}. {s}" for n, s in enumerate(letter, 1))
@@ -144,7 +149,7 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str]) -> tupl
         said = _plain(letter[n - 1]) if n and n <= len(letter) else ""
         words = [str(d.get(k) or "") for k in ("rule_words", "case_words")]
         case = claim_quote_verified(words[1], f"{question}\n{sources}") and words[0].split() != words[1].split()
-        shown = claim_quote_verified(words[0], sources) and (case or (d.get("fits") == "yes" and (not _CHOOSES.search(said) or (bool(_CONDITION.search(said)) and not _OTHER_DECISION.search(said)))))
+        shown = claim_quote_verified(words[0], sources) and (case or (d.get("fits") == "yes" and (not _CHOOSES.search(said) or (_conditional(said) and not _OTHER_DECISION.search(said)))))
         line = f"{_short(said, 300) or 'a decision of this letter'} ({_short(d.get('why'), 240) or 'no reason given'})"
         if d.get("fits") == "no" and shown and said:
             wrong.append(line)
@@ -156,8 +161,10 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str]) -> tupl
             at = [number for number, block in blocks if claim_quote_verified(words[0], block)]
             if at:
                 proofs[letter[n - 1]] = (at[0], " ".join(words[0].split()))
-    if not answer["decisions"]:
-        unshown = {s: [f"{_short(_plain(s), 300)} (the check named no rule for it)"] for s in letter if _CHOOSES.search(_plain(s))}
+    listed = {str(d.get("n")).strip().split(".")[0] for d in answer["decisions"] if isinstance(d, dict)}
+    left = [_plain(s) for n, s in enumerate(letter, 1) if str(n) not in listed and _CHOOSES.search(_plain(s)) and not _conditional(_plain(s))]
+    if left:  # the app passed over a sentence that says which paper wins: said in one note, never silent
+        unshown["left out"] = [f"{_short(s, 300)} (the check named no rule for it)" for s in left]
     log.warning("technical query rule check: %d decision(s) by a rule, %d for another case, %d not shown", len(answer["decisions"]), len(wrong), sum(map(len, unshown.values())))
     return wrong, [" / ".join(dict.fromkeys(lines)) for lines in unshown.values()], proofs, loose
 

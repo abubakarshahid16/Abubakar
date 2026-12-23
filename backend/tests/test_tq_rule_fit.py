@@ -184,3 +184,10 @@ def test_a_choosing_rule_not_shown_to_fit_is_written_once_more_and_told_to_leave
     assert _run([_answer("not_shown", case="")], again) == (new, 1) and "Leave this rule out" in told[0][0]
     got, _n = _run([_answer("not_shown", case="")])
     assert got["notes"][0].startswith(F.NOT_SHOWN) and "Leave this rule out" not in got["notes"][0]
+
+
+def test_a_sentence_on_which_paper_wins_that_the_app_passes_over_is_said_in_one_note():
+    letter = {"evaluation": ["SAES-X-001 is used.", "The lid standard governs, unless COMPANY says otherwise.", "The lid standard overrides the book."], "resolution": ["The control valve has a red handle."], "notes": []}
+    notes = _run([_answer("yes")], letter=letter)[0]["notes"]
+    assert len(notes) == 1 and "governs" in notes[0] and "overrides" in notes[0] and "valve" not in notes[0]
+    assert _run([_answer("yes", case="")], letter={"evaluation": ["The lid standard overrides the design book."], "resolution": [], "notes": []})[0]["notes"]

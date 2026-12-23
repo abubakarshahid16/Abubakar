@@ -421,3 +421,6 @@ def test_a_heading_of_the_form_is_no_request_and_every_real_one_stays():
     rows = [{"question": q, "filename": "a.pdf", "page": 1} for q in ("Confirm the lid width of 40 mm.", "Contractor's Proposed Solution:", "3. Description of Conflict", "Lid material", "Attachments")]
     assert [p["question"] for p in W.settled(rows, [])] == ["Confirm the lid width of 40 mm.", "Lid material"]
     assert W.settled([{"question": "Technical Query"}], [])  # never the last one
+    for said in ("Clarification on Drawing 4521.", "Clarification requested on drawings 4521 and 4522", "Request for information on drawing 4521-07", "Contractor requests clarification on document 4521", "Request to issue drawing 4521",
+                 "Request for supporting documents", "Company to issue the drawings", "Contractor requests the reference documents", "Reference drawing 12"):  # fmt: skip
+        assert not W._form_heading(said), said
