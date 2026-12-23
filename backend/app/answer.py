@@ -1107,7 +1107,7 @@ def _decides_first() -> bool:
     return settings.technical_query_decide_first_enabled and _SECOND_LOOK.get() and not D.is_interface(_QUERY_DIRECTION.get())
 
 
-def _decided_first(engine, prompt: str, material: str, carried: frozenset, timeout: float, finding: str = "") -> dict | None:
+def _decided_first(engine, prompt: str, material: str, carried: frozenset, timeout: float) -> dict | None:
     """The app's raw reply, decided first and written from its decisions (`technical_query_decide`), under the same send gate; None: the old way.
     `timed_out` in it: the letter is there, but the app did not answer a later request in time, so nothing more is asked of it."""
     from . import claude_approved, technical_query_decide
@@ -1126,7 +1126,7 @@ def _decided_first(engine, prompt: str, material: str, carried: frozenset, timeo
         return last.get("response") or ""
 
     asked = prompt.rsplit("\n\nQuestion: ", 1)[-1]
-    text = technical_query_decide.written(asked, f"{material}\n\n{prompt}" if material else prompt, ask, finding)
+    text = technical_query_decide.written(asked, f"{material}\n\n{prompt}" if material else prompt, ask)
     return None if text is None else {**last, "response": text}
 
 
@@ -1148,7 +1148,7 @@ def _call_model(prompt: str, timeout: float = 180.0) -> dict:
         system += chat_calc_check.prompt()
     material, carried = _QUERY_MATERIAL.get()
     from . import claude_approved
-    from .claude_host import HostProvider, HostTimeout
+    from .claude_host import HostProvider
 
     # the query's own material: context, declared to the send gate, and ONLY to the connected Claude app (never the Claude API:
     # the owner's authorization names the MCP connection), even when the app dropped after the route chose it. Without it no
@@ -1193,12 +1193,8 @@ def _call_model(prompt: str, timeout: float = 180.0) -> dict:
             asked = prompt.rsplit("\n\nQuestion: ", 1)[-1]
 
             def rewritten(wrong: list[str]) -> str | None:  # a rule used for another case: once more from the sources, then finished like the first
-                if decided:  # decided once more with what was found, never by the old long request
-                    said = technical_query_second_look.AGAIN.format(said=technical_query_second_look._listed(wrong))
-                    anew = _decided_first(engine, prompt, material if use else "", carried, timeout, said)
-                    if anew and anew.get("timed_out"):  # no look of its own is possible now: the first reply stands, with what was found in it
-                        raise HostTimeout("claude_mcp: the reply decided again was not finished in time")
-                    return anew and anew["response"]
+                if decided:  # one decision, one letter: what the look found is a note that holds approval. Decided a second time, a right decision
+                    return None  # was turned into a wrong one, for three to five minutes more (proof run, 23 Dec 2026)
                 new = technical_query_second_look.once_more(again, wrong)
                 return None if new is None else technical_query_second_look.better(new, asked, ask, redone=[technical_query_rule_fit.for_notes(w) for w in wrong])
 

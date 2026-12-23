@@ -27,8 +27,8 @@ log = logging.getLogger(__name__)
 
 #: The words the letter may have, told to the writer: for one request, and for each further one with its own answer.
 ONE_REQUEST, NEXT_REQUEST = 90, 40
-#: How far over it a letter may be before it goes back once.
-SLACK = 30
+#: A letter this many times as long goes back once for that alone (one more request is about a minute); one a little too long is used as it is.
+FAR_TOO_LONG = 1.5
 #: Open the first notes after the second try: a thing to do that is not said; a sentence nobody decided; and a decision, a condition or the cost
 #: position that is not said as decided, which holds approval until the engineer has looked (`technical_query_auto.approval_reasons`).
 LEFT_OUT = "Look at this first, it was decided but the letter does not say it: "
@@ -348,7 +348,7 @@ def _letter(sheet: dict, points: list[Point], request: str, most: int, ask: Call
             refusal = refusal or "\n\nYour last answer was not the JSON object asked for."
             continue
         letter = marks_inside(_with_basis(_with_position({k: v for k, v in got.items() if k != "carried"}), points))
-        now = _Try(letter, *compared(points, letter, got.get("carried")), added(sheet, letter), words(letter_lines(letter)) > most + SLACK)
+        now = _Try(letter, *compared(points, letter, got.get("carried")), added(sheet, letter), words(letter_lines(letter)) > most * FAR_TOO_LONG)
         best = now if best is None or now.faults() <= best.faults() else best
         if not any(now.faults()):
             break
@@ -356,10 +356,10 @@ def _letter(sheet: dict, points: list[Point], request: str, most: int, ask: Call
     return best
 
 
-def written(question: str, prompt: str, ask: Callable[..., str], finding: str = "") -> str | None:
+def written(question: str, prompt: str, ask: Callable[..., str]) -> str | None:
     """The reply's object, decided first and written from the decisions, as text; None when a step gave nothing that can be used (the reply is then
     written the old way). An app that did not answer in time is raised: the old way would only wait for it again. `prompt`: the reply's whole request
-    with its sources; `finding`: what a check found in an earlier reply."""
+    with its sources."""
     from . import errors
     from .aim_review.prompts import parse_json
     from .answer import _PROPOSAL_RULE
@@ -367,7 +367,7 @@ def written(question: str, prompt: str, ask: Callable[..., str], finding: str = 
     from .technical_query_second_look import _texts, letter_lines, words
 
     try:
-        sheet = parse_json(ask(DECIDE + _PROPOSAL_RULE, prompt + finding, SHEET) or "", SHEET_KEYS)
+        sheet = parse_json(ask(DECIDE + _PROPOSAL_RULE, prompt, SHEET) or "", SHEET_KEYS)
         if not isinstance(sheet, dict) or not any(isinstance(r, dict) and str(r.get("decision") or "").strip() for r in _asked(sheet)):
             log.warning("technical query decide first: no decision was given, the reply is written the old way")
             return None

@@ -342,7 +342,7 @@ How it is built: `backend/app/crs_completeness.py` is the one home of the compar
 8. Release: targeted test, independent review, joined test, one verified way back, install, health check, a walk as a user. No needless full database copy.
 9. Measure (development, AI, review, test, GitHub, install and rework minutes; strict accuracy) and report before and after. Targets, never a reason to skip
    a check: feedback within 10 minutes, install 2 to 5 minutes, one reply under 5 minutes, 90% strict accuracy with no wrong decision.
-10. LIVE PREVIEW: the branch runs beside the live app on http://localhost:5174, marked PREVIEW, on existing practice data, with mail and sending off. Finished
+10. LIVE PREVIEW: the branch runs beside the live app on http://localhost:5175, marked PREVIEW, on existing practice data, with mail and sending off. Finished
    work is visible there within minutes; the live app changes only after the required checks.
 
 ## Standing order (owner, 6 Dec 2026)

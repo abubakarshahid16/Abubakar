@@ -161,6 +161,9 @@ def test_what_no_decision_says_and_a_long_letter_go_back_and_what_stays_is_a_not
     told, ask = _asks(SHEET, {**LETTER, "evaluation": [LETTER["evaluation"][0], "word " * 200]}, LETTER)
     D.written("q", PROMPT, ask)
     assert "too long" in told[-1]
+    told, ask = _asks(SHEET, {**LETTER, "evaluation": [LETTER["evaluation"][0], "word " * 70]})
+    D.written("q", PROMPT, ask)
+    assert len(told) == 2  # a little too long: used as it is, never written a second time for that alone
 
 
 def test_a_thing_to_do_or_a_duty_that_is_not_said_is_a_note_and_a_duty_alone_is_not_asked_for_again():
@@ -190,11 +193,6 @@ def test_an_app_that_does_not_answer_in_time_is_not_asked_again(monkeypatch):
     with A.query_reply(None):
         reply = A._call_model(PROMPT)["response"]
     assert len(asked) == 3 and D.HELD.strip() in reply
-    wrong = {"decisions": [{"n": 1, "rule_words": "invented lid shall be at least 900 mm wide", "case_words": "Lids are designed by CONTRACTOR", "fits": "no", "why": "Another lid.", "missing": ""}], "unproven": []}  # fmt: skip
-    asked = app(SHEET, LETTER, wrong, SHEET, short, late)
-    with A.query_reply(None):
-        reply = A._call_model(PROMPT)["response"]
-    assert len(asked) == 6 and "Another lid." in reply and R.NOT_RUN in reply and "contractor's cost" in F.letter_part(reply)
 
 
 def test_a_decision_its_source_does_not_prove_is_found_in_the_same_request_and_holds_approval(monkeypatch):
@@ -246,13 +244,14 @@ def test_a_correction_an_interface_reply_and_the_way_back_are_as_before(monkeypa
     assert not A._decides_first()
 
 
-def test_a_rule_for_another_case_is_decided_again_with_what_was_found(monkeypatch):
+def test_a_rule_for_another_case_is_a_note_that_holds_approval_and_never_a_second_decision(monkeypatch):
     wrong = {"decisions": [{"n": 1, "rule_words": "invented lid shall be at least 900 mm wide", "case_words": "Lids are designed by CONTRACTOR", "fits": "no",
                             "why": "It is for another lid.", "missing": ""}], "unproven": []}  # fmt: skip
-    asked, _host = _app_writes(monkeypatch, SHEET, LETTER, wrong, SHEET, LETTER, FITS)
+    asked, _host = _app_writes(monkeypatch, SHEET, LETTER, wrong)
     with A.query_reply(None):
-        A._call_model(PROMPT)
-    assert len(asked) == 6 and asked[3][0].startswith(D.DECIDE) and "It is for another lid." in asked[3][1] and asked[3][1].startswith(PROMPT)
+        reply = A._call_model(PROMPT)["response"]
+    assert len(asked) == 3 and "contractor's cost" in F.letter_part(reply)
+    assert S.UNPROVEN.strip() in reply and "It is for another lid." in reply and "It is for another lid." not in F.letter_part(reply)
 
 
 def test_code_puts_the_mark_on_each_deciding_paper():
