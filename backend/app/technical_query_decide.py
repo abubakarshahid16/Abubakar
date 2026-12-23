@@ -62,7 +62,8 @@ SHEET = {
         "duty": {"type": "object", "required": ["whose", "text"], "properties": {
             "whose": {"type": "string", "enum": ["contractor", "company", "both", "no_duty_asked"]}, "text": {"type": "string"}}},
         "cost": {"type": "object", "required": ["needed", "answer", "text"], "properties": {
-            "needed": {"type": "boolean"}, "answer": {"type": "string", "enum": ["no_impact", "contractor", "company", "depends"]}, "text": {"type": "string"}}},
+            "needed": {"type": "boolean"}, "answer": {"type": "string", "enum": ["no_impact", "contractor", "company", "depends"]}, "text": {"type": "string"},
+            "entitlement": {"type": "string"}, "notice": {"type": "string"}}},
         "exceptions": {"type": "array", "items": {"type": "object", "required": ["clause", "words", "here"], "properties": {
             "clause": {"type": "string"}, "words": {"type": "string"}, "here": {"type": "string", "enum": ["does_not_change_it", "applies", "paper_not_held", "open"]}, "paper": {"type": "string"}, "text": {"type": "string"}}}},
         "requests": {"type": "array", "items": {"type": "object", "required": ["items", "asks", "kind", "stance", "decision", "their_reasons", "conditions", "to_do"], "properties": {
@@ -96,9 +97,10 @@ DECIDE = (
     "that, and put one note that the engineer compares the paper itself. Never say in your own words what such a paper holds. That a paper was not seen is never the reason for a decision.\n"
     "3. `duty`: who has to choose, design, calculate, check or supply what is asked about under the contract, and the clause that says so. A gap, a missing value or a choice inside the contractor's own "
     "design is the contractor's to settle, not a question back to COMPANY.\n"
-    "4. `cost`: `needed` is true for every conflict query and whenever cost, time, a change, a deviation or a waiver is raised. Decide it LAST and from the steps above. No conflict, or the "
-    "contractor's own duty, or a requirement the contract already holds: `no_impact`, with the clause. The date of a notice or a change order comes in ONLY when there is a real conflict "
-    "AND the paper that governs asks for more than the contract already did. `depends` only then.\n"
+    "4. `cost`: `needed` is true for every conflict query and whenever cost, time, a change, a deviation or a waiver is raised. Never conclude it from the technical decision: that a "
+    "paper governs, that there is no conflict or that the contractor designs it does not say who bears the cost. `no_impact`, `contractor` or `company` ONLY when contract words that speak of cost, price or time "
+    "decide it for this very case; `text` ends with those words in its mark. Otherwise `depends`. `entitlement`: the clause that could give a change order or that excludes one here, with its mark. `notice`: the "
+    "clause on when it must be notified and what is known of this query's date, with its mark. Leave them empty when no source says it.\n"
     "`exceptions`: before you decide the requests, go through each clause your decisions rest on: when its words hold an exception, a condition or a pointer to another clause or paper (\"except as\", "
     "\"unless\", \"as required by\"), one entry. `words`: those words with their mark. Find among ALL sources what they point to. `here`: does_not_change_it or applies, and `text` says why with its mark; "
     "paper_not_held when it stands in a paper that is not among the sources: `paper` is its name and number, and you decide on what is held. open ONLY when it could turn this decision round "
@@ -157,46 +159,43 @@ class Point(NamedTuple):
     holds: bool = False
 
 
-#: The cost position of a conflict query without a conflict: it follows from that decision, so it is said the same way every time. True also where the
-#: contractor bears a cost of its own: the contract's price and dates stay as they are.
-NO_IMPACT = "There is no cost impact and no schedule impact on the contract"
-#: The cost was left open beside "no conflict": it is a note that holds approval, and no word of the letter.
-COST_UNSAID = "not_said"
-COST_WAS = "The letter says no cost and no schedule impact because there is no conflict; the cost was first put as: "
-#: What has no place in a letter that says there is no impact.
-_ENTITLEMENT = re.compile(r"\b(?:change[ ]orders?|variations?|notices?|compensat\w*|claims?|entitle\w*|extension|reimburs\w*|days?)\b", re.IGNORECASE)
-
+#: THE COST IS NEVER CONCLUDED FROM THE TECHNICAL DECISION (owner, 23 Dec 2026: that a requirement governs does not say who pays, and whether a claim was
+#: notified in time is a question of its own). Said in the letter when no contract words on cost prove a position.
+COST_OPEN = "Cost and schedule impact is not decided by this reply. COMPANY reviews any claim separately under the CONTRACT"
+#: To the engineer: what the app put, and the clauses it found on entitlement and notice.
+COST_WAS = "Cost and schedule, for the engineer to decide (who bears it, and whether notice was given in time): "
+COST_PROVED = "The letter gives a cost position. Before approval compare it with the change order and notice clauses: "
+#: Contract words that speak of money or time: only a quotation with one of them proves a cost position.
+_ON_COST = re.compile(r"\b(?:costs?|expenses?|price[ds]?|payments?|compensat\w*|reimburs\w*|charges?|free of charge|schedule[ ]impact|time[ ]impact|extension[ ]of[ ]time)\b", re.IGNORECASE)
 _CLAIM = re.compile(r"\b(?:change[ ]orders?|variation[ ]orders?|(?:cost|time|financial|money|monetary)[ ]compensation|compensation[ ](?:claims?|events?|for[ ](?:cost|time|delay))|(?:cost|schedule)[ ](?:or[ ](?:cost|schedule)[ ])?claims?)\b", re.IGNORECASE)
 
 
+def on_cost(quote: str) -> bool:
+    """The quoted contract words speak of cost, price or time."""
+    return bool(_ON_COST.search(quote))
+
+
 def settled(sheet: dict) -> dict:
-    """The sheet with the cost position that its own decisions already give: the contractor asked about a conflict and there is none, so the contract stays as it is
-    (23 Dec 2026: from the same sources the app said "contractor", "no impact" or "depends" by turns, and the letter then brought a change order back).
-    A decided "no impact" keeps its own sentence, unless that brings up a change order or a notice. "company" stays. "depends" alone is replaced, and the engineer has to look (`HELD`);
-    where a second request may be what it depends on, the letter says nothing of cost: "no conflict" and an open change order cannot stand side by side, and
-    code does not know that there is no impact (CFC marks of 23 Dec 2026). The proof is the replaced sentence's own mark on who bears the
-    cost, never another sentence's: without one the position is held as unsourced, as before. A sentence that is replaced always stands in the notes."""
+    """The sheet with a cost position only where contract words on cost prove it, each time with a note for the engineer. Everything else ("no impact" because there
+    is no conflict or a stricter standard governs, "it depends", nothing said in a conflict query) becomes `COST_OPEN`, and what was put stands in the notes."""
     from .technical_query_second_look import _MARK
 
-    conflict, cost = sheet.get("conflict"), sheet.get("cost")
-    if not isinstance(conflict, dict) or conflict.get("asked") is not True or conflict.get("answer") != "none":
-        return sheet
-    cost = cost if isinstance(cost, dict) else {}
+    conflict, cost = (v if isinstance(v := sheet.get(k), dict) else {} for k in ("conflict", "cost"))
     was, before = cost.get("answer"), str(cost.get("text") or "").strip()
-    if was == "depends" and len(_asked(sheet)) > 1:
-        return {**sheet, "cost": {**cost, "needed": False, "answer": COST_UNSAID}, "notes": [HELD + (before or "the cost depends"), *_strings(sheet.get("notes"))]}
-    if was == "company" or (was == "no_impact" and before and not _ENTITLEMENT.search(before)):
+    if conflict.get("asked") is not True and (cost.get("needed") is False or not (before or was)):
         return sheet
-    own = [m.group(0) for m in _MARK.finditer(before) if was in ("contractor", "no_impact") and not _ENTITLEMENT.search(m.group(0))]
-    told = [(HELD if was == "depends" else COST_WAS) + (before or "depends")] if before or was == "depends" else []
-    text = " ".join([NO_IMPACT, *own[:1]]) + "."
-    return {**sheet, "cost": {**cost, "needed": True, "answer": "no_impact", "text": text}, "notes": [*told, *_strings(sheet.get("notes"))]}
+    found = " ".join(t for k in ("entitlement", "notice") if (t := str(cost.get(k) or "").strip()))
+    proved = was in ("no_impact", "contractor", "company") and any(on_cost(m.group(0)) for m in _MARK.finditer(before))
+    note = (COST_PROVED if proved else COST_WAS) + (" ".join(filter(None, [before, found])) or "nothing was found on it")
+    if not proved:
+        cost = {**cost, "needed": True, "answer": "depends", "text": COST_OPEN + "."}
+    return {**sheet, "cost": cost, "notes": [note, *_strings(sheet.get("notes"))]}
 
 
 #: To handle "the conflict" as one: with the decision that there is none, the letter would say both.
 _HANDLES_IT = re.compile(r"^\W*(?:(?:CONTRACTOR|the contractor)[ ](?:shall|must|has to)[ ])?(?:record|report|register|log|list|raise|notify|refer|resolve|settle|close|treat)\b(?:[ ][\w/-]+){0,3}?[ ](?:this|the)[ ](?:\w+[ ])?(?:conflict|discrepancy)\b(?![ ]of[ ]interest)", re.IGNORECASE)
 NO_SUCH = "Not in the letter, because it says there is no conflict: "
-ASIDE = "Not in the letter, because it says there is no cost and no schedule impact: "
+ASIDE = "Not in the letter, because cost and claims are reviewed separately: "
 
 
 def _unmarked_words(text: str) -> str:
@@ -208,11 +207,11 @@ def _unmarked_words(text: str) -> str:
 
 def without_claims(sheet: dict) -> dict:
     """In a conflict query without a conflict, a thing to do or to submit that handles the conflict as one contradicts the decision, and without impact one about
-    a change order or a claim contradicts the cost position: it stands in the notes, whole (marks of 23 Dec 2026). Decisions and conditions are never touched."""
+    a change order or a claim contradicts the cost position (`COST_OPEN` too: a letter never asks for a claim): it stands in the notes, whole (marks of 23 Dec 2026). Decisions and conditions are never touched."""
     conflict, cost = (v if isinstance(v := sheet.get(k), dict) else {} for k in ("conflict", "cost"))
     if conflict.get("asked") is not True or conflict.get("answer") != "none":
         return sheet
-    claims = cost.get("answer") in ("no_impact", COST_UNSAID)
+    claims = cost.get("answer") == "no_impact" or COST_OPEN in str(cost.get("text") or "")
     aside: list[str] = []
 
     def rest(things: list[str]) -> list[str]:
@@ -400,7 +399,7 @@ def numbered(sheet: dict) -> tuple[dict, list[Point]]:
         listed["conflict"] = {"id": "C", "answer": conflict.get("answer"), "text": put("C", conflict.get("text"), "Conflict", conflict.get("answer"), True)}
     if str(duty.get("text") or "").strip() and duty.get("whose") != "no_duty_asked":
         listed["duty"] = {"id": "D", "whose": duty.get("whose"), "text": put("D", duty["text"])}
-    if cost.get("answer") != COST_UNSAID and ((cost and (cost.get("needed") is not False or cost.get("answer") not in (None, "no_impact"))) or conflict.get("asked") is True):  # a conflict query always has its cost position
+    if ((cost and (cost.get("needed") is not False or cost.get("answer") not in (None, "no_impact"))) or conflict.get("asked") is True):  # a conflict query always has its cost position
         listed["cost"] = {"id": "K", "answer": cost.get("answer"), "text": put("K", cost.get("text"), "Cost and schedule position", cost.get("answer"), True)}
     listed["requests"] = []
     for n, r in enumerate(_asked(sheet), start=1):

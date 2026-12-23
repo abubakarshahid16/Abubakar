@@ -160,7 +160,6 @@ You do not write the reply. You find, in the project's documents on this compute
    more than one kind of equipment, search for the rule of each kind: each has its own standard.
    Give what you find as points of their own, with their sources.
 5. When the evidence for a point is thin, search again with other words, the clause number, the equipment tag or the document number.
-   Send all the look-ups you already know you need together in one turn, for every point at once (up to 16), not one after another.
 6. When the query rests on a diagram, a P&ID or a sketch (its own attachment, or a drawing it names), LOOK at that page with
    look_at_page before you finish, in enlarged parts when the words are small. Crossed-out words no longer apply; say what a mark, a
    cloud or a colour changes. Read the drawing's own notes too, wherever they stand on it: a location, a limit or a rule may be given
@@ -173,9 +172,7 @@ CHALLENGE = (
     "Before this ends, challenge your own conclusions. For each point: does the source you name really say it (its exact words)? "
     "Is there an exception, a later revision, a deviation, an order of precedence or another clause that changes it? Is it about the "
     "same item? Did you set a plan or a procedure aside by its name, without reading how far its clause and its register or matrix reach? "
-    "Where you are not sure, look with the tools: this is the last round for that, so send ALL the look-ups you still need together in this one "
-    "turn. What they bring goes to the one who decides. When nothing needs a look, call finish again with the points as they now stand; when a point, "
-    "its sources or the route changes, call finish too, in the same turn as the look-ups."
+    "Look with the tools where you are not sure, then call finish again with the points as they now stand."
 )
 #: Added to the challenge when no source was named for the route: the reply would otherwise send the contractor somewhere the contract does not.
 CHALLENGE_ROUTE = (
@@ -195,9 +192,6 @@ CHALLENGE_REST = (
     "holds the data asked for, by who must be asked or who approves. Read the clause, the register or the matrix of each of those, and add "
     "every one that covers the request to route.applies; leave out the ones that do not. Give the whole route again, with the ways you already named."
 )
-#: Papers the query names that are opened before the first request.
-MOST_NAMED = 6
-LOOKED_FIRST = "ALREADY LOOKED UP FOR YOU (the results are in SOURCES; do not ask for these again, go on from them):"
 #: The most unnamed ways listed in the challenge (the most often named in the contract come first).
 MOST_REST = 20
 #: The most applying ways kept from an answer.
@@ -367,8 +361,6 @@ class Investigation(agentic_rag.Loop):
     plans: dict[str, str] = {}  # noqa: RUF012 - never changed in place: replaced whole
     #: the source numbers of COMPANY's answers to bidders nearest the query (`_bid_answers`), named in the opening message
     bid_refs: tuple[str, ...] = ()
-    # v18: the look-ups already known to be needed go together in one round; the papers named and the earlier replies are looked up before the first one; the
-    # challenge gets one round
     # v17: the exceptions and referred clauses of the deciding sources are looked up by code, and each open point says why it is open
     # v15: COMPANY's answers to bidders on the subject are sources from the start
     # v14: a clarification named by its number, the rule of each kind of equipment, the documents to revise
@@ -378,13 +370,11 @@ class Investigation(agentic_rag.Loop):
     # v9: the plans, procedures and registers the held contract names are listed for the choice of the route
     # v8: the route is its own answer of `finish`, asked for again when it names no source
     # v7: the diagrams of the query and the drawings it names are looked at, in enlarged parts; what they show goes to the reply writer
-    PROMPT_VERSION = "tq-investigation-v18"
+    PROMPT_VERSION = "tq-investigation-v17"
     asked_last = False  # the one last round for the points left open, not yet asked
     #: every round sends the query's own papers and the earlier rulings again: two of nine replies of 22 Dec 2026 ended at the shared limit
     #: after 3 and 6 rounds, before the deciding text was found. The time and the rounds still bound a run.
     READING_LIMIT = 4 * TOTAL_CHARS
-    #: a look-up costs this computer a second or two, a further round costs a whole request to the app (23 Dec 2026)
-    CALLS_PER_ROUND = 16
     PICTURES = True
     PICTURE_IS_SOURCE = False
     STOPS, PROGRESS, LOCK = _STOPS, _PROGRESS, _STOPS_LOCK
@@ -435,8 +425,6 @@ class Investigation(agentic_rag.Loop):
         self.began = clock()
         self.title = str((item or {}).get("title_short") or (item or {}).get("subject") or "")
         self.followed = technical_query_complete.Followed()
-        self.item, self.looked_first = item or {}, ""
-        self.route_settled = False
         self.failed: dict[tuple[str, str], str] = {}  # the look-ups that did not work and were not made since
 
     def new_result(self) -> Result:
@@ -483,14 +471,13 @@ class Investigation(agentic_rag.Loop):
                 applies = before.get("applies") or []
             self.result.route = found[0] | {"point": agentic_rag.cut(said, ROUTE_CHARS), "applies": applies}
             said = " ".join([said, *applies])
-        self.CHALLENGE = plain = CHALLENGE if self.result.route else CHALLENGE + CHALLENGE_ROUTE
+        self.CHALLENGE = CHALLENGE if self.result.route else CHALLENGE + CHALLENGE_ROUTE
         by, whole = (technical_query_routes.key(str(t or "")) for t in (f"{route.get('handled_by') or ''} {route.get('applies') or ''}", said))
         ways = [name for name in self.plans if technical_query_routes.governs(name)]
         if ways and not any(name in by for name in ways):
             self.CHALLENGE += CHALLENGE_PLANS + (CHALLENGE_KEEP if self.result.route else "")
         elif rest := [name for name in ways if name not in by][:MOST_REST]:
             self.CHALLENGE += CHALLENGE_REST.format(names="; ".join(rest))
-        self.route_settled = bool(self.result.route) and plain == self.CHALLENGE  # nothing about the way was asked back
         self.CHALLENGE += self._completed(found[0]["sources"] if found else [])
         self.result.route_documents |= {doc for name, doc in self.plans.items() if name in whole}
         seen = [p for p in inp.get("pictures_seen") or [] if isinstance(p, dict) and (str(p.get("document_id")), agentic_rag._page_of(p)) in self.looked_pages
@@ -533,12 +520,6 @@ class Investigation(agentic_rag.Loop):
         got = super().run_tool(name, inp)
         self.failed.pop(self._call_key(name, inp), None)
         return got
-
-    def settled(self) -> bool:
-        """Every point is answered with a source, the way that handles the request is named with its source and was not asked back, no page picture was looked at
-        and every look-up was made. Anything else only the app can say, once it has seen what its last look-ups found (reviews of 23 Dec 2026)."""
-        points = self.result.points
-        return self.route_settled and bool(points) and all(p["answered"] for p in points) and not self.looked and not self.failed and not self.asked_last
 
     def last_round(self) -> str:
         """Once more for the points that are open without an honest end (not the contractor's to give, not in a paper that is not held)."""
@@ -610,27 +591,8 @@ class Investigation(agentic_rag.Loop):
             self.tag_places(conn, self.question)  # a tag the query names: where it stands on the drawings, as context
             self.question_unread = self.tags_unread
         self.routes = self._routes()
-        self.looked_first = self._look_first()
         self.bid_refs = self._bid_answers({e["id"] for e in start if e.get("rank_score") is not None or e.get("evidence_state") != "proposed"})
         return self._head_text()
-
-    def _look_first(self) -> str:
-        """The look-ups every query needs, made by code before the first request: the papers it names by number are opened, the earlier COMPANY replies on
-        its subject are searched (most first rounds were these, 23 Dec 2026). "" when there is nothing; a failure is logged by its class, the app can still ask."""
-        from . import technical_query_named
-        from .technical_query_items import lead_of
-
-        said: list[str] = []
-        subject = " ".join(f"{self.title} {lead_of(self.question)}".split())[:600]
-        try:
-            with connect() as conn:
-                named = technical_query_named.readable_named(conn, self.item, self.readable, self.attachments)
-                for number in list(dict.fromkeys(named.values()))[:MOST_NAMED]:
-                    said.append(f"open_document {number}:\n{self.tool_open(conn, {'number': number, 'looking_for': subject})}")
-                said.append(f"earlier_replies on the subject of the query:\n{self.tool_replies(conn, {'query': subject})}")
-        except Exception as exc:  # noqa: BLE001
-            log.info("technical query: the first look-ups were not made (%s)", type(exc).__name__)
-        return LOOKED_FIRST + "\n\n" + "\n\n".join(said) if said else ""
 
     def add(self, conn, passage: dict, **kw) -> str | None:
         ref = super().add(conn, passage, **kw)
@@ -688,8 +650,6 @@ class Investigation(agentic_rag.Loop):
             parts.append(f"THE QUERY'S OWN MAIL AND ATTACHMENTS (context, never an authority):\n{self.material}")
         if self.question_unread:
             parts.append(f"TAGS ON DRAWINGS: {self.question_unread}.")
-        if self.looked_first:
-            parts.append(self.looked_first)
         if self.routes:
             parts.append(self.routes)
         if self.bid_refs:

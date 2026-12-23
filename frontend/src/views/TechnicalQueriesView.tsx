@@ -828,6 +828,11 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             {!selected.can_review && <p className="mt-1 text-xs text-slateish-500">Only a reviewer can confirm the question.</p>}
           </div>}
           <OriginalDocuments query={selected} />
+          {selected.company_text && selected.drafts?.length ? <section data-testid="company-text">
+            <h3 className={PART_TITLE}>COMPANY&rsquo;s text already in the form</h3>
+            <p className="mt-2 whitespace-pre-line text-slateish-100">{selected.company_text}</p>
+            <p className="mt-2 text-sm text-slateish-300">Compare it with the response below before approval. The app never writes over it.</p>
+          </section> : null}
           <h3 className={`${PART_TITLE} flex flex-wrap items-center gap-x-2 gap-y-1`}>Proposed COMPANY response{selected.status !== "approved" && selected.drafts?.length ? <span><StatusChip word="AI, to be checked" testId="ai-to-check" /></span> : null}
             {EDITABLE.includes(selected.status) && !editingReply && <span className="sm:ml-auto"><Button size="sm" data-testid="edit-response" disabled={busy} onClick={openEditor}>{selected.drafts?.length ? "Edit the response" : "Write it yourself"}</Button></span>}</h3>
           {/* THE ONE EDITOR, under the title it changes. Saving makes a new version that waits for approval, as before. */}

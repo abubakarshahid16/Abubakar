@@ -25,12 +25,12 @@ def _form(number: str, body: str, answer: str = "", title="Invented tank") -> by
     return _pdf([f"Code: {PRE}{number}\nSubject: {title}\n{body}\n{EVAL}\n{answer}\nQuery Closed: Yes / No"])
 
 
-def _word(number: str, body: str, answer: str = "") -> bytes:
+def _word(number: str, body: str, answer: str = "", *more: str) -> bytes:
     def p(t):
         return f"<w:p><w:r><w:t>{t}</w:t></w:r></w:p>" if t else "<w:p/>"
 
     ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
-    rows = "".join(f"<w:tr><w:tc>{p(t)}</w:tc></w:tr>" for t in (body, EVAL, answer))
+    rows = "".join(f"<w:tr><w:tc>{p(t)}</w:tc></w:tr>" for t in (body, EVAL, answer, *more))
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as z:
         z.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')
@@ -212,6 +212,10 @@ def test_a_form_company_answered_shows_that_answer_and_no_reply_is_asked_for(ask
     shown = F.with_answer(item)
     assert "painted lining is not required for the tank and the drawing stands" in shown["ready"]["draft_note"] == shown["draft_note"]
     assert F.with_answer({**item, "attachment_text_hidden": True})["draft_note"] == F.ANSWERED_NOTE  # a viewer who may not read the file
+    # once the app has a reply of its own, COMPANY's words stay beside it for the engineer to compare
+    both = F.with_answer({"id": done, "drafts": [{"answer": "Accepted."}]})
+    assert "drawing stands" in both["company_text"] and "company_text" not in F.with_answer({"id": done, "drafts": [1], "attachment_text_hidden": True})
+    assert "company_text" not in F.with_answer({"id": new, "drafts": [1]})
     D.written(done)
     assert _note(done) is None
 
@@ -231,6 +235,28 @@ def test_a_scanned_form_is_judged_by_the_apps_own_reading_of_it(asked):
 def test_a_word_form_with_an_empty_company_box_is_not_answered():
     F.split_query(_mail("Response", {"w.docx": _word("CFC-00907", "Which lining?"), "x.docx": _word("CFC-00908", "Which?", ANSWER.replace("\n", " "))}))
     assert set(_queries()) == {None, f"{PRE}CFC-907", f"{PRE}CFC-908"} and F.given_answer(_queries()[f"{PRE}CFC-908"]) and F.given_answer(_queries()[f"{PRE}CFC-907"]) is None
+
+
+def test_a_form_whose_one_box_company_has_filled_is_answered_and_its_words_never_reach_the_writer():
+    """23 Dec 2026: one of twenty forms held COMPANY's evaluation and an empty resolution box; the app took it as open and wrote its reply with those words before it."""
+    from app import correspondence as C
+    from app import technical_query_material as M
+
+    words, box2 = ANSWER.replace("\n", " "), "COMPANY RESOLUTION/INSTRUCTION TO PROCEED ACCORDING TO EVALUATION"
+    F.split_query(_mail("Response", {"x.docx": _word("CFC-00908", "Which lining?", words, box2, ""), "y.docx": _word("CFC-00907", "Which roof?", "", box2, "")}))
+    begun, empty = _queries()[f"{PRE}CFC-908"], _queries()[f"{PRE}CFC-907"]
+    assert "painted lining is not required" in F.given_answer(begun) and F.given_answer(empty) is None
+    with db.connect() as conn:
+        for q in (begun, empty):
+            doc = conn.execute("SELECT a.document_id FROM query_attachments a JOIN query_messages m ON m.id=a.message_id WHERE m.query_id=?", (q,)).fetchone()[0]
+            for n, text in enumerate(F.pages_of(doc), start=1):
+                conn.execute("INSERT INTO pages(document_id, page_no, text, char_count, batch_no) VALUES (?, ?, ?, 99, 1)", (doc, n, text))
+        given = M.material(conn, begun, None)[0]
+        assert "Which lining?" in given and C.REPLY_HIDDEN in given and "painted lining" not in given
+        assert C.REPLY_HIDDEN not in M.material(conn, empty, None)[0]
+    pages = ["Header\nWhich lining?", f"Header\n{EVAL}: Not accepted at all.\nThe lid stays.\n{box2}\nCONTRACTOR keeps the lid as drawn here.\nQuery Closed: No\nNote: kept"]
+    assert C.without_reply(pages) == ["Header\nWhich lining?", f"Header\n{EVAL}:\n{C.REPLY_HIDDEN}\n{box2}\nQuery Closed: No\nNote: kept"]
+    assert C.without_reply(pages[:1]) == pages[:1]
 
 
 def test_a_reply_is_never_written_into_another_queries_form():

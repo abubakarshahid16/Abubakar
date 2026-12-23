@@ -476,9 +476,10 @@ def _reads(query_id: str) -> tuple[Any, list[Any]]:
 
 def given_answer(query_id: str) -> str | None:
     """The words COMPANY has written already in this query's own form (its number must be the query's), or None. A Word form with a COMPANY
-    box still empty is not answered, whatever its text reads like."""
+    box still empty is not answered, whatever its text reads like, unless the other of its two boxes is written."""
     from . import correspondence
     from . import technical_query_return as R
+    from . import tq_form_boxes
 
     query, rows = _reads(query_id)
     if query is None or not query[0]:
@@ -496,7 +497,10 @@ def given_answer(query_id: str) -> str | None:
         if kind == "docx":
             try:
                 with R.open_word(R._stored_bytes(document_id) or b"") as book:
-                    if R.locate_word(book.read("word/document.xml").decode("utf-8", "replace")).places:
+                    found = R.locate_word(book.read("word/document.xml").decode("utf-8", "replace"))
+                    # one of the form's two boxes is written, the other still empty: COMPANY has begun its answer (23 Dec 2026: its words were read as the contractor's)
+                    begun = found.labels[tq_form_boxes.EVALUATION] == found.labels[tq_form_boxes.RESOLUTION] == 1 and len(found.places) == 1
+                    if found.places and not begun:
                         return None
             except (R.FormError, KeyError, zipfile.BadZipFile):
                 continue
@@ -506,12 +510,16 @@ def given_answer(query_id: str) -> str | None:
 
 
 def with_answer(item: dict[str, Any]) -> dict[str, Any]:
-    """The query as ONE viewer is shown it: the note of an answered form carries COMPANY's words only when that viewer may read the
-    query's files (`attachment_text_hidden`; rule 5: the words are never stored with the query)."""
-    if item.get("draft_note") != ANSWERED_NOTE or item.get("attachment_text_hidden"):
+    """The query as ONE viewer is shown it: the words COMPANY has written in the form already (`company_text`), beside the app's own reply when there is one, only
+    when that viewer may read the query's files (`attachment_text_hidden`; rule 5: the words are never stored with the query)."""
+    noted = item.get("draft_note") == ANSWERED_NOTE
+    if item.get("attachment_text_hidden") or not (noted or item.get("drafts")):
         return item
     said = given_answer(item["id"])
     if not said:
+        return item
+    item = {**item, "company_text": said}
+    if not noted:
         return item
     note = f"{ANSWERED_NOTE}. Its answer reads: “{said[:_GIVEN_CHARS]}{' ...' if len(said) > _GIVEN_CHARS else ''}”"
     ready = item.get("ready")

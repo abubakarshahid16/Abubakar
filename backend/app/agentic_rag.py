@@ -237,8 +237,6 @@ class Loop:
     PROMPT_VERSION = "agentic-rag-v1"
     #: Characters of all of a run's requests together before it ends by itself.
     READING_LIMIT = TOTAL_CHARS
-    #: Look-ups run in one round (a user of the loop may allow more: each round is a request, a look-up is not).
-    CALLS_PER_ROUND: ClassVar[int] = CALLS_PER_ROUND
     CHALLENGE = (
         "Before this ends, challenge your own conclusions. For each point: does the source you name really say it (its exact words)? "
         "Is there an exception, a later revision, a deviation, an order of precedence or another clause that changes it? Is it about the "
@@ -332,11 +330,6 @@ class Loop:
 
     def not_run(self, name: str, inp: dict) -> None:
         """A look-up that was asked for and not made (over the round's number, or the time)."""
-
-    def settled(self) -> bool:
-        """After the first `finish` and the look-ups its challenge asked for: nothing is left that the app would have to say, so the run may end without one
-        more request. False (the default): the app always closes the run itself."""
-        return False
 
     def last_round(self) -> str:
         """Asked before the run ends on its second `finish`, once; "" (the end) when nothing more is to be looked for."""
@@ -1035,8 +1028,8 @@ class Loop:
                 ):  # the time is checked inside a round too
                     text = f"not run: {late}"
                     self.not_run(name, inp)
-                elif ran >= self.CALLS_PER_ROUND:
-                    text = f"not run in this round (at most {self.CALLS_PER_ROUND} a round): ask again"
+                elif ran >= CALLS_PER_ROUND:
+                    text = f"not run in this round (at most {CALLS_PER_ROUND} a round): ask again"
                     self.not_run(name, inp)
                 else:
                     ran += 1
@@ -1051,8 +1044,6 @@ class Loop:
                     }
                 )
             self._progress()
-            if finished and not finish_now and not self._round_pictures and not late and self.settled():
-                finish_now = True  # its look-ups are made: the points stand as it gave them, the sources found now go to the one who decides
             if finish_now:  # several finish calls in one round count once: the challenge round always comes
                 finished += 1
                 more = self.last_round() if finished == 2 and not late else ""

@@ -6,7 +6,6 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TechnicalQueriesView } from "./TechnicalQueriesView";
-import { mostCommon } from "./TechnicalQueriesList";
 import { NEW_LOOK } from "../look";
 import { agoWords, countLine, mailboxChip, partSays, problemChips, queryTag, quickMatch, replyChip, statusChip } from "./technicalQueryQuestion";
 
@@ -108,7 +107,8 @@ describe("the query list page", () => {
     render(<TechnicalQueriesView isAdmin />);
     const list = screen.getByLabelText("Technical query list");
     await waitFor(() => expect(within(list).getAllByRole("button").length).toBe(3));
-    const [first, second, third] = within(list).getAllByRole("button");
+    const row = (words: RegExp) => within(list).getAllByRole("button").find((b) => words.test(b.textContent ?? ""))!;
+    const first = row(/CFC-00007/), second = row(/TQ-00012/), third = within(list).getAllByRole("button").find((b) => b !== first && b !== second)!;
     expect(within(first).getByTestId("query-tag").textContent).toBe("CFC-00007"); // one number style in one list (owner, 23 Dec 2026)
     expect(within(first).getByTestId("status-chip").textContent).toBe("Waiting for approval");
     expect(within(second).getByTestId("query-tag").textContent).toBe("TQ-00012"); // the number as written (review of #1938)
@@ -291,18 +291,11 @@ describe("easy to read (owner, 27 Nov 2026 12:32: 'hard to read, too much text')
     api.routingRules.mockResolvedValue({ ok: true, data: { items: [] } });
   });
 
-  it("mixed states: a row shows its state only when it differs from most rows, and the count sentence names every state", async () => {
+  it("every row shows its state (owner, 23 Dec 2026: the list was not organised), and the count sentence names each one", async () => {
     api.list.mockResolvedValue({ ok: true, data: { items: rows } }); // 1 waiting for approval, 2 in progress
     render(<TechnicalQueriesView />);
-    await screen.findByTestId("count-line");
-    const chips = screen.getAllByTestId("status-chip").map((c) => c.textContent);
-    if (NEW_LOOK) {
-      expect(chips).toEqual(["Waiting for approval"]);
-      // said in the count sentence, not as a note over the list (F's gate on #1987)
-      expect(screen.getByTestId("count-line").textContent).toContain("2 in progress");
-    } else {
-      expect(chips).toHaveLength(3); // the classic look keeps a chip on every row
-    }
+    expect((await screen.findByTestId("count-line")).textContent).toContain("2 in progress");
+    expect(screen.getAllByTestId("status-chip").map((c) => c.textContent).sort()).toEqual(["In progress", "In progress", "Waiting for approval"]);
   });
 
   it("a drafting query the server marks as waiting on a person says 'Needs a person', on its chip and in the count line", async () => {
@@ -313,21 +306,9 @@ describe("easy to read (owner, 27 Nov 2026 12:32: 'hard to read, too much text')
     expect(line.textContent).toBe(`3 queries: 1 waiting for approval, 2 need a person. 1 of them needs a query number`);
     expect(line.textContent).not.toContain("in progress");
     const chips = screen.getAllByTestId("status-chip").map((c) => c.textContent);
-    expect(chips).toEqual(NEW_LOOK ? ["Waiting for approval"] : ["Waiting for approval", "Needs a person", "Needs a person"]);
+    expect(chips.sort()).toEqual(["Needs a person", "Needs a person", "Waiting for approval"]);
     fireEvent.click(within(line).getByRole("button", { name: "2 need a person" }));
     expect(within(screen.getByLabelText("Technical query list")).getAllByRole("button").length).toBe(2);
-  });
-
-  it("one shared state: no row repeats it (the count line says it once), and no extra line", async () => {
-    api.list.mockResolvedValue({ ok: true, data: { items: rows.map((r) => ({ ...r, status: "awaiting_review" })) } });
-    render(<TechnicalQueriesView />);
-    expect((await screen.findByTestId("count-line")).textContent).toContain("3 waiting for approval");
-    if (NEW_LOOK) {
-      expect(screen.queryAllByTestId("status-chip")).toHaveLength(0);
-      expect(screen.queryByTestId("no-label-part")).toBeNull();
-    } else {
-      expect(screen.getAllByTestId("status-chip")).toHaveLength(3);
-    }
   });
 
   it("a long title may take two lines before it is cut, and keeps its full text in the title", async () => {
@@ -336,18 +317,6 @@ describe("easy to read (owner, 27 Nov 2026 12:32: 'hard to read, too much text')
     const title = await screen.findByText("Invented coating question");
     expect(title.className).toBe(NEW_LOOK ? "kit-two-lines" : "kit-one-line");
     expect(title.getAttribute("title")).toBe("Invented coating question");
-  });
-
-  it("mostCommon: the word most share; the first met wins a tie", () => {
-    expect(mostCommon(["a", "b", "b"])).toBe("b");
-    expect(mostCommon(["a", "b"])).toBe("a");
-    expect(mostCommon([])).toBeNull();
-  });
-  it("a near half/half split keeps every chip: only a clear majority loses its label", async () => {
-    api.list.mockResolvedValue({ ok: true, data: { items: [{ ...rows[0], status: "approved" }, { ...rows[1], status: "sent" }] } });
-    render(<TechnicalQueriesView />);
-    expect((await screen.findByTestId("count-line")).textContent).toBe("2 queries: 1 approved, 1 sent");
-    expect(within(screen.getByLabelText("Technical query list")).getAllByTestId("status-chip")).toHaveLength(2);
   });
 });
 

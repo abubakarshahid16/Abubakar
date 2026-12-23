@@ -65,6 +65,8 @@ export interface TechnicalQuery {
   status: string;
   resolution_reason?: string | null;
   priority: string;
+  /** What COMPANY has written in the contractor's form already; the app never writes over it. */
+  company_text?: string | null;
   received_at: string;
   due_at: string | null;
   extracted_question_main?: string | null;

@@ -491,64 +491,26 @@ _QUOTE_WORDS = 5  # a shorter one reads as a value of the sentence ("the class i
 _AFTER_QUOTE = re.compile(r"[ \t]{0,3}(?:[.;,)]|$|\u201c)")
 
 
-def _quotes_to_basis(lines: list[list[dict[str, Any]]], names: dict[str, str]) -> None:
-    """A clause quoted straight after a sentence that is whole without it stands under Basis, with its paper and page, not in the sentence (live, 23 Dec 2026:
-    a letter to a contractor had ten sentences broken by "(the source says: ...)"). Nothing is lost: every such quote is printed once, there. A quote that the
-    sentence needs stays in it, and one with a word that can turn it (`_BEARS_ON_IT`: a condition, a limit, a risk) which the sentence does not say stays beside it in brackets. A letter with no Basis gets one."""
+def _joined_quotes(lines: list[list[dict[str, Any]]]) -> None:
+    """A clause quoted straight after a sentence that is whole without it gets the words that join it: `... before approval (the source says:
+    “...”)` (live, 23 Dec 2026: the quote ran on from the sentence with nothing between them). No word of the reply or of the quote changes."""
     from . import answer_sections as AS
 
-    starts = [i for i, row in enumerate(lines) if len(row) == 1 and _SECTION_TITLE.match(row[0]["t"])]
-    basis = next((i for i in starts if _BASIS_HEAD.match(lines[i][0]["t"])), None)
-    stop = next((i for i in starts if basis is not None and i > basis), len(lines))
-
-    def label_of(quote: str, entry: Any) -> str:
-        """The source of the mark this quote was given with, never another one whose passage happens to hold the same words."""
-        cited = entry.get("cited_as") or [] if isinstance(entry, dict) else []
-        return next((label for said, label in cited if said and " ".join(said.split()) == quote), "")
-
-    printed = {(m.group(1), label_of(m.group(1), p["n"])) for row in (lines[basis:stop] if basis is not None else []) for p in row for m in _PRINTED_QUOTE.finditer(p["t"])}
-    moved: list[list[dict[str, Any]]] = []
-
-    def paper(label: str, entry: Any) -> str:
-        of = next((r for r in (entry or {}).get("sources") or [] if str(r.get("label")) == label), {}) if label else {}
-        name, page = names.get(label, ""), str(of.get("page") or "").strip()
-        return ", ".join(part for part in (name, f"page {page}" if page and name else "") if part)
-
-    def without(piece: dict[str, Any], in_basis: bool) -> str:
-        text, out, end = piece["t"], "", 0
+    def joined(text: str) -> str:
+        out, end = "", 0
         for m in _PRINTED_QUOTE.finditer(text):
             before = text[max(0, m.start() - 300) : m.start()].rstrip()
-            follows = end and end == m.start()  # straight after another quote that was taken
+            follows = end and end == m.start()  # straight after another quote that was joined
             whole = before[-1:].isalnum() or before[-1:] in ("%", ")", "\u00b0")
-            if not (len(m.group(1).split()) >= _QUOTE_WORDS and _AFTER_QUOTE.match(text[m.end() :])
-                    and (follows or (whole and not AS._in_grammar(before) and not _leans(before) and not re.search(r"\bsee$", before, re.IGNORECASE)))):  # fmt: skip
-                continue
-            label = label_of(m.group(1), piece["n"])
-            of = paper(label, piece["n"])
-            # beside its sentence: a word that can change what the sentence means, or no paper to name with it
-            if not in_basis and (not of or _bearing_word_missing(m.group(1), _PRINTED_QUOTE.sub(" ", text))):
+            if len(m.group(1).split()) >= _QUOTE_WORDS and _AFTER_QUOTE.match(text[m.end() :]) and (follows or (whole and not AS._in_grammar(before) and not _leans(before) and not re.search(r"\bsee$", before, re.IGNORECASE))):
                 out += text[end : m.start()] + f" (\u201c{m.group(1)}\u201d)"
                 end = m.end()
-                continue
-            out += text[end : m.start()] + (f"{' ' if follows else ': '}\u201c{m.group(1)}\u201d" if in_basis else "")
-            end = m.end()
-            if not in_basis and (m.group(1), label) not in printed:
-                printed.add((m.group(1), label))
-                moved.append([{"t": f"- {of}: \u201c{m.group(1)}\u201d", "n": None, "flag": False}])
         return out + text[end:]
 
-    for i, row in enumerate(lines):
+    for row in lines:
         for piece in row:
             if "\u201c" in piece["t"]:
-                piece["t"] = without(piece, basis is not None and basis < i < stop)
-    if not moved:
-        return
-    if basis is None:
-        lines += [[], [{"t": "**Basis**", "n": None, "flag": False}], *moved]
-        return
-    while stop > basis + 1 and not any(p["t"].strip() for p in lines[stop - 1]):
-        stop -= 1
-    lines[stop:stop] = moved
+                piece["t"] = joined(piece["t"])
 
 
 def _quote_lost(quote: str, segment: str) -> bool:
@@ -607,17 +569,21 @@ def _class(cites: list[dict[str, Any]], rows: dict[str, dict[str, Any]], labels:
 
 
 def _cost_unsourced(segment: str) -> bool:
-    """A cost or schedule POSITION with no source of its own (`technical_query_reply_checks`): kept in the letter, highlighted."""
+    """A cost or schedule POSITION that no contract words on cost prove: with no source, or with one that speaks of the technical requirement alone (owner, 23 Dec
+    2026: that a requirement governs does not say who pays). Kept in the letter, highlighted, and the engineer settles it, in stored replies too."""
     from . import technical_query_reply_checks as RC
+    from .technical_query_decide import COST_OPEN, on_cost
     from .technical_query_position import raises_cost
 
     bare = RC._QUOTED.sub(" ", segment)
-    return bool(raises_cost(bare) and RC._COST_POSITION.search(bare) and not RC._LABEL.search(segment))
+    if COST_OPEN in bare or not (raises_cost(bare) and RC._COST_POSITION.search(bare)):
+        return False
+    return not RC._LABEL.search(segment) or not any(on_cost(m.group(0)) for m in RC._QUOTED.finditer(segment))
 
 
 PART_WHY = ("The part's evidence note could not be matched to its sentences: every sentence of the part with no source of its own "
             "is marked.")  # fmt: skip
-COST_WHY = "A cost or schedule position with no source of its own: the engineer confirms it or adds its clause."
+COST_WHY = "A cost or schedule position that no contract words on cost prove: the engineer decides it (who bears it, and whether notice was given in time)."
 _EXTENSION = re.compile(r"\.(?:pdf|docx?|xlsx?|txt|msg|eml)$", re.IGNORECASE)
 
 
@@ -773,7 +739,7 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
             entry = {"n": 0, "sentence": shown.strip(), "class": cls, "class_words": CLASS_WORDS[cls],
                      "sources": [rows.get(c["label"]) or {"label": c["label"], "quote": c.get("quote")} for c in cites],
                      "quotes": [c["quote"] for c in cites if c.get("quote")], "checks": list(labels) + notes, "flag": flag,
-                     "in_letter": True, "why": why, "line": i, "cited": bool(cites), "cited_as": [(c["quote"], str(c["label"])) for c in cites if c.get("quote")],
+                     "in_letter": True, "why": why, "line": i, "cited": bool(cites),
                      "needs_source": not cites and _needs_source(segment)}  # fmt: skip
             entries.append(entry)
             pieces.append({"t": shown, "n": entry, "flag": flag, **({"head": True} if item_heading(_PRINTED_QUOTE.sub("", shown)) else {})})
@@ -788,7 +754,7 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
         if start < len(pieces) or not pieces:
             rows_out.append(pieces[start:])
     _not_said_twice(lines_out)
-    _quotes_to_basis(lines_out, names)
+    _joined_quotes(lines_out)
     # a part's evidence note: it rests on the part's statements with no source of their own, never on a cited one (the note is written
     # only for a part whose every quote was found; older replies only). The statements the note counts are those that state a figure,
     # a code or a position with no source (what the quote check labelled before grouping); when their count matches the note's,
@@ -839,7 +805,6 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
         e.pop("line", None)
         e.pop("wide", None)
         e.pop("cited", None)
-        e.pop("cited_as", None)
         e.pop("needs_source", None)
     # blank runs folded to one paragraph break
     tidy: list[list[dict[str, Any]]] = []

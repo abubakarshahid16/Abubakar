@@ -3,11 +3,11 @@
  * the page header, the mailbox chip, the count line that filters, one toolbar, and the queries as one- or two-line rows.
  * The mailbox panel, the filters, the new-query form and the More menu's contents are the page's own and come in as `panels`.
  */
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 
 import { ChipButton, LinkButton, MoreMenu, Notice, PageHeader, RowButton, Button, Small, Stack, StatusChip, Tag, OneLine } from "../components/kit/Kit";
 import type { TechnicalQuery, TechnicalQueryAssignee } from "../api/client";
-import { formatWhen } from "../format/when";
+import { formatDay, formatWhen } from "../format/when";
 import { subjectView } from "../format/plainWords";
 import { NEW_LOOK } from "../look";
 import { countLine, evenTag, listSubject, numberWidth, queryTag, quickMatch, replyChip, statusChip, type QuickView } from "./technicalQueryQuestion";
@@ -54,18 +54,18 @@ export function TechnicalQueriesList(props: {
   const [kind, setKind] = useState<"TQ" | "CFC" | null>(null);
   const ofKind = (k: "TQ" | "CFC") => items.filter((item) => item.ref_type === k).length;
   const mixed = ofKind("TQ") > 0 && ofKind("CFC") > 0;
-  const shown = items.filter((item) => (!quick || quickMatch(quick, item)) && (!mixed || !kind || item.ref_type === kind));
+  // BY THE DAY IT CAME (owner, 23 Dec 2026: "I don't even know which TQs and CFCs came today"): today first, each day with its own heading and count
+  const today = formatDay(new Date().toISOString());
+  const [onlyToday, setOnlyToday] = useState(false);
+  const [byNumber, setByNumber] = useState(false);
+  const isToday = (item: TechnicalQuery) => formatDay(item.received_at) === today;
+  const cameToday = items.filter(isToday);
+  const shown = items.filter((item) => (!quick || quickMatch(quick, item)) && (!mixed || !kind || item.ref_type === kind) && (!onlyToday || isToday(item)))
+    .sort((a, b) => byNumber ? numberKey(a).localeCompare(numberKey(b)) : (b.received_at ?? "").localeCompare(a.received_at ?? "") || numberKey(a).localeCompare(numberKey(b)));
   const width = numberWidth(items);
   const noContractor = items.filter((item) => !item.contractor_name).length;
   const nobodyAll = items.length > 1 && items.every((i) => !i.assignee_user_id);
   const toggle = (view: QuickView) => props.onQuick(quick === view ? null : view);
-  // SAID ONCE (owner, 27 Nov 2026 12:32: 21 rows each carried the same "Waiting for approval"): the state most of the shown rows share
-  // is not repeated on each row; a row shows its chip only when its state differs. The count line names every state with its number,
-  // and when the rows are mixed one line says which state an unmarked row is in (new look; the classic look keeps a chip on every row).
-  const shownWords = shown.map((item) => statusChip(item.status, item.waiting_on_person).words);
-  // only a CLEAR majority loses its chips: near a half/half split hiding one group saves little and adds words (F's gate on #1987)
-  const top = NEW_LOOK && shownWords.length > 1 ? mostCommon(shownWords) : null;
-  const common = top !== null && shownWords.filter((w) => w === top).length * 2 > shownWords.length ? top : null;
   return (
     <Stack gap={3}>
       <PageHeader title="Technical Queries and CFCs" titleId="technical-queries-title" lead="Questions and change requests from contractors, each with a drafted reply for an engineer to check." />
@@ -99,6 +99,11 @@ export function TechnicalQueriesList(props: {
         {([[null, `All ${items.length}`], ["TQ", `TQ ${ofKind("TQ")}`], ["CFC", `CFC ${ofKind("CFC")}`]] as const).map(([k, words]) => (
           <Button key={words} size="sm" variant={kind === k ? "primary" : "secondary"} aria-pressed={kind === k} onClick={() => setKind(k)}>{words}</Button>))}
       </div> : null}
+      {items.length > 0 ? <div role="group" aria-label="Day and order" className="kit-row kit-gap-2">
+        <Button size="sm" variant={onlyToday ? "primary" : "secondary"} aria-pressed={onlyToday} onClick={() => setOnlyToday((on) => !on)}>
+          {`Came today ${cameToday.length}${cameToday.length && mixed ? ` (${cameToday.filter((i) => i.ref_type === "TQ").length} TQ, ${cameToday.filter((i) => i.ref_type === "CFC").length} CFC)` : ""}`}</Button>
+        <Button size="sm" aria-pressed={byNumber} variant={byNumber ? "primary" : "secondary"} onClick={() => setByNumber((on) => !on)}>Sort by number</Button>
+      </div> : null}
       <div role="toolbar" aria-label="Query actions" className="kit-row kit-gap-2">
           <Button size="sm" onClick={props.onHand} aria-expanded={props.handOpen}>New query</Button>
           <Button size="sm" onClick={props.onFilters} aria-expanded={props.filtersOpen} aria-controls="query-filters">{props.activeFilters > 0 ? `Filters (${props.activeFilters} active)` : "Filters"}</Button>
@@ -112,7 +117,10 @@ export function TechnicalQueriesList(props: {
       {props.rowsHidden ? null : <div className={`kit-stack kit-gap-2${props.shortList ? " kit-short-list" : ""}`} aria-label="Technical query list">
         {items.length === 0 ? <Small>{props.importing ? "The import is running: queries appear here as their messages arrive." : "No technical queries have been imported."}</Small> : null}
         {items.length > 0 && shown.length === 0 ? <Small>None right now.</Small> : null}
-        {shown.map((item) => {
+        {shown.map((item, at) => {
+          const day = formatDay(item.received_at);
+          const heads = !byNumber && (at === 0 || formatDay(shown[at - 1].received_at) !== day);
+          const words = statusChip(item.status, item.waiting_on_person).words;
           const tag = evenTag(queryTag(item), width);
           const reply = replyChip(item);
           const who = item.assignee_user_id ? (props.assignees.find((p) => p.id === item.assignee_user_id)?.display_name ?? "a person") : nobodyAll ? "" : "Nobody assigned";
@@ -125,20 +133,24 @@ export function TechnicalQueriesList(props: {
           // small on the second line; a row with no subject leads with its number
           const numberSmall = NEW_LOOK && Boolean(title);
           return (
-            <RowButton key={item.id} selected={props.selectedId === item.id} onClick={() => props.onOpen(item.id)}
+            <Fragment key={item.id}>
+            {heads ? <h3 className="pt-2 text-sm font-semibold text-slateish-100" data-testid="day-heading">{day === today ? `Today, ${day}` : day || "No date"} <span className="font-normal text-slateish-300">({shown.filter((i) => formatDay(i.received_at) === day).length})</span></h3> : null}
+            <RowButton selected={props.selectedId === item.id} onClick={() => props.onOpen(item.id)}
               first={numberSmall ? <OneLine title={title} lines={2}>{title}</OneLine>
                 : <>{tag ? <Tag testId="query-tag">{tag}</Tag> : null}{discipline ? <Tag>{discipline}</Tag> : null}{title ? <OneLine title={title} lines={NEW_LOOK ? 2 : 1}>{title}</OneLine> : null}</>}
-              second={((numberSmall && (tag || discipline)) || common === null || statusChip(item.status, item.waiting_on_person).words !== common || reply || item.contractor_name || who || item.due_at) ? <>
+              second={<>
                 {numberSmall && tag ? <span data-testid="query-tag" className="tabular-nums">{tag}</span> : null}
                 {numberSmall && discipline ? <span>{discipline}</span> : null}
-                {common === null || statusChip(item.status, item.waiting_on_person).words !== common ? <StatusChip word={approvalChipWords(item.status, props.approvalMode ?? null, statusChip(item.status, item.waiting_on_person).words)} testId="status-chip" /> : null}
+                <StatusChip word={approvalChipWords(item.status, props.approvalMode ?? null, words)} testId="status-chip" />
                 {reply ? <StatusChip word={reply} testId="reply-chip" /> : null}
                 {item.contractor_name || who ? <span>{[item.contractor_name, who].filter(Boolean).join(" · ")}</span> : null}
+                {day ? <span data-testid="row-received">came {byNumber ? formatWhen(item.received_at) : formatWhen(item.received_at).split(", ").pop()}</span> : null}
                 {item.due_at ? <span>due {formatWhen(item.due_at).split(",")[0]}</span> : null}
                 {/* SAID ONCE, NOT ON EVERY ROW (owner's written order, 27 Nov 2026 10:59): "No query number" is the count line's "N of them need a
                     query number" (it filters to them) and "No contractor" is the notice above; a row carries neither, and the opened query
                     still says its own problems in full */}
-              </> : null} />
+              </>} />
+            </Fragment>
           );
         })}
       </div>}
@@ -166,11 +178,7 @@ function setupNotes(noContractor: number, nobodyAll: boolean, total: number, isA
   );
 }
 
-/** The word most of the list shares (the first one met wins a tie, so the choice is stable as the list is read top to bottom). */
-export function mostCommon(words: string[]): string | null {
-  const n = new Map<string, number>();
-  for (const w of words) n.set(w, (n.get(w) ?? 0) + 1);
-  let best: string | null = null;
-  for (const w of words) if (best === null || n.get(w)! > n.get(best)!) best = w;
-  return best;
+/** A query's place by its number: the kind, then the number as a number ("CFC 9" before "CFC 10"); one without a number comes last. */
+function numberKey(q: TechnicalQuery): string {
+  return q.ref_number ? `${q.ref_type ?? ""} ${String(q.ref_number).padStart(8, "0")}` : "~";
 }

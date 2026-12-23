@@ -65,6 +65,13 @@ describe("the opened query in the owner's order", () => {
     expect(screen.getByTestId("approve-held").closest("details")).toBeNull();
   });
 
+  it("what COMPANY has written in the form already stands before the app's own response, to compare", async () => {
+    await open({ company_text: "Invented words of COMPANY." });
+    const own = screen.getByTestId("company-text");
+    expect(own).toHaveTextContent("Invented words of COMPANY.");
+    expect(inOrder([own, screen.getByRole("heading", { name: /^Proposed COMPANY response/ })])).toBe(true);
+  });
+
   it("the actions keep their place when they are not possible: no reply yet, or the form is switched off", async () => {
     await open({ status: "drafting", drafts: [] });
     for (const name of ["Open form", "Download Word", "Engineering approval", "Prepare email"]) expect(screen.getByRole("button", { name })).toBeDisabled();

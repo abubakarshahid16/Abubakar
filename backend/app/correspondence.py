@@ -255,6 +255,22 @@ def _reply_area(lines: list[str], whole: bool = False) -> tuple[bool, str, list[
     """(a reply heading was found, the reply text, the lines after the reply area). A COMPANY heading ("Company response", "Company
     evaluation ...") wins wherever it is; with none, the LAST reply heading counts (a form names its sections in order and the reply
     comes last). A reply written on the heading's own line ("Reply: Agreed, proceed") counts. `whole`: short lines too (the end of a sentence)."""
+    pick = _reply_span(lines)
+    if pick is None:
+        return False, "", []
+    start, inline, end = pick
+    keep = inline and (len(inline.split()) >= _PROSE_WORDS or _DECISION.search(inline))
+    body = [inline] if keep else []
+    for ln in lines[start + 1 : end]:
+        if ln.casefold().rstrip(" :") in _REPLY_SUBHEADINGS or _PLACEHOLDER.match(ln):
+            continue
+        if whole or len(ln.split()) >= _PROSE_WORDS or _DECISION.search(ln):
+            body.append(ln)
+    return True, " ".join(body).strip(), lines[end:]
+
+
+def _reply_span(lines: list[str]) -> tuple[int, str, int] | None:
+    """(the line of the reply heading, the reply written on it, the first line after the reply), or None."""
     last = company = None
     for i, ln in enumerate(lines):
         head, rest = _heading(ln)
@@ -265,24 +281,37 @@ def _reply_area(lines: list[str], whole: bool = False) -> tuple[bool, str, list[
             company = (i, rest)
     pick = company or last
     if pick is None:
-        return False, "", []
-    start, inline = pick
-    keep = inline and (len(inline.split()) >= _PROSE_WORDS or _DECISION.search(inline))
-    body, end = ([inline] if keep else []), len(lines)
-    for j in range(start + 1, len(lines)):
-        ln = lines[j]
-        if (
-            _REPLY_END.match(ln)
-            or _heading(ln)[0] is not None
-            or _OTHER_PARTY.match(ln)
-        ):
-            end = j  # the form's next label, another reply heading, or the contractor's own section ends the reply
-            break
-        if ln.casefold().rstrip(" :") in _REPLY_SUBHEADINGS or _PLACEHOLDER.match(ln):
-            continue
-        if whole or len(ln.split()) >= _PROSE_WORDS or _DECISION.search(ln):
-            body.append(ln)
-    return True, " ".join(body).strip(), lines[end:]
+        return None
+    # the form's next label, another reply heading, or the contractor's own section ends the reply
+    end = next((j for j in range(pick[0] + 1, len(lines))
+                if _REPLY_END.match(lines[j]) or _heading(lines[j])[0] is not None or _OTHER_PARTY.match(lines[j])), len(lines))  # fmt: skip
+    return pick[0], pick[1], end
+
+
+#: Stands in place of COMPANY's words where the one who writes a reply reads the form.
+REPLY_HIDDEN = "(COMPANY has begun its own answer in this box. It is not shown here: decide from the contract, on your own.)"
+
+
+def without_reply(pages: list[str]) -> list[str]:
+    """The form's pages without the words COMPANY has written in its reply boxes; the same pages when it holds none. So a reply is worked out on its own and an
+    engineer can compare the two (23 Dec 2026: a reply was written with COMPANY's words before it)."""
+    if reply_state(pages)[0] not in ("approved", "reply_unsigned"):
+        return pages
+    skip = _repeated_lines(pages)
+    raw = [(n, ln) for n, page in enumerate(pages) for ln in page.splitlines()]
+    kept = [i for i, (_n, ln) in enumerate(raw) if ln.strip() and ln.strip().casefold() not in skip]
+    span = _reply_span([raw[i][1].strip() for i in kept])
+    if span is None:
+        return pages
+    start, inline, end = span
+    gone = {i for i in kept[start + 1 : end] if raw[i][1].casefold().strip().rstrip(" :") not in _REPLY_SUBHEADINGS}
+    out: list[list[str]] = [[] for _ in pages]
+    for i, (n, ln) in enumerate(raw):
+        if i == kept[start]:
+            out[n] += [ln[: ln.rindex(inline)].rstrip() if inline else ln, REPLY_HIDDEN]
+        elif i not in gone:
+            out[n].append(ln)
+    return ["\n".join(page) for page in out]
 
 
 def _heading(line: str) -> tuple[str | None, str]:

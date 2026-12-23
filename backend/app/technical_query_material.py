@@ -16,7 +16,7 @@ Nothing is written here; ids and counts only would ever be logged.
 
 from __future__ import annotations
 
-from . import merged_view, part_search
+from . import correspondence, merged_view, part_search
 
 #: The most characters of material one draft carries, and of it the most the e-mails may take (a long quoted thread never pushes
 #: the attachments out). A cut is always marked, never silent.
@@ -216,11 +216,8 @@ def _attachment(conn, doc: str, n: int, media_type: str) -> str:
     ).fetchall() or merged_view.pages_through_parts(
         conn, doc, lambda part: not _blocked(conn, part)
     )
-    body = "\n".join(
-        f"[page {p[0]}] {str(p[1] or '').strip()}"
-        for p in pages
-        if str(p[1] or "").strip()
-    )
+    said = correspondence.without_reply([str(p[1] or "") for p in pages])  # COMPANY's own words in the form's boxes are never given to the one who writes
+    body = "\n".join(f"[page {p[0]}] {text.strip()}" for p, text in zip(pages, said, strict=True) if text.strip())
     readings = part_search.as_context(
         part_search.readings_of(conn, doc, {doc}, full=True)
     )
