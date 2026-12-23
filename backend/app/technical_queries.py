@@ -1831,7 +1831,7 @@ def prepare_evidence(
         proposals, proposal_note = technical_query_questions.from_pages(pages_sent, progress)
     # a question read from fewer pages of the form than ask something, or short beside its request section, is said on the query
     # (live read of 22 Dec 2026: the real ask was on page 2)
-    reading += technical_query_questions.reading_notes(asked_in, proposals)
+    reading += [*technical_query_questions.reading_notes(asked_in, proposals), *technical_query_questions.not_asked_in(context, asked_in)]
     # when the mail asks nothing, the attached form's own question field: never the mail's introduction (lead-4, 26 Nov 2026)
     fallback = "" if proposals else technical_query_questions.form_question(asked_in)
     from . import technical_query_wording

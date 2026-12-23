@@ -166,14 +166,14 @@ def same_number(form: str | None, own: str | None) -> bool:
 
 
 def own_forms(own: str | None, files: list[tuple[str, list[str]]]) -> list[int]:
-    """The places in `files` [(file name, its pages' text)] of the query's own form: the files whose first page prints the query's number, else those whose name
-    starts with it; [] when none does. Everything else is an enclosure."""
+    """The places in `files` [(file name, its pages' text)] of the query's own form: the files whose first page prints the query's number, then those whose name
+    starts with it (a scan prints none); [] when none does. Everything else is an enclosure."""
     from . import technical_query_bundle as B
 
     if not own:
         return []
     printed = [n for n, (_name, pages) in enumerate(files) if any(same_number(key, own) for key, _said in B.own_numbers(pages[0] if pages else ""))]
-    return printed or [n for n, (name, _pages) in enumerate(files) if (named := _named(name)) and same_number(named[0], own)]
+    return printed + [n for n, (name, _pages) in enumerate(files) if n not in printed and (named := _named(name)) and same_number(named[0], own)]
 
 
 def _files(rows) -> list[File]:

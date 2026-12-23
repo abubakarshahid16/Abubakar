@@ -56,7 +56,7 @@ SHEET = {
         "requests": {"type": "array", "items": {"type": "object", "required": ["asks", "kind", "stance", "decision", "conditions", "to_do"], "properties": {
             "asks": {"type": "string"}, "kind": {"type": "string", "enum": ["asks_company", "background"]},
             "stance": {"type": "string", "enum": ["confirmed", "confirmed_with_condition", "not_yet_confirmed", "not_accepted", "information_only"]},
-            "decision": {"type": "string"}, "conditions": _POINTS, "to_do": _THINGS, "to_submit": _POINTS}}},
+            "decision": {"type": "string"}, "their_reason": {"type": "string"}, "conditions": _POINTS, "to_do": _THINGS, "to_submit": _POINTS}}},
         "not_there": _POINTS,
         "notes": _POINTS,
     },
@@ -91,6 +91,7 @@ DECIDE = (
     "`decision`: COMPANY's answer first, as COMPANY says it (it is accepted, not accepted, confirmed, or what applies), in one sentence with the one reason that decides it. When an earlier COMPANY answer in the sources decides it, "
     "name it. When the contract sets a route or a plan for such a request, or a paper that already gives what is asked, that is the answer. "
     "`not_yet_confirmed` is ONLY for a proposal whose impact cannot be judged without data the contractor holds, or when two answers are possible and no rule of the contract picks one; the decision then says what holds until then.\n"
+    "`their_reason`: when the contractor gives a reason or quotes a clause or a note for its view that the decision does not follow, one sentence that answers that very reason, with its mark; else empty. "
     "`conditions`: only limits that stand in the clause that decides, or values the contractor has to meet for this item. Everything a general reader would add for safety (another review, "
     "another party's approval, a waiver route, a procedure for deviations, repeated duties) is NOT a condition unless the deciding clause demands it for this case or the contractor asks to deviate. "
     "`to_do`: each thing the contractor has to do to carry out this decision, naming its paper, however many; at least what the decision asks it to follow, change or submit. When the answer is that the contractor finds, chooses or gets something itself, say from whom or where, and what it does with it. What the contractor has to do under the contract anyway is left out; `needed_for` is `general_duty` only where you are not sure of that. `to_submit`: only the data that this decision still waits for, the fewest that settle it; nothing when it is decided.\n"
@@ -224,6 +225,8 @@ def numbered(sheet: dict) -> tuple[dict, list[Point]]:
     for n, r in enumerate(_asked(sheet), start=1):
         entry = {"id": f"R{n}", "asks": r.get("asks"), "stance": r.get("stance"),
                  "decision": put(f"R{n}", r.get("decision"), str(r.get("asks") or "Request"), r.get("stance"), True)}  # fmt: skip
+        if reason := str(r.get("their_reason") or "").strip():
+            entry["answer_to_their_reason"] = {"id": f"R{n}.A", "text": put(f"R{n}.A", reason)}
         for key, letter in (("conditions", "C"), ("to_do", "T"), ("to_submit", "S")):
             entry[key] = [{"id": f"R{n}.{letter}{k}", "text": put(f"R{n}.{letter}{k}", text, holds=key == "conditions")} for k, text in enumerate(_strings(r.get(key)), start=1)]
         listed["requests"].append(entry)

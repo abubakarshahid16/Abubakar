@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import sqlite3
 
+import pytest
+
 from app import technical_query_files as F
 from app import technical_query_material as M
 from app import technical_query_questions as Q
@@ -35,8 +37,24 @@ def test_all_pages_are_read_when_no_form_is_known_or_the_form_asks_nothing():
     assert Q.asking(silent, _key()) == silent
 
 
-def test_a_name_counts_only_where_no_page_prints_the_number():
-    assert F.own_forms(_key(), [(f"{OWN} list.pdf", ["words"]), ("form.pdf", [FORM])]) == [1]
+@pytest.mark.parametrize("said", [
+    "Please review the attached list of queries and advise.", "Please confirm the items in the attached list are acceptable to COMPANY.",
+    "Request for clarification on lids, see attached letter.", "Please refer to the attached list of queries and provide COMPANY reply.",
+    "COMPANY is requested to respond to the questions listed in Attachment 1.", "Please confirm the lid as shown in Annex 2.",
+])  # fmt: skip
+def test_a_form_that_leaves_its_requests_to_an_enclosure_never_loses_them(said):
+    context = _context(("list.pdf", ENCLOSURE), ("form.pdf", f"CFC No.: {OWN}\n\nQuestion\n{said}\n"))
+    assert Q.asking(context, _key()) == context and Q.not_asked_in(context, context) == []
+
+
+def test_a_form_that_asks_and_also_encloses_a_paper_keeps_its_own_question_and_says_what_was_not_used():
+    context = _context(("list.pdf", ENCLOSURE), ("form.pdf", f"{FORM}The data sheet is attached.\n"))
+    asked = Q.asking(context, _key())
+    assert {p["filename"] for p in asked} == {"form.pdf"} and "list.pdf" in Q.not_asked_in(context, asked)[0]["line"]
+
+
+def test_the_file_that_prints_the_number_comes_before_one_only_named_by_it():
+    assert F.own_forms(_key(), [(f"{OWN} list.pdf", ["words"]), ("form.pdf", [FORM])]) == [1, 0]
     assert F.own_forms(_key(), [("list.pdf", ["words"]), (f"{OWN}.pdf", ["scan"])]) == [1]
 
 

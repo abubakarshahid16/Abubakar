@@ -464,3 +464,11 @@ def test_a_change_order_never_stands_beside_no_impact():
     assert got["notes"] == [D.ASIDE + r["to_do"][1], D.ASIDE + r["to_submit"][1]]
     for other in ({"cost": {"answer": "company"}}, {"conflict": {"asked": True, "answer": "real"}}, {"conflict": {"asked": False, "answer": "none"}}):
         assert D.without_claims({**sheet, **other})["requests"] == [r]
+
+
+def test_the_contractors_own_reason_is_answered_in_the_letter():
+    reason = f"The note the contractor quotes does not change this, every lid is at least 900 mm wide {WIDE}."
+    sheet = {**SHEET, "requests": [{**SHEET["requests"][0], "their_reason": reason}]}
+    listed, points = D.numbered(sheet)
+    assert listed["requests"][0]["answer_to_their_reason"] == {"id": "R1.A", "text": reason} and "R1.A" in {p.id for p in points}
+    assert "R1.A" not in {p.id for p in D.numbered(SHEET)[1]} and reason in json.loads(D.as_letter(points))["evaluation"]

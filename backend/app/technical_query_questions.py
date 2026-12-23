@@ -476,15 +476,36 @@ def _file_pages(context: list[dict[str, Any]]) -> list[tuple[Any, list[tuple[Any
     return list(files.items())
 
 
+#: The form points to a paper that came with it; and it points to the requests themselves there.
+_ENCLOSED = re.compile(r"\b(?:attach\w*|enclos\w*|annex\w*|appendi\w*)\b", re.IGNORECASE)
+_LISTED = re.compile(r"\b(?:lists?|quer(?:y|ies)|questions?|items?|comments?|points?|requests?|letter|table|register)\b", re.IGNORECASE)
+
+
+def _asks_itself(said: str) -> bool:
+    """The form's request can be understood from the form: it asks something without pointing to an enclosure, and never says its requests stand in one."""
+    sentences = [s for s in re.split(r"(?<=[.?;:])\s+", said) if s.strip()]
+    if any(_ENCLOSED.search(s) and _LISTED.search(s) for s in sentences):
+        return False
+    return any(_REQUEST.search(s) and len(re.findall(r"[^\W\d_]{2,}", s)) >= 4 for s in sentences if not _ENCLOSED.search(s))
+
+
 def asking(context: list[dict[str, Any]], own: str | None) -> list[dict[str, Any]]:
-    """The pages the query's question is read from: those of its own form when that form states a request, never an enclosure's (live, 23 Dec 2026: 87 % of one
-    query's question was the text of its enclosure). All pages when no file is known to be its form, or the form asks nothing itself."""
+    """The pages the query's question is read from: those of its own form when that form states its request, never an enclosure's (live, 23 Dec 2026: 87 % of one
+    query's question was the text of its enclosure). All pages when no file is known to be its form, or the form leaves its requests to an enclosure."""
     from .technical_query_files import own_forms
 
     files = _file_pages(context)
     names = {files[n][0] for n in own_forms(own, [(str(name or ""), [text for _page, text in pages]) for name, pages in files])}
     form = [part for part in context if part.get("filename") in names]
-    return form if len(names) < len(files) and form_question(form) else context
+    return form if len(names) < len(files) and _asks_itself(form_question(form)) else context
+
+
+def not_asked_in(context: list[dict[str, Any]], asked_in: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The line that says which files the question was NOT taken from, for the engineer; [] when every file was used."""
+    used = {part.get("filename") for part in asked_in}
+    left = list(dict.fromkeys(str(part.get("filename") or "a file") for part in context if part.get("filename") not in used))
+    line = f"The question was taken from the contractor's form. Not used for the question: {', '.join(left)}."
+    return [{"filename": "", "pages_read": 0, "page_count": None, "line": line}] if left else []
 
 
 def _section_bodies(lines: list[str]) -> list[list[str]]:
