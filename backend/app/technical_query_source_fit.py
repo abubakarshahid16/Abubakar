@@ -50,19 +50,22 @@ _WORD = re.compile(r"[A-Za-z][A-Za-z0-9\-/.]{3,}")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
 _TAG = re.compile(r"\[S(\d+)[^\]]*\]")
 _NOT_FOUND = re.compile(r"not found in the documents|do(?:es)? not (?:contain|state|specify|mention)", re.IGNORECASE)
-#: A plain request ("Submit the extract of the drawing.") and a remark that a paper or a clause was not found claim nothing a source could say (scored on
-#: 23 Dec 2026: 8 of 19 held sentences were such). The WHOLE sentence is that and nothing more: one that also decides, states a fact, sets a duty, a time
-#: or a value is judged as before (`_CLAIMS`, a figure with a unit).
-_PAPER = (r"(?:extracts?|cop(?:y|ies)|drawings?|diagrams?|documents?|papers?|pages?|sheets?|datasheets?|calculations?|references?|clauses?|sections?|tables?|figures?|"
-          r"standards?|specifications?|procedures?|revisions?|reports?|philosophy|attachments?|appendix|annex)")
-_WORDS = r"(?:[^\s.;:,]|[.,](?=\d)){1,40}"
-_ASKS = re.compile(r"[\s>*\-•]{0,6}(?:\(?\d{1,3}[.)][ \t]{0,3})?(?:next step:[ \t]*)?(?:please[ \t]+)?(?:submit|send|share|provide)[ \t]+(?:" + _WORDS + r"[ \t]+){0,6}?" + _PAPER
-                   + r"(?:[ \t]+" + _WORDS + r"){0,14}[ \t]*[.;]?\s*", re.IGNORECASE)  # fmt: skip
-_ABSENT = re.compile(r"[\s>*\-•]{0,6}(?:the|this|that)?[ \t]*(?:" + _WORDS + r"[ \t]+){0,4}?" + _PAPER + r"(?:[ \t]+" + _WORDS + r"){0,10}?[ \t]+(?:is|are|was|were|has|have)[ \t]+not[ \t]+"
-                     r"(?:been[ \t]+)?(?:found|seen|among)(?:[ \t]+" + _WORDS + r"){0,10}[ \t]*[.;]?\s*", re.IGNORECASE)  # fmt: skip
-_CLAIMS = re.compile(r"\b(?:shall|must|should|may|can|will|required?|requires|accept\w*|reject\w*|approv\w*|confirm\w*|conflicts?|contradict\w*|govern\w*|preva\w+|preced\w+|"
-                     r"appl(?:y|ies|ied)|permit\w*|allow\w*|compl(?:y|ies)|meets?|suitable|pays?|costs?|schedule|delay\w*|shows?|states?|says?|gives?|proves?|covers?|before|after|until|"
-                     r"prior|within|unless|only|if|when|so|therefore|because|as|since|per|to|but|which|and|with[ \t]+no|no|need\w*|instead|without)\b", re.IGNORECASE)  # fmt: skip
+#: A plain request ("Submit the extract of the lid drawing.") and a remark that a paper was not found claim nothing a source could say (scored on
+#: 23 Dec 2026: 8 of 19 held sentences were such). Two short forms and no other, read whole: the thing asked for is the paper itself, and a name follows
+#: with no joining word but "of" and "for" (`_JOINS` is a closed class: "with", "at", "in line with", "following" open a duty, a cost or a time). A
+#: list of forbidden words let a new wording through each time (two reviews of 23 Dec 2026); what does not fit these forms is judged as before.
+_PAPER = (r"(?:extracts?|cop(?:y|ies)|drawings?|diagrams?|documents?|papers?|pages?|sheets?|datasheets?|calculations?|clauses?|sections?|standards?|specifications?|procedures?|"
+          r"reports?|attachments?)")
+_JOINS = (r"(?:about|above|across|after|against|ahead|along|alongside|amid|among|around|as|at|and|because|before|behind|below|beneath|beside|besides|between|beyond|but|by|considering|"
+          r"despite|down|due|during|except|excluding|following|from|given|if|in|including|inside|instead|into|like|near|nor|not|off|on|onto|or|out|outside|over|owing|pending|per|plus|"
+          r"regarding|showing|since|so|subject|than|that|through|throughout|to|toward|towards|under|unless|until|up|upon|using|versus|via|when|where|whereas|which|while|who|with|"
+          r"within|without|is|are|was|were|be|been|being|has|have|had|shall|must|should|may|can|will|would|could|might|do|does|did|no|only)")
+_NAME = r"(?!" + _JOINS + r"\b)(?:[\w&/'’()-]|\.(?=\d)){1,40}"
+_ASKS = re.compile(r"[\s>*\-•]{0,6}(?:\(?\d{1,3}[.)][ \t]{0,3})?(?:next step:[ \t]*)?(?:please[ \t]+)?(?:submit|send|share|provide)[ \t]+(?:the|a|an)[ \t]+(?:(?:revised|updated|missing|"
+                   r"relevant|complete|full|current|latest)[ \t]+)?" + _PAPER + r"(?:[ \t]+(?:of|for)(?:[ \t]+" + _NAME + r"){1,8})?[ \t]*\.?\s*", re.IGNORECASE)  # fmt: skip
+_ABSENT = re.compile(r"[\s>*\-•]{0,6}(?:(?:the|this)[ \t]+)?(?:" + _NAME + r"[ \t]+){0,4}?" + _PAPER + r"(?:[ \t]+(?:of[ \t]+)?" + _NAME + r"){0,5}?[ \t]+(?:is|are|was|were|has|have)[ \t]+not[ \t]+"
+                     r"(?:been[ \t]+)?(?:(?:found|seen)(?:[ \t]+(?:in|among)[ \t]+the(?:[ \t]+" + _NAME + r"){1,6})?|among[ \t]+the[ \t]+(?:documents|papers)[ \t]+(?:seen|held|given))"
+                     r"[ \t]*\.?\s*", re.IGNORECASE)  # fmt: skip
 
 
 def _claims_nothing(sentence: str) -> bool:
@@ -70,7 +73,7 @@ def _claims_nothing(sentence: str) -> bool:
     from .technical_query_unsupported import _VALUE
 
     plain = re.sub(r"[ \t]+(?=[.;]?\s*$)", "", _TAG.sub(" ", sentence))
-    return bool(len(plain) <= 300 and (_ASKS.fullmatch(plain) or _ABSENT.fullmatch(plain)) and not _CLAIMS.search(plain) and not _VALUE.search(plain))
+    return bool(len(plain) <= 250 and (_ASKS.fullmatch(plain) or _ABSENT.fullmatch(plain)) and not _VALUE.search(plain))
 
 
 MARK = "The AI found no support in {tags}. Check that source, then approve."
@@ -169,19 +172,11 @@ def judge(answer: str, sources: dict[int, str], app=None, backed: list[str] | No
     sentence found SAID by its source is added to `backed` (its words as in the reply), so a COMPANY position it states is not labelled;
     one not judged, or not shown, is not added (the position label stays)."""
     weak: list[int] = []
-    from .technical_query_unsupported import _VALUE
-
     items: list[tuple[str, str, list[int]]] = []
     said: list[str] = []
     pointed: list[bool] = []
     past = 0
-    basis = False
     for line in (answer or "").split("\n"):
-        if line.startswith("**"):
-            basis = line.strip().lower() == "**basis**"
-        named = re.sub(r"\band\b", ",", _TAG.sub(" ", line))
-        if basis and not _CLAIMS.search(named) and not _VALUE.search(named):  # a paper and its clause: the quote check reads its words, and it decides nothing
-            continue
         before = ""  # the sentence just before on this line, when it cites nothing itself
         for sentence in _SENTENCE.split(line):
             tags = [int(n) for n in _TAG.findall(sentence)]

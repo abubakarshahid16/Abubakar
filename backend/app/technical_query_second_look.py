@@ -542,13 +542,15 @@ def better(text: str, question: str, ask: Callable[..., str], again: Callable[[s
         first = marks_inside(read)
         text = json.dumps(first, ensure_ascii=False)
     if len(_sentences(letter_lines(first))) > MAX_SENTENCES or not (found or redone):
-        return text
+        return _said_unproven(first, redone) if redone else text
     refusal, last = None, None
+    judged = not redone  # a second reply whose decisions no comparison has read: what was found in the first one stands for it
     opened: list[str] = []  # the decisions found not proven, once the reply cannot be written again
     for attempt in range(1, TRIES + 1):
         try:
             if not found:  # a second reply with nothing for the writer to do: its decisions are still held against their sources
                 compared(question, first, first, ask, unproven=opened)
+                judged = True
                 if not opened:
                     return text
                 found = {"unproven": opened}
@@ -558,11 +560,15 @@ def better(text: str, question: str, ask: Callable[..., str], again: Callable[[s
                 refusal, last = "it was not the JSON object asked for.", None
             else:
                 last = second = marks_inside(second)
-                refusal = refused(first, second, bool(opened)) or compared(question, first, second, ask, opened, unproven)
+                refusal = refused(first, second, bool(opened))
+                if refusal is None:
+                    refusal = compared(question, first, second, ask, opened, unproven)
+                    judged = True
             if refusal is None:
                 log.info("technical query second look: used at try %d, letter %d to %d words, found %s", attempt, words(letter_lines(first)),
                          words(letter_lines(second)), {k: len(v) for k, v in found.items()})  # fmt: skip
-                kept = [] if "not_yet_confirmed" in _decisions(second) - _decisions(first) else opened  # not opened: it still stands as it was
+                # one decision opened and no other to open: said in the letter itself. Else each one found stands noted, also one that may be right now
+                kept = [] if len(opened) == 1 and "not_yet_confirmed" in _decisions(second) - _decisions(first) else opened
                 return _said_unproven(_not_printed(put_back(first, second)), kept)
             opened = list(dict.fromkeys([*opened, *unproven]))
             if unproven and again is not None:
@@ -577,7 +583,7 @@ def better(text: str, question: str, ask: Callable[..., str], again: Callable[[s
             refusal += ("\nThe sources do not prove these decisions. Say of each that it is not yet confirmed and what is needed, with the stance not_yet_confirmed:"
                         + _listed(unproven))
         log.info("technical query second look: try %d not used (%s)", attempt, " ".join(refusal.split()[:5]).split(":")[0])
-    return _said_unproven(first, opened)
+    return _said_unproven(first, opened if judged else list(dict.fromkeys([*redone, *opened])))
 
 
 def _readable(text: str) -> str | None:

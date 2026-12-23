@@ -452,6 +452,12 @@ def test_a_decision_its_source_does_not_prove_is_written_again_from_the_sources_
     assert not S.faults(short)
     out, _asked, _ = _judged([UNPROVEN], *[[UNPROVEN]] * (S.TRIES + 1), again=short, writer=short)
     assert out["notes"][0].startswith(S.UNPROVEN) and out["evaluation"] == short["evaluation"]
+    # a new reply no comparison ever read (each text for it refused by code, or no object): what was found stands
+    for writer in ("no", {**GOOD, "stances": []}):
+        calls = iter([GOOD])
+        out = json.loads(S.better(json.dumps(DRAFT), "q", lambda rules, prompt, schema=None, w=writer, calls=calls: json.dumps(
+            {**_same(prompt), "against": [UNPROVEN]} if rules == S.COMPARE else next(calls, w)), lambda finding: json.dumps(DRAFT)))
+        assert out["notes"][0].startswith(S.UNPROVEN) and out["evaluation"] == DRAFT["evaluation"]
     # the new reply is judged too, and is never written a third time
     _out, asked, findings = _judged([UNPROVEN], [UNPROVEN], again=DRAFT)
     assert len(findings) == 1
