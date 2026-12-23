@@ -561,7 +561,7 @@ def written(question: str, prompt: str, ask: Callable[..., str], beside: Callabl
         if isinstance(sheet, dict) and (missed := not_decided(sheet, question)):  # once more, for a request no entry answers
             try:
                 again = parse_json(ask(DECIDE + _PROPOSAL_RULE, prompt + MISSED + "\n".join(missed), SHEET) or "", SHEET_KEYS)
-            except Exception as exc:  # noqa: BLE001 - the first decisions stand, and what they miss holds approval
+            except Exception as exc:  # noqa: BLE001 - logged by its kind (`errors.fell_back`): the first decisions stand, and what they miss holds approval
                 again = errors.fell_back("technical_query_decide: the second try of the decisions did not finish; the first stands", exc, None)
             if isinstance(again, dict) and len(not_decided(again, question)) < len(missed):
                 sheet = again
