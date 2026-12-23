@@ -341,9 +341,10 @@ def next_ready(conn) -> str | None:
 
 
 def _loop() -> None:
-    from . import technical_query_bundle, technical_query_files
+    from . import technical_query_bundle, technical_query_files, technical_query_zip
 
     try:
+        technical_query_zip.open_stored(_stop.is_set)  # once per stored zip: the forms inside are read, nobody sends the e-mail twice
         technical_query_files.split_stored(_stop.is_set)  # once per stored e-mail: one with a file per form gives each its own query
         technical_query_bundle.split_stored(_stop.is_set)  # once per stored attachment: a file of many forms gives each its own query
     except Exception as exc:  # noqa: BLE001 - logged by its class; the preparations below go on

@@ -306,7 +306,8 @@ def split_message(message_id: str) -> int:
                 (message_id,),
             ).fetchall()
             others = [dict(a) for a in conn.execute(  # what the e-mail brought besides: a signature's picture is nothing
-                "SELECT id, filename, document_id, scan_status, split_at FROM query_attachments WHERE message_id=? AND split_from IS NULL AND inline_picture=0", (message_id,)
+                "SELECT id, filename, document_id, scan_status, split_at FROM query_attachments WHERE message_id=? AND split_from IS NULL AND inline_picture=0"
+                " AND NOT EXISTS (SELECT 1 FROM query_attachments z WHERE z.from_zip=query_attachments.id)", (message_id,)  # an opened zip is its files
             ) if a["id"] not in {r["id"] for r in rows}]  # fmt: skip
             free = row is not None and conn.execute(B._UNTOUCHED, (row["query_id"],)).fetchone() is not None
             alone = row is not None and conn.execute(  # an earlier or later e-mail in the query: it is about more than these files
@@ -327,7 +328,7 @@ def split_message(message_id: str) -> int:
 
 def _awaited(a: dict) -> bool:
     """A Word or PDF file of the e-mail that is not stored yet and was not refused by the safety check."""
-    return not a["document_id"] and not a["split_at"] and a["scan_status"] == "pending" and str(a["filename"]).lower().endswith((".pdf", ".docx"))
+    return not a["document_id"] and not a["split_at"] and a["scan_status"] == "pending" and str(a["filename"]).lower().endswith((".pdf", ".docx", ".zip"))
 
 
 def _split(row: dict, files: list[File], free: bool, alone: bool, unread: list[str]) -> tuple[int, str | None]:

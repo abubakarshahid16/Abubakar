@@ -83,7 +83,7 @@ TEST_ALLOWED_HOSTS = "testserver"
 #: run: `isolate()` sets these after copying the code's defaults. Only for a
 #: switch the owner turned on by default; EGRESS_SAFE still checks the value.
 TEST_PINS: dict[str, object] = {
-    "technical_query_decide_first_enabled": False,  # on in the app: see EGRESS_SAFE below
+    "technical_query_decide_first_enabled": False,  # see EGRESS_SAFE below
     # On by default since #736 (owner decision 2026-10-10); in tests it would
     # be a model call per standard per review.
     "applicability_reasoning_enabled": False,
@@ -236,7 +236,7 @@ EGRESS_SAFE: dict[str, object] = {
     "technical_query_return_form_enabled": True,  # the reply in the contractor's own form (22 Dec 2026): local only, nothing sent
     "technical_query_bundle_split_enabled": True,  # one query per form of a file holding many (22 Dec 2026): local only, nothing sent
     "technical_query_second_look_enabled": True,  # the second look at a new reply (23 Dec 2026): the same Claude app and send gate
-    "technical_query_decide_first_enabled": False,  # decided first, then written (23 Dec 2026): on in the app; `test_tq_decide_first` turns it on, the others test the old way
+    "technical_query_decide_first_enabled": False,  # decided first, then written (23 Dec 2026); `test_tq_decide_first` turns it on, the others test the old way
     "technical_query_rule_fit_enabled": True,  # does each rule fit this case (23 Dec 2026): the same Claude app and send gate
     "technical_query_find_sources_enabled": True,  # the source of a labelled sentence looked for once (23 Dec 2026): the same Claude app and send gate
     "tq_eml_export_enabled": False,  # the reply email file (22 Dec 2026): off by default; its tests turn it on; builds a file, sends nothing

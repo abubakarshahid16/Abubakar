@@ -354,6 +354,8 @@ describe("Technical Queries screen", () => {
     expect(attachmentsRead([{ attachments: [att("query.pdf", "application/pdf", true), { ...att("logo1.png", "image/png", false), inline_picture: 1 }, { ...att("logo2.gif", "image/gif", false), inline_picture: 1 }] }])?.line)
       .toBe("1 of 1 attachment read; 2 signature pictures, not attachments");
     expect(notReadWhy({ filename: "many.pdf", document_id: null, parse_status: "split", scan_status: "static_check_passed" })).toContain("each one now has its own entry");
+    expect(notReadWhy({ filename: "papers.zip", document_id: null, parse_status: "pending", scan_status: "zip_opened" })).toBeNull();
+    expect(notReadWhy({ filename: "papers.zip", document_id: null, parse_status: "pending", scan_status: "zip_not_opened", scan_detail: "it is locked with a password" })).toBe("zip file, not opened: it is locked with a password");
     expect(notReadWhy({ filename: "old.doc", document_id: null, parse_status: "pending", scan_status: "pending" })).toBe("older Word format (.doc), not read: save it as .docx");
     expect(notReadWhy({ filename: "x.docx", document_id: null, parse_status: "pending", scan_status: "static_check_flagged" })).toBe("Word with active content, its text is not used");
     // a paper whose reading a person stopped is said so, never "not read yet" (owner order of 2 Dec 2026)

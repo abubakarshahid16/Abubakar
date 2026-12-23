@@ -105,6 +105,7 @@ def test_the_mailbox_import_reads_a_word_attachment_but_not_a_picture(monkeypatc
                               subject="PRJ-INV-TQ-7 - Invented", body="b", received_at="2026-11-20T10:00:00Z", attachments=attachments,
                               label_ids=["L1"])  # fmt: skip
     stored = {
+        "id": "q1",
         "messages": [
             {
                 "provider_message_id": "m1",

@@ -344,7 +344,7 @@ export const technicalQueriesApi = {
   confirmResolution: (id: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/confirm-resolution`, { method: "POST" }),
 };
 
-type QueryAttachment = { filename: string; media_type?: string | null; inline_picture?: number | boolean; document_id: string | null; parse_status: string; scan_status: string };
+type QueryAttachment = { filename: string; media_type?: string | null; inline_picture?: number | boolean; document_id: string | null; parse_status: string; scan_status: string; scan_detail?: string | null };
 
 /** A picture shown inside the mail body (a signature logo): counted apart, never an attachment to read. */
 export const isInlinePicture = (a: { inline_picture?: number | boolean }) => a.inline_picture === 1 || a.inline_picture === true;
@@ -356,6 +356,8 @@ export function notReadWhy(a: QueryAttachment): string | null {
   const ext = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : "";
   if (a.parse_status === "split") return "holds several queries: each one now has its own entry and its own pages";
   if (a.document_id && a.parse_status === "ready") return null;
+  if (a.scan_status === "zip_opened") return null; // its files are listed beside it
+  if (a.scan_status === "zip_not_opened") return `zip file, not opened: ${a.scan_detail ?? "it could not be read"}`;
   // a person stopped its reading (Documents page): said plainly, never "not read yet"
   if (a.document_id && a.parse_status === "stopped") return "this attachment was stopped before it was fully read";
   if (/^(xlsm|xltm|docm|dotm|pptm|potm|ppsm|xlam|ppam)$/.test(ext) || /macroenabled/i.test(a.media_type ?? "")) return "macro file, not opened";
