@@ -576,11 +576,8 @@ class Investigation(agentic_rag.Loop):
                 "is not a ruling until confirmed):\n" + self.shown(refs))  # fmt: skip
 
     def may_look(self, doc: str) -> bool:
-        """The query's own attachments (the ones its material carries: allowed, not blocked): context to look at, never a source.
-        A form in which COMPANY has written its own answer is not shown: the reply is decided from the contract, on its own."""
-        from . import technical_query_material
-
-        return doc in self.own - self.cited and not technical_query_material.form_begun(doc)
+        """The query's own attachments (the ones its material carries: allowed, not blocked): context to look at, never a source."""
+        return doc in self.own - self.cited
 
     def handlers(self) -> dict:
         return {**super().handlers(), "earlier_replies": self.tool_replies}

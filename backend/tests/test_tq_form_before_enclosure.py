@@ -110,6 +110,6 @@ def test_the_form_is_given_first_and_whole_beside_a_long_enclosure(monkeypatch):
     conn.executemany("INSERT INTO pages VALUES(?,1,?)", [("long", "door " * 9000), ("form", FORM)])
     for name, value in {"own_attachment_ids": {"long", "form"}, "_held_out": (frozenset(), {}), "_messages": ([], 0), "held_out_message_ids": frozenset(), "_blocked": False}.items():
         monkeypatch.setattr(M, name, lambda *_a, value=value: value)
-    monkeypatch.setattr(M, "_attachment", lambda conn, doc, n, _t, form=None: f"Attachment {n}: " + conn.execute("SELECT text FROM pages WHERE document_id=?", (doc,)).fetchone()[0])
+    monkeypatch.setattr(M, "_attachment", lambda conn, doc, n, _t: f"Attachment {n}: " + conn.execute("SELECT text FROM pages WHERE document_id=?", (doc,)).fetchone()[0])
     text, carried = M.material(conn, "q", None)
     assert "which invented lid book" in text and text.index("Attachment 1") < text.index("lid book") < text.index("door door") and carried == {"long", "form"}

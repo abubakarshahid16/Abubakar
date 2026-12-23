@@ -67,13 +67,8 @@ def page_items(page_text: str) -> list[str]:
     return items_of("\n".join(kept))
 
 
-#: A number broken at a line's end after its hyphen ("12-LIDS-" / "005") is the number on one line.
-_BROKEN_NUMBER = re.compile(r"(?<=[\w]-)[ \t]*\n[ \t]*(?=\d)(?!\d{1,2}[.)](?:\s|$))|(?<=[A-Za-z]-)[ \t]+(?=\d)(?!\d{1,2}[.)](?:\s|$))|(?<=\d-)[ \t]*\n[ \t]*(?=[A-Z])")
-
-
 def _squash(text: str | None) -> str:
-    text = text or ""
-    return " ".join((_BROKEN_NUMBER.sub("", text) if "-" in text else text).split()).casefold()
+    return " ".join((text or "").split()).casefold()
 
 
 #: A leading item mark ("1.", "(b)", "ii)", "-") and the end punctuation of a request: not part of what the request says.
@@ -159,10 +154,6 @@ def _within(short: tuple[tuple[str, int], ...], long: tuple[tuple[str, int], ...
     return False
 
 
-_OPPOSITES = (("increase", "decrease"), ("increased", "decreased"), ("upper", "lower"), ("maximum", "minimum"), ("max", "min"), ("inlet", "outlet"), ("add", "remove"),
-              ("inside", "outside"), ("internal", "external"), ("upstream", "downstream"), ("above", "below"), ("larger", "smaller"), ("open", "closed"))  # fmt: skip
-
-
 def _near(a: tuple[tuple[str, int], ...], b: tuple[tuple[str, int], ...]) -> bool:
     """Two requests that read almost alike but are not joined: one inside the other by its letters only ("316" and "316L") or with a
     limiting word added ("Do not use ..."), or 85% of their first 60 words the same, in order (a plural "s" left out)."""
@@ -173,8 +164,6 @@ def _near(a: tuple[tuple[str, int], ...], b: tuple[tuple[str, int], ...]) -> boo
         return False  # one request, joined (`fold`)
     if " ".join(x) in " ".join(y) or " ".join(y) in " ".join(x):
         return True
-    if any((a in x and b in y and b not in x and a not in y) or (b in x and a in y and a not in x and b not in y) for a, b in _OPPOSITES):
-        return False  # "increase the lid" and "decrease the lid": two requests
     x, y = [w.rstrip("s") for w in x[:60]], [w.rstrip("s") for w in y[:60]]
     if min(len(x), len(y)) * 10 < max(len(x), len(y)) * 8:
         return False
@@ -572,50 +561,19 @@ def _page_of(question: str, pages: list[tuple[Any, str]]) -> Any:
     return next((p for p, text in pages if head and head in _squash(text)), pages[0][0] if pages else None)
 
 
-#: The start of a line that goes on with the question before it ("If so, ...", "Otherwise ..."), never a request of its own.
-_GOES_ON = re.compile(r"^\W*(?:if|otherwise|else|and|or|also|this|that|these|those|it|its|in (?:this|that|such) case|where|when|then|so)\b", re.IGNORECASE)
-
-
-def _own_lines(lines: list[str]) -> list[str]:
-    """The lines of a request section, with a mark before each unnumbered request that stands right under a numbered one ("2. ... ?" / "Can the lid ... ?"): no blank
-    line parts them on the form, and the two were read as one request (23 Dec 2026)."""
-    from .technical_query_items import _ITEM_START
-
-    out: list[str] = []
-    last, inside = "", False  # the line before; within a numbered item
-    for n, line in enumerate(lines):
-        said = line.strip()
-        marked = bool(_ITEM_START.match(line))
-        if inside and not marked and last.endswith("?") and re.match(r"[A-Z]", said) and not _GOES_ON.match(said):
-            rest = []
-            for following in lines[n:]:
-                if not following.strip() or _ITEM_START.match(following):
-                    break
-                rest.append(following.strip())
-            if "?" in " ".join(rest) and len(_WORDS.findall(" ".join(rest))) >= 4:
-                line = f"- {said}"
-        inside = marked or (inside and bool(said))
-        last = said
-        out.append(line)
-    return out
-
-
 def section_requests(context: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The requests of each attached form's request section(s), read by code over ALL the form's pages joined (a section that runs onto
-    page 2 is read whole, without what the pages print at their head and foot): each numbered item as printed with every question that stands beside the list, else each
-    asking paragraph. `{"question", "filename", "page"}`; every one
+    page 2 is read whole): each numbered item as printed, else each asking paragraph. `{"question", "filename", "page"}`; every one
     stands on the form as printed. No model, nothing sent."""
-    from .technical_query_items import _ITEM_START, items_of
-    from .technical_query_wording import one_text
+    from .technical_query_items import items_of
 
     out: list[dict[str, Any]] = []
     for filename, pages in _file_pages(context):
-        for body in _section_bodies(one_text([text for _p, text in pages]).splitlines()):
-            text = _BROKEN_NUMBER.sub("", "\n".join(_own_lines(body)))
+        joined = "\n".join(text for _p, text in pages)
+        for body in _section_bodies(joined.splitlines()):
+            text = "\n".join(body)
             found = items_of(text)
-            if found:
-                found += [said for p in _BLANK.split(text) if not any(_ITEM_START.match(ln) for ln in p.splitlines()) and (said := " ".join(p.split())).endswith("?")]
-            else:
+            if not found:
                 found = [" ".join(p.split()) for p in _BLANK.split(text) if p.strip() and _ASKING.search(p)]
             for q in found:
                 if len(_WORDS.findall(q)) >= 4 and not hollow(q):

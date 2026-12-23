@@ -39,7 +39,7 @@ from . import chat_model
 from . import claude_spend
 from . import reasoning_provider
 from . import telemetry
-from . import technical_query_cost, technical_query_reply_format
+from . import technical_query_reply_format
 from . import search as search_mod
 from .sentence_guard import NOT_AN_ABBREVIATION
 from .config import settings
@@ -1299,18 +1299,15 @@ def _is_filler_narration(segment: str) -> bool:
 _QUOTE_WORD = re.compile(r"[a-z0-9]+(?:[.,][0-9]+)*")
 
 
-def _shown_citation(match: re.Match, segment: str, cost: bool = False) -> str:
+def _shown_citation(match: re.Match, segment: str) -> str:
     """What a checked `[Sn "words"]` becomes in the answer shown: `[Sn]` alone when the sentence already says what the quote holds;
     otherwise the quoted words are KEPT in the sentence, the citation beside them ("set pressure “15.5 barg” [S3]").
 
     FOUND 2 Dec 2026 (second reviewer's live test, two datasheets): the model wrote a value only inside the quote ("listed as
     [S10 "Class 300"]"); dropping the quote left "listed as [S10]", and the screen showed the citation's number where the value
     belonged ("listed as 10"). A figure of the quote missing from the rest of the sentence keeps it; a quote with no figure is kept
-    when most of its words are missing from the sentence. `cost`: a query reply's cost or schedule position always shows its quote, because only contract
-    words on cost prove it (`technical_query_cost`)."""
+    when most of its words are missing from the sentence."""
     n, quote = match.group(1), (match.group(2) or "").strip()
-    if cost and quote and technical_query_cost.states(segment):
-        return f"\u201c{quote.strip(' :')}\u201d [S{n}]"
     if not quote or match.group(0).startswith(f"[S{n} : "):  # judged complete without it (`technical_query_second_look.NOT_PRINTED`)
         return f"[S{n}]"
     rest = set(_QUOTE_WORD.findall(_QUOTED_CITATION.sub(" ", segment).lower()))
@@ -1952,10 +1949,6 @@ def verify_claims(text: str, passages: list[dict], *,
                     kept_segments.append([segment, "plain", []])
                     lost_tail = False
                     continue
-                if query_labels and technical_query_cost.is_open(segment):
-                    kept_segments.append([segment, "plain", []])  # "cost is not decided here": no position, so no source is asked for
-                    lost_tail = False
-                    continue
                 if query_labels and not _states_position(segment) and not accepts_proposal(segment) and (left_open(bare, f"{question or ''} {_QUERY_MATERIAL.get()[0]}") or (paper_not_seen(bare) and not _names_a_given_paper(bare, passages))
                                                                                                                      or (informing and asks_only(bare, f"{question or ''} {_QUERY_MATERIAL.get()[0]}")) or compared_from(
                         segment, question, [t for ln in lines for s in ln["segments"] if s[1] == "verified" for t in (s[0], *(c["quote"] or "" for c in s[2]))])):
@@ -2032,7 +2025,7 @@ def verify_claims(text: str, passages: list[dict], *,
             if told and names_a_source(segment, basis_lines):  # a quote a sentence says in its own words: its number alone here too
                 image_cites |= {m.start() for m in cites if _quote_key(m) in told}
             shown = _QUOTED_CITATION.sub(
-                lambda m, seg=segment, img=image_cites: f"[S{m.group(1)}]" if m.start() in img else _shown_citation(m, seg, query_labels),
+                lambda m, seg=segment, img=image_cites: f"[S{m.group(1)}]" if m.start() in img else _shown_citation(m, seg),
                 segment,
             )
             if query_labels and _hollow_markers(segment) and shown.rstrip("* ")[-1:] not in (".", "!", "?"):

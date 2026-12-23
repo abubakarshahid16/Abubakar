@@ -10,7 +10,6 @@ from app import answer as A
 from app import chat_model
 from app import claude_host as H
 from app import technical_query_auto as T
-from app import technical_query_cost as K
 from app import technical_query_decide as D
 from app import technical_query_reply_format as F
 from app import technical_query_rule_fit as R
@@ -338,28 +337,32 @@ def test_a_letter_that_only_says_all_that_was_decided_is_never_sent_back_as_too_
     assert not any("too long" in t for t in told)
 
 
-@pytest.mark.parametrize("answer", ["contractor", "no_impact", "company", "depends", None])
-def test_a_cost_position_is_never_concluded_from_the_technical_decision(answer):
-    """Owner, 23 Dec 2026: that a requirement governs does not say who pays; entitlement and notice are looked at on their own."""
-    asked = {"asked": True, "answer": "none", "text": f"There is no conflict {WIDE}."}
-    was = f"There is no cost impact, the stricter lid governs {WIDE}."  # its proof speaks of the lid, not of cost
-    sheet = {**SHEET, "conflict": asked, "cost": {"needed": True, "answer": answer, "text": was, "notice": "Notice within 14 days."}}
+@pytest.mark.parametrize("answer", ["contractor", "no_impact", "depends", None])
+def test_without_a_conflict_the_cost_position_follows_from_the_decision_and_brings_no_change_order(answer):
+    was = f"A change order needs a notice in 14 days {OWN}."
+    sheet = {**SHEET, "conflict": {"asked": True, "answer": "none", "text": f"There is no conflict {WIDE}."}, "cost": {"needed": True, "answer": answer, "text": was}}
     got = D.settled(sheet)
-    assert got["cost"]["text"] == f"{K.COST_OPEN}." and got["cost"]["answer"] == "depends"
-    assert got["notes"][0] == f"{D.COST_WAS}{was} Notice within 14 days." and got["notes"][1:] == SHEET["notes"]
-    for conflict in ({"asked": True, "answer": "real"}, {"asked": False, "answer": "none"}):  # the same for every kind of query
-        assert D.settled({**sheet, "conflict": conflict})["cost"]["text"] == f"{K.COST_OPEN}."
-    own = {**sheet, "cost": {"needed": True, "answer": answer, "text": f"The lids are at the contractor's cost {OWN}."}}
-    got = D.settled(own)
-    assert (got["cost"] == own["cost"]) is (answer in ("contractor", "no_impact", "company"))
-    assert got["notes"][0].startswith(D.COST_PROVED if got["cost"] == own["cost"] else D.COST_WAS)  # the engineer looks at it in either case
+    kept = f" {OWN}" if answer in ("contractor", "no_impact") else ""  # its own mark on who bears the cost, never the mark of the conflict
+    assert got["cost"]["answer"] == "no_impact" and got["cost"]["text"] == f"{D.NO_IMPACT}{kept}."
+    assert [n for n in got["notes"] if was in n] == [(D.HELD if answer == "depends" else D.COST_WAS) + was]
+    two = {**sheet, "requests": [SHEET["requests"][0], {**SHEET["requests"][0], "asks": "a second lid"}]}
+    said = D.settled(two)
+    assert ("cost" not in D.numbered(said)[0] and D.HELD + was in said["notes"]) is (answer == "depends")  # the other request may be what it depends on: not said, and held
+    notice = f'{was[:-1]} [S2 "a notice in 14 days"].'.replace(f" {OWN}", "")
+    assert D.settled({**sheet, "cost": {"needed": True, "answer": answer, "text": notice}})["cost"]["text"] == f"{D.NO_IMPACT}."  # no proof of it: held as unsourced
 
 
-def test_a_query_that_raises_no_cost_says_nothing_of_it():
-    quiet = {**SHEET, "cost": {"needed": False, "answer": "no_impact", "text": ""}}
-    assert D.settled(quiet) is quiet and "cost" not in D.numbered(quiet)[0]
-    nothing = D.settled({**SHEET, "conflict": {"asked": True, "answer": "none"}, "cost": None})
-    assert nothing["cost"]["text"] == f"{K.COST_OPEN}." and "nothing was found" in nothing["notes"][0]
+def test_a_decided_no_impact_keeps_its_own_sentence_and_source():
+    own = {**SHEET, "conflict": {"asked": True, "answer": "none", "text": "There is no conflict."}, "cost": {"needed": True, "answer": "no_impact", "text": f"There is no cost impact, the lids are the contractor's {OWN}."}}
+    assert D.settled(own) is own
+
+
+def test_any_other_cost_position_stays_as_it_was_decided():
+    cost = {"needed": True, "answer": "depends", "text": "It depends."}
+    for conflict in ({"asked": True, "answer": "real"}, {"asked": False, "answer": "none"}, {"asked": True, "answer": "either_way"}):
+        assert D.settled({**SHEET, "conflict": conflict, "cost": cost})["cost"] is cost
+    company = {**SHEET, "conflict": {"asked": True, "answer": "none"}, "cost": {**cost, "answer": "company"}}
+    assert D.settled(company) is company
 
 
 def test_the_notes_say_once_that_they_have_no_source_and_the_letter_keeps_its_labels():
@@ -484,13 +487,12 @@ def test_the_mark_of_the_cost_may_stand_in_its_basis_and_an_absent_clause_is_add
     assert len(told) == 2 and got["evaluation"][-1].endswith(absent) and not any(D.LEFT_OUT in n or D.HELD in n for n in got["notes"])
 
 
-def test_the_letter_never_asks_the_contractor_for_a_claim():
+def test_a_change_order_never_stands_beside_no_impact():
     r = {**SHEET["requests"][0], "to_do": ["Update the study.", "Raise a change order for the credit."], "to_submit": ["The data.", "The basis of any cost or schedule claim."]}
     sheet = {**SHEET, "conflict": {"asked": True, "answer": "none"}, "cost": {"answer": "no_impact"}, "requests": [r], "notes": []}
     got = D.without_claims(sheet)
     assert (got["requests"][0]["to_do"], got["requests"][0]["to_submit"]) == (["Update the study."], ["The data."])
     assert got["notes"] == [D.ASIDE + r["to_do"][1], D.ASIDE + r["to_submit"][1]]
-    assert D.without_claims({**sheet, "cost": {"answer": "depends", "text": f"{K.COST_OPEN}."}})["requests"] == got["requests"]
     for other in ({"cost": {"answer": "company"}}, {"conflict": {"asked": True, "answer": "real"}}, {"conflict": {"asked": False, "answer": "none"}}):
         assert D.without_claims({**sheet, **other})["requests"] == [r]
 

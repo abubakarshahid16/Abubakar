@@ -358,11 +358,10 @@ def bare_answer(answer: str) -> bool:
 
 
 def split_unsourced_cost(answer: str) -> tuple[str, str | None]:
-    """The reply without its cost or schedule POSITION sentences that no quoted contract words on cost prove (`technical_query_cost`), and those sentences (None when there were none).
+    """The reply without its cost or schedule POSITION sentences that cite no source, and those sentences (None when there were none).
     The page offers COMPANY's usual sentence beside the reply, so an unsourced one in it would be a second, and maybe a different,
     message (builder H's table, 27 Nov 2026: 16 replies held their own sentence beside the usual one)."""
     from .answer import split_outside_marks
-    from .technical_query_cost import unproved
     from .technical_query_position import raises_cost
 
     kept_lines: list[str] = []
@@ -380,7 +379,8 @@ def split_unsourced_cost(answer: str) -> tuple[str, str | None]:
         pieces = _join_stranded(pieces)
         keep = []
         for piece in pieces:
-            if unproved(piece):
+            bare = _QUOTED.sub(" ", piece)
+            if raises_cost(bare) and _COST_POSITION.search(bare) and not _LABEL.search(piece):
                 moved.append(piece.strip())
             else:
                 keep.append(piece)

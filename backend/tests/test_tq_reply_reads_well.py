@@ -22,7 +22,7 @@ def letter(answer: str) -> dict:
 def test_a_heading_and_the_source_list_do_not_repeat_the_words_a_sentence_prints():
     out = letter(f'**Company evaluation**\nPurge seal \u2013 not accepted [S1 "{SAID}"]. COMPANY does not take the invented part [S1 "{SAID}"].\n\n'
                  f'**Basis**\n- Invented schedule, clause on parts [S1 "{SAID}"].\n- Invented plan [S1 "A second reading by the maker is needed"].')  # fmt: skip
-    assert out["text"].count(SAID) == 1 and f"the invented part (\u201c{SAID}\u201d)" in out["text"]
+    assert out["text"].count(SAID) == 1 and f"the invented part (the source says: \u201c{SAID}\u201d)" in out["text"]
     assert "A second reading by the maker is needed" in out["text"]  # printed nowhere else: stays
     assert "Purge seal \u2013 not accepted." in out["text"]
 
@@ -273,15 +273,3 @@ def test_a_paper_not_seen_is_never_the_reason_for_no_conflict_in_what_the_app_is
     assert "A reply that decides nothing is no reply" in " ".join(A._QUERY_REPLY_LEAD.split())
     for text in (A._QUERY_REPLY_LEAD, WRITING):
         assert "conflict is shown in the contract documents seen" not in " ".join(text.split()).lower()
-
-
-def test_the_number_of_a_package_is_no_count_and_a_letter_never_speaks_of_passages():
-    from app import corpus
-
-    for name in ("Update the Package 3 documents.", "The Phase 2 drawings are issued again.", "See the Part 1 specifications."):
-        assert corpus.bound_counts(name, 99) == (name, 0)
-    for count in ("There are 12 standards.", "In this section 12 standards are named.", "The package has 3 documents."):
-        assert corpus.bound_counts(count, 99)[1] == 1
-    out = letter(f"**Company evaluation**\n{corpus.bound_counts('COMPANY gave 3 documents.', 99)[0]}")
-    assert "COMPANY gave 3 documents." in out["text"] and "passages" not in out["text"]
-    assert any("counted in the 99 passages" in c for e in out["evidence"] for c in e["checks"])
