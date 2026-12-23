@@ -1,7 +1,7 @@
 import { cleanPageWords, firstPageOf, plainMarkdown, usefulLocator } from "./technicalQueryPlain";
 import { InfoFold } from "../components/look/LookParts";
 import { APP_AWAY, TOP_SOURCES, appAway, draftAuthor, draftEngine, querySteps, sourceWhy, writtenLocally } from "./technicalQueryEngine";
-import { LIST_FOUND, itemSourcesLine, splitDrafts, statusNote, groupByItem, leadParagraphs, matchWords, pageHeaderSplit, replyBeingRewritten, mailboxChip, problemChips, quickMatch, approvalHold, type QuickView, askWords, boldSplit, decisionFor, fromSubjectHint, historyWords, markedPieces, shortQuote, wordReplyWhyNot, plainMark, citedSplit, currentSources, honestMarks, plainStatus, queryHeadline, evenTag, numberWidth, listSubject, queryTag, sharedSource, notInText, readableLines, readyLine, staleSources, startingText, withRequest } from "./technicalQueryQuestion";
+import { LIST_FOUND, itemSourcesLine, splitDrafts, statusNote, groupByItem, leadParagraphs, matchWords, pageHeaderSplit, replyBeingRewritten, mailboxChip, problemChips, quickMatch, approvalHold, type QuickView, askWords, boldSplit, decisionFor, fromSubjectHint, historyWords, markedPieces, shortQuote, wordReplyWhyNot, plainMark, citedSplit, currentSources, honestMarks, plainStatus, queryHeadline, evenTag, numberWidth, listSubject, queryTag, sharedSource, notInText, readableLines, readyLine, notWritten, staleSources, startingText, withRequest } from "./technicalQueryQuestion";
 import { classification } from "../api/client";
 import { confirmBody } from "../components/classification/metadataBody";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -385,7 +385,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   const claudeWriting = writing.find((one) => one.id === selected?.id) ?? null;
   const writeWithClaude = (documentIds: string[] = []) => {
     if (!selected) return;
-    if (selected.draft_engines?.claude?.via === "mcp" && !appAway(selected.draft_engines)) { const asked = { id: selected.id, from: selected.drafts?.at(-1)?.version ?? 0, since: Date.now() }; setWriting((now) => [...now.filter((one) => one.id !== asked.id), asked]); } // away: the reply waits (said by the ready line)
+    if (selected.draft_engines?.claude?.via === "mcp" && !appAway(selected.draft_engines)) { const asked = { id: selected.id, from: selected.drafts?.at(-1)?.version ?? 0, since: Date.now() }; setWriting((now) => [...now.filter((one) => one.id !== asked.id), asked]); setSelected((now) => now && now.id === asked.id && now.ready ? { ...now, ready: { ...now.ready, draft_note: null } } : now); /* an earlier failure's note never ends this wait */ } // away: the reply waits (said by the ready line)
     act(() => technicalQueriesApi.generateDraft(selected.id, "claude", documentIds), undefined, true);
   };
   useEffect(() => {
@@ -412,7 +412,10 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   }, [writing]);
   useEffect(() => {
     // the request answered with the new reply: nothing left to wait for
-    if (claudeWriting && selected?.id === claudeWriting.id && (selected.drafts?.at(-1)?.version ?? 0) > claudeWriting.from) setWriting((now) => now.filter((one) => one !== claudeWriting));
+    if (!claudeWriting || selected?.id !== claudeWriting.id) return;
+    const newer = (selected.drafts?.at(-1)?.version ?? 0) > claudeWriting.from;
+    if (newer || notWritten(selected.ready)) setWriting((now) => now.filter((one) => one !== claudeWriting)); // written, or the app said why not
+    if (newer) setEditedAnswer(selected.drafts?.at(-1)?.answer || ""); // whichever look saw it first: never the old reply left to be saved over it
   }, [selected, claudeWriting]);
 
   const preparingAll = (prepareAll?.plan.waiting_or_running ?? 0) > 0 && !prepareAll?.asking;
@@ -444,10 +447,17 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
     // The evidence (and now the draft) is prepared by a background job: ask again every few seconds while it is under way, then show it.
     if (!selected || (jobState !== "queued" && jobState !== "running" && !refreshing)) return;
     const id = selected.id;
+    const shown = selected.drafts?.at(-1)?.version ?? 0;
+    const before = selected.drafts?.at(-1)?.answer || "";
     return askAgain(() => technicalQueriesApi.get(id).then((detail) => {
+        // a reply landing after the page gave up waiting fills the edit box too: the old one is never left there to be saved over it
+        if (detail.ok && openId.current === id && (detail.data.drafts?.at(-1)?.version ?? 0) > shown) {
+          const fresh = detail.data.drafts?.at(-1)?.answer || "";
+          setEditedAnswer((now) => (now === before ? fresh : now)); // words the engineer is typing stay
+        }
         if (detail.ok) { setSelected((current) => (current?.id === id ? detail.data : current)); setItems((current) => current.map((item) => item.id === id ? { ...item, status: detail.data.status } : item)); }
       }), 3000);
-  }, [selected?.id, jobState, refreshing]);
+  }, [selected?.id, selected?.drafts?.at(-1)?.version, jobState, refreshing]);
 
   useEffect(() => {
     // Google sends the person to /technicalQueries/gmail-return: read what it sent, clear it from the address bar at once, then post it on

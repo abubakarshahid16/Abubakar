@@ -187,6 +187,9 @@ class GenerateDraftIn(BaseModel):
 
     engine: str = Field(default="local", max_length=40)
     document_ids: list[str] = Field(default_factory=list, max_length=100)
+    #: the page's own press: put on the Claude app's line and answered at once. A press answered only when its reply was written held one of
+    #: the few connections a browser has for the app: after six of them no page of the app opened any more (23 Dec 2026)
+    in_line: bool = False
 
 
 class ManualOut(_Open):
@@ -1454,7 +1457,8 @@ def generate_query_draft(
         technical_query_app_draft.enqueue(query_id, technical_query_app_draft.caller_of(scope))
         return _safe_item(technical_queries.get(query_id, *_visible(scope)), scope)
 
-    if claude_only and claude_host.state(claude_host.TECHNICAL_QUERY) != "ready":
+    in_line = bool(body and body.in_line and not body.document_ids) and not technical_query_app_draft.on_line()
+    if claude_only and (in_line or claude_host.state(claude_host.TECHNICAL_QUERY) != "ready"):
         return wait_for_app()
     if engine == "claude" and not claude_only and not claude_draft_possible():
         raise _refuse(409, technical_queries.CLAUDE_DRAFT_OFF_WORDS)

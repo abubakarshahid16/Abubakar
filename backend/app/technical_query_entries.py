@@ -43,10 +43,15 @@ def _squash(text: str) -> str:
     return " ".join((text or "").split())
 
 
+def is_labelled(page_text: str) -> bool:
+    """An answer label and a request label stand on the page (once, as a table's heading, is enough)."""
+    return bool(_ANSWER.search(page_text or "") and _REQUEST.search(page_text or ""))
+
+
 def is_record(title: str | None, page_text: str) -> bool:
     """A clarification record's page: an answer label and a request label on the page, and the record's own title (or, with no
     title, a second answer label on the page: a table of answers)."""
-    if not _ANSWER.search(page_text or "") or not _REQUEST.search(page_text or ""):
+    if not is_labelled(page_text):
         return False
     return bool(_RECORD_TITLE.search(title or "")) or len(_ANSWER.findall(page_text or "")) >= 2
 

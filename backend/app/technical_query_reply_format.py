@@ -66,7 +66,7 @@ SCHEMA = {
         "notes": {"type": "array", "items": {"type": "string"},
                   "description": "Notes for COMPANY's own engineer, never sent to the contractor: whatever helps the engineer check the reply but the "
                                  "contractor does not need to act on: further clauses that agree, background, second reasons, what was not seen "
-                                 "or not found, earlier replies that point the same way. One short line each with its citation; [] when none. "
+                                 "or not found, earlier replies that point the same way, a difference between two copies of one document that COMPANY itself holds. One short line each with its citation; [] when none. "
                                  "Never a decision, a condition, a limit or an instruction: those stand in the reply."},
         "stances": {"type": "array",
                     "items": {"type": "object", "required": ["paragraph", "stance", "sources"],
@@ -105,7 +105,10 @@ INSTRUCTION = (
 WRITING = (
     "\n\nHOW LONG: as COMPANY's own signed replies, one to five sentences for the whole request when one decision answers it. Write "
     "one paragraph for all the items one answer settles ('Items 1 to 3 \u2013 not accepted.', with its [Sn] citation), never the same "
-    "answer item by item. Group items only when the same decision AND the same source settle every one of them. In an interface reply, "
+    "answer item by item. ITEM NUMBERS ARE THE CONTRACTOR'S OWN: name each item by the number its form gives it, as the query's own material "
+    "shows. The query text you are given is put together by code: it can hold one request twice, cut short or under another number, or a "
+    "field name or a sub-line of the form as an item. Answer each request once, and where the numbers differ the form's count. When the "
+    "form numbers nothing, name each item by its subject, without a number. Group items only when the same decision AND the same source settle every one of them. In an interface reply, "
     "name every item number and its standing.\n"
     "COMPLETE FIRST, THEN SHORT. The reply is complete when it has: (1) for every request, COMPANY's decision; in a conflict query, the "
     "words 'There is no conflict' or 'There is a conflict' and between which documents (when a compared document or the reported difference "

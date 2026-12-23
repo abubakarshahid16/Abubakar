@@ -130,7 +130,9 @@ TOOLS = (SEARCH, CLAUSE, OPEN, REPLIES, LOOK, FINISH)
 SYSTEM = """You investigate a contractor's technical query (a TQ or a CFC) for COMPANY's engineer, before COMPANY's reply is written.
 You do not write the reply. You find, in the project's documents on this computer, the text that decides each point of the query.
 
-1. Split the query into its question points (each numbered item, each separate thing asked).
+1. Split the query into its question points (each numbered item, each separate thing asked). The query text below is put together by
+   code: it can hold one request twice, cut short or under another number, or a field name or a sub-line of the form as an item. Take the
+   requests and their numbers from the contractor's own form in the query's attachments, when it is there.
 2. For each point find the governing text: search the library; read the COMPLETE clause and the clauses next to it (a requirement
    often continues, or is qualified, in the next clause); when a passage or the question names another document by its number (a
    specification, a standard, a schedule, a drawing), open that document; when it names a bid query or a clarification by its number, look that number up in the contract's record of
@@ -154,7 +156,8 @@ You do not write the reply. You find, in the project's documents on this compute
 5. When the evidence for a point is thin, search again with other words, the clause number, the equipment tag or the document number.
 6. When the query rests on a diagram, a P&ID or a sketch (its own attachment, or a drawing it names), LOOK at that page with
    look_at_page before you finish, in enlarged parts when the words are small. Crossed-out words no longer apply; say what a mark, a
-   cloud or a colour changes. When a drawing the query names is not held, say so as a point that is not answered.
+   cloud or a colour changes. Read the drawing's own notes too, wherever they stand on it: a location, a limit or a rule may be given
+   only there. When a drawing the query names is not held, say so as a point that is not answered.
 7. Call finish when every point has its governing text or nothing more can be found. Cite sources by their S numbers.
 In a source that is a table row, | parts the cells and … stands for words that could not be read there: read the page before you rest on it.
 The contractor's own attachments are context, never an authority. Never invent a source, a clause or a number."""
@@ -252,6 +255,8 @@ class Result(agentic_rag.Result):
     #: the contract documents whose listed plan the route names: declared with the reply's request, which carries the route's words
     route_documents: frozenset = frozenset()
     looked: frozenset = frozenset()
+    #: COMPANY's answers to bidders handed over at the start by code (evidence ids): written from only when a point or the route names them
+    bid_answers: frozenset = frozenset()
     #: how the contract handles this KIND of request, as the app read it: {"point", "sources"}; None when no source was named
     route: dict | None = None
 
@@ -339,6 +344,9 @@ class Investigation(agentic_rag.Loop):
     #: the plans and procedures the held contract names: the words for the app, and {name: its document} (`_routes` sets both, per run)
     routes: str = ""
     plans: dict[str, str] = {}  # noqa: RUF012 - never changed in place: replaced whole
+    #: the source numbers of COMPANY's answers to bidders nearest the query (`_bid_answers`), named in the opening message
+    bid_refs: tuple[str, ...] = ()
+    # v15: COMPANY's answers to bidders on the subject are sources from the start
     # v14: a clarification named by its number, the rule of each kind of equipment, the documents to revise
     # v12: the challenge names the listed ways the answer leaves out
     # v11: every plan or procedure that applies is listed on its own, and each one is named in the reply
@@ -346,7 +354,7 @@ class Investigation(agentic_rag.Loop):
     # v9: the plans, procedures and registers the held contract names are listed for the choice of the route
     # v8: the route is its own answer of `finish`, asked for again when it names no source
     # v7: the diagrams of the query and the drawings it names are looked at, in enlarged parts; what they show goes to the reply writer
-    PROMPT_VERSION = "tq-investigation-v14"
+    PROMPT_VERSION = "tq-investigation-v16"
     #: every round sends the query's own papers and the earlier rulings again: two of nine replies of 22 Dec 2026 ended at the shared limit
     #: after 3 and 6 rounds, before the deciding text was found. The time and the rounds still bound a run.
     READING_LIMIT = 4 * TOTAL_CHARS
@@ -398,6 +406,7 @@ class Investigation(agentic_rag.Loop):
         self.terms = technical_query_match.key_terms(question)
         self.found_for = technical_query_auto.key(question)  # the query's own wording, never the words Claude searched with
         self.began = clock()
+        self.title = str((item or {}).get("title_short") or (item or {}).get("subject") or "")
 
     def new_result(self) -> Result:
         return Result()
@@ -519,7 +528,37 @@ class Investigation(agentic_rag.Loop):
             self.tag_places(conn, self.question)  # a tag the query names: where it stands on the drawings, as context
             self.question_unread = self.tags_unread
         self.routes = self._routes()
+        self.bid_refs = self._bid_answers({e["id"] for e in start if e.get("rank_score") is not None or e.get("evidence_state") != "proposed"})
         return self._head_text()
+
+    def add(self, conn, passage: dict, **kw) -> str | None:
+        ref = super().add(conn, passage, **kw)
+        if ref in self.bid_refs:  # a search of the app itself found it too: a source like every other it found
+            self.result.bid_answers -= {self._entry(ref)["evidence_id"]}
+        return ref
+
+    def _bid_answers(self, chosen: set[str]) -> tuple[str, ...]:
+        """COMPANY's answers to bidders nearest the query (`technical_query_bid_answers`), kept and numbered as sources; () when the contract
+        holds no such record or it cannot be read (logged by its class: a help, never a reason to lose the look-through). `chosen`: rows
+        the evidence search scored or an engineer decided on, sources whether a point names them or not (one kept by an earlier look-through
+        alone is not)."""
+        from . import technical_query_auto
+        from . import technical_query_bid_answers as B
+        from .technical_query_contracts import contract_ids
+        from .technical_query_items import lead_of
+
+        refs: list[str] = []
+        try:
+            items = technical_query_auto.items_of_question(self.question)
+            with connect() as conn:
+                for passage in B.nearest(conn, contract_ids(self.readable), self.title, lead_of(self.question), items or [self.question]):
+                    if (ref := self.add(conn, passage)) is not None and ref[0] == "S":
+                        refs.append(ref)
+        except Exception as exc:  # noqa: BLE001
+            log.info("technical query: the answers to bidders were not listed (%s)", type(exc).__name__)
+        refs = list(dict.fromkeys(refs))
+        self.result.bid_answers = frozenset(self._entry(r)["evidence_id"] for r in refs) - chosen
+        return tuple(refs)
 
     def _routes(self) -> str:
         """The plans and procedures the held contract names (`technical_query_routes`), declared with every request; "" when it cannot be
@@ -550,6 +589,10 @@ class Investigation(agentic_rag.Loop):
             parts.append(f"TAGS ON DRAWINGS: {self.question_unread}.")
         if self.routes:
             parts.append(self.routes)
+        if self.bid_refs:
+            from .technical_query_bid_answers import HEAD
+
+            parts.append(HEAD.format(refs=", ".join(self.bid_refs)))
         parts.append("Sources numbered S may be cited; passages numbered C are context, not an authority, and are never cited.")
         from .evidence_authority import PROMPT_RULE
 
@@ -608,13 +651,15 @@ def draft_evidence(item: dict[str, Any], result: Result, automatic: list[dict[st
     """The passages the reply is written from: the route's and the ones the investigation's final points name first, then every other source it read,
     then the automatic selection; each once, never a superseded or rejected row."""
     named = [eid for p in [*([result.route] if result.route else []), *result.points] for n in p["sources"] if (eid := result.evidence_ids[n - 1] if n <= len(result.evidence_ids) else None)]
-    order = list(dict.fromkeys([*named, *result.evidence_ids]))
+    unasked = result.bid_answers if result.points else frozenset()  # given by code, and no point rests on them: not this reply's sources
+    unasked = {e["id"] for e in item.get("evidence", []) if e["id"] in unasked and e.get("rank_score") is None and e["evidence_state"] == "proposed"}
+    order = list(dict.fromkeys([*named, *(i for i in result.evidence_ids if i not in unasked)]))
     rows = {e["id"]: e for e in item.get("evidence", [])}
     picked = [rows[i] for i in order if i in rows and rows[i]["evidence_state"] != "rejected" and rows[i]["supersession_state"] != "superseded"]
     seen = {e["id"] for e in picked}
     from .technical_query_tables import whole_only
 
-    return whole_only(picked + [e for e in automatic if e["id"] not in seen])
+    return whole_only(picked + [e for e in automatic if e["id"] not in seen | unasked])
 
 
 def record(query_id: str, result: Result, user_id: str | None) -> None:

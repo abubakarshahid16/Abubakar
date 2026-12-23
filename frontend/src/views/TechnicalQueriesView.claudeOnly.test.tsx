@@ -104,6 +104,72 @@ describe("Claude only, and a page that reads easily", () => {
     expect(screen.queryByTestId("claude-writing")).toBeNull();
   });
 
+  it("a press answered at once whose reply is then not written says why, and never goes on saying that Claude is writing", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const base = { question: "Please confirm the invented room height?", evidence: "ready", draft_fresh: true, marks: [] };
+    const waiting = { ...query, drafts: [appDraft], ready: { ...base, draft: "waiting_app", draft_note: "Waiting for the Claude app to write the reply." } };
+    await open({ drafts: [localDraft] });
+    api.generateDraft.mockResolvedValue({ ok: true, data: { ...waiting, drafts: [localDraft] } });
+    fireEvent.click(within(screen.getByTestId("claude-offer")).getByRole("button", { name: "Write this reply with Claude" }));
+    expect(await screen.findByTestId("claude-writing")).toBeTruthy();
+    const note = "The Claude app did not write the reply: the sources were not enough";
+    api.get.mockResolvedValue({ ok: true, data: { ...query, drafts: [localDraft], ready: { ...base, draft: "ready", draft_note: note } } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+    await waitFor(() => expect(screen.getByTestId("ready-line").textContent).toBe(`A new reply was not written: ${note}. The reply below stays as it was.`));
+    expect(screen.queryByTestId("claude-writing")).toBeNull();
+  });
+
+  it("a second try after a failure waits like the first, and its reply also fills the edit box", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const base = { question: "Please confirm the invented room height?", evidence: "ready", draft_fresh: true, marks: [] };
+    const note = "The Claude app did not write the reply: no answer came";
+    await open({ drafts: [localDraft], ready: { ...base, draft: "ready", draft_note: note } });
+    const waiting = { ...query, drafts: [localDraft], ready: { ...base, draft: "waiting_app", draft_note: "Waiting for the Claude app to write the reply." } };
+    api.generateDraft.mockResolvedValue({ ok: true, data: waiting });
+    api.get.mockResolvedValue({ ok: true, data: waiting });
+    fireEvent.click(within(screen.getByTestId("claude-offer")).getByRole("button", { name: "Write this reply with Claude" }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+    expect(screen.getByTestId("claude-writing")).toBeTruthy();
+    api.get.mockResolvedValue({ ok: true, data: { ...query, drafts: [localDraft, appDraft], ready: { ...base, draft: "ready", draft_note: null } } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
+    await waitFor(() => expect(screen.queryByTestId("claude-writing")).toBeNull());
+    expect([...document.querySelectorAll("textarea")].some((box) => box.value.includes("Invented reply by the app."))).toBe(true);
+    expect([...document.querySelectorAll("textarea")].some((box) => box.value === localDraft.answer)).toBe(false);
+  });
+
+  it("a reply that lands long after the page stopped saying it is being written still fills the edit box", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const base = { question: "Please confirm the invented room height?", evidence: "ready", draft_fresh: true, marks: [] };
+    const waiting = { ...query, drafts: [localDraft], ready: { ...base, draft: "waiting_app", draft_note: "Waiting for the Claude app to write the reply." } };
+    await open({ drafts: [localDraft] });
+    api.generateDraft.mockResolvedValue({ ok: true, data: waiting });
+    api.get.mockResolvedValue({ ok: true, data: waiting });
+    fireEvent.click(within(screen.getByTestId("claude-offer")).getByRole("button", { name: "Write this reply with Claude" }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+    vi.setSystemTime(Date.now() + 16 * 60 * 1000);
+    await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
+    await waitFor(() => expect(screen.queryByTestId("claude-writing")).toBeNull());
+    api.get.mockResolvedValue({ ok: true, data: { ...query, drafts: [localDraft, appDraft], ready: { ...base, draft: "ready", draft_note: null } } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+    await waitFor(() => expect([...document.querySelectorAll("textarea")].some((box) => box.value.includes("Invented reply by the app."))).toBe(true));
+  });
+
+  it("words the engineer is typing stay when a reply written in the line lands", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const base = { question: "Please confirm the invented room height?", evidence: "ready", draft_fresh: true, marks: [] };
+    const waiting = { ...query, drafts: [localDraft], ready: { ...base, draft: "waiting_app", draft_note: "Waiting for the Claude app to write the reply." } };
+    api.get.mockResolvedValue({ ok: true, data: waiting });
+    await open(waiting);
+    const box = () => document.querySelector("#technical-query-answer") as HTMLTextAreaElement;
+    fireEvent.change(box(), { target: { value: "Invented words of the engineer." } });
+    const landed = { ...query, drafts: [localDraft, appDraft], ready: { ...base, draft: "ready", draft_note: null } };
+    api.get.mockResolvedValue({ ok: true, data: landed });
+    const asked = api.get.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    expect(api.get.mock.calls.length).toBeGreaterThan(asked);
+    expect(box().value).toBe("Invented words of the engineer.");
+  });
+
   it("while Claude writes one reply another query can be opened and used, and the late answer never pulls the person back", async () => {
     const other = { ...query, id: "q2", subject: "TQ-0043-ARC Invented door width", drafts: [localDraft] };
     const first = { ...query, drafts: [localDraft] };
