@@ -182,7 +182,7 @@ def _carriers(letter: dict, carried: object) -> dict[str, tuple[list[str], str]]
 
 
 #: The words that limit or turn round a sentence: a closed list of English, not of any query.
-_LIMITS = frozenset("only unless except not no never without until before provided if when where subject".split())
+_LIMITS = frozenset("only unless except not no never cannot without until before prior after first once provided if when where subject".split())
 
 
 def _limits(text: str) -> bool:
