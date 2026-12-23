@@ -763,3 +763,22 @@ def test_the_ticked_documents_a_claude_draft_may_carry_never_include_the_tested_
     assert api_tq._claude_usable(item, set(), frozenset({"doc_u3"})) == []
     monkeypatch.setattr(settings, "search_holdout_policy", "normal")
     assert api_tq._claude_usable(item, set(), frozenset({"doc_u3"})) == [row]
+
+
+def test_the_paper_of_a_query_from_the_library_gets_the_safety_check_every_uploaded_paper_gets(tmp_path, monkeypatch):
+    """Audit of 23 Dec 2026: 54 queries from the library stood on "pending", and their replies could not be put in the contractor's form."""
+    from app import attachment_safety, stored_paths, technical_query_files
+
+    _document("doc_a1", NAME, _form())
+    correspondence_store.on_indexed("doc_a1")
+    paper = tmp_path / "form.pdf"
+    paper.write_bytes(b"%PDF-1.4 invented")
+    monkeypatch.setattr(stored_paths, "local", lambda _p: str(paper))
+    seen = []
+    monkeypatch.setattr(attachment_safety, "check_before_library", lambda f: seen.append(f.name) or {"status": attachment_safety.CLEAN, "findings": []})
+    assert technical_query_files.check_stored(lambda: True) == 0 and seen == []
+    assert technical_query_files.check_stored() == 1 and technical_query_files.check_stored() == 0 and len(seen) == 1
+    with db.connect() as conn:
+        assert [tuple(r) for r in conn.execute("SELECT scan_status, scan_detail FROM query_attachments")] == [(attachment_safety.CLEAN, "[]")]
+        conn.execute("UPDATE query_attachments SET scan_status=?", (attachment_safety.FLAGGED,))
+    assert technical_query_files.check_stored() == 0  # a check already made is never made again or softened
