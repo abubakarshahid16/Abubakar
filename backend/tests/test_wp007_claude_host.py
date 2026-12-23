@@ -307,6 +307,7 @@ def test_a_query_draft_uses_the_connected_app_only_while_its_lane_is_on(
     # CLAUDE ONLY (owner, 16 Dec 2026): not connected, the lane on -> still the app's provider (it refuses at once and the reply
     # waits for the app), never the local model or the paid API
     assert isinstance(chat_model.provider(chat_model.TQ_DRAFT), claude_host.HostProvider)
+    assert chat_model.provider(chat_model.TQ_DRAFT).timeout == 2 * settings.claude_host_task_timeout_seconds  # a whole reply may take longer
     monkeypatch.setattr(settings, "technical_query_mcp_enabled", False)
     assert isinstance(
         chat_model.provider(chat_model.TQ_DRAFT), rp.OllamaProvider
