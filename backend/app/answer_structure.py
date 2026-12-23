@@ -152,7 +152,7 @@ _ONE_PAPER = rf"(?:(?:the[ ]|contractor's[ ])?(?:[a-z]{{3,14}}[ ]){{0,2}}{_PAPER
 _PAPERS = rf"{_ONE_PAPER}(?:(?:,[ ](?:and[ ])?|[ ]and[ ]){_ONE_PAPER}){{0,5}}"
 _NOT_SEEN = r"not[ ](?:held|seen|compared)"
 _PAPER_NOT_SEEN = re.compile(rf"(?:{_PAPERS})[ ](?:is|are|was|were)[ ]{_NOT_SEEN}(?:,?[ ](?:so|and)[ ](?:it[ ]|they[ ])?(?:was|were)[ ]not[ ](?:compared|checked|read))?\.?|[Nn]ot[ ](?:held|seen|compared):[ ](?:{_PAPERS})\.?")
-_NO_PAPER = re.compile(r"\b(?:deviat\w*|exten[sd]\w*|relief|waiver\w*|relax\w*|substitut\w*|alternativ\w*|equivalent\w*|use|exempt\w*|approv\w*|accept\w*|required|valid|binding|applicable)\b", re.IGNORECASE)
+_NO_PAPER = re.compile(r"\b(?:UNS|SS|class|SCH|PN|DN|IP|MAWP|NPS|ANSI|\d+-\d+(?![\w-])|deviat\w*|exten[sd]\w*|relief|waiver\w*|relax\w*|substitut\w*|alternativ\w*|equivalent\w*|use|exempt\w*|approv\w*|accept\w*|required|valid|binding|applicable)\b", re.IGNORECASE)
 
 
 def paper_not_seen(bare: str) -> bool:

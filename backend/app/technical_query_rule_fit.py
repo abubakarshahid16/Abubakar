@@ -19,17 +19,19 @@ from collections.abc import Callable
 
 log = logging.getLogger(__name__)
 
-#: A letter with none of these rests on no such rule: nothing is asked.
+#: A letter with none of these, and no standard named, rests on no such rule: nothing is asked. Wide on purpose: it costs one question to the app.
 _RESTS_ON_A_RULE = re.compile(
-    r"\b(?:precedence|prevail\w*|govern\w*|stringent|strict(?:er|est)|supersed\w*|offshore|onshore|ranks?|ranked|ranking|change order|compensation|additional cost|no cost|cost impact|"
-    r"cost or schedule|schedule impact|within the contract price|waiver)\b", re.IGNORECASE)  # fmt: skip
+    r"\b(?:precedence|priority|prevail\w*|govern\w*|stringent|strict(?:er|est)|onerous|demanding|supersed\w*|offshore|onshore|rank\w*|change order|compensation|costs?|"
+    r"schedule impact|extension of time|contract price|waiver|appl(?:y|ies|icable)|compl(?:y|ies|iance))\b", re.IGNORECASE)  # fmt: skip
+#: A sentence that surely decides by a rule which chooses: the app must have listed at least one decision then.
+_CHOOSES = re.compile(r"\b(?:precedence|prevail\w*|most (?:stringent|onerous)|takes? priority)\b", re.IGNORECASE)
 #: The passages in which a paper says what it is for.
 _SCOPE = re.compile(r"\b(?:scope|applies|apply|applicable|applicability|excludes?|excluded|does not cover|covers|in case of conflict|precedence|days)\b", re.IGNORECASE)
 _BLOCK = re.compile(r"^\[S(\d{1,3})\] \(", re.MULTILINE)
 MAX_SOURCE_CHARS, MAX_SCOPE_BLOCKS = 60_000, 12
 #: Opens the note on a decision whose rule was not shown to fit; it holds approval until the engineer has looked and takes it out.
 NOT_SHOWN = "Check first that this rule fits this equipment, place and case, it was not shown: "
-NOT_RUN = "The check that each contract rule fits this case did not run. Look at the rules this letter uses."
+NOT_RUN = "The check that each contract rule fits this case did not finish. Look at the rules this letter uses."
 
 SYSTEM = (
     "You are the checking engineer. A colleague wrote COMPANY's letter to a contractor. Every quotation in it is true. You check ONE thing: is each rule used "
@@ -37,7 +39,7 @@ SYSTEM = (
     "`decisions`: one entry for each sentence of the LETTER that decides something by a rule which chooses or limits: an order of precedence, a most stringent "
     "requirement, a cost, time or compensation rule, or a standard or clause that is written for one place, service, material or kind of equipment. No entry "
     "for any other sentence.\n"
-    "- `sentence`: copied exactly from the letter.\n"
+    "- `n`: the number of that sentence in the letter.\n"
     "- `rule_words`: the words of a SOURCE that say which case the rule is for (its scope, its condition, which papers it ranks), copied exactly, four words or more.\n"
     "- `case_words`: the words of the QUERY or of a SOURCE that show what this case is (which equipment, where, which paper is the stricter one, whether the "
     "condition is met), copied exactly, four words or more. Empty when nothing given shows it.\n"
@@ -50,14 +52,22 @@ SYSTEM = (
 )
 SCHEMA = {
     "type": "object", "required": ["decisions"],
-    "properties": {"decisions": {"type": "array", "items": {"type": "object", "required": ["sentence", "rule_words", "case_words", "fits", "why"], "properties": {
-        "sentence": {"type": "string"}, "rule_words": {"type": "string"}, "case_words": {"type": "string"},
+    "properties": {"decisions": {"type": "array", "items": {"type": "object", "required": ["n", "rule_words", "case_words", "fits", "why"], "properties": {
+        "n": {"type": "integer"}, "rule_words": {"type": "string"}, "case_words": {"type": "string"},
         "fits": {"type": "string", "enum": ["yes", "no", "not_shown"]}, "why": {"type": "string"}}}}},
 }  # fmt: skip
 
 
 def _paper(block: str) -> str:
-    return block.split("(", 1)[-1].split(",", 1)[0].strip().casefold()
+    """The paper a source block is from: its opening line up to the page, or up to the first comma where no page is given."""
+    head = block.split("(", 1)[-1].split("\n", 1)[0]
+    return re.split(r"[,;] pages?\b", head, maxsplit=1)[0].strip().casefold() if re.search(r"[,;] pages?\b", head) else head.split(",", 1)[0].strip().casefold()
+
+
+def _short(text: object, most: int) -> str:
+    """One line of a note: no source marks (half a mark reads as damage), and a cut is seen."""
+    line = " ".join(re.sub(r"\[S\d{1,3}[^\]]*\]?", "", str(text or "")).split())
+    return line if len(line) <= most else line[: most - 4].rsplit(" ", 1)[0] + " ..."
 
 
 def sources_for(prompt: str, cited: set[int]) -> str:
@@ -81,33 +91,35 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str]) -> tupl
     """(the decisions whose rule is for another case, those whose rule was not shown to fit), each with its reason; None when nothing was asked."""
     from .aim_review.prompts import parse_json
     from .model_evidence import claim_quote_verified
+    from .standard_ids import cited_standards
     from .technical_query_reply_format import KEYS
-    from .technical_query_second_look import _marks, _plain, _plain_words, _sentences, letter_lines
+    from .technical_query_second_look import _marks, _plain, _sentences, letter_lines
 
     obj = parse_json(text or "", KEYS)
     if not isinstance(obj, dict):
         return None
     letter = _sentences([line for line in letter_lines(obj) if not line.lower().startswith("numbers compared")])
-    if not any(_RESTS_ON_A_RULE.search(_plain(s)) for s in letter):
+    if not any(_RESTS_ON_A_RULE.search(_plain(s)) or cited_standards(_plain(s)) for s in letter):
         return None
     sources = sources_for(prompt, {n for n, _words in _marks(obj)})
-    asked = f"THE QUERY:\n{question.strip()}\n\nTHE SOURCES:\n{sources}\n\nTHE LETTER:\n" + "\n".join(f"- {s}" for s in letter)
+    asked = f"THE QUERY:\n{question.strip()}\n\nTHE SOURCES:\n{sources}\n\nTHE LETTER:\n" + "\n".join(f"{n}. {s}" for n, s in enumerate(letter, 1))
     answer = parse_json(ask(SYSTEM, asked, SCHEMA) or "", frozenset({"decisions"}))
     if not isinstance(answer, dict) or not isinstance(answer.get("decisions"), list):
         raise ValueError("the rule check gave no object")
-    stands = [_plain_words(s) for s in letter]
     wrong, unshown = [], []
     for d in answer["decisions"]:
-        said = _plain_words(str(d.get("sentence") or "").lstrip("- ")) if isinstance(d, dict) else " "
-        if len(said.split()) < 3 or not any(said in s or s in said for s in stands):
-            continue  # not a sentence of this letter
-        rule = claim_quote_verified(str(d.get("rule_words") or ""), sources)
-        case = claim_quote_verified(str(d.get("case_words") or ""), f"{question}\n{sources}")
-        line = f"{_plain(str(d['sentence']))[:300]} ({' '.join(str(d.get('why') or '').split())[:240]})"
-        if d.get("fits") == "no" and rule and case:
+        d = d if isinstance(d, dict) else {}
+        n = d.get("n")
+        said = _plain(letter[n - 1]) if isinstance(n, int) and not isinstance(n, bool) and 0 < n <= len(letter) else ""
+        words = [str(d.get(k) or "") for k in ("rule_words", "case_words")]
+        shown = claim_quote_verified(words[0], sources) and claim_quote_verified(words[1], f"{question}\n{sources}") and words[0].split() != words[1].split()
+        line = f"{_short(said, 300) or 'a decision of this letter'} ({_short(d.get('why'), 240) or 'no reason given'})"
+        if d.get("fits") == "no" and shown and said:
             wrong.append(line)
-        elif not (d.get("fits") == "yes" and rule and case):
-            unshown.append(line)
+        elif not (d.get("fits") == "yes" and shown and said):
+            unshown.append(line)  # also a finding on a sentence that is not there: said, never dropped
+    if not answer["decisions"]:
+        unshown = [f"{_short(_plain(s), 300)} (the check named no rule for it)" for s in letter if _CHOOSES.search(_plain(s))]
     log.warning("technical query rule check: %d decision(s) by a rule, %d for another case, %d not shown", len(answer["decisions"]), len(wrong), len(unshown))
     return wrong, unshown
 
@@ -121,16 +133,29 @@ def checked(text: str, question: str, prompt: str, ask: Callable[..., str], agai
 
     if not settings.technical_query_rule_fit_enabled:
         return text
+    wrong: list[str] = []  # stands as found until the letter written again has been looked at: a failure in between never loses it
     try:
         found = look(text, question, prompt, ask)
         if found is None:
             return text
-        if found[0] and (new := again(found[0])) is not None:
+        wrong = found[0]
+        if wrong and (new := again([*wrong, *_unproven(text)])) is not None:
             text = new
             found = look(text, question, prompt, ask) or ([], [])
-    except Exception as exc:  # noqa: BLE001 - the reply stands, and says that this check did not run; the kind of failure is logged
-        return errors.fell_back("technical_query_rule_fit: the rule check did not finish; the reply stands", exc, _noted(text, [NOT_RUN]))
-    return _noted(text, [*(UNPROVEN + w for w in dict.fromkeys(found[0])), *(NOT_SHOWN + u for u in dict.fromkeys(found[1]))])
+            wrong = found[0]
+    except Exception as exc:  # noqa: BLE001 - the reply stands, and says that this check did not finish; the kind of failure is logged
+        return errors.fell_back("technical_query_rule_fit: the rule check did not finish; the reply stands", exc, _noted(text, [*(UNPROVEN + w for w in dict.fromkeys(wrong)), NOT_RUN]))
+    return _noted(text, [*(UNPROVEN + w for w in dict.fromkeys(wrong)), *(NOT_SHOWN + u for u in dict.fromkeys(found[1]))])
+
+
+def _unproven(text: str) -> list[str]:
+    """What the look before this one already held in this reply: the writer is told of it too."""
+    from .aim_review.prompts import parse_json
+    from .technical_query_reply_format import KEYS
+    from .technical_query_second_look import UNPROVEN, _texts
+
+    obj = parse_json(text or "", KEYS)
+    return [n[len(UNPROVEN) :] for n in _texts(obj, "notes") if n.startswith(UNPROVEN)] if isinstance(obj, dict) else []
 
 
 def _noted(text: str, notes: list[str]) -> str:

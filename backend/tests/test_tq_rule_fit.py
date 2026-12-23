@@ -7,16 +7,16 @@ import json
 from app import technical_query_rule_fit as F
 from app import technical_query_second_look as S
 
-PROMPT = ("[S1] (Schedule Z, 4.3; page 2)\nThe stricter invented design paper prevails over every other paper.\n\n"
-          "[S2] (Schedule Z, 11.1; page 9)\nIn case of conflict the standards rank before the design papers.\n\n"
-          "[S3] (Lid book, 1; page 1)\nThe scope is lids at sea only.\n\nQuestion: ask")
+PROMPT = ("[S1] (Schedule Z, part 2.pdf, page 2)\nThe stricter invented design paper prevails over every other paper.\n\n"
+          "[S2] (Schedule Z, part 2.pdf, pages 9-10; an invented note)\nIn case of conflict the standards rank before the design papers.\n\n"
+          "[S3] (Schedule Z, part 3.pdf, page 1)\nThe scope is lids at sea only.\n\nQuestion: ask")
 ASKED = "The invented lid stands on land and the standard asks for more than the design paper."
 LETTER = {"evaluation": ['The lid follows the standard, as the stricter design paper prevails [S1 "stricter invented design paper prevails"].'], "resolution": ["Fit the lid."], "notes": ["Old note."]}
 RULE, CASE = "stricter invented design paper prevails over", "standard asks for more than the design paper"
 
 
-def _answer(fits: str, rule: str = RULE, case: str = CASE, sentence: str = "The lid follows the standard, as the stricter design paper prevails.") -> str:
-    return json.dumps({"decisions": [{"sentence": sentence, "rule_words": rule, "case_words": case, "fits": fits, "why": "It is for a stricter design paper."}]})
+def _answer(fits: str, rule: str = RULE, case: str = CASE, n: int = 1) -> str:
+    return json.dumps({"decisions": [{"n": n, "rule_words": rule, "case_words": case, "fits": fits, "why": "It is for a stricter design paper."}]})
 
 
 def _run(answers: list[str], again=lambda wrong: None, letter: dict = LETTER) -> tuple[dict, int]:
@@ -50,7 +50,7 @@ def test_a_rule_for_another_case_is_decided_again_once_and_held_when_it_still_st
         told.append(wrong)
         return json.dumps(new)
 
-    fit = _answer("yes", rule="the standards rank before the design papers", sentence="The lid follows the standard, as standards rank first and so prevail.")
+    fit = _answer("yes", rule="the standards rank before the design papers")
     assert _run([_answer("no"), fit], again) == (new, 2) and len(told) == 1 and "stricter design paper" in told[0][0]
     got, n = _run([_answer("no"), _answer("no")], lambda wrong: json.dumps(LETTER))
     assert n == 2 and got["notes"][0].startswith(S.UNPROVEN)
@@ -66,8 +66,32 @@ def test_a_step_that_fails_is_said_and_the_letter_stands():
     assert got["notes"][0] == F.NOT_RUN and got["evaluation"] == LETTER["evaluation"]
 
 
-def test_a_sentence_that_is_not_in_the_letter_is_no_finding():
-    assert _run([_answer("no", sentence="Another invented sentence altogether.")])[0] == LETTER
+def test_a_finding_on_a_sentence_that_is_not_there_is_said_not_dropped():
+    assert _run([_answer("no", n=9)])[0]["notes"][0].startswith(F.NOT_SHOWN)
+
+
+def test_a_failure_after_a_finding_keeps_the_finding():
+    def fails(_wrong):
+        raise TimeoutError("x")
+
+    assert [n.split(":")[0] for n in _run([_answer("no")], fails)[0]["notes"][:2]] == [S.UNPROVEN.split(":")[0], F.NOT_RUN]
+    got, _n = _run([_answer("no"), "no object"], lambda wrong: json.dumps(LETTER))
+    assert got["notes"][0].startswith(S.UNPROVEN) and got["notes"][1] == F.NOT_RUN
+
+
+def test_no_decision_named_in_a_letter_that_chooses_by_a_rule_holds():
+    assert _run(['{"decisions": []}'])[0]["notes"][0].startswith(F.NOT_SHOWN)
+
+
+def test_every_plain_way_to_rest_on_a_rule_is_asked_about():
+    for said in ("The lid shall comply with SAES-X-001.", "SAES-X-001 is used.", "No additional costs are due.", "The more demanding paper takes priority.",
+                 "The most onerous requirement stands.", "No extension of time is given."):  # fmt: skip
+        assert _run(['{"decisions": []}'], letter={"evaluation": [said], "resolution": [], "notes": []})[1] == 1, said
+
+
+def test_a_reason_is_cut_with_a_mark_and_carries_no_half_source_mark():
+    line = F._short("word " * 90 + '[S1 "abc', 240)
+    assert line.endswith(" ...") and len(line) <= 240 and "[S" not in F._short('It is for lids [S1 "abc', 240)
 
 
 def test_the_same_papers_other_places_come_along():
@@ -76,3 +100,10 @@ def test_the_same_papers_other_places_come_along():
 
 def test_the_comparison_no_longer_excuses_every_decision_by_a_rule():
     assert "most stringent requirement), is NOT" not in S.COMPARE and "for another case than this one" in S.COMPARE
+
+
+def test_a_material_or_a_rating_is_no_paper():
+    from app.answer_structure import paper_not_seen
+
+    assert paper_not_seen("SAES-X-001 is not held.") and paper_not_seen("Drawing AB-12 is not held.")
+    assert not any(paper_not_seen(f"{code} is not held.") for code in ("UNS 31603", "SS-316", "CLASS 600", "SCH 160", "40-60"))

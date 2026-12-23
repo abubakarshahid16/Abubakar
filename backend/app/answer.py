@@ -2020,7 +2020,7 @@ def verify_claims(text: str, passages: list[dict], *,
                 continue
             total += 1
             if not quotes_ok:
-                false_quote = any(m.group(2) and not quote_found(m) for m in textual)
+                false_quote = any(m.group(2) and not quote_found(m) for m in textual) or bool(re.search(r"[\"\u201c][^\"\u201c\u201d]{12,}[\"\u201d]", plain))  # words in quotation marks
                 failed("quoted words not found on the cited page" if false_quote or not query_labels else NO_WORDS_WHY)
                 continue
             _figures_ok, figures_removed = ground_numbers(plain, passages)
