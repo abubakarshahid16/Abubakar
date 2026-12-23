@@ -24,8 +24,8 @@ describe("RedraftLocalReplies", () => {
   it("shows how many local replies wait and starts a run with one press", async () => {
     const fetchMock = answers(IDLE, { ...IDLE, candidates: 2, run: RUN });
     render(<RedraftLocalReplies />);
-    await waitFor(() => expect(screen.getByTestId("redraft-waiting").textContent).toContain("3 replies written by the AI on this computer are waiting."));
-    fireEvent.click(screen.getByRole("button", { name: "Redraft on the Claude app" }));
+    await waitFor(() => expect(screen.getByTestId("redraft-waiting").textContent).toContain("3 replies are waiting to be written."));
+    fireEvent.click(screen.getByRole("button", { name: "Write them with Claude" }));
     await waitFor(() => expect(screen.getByTestId("redraft-run").textContent).toContain("1 of 1 redrafted."));
     const [url, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
     expect(url).toContain("/technical-queries/redraft-local");
@@ -40,7 +40,7 @@ describe("RedraftLocalReplies", () => {
     render(<RedraftLocalReplies />);
     await waitFor(() => expect(screen.getByTestId("redraft-app").textContent).toBe(WAIT));
     expect(screen.getAllByText(WAIT)).toHaveLength(1);
-    expect((screen.getByRole("button", { name: "Redraft on the Claude app" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Write them with Claude" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Resume" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -56,7 +56,7 @@ describe("RedraftLocalReplies", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS.waiting + 10); });
     await waitFor(() => expect(screen.queryByTestId("redraft-app")).toBeNull(), SLOW);
     expect(screen.queryByRole("status")).toBeNull();
-    expect((screen.getByRole("button", { name: "Redraft on the Claude app" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Write them with Claude" }) as HTMLButtonElement).disabled).toBe(false);
     const before = fetchMock.mock.calls.length;
     act(() => { window.dispatchEvent(new Event("focus")); });
     await waitFor(() => expect(fetchMock.mock.calls.length).toBe(before + 1), SLOW);

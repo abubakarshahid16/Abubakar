@@ -374,16 +374,13 @@ describe("Technical Queries screen", () => {
     expect(document.body.textContent).not.toContain("pending upload");
   });
 
-  it("keeps the detail inside the window and brings it into view on a narrow screen when a query is clicked", async () => {
+  it("keeps the detail inside the window and brings it into view when a query is clicked, on any window (23 Dec 2026)", async () => {
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll;
-    const narrow = vi.fn().mockReturnValue({ matches: true });
-    Object.defineProperty(window, "matchMedia", { configurable: true, value: narrow });
     api.list.mockResolvedValue({ ok: true, data: { items: [{ ...query, id: "q1", subject: "First" }, { ...query, id: "q2", subject: "Second" }] } });
     render(<TechnicalQueriesView />);
     fireEvent.click(await screen.findByText("Second"));
-    await waitFor(() => expect(narrow).toHaveBeenCalledWith("(max-width: 1279px)"));
-    expect(scroll.mock.calls.length).toBeGreaterThanOrEqual(2); // the page top on arrival, then the detail
+    await waitFor(() => expect(scroll.mock.calls.length).toBeGreaterThanOrEqual(2)); // the page top on arrival, then the detail
     const region = screen.getByRole("region", { name: "Technical Queries and CFCs" });
     expect(region.className).toContain("minmax(0,1fr)");
   });
@@ -443,11 +440,11 @@ describe("Technical Queries screen", () => {
     api.mailboxes.mockResolvedValue({ ok: true, data: { items: [] } });
     const { unmount } = render(<TechnicalQueriesView />);
     expect(await screen.findByTestId("redraft-local")).toBeTruthy();
-    const pick = screen.getByLabelText("How many at a time") as HTMLSelectElement;
+    const pick = screen.getByLabelText("How many in this run") as HTMLSelectElement;
     expect(pick.value).toBe("3");
     await screen.findByTestId("redraft-waiting");
     fireEvent.change(pick, { target: { value: "10" } });
-    fireEvent.click(screen.getByRole("button", { name: "Redraft on the Claude app" }));
+    fireEvent.click(screen.getByRole("button", { name: "Write them with Claude" }));
     await waitFor(() => expect((fetchMock.mock.calls as unknown as [string, RequestInit?][]).some(([, init]) => init?.method === "POST")).toBe(true));
     const post = (fetchMock.mock.calls as unknown as [string, RequestInit?][]).find(([, init]) => init?.method === "POST") as [string, RequestInit];
     expect(JSON.parse(String(post[1].body))).toEqual({ cap: 10 });

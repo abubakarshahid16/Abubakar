@@ -446,6 +446,20 @@ export function queryTag(q: { ref_type?: string | null; ref_number?: string | nu
   return `${q.ref_type}-${q.ref_number}`;
 }
 
+/** ONE NUMBER STYLE IN ONE LIST (owner, 23 Dec 2026: "TQ-80" stood beside "TQ-00007"): how many digits the longest number of the list has. */
+export function numberWidth(items: Array<Parameters<typeof queryTag>[0]>): number {
+  return Math.max(0, ...items.map((q) => /\d+$/.exec(queryTag(q) ?? "")?.[0].length ?? 0));
+}
+/** A query's number written with as many digits as the others of its list; the stored number is not changed. */
+export function evenTag(tag: string | null, width: number): string | null {
+  return tag ? tag.replace(/\d+$/, (n) => n.padStart(width, "0")) : null;
+}
+/** What the latest reply is, when it is not one to approve as it stands: written by the older AI on this computer, or none. */
+export function replyChip(q: { status: string; reply_by?: string | null }): string | null {
+  if (["approved", "send_pending", "sent", "awaiting_confirmation", "resolved", "duplicate", "cancelled"].includes(q.status)) return null;
+  return q.reply_by === "local" ? "Old reply" : q.reply_by === null ? "No reply yet" : null; // undefined: an older server does not say
+}
+
 const FILE_NAME_SUBJECT = /\.(pdf|docx?|xlsx?|pptx?|txt|msg|eml|png|jpe?g|tiff?|zip)\s*$/i;
 
 /** A leading query number ("TQ-00012 -", "CFC 7:") before a file name: the row shows the number as its own tag. */
@@ -661,8 +675,10 @@ export function itemSourcesLine(counts: { items: number; with_kept_source: numbe
 }
 
 /** One plain sentence when the status says more than the saved reply supports (never the other way round); null when they agree. */
-export function statusNote(q: { status: string; drafts?: Array<{ for_earlier_wording?: boolean | null }> | null; ready?: { draft_fresh?: boolean | null; draft_old?: boolean | null } | null }): string | null {
+export function statusNote(q: { status: string; resolution_reason?: string | null; drafts?: Array<{ for_earlier_wording?: boolean | null }> | null; ready?: { draft_fresh?: boolean | null; draft_old?: boolean | null } | null }): string | null {
   const drafts = q.drafts ?? [];
+  // an e-mail whose forms each have their own query now (`technical_query_files`)
+  if (q.status === "resolved" && /^(This e-mail|The form this e-mail) brought/.test(q.resolution_reason ?? "")) return `${q.resolution_reason}${drafts.length ? " Do not use the reply below: it was written for the whole e-mail." : ""}`;
   const waiting = ["awaiting_review", "approved", "send_pending", "sent", "awaiting_confirmation"].includes(q.status);
   if (waiting && !drafts.length) return "The status says a reply is waiting, but no reply is saved on this query.";
   if (q.status === "awaiting_review" && drafts.length && drafts[drafts.length - 1].for_earlier_wording === true) return "The reply waiting for approval was written for an earlier wording of the question.";

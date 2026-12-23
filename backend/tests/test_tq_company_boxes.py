@@ -635,3 +635,23 @@ def test_pdf_a_stamp_or_initials_in_the_header_of_one_page_stay(ink, size):
     form = alter(pdf_cfc_split_from_its_box(), mark)
     new, _done = R._fill_pdf_here(form, reply(*size), False)
     assert seen(new) == seen(form) == 1
+
+
+def test_pdf_a_reply_word_broken_at_its_hyphen_is_not_lost():
+    """23 Dec 2026: the second half already stood on the form, so the two halves were not found as one word and the boxes stayed empty."""
+    before = pymupdf.open()
+    before.new_page().insert_text((72, 72), "beta stands on the form")
+    after = pymupdf.open(stream=before.tobytes(), filetype="pdf")
+    after[0].insert_text((72, 200), "the alpha-")
+    after[0].insert_text((72, 215), "beta pump")
+    whole = [R.Para([("the alpha-beta pump", False, False)])]
+    assert B.nothing_lost(before, after, [], whole)
+    assert not B.nothing_lost(before, after, [], [R.Para([("the alpha-gamma pump", False, False)])])
+
+
+@pytest.mark.parametrize("y", range(690, 716, 6))
+def test_pdf_the_answer_begins_in_its_box_when_two_lines_fit(y):
+    data, done = R._fill_pdf_here(pdf_cfc(first_y=y, box=12), reply(1, 4), False)
+    doc = pymupdf.open(stream=data, filetype="pdf")
+    title = next(n for n, page in enumerate(doc) if page.search_for("EVALUATION OF"))
+    assert done["placed"] == "in_form" and done["page"] == title + 1

@@ -9,6 +9,7 @@ import {
   type ViewId,
 } from "./components/Shell";
 import { DisconnectedState, Spinner } from "./components/states";
+import { AppFileLinks } from "./components/AppFileLinks";
 import { CommandPalette } from "./components/CommandPalette";
 import { RecentChats } from "./components/chat/RecentChats";
 import { DashboardView } from "./views/DashboardView";
@@ -517,6 +518,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
         </section>
       ) : (
         <Suspense fallback={<Spinner />}>
+          <AppFileLinks />
           <CommandPalette onNavigate={guardedNavigate} auth={authStatus} connection={connection} />
           {view === "documents" && (
             <DocumentsView connection={connection} onRetryConnection={recheck} isAdmin={canAdmin}

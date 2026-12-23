@@ -29,6 +29,7 @@ import threading
 from datetime import UTC, datetime, timedelta
 
 from .db import connect
+from .technical_query_files import ANSWERED_NOTE
 
 log = logging.getLogger(__name__)
 
@@ -90,6 +91,11 @@ def after_preparation(query_id: str, caller: dict) -> bool:
     writes it, the way back). A new query is queued; an existing one gets `NOT_AUTOMATIC` unless it already has a reply."""
     if not claude_only():
         return False
+    from . import technical_query_files
+
+    if _new(query_id) and technical_query_files.given_answer(query_id):  # COMPANY's own answer is in the form: shown instead
+        _note(query_id, ANSWERED_NOTE)
+        return True
     if caller.get("user_id") and _new(query_id):
         enqueue(query_id, caller)
         return True
@@ -136,8 +142,8 @@ def written(query_id: str) -> bool:
         _pending.pop(str(query_id), None)
     with connect() as conn:
         changed = conn.execute(
-            "UPDATE technical_queries SET draft_note=NULL WHERE id=? AND (draft_note=? OR draft_note=? OR draft_note LIKE ?)",
-            (query_id, WAITING_NOTE, NOT_AUTOMATIC, NOT_WRITTEN + "%"),
+            "UPDATE technical_queries SET draft_note=NULL WHERE id=? AND (draft_note=? OR draft_note=? OR draft_note=? OR draft_note LIKE ?)",
+            (query_id, WAITING_NOTE, NOT_AUTOMATIC, ANSWERED_NOTE, NOT_WRITTEN + "%"),
         ).rowcount
     return bool(changed)
 

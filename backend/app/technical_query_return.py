@@ -514,7 +514,30 @@ def _xml_text(text: str) -> str:
     return html.escape(text, quote=False)
 
 
+#: What of the form's own look the answer never takes: the colour, weight and marks of a title or a heading row. A box whose empty line
+#: carried the white bold letters of the blue title above it gave an answer nobody could read (the owner's picture, 23 Dec 2026).
+_LOOK = re.compile(r"<w:(?:color|b|bCs|i|iCs|u|caps|smallCaps|strike|dstrike|vanish|webHidden|outline|shadow|emboss|imprint|effect|em)(?=[\s/>])[^<>]{0,300}/>")
+#: Said outright, because the paragraph's style may carry that look too; Word's own automatic colour is dark on light and light on dark.
+_PLAIN = '<w:b w:val="0"/><w:bCs w:val="0"/><w:i w:val="0"/><w:iCs w:val="0"/><w:color w:val="auto"/>'
+_FONT = re.compile(r"<w:rStyle\s[^<>]{0,300}/>|<w:rFonts(?:\s[^<>]{0,600})?/>")
+
+
+def _plain_look(rpr: str) -> str:
+    """The run properties of the form's paragraph with its font and size only, in the order Word asks for."""
+    inner = re.sub(r"^<w:rPr[^<>]{0,400}>|</w:rPr>$", "", rpr) if rpr else ""
+    if "<w:rPrChange" in inner:  # a tracked change of the look holds a second set of properties: only its font is taken
+        inner = inner[: inner.index("<w:rPrChange")]
+    tracked = "".join(re.findall(r"<w:(?:ins|del|moveFrom|moveTo)\s[^<>]{0,300}/>", inner))  # Word asks for these first
+    inner = re.sub(r"<w:(?:ins|del|moveFrom|moveTo)\s[^<>]{0,300}/>", "", inner)
+    font = _FONT.search(inner.replace("<w:rStyle", "<w:rStyleGone"))
+    rest = _LOOK.sub("", _FONT.sub("", inner))
+    return f"<w:rPr>{tracked}{font.group(0) if font else ''}{_PLAIN}{rest}</w:rPr>"
+
+
 def _run_xml(text: str, rpr: str, bold: bool, highlight: bool) -> str:
+    if bold and '<w:b w:val="0"/>' in rpr:
+        rpr = rpr.replace('<w:b w:val="0"/><w:bCs w:val="0"/>', "<w:b/><w:bCs/>")
+        bold = False
     extra = ("<w:b/><w:bCs/>" if bold else "") + ('<w:highlight w:val="yellow"/>' if highlight else "")
     if extra:
         rpr = (rpr[: rpr.rindex("</w:rPr>")] + extra + "</w:rPr>") if rpr.endswith("</w:rPr>") else f"<w:rPr>{extra}</w:rPr>"
@@ -544,7 +567,8 @@ def _paras_xml(paras: list[Para], model: str | None, draft: bool, heading: str |
             ppr = ppr.replace(style.group(0), "")
         if r := _RPR_IN_PPR.search(ppr):  # never the shading of the form's own "Write here"
             rpr = _HIGHLIGHT.sub("", r.group(0))
-            ppr = ppr.replace(r.group(0), rpr)
+            ppr = ppr.replace(r.group(0), _plain_look(rpr))
+        rpr = _plain_look(rpr)
     out: list[str] = []
     if heading:
         out.append(f"<w:p>{ppr}{_run_xml(heading, rpr, True, False)}</w:p>")
@@ -825,6 +849,11 @@ def _unpacked_size(doc, xref: int, cap: int) -> int | None:
 def _xobjects(doc, xref: int) -> dict[str, int]:
     """The named drawn objects (XObjects) in an object's own resources: name -> object number."""
     kind, value = doc.xref_get_key(xref, "Resources")
+    for _level in range(20):  # a page without resources of its own takes those of the page tree above it
+        if kind != "null" or doc.xref_get_key(xref, "Parent")[0] != "xref":
+            break
+        xref = int(doc.xref_get_key(xref, "Parent")[1].split()[0])
+        kind, value = doc.xref_get_key(xref, "Resources")
     if kind == "xref":
         value = doc.xref_object(int(value.split()[0]), compressed=True)
     elif kind != "dict":
@@ -840,12 +869,32 @@ def _xobjects(doc, xref: int) -> dict[str, int]:
     return {name: int(num) for name, num in _REF.findall(rest[: end if end >= 0 else len(rest)])}
 
 
-def _draw_count(doc) -> int:
+#: The same count before a page is only READ (a package of drawings is no form): draws and unpacked bytes of ONE page.
+MAX_READ_DRAWS = 100_000
+MAX_READ_CONTENT = 16 * 1024 * 1024
+
+
+def readable(page) -> None:
+    """FormError when reading this page's text could take for ever: a drawn form that draws another twice, thirty deep, is a billion
+    draws, and the page's text is then never handed over (found 23 Dec 2026: a request stood still inside the PDF lock)."""
+    _draw_count(page.parent, [page], MAX_READ_DRAWS, MAX_READ_CONTENT, reading=True)
+
+
+def _draw_count(doc, pages=None, most: int = MAX_PDF_DRAWS, largest: int = MAX_PAGE_CONTENT, *, reading: bool = False) -> int:
     """How many drawn forms the pages reach, counted through the graph with each form's own count kept (so a form drawn by many is
-    worked out once); FormError past MAX_PDF_DRAWS draws, MAX_FORM_DEPTH levels, or a form that draws itself."""
+    worked out once); FormError past `most` draws, MAX_FORM_DEPTH levels, or a form that draws itself. `reading`: a stream packed in a
+    way `_unpacked` does not measure is unpacked by the PDF reader itself (it is only read, never filled)."""
     complex_ = FormError("the PDF is too complex to fill safely")
     memo: dict[int, int] = {}
     on_path: set[int] = set()
+
+    def content_of(xref: int) -> bytes:
+        content = _unpacked(doc, xref, largest)
+        if content is None and reading:
+            content = doc.xref_stream(xref) or b""
+        if content is None or len(content) > largest:
+            raise complex_
+        return content
 
     def draws_in(content: bytes, names: dict[str, int], depth: int) -> int:
         total = 0
@@ -854,7 +903,7 @@ def _draw_count(doc) -> int:
             if target is None:
                 continue
             total += 1 + (form(target, depth + 1) if doc.xref_get_key(target, "Subtype")[1] == "/Form" else 0)
-            if total > MAX_PDF_DRAWS:
+            if total > most:
                 raise complex_
         return total
 
@@ -863,25 +912,20 @@ def _draw_count(doc) -> int:
             return memo[xref]
         if depth > MAX_FORM_DEPTH or xref in on_path:
             raise complex_
-        content = _unpacked(doc, xref, MAX_PAGE_CONTENT)
-        if content is None or len(content) > MAX_PAGE_CONTENT:
-            raise complex_
+        content = content_of(xref)
         on_path.add(xref)
         memo[xref] = draws_in(content, _xobjects(doc, xref), depth)
         on_path.discard(xref)
         return memo[xref]
 
     total = 0
-    for page in doc:
+    for page in doc if pages is None else pages:
         names = _xobjects(doc, page.xref)
-        if not names:
+        if not names and not reading:  # `_pdf_bounded` has measured every stream; a page that is only read is measured here
             continue
         for xref in page.get_contents():
-            content = _unpacked(doc, xref, MAX_PAGE_CONTENT)
-            if content is None or len(content) > MAX_PAGE_CONTENT:
-                raise complex_
-            total += draws_in(content, names, 0)
-            if total > MAX_PDF_DRAWS:
+            total += draws_in(content_of(xref), names, 0)
+            if total > most:
                 raise complex_
     return total
 
@@ -1216,12 +1260,17 @@ def build(query: dict[str, Any], may_read, attachment_id: str | None = None) -> 
     draft = (query.get("drafts") or [None])[-1]
     if draft is None:
         raise ValueError("a reply is needed before the contractor's document can be made")
+    from . import technical_query_files
+
     approved = is_approved_version(query)
     offered = choices(query, may_read)
     picked = next((c for c in offered if c["attachment_id"] == attachment_id), None) if attachment_id else None
     if attachment_id and picked is None:
         raise LookupError("that attachment is not one of this query's forms you may open")
-    picked = picked or next((c for c in offered if c["kind"] in {"word", "pdf"}), None) or (offered[0] if offered else None)
+    others = {c["attachment_id"]: n for c in offered if (n := technical_query_files.other_form(query, c["filename"], c["document_id"]))}
+    mine = [c for c in offered if c["attachment_id"] not in others]  # a reply is never written into another query's form
+    mine.sort(key=lambda c: c["kind"] == "pdf" and technical_query_files.several_forms(query, c["filename"], c["document_id"]))  # its own form first
+    picked = picked or next((c for c in mine if c["kind"] in {"word", "pdf"}), None) or next(iter(mine or offered), None)
     paras = reply_paragraphs(query, draft)
     base = {
         "approved": approved,
@@ -1233,6 +1282,8 @@ def build(query: dict[str, Any], may_read, attachment_id: str | None = None) -> 
     why = None
     if picked is None:
         why = "the query has no Word or PDF attachment you may open"
+    elif picked["attachment_id"] in others:
+        why = f"the attached form is number {others[picked['attachment_id']]}, not this query's own form"
     elif picked["kind"] == "old_word":
         why = "the form is in the older Word format (.doc); the app can write only into newer Word files (.docx) and PDFs"
     else:

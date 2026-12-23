@@ -131,8 +131,17 @@ def _lines(run_id: str) -> list[tuple]:
     return [tuple(r) for r in rows]
 
 
+#: Processes another test left behind (a picture or OCR pool still ending): they are not this review's.
+_OTHERS: list = []
+
+
+def _own_children() -> list:
+    return [p for p in multiprocessing.active_children() if p not in _OTHERS]
+
+
 @pytest.fixture
 def child(dry, monkeypatch):  # noqa: F811
+    _OTHERS[:] = multiprocessing.active_children()
     monkeypatch.setattr(settings, "aim_review_child_process_enabled", True)
     return dry
 
@@ -148,7 +157,7 @@ def test_a_step_that_never_ends_is_stopped_at_its_limit_as_a_failed_step(
     named = time.monotonic()
     thread.join(START_SECONDS)
     assert not thread.is_alive(), "the stuck review was never stopped"
-    assert not multiprocessing.active_children(), (
+    assert not _own_children(), (
         "the review's process was left running"
     )
     assert out["state"] == job_queue.POISONED
@@ -209,7 +218,7 @@ def test_health_answers_fast_and_cancel_stops_a_running_review_within_seconds(
     assert r.json()["state"] == "running" and r.json()["cancel_requested"]
     thread.join(15)
     assert not thread.is_alive(), "cancel did not stop the running review"
-    assert not multiprocessing.active_children(), (
+    assert not _own_children(), (
         "the review's process was left running"
     )
     assert out["at"] - t0 < 10
@@ -691,7 +700,7 @@ def test_a_database_fault_while_watching_still_ends_the_run(child, monkeypatch):
     assert end["aim"]["stop_reason"].startswith(
         "The review was stopped because the server could not keep watching it"
     )
-    assert not multiprocessing.active_children()
+    assert not _own_children()
 
 
 def test_one_busy_tick_of_the_database_does_not_stop_a_review(child, monkeypatch):

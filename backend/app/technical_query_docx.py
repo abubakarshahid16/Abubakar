@@ -360,7 +360,7 @@ def evidence_table(letter: dict) -> str:
             for s in e.get("sources") or []
         )
         checks = " ".join([*(e.get("checks") or []), *([e["why"]] if e.get("why") else [])])
-        rows.append([_p(str(e["n"])), _p(e.get("sentence") or "", md=True), _p(("CHECK: " if e.get("flag") else "") + (e.get("class_words") or "")),
+        rows.append([_p(f"{e['n']}{' (note, not in the letter)' if e.get('note') else ''}"), _p(e.get("sentence") or "", md=True), _p(("CHECK: " if e.get("flag") else "") + (e.get("class_words") or "")),
                      _p(sources or "-"), _p(checks or "-")])  # fmt: skip
     out = [_table(rows, [700, 3100, 1600, 2600, 1360], header=True)] if len(rows) > 1 else []
     out += [_p(line) for line in letter.get("checks") or []]

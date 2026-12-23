@@ -331,7 +331,7 @@ def test_the_routes_are_for_an_administrator_and_the_status_reads_only(local_rep
         conn.execute("UPDATE query_drafts SET model=NULL")  # nothing left to take
     with pytest.raises(HTTPException) as again:  # said, no empty run
         api.redraft_local_start(None, ADMIN)
-    assert again.value.status_code == 409 and "No reply written by the AI on this computer" in str(again.value.detail)
+    assert again.value.status_code == 409 and "No missing, old or long reply" in str(again.value.detail)
 
 
 def test_queries_are_written_side_by_side_one_session_left_for_a_person(monkeypatch):
@@ -407,3 +407,56 @@ def test_every_query_is_still_written_when_the_sessions_drop_to_one_during_the_r
     R._cancel.clear()
     R.run("drop")
     assert sorted(seen) == ids and max(together) == 1
+
+
+def test_a_missing_an_earlier_and_a_long_claude_reply_are_taken_and_a_short_one_with_notes_is_not(local_reply):
+    """Owner, 23 Dec 2026: one list held old local replies, long letters and queries without a reply."""
+    from app.technical_query_reply_format import NOTES_HEADING
+
+    item, _p, _w = local_reply
+    asked = tq.get(item["id"], "u1", False, False)["drafts"][-1]["question"]
+
+    def reads(answer, question=asked, model="claude (through MCP) invented"):
+        with db.connect() as conn:
+            conn.execute("UPDATE query_drafts SET model=?, answer=?, question=? WHERE query_id=?", (model, answer, question, item["id"]))
+            row = conn.execute(R._ROWS + "AND q.id=?", (item["id"],)).fetchone()
+            return R.why_again(row)
+
+    long = "The pump stays as drawn. " * 80
+    assert reads(long) == "long" and reads("The pump stays as drawn.") is None
+    assert reads(f"{long}\n\n{NOTES_HEADING}\n- One note.") is None  # the new form: never written again and again
+    assert reads("The pump stays as drawn.", question="Another question?") == "earlier"
+    assert reads(long, model=None) is None  # an engineer's own words stand, however long
+    assert reads(long) == "long"
+    with db.connect() as conn:
+        draft = conn.execute("SELECT id FROM query_drafts WHERE query_id=?", (item["id"],)).fetchone()[0]
+        assert R.candidates(conn) == [item["id"]]
+        conn.execute(f"INSERT INTO {R.RUNS}(id,state,caller_json,cap,created_at,updated_at) VALUES ('r','done','{{}}',1,'2027-01-01','t')")
+        conn.execute(f"INSERT INTO {R.ITEMS}(run_id,query_id,position,state,new_draft_id,updated_at) VALUES ('r',?,0,'redrafted',?,'t')", (item["id"], draft))
+        assert R.candidates(conn) == []  # a run wrote this one: not again for its length
+        conn.execute("DELETE FROM query_drafts WHERE query_id=?", (item["id"],))
+        assert R.candidates(conn) == [item["id"]]
+        conn.execute("UPDATE technical_queries SET draft_note='COMPANY has already answered this form' WHERE id=?", (item["id"],))
+        assert R.candidates(conn) == []  # COMPANY's own answer stands: no place in a run
+        conn.execute("UPDATE technical_queries SET draft_note=NULL WHERE id=?", (item["id"],))
+        conn.execute("UPDATE technical_queries SET confirmed_question=NULL, edited_question=NULL, proposed_question=NULL WHERE id=?", (item["id"],))
+        assert R.candidates(conn) == []  # nothing to answer
+
+
+def test_a_form_company_has_answered_is_never_written(local_reply, monkeypatch):
+    item, prepared, written = local_reply
+    monkeypatch.setattr("app.technical_query_files.given_answer", lambda q: "Invented words of COMPANY.")
+    R.start(_caller())
+    _finish()
+    assert not prepared and not written and R.status()["run"]["counts"]["skipped"] == 1
+
+
+def test_an_old_local_reply_is_not_approved_while_claude_writes_the_replies(monkeypatch):
+    from app import technical_query_auto as A
+
+    monkeypatch.setattr(app_draft, "claude_only", lambda: True)
+    old = {"answer": "The invented pump stays as drawn.", "model": "synthetic-local"}
+    assert A.approval_hold(old) == A.LOCAL_HOLD
+    assert A.approval_hold({**old, "model": None}) is None and A.approval_hold({**old, "model": "claude (through MCP) invented"}) is None
+    monkeypatch.setattr(app_draft, "claude_only", lambda: False)
+    assert A.approval_hold(old) is None

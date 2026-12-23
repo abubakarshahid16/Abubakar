@@ -107,7 +107,7 @@ def test_a_cut_quote_is_labelled_and_marked_never_rewritten():
 
 
 def test_the_app_instruction_carries_the_writing_rules_and_keeps_the_stance_rules():
-    for words in ("answer first", "at most two supporting sentences", "No sentence longer than 22 words", "No semicolons",
+    for words in ("answer first", "at most one supporting sentence", "No sentence longer than 22 words", "No semicolons",
                   "introduced with a colon", "Prefer a paraphrase with the clause number"):  # fmt: skip
         assert words in F.INSTRUCTION, words
     assert "In `stances`, give EVERY evaluation paragraph its stance" in F.INSTRUCTION

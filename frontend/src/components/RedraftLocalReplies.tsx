@@ -19,8 +19,8 @@ export interface RedraftRun { id: string; state: string; cap: number; total: num
   note: string | null; created_at: string; updated_at: string; items: RedraftItem[] }
 export interface RedraftStatus { run: RedraftRun | null; candidates: number; max_per_run: number; app: string | null }
 
-/** "How many at a time" choices; the first run starts small. */
-export const CAP_CHOICES = [3, 10, 25];
+/** "How many in this run" choices; the first run starts small. */
+export const CAP_CHOICES = [3, 10, 25, 100];
 const DEFAULT_CAP = 3;
 const PATH = "/technical-queries/redraft-local";
 const isStatus = hasNumberField("candidates");
@@ -92,24 +92,24 @@ export function RedraftLocalReplies() {
   const note = run?.note && run.note !== status?.app ? run.note : null;
   return (
     <div className="mt-2 text-base text-slateish-100" data-testid="redraft-local">
-      <p className="font-semibold">Write again, with the Claude app, the replies the AI on this computer wrote</p>
+      <p className="font-semibold">Write every missing, old and too long reply with Claude</p>
       <p className="mt-1">
-        One query at a time: its sources are found again and the Claude app writes the reply. The earlier reply is kept as an earlier
+        For each query the sources are found again and the Claude app writes a new, short reply. The earlier reply is kept as an earlier
         version. Replies an engineer approved or wrote are never touched.
       </p>
       {status && (
         <p className="mt-1" data-testid="redraft-waiting">
-          {status.candidates === 1 ? "1 reply written by the AI on this computer is waiting." : `${status.candidates} replies written by the AI on this computer are waiting.`}
+          {status.candidates === 1 ? "1 reply is waiting to be written." : `${status.candidates} replies are waiting to be written.`}
           {status.candidates > status.max_per_run ? ` One run takes ${status.max_per_run}.` : ""}
         </p>
       )}
       {status?.app && <p role="status" className="mt-1 text-warn-500" data-testid="redraft-app">{status.app}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <SelectField id="redraft-cap" label="How many at a time" value={cap} onChange={(e) => setCap(Number(e.target.value))}>
+        <SelectField id="redraft-cap" label="How many in this run" value={cap} onChange={(e) => setCap(Number(e.target.value))}>
           {CAP_CHOICES.map((n) => <option key={n} value={n}>{n}</option>)}
         </SelectField>
         <Button variant="secondary" size="sm" disabled={busy || going || !status || status.candidates === 0 || status.app !== null}
-          onClick={() => act(() => redraftApi.start(cap))}>Redraft on the Claude app</Button>
+          onClick={() => act(() => redraftApi.start(cap))}>Write them with Claude</Button>
         {run && RESUMABLE.has(run.state) && left && (
           <Button variant="secondary" size="sm" disabled={busy || status?.app !== null} onClick={() => act(redraftApi.resume)}>Resume</Button>
         )}

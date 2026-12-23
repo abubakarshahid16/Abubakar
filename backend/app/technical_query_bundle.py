@@ -130,7 +130,8 @@ def forms(pages: list[str]) -> tuple[list[dict], list[int]]:
 
 
 def _texts(path: str) -> list[str]:
-    from . import pdf_guard
+    """The text of each page; `technical_query_return.FormError` when a page draws too much to be read safely (`readable`)."""
+    from . import pdf_guard, technical_query_return
 
     with pdf_guard.opened(path) as pdf:
         with pdf_guard.held():
@@ -138,7 +139,9 @@ def _texts(path: str) -> list[str]:
         texts = []
         for n in range(count):
             with pdf_guard.held():
-                texts.append(pdf.load_page(n).get_text("text") or "")
+                page = pdf.load_page(n)
+                technical_query_return.readable(page)
+                texts.append(page.get_text("text") or "")
     return texts
 
 
@@ -464,8 +467,12 @@ def split_attachment(attachment_id: str) -> int:
 def _split(row: dict) -> tuple[int, str | None]:
     """(queries opened, what the query's history says; None when the file does not look like several forms)."""
     from . import stored_paths
+    from .technical_query_return import FormError
 
-    pages = _texts(str(stored_paths.local(row["stored_path"])))
+    try:
+        pages = _texts(str(stored_paths.local(row["stored_path"])))
+    except FormError:
+        return 0, "a page of the file draws too much to be read for its forms"
     found, unclear = forms(pages)
     if len(found) < 2:
         return 0, None

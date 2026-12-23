@@ -445,6 +445,13 @@ def _all_kept(owed: Counter, held: Counter) -> None:
         raise ValueError("a printed word would be lost")
 
 
+def _run_on(doc) -> str:
+    """The file's words one after the other, in reading order, with nothing between them."""
+    import pymupdf
+
+    return "".join(w for page in doc for w in page.get_text(flags=pymupdf.TEXT_PRESERVE_WHITESPACE).split())
+
+
 def nothing_lost(before, after, boxes: list[Box], paras: list[Any]) -> bool:
     """The last check on a filled form: every printed word of the form is still there as often as before (the prompts excepted), and
     so is every word of the reply. A word cut in two, or left between two strips, fails it."""
@@ -453,7 +460,7 @@ def nothing_lost(before, after, boxes: list[Box], paras: list[Any]) -> bool:
     if any(n > held[w] for w, n in owed.items() if n > 0):
         return False
     fields = " ".join(str(w.field_value or "") for page in after for w in page.widgets() or [])
-    joined = "".join(held) + fields
+    joined = _run_on(after) + fields  # a word broken at its hyphen over two lines reads whole again
     return all(w in held or w in joined for para in paras for run in para.runs for w in run[0].split())
 
 
@@ -687,6 +694,8 @@ class _Layout:
 
 #: A paragraph no taller than this is never split between two pages; a heading stays with the paragraph under it.
 _KEEP_TOGETHER = 130
+#: The room two lines of the answer need.
+_TWO_LINES = 2 * 1.25 * _GROWN_SIZE + 2
 
 
 def _chunks(paras: list[Any]) -> list[list[Any]]:
@@ -729,7 +738,9 @@ def _flow(lay: _Layout, box: Box, paras: list[Any], y: float) -> tuple[float, in
         _more, need = story.place(pymupdf.Rect(0, 0, width, 100_000))
         tall = pymupdf.Rect(need).height
         room = limit - 3 - top
-        if tall > room and (tall <= _KEEP_TOGETHER or room < 40):
+        # the answer always begins in its box: two lines of it are enough (23 Dec 2026: a title with an empty box stood on one page and
+        # the answer on the next); later paragraphs stay whole
+        if tall > room and (room < _TWO_LINES or (began is not None and (tall <= _KEEP_TOGETHER or room < 40))):
             top, side = turn()
         story = pymupdf.Story(html=html, user_css="body{margin:0}")
         for _ in range(_MAX_GROWN_PAGES + 1):

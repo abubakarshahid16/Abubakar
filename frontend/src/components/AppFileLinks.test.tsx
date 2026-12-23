@@ -1,0 +1,57 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import * as client from "../api/client";
+import * as core from "../api/core";
+import { AppFileLinks } from "./AppFileLinks";
+
+afterEach(() => vi.restoreAllMocks());
+
+const page = (
+  <>
+    <a href="/api/documents/doc_1/original#page=49" title="Open Invented Book, page 49" target="_blank" rel="noreferrer">Open page 49</a>
+    <a href="/api/technical-queries/q1/attachments/a1/original">form.docx</a>
+    <a href="https://example.com/">outside</a>
+    <AppFileLinks />
+  </>
+);
+
+describe("a link to one of the app's own files", () => {
+  it("opens the cited page inside the app, with the pages beside it", async () => {
+    const asked: string[] = [];
+    vi.spyOn(client, "fetchImageObjectUrl").mockImplementation(async (url: string) => { asked.push(url); return { url: `blob:${url}`, answerLocated: null, marksLocated: null, marksTotal: null }; });
+    render(page);
+    expect(fireEvent.click(screen.getByText("Open page 49"))).toBe(false); // the browser never follows it (it carries no sign-in)
+    await waitFor(() => expect(screen.getByAltText("Page 49 of Invented Book")).toBeInTheDocument());
+    expect(screen.getByRole("dialog", { name: "Invented Book, page 49" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(screen.getByAltText("Page 50 of Invented Book")).toBeInTheDocument());
+    expect(asked).toEqual(["/api/documents/doc_1/pages/49/image", "/api/documents/doc_1/pages/50/image"]);
+    fireEvent.click(screen.getByRole("button", { name: "Close (Esc)" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("says so when the page cannot be shown, and offers the file", async () => {
+    vi.spyOn(client, "fetchImageObjectUrl").mockResolvedValue({ url: null, answerLocated: null, marksLocated: null, marksTotal: null });
+    render(page);
+    fireEvent.click(screen.getByText("Open page 49"));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Page 49 cannot be shown here"));
+    expect(screen.getByRole("button", { name: "Download the file" })).toBeEnabled();
+  });
+
+  it("fetches any other file with the sign-in and says in words what is refused", async () => {
+    const get = vi.spyOn(core, "downloadReport").mockResolvedValue({ ok: false, failure: { kind: "unavailable" } });
+    render(page);
+    fireEvent.click(screen.getByText("form.docx"));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("This file cannot be opened"));
+    expect(get).toHaveBeenCalledWith("/technical-queries/q1/attachments/a1/original", "form.docx");
+  });
+
+  it("leaves a link to another place alone", () => {
+    render(page);
+    const outside = screen.getByText("outside");
+    outside.addEventListener("click", (e) => { expect(e.defaultPrevented).toBe(false); e.preventDefault(); });
+    fireEvent.click(outside);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
