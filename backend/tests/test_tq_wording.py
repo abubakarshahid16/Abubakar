@@ -88,23 +88,6 @@ def test_the_values_of_a_list_over_two_pages_are_no_page_heads():
     assert got.endswith("Size 50 mm: 100 N Size 80 mm: 200 N Size 100 mm: 300 N and only when empty.")
 
 
-def test_a_request_in_prose_beside_the_list_is_added_and_nothing_twice():
-    form = ("Invented form\nInvented\nInvented\n\nQuestion\n1. Confirm the invented wall height of 3 m.\n2. Confirm the invented door is red.\n\n"
-            "The shed stands at the gate. CONTRACTOR would like to send the rain water of the shed to the existing invented pond.\n"
-            "Please confirm the invented wall height of 3 m.\nPrepared Revised\nPlease sign here with the full invented name of the person")  # fmt: skip
-    found = [_p("Confirm the invented wall height of 3 m."), _p("Confirm the invented door is red.")]
-    kept = [k["question"] for k in W.settled(found, [_c(form), _c(form, "inv.docx")])]
-    assert kept == [f["question"] for f in found] + ["CONTRACTOR would like to send the rain water of the shed to the existing invented pond."]
-    listed = form.split("The shed stands")[0]
-    for foot in ("Prepared by: Invented One Checked by: Invented Two Approved by: Invented Three Date: 1/2/26",
-                 "Company Evaluation and Resolution\nCOMPANY confirms that the invented pond governs and the pump shall be moved.",
-                 "COMPANY Response / Resolution: COMPANY agrees with the invented new place of the pump.",
-                 "3.0 Company Evaluation and Resolution\nCOMPANY confirms the invented new place of the pump and the pond.",
-                 "Please return this form signed to the invented document centre within seven days."):  # fmt: skip
-        assert len(W.settled(found, [_c(listed + foot)])) == 2
-    assert W.settled([], [_c(form)]) == []  # nothing found at all: the form's own question field is the fallback, as before
-
-
 def test_a_list_of_one_tag_or_size_a_line_goes_on_over_the_page():
     cut = " ".join(LONG.split()[:120]) + Q.ITEM_CUT
     for a, b, c, d in (("P-101", "P-102", "P-103", "P-104"), ("50mm", "80mm", "100mm", "150mm"), ("1/2", "3/4", "1/4", "3/8")):

@@ -7,7 +7,6 @@ and as Word, took a table row of the form with its field names as an item, or co
   * a row of the form's table gives only what stands in its question cell;
   * a dash line belongs to the request above it, not an item of its own;
   * a request whose words all stand in the others (the same form, attached twice) is listed once;
-  * an asking sentence of the form's request section that no request holds is added after them (`unread`).
 Nothing else is left out: a lost request is worse than a doubled one. `renew(query_id)` stores the wording today's rules make, when a
 reply is about to be written and no person has confirmed or written the wording. No AI, nothing sent, no document text in a log."""
 
@@ -219,48 +218,7 @@ def settled(proposals: list[dict[str, Any]], context: list[dict[str, Any]]) -> l
             out[-1] = {**{k: v for k, v in above.items() if k != "lead"}, "question": above["question"] + line}
             continue
         out.append({**p, "question": said})
-    out = _once(out)
-    return out + unread(files, [p["question"] for p in out]) if out else out
-
-
-_SENTENCE_END = re.compile(r"(?<=[.?!])\s+(?=[A-Z])")
-#: A sentence that asks COMPANY for something, beside the words the question reader knows (`technical_query_questions._ASKING`).
-_ASKS_ALSO = re.compile(r"\b(?:would like to|concurrence|(?:contractor|we)\W{1,3}(?:hereby |kindly |also |therefore )?requests?\b|requests? (?:the )?company|please|kindly|"
-                        r"company (?:is|are) (?:hereby |kindly )?requested|company to (?:provide|send|share|give|decide|inform|state))\b", re.IGNORECASE)  # fmt: skip
-#: Where the contractor's words end for `unread`: COMPANY's part of the form, or a sign-off line, with whatever stands on it. Too early only
-#: leaves an addition out.
-_STOP = re.compile(r"^\W*(?:\d{1,2}(?:\.\d{1,2}){0,3}\W+)?(?:(?:company|kjo)(?:['\u2019]s)?\s+(?:evaluation|resolution|response|reply|answer|decision|comments?)\b"
-                   r"|(?:prepared|checked|reviewed|approved|issued|signed|originated|submitted)\s+by\b|(?:originator|signature|name|position|answer|reply|response)\s*[:|])", re.IGNORECASE)  # fmt: skip
-#: The form's own standing text asks for nothing of the project.
-_FORM_TEXT = re.compile(r"\b(?:this form|supporting documents|(?:prompt|early|earliest|soonest)\b.{0,20}\b(?:response|reply|convenience)|(?:cost|schedule|time) impact)\b", re.IGNORECASE)
-#: A request is read already when this share of its words stands in the requests listed; at most this many are added for one form.
-READ, MOST_ADDED = 0.6, 6
-
-
-def unread(files: dict[Any, str], shown: list[str]) -> list[dict[str, Any]]:
-    """The asking sentences of each form's request section that the list does not hold yet, as printed, after the list (audit of 23 Dec
-    2026: a request in prose beside a numbered list was never read on at least 13 forms). Only ever adds."""
-    from .technical_query_questions import _ASKING, _section_bodies, foot, hollow
-
-    def words(text: str) -> set[str]:
-        return {w.casefold() for w in _WORD.findall(text) if len(w) > 2 or any(c.isdigit() for c in w)}
-
-    known, out = set().union(*(words(s) for s in shown)) if shown else set(), []
-    for filename, text in files.items():
-        added = 0
-        for body in _section_bodies(text.splitlines()):
-            end = next((n for n, line in enumerate(body) if foot(line) or _STOP.match(line)), len(body))
-            for block in _BLANK.split("\n".join(body[:end])):
-                for said in _SENTENCE_END.split(_flat(block)):
-                    said = _MARK.sub("", said, count=1).strip()
-                    mine = words(said)
-                    if len(mine) < 5 or said.endswith(":") or "|" in said or hollow(said) or _FORM_TEXT.search(said) or not (_ASKING.search(said) or _ASKS_ALSO.search(said)):
-                        continue
-                    if len(mine & known) < READ * len(mine) and added < MOST_ADDED:
-                        out.append({"question": said, "filename": filename, "page": None})
-                        known |= mine
-                        added += 1
-    return out
+    return _once(out)
 
 
 def renew(query_id: str) -> bool:
