@@ -393,7 +393,9 @@ def recover_interrupted() -> int:
             f"UPDATE {TABLE} SET state='failed',error=?,label='stopped',updated_at=? WHERE state='running'",
             (INTERRUPTED_WORDS, technical_queries.now()),
         ).rowcount
-    from . import technical_query_app_draft  # a reply left waiting for the Claude app is queued for it again
+    from . import (
+        technical_query_app_draft,  # a reply left waiting for the Claude app is queued for it again
+    )
 
     technical_query_app_draft.recover()
     return int(changed or 0)
@@ -485,22 +487,21 @@ def composed_question(conn, query_id: str) -> str | None:
         proposals = json.loads(row[3] or "[]")
     except ValueError:
         return None
-    pages = {
-        (c.get("filename"), c.get("page")): str(c.get("text") or "")
-        for c in context
-        if isinstance(c, dict)
-    }
+    pages, files = technical_query_wording.pages_of(context)
     tidied: list[dict] = []
     seen: set[str] = set()
     for p in proposals if isinstance(proposals, list) else []:
         if not isinstance(p, dict):
             continue
-        page_text = pages.get((p.get("filename"), p.get("page")), "")
-        printed = tqq._squash(page_text)
-        # a cut request is read whole again first: with its cut sentence it stands on no page, and would be lost here
-        for item in tqq.tidy([technical_query_wording.whole(str(p.get("question") or ""), page_text)], page_text):
+        stored, page_text = str(p.get("question") or ""), pages.get((p.get("filename"), p.get("page")), "")
+        whole = files.get(p.get("filename"), "")
+        printed = tqq._squash(whole)
+        # a cut request is read whole again first; what then stands nowhere in its file is kept as it was stored, never dropped
+        for item in tqq.tidy([technical_query_wording.whole(stored, page_text, whole)], page_text):
+            if printed and tqq._squash(item["question"]) not in printed:
+                item = {"question": stored}
             key = tqq._squash(item["question"])
-            if key and key not in seen and (not page_text or key in printed):
+            if key and key not in seen:
                 seen.add(key)
                 tidied.append({**p, **item})
     fallback = "" if tidied else tqq.form_question(context)

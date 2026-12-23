@@ -1594,7 +1594,7 @@ def propose_question(email_question: str, proposals: list[dict[str, Any]] | None
             lines += ["", q]
         else:
             n += 1
-            lines.append(f"{n}. {q}")
+            lines.append(q if re.match(rf"{n}[.)]\s", q) else f"{n}. {q}")  # the form's own number, when it is the same, stands once
     text = "\n".join(lines)
     if len(text) > MAX_PROPOSED_QUESTION:
         from .technical_query_items import cut_whole_words

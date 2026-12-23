@@ -54,6 +54,36 @@ def test_a_form_attached_twice_lists_each_request_once_and_loses_none():
     assert [k["question"] for k in W.settled([_p(first), _p(second), _p(longer, "inv.docx")], [])] == [second, longer]
 
 
+def test_a_request_the_other_one_limits_or_turns_round_is_never_left_out():
+    plate = "se a 5 mm plate for the invented shed roof in the whole north gate area."
+    valves = "Contractor to provide flanged valves for all lines of the invented cooling water system"
+    for a, b in ((f"U{plate}", f"Do not u{plate}"), (f"{valves}.", f"{valves} only where the size exceeds 10 inch.")):
+        for pair in ([a, b], [b, a]):
+            assert [k["question"] for k in W.settled([_p(pair[0]), _p(pair[1], "inv.docx")], [])] == pair
+
+
+def test_a_table_row_that_would_lose_a_sentence_stays_whole():
+    for row in (
+        "| Background | We propose the invented blue paint for the shed roof plates | Question | Please confirm this is acceptable to COMPANY |",
+        f"| Question | {ASK} | Response | | Contractor proposal | Keep the invented roof blue as it is today |",
+        "| Background | Blue paint | Question | Please confirm the above is acceptable |",
+    ):
+        assert W.settled([_p(row)], [])[0]["question"] == row
+    two = f"| Question | {ASK} | Answer | | 2 | Question | Confirm the invented door is red. | Answer | |"
+    assert W.settled([_p(two)], [])[0]["question"] == f"{ASK} Confirm the invented door is red."
+
+
+def test_making_the_wording_again_drops_no_stored_request(temp_storage, tq):
+    qid = _query(73)
+    over_two = "Please confirm that the invented foundation shall be designed for the dynamic load of the shed."
+    head, tail = over_two[:60].rsplit(" ", 1)[0], over_two[len(over_two[:60].rsplit(" ", 1)[0]) + 1 :]
+    lost = "Invented words that stand on no page of the form" + Q.ITEM_CUT
+    with db.connect() as conn:
+        _stored(conn, qid, [_p(over_two), _p(lost), _p(ASK)], [_c(f"Invented form\n{head}"), _c(f"{tail}\n{ASK}", page=2)], "old")
+        asked = J.composed_question(conn, qid)
+    assert over_two in asked and lost in asked and ASK in asked
+
+
 def test_a_table_row_gives_its_question_cell_only():
     row = f"| Date: | 1/1/26 | Department: | 100 | QUESTION | {ASK} | ANSWER | | Approved by | Invented Name |"
     [one] = W.settled([_p(row)], [])
