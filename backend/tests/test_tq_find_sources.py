@@ -65,32 +65,59 @@ def test_a_second_source_is_added_to_a_sentence_whose_own_page_lacks_the_figure(
     assert "to be checked" not in after and "[S1]" in after and "[S2]" in after
 
 
-@pytest.mark.parametrize("line", ["COMPANY accepts the lid of 60 mm.", "The lid of 60 mm is accepted.", "Not accepted at 60 mm.", 'The lid is at 95 mm [S1 "words that are nowhere here"].'])
+@pytest.mark.parametrize("line", ["COMPANY accepts the lid of 60 mm.", "The lid of 60 mm is accepted.", "Not accepted at 60 mm.", "Lid of 60 mm is granted.", 'The lid is at 95 mm [S1 "words that are nowhere here"].'])
 def test_a_position_and_a_false_quote_are_never_asked_about(line):
     before, (after, *_), asked = run(line, source(1, (1, "keep the lid at 95 mm")))
     assert not asked and after == before
 
 
-@pytest.mark.parametrize("line,words", [
-    ("CONTRACTOR proposes a lid of 60 mm.", "CONTRACTOR proposes a lid of 60 mm"),
-    ("Update list ZQ-LIST-2002X for this point and submit it.", "in list ZQ-LIST-2002X, sheet 4"),
-])  # fmt: skip
-def test_what_only_repeats_the_query_carries_no_label(line, words):
-    _before, (after, done, claims, found), _ = run(line, query(1, words))
+def test_what_only_repeats_the_query_carries_no_label():
+    line = "CONTRACTOR proposes a lid of 60 mm."
+    _before, (after, done, claims, found), _ = run(line, query(1, "CONTRACTOR proposes a lid of 60 mm in list ZQ-LIST-2002X"))
     assert after == line and len(done) == 1 and not claims and not found
 
 
 @pytest.mark.parametrize("line,words", [
     ("The lid is 60 mm.", "proposes a lid of 60 mm"),  # the contractor's value as a fact
     ("CONTRACTOR proposes a lid of 61 mm.", "proposes a lid of 60 mm"),
-    ("Update list ZQ-LIST-2002X to 60 mm.", "in list ZQ-LIST-2002X, sheet 4"),
+    ("CONTRACTOR proposes a lid of 60 mm, which meets the contract.", "proposes a lid of 60 mm"),
+    ("CONTRACTOR proposes a lid of 60 mm, which is less than the contract requires.", "proposes a lid of 60 mm"),
+    ("CONTRACTOR proposes a lid of 60 mm; CONTRACTOR shall bear it.", "proposes a lid of 60 mm"),
+    ("CONTRACTOR proposes a lid of 60 mm and the request is granted.", "proposes a lid of 60 mm"),
+    ("CONTRACTOR proposes no lid of 60 mm.", "proposes a lid of 60 mm"),
+    ("CONTRACTOR proposes sheet 4 in list ZQ-LIST-2002X.", "in list ZQ-LIST-2002X, sheet 4"),  # the words change places
     ("Update list ZQ-LIST-2002X to follow ZQ-SPEC-3003X.", "in list ZQ-LIST-2002X, sheet 4"),
-    ("Update list ZQ-LIST-2009X.", "in list ZQ-LIST-2002X, sheet 4"),
     ("CONTRACTOR proposes a lid of 60 mm.", "words that are not there at all"),
 ])  # fmt: skip
-def test_the_query_proves_no_value_and_no_other_paper(line, words):
+def test_the_query_proves_nothing_that_is_added_to_it(line, words):
     before, (after, done, *_), _ = run(line, query(1, words))
     assert "to be checked" in before and after == before and not done
+
+
+@pytest.mark.parametrize("line", ["The lid shall not be 95 mm.", "Lid of 95 mm is granted.", "CONTRACTOR may fit the 95 mm lid.", "The 95 mm lid comes at no cost to COMPANY."])
+def test_a_denial_and_a_decision_are_not_lifted_by_the_words_of_a_source(line):
+    before, (after, done, *_), _ = run(line, source(1, (1, "keep the lid at 95 mm")))
+    assert after == before and not done
+
+
+ITEMS = "1. Front access of 60 mm in Package 2B, note DN-0133. 2. Class 7X lid. Is it accepted?"
+
+
+@pytest.mark.parametrize("line,labelled", [
+    ('Item 1, front access \u2013 accepted [S1 "keep the lid at 95 mm"].', False),
+    ('Items 1 and 2: the lid stays at 95 mm [S1 "keep the lid at 95 mm"].', False),
+    ('The lid of Package 2B stays at 95 mm [S1 "keep the lid at 95 mm"].', False),
+    ('Item 1, access of 60 mm \u2013 not accepted [S1 "keep the lid at 95 mm"].', False),
+    ('Item 1, access of 60 mm \u2013 accepted [S1 "keep the lid at 95 mm"].', True),
+    ('Item 1, access of 61 mm \u2013 not accepted [S1 "keep the lid at 95 mm"].', True),
+    ('Item 1, the contract limit of 60 mm \u2013 not yet confirmed [S1 "keep the lid at 95 mm"].', True),
+    ('The lid of Package 3B stays at 95 mm [S1 "keep the lid at 95 mm"].', True),
+    ('Item 1: the lid stays at 96 mm [S1 "keep the lid at 95 mm"].', True),
+    ('The 12 items stay at 95 mm [S1 "keep the lid at 95 mm"].', True),
+])  # fmt: skip
+def test_an_item_number_and_a_named_part_are_no_figures(line, labelled):
+    text = answer.verify_claims(line, ROWS, question=ITEMS, label_failed=True)[0]
+    assert ("to be checked" in text) is labelled, text
 
 
 @pytest.mark.parametrize("reply", ["", "not json", '{"sentences": 3}', '{"sentences": [{"n": 7, "from": "source", "words": []}, 4]}'])
@@ -103,7 +130,7 @@ def test_an_unusable_answer_leaves_every_label(reply):
 @pytest.fixture
 def standards(storage):  # noqa: F811
     with db.connect() as conn:
-        for doc, name in (("s1", "SAES-X-777.pdf"), ("c1", "invented works.pdf")):
+        for doc, name in (("s1", "SAES-X-777.pdf"), ("c1", "invented works.pdf"), ("a1", "API-610 11th.pdf")):
             conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at) VALUES (?,?,?,1,'p','ready','x')", (doc, name, doc.ljust(64, "a")))
             for page, text in ((2, "4.3 Lids\n" + "The lid is made of invented steel. " * 9), (3, "It is painted twice. " * 14)):
                 conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES (?,?,?,?,0)", (doc, page, text, len(text)))
@@ -115,6 +142,11 @@ def standards(storage):  # noqa: F811
     ("SAES-X-777, clause 4.8 [S1].", "s1", "clause 4.8"),
     ("Invented works, clause 4.3 [S1].", "c1", None),
     ("Invented works, clause 5.1 [S1].", "c1", "clause 5.1"),
+    ("ASTM A106 lids per clause 4.3 [S1].", "s1", None),  # what the source speaks of, not the source
+    ("API STD 610, clause 4.3 [S1].", "a1", None),
+    ("API Standard 610 [S1].", "a1", None),
+    ("API 650, clause 4.3 [S1].", "a1", "standard it names"),
+    ("ISO 13709, clause 4.3 [S1].", "a1", None),  # another family: not compared
     ("SAES-X-778 as named in the works [S1].", "c1", None),  # the cited paper is no standard: it may name one
 ])  # fmt: skip
 def test_a_basis_line_names_the_paper_and_the_clause_of_its_words(standards, line, cited, says):

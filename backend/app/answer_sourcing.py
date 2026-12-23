@@ -3,9 +3,9 @@ that one of the given sources does state, or that only names the contractor's ow
 
 A sentence of a technical-query reply that states a figure, a code or an abbreviation with no quoted source, or a figure its cited page does not
 print, is kept and labelled by the quote check (`answer.verify_claims`). `sourced` asks the connected Claude app ONCE, for all of them together:
-copy the exact words of a source that state it, or of the query when the sentence only says what the query says or asks for a paper of the query.
+copy the exact words of a source that state it, or of the query when the sentence only says what the query says.
 The app decides nothing. Code puts the found source behind the UNCHANGED sentence and runs the SAME check again; only a sentence that passes it
-loses its label. Words copied from the query are never a source: they lift a label only when the sentence adds no figure or name of its own
+loses its label. Words copied from the query are never a source: they lift a label only when the sentence adds no word of its own
 (`says_the_query`). A position, a cost and an acceptance are never asked about: they keep their label. Any failure keeps every label. No text
 is logged.
 """
@@ -27,9 +27,8 @@ MIN_QUERY_WORDS = 3
 SYSTEM = (
     "You find where sentences of a reply come from. You are given the QUERY, numbered SOURCES and numbered SENTENCES of the reply that show no "
     "source. For each sentence choose one: `source`: a SOURCE states all of it; copy, word for word, the shortest passages that state it, at "
-    "most three, each with its source number and at least three words. `query`: the sentence only repeats what the QUERY says, or only asks for "
-    "or orders the correction of a paper the QUERY names, and adds no requirement, value, standard, acceptance or decision; copy, word for word, "
-    "the QUERY's words. `none`: anything else, also when a source states only a part of the sentence, another item, another limit or another "
+    "most three, each with its source number and at least three words. `query`: the sentence only repeats what the QUERY says and adds nothing; "
+    "copy, word for word, the QUERY's words. `none`: anything else, also when a source states only a part of the sentence, another item, another limit or another "
     "condition. Never guess: `none` is a good answer."
 )
 SCHEMA: dict[str, Any] = {
@@ -64,15 +63,19 @@ _REPORTS = re.compile(
     r"(?:asks|asked|says|said|states|stated|proposes|proposed|reports|reported|requests|requested|refers|referred|compares|compared|notes|noted)\b",
     re.IGNORECASE,
 )
-#: The sentence orders something done to a paper: "Update list ... and submit it", "Submit the revised ...".
-_PAPER_ORDER = re.compile(
-    r"^\W{0,6}(?:\d{1,2}[.)][ ])?(?:CONTRACTOR shall[ ]|please[ ])?(?:update|revise|resubmit|submit|correct|amend|withdraw|send|provide|attach|include|show|mark|state|confirm)\b",
-    re.IGNORECASE,
-)
+#: Words that carry nothing of their own in such a sentence; every other word of it must stand in the query's copied words, in their order.
+_SMALL = frozenset(["a", "an", "the", "of", "in", "on", "at", "to", "for", "by", "from", "with", "that", "this", "its", "it", "is", "are", "be", "and", "or", "as", "whether", "if"])
+_NEGATES = re.compile(r"\b(?:not|no|never|nor|neither|none|without|cannot|except|unless|only)\b", re.IGNORECASE)
+
+
+def _tokens(text: str) -> list[str]:
+    return [t for t in (w.strip(".,-/").casefold() for w in re.findall(r"[\w./,%\u00b0-]+", text)) if t]
+
+
 #: A decision in the passive: "The lid is accepted", "may proceed". Never asked about: the engineer looks at it.
 _DECIDES = re.compile(
-    r"\b(?:is|are|be|was|were|not|remains?|stands?)[ ](?:\w{1,12}[ ]){0,2}(?:accepted|acceptable|approved|rejected|agreed|permitted|allowed|refused|waived)\b"
-    r"|\bmay[ ](?:proceed|use|keep|continue)\b", re.IGNORECASE)  # fmt: skip
+    r"\b(?:is|are|be|was|were|not|remains?|stands?)[ ](?:\w{1,12}[ ]){0,2}(?:accepted|acceptable|approved|rejected|agreed|permitted|allowed|refused|waived|granted|fine|sufficient|adequate)\b"
+    r"|\b(?:may|can)[ ](?:be[ ])?\w{1,14}|\b(?:costs?|charge|expense|schedule impact|extension of time)\b", re.IGNORECASE)  # fmt: skip
 
 
 def asked_about(kept: list[dict]) -> list[dict]:
@@ -113,27 +116,21 @@ def with_source(sentence: str, words: list[tuple[int, str]]) -> str:
 
 
 def says_the_query(sentence: str, copied: str, question: str) -> bool:
-    """The sentence adds nothing to the query (code, whatever the app says): the copied words stand in the query, and either the sentence says that
-    the contractor or the query said it and each of its figures and codes is among those copied words; or it orders something done to ONE paper the query
-    names, and no figure or code is left in it without that paper's number."""
-    from .answer import _DOC_NUMBER, checkable
-    from .answer_structure import asked_names
+    """The sentence only reports the query (code, whatever the app says): the copied words stand in the query, the sentence says that the contractor or
+    the query said it, and every other word of it that carries anything is among the copied words, in their order. So nothing is added (no
+    judgement, no cost, no second clause), no value changes its place, and no "not" is lost."""
     from .model_evidence import claim_quote_verified
 
     copied = " ".join((copied or "").split()).strip('"\u201c\u201d')
     if len(re.findall(r"\w+", copied)) < MIN_QUERY_WORDS or not claim_quote_verified(copied, question):
         return False
     bare = re.sub(r"^[\s>*#\-\d.)]+", "", sentence)
-    if _REPORTS.match(bare):
-        said = {t.strip(".,-/").casefold() for t in re.findall(r"[\w./,-]+", copied)}
-        own = {t.strip(".,-/").casefold() for t in re.findall(r"[\w./,-]*(?:\d|\b[A-Z]{2,})[\w./,-]*", bare)} - {"contractor", "company"}
-        return bool(own) and own <= said
-    if not _PAPER_ORDER.match(bare):
+    opening = _REPORTS.match(bare)
+    if opening is None or len(_NEGATES.findall(bare)) != len(_NEGATES.findall(copied)):
         return False
-    names = {m.group(0) for m in _DOC_NUMBER.finditer(bare)}
-    if len(names) != 1 or next(iter(names)).casefold() not in asked_names(question):
-        return False
-    return not checkable(bare.replace(next(iter(names)), "it"), question)
+    theirs = iter(_tokens(copied))
+    own = [t for t in _tokens(bare[opening.end() :]) if t not in _SMALL]
+    return bool(own) and all(t in theirs for t in own)
 
 
 def _found(answer: Any, count: int) -> dict[int, dict]:
@@ -153,17 +150,22 @@ def sourced(text: str, kept: list[dict], passages: list[dict], question: str, as
     under the reply's own send gate. `check`: `answer.verify_claims` for one sentence, unchanged. A sentence that does not stand exactly
     once in the reply is left as it is."""
     from . import errors, model_transport
+
+    try:
+        return _sourced(text, kept, passages, question, ask, check)
+    except model_transport.ModelHostRefused:
+        raise
+    except Exception as exc:  # noqa: BLE001 - every label stays, the written reply with them; the kind of failure is logged
+        return errors.fell_back("answer_sourcing: the sources were not looked for; every label stays", exc, (text, [], [], 0))
+
+
+def _sourced(text, kept, passages, question, ask, check) -> tuple[str, list[dict], list[dict], int]:
     from .aim_review.prompts import parse_json
 
     points = asked_about(kept)
     if not points:
         return text, [], [], 0
-    try:
-        said = _found(parse_json(ask(SYSTEM, request(points, passages, question), SCHEMA) or "", frozenset({"sentences"})), len(points))
-    except model_transport.ModelHostRefused:
-        raise
-    except Exception as exc:  # noqa: BLE001 - every label stays; the kind of failure is logged
-        return errors.fell_back("answer_sourcing: the sources were not looked for; every label stays", exc, (text, [], [], 0))
+    said = _found(parse_json(ask(SYSTEM, request(points, passages, question), SCHEMA) or "", frozenset({"sentences"})), len(points))
     done, claims, found = [], [], 0
     for n, point in enumerate(points, 1):
         row = said.get(n) or {}
@@ -178,6 +180,8 @@ def sourced(text: str, kept: list[dict], passages: list[dict], question: str, as
         pairs = [(w["source"], " ".join(str(w["copied"]).split()).strip('"\u201c\u201d')) for w in words if isinstance(w.get("source"), int)]
         if row.get("from") != "source" or not pairs or any(re.search(r'["\u201c\u201d\[\]]', c) for _n, c in pairs):
             continue
+        if _NEGATES.search(point["text"]) and not any(_NEGATES.search(c) for _n, c in pairs):
+            continue  # "shall not be 95 mm" is not said by "95 mm"
         shown, counts, its_claims, _removed = check(with_source(point["text"], pairs))
         if counts.get("verified") != 1 or counts.get("total") != 1 or "to be checked" in shown:
             continue
@@ -185,5 +189,5 @@ def sourced(text: str, kept: list[dict], passages: list[dict], question: str, as
         done.append(point)
         claims += its_claims
         found += 1
-    log.info("query reply: %d labelled sentence(s) asked about, %d found in a source, %d say the query", len(points), found, len(done) - found)
+    log.warning("query reply: %d labelled sentence(s) asked about, %d found in a source, %d say the query", len(points), found, len(done) - found)
     return text, done, claims, found

@@ -733,7 +733,7 @@ def better(text: str, question: str, ask: Callable[..., str], again: Callable[[s
         nonlocal again
         if not opened or again is None:
             return None
-        log.info("technical query second look: %d decision(s) not proven, the reply is written again from its sources", len(opened))
+        log.warning("technical query second look: %d decision(s) not proven, the reply is written again from its sources", len(opened))
         new, again = _readable(again(AGAIN.format(said=_listed(opened)))), None
         return better(new, question, ask, redone=opened) if new is not None else None
 
@@ -761,7 +761,7 @@ def better(text: str, question: str, ask: Callable[..., str], again: Callable[[s
                     judged = True
                     nearest = (second, trace, doubts)
             if refusal is None:
-                log.info("technical query second look: used at try %d, letter %d to %d words, found %s", attempt, words(letter_lines(first)),
+                log.warning("technical query second look: used at try %d, letter %d to %d words, found %s", attempt, words(letter_lines(first)),
                          words(letter_lines(second)), {k: len(v) for k, v in found.items()})  # fmt: skip
                 # said in the letter itself when the one point found was opened and its sentence is gone. Else each one found stands noted, also one that may be right now
                 stands = tuple(_plain_words(s) for s in _sentences(letter_lines(second)))
@@ -777,13 +777,13 @@ def better(text: str, question: str, ask: Callable[..., str], again: Callable[[s
         if unproven:
             refusal += ("\nThe sources do not prove these decisions. Say of each that it is not yet confirmed and what is needed, with the stance not_yet_confirmed:"
                         + _listed(unproven))
-        log.info("technical query second look: try %d not used (%s)", attempt, _kinds(refusal))
+        log.warning("technical query second look: try %d not used (%s)", attempt, _kinds(refusal))
     try:
         part = mixed(first, *nearest[:2]) if nearest is not None else None
     except Exception as exc:  # noqa: BLE001 - the first reply stands, whole; the kind of failure is logged
         return errors.fell_back("technical_query_second_look: the short text was not used by paragraph; the first reply stands", exc, _said_unproven(first, opened))
     if part is not None:
-        log.info("technical query second look: the short text used for part of the letter, %d to %d words", words(letter_lines(first)), words(letter_lines(part)))
+        log.warning("technical query second look: the short text used for part of the letter, %d to %d words", words(letter_lines(first)), words(letter_lines(part)))
         return _said_unproven({**part, "notes": [*(DOUBT + d for d in dict.fromkeys(nearest[2])), *_texts(part, "notes")]}, opened)
     return _said_unproven(first, opened if judged else list(dict.fromkeys([*redone, *opened])))
 

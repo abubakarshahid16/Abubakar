@@ -52,25 +52,29 @@ def _pages(conn, passage: dict) -> str:
     return "\n".join(str((r["ocr"] or "") if r["needs_ocr"] else (r["native"] or "")) for r in rows)
 
 
-def _keys(text: str) -> set[str]:
-    from .standard_ids import cited_standards, flat_key
+#: The line OPENS with the standard it names as its source: nothing but a clause, a page or the end follows ("SAES-X-000, clause 4.3"), never "ABC A1
+#: pipe per ...", where it is what the source speaks of.
+_NEXT = re.compile(r"[ \t]{0,2}(?:[,:;(\u2013\u2014-][ \t]{0,2})?(?:$|\.?$|(?:sub-?)?clauses?\b|sections?\b|para|table\b|page\b|item\b|annex\b|appendix\b|rev)", re.IGNORECASE)
 
-    return {flat_key(s) for s in cited_standards(text)}
 
-
-def _same(a: str, b: str) -> bool:
-    return a.startswith(b) or b.startswith(a)  # a part, an edition or a year named by one of them only
+def _opens_with(words: str, names: list[str]) -> str | None:
+    lead = re.sub(r"^(?:the[ ]|company[ ]|standard[ ]){0,3}", "", words.strip(" *"), flags=re.IGNORECASE)
+    return next((n for n in names if lead.startswith(n) and _NEXT.match(lead[len(n) :])), None)
 
 
 def _wrong(conn, line: str, cited: list[dict]) -> str | None:
     from .answer import _QUOTED_CITATION
     from .answer_sections import clause_numbers
+    from .standard_ids import cited_standards, parse, same_standard
 
     words = _QUOTED_CITATION.sub(" ", line)
-    named = _keys(words)
-    papers = [_keys(_paper(conn, str(p.get("document_id") or ""))) for p in cited]
-    if named and papers and all(papers) and not any(_same(n, k) for n in named for keys in papers for k in keys):
-        return "the standard it names is not the document its words come from"
+    named = cited_standards(words)
+    papers = [cited_standards(_paper(conn, str(p.get("document_id") or ""))) for p in cited]
+    source = _opens_with(" ".join(words.split()), named)
+    if source and papers and all(papers) and parse(source) and not any(same_standard(source, own) for paper in papers for own in paper):
+        families = {i.literal_key().split()[0] for i in (parse(own) for paper in papers for own in paper) if i}
+        if parse(source).literal_key().split()[0] in families:  # two standards of one family with different numbers; else the names cannot be compared
+            return "the standard it names is not the document its words come from"
     if named and len(cited) > 1 or len(named) > 1:
         return None  # several papers in one line: which clause belongs to which is not known
     numbers = [n for n in clause_numbers(words) if "." in n]
