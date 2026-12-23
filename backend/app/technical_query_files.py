@@ -43,7 +43,6 @@ SPLIT_WORDS = "This e-mail brought several forms. Each has its own query now: "
 MOVED_WORDS = "The form this e-mail brought has its own query now: "
 #: The note on a query whose form COMPANY has answered already (`technical_query_app_draft`).
 ANSWERED_NOTE = "COMPANY has already answered this form"
-_GIVEN_CHARS = 1500
 _WORD_PARTS = re.compile(r"word/(?:header\d{0,3}|document)\.xml")
 _PARA = re.compile(r"<w:p[ >].*?</w:p>", re.DOTALL)
 _MAIL_CHARS = 6000
@@ -476,46 +475,59 @@ def _reads(query_id: str) -> tuple[Any, list[Any]]:
     return query, rows
 
 
-def given_answer(query_id: str) -> str | None:
-    """The words COMPANY has written already in this query's own form (its number must be the query's), or None. A Word form with a COMPANY
-    box still empty is not answered, whatever its text reads like."""
-    from . import correspondence
+def own_reply_of(document_id: str, filename: str, pages: list[str]) -> tuple[str, list[str]] | None:
+    """(COMPANY's words in the reply boxes of this form, its pages without them), or None when no box is written. A Word form says which of its boxes are empty, and
+    that decides (23 Dec 2026: one form of twenty had its evaluation written and its resolution empty). In any other file whatever stands in a box whose end the
+    form shows is written there; where no end is seen, the text itself has to read like a reply (`correspondence.reply_state`), because a page's foot may follow."""
+    from . import correspondence, tq_form_boxes
     from . import technical_query_return as R
 
+    said, rest, ended = correspondence.own_reply(pages)
+    if not said:
+        return None
+    judged = ended or correspondence.reply_state(pages)[0] in ("approved", "reply_unsigned")
+    if str(filename).lower().endswith(".docx"):
+        try:
+            with R.open_word(R._stored_bytes(document_id) or b"") as book:
+                found = R.locate_word(book.read("word/document.xml").decode("utf-8", "replace"))
+        except (R.FormError, KeyError, zipfile.BadZipFile):
+            return None
+        titles = found.labels[tq_form_boxes.EVALUATION] + found.labels[tq_form_boxes.RESOLUTION]
+        if len(found.places) >= max(titles, 1):
+            return None
+        judged = judged or (titles > 0 and not found.placeholders)
+    return (said, rest) if judged else None
+
+
+def given_answer(query_id: str) -> str | None:
+    """The words COMPANY has written already in this query's own form (its number must be the query's), or None."""
     query, rows = _reads(query_id)
     if query is None or not query[0]:
         return None
-    said = None
     others = other_forms({"ref_key": query[0]}, [{"attachment_id": r["document_id"], **dict(r)} for r in rows])
     for row in rows:
         filename, document_id = row["filename"], row["document_id"]
-        kind = str(filename).lower().rsplit(".", 1)[-1]
-        if kind not in ("pdf", "docx"):
+        if str(filename).lower().rsplit(".", 1)[-1] not in ("pdf", "docx") or document_id in others:
             continue
         pages = pages_of(document_id)
-        if document_id in others or number_of(filename, pages)[0] is None:
-            continue
-        if kind == "docx":
-            try:
-                with R.open_word(R._stored_bytes(document_id) or b"") as book:
-                    if R.locate_word(book.read("word/document.xml").decode("utf-8", "replace")).places:
-                        return None
-            except (R.FormError, KeyError, zipfile.BadZipFile):
-                continue
-        if correspondence.reply_state(pages)[0] in ("approved", "reply_unsigned"):
-            said = said or correspondence.reply_text(pages)
-    return said
+        if number_of(filename, pages)[0] is not None and (own := own_reply_of(document_id, filename, pages)):
+            return own[0]
+    return None
 
 
 def with_answer(item: dict[str, Any]) -> dict[str, Any]:
-    """The query as ONE viewer is shown it: the note of an answered form carries COMPANY's words only when that viewer may read the
-    query's files (`attachment_text_hidden`; rule 5: the words are never stored with the query)."""
-    if item.get("draft_note") != ANSWERED_NOTE or item.get("attachment_text_hidden"):
+    """The query as ONE viewer is shown it: the words COMPANY has written in the form already (`company_text`), beside the app's own reply when there is one, only
+    when that viewer may read the query's files (`attachment_text_hidden`; rule 5: the words are never stored with the query)."""
+    noted = item.get("draft_note") == ANSWERED_NOTE
+    if item.get("attachment_text_hidden") or not (noted or item.get("drafts")):
         return item
     said = given_answer(item["id"])
     if not said:
         return item
-    note = f"{ANSWERED_NOTE}. Its answer reads: “{said[:_GIVEN_CHARS]}{' ...' if len(said) > _GIVEN_CHARS else ''}”"
+    item = {**item, "company_text": said}
+    if not noted:
+        return item
+    note = f"{ANSWERED_NOTE}. Its words are shown with the query."
     ready = item.get("ready")
     ready = {**ready, "draft_note": note} if isinstance(ready, dict) and ready.get("draft_note") else ready
     return {**item, "draft_note": note, "ready": ready}

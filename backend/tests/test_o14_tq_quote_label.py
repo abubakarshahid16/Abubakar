@@ -185,9 +185,10 @@ def test_a_sentence_holding_only_a_citation_mark_is_dropped_and_its_source_stays
     assert [c["evidence_id"] for c in citations] == ["e1", "e2"]  # the source stays in the sources list
 
 
-def test_a_sourced_cost_sentence_whose_citation_follows_its_full_stop_stays_whole():
+def test_a_sourced_cost_sentence_is_found_whole_with_its_citation():
+    """A cost position is a person's to confirm, whatever is cited beside it (owner, 23 Dec 2026)."""
     reply, moved = RC.split_unsourced_cost("1. Additional cost is not reimbursable under the contract. [S1]")
-    assert moved is None and reply == "1. Additional cost is not reimbursable under the contract. [S1]"
+    assert moved == "Additional cost is not reimbursable under the contract. [S1]" and "Additional" not in reply
 
 
 def _verify_all(item) -> dict:
