@@ -57,6 +57,14 @@ def test_the_exception_is_searched_in_its_own_paper_with_the_clauses_subject_and
     assert len(run.asked) == 1  # looked up once, also when the points are given again
 
 
+@pytest.mark.parametrize("label, read", [("standard: an invented book", C.HITS), ("contract: invented terms", C.GENERAL_HITS)])
+def test_all_passages_of_a_standards_exception_are_read_and_few_of_the_contracts_general_terms(label, read):
+    run = _Run("7.6.6 Lids shall be red, except as required by this invented book.")
+    run.sources[0]["label"] = label
+    run._search = lambda _query, _within: [{"document_id": "book", "text": f"9.{n} A lid."} for n in range(12)]
+    assert len(C.follow_up(run, None, [1], "Blue lids").found[0][1]) == read
+
+
 def test_a_referred_clause_is_read_unless_it_was_and_the_number_of_lookups_is_bounded():
     run = _Run("7.6 Lids shall meet clause 9.1.2.")
     assert C.follow_up(run, None, [1], "t").found == [("[S1] sends to its clause 9.1.2", ["S2"])] and run.asked == ["9.1.2"]
@@ -93,9 +101,9 @@ def test_a_drawing_inside_a_merged_file_is_found_by_the_number_on_its_page():
 
 def test_a_scanned_drawing_is_found_by_its_recognised_text_and_running_text_is_no_title_block():
     conn = _pages(("merged", 7, "x"), ("merged", 8, "x"), ("merged", 9, "x"), ("spec", 3, "Lids shall follow this document notwithstanding LID-QX-41-73."))
-    conn.execute("INSERT INTO page_ocr VALUES('merged', 7, ?, NULL)", ("a lid " * 60 + "LID-QX-41-73",))
+    conn.execute("INSERT INTO page_ocr VALUES('merged', 7, ?, NULL)", ("a lid " * 60 + "LID-QX-41-73 ROW-ZB-11-22",))  # its frame prints a number of another family too
     conn.execute("INSERT INTO page_ocr VALUES('merged', 8, ?, NULL)", ("a list " * 60 + "LID-QX-41-73 LID-QX-41-74",))  # a list has several at its edge
-    conn.execute("INSERT INTO page_ocr VALUES('merged', 9, ?, NULL)", ("a lid " * 60 + "LID-QX-41-73",))  # an exact copy: once
+    conn.execute("INSERT INTO page_ocr VALUES('merged', 9, ?, NULL)", ("a lid " * 60 + "LID-QX-41-73 ROW-ZB-11-22",))  # an exact copy: once
     own, named = R.Loop.pages_numbered(SimpleNamespace(readable=frozenset({"merged", "spec"})), conn, "LID-QX-41-73")
     assert [p["page"] for p in own] == [7] and [p["page"] for p in named] == [8, 3]
 

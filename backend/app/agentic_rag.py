@@ -685,7 +685,7 @@ class Loop:
         """(the pages whose title block prints `number`, the other pages that name it) in the readable documents: a drawing inside a merged file has its number
         only on its page, never in a file's name (23 Dec 2026: three drawings were called not held while they were). Any dash or space between the parts counts. On a
         scan the words "drawing no" are seldom beside the number: there a page is the drawing's own when the number stands at the very start or end of the page's
-        text and no other number of its form does (a list of drawings has several). These come first; exact copies of a page are given once."""
+        text and no other number of its family (the same first two parts) does (a list of drawings has several). These come first; exact copies of a page are given once."""
         parts = re.findall(r"[A-Za-z0-9]+", number)
         if len(parts) < 2 or len(norm(number)) < 6 or not re.search(r"\d", number):
             return [], []
@@ -695,7 +695,7 @@ class Loop:
             f"SELECT p.document_id, p.page_no, {whole_text}, CASE WHEN length(COALESCE(p.text, '')) < 100 THEN o.text END FROM pages p LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no AND o.error IS NULL WHERE p.document_id IN (SELECT value FROM json_each(?)) AND {likes} ORDER BY p.document_id, p.page_no",
             (json.dumps(sorted(self.readable)), *(f"%{part}%" for part in parts))).fetchall()  # fmt: skip
         whole = re.compile(r"(?<![A-Za-z0-9])" + r"[\W_]{1,3}".join(map(re.escape, parts)) + r"(?![A-Za-z0-9]|[-\u2013]\d)", re.IGNORECASE)
-        alike = re.compile(r"(?<![A-Za-z0-9])" + r"[\W_]{1,3}".join(rf"\d{{{len(p)}}}" if p.isdigit() else rf"[A-Za-z0-9]{{{len(p)}}}" for p in parts) + r"(?![A-Za-z0-9])")
+        alike = re.compile(r"(?<![A-Za-z0-9])" + r"[\W_]{1,3}".join(re.escape(p) if i < min(2, len(parts) - 1) else rf"\d{{{len(p)}}}" if p.isdigit() else rf"[A-Za-z0-9]{{{len(p)}}}" for i, p in enumerate(parts)) + r"(?![A-Za-z0-9])", re.IGNORECASE)
         scans, own, named, seen = [], [], [], set()
         for doc, page, text, scan in rows:
             at = list(whole.finditer(text or ""))
