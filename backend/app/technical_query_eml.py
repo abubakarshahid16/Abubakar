@@ -168,6 +168,16 @@ def reply_subject(query: dict[str, Any], *, own_mailbox_test: bool = False) -> s
     return f"{TEST_MARK} {line}" if own_mailbox_test else line
 
 
+def _newest_ids(ids: list[str]) -> list[str]:
+    """The newest ids of the thread that fit one header line."""
+    kept: list[str] = []
+    for one in reversed(ids[-20:]):
+        if sum(len(k) + 1 for k in kept) + len(one) > 950:
+            break
+        kept.insert(0, one)
+    return kept
+
+
 def _stored_message_id(message: dict[str, Any]) -> str | None:
     """The Message-ID of the original email as it is kept on this computer: the mailbox import never recorded it in the row (walk of 23 Dec
     2026), and without it the reply does not join the email's thread. None when the file is not there or is not the one that was stored."""
@@ -201,7 +211,8 @@ def _compose(
     body = R.reply_text(paras, attached_word)
     if label:
         body = f"{R._header(label, 120)}. Not for sending until an engineer approves it.\n\n{body}"
-    message = EmailMessage()
+    # one header line up to the standard's 998 characters: a folded Message-ID is written as an encoded word, which no mail program joins to its thread
+    message = EmailMessage(policy=policy.EmailPolicy(max_line_length=998))
     message["To"] = sender
     message["Subject"] = reply_subject(query, own_mailbox_test=own_mailbox_test)
     message["Date"] = formatdate(localtime=True)
@@ -214,7 +225,7 @@ def _compose(
         message["X-Draft"] = "yes"
     if ids and not own_mailbox_test:  # a test copy never joins the contractor's thread
         message["In-Reply-To"] = ids[-1]
-        message["References"] = " ".join(ids[-20:])
+        message["References"] = " ".join(_newest_ids(ids))
     message.set_content(body)
     data = Path(result["path"]).read_bytes()
     subtype = "pdf" if result["kind"] == "pdf" else R.WORD_MEDIA.split("/", 1)[1]

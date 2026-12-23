@@ -429,7 +429,8 @@ def test_the_thread_is_read_from_the_stored_original_email_when_the_row_has_no_i
     _seed(tmp_path, form=docx(FORM_A))
     folder = settings.data_dir / "technical_query_mail"
     folder.mkdir(parents=True, exist_ok=True)
-    raw = b"From: ann@contractor.test\r\nMessage-ID: <kept.90012@example.com>\r\nSubject: x\r\n\r\nWords."
+    long_id = "<" + "kept90012" * 9 + "@mail.example.com>"  # as real mail programs write them: longer than one 78-character line
+    raw = f"From: ann@contractor.test\r\nMessage-ID: {long_id}\r\nSubject: x\r\n\r\nWords.".encode()
     (folder / "m.eml").write_bytes(raw)
 
     def store(sha: str, path) -> None:
@@ -441,7 +442,9 @@ def test_the_thread_is_read_from_the_stored_original_email_when_the_row_has_no_i
 
     good = hashlib.sha256(raw).hexdigest()
     store(good, folder / "m.eml")
-    assert replied() == "<kept.90012@example.com>"
+    assert replied() == long_id
+    written = client.get(URL).content
+    assert f"In-Reply-To: {long_id}".encode() in written and f"References: {long_id}".encode() in written
     store("0" * 64, folder / "m.eml")  # not the file that was stored
     assert replied() is None
     outside = tmp_path / "outside.eml"
