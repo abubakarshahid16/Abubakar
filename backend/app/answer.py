@@ -1160,7 +1160,7 @@ def _call_model(prompt: str, timeout: float = 180.0) -> dict:
 
             def rewritten(wrong: list[str]) -> str | None:  # a rule used for another case: once more from the sources, then finished like the first
                 new = technical_query_second_look.once_more(again, wrong)
-                return None if new is None else technical_query_second_look.better(new, asked, ask, redone=[w.replace(technical_query_rule_fit.LEAVE_OUT, "") for w in wrong])
+                return None if new is None else technical_query_second_look.better(new, asked, ask, redone=[technical_query_rule_fit.for_notes(w) for w in wrong])
 
             text = technical_query_second_look.better(text, asked, ask, again)
             text = technical_query_rule_fit.checked(text, f"{material}\n\n{asked}" if use else asked, prompt, ask, rewritten)

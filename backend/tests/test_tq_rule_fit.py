@@ -191,3 +191,28 @@ def test_a_sentence_on_which_paper_wins_that_the_app_passes_over_is_said_in_one_
     notes = _run([_answer("yes")], letter=letter)[0]["notes"]
     assert len(notes) == 1 and "governs" in notes[0] and "overrides" in notes[0] and "valve" not in notes[0]
     assert _run([_answer("yes", case="")], letter={"evaluation": ["The lid standard overrides the design book."], "resolution": [], "notes": []})[0]["notes"]
+
+
+def test_a_paper_whose_text_is_not_given_is_never_said_to_agree():
+    letter = {"evaluation": ["Confirmed: the lid table does not conflict with SAES-X-001."], "resolution": [], "notes": []}
+    told: list[list[str]] = []
+    new = {"evaluation": ["The lid is red."], "resolution": [], "notes": []}
+    entry = {"n": 1, "rule_words": "", "case_words": "", "fits": "not_shown", "why": "The table is not given.", "missing": "the text of the lid table"}
+    said = json.dumps({"decisions": [entry]})
+    assert _run([said], lambda wrong: told.append(wrong) or json.dumps(new), letter)[0] == new
+    assert F.NOT_HELD in told[0][0] and F.NOT_HELD not in F.for_notes(told[0][0])
+    assert _run([said], letter=letter)[0]["notes"][0].startswith(F.NOT_SHOWN)
+
+
+def test_controls_with_a_source_mark_before_the_full_stop_needs_proof():
+    got, _n = _run([_answer("yes", case="")], letter={"evaluation": ['The lid standard controls [S1 "stricter invented design paper"].'], "resolution": [], "notes": []})
+    assert got["notes"][0].startswith(F.NOT_SHOWN)
+
+
+def test_the_source_of_a_standard_the_letter_names_without_citing_it_comes_along():
+    prompt = PROMPT.replace("(Schedule Z, part 3.pdf, page 1)", "(SAES-X-001 rev 2.pdf, page 1)")
+    assert "at sea" in F.sources_for(prompt, {1}, "There is no conflict with SAES-X-001.") and "at sea" not in F.sources_for(prompt, {1}, "There is no conflict with SAES-X-002.")
+
+
+def test_a_negative_or_an_open_answer_is_no_claim_that_papers_agree():
+    assert not any(F._AGREES.search(s) for s in ("The width is not yet confirmed.", "The lid shall comply with it.", "The lid does not comply.", "It is not consistent with it."))

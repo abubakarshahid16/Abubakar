@@ -14,10 +14,13 @@ import io
 import json
 import multiprocessing
 import os
+import pickle
 import re
 import signal
+import tempfile
 import threading
 import time
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -301,12 +304,15 @@ def _everything(run_id: str, job_id: str, headers: dict) -> dict:
     )
 
 
-#: The first mode's result, compared by the second (each mode runs in its own fresh database: no saved checklist is reused).
-_FIRST: dict = {}
+def _kept_for_the_other_mode(name: str) -> Path:
+    """Where one mode's result waits for the other: the two cases may run on two parallel workers, in either order (each in its own fresh database)."""
+    of_this_run = os.environ.get("PYTEST_XDIST_TESTRUNUID") or f"pid{os.getpid()}"
+    return Path(tempfile.gettempdir()) / f"aim-child-{of_this_run}-{name}"
 
 
 @pytest.mark.parametrize("mode", [False, True], ids=["in_server", "own_process"])
 def test_a_normal_review_stores_the_same_result_in_both_modes(child, monkeypatch, mode):
+    """Whichever mode ends last compares: its own result is written first, so at least one of the two sees both."""
     monkeypatch.setattr(settings, "aim_review_child_process_enabled", mode)
     with db.connect() as conn:
         aim_review_store.ensure_schema(conn)
@@ -324,13 +330,22 @@ def test_a_normal_review_stores_the_same_result_in_both_modes(child, monkeypatch
     assert end["run"]["status"] == "completed" and end["aim"]["status"] == "done"
     assert end["lines"] > 0
     got = _everything(run_id, job_id, child["headers"])
-    if not mode:
-        _FIRST.clear()
-        _FIRST.update(got)
+    mine, other = _kept_for_the_other_mode(str(mode)), _kept_for_the_other_mode(str(not mode))
+    part_file = mine.with_suffix(".part")
+    part_file.write_bytes(pickle.dumps(got))
+    part_file.replace(mine)
+    if not other.exists():
         return
-    assert _FIRST, "run with the in_server case first (the two cases compare)"
-    for part in _FIRST:
-        assert got[part] == _FIRST[part], part
+    try:
+        first = pickle.loads(other.read_bytes())  # noqa: S301 - written by this same test run
+    except FileNotFoundError:  # the other case ended at the same moment and compared
+        return
+    finally:
+        mine.unlink(missing_ok=True)
+        other.unlink(missing_ok=True)
+    assert first
+    for part in first:
+        assert got[part] == first[part], part
 
 
 def test_switched_off_the_review_runs_on_the_worker_thread_as_before(dry, monkeypatch):  # noqa: F811
