@@ -1315,7 +1315,10 @@ def add_evidence(
     is_admin: bool,
     unrestricted: bool,
     actor_user_id: str | None,
+    *,
+    found_for: str | None = None,
 ) -> dict[str, Any] | None:
+    """`found_for`: found by code for this wording, not chosen by a person: it is only proposed until the approval keeps it."""
     current = get(query_id, user_id, is_admin, unrestricted)
     if current is None:
         return None
@@ -1340,7 +1343,7 @@ def add_evidence(
         import hashlib
 
         conn.execute(
-            "INSERT INTO query_evidence(id,query_id,document_id,page_start,page_end,locator,exact_quote,quote_hash,supersession_state,created_at,attachment_checked_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO query_evidence(id,query_id,document_id,page_start,page_end,locator,exact_quote,quote_hash,supersession_state,created_at,attachment_checked_at,evidence_state,found_for) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 evidence_id,
                 query_id,
@@ -1352,7 +1355,9 @@ def add_evidence(
                 hashlib.sha256(quote.encode()).hexdigest(),
                 _source_supersession(conn, document_id),
                 now(),
-                now(),  # chosen by a person, so it is not swept as an automatic find
+                None if found_for else now(),  # chosen by a person, so it is not swept as an automatic find
+                "proposed" if found_for else "verified",
+                found_for,
             ),
         )
         _approval_withdrawn(conn, query_id, actor_user_id, "evidence_added")
@@ -2438,7 +2443,10 @@ def _require_cited(current: dict[str, Any]) -> None:
         for row in current.get("evidence", [])
         if row["evidence_state"] == "verified" and row["supersession_state"] == "current"
     }
-    if not any(isinstance(c, dict) and c.get("evidence_id") in good for c in cited):
+    ids = {c.get("evidence_id") for c in cited if isinstance(c, dict)}
+    if not ids & good and any(r["id"] in ids and r["evidence_state"] == "verified" and r["supersession_state"] == "unknown" for r in current.get("evidence", [])):
+        raise ValueError("no source of this reply is confirmed as the revision in use yet: press \u201cConfirm source document\u201d beside one of its sources, then approve")
+    if not ids & good:
         raise ValueError("the draft cites no verified, current evidence of this query; add a citation before approval")
 
 

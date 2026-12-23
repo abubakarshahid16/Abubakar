@@ -143,6 +143,9 @@ def test_a_deadline_is_read_whatever_the_form_calls_it(line, day):
         ("Response required by: 12/03/2026", "day_or_month", "2026-03-12"),
         ("Response required by: 25 Feb 2025", "before", "2025-02-25"),
         ("Response required by: 25 Mar 2026, revised to 28 Mar 2026", "two_dates", "2026-03-28"),
+        *((f"Response required by: 25 Mar 2026 {said} 28 Mar 2026", "two_dates", "2026-03-28") for said in (
+            "postponed to", "(revised date:", "(new date", ", extension till", "superseded by", "Rev 1", "revised by COMPANY", "12:00 /", "or", "/")),
+        ("Response required by: 25/12/0026", "unreadable", None),
         ("Response required by: As per Contract", "contract", None),
         ("Response required by: 25 Mar 2028", "far", "2028-03-25"),
         ("Response required by: 25 March", "year", None),

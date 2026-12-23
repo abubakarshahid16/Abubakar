@@ -167,14 +167,16 @@ def test_the_automatic_runs_leave_a_loaded_reply_alone_and_a_changed_question_do
 CLAUSE = "The tank lining is painted only where Appendix 7 of this schedule asks for it."
 
 
-def _contract(query_id: str, text=f"4.2.1 Lining. {CLAUSE}", locator="4.2.1", state="proposed", current="current") -> None:
-    """A page of an invented contract paper, with the passage the app found on it for this query."""
+def _contract(query_id: str, text=f"4.2.1 Tank lining\n{CLAUSE}", found=False, confirmed=True) -> None:
+    """An invented contract paper of two pages: its own page of the clause, and another clause of the same number about something else."""
     with db.connect() as conn:
         conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at,page_count) VALUES ('c1','Schedule Z Tanks.pdf',?,1,'c1.pdf','ready','x',1)", ("c" * 64,))
-        conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES ('c1',1,?,?,1)", (text, len(text)))
-        conn.execute("INSERT INTO document_classification(document_id,document_role,suggested_by) VALUES ('c1','CONTRACT_DOCUMENT','t')")
-        conn.execute("INSERT INTO query_evidence(id,query_id,document_id,page_start,page_end,locator,exact_quote,quote_hash,evidence_state,supersession_state,created_at)"
-                     " VALUES ('e1',?,'c1',1,1,?,?,'h',?,?,?)", (query_id, locator, text[:60], state, current, tq.now()))
+        for page, said in enumerate(("SCHEDULE Z\nTANKS\nThis schedule tells how the tanks are built and tested at the site.", text,
+                                     "4.2.1 Office cars\nCars are washed weekly by the driver, who keeps the keys, and every wheel is looked at twice a year by a garage."), start=1):  # fmt: skip
+            conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES ('c1',?,?,?,1)", (page, said, len(said)))
+        conn.execute("INSERT INTO document_classification(document_id,document_role,suggested_by,confirmed_at) VALUES ('c1','CONTRACT_DOCUMENT','t',?)", ("x" if confirmed else None,))
+        if found:
+            conn.execute("INSERT INTO query_evidence(id,query_id,document_id,page_start,page_end,exact_quote,quote_hash,created_at) VALUES ('e1',?,'c1',2,2,?,'h',?)", (query_id, text[:20], tq.now()))
 
 
 def _approve(query_id: str) -> dict:
@@ -186,7 +188,7 @@ def _approve(query_id: str) -> dict:
     return _item(query_id)
 
 
-NAMED = ("The tank lining is painted only where asked for, as Schedule Z clause 4.2.1 says.", "Any cost or schedule impact is not confirmed by this reply.")
+NAMED = ("The tank lining is painted only where Appendix 7 of the schedule asks for paint, as Schedule Z clause 4.2.1 says.", "Any cost or schedule impact is not confirmed by this reply.")
 
 
 def test_a_loaded_reply_is_approved_through_the_page_with_the_source_its_own_words_name(query):
@@ -197,8 +199,26 @@ def test_a_loaded_reply_is_approved_through_the_page_with_the_source_its_own_wor
     assert done["status"] == "approved" and R.build(done, lambda _d: True)["approved"]
 
 
+def test_the_clause_is_the_one_about_the_same_thing_and_only_proposed_until_the_approval(query):
+    _contract(query, confirmed=False)
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET edited_question='Is the tank lining required?'")
+    _load(_good(evaluation=NAMED))
+    row = _item(query)["evidence"][0]
+    assert (row["page_start"], row["evidence_state"], len(_item(query)["evidence"])) == (2, "proposed", 1) and CLAUSE in row["exact_quote"] and row["for_current_question"]
+    with pytest.raises(HTTPException) as no:  # the revision of the paper is a person's to confirm
+        api.classify_query_evidence(query, row["id"], api.EvidenceClassificationIn(evidence_state="verified"), _scope())
+        api.decide_query(query, api.DecisionIn(decision="approve", draft_id=_item(query)["drafts"][-1]["id"]), _scope())
+    assert "Confirm source document" in str(no.value.detail)
+
+
+def test_a_clause_that_is_not_in_the_named_paper_or_is_about_something_else_is_no_source(query):
+    _contract(query, text="4.2.2 Tank lining\n" + CLAUSE)
+    assert "No source passage" in _load(_good(evaluation=NAMED))["words"] and _item(query)["evidence"] == []
+
+
 def test_a_quotation_found_on_the_contracts_page_becomes_its_source_and_one_that_is_not_there_holds_the_approval(query):
-    _contract(query, locator=None, state="verified", text="Lining. " + "Other words of this page. " * 4 + CLAUSE)
+    _contract(query, text="Lining. " + "Other words of this page. " * 4 + CLAUSE, found=True)
     _load(_good(evaluation=(f"The contract says \u201c{CLAUSE}\u201d",)))
     assert json.loads(_item(query)["drafts"][-1]["citations_json"])[0]["exact_quote"] == CLAUSE and _approve(query)["status"] == "approved"
 
@@ -253,6 +273,7 @@ def _swap(data: bytes, old: str, new: str) -> bytes:
     ("<w:tbl><w:tr><w:tc><w:p><w:r><w:t>1</w:t></w:r></w:p></w:tc></w:tr></w:tbl>", "a table"),
     ("<w:p><w:r><w:drawing></w:drawing></w:r></w:p>", "a picture"),
     ("<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>Unseen.</w:t></w:r></w:p>", "hidden text"),
+    ("<w:p><w:r><w:rPr><w:strike/></w:rPr><w:t>Leave it out.</w:t></w:r></w:p>", "struck-out text"),
     ("<w:p><w:ins><w:r><w:t>Added.</w:t></w:r></w:ins></w:p>", "tracked changes"),
     ("<w:p><w:r><w:commentReference/></w:r></w:p>", "comments"),
     (f"<w:p><w:r><w:t>{"Not for sending until an engineer approves it. Please read."}</w:t></w:r></w:p>", "draft line"),
@@ -267,6 +288,20 @@ def test_every_form_of_the_draft_line_leaves_the_file_wherever_it_stands_on_its_
     data = _swap(_form("CFC-00901", (FIRST,), (SECOND,), top=line), _p(line), "<w:p/>" + _p(line) + _p(R.DRAFT_TOP))
     left = W._document(W.without_draft_line(data))
     assert "Not for sending" not in left and FIRST in left and "<w:p/>" in left
+
+
+def test_a_draft_line_in_a_page_header_is_refused(query):
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(_good())) as src, zipfile.ZipFile(out, "w") as dst:
+        for n in src.namelist():
+            raw = src.read(n).decode()
+            dst.writestr(n, raw.replace("</w:hdr>", _p(R.DRAFT_TOP) + "</w:hdr>") if "header" in n else raw)
+    assert "draft line" in _load(out.getvalue())["words"]
+
+
+def test_a_raised_number_is_never_read_as_part_of_the_number_before_it():
+    up = '</w:t></w:r><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:t>6</w:t></w:r><w:r><w:t xml:space="preserve"> cycles.'
+    assert "10\u2076 cycles." in W.read_reply(_swap(_good(), FIRST, "10" + up))
 
 
 def test_a_hyphen_that_does_not_break_is_read(query):

@@ -5,9 +5,8 @@ review and issuing a final approved response to the contractor").
 THE FILE IS THE REPLY. The Word file a person loads is matched to its query by the number printed in the file itself, never by a guess.
 Its two COMPANY boxes are read and stored as a NEW version of the reply; the file's own bytes are kept with that version, in the database,
 and are what the page opens, what is downloaded and what an e-mail carries. Earlier versions stay in the history.
-  * ITS SOURCES are linked by code, never made up (`sources_for`): a quotation of the letter found word for word on a page of a contract or
-    standard already found for the query, a passage whose paper and clause the letter names, and the passages the corrected reply was
-    written from. How many is said. Approval still needs one that is verified and current.
+  * ITS SOURCES are linked by code, never made up (`sources_for`): the clause the letter names, looked up in the held paper it names and taken
+    only when its text is about the same thing; a quotation found word for word on a page; the passages the corrected reply was written from. How many is said. Approval still needs one that is verified and current.
   * REFUSED, with the reason in words: the contractor's form as it came; tracked changes or comments left in; a picture, table, tick box or
     formula in a COMPANY box, which the page could not show; a file without a query number, or with several; a query the person may not see; a reply that is
     approved, sent or closed; a reply an engineer typed; an empty COMPANY box; a check mark or an AI program's name left in the boxes; a
@@ -26,6 +25,7 @@ import hashlib
 import io
 import logging
 import re
+import unicodedata
 import zipfile
 from collections import Counter
 from email import policy
@@ -61,12 +61,14 @@ _DRAFT_LEFT = re.compile(r"not for sending until", re.IGNORECASE)
 _UNREAD = {
     "a table": r"<w:tbl[\s>]", "a field or tick box": r"<w:sdt[\s>]", "a formula": r"<m:oMath[\s>]", "a symbol": r"<w:sym[\s>/]",
     "a picture": r"<w:(?:drawing|pict|object)[\s>]", "hidden text": r"<w:vanish(?![^<>]{0,60}w:val=\"(?:0|false|off)\")[^<>]{0,80}>",
+    "struck-out text": r"<w:d?strike(?![^<>]{0,60}w:val=\"(?:0|false|off)\")[^<>]{0,80}>",
 }  # fmt: skip
+_RAISED = str.maketrans("0123456789+-\u2212", "\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079\u207a\u207b\u207b")
+_LOWERED = str.maketrans("0123456789", "\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089")
+_ALIGN = re.compile(r'<w:vertAlign\s[^<>]{0,60}w:val="(superscript|subscript)"')
 _CHANGES = re.compile(r"<w:(?:ins|del|moveFrom|moveTo)[\s>]")
 _COMMENTS = re.compile(r"<w:commentReference[\s>/]")
-_CLAUSE = re.compile(r"(?<![\w.])[A-Z]?\d{1,3}(?:\.\d{1,3}){1,6}(?![\w]|\.\d)")
-#: What names a paper in a letter and in the paper's own title: "Schedule A", a standard's number.
-_PAPER = re.compile(r"\bschedule [a-z]\b|\b\d{0,2}-?[a-z]{2,6}-[a-z]{1,4}-\d{2,4}\b|\b(?:api|asme|iso|nfpa|iec|astm|ieee|nace|awwa)[ -]?(?:std |rp |spec )?[a-z]?\d[\d.]*", re.IGNORECASE)
+_CLAUSE = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){1,6}(?![\w]|\.\d)")
 _QUOTE = re.compile(r"[\u201c\"]([^\u201c\u201d\"\n]{12,600})[\u201d\"]")
 MAX_SOURCES = 40
 _BULLET = re.compile(r"[\u2022\u00b7\u25aa\uf0b7][ \t\u00a0]*")
@@ -152,9 +154,14 @@ def _line(xml: str, para: Any) -> str:
     words, bold = "", True
     for run in _RUN.finditer(raw):
         said = "".join(html.unescape(m.group(1)) if m.group(1) is not None else " " for m in _WORDS.finditer(run.group(1)))
+        if align := _ALIGN.search(run.group(1)):  # ten to the sixth is never read as 106
+            said = said.translate(_RAISED if align.group(1) == "superscript" else _LOWERED)
         words += said
         bold = bold and (not said.strip() or bool(_BOLD_ON.search(run.group(1))))
-    if "".join(words.split()) != "".join(para.text().split()):  # words outside plain runs (a link, a field): the paragraph's own text
+    def bare(text: str) -> str:
+        return "".join(unicodedata.normalize("NFKC", text).replace("\u2212", "-").split())
+
+    if bare(words) != bare(para.text()):  # words outside plain runs (a link, a field): the paragraph's own text
         words, bold = para.text(), False
     words = " ".join(words.split())
     if not words:
@@ -234,7 +241,7 @@ def refuse_unfinished(data: bytes, form: bytes) -> None:
         for what, pattern in _UNREAD.items():
             if len(re.findall(pattern, here)) > len(re.findall(pattern, there)):
                 raise Refused(f"the {R._part_name(kind)} box of this file holds {what}, which the page cannot show: write it as plain text and load the file again")
-    if _DRAFT_LEFT.search(C.part_text(_document(without_draft_line(data)))):
+    if any(_DRAFT_LEFT.search(C.part_text(part)) for part in (_document(without_draft_line(data)), *_around(data))):
         raise Refused("the draft line of this file stands where it cannot be taken off after the approval: put it on a line of its own at the top, or delete it")
 
 
@@ -348,49 +355,130 @@ def _own_form(item: dict[str, Any], data: bytes, may_read) -> tuple[dict[str, An
 # ------------------------------------------------------------------------------------------------------------ its sources
 
 
-def _names(text: str) -> set[str]:
-    return {" ".join(re.sub(r"[_\s]+", " ", m.group(0)).lower().split()) for m in _PAPER.finditer(re.sub(r"_", " ", text or ""))}
+#: Words of every contract sentence: two texts that share only these are not about the same thing.
+_COMMON = frozenset(re.findall(r"[a-z]+", "shall contractor company clause clauses schedule contract section required requirement requirements which their these those under other where "
+                    "there within accordance document documents standard standards design including provided following project works stated reply confirmed "
+                    "with that this from have been only also when such must than they were will what each into does more most over upon them"))  # fmt: skip
+#: A clause the letter names is linked only when its text shares this many telling words with the paragraph that names it, or with the whole
+#: letter when that paragraph is only a line of references.
+_SHARED, _SHARED_WITH_ALL, _REFERENCES_ONLY = 3, 5, 5
+
+
+def _telling(text: str) -> set[str]:
+    return {w[:5] for w in re.findall(r"[a-z]{4,}", (text or "").casefold()) if w not in _COMMON}
+
+
+class _Papers:
+    """The contract papers and standards the person may read, looked up as the app's own citation reader does (`technical_query_cited`)."""
+
+    def __init__(self, may_read) -> None:
+        from . import standard_ids
+        from . import technical_query_contracts as TC
+        from .aim_review import library as L
+        from .db import connect
+
+        with connect() as conn:
+            ids = frozenset(r["id"] for r in conn.execute("SELECT id FROM documents WHERE status='ready'") if may_read(r["id"]))
+        self.contracts, self.standards = TC.contract_ids(ids), TC.standard_entries(ids)
+        self.families = frozenset(f for e in self.standards if (f := standard_ids.company_family(L.identifier_of(e))))
+        self._pages: dict[str, list[tuple[int, str]]] = {}
+        self._part: dict[Any, list[str]] = {}
+
+    def pages(self, document: str) -> list[tuple[int, str]]:
+        from . import technical_query_cited as TQC
+        from .db import connect
+
+        if document not in self._pages:
+            with connect() as conn:
+                self._pages[document] = TQC._part_pages(conn, document)
+        return self._pages[document]
+
+    def named_in(self, sentence: str) -> tuple[list[str], str]:
+        """(the one held document of each paper the sentence names, the sentence without the standards' own numbers)."""
+        from . import applicability
+        from . import technical_query_cited as TQC
+
+        found: list[str] = []
+        for part in TQC._line_parts(sentence):
+            if part not in self._part:
+                self._part[part] = TQC.which(self.contracts, part)
+            found += self._part[part] if len(self._part[part]) == 1 else []
+        for name in TQC._names_on(sentence, self.families):
+            entry = applicability.find_standard(self.standards, name)
+            found += [entry["id"]] if entry else []
+            sentence = sentence.replace(name, " ")
+        return list(dict.fromkeys(found)), sentence
+
+    def clause(self, document: str, number: str, about: set[str], need: int) -> dict[str, Any] | None:
+        """The clause of this number whose text is about the same thing (one file can number its clauses from 1 more than once); None: not there."""
+        from . import technical_query_cited as TQC
+
+        pages, best = [(n, t) for n, t in self.pages(document) if number in t], None
+        for _again in range(6):
+            if (hit := TQC.find_clause(pages, number)) is None:
+                break
+            shared = len(about & _telling(hit["text"]))
+            if shared >= need and (best is None or shared > best[0]):
+                best = (shared, hit)
+            pages = [(n, t) for n, t in pages if n != hit["page"]]
+        return best[1] if best else None
 
 
 def sources_for(item: dict[str, Any], answer: str, *, user_id: str | None, visible: tuple[Any, ...], may_read) -> list[dict[str, Any]]:
-    """The passages this letter rests on, found by code. A quotation that stands word for word on a page of a contract or standard already found
-    for this query becomes a passage of its own, as when a person adds one."""
+    """The passages this letter rests on, found by code: each quotation where it stands word for word, each clause the letter names with its paper
+    when that clause's own text is about the same thing, and the passages the corrected reply was written from. What is not among the query's
+    passages yet is added as proposed: the engineer's approval keeps it, as every passage the app finds."""
     import json
 
     from . import evidence_authority as EA
     from . import technical_queries as tq
-    from .db import connect
-    from .technical_query_auto import _found_in
+    from .technical_query_auto import _found_in, key, working
+    from .technical_query_clause_exists import _SENTENCE
 
+    papers, wording = _Papers(may_read), key(working(item)[0]) or "word-import"
     rows = [r for r in item.get("evidence") or [] if r["evidence_state"] in ("proposed", "verified") and may_read(r["document_id"])]
-    solid = [r for r in rows if r.get("authority") in (EA.CONTRACT, EA.STANDARD, EA.COMPANY_APPROVED) and r["supersession_state"] == "current"]
+    solid = [r for r in rows if r.get("authority") in (EA.CONTRACT, EA.STANDARD, EA.COMPANY_APPROVED) and r["supersession_state"] != "superseded"]
     chosen: list[str] = []
-    lines = [line for line in answer.split("\n") if line.strip()]
-    pages: dict[str, list[tuple[int, str]]] = {}
+
+    def add(document: str, page: int, quote: str, locator: str | None) -> bool:
+        said = tq._squash(quote)
+        held = next((r["id"] for r in item["evidence"] if r["document_id"] == document and r["evidence_state"] in ("proposed", "verified")
+                     and (r["page_start"] or 0) <= page <= (r["page_end"] or 0) and said[:120] in tq._squash(r["exact_quote"])), None)  # fmt: skip
+        if held is None:
+            before = {r["id"] for r in item["evidence"]}
+            try:
+                now = tq.add_evidence(item["id"], document, quote, page, page, locator, frozenset({document}), *visible, user_id, found_for=wording)
+            except ValueError:  # its words do not stand on that page as they were read: no source
+                return False
+            item["evidence"] = (now or item)["evidence"]
+            held = next((r["id"] for r in item["evidence"] if r["id"] not in before), None)
+        if held:
+            chosen.append(held)
+        return bool(held)
+
+    named: list[str] = []
+    for line in answer.split("\n"):
+        about, need = _telling(line), _SHARED
+        if len(about) <= _REFERENCES_ONLY:
+            about, need = _telling(answer), _SHARED_WITH_ALL
+        for sentence in _SENTENCE.split(line):
+            documents, bare = papers.named_in(sentence)
+            named += documents
+            for number in dict.fromkeys(_CLAUSE.findall(bare)):
+                for document in documents:
+                    if hit := papers.clause(document, number, about, need):
+                        add(document, hit["page"], hit["text"], hit["heading"][:200])
     for quote in dict.fromkeys(" ".join(m.group(1).split()) for m in _QUOTE.finditer(answer)):
         if len(quote.split()) < 3:
             continue
         held = next((r["id"] for r in solid if _found_in(quote, r["exact_quote"])), None)
-        if held is None and len(quote.split()) >= 4:
-            for document in dict.fromkeys(r["document_id"] for r in solid):
-                if document not in pages:
-                    with connect() as conn:
-                        pages[document] = [(p["page_no"], tq._squash(tq._page_text(p))) for p in tq._source_pages(conn, document, 1, 100_000)]
-                on = next((n for n, words in pages[document] if quote in words), None)
-                if on is None:
-                    continue
-                before = {r["id"] for r in item["evidence"]}
-                now = tq.add_evidence(item["id"], document, quote, on, on, None, frozenset({document}), *visible, user_id)
-                held = next((r["id"] for r in (now or {}).get("evidence", []) if r["id"] not in before), None)
-                item["evidence"] = (now or item)["evidence"]
-                break
         if held:
             chosen.append(held)
-    for r in solid:
-        clauses = set(_CLAUSE.findall(f"{r.get('locator') or ''} {str(r['exact_quote'])[:40]}"))
-        papers = _names(r.get("source_name") or "")
-        if any(clauses & set(_CLAUSE.findall(line)) and papers & _names(line) for line in lines):
-            chosen.append(r["id"])
+        elif len(quote.split()) >= 4:
+            for document in dict.fromkeys([*named, *(r["document_id"] for r in solid)]):
+                on = next((n for n, words in papers.pages(document) if quote in tq._squash(words)), None)
+                if on is not None and add(document, on, quote, None):
+                    break
     latest = (item.get("drafts") or [{}])[-1]
     try:
         carried = json.loads(latest.get("citations_json") or "[]")
@@ -496,7 +584,7 @@ def stored(draft: dict[str, Any] | None) -> dict[str, Any] | None:
 
 REVIEW_BODY = (
     "Dear Sir,\n\nPlease find attached the draft COMPANY response to {name} for internal engineering review.\n\n"
-    "This is a draft. It has not been approved and has not been issued to the contractor. Please confirm the response, or mark your "
+    "{stand} It has not been issued to the contractor. Please confirm the response, or mark your "
     "corrections in the attached {file}.\n\nRegards\n"
 )
 NO_ADDRESS = "No address is set. Write the reviewing engineer's address in your mail program."
@@ -520,7 +608,7 @@ def _parts(item: dict[str, Any], made: dict[str, Any]) -> dict[str, Any]:
     thread = R._header(source.get("internet_message_id") or E._stored_message_id(source), 260)
     name = R._header(item.get("ref_display") or item.get("ref_key") or "this query", 120)
     return {"subject": f"Re: {subject}" if subject else f"Re: {name}", "thread": thread if R._MESSAGE_ID.fullmatch(thread) else None,
-            "body": REVIEW_BODY.format(name=name, file="PDF" if made["kind"] == "pdf" else "Word file"), "attachment": R._header(made["filename"], 120)}  # fmt: skip
+            "body": REVIEW_BODY.format(name=name, stand="COMPANY's engineer has approved it in the app." if made["approved"] else "This is a draft. It has not been approved.", file="PDF" if made["kind"] == "pdf" else "Word file"), "attachment": R._header(made["filename"], 120)}  # fmt: skip
 
 
 def review_state(item: dict[str, Any], made: dict[str, Any], *, permitted: bool) -> dict[str, Any]:

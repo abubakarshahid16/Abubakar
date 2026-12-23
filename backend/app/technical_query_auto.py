@@ -996,7 +996,9 @@ def write_draft(
     item = tq.get(query_id, user_id, is_admin, unrestricted)
     if item is None or item["status"] not in PREPARABLE:
         return None
-    if any(not d.get("model") for d in item.get("drafts", [])):
+    from .technical_query_word_import import is_import
+
+    if any(not d.get("model") for d in item.get("drafts", [])) or is_import((item.get("drafts") or [None])[-1]):
         _note(query_id, TYPED_KEPT)
         return TYPED_KEPT
     question, _source = working(item)

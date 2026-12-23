@@ -148,7 +148,7 @@ def next_action(query_row: dict[str, Any], status: str, deadline_state: str) -> 
 
 _MON = _MONTH + r"\b\.?"  # the months as the app reads them everywhere (`chat_gantt`)
 _DATE = re.compile(
-    r"(?<!\d)(?:(?P<iso>(?P<iy>\d{4})[-/.](?P<im>\d{1,2})[-/.](?P<id>\d{1,2})(?!\d))"
+    r"(?<!\d)(?<!\d:)(?:(?P<iso>(?P<iy>\d{4})[-/.](?P<im>\d{1,2})[-/.](?P<id>\d{1,2})(?!\d))"
     r"|(?P<num>(?P<a>\d{1,2})\s?[-/.]\s?(?P<b>\d{1,2})(?:\s?[-/.]\s?(?P<ny>\d{4}|\d{2})(?!\d))?(?!\d))"
     rf"|(?P<dm>\d{{1,2}})(?:st|nd|rd|th)?[\s\-./,]{{0,3}}(?:of\s)?(?P<mon>{_MON})[\s\-./,']{{0,3}}(?P<my>\d{{4}}|\d{{2}}(?!\d))?"
     rf"|(?<![A-Za-z])(?P<mon2>{_MON})\s{{0,2}}(?P<md>\d{{1,2}})(?:st|nd|rd|th)?(?!\d)(?:[\s,]{{1,3}}(?P<my2>\d{{4}}))?)",
@@ -179,7 +179,8 @@ _DAYS = re.compile(rf"{_HINT}[\s:;.,\-\u2013\u2014_|]{{0,20}}(?:within\s+)?\d{{1
 _CONTRACT = re.compile(rf"{_HINT}[\s:;.,\-\u2013\u2014_|]{{0,20}}(?:as?\s+)?per\s+(?:the\s+)?contract\b", re.IGNORECASE)
 _NOT = re.compile(r"\b(?:no|not|without)\s+(?:any\s+|a\s+)?$", re.IGNORECASE)
 #: Between two dates on one line, when the second is another reading of the same deadline and not another label's date.
-_OR_DATE = re.compile(r"[\W_]*(?:(?:or|and|then|now|new|rev(?:ised)?|extended|changed|moved|to|until)\b[\W_]*){0,4}", re.IGNORECASE)
+_OR_DATE = re.compile(r"(?:[\W\d_]|\b(?:or|and|then|now|to|hrs?|hours|am|pm)\b){0,40}", re.IGNORECASE)
+_CHANGED = re.compile(r"\b(?:revis|rev\b|exten|new\b|chang|postpon|supersed|replac|re-?sched|mov(?:ed|ing)|till?\b|until|instead|delay)", re.IGNORECASE)
 _BLANK = re.compile(rf"{_HINT}[\s:;.,\-\u2013\u2014_|*]*$")
 _ONLY_HINT = re.compile(r"[\s:_.\-]*[(\[]?\s*(?:d{1,2}|m{1,3}|y{2,4})[-/. ](?:d{1,2}|m{1,3}|y{2,4})[-/. ](?:d{1,2}|m{1,3}|y{2,4})\s*[)\]]?[\s:]*", re.IGNORECASE)
 
@@ -197,7 +198,7 @@ def _read(m: re.Match) -> dict[str, Any]:
         a, b, y = int(m["a"]), int(m["b"]), m["ny"]
         if not y:
             return {"dates": [], "why": "year"}
-        both = [x for x in dict.fromkeys((made(y, b, a), made(y, a, b))) if x]
+        both = [x for x in dict.fromkeys((made(y, b, a), made(y, a, b))) if x and 2000 <= int(x[:4]) <= 2099]
         return {"dates": both, "why": "day_or_month" if len(both) > 1 else None if both else "unreadable"}
     if m["iso"]:
         y, mo, d = m["iy"], int(m["im"]), int(m["id"])
@@ -218,8 +219,9 @@ def _beside(text: str, start: int) -> dict[str, Any] | None:
     m = _DATE.match(text, _GAP.match(text, start).end())
     if m is None:
         return None
-    said, other = _read(m), _DATE.search(text, m.end())
-    if other and _OR_DATE.fullmatch(text, m.end(), other.start()) and (more := _read(other))["dates"] and more["dates"] != said["dates"]:
+    said, other = _read(m), next((d for d in _DATE.finditer(text, m.end()) if _read(d)["dates"]), None)
+    apart = text[m.end() : other.start()][:80] if other else ""
+    if other and (_OR_DATE.fullmatch(apart) or _CHANGED.search(apart)) and (more := _read(other))["dates"] and more["dates"] != said["dates"]:
         return {"dates": sorted({*said["dates"], *more["dates"]}, reverse=True)[:1], "why": "two_dates"}
     return said
 
