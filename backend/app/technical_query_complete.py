@@ -115,7 +115,7 @@ def truly_not_held(paper: object) -> bool:
     def words_in(text: str) -> list[str]:
         return [w for w in re.findall(r"[a-z0-9]+", text.casefold()) if (len(w) > 2 or w.isdigit()) and w not in _NO_NAME]
 
-    numbers = {n for n in re.findall(r"(?<![\w-])[A-Za-z0-9]+(?:[-_/][A-Za-z0-9]+)*(?![\w-])", name) if re.search(r"[A-Za-z]", n) and re.search(r"\d", n) and len(n) > 4}
+    numbers = {n for n in re.findall(r"(?<![\w-])[A-Za-z0-9]+(?:[-_/][A-Za-z0-9]+)*(?![\w-])", f"{name} {paper}"[:400]) if re.search(r"[A-Za-z]", n) and re.search(r"\d", n) and len(n) > 4}
     title = words_in(re.sub("|".join(map(re.escape, [*cited_standards(name), *numbers])) or r"(?!)", " ", name))
     words = title if len(title) > 1 else words_in(name)  # its title, looked for apart from a number that stands beside it
     if _CONTRACT_PART.search(name) or not words or (len(words) < 2 and not numbers):
