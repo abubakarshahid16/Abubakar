@@ -334,7 +334,9 @@ def test_a_fact_joins_the_request_before_it_and_a_point_of_its_own_stays():
     got = [p["question"] for p in W.settled([_p(lid), _p(fact), _p(paint)], [_c("\n".join([lid, fact, paint]))])]
     assert len(got) == 2 and fact in got[0]
     for own in ("However, clarification is required on the blue lid width.", "However, approval is sought for a wooden lid.", "However, it is unclear what width applies to the blue lid.",
-                "However, CONTRACTOR intends to use a wooden lid instead."):  # fmt: skip
+                "However, CONTRACTOR intends to use a wooden lid instead.", "However, CONTRACTOR recommends a wooden lid for the inner tank.",
+                "However, may we use a wooden lid for the inner tank.", "However, guidance on the wooden lid of the inner tank is awaited.",
+                "However, the lid sheet conflicts with the tank list.", "However, a wooden lid suits the inner tank."):  # fmt: skip
         assert len(W.settled([_p(lid), _p(own), _p(paint)], [_c("\n".join([lid, own, paint]))])) == 3
 
 
@@ -352,10 +354,10 @@ def test_a_clause_proven_absent_from_the_named_part_needs_no_boundary_label():
     from app import technical_query_clause_exists as E
 
     found = [{"clause": "9.7.2", "part": "Schedule K", "state": "not_found", "revision": "8"}]
-    for said in ("Schedule K sub-clause 9.7.2, cited in the CFC, is not in Schedule K Rev 08", "Sub-clause 9.7.2, cited in the TQ, does not exist in Schedule K",
+    for said in ("Schedule K sub-clause 9.7.2, cited in the CFC, is not in Schedule K Rev 08", "Sub-clause 9.7.2, cited in the TQ, is not found in Schedule K",
                  "Schedule K clause 9.7.2 is not in the contract documents held", "Schedule K sub-clause 9.7.2, as cited by CONTRACTOR, is not found in Schedule K Rev. 8"):  # fmt: skip
         assert E.proven_absent(f"{said} [S4] {E.BOUNDARY_LABEL}.", found) == f"{said} [S4]."
-    for kept in ("Schedule K sub-clause 9.7.2, cited in the CFC, is not in Schedule K Rev 07", "Schedule M sub-clause 9.7.2 is not in Schedule M", "Sub-clause 9.7.2 does not exist",
+    for kept in ("Schedule K sub-clause 9.7.2, cited in the CFC, is not in Schedule K Rev 07", "Schedule M sub-clause 9.7.2 is not in Schedule M", "Sub-clause 9.7.2 does not exist in Schedule K",
                  "Schedule K sub-clause 9.7.2, cited in the CFC, is not in Schedule K and the lid is accepted", "Schedule K sub-clause 9.7.3 is not in Schedule K"):  # fmt: skip
         assert E.proven_absent(f"{kept} {E.BOUNDARY_LABEL}.", found) == f"{kept} {E.BOUNDARY_LABEL}."
 

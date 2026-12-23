@@ -2279,6 +2279,8 @@ def decide(
     # typed over; nothing rewrites it by itself. Only from the state read above: an approval given in the meantime is not taken back unseen
     took_back = decision == "request_changes" and current is not None and current["status"] == "approved"
     if took_back:
+        if (comment or "").strip():  # "Send back with a note" on a page opened before the approval: never takes it back unseen
+            raise ValueError("this reply was approved in the meantime; open it again")
         target = "awaiting_review"
     with connect() as conn:
         if decision == "approve" and current is not None:  # the approval confirms the wording the draft answers (technical_query_auto)

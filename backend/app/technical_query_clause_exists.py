@@ -100,6 +100,10 @@ def check(conn, item: dict[str, Any], allowed) -> list[dict[str, Any]]:
             out.append({"clause": clause, "part": where, "state": "part_not_held", "searched": 0,
                         "line": f"{MARK_START} the contractor cites {name}; {where} is not among the contract documents you may read, so the clause was not checked."})  # fmt: skip
             continue
+        if part and not any(str(row[1] if isinstance(row, (tuple, list)) else row).strip() for doc in docs for row in pages_of(doc)):
+            out.append({"clause": clause, "part": where, "state": "part_not_held", "searched": 0,
+                        "line": f"{MARK_START} the contractor cites {name}; no text of {where} could be read, so the clause was not checked."})  # fmt: skip
+            continue
         hit = None
         for doc in docs:
             found = TC.find_clause(pages_of(doc), clause)
@@ -228,6 +232,8 @@ def proven_absent(answer: str, results: list[dict[str, Any]]) -> str:
             bare = piece
             for label in labels:
                 bare = bare.replace(f" {label}", "").replace(label, "")
+            if BOUNDARY_LABEL in piece and re.search(r"\bexists?\b", bare, re.IGNORECASE):  # "does not exist" says more than a search can
+                continue
             if any(_only_absent(bare, clause, part, revision) for clause, part, revision in absent):
                 pieces[n], changed = bare, True
         lines.append(_TWICE.sub(r"\1", " ".join(pieces) if changed else line))

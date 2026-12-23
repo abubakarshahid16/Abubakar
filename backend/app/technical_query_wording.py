@@ -214,9 +214,12 @@ def _title_line(question: str) -> bool:
 
 
 #: A plain statement of the form read as a request of its own: "However, for the red lid this is not shown on its sheet."
-_FACT = re.compile(r"^\W{0,3}However,[ ](?!.*[?\n])", re.IGNORECASE)
-_ORDERS = re.compile(r"\b(?:shall|should|must|to be|need\w*|please|kindly|whether|propos\w*|would|wish\w*|seek\w*|request\w*|company|required|requires|sought|unclear|not clear|instead|alternative\w*|deviat\w*|intends?|plans?|"
-                     r"confirm|clarify)\b|\b(?:clarification|approval|acceptance|confirmation|agreement)\b.{0,40}\b(?:is|are|was|were)\b", re.IGNORECASE)
+#: Closed on purpose: only what a paper does not show, or what a named paper gives; never what the contractor does, wants or cannot find.
+_FACT = re.compile(r"^\W{0,3}However,[ ](?!.*[?\n])(?:(?!\b(?:contractor|we|our|i)\b).)*?(?:\b(?:is|are|was|were)[ ]not[ ](?:indicated|shown|mentioned|stated|listed|included|reflected|given)\b"
+                   r"|\bdo(?:es)?[ ]not[ ](?:indicate|show|mention|state|list|include|reflect)\b|[A-Z]{2,5}-[A-Z0-9-]{1,12}[ ](?:provides|states|specifies|gives)\b)")
+_ORDERS = re.compile(r"\b(?:shall|should|must|to be|need\w*|please|kindly|whether|propos\w*|would|wish\w*|seek\w*|request\w*|company|contractor|we|our|may|can|could|cannot|will|required|"
+                     r"requires|sought|await\w*|unclear|not clear|instead|alternative\w*|deviat\w*|intends?|plans?|recommend\w*|suggest\w*|asks?|conflict\w*|contradict\w*|discrepan\w*|"
+                     r"differ\w*|confirm|clarify)\b|\b(?:clarification|approval|acceptance|confirmation|agreement)\b.{0,40}\b(?:is|are|was|were)\b", re.IGNORECASE)  # fmt: skip
 
 
 def _facts_joined(items: list[dict[str, Any]]) -> list[dict[str, Any]]:

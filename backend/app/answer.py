@@ -883,7 +883,7 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
   A standard applies where its own scope clause says: read that clause first,
   and where two standards share the subject say which one governs here and why.
   Where cost turns on the date of the contractor's notice and no date is given,
-  do not decide the cost by it: say that it depends on that date.
+  still give the cost position, and say that it depends on that date.
 - WHICH REQUIREMENT APPLIES to an item depends on what the contract CALLS that
   item (a ditch or a channel, a building or a shelter, a spare or a standby).
   Look in the scope of work and the lists for the name it has there before you

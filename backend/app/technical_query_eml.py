@@ -183,7 +183,7 @@ def _stored_message_id(message: dict[str, Any]) -> str | None:
         return None
     if hashlib.sha256(raw).hexdigest() != message.get("raw_message_hash"):
         return None
-    return str(BytesParser(policy=policy.compat32).parsebytes(raw, headersonly=True).get("Message-ID") or "").strip() or None
+    return str(BytesParser(policy=policy.compat32).parsebytes(raw, headersonly=True).get("Message-ID") or "").strip().encode("ascii", "ignore").decode() or None
 
 
 def _compose(

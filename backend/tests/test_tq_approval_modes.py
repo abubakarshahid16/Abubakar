@@ -731,6 +731,8 @@ def test_an_approval_is_taken_back_to_correct_the_reply():
     assert approve_one(item).json()["status"] == "approved"
     url = f"/api/technical-queries/{item['id']}/decisions"
     assert as_(MEM).post(url, json={"decision": "request_changes", "draft_id": latest_id(item)}).status_code == 403
+    assert as_(REV).post(url, json={"decision": "request_changes", "draft_id": latest_id(item), "comment": "From an old page."}).status_code == 409
+    assert status(item["id"]) == "approved"
     back = as_(REV).post(url, json={"decision": "request_changes", "draft_id": latest_id(item)})
     assert back.status_code == 200 and back.json()["status"] == "awaiting_review"
     assert [r["kind"] for r in rows(item["id"])] == ["approved", "approval_withdrawn"]
