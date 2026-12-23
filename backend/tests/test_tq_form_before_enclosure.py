@@ -52,6 +52,7 @@ def test_all_pages_are_read_when_no_form_is_known_or_the_form_asks_nothing():
     "This is a critical activity and any delay will impact the overall project schedule. Your early response will be highly appreciated. Should you need any further information "
     "please contact the undersigned at any time.",
     f"{SAYS} The attached letter holds our questions. Please confirm.",
+    f"{SAYS} Please confirm. The items of the attached list are to be confirmed by COMPANY.",
     f"{SAYS} Please confirm each lid in the attached list.",
     "Please see attached. COMPANY is kindly requested to review and respond.", "Refer attached file for details. Please review and advise at the earliest.",
     "Please find attached the technical clarification for the shed. Kindly review and provide your response.",
@@ -73,7 +74,7 @@ def test_a_form_that_asks_and_also_encloses_a_paper_keeps_its_own_question_and_s
 
 
 def test_an_attached_list_of_things_is_no_list_of_requests():
-    context = _context(("list.pdf", ENCLOSURE), ("form.pdf", f"{FORM}The attached list shows the doors of the shed.\n"))
+    context = _context(("list.pdf", ENCLOSURE), ("form.pdf", f"{FORM}The attached list shows the confirmed doors of the shed.\n"))
     assert {p["filename"] for p in Q.asking(context, _key())} == {"form.pdf"}
 
 

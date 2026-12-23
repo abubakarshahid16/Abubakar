@@ -481,7 +481,7 @@ _ENCLOSED = re.compile(r"\b(?:attach\w*|enclos\w*|annex\w*|appendi\w*)\b", re.IG
 _LISTED = re.compile(r"\b(?:quer(?:y|ies)|questions?|clarifications?|comments?|requests)\b", re.IGNORECASE)
 #: ... or a list there that is to be answered ("confirm the items in the attached list"); "the attached list of pumps" alone is only a list.
 _LIST = re.compile(r"\b(?:lists?|items?|points?|letter|table|register)\b", re.IGNORECASE)
-_ANSWERED = re.compile(r"\b(?:answer|confirm|clarify|respond|reply|advi[cs]e|approve|address)\w*\b", re.IGNORECASE)
+_ANSWERED = re.compile(r"\b(?:answer|confirm|clarify|respond|reply|advi[cs]e|approve|address)\b|\bbe\s+(?:answered|confirmed|clarified|approved|addressed)\b", re.IGNORECASE)
 #: A form's request of fewer words than this, outside the sentences that point to an enclosure, may be a covering letter: no list of polite words tells them
 #: apart, so then every page is read. A contractor's own statement of a question is longer (it says what conflicts with what).
 OWN_QUESTION_WORDS = 120
