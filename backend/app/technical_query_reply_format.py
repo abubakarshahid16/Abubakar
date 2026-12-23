@@ -267,6 +267,8 @@ def _lines(value) -> list[str]:
 #: A source mark whose quoted words hold quotation marks themselves: the first inner one ended the quote, the mark was not read as one, and its
 #: words were printed behind the sentence (scored on 23 Dec 2026).
 _QUOTING_MARK = re.compile(r"(\[[ \t]{0,3}S\d{1,3}[ \t]{0,3}[:,]?[ \t]{0,3}[\"\u201c])([^\[\]\n]{1,900})([\"\u201d][ \t]{0,3}\])")
+_BRACKETED = re.compile(r"\[[^\[\]\n]{0,80}\]")
+_BRACKET_IN_MARK = re.compile(r"(\[[ \t]{0,3}S\d{1,3}[ \t]{0,3}[:,]?[ \t]{0,3}[\"\u201c])((?:[^\[\]\n\"\u201c\u201d]{0,900}\[(?!S\d)[^\[\]\n]{0,80}\]){1,6}[^\[\]\n\"\u201c\u201d]{0,900})([\"\u201d][ \t]{0,3}\])")
 _TWO_QUOTES = re.compile(r"[\"\u201d][ \t]{0,3}(?:[,;&/]|and|or|\.{3}|\u2026)[ \t]{0,3}[\"\u201c]")
 
 
@@ -277,7 +279,11 @@ def _whole_quotes(text: str) -> str:
         inside = m.group(2)
         return m.group(0) if _TWO_QUOTES.search(inside) else m.group(1) + re.sub("[\"\u201c\u201d]", INNER_QUOTE, inside) + m.group(3)
 
-    return _QUOTING_MARK.sub(whole, text) if "[" in text else text
+    if "[" not in text:
+        return text
+    # square brackets inside the quoted words ("at 90 [194] degrees") cut the mark in the middle: they are left out as a gap (23 Dec 2026)
+    text = _BRACKET_IN_MARK.sub(lambda m: m.group(1) + _BRACKETED.sub("\u2026", m.group(2)) + m.group(3), text)
+    return _QUOTING_MARK.sub(whole, text)
 
 
 _CITE = re.compile(r"\[S(\d{1,3})\b")

@@ -118,7 +118,9 @@ def _note(query_id: str, note: str | None) -> None:
 def enqueue(query_id: str, caller: dict) -> None:
     """Put the query on the app's line and say so on the query (a newer request for the same query replaces a waiting one)."""
     _note(query_id, WAITING_NOTE)
-    from .technical_query_redraft import AT_ONCE  # not the sessions of this moment: right after a start the app may still say one; `_take` asks
+    from .technical_query_redraft import (
+        AT_ONCE,  # not the sessions of this moment: right after a start the app may still say one; `_take` asks
+    )
 
     with _lock:
         _pending[str(query_id)] = dict(caller)
@@ -178,6 +180,51 @@ def _drafts(query_id: str) -> int:
         return int(conn.execute("SELECT COUNT(*) FROM query_drafts WHERE query_id=?", (query_id,)).fetchone()[0])
 
 
+#: Searches done again side by side: each uses this computer's own search models.
+_SEARCHES = threading.BoundedSemaphore(2)
+
+
+def _search_again(query_id: str, caller: dict) -> None:
+    """The query's sources found again just before its reply is written, when they were found by an older search or in another library than today's
+    (audit of 23 Dec 2026). The question stays as it is; when it fails, the reply is written from the sources found before."""
+    from . import (
+        technical_queries,
+        technical_query_agent,
+        technical_query_items,
+        technical_query_jobs,
+        technical_query_wording,
+    )
+    from .technical_query_auto import evidence_outdated
+
+    before = None
+    try:
+        if technical_query_agent.enabled():
+            technical_query_wording.renew(query_id)  # the wording first: the search is for it
+        with connect() as conn:
+            row = conn.execute("SELECT status, evidence_question, evidence_search_version, evidence_library FROM technical_queries WHERE id=?", (query_id,)).fetchone()
+            if row is None or not row["evidence_question"] or (not evidence_outdated(dict(row)) and row["evidence_library"] == technical_query_items.library_stamp(conn)):
+                return
+            if row["status"] not in (*technical_query_jobs.PREPARABLE, "awaiting_review"):
+                return
+            latest = conn.execute("SELECT id, model FROM query_drafts WHERE query_id=? ORDER BY version DESC LIMIT 1", (query_id,)).fetchone()
+            if row["status"] == "awaiting_review" and latest is not None and not latest["model"]:
+                return  # an engineer's own reply waits for approval: nothing of it is touched
+            before = (row["status"], latest["id"] if latest else None)
+        with _SEARCHES, technical_query_jobs.drafting_now(query_id), technical_queries.rulings_as(caller.get("rulings_viewer")):
+            with connect() as conn:
+                conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=? AND status='awaiting_review'", (query_id,))
+            scope = _scope(caller)
+            technical_queries.prepare_evidence(query_id, frozenset(scope.allowed_document_ids), caller["user_id"], bool(getattr(scope, "is_admin", False)),
+                                               bool(scope.unrestricted), caller["user_id"], keep_question=True)
+    except Exception as exc:  # noqa: BLE001 - logged by type; the sources found before stand
+        log.warning("technical query: its sources were not found again before the reply (%s)", type(exc).__name__)
+    finally:  # the search changes no state: what a new reply reopens is decided where it is written
+        if before is not None:
+            with connect() as conn:
+                conn.execute("UPDATE technical_queries SET status=? WHERE id=? AND status='drafting' AND COALESCE((SELECT d.id FROM query_drafts d WHERE "
+                             "d.query_id=technical_queries.id ORDER BY d.version DESC LIMIT 1),'')=?", (before[0], query_id, before[1] or ""))
+
+
 def write(query_id: str, caller: dict) -> str:
     """Write the query's reply with the app. Returns "claude" (a reply was written), "wait" (the app is away or busy: still queued),
     "skipped" (a person is writing it now) or "not_written" (the app answered without a reply; the query says why)."""
@@ -197,6 +244,7 @@ def write(query_id: str, caller: dict) -> str:
     before = _drafts(query_id)
     from . import technical_queries
 
+    _search_again(query_id, caller)
     token = _ON_LINE.set(True)
     try:
         with technical_queries.rulings_as(caller.get("rulings_viewer")):  # a redraft: earlier rulings the engineer may see too

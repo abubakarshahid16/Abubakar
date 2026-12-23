@@ -409,13 +409,19 @@ def package_of(conn, cited: Iterable[str], allowed=None) -> list[str]:
     """The cited documents and their own contract package (`contract_package._package_ids`: the same merged file, the same recorded
     project), only those the caller may read (`allowed`; None: the cited documents only), contract documents only, in a stable order."""
     from .aim_review import contract_package
+    from .aim_review.references import project_of
 
     cited = [str(d) for d in cited if d]
     ids = set(cited)
     if allowed is not None:
         for doc in cited:
             try:
-                ids |= set(contract_package._package_ids(conn, doc))
+                package = set(contract_package._package_ids(conn, doc))
+                # no project and no merged file recorded for it: its package is not known, so every contract document the caller may read
+                # that has no project recorded either is looked in (audit of 23 Dec 2026: the order of precedence was held and "not found")
+                ids |= package
+                if not package - {doc} and project_of(conn, doc) is None:
+                    ids |= {str(d) for d in allowed if project_of(conn, str(d)) is None}
             except sqlite3.OperationalError:
                 continue
         ids &= {str(d) for d in allowed} | set(cited)
@@ -435,7 +441,16 @@ def precedence_of(conn, cited: Iterable[str], allowed=None) -> tuple[list, list[
             )
     if len(lists) == 1:
         return next(iter(lists.values()))
+    if lists:  # a shorter list that keeps the order of the longest one is no other order
+        longest = max(lists, key=len)
+        if all(_same_order(longest, other) for other in lists if other != longest):
+            return lists[longest]
     return [], [d for _ranks, docs in lists.values() for d in docs]
+
+
+def _same_order(longest: tuple, other: tuple) -> bool:
+    shared = [k for k in other if k in longest]
+    return len(shared) >= 2 and shared == [k for k in longest if k in shared]
 
 
 def _name_of(conn, doc: str) -> str:
@@ -475,8 +490,8 @@ def _conflict_words(conn, docs: list[str], allowed) -> str:
         names = " and ".join(_name_of(conn, d) for d in holders[:3])
         return f"{names} state different orders of precedence, so this conflict is not resolved by the contract. An engineer decides."
     if not ranks:
-        return ("no order of precedence was found in the contract documents of their package that you may read, so this conflict is "
-                "not resolved by the contract. An engineer decides.")  # fmt: skip
+        return ("code could not read an order of precedence in the contract documents you may read; that is no proof that there is none. "
+                "An engineer decides.")  # fmt: skip
     parts = [_part_of(conn, d) for d in docs]
     if len(docs) != 2 or any(p is None for p in parts) or parts[0] == parts[1]:
         return COULD_NOT_TELL

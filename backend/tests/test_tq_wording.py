@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from app import db
 from app import technical_query_jobs as J
 from app import technical_query_questions as Q
@@ -86,6 +88,32 @@ def test_the_values_of_a_list_over_two_pages_are_no_page_heads():
     context = [_c(f"Page 1 of 2\n{LONG}\nSize 50 mm: 100 N\nSize 80 mm: 200 N"), _c("Page 2 of 2\nSize 100 mm: 300 N\nand only when empty.", page=2)]
     got = W.settled([_p(cut)], context)[0]["question"]
     assert got.endswith("Size 50 mm: 100 N Size 80 mm: 200 N Size 100 mm: 300 N and only when empty.")
+
+
+PROSE = ("Invented form\nInvented\nInvented\n\nQuestion\nThe invented yard has two sheds and the invented pond stands beside them.\n\n"
+         "1. Please confirm whether the invented shed is painted green.\n2. Please confirm whether the invented gate is open at night.\n\n"
+         "The invented standard says \u201cthe pump data shall be given and please confirm it in writing\u201d. The vendor will confirm the invented dose later. "
+         "Note 1 of the invented drawing means that all details come later.\n\n"
+         "In addition, CONTRACTOR kindly requests the invented drainage calculation of the lower pond before work starts.\n\n")
+LISTED = [{"question": "1. Please confirm whether the invented shed is painted green.", "filename": "f.pdf", "page": 1},
+          {"question": "2. Please confirm whether the invented gate is open at night.", "filename": "f.pdf", "page": 1}]
+
+
+def test_a_request_in_prose_beside_the_list_is_added_and_no_other_text_of_the_form():
+    got = [p["question"] for p in W.settled(LISTED, [_c(PROSE)])]
+    assert got[:2] == [p["question"] for p in LISTED] and got[2:] == ["In addition, CONTRACTOR kindly requests the invented drainage calculation of the lower pond before work starts."]
+    assert W.settled([], [_c(PROSE)]) == [] == W.unread({}, [])
+
+
+@pytest.mark.parametrize("box", [
+    "Prepared by: Invented One Checked by: Invented Two", "Date: 1/2/26 Prepared by: Invented One. Please confirm with Invented One the invented place of the visit.",
+    "Company Evaluation and Resolution\n{a}", "COMPANY Response: {a}", "3.0 Company Evaluation and Resolution\n{a}", "Response by Company:\n{a}", "ANSWER BY COMPANY\n{a}",
+    "Company Technical Response\n{a}", "Engineering Response:\n{a}", "Company Remarks\n{a}", "Final Resolution\n{a}", "Status: Approved\n{a}", "For Company use only\n{a}", "Resolution:\n{a}", "Decision\n{a}", "Section 3: Company Response\n{a}",
+    "Company Evaluation | {a}", "Please return this form signed and please confirm receipt to the invented document centre."])  # fmt: skip
+def test_company_s_part_of_the_form_and_its_sign_off_never_enter_the_question(box):
+    answer = "Agreed. Please provide the invented hinge record of the second barn to COMPANY before it is closed."
+    got = W.settled(LISTED, [_c(PROSE.split("In addition")[0] + "\n" + box.format(a=answer))])
+    assert len(got) == 2, got[2:]
 
 
 def test_a_list_of_one_tag_or_size_a_line_goes_on_over_the_page():
@@ -193,3 +221,32 @@ def test_the_press_settles_the_wording_before_the_reply_is_written():
 
     text = inspect.getsource(api.generate_query_draft)
     assert 0 < text.index("technical_query_wording.renew(query_id)") < text.index("investigate_for_draft(")
+
+
+def test_what_the_clause_check_found_itself_needs_no_source_and_all_else_keeps_its_label():
+    from app import technical_query_clause_exists as E
+
+    found = [{"clause": "9.7.2", "part": "Schedule K", "state": "not_found"}, {"clause": "4.1", "part": "Schedule K", "state": "found"}]
+    label = "(clause not checked) (no source given for this - to be checked)"
+    assert E.proven_absent(f"Sub-clause 9.7.2 of Schedule K is not found {label}. The lid is red [S5] [S5].", found) == "Sub-clause 9.7.2 of Schedule K is not found. The lid is red [S5]."
+    for kept in (f"Sub-clause 9.7.2 of Schedule M is not found {label}.", f"Sub-clause 4.1 of Schedule K is not found {label}.",
+                 f"Sub-clause 9.7.2 of Schedule K is not found and the lid is 40 mm wide {label}.", f"Sub-clause 9.7.2 of Schedule K governs {label}.",
+                 f"As sub-clause 9.7.2 is not found in Schedule K, COMPANY accepts the black lid {label}.", f"Sub-clause 9.7.2 of Schedule K is not found and CONTRACTOR shall pay all costs {label}.",
+                 f"Sub-clause 9.7.2 of Schedule K requires zinc and the lid is not included {label}.", f"Clause 9.7.2 is not found in Schedule KA {label}.",
+                 f"Clause 9.7.2 is not found in Schedule K Attachment B {label}."):  # fmt: skip
+        assert E.proven_absent(kept, found) == kept
+    assert E.proven_absent(f"1. Clause 9.7.2 is not found in Schedule K in the contract documents held {label}.", found) == "1. Clause 9.7.2 is not found in Schedule K in the contract documents held."
+    text = "**Head**\n- One.  Two spaces stay\n\n1. Sr. No. 89 of the invented record [S1]."
+    assert E.proven_absent(text, []) == text
+
+
+def test_a_list_numbered_inside_its_clause_is_an_order_of_precedence():
+    from app import contract_checks as C
+
+    page = [(4, "11.1 Order of Precedence\n11.1.1 Form of Agreement\n11.1.2 Schedule K, with its attachments\n11.1.3 Schedule M\n11.2 Notices\nInvented.")]
+    assert C.precedence_list(page) == [(2, ("schedule", "K"), 4), (3, ("schedule", "M"), 4)]
+    clause = [(4, "11.1 The order of precedence is kept.\n11.1.1 The contractor shall read the whole invented text of the contract together with every part named in Schedule K.\n11.1.2 Invented.")]
+    assert C.precedence_list(clause) == []
+    for other in ("10.5 The Agreement takes precedence over any purchase order.\n11.1 Schedule B sets out the prices.\n11.2 Schedule C sets out the time.\n11.3 Schedule A describes the work.",
+                  "3.4 Precedence\n4.1 Schedule B\n4.2 Schedule A", "4.2 The stricter requirement takes precedence.\n4.3.1 Schedule B form\n4.3.2 Schedule A form"):
+        assert C.precedence_list([(4, other)]) == []

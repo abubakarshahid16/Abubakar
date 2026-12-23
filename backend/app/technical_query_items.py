@@ -7,6 +7,7 @@ passages item by item (technical_query_auto.draft_passages). Local search only; 
 
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Any
 
@@ -36,6 +37,16 @@ def cut_whole_words(text: str, cap: int, mark: str) -> str:
 #: items'). Evidence from an older search is marked out of date, the page offers "Find the sources again", and the next server start
 #: searches it again by itself (lead-4, 27 Nov 2026).
 SEARCH_VERSION = 4
+
+
+def library_stamp(conn) -> str:
+    """The contract documents and company standards held now, as one short mark: their ids, file and recorded revision. When it differs from the one
+    of a query's search, that search did not see what is held today (audit of 23 Dec 2026: 26 queries were searched over 20 contract parts, 91 are held)."""
+    rows = conn.execute("SELECT d.id, d.sha256, c.revision, c.superseded_by FROM documents d JOIN document_classification c ON c.document_id = d.id "
+                        "WHERE c.document_role IN ('CONTRACT_DOCUMENT','COMPANY_STANDARD') ORDER BY d.id").fetchall()  # fmt: skip
+    return hashlib.sha256(repr([tuple(r) for r in rows]).encode()).hexdigest()[:16]
+
+
 #: The whole request's own best passages, always listed (before the items'), whatever the number of items.
 WHOLE_BEST = 3
 #: Per item, its best passages listed before the rest.

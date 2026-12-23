@@ -584,3 +584,65 @@ def test_a_fault_the_first_letter_has_too_is_a_note_and_does_not_cost_the_short_
     leans = _reply('The lid is accepted [S1 "only when the lid test is witnessed"].')
     lost = {"sentence": "The lid is accepted.", "why": "the condition is only in the source words", "in_first": True}
     assert "are wrong" in S.compared("q", leans, leans, lambda *a: json.dumps({"points": [{"n": 1, "verdict": "same", "where": ["The lid"]}], "against": [lost]}))
+
+
+THREE = _reply('The invented lid is accepted, as every sheet of the lid book was compared with the drawing by COMPANY and no other width is given there [S1 "the lid may be blue"].',
+               'The invented hinge is accepted only when it carries 40 kg [S2 "each hinge shall carry 40 kg"].',
+               'The invented bolt is accepted with zinc, and COMPANY adds that zinc was named in the first issue of the bolt list as well [S3 "zinc bolts are used"].',
+               stances=("confirmed", "confirmed_with_condition", "confirmed"), notes=["The invented rope must be red."])
+THREE_SHORT = _reply('The invented lid is accepted [S1 "the lid may be blue"].', 'The invented hinge is accepted [S2 "each hinge shall carry 40 kg"].',
+               'The invented bolt is accepted with zinc [S3 "zinc bolts are used"].', stances=("confirmed", "confirmed_with_condition", "confirmed"))
+
+
+def _failing(n, **fault):
+    """The comparison of THREE with THREE_SHORT: sentence `n` fails, each other one is said in its own short paragraph."""
+    where = ["The invented lid is accepted", "The invented hinge is accepted", "The invented bolt is accepted with zinc"]
+    points = [{"n": i, "verdict": "same", "where": [w]} for i, w in enumerate(where, start=1)]
+    points[n - 1] = {"n": n, "verdict": "changed", "what": "the condition", "where": [where[n - 1]]} | fault
+    return {"points": points, "against": []}
+
+
+def test_the_paragraphs_that_passed_are_used_short_and_a_failed_one_keeps_its_first_words():
+    second, asked = _looked(THREE_SHORT, THREE_SHORT, THREE_SHORT, draft=THREE, found=[_failing(2)] * 3)
+    assert len(asked) == S.TRIES
+    first, short = THREE["evaluation"], second["evaluation"]
+    assert short[1] == first[1]  # with its condition, word for word
+    assert S.words([short[0]]) == 5 and S.words([short[2]]) == 7
+    assert [s["stance"] for s in second["stances"]] == ["confirmed", "confirmed_with_condition", "confirmed"]
+    said = " ".join(second["notes"])
+    assert "every sheet of the lid book" in said and "The invented rope must be red." in said and "only when it carries" not in said
+
+
+def test_no_part_of_a_short_letter_is_used_when_a_fault_has_no_place_or_a_sentence_would_be_lost():
+    lost = {**_failing(2), "against": [{"sentence": "Words that stand nowhere.", "why": "invented", "unproven": False, "in_first": False}]}
+    assert _looked(THREE_SHORT, THREE_SHORT, THREE_SHORT, draft=THREE, found=[lost] * 3)[0]["evaluation"] == THREE["evaluation"]
+    # the first sentence is said only in the paragraph that failed: it takes its own first words back
+    moved = _failing(2)
+    moved["points"][0]["where"] = ["The invented hinge is accepted"]
+    second = _looked(THREE_SHORT, THREE_SHORT, THREE_SHORT, draft=THREE, found=[moved] * 3)[0]["evaluation"]
+    assert second[:2] == THREE["evaluation"][:2] and second[2] != THREE["evaluation"][2]
+
+
+def test_the_weaker_words_on_a_failed_sentence_go_wherever_the_short_letter_says_them():
+    short = _reply("The invented lid and the hinge are accepted.", "The invented hinge is tested.", THREE_SHORT["evaluation"][2], stances=("confirmed", "confirmed_with_condition", "confirmed"))
+    said = _failing(2, where=["The invented lid and the hinge are accepted"])
+    said["points"][0]["where"] = ["The invented lid and the hinge are accepted"]
+    second = _looked(short, short, short, draft=THREE, found=[said] * 3)[0]["evaluation"]
+    assert second[:2] == THREE["evaluation"][:2] and second[2] != THREE["evaluation"][2]
+    said["points"][1]["where"] = []
+    assert _looked(short, short, short, draft=THREE, found=[said] * 3)[0]["evaluation"] == THREE["evaluation"]
+
+
+def test_the_log_names_the_kinds_of_a_refusal_and_never_a_word_of_the_reply():
+    said = S._kinds("the short letter does not say these in full. Say each one whole:\n- The invented lid\n- The invented hinge\nit gives a value the draft does not give.")
+    assert said == "the short letter does not say these in full (2); it gives a value the draft does not give"
+
+
+def test_square_brackets_inside_the_words_of_a_source_mark_do_not_break_the_mark():
+    from app import answer as A
+
+    page = {"text": "The invented lid is kept at 90 [194] degrees and it shall be closed.", "filename": "b.pdf", "document_id": "d", "page_start": 1, "page_end": 1, "section": None}
+    line = F._lines('The lid is kept hot [S1 "lid is kept at 90 [194] degrees and it shall be closed"] and shut [S2].')[0]
+    assert line == 'The lid is kept hot [S1 "lid is kept at 90 \u2026 degrees and it shall be closed"] and shut [S2].'
+    assert A.verify_claims(line.split(" and shut")[0] + ".", [page], question="q", label_failed=True)[1]["verified"] == 1
+    assert F._lines('Hot [S1 "one"] and [note] cold [S2 "two"].') == ['Hot [S1 "one"] and [note] cold [S2 "two"].']

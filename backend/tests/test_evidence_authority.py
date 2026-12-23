@@ -408,14 +408,14 @@ def test_an_unresolved_conflict_is_disclosed_when_the_package_has_no_list():
         _CONFLICT, _parts(agreement=False), allowed=ALL
     )  # only the unrelated project's list exists
     assert marks == [
-        "Contract conflict ([S2] and [S1]): no order of precedence was found in the contract documents of their package that you "
-        "may read, so this conflict is not resolved by the contract. An engineer decides."
+        "Contract conflict ([S2] and [S1]): code could not read an order of precedence in the contract documents you may read; "
+        "that is no proof that there is none. An engineer decides."
     ]
 
 
 def test_the_order_of_precedence_of_a_document_the_caller_may_not_read_is_never_used():
     marks = EA.check_answer(_CONFLICT, _parts(), allowed=frozenset({"sa", "sc"}))
-    assert "no order of precedence was found" in marks[0]
+    assert "could not read an order of precedence" in marks[0]
 
 
 def test_a_list_that_does_not_rank_a_cited_part_says_so():

@@ -10,7 +10,7 @@ compares (`compared`), as a separate task: each sentence of the first letter tha
 each it says whether the shorter letter still says it, WHERE (code looks the words up), or whether it is changed or left out and needed. Word
 rules in code did this before and refused 7 of 9 good letters (scored on 23 Dec 2026) while missing real losses. What fails goes back to the
 writer with its own last text, so only that is set right; when no text passes, the first reply stands, whole. Whatever the second text does
-not say word for word comes back as a note in the first reply's own words (`put_back`), so the engineer sees every change.
+not say word for word comes back as a note in the first reply's own words (`put_back`), so the engineer sees every change. When only some paragraphs of the short letter passed, those are used, each other one in its first words (`mixed`).
 A DECISION ITS SOURCE DOES NOT PROVE (scored on 23 Dec 2026: one query got two opposite decisions in two runs, each with a real quotation that did
 not say it) is not a matter of wording. The comparison says when the FIRST letter has such a fault; then the reply is written once more from its
 sources with that finding (`again`), and when it is still not proven the letter may say that the point is not yet confirmed, never more.
@@ -84,7 +84,8 @@ COMPARE = (
     "- same: the short letter says all of it that matters, in any words, in one sentence or in several. `where`: a list of the words of the short letter that "
     "say it, each copied exactly from one sentence, without the heading before the colon and without '...': two places are two entries.\n"
     "- changed: the short letter speaks of the matter, but a decision, value, limit, condition, exception, deadline, item, \"not\", cost position or "
-    "responsible party is lost, weaker, stronger or another one. `what`: what is lost or changed, in a few words.\n"
+    "responsible party is lost, weaker, stronger or another one. `what`: what is lost or changed, in a few words. `where`: every place of the short letter that "
+    "speaks of it, copied as above.\n"
     "- left_out: the short letter does not say it. `needed` is true when it is a decision or an answer on something the query asks, a thing the "
     "contractor must do, meet, avoid or submit for this query, a condition or a limit of a decision, or the cost and schedule position; in a conflict query "
     "also whether there is a conflict and the contract's rule that decides it; a remark that a clause or a document the contractor cites does not exist or "
@@ -443,7 +444,7 @@ def _not_printed(obj: dict) -> dict:
 
 
 def compared(question: str, first: dict, second: dict, ask: Callable[..., str], opened: Iterable[str] = (), unproven: list[str] | None = None,
-             doubts: list[str] | None = None) -> str | None:  # fmt: skip
+             doubts: list[str] | None = None, trace: dict[str, list] | None = None) -> str | None:  # fmt: skip
     """What the shorter letter lost, changed or added, in words for the writer, or None. `opened`: decisions found not proven, which the shorter letter
     may leave open. `unproven` receives each decision of the first letter that the comparison finds not proven by its source or its reason. `doubts` receives
     each other fault the first letter has too: the first letter would not be better for it, so it is a note for the engineer and no refusal. The app compares; code holds it to an answer for
@@ -467,7 +468,10 @@ def compared(question: str, first: dict, second: dict, ask: Callable[..., str], 
             said.setdefault(p["n"], []).append(p)
     read = " ".join(letter_lines(second))
     after, given = _plain_words(read), values(read)
-    changed, gone = [], [_bare(s) for s in must_stay(question, first, second)]
+    needed = must_stay(question, first, second)
+    changed, gone = [], [_bare(s) for s in needed]
+    changed_at: list[list[str]] = []  # where the short letter says a failed sentence otherwise
+    failed, said_at = list(needed), []  # for `mixed`: the first letter's sentences that failed, and where the others are said
     for n, sentence in enumerate(points, start=1):
         for p in said.get(n) or [{}]:
             verdict, where = p.get("verdict"), p.get("where") if isinstance(p.get("where"), list) else [p.get("where")]
@@ -475,9 +479,14 @@ def compared(question: str, first: dict, second: dict, ask: Callable[..., str], 
             if verdict == "left_out":
                 if p.get("needed") is not False:
                     gone.append(_bare(sentence))
+                    failed.append(sentence)
             elif verdict != "same" or not where or any(w not in after for w in where) or _values_lost(sentence, given):
                 what = str(p.get("what") or "").strip()
                 changed.append(_bare(sentence) + (f" (lost or changed: {what[:200]})" if what else ""))
+                failed.append(sentence)
+                changed_at.append(where if where and all(w in after for w in where) else [])
+            else:
+                said_at.append((sentence, where))
     if unproven is not None:
         unproven += [f"{str(a.get('sentence') or '')[:300]} ({str(a.get('why') or '')[:200]})" for a in answer["against"] if isinstance(a, dict) and a.get("unproven") is True]
         unproven += _nothing_proven(s for s in _sentences(letter_lines(second)) if proves_nothing(s))
@@ -485,6 +494,9 @@ def compared(question: str, first: dict, second: dict, ask: Callable[..., str], 
     if doubts is not None:
         doubts += [f"{_plain(str(a.get('sentence') or ''))[:300]} ({str(a.get('why') or '')[:200]})" for a in answer["against"] if _in_first(a, first)]
     against = [f"{str(a.get('sentence') or '')[:300]} ({str(a.get('why') or '')[:200]})" if isinstance(a, dict) else str(a)[:300] for a in faulty]
+    if trace is not None:
+        wrong = [str(a.get("sentence") or "") if isinstance(a, dict) else str(a) for a in faulty]
+        trace.update(failed=failed, said_at=said_at, changed_at=changed_at, wrong=[*wrong, *(s for s in _sentences(letter_lines(second)) if proves_nothing(s))])
     out = []
     if changed:
         out.append("the short letter does not say these in full. Say each one whole, in short words, once:" + _listed(changed))
@@ -508,8 +520,86 @@ def _in_first(found, first: dict) -> bool:
     return bool(sentence) and not any(prints_its_quote(s) for s in printed)  # the first letter printed its source's words, the shorter does not: its own fault
 
 
+def _units(obj: dict) -> dict[tuple[str, int], str]:
+    """Each line of the letter by its field and place."""
+    out = {(name, n): line for name in _LETTER for n, line in enumerate(_texts(obj, name), start=1)}
+    position = obj.get("position")
+    return out | {("position", n): line for n, line in enumerate(_texts(position, "proposal") if isinstance(position, dict) else [], start=1)}
+
+
+def mixed(first: dict, second: dict, trace: dict[str, list]) -> dict | None:
+    """No short letter passed whole: the short text of every paragraph the comparison found right, and the FIRST text, whole, of every paragraph it
+    did not (scored on 23 Dec 2026: replies on several items went out 400 to 570 words long because one paragraph of the short letter failed). So
+    each sentence of the first letter is there word for word, or was found said in a short paragraph that is used; no sentence found wrong is there.
+    None when a fault has no place, or when nothing short is left. A field is taken paragraph by paragraph only when both texts have as many."""
+    from .technical_query_reply_format import stances_of
+
+    old, new = _units(first), _units(second)
+    count = {name: (sum(k[0] == name for k in old), sum(k[0] == name for k in new)) for name in (*_LETTER, "position")}
+
+    def unit(key: tuple[str, int]) -> tuple[str, int]:
+        return key if count[key[0]][0] == count[key[0]][1] and key[0] in ("evaluation", "resolution", "information_required") else (key[0], 0)
+
+    def holding(texts: dict, words_: str) -> set[tuple[str, int]]:
+        return {unit(k) for k, line in texts.items() if words_.strip() and words_ in _plain_words(line)}
+
+    whole: set[tuple[str, int]] = set()  # the units that keep their first text
+    for sentence in trace.get("wrong") or []:
+        at = holding(new, _plain_words(_LABEL.sub("", sentence)))
+        if not at:
+            return None
+        whole |= at
+    for sentence in trace.get("failed") or []:
+        at = holding(old, _plain_words(sentence))
+        if not at:
+            return None
+        whole |= at
+    for places in trace.get("changed_at") or []:  # the short letter's own words on it go too, wherever they stand; not known where: nothing short is used
+        at = [holding(new, w) for w in places]
+        if not at or not all(at):
+            return None
+        whole |= set().union(*at)
+    said = [*(trace.get("said_at") or [])]
+    seen = {_as_written(s) for s in [*(trace.get("failed") or []), *(s for s, _w in said)]}
+    said += [(s, [_plain_words(s)]) for s in _sentences(letter_lines(first)) if _as_written(s) not in seen]  # word for word in both letters
+    said_at = [(holding(old, _plain_words(s)), [holding(new, w) for w in where]) for s, where in said]
+    while True:  # a sentence said in a short paragraph that is not used takes its own first text back too
+        more = {u for at, places in said_at if not at & whole and any(not place - whole for place in places) for u in at}
+        if any(not at and any(not place - whole for place in places) for at, places in said_at):
+            return None
+        if not more - whole:
+            break
+        whole |= more
+    short = {k for k in new if unit(k) not in whole}
+    if not whole or not short or words([new[k] for k in short]) >= words([old[k] for k in old if unit(k) not in whole]):
+        return None
+    given = _not_printed(second)
+    shown = _units(given)
+
+    def lines(name: str) -> list[str]:
+        if (name, 0) in whole:
+            return [line for k, line in old.items() if k[0] == name]
+        return [old[k] if k in whole else shown[k] for k in new if k[0] == name]
+
+    out = {**given, **{name: lines(name) for name in _LETTER}}
+    out["next_step"] = " ".join(out["next_step"]) or None  # one sentence, not a list, in the reply's own form
+    if ("position", 0) in whole:
+        out["position"] = first.get("position")
+    was, now = stances_of(first), stances_of(second)
+    paragraphs = [k for k in (old if ("evaluation", 0) in whole else new) if k[0] == "evaluation"]
+    out["stances"] = [{"paragraph": n, "stance": s["stance"], "sources": sorted(s["sources"])} for k in paragraphs
+                      for n, s in [(k[1], (was if unit(k) in whole else now).get(k[1]))] if s]  # fmt: skip
+    if _decisions(out) != _decisions(first):
+        return None
+    kept = {_as_written(s) for k, line in old.items() if unit(k) in whole for s in _pieces([line])}
+    raw = {**out, **{name: [old.get(k, "") if unit(k) in whole else new[k] for k in (old if (name, 0) in whole else new) if k[0] == name] for name in _LETTER},
+           "basis": second.get("basis")}  # fmt: skip
+    notes = [n for n in _texts(put_back(first, raw), "notes") if not (n.startswith(BEFORE) and _as_written(n[len(BEFORE):]) in kept)]
+    return {**out, "notes": notes}
+
+
 def _listed(lines: Iterable[str]) -> str:
-    return "".join(f"\n- {line}" for line in dict.fromkeys(lines))
+    return "".join(f"\n- {line}" for line in dict.fromkeys(" ".join(line.split()) for line in lines))
 
 
 def put_back(first: dict, second: dict) -> dict:
@@ -590,6 +680,7 @@ def better(text: str, question: str, ask: Callable[..., str], again: Callable[[s
     if len(_sentences(letter_lines(first))) > MAX_SENTENCES or not (found or redone):
         return _said_unproven(first, redone) if redone else text
     refusal, last = None, None
+    nearest: tuple[dict, dict, list[str]] | None = None  # the last short text code let through, what the comparison found in it, its doubts
     judged = not redone  # a second reply whose decisions no comparison has read: what was found in the first one stands for it
     opened = _nothing_proven(found.get("unproven", []))  # the decisions found not proven: by code at once, else by the comparison
 
@@ -621,8 +712,10 @@ def better(text: str, question: str, ask: Callable[..., str], again: Callable[[s
                 last = second = marks_inside(second)
                 refusal = refused(first, second, bool(opened))
                 if refusal is None:
-                    refusal = compared(question, first, second, ask, opened, unproven, doubts)
+                    trace: dict[str, list] = {}
+                    refusal = compared(question, first, second, ask, opened, unproven, doubts, trace)
                     judged = True
+                    nearest = (second, trace, doubts)
             if refusal is None:
                 log.info("technical query second look: used at try %d, letter %d to %d words, found %s", attempt, words(letter_lines(first)),
                          words(letter_lines(second)), {k: len(v) for k, v in found.items()})  # fmt: skip
@@ -640,8 +733,26 @@ def better(text: str, question: str, ask: Callable[..., str], again: Callable[[s
         if unproven:
             refusal += ("\nThe sources do not prove these decisions. Say of each that it is not yet confirmed and what is needed, with the stance not_yet_confirmed:"
                         + _listed(unproven))
-        log.info("technical query second look: try %d not used (%s)", attempt, " ".join(refusal.split()[:5]).split(":")[0])
+        log.info("technical query second look: try %d not used (%s)", attempt, _kinds(refusal))
+    try:
+        part = mixed(first, *nearest[:2]) if nearest is not None else None
+    except Exception as exc:  # noqa: BLE001 - the first reply stands, whole; the kind of failure is logged
+        return errors.fell_back("technical_query_second_look: the short text was not used by paragraph; the first reply stands", exc, _said_unproven(first, opened))
+    if part is not None:
+        log.info("technical query second look: the short text used for part of the letter, %d to %d words", words(letter_lines(first)), words(letter_lines(part)))
+        return _said_unproven({**part, "notes": [*(DOUBT + d for d in dict.fromkeys(nearest[2])), *_texts(part, "notes")]}, opened)
     return _said_unproven(first, opened if judged else list(dict.fromkeys([*redone, *opened])))
+
+
+def _kinds(refusal: str) -> str:
+    """The kinds of a refusal with their counts, never a word of the reply: our own heads only, each with how many sentences it lists."""
+    said: list[list] = []
+    for line in refusal.splitlines():
+        if line.startswith("- ") and said:
+            said[-1][1] += 1
+        elif line.strip():
+            said.append([" ".join(line.split(":")[0].split(".")[0].split()[:12]), 0])
+    return "; ".join(f"{head} ({n})" if n else head for head, n in said)
 
 
 def _nothing_proven(sentences: Iterable[str]) -> list[str]:

@@ -7,7 +7,9 @@ contract part by its own page-1 heading (`contract_checks.package_part`), or the
 are left out. Which of them is NEWER, from stored facts only, in this order: a recorded replacement (`superseded_by`); the recorded
 revision when every copy has one of one kind (`aim_review.references._revision`: all numbers or all letters); the recorded document
 date (else effective date) when every copy has one. Otherwise the order is NOT KNOWN and said so ("revision not known"), never guessed
-from a file name or an upload date.
+from a file name or an upload date. When NO revision is recorded, the one the paper prints itself is read: "Rev nn" at the head or foot of
+most of its pages (audit of 23 Dec 2026: no held contract part had a recorded revision, so 40 replies cited an older copy unseen).
+Two papers that only share a heading (a schedule and its attachments) are one part only when their text largely agrees.
 
 Used by the query's evidence: the newest is ranked first, an older one is shown only with a plain "older revision" mark (on the evidence
 row, in the source line the AI reads, and as a mark beside a reply that cites it). Read only; code only; nothing is sent.
@@ -17,6 +19,9 @@ from __future__ import annotations
 
 import logging
 import re
+import time
+import zlib
+from collections import Counter
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -35,6 +40,81 @@ _TITLE_NOISE = re.compile(
     re.IGNORECASE,
 )
 _WORD = re.compile(r"[a-z0-9]+")
+
+
+#: "Rev 07", "Revision: 7", "Rev. No. C" at the head or foot of a page.
+_PRINTED = re.compile(r"\brev(?:ision)?\.?[ \t]{0,3}(?:no\.?)?[ \t]{0,3}[:.]?[ \t]{0,3}(\d{1,2}|[A-Z])\b(?![.,/-]\d)", re.IGNORECASE)
+#: How many lines at the head and at the foot of a page are looked at; the share of the pages that must print one mark; the fewest pages.
+EDGE_LINES, PRINTED_SHARE, PRINTED_PAGES = 8, 0.5, 2
+#: Two papers are one when this share of the shorter one's word groups stands in the other; fewer groups than FEWEST prove nothing.
+AGREE, FEWEST = 0.4, 20
+_GROUP, _SAMPLE = 6, 8
+
+
+def _texts(conn, document_id: str) -> list[str]:
+    """Each page's text, the recognised text where the page needed it (as `technical_query_cited._page_one`)."""
+    return [str((r["ocr_text"] or "") if r["needs_ocr"] else (r["native"] or "")) for r in conn.execute(
+        "SELECT p.text AS native, p.needs_ocr, o.text AS ocr_text FROM pages p LEFT JOIN page_ocr o ON o.document_id=p.document_id AND "
+        "o.page_no=p.page_no WHERE p.document_id=? ORDER BY p.page_no", (document_id,))]  # fmt: skip
+
+
+#: What was read from a paper's pages, with how much text they held then (a paper read again is read again here).
+_READ: dict[tuple, Any] = {}
+
+
+#: How long a paper's text is taken as unchanged without looking again (seconds): this is asked at every opening of a query.
+FRESH = 300
+_HELD: dict[str, tuple[float, tuple]] = {}
+
+
+def _held(conn, document_id: str) -> tuple:
+    seen = _HELD.get(document_id)
+    if seen is not None and time.monotonic() - seen[0] < FRESH:
+        return seen[1]
+    held = conn.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(p.text)),0), COALESCE(SUM(LENGTH(o.text)),0) FROM pages p LEFT JOIN page_ocr o ON "
+                        "o.document_id=p.document_id AND o.page_no=p.page_no WHERE p.document_id=?", (document_id,)).fetchone()  # fmt: skip
+    _HELD[document_id] = (time.monotonic(), tuple(held))
+    return tuple(held)
+
+
+def _once(conn, what: str, document_id: str, read):
+    held, seen = _held(conn, document_id), _READ.get((what, document_id))
+    if seen is None or seen[0] != held:
+        seen = _READ[(what, document_id)] = (held, read(_texts(conn, document_id)))
+    return seen[1]
+
+
+def _printed_in(texts: list[str]) -> int | tuple[int, str] | None:
+    pages = [t for t in texts if t.strip()]
+    count: Counter[str] = Counter()
+    for text in pages:
+        lines = [line for line in text.splitlines() if line.strip()]
+        edges = lines[:EDGE_LINES] + lines[max(EDGE_LINES, len(lines) - EDGE_LINES):]
+        count.update({m.upper().lstrip("0") or "0" for line in edges for m in _PRINTED.findall(line)})
+    if not count:
+        return None
+    (mark, on), *others = count.most_common(2)
+    if on < max(PRINTED_PAGES, PRINTED_SHARE * len(pages)) or (others and others[0][1] == on):
+        return None
+    return int(mark) if mark.isdigit() else (1, mark)
+
+
+def printed_revision(conn, document_id: str) -> int | tuple[int, str] | None:
+    """The revision the paper prints on most of its pages, in the form of a recorded one (`references._revision`), or None."""
+    return _once(conn, "revision", document_id, _printed_in)
+
+
+def _groups_of_words(texts: list[str]) -> frozenset[int]:
+    said = _WORD.findall(" ".join(texts).lower())
+    every = (zlib.crc32(" ".join(said[i : i + _GROUP]).encode()) for i in range(len(said) - _GROUP + 1))
+    return frozenset(h for h in every if h % _SAMPLE == 0)
+
+
+def _one_paper(conn, a: str, b: str) -> bool:
+    """The two texts largely agree, or too little of one was read to say."""
+    x, y = (_once(conn, "words", d, _groups_of_words) for d in (a, b))
+    small = min(len(x), len(y))
+    return small < FEWEST or len(x & y) >= AGREE * small
 
 
 def _title_key(title: str | None) -> str | None:
@@ -93,13 +173,14 @@ def _groups(conn, ids: list[str]) -> tuple[list[list[str]], dict[str, dict[str, 
             d = parent[d]
         return d
 
-    owner: dict[tuple, str] = {}
+    owners: dict[tuple, list[str]] = {}
     for d in sorted(facts):
-        for key in _part_keys(conn, d, facts[d]):
-            if key in owner:
-                parent[root(d)] = root(owner[key])
-            else:
-                owner[key] = d
+        for key in sorted(_part_keys(conn, d, facts[d]), key=str):
+            for other in owners.setdefault(key, []):
+                # one recorded document number is one paper; a shared heading or title is one only when the texts agree
+                if root(d) != root(other) and (key[0] == "number" or _one_paper(conn, d, other)):
+                    parent[root(d)] = root(other)
+            owners[key].append(d)
     groups: dict[str, list[str]] = {}
     for d in facts:
         groups.setdefault(root(d), []).append(d)
@@ -117,10 +198,15 @@ def _order(group: list[str], facts: dict[str, dict[str, Any]], conn) -> dict[str
         out[live[0]] = NEWEST
         return out
     revs = {d: _revision(conn, d) for d in live}
+    printed = any(r is None for r in revs.values())
+    if printed:
+        revs = {d: printed_revision(conn, d) if r is None else r for d, r in revs.items()}
     if all(r is not None for r in revs.values()) and len({type(r) for r in revs.values()}) == 1:
         top = max(revs.values())
         newest = [d for d in live if revs[d] == top]
-        if len(newest) == 1:
+        dates = {d: str(facts[d].get("document_date") or "").strip()[:10] for d in live}
+        against = printed and any(dates[o] > dates[n] > "" for n in newest for o in live if o not in newest)  # a recorded date says otherwise
+        if len(newest) < len(live) and not against:  # two copies of the newest revision are both the newest
             out.update({d: (NEWEST if d in newest else OLDER) for d in live})
             return out
     for column in ("document_date", "effective_date"):
@@ -146,6 +232,34 @@ def standings(conn, among) -> dict[str, str]:
     for group in groups:
         out.update(_order(group, facts, conn))
     return out
+
+
+def older_copies(conn, among, question: str | None = None) -> frozenset[str]:
+    """The older revisions among `among` whose newer one is there too: a new reply never reads them. One the question itself names by its
+    revision ("... of Rev 07") stays, so that a query about the change can be answered."""
+    standing = standings(conn, among)
+    facts = _facts(conn, sorted(standing))
+    newest = [d for d, s in standing.items() if s == NEWEST]
+
+    def proven(d: str, n: str) -> bool:  # a paper is left out only for one with its own number, or whose text was compared and largely agrees both ways
+        number = _number_key(facts[d].get("document_number"))
+        if number and number == _number_key(facts[n].get("document_number")):
+            return True
+        x, y = (_once(conn, "words", doc, _groups_of_words) for doc in (d, n))
+        return min(len(x), len(y)) >= FEWEST and len(x & y) >= AGREE * max(len(x), len(y))
+
+    old = {d for d, s in standing.items() if s == OLDER and any(proven(d, n) for n in newest)}
+    named = {m.upper().lstrip("0") or "0" for m in _PRINTED.findall(question or "")}
+    if not named or not old:
+        return frozenset(old)
+    from .aim_review.references import _revision
+
+    def mark(d: str) -> str:
+        r = _revision(conn, d)
+        r = printed_revision(conn, d) if r is None else r
+        return str(r[1] if isinstance(r, tuple) else "" if r is None else r)
+
+    return frozenset(d for d in old if mark(d) not in named)
 
 
 def words(standing: str | None) -> str | None:

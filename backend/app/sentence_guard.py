@@ -21,7 +21,7 @@ from __future__ import annotations
 _ABBREVIATIONS = (
     "No", "NO", "Nos", "para", "paras", "Para", "Sec", "Secs", "Fig", "Figs",
     "Cl", "Eq", "Ref", "Refs", "Tbl", "Vol", "Art", "Dwg", "approx", "Approx",
-    "Min", "Max", "vs", "Vs",
+    "Min", "Max", "vs", "Vs", "Sr", "SR", "Rev", "Ser",
 )
 
 NOT_AN_ABBREVIATION = (
