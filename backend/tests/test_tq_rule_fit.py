@@ -216,3 +216,18 @@ def test_the_source_of_a_standard_the_letter_names_without_citing_it_comes_along
 
 def test_a_negative_or_an_open_answer_is_no_claim_that_papers_agree():
     assert not any(F._AGREES.search(s) for s in ("The width is not yet confirmed.", "The lid shall comply with it.", "The lid does not comply.", "It is not consistent with it."))
+
+
+def test_a_corrected_reply_that_no_check_read_is_held_when_it_decides_by_a_rule(monkeypatch):
+    """The one correction of its quotes writes the whole reply again without a look: the note of the first reply was lost with it."""
+    from app import answer as A
+    from app.technical_query_auto import RULE_NOT_RUN_REASON, approval_reasons
+    from tests.test_tq_second_look import _app_writes
+
+    plain = {**LETTER, "evaluation": ["The lid is 40 mm wide [S3]."]}
+    asked, _host = _app_writes(monkeypatch, LETTER, plain)
+    with A.query_reply(None), A.without_second_look():
+        held, free = (A._call_model("Question: May the lid be shorter?")["response"] for _ in range(2))
+    assert len(asked) == 2  # nothing more is asked of the app
+    assert RULE_NOT_RUN_REASON in approval_reasons({"answer": held}) and "Old note." in held
+    assert RULE_NOT_RUN_REASON not in approval_reasons({"answer": free}) and F.NOT_RUN not in free

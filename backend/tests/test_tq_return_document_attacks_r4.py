@@ -245,6 +245,20 @@ def test_this_process_holds_no_pdf_lock_while_a_worker_runs(monkeypatch):
     assert seen and all(seen)  # every look while the worker ran found the lock free
 
 
+def test_a_busy_computer_is_not_an_unsafe_file(monkeypatch):
+    """The clock ran out while the file had used next to no processor time: the reason says busy, and to try again."""
+    monkeypatch.setattr(R, "PDF_WORKER_WALL_SECONDS", 0.01)
+    with pytest.raises(R.FormError) as stopped:
+        R.fill_pdf(PF.pdf_flat_box(), PARAS, False)
+    assert str(stopped.value) == R.PDF_BUSY
+    with pytest.raises(ProcessLookupError):
+        os.kill(R.last_worker_pid, 0)
+    monkeypatch.setattr(R, "_WORKERS", threading.BoundedSemaphore(1))
+    with R._WORKERS, pytest.raises(R.FormError) as waited:  # no free worker in time
+        R.fill_pdf(PF.pdf_flat_box(), PARAS, False)
+    assert str(waited.value) == R.PDF_BUSY
+
+
 def test_a_picture_drawn_inline_is_bounded_by_the_worker_not_this_process():
     side = 8000
     img = zlib.compress(b"\0" * (side * side), 9)
