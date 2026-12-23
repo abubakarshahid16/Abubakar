@@ -63,6 +63,23 @@ def test_a_request_over_two_pages_is_read_without_the_page_head():
     assert W.settled([_p(cut)], context)[0]["question"] == f"{LONG} {ASK}"
 
 
+def test_reading_a_request_whole_never_ends_in_the_middle_of_a_sentence():
+    cut = " ".join(LONG.split()[:120]) + Q.ITEM_CUT
+    other = "The invented vessel is painted blue before the test."
+    for rest in ("Confirm also whether the\nCOMPANY evaluation of the earlier query still holds\nor only for the north shed.",
+                 "Confirm the values of these:\nResponse time 5 s\nNoise limit 80 dB\nNot for the north shed.",
+                 "Confirm that\nthe invented vessel is painted blue before the test\nonly when it is empty."):  # fmt: skip
+        got = W.settled([_p(cut), _p(other)], [_c(f"{LONG}\n{rest}")])[0]["question"]
+        assert got.endswith(Q.ITEM_CUT) or got.endswith(" ".join(rest.split()))
+
+
+def test_the_values_of_a_list_over_two_pages_are_no_page_heads():
+    cut = " ".join(LONG.split()[:120]) + Q.ITEM_CUT
+    context = [_c(f"Page 1 of 2\n{LONG}\nSize 50 mm: 100 N\nSize 80 mm: 200 N"), _c("Page 2 of 2\nSize 100 mm: 300 N\nand only when empty.", page=2)]
+    got = W.settled([_p(cut)], context)[0]["question"]
+    assert got.endswith("Size 50 mm: 100 N Size 80 mm: 200 N Size 100 mm: 300 N and only when empty.")
+
+
 def test_a_form_attached_twice_lists_each_request_once_and_loses_none():
     first = "Confirm that the invented wall height of 3 m is right for the shed at the north gate."
     second = "Confirm that the invented door of the shed at the north gate opens to the outside only."

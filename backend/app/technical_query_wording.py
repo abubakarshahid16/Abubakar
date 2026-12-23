@@ -24,6 +24,7 @@ MAX_WHOLE = 4000
 _CUT_END = re.compile(r"…\s*The rest of (?:the question|this request) is in the email files\.\s*$")
 _BLANK = re.compile(r"\n\s*\n")
 _DASH = re.compile(r"^\s*[-\u2022\u2013*]\s+(?=\S)")
+_ENDS = re.compile(r"[.?!][\"')\]\u201d]{0,3}$")
 _MARK = re.compile(r"^\s*(?:\(?(?:\d{1,2}|[a-h])[.)]|[-\u2022*])\s*", re.IGNORECASE)
 #: The cell of a form's table that names its question.
 _QUESTION_CELL = re.compile(r"^\W*(?:technical\s+)?(?:question|query|clarification required|(?:details|description) of (?:the )?(?:query|question))\W*$", re.IGNORECASE)
@@ -48,7 +49,8 @@ def _flat(text: str) -> str:
 
 def whole(question: str, text: str, others: list[str] | tuple[str, ...] = ()) -> str:
     """A request that ends with the cut sentence, read again from its file's `text`: to the end of its paragraph, the form's foot, or the
-    line where one of the `others` found in that form begins. As it was, its cut sentence with it, when the text does not hold it."""
+    line where one of the `others` found in that form begins. As it was, its cut sentence with it, when the text does not hold it, or when
+    it would stop there in the middle of a sentence."""
     from .technical_query_questions import foot
 
     if not _CUT_END.search(question):
@@ -63,26 +65,28 @@ def whole(question: str, text: str, others: list[str] | tuple[str, ...] = ()) ->
         at = flat.casefold().find(start)
         if at < 0:
             continue
-        end, upto = at + len(start), 0
+        end, upto, stopped = at + len(start), 0, False
         for line in lines:
-            if upto >= end and (foot(line) or any(_opening(line).startswith(b) or (len(line) > 20 and b.startswith(_opening(line))) for b in begins)):
+            if upto >= end and (foot(line) or any(here.startswith(b) or b.startswith(here) for b in begins if (here := _opening(line)))):
+                stopped = True
                 break
             upto += len(line) + 1
         said = flat[at:upto].strip()
-        return said if len(said) <= MAX_WHOLE else question
+        return said if len(said) <= MAX_WHOLE and not (stopped and not _ENDS.search(said)) else question
     return question
 
 
 def _opening(text: str) -> str:
     """The first words of a request, its own number or mark left out, for finding the line it begins on."""
-    return " ".join(_WORD.findall(_MARK.sub("", _flat(text), count=1).casefold())[:7])
+    words = _WORD.findall(_MARK.sub("", _flat(text), count=1).casefold())[:7]
+    return " ".join(words) if len(words) >= 4 else ""
 
 
 def _question_cell(question: str) -> str:
     """What stands in the question cells of a form's table row, the row's administrative fields (`_ADMIN_CELL`) left out. The row stays
     as it was when it has no such cell, when any other field would be left out (a proposal, a tag, a background), or when what is left only
     points at something."""
-    from .technical_query_questions import _POINTS_BACK, hollow
+    from .technical_query_questions import _LIMITS, _POINTS_BACK, hollow
 
     cells = [c.strip() for c in question.split("|")]
     if len(cells) < 4 or not any(_QUESTION_CELL.match(c) for c in cells):
@@ -96,11 +100,11 @@ def _question_cell(question: str) -> str:
             inside = False
         elif inside and cell:
             taken.append(cell)
-        elif (parts := cell.partition(":"))[2].strip() and _ADMIN_CELL.match(parts[0]) and len(_WORD.findall(parts[2])) <= 5:
+        elif (parts := cell.partition(":"))[2].strip() and _ADMIN_CELL.match(parts[0]) and len(_WORD.findall(parts[2])) <= 5 and not _LIMITS.search(parts[2].casefold()):
             named = False  # the field and its short value in one cell ("Date: 1/1/26")
         elif _ADMIN_CELL.match(cell) or _NEXT_CELL.match(cell) or not re.search(r"\w", cell):
             named = bool(_ADMIN_CELL.match(cell)) or (named and not cell)
-        elif named and len(_WORD.findall(cell)) <= 5:
+        elif named and len(_WORD.findall(cell)) <= 5 and not _LIMITS.search(cell.casefold().replace("n/a", "")):
             named = False
         elif not re.fullmatch(r"\d{1,3}\W?", cell):  # the row's own number
             return question
@@ -165,6 +169,7 @@ def pages_of(context: list[dict[str, Any]]) -> tuple[dict[tuple, str], dict[Any,
     return pages, {name: _joined(texts) for name, texts in of_file.items()}
 
 
+_COUNTER = re.compile(r"\b(?:page|sheet)\b\W{0,3}\d|^\W{0,3}\d{1,3}\s?(?:of|/)\s?\d{1,3}\W{0,3}$")
 #: How many lines at the head and at the foot of a page may be its printed head and foot.
 EDGE = 12
 
@@ -177,7 +182,8 @@ def _edges(lines: list[str]) -> tuple[set[int], set[int]]:
 
 def _joined(texts: list[str]) -> str:
     def same(line: str) -> str:
-        return re.sub(r"\d+", "#", _flat(line).casefold())
+        flat = _flat(line).casefold()  # another number is another line, but for a page count or a code standing alone
+        return re.sub(r"\d+", "#", flat) if _COUNTER.search(flat) or (len(flat.split()) == 1 and re.search(r"[a-z]", flat)) else flat
 
     seen: Counter[str] = Counter()
     for text in texts:

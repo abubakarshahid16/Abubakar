@@ -543,6 +543,9 @@ def test_more_sessions_start_only_while_steps_wait_and_never_more_than_the_most(
 def test_one_session_is_the_way_back_and_a_limit_goes_back_to_one(tmp_path, host):
     s, clock = _many(tmp_path, host, extra="limit")
     s.root.mkdir(parents=True, exist_ok=True)
+    for asked, given in (("9", 9), ("40", 9)):  # eight replies side by side and one session for a person
+        (s.root / "max_hosts").write_text(asked, encoding="utf-8")
+        assert s.capacity() == given
     (s.root / "max_hosts").write_text("1", encoding="utf-8")
     _wait_file(s.root, "q")
     for _ in range(4):

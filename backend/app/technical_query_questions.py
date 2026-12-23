@@ -637,7 +637,13 @@ _FOOT = re.compile(
 
 
 def foot(line: str) -> bool:
-    return bool(_FOOT.match(line))
+    return len(line) <= 140 and bool(_FOOT.match(line))
+
+
+def _said_whole(lines: list[str]) -> bool:
+    """The last line that holds something ends a sentence: what comes next is not the rest of it."""
+    last = next((line.strip() for line in reversed(lines) if line.strip()), "")
+    return bool(re.search(r"[.?!][\"')\]\u201d]{0,3}$", last))
 
 
 #: A question or a request in a field's text.
@@ -724,7 +730,7 @@ def form_question(context: list[dict[str, Any]]) -> str:
             for following in lines[i + 1 :]:
                 if rest and (_NEXT_FIELD.match(following) or not following.strip()):
                     break
-                if not rest and (_SECTION_END.match(following) or foot(following)):
+                if not rest and (_SECTION_END.match(following) or (foot(following) and _said_whole(section))):
                     break
                 section.append(following)
             body = [line for line in section if line.strip()]
