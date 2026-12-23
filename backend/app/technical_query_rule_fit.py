@@ -26,7 +26,7 @@ _RESTS_ON_A_RULE = re.compile(
     r"\b(?:precedence|priority|prevail\w*|govern\w*|stringent|strict(?:er|est)|onerous|demanding|supersed\w*|offshore|onshore|rank\w*|change order|compensation|costs?|"
     r"schedule impact|extension of time|contract price|waiver|appl(?:y|ies|icable)|compl(?:y|ies|iance))\b", re.IGNORECASE)  # fmt: skip
 #: A sentence that surely decides by a rule which chooses: the app must have listed at least one decision then.
-_CHOOSES = re.compile(r"\b(?:precedence|prevail\w*|most (?:stringent|onerous)|takes? priority)\b", re.IGNORECASE)
+_CHOOSES = re.compile(r"\b(?:precedence|prevail\w*|overrid\w*|(?:more|most) (?:stringent|onerous|demanding)|takes? priority)\b", re.IGNORECASE)
 #: The passages in which a paper says what it is for.
 _SCOPE = re.compile(r"\b(?:scope|applies|apply|applicable|applicability|excludes?|excluded|does not cover|covers|in case of conflict|precedence|days)\b", re.IGNORECASE)
 #: The only decisions a rule's words may be put behind as their source: which paper governs, and that there is no conflict. The WHOLE sentence must be made of
@@ -108,9 +108,10 @@ def sources_for(prompt: str, cited: set[int]) -> str:
     return "\n\n".join(out)
 
 
-def look(text: str, question: str, prompt: str, ask: Callable[..., str]) -> tuple[list[str], list[str], dict[str, tuple[int, str]]] | None:
+def look(text: str, question: str, prompt: str, ask: Callable[..., str]) -> tuple[list[str], list[str], dict[str, tuple[int, str]], list[str]] | None:
     """(the decisions whose rule is for another case, those whose rule was not shown to fit), each with its reason, and the source and words of the rule
-    for each fitting decision that shows none; None when nothing was asked."""
+    for each fitting decision that shows none, and what the writer is told of a choosing rule (precedence, most stringent) not shown to fit; None when nothing
+    was asked."""
     from .aim_review.prompts import parse_json
     from .model_evidence import claim_quote_verified
     from .standard_ids import cited_standards
@@ -128,7 +129,7 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str]) -> tupl
     answer = parse_json(ask(SYSTEM, asked, SCHEMA) or "", frozenset({"decisions"}))
     if not isinstance(answer, dict) or not isinstance(answer.get("decisions"), list):
         raise ValueError("the rule check gave no object")
-    wrong, proofs = [], {}
+    wrong, proofs, loose = [], {}, []
     unshown: dict[str, list[str]] = {}  # one note for each missing fact, however many sentences wait for it
     blocks = [(int(m.group(1)), part) for part in re.split(r"\n\n(?=\[S\d{1,3}\] \()", sources) if (m := _BLOCK.match(part))]
     for d in answer["decisions"]:
@@ -137,12 +138,14 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str]) -> tupl
         said = _plain(letter[n - 1]) if n and n <= len(letter) else ""
         words = [str(d.get(k) or "") for k in ("rule_words", "case_words")]
         case = claim_quote_verified(words[1], f"{question}\n{sources}") and words[0].split() != words[1].split()
-        shown = claim_quote_verified(words[0], sources) and (case or (d.get("fits") == "yes" and bool(_CONDITION.search(said)) and not _OTHER_DECISION.search(said)))
+        shown = claim_quote_verified(words[0], sources) and (case or (d.get("fits") == "yes" and (not _CHOOSES.search(said) or (bool(_CONDITION.search(said)) and not _OTHER_DECISION.search(said)))))
         line = f"{_short(said, 300) or 'a decision of this letter'} ({_short(d.get('why'), 240) or 'no reason given'})"
         if d.get("fits") == "no" and shown and said:
             wrong.append(line)
         elif not (d.get("fits") == "yes" and shown and said):
             unshown.setdefault(_short(d.get("missing"), 120).casefold() or line, []).append(line)  # also a finding on a sentence that is not there: said, never dropped
+            if _CHOOSES.search(said):
+                loose.append(f"{line} Leave this rule out, or say on what it depends, unless a source shows that it is written for this case.")
         elif _WHICH_GOVERNS.fullmatch(said.replace("*", "").rstrip(" .") + " ") and not re.search(r"\[[ \t]{0,3}S\d", letter[n - 1]) and not re.search(r"[\[\]\"\u201c\u201d\n]", words[0]):
             at = [number for number, block in blocks if claim_quote_verified(words[0], block)]
             if at:
@@ -150,7 +153,7 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str]) -> tupl
     if not answer["decisions"]:
         unshown = {s: [f"{_short(_plain(s), 300)} (the check named no rule for it)"] for s in letter if _CHOOSES.search(_plain(s))}
     log.warning("technical query rule check: %d decision(s) by a rule, %d for another case, %d not shown", len(answer["decisions"]), len(wrong), sum(map(len, unshown.values())))
-    return wrong, [" / ".join(dict.fromkeys(lines)) for lines in unshown.values()], proofs
+    return wrong, [" / ".join(dict.fromkeys(lines)) for lines in unshown.values()], proofs, loose
 
 
 def _with_proofs(text: str, proofs: dict[str, tuple[int, str]]) -> str:
@@ -195,9 +198,9 @@ def checked(text: str, question: str, prompt: str, ask: Callable[..., str], agai
         if found is None:
             return text
         wrong = found[0]
-        if wrong and (new := again([*wrong, *_unproven(text)])) is not None:
+        if (wrong or found[3]) and (new := again([*wrong, *found[3], *_unproven(text)])) is not None:
             text = new
-            found = look(text, question, prompt, ask) or ([], [], {})
+            found = look(text, question, prompt, ask) or ([], [], {}, [])
             wrong = found[0]
     except Exception as exc:  # noqa: BLE001 - the reply stands, and says that this check did not finish; the kind of failure is logged
         return errors.fell_back("technical_query_rule_fit: the rule check did not finish; the reply stands", exc, _noted(text, [*(UNPROVEN + w for w in dict.fromkeys(wrong)), NOT_RUN]))

@@ -125,6 +125,8 @@ def test_a_cost_an_acceptance_and_a_bare_word_never_get_a_source_put_behind_them
                  "There is no conflict and the request is granted.", "The contractor's sheet prevails over the standard.", "There is no conflict with the wooden lid."):  # fmt: skip
         letter = {"evaluation": [said, "The standard prevails, see SAES-X-001."], "resolution": [], "notes": []}
         assert _run([_answer("yes", rule="the standards rank before the design papers")], letter=letter)[0]["evaluation"][0] == said
+    letter = {"evaluation": ["The added cost is covered only for a notice given in time."], "resolution": [], "notes": []}
+    assert _run([_answer("yes", case="")], letter=letter)[0]["notes"] == []  # the rule's words are there and the app says yes: no order of precedence is claimed
     letter = {"evaluation": ["COMPANY accepts the lid where it prevails."], "resolution": [], "notes": []}
     assert _run([_answer("yes", case="")], letter=letter)[0]["notes"][0].startswith(F.NOT_SHOWN)
 
@@ -169,3 +171,16 @@ def test_what_may_take_its_rule_as_source_is_a_closed_sentence_and_quick():
     for tag in ("PSV-1%02d", "API6%02d", "P-1%02d", "SAES-X-1%02d", "AB12-%02d", "%02d"):
         F._WHICH_GOVERNS.fullmatch(", ".join(tag % n for n in range(40)) + " are onshore, so the standard prevails ")
     assert time.monotonic() - start < 1
+
+
+def test_a_choosing_rule_not_shown_to_fit_is_written_once_more_and_told_to_leave_it_out():
+    told: list[list[str]] = []
+    new = {"evaluation": ["The lid is red."], "resolution": [], "notes": []}
+
+    def again(wrong):
+        told.append(wrong)
+        return json.dumps(new)
+
+    assert _run([_answer("not_shown", case="")], again) == (new, 1) and "Leave this rule out" in told[0][0]
+    got, _n = _run([_answer("not_shown", case="")])
+    assert got["notes"][0].startswith(F.NOT_SHOWN) and "Leave this rule out" not in got["notes"][0]
