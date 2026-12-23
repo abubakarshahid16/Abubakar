@@ -1100,6 +1100,30 @@ def _fit(system: str) -> str:
     return system.replace(_CHAT_LEAD, query_lead(_QUERY_DIRECTION.get())) if _QUERY_REPLY.get() else system
 
 
+def _decides_first() -> bool:
+    """A whole new reply to our own contractor (never a correction, never another party's interface query) is decided before it is written."""
+    from . import technical_query_direction as D
+
+    return settings.technical_query_decide_first_enabled and _SECOND_LOOK.get() and not D.is_interface(_QUERY_DIRECTION.get())
+
+
+def _decided_first(engine, prompt: str, material: str, carried: frozenset, timeout: float, finding: str = "") -> dict | None:
+    """The app's raw reply, decided first and written from its decisions (`technical_query_decide`), under the same send gate; None: the old way."""
+    from . import claude_approved, technical_query_decide
+
+    last: dict = {}
+
+    def ask(rules: str, request: str, schema: dict) -> str:
+        with claude_approved.carrying(carried) if material and carried else contextlib.nullcontext():
+            last.update(chat_model.generate(rules, request, temperature=settings.chat_temperature_document, preference=_PREFERENCE.get(),
+                                            timeout=timeout, engine=engine, json_schema=schema))  # fmt: skip
+        return last.get("response") or ""
+
+    asked = prompt.rsplit("\n\nQuestion: ", 1)[-1]
+    text = technical_query_decide.written(asked, f"{material}\n\n{prompt}" if material else prompt, ask, finding)
+    return None if text is None else {**last, "response": text}
+
+
 def _call_model(prompt: str, timeout: float = 180.0) -> dict:
     """The one generation call - through the chat's model lane.
 
@@ -1131,9 +1155,10 @@ def _call_model(prompt: str, timeout: float = 180.0) -> dict:
     # never reach the draft (#2294 review B; `technical_query_reply_format`)
     from . import technical_query_reply_format as reply_format
 
+    decided = _decided_first(engine, prompt, material if use else "", carried, timeout) if app and _decides_first() else None
     with claude_approved.carrying(carried) if use and carried else contextlib.nullcontext():
         told = reply_format.instruction(_QUERY_DIRECTION.get()) if app else ""
-        raw = chat_model.generate(system + told,
+        raw = decided or chat_model.generate(system + told,
                                   f"{material}\n\n{prompt}" if use else prompt,  # the question stays last
                                   temperature=settings.chat_temperature_document,
                                   preference=_PREFERENCE.get(), timeout=timeout, engine=engine,
@@ -1162,10 +1187,15 @@ def _call_model(prompt: str, timeout: float = 180.0) -> dict:
             asked = prompt.rsplit("\n\nQuestion: ", 1)[-1]
 
             def rewritten(wrong: list[str]) -> str | None:  # a rule used for another case: once more from the sources, then finished like the first
+                if decided:  # decided once more with what was found, never by the old long request
+                    said = technical_query_second_look.AGAIN.format(said=technical_query_second_look._listed(wrong))
+                    anew = _decided_first(engine, prompt, material if use else "", carried, timeout, said)
+                    return anew and anew["response"]
                 new = technical_query_second_look.once_more(again, wrong)
                 return None if new is None else technical_query_second_look.better(new, asked, ask, redone=[technical_query_rule_fit.for_notes(w) for w in wrong])
 
-            text = technical_query_second_look.better(text, asked, ask, again)
+            if not decided:
+                text = technical_query_second_look.better(text, asked, ask, again)
             text = technical_query_rule_fit.checked(text, f"{material}\n\n{asked}" if use else asked, prompt, ask, rewritten)
         raw = {**raw, "response": reply_format.assemble(text, _QUERY_DIRECTION.get())}  # raises Unreadable: said, never "no evidence"
     return raw
