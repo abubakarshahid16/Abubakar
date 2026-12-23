@@ -447,10 +447,13 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
     // The evidence (and now the draft) is prepared by a background job: ask again every few seconds while it is under way, then show it.
     if (!selected || (jobState !== "queued" && jobState !== "running" && !refreshing)) return;
     const id = selected.id;
+    const shown = selected.drafts?.at(-1)?.version ?? 0;
     return askAgain(() => technicalQueriesApi.get(id).then((detail) => {
+        // a reply landing after the page gave up waiting fills the edit box too: the old one is never left there to be saved over it
+        if (detail.ok && openId.current === id && (detail.data.drafts?.at(-1)?.version ?? 0) > shown) setEditedAnswer(detail.data.drafts?.at(-1)?.answer || "");
         if (detail.ok) { setSelected((current) => (current?.id === id ? detail.data : current)); setItems((current) => current.map((item) => item.id === id ? { ...item, status: detail.data.status } : item)); }
       }), 3000);
-  }, [selected?.id, jobState, refreshing]);
+  }, [selected?.id, selected?.drafts?.at(-1)?.version, jobState, refreshing]);
 
   useEffect(() => {
     // Google sends the person to /technicalQueries/gmail-return: read what it sent, clear it from the address bar at once, then post it on

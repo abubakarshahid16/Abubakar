@@ -137,6 +137,23 @@ describe("Claude only, and a page that reads easily", () => {
     expect([...document.querySelectorAll("textarea")].some((box) => box.value === localDraft.answer)).toBe(false);
   });
 
+  it("a reply that lands long after the page stopped saying it is being written still fills the edit box", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const base = { question: "Please confirm the invented room height?", evidence: "ready", draft_fresh: true, marks: [] };
+    const waiting = { ...query, drafts: [localDraft], ready: { ...base, draft: "waiting_app", draft_note: "Waiting for the Claude app to write the reply." } };
+    await open({ drafts: [localDraft] });
+    api.generateDraft.mockResolvedValue({ ok: true, data: waiting });
+    api.get.mockResolvedValue({ ok: true, data: waiting });
+    fireEvent.click(within(screen.getByTestId("claude-offer")).getByRole("button", { name: "Write this reply with Claude" }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+    vi.setSystemTime(Date.now() + 16 * 60 * 1000);
+    await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
+    await waitFor(() => expect(screen.queryByTestId("claude-writing")).toBeNull());
+    api.get.mockResolvedValue({ ok: true, data: { ...query, drafts: [localDraft, appDraft], ready: { ...base, draft: "ready", draft_note: null } } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+    await waitFor(() => expect([...document.querySelectorAll("textarea")].some((box) => box.value.includes("Invented reply by the app."))).toBe(true));
+  });
+
   it("while Claude writes one reply another query can be opened and used, and the late answer never pulls the person back", async () => {
     const other = { ...query, id: "q2", subject: "TQ-0043-ARC Invented door width", drafts: [localDraft] };
     const first = { ...query, drafts: [localDraft] };
