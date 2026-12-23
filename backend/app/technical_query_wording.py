@@ -173,11 +173,12 @@ def pages_of(context: list[dict[str, Any]]) -> tuple[dict[tuple, str], dict[Any,
     return pages, {name: one_text(texts) for name, texts in of_file.items()}
 
 
-_COUNTER = re.compile(r"^\W{0,3}page\W{0,3}\d{1,3}\W{0,3}$|\b(?:page|sheet)\W{0,3}\d{1,3}\s?(?:of|/)\s?\d{1,3}\b|^\W{0,3}\d{1,3}\s?of\s?\d{1,3}\W{0,3}$")
+_COUNTER = re.compile(r"^\W{0,3}page\W{0,3}\d{1,3}\W{0,3}$|\b(?:page|sheet)\W{0,3}\d{1,3}\s?(?:of|/)\s?\d{1,3}\b|^\W{0,3}\d{1,3}\s?of\s?\d{1,3}\W{0,3}$|^\W?[-\u2013\u2014]\s?\d{1,3}\s?[-\u2013\u2014]\W?$")
 #: A line that asks is never a page's printed head or foot, also when two pages hold the same one.
 _ASKS_HERE = re.compile(r"\?|\b(?:please|kindly|confirm|clarify|advise)\b", re.IGNORECASE)
 #: The title of the part that answers: it ends the request above it.
 _ANSWER_TITLE = re.compile(r"^\W*(?:(?:company|contractor)\W{0,2}s?\s+)?(?:(?:proposed|final)\s+)?(?:answer|reply|response|solution|evaluation|resolution)\b[^.;?]{0,60}$", re.IGNORECASE)
+_FORM_NOTE = re.compile(r"^\W{0,3}notes?\s*:", re.IGNORECASE)
 #: The form's own name, printed at the top of every page.
 _FORM_TITLE = re.compile(r"^\W*technical\s+quer(?:y|ies)\b", re.IGNORECASE)
 #: How many lines at the head and at the foot of a page may be its printed head and foot.
@@ -223,6 +224,9 @@ def one_text(texts: list[str]) -> str:
             asked = bool(before) and bool(re.search(r"\?\W*$|[.]\W*$", before[-1])) and bool(_ASKS_HERE.search(before[-1]))
             opens = {i for i in top if _SECTION_LABEL.match(lines[i].strip())}
             named = {i for i in opens if not _FORM_TITLE.match(lines[i].strip())}
+            under = next((lines[i] for i in filled if i not in top), "")
+            if _FORM_NOTE.match(under):  # under its own title the form prints only its closing note: no request opens there
+                opens = named
             drop -= {i for i in top if _ANSWER_TITLE.match(lines[i].strip())} | ((named or opens) if closed else named if asked else set())
         drop = {i for i in drop if i in run or _COUNTER.search(_flat(lines[i]).casefold())}
         out.append("\n".join(line for i, line in enumerate(lines) if i not in drop).strip("\n"))

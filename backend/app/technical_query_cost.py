@@ -41,7 +41,7 @@ _DECIDES_NOTHING = re.compile(
     rf"|(?:the[ ])?contractor[ ](?:shall|is[ ]to|must)[ ](?:submit|provide|give)[ ](?:any|its|the)[ ](?:{_BOTH}[ ])?claims?(?:[ ]with[ ](?:its|the)[ ]contractual[ ]basis(?:[ ]and[ ]proof[ ]of[ ]timely[ ]notice)?)?"
     r"(?:[ ]for[ ]company(?:['\u2019]s)?[ ]separate[ ]review)?)\W*", re.IGNORECASE)  # fmt: skip
 #: What may follow "any cost or schedule impact is not confirmed by this reply": nothing, or that it is handled separately.
-_REVIEWED_APART = re.compile(r"\W*(?:(?:and|it)[ ](?:is|are|will[ ]be)[ ](?:handled|reviewed|assessed)[ ]separately(?:[ ]by[ ](?:the[ ])?company)?(?:[ ]under[ ]the[ ]contract)?)?\W*", re.IGNORECASE)
+_REVIEWED_APART = re.compile(r"[\s.,;]*(?:(?:and|it)[ ](?:is|are|will[ ]be)[ ](?:handled|reviewed|assessed)[ ]separately(?:[ ]by[ ](?:the[ ])?company)?(?:[ ]under[ ]the[ ]contract)?\W*)?", re.IGNORECASE)
 _ITEM = re.compile(r"^\W*(?:items?[ ]\d{1,3}(?:\W{1,3}\d{1,3})?|\d{1,2})[.:)]\s+", re.IGNORECASE)
 _CITED = re.compile(r"\[S\d{1,3}[^\[\]\n]{0,900}\]")
 

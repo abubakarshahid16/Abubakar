@@ -337,7 +337,7 @@ def _only_print(box: list[str]) -> bool:
     return own == len(box) or (own > 0 and bool(_FORM_NOTE.match(box[own])) and not _DECISION.search(" ".join(box[own:])))
 
 
-_PAGE_NUMBER = re.compile(r"^\W*(?:page|sheet)\W{0,3}\d{1,3}(?:\s?(?:of|/)\s?\d{1,3})?\W*$", re.IGNORECASE)
+_PAGE_NUMBER = re.compile(r"^\W*(?:page|sheet)\W{0,3}\d{1,3}(?:\s?(?:of|/)\s?\d{1,3})?\W*$|^\W?[-\u2013\u2014]\s?\d{1,3}\s?[-\u2013\u2014]\W?$", re.IGNORECASE)
 
 
 def own_reply(pages: list[str]) -> tuple[str, list[str], bool]:
@@ -376,7 +376,8 @@ def own_reply(pages: list[str]) -> tuple[str, list[str], bool]:
         if end is None or not _CLOSED.match(lines[end]):
             end = next((j for j in range(start + 1, limit if end is None else end) if _BOX_FOOT.match(lines[j])), end)
         if end is None and limit == len(lines):
-            end, ended = next((j for j in range(start + 1, limit) if raw[kept[j]][0] != raw[kept[start]][0]), limit), False
+            page = raw[kept[start + 1]][0] if start + 1 < limit and not titles[start] else raw[kept[start]][0]  # a title at a page's end: its answer may stand on the next page
+            end, ended = next((j for j in range(start + 1, limit) if raw[kept[j]][0] != page), limit), False
         box = [j for j in range(start + 1, limit if end is None else end)
                if not _PLACEHOLDER.match(lines[j]) and not tq_form_boxes.is_prompt(lines[j]) and not tq_form_boxes.is_foot(lines[j])]  # fmt: skip
         if titles[start] and not _PLACEHOLDER.match(titles[start]) and not tq_form_boxes.is_prompt(titles[start]):

@@ -314,6 +314,9 @@ def test_an_empty_form_of_two_pages_that_prints_its_titles_on_each_is_not_answer
     assert F.own_reply_of("none", "f.pdf", runs_on) is None
     written = [pages[0], f"{head}Please confirm the hinge.\n{answer}\nThe hinge is steel.\n{foot}"]
     assert F.own_reply_of("none", "f.pdf", written)[0] == "The hinge is steel."
+    for number in ("Page 1 of 2", "- 1 -"):
+        over = [f"{head}Can the lid be blue here?\nCOMPANY Response:\n{number}", "Blue Shed Works\nTechnical Query\nCOMPANY has no objection to the blue lid.\nThe hinge shall be of steel as shown.\nDate: 3 May 2026"]
+        assert F.own_reply_of("none", "f.pdf", over)[0].startswith("COMPANY has no objection to the blue lid. The hinge shall be of steel as shown.")
 
 
 def test_a_reply_is_never_written_into_another_queries_form():

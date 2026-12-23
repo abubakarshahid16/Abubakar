@@ -104,3 +104,12 @@ def test_the_positions_the_stored_replies_worded_otherwise_are_seen(words):
     "CONTRACTOR shall submit any claim with its contractual basis and proof of timely notice for COMPANY's separate review."])  # fmt: skip
 def test_a_request_for_a_figure_or_a_claim_decides_nothing(words):
     assert not K.states(words)
+
+
+def test_a_long_line_of_signs_takes_no_time():
+    import time
+
+    start = time.monotonic()
+    for sign in "-.* ,;":
+        assert not K.states(sign * 40_000) and not K.states("The lid is red" + sign * 40_000 + "x")
+    assert time.monotonic() - start < 8
