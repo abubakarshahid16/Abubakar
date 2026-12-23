@@ -51,13 +51,19 @@ def test_reading_a_request_whole_stops_at_the_foot_and_at_the_next_request():
     [one] = W.settled([_p(cut)], [_c(page)])
     assert one["question"] == f"{LONG} {ASK} 2. {second}"
     assert "Prepared" not in Q.form_question([_c(f"Invented form\nInvented\nInvented\n\nQuestion\n{body}\nPrepared Revised\nInvented Name")])
-    for sentence in ("approved by COMPANY before the start.", "Response times of the invented pump are given in the list", "The door is approved"):
+    for sentence in ("approved by COMPANY before the start", "Response time 5 s", "The door is approved", "Approved vendor list", "checked against the drawing",
+                     "COMPANY evaluation of the earlier query still holds"):  # fmt: skip
         assert not Q.foot(sentence)
+    for line in ("Prepared  Revised", "Approved by:", "| Prepared | Checked | Approved |", "COMPANY RESPONSE", "Company evaluation:", "COMPANY EVALUATION OF THE INVENTED POINT"):
+        assert Q.foot(line)
+    # with no full stop before it, COMPANY's own box still ends the question: its answer is never read as the contractor's words
+    asked = Q.form_question([_c("Invented form\nInvented\nInvented\n\nQuestion\nPlease confirm the invented roof is blue\nCOMPANY RESPONSE\nInvented answer.")])
+    assert asked == "Please confirm the invented roof is blue"
 
 
 def test_a_request_over_two_pages_is_read_without_the_page_head():
     cut = " ".join(LONG.split()[:120]) + Q.ITEM_CUT
-    head = "INV-CODE-{0}\nInvented envelope\nPage {0} of 2\n"
+    head = "INV-CODE\nInvented envelope\nPage {0} of 2\n"
     first, rest = " ".join(LONG.split()[:130]), " ".join(LONG.split()[130:])
     context = [_c(f"{head.format(1)}Invented form\n\n{first}"), _c(f"{head.format(2)}{rest} {ASK}", page=2)]
     assert W.settled([_p(cut)], context)[0]["question"] == f"{LONG} {ASK}"
@@ -78,6 +84,13 @@ def test_the_values_of_a_list_over_two_pages_are_no_page_heads():
     context = [_c(f"Page 1 of 2\n{LONG}\nSize 50 mm: 100 N\nSize 80 mm: 200 N"), _c("Page 2 of 2\nSize 100 mm: 300 N\nand only when empty.", page=2)]
     got = W.settled([_p(cut)], context)[0]["question"]
     assert got.endswith("Size 50 mm: 100 N Size 80 mm: 200 N Size 100 mm: 300 N and only when empty.")
+
+
+def test_a_list_of_one_tag_or_size_a_line_goes_on_over_the_page():
+    cut = " ".join(LONG.split()[:120]) + Q.ITEM_CUT
+    for a, b, c, d in (("P-101", "P-102", "P-103", "P-104"), ("50mm", "80mm", "100mm", "150mm"), ("1/2", "3/4", "1/4", "3/8")):
+        context = [_c(f"INV-CODE\nPage 1 of 2\n{LONG}\n{a}\n{b}"), _c(f"INV-CODE\nPage 2 of 2\n{c}\n{d}\nonly when empty.", page=2)]
+        assert W.settled([_p(cut)], context)[0]["question"].endswith(f"{a} {b} {c} {d} only when empty.")
 
 
 def test_a_form_attached_twice_lists_each_request_once_and_loses_none():

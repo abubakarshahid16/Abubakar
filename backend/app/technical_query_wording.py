@@ -50,7 +50,7 @@ def _flat(text: str) -> str:
 def whole(question: str, text: str, others: list[str] | tuple[str, ...] = ()) -> str:
     """A request that ends with the cut sentence, read again from its file's `text`: to the end of its paragraph, the form's foot, or the
     line where one of the `others` found in that form begins. As it was, its cut sentence with it, when the text does not hold it, or when
-    it would stop there in the middle of a sentence."""
+    the next one would begin in the middle of a sentence."""
     from .technical_query_questions import foot
 
     if not _CUT_END.search(question):
@@ -67,7 +67,9 @@ def whole(question: str, text: str, others: list[str] | tuple[str, ...] = ()) ->
             continue
         end, upto, stopped = at + len(start), 0, False
         for line in lines:
-            if upto >= end and (foot(line) or any(here.startswith(b) or b.startswith(here) for b in begins if (here := _opening(line)))):
+            if upto >= end and foot(line):
+                break
+            if upto >= end and any(here.startswith(b) or b.startswith(here) for b in begins if (here := _opening(line))):
                 stopped = True
                 break
             upto += len(line) + 1
@@ -169,7 +171,7 @@ def pages_of(context: list[dict[str, Any]]) -> tuple[dict[tuple, str], dict[Any,
     return pages, {name: _joined(texts) for name, texts in of_file.items()}
 
 
-_COUNTER = re.compile(r"\b(?:page|sheet)\b\W{0,3}\d|^\W{0,3}\d{1,3}\s?(?:of|/)\s?\d{1,3}\W{0,3}$")
+_COUNTER = re.compile(r"^\W{0,3}page\W{0,3}\d{1,3}\W{0,3}$|\b(?:page|sheet)\W{0,3}\d{1,3}\s?(?:of|/)\s?\d{1,3}\b|^\W{0,3}\d{1,3}\s?of\s?\d{1,3}\W{0,3}$")
 #: How many lines at the head and at the foot of a page may be its printed head and foot.
 EDGE = 12
 
@@ -182,8 +184,8 @@ def _edges(lines: list[str]) -> tuple[set[int], set[int]]:
 
 def _joined(texts: list[str]) -> str:
     def same(line: str) -> str:
-        flat = _flat(line).casefold()  # another number is another line, but for a page count or a code standing alone
-        return re.sub(r"\d+", "#", flat) if _COUNTER.search(flat) or (len(flat.split()) == 1 and re.search(r"[a-z]", flat)) else flat
+        flat = _flat(line).casefold()  # another number is another line (a size, a tag of a list), but for a page count
+        return re.sub(r"\d+", "#", flat) if _COUNTER.search(flat) else flat
 
     seen: Counter[str] = Counter()
     for text in texts:

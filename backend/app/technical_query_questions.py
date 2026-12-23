@@ -627,23 +627,20 @@ _SECTION_END = re.compile(
     r"proposed (answer|solution)|query no\.?|to be (answered|completed|filled)\b.*)\s*[:\-]?\s*$",
     re.IGNORECASE,
 )
-#: The form's foot or its answer part, on a line of its own: the sign-off table ("Prepared Revised"), COMPANY's own boxes. Never a
-#: sentence: four words at most, no full stop, or the head of COMPANY's box.
+#: The form's foot on a line of its own: only the words of a sign-off table ("Prepared Revised", "Approved by:"), never a sentence.
 _FOOT = re.compile(
-    r"^[\W_]*(?:(?:prepared|revised|originator|originated|signature|signed|distribution|approved|reviewed|checked|response|issued)\b(?:[^\w.;,]+[\w/]+){0,3}[^\w.;,]*$"
-    r"|company('s)?\s+(?:evaluation|resolution|response|reply|answer)\b[^.;]{0,90}$)",
+    r"^[\W_]*(?:prepared|revised|originator|originated|signature|signed|distribution|approved|reviewed|checked|issued|response)"
+    r"(?:[\W_]+(?:by|and|date|name|position|title|rev|no|prepared|revised|originator|signature|signed|approved|reviewed|checked|issued))*[\W_]*$",
     re.IGNORECASE,
 )
+#: The head of COMPANY's own box of the form: a line that is only this (three words at most), or one printed in capitals.
+_COMPANY_BOX = re.compile(r"^[\W_]*company(?:['\u2019]s)?\s+(?:evaluation|resolution|response|reply|answer)\b", re.IGNORECASE)
 
 
 def foot(line: str) -> bool:
-    return len(line) <= 140 and bool(_FOOT.match(line))
-
-
-def _said_whole(lines: list[str]) -> bool:
-    """The last line that holds something ends a sentence: what comes next is not the rest of it."""
-    last = next((line.strip() for line in reversed(lines) if line.strip()), "")
-    return bool(re.search(r"[.?!][\"')\]\u201d]{0,3}$", last))
+    if len(line) > 140:
+        return False
+    return bool(_FOOT.match(line)) or (bool(_COMPANY_BOX.match(line)) and (line.isupper() or len(line.split()) <= 3))
 
 
 #: A question or a request in a field's text.
@@ -730,7 +727,7 @@ def form_question(context: list[dict[str, Any]]) -> str:
             for following in lines[i + 1 :]:
                 if rest and (_NEXT_FIELD.match(following) or not following.strip()):
                     break
-                if not rest and (_SECTION_END.match(following) or (foot(following) and _said_whole(section))):
+                if not rest and (_SECTION_END.match(following) or foot(following)):
                     break
                 section.append(following)
             body = [line for line in section if line.strip()]
