@@ -269,6 +269,7 @@ def test_a_paper_not_seen_is_never_the_reason_for_no_conflict_in_what_the_app_is
     from app.technical_query_reply_format import WRITING
 
     assert "never a reason for" in " ".join(A._QUERY_REPLY_LEAD.split())
-    assert "not yet confirmed" in WRITING.split("in a conflict query")[1][:500]
+    assert "rule that decides the point in either case" in WRITING.split("in a conflict query")[1][:500]
+    assert "A reply that decides nothing is no reply" in " ".join(A._QUERY_REPLY_LEAD.split())
     for text in (A._QUERY_REPLY_LEAD, WRITING):
         assert "conflict is shown in the contract documents seen" not in " ".join(text.split()).lower()

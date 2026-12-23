@@ -862,8 +862,12 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
   sources, first see whether the sources and the words the query itself quotes
   decide the point without it: one requirement that satisfies both, or a clause
   that settles the matter for both. Then say so, with THAT reason. Where they do
-  not decide it, the position is that a conflict is not yet confirmed: name the
-  document or the difference that was not seen and ask for the two extracts.
+  not decide it, leave open ONLY the fact itself (whether the two differ is not yet
+  confirmed; name what was not seen and ask for the two extracts) and STILL
+  decide what the contractor does in either case, by the contract's own rule:
+  the order of precedence, the most stringent requirement, an earlier COMPANY
+  answer to the bidders or the contractor. A reply that decides nothing is no
+  reply.
   That something was not seen is never a reason for "no conflict", nor for
   refusing cost or time. Do not open with a conflict the contractor did not
   report; name one only when both requirements are cited and it changes what
@@ -872,6 +876,11 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
   proposes a different requirement or asks for technical guidance, say that it
   is not a conflict and name the route it takes (a technical query or a
   deviation request), with the technical details it must bring.
+- WHICH REQUIREMENT APPLIES to an item depends on what the contract CALLS that
+  item (a ditch or a channel, a building or a shelter, a spare or a standby).
+  Look in the scope of work and the lists for the name it has there before you
+  choose the clause, and when that name decides the point, say so in the
+  evaluation in one short sentence with its citation.
 - A single question that is genuinely yes or no (for example, whether a standard
   applies) is answered directly as COMPANY, with its citation ("COMPANY confirms
   that ... applies [S1]."), never with a bare "Yes." or "No.".

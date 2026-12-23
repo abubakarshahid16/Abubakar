@@ -109,7 +109,7 @@ WRITING = (
     "name every item number and its standing.\n"
     "COMPLETE FIRST, THEN SHORT. The reply is complete when it has: (1) for every request, COMPANY's decision; in a conflict query, the "
     "words 'There is no conflict' or 'There is a conflict' and between which documents (when a compared document or the reported difference "
-    "was not seen and the sources do not decide the point without it: that a conflict is not yet confirmed, and what to submit), and where there is "
+    "was not seen: still the contract's rule that decides the point in either case, and only the fact itself left open, with what to submit), and where there is "
     "none, never a request to submit, report, pursue or resolve one, nothing about when or whether it was reported in time, and still the plain cost and schedule position; (2) every condition and limit on the decision; "
     "(3) whether the contractor's understanding is right, and when it is not, what the scope really covers in full (every stream, area, "
     "item or list the contract names, never only the one asked about); (4) who does what, for each thing asked about: whose responsibility the selection, the definition, the design, the check or "
@@ -256,7 +256,23 @@ def _lines(value) -> list[str]:
         value = [value]
     if not isinstance(value, list):
         return []
-    return [str(v).strip() for v in value if isinstance(v, (str, int, float)) and str(v).strip()]
+    return [_whole_quotes(str(v).strip()) for v in value if isinstance(v, (str, int, float)) and str(v).strip()]
+
+
+#: A source mark whose quoted words hold quotation marks themselves: the first inner one ended the quote, the mark was not read as one, and its
+#: words were printed behind the sentence (scored on 23 Dec 2026).
+_QUOTING_MARK = re.compile(r"(\[[ \t]{0,3}S\d{1,3}[ \t]{0,3}[:,]?[ \t]{0,3}[\"\u201c])([^\[\]\n]{1,900})([\"\u201d][ \t]{0,3}\])")
+_TWO_QUOTES = re.compile(r"[\"\u201d][ \t]{0,3}(?:[,;&/]|and|or|\.{3}|\u2026)[ \t]{0,3}[\"\u201c]")
+
+
+def _whole_quotes(text: str) -> str:
+    from .model_evidence import INNER_QUOTE
+
+    def whole(m: re.Match) -> str:
+        inside = m.group(2)
+        return m.group(0) if _TWO_QUOTES.search(inside) else m.group(1) + re.sub("[\"\u201c\u201d]", INNER_QUOTE, inside) + m.group(3)
+
+    return _QUOTING_MARK.sub(whole, text) if "[" in text else text
 
 
 _CITE = re.compile(r"\[S(\d{1,3})\b")

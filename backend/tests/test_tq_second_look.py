@@ -515,3 +515,48 @@ def test_a_decision_only_code_finds_not_proven_is_written_again_at_once_and_is_n
     opened = {**GOOD, "evaluation": ["Whether there is a conflict is not yet confirmed [S1]."], "stances": [{"paragraph": 1, "stance": "not_yet_confirmed", "sources": [1]}]}
     out = json.loads(S.better(json.dumps(bad), "q", lambda rules, prompt, schema=None: json.dumps(_same(prompt) if rules == S.COMPARE else opened)))
     assert out["evaluation"] == opened["evaluation"] and not out["notes"][0].startswith(S.UNPROVEN)
+
+
+def test_a_value_is_the_same_in_calendar_days_and_a_second_unit_of_the_source_is_not_asked_for():
+    assert S.values("within 180 calendar days") == S.values("within 180 days") != S.values("within 180 working days") != set()
+    assert S.values("a fall of 2 % (1 in 50)") == {"2%"} and "1in" in S.values("a 1 in pipe")
+    first = 'The lid stands 700 kPa [S1 "the lid shall stand 700 kPa (101 psi) at all times when it is closed"].'
+    assert not S._values_lost(first, {"700kpa"}) and S._values_lost(first, {"101psi"})
+    leans = 'The lid follows the book [S1 "at least 900 mm (35 in) wide"].'
+    assert not S._values_lost(leans, {"900mm"}) and S._values_lost(leans, set())
+
+
+def test_the_writer_is_told_at_the_first_try_what_the_letter_never_loses():
+    draft = {**DRAFT, "resolution": ["The lid book governs [S1].", "Revise the drawing."]}
+    asked = _looked(GOOD, GOOD, GOOD, draft=draft)[1]
+    assert "- The lid book governs [S1]." in asked[0].split("THE LETTER ALWAYS SAYS")[1]
+
+
+def test_the_note_on_a_decision_goes_only_when_that_decision_is_gone_from_the_letter():
+    draft = {**DRAFT, "evaluation": ["The lid is accepted [S1].", "The door is accepted [S1].", *LONG_TAIL],
+             "stances": [{"paragraph": n, "stance": "confirmed", "sources": [1]} for n in (1, 2)] + [{"paragraph": 3, "stance": "information_only", "sources": []}]}
+    wrong = {**GOOD, "evaluation": ["The lid is not yet confirmed [S1].", "The door is accepted [S1]."],
+             "stances": [{"paragraph": 1, "stance": "not_yet_confirmed", "sources": [1]}, {"paragraph": 2, "stance": "confirmed", "sources": [1]}]}
+    for sentence, held in (("The door is accepted.", True), ("The lid is accepted.", False)):
+        left = [[{"sentence": sentence, "why": "x", "unproven": True}]]
+        texts = [{**draft, "evaluation": draft["evaluation"][:2], "stances": draft["stances"][:2]}]  # decides both as before: found not proven
+
+        def ask(rules, prompt, schema=None, left=left, texts=texts):
+            return json.dumps({**_same(prompt), "against": left.pop() if left else []} if rules == S.COMPARE else texts.pop() if texts else wrong)
+
+        out = json.loads(S.better(json.dumps(draft), "q", ask))
+        assert out["evaluation"] == wrong["evaluation"] and out["notes"][0].startswith(S.UNPROVEN) is held
+
+
+def test_a_quotation_inside_the_words_of_a_source_mark_does_not_break_the_mark():
+    from app import answer as A
+    from app import technical_query_letter as L
+
+    page = {"text": "Send it by letter to COMPANY with the title “Alpha/Beta” on top.", "filename": "book.pdf", "document_id": "d1", "page_start": 1, "page_end": 1, "section": None}
+    for quote in ("COMPANY with the title “Alpha/Beta”", 'COMPANY with the title "Alpha/Beta"'):
+        obj = {**GOOD, "evaluation": [f'Send it by letter titled Alpha/Beta [S1 "{quote}"].'], "resolution": [], "basis": [], "stances": []}
+        shown, *_ = A.verify_claims(F.assemble(json.dumps(obj)).split("\n")[1], [page], question="q", label_failed=True)
+        assert "quote" not in shown and "[S1" in shown, shown
+        assert "COMPANY with" not in L.letter_words(shown.split(" (")[0])[0]
+    two = 'Both [S1 "a lid of 900 mm", "a door of 2 m"].'
+    assert F._lines(two) == [two]

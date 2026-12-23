@@ -41,7 +41,7 @@ _WORD = re.compile(r"[^\W_]+(?:[-'’./][^\W_]+)*")
 #: A value with its unit; a dotted clause number; a document's or an item's own number; a number of three digits or more.
 _VALUE = re.compile(r"(?<![\w.\-])\d+(?:[.,]\d+)?[ \t]?(?:%|°[ \t]?[CF]|[a-zA-Zµ]{1,7}(?:[²³/][a-zA-Z²³\d]{0,4})?)(?![\w-])")
 _UNITS = frozenset("% °c °f mm cm m km in inch inches ft m2 m² m³ m3 kg g t ton tons tonnes kn n nm mpa kpa pa bar barg bara psi psig psia ksi kv v a ma kva "
-                   "mva kw mw w hz db dba ppm ppb s sec second seconds min mins minute minutes h hr hrs hour hours day days week weeks month months year years rpm m/s l l/s mol wt%".split())  # fmt: skip
+                   "mva kw mw w hz db dba ppm ppb s sec second seconds min mins minute minutes h hr hrs hour hours day days week weeks month months year years wday wdays rpm m/s l l/s mol wt%".split())  # fmt: skip
 _CITED = re.compile(r"(?<![\w.\-])(?:\d+(?:\.\d+)+|\d{3,}|(?=[A-Z0-9-]*\d)[A-Z0-9]{1,24}(?:-[A-Z0-9]{1,24})+)(?![\w-])")
 _DUTY = re.compile(r"\b(?:shall|must|should|required?|requires|responsib\w+|not[ \t]+(?:allowed|permitted|accepted|acceptable)|prohibited)\b", re.IGNORECASE)
 _CONDITION = re.compile(r"\b(?:unless|except|provided|subject[ \t]+to|only|until|prior[ \t]+to|before|without|minimum|maximum|at[ \t]+least|not[ \t]+(?:less|more|exceed))\b", re.IGNORECASE)
@@ -64,7 +64,7 @@ SYSTEM = (
     "3. YOUR OWN WORDS. Each sentence says the whole requirement itself, with its value and its condition, in plain everyday words. The words inside a "
     'source mark [S1 "..."] are proof for the engineer, never read by the contractor: a sentence must be complete without them. Write no other quotation. A '
     "sentence never says more than the words of its source: no wider item, area or duty. When a source leaves the point open, say it is open. A reason after \"as\" or \"because\" must be one that proves the statement. That a paper was not seen proves nothing: \"no conflict, as the drawing was not seen\" "
-    "is wrong, the point is then not yet confirmed. Name people "
+    "is wrong: that fact is then not yet confirmed, and the contract's rule that decides in either case still stands. No sentence opens with \"If so\" or \"In that case\". Name people "
     "and papers so that the contractor knows who or what is meant.\n"
     "4. SOURCE MARKS. Every sentence with a decision, a requirement, a value or a clause ends with the source mark that proves it, copied from the draft "
     "character for character. Use only marks that are in the draft. Never write a new quotation and never change one.\n"
@@ -93,7 +93,7 @@ COMPARE = (
     "deviate when nobody asks to, review stages, rights in case of delay), or what the short letter's own decision makes pointless.\n"
     "`against`: every sentence of the short letter that says something neither the first letter nor its notes say (a note moved into the letter is "
     "right, never a fault), that contradicts the first letter or another "
-    "sentence of the short letter, that gives a decision without the condition it has elsewhere, whose \"it\" or \"this\" points at the wrong item, "
+    "sentence of the short letter, that gives a decision without the condition it has elsewhere, whose \"it\", \"this\" or \"if so\" points at the wrong item or at nothing, "
     "that is not complete without the words of its source mark, or leaves out a condition, a limit or a value of them that the contractor has to meet, "
     "that says more than those words (a wider item, area or duty; an open point given as decided), that gives a reason which does not prove it, that names someone or something the contractor cannot "
     "know, or whose stance in brackets is not what the paragraph says. A paper that was not seen or not held is no reason for a decision (\"no conflict, as the "
@@ -160,7 +160,9 @@ def limit(obj: dict) -> int:
 
 def values(text: str) -> set[str]:
     """Every value with a unit, written one way ("40 °C" and "40°C" are one)."""
-    found = (re.sub(r"\s", "", m.group(0)).lower() for m in _VALUE.finditer(_plain(text)))
+    text = re.sub(r"\bcalendar[ \t]+(?=(?:day|week|month)s?\b)", "", _plain(text), flags=re.IGNORECASE)  # "180 calendar days" is "180 days"
+    text = re.sub(r"\b(?:working|business)[ \t]+(?=days?\b)", "w", text, flags=re.IGNORECASE)  # another value than "180 days"
+    found = (re.sub(r"\s", "", m.group(0)).lower() for m in _VALUE.finditer(re.sub(r"\b1[ \t]+in[ \t]+(?=\d)", "1:", text)))  # "1 in 50": a slope, no inch
     return {v for v in found if re.sub(r"^[\d.,]+", "", v) in _UNITS}
 
 
@@ -188,7 +190,7 @@ def prints_its_quote(sentence: str) -> bool:
 
 #: "No conflict is shown, as the drawings were not among the documents seen": not seeing a paper decides nothing. ("As the clause is not found in
 #: the standard" is another matter: a clause that is not there can be the reason.)
-_UNSEEN = re.compile(r"\bno[ \t]+conflict\b[^.;]{0,120}\b(?:as|because|since|for)\b[^.;]{0,120}\b(?:papers?|documents?|drawings?|diagrams?|"
+_UNSEEN = re.compile(r"\bno[ \t]+conflict\b(?![ \t]+(?:is|can|has|was)\b[^.;]{0,25}\bconfirmed)[^.;]{0,120}\b(?:as|because|since|for)\b[^.;]{0,120}\b(?:papers?|documents?|drawings?|diagrams?|"
                      r"datasheets?|standards?|specifications?|procedures?|extracts?|pages?|files?|sheets?|attachments?|reports?|FEED|P&IDs?)\b[^.;]{0,60}\b(?:not|never)[ \t]+(?:yet[ \t]+)?(?:been[ \t]+)?"
                      r"(?:seen|among|held|available|provided(?![ \t]+for)|received|read)\b", re.IGNORECASE)  # fmt: skip
 
@@ -220,12 +222,14 @@ _SAID = {
     "quoted": "SENTENCES that are not complete without the words of their source mark (rule 3):",
     "unsourced": "SENTENCES with no source mark (rule 4: give the mark of the draft that proves it, join it to the sentence that has one, or leave it out when "
                  "it is not needed; when no mark of the draft proves it, leave it as it is):",
+    "kept": "THE LETTER ALWAYS SAYS, in short words, what each of these says about a conflict, the rule that decides it, the cost, or a clause the contractor names:",
     "unproven": "DECISIONS whose reason proves nothing (rule 3: a paper that was not seen decides nothing):",
 }  # fmt: skip
 
 
 def request(question: str, obj: dict, found: dict[str, list[str]], refusal: str | None, last: dict | None = None) -> str:
     """The second request: the query, the reply, what code found; and what was wrong with the last second text, to be set right in it."""
+    found = {**found, "kept": must_stay(question, obj, {})}
     said = [f"The letter has {words(letter_lines(obj))} words. It may have at most {limit(obj)} (rule 2)."]
     for kind, head in _SAID.items():
         if found.get(kind):
@@ -338,10 +342,11 @@ def _letter(obj: dict, shown: Callable[[str], str]) -> str:
 _LABEL = re.compile(r"^\s{0,3}(?:Evaluation, paragraph \d{1,3} \([^)]{1,60}\)|Resolution|Next step|Information required|Position): ")
 
 
-def _read_values(sentence: str) -> set[str]:
-    """The values the contractor reads in a sentence of the first letter, those its source mark lends it included."""
-    lent = " ".join(m.group(2) for m in _MARK.finditer(sentence)) if prints_its_quote(sentence) else ""
-    return values(sentence) | values(lent)
+def _values_lost(sentence: str, given: set[str]) -> bool:
+    """A value of a sentence of the first letter that the shorter one does not give. Of the values its source mark lent it, one is enough: a source prints
+    the same value in two units, and the comparison reads the rest (scored on 23 Dec 2026: two good letters were refused for a value in psi)."""
+    lent = values(" ".join(m.group(2) for m in _MARK.finditer(sentence))) if prints_its_quote(sentence) else set()
+    return bool(values(sentence) - given or (lent and not values(sentence) and not lent & given))
 
 
 def _plain_words(text: str) -> str:
@@ -445,7 +450,7 @@ def compared(question: str, first: dict, second: dict, ask: Callable[..., str], 
             if verdict == "left_out":
                 if p.get("needed") is not False:
                     gone.append(_bare(sentence))
-            elif verdict != "same" or not where or any(w not in after for w in where) or _read_values(sentence) - given:
+            elif verdict != "same" or not where or any(w not in after for w in where) or _values_lost(sentence, given):
                 what = str(p.get("what") or "").strip()
                 changed.append(_bare(sentence) + (f" (lost or changed: {what[:200]})" if what else ""))
     if unproven is not None:
@@ -509,7 +514,8 @@ AGAIN = (
     "\n\nA CHECKING ENGINEER READ YOUR FIRST REPLY TO THIS QUESTION AND FOUND DECISIONS THAT ARE NOT PROVEN:{said}\n"
     "Write the whole reply again from the sources above. For each of these points look in every source for the words that decide it. When they are there, decide "
     "by them and cite them. When a source only says it in general, or covers another item or area, or the paper that decides it is not among the sources, do not "
-    "decide: say that the point is not yet confirmed and what is needed (stance not_yet_confirmed). Every other point is answered in full, as before."
+    "decide that fact: say that it is not yet confirmed and what is needed (stance not_yet_confirmed). STILL give the contract's rule that decides what the contractor "
+    "does in either case, with its citation: the order of precedence, the most stringent requirement, an earlier COMPANY answer. Every other point is answered in full, as before."
 )
 #: Opens the note on a decision that stands in the letter although the comparison found it not proven: it holds approval until the decision is
 #: corrected, or the engineer takes the note out (`technical_query_auto.approval_reasons`).
@@ -556,7 +562,7 @@ def better(text: str, question: str, ask: Callable[..., str], again: Callable[[s
         new, again = _readable(again(AGAIN.format(said=_listed(opened)))), None
         return better(new, question, ask, redone=opened) if new is not None else None
 
-    for attempt in range(1, TRIES + 1):
+    for attempt in range(1, TRIES + (0 if redone else 1)):  # the second reply took its own time already
         try:
             if (new := renewed()) is not None:
                 return new
@@ -579,8 +585,10 @@ def better(text: str, question: str, ask: Callable[..., str], again: Callable[[s
             if refusal is None:
                 log.info("technical query second look: used at try %d, letter %d to %d words, found %s", attempt, words(letter_lines(first)),
                          words(letter_lines(second)), {k: len(v) for k, v in found.items()})  # fmt: skip
-                # one decision opened and no other to open: said in the letter itself. Else each one found stands noted, also one that may be right now
-                kept = [] if len(opened) == 1 and "not_yet_confirmed" in _decisions(second) - _decisions(first) else opened
+                # said in the letter itself when it opened the point and the sentence is gone. Else each one found stands noted, also one that may be right now
+                stands = [_plain_words(s).rstrip() for s in _sentences(letter_lines(second))]
+                opened_one = "not_yet_confirmed" in _decisions(second) - _decisions(first)
+                kept = [u for u in opened if not opened_one or any(f"{_plain_words(u)} ".startswith(f"{s} ") for s in stands)]
                 return _said_unproven(_not_printed(put_back(first, second)), kept)
             opened = list(dict.fromkeys([*opened, *unproven]))
             if (new := renewed()) is not None:
