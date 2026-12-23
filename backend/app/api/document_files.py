@@ -10,7 +10,16 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from .. import access, chunker, errors, schemas, stored_paths, word_pages, word_render
+from .. import (
+    access,
+    chunker,
+    errors,
+    schemas,
+    source_page,
+    stored_paths,
+    word_pages,
+    word_render,
+)
 from .. import applicability as applicability_mod
 from .. import evidence_boxes as evidence_boxes_mod
 from .. import highlight as highlight_mod
@@ -185,16 +194,15 @@ def original_response(doc, document_id: str, download: bool):
         return JSONResponse(
             status_code=404,
             content={"detail": errors.safe_error(
-                errors.NOT_FOUND, "the stored original is no longer on disk",
+                errors.NOT_FOUND, source_page.FILE_GONE,
                 document_id=document_id)},
         )
-    safe_name = str(doc["filename"]).replace("\r", " ").replace("\n", " ").replace('"', "'")
     disposition = "attachment" if download else "inline"
     return FileResponse(
         stored,
-        media_type=_media_type_for(safe_name),
+        media_type=_media_type_for(str(doc["filename"])),
         headers={
-            "Content-Disposition": f'{disposition}; filename="{safe_name}"',
+            "Content-Disposition": source_page.disposition(disposition, doc["filename"]),
             # Private: this is document content, and a shared cache holding it
             # would outlive the grant that allowed the read.
             "Cache-Control": "private, max-age=0, no-store",
@@ -242,6 +250,10 @@ def document_workbook(
             document_id=document_id)) from exc
 
 
+def _no_page(document_id: str, why: str) -> JSONResponse:
+    return JSONResponse(status_code=404, content={"detail": errors.safe_error(errors.NOT_FOUND, why, document_id=document_id)})
+
+
 @router.get("/api/documents/{document_id}/pages/{page_no}/image",
             response_class=FileResponse,
             responses={200: {"content": {"image/png": {}}, "description": "Rendered page"},
@@ -271,7 +283,7 @@ def page_image(
     reject_unknown_params(request, {"dpi", "chunk_id", "q"})
     doc = require_document(document_id, scope)
     word_note = None
-    if dict(doc).get("pagination") == "flow":
+    if source_page.is_word(dict(doc)):
         # A Word document: drawn from its PDF conversion; the answering chunk's own words decide the page (the stored page
         # may differ from the printed layout), else why not
         quote = None
@@ -293,6 +305,8 @@ def page_image(
         doc, page_no, word_note = drawn.doc, drawn.page, drawn.note
         chunk_id = None  # the boxes below are measured on the original file, never on the conversion
 
+    if source_page.cannot_draw(doc["stored_path"]) == source_page.NO_PAGES:
+        return _no_page(document_id, source_page.NO_PAGES)
     rects: list[tuple[float, float, float, float]] = []
     if chunk_id and q:
         # The answering span depends on the QUESTION, so it is recomputed here
@@ -309,10 +323,9 @@ def page_image(
         else:
             path = pageimage_mod.render_page(doc, page_no, dpi=dpi)
     except pageimage_mod.PageOutOfRange as e:
-        return JSONResponse(
-            status_code=404,
-            content={"detail": errors.safe_error(errors.NOT_FOUND, str(e), document_id=document_id)},
-        )
+        return _no_page(document_id, str(e))
+    except (RuntimeError, OSError):  # the file is gone, damaged or not a PDF: said in words, never a bare 500
+        return _no_page(document_id, source_page.cannot_draw(doc["stored_path"]) or source_page.DAMAGED)
     headers = {"Cache-Control": "max-age=86400"}
     if word_note:
         headers["X-Word-Page-Note"] = word_note
@@ -520,6 +533,8 @@ class EvidencePageAsk(BaseModel):
     page: int | None = Field(None, ge=1)
     quote: str | None = Field(None, max_length=4000)
     clause: str | None = Field(None, max_length=80)
+    #: A link in a reply: when the whole quote stands on another page than the one stated (or none is stated), open that page and say so.
+    find_quote: bool = False
 
 
 @router.post(
@@ -557,9 +572,9 @@ def evidence_page(
     reject_unknown_params(request, {"dpi"})
     doc = dict(require_document(document_id, scope))
     word_note = None
-    if doc.get("pagination") == "flow":
+    if word := source_page.is_word(doc):
         # A Word file: its pages are drawn from its PDF conversion (the quote decides which page); else why not, in words
-        drawn = word_render.draw(doc, ask.page, ask.quote)
+        drawn = source_page.word_page(doc, ask.page, ask.quote, ask.find_quote)
         if drawn.doc is None:
             return JSONResponse(
                 status_code=404,
@@ -569,7 +584,13 @@ def evidence_page(
             )
         doc, ask, word_note = drawn.doc, ask.model_copy(update={"page": drawn.page}), drawn.note
     doc["stored_path"] = stored_paths.local(doc.get("stored_path"))
+    if source_page.cannot_draw(doc["stored_path"]) == source_page.NO_PAGES:
+        return _no_page(document_id, source_page.NO_PAGES)
     page_no, text, how = ask.page, ask.quote or "", evidence_boxes_mod.QUOTE
+    if ask.find_quote and not word and not (ask.clause or "").strip():
+        found = source_page.quoted_page(document_id, page_no, text)
+        word_note = source_page.moved_note(page_no, found)
+        page_no = found or page_no or 1
     if page_no is None:
         if not (ask.clause or "").strip():
             raise HTTPException(
@@ -612,14 +633,9 @@ def evidence_page(
             else pageimage_mod.render_page(doc, int(page_no), dpi=dpi)
         )
     except pageimage_mod.PageOutOfRange as e:
-        return JSONResponse(
-            status_code=404,
-            content={
-                "detail": errors.safe_error(
-                    errors.NOT_FOUND, str(e), document_id=document_id
-                )
-            },
-        )
+        return _no_page(document_id, str(e))
+    except (RuntimeError, OSError):  # the file is gone, damaged or not a PDF: said in words, never a bare 500
+        return _no_page(document_id, source_page.cannot_draw(doc["stored_path"]) or source_page.DAMAGED)
     headers = {
         "Cache-Control": "private, max-age=3600",
         "X-Answer-Located": "1" if rects else "0",

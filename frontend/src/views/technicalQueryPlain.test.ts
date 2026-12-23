@@ -20,8 +20,11 @@ describe("technicalQueryPlain", () => {
     expect(plainMarkdown("**COMPANY reply**\n# Head\n*   Verify it\n  * inner")).toBe("COMPANY reply\nHead\n• Verify it\n  • inner");
   });
   it("never changes a number or a sign: powers, plus, minus, hash before a digit", () => {
-    const text = "flow 10**6 to 10**7 Pa\n+ 5 bar\n- 3 mm\n# 4 bolts\n15 barg**\n* 5 items";
+    const text = "flow 10**6 to 10**7 Pa\n+ 5 bar\n- 3 mm\n# 4 bolts\n* 5 items";
     expect(plainMarkdown(text)).toBe(text);
+  });
+  it("a bold mark with no partner goes, its words stay (owner, 23 Dec 2026: no ** in an answer)", () => {
+    expect(plainMarkdown("**The lid is round.\nIt is green.**\n15 barg** max; 10**6; a ** b")).toBe("The lid is round.\nIt is green.\n15 barg max; 10**6; a ** b");
   });
   it("is quick on 50,000 spaces and 'x'", () => {
     const text = " ".repeat(50000) + "x";

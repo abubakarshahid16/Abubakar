@@ -12,7 +12,7 @@ from . import agent_review_open_points as agent_open_points_mod
 from . import aim_review_dashboard as aim_review_dashboard_mod
 from . import aim_review_store as aim_review_store_mod
 from . import readable_refs as readable_refs_mod
-from . import sealed_access as sealed_access_mod
+from . import sealed_access as sealed_access_mod, source_page
 from . import document_names as document_names_mod
 from . import review_model_setting as review_model_setting_mod
 from . import chat as chat_mod
@@ -547,6 +547,9 @@ async def trusted_host_gate(request: Request, call_next):
         return JSONResponse(status_code=400, content={"detail": errors.safe_error(
             errors.INVALID_PARAMETER, "this server does not answer to that host name")})
     return await call_next(request)
+
+
+app.middleware("http")(source_page.plain_page_for_a_tab)
 
 
 @app.middleware("http")

@@ -81,13 +81,57 @@ export function replyBlocks(answer: string): ReplyBlock[] {
   return blocks;
 }
 
-/** Text with its "**bold**" marks as pieces; a stray "**" left over is dropped. */
-export function boldPieces(text: string): Array<{ text: string; bold: boolean }> {
-  // a stray single "*" (an older reply's emphasis) goes too; the words stay
-  return (text ?? "").split(/\*\*(.+?)\*\*/g).map((piece, i) => ({ text: piece.replace(/\*+/g, ""), bold: i % 2 === 1 })).filter((p) => p.text);
+export interface BoldPiece { text: string; bold: boolean }
+
+const BREAK = "\u0000"; // between two pieces of one line: never part of a reply
+const STARS = /\*+/g;
+const inWord = (c: string) => /[\p{L}\p{N}]/u.test(c);
+const isGap = (c: string) => c === "" || c === BREAK || /\s/.test(c);
+
+/** ONE LINE'S WORDS WITH THE TYPING MARKS TURNED INTO BOLD, for every place that shows a reply (owner, 23 Dec 2026: "I see ** in the
+ *  answer"). The line may come in several pieces (one per sentence): a mark opened in one and closed in the next makes both bold. A mark
+ *  with no partner goes and its words stay. A star between two numbers or words, or with a space on both sides, is a sign the writer
+ *  meant ("10**6", "2 * 3") and stays. */
+export function boldRuns(texts: string[]): BoldPiece[][] {
+  const line = texts.map((t) => t ?? "").join(BREAK)
+    .replace(/(?<![\p{L}\p{N}_])__(?=\S)([^_\n]*?\S)__(?![\p{L}\p{N}_])/gu, "**$1**")
+    .replace(/`([^`\n]+)`/g, "$1")
+    .replace(/^[ \t]{0,3}#{1,6}[ \t]+(?=[^\d\s#])/gm, "");
+  const cuts: Array<{ from: number; to: number }> = []; // the marks taken out
+  const bold: Array<{ from: number; to: number }> = [];
+  let open: { from: number; to: number } | null = null;
+  for (const m of line.matchAll(STARS)) {
+    const at = { from: m.index!, to: m.index! + m[0].length };
+    const before = line[at.from - 1] ?? "";
+    const after = line[at.to] ?? "";
+    if (m[0].length === 1 ? (inWord(before) && inWord(after)) || (isGap(before) && isGap(after) && before !== "" && after !== "") : /\d/.test(before) && /\d/.test(after)) continue;
+    cuts.push(at);
+    if (m[0].length === 1) continue;
+    if (open && !isGap(before)) { bold.push({ from: open.to, to: at.from }); open = null; }
+    else if (!isGap(after)) open = at;
+  }
+  const out: BoldPiece[][] = [[]];
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === BREAK) { out.push([]); continue; }
+    if (cuts.some((c) => i >= c.from && i < c.to)) continue;
+    const strong = bold.some((r) => i >= r.from && i < r.to);
+    const now = out[out.length - 1];
+    const last = now[now.length - 1];
+    if (last && last.bold === strong) last.text += line[i]; else now.push({ text: line[i], bold: strong });
+  }
+  return out;
+}
+
+export function boldPieces(text: string): BoldPiece[] {
+  return boldRuns([text])[0];
+}
+
+/** The same words with no marks and no bold: for a line that is shown plain. */
+export function plainWords(text: string | null | undefined): string {
+  return boldPieces(text ?? "").map((p) => p.text).join("");
 }
 
 /** A title without its "**" marks. */
 export function plainTitle(text: string): string {
-  return (text ?? "").replace(/\*\*/g, "").trim();
+  return plainWords(text).trim();
 }
