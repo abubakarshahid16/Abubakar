@@ -239,6 +239,9 @@ _STOP = re.compile(
     r"|^\W*(?:\d{1,2}(?:\.\d{1,2}){0,3}\W+)?company(?:['\u2019]s)?\s+" + _BOX + r"\b"
     r"|\b(?:prepared|checked|reviewed|approved|issued|signed|originated|submitted|raised|requested|initiated)\s+by\b\s*(?:[:|]|$)"
     r"|^\W*(?:originator|signature|signed|name|position)\s*[:|]", re.IGNORECASE)  # fmt: skip
+#: A heading of COMPANY's answer that also names the query, so that it reads like the start of another request section.
+_ANSWER_HEAD = re.compile(r"^\W*(?:\d{1,2}(?:\.\d{1,2}){0,3}\W+)?(?:(?:response|reply|answer)s?\s+(?:to|on|by|from)\b|(?:clarifications?|comments?)\s+(?:by|from)\s+company\b"
+                          r"|company(?:['\u2019]s)?\s+(?:clarifications?|" + _BOX + r")\b)(?=[^.?!]{0,60}$)", re.IGNORECASE)  # fmt: skip
 #: The form's own standing text asks for nothing of the project.
 _FORM_TEXT = re.compile(r"\b(?:this form|supporting documents|(?:prompt|early|earliest|soonest)\b.{0,20}\b(?:response|reply|convenience)|(?:cost|schedule|time) impact)\b", re.IGNORECASE)
 #: A request is read already when this share of its words stands in the requests listed; at most this many are added for one form, the last ones first.
@@ -257,7 +260,9 @@ def unread(files: dict[Any, str], shown: list[str]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for filename, text in files.items():
         said: list[str] = []
-        for body in _section_bodies(text.splitlines()):
+        lines = text.splitlines()
+        answered = next((n for n, line in enumerate(lines) if _ANSWER_HEAD.match(line)), len(lines))
+        for body in _section_bodies(lines[:answered]):
             end = next((n for n, line in enumerate(body) if foot(line) or _STOP.search(line)), len(body))
             said += [_MARK.sub("", s, count=1).strip() for block in _BLANK.split("\n".join(body[:end])) for s in _SENTENCE_END.split(_flat(block))]
         added: list[str] = []

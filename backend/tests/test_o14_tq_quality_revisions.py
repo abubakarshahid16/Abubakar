@@ -139,6 +139,15 @@ def test_the_revision_printed_on_most_pages_decides_when_none_is_recorded():
         assert R.older_copies(conn, {"k7", "k8"}, "What changed since Rev. 7 of the invented schedule?") == frozenset()
 
 
+def test_a_recorded_date_that_says_otherwise_leaves_the_order_open_and_nothing_out():
+    for doc, rev, date in (("j7", "07", "2026-05-01"), ("j8", "08", "2025-05-01")):
+        _facts(doc, document_date=date)
+        _pages(doc, _paper(rev, "same"))
+    assert _standing("j7", "j8") == {"j7": R.UNKNOWN, "j8": R.UNKNOWN}
+    with db.connect() as conn:
+        assert R.older_copies(conn, {"j7", "j8"}) == frozenset()
+
+
 def test_a_paper_that_only_shares_the_heading_or_prints_no_revision_is_never_older():
     for doc, texts in (("m8", _paper("08", "same")), ("att", _paper("02", "quite another paper ")), ("bare", _paper(None, "same"))):
         hold_contract(doc, f"{doc}.pdf")

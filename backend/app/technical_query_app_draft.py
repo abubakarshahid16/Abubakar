@@ -244,6 +244,9 @@ def write(query_id: str, caller: dict) -> str:
     from . import technical_queries
 
     _search_again(query_id, caller)
+    if technical_query_jobs.is_drafting(query_id):  # a person began to write it during the search
+        _note(query_id, None)
+        return "skipped"
     token = _ON_LINE.set(True)
     try:
         with technical_queries.rulings_as(caller.get("rulings_viewer")):  # a redraft: earlier rulings the engineer may see too

@@ -108,7 +108,7 @@ def test_a_request_in_prose_beside_the_list_is_added_and_no_other_text_of_the_fo
 @pytest.mark.parametrize("box", [
     "Prepared by: Invented One Checked by: Invented Two", "Date: 1/2/26 Prepared by: Invented One. Please confirm with Invented One the invented place of the visit.",
     "Company Evaluation and Resolution\n{a}", "COMPANY Response: {a}", "3.0 Company Evaluation and Resolution\n{a}", "Response by Company:\n{a}", "ANSWER BY COMPANY\n{a}",
-    "Company Technical Response\n{a}", "Engineering Response:\n{a}", "Company Remarks\n{a}", "Final Resolution\n{a}", "Status: Approved\n{a}", "For Company use only\n{a}", "Resolution:\n{a}", "Decision\n{a}", "Section 3: Company Response\n{a}",
+    "Company Technical Response\n{a}", "Engineering Response:\n{a}", "Company Remarks\n{a}", "Final Resolution\n{a}", "Clarification by Company\n{a}", "Response to Query\n{a}", "Company Clarifications:\n{a}", "Reply to Contractor Query\n{a}", "Status: Approved\n{a}", "For Company use only\n{a}", "Resolution:\n{a}", "Decision\n{a}", "Section 3: Company Response\n{a}",
     "Company Evaluation | {a}", "Please return this form signed and please confirm receipt to the invented document centre."])  # fmt: skip
 def test_company_s_part_of_the_form_and_its_sign_off_never_enter_the_question(box):
     answer = "Agreed. Please provide the invented hinge record of the second barn to COMPANY before it is closed."

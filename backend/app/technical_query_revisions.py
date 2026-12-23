@@ -209,6 +209,9 @@ def _order(group: list[str], facts: dict[str, dict[str, Any]], conn) -> dict[str
         if len(newest) < len(live) and not against:  # two copies of the newest revision are both the newest
             out.update({d: (NEWEST if d in newest else OLDER) for d in live})
             return out
+        if against:
+            out.update({d: UNKNOWN for d in live})
+            return out
     for column in ("document_date", "effective_date"):
         dates = {d: str(facts[d].get(column) or "").strip()[:10] for d in live}
         if all(re.fullmatch(r"\d{4}-\d{2}-\d{2}", v) for v in dates.values()):
