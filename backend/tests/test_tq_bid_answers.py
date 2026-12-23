@@ -79,6 +79,27 @@ def test_they_are_sources_from_the_first_request_and_only_a_named_one_reaches_th
     assert len(TA.draft_evidence(now, result, [])) == len(result.evidence_ids)
 
 
+def test_a_second_writing_holds_them_back_too_and_one_the_app_finds_itself_is_kept(library):  # noqa: F811
+    from app import technical_queries as tq
+
+    item, readable = library
+    end = [_finish([{"point": "Willow?", "sources": [1], "answered": True}])]
+    _run, first = _look(item, readable, App([end, end]))
+    kept = [e for e in tq.get(item["id"], "u1", False, True)["evidence"] if e["id"] in first.evidence_ids]
+    chosen = {**kept[-1], "rank_score": 1.0}  # the evidence search scored this one: it stays a source
+    for start, held in ((kept, set(first.evidence_ids)), ([*kept[:-1], chosen], set(first.evidence_ids) - {chosen["id"]})):
+        run = TA.Investigation(item["id"], _run.question, allowed=readable, attachment_documents=frozenset(), user_id="u1", provider=App([end, end]))
+        assert run.run(start).bid_answers == held
+    again = App([[("search_library", {"query": "willow"})], end, end])
+    run = TA.Investigation(item["id"], _run.question, allowed=readable, attachment_documents=frozenset(), user_id="u1", provider=again)
+    B_hit = next(e for e in kept if "willow" in e["exact_quote"].lower())
+    result = run.run([])
+    assert result.bid_answers <= set(first.evidence_ids)
+    with db.connect() as conn:
+        run.add(conn, {"document_id": "spec", "page_start": 4, "page_end": 4, "text": FENCE})
+    assert B_hit["id"] not in run.result.bid_answers and len(run.result.bid_answers) == len(first.evidence_ids) - 1
+
+
 def test_a_record_that_cannot_be_read_never_stops_the_look_through(library, monkeypatch):  # noqa: F811
     item, readable = library
     monkeypatch.setattr(B, "nearest", lambda *a, **k: 1 / 0)

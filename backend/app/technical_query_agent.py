@@ -525,18 +525,26 @@ class Investigation(agentic_rag.Loop):
             self.tag_places(conn, self.question)  # a tag the query names: where it stands on the drawings, as context
             self.question_unread = self.tags_unread
         self.routes = self._routes()
-        self.bid_refs = self._bid_answers()
+        self.bid_refs = self._bid_answers({e["id"] for e in start if e.get("rank_score") is not None or e.get("evidence_state") != "proposed"})
         return self._head_text()
 
-    def _bid_answers(self) -> tuple[str, ...]:
+    def add(self, conn, passage: dict, **kw) -> str | None:
+        ref = super().add(conn, passage, **kw)
+        if ref in self.bid_refs:  # a search of the app itself found it too: a source like every other it found
+            self.result.bid_answers -= {self._entry(ref)["evidence_id"]}
+        return ref
+
+    def _bid_answers(self, chosen: set[str]) -> tuple[str, ...]:
         """COMPANY's answers to bidders nearest the query (`technical_query_bid_answers`), kept and numbered as sources; () when the contract
-        holds no such record or it cannot be read (logged by its class: a help, never a reason to lose the look-through)."""
+        holds no such record or it cannot be read (logged by its class: a help, never a reason to lose the look-through). `chosen`: rows
+        the evidence search scored or an engineer decided on, sources whether a point names them or not (one kept by an earlier look-through
+        alone is not)."""
         from . import technical_query_auto
         from . import technical_query_bid_answers as B
         from .technical_query_contracts import contract_ids
         from .technical_query_items import lead_of
 
-        before, refs = {s["evidence_id"] for s in self.sources}, []
+        refs: list[str] = []
         try:
             items = technical_query_auto.items_of_question(self.question)
             subject = " ".join(f"{self.title} {lead_of(self.question)}".split())
@@ -547,7 +555,7 @@ class Investigation(agentic_rag.Loop):
         except Exception as exc:  # noqa: BLE001
             log.info("technical query: the answers to bidders were not listed (%s)", type(exc).__name__)
         refs = list(dict.fromkeys(refs))
-        self.result.bid_answers = frozenset(self._entry(r)["evidence_id"] for r in refs) - before
+        self.result.bid_answers = frozenset(self._entry(r)["evidence_id"] for r in refs) - chosen
         return tuple(refs)
 
     def _routes(self) -> str:

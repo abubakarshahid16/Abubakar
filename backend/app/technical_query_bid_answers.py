@@ -19,8 +19,8 @@ from collections import Counter
 PER_REQUEST, MOST = 8, 14
 #: Entries the words choose for the reranker, for one request.
 SHORTLIST = 40
-#: The entry's text the reranker reads and the start by which the same entry in two files is known.
-READ_CHARS, SAME_CHARS = 2000, 160
+#: The entry's text the reranker reads.
+READ_CHARS = 2000
 #: The most requests of one query looked for on their own.
 MOST_REQUESTS = 8
 _K1, _B = 1.2, 0.6
@@ -60,7 +60,7 @@ def entries(conn, contracts: list[str]) -> list[dict]:
         contracts,
     ):
         text = str(r[3] or "").strip()
-        same = re.sub(r"\W+", "", text).casefold()[:SAME_CHARS]
+        same = re.sub(r"\W+", "", text).casefold()
         if (r[0], r[1]) in records and same and same not in known:
             known.add(same)
             out.append({"document_id": r[0], "page_start": r[1], "page_end": r[2], "text": text})
