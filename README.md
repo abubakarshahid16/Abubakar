@@ -303,7 +303,7 @@ gates every pull request; run it locally with `python -m pytest -m benchmark`.
 
 A plain run is serial. `pytest-xdist` is installed with the requirements, so on
 a 4-core machine run `python -m pytest -q -n 4` (CI uses `-n auto` in each of
-three shards). Before pushing, `python scripts/test_changed.py` runs only the
+twelve shards). Before pushing, `python scripts/test_changed.py` runs only the
 tests mapped to the files you changed against `origin/main` (`--dry-run` to
 list them); CI still runs the whole suite.
 
