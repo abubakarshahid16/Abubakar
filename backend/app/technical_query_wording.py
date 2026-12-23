@@ -28,6 +28,12 @@ _QUESTION_CELL = re.compile(r"^\W*(?:technical\s+)?(?:question|query|clarificati
 #: A cell after the question's own that opens the form's next part.
 _NEXT_CELL = re.compile(r"^\W*(?:answer|reply|response|company (?:evaluation|resolution|response|reply)\b.{0,80}|approved(?: by)?|prepared by|signature|originator)\W*$", re.IGNORECASE)
 _WORD = re.compile(r"[^\W_]+(?:[.,/-][^\W_]+)*")
+#: A field of the form that says nothing of what is asked: only these, and the short value after each, are ever left out of a row.
+_ADMIN_CELL = re.compile(
+    r"^\W*(?:(?:date|time|department|discipline|division|section|priority|originator|page|sheet|revision|rev|status|name|position|title|signature|from|to|cc|project|"
+    r"contract|company|contractor|distribution)(?: of (?:issue|query|request|reply|response))?|(?:(?:contract|project|query|tq|cfc|document|doc|ref|reference|job|"
+    r"serial)\W*)?(?:no|number|num)|(?:attachments?|documents? affected)\b.{0,80}|(?:date|response|reply|answer) (?:required|needed|due|raised|issued|received)(?: by)?|"
+    r"(?:prepared|checked|approved|reviewed|issued|raised|submitted|requested)(?: by)?(?: date)?|yes|no|n/?a)\W*$", re.IGNORECASE)  # fmt: skip
 #: A short request with one of these speaks of something said elsewhere in the row.
 _POINTS = re.compile(r"\b(?:this|these|those|it|above|below|same|such)\b", re.IGNORECASE)
 #: The fewest words in a row that count as a piece of another request, the shortest request compared so, and the longest.
@@ -54,15 +60,16 @@ def whole(question: str, *texts: str) -> str:
 
 
 def _question_cell(question: str) -> str:
-    """What stands in the question cells of a form's table row, the row's field names and short values left out. The row stays as it was
-    when it has no such cell, when a cell left out holds a sentence (six words or more), or when what is left only points at another one."""
+    """What stands in the question cells of a form's table row, the row's administrative fields (`_ADMIN_CELL`) left out. The row stays
+    as it was when it has no such cell, when any other field would be left out (a proposal, a tag, a background), or when what is left only
+    points at something."""
     from .technical_query_questions import _POINTS_BACK, hollow
 
     cells = [c.strip() for c in question.split("|")]
     if len(cells) < 4 or not any(_QUESTION_CELL.match(c) for c in cells):
         return question
     taken: list[str] = []
-    inside = False
+    inside = named = False  # in a question cell; right after an administrative field's name
     for cell in cells:
         if _QUESTION_CELL.match(cell):
             inside = True
@@ -70,7 +77,11 @@ def _question_cell(question: str) -> str:
             inside = False
         elif inside and cell:
             taken.append(cell)
-        elif len(_WORD.findall(cell)) >= 6 and not cell.endswith(":") and not _NEXT_CELL.match(cell):
+        elif _ADMIN_CELL.match(cell) or _NEXT_CELL.match(cell) or not re.search(r"\w", cell):
+            named = bool(_ADMIN_CELL.match(cell)) or (named and not cell)
+        elif named and len(_WORD.findall(cell)) <= 5:
+            named = False
+        elif not re.fullmatch(r"\d{1,3}\W?", cell):  # the row's own number
             return question
     said = _flat(" ".join(taken))
     count = len(_WORD.findall(said))

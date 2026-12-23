@@ -67,6 +67,9 @@ def test_a_table_row_that_would_lose_a_sentence_stays_whole():
         "| Background | We propose the invented blue paint for the shed roof plates | Question | Please confirm this is acceptable to COMPANY |",
         f"| Question | {ASK} | Response | | Contractor proposal | Keep the invented roof blue as it is today |",
         "| Background | Blue paint | Question | Please confirm the above is acceptable |",
+        f"| Question | {ASK} | Response | | Contractor's proposed solution | Use paint 316 instead |",
+        f"| Proposed solution | Use paint 316 | Question | {ASK} | Answer |",
+        f"| Equipment tag | INV-101A | Question | {ASK} | Answer |",
     ):
         assert W.settled([_p(row)], [])[0]["question"] == row
     two = f"| Question | {ASK} | Answer | | 2 | Question | Confirm the invented door is red. | Answer | |"
@@ -85,7 +88,7 @@ def test_making_the_wording_again_drops_no_stored_request(temp_storage, tq):
 
 
 def test_a_table_row_gives_its_question_cell_only():
-    row = f"| Date: | 1/1/26 | Department: | 100 | QUESTION | {ASK} | ANSWER | | Approved by | Invented Name |"
+    row = f"| Date: | 1/1/26 | | Department: | 100 | | Attachments Including Code and Revision: | N/A | QUESTION | {ASK} | ANSWER | | Approved by | Invented Name |"
     [one] = W.settled([_p(row)], [])
     assert one["question"] == ASK
     plain = "Item | Size | Colour | Invented roof blue"
