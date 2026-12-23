@@ -9,7 +9,7 @@ import { LetterWithEvidence, SHOW_CHECKS } from "./TechnicalQueryLetter";
 import { PointsToCheck, ReplyText } from "./TechnicalQueryReadableParts";
 import { pageNumber } from "./TechnicalQuerySourceLinks";
 import { markedPieces } from "./technicalQueryQuestion";
-import { boldRuns, plainWords } from "./technicalQueryReadable";
+import { boldRuns, plainWords, shortPoint } from "./technicalQueryReadable";
 
 const strong = (box: HTMLElement) => [...box.querySelectorAll("strong")].map((s) => s.textContent);
 
@@ -36,6 +36,20 @@ describe("bold marks", () => {
     const { container } = render(<><PointsToCheck marks={["The **lid is not named."]} />
       <HeldSentences points={[{ n: 1, kinds: [], sentence: "**The lid** is round.", why: "No source.", sources: [], can_check: false }]} evidence={[]} busy={false} onCheck={() => undefined} /></>);
     expect(container.textContent).not.toMatch(/\*/);
+  });
+});
+
+describe("a long point to check", () => {
+  it("is cut after a sentence and keeps every word behind a fold; a short one stays whole", () => {
+    const long = `Kept, to be checked: 3 sentences of the reply. ${"Each invented lid is looked at once more by the maker. ".repeat(12)}End of it.`;
+    const [head, rest] = shortPoint(long);
+    expect(`${head} ${rest}`).toBe(long);
+    expect(head.length).toBeLessThanOrEqual(220);
+    expect(head.endsWith(".")).toBe(true);
+    expect(shortPoint("A short point.")).toEqual(["A short point.", ""]);
+    const { container } = render(<PointsToCheck marks={[long]} />);
+    expect(screen.getByText("Show the rest of this point")).toBeInTheDocument();
+    expect(container).toHaveTextContent("End of it.");
   });
 });
 

@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TechnicalQueriesView } from "./TechnicalQueriesView";
 import { querySteps } from "./technicalQueryEngine";
-import { itemSourcesLine, plainStatus, queryHeadline, splitDrafts, statusChip, statusNote, decisionFor } from "./technicalQueryQuestion";
+import { itemSourcesLine, plainStatus, queryHeadline, splitDrafts, statusNote, decisionFor } from "./technicalQueryQuestion";
+import { inboxOf } from "./technicalQueryInbox";
 
 const api = vi.hoisted(() => ({
   saveQuestion: vi.fn(), classifyEvidence: vi.fn(), decide: vi.fn(), list: vi.fn(), get: vi.fn(), metrics: vi.fn(), mailboxes: vi.fn(),
@@ -141,10 +142,11 @@ describe("honest words", () => {
     expect(querySteps({ ...q, ready: { ...q.ready, marks: [] } }, ASK)[2].state).toBe("done");
   });
   it("the header's status agrees with the list row's chip, and a status the data does not support says so", () => {
-    for (const status of ["received", "drafting", "awaiting_review", "changes_requested", "approved", "send_pending", "sent", "resolved", "failed"]) {
-      expect(plainStatus(status).toLowerCase().startsWith(statusChip(status).words.toLowerCase()) || plainStatus(status).toLowerCase().includes(statusChip(status).words.toLowerCase())).toBe(true);
+    // a query the server sent no inbox line for: the same word on the header and the row
+    for (const status of ["received", "drafting", "awaiting_review", "changes_requested", "approved", "send_pending", "sent", "resolved"]) {
+      expect(plainStatus(status).toLowerCase()).toContain(inboxOf({ status }).status.toLowerCase());
     }
-    expect(statusChip("send_pending").words).not.toBe("Sent");
+    expect(inboxOf({ status: "send_pending" }).status).not.toBe("Sent");
     expect(statusNote({ status: "resolved", resolution_reason: "This e-mail brought several forms. Each has its own query now: A, B.", drafts: [{}] })).toMatch(/now: A, B\. Do not use the reply below/);
     expect(statusNote({ status: "resolved", resolution_reason: "Answered by mail", drafts: [] })).toBeNull();
     expect(statusNote({ status: "awaiting_review", drafts: [] })).toMatch(/no reply is saved/);

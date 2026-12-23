@@ -197,6 +197,7 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
         "the e-mail's record of an attachment stays (its file name is the e-mail's own); its link to the "
         "document read from it becomes NULL and the material counts it as not read",
     ),
+    ("query_form_deadlines", "document_id"): (FK_CASCADE, "the deadline read from this form; read again from the file whenever it is held"),
     # ---- the foreign key refuses the delete -------------------------------
     ("query_evidence", "document_id"): (
         FK_RESTRICT,

@@ -1127,7 +1127,10 @@ def test_the_queue_list_carries_no_attachment_text_for_anyone(monkeypatch):
         AccessScope("u1", frozenset(), capabilities=REVIEWER),
     ):
         listed = api.list_technical_queries(scope=scope)["items"]
-        assert listed and set(listed[0]) <= set(api.LIST_COLUMNS)
+        assert listed and set(listed[0]) <= {*api.LIST_COLUMNS, "inbox"}
+        # the inbox line (23 Dec 2026) is days, states and fixed sentences only
+        assert set(listed[0]["inbox"]) == set(api.InboxOut.model_fields)
+        assert "coating" not in str(listed[0]["inbox"])
         assert (
             "attachment_context" not in listed[0]
             and "proposed_question" not in listed[0]

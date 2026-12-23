@@ -357,6 +357,20 @@ def bare_answer(answer: str) -> bool:
                for line in lines)  # a sourced "No. ..." is an answer
 
 
+#: A sentence that leaves cost and time open: "Any cost or schedule impact is not confirmed by this reply".
+_COST_LEFT_OPEN = re.compile(
+    r"\b(?:any |the )?(?:additional |extra )?(?:cost|price|time|schedule)(?: ?(?:or|and|,|/) ?(?:cost|price|time|schedule))? ?(?:impacts?|effects?|positions?)? "
+    r"(?:is|are) not (?:confirmed|decided|settled|addressed) (?:by|in) this (?:reply|response|letter)\b", re.IGNORECASE)  # fmt: skip
+
+
+def cost_left_open(sentence: str) -> bool:
+    """The sentence says that cost and time are not decided here, and says nothing else on them: no position, so no source is asked for."""
+    from .technical_query_position import raises_cost
+
+    rest, said = _COST_LEFT_OPEN.subn(" ", " ".join(sentence.split()))
+    return bool(said) and not raises_cost(rest) and not _COST_POSITION.search(rest) and not _POSITION.search(rest)
+
+
 def split_unsourced_cost(answer: str) -> tuple[str, str | None]:
     """The reply without its cost or schedule POSITION sentences that cite no source, and those sentences (None when there were none).
     The page offers COMPANY's usual sentence beside the reply, so an unsourced one in it would be a second, and maybe a different,
@@ -380,7 +394,7 @@ def split_unsourced_cost(answer: str) -> tuple[str, str | None]:
         keep = []
         for piece in pieces:
             bare = _QUOTED.sub(" ", piece)
-            if raises_cost(bare) and _COST_POSITION.search(bare) and not _LABEL.search(piece):
+            if raises_cost(bare) and _COST_POSITION.search(bare) and not _LABEL.search(piece) and not cost_left_open(bare):
                 moved.append(piece.strip())
             else:
                 keep.append(piece)

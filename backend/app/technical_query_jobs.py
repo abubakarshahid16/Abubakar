@@ -590,7 +590,7 @@ def queue_all(
     allowed_document_ids, user_id, is_admin: bool, unrestricted: bool
 ) -> dict:
     """Queue every unprepared query (one at a time, by the one evidence thread), with the pressing administrator's read scope."""
-    from . import technical_query_auto
+    from . import technical_query_auto, technical_query_word_import
 
     with connect() as conn:
         ids = technical_query_auto.backlog(
@@ -600,7 +600,7 @@ def queue_all(
         # awaiting-review queries come from `unprepared`, not `stale_system_drafts`, and passed the same guards)
         for query_id in ids:  # back to drafting, so the job may prepare and draft again
             conn.execute(
-                "UPDATE technical_queries SET status='drafting' WHERE id=? AND status='awaiting_review'",
+                "UPDATE technical_queries SET status='drafting' WHERE id=? AND status='awaiting_review'" + technical_query_word_import.KEPT,
                 (query_id,),
             )
     for query_id in ids:

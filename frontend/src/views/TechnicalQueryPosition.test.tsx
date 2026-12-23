@@ -69,7 +69,7 @@ describe("on the query page", () => {
   });
 
   it("on a reply awaiting approval, one press puts the sentence in the engineer's own reply, opened for them to save (the model's draft is untouched)", async () => {
-    render(<TechnicalQueriesView isAdmin />);
+    render(<TechnicalQueriesView queryId="q1" isAdmin />);
     const add = await screen.findByTestId("position-add");
     expect(screen.getByTestId("response-editor")).not.toBeVisible();
     fireEvent.click(add);

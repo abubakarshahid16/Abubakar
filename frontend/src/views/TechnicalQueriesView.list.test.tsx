@@ -6,9 +6,9 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TechnicalQueriesView } from "./TechnicalQueriesView";
-import { mostCommon } from "./TechnicalQueriesList";
 import { NEW_LOOK } from "../look";
-import { agoWords, countLine, mailboxChip, partSays, problemChips, queryTag, quickMatch, replyChip, statusChip } from "./technicalQueryQuestion";
+import { agoWords, mailboxChip, problemChips, queryTag, replyChip } from "./technicalQueryQuestion";
+import { countLine, inboxOf, quickMatch, type QuickView } from "./technicalQueryInbox";
 
 const base = { contractor_name: null, department: null, assignee_user_id: null, priority: "normal", received_at: "2026-01-01T00:00:00Z", due_at: null, can_review: true, messages: [], evidence: [] };
 const rows = [
@@ -60,8 +60,8 @@ describe("the query list page", () => {
     const line = await screen.findByTestId("count-line");
     // the status parts add up to the total; the one needing a person is said "of them", never added (owner's live walk, 27 Nov 2026)
     // owner's words, 27 Nov 2026; the count line names every state with its number (7 Dec 2026: no "(no label)" words)
-    expect(line.textContent).toBe(`3 queries: 1 waiting for approval, 2 in progress. 1 of them needs a query number`);
-    fireEvent.click(within(line).getByRole("button", { name: "1 waiting for approval" }));
+    expect(line.textContent).toBe("3 queries: 2 in progress, 1 awaiting approval. 1 of them needs a query number");
+    fireEvent.click(within(line).getByRole("button", { name: "1 awaiting approval" }));
     const list = screen.getByLabelText("Technical query list");
     expect(within(list).getAllByRole("button").length).toBe(1);
     expect(within(list).getByText("Invented coating question")).toBeTruthy();
@@ -81,7 +81,7 @@ describe("the query list page", () => {
     render(<TechnicalQueriesView />);
     const bar = await screen.findByRole("toolbar", { name: "Query actions" });
     await waitFor(() => expect(within(bar).getByTestId("more-menu")).toBeTruthy());
-    expect(within(bar).getAllByRole("button").filter((b) => !b.closest('[data-testid="more-menu"]')).map((b) => b.textContent)).toEqual(["New query", "Filters"]);
+    expect(within(bar).getAllByRole("button").filter((b) => !b.closest('[data-testid="more-menu"]')).map((b) => b.textContent)).toEqual(["New query", "Filters", "Sort by number"]);
     const more = within(bar).getByTestId("more-menu");
     expect(within(more).getByText("More")).toBeTruthy();
     expect(within(more).getByText("Find the sources for every query not prepared yet")).toBeTruthy();
@@ -98,22 +98,22 @@ describe("the query list page", () => {
     expect(within(list).getAllByRole("button").length).toBe(3);
   });
 
-  it("marks a reply of the older AI and a query without a reply, and nothing on the others", () => {
+  it("marks a reply of the older AI, and nothing on the others", () => {
     expect(replyChip({ status: "awaiting_review", reply_by: "local" })).toBe("Old reply");
-    expect(replyChip({ status: "drafting", reply_by: null })).toBe("No reply yet");
-    for (const q of [{ status: "awaiting_review", reply_by: "claude" }, { status: "awaiting_review", reply_by: "person" }, { status: "approved", reply_by: "local" }, { status: "drafting" }]) expect(replyChip(q)).toBeNull();
+    for (const q of [{ status: "awaiting_review", reply_by: "claude" }, { status: "awaiting_review", reply_by: "person" }, { status: "approved", reply_by: "local" }, { status: "drafting", reply_by: null }, { status: "drafting" }]) expect(replyChip(q)).toBeNull();
   });
 
-  it("gives each query one or two lines: tag, discipline, short title, a status chip, who has it, the due date and short problem chips", async () => {
+  it("gives each query one row: number, discipline, short title, its status, who has it and its deadline", async () => {
     render(<TechnicalQueriesView isAdmin />);
     const list = screen.getByLabelText("Technical query list");
     await waitFor(() => expect(within(list).getAllByRole("button").length).toBe(3));
-    const [first, second, third] = within(list).getAllByRole("button");
+    const all = [...list.querySelectorAll<HTMLElement>(".kit-grouped__row")];
+    const first = all.find((b) => /CFC-00007/.test(b.textContent!))!, second = all.find((b) => /TQ-00012/.test(b.textContent!))!, third = all.find((b) => b !== first && b !== second)!;
     expect(within(first).getByTestId("query-tag").textContent).toBe("CFC-00007"); // one number style in one list (owner, 23 Dec 2026)
-    expect(within(first).getByTestId("status-chip").textContent).toBe("Waiting for approval");
+    expect(within(first).getByTestId("status-chip").textContent).toBe("Awaiting approval");
     expect(within(second).getByTestId("query-tag").textContent).toBe("TQ-00012"); // the number as written (review of #1938)
     expect(second.textContent).toContain("Invented Builders · Invented Engineer");
-    expect(second.textContent).toContain("due 3 Dec 2026");
+    expect(within(second).getByTestId("row-deadline").textContent).toBe("3 Dec 2026");
     expect(within(second).queryAllByTestId("problem-chip")).toEqual([]);
     expect(within(third).queryByTestId("query-tag")).toBeNull();
     // said once, never on each row: "No contractor" in the notice above (H's audit (d)), "No query number" in the count line
@@ -136,7 +136,7 @@ describe("the query list page", () => {
   it("says a row's problems in full inside the query too", async () => {
     api.get.mockResolvedValue({ ok: true, data: rows[2] });
     api.list.mockResolvedValue({ ok: true, data: { items: [rows[2], rows[1]] } }); // another query HAS a contractor
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q3" />);
     const problems = await screen.findAllByTestId("query-problem");
     expect(problems.map((p) => p.textContent)).toEqual([
       "No query number. Check which query this is. The subject has no full TQ, CFC or IQ number.",
@@ -147,7 +147,7 @@ describe("the query list page", () => {
   it("does not repeat 'No contractor' inside the query when the list's notice already says none has one (Part 3 picture review)", async () => {
     api.get.mockResolvedValue({ ok: true, data: rows[2] });
     api.list.mockResolvedValue({ ok: true, data: { items: [rows[2]] } });
-    render(<TechnicalQueriesView isAdmin />);
+    render(<TechnicalQueriesView queryId="q3" isAdmin />);
     const problems = await screen.findAllByTestId("query-problem");
     expect(problems.map((p) => p.textContent)).toEqual([
       "No query number. Check which query this is. The subject has no full TQ, CFC or IQ number.",
@@ -162,15 +162,15 @@ describe("the query list page", () => {
     await waitFor(() => expect(within(list).getAllByRole("button").length).toBe(1)); // read back: only the one needing a person
     fireEvent.click(within(await screen.findByTestId("count-line")).getByRole("button", { name: "show all" }));
     expect(window.location.search).toBe("");
-    fireEvent.click(within(screen.getByTestId("count-line")).getByRole("button", { name: "1 waiting for approval" }));
+    fireEvent.click(within(screen.getByTestId("count-line")).getByRole("button", { name: "1 awaiting approval" }));
     expect(window.location.search).toBe("?show=waiting");
     window.history.replaceState(null, "", "/");
   });
 
   it("opens the first match when the open query is not among a filter's matches (F's walk, 27 Nov 2026)", async () => {
     api.get.mockImplementation((id: string) => Promise.resolve({ ok: true, data: rows.find((r) => r.id === id) }));
-    render(<TechnicalQueriesView />);
-    expect(await screen.findByText("CFC-00007: Invented coating question", { selector: "h2" })).toBeTruthy(); // the first query opens on arrival
+    render(<TechnicalQueriesView queryId="q1" />);
+    expect(await screen.findByText("CFC-00007: Invented coating question", { selector: "h2" })).toBeTruthy(); // the query of the address
     fireEvent.click(within(await screen.findByTestId("count-line")).getByRole("button", { name: "1 of them needs a query number" }));
     await waitFor(() => expect(api.get).toHaveBeenLastCalledWith("q3"));
     expect(await screen.findByText("Please advise", { selector: "h2" })).toBeTruthy();
@@ -201,12 +201,6 @@ describe("the list page's words", () => {
     expect(queryTag({ ref_type: "IQ", ref_number: "5", ref_display: "PRJ-CTR-CMP-IQ-A-0005" })).toBe("IQ-A-0005");
     expect(queryTag({ ref_type: "TQ", ref_number: "12", ref_display: null })).toBe("TQ-12");
   });
-  it("puts every status in one of a few plain chips", () => {
-    expect(statusChip("awaiting_review").words).toBe("Waiting for approval");
-    for (const s of ["received", "triage", "drafting", "changes_requested", "some_new_state"]) expect(statusChip(s).words).toBe("In progress");
-    expect(statusChip("approved").words).toBe("Approved");
-    expect(statusChip("resolved").words).toBe("Closed");
-  });
   it("says the problems short, the sentence kept for hover", () => {
     expect(problemChips({ needs_person: 0, ref_type: "TQ", contractor_name: "X" })).toEqual([]);
     expect(problemChips({ needs_person: 1, ref_type: "TQ", contractor_name: "X" }).map((p) => p.words)).toEqual(["No query number"]);
@@ -234,47 +228,22 @@ describe("the list page's words", () => {
     const fresh = mailboxChip([{ connection_state: "active", last_checked_at: "2026-01-10T11:00:00Z" }], true, now);
     expect(fresh).toEqual({ words: "Mailbox connected · checked 1 h ago", tone: "ok" });
   });
-  it("puts each row in the bucket whose word its chip says, never 'approved' for a sent one (review of #1938)", () => {
-    const rows = ["approved", "send_pending", "sent", "awaiting_confirmation", "resolved", "duplicate", "cancelled", "drafting"].map((status) => ({ status, ref_type: "TQ" }));
-    expect(countLine(rows).parts.map((p) => `${p.n} ${p.words}`)).toEqual(["1 in progress", "2 approved", "2 sent", "3 closed"]);
-    for (const view of ["waiting", "progress", "approved", "sent", "closed"] as const) {
-      const words = rows.filter((r) => quickMatch(view, r)).map((r) => statusChip(r.status).words);
-      expect(new Set(words).size).toBeLessThanOrEqual(view === "closed" ? 3 : 1);
-    }
-    expect(rows.filter((r) => quickMatch("approved", r)).map((r) => statusChip(r.status).words)).toEqual(["Approved", "Approved"]);
-  });
   it("adds up: every status lands in exactly one part, and the parts sum to the total (owner's live walk, 27 Nov 2026)", () => {
     const statuses = ["received", "triage", "drafting", "awaiting_review", "changes_requested", "approved", "send_pending", "sent", "awaiting_confirmation", "resolved", "duplicate", "cancelled", "failed", "some_new_state"];
     const rows = statuses.flatMap((status) => [{ status, ref_type: "TQ", needs_person: 0 }, { status, ref_type: null, needs_person: 1 }]);
     const line = countLine(rows);
-    expect(line.parts.reduce((sum, p) => sum + p.n, 0)).toBe(line.total);
-    for (const r of rows) expect(line.parts.filter((p) => quickMatch(p.view, r)).length).toBe(1);
-    expect(line.ofThem).toEqual({ view: "person", n: statuses.length, words: "need a query number" });
-  });
-  it("puts a drafting row that waits on a person in its own bucket, and only a drafting one (the chip and the count agree)", () => {
-    expect(statusChip("drafting", true)).toEqual({ words: "Needs a person", tone: "wait" });
-    expect(statusChip("drafting", false).words).toBe("In progress");
-    expect(statusChip("drafting").words).toBe("In progress"); // an older server that sends no flag: as before
-    for (const s of ["received", "triage", "awaiting_review", "changes_requested", "approved", "sent", "resolved", "failed"]) expect(statusChip(s, true)).toEqual(statusChip(s));
-    const rows = [
-      { status: "drafting", ref_type: "TQ", waiting_on_person: true }, { status: "drafting", ref_type: "TQ", waiting_on_person: false },
-      { status: "awaiting_review", ref_type: "TQ", waiting_on_person: true }, { status: "drafting", ref_type: null, needs_person: 1, waiting_on_person: true },
-    ];
-    const line = countLine(rows);
-    expect(line.parts.map((p) => `${p.n} ${p.words}`)).toEqual(["1 waiting for approval", "2 need a person", "1 in progress"]);
-    expect(countLine(rows.slice(0, 2)).parts.map((p) => `${p.n} ${p.words}`)).toEqual(["1 needs a person", "1 in progress"]);
+    expect(line.parts.map((p) => `${p.n} ${p.words}`)).toEqual(["10 in progress", "2 awaiting approval", "4 approved", "4 sent", "2 failed", "6 closed"]);
     expect(line.parts.reduce((sum, p) => sum + p.n, 0)).toBe(line.total);
     for (const r of rows) {
-      const parts = line.parts.filter((p) => quickMatch(p.view, r));
-      expect(parts).toHaveLength(1);
-      expect(partSays(parts[0].view, statusChip(r.status, r.waiting_on_person).words)).toBe(true);
+      const parts = line.parts.filter((p) => quickMatch(p.view, r, ""));
+      expect(parts.map((p) => p.words)).toEqual([inboxOf(r).status.toLowerCase()]); // the word its chip says
     }
-    expect(partSays("person", "Needs a person")).toBe(false); // "need a query number" is a problem said apart, not a status bucket
+    expect(line.ofThem).toEqual({ view: "person" satisfies QuickView, n: statuses.length, words: "need a query number" });
   });
   it("counts only the states that exist", () => {
     expect(countLine([]).parts).toEqual([]);
     expect(countLine([{ status: "approved", ref_type: "TQ" }]).parts.map((p) => `${p.n} ${p.words}`)).toEqual(["1 approved"]);
-    expect(quickMatch("person", { status: "drafting", needs_person: 0, ref_type: null })).toBe(true);
+    expect(quickMatch("person", { status: "drafting", needs_person: 0, ref_type: null }, "")).toBe(true);
   });
 });
 
@@ -291,43 +260,11 @@ describe("easy to read (owner, 27 Nov 2026 12:32: 'hard to read, too much text')
     api.routingRules.mockResolvedValue({ ok: true, data: { items: [] } });
   });
 
-  it("mixed states: a row shows its state only when it differs from most rows, and the count sentence names every state", async () => {
-    api.list.mockResolvedValue({ ok: true, data: { items: rows } }); // 1 waiting for approval, 2 in progress
+  it("every row shows its state (owner, 23 Dec 2026: the list was not organised), and the count sentence names each one", async () => {
+    api.list.mockResolvedValue({ ok: true, data: { items: rows } }); // 1 awaiting approval, 2 in progress
     render(<TechnicalQueriesView />);
-    await screen.findByTestId("count-line");
-    const chips = screen.getAllByTestId("status-chip").map((c) => c.textContent);
-    if (NEW_LOOK) {
-      expect(chips).toEqual(["Waiting for approval"]);
-      // said in the count sentence, not as a note over the list (F's gate on #1987)
-      expect(screen.getByTestId("count-line").textContent).toContain("2 in progress");
-    } else {
-      expect(chips).toHaveLength(3); // the classic look keeps a chip on every row
-    }
-  });
-
-  it("a drafting query the server marks as waiting on a person says 'Needs a person', on its chip and in the count line", async () => {
-    // q2 and q3 are stored as drafting; nothing runs for them and their reply is there, so the server marks them (TQ-90012 style rows)
-    api.list.mockResolvedValue({ ok: true, data: { items: rows.map((r) => ({ ...r, waiting_on_person: r.status === "drafting" })) } });
-    render(<TechnicalQueriesView />);
-    const line = await screen.findByTestId("count-line");
-    expect(line.textContent).toBe(`3 queries: 1 waiting for approval, 2 need a person. 1 of them needs a query number`);
-    expect(line.textContent).not.toContain("in progress");
-    const chips = screen.getAllByTestId("status-chip").map((c) => c.textContent);
-    expect(chips).toEqual(NEW_LOOK ? ["Waiting for approval"] : ["Waiting for approval", "Needs a person", "Needs a person"]);
-    fireEvent.click(within(line).getByRole("button", { name: "2 need a person" }));
-    expect(within(screen.getByLabelText("Technical query list")).getAllByRole("button").length).toBe(2);
-  });
-
-  it("one shared state: no row repeats it (the count line says it once), and no extra line", async () => {
-    api.list.mockResolvedValue({ ok: true, data: { items: rows.map((r) => ({ ...r, status: "awaiting_review" })) } });
-    render(<TechnicalQueriesView />);
-    expect((await screen.findByTestId("count-line")).textContent).toContain("3 waiting for approval");
-    if (NEW_LOOK) {
-      expect(screen.queryAllByTestId("status-chip")).toHaveLength(0);
-      expect(screen.queryByTestId("no-label-part")).toBeNull();
-    } else {
-      expect(screen.getAllByTestId("status-chip")).toHaveLength(3);
-    }
+    expect((await screen.findByTestId("count-line")).textContent).toContain("2 in progress");
+    expect(screen.getAllByTestId("status-chip").map((c) => c.textContent).sort()).toEqual(["Awaiting approval", "In progress", "In progress"]);
   });
 
   it("a long title may take two lines before it is cut, and keeps its full text in the title", async () => {
@@ -336,18 +273,6 @@ describe("easy to read (owner, 27 Nov 2026 12:32: 'hard to read, too much text')
     const title = await screen.findByText("Invented coating question");
     expect(title.className).toBe(NEW_LOOK ? "kit-two-lines" : "kit-one-line");
     expect(title.getAttribute("title")).toBe("Invented coating question");
-  });
-
-  it("mostCommon: the word most share; the first met wins a tie", () => {
-    expect(mostCommon(["a", "b", "b"])).toBe("b");
-    expect(mostCommon(["a", "b"])).toBe("a");
-    expect(mostCommon([])).toBeNull();
-  });
-  it("a near half/half split keeps every chip: only a clear majority loses its label", async () => {
-    api.list.mockResolvedValue({ ok: true, data: { items: [{ ...rows[0], status: "approved" }, { ...rows[1], status: "sent" }] } });
-    render(<TechnicalQueriesView />);
-    expect((await screen.findByTestId("count-line")).textContent).toBe("2 queries: 1 approved, 1 sent");
-    expect(within(screen.getByLabelText("Technical query list")).getAllByTestId("status-chip")).toHaveLength(2);
   });
 });
 

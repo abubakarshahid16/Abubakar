@@ -46,6 +46,23 @@ export function formatWhen(value: string | null | undefined): string {
   return `${day}, ${hh}:${mm}`;
 }
 
+/** Saudi time is UTC+3 all year. The TQ and CFC inbox says every time in it, wherever the reader is (owner, 23 Dec 2026). */
+const inSaudi = (date: Date) => new Date(date.getTime() + 3 * 60 * 60 * 1000).toISOString();
+
+/** A stored time as "23 Dec 2026, 11:57" in Saudi time; "" for nothing, the value itself when it is not a time. */
+export function formatSaudi(value: string | null | undefined): string {
+  const date = value ? parseWhen(value) : null;
+  if (!date) return value ?? "";
+  const at = inSaudi(date);
+  return `${Number(at.slice(8, 10))} ${MONTHS[Number(at.slice(5, 7)) - 1]} ${at.slice(0, 4)}, ${at.slice(11, 16)}`;
+}
+
+/** The Saudi day of a stored time ("2026-12-23"); null when there is none. */
+export function saudiDay(value: string | null | undefined): string | null {
+  const date = value ? parseWhen(value) : null;
+  return date ? inSaudi(date).slice(0, 10) : null;
+}
+
 /** The same for a Date or epoch milliseconds (the page's own "refreshed" stamp). */
 export function formatWhenDate(value: Date | number): string {
   return formatWhen(new Date(value).toISOString());

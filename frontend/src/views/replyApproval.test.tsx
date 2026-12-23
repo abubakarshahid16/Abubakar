@@ -222,10 +222,10 @@ describe("the list", () => {
 
 describe("the list's status words", () => {
   it("in Optional mode a waiting reply reads 'Draft (not approved)', never 'Approved'; other modes keep the list's own words", () => {
-    expect(approvalChipWords("awaiting_review", "optional", "Waiting for approval")).toBe("Draft (not approved)");
+    expect(approvalChipWords("awaiting_review", "optional", "Awaiting approval")).toBe("Draft (not approved)");
     expect(approvalChipWords("approved", "optional", "Approved")).toBe("Approved");
-    expect(approvalChipWords("awaiting_review", "bulk", "Waiting for approval")).toBe("Waiting for approval");
-    expect(approvalChipWords("awaiting_review", null, "Waiting for approval")).toBe("Waiting for approval");
+    expect(approvalChipWords("awaiting_review", "bulk", "Awaiting approval")).toBe("Awaiting approval");
+    expect(approvalChipWords("awaiting_review", null, "Awaiting approval")).toBe("Awaiting approval");
     // a state the list words say more precisely keeps its words (never turned into "Draft")
     expect(approvalChipWords("changes_requested", "optional", "Needs a person")).toBe("Needs a person");
   });

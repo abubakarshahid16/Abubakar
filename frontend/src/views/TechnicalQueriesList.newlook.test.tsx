@@ -25,18 +25,18 @@ function show(over: Partial<Parameters<typeof TechnicalQueriesList>[0]> = {}) {
 }
 
 describe("the query list, new look", () => {
-  it("leads a row with its subject and says the number small on the second line; a row with no subject leads with its number", () => {
+  it("leads a row with its number, then its subject without that number", () => {
     show();
-    const [first, second, third] = within(screen.getByLabelText("Technical query list")).getAllByRole("button");
+    const rows = [...document.querySelectorAll<HTMLElement>(".kit-grouped__row")];
+    const [second, first, third] = rows; // one day: by kind and number
     // the own number goes from the subject, the project prefix before it stays (round 3: nothing before the number is guessed away);
     // no "TQ" discipline beside "TQ-80"
-    expect(first.querySelector(".kit-row-btn__first")?.textContent).toBe("90000-ABC-DEF");
+    expect(within(first).getByRole("button").textContent).toBe("90000-ABC-DEF");
     expect(within(first).getByTestId("query-tag").textContent).toBe("TQ-80");
     expect(first.textContent).not.toMatch(/TQ-00080|\bTQ\b(?!-)/);
-    expect(second.querySelector(".kit-row-btn__first")?.textContent).toBe("Invented coating question");
-    expect(within(second).getByTestId("query-tag").closest(".kit-row-btn__second")).toBeTruthy();
+    expect(within(second).getByRole("button").textContent).toBe("Invented coating question");
     expect(second.textContent).toContain("PRO");
-    expect(third.querySelector(".kit-row-btn__first")?.textContent).toBe("90000-ABC-DEF - Invented pump seal");
+    expect(within(third).getByRole("button").textContent).toBe("90000-ABC-DEF - Invented pump seal");
     expect(within(third).getByTestId("query-tag").textContent).toBe("TQ-81");
   });
 

@@ -38,10 +38,12 @@ from .. import (
     technical_query_docx,
     technical_query_eml,
     technical_query_files,
+    technical_query_inbox,
     technical_query_jobs,
     technical_query_return,
     technical_query_send,
     technical_query_unfinished,
+    technical_query_word_import,
     technical_query_wording,
     tq_word_copy,
     verified_passages,
@@ -62,15 +64,32 @@ class _Open(BaseModel):
     model_config = ConfigDict(extra="allow")
 
 
+class InboxOut(BaseModel):
+    """A query's line in the correspondence inbox (`technical_query_inbox`). Every day is a Saudi day, every time is UTC as stored."""
+
+    received_at: str | None = None  # the first e-mail
+    follow_up_at: str | None = None  # the latest e-mail after it; None: no follow-up
+    latest_at: str | None = None  # the newest of the two: the list's order
+    day: str | None = None  # the day it stands under (of the latest e-mail)
+    status: Literal["In progress", "Draft", "Awaiting approval", "Approved", "Sent", "Failed", "Closed"]
+    deadline: str | None = None
+    deadline_state: Literal["confirmed", "form", "uncertain", "none", "reading"]
+    deadline_note: str | None = None
+    days_left: int | None = None  # below 0: overdue; None: no certain date, or nothing is owed any more
+    next_action: str
+
+
 class QueryOut(_Open):
     id: str
     subject: str
     status: str
     can_review: bool | None = None
+    inbox: InboxOut | None = None
 
 
 class QueryList(BaseModel):
     items: list[QueryOut]
+    today: str | None = None  # the Saudi day the inbox was read on
     can_review: bool | None = None  # whether the caller is a technical-query reviewer (the page shows reviewer-only parts by it)
 
 
@@ -495,7 +514,15 @@ def _safe_item(item: dict, scope: access.AccessScope) -> dict:
 
     # the letter only: a mark in the engineer's notes holds nothing (`technical_query_auto.approval_reasons`)
     shown["reply_holds"] = {"draft_id": latest["id"], "points": technical_query_checked.points(latest)} if latest else None
+    if shown.get("id") and shown.get("status"):
+        with connect() as conn:
+            shown["inbox"] = technical_query_inbox.describe(conn, [shown], _may_open(scope)).get(shown["id"])
     return shown
+
+
+def _may_open(scope: access.AccessScope) -> frozenset[str] | None:
+    """The files whose words this person may be told (None: all of them)."""
+    return None if scope.unrestricted else frozenset(scope.readable_with_attachments)
 
 
 def _off_subject(item: dict, scope: access.AccessScope) -> dict:
@@ -590,12 +617,15 @@ def list_technical_queries(
     from ..technical_query_subject import display_number
 
     items = [{key: row.get(key) for key in LIST_COLUMNS if key in row} for row in rows]
-    about = technical_query_about.lines(rows, None if scope.unrestricted else frozenset(scope.readable_with_attachments))
+    about = technical_query_about.lines(rows, _may_open(scope))
+    with connect() as conn:
+        inbox = technical_query_inbox.describe(conn, rows, _may_open(scope))
     for item, row in zip(items, rows, strict=True):
         item["about"] = about.get(row["id"])  # what a query is about, when its subject is only a number or a file name
         item["ref_display"] = display_number(row)  # the same number the Word letter prints
         item["reply_by"] = row.get("reply_by")
-    return {"items": items, "can_review": _reviewer(scope)}
+        item["inbox"] = inbox.get(row["id"])
+    return {"items": items, "can_review": _reviewer(scope), "today": technical_query_inbox.today().isoformat()}
 
 
 @router.get("/api/technical-queries/metrics", response_model=MetricsOut)
@@ -1195,6 +1225,26 @@ def triage_technical_query(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if item is None:
+        raise HTTPException(status_code=404, detail="technical query not found")
+    return _safe_item(item, scope)
+
+
+class DeadlineIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    deadline: str | None = Field(max_length=10)  # "2026-01-31"; null takes a person's date back
+
+
+@router.put("/api/technical-queries/{query_id}/deadline", response_model=QueryOut)
+def set_technical_query_deadline(query_id: str, body: DeadlineIn, scope: access.AccessScope = Depends(access.current_scope)):
+    """A person confirms or corrects the response deadline read from the contractor's form."""
+    _require_identity_to_write(scope)
+    try:
+        saved = technical_query_inbox.set_deadline(query_id, body.deadline, *_visible(scope))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    item = technical_queries.get(query_id, *_visible(scope)) if saved else None
     if item is None:
         raise HTTPException(status_code=404, detail="technical query not found")
     return _safe_item(item, scope)
@@ -2125,6 +2175,37 @@ class TestSendOut(BaseModel):
     can_set_test_address: bool = False
 
 
+class ReviewEmailOut(BaseModel):
+    """The e-mail that takes a draft to COMPANY's own engineer (owner, 23 Dec 2026): no recipient is ever filled in, and the app sends nothing."""
+
+    to: None = None
+    to_words: str
+    subject: str
+    body: str
+    attachment: str
+    in_thread: bool
+    permitted: bool
+    locked: str
+    draft_id: str
+    status: Literal["Not prepared", "Prepared, not sent", "Sent for internal review"]
+    sent_at: str | None
+
+
+class ReviewSentIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    draft_id: str = Field(max_length=80)
+
+
+class WordReplyOut(BaseModel):
+    """One corrected Word file and what became of it."""
+
+    filename: str
+    query_id: str | None
+    reference: str | None
+    state: Literal["loaded", "same", "refused"]
+    words: str
+
+
 class ReturnedDocumentOut(BaseModel):
     """The reply inside the contractor's own document (owner, 22 Dec 2026): what was made and where the answer is, in plain words."""
 
@@ -2146,6 +2227,12 @@ class ReturnedDocumentOut(BaseModel):
     email_to: str | None
     email_to_from: str
     email_cc: list[str]
+    #: the e-mail to the contractor as it will be (shown before the approval too; its file is made only after it)
+    email_subject: str | None = None
+    email_body: str | None = None
+    email_in_thread: bool = False
+    #: the draft for internal engineering review: its own e-mail, permission and record, never the contractor's
+    review: ReviewEmailOut | None = None
     #: null while the test send is switched off: the screen shows nothing of it
     test_send: TestSendOut | None = None
 
@@ -2189,7 +2276,7 @@ def _email_state(item: dict, made: dict, scope: access.AccessScope) -> str | Non
         return _NOT_APPROVED_EMAIL
     if not _may_make_email(item, scope):
         return technical_query_eml.NOT_PERMITTED_WORDS
-    if technical_query_eml.original_sender(item) is None:
+    if technical_query_eml.original_sender(item, made["attachment_id"]) is None:
         return technical_query_eml.NO_SENDER_WORDS
     return None
 
@@ -2209,12 +2296,13 @@ def query_returned_document(
     text = None
     if made["approved"] and why_not is None:
         text = technical_query_return.reply_text(made["paras"], "letter" if made["kind"] == "letter" else "form")
-    people = technical_query_return.email_people(item)
+    people = technical_query_return.email_people(item, made["attachment_id"])
+    mail = technical_query_eml.preview(item, made)
     return {
         **{k: made[k] for k in ("kind", "approved", "label", "filename", "placed", "fallback", "attachment_id", "choices")},
         "sentence": technical_query_return.sentence(made),
         "email_enabled": technical_query_eml.enabled(),
-        "email_caution": technical_query_eml.caution(item) if why_not is None else None,
+        "email_caution": technical_query_eml.caution(item, made["attachment_id"]) if why_not is None else None,
         "email_ready": why_not is None,
         "email_why_not": why_not,
         "email_how": technical_query_return.EMAIL_HOW,
@@ -2222,6 +2310,10 @@ def query_returned_document(
         "email_to": people["to"],
         "email_to_from": technical_query_return.EMAIL_TO_FROM,
         "email_cc": people["cc"],
+        "email_subject": mail["subject"],
+        "email_body": mail["body"],
+        "email_in_thread": mail["in_thread"],
+        "review": technical_query_word_import.review_state(item, made, permitted=_may_review_mail(item, scope)),
         "test_send": technical_query_send.state(
             item, made, permitted=_may_make_email(item, scope), user_id=scope.user_id, is_admin=scope.is_admin
         ),
@@ -2312,6 +2404,81 @@ def query_reply_email(
         "Content-Disposition": f'attachment; filename="reply-{technical_query_return._safe_stem(made["filename"])}.eml"',
         "Cache-Control": "private, no-store",
     })
+
+
+def _may_review_mail(item: dict, scope: access.AccessScope) -> bool:
+    """Who may take a draft to COMPANY's own engineer: an administrator, a reviewer or the query's own engineer. Never an approval."""
+    return bool(scope.is_admin) or _may_make_email(item, scope)
+
+
+NOT_REVIEW_PERMITTED = "Only an administrator, a query reviewer or the engineer of this query may prepare the internal review e-mail."
+
+
+@router.get(
+    "/api/technical-queries/{query_id}/review-email.eml",
+    response_class=Response,
+    responses={200: {"content": {"message/rfc822": {"schema": {"type": "string", "format": "binary"}}}}},
+)
+def query_review_email(
+    query_id: str,
+    request: Request,
+    attachment_id: str | None = Query(None, max_length=80),
+    scope: access.AccessScope = Depends(access.current_scope),
+):
+    """The draft reply as an e-mail file for INTERNAL engineering review: no recipient, never an approval, not sent by the app."""
+    reject_unknown_params(request, {"attachment_id"})
+    _require_identity_to_write(scope)
+    item, made = _returned(query_id, attachment_id, scope)
+    if not _may_review_mail(item, scope):
+        raise _refuse(403, NOT_REVIEW_PERMITTED)
+    try:
+        data = technical_query_word_import.review_email(item, made)
+        technical_query_word_import.record_review(query_id, made["draft_id"], scope.user_id, sent=False)
+    except technical_query_word_import.Refused as exc:
+        raise _refuse(409, str(exc)) from exc
+    return Response(content=data, media_type="message/rfc822", headers={
+        "Content-Disposition": f'attachment; filename="internal-review-{technical_query_return._safe_stem(made["filename"])}.eml"',
+        "Cache-Control": "private, no-store",
+    })
+
+
+@router.post("/api/technical-queries/{query_id}/review-sent", response_model=QueryOut)
+def query_review_sent(query_id: str, body: ReviewSentIn, scope: access.AccessScope = Depends(access.current_scope)):
+    """The person records that they sent the internal review e-mail from their own mail program. Once per reply version."""
+    _require_identity_to_write(scope)
+    item = _reply_item(query_id, scope)
+    if not _may_review_mail(item, scope):
+        raise _refuse(403, NOT_REVIEW_PERMITTED)
+    try:
+        if not technical_query_word_import.record_review(query_id, body.draft_id, scope.user_id, sent=True):
+            raise _refuse(409, "this reply is recorded as sent for internal review already")
+    except technical_query_word_import.Refused as exc:
+        raise _refuse(409, str(exc)) from exc
+    return _safe_item(technical_queries.get(query_id, *_visible(scope)), scope)
+
+
+@router.post("/api/technical-query-word-replies", response_model=WordReplyOut)
+def load_word_reply(file: UploadFile = File(...), scope: access.AccessScope = Depends(access.current_scope)):
+    """A corrected Word reply, matched to its query by the number printed in it, stored as the newest version waiting for approval."""
+    _require_identity_to_write(scope)
+    technical_queries.require_enabled()
+    if not (scope.unrestricted or scope.is_admin or _reviewer(scope)):
+        raise _refuse(403, "only an administrator or a query reviewer may load a corrected Word reply")
+    name = Path(file.filename or "").name[:200]
+    out = {"filename": name, "query_id": None, "reference": None, "state": "refused"}
+    if not name.lower().endswith(".docx"):
+        return {**out, "words": "only Word files (.docx) can be loaded here"}
+    data = file.file.read(technical_query_word_import.MAX_BYTES + 1)
+    may_read = (lambda _d: True) if scope.unrestricted else scope.may_read_attachment
+
+    try:
+        query_id = technical_query_word_import.query_for(technical_query_word_import.number_in(name, data), _visible(scope))
+        _reply_item(query_id, scope)  # the same access checks as every file made from this query's reply
+        return {**out, **technical_query_word_import.load(query_id, name, data, user_id=scope.user_id, visible=_visible(scope), may_read=may_read)}
+    except ValueError as exc:
+        return {**out, "words": str(exc)}
+    except HTTPException as exc:
+        return {**out, "words": str(exc.detail if isinstance(exc.detail, str) else "you may not change this query")}
 
 
 @router.post("/api/technical-queries/{query_id}/send", response_model=SendOut)

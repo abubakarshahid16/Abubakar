@@ -193,6 +193,7 @@ def _search_again(query_id: str, caller: dict) -> None:
         technical_query_items,
         technical_query_jobs,
         technical_query_redraft,
+        technical_query_word_import,
         technical_query_wording,
     )
     from .technical_query_auto import evidence_outdated
@@ -207,13 +208,13 @@ def _search_again(query_id: str, caller: dict) -> None:
                 return
             if row["status"] not in (*technical_query_jobs.PREPARABLE, "awaiting_review"):
                 return
-            latest = conn.execute("SELECT id, model FROM query_drafts WHERE query_id=? ORDER BY version DESC LIMIT 1", (query_id,)).fetchone()
-            if row["status"] == "awaiting_review" and latest is not None and not latest["model"]:
+            latest = conn.execute("SELECT id, model, prompt_version FROM query_drafts WHERE query_id=? ORDER BY version DESC LIMIT 1", (query_id,)).fetchone()
+            if row["status"] == "awaiting_review" and latest is not None and (not latest["model"] or technical_query_word_import.is_import(dict(latest))):
                 return  # an engineer's own reply waits for approval: nothing of it is touched
             before = (row["status"], latest["id"] if latest else None)
         with _SEARCHES, technical_query_jobs.drafting_now(query_id), technical_queries.rulings_as(caller.get("rulings_viewer")):
             with connect() as conn:
-                conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=? AND status='awaiting_review'", (query_id,))
+                conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=? AND status='awaiting_review'" + technical_query_word_import.KEPT, (query_id,))
             scope = _scope(caller)
             technical_queries.prepare_evidence(query_id, frozenset(scope.allowed_document_ids), caller["user_id"], bool(getattr(scope, "is_admin", False)),
                                                bool(scope.unrestricted), caller["user_id"], keep_question=True)

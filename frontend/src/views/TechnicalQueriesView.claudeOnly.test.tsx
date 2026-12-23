@@ -38,7 +38,7 @@ function open(data: Record<string, unknown> = {}) {
   api.list.mockResolvedValue({ ok: true, data: { items: [q] } });
   api.get.mockResolvedValue({ ok: true, data: q });
   api.generateDraft.mockResolvedValue({ ok: true, data: q });
-  render(<TechnicalQueriesView />);
+  render(<TechnicalQueriesView queryId="q1" />);
   return screen.findByText(q.subject as string, { selector: "h2" });
 }
 
@@ -175,7 +175,7 @@ describe("Claude only, and a page that reads easily", () => {
     const first = { ...query, drafts: [localDraft] };
     api.list.mockResolvedValue({ ok: true, data: { items: [first, other] } });
     api.get.mockResolvedValue({ ok: true, data: first });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     await screen.findByText(query.subject, { selector: "h2" });
     let answer: (v: unknown) => void = () => undefined;
     api.generateDraft.mockReturnValue(new Promise((resolve) => { answer = resolve; }));

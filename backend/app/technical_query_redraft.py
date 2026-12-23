@@ -112,6 +112,7 @@ _ROWS = (
     "FROM technical_queries q LEFT JOIN query_drafts d ON d.id=(SELECT id FROM query_drafts WHERE query_id=q.id ORDER BY version DESC LIMIT 1) "
     "WHERE q.status IN ('drafting','awaiting_review','changes_requested') "
     "AND NOT EXISTS (SELECT 1 FROM query_decisions x WHERE x.query_id=q.id AND x.decision IN ('approve','close')) "
+    "AND COALESCE(d.prompt_version,'') NOT LIKE 'word-import-%' "  # a corrected Word reply stands until a person changes it
 )
 
 
@@ -379,9 +380,10 @@ def _prepare(query_id: str, caller: dict) -> str | None:
     """Find the query's sources again with the one evidence job (as "Find the sources"), which never writes a local reply for this
     run; None when done, else why not."""
     from . import technical_query_jobs as J
+    from .technical_query_word_import import KEPT
 
     with connect() as conn:  # a query awaiting review goes back to drafting first, so the job may prepare it (as `queue_all`)
-        conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=? AND status='awaiting_review'", (query_id,))
+        conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=? AND status='awaiting_review'" + KEPT, (query_id,))
     job_id = J.enqueue(query_id, frozenset(caller["allowed"]), caller["user_id"], caller["is_admin"], caller["unrestricted"],
                        no_local_draft=True, rulings_viewer=caller.get("rulings_viewer"))  # fmt: skip
     waited = 0.0
@@ -419,6 +421,10 @@ def _one(run_id: str, query_id: str, caller: dict) -> str | None:
         technical_query_app_draft._note(query_id, technical_query_files.ANSWERED_NOTE)
         _set_item(run_id, query_id, "skipped", technical_query_files.ANSWERED_NOTE)
         return None
+    with connect() as conn:  # asked again: an engineer may have approved it, or loaded a corrected Word reply, while the app was waited for
+        if not still_eligible(conn, query_id):
+            _set_item(run_id, query_id, "skipped", "an engineer approved it or a newer reply exists now")
+            return None
     mine, scope_note = caller_for(query_id, caller)
     _set_item(run_id, query_id, "preparing", scope_note, prev_status=prev, previous_draft_id=before)
     try:

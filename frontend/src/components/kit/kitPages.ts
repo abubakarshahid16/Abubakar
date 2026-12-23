@@ -7,6 +7,7 @@ export const KIT_PAGES: readonly string[] = [
   "components/kit/KitPreview.tsx",
   "components/dashboard/GlanceTiles.tsx",
   "views/TechnicalQueriesList.tsx",
+  "views/TechnicalQueryDeadline.tsx",
   "views/ReviewCrsList.tsx",
   "components/review/workspace/landing/PaperPicker.tsx",
   "components/register/RegisterTable.tsx",

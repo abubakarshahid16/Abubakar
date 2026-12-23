@@ -387,7 +387,7 @@ def state(query: dict[str, Any], made: dict[str, Any], *, permitted: bool, user_
         "why_not": why[0] if why else None,
         "to": own,
         "test_to": test,
-        "subject": E.reply_subject(query, own_mailbox_test=True),
+        "subject": E.reply_subject(query, made["attachment_id"], own_mailbox_test=True),
         "attachment": R._header(made["filename"], 120),
         "mailbox_id": box["id"] if box else None,
         "draft_id": made["draft_id"],

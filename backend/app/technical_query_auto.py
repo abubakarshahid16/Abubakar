@@ -996,7 +996,9 @@ def write_draft(
     item = tq.get(query_id, user_id, is_admin, unrestricted)
     if item is None or item["status"] not in PREPARABLE:
         return None
-    if any(not d.get("model") for d in item.get("drafts", [])):
+    from .technical_query_word_import import is_import
+
+    if any(not d.get("model") for d in item.get("drafts", [])) or is_import((item.get("drafts") or [None])[-1]):
         _note(query_id, TYPED_KEPT)
         return TYPED_KEPT
     question, _source = working(item)
@@ -1145,8 +1147,10 @@ def reopen(item: dict[str, Any]) -> bool:
     from . import technical_queries as tq
 
     drafts = item.get("drafts") or []
-    if item["status"] != "awaiting_review" or not drafts or not drafts[-1].get("model"):
-        return False
+    from .technical_query_word_import import is_import
+
+    if item["status"] != "awaiting_review" or not drafts or not drafts[-1].get("model") or is_import(drafts[-1]):
+        return False  # a corrected Word reply is changed by a person only: by hand, or by loading a newer file
     with connect() as conn:
         conn.execute("UPDATE technical_queries SET status='drafting',updated_at=? WHERE id=? AND status='awaiting_review'",
                      (tq.now(), item["id"]))  # fmt: skip
@@ -1170,10 +1174,13 @@ def approve_question(conn, item: dict[str, Any], actor_user_id) -> None:
     """Approving a draft confirms the wording it answers when no engineer has confirmed one (the approver is the one human step; owner 26
     Nov 2026 21:36); a draft written for an older wording is never approved (it is being refreshed)."""
     from . import technical_queries as tq
+    from .technical_query_word_import import is_import
 
     latest = (item.get("drafts") or [None])[-1] or {}
     question, _source = working(item)
     answered = (latest.get("question") or "").strip()
+    if is_import(latest):  # it answers the contractor's form itself, whatever wording the app read from it
+        answered = question
     if answered and answered != question:
         raise ValueError(
             "the draft answers an older wording of the question; a new draft is being written for the current one"
@@ -1585,7 +1592,7 @@ def queue_backlog() -> int:
     a time on the evidence job's one thread, so nobody has to press "Prepare evidence for all". A query with no owner (one the library
     opened) is queued with the admin button's own scope (`technical_query_jobs.prepare_unowned`), never one awaiting review or decided;
     with no administrator its history says why. Returns how many were queued."""
-    from . import access, technical_query_jobs
+    from . import access, technical_query_jobs, technical_query_word_import
 
     with connect() as conn:
         rows = [(qid, conn.execute("SELECT owner_user_id FROM technical_queries WHERE id=?", (qid,)).fetchone()[0])
@@ -1604,7 +1611,7 @@ def queue_backlog() -> int:
                 connect() as conn
             ):  # an older system draft: back to drafting, so the job may prepare and draft again
                 conn.execute(
-                    "UPDATE technical_queries SET status='drafting' WHERE id=? AND status='awaiting_review'",
+                    "UPDATE technical_queries SET status='drafting' WHERE id=? AND status='awaiting_review'" + technical_query_word_import.KEPT,
                     (query_id,),
                 )
             technical_query_jobs.enqueue(query_id, scope.readable_with_attachments, scope.user_id, scope.is_admin, scope.unrestricted,

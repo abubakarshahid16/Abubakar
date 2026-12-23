@@ -1,7 +1,7 @@
 import { cleanPageWords, firstPageOf, plainMarkdown, usefulLocator } from "./technicalQueryPlain";
 import { InfoFold } from "../components/look/LookParts";
 import { APP_AWAY, TOP_SOURCES, appAway, draftAuthor, draftEngine, querySteps, sourceWhy, writtenLocally } from "./technicalQueryEngine";
-import { LIST_FOUND, itemSourcesLine, splitDrafts, statusNote, groupByItem, leadParagraphs, matchWords, pageHeaderSplit, replyBeingRewritten, mailboxChip, problemChips, quickMatch, approvalHold, type QuickView, askWords, boldSplit, decisionFor, fromSubjectHint, historyWords, markedPieces, shortQuote, wordReplyWhyNot, plainMark, citedSplit, currentSources, honestMarks, plainStatus, queryHeadline, evenTag, numberWidth, listSubject, queryTag, sharedSource, notInText, readableLines, readyLine, notWritten, staleSources, startingText, withRequest } from "./technicalQueryQuestion";
+import { LIST_FOUND, itemSourcesLine, splitDrafts, statusNote, groupByItem, leadParagraphs, matchWords, pageHeaderSplit, replyBeingRewritten, mailboxChip, problemChips, approvalHold, askWords, boldSplit, decisionFor, fromSubjectHint, historyWords, markedPieces, shortQuote, wordReplyWhyNot, plainMark, citedSplit, currentSources, honestMarks, plainStatus, queryHeadline, evenTag, numberWidth, listSubject, queryTag, sharedSource, notInText, readableLines, readyLine, notWritten, staleSources, startingText, withRequest } from "./technicalQueryQuestion";
 import { classification } from "../api/client";
 import { confirmBody } from "../components/classification/metadataBody";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -11,6 +11,8 @@ import { REFS_MARK, TechnicalQueryCrossRefs } from "./TechnicalQueryCrossRefs";
 import { TechnicalQueryPosition, withPositionLine } from "./TechnicalQueryPosition";
 
 import { TechnicalQueriesList } from "./TechnicalQueriesList";
+import { DeadlineLine } from "./TechnicalQueryDeadline";
+import { QUICK_VIEWS, inboxOf, quickMatch, type QuickView } from "./technicalQueryInbox";
 import { Button, ButtonLink, Fold, LinkButton, Notice, StatusChip } from "../components/kit/Kit";
 import { TechnicalQueryReopenNotice } from "./TechnicalQueryReopenNotice";
 import { askAgain } from "../hooks/askAgain";
@@ -22,6 +24,7 @@ import { TechnicalQueryApprovalStatus } from "./TechnicalQueryApprovalStatus";
 import { TechnicalQueryBulkApproval } from "./TechnicalQueryBulkApproval";
 import type { ApprovalMode } from "../api/replyApproval";
 import { RedraftLocalReplies } from "../components/RedraftLocalReplies";
+import { TechnicalQueryWordReplies } from "./TechnicalQueryWordReplies";
 import { TechnicalQueryReturnedDocument } from "./TechnicalQueryReturnedDocument";
 import { LINK, SourceRefs, SourceText, pageHref, pageNumber, type SourceRef } from "./TechnicalQuerySourceLinks";
 import { splitMarks } from "./technicalQueryReadable";
@@ -150,7 +153,6 @@ function OriginalDocuments({ query }: { query: TechnicalQuery }) {
   </div>;
 }
 
-const QUICK_VIEWS: readonly QuickView[] = ["waiting", "needs", "progress", "person", "approved", "sent", "closed", "stopped"];
 /** The count line's filter named in the address, if it is one the page knows. */
 function readQuick(): QuickView | null {
   try {
@@ -159,8 +161,13 @@ function readQuick(): QuickView | null {
   } catch { return null; }
 }
 
-export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: string; isAdmin?: boolean }) {
+/** The list is asked for again this often, so a new e-mail and a new day show by themselves; sooner while forms are still being read. */
+const LIST_AGAIN_MS = 5 * 60 * 1000;
+const FORMS_AGAIN_MS = 4000;
+
+export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { queryId?: string; isAdmin?: boolean; /** The query shown goes in the address; none: the inbox. */ onShow?: (queryId?: string) => void }) {
   const [items, setItems] = useState<TechnicalQuery[]>([]);
+  const [today, setToday] = useState<string | null>(null); // the Saudi day, from the server
   const [selected, setSelected] = useState<TechnicalQuery | null>(null);
   const openId = useRef<string | undefined>(undefined);
   openId.current = selected?.id;
@@ -262,13 +269,14 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
       if (quick) url.searchParams.set("show", quick); else url.searchParams.delete("show");
       if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
     } catch { /* an address that cannot be rewritten keeps the filter on the page only */ }
-  }, [quick]);
+  }, [quick, queryId]);
   // the open query follows the filter (F's walk, 27 Nov 2026): one that is not among the matches gives way to the first that is, or to none
   useEffect(() => {
-    if (!quick || !selected || quickMatch(quick, selected)) return;
-    const first = items.find((item) => quickMatch(quick, item));
-    if (!first) { setSelected(null); return; }
-    void technicalQueriesApi.get(first.id).then((detail) => { if (detail.ok) { setSelected(detail.data); setEditedAnswer(detail.data.drafts?.at(-1)?.answer || ""); } });
+    const own = items.find((item) => item.id === selected?.id) ?? selected; // as the list has it: the filters read the list
+    if (!quick || !own || quickMatch(quick, own, today ?? "")) return;
+    const first = items.find((item) => quickMatch(quick, item, today ?? ""));
+    if (!first) { showInbox(); return; }
+    openQuery(first.id);
   }, [quick]); // on a filter change only, not on every reload of the list
 
   const createByHand = () => {
@@ -284,6 +292,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
       if (!result.ok) { setError(result.error.message); return; }
       setItems((current) => [result.data.item, ...current]);
       setSelected(result.data.item);
+      wanted.current = result.data.item.id;
+      onShow?.(result.data.item.id);
       setHandOpen(false); setHandSubject(""); setHandContractor(""); setHandBody(""); setHandFiles([]);
     });
   };
@@ -320,7 +330,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   const [approveRefused, setApproveRefused] = useState<{ queryId: string; message: string } | null>(null);
   const approveOnce = () => {
     // held for a fault the engineer must fix: nothing is saved and nothing is asked of the server (`approvalHold` reads the server's own marks)
-    if (approvalHold(selected?.ready)) return;
+    if (approvalHold(selected?.ready) || citedSplit(selected?.evidence, selected?.drafts?.at(-1)?.citations_json).ask.length) return;
     setApproveRefused(null);
     const split = citedSplit(selected?.evidence, selected?.drafts?.at(-1)?.citations_json);
     const id = selected!.id;
@@ -354,20 +364,22 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
     setChosenAssignee(selected?.assignee_user_id || "");
   }, [selected?.id, selected?.contractor_name, selected?.department, selected?.priority, selected?.due_at, selected?.assignee_user_id]);
 
+  const commonFilters = () => ({
+    contractor: contractorFilter.trim(), department: departmentFilter.trim(),
+    assignee_user_id: assigneeFilter, received_from: fromFilter, received_to: toFilter, evidence_state: evidenceFilter,
+  });
+  const chosenFilters = () => ({
+    ...commonFilters(), status: statusFilter, ref_type: typeFilter, discipline: disciplineFilter.trim(), number: numberFilter.trim(), needs_person: needsPersonFilter || undefined,
+  });
   const applyFilters = () => {
-    const common = {
-      contractor: contractorFilter.trim(), department: departmentFilter.trim(),
-      assignee_user_id: assigneeFilter, received_from: fromFilter, received_to: toFilter, evidence_state: evidenceFilter,
-    };
-    const list = technicalQueriesApi.list({
-      ...common, status: statusFilter, ref_type: typeFilter, discipline: disciplineFilter.trim(), number: numberFilter.trim(), needs_person: needsPersonFilter || undefined,
-    }).then((result) => {
+    const list = technicalQueriesApi.list(chosenFilters()).then((result) => {
       if (!result.ok) { setError(result.error.message); return; }
       setItems(result.data.items);
+      setToday(result.data.today ?? null);
       setCanReview(Boolean(result.data.can_review));
       if (selected && !result.data.items.some((item) => item.id === selected.id)) setSelected(null);
     });
-    const total = technicalQueriesApi.metrics(common).then((result) => {
+    const total = technicalQueriesApi.metrics(commonFilters()).then((result) => {
       if (result.ok) setVisibleTotal(result.data.total);
     });
     return Promise.all([list, total]);
@@ -376,6 +388,15 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   const refreshList = useRef(applyFilters);
   refreshList.current = applyFilters;
   const wasImporting = useRef(false);
+
+  // A NEW E-MAIL AND A NEW DAY SHOW BY THEMSELVES: the same list with the same filters, read quietly; a failed look changes nothing
+  const readingForms = items.some((item) => inboxOf(item).deadline_state === "reading");
+  const formLooks = useRef(0);
+  useEffect(() => {
+    if (!readingForms) formLooks.current = 0;
+    const look = () => { formLooks.current += 1; return technicalQueriesApi.list(chosenFilters()).then((result) => { if (result?.ok) { setItems(result.data.items); setToday(result.data.today ?? null); } }); };
+    return askAgain(look, readingForms && formLooks.current < 30 ? FORMS_AGAIN_MS : LIST_AGAIN_MS);
+  }, [readingForms, items]); // each answer sets the time of the next look
 
   /** CONFIRM A SOURCE DOCUMENT IN PLACE (F's click count, 26 Nov 2026: a 5-click round trip to Documents per source): the same request as
    *  Documents, Details, Save metadata (metadataBody.confirmBody), with the values already recorded; the server's admin rule decides.
@@ -391,7 +412,33 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   // the references' own mark is shown as the references themselves (TechnicalQueryCrossRefs), one sentence each, never twice
   const refsShown = Boolean(selected?.cross_refs?.length);
   const questionMarks = selected ? [...new Set([...honestMarks(selected, questionDraft).question, ...(selected.ready?.marks ?? []).filter((m) => !(refsShown && REFS_MARK.test(m))).map(plainMark)])] : [];
-  const openQuery = (id: string) => void technicalQueriesApi.get(id).then((detail) => { if (detail.ok) { setSelected(detail.data); showDetail(); setEditedAnswer(detail.data.drafts?.at(-1)?.answer || ""); } });
+  /** The query the person asked for last: an earlier one that answers late never takes its place. */
+  const wanted = useRef<string | undefined>(undefined);
+  const openQuery = (id: string) => {
+    wanted.current = id;
+    if (id !== queryId) onShow?.(id);
+    void technicalQueriesApi.get(id).then((detail) => {
+      if (wanted.current !== id) return;
+      if (!detail.ok) { setError(detail.error.message); return; }
+      setSelected(detail.data); showDetail(); setEditedAnswer(detail.data.drafts?.at(-1)?.answer || "");
+    });
+  };
+  /** Corrected Word replies were loaded: the list again, and the open query when it is one of them. */
+  const wordLoaded = (ids: string[]) => {
+    void technicalQueriesApi.list(chosenFilters()).then((result) => { if (result.ok) { setItems(result.data.items); setToday(result.data.today ?? null); } });
+    if (openId.current && ids.includes(openId.current)) openQuery(openId.current);
+  };
+  const showInbox = () => { wanted.current = undefined; setSelected(null); if (queryId) onShow?.(undefined); };
+  /** The server's new copy of a query (its deadline was set), in the list and on the page. */
+  const keepChanged = (saved: TechnicalQuery) => {
+    setItems((current) => current.map((item) => item.id === saved.id ? saved : item));
+    setSelected((now) => now?.id === saved.id ? saved : now);
+  };
+  // the address changed (a link, the browser's Back, the menu): the page follows it
+  useEffect(() => {
+    if (queryId === wanted.current || queryId === "gmail-return") return;
+    if (queryId) openQuery(queryId); else showInbox();
+  }, [queryId]);
   const searching = selected?.evidence_job?.state === "queued" || selected?.evidence_job?.state === "running";
   // the ask as shown differs from what the sources were found for (the confirmed wording, else the proposal)
   const questionEdited = Boolean(selected) && questionDraft.trim() !== (selected ? startingText(selected) : "").trim();
@@ -515,10 +562,9 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
       if (!alive) return;
       if (!result.ok) { setError(result.error.message); return; }
       setItems(result.data.items);
+      setToday(result.data.today ?? null);
       setCanReview(Boolean(result.data.can_review));
       setVisibleTotal(result.data.items.length);
-      const first = queryId && queryId !== "gmail-return" ? result.data.items.find((item) => item.id === queryId) : result.data.items[0];
-      if (first) void technicalQueriesApi.get(first.id).then((detail) => { if (alive && detail.ok) { setSelected(detail.data); setEditedAnswer(detail.data.drafts?.at(-1)?.answer || ""); } });
     });
     void technicalQueriesApi.mailboxes().then((result) => {
       if (!alive || !result.ok) return;
@@ -532,7 +578,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
       if (alive && result.ok) setRules(result.data.items);
     });
     return () => { alive = false; };
-  }, [queryId]);
+  }, []);
 
   // the sources found for the wording the page works from first; ones found for an earlier wording folded (builder A's for_current_question)
   type EvidenceRow = NonNullable<TechnicalQuery["evidence"]>[number];
@@ -636,14 +682,15 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   /** The reply is approved or sent, and this person may record that the contractor has it. */
   const canClose = Boolean(selected?.can_review && ["approved", "sent", "awaiting_confirmation"].includes(selected.status));
   return (
-    <div ref={topRef} className="mx-auto grid w-full min-w-0 gap-5 py-6 max-sm:-mx-2 max-sm:w-auto sm:px-4 xl:grid-cols-[20rem_minmax(0,1fr)]" aria-labelledby="technical-queries-title" role="region">
-      <section className="min-w-0 [overflow-wrap:anywhere] xl:sticky xl:top-0 xl:max-h-screen xl:self-start xl:overflow-y-auto xl:pb-6 xl:pr-1">
+    <div ref={topRef} className={`mx-auto grid w-full min-w-0 gap-5 py-6 max-sm:-mx-2 max-sm:w-auto sm:px-4 ${selected ? "xl:grid-cols-[20rem_minmax(0,1fr)]" : ""}`} aria-labelledby="technical-queries-title" role="region">
+      {/* THE INBOX takes the whole page; an opened query stands beside it, the inbox then a narrow column of cards (below it on a small window) */}
+      <section className={`min-w-0 ${selected ? "[overflow-wrap:anywhere] xl:sticky xl:top-0 xl:max-h-screen xl:self-start xl:overflow-y-auto xl:pb-6 xl:pr-1" : ""}`}>
         {/* THE LIST COLUMN, built only from the shared kit (TechnicalQueriesList.tsx, R1); the page's own panels come in as they were */}
         <TechnicalQueriesList isAdmin={isAdmin} chip={mailboxChip(mailboxes, canManageGmail)} mailboxOpen={mailboxOpen} onToggleMailbox={() => setMailboxOpen((open) => !open)}
           loading={visibleTotal === null} items={items} activeFilters={activeFilters} quick={quick} onQuick={setQuick}
           handOpen={handOpen} onHand={() => setHandOpen((open) => !open)} filtersOpen={filtersOpen} onFilters={() => setFiltersOpen((open) => !open)}
           importing={importing} shortList={selected !== null} selectedId={selected?.id ?? null} assignees={assignees} approvalMode={approvalMode} rowsHidden={bulkSelecting}
-          onOpen={openQuery}
+          onOpen={openQuery} today={today} onChanged={keepChanged}
           panels={{
             mailbox: <>
         {canManageGmail && mailboxes.length === 0 && <div className="mt-4 rounded border border-ink-700 p-3 text-xs text-slateish-200">
@@ -721,6 +768,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             </div></details>}
             </> : null,
             handForm: <>
+          {(isAdmin || canReview) && <TechnicalQueryWordReplies onOpen={openQuery} onLoaded={wordLoaded} />}
           {handOpen && <div className="mt-2 space-y-1 rounded border border-ink-700 p-3 text-xs text-slateish-300" aria-label="New query by hand">
             <p className="text-slateish-400">For a query that did not come by email. Files you add are checked for macros and scripts. This is not a virus scan.</p>
             <label className="block">Subject<input value={handSubject} onChange={(event) => setHandSubject(event.target.value)} className="mt-1 w-full rounded border border-ink-600 bg-ink-900 p-1.5" /></label>
@@ -767,15 +815,15 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
       </section>
       {/* min-w-0 + wrapping anywhere: a long unbroken line in a mail (a link, a disclaimer) can never widen the page past the window */}
       {/* kit-quiet-notes: the notes in this panel read quiet; the blue is the decision's own area (owner, 27 Nov 2026 12:32) */}
-      <section ref={detailRef} className="kit-quiet-notes min-w-0 overflow-x-hidden rounded border border-ink-700 bg-ink-850 px-3 py-5 sm:p-6 [overflow-wrap:anywhere]">
-        {!selected ? <p className="text-sm text-slateish-500">Choose a query to see its email and history.</p> : <SourceRefs.Provider value={sourceRefs}>
-          {/* the list stands above the query on a window too narrow for two columns: the way back to it */}
-          {items.length > 1 && <p className="mb-3 text-sm xl:hidden"><LinkButton data-testid="back-to-list" onClick={() => topRef.current?.querySelector('[aria-label="Technical query list"]')?.scrollIntoView?.({ block: "center" })}>Back to the list of {items.length} queries</LinkButton></p>}
+      {selected && <section ref={detailRef} className="kit-quiet-notes min-w-0 overflow-x-hidden rounded border border-ink-700 bg-ink-850 px-3 py-5 sm:p-6 [overflow-wrap:anywhere]">
+        <SourceRefs.Provider value={sourceRefs}>
+          <p className="mb-3 text-sm"><LinkButton tone="action" data-testid="back-to-list" onClick={() => { showInbox(); topRef.current?.scrollIntoView?.({ block: "start" }); }}>← Back to the inbox</LinkButton></p>
           {/* READ IN TEN SECONDS (owner, 26 Nov 2026 22:41): one plain sentence first, then where it stands as four marks */}
           <p data-testid="query-kind" className="text-sm font-semibold text-slateish-300">{QUERY_KIND[(selected.ref_type ?? "").toUpperCase()] ?? "Technical Query / CFC"}</p>
           <h2 className="kit-title mt-1">{[evenTag(queryTag(selected), numberWidth(items)), listSubject(selected)].filter(Boolean).join(": ")}</h2>
           <p data-testid="query-headline" className="mt-1 text-sm text-slateish-300">{queryHeadline(selected, questionDraft)}</p>
-          <p data-testid="query-status" className="mt-1 text-sm text-slateish-300">{plainStatus(selected.status, selected.priority, selected.waiting_on_person)}</p>
+          <p data-testid="query-status" className="mt-1 text-sm text-slateish-300">{selected.inbox ? `${selected.inbox.status}${selected.priority && selected.priority !== "normal" ? ` · ${selected.priority} priority` : ""}. Next: ${selected.inbox.next_action.toLowerCase()}.` : plainStatus(selected.status, selected.priority, selected.waiting_on_person)}</p>
+          <DeadlineLine key={selected.id} query={selected} onSaved={keepChanged} />
           {statusNote(selected) && <p data-testid="status-note" className="mt-1 text-sm text-warn-500">{statusNote(selected)}</p>}
           <ol data-testid="query-summary" aria-label="Where this query stands" className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
             {querySteps(selected, questionDraft).map((step) => <li key={step.label} className={step.state === "done" ? "text-slateish-100" : step.state === "warn" ? "text-pill-review-fg" : "text-slateish-400"}><span aria-hidden="true" className="mr-1 font-semibold">{step.state === "done" ? "✓" : step.state === "working" ? "…" : step.state === "warn" ? "!" : "○"}</span>{step.label}{step.state === "working" ? " (working)" : step.state === "todo" ? " (not yet)" : step.state === "stale" ? " (for an earlier wording)" : ""}</li>)}
@@ -828,6 +876,11 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             {!selected.can_review && <p className="mt-1 text-xs text-slateish-500">Only a reviewer can confirm the question.</p>}
           </div>}
           <OriginalDocuments query={selected} />
+          {selected.company_text ? <section data-testid="company-text">
+            <h3 className={PART_TITLE}>COMPANY&rsquo;s text already in the form</h3>
+            <p className="mt-2 whitespace-pre-line text-slateish-100">{selected.company_text}</p>
+            <p className="mt-2 text-sm text-slateish-300">{selected.drafts?.length ? "Compare it with the response below before approval. " : ""}The app never writes over it.</p>
+          </section> : null}
           <h3 className={`${PART_TITLE} flex flex-wrap items-center gap-x-2 gap-y-1`}>Proposed COMPANY response{selected.status !== "approved" && selected.drafts?.length ? <span><StatusChip word="AI, to be checked" testId="ai-to-check" /></span> : null}
             {EDITABLE.includes(selected.status) && !editingReply && <span className="sm:ml-auto"><Button size="sm" data-testid="edit-response" disabled={busy} onClick={openEditor}>{selected.drafts?.length ? "Edit the response" : "Write it yourself"}</Button></span>}</h3>
           {/* THE ONE EDITOR, under the title it changes. Saving makes a new version that waits for approval, as before. */}
@@ -840,7 +893,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             </div>
             <p className="mt-1 text-xs text-slateish-400">Your words replace the reply and wait for a reviewer to approve them. Nothing is sent.</p>
           </div>}
-          {readyLine(selected.ready) && <p role="status" data-testid="ready-line" className="mt-1 text-xs text-slateish-300">{readyLine(selected.ready)}</p>}
+          {/* the line of the running look-through says it already: "it starts when the app is free" beside "5 questions asked" were two answers (23 Dec 2026) */}
+          {readyLine(selected.ready) && !(selected.ready?.draft === "waiting_app" && claudeWriting?.id === selected.id && !appAway(selected.draft_engines)) && <p role="status" data-testid="ready-line" className="mt-1 text-xs text-slateish-300">{readyLine(selected.ready)}</p>}
           {/* who wrote the reply, Claude or the AI on this computer, in plain sight beside it (owner's second reviewer, 1 Dec 2026) */}
           {/* only beside a reply shown as the current one: an old, being-rewritten or earlier-wording reply is not the live reply */}
           {current && !selected.ready?.draft_old && !replyBeingRewritten(selected.ready) && !current.for_earlier_wording && !current.letter?.header && draftEngine(current) && <p data-testid="draft-engine" className="mt-1 text-xs text-slateish-300">{draftEngine(current)}</p>}
@@ -906,7 +960,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             if (decision.kind !== "decide") return selected.status === "approved" && selected.can_review ? null
               : <p data-testid="approval-not-now" className="mt-2 text-base">{selected.status === "awaiting_review" ? "This reply cannot be approved: it is an older one. Write the reply again first." : `Nothing to approve now. ${plainStatus(selected.status, null, selected.waiting_on_person)}.`}</p>;
             const split = citedSplit(selected.evidence, selected.drafts?.at(-1)?.citations_json);
-            const hold = approvalHold(selected.ready);
+            const hold = approvalHold(selected.ready) ?? (split.ask.length ? `First check the ${split.ask.length === 1 ? "clause" : `${split.ask.length} clauses`} below: press Keep or Do not use.` : null);
             return <div className="kit-action-area mt-2" data-testid="approve-once">
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="primary" disabled={busy || Boolean(hold)} onClick={approveOnce} title={hold ?? undefined}>Approve the reply</Button>
@@ -914,6 +968,10 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
               </div>
               {hold && <p data-testid="approve-held" className="mt-1 text-sm text-warn-500">{hold}</p>}
               {!hold && approveRefused && approveRefused.queryId === selected.id && <p role="alert" data-testid="approve-refused" className="mt-1 text-xs text-warn-500">{approveRefused.message}</p>}
+              {split.ask.length > 0 && <div data-testid="suggested-clauses" className="mt-2">
+                <p className="text-sm">The app found {split.ask.length === 1 ? "this clause" : "these clauses"} by the number written in the reply. Is it the clause the reply means?</p>
+                {split.ask.map((e) => renderEvidence(e as EvidenceRow))}
+              </div>}
               <p data-testid="decision-hint" className="mt-1 text-xs text-slateish-400">{decision.hint}</p>
               {split.citesNone && currentSources(selected.evidence).length > 0 && <p data-testid="cites-none" className="mt-1 text-xs text-slateish-400">The reply cites none of the sources found, so approving keeps or sets aside none of them.</p>}
               {split.keep.length + split.reject.length > 0 && <p className="mt-1 text-xs text-slateish-400">Approving keeps the {split.keep.length} source{split.keep.length === 1 ? "" : "s"} the reply cites. The other {split.reject.length} found stay listed as not used; nothing is deleted. Change any first under &ldquo;All sources found&rdquo;.</p>}
@@ -1044,8 +1102,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
           {historyWords(selected.decisions).map((line, index) => <p key={`${index}-${line}`} className="mt-2 text-sm text-slateish-300">{line}</p>)}
           </details>
           </details>
-        </SourceRefs.Provider>}
-      </section>
+        </SourceRefs.Provider>
+      </section>}
     </div>
   );
 }

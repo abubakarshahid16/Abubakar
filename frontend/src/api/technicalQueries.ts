@@ -65,8 +65,12 @@ export interface TechnicalQuery {
   status: string;
   resolution_reason?: string | null;
   priority: string;
+  /** What COMPANY has written in the contractor's form already; the app never writes over it. */
+  company_text?: string | null;
   received_at: string;
   due_at: string | null;
+  /** The query's line in the correspondence inbox, worked out by the server. */
+  inbox?: QueryInbox | null;
   extracted_question_main?: string | null;
   extracted_question_folded?: string | null;
   email_question_note?: string | null;
@@ -122,6 +126,28 @@ export interface TechnicalQuery {
   /** Other queries the request names, looked up with the caller's own visibility (technical_query_refs, builder A, 27 Nov 2026):
    *  `held` false = not held here; held with no query_id = held, but outside what the caller may open (subject and status withheld). */
   cross_refs?: Array<{ reference: string; held: boolean; query_id: string | null; status: string | null; subject: string | null }>;
+}
+
+export type InboxStatus = "In progress" | "Draft" | "Awaiting approval" | "Approved" | "Sent" | "Failed" | "Closed";
+
+/** One query in the correspondence inbox (`technical_query_inbox.py`). Times are UTC as stored; every day is a Saudi day. */
+export interface QueryInbox {
+  /** The first e-mail. */
+  received_at: string | null;
+  /** The latest e-mail after the first; null when there is none. */
+  follow_up_at: string | null;
+  /** The newest of the two: the list's order. */
+  latest_at: string | null;
+  /** The day the query stands under. */
+  day: string | null;
+  status: InboxStatus;
+  deadline: string | null;
+  /** confirmed: a person set it; form: read from the contractor's form; uncertain: a person must confirm it; reading: not read yet. */
+  deadline_state: "confirmed" | "form" | "uncertain" | "none" | "reading";
+  deadline_note: string | null;
+  /** Below 0: overdue. Null: no certain date, or nothing is owed any more. */
+  days_left: number | null;
+  next_action: string;
 }
 
 export interface TechnicalQueryFilters {
@@ -224,9 +250,17 @@ export type ReturnedDocument = {
   email_to_from: string;
   /** Who the LATEST received email was copied to: shown, never put on the reply. */
   email_cc: string[];
+  /** The contractor's e-mail as it will be, to read before the approval. */
+  email_subject?: string | null;
+  email_body?: string | null;
+  email_in_thread?: boolean;
+  /** The draft for internal engineering review: its own e-mail, status and permission. */
+  review?: { to: null; to_words: string; subject: string; body: string; attachment: string; in_thread: boolean; permitted: boolean; locked: string; draft_id: string; status: string; sent_at: string | null } | null;
   /** The test copy to the connected mailbox itself; null or missing while TECHNICAL_QUERY_TEST_SEND_ENABLED is off (nothing is shown). */
   test_send?: TestSend | null;
 };
+/** One corrected Word file and what became of it. */
+export type WordReplyResult = { filename: string; query_id: string | null; reference: string | null; state: "loaded" | "same" | "refused"; words: string };
 export type TestSendResult = { state: string; words: string; at: string | null };
 /** The one extra address a test copy may go to; `address` null: none is set. `problem`: why it is not used now. */
 export type TestAddress = { address: string | null; set_by: string | null; set_at: string | null; problem: string | null };
@@ -252,13 +286,13 @@ export type TestSend = {
 export type ReturnedDocumentView = { pages: string[]; total_pages: number; html: string | null; note: string | null; /** The page the reply was written on (1-based), when known: the viewer opens there. */ reply_page?: number | null };
 
 /** The download address of the returned document, or of the reply email made from it (only after approval). */
-export function returnedFileHref(id: string, attachmentId: string | null | undefined, what: "file" | "email" | "word"): string {
-  const base = `/api/technical-queries/${encodeURIComponent(id)}/${what === "email" ? "reply-email.eml" : `returned-document/${what}`}`;
+export function returnedFileHref(id: string, attachmentId: string | null | undefined, what: "file" | "email" | "word" | "review"): string {
+  const base = `/api/technical-queries/${encodeURIComponent(id)}/${what === "email" ? "reply-email.eml" : what === "review" ? "review-email.eml" : `returned-document/${what}`}`;
   return attachmentId ? `${base}?attachment_id=${encodeURIComponent(attachmentId)}` : base;
 }
 
 export const technicalQueriesApi = {
-  list: (filters: TechnicalQueryFilters = {}): Promise<Result<{ items: TechnicalQuery[]; can_review?: boolean | null }>> =>
+  list: (filters: TechnicalQueryFilters = {}): Promise<Result<{ items: TechnicalQuery[]; can_review?: boolean | null; /** The Saudi day the list was read on. */ today?: string | null }>> =>
     request(queryPath(filters), undefined, hasArrayField("items")),
   metrics: (filters: Omit<TechnicalQueryFilters, "status"> = {}): Promise<Result<Record<string, number>>> =>
     request(queryPath(filters).replace("/technical-queries", "/technical-queries/metrics")),
@@ -302,6 +336,9 @@ export const technicalQueriesApi = {
     request(`/technical-queries/${encodeURIComponent(id)}/assignment`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ assignee_user_id: assigneeUserId }) }),
   triage: (id: string, fields: { contractor_name: string | null; department: string | null; priority: string; due_at: string | null }): Promise<Result<TechnicalQuery>> =>
     request(`/technical-queries/${encodeURIComponent(id)}/triage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fields) }),
+  /** A person confirms or corrects the response deadline; null takes it back, and the form's own date shows again. */
+  setDeadline: (id: string, deadline: string | null): Promise<Result<TechnicalQuery>> =>
+    request(`/technical-queries/${encodeURIComponent(id)}/deadline`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ deadline }) }),
   /** Files a mailbox attachment into the library on purpose, with a role (until then it stays out of search, Chat and the review picker). */
   fileIntoLibrary: (id: string, attachmentId: string, role: string): Promise<Result<TechnicalQuery>> =>
     request(`/technical-queries/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}/file-into-library`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role }) }),
@@ -341,6 +378,10 @@ export const technicalQueriesApi = {
   checkSentence: (id: string, draftId: string, point: { n: number; sentence: string }): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/drafts/${encodeURIComponent(draftId)}/checked`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(point) }),
   createDraft: (id: string, answer: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/drafts`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answer }) }),
   decide: (id: string, decision: string, draftId?: string, comment?: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/decisions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(comment ? { decision, draft_id: draftId, comment } : { decision, draft_id: draftId }) }),
+  /** A corrected Word form: the server finds its query by the number printed in it and stores it as the newest reply. */
+  loadWordReply: (file: File): Promise<Result<WordReplyResult>> => { const body = new FormData(); body.append("file", file); return request("/technical-query-word-replies", { method: "POST", body }); },
+  /** The person sent the internal review e-mail from their own mail program: recorded once per version. */
+  reviewSent: (id: string, draftId: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/review-sent`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draft_id: draftId }) }),
   confirmResolution: (id: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/confirm-resolution`, { method: "POST" }),
 };
 

@@ -1376,7 +1376,7 @@ def build(query: dict[str, Any], may_read, attachment_id: str | None = None) -> 
     draft = (query.get("drafts") or [None])[-1]
     if draft is None:
         raise ValueError("a reply is needed before the contractor's document can be made")
-    from . import technical_query_files
+    from . import technical_query_files, technical_query_word_import
 
     approved = is_approved_version(query)
     offered = choices(query, may_read)
@@ -1400,6 +1400,27 @@ def build(query: dict[str, Any], may_read, attachment_id: str | None = None) -> 
         "paras": paras,
     }
     why = None
+    # a reply corrected in Word IS its file: the very file is given back, never written into the form a second time
+    word = technical_query_word_import.stored(draft)
+    if word and attachment_id in (None, word["attachment_id"]):
+        own = next((c for c in offered if c["attachment_id"] == word["attachment_id"]), None)
+        if own is None:
+            raise LookupError("the contractor's form this reply was written in is not one you may open")
+        data = bytes(word["data"])
+        if approved:
+            data = technical_query_word_import.without_draft_line(data)
+            form = _stored_bytes(own["document_id"])
+            if form is None:
+                raise ValueError("the contractor's form is no longer on this computer, so the approved file cannot be checked against it")
+            technical_query_word_import.refuse_unfinished(data, form)
+            C.refuse_docx(data, form=form, ours=ours)
+        target = _folder() / f"{query['id']}-{draft['id']}-{hashlib.sha256(data).hexdigest()[:16]}.docx"
+        if not target.is_file() or target.read_bytes() != data:
+            target.write_bytes(data)
+        return {**base, "kind": "word", "attachment_id": own["attachment_id"], "document_id": own["document_id"],
+                "filename": f"{_safe_stem(own['filename'])}{'' if approved else '-DRAFT'}.docx", "path": str(target), "from_word": True,
+                "where": "both COMPANY boxes of the contractor's Word form", "placed": "in_form", "page": None, "why_appended": None,
+                "ticks": False, "left_empty": [], "fallback": None}
     if picked is None:
         why = "the query has no Word or PDF attachment you may open"
     elif picked["attachment_id"] in others:
@@ -1683,9 +1704,16 @@ def _address(raw: Any) -> str | None:
     return found[0]
 
 
-def email_people(query: dict[str, Any]) -> dict[str, Any]:
-    """Who the reply email is for, from the stored received mail only: To = the ORIGINAL sender of this query (the first email
-    received on it; the screen says so and shows the address); `cc` = the plain addresses that email was copied to, shown on screen and NEVER put on
+def source_mail(query: dict[str, Any], attachment_id: str | None = None) -> dict[str, Any]:
+    """The received e-mail a reply answers: the one that brought the form the reply is written in (a query opened from an e-mail of many
+    forms can get its own form in a later one, with its own subject), else the first e-mail received."""
+    inbound = [m for m in query.get("messages") or [] if m.get("is_inbound", 1)]
+    brought = [m for m in inbound if attachment_id and any(a.get("id") == attachment_id for a in m.get("attachments") or [])]
+    return (brought or inbound or [{}])[0]
+
+
+def email_people(query: dict[str, Any], attachment_id: str | None = None) -> dict[str, Any]:
+    """Who the reply email is for, from the stored received mail only: To = the ORIGINAL sender of this query (`source_mail`; the screen says so and shows the address); `cc` = the plain addresses that email was copied to, shown on screen and NEVER put on
     the reply (the engineer adds them in the mail program if needed)."""
     inbound = [m for m in query.get("messages") or [] if m.get("is_inbound", 1)]
     last = inbound[-1] if inbound else {}  # the Cc names shown are the latest email's (never put on the reply)
@@ -1696,7 +1724,7 @@ def email_people(query: dict[str, Any]) -> dict[str, Any]:
         except ValueError:
             raw = [raw]
     cc = [a for a in (_address(x) for x in list(raw)[:20]) if a]
-    return {"to": _address((inbound[0] if inbound else {}).get("from_address")), "cc": cc}
+    return {"to": _address(source_mail(query, attachment_id).get("from_address")), "cc": cc}
 
 
 def reply_text(paras: list[Para], attached: str) -> str:

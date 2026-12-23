@@ -239,10 +239,16 @@ def _ensure_schema() -> None:
         technical_query_pictures.ensure_table(conn)  # the attachment-picture pass record (ids and counts only)
         from . import technical_query_approval
 
+        from . import technical_query_word_import
+
+        technical_query_word_import.create_tables(conn)  # corrected Word replies and their internal review (23 Dec 2026)
         technical_query_approval.create_tables(conn)  # how replies are approved: one audit row per reply and act (22 Dec 2026)
         from . import technical_query_redraft
 
         technical_query_redraft.create_tables(conn)  # the administrator's "redraft on the Claude app" runs (ids and counts only)
+        from . import technical_query_inbox
+
+        technical_query_inbox.create_table(conn)  # the deadlines read from the forms, and who confirmed one (the page's inbox)
         columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(technical_queries)")
         }
@@ -1273,7 +1279,9 @@ def _mark_draft_currency(drafts: list[dict[str, Any]], question: str) -> None:
         draft["is_current"] = index == len(drafts) - 1
         draft["replaced_by_newer"] = index < len(drafts) - 1
         wrote_for = (draft.get("question") or "").strip()
-        draft["for_earlier_wording"] = (wrote_for != question.strip()) if (wrote_for and question.strip()) else None
+        # a corrected Word reply was checked against the contractor's form itself, not against the question the app read out of it
+        loaded = str(draft.get("prompt_version") or "").startswith("word-import-")
+        draft["for_earlier_wording"] = (wrote_for != question.strip() and not loaded) if (wrote_for and question.strip()) else None
 
 
 def item_source_counts(item: dict[str, Any]) -> dict[str, Any] | None:
@@ -1307,7 +1315,10 @@ def add_evidence(
     is_admin: bool,
     unrestricted: bool,
     actor_user_id: str | None,
+    *,
+    found_for: str | None = None,
 ) -> dict[str, Any] | None:
+    """`found_for`: found by code for this wording, not chosen by a person: it is only proposed until the approval keeps it."""
     current = get(query_id, user_id, is_admin, unrestricted)
     if current is None:
         return None
@@ -1332,7 +1343,7 @@ def add_evidence(
         import hashlib
 
         conn.execute(
-            "INSERT INTO query_evidence(id,query_id,document_id,page_start,page_end,locator,exact_quote,quote_hash,supersession_state,created_at,attachment_checked_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO query_evidence(id,query_id,document_id,page_start,page_end,locator,exact_quote,quote_hash,supersession_state,created_at,attachment_checked_at,evidence_state,found_for) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 evidence_id,
                 query_id,
@@ -1344,9 +1355,13 @@ def add_evidence(
                 hashlib.sha256(quote.encode()).hexdigest(),
                 _source_supersession(conn, document_id),
                 now(),
-                now(),  # chosen by a person, so it is not swept as an automatic find
+                None if found_for else now(),  # chosen by a person, so it is not swept as an automatic find
+                "proposed" if found_for else "verified",
+                found_for,
             ),
         )
+        if found_for and conn.execute("SELECT 1 FROM technical_queries WHERE id=? AND status='approved'", (query_id,)).fetchone():
+            raise ValueError("this reply was approved in the meantime: code adds no source to it")  # nothing is kept, the approval stands
         _approval_withdrawn(conn, query_id, actor_user_id, "evidence_added")
         _event(
             conn,
@@ -2102,8 +2117,10 @@ def add_draft(
     earlier_rulings: dict[str, list[str]] | None = None,
     direction: dict[str, Any] | None = None,
     checked_from: str | None = None,
+    from_word=None,
 ) -> dict[str, Any] | None:
-    """`checked_from`: the reply this version is, with one sentence checked by an engineer (`technical_query_checked`): written only while
+    """`from_word`: called as (conn, draft id) in the same write, by `technical_query_word_import` only: the reply is a corrected Word file, which may
+    replace a reply that awaits approval. `checked_from`: the reply this version is, with one sentence checked by an engineer (`technical_query_checked`): written only while
     that reply is still the latest and awaits approval. `earlier_rulings`: what the draft rests on besides its sources, ids only (`technical_query_rulings.refs_of`): the earlier query
     records and the documents their replies cite; a viewer who may not see each is not shown the draft (`api._safe_item`).
     `direction`: who asks whom, the frame the draft was written in (`technical_query_direction`; fixed words only)."""
@@ -2114,8 +2131,14 @@ def add_draft(
     # version awaiting approval, the old one stays in the history and the event names it; approving is unchanged
     typed_under_review = current["status"] == "awaiting_review" and model is None
     checked = checked_from is not None and current["status"] == "awaiting_review"
-    if current["status"] not in {"received", "triage", "drafting", "changes_requested"} and not typed_under_review and not checked:
+    loaded = from_word is not None and current["status"] == "awaiting_review"
+    if current["status"] not in {"received", "triage", "drafting", "changes_requested"} and not typed_under_review and not checked and not loaded:
         raise ValueError("a draft cannot be added in the current query state")
+    if from_word is None and model is None:
+        from .technical_query_word_import import EDIT_IN_WORD, is_import
+
+        if is_import((current.get("drafts") or [None])[-1]):
+            raise ValueError(EDIT_IN_WORD)
     if citations is None and model is None:
         citations = carried_citations(current, answer)
     if question is None:  # the wording the draft answers: the one the system works from now
@@ -2153,6 +2176,16 @@ def add_draft(
                 _direction.dumps(direction),
             ),
         )
+        if from_word is not None:
+            moved = conn.execute(
+                "UPDATE technical_queries SET status='awaiting_review',updated_at=? WHERE id=? AND status IN "
+                "('received','triage','drafting','awaiting_review','changes_requested') AND NOT EXISTS (SELECT 1 FROM query_drafts d WHERE "
+                "d.query_id=technical_queries.id AND d.version=? AND COALESCE(d.model,'')='')",
+                (now(), query_id, version - 1),
+            ).rowcount
+            if not moved:
+                raise ValueError("this reply changed or was decided a moment ago; open it again")
+            from_word(conn, did)
         conn.execute(
             "UPDATE technical_queries SET status='awaiting_review',updated_at=? WHERE id=?",
             (now(), query_id),
@@ -2346,7 +2379,12 @@ _ALLOWED = {
 
 
 def _evidence_decided(current: dict[str, Any]) -> None:
-    """Every passage found for the current wording is decided (ValueError otherwise)."""
+    """Every passage found for the current wording is decided (ValueError otherwise), and every clause this reply only suggests, whatever the wording."""
+    from .technical_query_word_sources import suggested_in
+
+    asked = suggested_in(current["drafts"][-1].get("citations_json")) if current.get("drafts") else set()
+    if any(row["id"] in asked and row["evidence_state"] == "proposed" for row in current.get("evidence", [])):
+        raise ValueError("the app found a clause of this reply only by its number: press Keep or Do not use beside it, then approve")
     for row in current.get("evidence", []):
         # a passage the system found for an EARLIER wording, untouched by anyone, is not part of this answer: it is folded on the page
         # and needs no decision (builder C's walk, 26 Nov 2026); every passage found for the current wording still does (lead-4)
@@ -2412,7 +2450,10 @@ def _require_cited(current: dict[str, Any]) -> None:
         for row in current.get("evidence", [])
         if row["evidence_state"] == "verified" and row["supersession_state"] == "current"
     }
-    if not any(isinstance(c, dict) and c.get("evidence_id") in good for c in cited):
+    ids = {c.get("evidence_id") for c in cited if isinstance(c, dict)}
+    if not ids & good and any(r["id"] in ids and r["evidence_state"] == "verified" and r["supersession_state"] == "unknown" for r in current.get("evidence", [])):
+        raise ValueError("no source of this reply is confirmed as the revision in use yet: press \u201cConfirm source document\u201d beside one of its sources (an administrator), then approve")
+    if not ids & good:
         raise ValueError("the draft cites no verified, current evidence of this query; add a citation before approval")
 
 

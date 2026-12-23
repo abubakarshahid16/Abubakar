@@ -124,7 +124,7 @@ export async function downloadDraftReply(queryId: string): Promise<string | null
  *  be downloaded, marked a draft, before anyone approves it), never "Approved"; otherwise the list's own words stand (`fallback`, which
  *  keeps "needs a person" and the rest). */
 export function approvalChipWords(status: string, mode: ApprovalMode | null, fallback: string): string {
-  if (mode === "optional" && status === "awaiting_review" && fallback === "Waiting for approval") return "Draft (not approved)";
+  if (mode === "optional" && status === "awaiting_review" && fallback === "Awaiting approval") return "Draft (not approved)";
   return fallback;
 }
 

@@ -6,7 +6,7 @@ import type { ReactElement } from "react";
 
 import { Fold } from "../components/kit/Kit";
 import { SourceText } from "./TechnicalQuerySourceLinks";
-import { boldPieces, bulletText, plainTitle, plainWords, pointGroups, replyBlocks } from "./technicalQueryReadable";
+import { boldPieces, bulletText, plainTitle, plainWords, pointGroups, shortPoint, replyBlocks } from "./technicalQueryReadable";
 
 function Inline({ text }: { text: string }) {
   return <>{boldPieces(text).map((p, i) => (p.bold ? <strong key={i} className="font-semibold">{p.text}</strong> : <SourceText key={i} text={p.text} />))}</>;
@@ -149,6 +149,12 @@ export function RevisionLines({ documents, isAdmin }: { documents: string[]; isA
   );
 }
 
+/** One point: a long one (a check that lists all it found) says what it is in plain sight and opens to the rest (23 Dec 2026: one ran over half a page). */
+function Point({ mark }: { mark: string }) {
+  const [head, rest] = shortPoint(plainWords(mark));
+  return rest ? <>{head} <Fold title="Show the rest of this point" testId="point-rest">{rest}</Fold></> : <>{head}</>;
+}
+
 /** What to check before approval: each point once; several of one kind are one line with their count, which opens to all of them. */
 export function PointsToCheck({ marks, listedAbove }: { marks: string[]; listedAbove?: string[] }) {
   const { total, groups } = pointGroups(marks, listedAbove);
@@ -158,8 +164,8 @@ export function PointsToCheck({ marks, listedAbove }: { marks: string[]; listedA
       <h4 className="text-base font-semibold text-slateish-100">{`${total} point${total === 1 ? "" : "s"} to check before approval`}</h4>
       <ul className="mt-2 max-w-prose list-disc space-y-1 pl-5 text-base">
         {groups.map((g) => open.includes(g)
-          ? <li key={g.title} className="list-none"><Fold title={plainWords(g.title)} testId="question-mark-group"><ul className="list-disc space-y-1 pl-5">{g.marks.map((mark) => <li key={mark} data-testid="question-mark">{plainWords(mark)}</li>)}</ul></Fold></li>
-          : <li key={g.title} data-testid="question-mark">{plainWords(g.title)}</li>)}
+          ? <li key={g.title} className="list-none"><Fold title={plainWords(g.title)} testId="question-mark-group"><ul className="list-disc space-y-1 pl-5">{g.marks.map((mark) => <li key={mark} data-testid="question-mark"><Point mark={mark} /></li>)}</ul></Fold></li>
+          : <li key={g.title} data-testid="question-mark"><Point mark={g.title} /></li>)}
       </ul>
     </>
   );
