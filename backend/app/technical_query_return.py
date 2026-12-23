@@ -1352,21 +1352,25 @@ def _pdf_pages(data: bytes) -> tuple[list[str], int]:
 
 
 #: The PDF worker (reviewer A of #2325, round 4: stop enumerating bombs, bound the reader): every operation that opens a contractor
-#: PDF runs in a short-lived process of its own, with no settings, database or secrets. It is killed when it passes its time
-#: (waiting for a free worker counts) or its memory: the system's own limit where it enforces one (Linux), and in every case this
+#: PDF runs in a short-lived process of its own, with no settings, database or secrets. It is killed when it passes its processor
+#: time (what a hostile file burns), its time on the clock (waiting for a free worker counts) or its memory: the system's own limit where it enforces one (Linux), and in every case this
 #: process watching the worker's memory several times a second (macOS does not enforce a memory limit). This process holds no PDF
-#: lock while it waits. Two at a time at most. Filling and then showing a file is two jobs: at most 2 x 5 s.
+#: lock while it waits. Two at a time at most. The clock allows more than the processor time: on a computer busy with other work a
+#: good form was refused as unsafe after 5 s of waiting, and opened at the next try. That stop now says what it is.
 PDF_WORKER_SECONDS = 5.0
+PDF_WORKER_WALL_SECONDS = 20.0
 PDF_WORKER_MEMORY = 1024 * 1024 * 1024
 PDF_NOT_SAFE = "the PDF could not be read safely"
+PDF_BUSY = "this computer was too busy to open the PDF in time (open this query again in a minute)"
 _WORKERS = __import__("threading").BoundedSemaphore(2)
 #: The last worker's process id (tests check it is gone after a stop).
 last_worker_pid: int | None = None
 
 
 def _in_worker(job: dict[str, Any], data: bytes) -> tuple[dict[str, Any], bytes]:
-    """Run one job in the PDF worker: (its JSON answer, its bytes). FormError with the worker's own plain reason, or PDF_NOT_SAFE
-    on a stop at the time or memory limit, a crash, an answer that does not read, or no free worker in time."""
+    """Run one job in the PDF worker: (its JSON answer, its bytes). FormError with the worker's own plain reason, PDF_BUSY
+    when the clock ran out first (no free worker counts), or PDF_NOT_SAFE on a stop at the processor-time or memory limit, a crash,
+    or an answer that does not read."""
     import subprocess
     import sys
     import time
@@ -1378,9 +1382,9 @@ def _in_worker(job: dict[str, Any], data: bytes) -> tuple[dict[str, Any], bytes]
     )
 
     global last_worker_pid
-    deadline = time.monotonic() + PDF_WORKER_SECONDS
-    if not _WORKERS.acquire(timeout=PDF_WORKER_SECONDS):
-        raise FormError(PDF_NOT_SAFE)
+    deadline = time.monotonic() + PDF_WORKER_WALL_SECONDS
+    if not _WORKERS.acquire(timeout=PDF_WORKER_WALL_SECONDS):
+        raise FormError(PDF_BUSY)
     stopped = None
     try:
         env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TQ_PDF_WORKER_MEMORY": str(PDF_WORKER_MEMORY),
@@ -1398,11 +1402,13 @@ def _in_worker(job: dict[str, Any], data: bytes) -> tuple[dict[str, Any], bytes]
             except subprocess.TimeoutExpired:
                 sent = None  # sent once; a later call only collects the answer
             try:
-                over = watched.memory_info().rss > PDF_WORKER_MEMORY
+                used = watched.cpu_times()
+                over = "memory" if watched.memory_info().rss > PDF_WORKER_MEMORY else \
+                    "processor time" if used.user + used.system > PDF_WORKER_SECONDS else None
             except psutil.Error:  # ended between two looks: the next call collects it
-                over = False
+                over = None
             if over or time.monotonic() >= deadline:
-                stopped = "memory" if over else "time"
+                stopped = over or "clock"
                 proc.kill()
                 proc.communicate()
                 break
@@ -1410,7 +1416,7 @@ def _in_worker(job: dict[str, Any], data: bytes) -> tuple[dict[str, Any], bytes]
         _WORKERS.release()
     if stopped:
         log.info("technical query: PDF worker stopped at the %s limit", stopped)
-        raise FormError(PDF_NOT_SAFE)
+        raise FormError(PDF_BUSY if stopped == "clock" else PDF_NOT_SAFE)
     head, _sep, body = out.partition(b"\n")
     try:
         reply = json.loads(head)
