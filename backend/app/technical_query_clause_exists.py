@@ -204,29 +204,36 @@ def _only_absent(sentence: str, clause: str, part: str, revision: str | None = N
     """The whole sentence says that this clause is not in this part, and nothing else. A revision named with the part must be the one searched."""
     number, bare = re.escape(clause), re.escape(part)
     name = rf"(?:the[ ])?{bare}" + (rf"(?:,?[ ]rev(?:ision)?\.?[ ]?0*{int(revision)})?" if str(revision or "").isdigit() else "")
+    again = rf"(?:[ ]\({name}\))?"  # "... in the contract documents held (Schedule K)"
     said = " ".join(_NOT_WORDS.sub(" ", re.sub(r"^\W*(?:\d{1,2}[.)]\s+)?", "", sentence)).split()).casefold().rstrip(" .")
-    return bool(re.fullmatch(rf"(?:the[ ])?(?:cited[ ]|referenced[ ]|named[ ])?(?:sub-?)?clause[ ]{number}(?:[ ](?:of|in)[ ]{name}{_CITED_IN}[ ]{_GONE}|{_CITED_IN}[ ]{_GONE}[ ](?:in[ ]|of[ ])?{name}){_HELD_IN}", said)
-                or re.fullmatch(rf"{name},?[ ](?:sub-?)?clause[ ]{number}{_CITED_IN}[ ]{_GONE}(?:[ ](?:in[ ]|of[ ])?{name})?{_HELD_IN}", said)
-                or re.fullmatch(rf"no[ ](?:such[ ])?(?:sub-?)?clause[ ]{number}[ ](?:is[ ]found|was[ ]found|exists)[ ]in[ ]{name}{_HELD_IN}", said))
+    if re.fullmatch(rf"(?:the[ ])?(?:sub-?)?clause[ ]{number}{_CITED_IN}[ ]{_GONE}{_HELD_IN}[ ]\({name}\)", said):
+        return True
+    return bool(re.fullmatch(rf"(?:the[ ])?(?:cited[ ]|referenced[ ]|named[ ])?(?:sub-?)?clause[ ]{number}(?:[ ](?:of|in)[ ]{name}{_CITED_IN}[ ]{_GONE}|{_CITED_IN}[ ]{_GONE}[ ](?:in[ ]|of[ ])?{name}){_HELD_IN}{again}", said)
+                or re.fullmatch(rf"{name},?[ ](?:sub-?)?clause[ ]{number}{_CITED_IN}[ ]{_GONE}(?:[ ](?:in[ ]|of[ ])?{name})?{_HELD_IN}{again}", said)
+                or re.fullmatch(rf"no[ ](?:such[ ])?(?:sub-?)?clause[ ]{number}[ ](?:is[ ]found|was[ ]found|exists)[ ]in[ ]{name}{_HELD_IN}{again}", said))
 
 
+#: A sentence break, and the one after a label that closes the sentence before it ("Accepted. (... to be checked) Clause 9.7 is not found").
+_SENTENCE_OR_LABEL = re.compile(_SENTENCE.pattern + r"|(?<=[ ]to[ ]be[ ]checked\))[ \t]++(?=[A-Z])")
 #: "[S5] [S5]": one source named twice in a row.
 _TWICE = re.compile(r"(\[S\d{1,3}\])(?:[ \t]{0,3}\1)+")
 
 
 def proven_absent(answer: str, results: list[dict[str, Any]]) -> str:
-    """The reply without the labels "clause not checked", "no source given" and "say where it was not found" on a sentence that says ONLY what this
+    """The reply without the labels "clause not checked", "no source given", "position with no source" and "say where it was not found" on a sentence that says ONLY what this
     query's own clause check found: that this clause is not in this contract part, which the sentence names. A sentence with another number, or on another clause or part, keeps its label. The same source mark
     twice in a row stands once. No other word changes."""
-    from .answer import QUERY_NO_SOURCE_LABEL, split_outside_marks
+    from .answer import QUERY_NO_SOURCE_LABEL, QUERY_POSITION_LABEL, split_outside_marks
     from .answer_sections import CLAUSE_NOT_CHECKED
+    from .technical_query_second_look import BEFORE
+    from .technical_query_unsupported import POSITION_LABEL
 
     absent = [(r["clause"], str(r["part"]).casefold(), r.get("revision")) for r in results or [] if r.get("state") == "not_found" and r.get("part")]
     lines = []
     for line in (answer or "").split("\n"):
-        pieces, changed = split_outside_marks(_SENTENCE, line), False
+        pieces, changed = split_outside_marks(_SENTENCE_OR_LABEL, line), False
         for n, piece in enumerate(pieces):
-            labels = (QUERY_NO_SOURCE_LABEL, CLAUSE_NOT_CHECKED, BOUNDARY_LABEL)
+            labels = (QUERY_NO_SOURCE_LABEL, CLAUSE_NOT_CHECKED, BOUNDARY_LABEL, QUERY_POSITION_LABEL, POSITION_LABEL)
             if not any(label in piece for label in labels):
                 continue
             bare = piece
@@ -234,7 +241,7 @@ def proven_absent(answer: str, results: list[dict[str, Any]]) -> str:
                 bare = bare.replace(f" {label}", "").replace(label, "")
             if BOUNDARY_LABEL in piece and re.search(r"\bexists?\b", bare, re.IGNORECASE):  # "does not exist" says more than a search can
                 continue
-            if any(_only_absent(bare, clause, part, revision) for clause, part, revision in absent):
+            if any(_only_absent(bare.replace(BEFORE, "", 1), clause, part, revision) for clause, part, revision in absent):
                 pieces[n], changed = bare, True
         lines.append(_TWICE.sub(r"\1", " ".join(pieces) if changed else line))
     return "\n".join(lines)

@@ -237,6 +237,16 @@ def test_what_the_clause_check_found_itself_needs_no_source_and_all_else_keeps_i
                  f"Clause 9.7.2 is not found in Schedule K Attachment B {label}."):  # fmt: skip
         assert E.proven_absent(kept, found) == kept
     assert E.proven_absent(f"1. Clause 9.7.2 is not found in Schedule K in the contract documents held {label}.", found) == "1. Clause 9.7.2 is not found in Schedule K in the contract documents held."
+    from app.answer import QUERY_POSITION_LABEL as P
+    from app.technical_query_unsupported import POSITION_LABEL as C
+
+    gone = "Clause 9.7.2 of Schedule K cited by the contractor was not found in the contract documents held"
+    assert E.proven_absent(f"{gone} (Schedule K) {label}.", found) == f"{gone} (Schedule K)."
+    assert E.proven_absent(f"The lid is accepted. {C} {gone} {P}.", found) == f"The lid is accepted. {C} {gone}."
+    assert E.proven_absent(f"- Wording before the letter was shortened: {gone} {label}.", found) == f"- Wording before the letter was shortened: {gone}."
+    assert E.proven_absent(f"Clause 9.7.2 is not found in the contract documents held (Schedule K) {label}.", found) == "Clause 9.7.2 is not found in the contract documents held (Schedule K)."
+    for kept in (f"{gone} (Schedule M) {label}.", f"The lid is accepted {P}.", f"{gone}, so the lid is accepted {P}."):
+        assert E.proven_absent(kept, found) == kept
     text = "**Head**\n- One.  Two spaces stay\n\n1. Sr. No. 89 of the invented record [S1]."
     assert E.proven_absent(text, []) == text
 
@@ -403,3 +413,14 @@ def test_a_form_that_timed_out_once_is_drawn_again(monkeypatch, tmp_path):
 
     monkeypatch.setattr(R, "_pdf_pages", pages)
     assert R._view({"path": str(path)})["pages"] and len(calls) == 2
+
+
+def test_a_heading_of_the_form_is_no_request_and_every_real_one_stays():
+    from app import technical_query_wording as W
+
+    rows = [{"question": q, "filename": "a.pdf", "page": 1} for q in ("Confirm the lid width of 40 mm.", "Contractor's Proposed Solution:", "3. Description of Conflict", "Lid material", "Attachments")]
+    assert [p["question"] for p in W.settled(rows, [])] == ["Confirm the lid width of 40 mm.", "Lid material"]
+    assert W.settled([{"question": "Technical Query"}], [])  # never the last one
+    for said in ("Clarification on Drawing 4521.", "Clarification requested on drawings 4521 and 4522", "Request for information on drawing 4521-07", "Contractor requests clarification on document 4521", "Request to issue drawing 4521",
+                 "Request for supporting documents", "Company to issue the drawings", "Contractor requests the reference documents", "Reference drawing 12"):  # fmt: skip
+        assert not W._form_heading(said), said

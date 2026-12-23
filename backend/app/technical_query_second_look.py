@@ -101,8 +101,8 @@ COMPARE = (
     "drawing was not seen\" proves nothing). Copy the sentence and say `why` in a few words. `unproven`: true only when the sentence gives a decision on "
     "something the query asks (accepted or not, a conflict or none, which document or material applies, who pays), the FIRST letter gives the same decision, and "
     "the words of its source mark CONTRADICT it, or are about another item, area or stage than the decision, or its reason is only that a paper was not seen. "
-    "A source that supports the decision in general, or a decision that applies the contract's rule (order of precedence, most stringent requirement), is NOT "
-    "unproven: the engineer checks it. Else false. `in_first`: true when the FIRST letter says the same thing with the same fault, so the shortening did not make it (never when the sentence beside it was cut and carried the condition or the item). With nothing to say, an empty list."
+    "A source that supports the decision in general is NOT unproven. A decision by a rule of the contract (order of precedence, most stringent requirement, a cost "
+    "rule) is unproven when the letter, the query or the words of its mark show that the rule is for another case than this one. Else false. `in_first`: true when the FIRST letter says the same thing with the same fault, so the shortening did not make it (never when the sentence beside it was cut and carried the condition or the item). With nothing to say, an empty list."
 )
 COMPARED = {
     "type": "object", "required": ["points", "against"],
@@ -701,8 +701,9 @@ AGAIN = (
     "\n\nA CHECKING ENGINEER READ YOUR FIRST REPLY TO THIS QUESTION AND FOUND DECISIONS WHOSE SOURCE SAYS SOMETHING ELSE:{said}\n"
     "Write the whole reply again from the sources above. For each of these points look in every source for the words that decide it. Decide "
     "by them and cite them; words that support the decision in general are enough. Only when no source bears on it, do not "
-    "decide that fact: say that it is not yet confirmed and what is needed (stance not_yet_confirmed). STILL give the contract's rule that decides what the contractor "
-    "does in either case, with its citation: the order of precedence, the most stringent requirement, an earlier COMPANY answer. Every other point is answered in full, as before."
+    "decide that fact: say that it is not yet confirmed and what is needed (stance not_yet_confirmed). STILL give the contract's rule that is written for this case, with its citation, when it decides "
+    "what the contractor does either way: the order of precedence, an earlier COMPANY answer. Leave out a rule whose condition nobody says is met. "
+    "Every other point is answered in full, as before."
 )
 #: Opens the note on a decision that stands in the letter although the comparison found it not proven: it holds approval until the decision is
 #: corrected, or the engineer takes the note out (`technical_query_auto.approval_reasons`).
@@ -815,6 +816,11 @@ def _kinds(refusal: str) -> str:
         elif line.strip():
             said.append([" ".join(line.split(":")[0].split(".")[0].split()[:12]), 0])
     return "; ".join(f"{head} ({n})" if n else head for head, n in said)
+
+
+def once_more(again: Callable[[str], str], found: Iterable[str]) -> str | None:
+    """The reply written once more from its sources with what was found in it, or None when it cannot be read."""
+    return _readable(again(AGAIN.format(said=_listed(found))))
 
 
 def _nothing_proven(sentences: Iterable[str]) -> list[str]:

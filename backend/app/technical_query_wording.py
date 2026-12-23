@@ -239,6 +239,17 @@ def _facts_joined(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{**p, "question": p["question"] + joined[id(p)]} if id(p) in joined else p for p in out]
 
 
+#: Whole headings printed on a query form, nothing else: a line with one more word or a number may be a request.
+_FORM_HEADING = re.compile(
+    r"\W*(?:\(?\w{1,2}[.)]\s*)?(?:(?:contractor|company)(?:['\u2019]s)?\s+)?(?:(?:proposed|suggested)\s+(?:solution|resolution)s?|(?:description|details|background|basis|reason)s?\s+(?:of|for)\s+(?:the\s+)?"
+    r"(?:conflict|query|issue|request|clarification)(?:\s+finding)?|(?:technical\s+)?query\s+(?:description|details)|(?:supporting|reference|attached)\s+(?:documents|drawings)|attachments?|references?|background|subject|"
+    r"conflict\s+finding(?:\s+clarification)?|technical\s+query)\W*", re.IGNORECASE)  # fmt: skip
+
+
+def _form_heading(said: str) -> bool:
+    return "?" not in said and len(said) <= 90 and _FORM_HEADING.fullmatch(said) is not None
+
+
 def settled(proposals: list[dict[str, Any]], context: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The requests found, tidied as the module note says. Each keeps its file and page."""
     _pages, files = pages_of(context)
@@ -256,7 +267,7 @@ def settled(proposals: list[dict[str, Any]], context: list[dict[str, Any]]) -> l
             continue
         out.append({**p, "question": said})
     out = _facts_joined(_once(out))
-    out = [p for p in out if not _title_line(p["question"])] or out  # never the last one: a query keeps something to read
+    out = [p for p in out if not _title_line(p["question"]) and not _form_heading(p["question"])] or out  # never the last one: a query keeps something to read
     return out + unread(files, [p["question"] for p in out]) if out else out
 
 

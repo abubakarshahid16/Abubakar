@@ -172,3 +172,33 @@ def test_a_basis_line_names_the_paper_and_the_clause_of_its_words(standards, lin
     rows = [{"text": "It is painted twice.", "document_id": cited, "page_start": 3, "page_end": 3}]
     marks = B.marks(f"**Company evaluation**\nSAES-X-778 [S1].\n\n**Basis**\n- {line}", rows)
     assert (not marks) if says is None else (len(marks) == 1 and says in marks[0])
+
+
+def test_a_clause_named_by_its_paper_alone_is_a_name_when_the_cited_source_is_that_clause():
+    from app import answer as A
+
+    source = [{"text": "The stricter invented rule wins.", "locator": "4.3 Invented rule", "title": "SCHEDULE Z", "filename": "z.pdf"}]
+    assert "4.3" not in A._without_paper_clauses("Schedule Z 4.3 makes the stricter rule win.", source)
+    for kept in ("Schedule Y 4.3 makes the stricter rule win.", "Schedule Z 4.4 makes it win.", "Schedule Z 4.3 mm is the width.", "The width is 4.3 here."):
+        assert A._without_paper_clauses(kept, source) == kept
+
+
+def test_a_paper_that_was_not_seen_needs_no_source_and_all_else_does():
+    from app.answer_structure import paper_not_seen
+
+    for line in ("Drawing AB-1234 is not held.", "The lid sheet AB-12 was not compared.", "Not held: lid sheet AB-12 and ISO 99999", "Sheets AB-1 and AB-2 are not held, so they were not compared.",
+                 "The text of ISO 99999 was not among the sources, so no comparison is given.", "SAES-X-001 was not compared either.", "SAES-X-001 itself was not among the sources."):
+        assert paper_not_seen(line), line
+    for line in ("Drawing AB-1234 is not held and the lid is accepted.", "The lid limit of 40 mm is not held.", "ISO 99999 is not compared because AB-12 governs.", "COMPANY approval is not available.",
+                 "Drawing AB-12 is not held. The width is 40 mm.", "Drawing AB-12 is not required.", "A deviation from SAES-X-001 is not available.", "The 30 day extension is not available.", "Relief from ISO 99999 is not held.",
+                 "The 40 mm lid is not held.", "Use of UNS 31603 is not seen.", "SAES-X-001 was not among the sources; its 40 mm limit is met."):  # fmt: skip
+        assert not paper_not_seen(line), line
+
+
+def test_a_source_named_without_words_is_unproven_but_no_false_quote():
+    from app import answer as A
+
+    passages = [{"text": "The invented lid shall be 40 mm wide.", "filename": "z.pdf"}]
+    dropped: list[dict] = []
+    A.verify_claims("The lid is 40 mm wide [S1].\nThe lid is 40 mm wide [S1 \"forty invented wide lids\"].", passages, question="x", dropped=dropped, label_failed=True)
+    assert [d["why"] for d in dropped] == [A.NO_WORDS_WHY, "quoted words not found on the cited page"]
