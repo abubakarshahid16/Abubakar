@@ -43,6 +43,8 @@ CARRIED = [
 ]
 LETTER["carried"] = CARRIED
 FITS = {"decisions": [], "unproven": []}
+#: A mark whose words are proof only, as it stands in the reply's text.
+PROOF = ' : \\"'
 
 
 def _named(**changed):
@@ -164,7 +166,7 @@ def test_a_condition_and_a_second_decision_that_vanish_are_found_whatever_source
 @pytest.mark.parametrize("position", [LETTER["position"]["proposal"], [LETTER["position"]["proposal"]], {"text": LETTER["position"]["proposal"], "basis": "Book"}])
 def test_a_cost_position_in_another_form_is_never_dropped(position):
     told, ask = _asks(SHEET, {**LETTER, "position": position})
-    got = D.written("q", PROMPT, ask)
+    got = D.written("q", PROMPT, ask).replace(PROOF, ' \\"')
     assert json.loads(got)["position"]["proposal"] == LETTER["position"]["proposal"] and len(told) == 2
     assert "contractor's cost" in F.letter_part(F.assemble(got))
 
@@ -521,11 +523,21 @@ def test_a_small_point_the_letter_left_out_is_put_in_by_code_without_a_second_le
     assert got["evaluation"][0].endswith(r["their_reasons"][0]) and not any(D.LEFT_OUT in n or D.HELD in n for n in got["notes"])
 
 
+def test_the_words_of_a_mark_are_proof_and_are_printed_only_where_the_sentence_needs_them():
+    """A badly read scan stood in a letter as a quotation (23 Dec 2026)."""
+    rows = ['Keep the red lid [S1 "LDS. CS NNF zV RED AR DISTRIBUTION"].', 'The lid is accepted [S2 "only when the hinge is steel"].', 'The lid is wide [S1 "at least 900 mm wide"].',
+            'The book says [S1 "every lid shall be wide"].', 'Keep the lid [S1 "the lid stays as drawn"]. Send the sheet [S2 "send the sheet to COMPANY"].']  # fmt: skip
+    kept = D._proof_only({"resolution": rows, "notes": [rows[0]]})
+    assert kept["resolution"][0] == 'Keep the red lid [S1 : "LDS. CS NNF zV RED AR DISTRIBUTION"].' and kept["notes"] == [rows[0]]
+    assert kept["resolution"][1:4] == rows[1:4]
+    assert kept["resolution"][4].count(' : "') == 2
+
+
 def test_a_small_point_said_without_its_value_takes_the_decided_words_and_is_never_said_twice():
     r = {**SHEET["requests"][0], "to_do": [*SHEET["requests"][0]["to_do"], "Send the lid drawing within 14 days."]}
     letter = {**LETTER, "resolution": [*LETTER["resolution"], "Send the lid drawing soon."], "carried": [*CARRIED, {"id": "R1.T2", "sentences": ["Send the lid drawing soon."], "answer": "point"}]}
     told, ask = _asks({**SHEET, "requests": [r]}, letter)
-    got = json.loads(D.written("q", PROMPT, ask))
+    got = json.loads(D.written("q", PROMPT, ask).replace(PROOF, ' \\"'))
     assert len(told) == 2 and got["resolution"] == [*LETTER["resolution"], "Send the lid drawing within 14 days."]
 
 
@@ -562,3 +574,7 @@ def test_an_exception_of_a_deciding_clause_that_nobody_settled_holds_approval(mo
         monkeypatch.setattr(C, "truly_not_held", lambda _p, truly=truly: truly)
         assert bool(D.open_exceptions({**sheet, "exceptions": [{**entry, "here": "paper_not_held", "paper": "Lid Philosophy"}]}, prompt)) is not truly
 
+
+def test_an_exception_that_applies_is_told_to_the_engineer():
+    told, ask = _asks({**SHEET, "exceptions": [{"words": "except hot lids", "here": "applies", "text": "Hot lids stay blue."}]}, LETTER)
+    assert D.EXCEPTION_APPLIES + "Hot lids stay blue." in json.loads(D.written("q", PROMPT, ask))["notes"]

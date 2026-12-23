@@ -1483,12 +1483,17 @@ _WORKERS = __import__("threading").BoundedSemaphore(2)
 last_worker_pid: int | None = None
 
 
+#: How long one look at the PDF worker waits for its answer before its memory and time are looked at.
+FIRST_LOOK_SECONDS = 0.05
+
+
 def _in_worker(job: dict[str, Any], data: bytes) -> tuple[dict[str, Any], bytes]:
     """Run one job in the PDF worker: (its JSON answer, its bytes). FormError with the worker's own plain reason, PDF_BUSY
     when the clock ran out first (no free worker counts), or PDF_NOT_SAFE on a stop at the processor-time or memory limit, a crash,
     or an answer that does not read."""
     import subprocess
     import sys
+    import tempfile
     import time
 
     import psutil
@@ -1505,29 +1510,32 @@ def _in_worker(job: dict[str, Any], data: bytes) -> tuple[dict[str, Any], bytes]
     try:
         env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TQ_PDF_WORKER_MEMORY": str(PDF_WORKER_MEMORY),
                "TQ_PDF_WORKER_SECONDS": str(int(PDF_WORKER_SECONDS) + 2)}
-        proc = subprocess.Popen([sys.executable, "-E", "-s", "-m", tq_pdf_worker.__name__], cwd=str(Path(__file__).resolve().parent.parent),
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
-                                start_new_session=True)
+        # handed over in a file, not through a pipe: a worker that starts slowly had taken only a part of a large PDF at the first look, and the rest was
+        # never sent (23 Dec 2026: "too busy to open the PDF", now and then)
+        with tempfile.TemporaryFile() as given:
+            given.write(json.dumps(job).encode() + b"\n" + data)
+            given.seek(0)
+            proc = subprocess.Popen([sys.executable, "-E", "-s", "-m", tq_pdf_worker.__name__], cwd=str(Path(__file__).resolve().parent.parent),
+                                    stdin=given, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
+                                    start_new_session=True)
         last_worker_pid = proc.pid
         watched = psutil.Process(proc.pid)
-        sent: bytes | None = json.dumps(job).encode() + b"\n" + data
         while True:
             try:
-                out, _err = proc.communicate(sent, timeout=max(0.0, min(0.05, deadline - time.monotonic())))
+                out, _err = proc.communicate(timeout=max(0.0, min(FIRST_LOOK_SECONDS, deadline - time.monotonic())))
                 break
-            except subprocess.TimeoutExpired:
-                sent = None  # sent once; a later call only collects the answer
-            try:
-                used = watched.cpu_times()
-                over = "memory" if watched.memory_info().rss > PDF_WORKER_MEMORY else \
-                    "processor time" if used.user + used.system > PDF_WORKER_SECONDS else None
-            except psutil.Error:  # ended between two looks: the next call collects it
-                over = None
-            if over or time.monotonic() >= deadline:
-                stopped = over or "clock"
-                proc.kill()
-                proc.communicate()
-                break
+            except subprocess.TimeoutExpired:  # still at work: its limits are looked at
+                try:
+                    used = watched.cpu_times()
+                    over = "memory" if watched.memory_info().rss > PDF_WORKER_MEMORY else \
+                        "processor time" if used.user + used.system > PDF_WORKER_SECONDS else None
+                except psutil.Error:  # ended between two looks: the next call collects it
+                    over = None
+                if over or time.monotonic() >= deadline:
+                    stopped = over or "clock"
+                    proc.kill()
+                    proc.communicate()
+                    break
     finally:
         _WORKERS.release()
     if stopped:

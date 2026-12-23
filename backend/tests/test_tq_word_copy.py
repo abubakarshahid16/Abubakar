@@ -287,3 +287,14 @@ def test_short_lines_of_a_page_of_short_lines_are_not_joined():
     for i, line in enumerate(("Question: which size?", "Drawing: invented", "Tag: V-901 of the list")):
         page.insert_text((60, 80 + 14 * i), line)
     assert "Question: which size?\nDrawing: invented\nTag: V-901" in copy(doc.tobytes())
+
+
+def test_a_large_form_reaches_a_worker_that_starts_slowly(monkeypatch):
+    """The first look came before the worker had taken the whole PDF, and the rest was never sent: "too busy to open the PDF" (23 Dec 2026)."""
+    import os
+
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "Company reply")
+    doc.embfile_add("lid", os.urandom(400_000))
+    monkeypatch.setattr(R, "FIRST_LOOK_SECONDS", 0.001)
+    assert len(doc.tobytes()) > 300_000 and form(doc.tobytes())

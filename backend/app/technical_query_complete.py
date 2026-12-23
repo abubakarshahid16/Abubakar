@@ -51,6 +51,8 @@ _NO_NAME = frozenset(
 _CONTRACT_PART = re.compile(r"\b(?:schedule|attachment|appendix|annex|exhibit|volume|part|division|form of agreement)\b", re.IGNORECASE)
 #: A query, a clarification or a letter asks about a paper, and a list of contents names it: neither is the paper.
 _ASKS_OF_IT = re.compile(r"(?<![A-Za-z])(?:TQ|CFC|IQ|RFI)(?![A-Za-z])|\b(?:letter|transmittal|minutes)\b", re.IGNORECASE)
+#: A revision written onto the number ("...-73_Rev1", "...-73-R1"), as file names have it.
+_REV_JOINED = re.compile(r"(?<=\d)[ _-]*(?:rev(?:ision)?|r)[ ._-]*(?:\d{1,2}[a-z]?|[a-z])(?![a-z0-9])", re.IGNORECASE)
 #: A paper that came with a query (a drawing the contractor attached) is a held paper; the query itself is not.
 _ATTACHED = re.compile(r"(?<![A-Za-z])(?:attachments?|att|annex|enclosures?|encl)(?![A-Za-z])", re.IGNORECASE)
 _LISTS_IT = re.compile(r"\b(?:contents|index|list of|documents? list|references?)\b|\.{5}", re.IGNORECASE)
@@ -62,7 +64,9 @@ _POINTED = re.compile(r"(?:\b(?:as per|per|refer(?:red)?(?: to)?|see|in accordan
 _IN_A_SENTENCE = re.compile(r"(?<![A-Za-z])(?!(?:number|no|document|drawing|specification|title|rev)\b)[a-z]{2,}[\s(]{1,3}$")
 #: A drawing sheet's own label, and the same when it opens its line right before the number.
 _DRAWING_LABEL = re.compile(r"\b(?:dr[ao]wing|drg|dwg)s?\b[\s.:]{0,4}(?:number\b|num\b|no\b|n\u00b0|n\u00ba|#)|\bdocument[ \t]+(?=[A-Z0-9]+[-_/])", re.IGNORECASE)
-_LABEL_ALONE = re.compile(r"(?:^|\n)(?![^\n]{0,40}\b(?:per|refer|see|ref)\b)[^\n(]{0,40}?\b(?:dr[ao]wing|drg|dwg|document|doc)\b[\s.:]{0,4}(?:number|num|no|id|n\u00b0|n\u00ba|#)?[\s.:]{0,6}$", re.IGNORECASE)
+_LABEL_BEFORE = re.compile(r"(\(?)\b(?:dr[ao]wing|drg|dwg|document|doc)\b[\s.:]{0,4}(?:number|num|no|id|n\u00b0|n\u00ba|#)?[\s.:]{0,6}$", re.IGNORECASE)
+_POINTED_LABEL = re.compile(r"\b(?:per|see|refer to|with|to|ref(?:erence)?\b\.?[ ]?\d{0,2}:?)\W+(?:\w+\W+)?$", re.IGNORECASE)
+_REFERENCES = re.compile(r"\breferences?\b", re.IGNORECASE)
 _POINTED_ABOVE = re.compile(r"\b(?:as per|per|refer to|see|in accordance with|according to|compl(?:y|ies) with)[ \t]*\n\s*$", re.IGNORECASE)
 
 
@@ -75,14 +79,19 @@ def _may_be_its_own(number: str, page: str) -> bool:
     labelled = _DRAWING_LABEL.search(page)
     hits = list(re.finditer(rf"(?<![A-Za-z0-9]){spaced.join(map(re.escape, parts))}(?![A-Za-z0-9])", page, re.IGNORECASE))
     top = len(page) - len(page.lstrip())
-    if any(_LABEL_ALONE.search(page[max(0, m.start() - 120) : m.start()]) or m.start() == top for m in hits):
-        return True
-    if not labelled and _LISTS_IT.search(page[:_HEAD]):
+    for m in hits:
+        before = page[max(0, m.start() - 120) : m.start()]
+        label = _LABEL_BEFORE.search(before)
+        if m.start() == top or (label and not label.group(1) and not _POINTED_LABEL.search(before[: label.start()])):
+            return True
+    if not labelled and _LISTS_IT.search(_REFERENCES.sub(" ", page[:_HEAD])):
         return False
     for m in hits:
         before = page[max(0, m.start() - 120) : m.start()]
         line = before.rsplit("\n", 1)[-1]  # the notes above a title block point to other papers
-        if _POINTED.search(line) or _IN_A_SENTENCE.search(line) or (not line.strip() and _POINTED_ABOVE.search(before)):
+        whole = line + page[m.start() :].split("\n", 1)[0]
+        first = not page[: m.start() - len(line)].strip() and len(whole.split()) <= 12  # a title and its number on the first line
+        if _POINTED.search(line) or (_IN_A_SENTENCE.search(line) and not first) or (not line.strip() and _POINTED_ABOVE.search(before)):
             continue
         near = {re.sub(r"[\W_]", "", o.group(0)).casefold() for o in like.finditer(page[max(0, m.start() - 200) : m.end() + 200])}
         if labelled or len(near) < 3:
@@ -98,18 +107,21 @@ def truly_not_held(paper: object) -> bool:
     from types import SimpleNamespace
 
     from . import agentic_rag, applicability, errors
+    from .config import settings
     from .db import connect
     from .standard_ids import cited_standards
 
-    name = re.sub(r"\b(?:rev(?:ision)?|issue|edition)\b\.?[ ]?\w{1,4}\b", " ", " ".join(str(paper or "").split())[:200], flags=re.IGNORECASE)
+    if not settings.technical_query_not_held_look_enabled:
+        return False  # nothing is said, and the point stays a thing for the engineer to look at
+    name = re.sub(r"\b(?:rev(?:ision)?|issue|edition)\b\.?[ ]?\w{1,4}\b", " ", _REV_JOINED.sub(" ", " ".join(str(paper or "").split())[:200]), flags=re.IGNORECASE)
 
     def words_in(text: str) -> list[str]:
         return [w for w in re.findall(r"[a-z0-9]+", text.casefold()) if (len(w) > 2 or w.isdigit()) and w not in _NO_NAME]
 
-    numbers = {n for n in re.findall(r"(?<![\w-])[A-Za-z0-9]+(?:[-_/][A-Za-z0-9]+)*(?![\w-])", name) if re.search(r"[A-Za-z]", n) and re.search(r"\d", n) and len(n) > 4}
+    numbers = {n for n in re.findall(r"(?<![\w-])[A-Za-z0-9]+(?:[-_/][A-Za-z0-9]+)*(?![\w-])", f"{name} {paper}"[:400]) if re.search(r"[A-Za-z]", n) and re.search(r"\d", n) and len(n) > 4}
     title = words_in(re.sub("|".join(map(re.escape, [*cited_standards(name), *numbers])) or r"(?!)", " ", name))
     words = title if len(title) > 1 else words_in(name)  # its title, looked for apart from a number that stands beside it
-    if _CONTRACT_PART.search(name) or not words or (len(words) < 2 and not numbers):
+    if _CONTRACT_PART.search(name) or not words or (len(words) < 2 and not any(n in name for n in numbers)):
         return False
 
     def flat(text: object) -> str:
