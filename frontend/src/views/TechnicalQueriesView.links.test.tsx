@@ -84,7 +84,8 @@ describe("the opened query: references, preview, editor", () => {
   it("a longer number is another document, and a name two documents share opens neither", () => {
     const linked = (text: string, refs: Parameters<typeof linkedPieces>[1]) => linkedPieces(text, refs).filter((p) => p.source).map((p) => p.text);
     const one = { label: "S1", name: "Invented Std 60", documentId: "c1", page: 2 };
-    expect(linked("See Invented Std 60-14 and Invented Std 60.2.", [one])).toEqual([]);
+    expect(linked("See Invented Std 60-14, Invented Std 60\u201314 and Invented Std 60.2.", [one])).toEqual([]);
+    expect(linked("See Invented Std 60.pdf, page 2.", [one])).toEqual(["Invented Std 60"]);
     expect(linked("See Invented Std 60. Then Invented Std 60, clause 1 [S1]-[S1].", [one])).toEqual(["Invented Std 60", "Invented Std 60", "[S1]", "[S1]"]);
     expect(linked("See Invented Std 60 [S2].", [one, { label: "S2", name: "Invented Std 60.pdf", documentId: "c2", page: 1 }])).toEqual(["[S2]"]);
   });

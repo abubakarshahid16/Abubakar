@@ -59,7 +59,7 @@ export function linkedPieces(text: string, refs: SourceRef[]): Array<{ text: str
   }
   if (!by.size || !text) return [{ text, source: null }];
   const words = [...by.keys()].sort((a, b) => b.length - a.length).map(escaped).join("|");
-  return text.split(new RegExp(`(?<![A-Za-z0-9])(${words})(?![A-Za-z0-9]|[-./][A-Za-z0-9])`, "gi")).filter(Boolean).map((piece) => ({ text: piece, source: by.get(piece.toLowerCase()) ?? null }));
+  return text.split(new RegExp(`(?<![A-Za-z0-9])(${words})(?![A-Za-z0-9]|[-./\u2013](?!(?:pdf|docx?|xlsx?)(?![a-z0-9]))[A-Za-z0-9])`, "gi")).filter(Boolean).map((piece) => ({ text: piece, source: by.get(piece.toLowerCase()) ?? null }));
 }
 
 /** Text whose source marks and cited names open their pages. */
