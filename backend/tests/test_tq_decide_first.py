@@ -384,6 +384,8 @@ def test_the_letter_has_every_thing_to_do_its_decision_needs_and_the_engineer_re
     got = D.needed_things({"requests": [request], "notes": ["old"]})
     assert got["requests"] == [{**request, "to_do": ["one", "two", "three", "four", "five", "six", "Ask for a waiver."]}]  # no limit; one of no kind stays
     assert got["notes"] == ["old", *(D.FURTHER + t for t in ("Not needed 0.", "Not needed 1.", "Not needed 2.", "No waiver before approval."))]
+    only = D.needed_things({"requests": [{**request, "to_do": [thing("Keep the red lid on the list.", D.AGAIN), thing("Ask for a waiver.", D.OWN_CHOICE)]}], "notes": []})
+    assert only["requests"][0]["to_do"] == ["Keep the red lid on the list.", "Ask for a waiver."]  # else the answer would say nothing to do
     accepted = D.needed_things({"requests": [{**request, "stance": "confirmed"}], "notes": []})
     assert "Ask for a waiver." not in accepted["requests"][0]["to_do"] and D.FURTHER + "Ask for a waiver." in accepted["notes"]
 
@@ -400,6 +402,9 @@ def test_a_figure_that_the_decisions_prove_elsewhere_gets_that_mark_and_no_other
     got = told(f"The hinge load of 7 kPa is not used {order}.")
     assert got["decision"] == f"The lid load of 1.2 kPa applies {order} {load}."
     assert got["their_reasons"] == [f"The hinge load of 7 kPa is not used {order}."]  # no mark of the decisions has it: it stays, and its label with it
+    cell = prompt.replace("The lid load is at least 1.2 kPa.", "1.2 kPa (25 psf)")
+    row = {"conflict": {}, "requests": [{"decision": f"The lid load of 1.2 kPa applies {order}.", "conditions": ['The lid load is at least 1.2 kPa [S2 "1.2 kPa (25 psf)"].']}]}
+    assert '[S2 "1.2 kPa (25 psf)"]' in D.with_known_marks(row, cell, "q")["requests"][0]["decision"]  # a cell of a table: the sentence that rests on it names the subject
     assert told("x", f"The hinge bolts carry 1.2 kPa {order}.")["decision"] == f"The hinge bolts carry 1.2 kPa {order}."  # the same figure of another thing proves nothing
     assert told("x", f"The lid load is not 1.2 kPa {order}.")["decision"] == f"The lid load is not 1.2 kPa {order}."
     assert told("x", f"The lid load of 1.3 kPa applies {order}.")["decision"] == f"The lid load of 1.3 kPa applies {order}."

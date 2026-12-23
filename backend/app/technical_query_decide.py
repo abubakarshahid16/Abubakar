@@ -46,8 +46,8 @@ MISSED = "\n\nYOUR LAST ANSWER LEFT OUT these items of the query. Return the who
 _POINTS = {"type": "array", "items": {"type": "string"}}
 #: What a listed thing to do really is: only the first is an instruction of this letter, and the second once (`needed_things`). Asked only "needed for this
 #: decision, or a general duty?" the app called 23 of 25 needed; an engineer needed 5 (23 Dec 2026).
-DO, OWN_CHOICE = "a_change_or_step_this_answer_starts", "only_if_they_still_want_otherwise"
-_KINDS = (DO, OWN_CHOICE, "says_a_decision_condition_or_request_for_data_again", "a_reason_a_right_or_a_rule", "their_duty_without_this_query")
+DO, OWN_CHOICE, AGAIN = "a_change_or_step_this_answer_starts", "only_if_they_still_want_otherwise", "says_a_decision_condition_or_request_for_data_again"
+_KINDS = (DO, OWN_CHOICE, AGAIN, "a_reason_a_right_or_a_rule", "their_duty_without_this_query")
 _THINGS = {"type": "array", "items": {"type": "object", "required": ["text", "is"], "properties": {
     "text": {"type": "string"}, "is": {"type": "string", "enum": list(_KINDS)}}}}  # fmt: skip
 SHEET = {
@@ -229,17 +229,20 @@ def without_claims(sheet: dict) -> dict:
 def needed_things(sheet: dict) -> dict:
     """The sheet with, for each request, only the things to do that its decision needs, however many; every other one stands in the notes, whole (marks of the
     trials, 23 Dec 2026: the letters listed every procedure that touches the subject). The way to ask for a deviation is said once in a letter, and only where
-    something was not accepted. One of no known kind stays."""
+    something was not accepted. One of no known kind stays, and so does one that says a condition again when the answer would else tell the contractor nothing to
+    do (23 Dec 2026: "keep it on the drawing and the line list" was gone, and only the way to ask for a deviation was left)."""
     general: list[str] = []
     way_told = False
 
     def needed(things: object, refused: bool) -> list[str]:
         nonlocal way_told
         out = []
-        for thing in things if isinstance(things, list) else [things]:
+        things = things if isinstance(things, list) else [things]
+        kinds = [thing.get("is") if isinstance(thing, dict) else None for thing in things]
+        starts = any(kind == DO or (kind not in _KINDS and _strings(thing)) for kind, thing in zip(kinds, things, strict=True))
+        for kind, thing in zip(kinds, things, strict=True):
             said = _strings({k: v for k, v in thing.items() if k != "is"} if isinstance(thing, dict) else thing)
-            kind = thing.get("is") if isinstance(thing, dict) else None
-            stays = kind not in _KINDS or kind == DO or (kind == OWN_CHOICE and refused and not way_told)
+            stays = kind not in _KINDS or kind == DO or (kind == AGAIN and not starts) or (kind == OWN_CHOICE and refused and not way_told)
             way_told = way_told or (stays and kind == OWN_CHOICE)
             (out if stays else general).extend(said)
         return out
@@ -264,7 +267,8 @@ def with_known_marks(sheet: dict, prompt: str, question: str) -> dict:
 
     blocks = blocks_of(prompt)
     last = max(blocks, default=0)
-    known = list(dict.fromkeys((int(m.group(1)), m.group(0)) for text in _strings({k: v for k, v in sheet.items() if k != "notes"}) for m in _MARK.finditer(text) if int(m.group(1)) in blocks))
+    texts = _strings({k: v for k, v in sheet.items() if k != "notes"})
+    known = list(dict.fromkeys((int(m.group(1)), m.group(0)) for text in texts for m in _MARK.finditer(text) if int(m.group(1)) in blocks))
 
     def clean(text: str, quoted: tuple[int, str] | None = None) -> bool:
         """No figure of the sentence is missing from what it cites; of the added mark only the quotation counts, with its source's head line."""
@@ -284,7 +288,8 @@ def with_known_marks(sheet: dict, prompt: str, question: str) -> dict:
         quote = _plain_words(_MARK.fullmatch(mark).group(2))
         there = " ".join(s for s in sentences_of(blocks[n]) if quote and quote in _plain_words(s)) or mark
         about = {w[:6] for w in _terms(said) if not re.search(r"\d", w)}
-        theirs = {w[:6] for w in _terms(f"{there} {blocks[n].splitlines()[0]}")}
+        carried = " ".join(_MARK.sub(" ", t) for t in texts if mark in t)  # a table's cell names no subject: the decided sentence that rests on it does
+        theirs = {w[:6] for w in _terms(f"{there} {carried} {blocks[n].splitlines()[0]}")}
         return bool(about) and 2 * len(about & theirs) >= len(about) and bool(_NOT.search(said)) == bool(_NOT.search(there)) and polarity_conflict(said, there) is None
 
     def proved(value: object) -> object:

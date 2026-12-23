@@ -47,7 +47,7 @@ PAPER_NOT_HELD = "Paper not held, compare it when it comes: "
 #: Words of a name that name no paper of their own, and a part of the contract: it is in the contract held, so "not found" is all that can be said.
 _NO_NAME = frozenset(
     "the and for with from this that its project spec specs rev revision edition issue latest document documents paper papers specification specifications standard standards contract contracts contractor "
-    "company text none unknown not applicable named given held available drawing drawings report section clause paragraph query form".split())
+    "company text none unknown not applicable named given vendor vendors manufacturer manufacturers certified approved held available drawing drawings report section clause paragraph query form".split())
 _CONTRACT_PART = re.compile(r"\b(?:schedule|attachment|appendix|annex|exhibit|volume|part|division|form of agreement)\b", re.IGNORECASE)
 #: A query, a clarification or a letter asks about a paper, and a list of contents names it: neither is the paper.
 _ASKS_OF_IT = re.compile(r"(?<![A-Za-z])(?:TQ|CFC|IQ|RFI)(?![A-Za-z])|\b(?:letter|transmittal|minutes)\b", re.IGNORECASE)
@@ -85,22 +85,28 @@ def truly_not_held(paper: object) -> bool:
         with connect() as conn:
             held = [dict(r) for r in conn.execute("SELECT d.id AS id, d.filename AS filename, c.document_number AS document_number, c.title AS title "
                                                   "FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id").fetchall()]  # fmt: skip
-            if any(applicability.find_standard(held, i) for i in cited_standards(name)):
+            standards = cited_standards(name)
+            if any(applicability.find_standard(held, i) for i in standards):
                 return False
             held = [e for e in held if not _ASKS_OF_IT.search(f"{e['filename'] or ''} {e['title'] or ''}".replace("_", " "))]
-            named = [" ".join(str(e.get(k) or "") for k in ("title", "filename", "document_number")) for e in held]
-            if any(flat(n) in flat(t) for n in numbers for t in named) or any(set(words) <= set(re.findall(r"[a-z0-9]+", t.casefold())) for t in named):
+            named = [flat(" ".join(str(e.get(k) or "") for k in ("title", "filename", "document_number"))) for e in held]
+            stems = [flat(w[:-1] if len(w) > 3 and w.endswith("s") else w) for w in words]  # "Data Sheets" in a file's name is the "datasheet" of the query
+            if any(flat(n) in t for n in numbers for t in named) or any(all(w in t for w in stems) for t in named):
                 return False
-            everything = SimpleNamespace(readable=frozenset(e["id"] for e in held))
-            if any(agentic_rag.Loop.pages_numbered(everything, conn, n)[0] for n in numbers if re.search(r"[-_/]", n)):
+            if any(agentic_rag.Loop.pages_numbered(SimpleNamespace(readable=frozenset(e["id"] for e in held)), conn, n)[0] for n in numbers if re.search(r"[-_/]", n)):
                 return False
-            # its name stands there as a title: a short line of its own, not a sentence about it
-            phrase = re.compile(r"\W+(?:\w+\W+){0,2}?".join(map(re.escape, words)), re.IGNORECASE)
-            rows = conn.execute("SELECT page FROM (SELECT p.document_id AS doc, substr(COALESCE(NULLIF(TRIM(p.text), ''), o.text, ''), 1, ?) AS page FROM pages p LEFT JOIN page_ocr o "
-                                "ON o.document_id = p.document_id AND o.page_no = p.page_no AND o.error IS NULL) WHERE doc IN (SELECT value FROM json_each(?)) AND "
-                                + " AND ".join("page LIKE ?" for _ in words), (_HEAD, json.dumps(sorted(everything.readable)), *(f"%{w}%" for w in words)))  # fmt: skip
-            if len(words) > 1 and any(not _LISTS_IT.search(page) and any(phrase.search(ln) and len(re.findall(r"\w+", ln)) <= len(words) + 4 for ln in page.splitlines()) for (page,) in rows):
-                return False
+            # else it may stand inside a bound volume: its number, or its name as the title, at the head of a page. A standard is only looked for by its number: the
+            # other standards list it on short lines of their own, and so they do any paper they refer to
+            books = [e["id"] for e in held if not cited_standards(str(e["filename"] or "").replace("_", " "))]
+            wanted = [([n], 4, 40) for n in numbers if n not in standards] + ([(title, 2, 4)] if len(title) > 1 and not standards else [])
+            for look, more, first in wanted:
+                rows = conn.execute("SELECT page FROM (SELECT p.document_id AS doc, substr(COALESCE(NULLIF(TRIM(p.text), ''), o.text, ''), 1, ?) AS page FROM pages p LEFT JOIN page_ocr o "
+                                    "ON o.document_id = p.document_id AND o.page_no = p.page_no AND o.error IS NULL) WHERE doc IN (SELECT value FROM json_each(?)) AND "
+                                    + " AND ".join("page LIKE ?" for _ in look), (_HEAD, json.dumps(books), *(f"%{w}%" for w in look)))  # fmt: skip
+                line = re.compile(r"\W+(?:\w+\W+){0,2}?".join(map(re.escape, look)), re.IGNORECASE)
+                most = more + sum(len(re.findall(r"[^\W_]+", w)) for w in look)
+                if any(not _LISTS_IT.search(page) and any(line.search(ln) and len(re.findall(r"[^\W_]+", ln)) <= most for ln in [ln for ln in page.splitlines() if ln.strip()][:first]) for (page,) in rows):
+                    return False
             return True
     except Exception as exc:  # noqa: BLE001 - logged by its kind: a look that failed proves nothing, so the point stays a thing to look at
         return errors.fell_back("technical_query_complete: whether a paper is held was not looked at", exc, False)
