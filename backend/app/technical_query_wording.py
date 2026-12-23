@@ -169,7 +169,7 @@ def pages_of(context: list[dict[str, Any]]) -> tuple[dict[tuple, str], dict[Any,
     of_file: dict[Any, list[str]] = {}
     for (filename, _page), text in pages.items():
         of_file.setdefault(filename, []).append(text)
-    return pages, {name: _joined(texts) for name, texts in of_file.items()}
+    return pages, {name: one_text(texts) for name, texts in of_file.items()}
 
 
 _COUNTER = re.compile(r"^\W{0,3}page\W{0,3}\d{1,3}\W{0,3}$|\b(?:page|sheet)\W{0,3}\d{1,3}\s?(?:of|/)\s?\d{1,3}\b|^\W{0,3}\d{1,3}\s?of\s?\d{1,3}\W{0,3}$")
@@ -178,12 +178,13 @@ EDGE = 12
 
 
 def _edges(lines: list[str]) -> tuple[set[int], set[int]]:
-    """The places of a page's first EDGE lines that hold something, and of its last ones below them."""
+    """The places of a page's first EDGE lines that hold something, and of the last ones in its lower half (a short page's foot stands among its first ones)."""
     filled = [i for i, line in enumerate(lines) if line.strip()]
-    return set(filled[:EDGE]), set(filled[EDGE:][-EDGE:])
+    return set(filled[:EDGE]), set(filled[min(EDGE, (len(filled) + 1) // 2) :][-EDGE:])
 
 
-def _joined(texts: list[str]) -> str:
+def one_text(texts: list[str]) -> str:
+    """The pages of one file as one text, without the lines they print at their head and foot between two halves of it."""
     def same(line: str) -> str:
         flat = _flat(line).casefold()  # another number is another line (a size, a tag of a list), but for a page count
         return re.sub(r"\d+", "#", flat) if _COUNTER.search(flat) else flat

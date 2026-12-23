@@ -39,7 +39,7 @@ from . import chat_model
 from . import claude_spend
 from . import reasoning_provider
 from . import telemetry
-from . import technical_query_reply_format
+from . import technical_query_cost, technical_query_reply_format
 from . import search as search_mod
 from .sentence_guard import NOT_AN_ABBREVIATION
 from .config import settings
@@ -1947,6 +1947,10 @@ def verify_claims(text: str, passages: list[dict], *,
                         note(segment, "promises an action instead of answering")
                         continue
                     kept_segments.append([segment, "plain", []])
+                    lost_tail = False
+                    continue
+                if query_labels and technical_query_cost.is_open(segment):
+                    kept_segments.append([segment, "plain", []])  # "cost is not decided here": no position, so no source is asked for
                     lost_tail = False
                     continue
                 if query_labels and not _states_position(segment) and not accepts_proposal(segment) and (left_open(bare, f"{question or ''} {_QUERY_MATERIAL.get()[0]}") or (paper_not_seen(bare) and not _names_a_given_paper(bare, passages))

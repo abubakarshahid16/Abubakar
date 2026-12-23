@@ -290,28 +290,44 @@ def _reply_span(lines: list[str]) -> tuple[int, str, int] | None:
 
 #: Stands in place of COMPANY's words where the one who writes a reply reads the form.
 REPLY_HIDDEN = "(COMPANY has begun its own answer in this box. It is not shown here: decide from the contract, on your own.)"
+#: What stands under the reply boxes of a form: its closing line, the table of signatures, an annex, the contractor's own closing part.
+_FORM_FOOT = re.compile(
+    r"^\W*(?:query closed\b|docusign envelope id\b|(?:position|name|signature|approved(?: by)?|date)\W*(?:$|\b(?:position|name|date|signature)\b)|(?:position|name|approved by|responsible engineer)\b.*\bsignature\b"
+    r"|(?:attachment|annex|appendix|enclosure)\b\W*\w{0,3}\W*(?:$|[:\u2013-])|contractor(?:['\u2019]?s)?\s+(?:reply|response|comments?|remarks|section|part|answer|acceptance|acknowledge?ment)\W*$)", re.IGNORECASE)  # fmt: skip
 
 
-def without_reply(pages: list[str]) -> list[str]:
-    """The form's pages without the words COMPANY has written in its reply boxes; the same pages when it holds none. So a reply is worked out on its own and an
-    engineer can compare the two (23 Dec 2026: a reply was written with COMPANY's words before it)."""
-    if reply_state(pages)[0] not in ("approved", "reply_unsigned"):
-        return pages
+def own_reply(pages: list[str]) -> tuple[str, list[str]]:
+    """(the words COMPANY has written in the reply boxes of ONE query's own form, the form's pages without them). The caller knows that a box is written
+    (`technical_query_files.own_reply_of`): text alone cannot tell. The boxes run from COMPANY's first title to what stands under the last one (`_FORM_FOOT`), or to the
+    end of the last title's page: a "Note:" or "CONTRACTOR shall:" inside COMPANY's words does not end them. The titles stay."""
     skip = _repeated_lines(pages)
     raw = [(n, ln) for n, page in enumerate(pages) for ln in page.splitlines()]
     kept = [i for i, (_n, ln) in enumerate(raw) if ln.strip() and ln.strip().casefold() not in skip]
-    span = _reply_span([raw[i][1].strip() for i in kept])
+    lines = [raw[i][1].strip() for i in kept]
+    span = _reply_span(lines)
     if span is None:
-        return pages
-    start, inline, end = span
-    gone = {i for i in kept[start + 1 : end] if raw[i][1].casefold().strip().rstrip(" :") not in _REPLY_SUBHEADINGS}
+        return "", pages
+    start, inline, _end = span
+
+    def title(ln: str) -> bool:
+        return ln.casefold().rstrip(" :") in _REPLY_SUBHEADINGS
+
+    last = next((j for j in range(len(lines) - 1, start, -1) if title(lines[j])), start)
+    foot = next((j for j in range(last + 1, len(lines)) if _FORM_FOOT.match(lines[j])), None)
+    if foot is None:
+        foot = next((j for j in range(last + 1, len(lines)) if raw[kept[j]][0] != raw[kept[last]][0]), len(lines))
+    gone = [j for j in range(start + 1, foot) if not title(lines[j]) and not _PLACEHOLDER.match(lines[j])]
+    said = " ".join([*([inline] if inline else []), *(lines[j] for j in gone)]).strip()
+    if not said:
+        return "", pages
+    dropped = {kept[j] for j in gone}
     out: list[list[str]] = [[] for _ in pages]
     for i, (n, ln) in enumerate(raw):
         if i == kept[start]:
             out[n] += [ln[: ln.rindex(inline)].rstrip() if inline else ln, REPLY_HIDDEN]
-        elif i not in gone:
+        elif i not in dropped:
             out[n].append(ln)
-    return ["\n".join(page) for page in out]
+    return said, ["\n".join(page) for page in out]
 
 
 def _heading(line: str) -> tuple[str | None, str]:

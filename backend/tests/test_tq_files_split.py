@@ -210,7 +210,7 @@ def test_a_form_company_answered_shows_that_answer_and_no_reply_is_asked_for(ask
     assert asked == [new] and F.given_answer(new) is None and _note(done) == F.ANSWERED_NOTE  # its words are never stored with the query
     item = {"id": done, "draft_note": _note(done), "ready": {"draft_note": _note(done)}}
     shown = F.with_answer(item)
-    assert "painted lining is not required for the tank and the drawing stands" in shown["ready"]["draft_note"] == shown["draft_note"]
+    assert "painted lining is not required for the tank and the drawing stands" in shown["company_text"] and shown["ready"]["draft_note"] == shown["draft_note"] != F.ANSWERED_NOTE
     assert F.with_answer({**item, "attachment_text_hidden": True})["draft_note"] == F.ANSWERED_NOTE  # a viewer who may not read the file
     # once the app has a reply of its own, COMPANY's words stay beside it for the engineer to compare
     both = F.with_answer({"id": done, "drafts": [{"answer": "Accepted."}]})
@@ -254,9 +254,27 @@ def test_a_form_whose_one_box_company_has_filled_is_answered_and_its_words_never
         given = M.material(conn, begun, None)[0]
         assert "Which lining?" in given and C.REPLY_HIDDEN in given and "painted lining" not in given
         assert C.REPLY_HIDDEN not in M.material(conn, empty, None)[0]
-    pages = ["Header\nWhich lining?", f"Header\n{EVAL}: Not accepted at all.\nThe lid stays.\n{box2}\nCONTRACTOR keeps the lid as drawn here.\nQuery Closed: No\nNote: kept"]
-    assert C.without_reply(pages) == ["Header\nWhich lining?", f"Header\n{EVAL}:\n{C.REPLY_HIDDEN}\n{box2}\nQuery Closed: No\nNote: kept"]
-    assert C.without_reply(pages[:1]) == pages[:1]
+        of = lambda q: conn.execute("SELECT a.document_id FROM query_attachments a JOIN query_messages m ON m.id=a.message_id WHERE m.query_id=?", (q,)).fetchone()[0]  # noqa: E731
+        assert M.form_begun(of(begun)) and not M.form_begun(of(empty))  # and no picture of that form's page is shown either
+
+
+def test_companys_words_are_taken_whole_and_nothing_of_the_contractors():
+    """Two reviews, 23 Dec 2026: words behind "Note:" or "CONTRACTOR shall:" were left in, and an enclosure lost its own text."""
+    from app import correspondence as C
+    from app import technical_query_material as M
+
+    box2 = "COMPANY RESOLUTION/INSTRUCTION TO PROCEED ACCORDING TO EVALUATION"
+    inside = ["Not accepted at all.", "Note: the lid stays.", "CONTRACTOR shall do the following:", "Position the lid at the shed."]
+    pages = ["Header\nWhich lining?", "\n".join(["Header", f"{EVAL}:", *inside[:2], box2, *inside[2:], "Query Closed: No", "Note: kept"]), "Header\nAttachment 1\nThe lid data."]
+    said, rest = C.own_reply(pages)
+    assert said == " ".join(inside) and rest == [pages[0], f"Header\n{EVAL}:\n{C.REPLY_HIDDEN}\n{box2}\nQuery Closed: No\nNote: kept", pages[2]]
+    for foot in ("Position Name Signature", "Attachment 2: lid list", "CONTRACTOR'S RESPONSE"):
+        assert C.own_reply([f"Which?\n{EVAL}\nKeep it.\n{box2}\nAs above.\n{foot}\nThe lid data."])[1][0].endswith(f"{foot}\nThe lid data.")
+    assert C.own_reply([f"Which?\n{EVAL}\n{box2}\nWrite here", "The contractor's next page."]) == ("", [f"Which?\n{EVAL}\n{box2}\nWrite here", "The contractor's next page."])
+    with db.connect() as conn:  # an enclosure is given whole, whatever it reads like
+        conn.execute("INSERT INTO documents(id, filename, sha256, size_bytes, stored_path, status, uploaded_at) VALUES ('enc', 'e.pdf', 'enc', 1, '/nowhere/e.pdf', 'completed', '2026-01-01')")
+        conn.execute("INSERT INTO pages(document_id, page_no, text, char_count, batch_no) VALUES ('enc', 1, ?, 9, 1)", (f"{EVAL}\nThe old lid was not accepted by COMPANY.\nQuery Closed: Yes",))
+        assert "The old lid was not accepted" in M._attachment(conn, "enc", 1, "application/pdf")
 
 
 def test_a_reply_is_never_written_into_another_queries_form():

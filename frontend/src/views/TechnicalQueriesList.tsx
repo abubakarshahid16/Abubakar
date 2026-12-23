@@ -7,7 +7,7 @@ import { Fragment, useState, type ReactNode } from "react";
 
 import { ChipButton, LinkButton, MoreMenu, Notice, PageHeader, RowButton, Button, Small, Stack, StatusChip, Tag, OneLine } from "../components/kit/Kit";
 import type { TechnicalQuery, TechnicalQueryAssignee } from "../api/client";
-import { formatDay, formatWhen } from "../format/when";
+import { formatDay, formatWhen, parseWhen } from "../format/when";
 import { subjectView } from "../format/plainWords";
 import { NEW_LOOK } from "../look";
 import { countLine, evenTag, listSubject, numberWidth, queryTag, quickMatch, replyChip, statusChip, type QuickView } from "./technicalQueryQuestion";
@@ -61,7 +61,7 @@ export function TechnicalQueriesList(props: {
   const isToday = (item: TechnicalQuery) => formatDay(item.received_at) === today;
   const cameToday = items.filter(isToday);
   const shown = items.filter((item) => (!quick || quickMatch(quick, item)) && (!mixed || !kind || item.ref_type === kind) && (!onlyToday || isToday(item)))
-    .sort((a, b) => byNumber ? numberKey(a).localeCompare(numberKey(b)) : (b.received_at ?? "").localeCompare(a.received_at ?? "") || numberKey(a).localeCompare(numberKey(b)));
+    .sort((a, b) => (byNumber ? 0 : cameAt(b) - cameAt(a)) || byNumberOrder(a, b));
   const width = numberWidth(items);
   const noContractor = items.filter((item) => !item.contractor_name).length;
   const nobodyAll = items.length > 1 && items.every((i) => !i.assignee_user_id);
@@ -178,7 +178,13 @@ function setupNotes(noContractor: number, nobodyAll: boolean, total: number, isA
   );
 }
 
-/** A query's place by its number: the kind, then the number as a number ("CFC 9" before "CFC 10"); one without a number comes last. */
-function numberKey(q: TechnicalQuery): string {
-  return q.ref_number ? `${q.ref_type ?? ""} ${String(q.ref_number).padStart(8, "0")}` : "~";
+/** When a query came, as a number (its stored times are written in more than one way); one without a time comes last. */
+function cameAt(q: TechnicalQuery): number {
+  return (q.received_at ? parseWhen(q.received_at)?.getTime() : null) ?? 0;
+}
+
+/** By number: the kind, then the number as a number (CFC 9 before CFC 10); one without a number comes last. */
+function byNumberOrder(a: TechnicalQuery, b: TechnicalQuery): number {
+  if (!a.ref_number || !b.ref_number) return Number(!a.ref_number) - Number(!b.ref_number);
+  return (a.ref_type ?? "").localeCompare(b.ref_type ?? "") || Number(a.ref_number) - Number(b.ref_number) || 0;
 }

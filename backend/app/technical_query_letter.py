@@ -38,6 +38,8 @@ import re
 from functools import lru_cache
 from typing import Any
 
+from . import technical_query_cost
+
 #: The one line above every model-written letter (the model from the draft's own run record, `model_words`).
 HEADER = "Draft by {who} — an engineer checks and signs before it is sent."
 
@@ -568,19 +570,6 @@ def _class(cites: list[dict[str, Any]], rows: dict[str, dict[str, Any]], labels:
     return "interpretation"
 
 
-def _cost_unsourced(segment: str) -> bool:
-    """A cost or schedule POSITION that no contract words on cost prove: with no source, or with one that speaks of the technical requirement alone (owner, 23 Dec
-    2026: that a requirement governs does not say who pays). Kept in the letter, highlighted, and the engineer settles it, in stored replies too."""
-    from . import technical_query_reply_checks as RC
-    from .technical_query_decide import COST_OPEN, on_cost
-    from .technical_query_position import raises_cost
-
-    bare = RC._QUOTED.sub(" ", segment)
-    if COST_OPEN in bare or not (raises_cost(bare) and RC._COST_POSITION.search(bare)):
-        return False
-    return not RC._LABEL.search(segment) or not any(on_cost(m.group(0)) for m in RC._QUOTED.finditer(segment))
-
-
 PART_WHY = ("The part's evidence note could not be matched to its sentences: every sentence of the part with no source of its own "
             "is marked.")  # fmt: skip
 COST_WHY = "A cost or schedule position that no contract words on cost prove: the engineer decides it (who bears it, and whether notice was given in time)."
@@ -721,7 +710,7 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
             if prefix and not pieces:
                 shown = prefix + shown.lstrip()
             recommended = any(lab.startswith("AI recommendation") for lab in labels)
-            cost = _cost_unsourced(segment)
+            cost = technical_query_cost.unproved(segment)
             if not labels and not cost and structure_line(segment):
                 pieces.append({"t": shown, "n": None, "flag": False})  # a pure heading or address line: structure
                 continue

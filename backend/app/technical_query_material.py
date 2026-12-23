@@ -16,7 +16,8 @@ Nothing is written here; ids and counts only would ever be logged.
 
 from __future__ import annotations
 
-from . import correspondence, merged_view, part_search
+from . import merged_view, part_search
+from .db import connect
 
 #: The most characters of material one draft carries, and of it the most the e-mails may take (a long quoted thread never pushes
 #: the attachments out). A cut is always marked, never silent.
@@ -208,7 +209,8 @@ def _blocked(conn, doc: str) -> bool:
         return True
 
 
-def _attachment(conn, doc: str, n: int, media_type: str) -> str:
+def _attachment(conn, doc: str, n: int, media_type: str, form: str | None = None) -> str:
+    """One attachment as text. `form`: its file name when it is the query's own form; COMPANY's own words in its boxes are never given to the one who writes."""
     # WP008: a bundle already split into its documents is read through its parts
     pages = conn.execute(
         "SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no",
@@ -216,11 +218,17 @@ def _attachment(conn, doc: str, n: int, media_type: str) -> str:
     ).fetchall() or merged_view.pages_through_parts(
         conn, doc, lambda part: not _blocked(conn, part)
     )
-    said = correspondence.without_reply([str(p[1] or "") for p in pages])  # COMPANY's own words in the form's boxes are never given to the one who writes
+    texts = [str(p[1] or "") for p in pages]
+    from .technical_query_files import own_reply_of
+
+    begun = own_reply_of(doc, form, texts) if form else None
+    said = begun[1] if begun else texts
     body = "\n".join(f"[page {p[0]}] {text.strip()}" for p, text in zip(pages, said, strict=True) if text.strip())
-    readings = part_search.as_context(
-        part_search.readings_of(conn, doc, {doc}, full=True)
-    )
+    found = part_search.readings_of(conn, doc, {doc}, full=True)
+    if begun and not str(form).lower().endswith(".docx"):  # a whole page was read from its picture: only a page without COMPANY's words
+        open_pages = {p[0] for p, was, now in zip(pages, texts, said, strict=True) if was == now}
+        found = [h for h in found if h.get("page_no") in open_pages]
+    readings = part_search.as_context(found)
     kind = _KIND.get(str(media_type or ""), "file")
     status = conn.execute(
         "SELECT status FROM documents WHERE id = ?", (doc,)
@@ -241,15 +249,32 @@ def _attachment(conn, doc: str, n: int, media_type: str) -> str:
     )
 
 
-def _form_first(conn, query_id: str, rows: list) -> list:
-    """The query's own form before its enclosures, each in the order it came: a long enclosure stored first took all the room, and the form with the
+def _form_first(conn, query_id: str, rows: list) -> tuple[list, dict[str, str]]:
+    """(the rows, {document: file name} of the query's own form). The query's own form before its enclosures, each in the order it came: a long enclosure stored first took all the room, and the form with the
     contractor's question was not given at all (23 Dec 2026)."""
     from .technical_query_files import own_forms
 
     own = conn.execute("SELECT ref_key FROM technical_queries WHERE id = ?", (query_id,)).fetchone()
     first = [conn.execute("SELECT text FROM pages WHERE document_id = ? ORDER BY page_no LIMIT 1", (r[0],)).fetchone() for r in rows]
     forms = own_forms(own[0] if own else None, [(str(r[2] or ""), [str(p[0] or "")] if p else []) for r, p in zip(rows, first, strict=True)])
-    return [rows[n] for n in forms] + [r for n, r in enumerate(rows) if n not in forms]
+    return [rows[n] for n in forms] + [r for n, r in enumerate(rows) if n not in forms], {str(rows[n][0]): str(rows[n][2] or "") for n in forms}
+
+
+def form_begun(document_id: str) -> bool:
+    """COMPANY has written in the boxes of this attachment, which is its query's own form: its page pictures are not shown to the one who writes."""
+    from .technical_query_files import own_reply_of
+
+    with connect() as conn:
+        queries = conn.execute(
+            "SELECT DISTINCT m.query_id FROM query_attachments a JOIN query_messages m ON m.id = a.message_id WHERE a.document_id = ? AND m.is_inbound = 1", (document_id,)).fetchall()  # fmt: skip
+        for (query_id,) in queries:
+            rows = conn.execute(
+                "SELECT a.document_id, a.media_type, a.filename FROM query_attachments a JOIN query_messages m ON m.id = a.message_id WHERE m.query_id = ? AND m.is_inbound = 1", (query_id,)).fetchall()  # fmt: skip
+            if name := _form_first(conn, query_id, rows)[1].get(str(document_id)):
+                texts = [str(r[0] or "") for r in conn.execute("SELECT text FROM pages WHERE document_id = ? ORDER BY page_no", (document_id,))]
+                if own_reply_of(document_id, name, texts):
+                    return True
+    return False
 
 
 def material(conn, query_id: str, allowed_document_ids) -> tuple[str, frozenset[str]]:
@@ -271,7 +296,7 @@ def material(conn, query_id: str, allowed_document_ids) -> tuple[str, frozenset[
         "WHERE m.query_id = ? AND m.is_inbound = 1 AND a.split_at IS NULL AND a.scan_status <> 'zip_opened' ORDER BY a.created_at, a.id",
         (query_id,),
     ).fetchall()
-    rows = _form_first(conn, query_id, rows)
+    rows, forms = _form_first(conn, query_id, rows)
     room = MAX_CHARS - len(emails)
     given: list[str] = []
     carried: set[str] = set()
@@ -300,7 +325,7 @@ def material(conn, query_id: str, allowed_document_ids) -> tuple[str, frozenset[
             cut_out += 1
             continue
         text = _cut(
-            _attachment(conn, doc, len(carried) + 1, row[1]), room, "this attachment"
+            _attachment(conn, doc, len(carried) + 1, row[1], forms.get(doc)), room, "this attachment"
         )
         room -= len(text) + 2
         given.append(text)

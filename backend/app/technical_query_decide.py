@@ -24,6 +24,8 @@ import re
 from collections.abc import Callable
 from typing import NamedTuple
 
+from . import technical_query_cost
+
 log = logging.getLogger(__name__)
 
 #: The words the letter may have, told to the writer: for one request, and for each further one with its own answer.
@@ -159,20 +161,10 @@ class Point(NamedTuple):
     holds: bool = False
 
 
-#: THE COST IS NEVER CONCLUDED FROM THE TECHNICAL DECISION (owner, 23 Dec 2026: that a requirement governs does not say who pays, and whether a claim was
-#: notified in time is a question of its own). Said in the letter when no contract words on cost prove a position.
-COST_OPEN = "Cost and schedule impact is not decided by this reply. COMPANY reviews any claim separately under the CONTRACT"
 #: To the engineer: what the app put, and the clauses it found on entitlement and notice.
 COST_WAS = "Cost and schedule, for the engineer to decide (who bears it, and whether notice was given in time): "
 COST_PROVED = "The letter gives a cost position. Before approval compare it with the change order and notice clauses: "
-#: Contract words that speak of money or time: only a quotation with one of them proves a cost position.
-_ON_COST = re.compile(r"\b(?:costs?|expenses?|price[ds]?|payments?|compensat\w*|reimburs\w*|charges?|free of charge|schedule[ ]impact|time[ ]impact|extension[ ]of[ ]time)\b", re.IGNORECASE)
 _CLAIM = re.compile(r"\b(?:change[ ]orders?|variation[ ]orders?|(?:cost|time|financial|money|monetary)[ ]compensation|compensation[ ](?:claims?|events?|for[ ](?:cost|time|delay))|(?:cost|schedule)[ ](?:or[ ](?:cost|schedule)[ ])?claims?)\b", re.IGNORECASE)
-
-
-def on_cost(quote: str) -> bool:
-    """The quoted contract words speak of cost, price or time."""
-    return bool(_ON_COST.search(quote))
 
 
 def settled(sheet: dict) -> dict:
@@ -182,13 +174,13 @@ def settled(sheet: dict) -> dict:
 
     conflict, cost = (v if isinstance(v := sheet.get(k), dict) else {} for k in ("conflict", "cost"))
     was, before = cost.get("answer"), str(cost.get("text") or "").strip()
-    if conflict.get("asked") is not True and (cost.get("needed") is False or not (before or was)):
+    found = " ".join(t for k in ("entitlement", "notice") for t in _strings(cost.get(k)))
+    if conflict.get("asked") is not True and cost.get("needed") is not True and was in (None, "no_impact") and not (before or found):
         return sheet
-    found = " ".join(t for k in ("entitlement", "notice") if (t := str(cost.get(k) or "").strip()))
-    proved = was in ("no_impact", "contractor", "company") and any(on_cost(m.group(0)) for m in _MARK.finditer(before))
+    proved = was in ("no_impact", "contractor", "company") and any(technical_query_cost.on_cost(m.group(0)) for m in _MARK.finditer(before))
     note = (COST_PROVED if proved else COST_WAS) + (" ".join(filter(None, [before, found])) or "nothing was found on it")
     if not proved:
-        cost = {**cost, "needed": True, "answer": "depends", "text": COST_OPEN + "."}
+        cost = {**cost, "needed": True, "answer": "depends", "text": technical_query_cost.COST_OPEN + "."}
     return {**sheet, "cost": cost, "notes": [note, *_strings(sheet.get("notes"))]}
 
 
@@ -209,16 +201,17 @@ def without_claims(sheet: dict) -> dict:
     """In a conflict query without a conflict, a thing to do or to submit that handles the conflict as one contradicts the decision, and without impact one about
     a change order or a claim contradicts the cost position (`COST_OPEN` too: a letter never asks for a claim): it stands in the notes, whole (marks of 23 Dec 2026). Decisions and conditions are never touched."""
     conflict, cost = (v if isinstance(v := sheet.get(k), dict) else {} for k in ("conflict", "cost"))
-    if conflict.get("asked") is not True or conflict.get("answer") != "none":
+    none = conflict.get("asked") is True and conflict.get("answer") == "none"
+    claims = technical_query_cost.COST_OPEN in str(cost.get("text") or "") or (none and cost.get("answer") == "no_impact")
+    if not (none or claims):
         return sheet
-    claims = cost.get("answer") == "no_impact" or COST_OPEN in str(cost.get("text") or "")
     aside: list[str] = []
 
     def rest(things: list[str]) -> list[str]:
         out = []
         for t in things:
             words = _unmarked_words(t)
-            head = ASIDE if claims and _CLAIM.search(t) else NO_SUCH if _HANDLES_IT.search(words) else None
+            head = ASIDE if claims and _CLAIM.search(t) else NO_SUCH if none and _HANDLES_IT.search(words) else None
             aside.append(head + t) if head else out.append(t)
         return out
 
@@ -521,14 +514,16 @@ def compared(points: list[Point], letter: dict, carried: object) -> tuple[list[P
 
 
 def added(sheet: dict, letter: dict) -> list[str]:
-    """The sentences of the letter with a source or a value that no decision has, and a cost position nobody decided."""
+    """The sentences of the letter with a source or a value that no decision has, and a cost position nobody decided or no contract words on cost prove."""
     from .technical_query_second_look import _sentences, _texts, letter_lines, values
 
     whole = " ".join(_strings({k: v for k, v in sheet.items() if k != "notes"}))  # a note is for the engineer, never decided for the letter
     known, there = {n for n, _q in _proofs(whole)}, values(whole)
     position = letter.get("position")
     cost = _texts(position, "proposal") if isinstance(position, dict) and not any(p.id == "K" for p in numbered(sheet)[1]) else []
-    return list(dict.fromkeys([*(s for s in _sentences(letter_lines(letter)) if {n for n, _q in _proofs(s)} - known or values(s) - there), *cost]))
+    decided = any(technical_query_cost.states(s) for s in _sentences([whole]))  # the decisions hold a cost position: the letter's own check marks it when it is not proved
+    return list(dict.fromkeys([*(s for s in _sentences(letter_lines(letter))
+                                 if {n for n, _q in _proofs(s)} - known or values(s) - there or (not decided and technical_query_cost.unproved(s))), *cost]))
 
 
 def most_words(sheet: dict) -> int:

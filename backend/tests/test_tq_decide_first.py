@@ -10,6 +10,7 @@ from app import answer as A
 from app import chat_model
 from app import claude_host as H
 from app import technical_query_auto as T
+from app import technical_query_cost as K
 from app import technical_query_decide as D
 from app import technical_query_reply_format as F
 from app import technical_query_rule_fit as R
@@ -344,10 +345,10 @@ def test_a_cost_position_is_never_concluded_from_the_technical_decision(answer):
     was = f"There is no cost impact, the stricter lid governs {WIDE}."  # its proof speaks of the lid, not of cost
     sheet = {**SHEET, "conflict": asked, "cost": {"needed": True, "answer": answer, "text": was, "notice": "Notice within 14 days."}}
     got = D.settled(sheet)
-    assert got["cost"]["text"] == f"{D.COST_OPEN}." and got["cost"]["answer"] == "depends"
+    assert got["cost"]["text"] == f"{K.COST_OPEN}." and got["cost"]["answer"] == "depends"
     assert got["notes"][0] == f"{D.COST_WAS}{was} Notice within 14 days." and got["notes"][1:] == SHEET["notes"]
     for conflict in ({"asked": True, "answer": "real"}, {"asked": False, "answer": "none"}):  # the same for every kind of query
-        assert D.settled({**sheet, "conflict": conflict})["cost"]["text"] == f"{D.COST_OPEN}."
+        assert D.settled({**sheet, "conflict": conflict})["cost"]["text"] == f"{K.COST_OPEN}."
     own = {**sheet, "cost": {"needed": True, "answer": answer, "text": f"The lids are at the contractor's cost {OWN}."}}
     got = D.settled(own)
     assert (got["cost"] == own["cost"]) is (answer in ("contractor", "no_impact", "company"))
@@ -358,7 +359,7 @@ def test_a_query_that_raises_no_cost_says_nothing_of_it():
     quiet = {**SHEET, "cost": {"needed": False, "answer": "no_impact", "text": ""}}
     assert D.settled(quiet) is quiet and "cost" not in D.numbered(quiet)[0]
     nothing = D.settled({**SHEET, "conflict": {"asked": True, "answer": "none"}, "cost": None})
-    assert nothing["cost"]["text"] == f"{D.COST_OPEN}." and "nothing was found" in nothing["notes"][0]
+    assert nothing["cost"]["text"] == f"{K.COST_OPEN}." and "nothing was found" in nothing["notes"][0]
 
 
 def test_the_notes_say_once_that_they_have_no_source_and_the_letter_keeps_its_labels():
@@ -489,7 +490,7 @@ def test_the_letter_never_asks_the_contractor_for_a_claim():
     got = D.without_claims(sheet)
     assert (got["requests"][0]["to_do"], got["requests"][0]["to_submit"]) == (["Update the study."], ["The data."])
     assert got["notes"] == [D.ASIDE + r["to_do"][1], D.ASIDE + r["to_submit"][1]]
-    assert D.without_claims({**sheet, "cost": {"answer": "depends", "text": f"{D.COST_OPEN}."}})["requests"] == got["requests"]
+    assert D.without_claims({**sheet, "cost": {"answer": "depends", "text": f"{K.COST_OPEN}."}})["requests"] == got["requests"]
     for other in ({"cost": {"answer": "company"}}, {"conflict": {"asked": True, "answer": "real"}}, {"conflict": {"asked": False, "answer": "none"}}):
         assert D.without_claims({**sheet, **other})["requests"] == [r]
 
