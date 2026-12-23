@@ -261,3 +261,14 @@ def test_a_decision_keeps_the_words_of_its_quote_whatever_they_are():
     for says, words in (("pending a fresh stress calculation", "The change is accepted"), ("at the contractor's sole risk", "The change is allowed"),
                         ("should COMPANY give its assent", "Accepted by the clause")):
         assert says in letter_words(f'{words} [S1 "{says}"].')[0]
+
+
+def test_a_paper_not_seen_is_never_the_reason_for_no_conflict_in_what_the_app_is_told():
+    """Three of ten scored replies (23 Dec 2026) said "no conflict, as the papers were not seen", and refused cost with it: the request asked for it."""
+    from app import answer as A
+    from app.technical_query_reply_format import WRITING
+
+    assert "never a reason for" in " ".join(A._QUERY_REPLY_LEAD.split())
+    assert "not yet confirmed" in WRITING.split("in a conflict query")[1][:500]
+    for text in (A._QUERY_REPLY_LEAD, WRITING):
+        assert "conflict is shown in the contract documents seen" not in " ".join(text.split()).lower()

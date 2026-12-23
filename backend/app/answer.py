@@ -859,10 +859,13 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
   that ranks the documents, says that the most stringent one governs, or tells
   what to do when drawings conflict is the RULE for a conflict, never proof that
   there is one. When a document the contractor compares is not among the
-  sources, or the difference it reports is not seen in them, say that no
-  conflict is shown in the contract documents seen (then never the flat "There is
-  no conflict"), name the document or the difference that was not seen, and ask
-  for the two extracts. Do not open with a conflict the contractor did not
+  sources, first see whether the sources and the words the query itself quotes
+  decide the point without it: one requirement that satisfies both, or a clause
+  that settles the matter for both. Then say so, with THAT reason. Where they do
+  not decide it, the position is that a conflict is not yet confirmed: name the
+  document or the difference that was not seen and ask for the two extracts.
+  That something was not seen is never a reason for "no conflict", nor for
+  refusing cost or time. Do not open with a conflict the contractor did not
   report; name one only when both requirements are cited and it changes what
   the contractor must do. Where they do not conflict, say so plainly,
   then say what governs and who carries it out. Where the contractor in fact
