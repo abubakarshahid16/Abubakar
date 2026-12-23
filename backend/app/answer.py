@@ -3395,6 +3395,13 @@ def _answer_from_documents(
                 listed = {d["text"] for d in dropped_points}
                 dropped_points += [{"text": d["text"], "why": f"a source given to the AI prints a {d['quantity']} near this subject", "kept": True}
                                    for d in against if d["text"] not in listed]
+        if query and any(d.get("kept") for d in dropped_points):  # a source that states a labelled sentence is looked for once, and checked the same way
+            from .answer_correction import look_for_sources
+
+            text, dropped_points, its_claims, found, extra_ms = look_for_sources(text, dropped_points, passages, question)
+            verification["verified"] += found
+            claims = [*(claims or []), *its_claims]
+            generation_ms = round(generation_ms + extra_ms, 2)
         if verification["total"] and not verification["verified"]:
             return {
                 **base,

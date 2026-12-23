@@ -792,6 +792,9 @@ class SettingsExt(BaseModel):
     #: notes, a sentence that leans on its quote, too many words); code decides whether the second text is used
     #: (`technical_query_second_look`, 23 Dec 2026). The way-back switch. Env: TECHNICAL_QUERY_SECOND_LOOK_ENABLED.
     technical_query_second_look_enabled: bool = True
+    #: The connected Claude app looks once for the source of each sentence of a query reply that shows none, and the same quote check decides
+    #: (`answer_sourcing`, 23 Dec 2026). The way-back switch. Env: TECHNICAL_QUERY_FIND_SOURCES_ENABLED.
+    technical_query_find_sources_enabled: bool = True
     #: Owner order, 2 Dec 2026: every library page that is mainly a drawing or sketch (a PDF page drawn as lines, a picture covering
     #: the page, a page with no text; a Word file's pictures) is read as a picture by the connected Claude app at ingestion and in
     #: idle time (`drawing_pictures`), through the app's own send gate and a consent record, never the Claude API (USD 0); the

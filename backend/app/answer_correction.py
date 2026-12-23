@@ -99,3 +99,29 @@ def _asked_again(again: str, passages: list[dict]):
         log.info("answer correction: not used (%s)", type(exc).__name__)
         return None
     return second, (time.perf_counter() - t0) * 1000
+
+
+def look_for_sources(text: str, points: list[dict], passages: list[dict], question: str) -> tuple[str, list[dict], list[dict], int, float]:
+    """(the reply, its points still unconfirmed, the claims now verified, how many, the milliseconds): the one request of `answer_sourcing`, to the
+    connected Claude app only, under the reply's own send gate. Everything is as it was when another engine answers or the switch is off."""
+    import time
+
+    from . import answer, answer_sourcing, chat_model, claude_approved
+    from .claude_host import HostProvider
+    from .config import settings
+
+    engine = chat_model.provider(answer._PREFERENCE.get())
+    if not settings.technical_query_find_sources_enabled or not isinstance(engine, HostProvider):
+        return text, points, [], 0, 0.0
+    t0 = time.perf_counter()
+
+    def ask(rules: str, request: str, schema: dict) -> str:
+        with claude_approved.carrying(p.get("document_id") for p in passages):
+            return chat_model.generate(rules, request, temperature=0.0, preference=answer._PREFERENCE.get(), timeout=300.0, engine=engine,
+                                       json_schema=schema).get("response") or ""  # fmt: skip
+
+    text, done, claims, found = answer_sourcing.sourced(
+        text, [p for p in points if p.get("kept")], passages, question, ask,
+        lambda one: answer.verify_claims(one, passages, question=question, label_failed=True))  # fmt: skip
+    settled = {(p["text"], p["why"]) for p in done}
+    return text, [p for p in points if (p.get("text"), p.get("why")) not in settled], claims, found, (time.perf_counter() - t0) * 1000
