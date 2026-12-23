@@ -19,16 +19,16 @@ describe("Reopen for review notice", () => {
     api.reopenForReview.mockResolvedValue({ ok: true, data: { result: "reopened", query_id: "q1" } });
     const onReopened = vi.fn();
     render(<TechnicalQueryReopenNotice canReview onReopened={onReopened} />);
-    expect(await screen.findByText(/2 queries were treated as answered under an earlier rule/)).toBeTruthy();
+    expect(await screen.findByText(/2 queries may still need a reply/)).toBeTruthy();
     expect(screen.getByText("PRJ-CTR-CMP-CFC-90001")).toBeTruthy();
-    expect(screen.getByText(/No query was opened for it/)).toBeTruthy();
+    expect(screen.queryByText(/No query was opened for it/)).toBeNull();  // said once at the top, not on every row
     expect(screen.getByText(/Its query was closed as answered/)).toBeTruthy();
     expect(api.reopenForReview).not.toHaveBeenCalled();
     fireEvent.click(screen.getAllByRole("button", { name: "Reopen for review" })[0]);
     await waitFor(() => expect(api.reopenForReview).toHaveBeenCalledWith("d1"));
     await waitFor(() => expect(screen.queryByText("PRJ-CTR-CMP-CFC-90001")).toBeNull());
     expect(onReopened).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(/1 query was treated/)).toBeTruthy();
+    expect(screen.getByText(/1 query may still need a reply/)).toBeTruthy();
   });
 
   it("shows nothing when there is nothing to offer or the person may not reopen", async () => {

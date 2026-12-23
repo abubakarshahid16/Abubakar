@@ -35,14 +35,20 @@ export function TechnicalQueryReopenNotice({ canReview, onReopened }: { canRevie
   };
   return (
     <div className="mt-4" data-testid="reopen-notice">
-      {/* plain words and what to do (walk of 22 Dec 2026: the title alone explained nothing) */}
-      {offers.length > 0 && <Fold title={`${offers.length} ${offers.length === 1 ? "query" : "queries"} closed by an older rule: check ${offers.length === 1 ? "it" : "them"}`} testId="reopen-fold"><Notice tone="warn" title="Closed by an older rule">
-        <p>{offers.length} {offers.length === 1 ? "query was" : "queries were"} treated as answered under an earlier rule (a contractor approval was read as COMPANY's signed reply). An engineer can reopen each.</p>
-        <p className="mt-1" data-testid="reopen-what-to-do">What to do: if COMPANY has not really replied, press &ldquo;Reopen for review&rdquo;. The query comes back into the list as open. If COMPANY did reply, leave it.</p>
-        <ul className="mt-2 space-y-2">
-          {offers.map((offer) => <li key={offer.document_id} className="flex items-center justify-between gap-2" data-testid="reopen-row">
-            <span><strong>{offer.reference}</strong>{offer.subject ? ` - ${offer.subject}` : ""}. {reopenHappened(offer)}</span>
-            <Button variant="secondary" size="sm" disabled={busy !== null} onClick={() => reopen(offer)}>Reopen for review</Button>
+      {/* plain words, one query to a row, the button never broken over two lines (owner, 24 Dec 2026) */}
+      {offers.length > 0 && <Fold title={`${offers.length} ${offers.length === 1 ? "query" : "queries"} may still need a reply: check ${offers.length === 1 ? "it" : "them"}`} testId="reopen-fold"><Notice tone="warn">
+        <p>The app once marked {offers.length === 1 ? "this query" : "these queries"} as already answered. It sometimes mistook the contractor&rsquo;s own approval for COMPANY&rsquo;s reply.</p>
+        <p className="mt-1" data-testid="reopen-what-to-do">If COMPANY has not replied, press &ldquo;Reopen for review&rdquo; and the query returns to your list. If COMPANY did reply, leave it.</p>
+        <ul className="mt-3 divide-y divide-[var(--border,#d8dee6)]">
+          {offers.map((offer) => <li key={offer.document_id} className="flex items-center justify-between gap-4 py-2" data-testid="reopen-row">
+            <span className="min-w-0">
+              <strong className="block break-words">{offer.reference}</strong>
+              {offer.subject ? <span className="block break-words">{offer.subject}</span> : null}
+              {offer.what_happened === "query_closed" ? <span className="block text-sm opacity-75">{reopenHappened(offer)}</span> : null}
+            </span>
+            <span className="shrink-0 whitespace-nowrap">
+              <Button variant="secondary" size="sm" disabled={busy !== null} onClick={() => reopen(offer)}>Reopen for review</Button>
+            </span>
           </li>)}
         </ul>
       </Notice></Fold>}

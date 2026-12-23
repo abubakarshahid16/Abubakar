@@ -10,6 +10,7 @@ A second click does nothing (the action is "reopened" afterwards). Counts and id
 from __future__ import annotations
 
 import logging
+import re
 from types import SimpleNamespace
 
 from . import correspondence_queue as queue
@@ -51,6 +52,27 @@ def _group(conn, document_id: str) -> list:
     ).fetchall()
 
 
+#: What makes a word, a number, a tag or a document number; what a scan makes of a word it could not read does not.
+_WORD = re.compile(r"^[(\[]?(?:[A-Z]?[a-z]+|[A-Z]{1,8}|\d+[A-Za-z]{0,3}|[A-Z]{1,4}\d{1,4}[A-Z]?)(?:[-/.,](?:[A-Z]?[a-z]+|[A-Z]{1,8}|\d+[A-Za-z]{0,3}|[A-Z]{1,4}\d{1,4}[A-Z]?))*[)\]]?[.,:;]?$|^[&+/x-]$")
+
+
+def _title(stored: str | None) -> tuple[float, str]:
+    """(how much of the stored title reads as words, the title as stored). Nothing is cut out of it: every rule that cut a code in front also cut a tag or a
+    warning out of some title (two reviews, 24 Dec 2026)."""
+    words = (stored or "")[:400].replace("_", " ").split()
+    said = " ".join(words).strip(" -:;.")
+    if not re.search(r"[^\W\d_]{3}", said):
+        return 0.0, ""
+    plain = [re.sub("['\u2019\"&]", "", w) or w for w in words]  # "Vendor's", "P&ID" and 10" are words
+    return sum(bool(_WORD.match(w)) for w in plain) / len(words), said
+
+
+def plain_title(stored: str | None) -> str | None:
+    """The title as a person reads it, or None when the scan of it cannot be read."""
+    share, said = _title(stored)
+    return said if share >= 0.6 else None
+
+
 def offered(readable: frozenset[str] | None) -> list[dict]:
     """The queries an engineer may reopen: ONE entry per query reference, with the ids of the items it covers that the caller may read.
     An entry is offered only if the caller may read at least one of its items; an unreadable item is never mentioned."""
@@ -59,9 +81,16 @@ def offered(readable: frozenset[str] | None) -> list[dict]:
             f"SELECT c.document_id, c.reference, c.number, c.subject, c.queue_action, c.query_id {_OFFER} ORDER BY c.reference, c.document_id",
             (RECOGNISER_VERSION,),
         ).fetchall()
+        # a number that already stands open in the queries list has nothing to bring back
+        shut = technical_queries.CLOSED_STATUSES
+        waiting = {r[0] for r in conn.execute(f"SELECT ref_key FROM technical_queries WHERE ref_key IS NOT NULL AND status NOT IN ({','.join('?' * len(shut))})", shut)}
+        titles: dict[str, list[tuple[float, str]]] = {}
+        for r in conn.execute("SELECT document_id, reference, subject FROM correspondence_items WHERE reference IS NOT NULL"):
+            if readable is None or r["document_id"] in readable:  # only what the caller may read is ever shown
+                titles.setdefault(r["reference"], []).append(_title(r["subject"]))
     groups: dict[str, dict] = {}
     for r in rows:
-        if readable is not None and r["document_id"] not in readable:
+        if (readable is not None and r["document_id"] not in readable) or r["reference"] in waiting:
             continue
         key = r["reference"] or r["document_id"]
         g = groups.get(key)
@@ -70,12 +99,10 @@ def offered(readable: frozenset[str] | None) -> list[dict]:
                 "document_id": r["document_id"],
                 "document_ids": [],
                 "reference": r["reference"],
-                "subject": r["subject"],
+                "subject": next((said for share, said in [max(titles.get(r["reference"], [(0.0, "")]), key=lambda t: (t[0] >= 0.6, len(t[1]) if t[0] >= 0.6 else t[0]))] if share >= 0.6), None),
                 "what_happened": "no_query_opened",
             }
         g["document_ids"].append(r["document_id"])
-        if not g["subject"]:
-            g["subject"] = r["subject"]
         if r["queue_action"] == "closed_answered":
             g["what_happened"] = "query_closed"
     return list(groups.values())
