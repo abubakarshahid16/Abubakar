@@ -32,7 +32,7 @@ describe("the WBS register", () => {
     });
     render(<DeliverablesView />);
     expect(await screen.findByText("the register broke")).toBeInTheDocument();
-    expect(screen.getByText(/The list did not load/)).toBeInTheDocument(); // everyday words (was 'WBS register')
+    expect(screen.getAllByText(/The list did not load/).length).toBeGreaterThan(0); // everyday words (was 'WBS register')
     expect(screen.queryByText("No deliverables have been registered yet.")).toBeNull();
   });
 

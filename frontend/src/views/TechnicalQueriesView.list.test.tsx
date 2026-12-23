@@ -59,8 +59,8 @@ describe("the query list page", () => {
     render(<TechnicalQueriesView />);
     const line = await screen.findByTestId("count-line");
     // the status parts add up to the total; the one needing a person is said "of them", never added (owner's live walk, 27 Nov 2026)
-    // owner's words, 27 Nov 2026; the new look says there which state carries no label (2 of 3 is a clear majority)
-    expect(line.textContent).toBe(`3 queries: 1 waiting for approval, 2 in progress${NEW_LOOK ? " (no label)" : ""}. 1 of them needs a query number`);
+    // owner's words, 27 Nov 2026; the count line names every state with its number (7 Dec 2026: no "(no label)" words)
+    expect(line.textContent).toBe(`3 queries: 1 waiting for approval, 2 in progress. 1 of them needs a query number`);
     fireEvent.click(within(line).getByRole("button", { name: "1 waiting for approval" }));
     const list = screen.getByLabelText("Technical query list");
     expect(within(list).getAllByRole("button").length).toBe(1);
@@ -291,7 +291,7 @@ describe("easy to read (owner, 27 Nov 2026 12:32: 'hard to read, too much text')
     api.routingRules.mockResolvedValue({ ok: true, data: { items: [] } });
   });
 
-  it("mixed states: a row shows its state only when it differs from most rows, and the count sentence says which state has no label", async () => {
+  it("mixed states: a row shows its state only when it differs from most rows, and the count sentence names every state", async () => {
     api.list.mockResolvedValue({ ok: true, data: { items: rows } }); // 1 waiting for approval, 2 in progress
     render(<TechnicalQueriesView />);
     await screen.findByTestId("count-line");
@@ -299,8 +299,7 @@ describe("easy to read (owner, 27 Nov 2026 12:32: 'hard to read, too much text')
     if (NEW_LOOK) {
       expect(chips).toEqual(["Waiting for approval"]);
       // said in the count sentence, not as a note over the list (F's gate on #1987)
-      expect(screen.getByTestId("count-line").textContent).toContain("2 in progress (no label)");
-      expect(screen.getAllByTestId("no-label-part")).toHaveLength(1);
+      expect(screen.getByTestId("count-line").textContent).toContain("2 in progress");
     } else {
       expect(chips).toHaveLength(3); // the classic look keeps a chip on every row
     }
@@ -311,7 +310,7 @@ describe("easy to read (owner, 27 Nov 2026 12:32: 'hard to read, too much text')
     api.list.mockResolvedValue({ ok: true, data: { items: rows.map((r) => ({ ...r, waiting_on_person: r.status === "drafting" })) } });
     render(<TechnicalQueriesView />);
     const line = await screen.findByTestId("count-line");
-    expect(line.textContent).toBe(`3 queries: 1 waiting for approval, 2 need a person${NEW_LOOK ? " (no label)" : ""}. 1 of them needs a query number`);
+    expect(line.textContent).toBe(`3 queries: 1 waiting for approval, 2 need a person. 1 of them needs a query number`);
     expect(line.textContent).not.toContain("in progress");
     const chips = screen.getAllByTestId("status-chip").map((c) => c.textContent);
     expect(chips).toEqual(NEW_LOOK ? ["Waiting for approval"] : ["Waiting for approval", "Needs a person", "Needs a person"]);

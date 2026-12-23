@@ -20,7 +20,7 @@
         var theme = "dark";
         try { var saved = localStorage.getItem("rag-intelligence-theme"); if (saved === "light" || saved === "dark") theme = saved; } catch (e) {}
         document.documentElement.setAttribute("data-theme", theme);
-        document.documentElement.setAttribute("data-look", "%VITE_UI_NEW_LOOK%" === "true" ? "new" : "classic");
+        document.documentElement.setAttribute("data-look", "%VITE_UI_NEW_LOOK%" === "false" ? "classic" : "new");
       })();
     </script>
   </head>
