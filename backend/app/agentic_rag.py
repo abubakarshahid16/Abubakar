@@ -260,6 +260,9 @@ class Loop:
     #: W19 P4 (trace-A A1): an answer given as text with no tool call is taken as a `finish` call, so the challenge round still runs
     #: (the connected app answered every batch of the whole-contract sweep with text and the challenge never ran). Off by default.
     TEXT_IS_FINISH: ClassVar[bool] = False
+    #: After the first `finish` the app gets ONE round for the look-ups its challenge still needs; what they bring is kept as sources and the run ends
+    #: without asking it again (unless it asked for a picture, which only its next request can show it). False: it goes on until it finishes again.
+    ONE_CHALLENGE_ROUND: ClassVar[bool] = False
     #: An answer with no readable tool call is asked once more (`NO_CALL`). Only where such a text is never the answer itself: chat shows it.
     ASK_AGAIN: ClassVar[bool] = False
 
@@ -1046,6 +1049,8 @@ class Loop:
                     }
                 )
             self._progress()
+            if self.ONE_CHALLENGE_ROUND and finished and not finish_now and not self._round_pictures and not late:
+                finish_now = True  # its look-ups are made: the points stand as it gave them, the sources found now go to the one who decides
             if finish_now:  # several finish calls in one round count once: the challenge round always comes
                 finished += 1
                 more = self.last_round() if finished == 2 and not late else ""

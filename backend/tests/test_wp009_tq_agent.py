@@ -766,3 +766,60 @@ def test_a_query_with_many_points_gets_all_its_look_ups_in_one_round(library):
     app = App([many + many[:6], [_finish([])], [_finish([])]])
     _run_, result = _run(item, readable, app)
     assert result.tools == {"search_library": 16} and "not run in this round (at most 16 a round)" in app.seen[1]["transcript"]
+
+
+def test_after_the_first_finish_there_is_one_round_of_look_ups_and_what_it_finds_is_a_source(library):
+    """45 % of the look-through came after the first finish, three requests each time (9 queries, 23 Dec 2026)."""
+    item, readable = library
+    settled = [{"point": "Which flush plan?", "sources": [1], "answered": True}]
+    app = App([
+        [("search_library", {"query": "flush plan hazardous"})], [_finish(settled)],
+        [("search_library", {"query": "synthetic grade"}), ("read_clause", {"document_id": "spec", "clause": "7.3"})],
+        [_finish([])],
+    ])  # fmt: skip
+    run, result = _run(item, readable, app)
+    assert result.requests == 3 and result.stopped == "finished" and [p["point"] for p in result.points] == ["Which flush plan?"]
+    assert any("grade 32" in s["text"] for s in run.sources) and any("7.3 Testing" in s["text"] for s in run.sources)
+    assert len(result.evidence_ids) == len(run.sources)  # the one who decides gets them all
+    # a point that is open for no good reason still gets its last round, with the results in front of it
+    still = [*settled, {"point": "Which barrier fluid?", "sources": [], "answered": False, "open_because": "not_searched_yet"}]
+    app = App([[("search_library", {"query": "flush plan hazardous"})], [_finish(still)], [("search_library", {"query": "synthetic grade"})],
+               [("search_library", {"query": "barrier drums"})], [_finish([])]])  # fmt: skip
+    _run_, result = _run(item, readable, app)
+    assert result.requests == 4 and "These points are still open" in app.seen[3]["transcript"]
+
+
+def test_a_picture_asked_for_in_the_last_round_is_shown_before_the_run_ends(library, monkeypatch):
+    item, readable = library
+
+    def look(self, name, inp):
+        if name == "look_at_page":
+            self._round_pictures = 1
+            return "Picture 1", [{"type": "image", "source": {}}]
+        return "nothing"
+
+    monkeypatch.setattr(TA.Investigation, "run_tool", look)
+    app = App([[_finish([])], [("look_at_page", {"document_id": "spec", "page": 1})], [_finish([])]])
+    _run_, result = _run(item, readable, app)
+    assert result.requests == 3
+
+
+def test_the_papers_the_query_names_are_opened_before_the_first_request_within_the_persons_access(library, monkeypatch):
+    item, readable = library
+    asked = []
+    monkeypatch.setattr("app.technical_query_named.readable_named", lambda conn, item, allowed, attached, **_kw: asked.append(allowed) or {"std": "INV-STD-200"})
+    app = App([[_finish([])], [_finish([])]])
+    TA.Investigation(item["id"], "What applies?", allowed=readable, attachment_documents=frozenset(), user_id="u1", provider=app,
+                     item={**item, "title_short": "Barrier fluid"}).run([])  # fmt: skip
+    first = app.seen[0]["transcript"]
+    assert TA.LOOKED_FIRST in first and "Documents carrying INV-STD-200" in first and "as earlier approved" in first
+    assert {"std", "reply"} <= app.seen[0]["carried"] and not {"held", "secret"} & asked[0]
+    assert "grade 46" not in first and "grade 68" not in first
+
+    def broken(*_a, **_kw):
+        raise ValueError("no")
+
+    monkeypatch.setattr("app.technical_query_named.readable_named", broken)
+    app = App([[_finish([])], [_finish([])]])
+    _run_, result = _run(item, readable, app)
+    assert result.stopped == "finished" and TA.LOOKED_FIRST not in app.seen[0]["transcript"]  # a help, never a reason to lose the look-through
