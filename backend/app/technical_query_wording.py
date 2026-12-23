@@ -176,6 +176,8 @@ def pages_of(context: list[dict[str, Any]]) -> tuple[dict[tuple, str], dict[Any,
 _COUNTER = re.compile(r"^\W{0,3}page\W{0,3}\d{1,3}\W{0,3}$|\b(?:page|sheet)\W{0,3}\d{1,3}\s?(?:of|/)\s?\d{1,3}\b|^\W{0,3}\d{1,3}\s?of\s?\d{1,3}\W{0,3}$")
 #: A line that asks is never a page's printed head or foot, also when two pages hold the same one.
 _ASKS_HERE = re.compile(r"\?|\b(?:please|kindly|confirm|clarify|advise)\b", re.IGNORECASE)
+#: The title of the part that answers: it ends the request above it.
+_ANSWER_TITLE = re.compile(r"^\W*(?:(?:company|contractor)\W{0,2}s?\s+)?(?:(?:proposed|final)\s+)?(?:answer|reply|response|solution|evaluation|resolution)\b[^.;?]{0,60}$", re.IGNORECASE)
 #: How many lines at the head and at the foot of a page may be its printed head and foot.
 EDGE = 12
 
@@ -206,6 +208,10 @@ def one_text(texts: list[str]) -> str:
         head, tail = _edges(lines)
         # a section's title left at the end of the page, above its foot, and printed again on the next one: this copy opens the section
         tail = {i for i in tail if not (_SECTION_LABEL.match(lines[i].strip()) and same(lines[i]) not in first)}
+        if n + 1 < len(texts):  # the same for the title that ends it: without it the answer on the next page would read as part of the request
+            after = texts[n + 1].splitlines()
+            again = {same(after[i]) for i in _edges(after)[0]}
+            tail = {i for i in tail if not (_ANSWER_TITLE.match(lines[i].strip()) and same(lines[i]) in again and same(lines[i]) not in first)}
         # the head of a later page and the foot of an earlier one stand between two halves of one text
         between = (head if n else set()) | (tail if n < len(texts) - 1 else set())
         drop = {i for i in between if seen[same(lines[i])] > 1 and not _ASKS_HERE.search(lines[i])}

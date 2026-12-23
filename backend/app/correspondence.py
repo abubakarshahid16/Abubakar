@@ -303,7 +303,7 @@ _CLOSED = re.compile(r"^\W*query closed\b", re.IGNORECASE)
 _SIGNS = re.compile(r"^(?:[A-Z][\w.'\u2019()-]{0,20}[ /&,]{1,3}(?:(?:of|and)[ ])?){0,4}(?:Engineer|ENGINEER|Rep|REP|Representative|REPRESENTATIVE|Manager|MANAGER|Coordinator|COORDINATOR|Director|DIRECTOR)[\s.:)]*$")
 _TICK = re.compile(r"\b(?:yes|y)\W{1,8}(?:no|n)\b", re.IGNORECASE)
 #: A box somebody has marked: that is an answer.
-_MARKED = re.compile(r"[\u2611\u2612\u2713\u2714\u2717\u2718\u22a0\u25a0\u25cf\u25c9]|[\[(]\s?[xX]\s?[\])]")
+_MARKED = re.compile(r"[\u2611\u2612\u2713\u2714\u2717\u2718\u22a0\u25a0\u25cf\u25c9\u2705\u221a\u2327\U0001f5f8\U0001f5f9\U0001f5f7\U0001f5f5\U0001f5f4\uf0fb\uf0fc\uf0fd\uf0fe\uf051\uf052\uf053\uf054]|[\[(]\s?[xX]\s?[\])]")
 #: The name of a tick line that stands above its boxes, and the words that make such a line a sentence instead.
 _TICK_LABEL = re.compile(r":\s*$|\b(?:impact|effect|affected|delay|change)s?\b", re.IGNORECASE)
 _SAYS = re.compile(r"\b(?:is|are|was|has|have|had|shall|will|may|can|must|does|do|no|not|none|use)\b|[.;?!]\s*$", re.IGNORECASE)

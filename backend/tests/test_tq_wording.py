@@ -476,3 +476,8 @@ def test_a_section_title_printed_on_both_sides_of_a_page_break_still_opens_its_s
     for one, two in (pages, *((f"{head}{foot}\nPage 1 of 2", "Blue shed\nTechnical Query\n9\nClarification Required:\nThe box has a steel lid.\nCan the lid be blue?\nCOMPANY Response:\nPage 2 of 2") for foot in ("", "\nForm 12 rev 0"))):
         got = Q.section_requests([{"filename": "f.pdf", "page": n, "text": t} for n, t in enumerate((one, two), 1)])
         assert [r["question"] for r in got] and "Can the lid be blue?" in got[-1]["question"]
+    for title in ("Response:", "Reply:", "Proposed Solution:"):  # the title that ends the section too: the answer under it is no part of the request
+        pages = [f"Blue Shed Works\nTechnical Query\nQuery No: 9\nSubject: lid\nQuestion:\nThe lid drawing gives no colour.\nCan the lid be blue here?\n{title}\nPage 1 of 2",
+                 f"Blue Shed Works\nTechnical Query\n{title}\nThe lid shall be red as shown on the shed drawing.\nName Position Signature\nPage 2 of 2"]
+        got = Q.section_requests([{"filename": "f.pdf", "page": n, "text": t} for n, t in enumerate(pages, 1)])
+        assert [r["question"] for r in got] == ["The lid drawing gives no colour. Can the lid be blue here?"], title
