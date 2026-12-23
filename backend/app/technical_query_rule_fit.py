@@ -29,12 +29,17 @@ _RESTS_ON_A_RULE = re.compile(
 _CHOOSES = re.compile(r"\b(?:precedence|prevail\w*|most (?:stringent|onerous)|takes? priority)\b", re.IGNORECASE)
 #: The passages in which a paper says what it is for.
 _SCOPE = re.compile(r"\b(?:scope|applies|apply|applicable|applicability|excludes?|excluded|does not cover|covers|in case of conflict|precedence|days)\b", re.IGNORECASE)
-#: The only decisions a rule's words may be put behind as their source: which paper governs, and whether there is a conflict. Closed on purpose: never an
-#: acceptance, a cost, a time or a bare "Confirmed." (a true quotation about something else would take away the label that holds them).
-_WHICH_GOVERNS = re.compile(r"\b(?:governs?|prevails?|takes?[ ](?:precedence|priority)|ranks?[ ](?:before|above|first)|(?:no|not a|a real)[ ](?:real[ ])?conflict)\b", re.IGNORECASE)
+#: The only decisions a rule's words may be put behind as their source: which paper governs, and that there is no conflict. The WHOLE sentence must be made of
+#: these words, so nothing else can ride along ("... and COMPANY has no objection"): an acceptance, a cost or a time never gets a source this way.
+_NAMES = (r"(?:(?:the|this|these|both|all|two|of|in|and|or|with|between|contract|company|design|feed|project|scope|work|standards?|specifications?|procedures?|papers?|documents?|"
+          r"requirements?|schedules?|attachments?|appendix|annex|clauses?|sub-?clauses?|sections?|paragraphs?|tables?|rev(?:ision)?\.?|[a-z]{0,6}-?[a-z]{0,3}-?\d[\w./-]{0,20}|[A-Z])[ ,]{1,2}){1,24}")
+_WHICH_GOVERNS = re.compile(
+    rf"[\W\d]*(?:there is no (?:real )?conflict (?:between {_NAMES}|with {_NAMES})?|{_NAMES}(?:do not|does not) conflict |"
+    rf"{_NAMES}(?:governs?|prevails?|takes? (?:precedence|priority)) (?:over {_NAMES}|(?:for|in) this (?:case|item|equipment) )?)", re.IGNORECASE)  # fmt: skip
+#: A conditional sentence with one of these still needs the words that show this case.
 _OTHER_DECISION = re.compile(
     r"\b(?:accept\w*|agree\w*|approv\w*|permit\w*|allow\w*|proceed\w*|waiv\w*|reject\w*|costs?|pay\w*|price\w*|charg\w*|expense\w*|compensat\w*|reimburs\w*|chang\w*|"
-    r"variation\w*|days?|delay\w*|extension\w*|schedule impact|propos\w*|deviat\w*|may|can)\b", re.IGNORECASE)  # fmt: skip
+    r"variation\w*|days?|delay\w*|extension\w*|schedule impact|propos\w*|deviat\w*|objection\w*|claim\w*|entitle\w*|consent\w*|grant\w*|may|can|ok|okay)\b", re.IGNORECASE)  # fmt: skip
 #: A sentence that states its own condition decides nothing for a case in which the condition is not met.
 _CONDITION = re.compile(r"\b(?:if|where|when|unless|provided that|to the extent)\b[ ]\w", re.IGNORECASE)
 _BLOCK = re.compile(r"^\[S(\d{1,3})\] \(", re.MULTILINE)
@@ -137,7 +142,7 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str]) -> tupl
             wrong.append(line)
         elif not (d.get("fits") == "yes" and shown and said):
             unshown.setdefault(_short(d.get("missing"), 120).casefold() or line, []).append(line)  # also a finding on a sentence that is not there: said, never dropped
-        elif _WHICH_GOVERNS.search(said) and not _OTHER_DECISION.search(said) and not re.search(r"\[[ \t]{0,3}S\d", letter[n - 1]) and not re.search(r"[\[\]\"\u201c\u201d\n]", words[0]):
+        elif _WHICH_GOVERNS.fullmatch(said.replace("*", "").rstrip(" .") + " ") and not re.search(r"\[[ \t]{0,3}S\d", letter[n - 1]) and not re.search(r"[\[\]\"\u201c\u201d\n]", words[0]):
             at = [number for number, block in blocks if claim_quote_verified(words[0], block)]
             if at:
                 proofs[letter[n - 1]] = (at[0], " ".join(words[0].split()))

@@ -110,9 +110,9 @@ def test_a_material_or_a_rating_is_no_paper():
 
 
 def test_a_decision_without_a_source_takes_the_words_of_its_rule_and_no_word_changes():
-    letter = {"evaluation": ["**Confirmed.** The standards prevail over the lid paper. The lid is red."], "resolution": ["Fit it."], "notes": ["The standards prevail over the lid paper."]}
+    letter = {"evaluation": ["**Confirmed.** The standards prevail over the design papers. The lid is red."], "resolution": ["Fit it."], "notes": ["The standards prevail over the lid paper."]}
     got, _n = _run([_answer("yes", rule="the standards rank before the design papers", n=2)], letter=letter)
-    assert got == {**letter, "evaluation": ['**Confirmed.** The standards prevail over the lid paper [S2 : "the standards rank before the design papers"]. The lid is red.']}
+    assert got == {**letter, "evaluation": ['**Confirmed.** The standards prevail over the design papers [S2 : "the standards rank before the design papers"]. The lid is red.']}
     kept, _n = _run([_answer("yes")])
     assert kept == LETTER  # it shows its source already
     held, _n = _run([_answer("yes", rule="invented words of nobody at all", n=2)], letter=letter)
@@ -121,7 +121,8 @@ def test_a_decision_without_a_source_takes_the_words_of_its_rule_and_no_word_cha
 
 def test_a_cost_an_acceptance_and_a_bare_word_never_get_a_source_put_behind_them():
     for said in ("COMPANY will pay the additional cost.", "No additional cost is due, as the standard prevails.", "The proposed lid is accepted.", "COMPANY accepts the lid.", "Confirmed that the standard is used.",
-                 "The lid may proceed as the standard prevails."):  # fmt: skip
+                 "The lid may proceed as the standard prevails.", "There is no conflict, and COMPANY has no objection.", "The standard prevails and no claim is due.", "The standard prevails and the lid is OK.",
+                 "There is no conflict and the request is granted.", "The contractor's sheet prevails over the standard.", "There is no conflict with the wooden lid."):  # fmt: skip
         letter = {"evaluation": [said, "The standard prevails, see SAES-X-001."], "resolution": [], "notes": []}
         assert _run([_answer("yes", rule="the standards rank before the design papers")], letter=letter)[0]["evaluation"][0] == said
     letter = {"evaluation": ["COMPANY accepts the lid where it prevails."], "resolution": [], "notes": []}
@@ -155,3 +156,14 @@ def test_sentences_that_wait_for_one_fact_are_one_note():
     said = json.dumps({"decisions": [{**entry, "n": n, "missing": m} for n, m in ((1, "Where the item stands"), (2, "where the item stands"), (3, "the notice date"))]})
     notes = _run([said], letter=letter)[0]["notes"]
     assert len(notes) == 2 and "lid" in notes[0] and "bolt" in notes[0] and "nut" in notes[1]
+
+
+def test_what_may_take_its_rule_as_source_is_a_closed_sentence_and_quick():
+    import time
+
+    for said in ("There is no conflict.", "There is no real conflict between SAES-X-001 and Schedule Z.", "SAES-X-001 governs.", "1. SAES-X-001, clause 5.8.4, takes precedence over the design specification.", "The standard prevails for this item."):
+        assert F._WHICH_GOVERNS.fullmatch(said.rstrip(".") + " "), said
+    start = time.monotonic()
+    F._WHICH_GOVERNS.fullmatch("the standard and SAES-X-001-1-1-1 of the " * 3000 + "x")
+    F._WHICH_GOVERNS.fullmatch("a-1-1-1-1-1-1-1-1" * 3000)
+    assert time.monotonic() - start < 1
