@@ -113,7 +113,9 @@ describe("the reply a company engineer would sign", () => {
     expect(more.tagName).toBe("DETAILS");
     expect(within(more).getByText("2 more sources the reply cites")).toBeTruthy();
     expect(within(more).getAllByTestId("reply-source")).toHaveLength(2);
-    const why = within(screen.getByTestId("reply-sources")).getAllByTestId("source-why").map((n) => n.textContent);
+    // why the search found each is in the closed list of all sources, not under the reply (owner, 23 Dec 2026: less to scroll)
+    expect(within(screen.getByTestId("reply-sources")).queryByTestId("source-why")).toBeNull();
+    const why = within(screen.getByTestId("tq-folded-evidence")).getAllByTestId("source-why").map((n) => n.textContent);
     expect(why[0]).toBe("Why: the query names this document (INV-1234-DW-0001).");
     expect(why[1]).toBe("Why: found by the search (contract document); it holds 2 of the question's 4 key words.");
   });

@@ -41,7 +41,7 @@
 /* ---- page header: ONE title size and weight on every page ---- */
 .kit-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--kit-space-4); margin-bottom: var(--kit-space-6); }
 .kit-header__text { min-width: 0; }
-.kit-title, :root[data-look="new"] main h1.kit-title { font-size: 22px; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; color: var(--color-slateish-100); margin: 0; }
+.kit-title, :root[data-look="new"] main h1.kit-title, :root[data-look="new"] main .kit-quiet-notes h2.kit-title { font-size: 22px; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; color: var(--color-slateish-100); margin: 0; }
 /* A page's one big welcoming line (Chat's empty page): the heading typeface, never the serif, which is kept for quoted source text (H's audit #36). */
 .kit-greeting { font-family: var(--font-heading, inherit); font-size: 30px; line-height: 1.25; font-weight: 600; letter-spacing: -0.01em; color: var(--color-slateish-100); text-align: center; }
 .kit-lead { font-size: 16px; line-height: 1.5; color: var(--color-slateish-300); margin: var(--kit-space-1) 0 0; }
@@ -196,6 +196,7 @@
 /* BLUE MEANS "NEEDS YOUR ACTION" (owner, 27 Nov 2026 12:32: the whole query panel read blue). In a reading panel marked
    kit-quiet-notes, a note reads quiet; a real alert keeps its colour; the one place to act is the kit-action-area. New look only. */
 :root[data-look="new"] .kit-quiet-notes .text-warn-500:not([role="alert"]) { color: var(--color-slateish-200); }
+:root[data-look="new"] main .kit-quiet-notes h3[class] { font-size: 18px; line-height: 1.35; } /* a section inside the panel: the scale's section size */
 /* NO FAINT GREY PARAGRAPHS (owner, 23 Dec 2026): in the same reading panel a secondary line is body-dark, a caption one step under it, and
    no sentence is smaller than 15px. Buttons, chips and fields keep their own colours. */
 :root[data-look="new"] .kit-quiet-notes :is(.text-slateish-300, .kit-fold, .kit-small) { color: var(--color-slateish-200); }

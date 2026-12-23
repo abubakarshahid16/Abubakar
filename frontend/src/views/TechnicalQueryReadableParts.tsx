@@ -5,10 +5,11 @@ import { leadParagraphs } from "./technicalQueryQuestion";
 import type { ReactElement } from "react";
 
 import { Fold } from "../components/kit/Kit";
+import { SourceText } from "./TechnicalQuerySourceLinks";
 import { boldPieces, bulletText, plainTitle, replyBlocks } from "./technicalQueryReadable";
 
 function Inline({ text }: { text: string }) {
-  return <>{boldPieces(text).map((p, i) => (p.bold ? <strong key={i} className="font-semibold text-slateish-100">{p.text}</strong> : <span key={i}>{p.text}</span>))}</>;
+  return <>{boldPieces(text).map((p, i) => (p.bold ? <strong key={i} className="font-semibold text-slateish-100">{p.text}</strong> : <SourceText key={i} text={p.text} />))}</>;
 }
 
 /** An answer's lines under its title: bullet lines as a list, the others as paragraphs. */

@@ -1,0 +1,134 @@
+/**
+ * The opened query's references, preview and editor (owner, 23 Dec 2026): every named basis and source mark opens its document at its
+ * page, the contractor's completed form is previewed inside the page only when asked, one "Edit the response" opens the one editor, and
+ * what a person must check stays in sight. Invented values only.
+ */
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { TechnicalQueriesView } from "./TechnicalQueriesView";
+import { linkedPieces } from "./TechnicalQuerySourceLinks";
+
+const LONG = `The invented lid is round. ${"It is checked by hand and written down each day. ".repeat(8)}`.trim();
+const source = { label: "S1", document_id: "c1", document: "Invented Schedule B.pdf", source_kind: "contract", page: "pages 4-5", quote: LONG };
+const other = { label: "S2", document_id: "c2", document: "Invented Book Nine", source_kind: "standard", page: 7, quote: "Lids are grey." };
+const HOLD = "One sentence has no source that confirms it.";
+const cite = (label: string, evidence_id: string, document_id: string, page: number, exact_quote: string, pages?: string) => ({ label, evidence_id, document_id, page, exact_quote, pages });
+const query = {
+  id: "q1", subject: "TQ-0099 Invented lid", ref_type: "TQ", ref_number: "0099", contractor_name: null, department: null, assignee_user_id: null, proposed_question: "1. Is the lid round?", proposed_questions: [],
+  status: "awaiting_review", priority: "normal", received_at: "2026-01-01T00:00:00Z", due_at: null, can_review: true, decisions: [], messages: [],
+  evidence: [
+    { id: "e1", document_id: "c1", page_start: 4, source_name: "Invented Schedule B.pdf", exact_quote: LONG, evidence_state: "proposed", supersession_state: "unknown", for_current_question: true, match_count: 4, match_terms: 6 },
+    { id: "e2", document_id: "c2", page_start: 7, source_name: "Invented Book Nine", exact_quote: "Lids are grey.", evidence_state: "proposed", supersession_state: "current", for_current_question: true, match_count: 1, match_terms: 6 }],
+  drafts: [{ id: "r1", version: 1, answer: "The round lid is accepted [S1].", assumptions_json: "[]", unresolved_json: "[]", model: "claude invented", system: true,
+    citations_json: JSON.stringify([cite("S1", "e1", "c1", 4, LONG, "pages 4-5"), cite("S2", "e2", "c2", 7, "Lids are grey."), cite("S3", "e1", "c1", 4, LONG, "pages 4-5")]),
+    letter: { header: null, text: "", flagged: 1, checks: [], lines: [[{ t: "The round lid is accepted.", n: 1, flag: true }], [{ t: "**Basis**", n: null, flag: false }],
+      [{ t: "- Invented Schedule B, clause 2: the lid is round.", n: 2, flag: false }], [{ t: "- The lid book: lids are grey.", n: 3, flag: false }]],
+    evidence: [[1, source], [2, source], [3, other]].map(([n, s]) => ({ n, sentence: "x", class: "x", class_words: "verified contract fact", flag: n === 1, in_letter: true, checks: [], sources: [s] })) } }],
+  reply_holds: { draft_id: "r1", points: [{ n: 1, kinds: ["x"], sentence: "The round lid is accepted.", why: "No source confirms this sentence.", sources: ["S1"], can_check: true }] },
+  ready: { question: "1. Is the lid round?", question_source: "proposed", evidence: "ready", evidence_fresh: true, draft: "ready", draft_fresh: true, marks: ["Invented point to check by hand."], approval_hold: HOLD,
+    cited: [{ line: "Invented Book Nine, clause 3: held", held: true }, { line: "Invented Book Ten: not held", held: false }] },
+};
+const FORM = { kind: "word", approved: false, label: "AI draft, to be checked by an engineer", filename: "f.docx", sentence: "Written into: table 1.", placed: "in_form", fallback: null, attachment_id: "a1",
+  choices: [], email_enabled: true, email_ready: false, email_why_not: "After approval.", email_how: "", reply_text: null, email_to: null, email_to_from: "", email_cc: [], email_caution: null };
+const api = vi.hoisted(() => ({
+  list: vi.fn(), get: vi.fn(), metrics: vi.fn(), mailboxes: vi.fn(), assignees: vi.fn(), routingRules: vi.fn(), reopenOffers: vi.fn(), returnedDocument: vi.fn(), returnedDocumentView: vi.fn(), createDraft: vi.fn(),
+}));
+vi.mock("../api/client", () => ({ technicalQueriesApi: api, classification: {}, returnedFileHref: (id: string, _a: string, kind: string) => `/invented/${id}/${kind}` }));
+
+const open = async (extra: object = {}) => {
+  const q = { ...query, ...extra };
+  api.list.mockResolvedValue({ ok: true, data: { items: [q] } });
+  api.get.mockResolvedValue({ ok: true, data: q });
+  render(<TechnicalQueriesView queryId="q1" isAdmin />);
+  await screen.findByTestId("returned-open");
+};
+const hrefs = (box: HTMLElement) => within(box).getAllByTestId("source-link").map((a) => [a.textContent, a.getAttribute("href")]);
+
+describe("the opened query: references, preview, editor", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.metrics.mockResolvedValue({ ok: true, data: { total: 1 } });
+    for (const one of [api.mailboxes, api.assignees, api.routingRules]) one.mockResolvedValue({ ok: false, error: { message: "no" } });
+    api.returnedDocument.mockResolvedValue({ ok: true, data: FORM });
+    api.returnedDocumentView.mockResolvedValue({ ok: true, data: { pages: ["data:image/png;base64,AA", "data:image/png;base64,AA"], total_pages: 2, html: null, note: null, reply_page: 2 } });
+  });
+
+  it("each named basis opens its own document at its page: in the letter, in the contractual basis, in the held sentence", async () => {
+    await open();
+    // a name the letter prints is the link; a basis line in other words has its page at its end; the letter's words do not change
+    expect(hrefs(screen.getByTestId("letter-text"))).toEqual([["Invented Schedule B", "/api/documents/c1/original#page=4"], ["Open page 7", "/api/documents/c2/original#page=7"]]);
+    expect(hrefs(screen.getByTestId("contractor-cites"))).toEqual([["Invented Book Nine", "/api/documents/c2/original#page=7"]]); // the one not held is no link
+    expect(hrefs(screen.getByTestId("held-sentences"))).toEqual([["Invented Schedule B.pdf, pages 4-5", "/api/documents/c1/original#page=4"]]);
+    const cards = screen.getAllByTestId("reply-source");
+    expect(cards).toHaveLength(2); // S1 and S3 are the same words on the same page: listed once, both marks named
+    expect(cards[0]).toHaveTextContent("[S1] [S3]");
+    for (const [i, href] of ["/api/documents/c1/original#page=4", "/api/documents/c2/original#page=7"].entries()) {
+      for (const a of within(cards[i]).getAllByRole("link")) expect(a).toHaveAttribute("href", href);
+    }
+    // a source that still waits for its confirmation can be opened too
+    expect(within(cards[0]).getByRole("link", { name: "Open page 4" })).toBeInTheDocument();
+    expect(within(cards[0]).getByTestId("confirm-source")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("letter-checks-toggle"));
+    expect(hrefs(screen.getByTestId("evidence-panel"))[2]).toEqual(["S2, standard: Invented Book Nine, page 7", "/api/documents/c2/original#page=7"]);
+  });
+
+  it("source marks are links; common or longer words are not; the words never change", () => {
+    const refs = [{ label: "S1", name: "Invented Book", documentId: "c1", page: 2 }, { label: "S2", name: "Lid", documentId: "c2", page: null }];
+    const text = "See [S1], Invented Book, Invented Bookshop and the Lid [S2].";
+    const pieces = linkedPieces(text, refs);
+    expect(pieces.map((p) => p.text).join("")).toBe(text);
+    expect(pieces.filter((p) => p.source).map((p) => [p.text, p.source!.documentId])).toEqual([["[S1]", "c1"], ["Invented Book", "c1"], ["[S2]", "c2"]]);
+  });
+
+  it("the completed form is previewed inside the page, fetched only when it is opened", async () => {
+    await open();
+    const part = screen.getByTestId("form-preview") as HTMLDetailsElement;
+    expect(part).toHaveTextContent("Preview the contractor\u2019s completed form");
+    expect(api.returnedDocumentView).not.toHaveBeenCalled();
+    part.open = true;
+    fireEvent(part, new Event("toggle"));
+    expect(await within(part).findAllByTestId("returned-page")).toHaveLength(2);
+    expect(api.returnedDocumentView).toHaveBeenCalledWith("q1", "a1");
+    expect(within(part).getByTestId("returned-viewer-at")).toHaveTextContent("page 2");
+    expect(screen.getByRole("button", { name: "Open form" })).toBeInTheDocument(); // full window, as before
+  });
+
+  it("one visible Edit the response opens the editor under its title; saving waits for approval; Cancel keeps the reply", async () => {
+    await open();
+    const box = screen.getByLabelText("Write the reply yourself") as HTMLTextAreaElement;
+    expect(box).not.toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Edit the response" }));
+    expect(box).toBeVisible();
+    expect(box.closest("details")).toBeNull();
+    fireEvent.change(box, { target: { value: "Changed" } });
+    fireEvent.click(within(screen.getByTestId("response-editor")).getByRole("button", { name: "Cancel" }));
+    expect(box).not.toBeVisible();
+    expect(box.value).toBe("The round lid is accepted [S1].");
+    fireEvent.click(screen.getByRole("button", { name: "Edit the response" }));
+    fireEvent.change(box, { target: { value: "The square lid is accepted." } });
+    api.createDraft.mockResolvedValue({ ok: true, data: { ...query, drafts: [...query.drafts, { ...query.drafts[0], id: "r2", version: 2 }] } });
+    fireEvent.click(screen.getByRole("button", { name: "Save my reply for approval" }));
+    expect(api.createDraft).toHaveBeenCalledWith("q1", "The square lid is accepted.");
+    await waitFor(() => expect(box).not.toBeVisible());
+  });
+
+  it("an approved reply offers no edit until its approval is taken back", async () => {
+    await open({ status: "approved", reply_holds: null });
+    expect(screen.queryByTestId("edit-response")).toBeNull();
+    expect(screen.queryByLabelText("Write the reply yourself")).toBeNull();
+    expect(screen.getByRole("button", { name: /Take back the approval/ })).toBeInTheDocument();
+  });
+
+  it("warnings, holds and points to check stay in sight; the search's own details are in the closed part; no action is lost", async () => {
+    await open();
+    const seen = [screen.getByTestId("approve-held"), screen.getByTestId("held-sentence"), screen.getByTestId("decision-marks"), screen.getByTestId("revision-line"), screen.getByTestId("letter-flagged-count"),
+      screen.getByText(/Invented Book Ten: not held/), screen.getByTestId("returned-label")];
+    for (const one of seen) expect(one.closest("details")).toBeNull();
+    for (const why of screen.getAllByTestId("source-why")) expect(why.closest('[data-testid="query-more"]')).not.toBeNull();
+    expect(within(screen.getAllByTestId("reply-source")[0]).getByText("Show the whole quote")).toBeInTheDocument();
+    for (const name of ["Approve the reply", "Send back with a note", "Open form", "Prepare email", "I checked this", "Write the reply again", "Save who handles it", "Edit the response"]) {
+      expect(screen.getByRole("button", { name, hidden: true })).toBeInTheDocument();
+    }
+  });
+});

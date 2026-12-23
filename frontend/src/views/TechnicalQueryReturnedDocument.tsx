@@ -28,43 +28,74 @@ function switchedOff(message: string): boolean {
   return /switched off/i.test(message);
 }
 
-export function ReturnedDocumentViewer({ queryId, attachmentId, title, downloadHref, onClose }: {
-  queryId: string; attachmentId: string | null; title: string; downloadHref: string; onClose: () => void;
+type View = { state: "loading" } | { state: "ready"; view: ReturnedDocumentView } | { state: "refused"; message: string };
+
+/** The filled document's pages, asked for only once this is on the screen (they can take a while to draw). It opens at the page the reply
+ *  was written on, never page 1 of a long form (22 Dec 2026 walk). `inline`: inside the query page, in its own scrolling box. */
+function ReturnedPages({ queryId, attachmentId, title, downloadHref, inline = false }: {
+  queryId: string; attachmentId: string | null; title: string; downloadHref?: string; inline?: boolean;
 }) {
-  const [view, setView] = useState<{ state: "loading" } | { state: "ready"; view: ReturnedDocumentView } | { state: "refused"; message: string }>({ state: "loading" });
+  const [view, setView] = useState<View>({ state: "loading" });
   useEffect(() => {
     let live = true;
+    setView({ state: "loading" });
     void technicalQueriesApi.returnedDocumentView(queryId, attachmentId).then((r) => {
       if (live) setView(r.ok ? { state: "ready", view: r.data } : { state: "refused", message: r.error.message });
     });
     return () => { live = false; };
   }, [queryId, attachmentId]);
-  // opens at the page the reply was written on, never page 1 of a long form (22 Dec 2026 walk)
+  const boxRef = useRef<HTMLDivElement | null>(null);
   const replyPageRef = useRef<HTMLImageElement | null>(null);
   const readyView = view.state === "ready" ? view.view : null;
-  useEffect(() => { if (readyView?.reply_page) replyPageRef.current?.scrollIntoView?.({ block: "start" }); }, [readyView]);
+  // inside the page only the box itself moves, never the page around it
+  const toReply = () => {
+    if (!readyView?.reply_page || !replyPageRef.current) return;
+    if (!inline) replyPageRef.current.scrollIntoView?.({ block: "start" });
+    else if (boxRef.current) boxRef.current.scrollTop = replyPageRef.current.offsetTop;
+  };
+  useEffect(toReply, [readyView]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (view.state === "loading") return <p role="status">Opening the document…</p>;
+  if (view.state === "refused") return <p role="alert" className="text-danger-500">{view.message}</p>;
+  const { pages, reply_page: replyPage, note, html } = view.view;
+  return <>
+    <Row gap={2}>
+      {downloadHref && <ButtonLink href={downloadHref} download data-testid="returned-viewer-download">Download this file</ButtonLink>}
+      {replyPage && pages.length >= replyPage && <p data-testid="returned-viewer-at">Opened at page {replyPage}, where the reply is written.</p>}
+      {note && <p data-testid="returned-viewer-note">{note}</p>}
+    </Row>
+    {/* on a phone a page keeps a readable width and scrolls sideways, never shrinks to 390 pixels */}
+    {pages.length > 0 && <div ref={boxRef} tabIndex={0} role="group" aria-label={`Pages of ${title}`} data-testid="returned-pages"
+      className={inline ? "relative mt-2 h-[75vh] overflow-auto bg-ink-700 p-3" : "overflow-x-auto"}>
+      {pages.map((src, i) => <img key={i} ref={replyPage === i + 1 ? replyPageRef : undefined} src={src} alt={`Page ${i + 1}`} data-testid="returned-page"
+        onLoad={inline && replyPage && i < replyPage ? toReply : undefined} className="mb-3 w-full min-w-[40rem] max-w-none bg-white shadow" />)}
+    </div>}
+    {html !== null && <iframe title={title} sandbox="" data-testid="returned-frame"
+      srcDoc={reportPage({ html, css: "body{font:16px/1.5 sans-serif;color:#111}table{border-collapse:collapse}td{border:1px solid #999;padding:4px 8px;vertical-align:top}", report_id: "", recreated: false })}
+      className={`w-full bg-white ${inline ? "mt-2 h-[75vh]" : "min-h-[70vh] flex-1"}`} />}
+  </>;
+}
+
+export function ReturnedDocumentViewer({ queryId, attachmentId, title, downloadHref, onClose }: {
+  queryId: string; attachmentId: string | null; title: string; downloadHref: string; onClose: () => void;
+}) {
   return (
     <FullscreenDialog title={title} onClose={onClose}>
       <div data-testid="returned-viewer" className="mx-auto flex h-full max-w-4xl flex-col gap-3 text-base text-slateish-100">
-        {view.state === "loading" && <p>Opening the document…</p>}
-        {view.state === "refused" && <p role="alert" className="text-danger-500">{view.message}</p>}
-        {view.state === "ready" && <>
-          <Row gap={2}>
-            <ButtonLink href={downloadHref} download data-testid="returned-viewer-download">Download this file</ButtonLink>
-            {view.view.reply_page && view.view.pages.length >= view.view.reply_page && <p data-testid="returned-viewer-at">Opened at page {view.view.reply_page}, where the reply is written.</p>}
-            {view.view.note && <p data-testid="returned-viewer-note">{view.view.note}</p>}
-          </Row>
-          {/* on a phone a page keeps a readable width and scrolls sideways, never shrinks to 390 pixels */}
-          {view.view.pages.length > 0 && <div className="overflow-x-auto" data-testid="returned-pages">
-            {view.view.pages.map((src, i) => <img key={i} ref={view.view.reply_page === i + 1 ? replyPageRef : undefined} src={src} alt={`Page ${i + 1}`} data-testid="returned-page"
-              className="mb-3 w-full min-w-[40rem] max-w-none bg-white shadow" />)}
-          </div>}
-          {view.view.html !== null && <iframe title={title} sandbox="" data-testid="returned-frame"
-            srcDoc={reportPage({ html: view.view.html, css: "body{font:16px/1.5 sans-serif;color:#111}table{border-collapse:collapse}td{border:1px solid #999;padding:4px 8px;vertical-align:top}", report_id: "", recreated: false })}
-            className="min-h-[70vh] w-full flex-1 bg-white" />}
-        </>}
+        <ReturnedPages queryId={queryId} attachmentId={attachmentId} title={title} downloadHref={downloadHref} />
       </div>
     </FullscreenDialog>
+  );
+}
+
+/** THE COMPLETED FORM INSIDE THE PAGE (owner, 23 Dec 2026), closed until it is asked for. On a phone "Open form" shows it at full width,
+ *  so this part is left out there. */
+function FormPreview({ queryId, attachmentId, title, letter }: { queryId: string; attachmentId: string | null; title: string; letter: boolean }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <details data-testid="form-preview" className="mt-4 hidden border-t border-ink-700 pt-3 sm:block" onToggle={(e) => setShown(e.currentTarget.open)}>
+      <summary className="cursor-pointer font-semibold text-signal-300">{letter ? "Preview the reply letter" : "Preview the contractor\u2019s completed form"}</summary>
+      {shown && <div className="mt-3"><ReturnedPages inline queryId={queryId} attachmentId={attachmentId} title={title} /></div>}
+    </details>
   );
 }
 
@@ -232,7 +263,7 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKin
         const doc = load.doc;
         const fileHref = returnedFileHref(queryId, doc.attachment_id, "file");
         return <>
-          {doc.label && <Notice tone="warn"><span data-testid="returned-label">{doc.label}. Not for sending until an engineer approves it.</span></Notice>}
+          {doc.label && <div className="mt-2"><Notice tone="warn"><span data-testid="returned-label">{doc.label}. Not for sending until an engineer approves it.</span></Notice></div>}
           <p className="mt-2" data-testid="returned-sentence">{doc.sentence}</p>
           {doc.choices.length > 1 && <div className="mt-2">
             <SelectField id="returned-choice" label="The contractor's form" data-testid="returned-choice" value={doc.attachment_id ?? ""}
@@ -247,6 +278,7 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKin
           </div>
           {doc.kind === "pdf" && <p className="mt-2" data-testid="returned-word-note">The Word copy is made from the PDF, so its layout can differ. Pictures and drawings are not copied.
             {doc.choices.some((c) => c.kind === "word") && " The email also brought a Word file: choose it in the list above to get that one with the reply."}</p>}
+          <FormPreview key={doc.attachment_id ?? ""} queryId={queryId} attachmentId={doc.attachment_id} title={doc.filename} letter={doc.kind === "letter"} />
           {open && <ReturnedDocumentViewer queryId={queryId} attachmentId={doc.attachment_id} downloadHref={fileHref}
             title={`${doc.filename}${doc.label ? " (draft)" : ""}`} onClose={() => setOpen(false)} />}
         </>;

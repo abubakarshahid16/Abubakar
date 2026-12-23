@@ -71,12 +71,12 @@ describe("on the query page", () => {
   it("on a reply awaiting approval, one press puts the sentence in the engineer's own reply, opened for them to save (the model's draft is untouched)", async () => {
     render(<TechnicalQueriesView isAdmin />);
     const add = await screen.findByTestId("position-add");
-    expect(screen.getByTestId("more-actions")).not.toHaveAttribute("open");
+    expect(screen.getByTestId("response-editor")).not.toBeVisible();
     fireEvent.click(add);
     fireEvent.click(add);
     const editor = screen.getByLabelText("Write the reply yourself") as HTMLTextAreaElement;
     expect(editor.value).toBe(`1. Class 300 applies [S1].\n\n${LINE}`); // added once
-    expect((screen.getByTestId("more-actions") as HTMLDetailsElement).open).toBe(true);
+    expect(screen.getByTestId("response-editor")).toBeVisible();
     expect(api.createDraft).not.toHaveBeenCalled(); // nothing is saved until the engineer saves it
   });
 });
