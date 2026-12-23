@@ -50,7 +50,12 @@ import threading
 import time
 from typing import Any
 
-from . import agentic_rag, picture_sources, technical_query_complete
+from . import (
+    agentic_rag,
+    picture_sources,
+    technical_query_about,
+    technical_query_complete,
+)
 from .agentic_rag import (  # noqa: F401 - the loop's limits, named here as before (the shared loop holds them: `agentic_rag`)
     CALLS_PER_ROUND,
     CLAUSE_CHARS,
@@ -490,7 +495,7 @@ class Investigation(agentic_rag.Loop):
         as a finding, the look-through goes on."""
         try:
             with connect() as conn:
-                technical_query_complete.follow_up(self, conn, list(dict.fromkeys([*route, *(n for p in self.result.points for n in p["sources"])])), self.title)
+                technical_query_complete.follow_up(self, conn, list(dict.fromkeys([*route, *(n for p in self.result.points for n in p["sources"])])), technical_query_about.of_question(self.question) or "")
             self.result.followed = self.followed
             return technical_query_complete.told(self.followed, self.result.points, list(self.failed.values()))
         except Exception as exc:  # noqa: BLE001 - logged by its kind; the look-through goes on

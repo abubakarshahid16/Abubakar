@@ -77,7 +77,7 @@ class Followed:
         self.over = 0
 
 
-def follow_up(run: Any, conn, numbers: list[int], title: str) -> Followed:
+def follow_up(run: Any, conn, numbers: list[int], subject: str) -> Followed:
     """Look up the exceptions and the referred clauses of the sources `numbers` (1-based) with the loop's own tools (`agentic_rag.Loop`): the same scope, the
     same store, the same authority label. What it finds is numbered like every other source."""
     out = run.followed
@@ -88,8 +88,9 @@ def follow_up(run: Any, conn, numbers: list[int], title: str) -> Followed:
         doc, text = source["document_id"], source["text"]
         for said, exception in exceptions_in(text):
             if points_elsewhere(exception):
-                rest = said.replace(exception, " ")
-                lookups.append((("exception", doc, said[:200]), f'[S{n}] says "{exception[:160]}"', lambda doc=doc, rest=rest: _search(run, conn, doc, f"{rest[:300]} {title}", GENERAL_HITS if doc in general else HITS)))
+                # what the query is about, then the exception's own words: with the clause's sentence in front the clause it means came eighth (23 Dec 2026)
+                words = f"{subject} {exception}" if subject else said
+                lookups.append((("exception", doc, said[:200]), f'[S{n}] says "{exception[:160]}"', lambda doc=doc, words=words: _search(run, conn, doc, words[:400], GENERAL_HITS if doc in general else HITS)))
         for clause in referred_in(text):
             if not _read_already(run, doc, clause):
                 lookups.append((("clause", doc, clause), f"[S{n}] sends to its clause {clause}", lambda doc=doc, clause=clause: _clause(run, conn, doc, clause)))
@@ -110,7 +111,7 @@ def follow_up(run: Any, conn, numbers: list[int], title: str) -> Followed:
 
 
 def _search(run: Any, conn, doc: str, query: str, hits: int = HITS) -> list[str]:
-    """The passages of this one paper for the clause's own subject and the query's title: known ones count too, the app may have passed over them."""
+    """The passages of this one paper for an exception: known ones count too, the app may have passed over them."""
     return list(dict.fromkeys(r for h in run._search(query, run.readable & {doc})[:hits] if (r := run.add(conn, h)) is not None))
 
 

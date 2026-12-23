@@ -47,13 +47,16 @@ class _Run:
         self.add(None, {"document_id": "book", "text": f"{inp['clause']} An invented clause."})
 
 
-def test_the_exception_is_searched_in_its_own_paper_with_the_clauses_subject_and_the_queries_title():
+def test_the_exception_is_searched_in_its_own_paper_with_the_queries_subject_and_the_exceptions_words():
     run = _Run("7.6.6 Lids shall be red, except as required by this invented book.")
     got = C.follow_up(run, None, [1], "Blue lids")
     (query, within), = run.asked
-    assert within == {"book"} and "Lids shall be red" in query and "Blue lids" in query and got.found[0][1] == ["S2"]
+    assert within == {"book"} and query == "Blue lids except as required by this invented book" and got.found[0][1] == ["S2"]
     assert "[S2]" in C.told(got, [], []) and C.open_text([], got) == ""
     C.follow_up(run, None, [1], "Blue lids")
+    bare = _Run("7.6.6 Lids shall be red, except as required by this invented book.")
+    C.follow_up(bare, None, [1], "")
+    assert "Lids shall be red" in bare.asked[0][0]  # no subject line: the whole sentence
     assert len(run.asked) == 1  # looked up once, also when the points are given again
 
 
