@@ -483,6 +483,9 @@ COULD_NOT_TELL = (
 )
 
 
+LOOSE_AGREEMENT = "That paper is held as a loose copy, outside the contract book: confirm that the signed agreement ranks them the same."
+
+
 def _conflict_words(conn, docs: list[str], allowed) -> str:
     """What the contract says about a conflict between the cited contract documents `docs`."""
     from . import contract_checks as CC
@@ -512,7 +515,10 @@ def _conflict_words(conn, docs: list[str], allowed) -> str:
         return f"{where} does not rank {named}, so this conflict is not resolved by the contract. An engineer decides."
     hi, lo = sorted(parts, key=lambda k: rank_of[k])
     top, low = CC._name((hi, None)), CC._name((lo, None))
-    return f"{where} ranks {top} above {low}, so {top} governs where they differ."
+    from .technical_query_revisions import in_the_book
+
+    loose = in_the_book(conn, docs) and not in_the_book(conn, holders)  # a tender copy of the agreement, while the contract itself is held as one book
+    return f"{where} ranks {top} above {low}, so {top} governs where they differ." + (" " + LOOSE_AGREEMENT if loose else "")
 
 
 def conflict_marks(

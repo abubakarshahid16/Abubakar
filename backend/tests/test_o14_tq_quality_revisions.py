@@ -218,3 +218,26 @@ def test_where_the_older_copy_reads_otherwise_the_engineer_confirms_which_revisi
         marks = R.doubts(conn, [same, said], [1, 2], {"g7", "g8"})
         assert len(marks) == 1 and marks[0].startswith(R.MARK_START + "source 2 is from the newer copy") and "Confirm which revision" in marks[0]
         assert R.doubts(conn, [same, said], [1], {"g7", "g8"}) == [] == R.doubts(conn, [same, said], [2], {"g8"})
+
+
+def _book(parent: str, *children: str, index: str = "CONTRACT INDEX") -> None:
+    hold_contract(parent, f"{parent}.pdf")
+    with db.connect() as conn:
+        for n, (title, child) in enumerate([(index, None), ("A", None), ("B", None), ("C", None), *(("SCHEDULE K", c) for c in children)], start=1):
+            conn.execute("INSERT INTO merged_pdf_parts (parent_id, part_no, first_page, last_page, method, title, child_id) VALUES (?,?,?,?,?,?,?)",
+                         (parent, n, n, n, "outline", title, child))  # fmt: skip
+
+
+def test_the_copy_in_the_contract_book_is_no_doubt_and_a_higher_loose_number_does_not_beat_it():
+    for doc, rev, days in (("b7", "07", "175"), ("b8", "08", "90")):
+        hold_contract(doc, f"{doc}.pdf")
+        _pages(doc, [*_paper(rev, "same"), f"SCHEDULE K\nInvented contract\nRev {rev}\n2.2 The invented check is done within {days} days of the start of the yard."])
+    said = {"document_id": "b8", "text": "2.2 The invented check is done within 90 days of the start of the yard."}
+    _book("merged", "b8", index="Invented drawings")
+    with db.connect() as conn:
+        assert R.in_the_book(conn, {"b7", "b8"}) == frozenset() and len(R.doubts(conn, [said], [1], {"b7", "b8"})) == 1
+        conn.execute("UPDATE merged_pdf_parts SET title='Contract Index' WHERE part_no=1")
+        assert R.in_the_book(conn, {"b7", "b8"}) == {"b8"} and R.doubts(conn, [said], [1], {"b7", "b8"}) == []
+        assert _standing("b7", "b8") == {"b7": R.OLDER, "b8": R.NEWEST}
+        conn.execute("UPDATE merged_pdf_parts SET child_id='b7' WHERE child_id='b8'")
+        assert R.standings(conn, {"b7", "b8"}) == {"b7": R.UNKNOWN, "b8": R.UNKNOWN} and R.older_copies(conn, {"b7", "b8"}) == frozenset()

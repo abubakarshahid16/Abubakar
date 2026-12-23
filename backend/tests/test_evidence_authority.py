@@ -387,6 +387,19 @@ def test_precedence_decides_by_the_list_of_the_cited_parts_own_package_and_names
     ]
 
 
+def test_a_loose_agreement_beside_the_contract_book_is_named_as_one():
+    passages = _parts()
+    _doc("book", role="CONTRACT_DOCUMENT", project=_PROJECT, pages=("Invented contract index",))
+    with db.connect() as conn:
+        for n, (title, child) in enumerate((("Contract Index", None), ("Schedule A", "sa"), ("Schedule C", "sc"), ("D", None), ("E", None)), start=1):
+            conn.execute("INSERT INTO merged_pdf_parts (parent_id, part_no, first_page, last_page, method, title, child_id) VALUES ('book',?,?,?,'outline',?,?)",
+                         (n, n, n, title, child))  # fmt: skip
+    assert EA.check_answer(_CONFLICT, passages, allowed=ALL)[0].endswith("so Schedule A governs where they differ. " + EA.LOOSE_AGREEMENT)
+    with db.connect() as conn:
+        conn.execute("UPDATE merged_pdf_parts SET child_id='ag' WHERE part_no=4")
+    assert EA.check_answer(_CONFLICT, passages, allowed=ALL)[0].endswith("so Schedule A governs where they differ.")
+
+
 def test_two_readable_lists_of_the_package_that_disagree_leave_the_conflict_unresolved():
     passages = _parts()
     _doc(

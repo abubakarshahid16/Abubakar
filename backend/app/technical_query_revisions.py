@@ -186,6 +186,24 @@ def _groups(conn, ids: list[str]) -> tuple[list[list[str]], dict[str, dict[str, 
     return [sorted(g) for g in groups.values() if len(g) > 1], facts
 
 
+#: A merged file is the contract book when it has a contents list of its own ("Contract Index") and at least this many parts.
+BOOK_PARTS = 5
+_BOOK_INDEX = re.compile(r"\bcontract\b.{0,40}\bindex\b|\bindex\b.{0,40}\bcontract\b", re.IGNORECASE)
+
+
+def in_the_book(conn, ids) -> frozenset[str]:
+    """Those of `ids` that are a part of a held contract book (audit of 23 Dec 2026: the newer copies are parts of the one bound contract with its
+    index, the older ones are loose tender files). Read from the split's own record of the parts, never from a name or a revision number."""
+    ids = {str(d) for d in ids if d}
+    if not ids:
+        return frozenset()
+    books: dict[str, list] = {}
+    for r in conn.execute("SELECT parent_id, title, COALESCE(child_id, duplicate_of) AS doc FROM merged_pdf_parts"):
+        books.setdefault(str(r["parent_id"]), []).append(r)
+    return frozenset(str(r["doc"]) for parts in books.values() if len(parts) >= BOOK_PARTS and any(_BOOK_INDEX.search(str(p["title"] or "")) for p in parts)
+                     for r in parts if r["doc"] and str(r["doc"]) in ids)  # fmt: skip
+
+
 def _order(group: list[str], facts: dict[str, dict[str, Any]], conn) -> dict[str, str]:
     """{id: NEWEST | OLDER | UNKNOWN} for one group, from stored facts only."""
     from .aim_review.references import _revision
@@ -207,6 +225,8 @@ def _order(group: list[str], facts: dict[str, dict[str, Any]], conn) -> dict[str
         newest = [d for d in live if revs[d] == top]
         dates = {d: str(facts[d].get("document_date") or "").strip()[:10] for d in live}
         against = printed and any(dates[o] > dates[n] > "" for n in newest for o in live if o not in newest)  # a recorded date says otherwise
+        bound = in_the_book(conn, live)
+        against = against or bool(bound and not bound & set(newest))  # the contract book holds the lower number: a number alone does not decide
         if len(newest) < len(live) and not against:  # two copies of the newest revision are both the newest
             out.update({d: (NEWEST if d in newest else OLDER) for d in live})
             return out
@@ -297,7 +317,7 @@ def reply_marks(passages: list[dict[str, Any]], cited: list[int]) -> list[str]:
 def doubts(conn, passages: list[dict[str, Any]], cited: list[int], allowed) -> list[str]:
     """The mark on each cited source that comes from the newer copy of a contract part while the older copy, also held, reads otherwise there. The higher
     number was USED; that it is the contractual one is for the engineer to confirm (owner, 23 Dec 2026: never assume that the highest revision governs).
-    Where both copies say the same words there is nothing to decide, and nothing is said."""
+    The copy that stands in the contract book needs no such question. Where both copies say the same words there is nothing to decide, and nothing is said."""
     standing = standings(conn, allowed or ())
     old = [d for d, s in standing.items() if s == OLDER]
     if not old:
@@ -310,12 +330,15 @@ def doubts(conn, passages: list[dict[str, Any]], cited: list[int], allowed) -> l
             keys[d] = _part_keys(conn, d, facts[d])
         return keys[d]
 
+    bound = in_the_book(conn, standing)
     out = []
     for n in dict.fromkeys(c for c in cited if isinstance(c, int) and 1 <= c <= len(passages)):
         doc = str(passages[n - 1].get("document_id") or "")
         if standing.get(doc) != NEWEST:
             continue
         others = [d for d in old if part(d) & part(doc) and _one_paper(conn, d, doc)]
+        if doc in bound and not bound & set(others):
+            continue  # the copy used is the one in the contract book, the other one is a loose file: that is the ground, not a doubt
         if others and any(_reads_otherwise(str(passages[n - 1].get("text") or ""), _once(conn, "said", d, _said)) for d in others):
             out.append(n)
     if not out:
