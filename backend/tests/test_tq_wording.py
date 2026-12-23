@@ -461,8 +461,16 @@ def test_every_asking_paragraph_is_a_request_whole_with_what_it_points_at():
     said = lambda *blocks: [r["question"] for r in Q.section_requests([{"filename": "f.pdf", "page": 1, "text": "Form 1\nShed Works\nOne\n\nQuestion\n" + "\n\n".join(blocks)}])]  # noqa: E731
     assert said("The shed has two lids today.", "Contractor requests approval to use the red lid.") == ["Contractor requests approval to use the red lid."]
     assert said("The red lid is the only one that fits the shed.", "Owner to confirm.") == ["The red lid is the only one that fits the shed. Owner to confirm."]
-    assert said("Please send the following papers:", "Lid list", "Shed drawing", "Owner to extend the date of the lid list by two weeks.") == [
+    assert said("Please send the following papers:", "Lid list", "Shed drawing", "Prepared Revised", "Owner to extend the date of the lid list by two weeks.") == [
         "Please send the following papers: Lid list Shed drawing", "Owner to extend the date of the lid list by two weeks."]  # fmt: skip
     assert said("For this reason the contractor kindly asks", "to use the red lid on both sheds.") == ["For this reason the contractor kindly asks to use the red lid on both sheds."]
     assert said("The lid weight is to be confirmed by the vendor of the lid.") == []
     assert said("1. The lid is red.\n2. The shed is blue.", "Contractor asks to keep both colours of the lid.")[-1] == "Contractor asks to keep both colours of the lid."
+
+
+def test_a_section_title_printed_on_both_sides_of_a_page_break_still_opens_its_section():
+    from app import technical_query_questions as Q
+
+    pages = ["TECHNICAL QUERY\nQuery No: 1\nSubject: lids\nProject: blue\nReference: none\nQuestion", "Question\nThe box has a steel lid.\nCan the lid be blue?\nQuery Closed: Yes / No"]
+    got = Q.section_requests([{"filename": "f.pdf", "page": n, "text": t} for n, t in enumerate(pages, 1)])
+    assert [r["question"] for r in got] and "Can the lid be blue?" in got[0]["question"]

@@ -296,7 +296,7 @@ def test_what_the_form_prints_of_itself_under_a_box_is_no_answer(under):
 
     pages = [f"Which lid is right?\n{EVAL}\nWrite here", "\n".join([EVAL, *under, "Query Closed: No"])]
     assert C.own_reply(pages)[0] == "" and C.own_reply(pages)[1] == pages and F.own_reply_of("none", "f.pdf", pages) is None
-    for words in (["The red lid stays."], ["No."], ["Yes, and no blue lid."], ["Approved", "Note: the red lid only."], ["The lid is chosen by the", "project manager"], ["Lid effect Yes No", "The red lid stays."]):
+    for words in (["The red lid stays."], ["No."], ["Yes, and no blue lid."], ["The blue lid is accepted. Cost effect: Yes No"], ["Blue lid is accepted.", "Cost effect: Yes No"], ["Use the flat head"], ["Senior Engineer", "Note: the blue lid is acceptable for all boxes"], ["-" * 200 + " Yes, the blue lid."], ["Approved", "Note: the red lid only."], ["The lid is chosen by the", "project manager"], ["Lid effect Yes No", "The red lid stays."]):
         assert C.own_reply([f"Which?\n{EVAL}", "\n".join([EVAL, *words, "Query Closed: No"])])[0] == " ".join(words)
 
 

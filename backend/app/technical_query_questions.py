@@ -506,7 +506,7 @@ def _asking_paragraphs(text: str) -> list[str]:
             said = f"{blocks[n - 1]} {said}"
         for more in blocks[n + 1 : n + 1 + _LIST_UNDER]:
             broken = not re.search(r"[.?!:;)\"\u201d]$", said) and (more[:1].islower() or bool(_BREAKS_OFF.search(said)))
-            if not (broken or (_LEAD_IN.search(blocks[n]) and not _asks_here(more) and not _HEADER_LINE.match(more))):
+            if foot(more) or not (broken or (_LEAD_IN.search(blocks[n]) and not _asks_here(more) and not _HEADER_LINE.match(more))):
                 break
             said = f"{said} {more}"
         out.append(said)

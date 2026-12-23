@@ -372,7 +372,7 @@ def cost_left_open(sentence: str) -> bool:
 
 
 def split_unsourced_cost(answer: str) -> tuple[str, str | None]:
-    """The reply without its cost or schedule POSITION sentences that no quoted contract words on cost prove (`technical_query_cost`), and those sentences (None when there were none).
+    """The reply without its cost or schedule POSITION sentences, sourced or not (`technical_query_cost`: a person confirms each), and those sentences (None when there were none).
     The page offers COMPANY's usual sentence beside the reply, so an unsourced one in it would be a second, and maybe a different,
     message (builder H's table, 27 Nov 2026: 16 replies held their own sentence beside the usual one)."""
     from .answer import split_outside_marks

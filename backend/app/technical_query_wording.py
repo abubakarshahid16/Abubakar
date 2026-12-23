@@ -196,10 +196,15 @@ def one_text(texts: list[str]) -> str:
     for text in texts:
         lines = text.splitlines()
         seen.update({same(lines[i]) for i in set().union(*_edges(lines))} - {""})
+    from .technical_query_questions import _SECTION_LABEL
+
     out = []
+    first = {same(line) for line in [ln for ln in texts[0].splitlines() if ln.strip()][:-1][:EDGE // 2]} if texts else set()
     for n, text in enumerate(texts):
         lines = text.splitlines()
         head, tail = _edges(lines)
+        if tail and _SECTION_LABEL.match(lines[max(tail)].strip()) and same(lines[max(tail)]) not in first:
+            tail = tail - {max(tail)}  # a section's title left at the end of the page, printed again on the next one: this copy opens the section
         # the head of a later page and the foot of an earlier one stand between two halves of one text
         between = (head if n else set()) | (tail if n < len(texts) - 1 else set())
         drop = {i for i in between if seen[same(lines[i])] > 1 and not _ASKS_HERE.search(lines[i])}

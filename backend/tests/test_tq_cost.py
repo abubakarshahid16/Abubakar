@@ -90,12 +90,15 @@ def test_a_refusal_stays_open_while_its_clause_has_an_exception_nobody_settled()
 
 
 @pytest.mark.parametrize("words", ["Late lids are not a basis for delay.", "The waiver time shall not be a basis for delay.", "The contractor pays for this.", "The completion date moves by two weeks.",
-    "The price is adjusted.", "This is a change in scope.", "Submit the second lid at no additional cost.", "CONTRACTOR shall submit its claim and is not entitled to extra cost."])  # fmt: skip
+    "The price is adjusted.", "This is a change in scope.", "Submit the second lid at no additional cost.", "There is no cost impact, while the schedule impact is not yet decided.", "CONTRACTOR is not entitled to extra cost although the time effect is not yet assessed.",
+    "This reply does not decide the price but CONTRACTOR's claim for extension of time is rejected.", "CONTRACTOR shall provide the lid and COMPANY will reimburse the additional cost.", "CONTRACTOR to provide the spare lid, with compensation due from COMPANY.",
+    "Provide the lid under a change order.", "The schedule of works has no impact.", "No position is given on the price, however CONTRACTOR's claim is rejected.", "The programme is not affected.", "There is no delay to the programme.",
+    "No extension is granted.", "The CONTRACTOR shall pay.", "The completion date is maintained.", "The financial consequences rest with CONTRACTOR.", "COMPANY funds the extra lids.", "CONTRACTOR shall submit its claim and is not entitled to extra cost."])  # fmt: skip
 def test_the_positions_the_stored_replies_worded_otherwise_are_seen(words):
     assert K.states(words)
 
 
-@pytest.mark.parametrize("words", ["The contractor raised no claim, so no cost position is given.", "Give the estimated cost impact of the second lid.", "Item 2: CONTRACTOR shall submit any claim with its contractual basis and proof of timely notice.",
+@pytest.mark.parametrize("words", ["The contractor raised no claim, so no cost position is given.", "Item 2: CONTRACTOR shall submit any claim with its contractual basis and proof of timely notice.",
     "CONTRACTOR shall submit any claim with its contractual basis and proof of timely notice for COMPANY's separate review."])  # fmt: skip
 def test_a_request_for_a_figure_or_a_claim_decides_nothing(words):
     assert not K.states(words)

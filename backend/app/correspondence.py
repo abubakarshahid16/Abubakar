@@ -299,22 +299,28 @@ _BOX_FOOT = re.compile(
     r"^\W*(?:docusign envelope id\b|(?:position|name|signature|approved(?: by)?|date)\W*(?:$|\b(?:position|name|date|signature)\b)|(?:position|name|approved by|responsible engineer)\b.*\bsignature\b"
     r"|(?:attachment|annex|appendix|enclosure)\b\W*\w{0,3}\W*(?:$|[:\u2013-]))", re.IGNORECASE)  # fmt: skip
 _CLOSED = re.compile(r"^\W*query closed\b", re.IGNORECASE)
-#: What a form prints of itself under a box: who signs ("Senior Engineer"), a tick line ("Time effect Yes No"), and then its own closing note.
-_SIGNS = re.compile(r"^[^\W\d_][\w .,/&'\u2019()-]{0,40}\b(?:engineer|rep|representative|manager|coordinator|director|lead|head)\b[\s.:)]*$", re.IGNORECASE)
-_TICKS = re.compile(r"^[^\n.;]{1,60}?\W(?:yes|y)\W{1,8}(?:no|n)\W*$", re.IGNORECASE)
-#: The same ticks run together, or on lines of their own ("Time effect:", "Yes No").
-_TICK_RUN = re.compile(r"(?:[\w'\u2019()/&,-]{1,30}\W{1,3}){1,9}?yes\W{1,8}no\b\W{0,8}", re.IGNORECASE)
+#: What a form prints of itself under a box: who signs ("Senior Engineer"), a tick line ("Time effect: Yes No"), and then its own closing note.
+_SIGNS = re.compile(r"^(?:[A-Z][\w.'\u2019()-]{0,20}[ /&,]{1,3}(?:(?:of|and)[ ])?){0,4}(?:Engineer|ENGINEER|Rep|REP|Representative|REPRESENTATIVE|Manager|MANAGER|Coordinator|COORDINATOR|Director|DIRECTOR)[\s.:)]*$")
+_TICK = re.compile(r"\b(?:yes|y)\W{1,8}(?:no|n)\b", re.IGNORECASE)
 _FORM_NOTE = re.compile(r"^\W*notes?\s*:", re.IGNORECASE)
+
+
+def _ticks(line: str) -> bool:
+    """The line is only labels and their "Yes No": no sentence, no word of a decision beside them."""
+    *labels, after = _TICK.split(line)
+    return bool(labels) and not re.search(r"\w", after) and all(len(p.split()) <= 8 and not re.search(r"[.;?!]\s", p.strip() + " ") and not _DECISION.search(p) for p in labels)
 
 
 def _only_print(box: list[str]) -> bool:
     """Nothing in the box is COMPANY's: only the form's signing places and tick lines, and behind them the form's printed note (132 stored forms, 24 Dec 2026: a page
     break inside the table of signatures left these under the title printed again, and nine empty forms read as answered)."""
-    text = " ".join(box)
-    if len(text) <= 300 and "yes" in text.casefold() and not re.search(r"\w", _TICK_RUN.sub("", text)):
-        return True
-    own = [n for n, ln in enumerate(box) if not (_TICKS.match(ln) or (len(ln.split()) < _PROSE_WORDS and _SIGNS.match(ln) and not _DECISION.search(ln)))]
-    return not own or (own[0] > 0 and bool(_FORM_NOTE.match(box[own[0]])))
+    def printed(n: int) -> bool:
+        ln = box[n]
+        label = ln.endswith(":") and len(ln.split()) <= 8 and not _DECISION.search(ln) and n + 1 < len(box) and bool(re.fullmatch(r"\W*(?:yes|y)\W{1,8}(?:no|n)\W*", box[n + 1], re.IGNORECASE))
+        return label or _ticks(ln) or bool(_SIGNS.match(ln))
+
+    own = next((n for n in range(len(box)) if not printed(n)), None)
+    return own is None or (own > 0 and bool(_FORM_NOTE.match(box[own])) and not _DECISION.search(" ".join(box[own:])))
 
 
 def own_reply(pages: list[str]) -> tuple[str, list[str], bool]:
