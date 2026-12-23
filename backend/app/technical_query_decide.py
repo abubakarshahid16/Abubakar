@@ -203,21 +203,21 @@ def kept_open(sheet: dict) -> dict:
     from .technical_query_second_look import _MARK
 
     aside: list[str] = []
-    requests: list = []
+    asked: list = []
     for r in sheet.get("requests") or []:
         if not isinstance(r, dict) or r.get("stance") != "not_accepted" or not rests(r.get("decision")):
-            requests.append(r)
+            asked.append(r)
             continue
         mark = next((m.group(0) for m in _MARK.finditer(str(r["decision"]))), "")
         said = {k: _strings(r.get(k)) for k in ("their_reasons", "conditions")}
         things = r.get("to_do") if isinstance(r.get("to_do"), list) else [r.get("to_do")]
         steps = [t for d in things for t in _strings(d.get("text") if isinstance(d, dict) else d)]
         aside.append(WAS_REFUSED + " ".join([str(r["decision"]), *(t for v in said.values() for t in v if rests(t)), *steps]))
-        requests.append({**r, "stance": "not_yet_confirmed", "decision": f"{NOT_YET} {mark}".strip() + ".", "to_do": [{"text": WAIT, "is": DO}],
+        asked.append({**r, "stance": "not_yet_confirmed", "decision": f"{NOT_YET} {mark}".strip() + ".", "to_do": [{"text": WAIT, "is": DO}],
                          **{k: [t for t in v if not rests(t)] for k, v in said.items()}})  # fmt: skip
     if not aside:
         return sheet
-    out = {**sheet, "requests": requests}
+    out = {**sheet, "requests": asked}
     conflict = sheet.get("conflict")
     if isinstance(conflict, dict) and rests(conflict.get("text")):
         aside.append(WAS_REFUSED + str(conflict["text"]))

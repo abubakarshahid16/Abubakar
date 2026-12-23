@@ -484,13 +484,18 @@ _PARTY_ASKS = re.compile(
 _LEFT_TO_OTHERS = re.compile(r"\b(?:to be |tb)?(?:confirmed|advised|specified|indicated|approved)\s+(?:by|with)\s+(?:the\s+)?(?:vendor|supplier|manufacturer|others)\w*", re.IGNORECASE)
 
 
+_LIST_UNDER = 12
+_BREAKS_OFF = re.compile(r"\b(?:asks?|requests?|requested|to|that|the|of|for|and|or|with|whether|if|is|are)$", re.IGNORECASE)
+
+
 def _asks_here(paragraph: str) -> bool:
     said = _LEFT_TO_OTHERS.sub(" ", " ".join(paragraph.split()))
     return bool(_ASKING.search(said) or _PARTY_ASKS.search(said))
 
 
 def _asking_paragraphs(text: str) -> list[str]:
-    """Each paragraph that asks, as printed; one that only asks ("Owner to confirm.") goes with the paragraph above it, which says what."""
+    """Each paragraph that asks, as printed; one that only asks ("Owner to confirm.") goes with the paragraph above it, which says what; one that ends in a colon goes
+    with the list under it, and one the end of a page broke with its other half (132 stored forms, 24 Dec 2026: "send the following papers:" was kept without the papers)."""
     out: list[str] = []
     blocks = [" ".join(p.split()) for p in _BLANK.split(text) if p.strip()]
     for n, said in enumerate(blocks):
@@ -499,6 +504,11 @@ def _asking_paragraphs(text: str) -> list[str]:
         short = hollow(said) or len(_WORDS.findall(said)) < 4 or bool(_POINTS_BACK.search(said) and len(said.split()) < 8)
         if short and n and not _header([blocks[n - 1]]) and blocks[n - 1] not in out:
             said = f"{blocks[n - 1]} {said}"
+        for more in blocks[n + 1 : n + 1 + _LIST_UNDER]:
+            broken = not re.search(r"[.?!:;)\"\u201d]$", said) and (more[:1].islower() or bool(_BREAKS_OFF.search(said)))
+            if not (broken or (_LEAD_IN.search(blocks[n]) and not _asks_here(more) and not _HEADER_LINE.match(more))):
+                break
+            said = f"{said} {more}"
         out.append(said)
     return out
 

@@ -452,3 +452,17 @@ def test_every_request_is_kept_over_a_page_break_and_right_under_a_numbered_one(
         assert " ".join(r["question"] for r in got).count(same) == 2
     listed = "Head\nForm\nYard\nCLARIFICATION REQUEST\nKindly answer the items as follows-\n1. Is the red lid allowed here?\n2. Is the bolt right, by sheet LID-\n3. Is the blue lid allowed here?"
     assert len(Q.section_requests([{"filename": "f.pdf", "page": 1, "text": listed}])) == 3
+
+
+def test_every_asking_paragraph_is_a_request_whole_with_what_it_points_at():
+    """24 Dec 2026, 132 stored forms: requests with other asking words were not seen, a list under a colon was lost, and a page's end cut a sentence. Invented words."""
+    from app import technical_query_questions as Q
+
+    said = lambda *blocks: [r["question"] for r in Q.section_requests([{"filename": "f.pdf", "page": 1, "text": "Form 1\nShed Works\nOne\n\nQuestion\n" + "\n\n".join(blocks)}])]  # noqa: E731
+    assert said("The shed has two lids today.", "Contractor requests approval to use the red lid.") == ["Contractor requests approval to use the red lid."]
+    assert said("The red lid is the only one that fits the shed.", "Owner to confirm.") == ["The red lid is the only one that fits the shed. Owner to confirm."]
+    assert said("Please send the following papers:", "Lid list", "Shed drawing", "Owner to extend the date of the lid list by two weeks.") == [
+        "Please send the following papers: Lid list Shed drawing", "Owner to extend the date of the lid list by two weeks."]  # fmt: skip
+    assert said("For this reason the contractor kindly asks", "to use the red lid on both sheds.") == ["For this reason the contractor kindly asks to use the red lid on both sheds."]
+    assert said("The lid weight is to be confirmed by the vendor of the lid.") == []
+    assert said("1. The lid is red.\n2. The shed is blue.", "Contractor asks to keep both colours of the lid.")[-1] == "Contractor asks to keep both colours of the lid."
