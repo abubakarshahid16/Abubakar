@@ -216,10 +216,10 @@ export interface ReadyState {
   reply_stays?: boolean | null;
 }
 
-/** One plain line on where the sources and the draft stand (builder A's `ready`), or null when nothing is under way. */
 /** The note of a reply the Claude app was asked for and did not write (`technical_query_app_draft.NOT_WRITTEN`), with its reason. */
 export const notWritten = (r: ReadyState | null | undefined): boolean => !!r?.draft_note?.startsWith("The Claude app did not write the reply");
 
+/** One plain line on where the sources and the draft stand (builder A's `ready`), or null when nothing is under way. */
 export function readyLine(r: ReadyState | null | undefined): string | null {
   if (!r) return null;
   if (r.evidence === "refreshing" && r.reply_stays) return "Finding the sources for this question. The reply below stays as it is: write it again once the search has finished.";

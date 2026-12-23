@@ -385,7 +385,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   const claudeWriting = writing.find((one) => one.id === selected?.id) ?? null;
   const writeWithClaude = (documentIds: string[] = []) => {
     if (!selected) return;
-    if (selected.draft_engines?.claude?.via === "mcp" && !appAway(selected.draft_engines)) { const asked = { id: selected.id, from: selected.drafts?.at(-1)?.version ?? 0, since: Date.now() }; setWriting((now) => [...now.filter((one) => one.id !== asked.id), asked]); } // away: the reply waits (said by the ready line)
+    if (selected.draft_engines?.claude?.via === "mcp" && !appAway(selected.draft_engines)) { const asked = { id: selected.id, from: selected.drafts?.at(-1)?.version ?? 0, since: Date.now() }; setWriting((now) => [...now.filter((one) => one.id !== asked.id), asked]); setSelected((now) => now && now.id === asked.id && now.ready ? { ...now, ready: { ...now.ready, draft_note: null } } : now); /* an earlier failure's note never ends this wait */ } // away: the reply waits (said by the ready line)
     act(() => technicalQueriesApi.generateDraft(selected.id, "claude", documentIds), undefined, true);
   };
   useEffect(() => {
