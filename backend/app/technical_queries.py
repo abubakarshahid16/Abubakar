@@ -2275,12 +2275,19 @@ def decide(
         "reject": "failed",
         "close": "resolved",
     }[decision]
+    # an approval taken back for a correction (walk of 23 Dec 2026: an approved reply had no way back): the reply waits for approval again and can be
+    # typed over; nothing rewrites it by itself. Only from the state read above: an approval given in the meantime is not taken back unseen
+    took_back = decision == "request_changes" and current is not None and current["status"] == "approved"
+    if took_back:
+        if (comment or "").strip():  # "Send back with a note" on a page opened before the approval: never takes it back unseen
+            raise ValueError("this reply was approved in the meantime; open it again")
+        target = "awaiting_review"
     with connect() as conn:
         if decision == "approve" and current is not None:  # the approval confirms the wording the draft answers (technical_query_auto)
             from .technical_query_auto import approve_question
 
             approve_question(conn, current, actor_user_id)
-        allowed = sorted(_ALLOWED[decision])
+        allowed = ["approved"] if took_back else sorted(_ALLOWED[decision] - ({"approved"} if decision == "request_changes" else set()))
         # an approval also needs the version it names to be the latest still (a reply typed in the meantime is a new version)
         newer = " AND NOT EXISTS (SELECT 1 FROM query_drafts d WHERE d.query_id=technical_queries.id AND d.version>?)" if (
             decision == "approve" and current is not None) else ""  # fmt: skip
@@ -2316,12 +2323,16 @@ def decide(
 
             approval.record(conn, query_id, current["drafts"][-1], approval.APPROVED, approval_mode, actor_user_id,
                             approval.ROLE_REVIEWER, batch_id=batch_id)  # fmt: skip
+        if took_back:
+            from . import technical_query_approval as approval
+
+            approval.withdrawn(conn, query_id, actor_user_id, "taken_back_to_correct")
         _event(conn, query_id, "decision", actor_user_id, f"decision={decision}")
     return get(query_id, user_id, is_admin, unrestricted)
 
 
 _ALLOWED = {
-    "request_changes": {"awaiting_review", "changes_requested"},
+    "request_changes": {"awaiting_review", "changes_requested", "approved"},  # approved: taken back, to be corrected (below)
     "approve": {"awaiting_review"},
     "reject": {"awaiting_review", "changes_requested"},
     "close": {"approved", "sent", "awaiting_confirmation"},  # approved: the engineer handed the Word file over; nothing is emailed from here

@@ -203,6 +203,42 @@ def _joined(texts: list[str]) -> str:
     return "\n".join(out)
 
 
+#: The form's own title line read as a request: one line that opens with "Subject:" and gives the contract's number. It asks for nothing.
+_TITLE_LINE = re.compile(r"^\W*subject\s*:[^\n?]{1,400}\bcontract\s?(?:no|number|ref)\b[^\n?]{0,200}$", re.IGNORECASE)
+_ASKING = re.compile(r"\b(?:verif|waiv|conflict|discrepan|instead|extension|differ|can|may|confirm|clarif|advi[sc]e|approv|accept|provid|specif|inform|indicat|request|kindly|please|concur|agree|whether|propos|shall|should|need|requir|decid|seek|which|"
+                     r"what|how|would like|wish|discuss|missing|deviat|review)\w*", re.IGNORECASE)  # fmt: skip
+
+
+def _title_line(question: str) -> bool:
+    return bool(_TITLE_LINE.match(question.strip())) and not _ASKING.search(question)
+
+
+#: A plain statement of the form read as a request of its own: "However, for the red lid this is not shown on its sheet."
+#: Closed on purpose: only what a paper does not show, or what a named paper gives; never what the contractor does, wants or cannot find.
+_FACT = re.compile(r"^\W{0,3}However,[ ](?!.*[?\n])(?:(?!\b(?:contractor|we|our|i)\b).)*?(?:\b(?:is|are|was|were)[ ]not[ ](?:indicated|shown|mentioned|stated|listed|included|reflected|given)\b"
+                   r"|\bdo(?:es)?[ ]not[ ](?:indicate|show|mention|state|list|include|reflect)\b|[A-Z]{2,5}-[A-Z0-9-]{1,12}[ ](?:provides|states|specifies|gives)\b)")
+_ORDERS = re.compile(r"\b(?:shall|should|must|to be|need\w*|please|kindly|whether|propos\w*|would|wish\w*|seek\w*|request\w*|company|contractor|we|our|may|can|could|cannot|will|required|"
+                     r"requires|sought|await\w*|unclear|not clear|instead|alternative\w*|deviat\w*|intends?|plans?|recommend\w*|suggest\w*|asks?|conflict\w*|contradict\w*|discrepan\w*|"
+                     r"differ\w*|confirm|clarify)\b|\b(?:clarification|approval|acceptance|confirmation|agreement)\b.{0,40}\b(?:is|are|was|were)\b", re.IGNORECASE)  # fmt: skip
+
+
+def _facts_joined(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Such a statement stands with the request before it on its page that asks (the next one when none stands before), never as one more request to
+    answer. No word is lost."""
+    out: list[dict[str, Any]] = []
+    asking = [p for p in items if _ASKS_COMPANY.search(p["question"]) or "?" in p["question"]]
+    joined: dict[int, str] = {}
+    for n, p in enumerate(items):
+        near = [a for a in asking if (a.get("filename"), a.get("page")) == (p.get("filename"), p.get("page"))]
+        before = [a for a in near if any(a is q for q in items[:n])]
+        if near and p not in asking and len(p["question"]) <= 500 and _FACT.match(p["question"]) and not _ORDERS.search(p["question"]):
+            to = id(before[-1] if before else near[0])
+            joined[to] = f"{joined.get(to, '')}\n   {p['question'].strip()}"
+        else:
+            out.append(p)
+    return [{**p, "question": p["question"] + joined[id(p)]} if id(p) in joined else p for p in out]
+
+
 def settled(proposals: list[dict[str, Any]], context: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The requests found, tidied as the module note says. Each keeps its file and page."""
     _pages, files = pages_of(context)
@@ -219,7 +255,8 @@ def settled(proposals: list[dict[str, Any]], context: list[dict[str, Any]]) -> l
             out[-1] = {**{k: v for k, v in above.items() if k != "lead"}, "question": above["question"] + line}
             continue
         out.append({**p, "question": said})
-    out = _once(out)
+    out = _facts_joined(_once(out))
+    out = [p for p in out if not _title_line(p["question"])] or out  # never the last one: a query keeps something to read
     return out + unread(files, [p["question"] for p in out]) if out else out
 
 
@@ -230,6 +267,13 @@ _ASKS_COMPANY = re.compile(
     r"\bcompany(?:['\u2019]s)?\W{1,3}(?:is|are)\W{1,3}(?:hereby |kindly |therefore |also )?requested\b|\bcompany(?:['\u2019]s)? (?:confirmation|clarification|approval|acceptance|concurrence|advice|guidance)\b.{0,60}\brequested\b"
     r"|\b(?:contractor|we)\W{1,3}(?:hereby |kindly |also |therefore |further )?requests?\b|\bcompany to (?:kindly |please )?(?:clarify|confirm|advise|provide|specify|inform|indicate|decide|approve|accept)\b"
     r"|\b(?:please|kindly) (?:also |kindly )?(?:clarify|confirm|advise|provide|specify|inform|indicate)\b", re.IGNORECASE)  # fmt: skip
+#: A wish to settle a point with COMPANY; never a rule about it, nor a thing told or already settled.
+_WISHES = re.compile(
+    r"\b(?:contractor|we)\W{1,3}(?:would like to|wish(?:es)? to)\b.{1,60}\bwith company\b(?!\W{1,3}(?:standards?|specifications?|requirements?|drawings?|procedures?)\b)"
+    r"|\b(?:contractor|we)\W{1,3}(?:seeks?|asks? for)\W{1,3}company(?:['\u2019]s)?\W{1,3}(?:confirmation|clarification|approval|acceptance|concurrence|agreement|advice|guidance|decision)\b"
+    r"|\b(?:confirmation|approval|acceptance|concurrence) (?:of|from|by) company\b(?:(?!\band\b)[^.;]){0,60}\bis (?:hereby |kindly )?(?:sought|requested)\b", re.IGNORECASE)  # fmt: skip
+_TOLD = re.compile(r"^\W*(?:if|where|when|as per|under)\b|\b(?:shall|any|every)\b|\balready (?:agreed|approved|accepted)\b|\bwas (?:received|obtained|granted|discussed)\b"
+                   r"|\b(?:would like|wish(?:es)?) to (?:confirm that|thank|inform|state|highlight|note|clarify that|point out)\b", re.IGNORECASE)  # fmt: skip
 _OTHERS = re.compile(r"[\"\u201c\u201d]|\bto be confirmed by\b|\b(?:vendor|supplier|sub-?contractor|licensor)s? (?:shall|will|to|is|are)\b", re.IGNORECASE)
 _BOX = r"(?:evaluation|resolution|response|reply|answer|decision|disposition|comments?|remarks|clarifications?|status|representative|approval)"
 #: Where the contractor's words end: a short heading or field that names an answer, or a sign-off, with whatever stands on the line. Too early only leaves
@@ -270,7 +314,7 @@ def unread(files: dict[Any, str], shown: list[str]) -> list[dict[str, Any]]:
         added: list[str] = []
         for s in reversed(said):
             mine = words(s)
-            if len(added) >= MOST_ADDED or len(mine) < 6 or _LEADS_ON.search(s) or "|" in s or not _ASKS_COMPANY.search(s) or _OTHERS.search(s) or _FORM_TEXT.search(s) or hollow(s):
+            if len(added) >= MOST_ADDED or len(mine) < 6 or _LEADS_ON.search(s) or "|" in s or not (_ASKS_COMPANY.search(s) or (_WISHES.search(s) and not _TOLD.search(s))) or _OTHERS.search(s) or _FORM_TEXT.search(s) or hollow(s):
                 continue
             if len(mine & known) < READ * len(mine):
                 added.append(s)

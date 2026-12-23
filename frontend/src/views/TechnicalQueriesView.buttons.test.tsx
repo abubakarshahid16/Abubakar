@@ -83,6 +83,12 @@ describe("the query page's lower half", () => {
     await waitFor(() => expect(api.decide).toHaveBeenCalledWith("q1", "request_changes", "d1", "Cite the inspection clause too."));
   });
 
+  it("an approved reply can be taken back to correct it", async () => {
+    await open({ status: "approved" });
+    fireEvent.click(screen.getByRole("button", { name: "Take back the approval to correct the reply" }));
+    await waitFor(() => expect(api.decide).toHaveBeenCalledWith("q1", "request_changes", "d1"));
+  });
+
   it("without the reviewer role the page says who can approve instead of a button", async () => {
     await open({ can_review: false });
     expect(screen.queryByRole("button", { name: "Approve the reply" })).toBeNull();

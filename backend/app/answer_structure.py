@@ -123,9 +123,25 @@ def asks_only(bare: str, question: str | None = None) -> bool:
     return all(found(p, _ROLE.sub(" ", bare)) <= found(p, question or "") for p in (_NAMED, _MEASURED))
 
 
-def left_open(bare: str) -> bool:
-    """ "Item 1 \u2013 not yet confirmed", "ABC-12 is not yet approved": a point left open, which decides and claims nothing."""
-    return len(bare) <= 160 and bool(_LEFT_OPEN.fullmatch(_CODE.sub(" ", _ITEM_OPENING.sub(" ", bare))))
+#: A heading that names what is left open: "Pipe and tube of 316/316L, lid content \u2013 not yet confirmed."
+_OPEN_HEAD = re.compile(r"\W{0,6}(?P<what>[^.;:\n\u2013\u2014]{3,120}?)[ ](?:-|\u2013|\u2014)[ ]not[ ]yet[ ](?:confirmed|accepted|approved|agreed|decided)[\s.*]*", re.IGNORECASE)
+_HEAD_SAYS = re.compile(r"\b(?:is|are|was|were|be|has|have|had|do|does|did|shall|must|may|can|will|would|should|not|no|that|which|because|since|company|we|under|per|if|as|when|while|but|or|so|"
+                        r"proceed|agreed|reject\w*|accept\w*|approv\w*|grant\w*|allow\w*|permit\w*|requir\w*|contract\w*|clause|specified|limit\w*|minimum|maximum|govern\w*|prevail\w*|meets?|fails?|compl\w*|exceed\w*|appl(?:y|ies)|"
+                        r"needs?|suits?|too|greater|less|more|than|below|above|outside|mandatory)\b", re.IGNORECASE)  # fmt: skip
+
+
+def left_open(bare: str, question: str | None = None) -> bool:
+    """ "Item 1 \u2013 not yet confirmed", "ABC-12 is not yet approved": a point left open, which decides and claims nothing. A heading may name it in more
+    words, with "and" and with figures, when the query itself writes every figure and name in it."""
+    if len(bare) > 160:
+        return False
+    if _LEFT_OPEN.fullmatch(_CODE.sub(" ", _ITEM_OPENING.sub(" ", bare))):
+        return True
+    head = _OPEN_HEAD.fullmatch(_ITEM_OPENING.sub(" ", bare)) if question else None
+    if head is None or _HEAD_SAYS.search(head.group("what")):
+        return False
+    asked = " ".join(str(question).split()).casefold()
+    return all(re.search(r"(?<![\w./-])" + re.escape(name.strip("./-").casefold()) + r"(?![\w-]|[./]\w)", asked) for name in _NAMED.findall(head.group("what")))
 
 
 def asked_names(question: str | None) -> frozenset[str]:

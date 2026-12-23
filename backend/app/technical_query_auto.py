@@ -903,6 +903,9 @@ def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> lis
         out.append(conclusions)
     out += evidence_authority.check_answer(result.get("answer") or "", result.get("passages") or [], allowed)
     passages = result.get("passages") or []
+    from . import technical_query_basis
+
+    out += technical_query_basis.marks(result.get("answer") or "", passages)  # a Basis line that names another paper or clause than its source
     from .technical_query_revisions import reply_marks as revision_marks
 
     # a reply citing an older revision of a contract part while a newer one is held (or a copy whose revision is not known): flagged

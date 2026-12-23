@@ -419,3 +419,32 @@ def test_the_module_cannot_send_anything():
         ".send(",
     ):
         assert word not in code, word
+
+
+def test_the_thread_is_read_from_the_stored_original_email_when_the_row_has_no_id(tmp_path, client):
+    import hashlib
+
+    from app.config import settings
+
+    _seed(tmp_path, form=docx(FORM_A))
+    folder = settings.data_dir / "technical_query_mail"
+    folder.mkdir(parents=True, exist_ok=True)
+    raw = b"From: ann@contractor.test\r\nMessage-ID: <kept.90012@example.com>\r\nSubject: x\r\n\r\nWords."
+    (folder / "m.eml").write_bytes(raw)
+
+    def store(sha: str, path) -> None:
+        with db.connect() as conn:
+            conn.execute("UPDATE query_messages SET internet_message_id=NULL, raw_storage_ref=?, raw_message_hash=? WHERE query_id='q1'", (str(path), sha))
+
+    def replied():
+        return email.message_from_bytes(client.get(URL).content, policy=policy.default)["In-Reply-To"]
+
+    good = hashlib.sha256(raw).hexdigest()
+    store(good, folder / "m.eml")
+    assert replied() == "<kept.90012@example.com>"
+    store("0" * 64, folder / "m.eml")  # not the file that was stored
+    assert replied() is None
+    outside = tmp_path / "outside.eml"
+    outside.write_bytes(raw)
+    store(good, outside)
+    assert replied() is None

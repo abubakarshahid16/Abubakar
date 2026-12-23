@@ -396,6 +396,8 @@ def _clause_not_there(sentence: str) -> bool:
 
 def must_stay(question: str, first: dict, second: dict) -> list[str]:
     """The first sentence of the first letter on each of those, and on each clause the query names, when the second letter has no word on it."""
+    from .standard_ids import cited_standards
+
     after, out = _plain(" ".join(letter_lines(second))), []
     sentences = _sentences(letter_lines(first))
     for stays in _STAYS:
@@ -405,6 +407,15 @@ def must_stay(question: str, first: dict, second: dict) -> list[str]:
     for clause in dict.fromkeys([*_CLAUSE.findall(question), *absent]):
         if clause not in _CLAUSE.findall(after):
             out += [s for s in sentences if clause in _CLAUSE.findall(_plain(s))][:1]
+    # which of two standards governs here, named in no other sentence (live, 23 Dec 2026: one letter said it only in the engineer notes)
+    def names(text: str) -> set[str]:
+        return {re.sub(r"[^a-z0-9]", "", n.casefold()) for n in cited_standards(text)}
+
+    named = names(after)
+    for s in sentences:
+        if _STAYS[1].search(_plain(s)) and names(_plain(s)) - named:
+            out.append(s)
+            named |= names(_plain(s))
     return list(dict.fromkeys(out))
 
 
@@ -471,7 +482,7 @@ def compared(question: str, first: dict, second: dict, ask: Callable[..., str], 
     needed = must_stay(question, first, second)
     changed, gone = [], [_bare(s) for s in needed]
     changed_at: list[list[str]] = []  # where the short letter says a failed sentence otherwise
-    failed, said_at = list(needed), []  # for `mixed`: the first letter's sentences that failed, and where the others are said
+    failed, said_at, dropped = list(needed), [], []  # for `mixed`: the first letter's sentences that failed, and where the others are said
     for n, sentence in enumerate(points, start=1):
         for p in said.get(n) or [{}]:
             verdict, where = p.get("verdict"), p.get("where") if isinstance(p.get("where"), list) else [p.get("where")]
@@ -480,6 +491,8 @@ def compared(question: str, first: dict, second: dict, ask: Callable[..., str], 
                 if p.get("needed") is not False:
                     gone.append(_bare(sentence))
                     failed.append(sentence)
+                else:
+                    dropped.append(sentence)
             elif verdict != "same" or not where or any(w not in after for w in where) or _values_lost(sentence, given):
                 what = str(p.get("what") or "").strip()
                 changed.append(_bare(sentence) + (f" (lost or changed: {what[:200]})" if what else ""))
@@ -496,7 +509,7 @@ def compared(question: str, first: dict, second: dict, ask: Callable[..., str], 
     against = [f"{str(a.get('sentence') or '')[:300]} ({str(a.get('why') or '')[:200]})" if isinstance(a, dict) else str(a)[:300] for a in faulty]
     if trace is not None:
         wrong = [str(a.get("sentence") or "") if isinstance(a, dict) else str(a) for a in faulty]
-        trace.update(failed=failed, said_at=said_at, changed_at=changed_at, wrong=[*wrong, *(s for s in _sentences(letter_lines(second)) if proves_nothing(s))])
+        trace.update(failed=failed, said_at=said_at, dropped=[s for s in dropped if s not in failed], changed_at=changed_at, wrong=[*wrong, *(s for s in _sentences(letter_lines(second)) if proves_nothing(s))])
     out = []
     if changed:
         out.append("the short letter does not say these in full. Say each one whole, in short words, once:" + _listed(changed))
@@ -595,7 +608,9 @@ def mixed(first: dict, second: dict, trace: dict[str, list]) -> dict | None:
             return None
         whole |= set().union(*at)
     said = [*(trace.get("said_at") or [])]
-    seen = {_as_written(s) for s in [*(trace.get("failed") or []), *(s for s, _w in said)]}
+    # a sentence the comparison found not needed by the contractor goes to the engineer's notes (`put_back`), as when the whole short letter is used: it
+    # never brings its long paragraph back (measured on 23 Dec 2026: letters of 400 to 670 words)
+    seen = {_as_written(s) for s in [*(trace.get("failed") or []), *(trace.get("dropped") or []), *(s for s, _w in said)]}
     said += [(s, [_plain_words(s)]) for s in _sentences(letter_lines(first)) if _as_written(s) not in seen]  # word for word in both letters
     said_at = [(holding(old, _plain_words(s)), [holding(new, w) for w in where]) for s, where in said]
     while True:  # a sentence said in a short paragraph that is not used takes its own first text back too
@@ -733,7 +748,7 @@ def better(text: str, question: str, ask: Callable[..., str], again: Callable[[s
         nonlocal again
         if not opened or again is None:
             return None
-        log.info("technical query second look: %d decision(s) not proven, the reply is written again from its sources", len(opened))
+        log.warning("technical query second look: %d decision(s) not proven, the reply is written again from its sources", len(opened))
         new, again = _readable(again(AGAIN.format(said=_listed(opened)))), None
         return better(new, question, ask, redone=opened) if new is not None else None
 
@@ -761,7 +776,7 @@ def better(text: str, question: str, ask: Callable[..., str], again: Callable[[s
                     judged = True
                     nearest = (second, trace, doubts)
             if refusal is None:
-                log.info("technical query second look: used at try %d, letter %d to %d words, found %s", attempt, words(letter_lines(first)),
+                log.warning("technical query second look: used at try %d, letter %d to %d words, found %s", attempt, words(letter_lines(first)),
                          words(letter_lines(second)), {k: len(v) for k, v in found.items()})  # fmt: skip
                 # said in the letter itself when the one point found was opened and its sentence is gone. Else each one found stands noted, also one that may be right now
                 stands = tuple(_plain_words(s) for s in _sentences(letter_lines(second)))
@@ -777,13 +792,16 @@ def better(text: str, question: str, ask: Callable[..., str], again: Callable[[s
         if unproven:
             refusal += ("\nThe sources do not prove these decisions. Say of each that it is not yet confirmed and what is needed, with the stance not_yet_confirmed:"
                         + _listed(unproven))
-        log.info("technical query second look: try %d not used (%s)", attempt, _kinds(refusal))
+        log.warning("technical query second look: try %d not used (%s)", attempt, _kinds(refusal))
     try:
         part = mixed(first, *nearest[:2]) if nearest is not None else None
+        if part is not None and (gone := must_stay(question, first, part)):  # said only in a short paragraph that is not used: its own first words come back
+            part = mixed(first, nearest[0], {**nearest[1], "failed": [*nearest[1]["failed"], *gone]})
+            part = None if part is None or must_stay(question, first, part) else part
     except Exception as exc:  # noqa: BLE001 - the first reply stands, whole; the kind of failure is logged
         return errors.fell_back("technical_query_second_look: the short text was not used by paragraph; the first reply stands", exc, _said_unproven(first, opened))
     if part is not None:
-        log.info("technical query second look: the short text used for part of the letter, %d to %d words", words(letter_lines(first)), words(letter_lines(part)))
+        log.warning("technical query second look: the short text used for part of the letter, %d to %d words", words(letter_lines(first)), words(letter_lines(part)))
         return _said_unproven({**part, "notes": [*(DOUBT + d for d in dict.fromkeys(nearest[2])), *_texts(part, "notes")]}, opened)
     return _said_unproven(first, opened if judged else list(dict.fromkeys([*redone, *opened])))
 

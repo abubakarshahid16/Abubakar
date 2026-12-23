@@ -876,6 +876,14 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
   proposes a different requirement or asks for technical guidance, say that it
   is not a conflict and name the route it takes (a technical query or a
   deviation request), with the technical details it must bring.
+- USE A RULE ONLY FOR ITS OWN CASE. A rule that the stricter DESIGN paper
+  prevails does not decide a case where a STANDARD is the stricter one: there
+  the ranking of the two papers decides, and you name the rank of each. A rule
+  for the case where the ranking leads to the cheaper paper is used only then.
+  A standard applies where its own scope clause says: read that clause first,
+  and where two standards share the subject say which one governs here and why.
+  Where cost turns on the date of the contractor's notice and no date is given,
+  still give the cost position, and say that it depends on that date.
 - WHICH REQUIREMENT APPLIES to an item depends on what the contract CALLS that
   item (a ditch or a channel, a building or a shelter, a spare or a standby).
   Look in the scope of work and the lists for the name it has there before you
@@ -1593,6 +1601,28 @@ def _only_named(name: str, plain: str) -> bool:
     return bool(order) and order.group("name") == name and text.count(name) == 1
 
 
+#: The number of the query's item that opens a sentence ("Item 1, front access ...", "Items 2 and 3 - ..."): which question is answered, no figure.
+_ITEM_OPENS = re.compile(r"^(?P<lead>\W{0,6})(?:items?|points?|questions?|requests?)[ ]\d{1,2}(?:[ ]?(?:,|and|to|\u2013|-)[ ]?\d{1,2}(?![\d.]))*(?=[ ]?[,:(\u2013\u2014-])", re.IGNORECASE)
+#: A named part of the works with a number and a letter ("Package 2B"): a name when the question writes it the same way.
+_WORKS_PART = re.compile(r"\b(?:Package|Phase|Unit|Area|Train|Station)[ ]\d{1,3}[A-Z]?\b(?![.,]?\d)")
+#: A heading that only says what of the contractor's is not taken: "Item 2, lid of 60 mm - not accepted [S1]."
+_REFUSED_HEAD = re.compile(r"^(?P<what>[^.;:\n]{3,120}?)[ ][\u2013\u2014-][ ](?:not accepted|not yet confirmed)(?:[ ]?\[S\d{1,3}\]){0,4}[ ]?[.]?(?:[ ]?\[S\d{1,3}\]){0,4}$", re.IGNORECASE)
+_PLAIN_FIGURE = re.compile(r"(?<![\w.,/-])\d[\d,]*(?:\.\d+)?(?![\w/-]|[.,]\d)")
+
+
+def _without_item_names(plain: str, question: str | None) -> str:
+    """A query reply's sentence without the query's item number that opens it, a part of the works the question names, and, in a heading that only
+    refuses or leaves open, the contractor's own values: each stands in the question and claims nothing of the source (live, 23 Dec 2026)."""
+    asked = " ".join(f"{question or ''} {_QUERY_MATERIAL.get()[0]}".split())  # the contractor's names and values stand in the attached form too
+    plain = _ITEM_OPENS.sub(lambda m: m.group("lead") + "Item", plain[:2000], count=1) + plain[2000:]
+    plain = _WORKS_PART.sub(lambda m: "named" if re.search(r"(?<!\w)" + re.escape(m.group(0)).replace("\\ ", "[ ]?") + r"(?!\w|[.,]\d)", asked, re.IGNORECASE) else m.group(0), plain)
+    head = _REFUSED_HEAD.match(" ".join(plain.split())) if len(plain) <= 400 else None
+    if head and not re.search(r"\b(?:contract|clause|schedule|specified|specification|requires?|required|limit|minimum|maximum|shall|standard)\b", head.group("what"), re.IGNORECASE):
+        theirs = set(_PLAIN_FIGURE.findall(asked))
+        plain = _PLAIN_FIGURE.sub(lambda m: "named" if m.group(0) in theirs else m.group(0), plain)
+    return plain
+
+
 def _without_printed_names(plain: str, cited: list[dict], question: str | None = None) -> str:
     """A query reply's sentence for the figure check, without the NAMES in it that the sources print: a document's number and the number
     of an entry in a list of questions and answers are names, not measurements (live, 22 Dec 2026: right sentences were held for "a figure
@@ -1600,6 +1630,8 @@ def _without_printed_names(plain: str, cited: list[dict], question: str | None =
     proves nothing about this one (both reviewers of 22 Dec 2026), so it holds its sentence as before, and the reply prompt asks for the
     source that prints the name. The whole cited page and the document's own title count for a document's number (its head is not in the
     passage), and so does a number the question names: naming the contractor's paper claims nothing (label count, 23 Dec 2026). A word stands in its place, so the figure after it is still checked. The words shown never change."""
+    plain = _without_item_names(plain, question)
+
     def text_of(rows: list[dict]) -> str:
         return re.sub(r" ?- ?", "-", " ".join(" ".join(str(p.get("text") or "").split()) for p in rows))
 
@@ -1617,7 +1649,7 @@ def _without_printed_names(plain: str, cited: list[dict], question: str | None =
             return True
         if name.casefold() in asked and _only_named(name, plain):  # named, never made the source of what is said
             return True
-        if name.count("-") < 2 or not re.search(r"\d{3}", name):  # "DN-300", "PN-16": a size or a rating is a value, only the passage proves it
+        if not re.fullmatch(r"[A-Z]{2,4}-0\d{3,5}", name) and (name.count("-") < 2 or not re.search(r"\d{3}", name)):  # "DN-300", "PN-16": a size or a rating is a value, only the passage proves it; "DN-0133" is a note's number
             return False
         if not whole:
             whole.append(re.sub(r" ?- ?", "-", names_printed(cited)))
@@ -1848,7 +1880,7 @@ def verify_claims(text: str, passages: list[dict], *,
                     kept_segments.append([segment, "plain", []])
                     lost_tail = False
                     continue
-                if query_labels and not _states_position(segment) and not accepts_proposal(segment) and (left_open(bare) or (informing and asks_only(bare, question)) or compared_from(
+                if query_labels and not _states_position(segment) and not accepts_proposal(segment) and (left_open(bare, f"{question or ''} {_QUERY_MATERIAL.get()[0]}") or (informing and asks_only(bare, question)) or compared_from(
                         segment, question, [t for ln in lines for s in ln["segments"] if s[1] == "verified" for t in (s[0], *(c["quote"] or "" for c in s[2]))])):
                     kept_segments.append([segment, "plain", []])  # a point left open, a request for information, a line of figures proven above
                     lost_tail = False
@@ -3395,6 +3427,13 @@ def _answer_from_documents(
                 listed = {d["text"] for d in dropped_points}
                 dropped_points += [{"text": d["text"], "why": f"a source given to the AI prints a {d['quantity']} near this subject", "kept": True}
                                    for d in against if d["text"] not in listed]
+        if query and any(d.get("kept") for d in dropped_points):  # a source that states a labelled sentence is looked for once, and checked the same way
+            from .answer_correction import look_for_sources
+
+            text, dropped_points, its_claims, found, extra_ms = look_for_sources(text, dropped_points, passages, question)
+            verification["verified"] += found
+            claims = [*(claims or []), *its_claims]
+            generation_ms = round(generation_ms + extra_ms, 2)
         if verification["total"] and not verification["verified"]:
             return {
                 **base,

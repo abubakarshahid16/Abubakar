@@ -251,3 +251,155 @@ def test_a_list_numbered_inside_its_clause_is_an_order_of_precedence():
     for other in ("10.5 The Agreement takes precedence over any purchase order.\n11.1 Schedule B sets out the prices.\n11.2 Schedule C sets out the time.\n11.3 Schedule A describes the work.",
                   "3.4 Precedence\n4.1 Schedule B\n4.2 Schedule A", "4.2 The stricter requirement takes precedence.\n4.3.1 Schedule B form\n4.3.2 Schedule A form"):
         assert C.precedence_list([(4, other)]) == []
+
+
+@pytest.mark.parametrize("line", [
+    "CONTRACTOR would like to look into the invented red route with COMPANY.",
+    "CONTRACTOR seeks COMPANY's concurrence with the invented new class of the lid.",
+    "The concurrence of COMPANY with the invented new class is sought.",
+])
+def test_a_wish_to_settle_it_with_company_is_a_request(line):
+    text = "Invented works\nInvented form\nInvented lid\nRef ZQ\nA\nB\nC\nD\nQuestion\n1. Please confirm the invented blue width of the tank.\n\n" + line
+    got = [p["question"] for p in W.settled([_p("1. Please confirm the invented blue width of the tank.")], [_c(text)])]
+    assert len(got) == 2 and line in got[1]
+
+
+@pytest.mark.parametrize("line", [
+    "CONTRACTOR would like to inform that the red lid was already agreed with COMPANY in May.",
+    "CONTRACTOR wishes to fit the red lid that complies with COMPANY standard ZQ-7 for tanks.",
+    "Written approval from COMPANY was received on 1 May and no further invented red lids are requested.",
+    "The approval of COMPANY for every invented red lid is required under clause 9.9 of the invented scope.",
+    "If the CONTRACTOR wishes to change the green lid, it shall agree the change with COMPANY in advance.",
+    "Where CONTRACTOR seeks COMPANY approval for a green lid, it shall submit form ZQ in advance.",
+    "CONTRACTOR wishes to state that the green lid is in line with COMPANY rules for tanks.",
+    "As per clause 9.9, CONTRACTOR requires COMPANY approval before any invented red lid is opened.",
+])
+def test_a_fact_about_company_is_no_request(line):
+    text = "Invented works\nInvented form\nInvented lid\nRef ZQ\nA\nB\nC\nD\nQuestion\n1. Please confirm the invented blue width of the tank.\n\n" + line
+    assert len(W.settled([_p("1. Please confirm the invented blue width of the tank.")], [_c(text)])) == 1
+
+
+@pytest.mark.parametrize("line", [
+    "The invented red lid was already approved in May, please confirm that the green lid may follow it.",
+    "COMPANY is requested to confirm whether the already approved red lid may also be used for the green vessel.",
+    "The red lid drawing was received on 3 May and COMPANY is requested to confirm the green rating.",
+    "CONTRACTOR hereby requests acceptance of the green lid, as the same lid was already approved for the red vessel.",
+])
+def test_a_request_that_also_tells_something_stays_a_request(line):
+    text = "Invented works\nInvented form\nInvented lid\nRef ZQ\nA\nB\nC\nD\nQuestion\n1. Please confirm the invented blue width of the tank.\n\n" + line
+    assert len(W.settled([_p("1. Please confirm the invented blue width of the tank.")], [_c(text)])) == 2
+
+
+def test_the_forms_title_line_is_no_request():
+    ask, title = "Please confirm the invented blue width of the tank.", "Subject: Invented tank lid Contract No. ZQ-1 Invented works lid_REV01"
+    page = _c("\n".join([title, ask]))
+    assert [p["question"] for p in W.settled([_p(title), _p(ask)], [page])] == [ask]
+    assert W.settled([_p(title)], [_c(title)])[0]["question"] == title
+
+
+@pytest.mark.parametrize("line", [
+    "Subject: Missing design data for the invented lid, Contract No. ZQ-1",
+    "Subject: Invented tank lid Contract No. ZQ-1\n   - red height of the lid",
+    "Subject: Invented lid. COMPANY to decide which height of Contract No. ZQ-1 applies.",
+    "Subject: May the lid of Contract No. ZQ-1 be red?",
+    "Subject: Invented lid of the red tank",
+])
+def test_a_subject_line_that_asks_or_holds_a_list_stays(line):
+    ask = "Please confirm the invented blue width of the tank."
+    assert len(W.settled([_p(line), _p(ask)], [_c("\n".join([line, ask]))])) == 2
+
+
+@pytest.mark.parametrize("line", [
+    "CONTRACTOR would like to confirm that the red lid was agreed with COMPANY in the May meeting.",
+    "CONTRACTOR would like to thank COMPANY for the invented red lid meeting held with COMPANY in May.",
+])
+def test_a_thing_told_is_no_request(line):
+    ask = "1. Please confirm the invented blue width of the tank."
+    text = "Invented works\nInvented form\nInvented lid\nRef ZQ\nA\nB\nC\nD\nQuestion\n" + ask + "\n\n" + line
+    assert len(W.settled([_p(ask)], [_c(text)])) == 1
+
+
+def test_a_plain_fact_stands_with_the_request_and_no_word_is_lost():
+    ask, fact = "CONTRACTOR kindly requests COMPANY clarification on the red lid rule of the tank.", "However, for the blue lid this is not indicated on its sheet."
+    got = W.settled([_p(ask), _p(fact)], [_c("\n".join([fact, ask]))])
+    assert len(got) == 1 and ask in got[0]["question"] and fact in got[0]["question"]
+    for own in ("However, COMPANY to state the width of the blue lid.", "However, which sheet holds the blue lid?", "However, the blue lid should be left out."):
+        assert len(W.settled([_p(ask), _p(own)], [_c("\n".join([own, ask]))])) == 2
+    assert [p["question"] for p in W.settled([_p(fact)], [_c(fact)])] == [fact]
+
+
+def test_a_fact_joins_the_request_before_it_and_a_point_of_its_own_stays():
+    lid, paint = "1. Please confirm the height of the red lid.", "2. Please confirm the paint colour of the outer fence."
+    fact = "However, the blue lid sheet does not show this height."
+    got = [p["question"] for p in W.settled([_p(lid), _p(fact), _p(paint)], [_c("\n".join([lid, fact, paint]))])]
+    assert len(got) == 2 and fact in got[0]
+    for own in ("However, clarification is required on the blue lid width.", "However, approval is sought for a wooden lid.", "However, it is unclear what width applies to the blue lid.",
+                "However, CONTRACTOR intends to use a wooden lid instead.", "However, CONTRACTOR recommends a wooden lid for the inner tank.",
+                "However, may we use a wooden lid for the inner tank.", "However, guidance on the wooden lid of the inner tank is awaited.",
+                "However, the lid sheet conflicts with the tank list.", "However, a wooden lid suits the inner tank."):  # fmt: skip
+        assert len(W.settled([_p(lid), _p(own), _p(paint)], [_c("\n".join([lid, own, paint]))])) == 3
+
+
+@pytest.mark.parametrize("line", [
+    "CONTRACTOR would like to proceed with welded red lids for the outer basin and we seek COMPANY approval.",
+    "CONTRACTOR would like to refer to the red lid sheet and agree its height with COMPANY.",
+])
+def test_a_wish_that_goes_on_to_ask_stays_a_request(line):
+    ask = "1. Please confirm the invented blue width of the tank."
+    text = "Invented works\nInvented form\nInvented lid\nRef ZQ\nA\nB\nC\nD\nQuestion\n" + ask + "\n\n" + line
+    assert len(W.settled([_p(ask)], [_c(text)])) == 2
+
+
+def test_a_clause_proven_absent_from_the_named_part_needs_no_boundary_label():
+    from app import technical_query_clause_exists as E
+
+    found = [{"clause": "9.7.2", "part": "Schedule K", "state": "not_found", "revision": "8"}]
+    for said in ("Schedule K sub-clause 9.7.2, cited in the CFC, is not in Schedule K Rev 08", "Sub-clause 9.7.2, cited in the TQ, is not found in Schedule K",
+                 "Schedule K clause 9.7.2 is not in the contract documents held", "Schedule K sub-clause 9.7.2, as cited by CONTRACTOR, is not found in Schedule K Rev. 8"):  # fmt: skip
+        assert E.proven_absent(f"{said} [S4] {E.BOUNDARY_LABEL}.", found) == f"{said} [S4]."
+    for kept in ("Schedule K sub-clause 9.7.2, cited in the CFC, is not in Schedule K Rev 07", "Schedule M sub-clause 9.7.2 is not in Schedule M", "Sub-clause 9.7.2 does not exist in Schedule K",
+                 "Schedule K sub-clause 9.7.2, cited in the CFC, is not in Schedule K and the lid is accepted", "Schedule K sub-clause 9.7.3 is not in Schedule K"):  # fmt: skip
+        assert E.proven_absent(f"{kept} {E.BOUNDARY_LABEL}.", found) == f"{kept} {E.BOUNDARY_LABEL}."
+
+
+def test_a_heading_left_open_may_name_the_querys_own_figures():
+    from app.answer_structure import left_open
+
+    head, asked = "Lid and tube of 316/316L \u2013 not yet confirmed.", "The lid and the tube of 316/316L in 12 mm."
+    assert left_open(head, asked) and not left_open(head) and not left_open(head, "The lid of 304.")
+    for says in ("Lid limit of 12 mm \u2013 not yet confirmed.", "Lid is accepted and tube \u2013 not yet confirmed.", "Lid of 14 mm \u2013 not yet confirmed."):
+        assert not left_open(says, asked)
+
+
+def test_the_contractors_names_are_read_from_the_attached_form_too():
+    from app import answer as A
+
+    said = "Package 2B is not in the invented record."
+    assert "2B" in A._without_item_names(said, "Short mail.")
+    with A.query_material("The form of Package2B and Package 2C.", ()):
+        assert "2B" not in A._without_item_names(said, "Short mail.")
+        assert "2D" in A._without_item_names(said.replace("2B", "2D"), "Short mail.")
+
+
+def test_which_standard_governs_is_put_back_in_the_short_letter():
+    from app import technical_query_second_look as S
+
+    first = {"evaluation": ["The lid rule of SAES-X-001 prevails.", "For the inner tank SAES-X-002 governs."], "resolution": ["Fit the lid."]}
+    assert S.must_stay("", first, {"evaluation": ["The lid rule of SAES-X-001 prevails."], "resolution": ["Fit the lid."]}) == ["For the inner tank SAES-X-002 governs."]
+    assert S.must_stay("", first, first) == []
+
+
+def test_a_form_that_timed_out_once_is_drawn_again(monkeypatch, tmp_path):
+    from app import technical_query_return as R
+
+    path, calls = tmp_path / "x.pdf", []
+    path.write_bytes(b"invented")
+
+    def pages(_data):
+        calls.append(1)
+        if len(calls) == 1:
+            raise R.FormError(R.PDF_NOT_SAFE)
+        return ["data:image/png;base64,AA"], 1
+
+    monkeypatch.setattr(R, "_pdf_pages", pages)
+    assert R._view({"path": str(path)})["pages"] and len(calls) == 2
