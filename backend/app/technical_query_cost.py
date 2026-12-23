@@ -60,7 +60,8 @@ def states(segment: str) -> bool:
     bare = " ".join(_NAMES.sub(" ", _QUOTED.sub(" ", _CITED.sub(" ", segment)).replace(COST_OPEN, " ")).split())
     if _DECIDES_NOTHING.fullmatch(_ITEM.sub("", bare, count=1)):
         return False
-    return bool(_POSITION.search(bare) or (raises_cost(bare) and _COST_POSITION.search(bare)))
+    said = " ".join(_QUOTED.sub(" ", _CITED.sub(" ", segment)).replace(COST_OPEN, " ").split())  # with the names of papers and tests too: "the impact test will not delay the works"
+    return bool(_POSITION.search(bare) or (raises_cost(said) and _COST_POSITION.search(said)))
 
 
 def unproved(segment: str) -> bool:

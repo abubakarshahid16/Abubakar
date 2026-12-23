@@ -472,5 +472,7 @@ def test_a_section_title_printed_on_both_sides_of_a_page_break_still_opens_its_s
     from app import technical_query_questions as Q
 
     pages = ["TECHNICAL QUERY\nQuery No: 1\nSubject: lids\nProject: blue\nReference: none\nQuestion", "Question\nThe box has a steel lid.\nCan the lid be blue?\nQuery Closed: Yes / No"]
-    got = Q.section_requests([{"filename": "f.pdf", "page": n, "text": t} for n, t in enumerate(pages, 1)])
-    assert [r["question"] for r in got] and "Can the lid be blue?" in got[0]["question"]
+    head = "Blue shed\nTechnical Query\n9\nBackground of the matter:\nThe lid is old.\nThe pump is new.\nThe seal is worn.\nThe cap is blue.\nClarification Required:"
+    for one, two in (pages, *((f"{head}{foot}\nPage 1 of 2", "Blue shed\nTechnical Query\n9\nClarification Required:\nThe box has a steel lid.\nCan the lid be blue?\nCOMPANY Response:\nPage 2 of 2") for foot in ("", "\nForm 12 rev 0"))):
+        got = Q.section_requests([{"filename": "f.pdf", "page": n, "text": t} for n, t in enumerate((one, two), 1)])
+        assert [r["question"] for r in got] and "Can the lid be blue?" in got[-1]["question"]

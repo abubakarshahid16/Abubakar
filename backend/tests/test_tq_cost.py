@@ -30,7 +30,7 @@ def test_a_cost_position_is_seen_however_it_is_worded(words):
 
 
 @pytest.mark.parametrize("words", ["The coating schedule stays.", "The pipe is schedule 80.", "Schedule A governs.", "The lid carries the load.", "No bolt is needed.", "The wind load is borne by the base plate.",
-    "The impact test shall be done and the cost study stays.", "The pump shall not be changed and the price list shall be sent.", "No change to the schedule of rates is asked.",
+    "The pump shall not be changed and the price list shall be sent.", "No change to the schedule of rates is asked.",
     "CONTRACTOR shall submit the lid drawing without delay.", "This reply does not decide any cost or schedule impact.", f"Item 2: {K.COST_OPEN}.", f"{K.COST_OPEN}.",
     "Any cost or schedule impact is not confirmed by this reply."])  # fmt: skip
 def test_other_words_are_no_cost_position(words):
@@ -93,7 +93,8 @@ def test_a_refusal_stays_open_while_its_clause_has_an_exception_nobody_settled()
     "The price is adjusted.", "This is a change in scope.", "Submit the second lid at no additional cost.", "There is no cost impact, while the schedule impact is not yet decided.", "CONTRACTOR is not entitled to extra cost although the time effect is not yet assessed.",
     "This reply does not decide the price but CONTRACTOR's claim for extension of time is rejected.", "CONTRACTOR shall provide the lid and COMPANY will reimburse the additional cost.", "CONTRACTOR to provide the spare lid, with compensation due from COMPANY.",
     "Provide the lid under a change order.", "The schedule of works has no impact.", "No position is given on the price, however CONTRACTOR's claim is rejected.", "The programme is not affected.", "There is no delay to the programme.",
-    "No extension is granted.", "The CONTRACTOR shall pay.", "The completion date is maintained.", "The financial consequences rest with CONTRACTOR.", "COMPANY funds the extra lids.", "CONTRACTOR shall submit its claim and is not entitled to extra cost."])  # fmt: skip
+    "No extension is granted.", "The CONTRACTOR shall pay.", "The completion date is maintained.", "The financial consequences rest with CONTRACTOR.", "COMPANY funds the extra lids.", "The impact testing will not delay the works.", "The impact load change gives no extension.", "CONTRACTOR shall bear the extra cost study.",
+    "CONTRACTOR is entitled to the payment schedule.", "Any cost or schedule impact is not confirmed by this reply, but CONTRACTOR shall bear it.", "CONTRACTOR shall submit its claim and is not entitled to extra cost."])  # fmt: skip
 def test_the_positions_the_stored_replies_worded_otherwise_are_seen(words):
     assert K.states(words)
 

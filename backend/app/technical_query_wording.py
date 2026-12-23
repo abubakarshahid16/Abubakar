@@ -199,12 +199,13 @@ def one_text(texts: list[str]) -> str:
     from .technical_query_questions import _SECTION_LABEL
 
     out = []
-    first = {same(line) for line in [ln for ln in texts[0].splitlines() if ln.strip()][:-1][:EDGE // 2]} if texts else set()
+    opening = texts[0].splitlines() if texts else []
+    first = {same(opening[i]) for i in sorted(_edges(opening)[0] - _edges(opening)[1])[: EDGE // 2]}  # what stands at the top of page 1 is the form's own head
     for n, text in enumerate(texts):
         lines = text.splitlines()
         head, tail = _edges(lines)
-        if tail and _SECTION_LABEL.match(lines[max(tail)].strip()) and same(lines[max(tail)]) not in first:
-            tail = tail - {max(tail)}  # a section's title left at the end of the page, printed again on the next one: this copy opens the section
+        # a section's title left at the end of the page, above its foot, and printed again on the next one: this copy opens the section
+        tail = {i for i in tail if not (_SECTION_LABEL.match(lines[i].strip()) and same(lines[i]) not in first)}
         # the head of a later page and the foot of an earlier one stand between two halves of one text
         between = (head if n else set()) | (tail if n < len(texts) - 1 else set())
         drop = {i for i in between if seen[same(lines[i])] > 1 and not _ASKS_HERE.search(lines[i])}

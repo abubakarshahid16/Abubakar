@@ -368,7 +368,7 @@ def cost_left_open(sentence: str) -> bool:
     from .technical_query_position import raises_cost
 
     rest, said = _COST_LEFT_OPEN.subn(" ", " ".join(sentence.split()))
-    return bool(said) and not raises_cost(rest) and not _COST_POSITION.search(rest) and not _POSITION.search(rest)
+    return bool(said) and not re.search(r"\b(?:bear|pay|grant|accept|reject|reimburs)\w*", rest, re.IGNORECASE) and not raises_cost(rest) and not _COST_POSITION.search(rest) and not _POSITION.search(rest)
 
 
 def split_unsourced_cost(answer: str) -> tuple[str, str | None]:

@@ -302,25 +302,39 @@ _CLOSED = re.compile(r"^\W*query closed\b", re.IGNORECASE)
 #: What a form prints of itself under a box: who signs ("Senior Engineer"), a tick line ("Time effect: Yes No"), and then its own closing note.
 _SIGNS = re.compile(r"^(?:[A-Z][\w.'\u2019()-]{0,20}[ /&,]{1,3}(?:(?:of|and)[ ])?){0,4}(?:Engineer|ENGINEER|Rep|REP|Representative|REPRESENTATIVE|Manager|MANAGER|Coordinator|COORDINATOR|Director|DIRECTOR)[\s.:)]*$")
 _TICK = re.compile(r"\b(?:yes|y)\W{1,8}(?:no|n)\b", re.IGNORECASE)
+#: A box somebody has marked: that is an answer.
+_MARKED = re.compile(r"[\u2611\u2612\u2713\u2714\u2717\u2718\u22a0\u25a0\u25cf\u25c9]|[\[(]\s?[xX]\s?[\])]")
+#: The name of a tick line that stands above its boxes, and the words that make such a line a sentence instead.
+_TICK_LABEL = re.compile(r":\s*$|\b(?:impact|effect|affected|delay|change)s?\b", re.IGNORECASE)
+_SAYS = re.compile(r"\b(?:is|are|was|has|have|had|shall|will|may|can|must|does|do|no|not|none|use)\b|[.;?!]\s*$", re.IGNORECASE)
 _FORM_NOTE = re.compile(r"^\W*notes?\s*:", re.IGNORECASE)
 
 
 def _ticks(line: str) -> bool:
     """The line is only labels and their "Yes No": no sentence, no word of a decision beside them."""
     *labels, after = _TICK.split(line)
-    return bool(labels) and not re.search(r"\w", after) and all(len(p.split()) <= 8 and not re.search(r"[.;?!]\s", p.strip() + " ") and not _DECISION.search(p) for p in labels)
+    return bool(labels) and not _MARKED.search(line) and not re.search(r"\w", after) and all(len(p.split()) <= 8 and not re.search(r"[.;?!]\s", p.strip() + " ") and not _DECISION.search(p) for p in labels)
 
 
 def _only_print(box: list[str]) -> bool:
     """Nothing in the box is COMPANY's: only the form's signing places and tick lines, and behind them the form's printed note (132 stored forms, 24 Dec 2026: a page
     break inside the table of signatures left these under the title printed again, and nine empty forms read as answered)."""
-    def printed(n: int) -> bool:
+    def printed(n: int) -> int:
+        """How many lines from here are print: a label may stand above its "Yes No", or above "Yes" and "No" on a line each. A "Yes" alone is an answer."""
         ln = box[n]
-        label = ln.endswith(":") and len(ln.split()) <= 8 and not _DECISION.search(ln) and n + 1 < len(box) and bool(re.fullmatch(r"\W*(?:yes|y)\W{1,8}(?:no|n)\W*", box[n + 1], re.IGNORECASE))
-        return label or _ticks(ln) or bool(_SIGNS.match(ln))
+        if _ticks(ln) or _SIGNS.match(ln):
+            return 1
+        if len(ln.split()) <= 8 and _TICK_LABEL.search(ln) and not _SAYS.search(ln) and not _DECISION.search(ln):
+            for size in (1, 2):
+                under = " ".join(box[n + 1 : n + 1 + size])
+                if len(under) <= 40 and re.fullmatch(r"\W*(?:yes|y)\W{1,8}(?:no|n)\W*", under, re.IGNORECASE) and not _MARKED.search(under):
+                    return 1 + size
+        return 0
 
-    own = next((n for n in range(len(box)) if not printed(n)), None)
-    return own is None or (own > 0 and bool(_FORM_NOTE.match(box[own])) and not _DECISION.search(" ".join(box[own:])))
+    own = 0
+    while own < len(box) and (size := printed(own)):
+        own += size
+    return own == len(box) or (own > 0 and bool(_FORM_NOTE.match(box[own])) and not _DECISION.search(" ".join(box[own:])))
 
 
 def own_reply(pages: list[str]) -> tuple[str, list[str], bool]:
