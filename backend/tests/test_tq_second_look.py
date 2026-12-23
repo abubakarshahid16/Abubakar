@@ -492,7 +492,7 @@ def test_that_a_paper_was_not_seen_is_no_reason_for_no_conflict():
     assert S.proves_nothing('There is no conflict, because the lid drawing has not been seen [S1 "lid"].')
     for right in ("There is no conflict, as clause 9.7 is not found in the lid book.", "The lid drawing was not seen. Whether there is a conflict is not yet confirmed.",
                   "There is no conflict, as both papers ask for 900 mm.",
-                  "No conflict exists, as the lid is not held by bolts.", "No conflict, as the drawing was not provided for approval."):  # fmt: skip
+                  "No conflict is yet confirmed, as the lid drawing was not seen.", "No conflict exists, as the lid is not held by bolts.", "No conflict, as the drawing was not provided for approval."):  # fmt: skip
         assert not S.proves_nothing(right)
     bad = {**GOOD, "evaluation": ["There is no conflict, as the lid drawings were not seen [S1]."]}
     assert "unproven" in S.faults(bad)
@@ -524,6 +524,8 @@ def test_a_value_is_the_same_in_calendar_days_and_a_second_unit_of_the_source_is
     assert not S._values_lost(first, {"700kpa"}) and S._values_lost(first, {"101psi"})
     leans = 'The lid follows the book [S1 "at least 900 mm (35 in) wide"].'
     assert not S._values_lost(leans, {"900mm"}) and S._values_lost(leans, set())
+    both = 'The lid follows the book [S1 "350 kPa (51 psi) and 60 °C for 30 min"].'
+    assert not S._values_lost(both, {"350kpa", "60°c", "30min"}) and S._values_lost(both, {"60°c", "30min"})
 
 
 def test_the_writer_is_told_at_the_first_try_what_the_letter_never_loses():
@@ -537,11 +539,14 @@ def test_the_note_on_a_decision_goes_only_when_that_decision_is_gone_from_the_le
              "stances": [{"paragraph": n, "stance": "confirmed", "sources": [1]} for n in (1, 2)] + [{"paragraph": 3, "stance": "information_only", "sources": []}]}
     wrong = {**GOOD, "evaluation": ["The lid is not yet confirmed [S1].", "The door is accepted [S1]."],
              "stances": [{"paragraph": 1, "stance": "not_yet_confirmed", "sources": [1]}, {"paragraph": 2, "stance": "confirmed", "sources": [1]}]}
-    for sentence, held in (("The door is accepted.", True), ("The lid is accepted.", False)):
-        left = [[{"sentence": sentence, "why": "x", "unproven": True}]]
+    reworded = {**wrong, "evaluation": ["The lid is not yet confirmed [S1].", "The door is also fine [S1]."]}
+    for sentences, wrong, held in ((["The door is accepted."], wrong, True), (["The lid is accepted."], wrong, False),
+                                   (["Evaluation, paragraph 2 (stance: confirmed): The door is accepted."], wrong, True),
+                                   (["The lid is accepted.", "The door is accepted."], reworded, True)):
+        left = [[{"sentence": sentence, "why": "x", "unproven": True} for sentence in sentences]]
         texts = [{**draft, "evaluation": draft["evaluation"][:2], "stances": draft["stances"][:2]}]  # decides both as before: found not proven
 
-        def ask(rules, prompt, schema=None, left=left, texts=texts):
+        def ask(rules, prompt, schema=None, left=left, texts=texts, wrong=wrong):
             return json.dumps({**_same(prompt), "against": left.pop() if left else []} if rules == S.COMPARE else texts.pop() if texts else wrong)
 
         out = json.loads(S.better(json.dumps(draft), "q", ask))

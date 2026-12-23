@@ -190,7 +190,7 @@ def prints_its_quote(sentence: str) -> bool:
 
 #: "No conflict is shown, as the drawings were not among the documents seen": not seeing a paper decides nothing. ("As the clause is not found in
 #: the standard" is another matter: a clause that is not there can be the reason.)
-_UNSEEN = re.compile(r"\bno[ \t]+conflict\b(?![ \t]+(?:is|can|has|was)\b[^.;]{0,25}\bconfirmed)[^.;]{0,120}\b(?:as|because|since|for)\b[^.;]{0,120}\b(?:papers?|documents?|drawings?|diagrams?|"
+_UNSEEN = re.compile(r"\bno[ \t]+conflict\b(?![ \t]+(?:is|can|has|was)[ \t]+(?:be[ \t]+)?(?:yet[ \t]+)?confirmed)[^.;]{0,120}\b(?:as|because|since|for)\b[^.;]{0,120}\b(?:papers?|documents?|drawings?|diagrams?|"
                      r"datasheets?|standards?|specifications?|procedures?|extracts?|pages?|files?|sheets?|attachments?|reports?|FEED|P&IDs?)\b[^.;]{0,60}\b(?:not|never)[ \t]+(?:yet[ \t]+)?(?:been[ \t]+)?"
                      r"(?:seen|among|held|available|provided(?![ \t]+for)|received|read)\b", re.IGNORECASE)  # fmt: skip
 
@@ -229,7 +229,7 @@ _SAID = {
 
 def request(question: str, obj: dict, found: dict[str, list[str]], refusal: str | None, last: dict | None = None) -> str:
     """The second request: the query, the reply, what code found; and what was wrong with the last second text, to be set right in it."""
-    found = {**found, "kept": must_stay(question, obj, {})}
+    found = {**found, "kept": [s for s in must_stay(question, obj, {}) if s not in found.get("unproven", [])]}
     said = [f"The letter has {words(letter_lines(obj))} words. It may have at most {limit(obj)} (rule 2)."]
     for kind, head in _SAID.items():
         if found.get(kind):
@@ -252,6 +252,12 @@ def _decisions(obj: dict) -> set[str]:
     from .technical_query_reply_format import stances_of
 
     return {s["stance"] for s in stances_of(obj).values()} - {"information_only"}
+
+
+def _open_points(obj: dict) -> int:
+    from .technical_query_reply_format import stances_of
+
+    return sum(1 for s in stances_of(obj).values() if s["stance"] == "not_yet_confirmed")
 
 
 def _weighs(sentence: str) -> bool:
@@ -342,11 +348,21 @@ def _letter(obj: dict, shown: Callable[[str], str]) -> str:
 _LABEL = re.compile(r"^\s{0,3}(?:Evaluation, paragraph \d{1,3} \([^)]{1,60}\)|Resolution|Next step|Information required|Position): ")
 
 
+#: Units of one kind: a source prints the same value in two of them.
+_KINDS = tuple(frozenset(kind.split()) for kind in ("mpa kpa pa bar barg bara psi psig psia ksi", "°c °f", "mm cm m km in inch inches ft", "kg g t ton tons tonnes", "kn n"))
+
+
+def _kind(value: str) -> frozenset[str]:
+    unit = re.sub(r"^[\d.,]+", "", value)
+    return next((kind for kind in _KINDS if unit in kind), frozenset({unit}))
+
+
 def _values_lost(sentence: str, given: set[str]) -> bool:
-    """A value of a sentence of the first letter that the shorter one does not give. Of the values its source mark lent it, one is enough: a source prints
-    the same value in two units, and the comparison reads the rest (scored on 23 Dec 2026: two good letters were refused for a value in psi)."""
+    """A value of a sentence of the first letter that the shorter one does not give. Of the values its source mark lent it, one of each kind is enough: a
+    source prints the same value in two units (scored on 23 Dec 2026: two good letters were refused for a value in psi)."""
+    own = values(sentence)
     lent = values(" ".join(m.group(2) for m in _MARK.finditer(sentence))) if prints_its_quote(sentence) else set()
-    return bool(values(sentence) - given or (lent and not values(sentence) and not lent & given))
+    return bool(own - given or {_kind(v) for v in lent} - {_kind(v) for v in lent & given} - {_kind(v) for v in own})
 
 
 def _plain_words(text: str) -> str:
@@ -585,10 +601,10 @@ def better(text: str, question: str, ask: Callable[..., str], again: Callable[[s
             if refusal is None:
                 log.info("technical query second look: used at try %d, letter %d to %d words, found %s", attempt, words(letter_lines(first)),
                          words(letter_lines(second)), {k: len(v) for k, v in found.items()})  # fmt: skip
-                # said in the letter itself when it opened the point and the sentence is gone. Else each one found stands noted, also one that may be right now
-                stands = [_plain_words(s).rstrip() for s in _sentences(letter_lines(second))]
-                opened_one = "not_yet_confirmed" in _decisions(second) - _decisions(first)
-                kept = [u for u in opened if not opened_one or any(f"{_plain_words(u)} ".startswith(f"{s} ") for s in stands)]
+                # said in the letter itself when it opened as many points as were found and none of the sentences stands. Else each one found stands noted, also one that may be right now
+                stands = tuple(_plain_words(s) for s in _sentences(letter_lines(second)))
+                gone = _open_points(second) - _open_points(first) >= len(opened) and not any(_plain_words(_LABEL.sub("", u)).startswith(stands) for u in opened)
+                kept = [] if gone else opened
                 return _said_unproven(_not_printed(put_back(first, second)), kept)
             opened = list(dict.fromkeys([*opened, *unproven]))
             if (new := renewed()) is not None:
