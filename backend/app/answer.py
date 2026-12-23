@@ -43,7 +43,7 @@ from . import technical_query_reply_format
 from . import search as search_mod
 from .sentence_guard import NOT_AN_ABBREVIATION
 from .config import settings
-from .answer_structure import checkable
+from .answer_structure import INFORMATION_HEAD, LIST_LINE, asked_names, asks_only, checkable, compared_from, left_open, names_printed
 from .rates import Timer
 
 #: System prompt variant B, measured at 122 net tokens. Kept short because at
@@ -1579,21 +1579,49 @@ _ENTRY_NUMBER = re.compile(r"\b(?:clarification|response|query|queries)s?[ \t]{1
                            r"requires?|names?|covers?)\b)", re.IGNORECASE)  # fmt: skip
 
 
-def _without_printed_names(plain: str, cited: list[dict]) -> str:
+#: A paper the question names is only NAMED when the sentence OPENS by ordering something done to that paper ("Update list X and submit it"); in
+#: every other use it may be made the source of what is said, and its number is held as before.
+_ORDERED = re.compile(
+    r"^\W{0,6}(?:\d{1,2}[.)][ ])?(?:CONTRACTOR shall[ ]|please[ ])?(?:update|revise|resubmit|submit|correct|amend|withdraw|replace)[ ](?:the[ ])?"
+    r"(?:(?:revised|attached|updated|list|drawing|datasheet|data sheet|document|specification|procedure|plan|calculation|schedule|report)[ ]){0,2}(?P<name>[\w-]{3,80})"
+    r"(?=(?:[ ]and[ ](?:submit|resubmit|issue|send)(?:[ ]it)?(?:[ ](?:again|for[ ]review))?)?(?:[ ]?\[S\d{1,3}\]){0,4}[ ]?[.;]?$)", re.IGNORECASE)
+
+
+def _only_named(name: str, plain: str) -> bool:
+    text = " ".join(plain[:2000].split())
+    order = _ORDERED.match(text)
+    return bool(order) and order.group("name") == name and text.count(name) == 1
+
+
+def _without_printed_names(plain: str, cited: list[dict], question: str | None = None) -> str:
     """A query reply's sentence for the figure check, without the NAMES in it that the sources print: a document's number and the number
     of an entry in a list of questions and answers are names, not measurements (live, 22 Dec 2026: right sentences were held for "a figure
     not on the cited page"). A name is taken out only when a page the sentence CITES prints it, whole: a name printed only on another page
     proves nothing about this one (both reviewers of 22 Dec 2026), so it holds its sentence as before, and the reply prompt asks for the
-    source that prints the name. A word stands in its place, so the figure after it is still checked. The words shown never change."""
+    source that prints the name. The whole cited page and the document's own title count for a document's number (its head is not in the
+    passage), and so does a number the question names: naming the contractor's paper claims nothing (label count, 23 Dec 2026). A word stands in its place, so the figure after it is still checked. The words shown never change."""
     def text_of(rows: list[dict]) -> str:
         return re.sub(r" ?- ?", "-", " ".join(" ".join(str(p.get("text") or "").split()) for p in rows))
 
     if not (_DOC_NUMBER.search(plain) or _ENTRY_NUMBER.search(plain)):
         return plain
     here = text_of(cited)
+    asked = asked_names(question)
+    whole: list[str] = []
 
     def printed(name: str) -> bool:
-        return re.search(r"(?<![\w-])(?<!\d[.,/])" + re.escape(name) + r"(?!\w|-\w|[.,]\d)", here) is not None
+        def on(text: str) -> bool:
+            return re.search(r"(?<![\w-])(?<!\d[.,/])" + re.escape(name) + r"(?!\w|-\w|[.,]\d)", text) is not None
+
+        if on(here):
+            return True
+        if name.casefold() in asked and _only_named(name, plain):  # named, never made the source of what is said
+            return True
+        if name.count("-") < 2 or not re.search(r"\d{3}", name):  # "DN-300", "PN-16": a size or a rating is a value, only the passage proves it
+            return False
+        if not whole:
+            whole.append(re.sub(r" ?- ?", "-", names_printed(cited)))
+        return on(whole[0])
 
     def document(m: re.Match) -> str:
         name = m.group(0)
@@ -1758,7 +1786,7 @@ def verify_claims(text: str, passages: list[dict], *,
         return kept
 
     raw_lines = text.splitlines()
-    in_fence = False
+    in_fence = informing = False
 
     def in_table(at: int) -> bool:
         # the line sits between two rows of a pipe table (blank lines aside)
@@ -1793,6 +1821,8 @@ def verify_claims(text: str, passages: list[dict], *,
             if fence_line:
                 in_fence = not in_fence
         kept_segments: list[list] = []
+        if query_labels and line.strip():  # the list right under its heading, up to the first line that is no list line
+            informing = bool(INFORMATION_HEAD.match(line)) or (informing and bool(LIST_LINE.match(line)))
         opening = _OPENING_BOLD.match(line)
         lost_tail = False
         narration_on = narration_from_line is not None and line_index >= narration_from_line
@@ -1816,6 +1846,11 @@ def verify_claims(text: str, passages: list[dict], *,
                         note(segment, "promises an action instead of answering")
                         continue
                     kept_segments.append([segment, "plain", []])
+                    lost_tail = False
+                    continue
+                if query_labels and not _states_position(segment) and not accepts_proposal(segment) and (left_open(bare) or (informing and asks_only(bare, question)) or compared_from(
+                        segment, question, [t for ln in lines for s in ln["segments"] if s[1] == "verified" for t in (s[0], *(c["quote"] or "" for c in s[2]))])):
+                    kept_segments.append([segment, "plain", []])  # a point left open, a request for information, a line of figures proven above
                     lost_tail = False
                     continue
                 if query_labels and not _states_position(segment) and accepts_proposal(segment):
@@ -1923,7 +1958,7 @@ def verify_claims(text: str, passages: list[dict], *,
                 continue
             _figures_ok, figures_removed = ground_numbers(plain, passages)
             if figures_removed and query_labels:  # a query reply: again without the names its own cited pages print
-                named = _without_printed_names(plain, [passages[int(m.group(1)) - 1] for m in cites])
+                named = _without_printed_names(plain, [passages[int(m.group(1)) - 1] for m in cites], question)
                 _figures_ok, figures_removed = ground_numbers(named, passages)
             if figures_removed:
                 failed(UNIT_MISMATCH_REASON

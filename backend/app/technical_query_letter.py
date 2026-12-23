@@ -471,6 +471,32 @@ def _not_said_twice(lines: list[list[dict[str, Any]]]) -> None:
                 tidy(piece, said(item), tuple(p["t"] for row in item for p in row if not p.get("head")))
 
 
+_QUOTE_WORDS = 5  # a shorter one reads as a value of the sentence ("the class is “Class 300”")
+_AFTER_QUOTE = re.compile(r"[ \t]{0,3}(?:[.;,)]|$|\u201c)")
+
+
+def _joined_quotes(lines: list[list[dict[str, Any]]]) -> None:
+    """A clause quoted straight after a sentence that is whole without it gets the words that join it: `... before approval (the source says:
+    “...”)` (live, 23 Dec 2026: the quote ran on from the sentence with nothing between them). No word of the reply or of the quote changes."""
+    from . import answer_sections as AS
+
+    def joined(text: str) -> str:
+        out, end = "", 0
+        for m in _PRINTED_QUOTE.finditer(text):
+            before = text[max(0, m.start() - 300) : m.start()].rstrip()
+            follows = end and end == m.start()  # straight after another quote that was joined
+            whole = before[-1:].isalnum() or before[-1:] in ("%", ")", "\u00b0")
+            if len(m.group(1).split()) >= _QUOTE_WORDS and _AFTER_QUOTE.match(text[m.end() :]) and (follows or (whole and not AS._in_grammar(before) and not _leans(before) and not re.search(r"\bsee$", before, re.IGNORECASE))):
+                out += text[end : m.start()] + (" (and: " if follows else " (the source says: ") + f"\u201c{m.group(1)}\u201d)"
+                end = m.end()
+        return out + text[end:]
+
+    for row in lines:
+        for piece in row:
+            if "\u201c" in piece["t"]:
+                piece["t"] = joined(piece["t"])
+
+
 def _quote_lost(quote: str, segment: str) -> bool:
     """The quote says what the rest of its sentence does not (`answer._shown_citation`'s own rule: a figure of the quote missing from
     the sentence, or most of its words), so taking it out would lose what the sentence states. Thousands separators and, beside a figure, a limit's own
@@ -708,6 +734,7 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
         if start < len(pieces) or not pieces:
             rows_out.append(pieces[start:])
     _not_said_twice(lines_out)
+    _joined_quotes(lines_out)
     # a part's evidence note: it rests on the part's statements with no source of their own, never on a cited one (the note is written
     # only for a part whose every quote was found; older replies only). The statements the note counts are those that state a figure,
     # a code or a position with no source (what the quote check labelled before grouping); when their count matches the note's,

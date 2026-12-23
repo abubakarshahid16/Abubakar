@@ -365,12 +365,25 @@ def _bullet(line: str) -> str:
     return line if line.lstrip().startswith(("- ", "* ", "• ")) else f"- {line}"
 
 
+_SOURCE_MARKS = re.compile(r"[ \t]{0,3}\[S\d{1,3}[^\[\]\n]{0,1200}\]")
+
+
 def _each_once(basis: list[str]) -> list[str]:
-    """The Basis without a line given twice word for word (the cost position's basis often repeats one). Any difference keeps both."""
-    once: dict[str, str] = {}
+    """The Basis with each source named once: a second line that names the same source with another quote gives its mark to the first (label count of
+    23 Dec 2026: with the quotes not printed, four letters named one clause twice). No mark and no word is lost."""
+    out: dict[str, str] = {}
     for line in basis:
-        once.setdefault(" ".join(line.split()), line)
-    return list(once.values())
+        name = " ".join(_SOURCE_MARKS.sub(" ", line).split()).strip(" .;").casefold()
+        first = out.get(name) if name else None
+        if first is None:
+            out[name or line] = line
+            continue
+        new = [m.group(0).strip() for m in _SOURCE_MARKS.finditer(line) if m.group(0).strip() not in first]
+        new = [m for m in new if '"' in m or "\u201c" in m or f"{m[:-1]} " not in first]  # a bare mark of a source already marked there adds nothing
+        if new:
+            end = "." if first.rstrip().endswith(".") else ""
+            out[name] = f"{first.rstrip().rstrip('.') if end else first.rstrip()} {' '.join(new)}{end}"
+    return list(out.values())
 
 
 def assemble(text: str, direction: dict | None = None) -> str:

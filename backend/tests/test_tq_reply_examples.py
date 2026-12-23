@@ -37,8 +37,9 @@ def test_the_examples_are_told_for_a_contractors_query_only():
 
 
 def test_the_basis_leaves_out_only_a_line_given_twice():
-    lines = ['Clause 4 [S1 "a b"]', "Clause 4 [S1]", "Limit > 5 bar [S1]", 'Clause 4  [S1 "a b"]', "Limit < 5 bar [S1]", "Clause 9 [S1]"]
-    assert [" ".join(x.split()) for x in F._each_once(lines)] == [*lines[:3], *lines[4:]]
+    lines = ['Clause 4 [S1 "a b"]', "Clause 4 [S1]",  # a bare mark of the same source adds nothing
+             "Limit > 5 bar [S1]", 'Clause 4  [S1 "a b"]', "Limit < 5 bar [S1]", "Clause 9 [S1]"]
+    assert [" ".join(x.split()) for x in F._each_once(lines)] == [lines[0], *lines[2:3], *lines[4:]]
 
 
 def _confirmed(sentence, source):

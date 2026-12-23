@@ -69,9 +69,12 @@ _ABSENT = re.compile(r"[\s>*\-•]{0,6}(?:(?:the|this)[ \t]+)?(?:" + _NAME + r"[
 
 
 def _claims_nothing(sentence: str) -> bool:
-    """The sentence only asks for a paper, or only says that one was not found."""
+    """The sentence only asks for a paper, only says that one was not found, or leaves a point open."""
+    from .answer_structure import left_open
     from .technical_query_unsupported import _VALUE
 
+    if left_open(re.sub(r"^[\s>*#\-\u2022]+", "", _TAG.sub(" ", sentence)).strip()):  # "Item 1 - not yet confirmed [S1]": nothing is said by it
+        return True
     plain = re.sub(r"[ \t]+(?=[.;]?\s*$)", "", _TAG.sub(" ", sentence))
     return bool(len(plain) <= 250 and (_ASKS.fullmatch(plain) or _ABSENT.fullmatch(plain)) and not _VALUE.search(plain))
 

@@ -22,7 +22,7 @@ def letter(answer: str) -> dict:
 def test_a_heading_and_the_source_list_do_not_repeat_the_words_a_sentence_prints():
     out = letter(f'**Company evaluation**\nPurge seal \u2013 not accepted [S1 "{SAID}"]. COMPANY does not take the invented part [S1 "{SAID}"].\n\n'
                  f'**Basis**\n- Invented schedule, clause on parts [S1 "{SAID}"].\n- Invented plan [S1 "A second reading by the maker is needed"].')  # fmt: skip
-    assert out["text"].count(SAID) == 1 and f"the invented part \u201c{SAID}\u201d" in out["text"]
+    assert out["text"].count(SAID) == 1 and f"the invented part (the source says: \u201c{SAID}\u201d)" in out["text"]
     assert "A second reading by the maker is needed" in out["text"]  # printed nowhere else: stays
     assert "Purge seal \u2013 not accepted." in out["text"]
 
