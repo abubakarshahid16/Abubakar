@@ -38,9 +38,9 @@ def _record(doc="spec"):
 def test_the_entries_on_the_subject_are_found_whatever_the_file_is_called(library):  # noqa: F811
     _record()
     with db.connect() as conn:
-        got = B.nearest(conn, ["spec"], "Orchard fence", ["Can willow be used up to the gate?"])
+        got = B.nearest(conn, ["spec"], "Orchard fence", "", ["Can willow be used up to the gate?"])
     assert got[0]["text"] == FENCE and got[1]["text"] == GATE  # the one beside it on its page follows
-    assert all(e["page_start"] != 1 for e in got) and len(got) <= B.PER_REQUEST
+    assert all(e["page_start"] != 1 for e in got) and len(got) <= B.MOST
 
 
 def test_a_long_record_whose_heading_stands_once_a_page_is_read_from_end_to_end(library):  # noqa: F811
@@ -50,7 +50,7 @@ def test_a_long_record_whose_heading_stands_once_a_page_is_read_from_end_to_end(
     pages[25] = ["41 May the orchard fence be of willow? Willow ends at the orchard corner."]  # its page repeats no heading
     _chunks("spec", {**pages, 1: [head + "\n1 General"]})
     with db.connect() as conn:
-        got = B.nearest(conn, ["spec"], "Fence", ["Can willow be used at the orchard?"])
+        got = B.nearest(conn, ["spec"], "Fence", "", ["Can willow be used at the orchard?"])
     assert got[0]["page_start"] == 25
     few = {n: ("Query and COMPANY response" if n == 40 else "plain words") for n in range(1, 90)}
     assert B.record_pages(list(few.items()), "Invented scope") == set()  # one labelled page alone is no record
@@ -68,8 +68,8 @@ def test_the_apps_own_search_brings_an_entry_that_shares_no_word(library, monkey
 
     monkeypatch.setattr("app.search.search", search)
     with db.connect() as conn:
-        got = B.nearest(conn, ["spec"], "Paling", ["Could osier serve? Lamps are not asked about."])
-    assert FENCE in [e["text"] for e in got] and len(asked) == 2 and asked[1] == "Paling Lamps"
+        got = B.nearest(conn, ["spec"], "Paling", "", ["Could osier serve? Lamps are not asked about."])
+    assert FENCE in [e["text"] for e in got] and len(asked) == 2 and asked[0] == "Paling"
 
 
 def test_the_same_entry_in_two_files_is_given_once_and_each_request_has_its_turn(library):  # noqa: F811
@@ -77,9 +77,9 @@ def test_the_same_entry_in_two_files_is_given_once_and_each_request_has_its_turn
     _record("std")
     with db.connect() as conn:
         assert len(B.entries(conn, ["spec", "std"])) == len(OTHER) + 2
-        got = B.nearest(conn, ["spec", "std"], "", ["Is lamp type 7 blue?", "willow fence"])
-        assert B.nearest(conn, ["note"], "Orchard fence", ["willow"]) == [] == B.nearest(conn, [], "", ["willow"])
-        assert B.nearest(conn, ["spec"], "", ["zebra"]) == []
+        got = B.nearest(conn, ["spec", "std"], "", "", ["Is lamp type 7 blue?", "willow fence"])
+        assert B.nearest(conn, ["note"], "Orchard fence", "", ["willow"]) == [] == B.nearest(conn, [], "", "", ["willow"])
+        assert B.nearest(conn, ["spec"], "", "", ["zebra"]) == []
     assert {e["text"] for e in got[:2]} == {OTHER[6], FENCE} and len(got) <= B.MOST
 
 
@@ -142,3 +142,15 @@ def test_a_record_the_person_may_not_read_is_never_given(library):  # noqa: F811
     app = App([[_finish([])], [_finish([])]])
     run, _ = _look(item, readable - {"spec"}, app)
     assert run.bid_refs == () and "willow ends" not in app.seen[0]["transcript"].lower()
+
+
+def test_a_title_alone_is_its_own_wording_and_without_one_the_rare_words_are(library, monkeypatch):  # noqa: F811
+    _record()
+    asked = []
+    monkeypatch.setattr("app.search.search", lambda query, **_kw: asked.append(query) or {"hits": []})
+    with db.connect() as conn:
+        B.nearest(conn, ["spec"], "", "", ["Please say whether willow may be used at the hinge?"])
+        assert set(asked[0].split()) >= {"willow", "hinge"} and "whether" not in asked[0]
+        asked.clear()
+        B.nearest(conn, ["spec"], "Orchard fence", "The lead", ["one?", "two?"])
+    assert asked == ["Orchard fence", "Orchard fence The lead one?", "Orchard fence The lead two?"]

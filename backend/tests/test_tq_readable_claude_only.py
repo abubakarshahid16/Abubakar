@@ -425,3 +425,24 @@ def test_first_replies_are_written_side_by_side_and_one_query_never_twice_at_onc
         time.sleep(0.01)
     assert sorted(q for q, n in seen if n == 1) == [f"q{n}" for n in range(7)] and [n for _q, n in seen].count(2) == 1
     assert max(peak) == most and not app_draft.waiting()
+
+
+def test_a_press_on_the_page_goes_on_the_line_and_is_answered_at_once(monkeypatch):
+    """Six presses answered only at their reply's end held every connection the browser has for the app (23 Dec 2026)."""
+    from app import claude_host
+    from app.api import technical_queries as api
+
+    queued = []
+    monkeypatch.setattr(claude_host, "lane_on", lambda *_a: True)
+    monkeypatch.setattr(claude_host, "state", lambda *_a: "ready")
+    monkeypatch.setattr(app_draft, "enqueue", lambda qid, caller: queued.append(qid))
+    monkeypatch.setattr(app_draft, "caller_of", lambda scope: {})
+    monkeypatch.setattr(api, "_require_identity_to_write", lambda scope: None)
+    monkeypatch.setattr(api, "_visible", lambda scope: ())
+    monkeypatch.setattr(api, "_safe_item", lambda item, scope: item)
+    monkeypatch.setattr(api.technical_queries, "get", lambda qid, *_a: {"id": qid} if qid == "q1" else None)
+    body = api.GenerateDraftIn(engine="claude", in_line=True)
+    assert api.generate_query_draft("q1", object(), body) == {"id": "q1"} and queued == ["q1"]
+    with pytest.raises(api.HTTPException):
+        api.generate_query_draft("nobody", object(), body)
+    assert queued == ["q1"]

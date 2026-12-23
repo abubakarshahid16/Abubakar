@@ -547,9 +547,8 @@ class Investigation(agentic_rag.Loop):
         refs: list[str] = []
         try:
             items = technical_query_auto.items_of_question(self.question)
-            subject = " ".join(f"{self.title} {lead_of(self.question)}".split())
             with connect() as conn:
-                for passage in B.nearest(conn, contract_ids(self.readable), subject, items or [self.question]):
+                for passage in B.nearest(conn, contract_ids(self.readable), self.title, lead_of(self.question), items or [self.question]):
                     if (ref := self.add(conn, passage)) is not None and ref[0] == "S":
                         refs.append(ref)
         except Exception as exc:  # noqa: BLE001
