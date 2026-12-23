@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from typing import Any
 
 from .db import connect
@@ -23,6 +24,7 @@ MAX_WHOLE = 4000
 _CUT_END = re.compile(r"…\s*The rest of (?:the question|this request) is in the email files\.\s*$")
 _BLANK = re.compile(r"\n\s*\n")
 _DASH = re.compile(r"^\s*[-\u2022\u2013*]\s+(?=\S)")
+_MARK = re.compile(r"^\s*(?:\(?(?:\d{1,2}|[a-h])[.)]|[-\u2022*])\s*", re.IGNORECASE)
 #: The cell of a form's table that names its question.
 _QUESTION_CELL = re.compile(r"^\W*(?:technical\s+)?(?:question|query|clarification required|(?:details|description) of (?:the )?(?:query|question))\W*$", re.IGNORECASE)
 #: A cell after the question's own that opens the form's next part.
@@ -44,19 +46,36 @@ def _flat(text: str) -> str:
     return " ".join(str(text or "").split())
 
 
-def whole(question: str, *texts: str) -> str:
-    """A request that ends with the cut sentence, read again to the end of its paragraph in the first of `texts` that holds it (its page,
-    then its file's pages joined); as it was, its cut sentence with it, when none does."""
+def whole(question: str, text: str, others: list[str] | tuple[str, ...] = ()) -> str:
+    """A request that ends with the cut sentence, read again from its file's `text`: to the end of its paragraph, the form's foot, or the
+    line where one of the `others` found in that form begins. As it was, its cut sentence with it, when the text does not hold it."""
+    from .technical_query_questions import foot
+
     if not _CUT_END.search(question):
         return question
-    start = _flat(_CUT_END.sub("", question))
-    for text in texts:
-        for block in _BLANK.split(text or ""):
-            flat = _flat(block)
-            at = flat.casefold().find(start.casefold())
-            if start and at >= 0 and len(flat) - at <= MAX_WHOLE:
-                return flat[at:]
+    start = _flat(_CUT_END.sub("", question)).casefold()
+    if not start:
+        return question
+    begins = [b for b in (_opening(o) for o in others if o != question) if b]
+    for block in _BLANK.split(text or ""):
+        lines = [_flat(line) for line in block.splitlines() if line.strip()]
+        flat = " ".join(lines)
+        at = flat.casefold().find(start)
+        if at < 0:
+            continue
+        end, upto = at + len(start), 0
+        for line in lines:
+            if upto >= end and (foot(line) or any(_opening(line).startswith(b) or (len(line) > 20 and b.startswith(_opening(line))) for b in begins)):
+                break
+            upto += len(line) + 1
+        said = flat[at:upto].strip()
+        return said if len(said) <= MAX_WHOLE else question
     return question
+
+
+def _opening(text: str) -> str:
+    """The first words of a request, its own number or mark left out, for finding the line it begins on."""
+    return " ".join(_WORD.findall(_MARK.sub("", _flat(text), count=1).casefold())[:7])
 
 
 def _question_cell(question: str) -> str:
@@ -77,6 +96,8 @@ def _question_cell(question: str) -> str:
             inside = False
         elif inside and cell:
             taken.append(cell)
+        elif (parts := cell.partition(":"))[2].strip() and _ADMIN_CELL.match(parts[0]) and len(_WORD.findall(parts[2])) <= 5:
+            named = False  # the field and its short value in one cell ("Date: 1/1/26")
         elif _ADMIN_CELL.match(cell) or _NEXT_CELL.match(cell) or not re.search(r"\w", cell):
             named = bool(_ADMIN_CELL.match(cell)) or (named and not cell)
         elif named and len(_WORD.findall(cell)) <= 5:
@@ -135,23 +156,54 @@ def _once(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def pages_of(context: list[dict[str, Any]]) -> tuple[dict[tuple, str], dict[Any, str]]:
-    """(each stored page's text by file and page, each file's pages joined in order): a request can run onto the next page."""
+    """(each stored page's text by file and page, each file's pages joined in order): a request can run onto the next page. The lines a
+    file prints at the head or foot of several pages (its code, "page 2 of 3") are left out of the joined text after its first page."""
     pages = {(c.get("filename"), c.get("page")): str(c.get("text") or "") for c in context or [] if isinstance(c, dict)}
-    files: dict[Any, str] = {}
+    of_file: dict[Any, list[str]] = {}
     for (filename, _page), text in pages.items():
-        files[filename] = f"{files[filename]}\n{text}" if filename in files else text
-    return pages, files
+        of_file.setdefault(filename, []).append(text)
+    return pages, {name: _joined(texts) for name, texts in of_file.items()}
+
+
+#: How many lines at the head and at the foot of a page may be its printed head and foot.
+EDGE = 12
+
+
+def _edges(lines: list[str]) -> tuple[set[int], set[int]]:
+    """The places of a page's first EDGE lines that hold something, and of its last ones below them."""
+    filled = [i for i, line in enumerate(lines) if line.strip()]
+    return set(filled[:EDGE]), set(filled[EDGE:][-EDGE:])
+
+
+def _joined(texts: list[str]) -> str:
+    def same(line: str) -> str:
+        return re.sub(r"\d+", "#", _flat(line).casefold())
+
+    seen: Counter[str] = Counter()
+    for text in texts:
+        lines = text.splitlines()
+        seen.update({same(lines[i]) for i in set().union(*_edges(lines))} - {""})
+    out = []
+    for n, text in enumerate(texts):
+        lines = text.splitlines()
+        head, tail = _edges(lines)
+        # the head of a later page and the foot of an earlier one stand between two halves of one text
+        between = (head if n else set()) | (tail if n < len(texts) - 1 else set())
+        drop = {i for i in between if seen[same(lines[i])] > 1}
+        out.append("\n".join(line for i, line in enumerate(lines) if i not in drop).strip("\n"))
+    return "\n".join(out)
 
 
 def settled(proposals: list[dict[str, Any]], context: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The requests found, tidied as the module note says. Each keeps its file and page."""
-    pages, files = pages_of(context)
+    _pages, files = pages_of(context)
+    asked = [str(p.get("question") or "") for p in proposals or []]
     out: list[dict[str, Any]] = []
     for p in proposals or []:
         said = str(p.get("question") or "").strip()
         if not said:
             continue
-        said = _question_cell(whole(said, pages.get((p.get("filename"), p.get("page")), ""), files.get(p.get("filename"), "")))
+        said = _question_cell(whole(said, files.get(p.get("filename"), ""), asked))
         above = out[-1] if out else None
         if _DASH.match(said) and above and (above.get("filename"), above.get("page")) == (p.get("filename"), p.get("page")):
             line = "\n   - " + _DASH.sub("", said, count=1)

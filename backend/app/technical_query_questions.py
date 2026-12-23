@@ -627,6 +627,19 @@ _SECTION_END = re.compile(
     r"proposed (answer|solution)|query no\.?|to be (answered|completed|filled)\b.*)\s*[:\-]?\s*$",
     re.IGNORECASE,
 )
+#: The form's foot or its answer part, on a line of its own: the sign-off table ("Prepared Revised"), COMPANY's own boxes. Never a
+#: sentence: four words at most, no full stop, or the head of COMPANY's box.
+_FOOT = re.compile(
+    r"^[\W_]*(?:(?:prepared|revised|originator|originated|signature|signed|distribution|approved|reviewed|checked|response|issued)\b(?:[^\w.;,]+[\w/]+){0,3}[^\w.;,]*$"
+    r"|company('s)?\s+(?:evaluation|resolution|response|reply|answer)\b[^.;]{0,90}$)",
+    re.IGNORECASE,
+)
+
+
+def foot(line: str) -> bool:
+    return bool(_FOOT.match(line))
+
+
 #: A question or a request in a field's text.
 _REQUEST = re.compile(
     r"\?|\b(confirm|clarify|clarification|advise|approve|approval|accept|acceptable|propose|proposed|request|requested|provide|please|"
@@ -711,7 +724,7 @@ def form_question(context: list[dict[str, Any]]) -> str:
             for following in lines[i + 1 :]:
                 if rest and (_NEXT_FIELD.match(following) or not following.strip()):
                     break
-                if not rest and _SECTION_END.match(following):
+                if not rest and (_SECTION_END.match(following) or foot(following)):
                     break
                 section.append(following)
             body = [line for line in section if line.strip()]

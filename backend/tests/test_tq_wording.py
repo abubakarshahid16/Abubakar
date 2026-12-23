@@ -40,6 +40,29 @@ def test_a_cut_request_is_read_whole_again_from_its_page():
     assert same["question"].endswith(Q.ITEM_CUT)
 
 
+def test_reading_a_request_whole_stops_at_the_foot_and_at_the_next_request():
+    second = "Confirm that the invented door of the shed opens to the outside."
+    body = f"{LONG}\n{ASK}"
+    cut = " ".join(LONG.split()[:120]) + Q.ITEM_CUT
+    page = f"Invented form\n\n{body}\n2. {second}\nPrepared Revised\nInvented Name Other Name"
+    kept = W.settled([_p(cut), _p(second)], [_c(page)])
+    assert [k["question"] for k in kept] == [f"{LONG} {ASK}", second]
+    # the next number of the form is not a request found before: it stays in the text, nothing is lost; the foot does not come in
+    [one] = W.settled([_p(cut)], [_c(page)])
+    assert one["question"] == f"{LONG} {ASK} 2. {second}"
+    assert "Prepared" not in Q.form_question([_c(f"Invented form\nInvented\nInvented\n\nQuestion\n{body}\nPrepared Revised\nInvented Name")])
+    for sentence in ("approved by COMPANY before the start.", "Response times of the invented pump are given in the list", "The door is approved"):
+        assert not Q.foot(sentence)
+
+
+def test_a_request_over_two_pages_is_read_without_the_page_head():
+    cut = " ".join(LONG.split()[:120]) + Q.ITEM_CUT
+    head = "INV-CODE-{0}\nInvented envelope\nPage {0} of 2\n"
+    first, rest = " ".join(LONG.split()[:130]), " ".join(LONG.split()[130:])
+    context = [_c(f"{head.format(1)}Invented form\n\n{first}"), _c(f"{head.format(2)}{rest} {ASK}", page=2)]
+    assert W.settled([_p(cut)], context)[0]["question"] == f"{LONG} {ASK}"
+
+
 def test_a_form_attached_twice_lists_each_request_once_and_loses_none():
     first = "Confirm that the invented wall height of 3 m is right for the shed at the north gate."
     second = "Confirm that the invented door of the shed at the north gate opens to the outside only."
@@ -88,7 +111,7 @@ def test_making_the_wording_again_drops_no_stored_request(temp_storage, tq):
 
 
 def test_a_table_row_gives_its_question_cell_only():
-    row = f"| Date: | 1/1/26 | | Department: | 100 | | Attachments Including Code and Revision: | N/A | QUESTION | {ASK} | ANSWER | | Approved by | Invented Name |"
+    row = f"| Date: 1/1/26 | | Department: | 100 | | Attachments Including Code and Revision: | N/A | QUESTION | {ASK} | ANSWER | | Approved by | Invented Name |"
     [one] = W.settled([_p(row)], [])
     assert one["question"] == ASK
     plain = "Item | Size | Colour | Invented roof blue"
