@@ -125,7 +125,7 @@ def _quoted(text: str) -> bytearray:
 
 
 #: What stands behind "**" when it raises to a power ("r**2", "10**-6", "(D/2)**n").
-_EXPONENT = re.compile(r"[-+]?(?:\d{1,4}(?:\.\d{1,4})?|[A-Za-z]|\()(?![\w*])|\(")
+_EXPONENT = re.compile(r"[-+]?(?:\d{1,4}(?:\.\d{1,4})?|[A-Za-z]|\()(?!\w|\*\*)|\(")
 
 
 def _times(text: str, a: int, b: int) -> bool:
@@ -183,8 +183,10 @@ def inline(pieces: Iterable[tuple[str, Any]], *, bold: bool = False, own: bool =
         gone[a:b] = b"\x01" * (b - a)
         opened[kind] = None
 
+    left = sum(m.group(0) == "**" for m in signs)
     for m in signs:
         a, b = m.span()
+        left -= m.group(0) == "**"
         sign, before, after = m.group(0), text[a - 1 : a] if a else "", text[b : b + 1]
         if mono[a] or sign[0] == "`":
             continue
@@ -211,9 +213,12 @@ def inline(pieces: Iterable[tuple[str, Any]], *, bold: bool = False, own: bool =
             drop(a, b)
         else:
             if len(sign) >= 2:
+                power = len(sign) == 2 and re.search(r"[\w)\]]$", before)
+                if opened["**"] and power and left % 2 and _EXPONENT.match(text[b : b + 12].replace("**", " ")):
+                    continue  # a power inside bold words: a sign that closes them is still to come
                 if opened["**"]:
                     close("**", a, b)
-                elif len(sign) == 2 and ((re.search(r"[\w)\]]$", before) and _EXPONENT.match(text, b)) or (before.isspace() and after.isspace() and _times(text, a, b))):
+                elif len(sign) == 2 and ((power and _EXPONENT.match(text, b)) or (before.isspace() and after.isspace() and _times(text, a, b))):
                     continue
                 elif (not after or after.isspace()) and before and not before.isspace():
                     drop(a, b)

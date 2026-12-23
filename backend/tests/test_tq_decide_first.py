@@ -386,6 +386,8 @@ def test_the_letter_has_every_thing_to_do_its_decision_needs_and_the_engineer_re
     assert got["notes"] == ["old", *(D.FURTHER + t for t in ("Not needed 0.", "Not needed 1.", "Not needed 2.", "No waiver before approval."))]
     only = D.needed_things({"requests": [{**request, "to_do": [thing("Keep the red lid on the list.", D.AGAIN), thing("Ask for a waiver.", D.OWN_CHOICE)]}], "notes": []})
     assert only["requests"][0]["to_do"] == ["Keep the red lid on the list.", "Ask for a waiver."]  # else the answer would say nothing to do
+    kept = D.needed_things({"requests": [{**request, "to_do": [thing("Update the lid sheet.", D.DO), thing("Keep the red lid.", D.AGAIN)]}], "notes": []})
+    assert kept["requests"][0]["to_do"] == ["Keep the red lid.", "Update the lid sheet."]
     accepted = D.needed_things({"requests": [{**request, "stance": "confirmed"}], "notes": []})
     assert "Ask for a waiver." not in accepted["requests"][0]["to_do"] and D.FURTHER + "Ask for a waiver." in accepted["notes"]
 

@@ -66,7 +66,8 @@ def every_part(data: bytes) -> dict[str, str]:
     # a sign that multiplies or raises to a power is a part of the figure
     ("The load is (90-20)*1.5 = 105 kN.", "The load is (90-20)*1.5 = 105 kN."), ("F = (A+B)*3 kN", "F = (A+B)*3 kN"), ("The cost is (3 off)*2", "The cost is (3 off)*2"), ("1.5 *3 mm", "1.5 *3 mm"), ("1.5 x 10**-6 mm per year", "1.5 x 10**-6 mm per year"),
     ("10 ** 6 Pa", "10 ** 6 Pa"), ("50%*SMYS", "50%*SMYS"), ("1.5 * MAWP * (St/S)", "1.5 * MAWP * (St/S)"),
-    ("pi*r**2", "pi*r**2"), ("(D/2)**2", "(D/2)**2"), ("b*d**2/6", "b*d**2/6"), ("x ** 2", "x ** 2"), ("Use DN 50 **100 mm** wide.", "Use DN 50 100 mm wide."),
+    ("pi*r**2", "pi*r**2"), ("(D/2)**2", "(D/2)**2"), ("b*d**2/6", "b*d**2/6"), ("x ** 2", "x ** 2"), ("V = pi*r**2*h", "V = pi*r**2*h"),
+    ("pi/4*d**2*P", "pi/4*d**2*P"), ("Q = C*d**2*(P)**0.5", "Q = C*d**2*(P)**0.5"), ("**I = b*h**3/12**", "I = b*h**3/12"), ("**A = pi*r**2**", "A = pi*r**2"), ("Use DN 50 **100 mm** wide.", "Use DN 50 100 mm wide."),
     ("stress = load * area", "stress = load * area"),
     ("L * W", "L * W"), ("2**3", "2**3"), ("TAG_1_A", "TAG_1_A"), ("Name: ______", "Name: ______"),
     ("item #3 of 150# class", "item #3 of 150# class"), ("the note \u201cvalue 5* applies\u201d", "the note \u201cvalue 5* applies\u201d"), ("can`t", "can\u2019t"),

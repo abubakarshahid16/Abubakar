@@ -56,28 +56,30 @@ _LISTS_IT = re.compile(r"\b(?:contents|index|list of|documents? list|references?
 _HEAD = 600
 #: The words with which a page points to another paper: "Ref 1: ...", "(Doc. No: ...".
 _POINTS_TO_IT = re.compile(r"\bref(?:erence)?\b\.?[ ]?(?:no\.?[ ]?)?\d|\([ ]?doc(?:ument)?\b\.?[ ]?(?:no|number)\b", re.IGNORECASE)
+_POINTED = re.compile(r"(?:\b(?:as per|per|refer(?:red)?(?: to)?|see|in accordance with|according to|compl(?:y|ies) with|ref(?:erence)?\b\.?[ ]?(?:no\.?[ ]?)?\d{1,2})\b\W+(?:\w+\W+){0,4}|\([ ]?doc(?:ument)?\b[\W_]{0,3}(?:no|number)?\W{0,4})$", re.IGNORECASE)
+_IN_A_SENTENCE = re.compile(r"(?<![A-Za-z])(?!(?:number|no|document|drawing|specification|title|rev)\b)[a-z]{2,}[\s(]{1,3}$")
+#: A drawing sheet's own label, and the same when it opens its line right before the number.
+_DRAWING_LABEL = re.compile(r"\b(?:dr[ao]wing|drg|dwg)s?\b[\s.:]{0,4}(?:number\b|num\b|no\b|n\u00b0|n\u00ba|#)|\bdocument[ \t]+(?=[A-Z0-9]+[-_/])", re.IGNORECASE)
+_LABEL_ALONE = re.compile(r"(?:^|\n)[ \t]*(?:dr[ao]wing|drg|dwg)\b[\s.:]{0,4}(?:number|num|no|n\u00b0|n\u00ba|#)?[\s.:]{0,6}$", re.IGNORECASE)
 
 
-def _in_its_title_block(number: str, page: str) -> bool:
-    """It stands behind "drawing no" and no other number of its kind does on this page (a drawing prints its reference drawings beside its title block)."""
-    from .agentic_rag import _TITLE_BLOCK
-
-    kind = r"[\W_]{0,3}".join(rf"[0-9]{{{len(p)}}}" if p.isdigit() else re.escape(p) for p in re.findall(r"[A-Za-z]+|\d+", number))
-    at = re.finditer(rf"(?<!\()(?:{_TITLE_BLOCK.pattern})[\W_]{{0,6}}({kind})(?![A-Za-z0-9])", page, re.IGNORECASE)
-    return {re.sub(r"[\W_]", "", m.group(1)).casefold() for m in at} == {re.sub(r"[\W_]", "", number).casefold()}
-
-
-def _is_its_own(number: str, page: str) -> bool:
-    """The page prints `number` as its own: not only where it points to another paper ("Ref 1: ... (Doc No: ...)"), nor in a list that holds more numbers like it."""
+def _may_be_its_own(number: str, page: str) -> bool:
+    """The page may be the paper of this number: it stands there at least once without a sign that the page only speaks of it (words that point to it, a
+    bracket, running text, a list of papers). A doubt is a yes: "not held" is never said on a doubt (23 Dec 2026: no word rule told every title block from a note)."""
     parts = re.findall(r"[A-Za-z]+|\d+", number)
     spaced = r"[\W_]{0,3}"
-    hits = list(re.finditer(rf"(?<![A-Za-z0-9]){spaced.join(map(re.escape, parts))}(?![A-Za-z0-9])", page, re.IGNORECASE))
     like = re.compile(rf"(?<![A-Za-z0-9]){spaced.join(rf'[0-9]{{{len(p)}}}' if p.isdigit() else re.escape(p) for p in parts)}(?![A-Za-z0-9])", re.IGNORECASE)
-    if _in_its_title_block(number, page):
-        return True
-    for m in hits:
+    labelled = _DRAWING_LABEL.search(page)
+    if not labelled and _LISTS_IT.search(page[:_HEAD]):
+        return False
+    for m in re.finditer(rf"(?<![A-Za-z0-9]){spaced.join(map(re.escape, parts))}(?![A-Za-z0-9])", page, re.IGNORECASE):
+        before = page[max(0, m.start() - 120) : m.start()]
+        if _LABEL_ALONE.search(before):
+            return True
+        if _POINTED.search(before) or _IN_A_SENTENCE.search(before):
+            continue
         near = {re.sub(r"[\W_]", "", o.group(0)).casefold() for o in like.finditer(page[max(0, m.start() - 200) : m.end() + 200])}
-        if len(near) < 3 and not _POINTS_TO_IT.search(page[max(0, m.start() - 160) : m.start()]):
+        if labelled or len(near) < 3:
             return True
     return False
 
@@ -119,14 +121,14 @@ def truly_not_held(paper: object) -> bool:
             stems = [flat(w[:-1] if len(w) > 3 and w.endswith("s") else w) for w in words]  # "Data Sheets" in a file's name is the "datasheet" of the query
             if any(flat(n) in t for n in numbers for t in named) or any(all(w in t for w in stems) for t in named):
                 return False
-            loop = SimpleNamespace(readable=frozenset(e["id"] for e in held))
+            # it may stand inside a bound volume. A standard is only looked for by its number: the other standards list it on short lines of their own, and so they do
+            # any paper they refer to
+            books = [e["id"] for e in held if not cited_standards(str(e["filename"] or "").replace("_", " "))]
+            loop = SimpleNamespace(readable=frozenset(books))
             for n in (n for n in numbers if re.search(r"[-_/]", n)):
                 own, others = agentic_rag.Loop.pages_numbered(loop, conn, n)
-                if any(_is_its_own(n, p["text"]) for p in own) or any(_in_its_title_block(n, p["text"]) for p in others):
+                if any(_may_be_its_own(n, p["text"]) for p in [*own, *others]):
                     return False
-            # else it may stand inside a bound volume: its number, or its name as the title, at the head of a page. A standard is only looked for by its number: the
-            # other standards list it on short lines of their own, and so they do any paper they refer to
-            books = [e["id"] for e in held if not cited_standards(str(e["filename"] or "").replace("_", " "))]
             wanted = [(re.findall(r"[A-Za-z0-9]+", n), n, 12, 40) for n in numbers if n not in standards] + ([(stems, None, 2, 4)] if len(title) > 1 and not standards else [])
             for look, number, more, first in wanted:
                 rows = conn.execute("SELECT page FROM (SELECT p.document_id AS doc, substr(COALESCE(NULLIF(TRIM(p.text), ''), o.text, ''), 1, ?) AS page FROM pages p LEFT JOIN page_ocr o "
@@ -136,7 +138,7 @@ def truly_not_held(paper: object) -> bool:
                 for (page,) in rows:
                     lines = [ln for ln in page.splitlines() if ln.strip()][:first]
                     if not _LISTS_IT.search(page) and any(all(w in flat(ln) for w in ([flat(number)] if number else look)) and not _POINTS_TO_IT.search(ln) and len(re.findall(r"[^\W_]+", ln)) <= most
-                                                          and (not number or _is_its_own(number, page)) for ln in lines):  # fmt: skip
+                                                          and (not number or _may_be_its_own(number, page)) for ln in lines):  # fmt: skip
                         return False
             return True
     except Exception as exc:  # noqa: BLE001 - logged by its kind: a look that failed proves nothing, so the point stays a thing to look at

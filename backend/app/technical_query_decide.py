@@ -111,7 +111,7 @@ DECIDE = (
     "`their_reasons`: for each reason, clause or note the contractor gives for its view that the decision does not follow, one sentence that answers that very reason, with its mark. Say what is true in it first (the standard does list it), then why the decision stands. Empty when the decision follows them all. "
     "`conditions`: only limits that stand in the clause that decides, or values the contractor has to meet for this item. Everything a general reader would add for safety (another review, "
     "another party's approval, a waiver route, a procedure for deviations, repeated duties) is NOT a condition unless the deciding clause demands it for this case or the contractor asks to deviate. "
-    "`to_do`: each thing the contractor has to do to carry out this decision, naming its paper, however many; at least what the decision asks it to follow, change or submit. When the answer is that the contractor finds, chooses or gets something itself, say from whom or where, and what it does with it. `is` says what each one really is, taken strictly: would a contractor who only reads the answer and its conditions still need to be told this step? If not, it is not the first kind. `to_submit`: only the data that this decision still waits for, the fewest that settle it, each once in the whole object; nothing when it is decided.\n"
+    "`to_do`: each thing the contractor has to do to carry out this decision, naming its paper, however many; at least what the decision asks it to follow, change or submit. When something is not accepted, the first one is what it keeps instead (\"Keep ... as ... requires\"). When the answer is that the contractor finds, chooses or gets something itself, say from whom or where, and what it does with it. `is` says what each one really is, taken strictly: would a contractor who only reads the answer and its conditions still need to be told this step? If not, it is not the first kind. `to_submit`: only the data that this decision still waits for, the fewest that settle it, each once in the whole object; nothing when it is decided.\n"
     "6. `not_there`: a clause or paper the contractor cites that a code check or a source shows is not in the paper named, one sentence for each ('... is not found in the contract documents held'). Nothing you only did not see.\n"
     "7. `notes`: for COMPANY's engineer, never sent: papers to compare, second reasons, sources that differ, what you were unsure of. One short line each.\n"
     "\nUSE A RULE ONLY FOR ITS OWN CASE: a rule for the stricter design paper does not decide where a standard is the stricter one; a rule for one place or service is not used at another.\n"
@@ -226,26 +226,32 @@ def without_claims(sheet: dict) -> dict:
     return {**sheet, "requests": requests, "notes": [*_strings(sheet.get("notes")), *aside]} if aside else sheet
 
 
+_KEEP = re.compile(r"\W*(?:(?:the )?contractor (?:shall|must|is to|has to|to)\s+)?(?:keep|retain|maintain|leave)\b", re.IGNORECASE)
+
+
 def needed_things(sheet: dict) -> dict:
     """The sheet with, for each request, only the things to do that its decision needs, however many; every other one stands in the notes, whole (marks of the
     trials, 23 Dec 2026: the letters listed every procedure that touches the subject). The way to ask for a deviation is said once in a letter, and only where
     something was not accepted. One of no known kind stays, and so does one that says a condition again when the answer would else tell the contractor nothing to
-    do (23 Dec 2026: "keep it on the drawing and the line list" was gone, and only the way to ask for a deviation was left)."""
+    do (23 Dec 2026: "keep it on the drawing and the line list" was gone, and only the way to ask for a deviation was left). Where something was refused, what the
+    contractor keeps is the first thing to do."""
     general: list[str] = []
     way_told = False
 
     def needed(things: object, refused: bool) -> list[str]:
         nonlocal way_told
-        out = []
+        out, first = [], []
         things = things if isinstance(things, list) else [things]
         kinds = [thing.get("is") if isinstance(thing, dict) else None for thing in things]
         starts = any(kind == DO or (kind not in _KINDS and _strings(thing)) for kind, thing in zip(kinds, things, strict=True))
         for kind, thing in zip(kinds, things, strict=True):
             said = _strings({k: v for k, v in thing.items() if k != "is"} if isinstance(thing, dict) else thing)
-            stays = kind not in _KINDS or kind == DO or (kind == AGAIN and not starts) or (kind == OWN_CHOICE and refused and not way_told)
+            keep = kind == AGAIN and refused and bool(_KEEP.match(" ".join(said)))
+            stays = kind not in _KINDS or kind == DO or keep or (kind == AGAIN and not starts) or (kind == OWN_CHOICE and refused and not way_told)
             way_told = way_told or (stays and kind == OWN_CHOICE)
             (out if stays else general).extend(said)
-        return out
+            first.extend(said if keep else [])
+        return [*first, *(thing for thing in out if thing not in first)]
 
     requests = [{**r, "to_do": needed(r.get("to_do"), r.get("stance") == "not_accepted")} if isinstance(r, dict) else r for r in sheet.get("requests") or []]
     return {**sheet, "requests": requests, "notes": [*_strings(sheet.get("notes")), *(FURTHER + thing for thing in general)]}
