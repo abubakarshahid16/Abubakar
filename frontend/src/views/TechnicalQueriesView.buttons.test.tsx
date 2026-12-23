@@ -166,7 +166,7 @@ describe("the query page's lower half", () => {
   it("the Word file waits for the approval and says so; the history says nobody has approved yet", async () => {
     await open();
     const word = screen.getByTestId("word-reply");
-    expect((within(word).getByRole("button", { name: "Download the reply as a Word file" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(word).getByRole("button", { name: "Download Word" }) as HTMLButtonElement).disabled).toBe(true);
     expect(word.textContent).toContain("Available once the reply is approved.");
     expect(within(screen.getByTestId("review-history")).getByText("Nobody has approved this yet.")).toBeTruthy();
   });
@@ -174,8 +174,8 @@ describe("the query page's lower half", () => {
   it("once approved the Word file is a link and Mark as answered follows", async () => {
     await open({ status: "approved" });
     const word = screen.getByTestId("word-reply");
-    expect(within(word).getByRole("link", { name: "Download the reply as a Word file" }).getAttribute("href")).toBe("/api/technical-queries/q1/response.docx");
-    expect(within(word).getByRole("button", { name: "Mark as answered" })).toBeTruthy();
+    expect(within(word).getByRole("link", { name: "Download Word" }).getAttribute("href")).toBe("/api/technical-queries/q1/response.docx");
+    expect(within(screen.getByTestId("after-sending")).getByRole("button", { name: "Mark as answered" })).toBeTruthy();
   });
 });
 
@@ -248,7 +248,7 @@ describe("the owner's live walk (27 Nov 2026 01:15)", () => {
     const note = screen.getByTestId("reply-unfinished");
     expect(note.textContent).toContain("This reply may be missing points");
     expect(note.textContent).toContain("(it was searching item 2 of 7)");
-    expect(note.compareDocumentPosition(screen.getAllByText("Yes. The minimum dry film thickness is 250 microns.")[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(note.compareDocumentPosition(within(screen.getByTestId("reply-text")).getByText("Yes. The minimum dry film thickness is 250 microns.")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByTestId("reply-being-rewritten")).toBeNull(); // the search writes no reply for a query awaiting review
     expect(screen.getByTestId("ready-line").textContent).toContain("The reply below stays as it is");
     expect(replyBeingRewritten({ evidence: "refreshing", draft: "ready", reply_stays: true })).toBe(false);

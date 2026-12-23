@@ -1819,7 +1819,8 @@ def prepare_evidence(
         )
     from . import technical_query_questions
 
-    pages_sent = [{**c, "document_id": d} for c, d in zip(context, page_docs, strict=True)]
+    pages_sent = technical_query_questions.asking([{**c, "document_id": d} for c, d in zip(context, page_docs, strict=True)], current.get("ref_key"))
+    asked_in = technical_query_questions.asking(context, current.get("ref_key"))  # the same pages, as they are stored
     stored = None
     if keep_question:
         with connect() as conn:
@@ -1830,12 +1831,12 @@ def prepare_evidence(
         proposals, proposal_note = technical_query_questions.from_pages(pages_sent, progress)
     # a question read from fewer pages of the form than ask something, or short beside its request section, is said on the query
     # (live read of 22 Dec 2026: the real ask was on page 2)
-    reading += technical_query_questions.reading_notes(context, proposals)
+    reading += [*technical_query_questions.reading_notes(asked_in, proposals), *technical_query_questions.not_asked_in(context, asked_in)]
     # when the mail asks nothing, the attached form's own question field: never the mail's introduction (lead-4, 26 Nov 2026)
-    fallback = "" if proposals else technical_query_questions.form_question(context)
+    fallback = "" if proposals else technical_query_questions.form_question(asked_in)
     from . import technical_query_wording
 
-    proposal = propose_question(email_question or fallback, technical_query_wording.settled(proposals, context),
+    proposal = propose_question(email_question or fallback, technical_query_wording.settled(proposals, asked_in),
                                 technical_query_questions.topic(current.get("title_short") or current.get("subject"), context))
     if stored is not None and stored["proposed_question"]:
         proposal = stored["proposed_question"]

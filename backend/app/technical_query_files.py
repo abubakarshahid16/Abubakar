@@ -165,6 +165,30 @@ def same_number(form: str | None, own: str | None) -> bool:
     return x.isalpha() and y.isalpha() and len(x) >= 3 and len(y) == len(x) + 1 and any(y[:i] + y[i + 1 :] == x for i in range(len(y)))
 
 
+#: What may follow the number in the name of the form itself; any other word ("Attachment", "drawing list") names an enclosure of it.
+_STILL_THE_FORM = frozenset("form rev revision signed scan scanned copy final word pdf part page pages draft".split())
+
+
+def own_forms(own: str | None, files: list[tuple[str, list[str]]]) -> list[int]:
+    """The places in `files` [(file name, its pages' text)] of the query's own form: the files whose first page prints the query's number, then those whose name
+    is that number (a scan prints none). An enclosure named "<number> Attachment_1" is no form, unless nothing better is there; [] when no file has the number."""
+    from . import technical_query_bundle as B
+    from . import technical_query_subject as S
+
+    if not own:
+        return []
+
+    def bare(name: str) -> bool:
+        stem = Path(name).stem.strip()
+        found = S.REF.match(stem)
+        rest = re.findall(r"[^\W\d_]{3,}", stem[found.end() :]) if found else ["other"]
+        return all(word.casefold() in _STILL_THE_FORM for word in rest)
+
+    printed = [n for n, (_name, pages) in enumerate(files) if any(same_number(key, own) for key, _said in B.own_numbers(pages[0] if pages else ""))]
+    named = [n for n, (name, _pages) in enumerate(files) if n not in printed and (found := _named(name)) and same_number(found[0], own)]
+    return [*printed, *(n for n in named if bare(files[n][0]))] or named
+
+
 def _files(rows) -> list[File]:
     from . import technical_query_bundle as B
 

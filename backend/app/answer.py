@@ -1109,24 +1109,26 @@ def _decides_first() -> bool:
 
 def _decided_first(engine, prompt: str, material: str, carried: frozenset, timeout: float) -> dict | None:
     """The app's raw reply, decided first and written from its decisions (`technical_query_decide`), under the same send gate; None: the old way.
-    `timed_out` in it: the letter is there, but the app did not answer a later request in time, so nothing more is asked of it."""
-    from . import claude_approved, technical_query_decide
-    from .claude_host import HostTimeout
+    Its rule check runs beside the writing (`technical_query_rule_fit.beside`), so its findings are in the text already."""
+    from . import claude_approved, technical_query_decide, technical_query_rule_fit
 
     last: dict = {}
 
-    def ask(rules: str, request: str, schema: dict) -> str:
+    def one(rules: str, request: str, schema: dict) -> dict:
         with claude_approved.carrying(carried) if material and carried else contextlib.nullcontext():
-            try:
-                last.update(chat_model.generate(rules, request, temperature=settings.chat_temperature_document, preference=_PREFERENCE.get(),
-                                                timeout=timeout, engine=engine, json_schema=schema))  # fmt: skip
-            except HostTimeout:
-                last["timed_out"] = True
-                raise
+            return chat_model.generate(rules, request, temperature=settings.chat_temperature_document, preference=_PREFERENCE.get(),
+                                       timeout=timeout, engine=engine, json_schema=schema)  # fmt: skip
+
+    def ask(rules: str, request: str, schema: dict) -> str:
+        last.update(one(rules, request, schema))
         return last.get("response") or ""
 
     asked = prompt.rsplit("\n\nQuestion: ", 1)[-1]
-    text = technical_query_decide.written(asked, f"{material}\n\n{prompt}" if material else prompt, ask)
+
+    def beside(decisions: str):  # its own answers never touch `last`: they come while the letter is written
+        return technical_query_rule_fit.beside(decisions, f"{material}\n\n{asked}" if material else asked, prompt, lambda *a: one(*a).get("response") or "")
+
+    text = technical_query_decide.written(asked, f"{material}\n\n{prompt}" if material else prompt, ask, beside)
     return None if text is None else {**last, "response": text}
 
 
@@ -1176,9 +1178,9 @@ def _call_model(prompt: str, timeout: float = 180.0) -> dict:
         # one small second task for a whole new reply to our contractor: its letter complete, short and in its own words; never for a
         # correction, whose answer is only a part (`answer_correction`)
         ours = not technical_query_direction.is_interface(_QUERY_DIRECTION.get())
-        if ours and (not _SECOND_LOOK.get() or raw.pop("timed_out", False)):
+        if ours and not _SECOND_LOOK.get():
             text = technical_query_rule_fit.not_looked_at(text)
-        elif ours:
+        elif ours and not decided:  # decided first: one decision, one letter, and its rule check ran beside the writing
             def ask(rules: str, again: str, schema: dict | None = None) -> str:
                 with claude_approved.carrying(carried) if use and carried else contextlib.nullcontext():
                     return chat_model.generate(rules, again, temperature=settings.chat_temperature_document, preference=_PREFERENCE.get(),
@@ -1193,14 +1195,11 @@ def _call_model(prompt: str, timeout: float = 180.0) -> dict:
             asked = prompt.rsplit("\n\nQuestion: ", 1)[-1]
 
             def rewritten(wrong: list[str]) -> str | None:  # a rule used for another case: once more from the sources, then finished like the first
-                if decided:  # one decision, one letter: what the look found is a note that holds approval. Decided a second time, a right decision
-                    return None  # was turned into a wrong one, for three to five minutes more (proof run, 23 Dec 2026)
                 new = technical_query_second_look.once_more(again, wrong)
                 return None if new is None else technical_query_second_look.better(new, asked, ask, redone=[technical_query_rule_fit.for_notes(w) for w in wrong])
 
-            if not decided:
-                text = technical_query_second_look.better(text, asked, ask, again)
-            text = technical_query_rule_fit.checked(text, f"{material}\n\n{asked}" if use else asked, prompt, ask, rewritten, prove=bool(decided))
+            text = technical_query_second_look.better(text, asked, ask, again)
+            text = technical_query_rule_fit.checked(text, f"{material}\n\n{asked}" if use else asked, prompt, ask, rewritten)
         raw = {**raw, "response": reply_format.assemble(text, _QUERY_DIRECTION.get())}  # raises Unreadable: said, never "no evidence"
     return raw
 

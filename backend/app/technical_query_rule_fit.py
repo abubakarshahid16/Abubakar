@@ -271,10 +271,9 @@ def _with_proofs(text: str, proofs: dict[str, tuple[int, str]]) -> str:
     return json.dumps({k: put(v) if k not in ("notes", "basis") else v for k, v in obj.items()}, ensure_ascii=False)
 
 
-def checked(text: str, question: str, prompt: str, ask: Callable[..., str], again: Callable[[list[str]], str | None], prove: bool = False) -> str:
+def checked(text: str, question: str, prompt: str, ask: Callable[..., str], again: Callable[[list[str]], str | None]) -> str:
     """The reply's object as it may stand: written once more when a rule was used for another case (`again`: the new object, looked at like the first, or
-    None), and with a first note on each decision still not shown. The first reply stands when the step itself fails, and a note says so. `prove`: the same
-    request also asks which decisions their source does not prove; each is a note that holds approval, and alone never has the reply written again."""
+    None), and with a first note on each decision still not shown. The first reply stands when the step itself fails, and a note says so."""
     from . import errors
     from .config import settings
     from .technical_query_second_look import UNPROVEN
@@ -283,23 +282,112 @@ def checked(text: str, question: str, prompt: str, ask: Callable[..., str], agai
         return text
     wrong: list[str] = []
     unshown: list[str] = []  # both stand as found until the letter written again has been looked at: a failure in between never loses it
-    doubted: list[str] | None = [] if prove else None
 
     def held() -> list[str]:
-        return [*(UNPROVEN + w for w in dict.fromkeys([*wrong, *(doubted or [])])), *(NOT_SHOWN + u for u in dict.fromkeys(unshown))]
+        return [*(UNPROVEN + w for w in dict.fromkeys(wrong)), *(NOT_SHOWN + u for u in dict.fromkeys(unshown))]
 
     try:
-        found = look(text, question, prompt, ask, doubted)
+        found = look(text, question, prompt, ask)
         if found is None:
             return text
         wrong, unshown = found[0], found[1]
-        if (wrong or found[3]) and (new := again([*wrong, *found[3], *(doubted or []), *_unproven(text)])) is not None:
-            text, fresh = new, [] if prove else None
-            found = look(text, question, prompt, ask, fresh) or ([], [], {}, [])
-            wrong, unshown, doubted = found[0], found[1], fresh
+        if (wrong or found[3]) and (new := again([*wrong, *found[3], *_unproven(text)])) is not None:
+            text = new
+            found = look(text, question, prompt, ask) or ([], [], {}, [])
+            wrong, unshown = found[0], found[1]
     except Exception as exc:  # noqa: BLE001 - the reply stands, and says that this check did not finish; the kind of failure is logged
         return errors.fell_back("technical_query_rule_fit: the rule check did not finish; the reply stands", exc, _noted(text, [*held(), NOT_RUN]))
     return _noted(_with_proofs(text, found[2]), held())
+
+
+#: The kinds of rule a sentence may decide by; the words of one kind say the same, so a decision may be said with another of them. The first two choose a
+#: paper. A change order, a claim or more time is never the same as the plain cost position, which every conflict query has.
+_KINDS = tuple(re.compile(rf"\b(?:{words})\b", re.IGNORECASE) for words in (
+    r"precedence|priority|prevail\w*|govern\w*|supersed\w*|rank(?:s|ed|ing)?|overrid\w*|overrul\w*|controls|comes?[ ](?:first|before)|instead of|in place of",
+    r"stringent|onerous|demanding|strict(?:er|est)|(?:higher|highest|tighter|tightest)[ ](?:requirement|standard|limit|value)",
+    r"costs?|contract price|charges?|expense", r"schedule impact", r"change orders?|variations?|variation orders?", r"compensat\w*|claim\w*|entitle\w*|reimburs\w*|pay(?:s|ing|ment)?|company['\u2019]?s? (?:expense|cost|account)",
+    r"extension of time|(?:extra|more|additional) time|time for completion|completion date|extend(?:s|ed)?", r"waivers?|waived?", r"offshore", r"onshore", r"later|latest|newer|newest"))  # fmt: skip
+
+
+def _undecided(text: str, decisions: str) -> list[str]:
+    """The sentences of the letter that bring in a rule the looked-at decisions do not have: a kind of rule or a standard none of them names, or a rule that chooses
+    a paper which no single decision states, or states the other way round. The look read the decisions, so nobody has looked at these."""
+    from .aim_review.prompts import parse_json
+    from .standard_ids import cited_standards, same_standard
+    from .technical_query_reply_format import KEYS
+    from .technical_query_second_look import (
+        _plain,
+        _plain_words,
+        _sentences,
+        letter_lines,
+    )
+
+    def of(source: str) -> list[str]:
+        obj = parse_json(source or "", KEYS)
+        return [_plain(s) for s in _sentences(letter_lines(obj))] if isinstance(obj, dict) else []
+
+    def kinds(said: str) -> set[int]:
+        return {n for n, kind in enumerate(_KINDS) if kind.search(said)}
+
+    def content(said: str) -> set[str]:
+        return {w for w in _plain_words(said).split() if len(w) > 3 or any(c.isdigit() for c in w)}
+
+    def sides(said: str) -> tuple[set[str], set[str]]:
+        m = _KINDS[0].search(said)
+        return (content(said[: m.start()]), content(said[m.end() :])) if m else (set(), set())
+
+    def states(decision: str, said: str) -> bool:
+        words, (first, _), (won, lost) = content(said), sides(said), sides(decision)
+        return kinds(said) & {0, 1} <= kinds(decision) and 2 * len(words & content(decision)) >= len(words) and len(first & (lost - won)) <= len(first & (won - lost))
+
+    decided = of(decisions)
+    known, names = kinds(" \n ".join(decided)), cited_standards(" \n ".join(decided))
+    return [s for s in dict.fromkeys(of(text)) if kinds(s) - known or any(not any(same_standard(str(c), str(n)) for n in names) for c in cited_standards(s))
+            or (kinds(s) & {0, 1} and not any(states(d, s) for d in decided))]  # fmt: skip
+
+
+def beside(decisions: str, question: str, prompt: str, ask: Callable[..., str]) -> Callable[[str], str]:
+    """The same look for a reply that is decided first, begun on its decisions while the letter is written from them (the two waited for each other, up to
+    two minutes a reply: trials of 23 Dec 2026). What it gives puts the findings into the letter as notes that hold approval; it never raises and never has
+    anything written again. A sentence of the letter
+    with a rule the decisions do not have was not looked at, and is held for that (`_undecided`)."""
+    import contextvars
+    import threading
+
+    from . import errors
+    from .config import settings
+    from .technical_query_second_look import UNPROVEN
+
+    if not settings.technical_query_rule_fit_enabled:
+        return lambda text: text
+    doubted: list[str] = []
+    got: dict = {}
+
+    def run() -> None:
+        try:
+            got["found"] = look(decisions, question, prompt, ask, doubted)
+        except Exception as exc:  # noqa: BLE001 - told, counted and logged by `finish`, in the reply's own thread
+            got["failed"] = exc
+
+    looking = threading.Thread(target=contextvars.copy_context().run, args=(run,), name="tq-rule-check", daemon=True)  # a stop of the app never waits for it
+    looking.start()
+
+    def finish(text: str) -> str:
+        looking.join()  # the request in it has its own time limit
+        try:
+            if "failed" in got:
+                raise got["failed"]
+            found = got["found"]
+            if found is None:
+                return not_looked_at(text)
+            wrong, unshown, proofs = found[0], found[1], found[2]
+            new = [f"{_short(s, 300)} (this rule is in the letter, not in the decisions that were checked)" for s in _undecided(text, decisions)]
+            return _noted(_with_proofs(text, proofs), [*(UNPROVEN + w for w in dict.fromkeys([*wrong, *doubted])), *(NOT_SHOWN + u for u in dict.fromkeys([*unshown, *new]))])
+        except Exception as exc:  # noqa: BLE001 - as in `checked`: the letter stands and says that this check did not finish
+            log.warning("technical query rule check beside the letter: not finished, %d finding(s) kept", len(doubted))
+            return errors.fell_back("technical_query_rule_fit: the rule check did not finish; the reply stands", exc, _noted(text, [*(UNPROVEN + w for w in dict.fromkeys(doubted)), NOT_RUN]))
+
+    return finish
 
 
 def _unproven(text: str) -> list[str]:

@@ -23,6 +23,7 @@ import { TechnicalQueryBulkApproval } from "./TechnicalQueryBulkApproval";
 import type { ApprovalMode } from "../api/replyApproval";
 import { RedraftLocalReplies } from "../components/RedraftLocalReplies";
 import { TechnicalQueryReturnedDocument } from "./TechnicalQueryReturnedDocument";
+import { LINK, SourceRefs, SourceText, pageHref, type SourceRef } from "./TechnicalQuerySourceLinks";
 import { splitMarks } from "./technicalQueryReadable";
 import { attachmentsRead, importDoneWords, isInlinePicture, notReadWhy, peopleLine, prepareAllWords, proposalNoteWords, type PrepareAll } from "../api/technicalQueries";
 import { technicalQueriesApi, type GmailLabel, type RoutingRule, type RoutingRuleType, type Result, type TechnicalQuery, type TechnicalQueryAssignee, type TechnicalQueryMailbox } from "../api/client";
@@ -97,13 +98,13 @@ function Folded({ text }: { text?: string | null }) {
 /** How many found questions start in the question box; the rest are folded under "N more found", to be ticked (lead-4, 26 Nov 2026). */
 export const BOX_FOUND = 6;
 
-/** A source passage, short: about three lines with the ask's words marked, and the whole passage one click away (never cut unmarked). */
+/** A source passage, short: about two lines with the ask's words marked, and the whole passage one click away (never cut unmarked). */
 function Quote({ text: whole, words }: { text: string; words: string[] }) {
   // the page's own header (document number, "Page N of M Rev X") is shown apart, small, so the quote starts with the clause (A's walk)
   const split = pageHeaderSplit(whole);
   const text = split ? split.body : whole;
-  const { short, cut } = shortQuote(text);
-  const pieces = (t: string) => markedPieces(t, words).map((p, i) => p.hit ? <strong key={i} data-testid="quote-mark" className="font-semibold text-slateish-100 underline decoration-signal-500 decoration-2 underline-offset-2">{p.text}</strong> : <span key={i}>{p.text}</span>);
+  const { short, cut } = shortQuote(text, 200);
+  const pieces = (t: string) => markedPieces(t, words).map((p, i) => p.hit ? <strong key={i} data-testid="quote-mark" className="font-semibold text-slateish-100">{p.text}</strong> : <span key={i}>{p.text}</span>);
   return <>
     {split && <p data-testid="quote-page-header" className="text-xs text-slateish-400">From the page header: {split.header}</p>}
     <p data-testid="quote-short" className="text-slateish-300">{pieces(short)}{cut && <span aria-label="the quote goes on">{" \u2026"}</span>}</p>
@@ -118,6 +119,32 @@ export const CONFIRM_SOURCE_HINT = "First check it is the latest revision. Then 
  *  A source with no recorded name keeps "Open source". */
 export function sourceLinkLabel(name?: string | null, kind?: string | null): string {
   return name || kind ? `${name || "Unnamed document"}${kind ? ` (${kind})` : ""}` : "Open source";
+}
+
+/** The kind of query in full, above its number and subject. */
+const QUERY_KIND: Record<string, string> = { TQ: "Technical Query", CFC: "Conflict Finding Clarification (CFC)" };
+/** The one look of a part's title: a line above it, no box. */
+const PART_TITLE = "mt-8 border-t border-ink-600 pt-6 text-lg font-semibold text-slateish-100";
+/** A question longer than this many characters can be made short. */
+const LONG_QUESTION = 400;
+/** How many original files are linked under the question before the rest fold. */
+const ORIGINALS_SHOWN = 4;
+
+/** The contractor's own files (the received e-mail when it brought none that can be opened), one press away from the question. */
+function OriginalDocuments({ query }: { query: TechnicalQuery }) {
+  const base = `/api/technical-queries/${encodeURIComponent(query.id)}`;
+  const received = (query.messages ?? []).filter((m) => m.is_inbound !== 0 && m.is_inbound !== false);
+  const files = received.flatMap((m) => m.attachments).filter((a) => a.document_id && !isInlinePicture(a))
+    .map((a) => ({ key: a.id, name: a.filename, href: `${base}/attachments/${encodeURIComponent(a.id)}/original` }));
+  const links = files.length ? files : received.filter((m) => m.raw_message_hash)
+    .map((m) => ({ key: m.id, name: `E-mail received ${formatWhen(m.received_at)}`, href: `${base}/messages/${encodeURIComponent(m.id)}/original.eml` }));
+  if (!links.length) return null;
+  const row = (link: (typeof links)[number]) => <li key={link.key}><a className={LINK} href={link.href} target="_blank" rel="noreferrer">{link.name}</a></li>;
+  return <div data-testid="original-documents" className="mt-3 text-base">
+    <p className="font-semibold text-slateish-100">Original document{links.length === 1 ? "" : "s"}</p>
+    <ul className="mt-1 space-y-1">{links.slice(0, ORIGINALS_SHOWN).map(row)}</ul>
+    {links.length > ORIGINALS_SHOWN && <Fold title={`${links.length - ORIGINALS_SHOWN} more`}><ul className="space-y-1">{links.slice(ORIGINALS_SHOWN).map(row)}</ul></Fold>}
+  </div>;
 }
 
 const QUICK_VIEWS: readonly QuickView[] = ["waiting", "needs", "progress", "person", "approved", "sent", "closed", "stopped"];
@@ -143,7 +170,9 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   // which file the returned-document block offers: with the contractor's form shown, the older letter is only a separate extra
   const [returnedKind, setReturnedKind] = useState<string | null>(null);
   const [editedAnswer, setEditedAnswer] = useState("");
-  const redoRef = useRef<HTMLDetailsElement>(null);
+  /** The editor of the reply is open under its title (owner, 23 Dec 2026: one visible "Edit the response"). */
+  const [editingReply, setEditingReply] = useState(false);
+  const openEditor = () => { setEditingReply(true); window.setTimeout(() => { const box = document.getElementById("technical-query-answer"); box?.focus(); box?.scrollIntoView?.({ block: "center" }); }, 0); };
   const [questionDraft, setQuestionDraft] = useState("");
   const [contractorFilter, setContractorFilter] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("");
@@ -178,8 +207,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   const [labelId, setLabelId] = useState("");
   const returnedOnce = useRef(false); // StrictMode runs an effect twice in development: the one-time code is posted once
   const [gmailReturn, setGmailReturn] = useState<"working" | "connected" | "admin_must_allow" | null>(null);
-  /** The question is shown as a short summary first (about three lines); "Show the full question" opens it (nothing is removed). */
-  const [questionOpen, setQuestionOpen] = useState(false);
+  /** The contractor's complete request shows on arrival (owner, 23 Dec 2026); a long one can be made short. */
+  const [questionOpen, setQuestionOpen] = useState(true);
   /** "Send back with a note": the note box is open, and what it says. */
   const [sendingBack, setSendingBack] = useState(false);
   const [backNote, setBackNote] = useState("");
@@ -203,7 +232,6 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   const activeFilters = [statusFilter, contractorFilter.trim(), departmentFilter.trim(), assigneeFilter, fromFilter, toFilter, evidenceFilter, typeFilter, disciplineFilter.trim(), numberFilter.trim()].filter(Boolean).length + (needsPersonFilter ? 1 : 0);
   const topRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLElement>(null);
-  const moreRef = useRef<HTMLDetailsElement>(null);
   // A click on a query shows it from its top: beside the list on a wide window (the list keeps its own place), below it on a narrow one
   // (owner, 23 Dec 2026: a query picked low in the list left the right side empty).
   const showDetail = () => detailRef.current?.scrollIntoView?.({ block: "start" });
@@ -220,8 +248,10 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
     // the readable ask (owner, 26 Nov 2026 21:29): a lead-in and the requests found on the form, numbered (technicalQueryQuestion)
     setQuestionDraft(selected ? startingText(selected) : "");
     setEditingQuestion(false);
-    setQuestionOpen(false);
+    setQuestionOpen(true);
   }, [selected?.id, selected?.confirmed_question, selected?.proposed_question, selected?.proposed_questions, selected?.extracted_question, selected?.extracted_question_main]);
+
+  useEffect(() => { setEditingReply(false); }, [selected?.id, selected?.drafts?.at(-1)?.id]); // another query, or a new reply saved
 
   useEffect(() => {
     try {
@@ -515,7 +545,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   // what "Confirm source document" does, said once per page, beside its first button (builder A's walk, 27 Nov 2026: up to 4 times on one query)
   let hintSaid = false;
   const hintOnce = () => (hintSaid ? false : (hintSaid = true));
-  const renderEvidence = (evidence: EvidenceRow) => <blockquote key={evidence.id} className="mt-2 border-l-2 border-signal-500 pl-3 text-sm text-slateish-300">{evidence.exact_quote}<footer className="mt-1 text-xs text-slateish-500"><a className={`underline ${evidence.locator ? "" : "whitespace-nowrap"}`} href={`/api/documents/${encodeURIComponent(evidence.document_id)}/original${(evidence.quote_page_start ?? evidence.page_start) ? `#page=${evidence.quote_page_start ?? evidence.page_start}` : ""}`} title={`Open ${evidence.source_name || "the source document"}, ${evidenceWords(evidence)}`} target="_blank" rel="noreferrer">{evidence.source_name || evidence.source_kind ? <span data-testid="evidence-source">{sourceLinkLabel(evidence.source_name, evidence.source_kind)}</span> : sourceLinkLabel()}, {cleanPageWords(`${usefulLocator(evidence.locator) ? `${usefulLocator(evidence.locator)}, ` : ""}${evidenceWords(evidence)}`).replace(/ (?=[^ ]*$)/, "\u00a0")}</a>{evidence.authority_words ? <> · <span data-testid="evidence-authority">{evidence.authority_words}</span></> : null}{evidence.not_given_to_draft ? <> · <span data-testid="evidence-not-given">not used for the reply: a word check found it is about a different subject</span></> : null}{matchWords(evidence) ? <> · <span data-testid="evidence-match" title={matchWords(evidence)!.counts}>{matchWords(evidence)!.words}</span></> : null} · {SOURCE_STATE_WORDS[evidence.evidence_state] ?? evidence.evidence_state.replaceAll("_", " ")} · {REVISION_WORDS[evidence.supersession_state] ?? evidence.supersession_state.replaceAll("_", " ")}{evidence.supersession_state === "unknown" && ["verified", "proposed", "needs_review", "conflicting", "ambiguous"].includes(evidence.evidence_state) ? (confirmOnce(evidence.document_id) ? <span data-testid="evidence-needs-confirm" className="block text-warn-500">{evidence.evidence_state === "verified" ? (isAdmin ? "It is used in a reply once its document is confirmed." : "It is used in a reply once its document is confirmed under Documents, Details.") : (isAdmin ? "To use it in a reply: keep it, and confirm its document." : "To use it in a reply: keep it, and confirm its document under Documents, Details.")}{isAdmin && <><Button variant="secondary" size="sm" data-testid="confirm-source" disabled={busy} onClick={() => confirmSource(evidence.document_id)}>Confirm source document</Button>{hintOnce() && <span data-testid="confirm-source-hint" className="ml-2 text-slateish-400">{CONFIRM_SOURCE_HINT}</span>}</>}</span> : <span data-testid="evidence-needs-confirm-again" className="block text-slateish-400">Its document is not confirmed yet (see above).</span>) : null}</footer>
+  const renderEvidence = (evidence: EvidenceRow) => <blockquote key={evidence.id} className="mt-2 border-l-2 border-signal-500 pl-3 text-sm text-slateish-300">{evidence.exact_quote}<footer className="mt-1 text-xs text-slateish-500"><a className={`underline ${evidence.locator ? "" : "whitespace-nowrap"}`} href={`/api/documents/${encodeURIComponent(evidence.document_id)}/original${(evidence.quote_page_start ?? evidence.page_start) ? `#page=${evidence.quote_page_start ?? evidence.page_start}` : ""}`} title={`Open ${evidence.source_name || "the source document"}, ${evidenceWords(evidence)}`} target="_blank" rel="noreferrer">{evidence.source_name || evidence.source_kind ? <span data-testid="evidence-source">{sourceLinkLabel(evidence.source_name, evidence.source_kind)}</span> : sourceLinkLabel()}, {cleanPageWords(`${usefulLocator(evidence.locator) ? `${usefulLocator(evidence.locator)}, ` : ""}${evidenceWords(evidence)}`).replace(/ (?=[^ ]*$)/, "\u00a0")}</a>{evidence.authority_words ? <> · <span data-testid="evidence-authority">{evidence.authority_words}</span></> : null}{evidence.not_given_to_draft ? <> · <span data-testid="evidence-not-given">not used for the reply: a word check found it is about a different subject</span></> : null}{matchWords(evidence) ? <> · <span data-testid="evidence-match" title={matchWords(evidence)!.counts}>{matchWords(evidence)!.words}</span></> : null} · {SOURCE_STATE_WORDS[evidence.evidence_state] ?? evidence.evidence_state.replaceAll("_", " ")} · {REVISION_WORDS[evidence.supersession_state] ?? evidence.supersession_state.replaceAll("_", " ")}{citedIds.has(evidence.id) && sourceWhy(evidence) ? <span data-testid="source-why" className="block">{sourceWhy(evidence)}</span> : null}{evidence.supersession_state === "unknown" && ["verified", "proposed", "needs_review", "conflicting", "ambiguous"].includes(evidence.evidence_state) ? (confirmOnce(evidence.document_id) ? <span data-testid="evidence-needs-confirm" className="block text-warn-500">{evidence.evidence_state === "verified" ? (isAdmin ? "It is used in a reply once its document is confirmed." : "It is used in a reply once its document is confirmed under Documents, Details.") : (isAdmin ? "To use it in a reply: keep it, and confirm its document." : "To use it in a reply: keep it, and confirm its document under Documents, Details.")}{isAdmin && <><Button variant="secondary" size="sm" data-testid="confirm-source" disabled={busy} onClick={() => confirmSource(evidence.document_id)}>Confirm source document</Button>{hintOnce() && <span data-testid="confirm-source-hint" className="ml-2 text-slateish-400">{CONFIRM_SOURCE_HINT}</span>}</>}</span> : <span data-testid="evidence-needs-confirm-again" className="block text-slateish-400">Its document is not confirmed yet (see above).</span>) : null}</footer>
               {(evidence.evidence_state === "needs_review" || evidence.evidence_state === "proposed") && <div className="mt-2 text-xs text-warn-500"><p>{evidence.evidence_state === "proposed" ? "Found by the search. The words are on that page. Nobody has checked yet that they answer the question. Keep or reject it before the reply uses it." : "This quote is from the contractor's own file. A reviewer decides before the reply is approved."}</p>
                 {selected!.can_review ? <div className="mt-1 flex gap-2"><Button variant="secondary" size="sm" disabled={busy} onClick={() => act(() => technicalQueriesApi.classifyEvidence(selected!.id, evidence.id, "verified", evidence.supersession_state))}>Keep</Button><Button variant="secondary" size="sm" disabled={busy} onClick={() => act(() => technicalQueriesApi.classifyEvidence(selected!.id, evidence.id, "rejected", evidence.supersession_state))}>Do not use</Button></div> : <p className="mt-1">Only a reviewer can decide.</p>}</div>}
             </blockquote>;
@@ -527,26 +557,34 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   const replyEvidence = new Map((selected?.evidence ?? []).map((e) => [e.id, e]));
   const unconfirmedNames = [...new Set(replyCites.map((c) => replyEvidence.get((c as { evidence_id?: string }).evidence_id ?? ""))
     .filter((e): e is NonNullable<typeof e> => Boolean(e) && e!.supersession_state === "unknown").map((e) => e.source_name || "the source document"))];
+  /** What a source mark or a cited document's name in the reply opens: the document at the page its label states. */
+  const sourceRefs: SourceRef[] = replyCites.map((c) => { const e = replyEvidence.get((c as { evidence_id?: string }).evidence_id ?? ""); return { label: c.label, name: e?.source_name, documentId: c.document_id, page: citePage(c, e) }; });
+  // the same words on the same page of the same document are listed once, with every mark that stands for them
+  const samePlace = (c: (typeof replyCites)[number]) => `${c.document_id}|${c.page}|${c.exact_quote}`;
+  const basisCites = replyCites.filter((c, i) => replyCites.findIndex((o) => samePlace(o) === samePlace(c)) === i);
+  const marksOf = (c: (typeof replyCites)[number]) => replyCites.filter((o) => samePlace(o) === samePlace(c)).map((o) => `[${o.label}]`).join(" ");
+  const citedIds = new Set(replyCites.map((c) => (c as { evidence_id?: string }).evidence_id));
   const noSource = selected ? currentSources(selected.evidence).length === 0 : false;
   const itemLine = selected ? itemSourcesLine(selected.item_sources) : null;
-  const citeItem = (citation: (typeof replyCites)[number]) => { const e = (citation as { evidence_id?: string }).evidence_id ? replyEvidence.get((citation as { evidence_id?: string }).evidence_id!) : undefined; const confirm = Boolean(e && e.supersession_state === "unknown" && isAdmin && confirmOnce(e.document_id)); return <li key={citation.label} data-testid="reply-source" className="border-l-2 border-ink-500 pl-4">
+  const citeItem = (citation: (typeof replyCites)[number]) => { const e = (citation as { evidence_id?: string }).evidence_id ? replyEvidence.get((citation as { evidence_id?: string }).evidence_id!) : undefined; const confirm = Boolean(e && e.supersession_state === "unknown" && isAdmin && confirmOnce(e.document_id)); const href = pageHref(citation.document_id, citePage(citation, e)); const openTitle = "Open " + (e?.source_name || "the source document") + ", " + citeWords(citation, e); return <li key={citation.label} data-testid="reply-source" className="border-l-2 border-ink-500 pl-4">
+              {/* the document first, by name and place, then its words (short), then what can be pressed; why the search found it is in the
+                  closed list of all sources */}
+              <div className="mb-1 flex flex-wrap items-start justify-between gap-x-3 gap-y-1"><p className="min-w-0 flex-1 basis-60 text-base text-slateish-200"><span className="mr-1 text-slateish-400">{marksOf(citation)}</span><a className={LINK} data-testid="basis-link" title={openTitle} href={href} target="_blank" rel="noreferrer">{cleanPageWords(`${e?.source_name || e?.source_kind ? sourceLinkLabel(e?.source_name, e?.source_kind) : "Source document"}, ${usefulLocator(e?.locator) ? `${usefulLocator(e?.locator)}, ` : ""}${citeWords(citation, e)}`)}</a>{e?.authority_words ? <span data-testid="citation-authority"> · {e.authority_words}</span> : null}</p><ButtonLink variant="secondary" size="sm" href={href} title={openTitle} target="_blank" rel="noreferrer">Open page {citePage(citation, e)}</ButtonLink></div>
               <Quote text={citation.exact_quote} words={askWords(questionDraft)} />
-              <p className="mt-2 text-xs text-slateish-400">[{citation.label}] {cleanPageWords(`${e?.source_name || e?.source_kind ? `${sourceLinkLabel(e?.source_name, e?.source_kind)}, ` : ""}${usefulLocator(e?.locator) ? `${usefulLocator(e?.locator)}, ` : ""}${citeWords(citation, e)}`)}{e?.authority_words ? <span data-testid="citation-authority"> · {e.authority_words}</span> : null}</p>
-              {sourceWhy(e) && <p data-testid="source-why" className="mt-1 text-xs text-slateish-400">{sourceWhy(e)}</p>}
-              <div className="mt-2">{confirm
-                ? <><Button variant="secondary" size="sm" data-testid="confirm-source" disabled={busy} onClick={() => confirmSource(e!.document_id)}>Confirm source document</Button>{hintOnce() && <span data-testid="confirm-source-hint" className="mt-1 block text-xs text-slateish-400">{CONFIRM_SOURCE_HINT}</span>}</>
-                : <ButtonLink variant="secondary" size="sm" href={`/api/documents/${encodeURIComponent(citation.document_id)}/original#page=${citePage(citation, e)}`} title={"Open " + (e?.source_name || "the source document") + ", " + citeWords(citation, e)} target="_blank" rel="noreferrer">Open page {citePage(citation, e)}</ButtonLink>}</div>
+              {confirm
+                ? <div className="mt-2 flex flex-wrap items-center gap-2"><Button variant="secondary" size="sm" data-testid="confirm-source" disabled={busy} onClick={() => confirmSource(e!.document_id)}>Confirm source document</Button>{hintOnce() && <span data-testid="confirm-source-hint" className="basis-full text-xs text-slateish-400">{CONFIRM_SOURCE_HINT}</span>}</div>
+                : null}
             </li>; };
   const replySources = selected && (
     <>
-          <h3 className="mt-8 text-base font-semibold text-slateish-100">What the contract or standard says</h3>
+          <h3 className={PART_TITLE}>Contractual basis</h3>
           {/* THE CONTRACTOR'S OWN CITATIONS, with the sources (they are evidence, not a system note) */}
           {selected.ready?.cited?.length ? <div data-testid="contractor-cites" className="mt-2 text-sm">
             <p className="font-semibold text-slateish-200">What the contractor&rsquo;s form cites</p>
-            <ul className="mt-1 space-y-0.5">{selected.ready.cited.map((c, i) => <li key={`${i}-${c.line}`} className={c.held ? "text-slateish-300" : "text-warn-500"}><span aria-hidden="true" className="mr-1 font-semibold">{c.held ? "\u2713" : ""}</span>{c.line}</li>)}</ul>
+            <ul className="mt-1 space-y-0.5">{selected.ready.cited.map((c, i) => <li key={`${i}-${c.line}`} className={c.held ? "text-slateish-300" : "text-warn-500"}><span aria-hidden="true" className="mr-1 font-semibold">{c.held ? "\u2713" : ""}</span><SourceText text={c.line} /></li>)}</ul>
           </div> : null}
           {!replyCites.length ? <p className="mt-1 text-sm text-slateish-400" data-testid="no-source-line">{!noSource ? "No reply uses a source yet. All sources found are listed below." : "No source found yet. A reply has nothing to rest on."}</p>
-            : <><ul data-testid="reply-sources" className="mt-3 space-y-6">{replyCites.slice(0, TOP_SOURCES).map(citeItem)}</ul>{replyCites.length > TOP_SOURCES && <details data-testid="reply-sources-more" className="mt-2"><summary className="cursor-pointer text-xs font-semibold text-signal-300">{replyCites.length - TOP_SOURCES} more source{replyCites.length - TOP_SOURCES === 1 ? "" : "s"} the reply cites</summary><ul className="mt-3 space-y-6">{replyCites.slice(TOP_SOURCES).map(citeItem)}</ul></details>}</>}
+            : <><ul data-testid="reply-sources" className="mt-5 space-y-6">{basisCites.slice(0, TOP_SOURCES).map(citeItem)}</ul>{basisCites.length > TOP_SOURCES && <details data-testid="reply-sources-more" className="mt-2"><summary className="cursor-pointer text-xs font-semibold text-signal-300">{basisCites.length - TOP_SOURCES} more source{basisCites.length - TOP_SOURCES === 1 ? "" : "s"} the reply cites</summary><ul className="mt-3 space-y-6">{basisCites.slice(TOP_SOURCES).map(citeItem)}</ul></details>}</>}
     </>
   );
   const { current, earlier } = splitDrafts(selected?.drafts);
@@ -579,7 +617,6 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
     const proposal = proposalNoteWords(selected.proposal_note, Boolean(selected.proposed_question));
     if (proposal) teamNotes.push({ key: "proposal", node: <p data-testid="proposal-note">{proposal}</p> });
     honestMarks(selected, questionDraft).evidence.filter((mark) => !(noSource && /^No source found for this question yet/.test(mark))).forEach((mark) => teamNotes.push({ key: `e-${mark}`, node: <p data-testid="evidence-mark">{mark}</p> }));
-    if (unconfirmedNames.length) teamNotes.push({ key: "revisions", node: <RevisionLines documents={unconfirmedNames} isAdmin={Boolean(isAdmin)} /> });
     if (itemLine) teamNotes.push({ key: "items", node: <p data-testid="item-sources">{itemLine}</p> });
     if (selected.evidence_coverage?.line) teamNotes.push({ key: "coverage", node: <p data-testid="evidence-coverage">{selected.evidence_coverage.line}</p> });
     selected.attachment_reading?.forEach((part) => teamNotes.push({ key: `read-${part.filename}`, node: <p data-testid="attachment-reading">{part.line}</p> }));
@@ -591,6 +628,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
     const made = [...marks.made, ...(!authorShown && draftAuthor(selected.drafts?.at(-1)) ? [draftAuthor(selected.drafts?.at(-1))!] : [])];
     if (made.length) teamNotes.push({ key: "made", node: <MadeFold lines={made} /> });
   }
+  /** The reply is approved or sent, and this person may record that the contractor has it. */
+  const canClose = Boolean(selected?.can_review && ["approved", "sent", "awaiting_confirmation"].includes(selected.status));
   return (
     <div ref={topRef} className="mx-auto grid w-full min-w-0 gap-5 px-2 py-6 sm:px-4 xl:grid-cols-[20rem_minmax(0,1fr)]" aria-labelledby="technical-queries-title" role="region">
       <section className="min-w-0 [overflow-wrap:anywhere] xl:sticky xl:top-0 xl:max-h-screen xl:self-start xl:overflow-y-auto xl:pb-6 xl:pr-1">
@@ -724,9 +763,10 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
       {/* min-w-0 + wrapping anywhere: a long unbroken line in a mail (a link, a disclaimer) can never widen the page past the window */}
       {/* kit-quiet-notes: the notes in this panel read quiet; the blue is the decision's own area (owner, 27 Nov 2026 12:32) */}
       <section ref={detailRef} className="kit-quiet-notes min-w-0 overflow-x-hidden rounded border border-ink-700 bg-ink-850 px-4 py-5 sm:p-6 [overflow-wrap:anywhere]">
-        {!selected ? <p className="text-sm text-slateish-500">Choose a query to see its email and history.</p> : <>
+        {!selected ? <p className="text-sm text-slateish-500">Choose a query to see its email and history.</p> : <SourceRefs.Provider value={sourceRefs}>
           {/* READ IN TEN SECONDS (owner, 26 Nov 2026 22:41): one plain sentence first, then where it stands as four marks */}
-          <h2 className="text-xl font-semibold leading-snug text-slateish-100">{[evenTag(queryTag(selected), numberWidth(items)), listSubject(selected)].filter(Boolean).join(": ")}</h2>
+          <p data-testid="query-kind" className="text-sm font-semibold text-slateish-300">{QUERY_KIND[(selected.ref_type ?? "").toUpperCase()] ?? "Technical Query / CFC"}</p>
+          <h2 className="kit-title mt-1">{[evenTag(queryTag(selected), numberWidth(items)), listSubject(selected)].filter(Boolean).join(": ")}</h2>
           <p data-testid="query-headline" className="mt-1 text-sm text-slateish-300">{queryHeadline(selected, questionDraft)}</p>
           <p data-testid="query-status" className="mt-1 text-sm text-slateish-300">{plainStatus(selected.status, selected.priority, selected.waiting_on_person)}</p>
           {statusNote(selected) && <p data-testid="status-note" className="mt-1 text-sm text-warn-500">{statusNote(selected)}</p>}
@@ -734,9 +774,65 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             {querySteps(selected, questionDraft).map((step) => <li key={step.label} className={step.state === "done" ? "text-slateish-100" : step.state === "warn" ? "text-pill-review-fg" : "text-slateish-400"}><span aria-hidden="true" className="mr-1 font-semibold">{step.state === "done" ? "✓" : step.state === "working" ? "…" : step.state === "warn" ? "!" : "○"}</span>{step.label}{step.state === "working" ? " (working)" : step.state === "todo" ? " (not yet)" : step.state === "stale" ? " (for an earlier wording)" : ""}</li>)}
           </ol>
           {selected.source_access_revoked && <p role="alert" className="mt-3 text-sm text-warn-500">Access to a source changed. A reviewer must check the reply before it shows again.</p>}
-          {/* ANSWER FIRST (owner's G9 "easy to use", E5, 26 Nov 2026): the question, the proposed response and the decisions
-              come first; the email, its attachments and the evidence are folded below. Reorder only: the same parts, words and actions. */}
-          <h3 className="mt-6 flex flex-wrap items-center gap-x-2 gap-y-1 text-base font-semibold text-slateish-100">Proposed reply{selected.status !== "approved" && selected.drafts?.length ? <span><StatusChip word="AI, to be checked" testId="ai-to-check" /></span> : null}</h3>
+          {/* THE OWNER'S ORDER (23 Dec 2026): the title, the contractor's question, the proposed COMPANY response, its contractual basis, then
+              the actions. Everything else is in one named closed part below. The same parts, words and actions as before. */}
+          {/* WHAT THE CONTRACTOR IS ASKING (owner, 26 Nov 2026 21:29 and 21:36): one readable ask, already filled, with where each
+              request was found; edit only if a line is wrong; confirming is a check, it sends nothing. Honest marks, never a gate. */}
+          <h3 className={PART_TITLE}>Contractor&rsquo;s question</h3>
+          {selected.confirmed_question && <p className="mt-1 text-xs text-slateish-400">Checked by an engineer{selected.confirmed_question_at ? ` on ${formatWhen(selected.confirmed_question_at)}` : ""}.</p>}
+          {!selected.confirmed_question && !questionDraft.trim() && <p data-testid="no-question-line" className="mt-1 text-sm text-slateish-300">No question was found. Type it below.</p>}
+          {!editingQuestion && questionDraft.trim() ? (
+            // no box (owner, 22 Dec 2026); the whole request on arrival (owner, 23 Dec 2026); made short by the reader, its last line fades out
+            <div data-testid="question-readable" data-folded={questionOpen ? "false" : "true"} className={`mt-2 text-base text-slateish-100${questionOpen ? "" : " max-h-[7.5rem] overflow-hidden [mask-image:linear-gradient(to_bottom,black_70%,transparent)]"}`}>
+              {(() => {
+                const lines = readableLines(questionDraft, selected.proposed_questions);
+                const lead = lines.filter((l) => l.kind === "lead");
+                const items = lines.filter((l) => l.kind === "item");
+                return <>
+                  {lead.flatMap((l, i) => leadParagraphs(l.text).map((part, j) => <p key={`lead-${i}-${j}`} className={`whitespace-pre-wrap${i + j > 0 ? " mt-2" : ""}`}>{part}</p>))}
+                  {(() => {
+                    const shared = sharedSource(lines);
+                    const row = (l: (typeof items)[number]) => { const [head, rest] = boldSplit(l.text); return <li key={`item-${l.n}-${l.text}`} className="flex gap-2"><span className="w-6 shrink-0 whitespace-nowrap text-right font-semibold">{l.n}.</span><span><strong className="font-semibold text-slateish-100">{head}</strong><span className="text-slateish-300">{rest}</span>{l.source && !shared && <span className="block text-xs text-slateish-400">found in {l.source}</span>}</span></li>; };
+                    // a long list folds after LIST_FOUND with its count in view: every request stays on the page, none is dropped
+                    return items.length > 0 && <>
+                      <ol className="mt-2 space-y-1">{items.slice(0, LIST_FOUND).map(row)}</ol>
+                      {items.length > LIST_FOUND && <details open data-testid="question-more" className="mt-1"><summary className="cursor-pointer text-xs font-semibold text-signal-300">{items.length - LIST_FOUND} more request{items.length - LIST_FOUND === 1 ? "" : "s"}</summary><ol className="mt-1 space-y-1">{items.slice(LIST_FOUND).map(row)}</ol></details>}
+                      {shared && <p data-testid="question-source" className="mt-2 text-xs text-slateish-400">All found in {shared}.</p>}
+                    </>;
+                  })()}
+                </>;
+              })()}
+            </div>
+          ) : null}
+          {!editingQuestion && questionDraft.length > LONG_QUESTION ? <p className="mt-1 text-xs"><LinkButton data-testid="question-toggle" onClick={() => setQuestionOpen((open) => !open)}>{questionOpen ? "Show less of the question" : "Show the full question"}</LinkButton></p> : null}
+          <TechnicalQueryCrossRefs refs={selected.cross_refs} onOpen={openQuery} />
+          {!selected.confirmed_question && notInText(questionDraft, selected.proposed_questions).length > 0 && <details className="mt-1" data-testid="found-more"><summary className="cursor-pointer text-xs text-slateish-300">Show the other lines found on the form</summary>
+            {notInText(questionDraft, selected.proposed_questions).map((part, index) => <p key={`${part.filename}-${part.page}-${index}`} className="mt-1 text-sm text-slateish-300">{part.question}<span className="block text-xs text-slateish-500">found in {part.filename}, page {part.page} · <LinkButton onClick={() => setQuestionDraft((current) => withRequest(current, part.question))}>Add to the list</LinkButton></span></p>)}
+          </details>}
+          {(["received", "triage", "drafting", "changes_requested"].includes(selected.status)) && <div className="mt-2">
+            {editingQuestion || !questionDraft.trim() ? <>
+              <label htmlFor="technical-query-question" className="block text-xs text-slateish-300">Edit the question (one question per numbered line)</label>
+              <textarea id="technical-query-question" value={questionDraft} onChange={(event) => setQuestionDraft(event.target.value)} rows={6} className="mt-1 w-full rounded border border-ink-600 bg-ink-900 p-2 text-sm text-slateish-100" />
+            </> : <Button variant="secondary" size="sm" onClick={() => setEditingQuestion(true)}>Edit</Button>}
+            {selected.ready && questionDraft.trim() && questionDraft.trim() !== selected.ready.question.trim() && <Button variant="secondary" size="sm" disabled={busy} onClick={saveQuestion}>Save and find the sources again</Button>}
+            <Button variant="secondary" size="sm" disabled={busy || !selected.can_review || !questionDraft.trim() || questionDraft.trim() === (selected.confirmed_question || "")} title={selected.can_review ? undefined : "Only a qualified reviewer can confirm the question"} onClick={confirmQuestion}>Confirm</Button>
+            <p className="mt-1 text-xs text-slateish-400">Confirm means you checked it. Nothing is sent.</p>
+            <InfoFold title="About checking the question" className="mt-1 text-xs">Confirm is optional: approving the reply also records the question. Editing the question finds new sources and writes the reply again.</InfoFold>
+            {!selected.can_review && <p className="mt-1 text-xs text-slateish-500">Only a reviewer can confirm the question.</p>}
+          </div>}
+          <OriginalDocuments query={selected} />
+          <h3 className={`${PART_TITLE} flex flex-wrap items-center gap-x-2 gap-y-1`}>Proposed COMPANY response{selected.status !== "approved" && selected.drafts?.length ? <span><StatusChip word="AI, to be checked" testId="ai-to-check" /></span> : null}
+            {EDITABLE.includes(selected.status) && !editingReply && <span className="sm:ml-auto"><Button size="sm" data-testid="edit-response" disabled={busy} onClick={openEditor}>{selected.drafts?.length ? "Edit the response" : "Write it yourself"}</Button></span>}</h3>
+          {/* THE ONE EDITOR, under the title it changes. Saving makes a new version that waits for approval, as before. */}
+          {EDITABLE.includes(selected.status) && <div data-testid="response-editor" hidden={!editingReply} className="mb-6 mt-3 border-b border-ink-700 pb-6">
+            <label htmlFor="technical-query-answer" className="block text-base font-semibold text-slateish-100">Write the reply yourself</label>
+            <textarea id="technical-query-answer" value={editedAnswer} onChange={(event) => setEditedAnswer(event.target.value)} rows={16} className="mt-2 w-full rounded border border-ink-500 bg-ink-900 p-3 text-base leading-7 text-slateish-100" />
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Button variant="primary" disabled={busy || !editedAnswer.trim()} onClick={() => act(() => technicalQueriesApi.createDraft(selected.id, editedAnswer.trim()))}>Save my reply for approval</Button>
+              <Button disabled={busy} onClick={() => { setEditedAnswer(selected.drafts?.at(-1)?.answer || ""); setEditingReply(false); }}>Cancel</Button>
+            </div>
+            <p className="mt-1 text-xs text-slateish-400">Your words replace the reply and wait for a reviewer to approve them. Nothing is sent.</p>
+          </div>}
           {readyLine(selected.ready) && <p role="status" data-testid="ready-line" className="mt-1 text-xs text-slateish-300">{readyLine(selected.ready)}</p>}
           {/* who wrote the reply, Claude or the AI on this computer, in plain sight beside it (owner's second reviewer, 1 Dec 2026) */}
           {/* only beside a reply shown as the current one: an old, being-rewritten or earlier-wording reply is not the live reply */}
@@ -759,36 +855,58 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             : current.letter ? <LetterWithEvidence letter={current.letter} /> : <ReplyText answer={current.answer} />) : readyLine(selected.ready) ? null : <p className="mt-2 text-sm text-slateish-500" data-testid="no-reply-line">No reply has been written yet.</p>}
           {/* COMPANY's usual cost / schedule sentence, OFFERED (lead-4's final design): the engineer adds it to their own reply, never the code */}
           {selected.drafts?.length && !costSaid ? <TechnicalQueryPosition position={selected.ready?.position} canEdit={EDITABLE.includes(selected.status)}
-            onAdd={(line) => { setEditedAnswer((current) => withPositionLine(current || selected.drafts?.at(-1)?.answer || "", line)); if (moreRef.current) moreRef.current.open = true; if (redoRef.current) redoRef.current.open = true; window.setTimeout(() => document.getElementById("technical-query-answer")?.focus(), 0); }} /> : null}
+            onAdd={(line) => { setEditedAnswer((current) => withPositionLine(current || selected.drafts?.at(-1)?.answer || "", line)); openEditor(); }} /> : null}
           {!selected.drafts?.length && !searching && selected.ready?.draft !== "waiting_app" && <div className="mt-3" data-testid="first-reply"><Button variant="secondary" disabled={busy} onClick={() => writeWithClaude()}>{appAway(selected.draft_engines) ? "Retry: write the reply" : "Write the reply"}</Button><p className="mt-1 text-sm text-slateish-300">{appAway(selected.draft_engines) ? APP_AWAY : "Claude writes the reply through the Claude app on this computer, from the best sources found, at no extra cost."}</p></div>}
           {/* the Claude app's look-through, beside the reply it is writing (never only inside the closed Redo fold) */}
           {claudeWriting?.id === selected.id && <LookThrough queryId={selected.id} />}
+          {/* WHAT IT RESTS ON, AND WHAT IS STILL OPEN: the references, then every point a person must settle before approval, all in plain sight
+              (reviewer B, 1 Dec 2026: the marks a decision depends on are never only inside a closed fold) */}
+          {replySources}
+          {selected.evidence_job && (selected.evidence_job.state === "queued" || selected.evidence_job.state === "running") && <p role="status" className="mt-3 text-xs text-slateish-300" data-testid="evidence-progress">Finding the sources: {selected.evidence_job.label ?? "queued"}{selected.evidence_job.progress_total > 0 ? ` (${selected.evidence_job.progress_done} of ${selected.evidence_job.progress_total})` : ""}. You can leave this page; it carries on.</p>}
+          {selected.evidence_job?.state === "failed" && <p role="alert" className="mt-3 text-xs text-warn-500">The sources could not be found: {selected.evidence_job.error}</p>}
+          {unconfirmedNames.length > 0 && <RevisionLines documents={unconfirmedNames} isAdmin={Boolean(isAdmin)} />}
+          {current && selected.can_review && selected.status === "awaiting_review" && selected.reply_holds?.draft_id === current.id && !selected.ready?.draft_old && !replyBeingRewritten(selected.ready) && !current.for_earlier_wording
+            ? <HeldSentences points={selected.reply_holds.points} evidence={current.letter?.evidence ?? []} busy={busy} onCheck={(point) => act(() => technicalQueriesApi.checkSentence(selected.id, current.id, point))} /> : null}
+          {decisionMarks.length > 0 && <div data-testid="decision-marks" className="mt-6">
+            <h4 className="text-base font-semibold text-slateish-100">{`${decisionMarks.length} point${decisionMarks.length === 1 ? "" : "s"} to check before approval`}</h4>
+            <ul className="mt-2 max-w-prose list-disc space-y-1 pl-5 text-base">{decisionMarks.map((mark) => <li key={mark} data-testid="question-mark">{mark}</li>)}</ul>
+          </div>}
+          {/* THE ACTIONS, always on the page with their own names (owner, 23 Dec 2026): one that is not possible yet is shown off, with why */}
+          <h3 className={PART_TITLE}>Actions</h3>
+          {selected.drafts?.length ? <TechnicalQueryReturnedDocument queryId={selected.id} status={selected.status} draftId={selected.drafts.at(-1)?.id ?? null} onKind={setReturnedKind}
+            letter={(() => {
+              // the reply letter: the Word download itself when no form is offered, a separate extra beside the form, nothing when the form IS the letter
+              if (returnedKind === "letter") return null;
+              const words = returnedKind ? "Reply letter (separate)" : "Download Word";
+              const whyNot = wordReplyWhyNot(selected);
+              return <div className="mt-3" data-testid="word-reply">
+                {whyNot ? <Button disabled aria-describedby="word-reply-hint">{words}</Button>
+                  : <ButtonLink data-testid="word-reply-letter" href={`/api/technical-queries/${selected.id}/response.docx`}>{words}</ButtonLink>}
+                {whyNot && <p id="word-reply-hint" className="mt-1 text-sm">{whyNot}</p>}
+              </div>;
+            })()}
+            approval={<div data-testid="engineering-approval" className="mt-6">
+          <h4 className="text-base font-semibold text-slateish-100">Engineering approval</h4>
           {/* THE DECISION FIRST (owner, 27 Nov 2026 00:02: "it is difficult to understand these buttons"): the one coloured button is the
               decision (Approve, or Send back with a note); writing the reply again is quiet, in the Redo fold, and says it replaces the reply.
               Approve keeps the sources the reply cites and rejects the others found for this question (lead-4's decision), then approves. */}
-          {/* reviewer B (1 Dec 2026): the marks a decision depends on stay beside it, never only inside the closed notes fold */}
-          {/* ONE LINE, the list folded inside it (owner's live CFC, 16 Dec 2026: nine warning sentences under the reply): the count beside
-              the decision, every mark kept */}
-          {current && selected.can_review && selected.status === "awaiting_review" && selected.reply_holds?.draft_id === current.id && !selected.ready?.draft_old && !replyBeingRewritten(selected.ready) && !current.for_earlier_wording
-            ? <HeldSentences points={selected.reply_holds.points} evidence={current.letter?.evidence ?? []} busy={busy} onCheck={(point) => act(() => technicalQueriesApi.checkSentence(selected.id, current.id, point))} /> : null}
-          {decisionMarks.length > 0 && <div data-testid="decision-marks" className="mt-4 text-xs text-warn-500"><Fold testId="decision-marks-fold" title={`${decisionMarks.length} point${decisionMarks.length === 1 ? "" : "s"} to check before approval`}>{decisionMarks.map((mark) => <p key={mark} data-testid="question-mark">{mark}</p>)}</Fold></div>}
-          {selected.status === "approved" && selected.can_review && selected.drafts?.length ? <div data-testid="take-back" className="mt-4">
+          {selected.status === "approved" && selected.can_review && selected.drafts?.length ? <div data-testid="take-back" className="mt-2">
             <Button variant="secondary" disabled={busy} onClick={() => act(() => technicalQueriesApi.decide(selected.id, "request_changes", selected.drafts?.at(-1)?.id))}>Take back the approval to correct the reply</Button>
-            <p className="mt-1 text-xs text-slateish-400">The reply waits for approval again. Change it under &ldquo;Redo&rdquo;, then approve it again.</p>
+            <p className="mt-1 text-xs text-slateish-400">The reply waits for approval again. Press &ldquo;Edit the response&rdquo;, then approve it again.</p>
           </div> : null}
           {(() => {
             const decision = decisionFor(selected);
-            if (decision.kind === "no_role") return <p data-testid="decision-no-role" className="mt-4 text-sm text-slateish-300">{decision.hint}</p>;
-            if (decision.kind !== "decide") return null;
+            if (decision.kind === "no_role") return <p data-testid="decision-no-role" className="mt-2 text-base">{decision.hint}</p>;
+            if (decision.kind !== "decide") return selected.status === "approved" && selected.can_review ? null
+              : <p data-testid="approval-not-now" className="mt-2 text-base">{selected.status === "awaiting_review" ? "This reply cannot be approved: it is an older one. Write the reply again first." : `Nothing to approve now. ${plainStatus(selected.status, null, selected.waiting_on_person)}.`}</p>;
             const split = citedSplit(selected.evidence, selected.drafts?.at(-1)?.citations_json);
             const hold = approvalHold(selected.ready);
-            return <div className="kit-action-area mt-4" data-testid="approve-once">
+            return <div className="kit-action-area mt-2" data-testid="approve-once">
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="primary" disabled={busy || Boolean(hold)} onClick={approveOnce} title={hold ?? undefined}>Approve the reply</Button>
                 <Button variant="secondary" disabled={busy} onClick={() => setSendingBack(true)}>Send back with a note</Button>
               </div>
-              {hold && (hold.length > 160 ? <details className="mt-2 text-sm text-warn-500"><summary className="cursor-pointer font-semibold">It cannot be approved yet: see why</summary><p data-testid="approve-held" className="mt-1">{hold}</p></details>
-                : <p data-testid="approve-held" className="mt-1 text-sm text-warn-500">{hold}</p>)}
+              {hold && <p data-testid="approve-held" className="mt-1 text-sm text-warn-500">{hold}</p>}
               {!hold && approveRefused && approveRefused.queryId === selected.id && <p role="alert" data-testid="approve-refused" className="mt-1 text-xs text-warn-500">{approveRefused.message}</p>}
               <p data-testid="decision-hint" className="mt-1 text-xs text-slateish-400">{decision.hint}</p>
               {split.citesNone && currentSources(selected.evidence).length > 0 && <p data-testid="cites-none" className="mt-1 text-xs text-slateish-400">The reply cites none of the sources found, so approving keeps or sets aside none of them.</p>}
@@ -808,74 +926,21 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
               and, in Optional mode, the draft download marked "DRAFT: not approved by COMPANY". Nothing when switched off. */}
           {selected.drafts?.length ? <div className="mt-3"><TechnicalQueryApprovalStatus queryId={selected.id}
             refreshKey={`${selected.status}:${selected.drafts.at(-1)?.id ?? ""}`} /></div> : null}
-            {bulkNote && bulkNote.queryId === selected.id && <p role="status" data-testid="keep-cited-done" className="w-full text-xs text-slateish-300">Kept {bulkNote.kept} source{bulkNote.kept === 1 ? "" : "s"} the draft cites and marked {bulkNote.rejected} other{bulkNote.rejected === 1 ? "" : "s"} as not used. Each can still be changed below before you approve.</p>}
-          {/* ANSWER FIRST (owner, 16 Dec 2026): the reply and its decision, then the contractor's question as a short summary, then
-              the sources it stands on */}
-          {/* WHAT THE CONTRACTOR IS ASKING (owner, 26 Nov 2026 21:29 and 21:36): one readable ask, already filled, with where each
-              request was found; edit only if a line is wrong; confirming is a check, it sends nothing. Honest marks, never a gate. */}
-          <h3 className="mt-8 text-base font-semibold text-slateish-100">What the contractor is asking</h3>
-          {selected.confirmed_question && <p className="mt-1 text-xs text-slateish-400">Checked by an engineer{selected.confirmed_question_at ? ` on ${formatWhen(selected.confirmed_question_at)}` : ""}.</p>}
-          {!selected.confirmed_question && !questionDraft.trim() && <p data-testid="no-question-line" className="mt-1 text-sm text-slateish-300">No question was found. Type it below.</p>}
-          {!editingQuestion && questionDraft.trim() ? (
-            // no box (owner, 22 Dec 2026); folded, the last line fades out above "Show the full question", so the cut is visible
-            <div data-testid="question-readable" data-folded={questionOpen ? "false" : "true"} className={`mt-2 text-base text-slateish-100${questionOpen ? "" : " max-h-[7.5rem] overflow-hidden [mask-image:linear-gradient(to_bottom,black_70%,transparent)]"}`}>
-              {(() => {
-                const lines = readableLines(questionDraft, selected.proposed_questions);
-                const lead = lines.filter((l) => l.kind === "lead");
-                const items = lines.filter((l) => l.kind === "item");
-                return <>
-                  {lead.flatMap((l, i) => leadParagraphs(l.text).map((part, j) => <p key={`lead-${i}-${j}`} className={`whitespace-pre-wrap${i + j > 0 ? " mt-2" : ""}`}>{part}</p>))}
-                  {(() => {
-                    const shared = sharedSource(lines);
-                    const row = (l: (typeof items)[number]) => { const [head, rest] = boldSplit(l.text); return <li key={`item-${l.n}-${l.text}`} className="flex gap-2"><span className="w-6 shrink-0 whitespace-nowrap text-right font-semibold">{l.n}.</span><span><strong className="font-semibold text-slateish-100">{head}</strong><span className="text-slateish-300">{rest}</span>{l.source && !shared && <span className="block text-xs text-slateish-400">found in {l.source}</span>}</span></li>; };
-                    // a long list folds after LIST_FOUND with its count in view: every request stays on the page, none is dropped
-                    return items.length > 0 && <>
-                      <ol className="mt-2 space-y-1">{items.slice(0, LIST_FOUND).map(row)}</ol>
-                      {items.length > LIST_FOUND && <details data-testid="question-more" className="mt-1"><summary className="cursor-pointer text-xs font-semibold text-signal-300">{items.length - LIST_FOUND} more request{items.length - LIST_FOUND === 1 ? "" : "s"}</summary><ol className="mt-1 space-y-1">{items.slice(LIST_FOUND).map(row)}</ol></details>}
-                      {shared && <p data-testid="question-source" className="mt-2 text-xs text-slateish-400">All found in {shared}.</p>}
-                    </>;
-                  })()}
-                </>;
-              })()}
-            </div>
-          ) : null}
-          {!editingQuestion && questionDraft.trim() ? <p className="mt-1 text-xs"><LinkButton data-testid="question-toggle" onClick={() => setQuestionOpen((open) => !open)}>{questionOpen ? "Show less of the question" : "Show the full question"}</LinkButton></p> : null}
-          <TechnicalQueryCrossRefs refs={selected.cross_refs} onOpen={openQuery} />
-          {!selected.confirmed_question && notInText(questionDraft, selected.proposed_questions).length > 0 && <details className="mt-1" data-testid="found-more"><summary className="cursor-pointer text-xs text-slateish-300">Show the other lines found on the form</summary>
-            {notInText(questionDraft, selected.proposed_questions).map((part, index) => <p key={`${part.filename}-${part.page}-${index}`} className="mt-1 text-sm text-slateish-300">{part.question}<span className="block text-xs text-slateish-500">found in {part.filename}, page {part.page} · <LinkButton onClick={() => setQuestionDraft((current) => withRequest(current, part.question))}>Add to the list</LinkButton></span></p>)}
-          </details>}
-          {(["received", "triage", "drafting", "changes_requested"].includes(selected.status)) && <div className="mt-2">
-            {editingQuestion || !questionDraft.trim() ? <>
-              <label htmlFor="technical-query-question" className="block text-xs text-slateish-300">Edit the question (one question per numbered line)</label>
-              <textarea id="technical-query-question" value={questionDraft} onChange={(event) => setQuestionDraft(event.target.value)} rows={6} className="mt-1 w-full rounded border border-ink-600 bg-ink-900 p-2 text-sm text-slateish-100" />
-            </> : <Button variant="secondary" size="sm" onClick={() => setEditingQuestion(true)}>Edit</Button>}
-            {selected.ready && questionDraft.trim() && questionDraft.trim() !== selected.ready.question.trim() && <Button variant="secondary" size="sm" disabled={busy} onClick={saveQuestion}>Save and find the sources again</Button>}
-            <Button variant="secondary" size="sm" disabled={busy || !selected.can_review || !questionDraft.trim() || questionDraft.trim() === (selected.confirmed_question || "")} title={selected.can_review ? undefined : "Only a qualified reviewer can confirm the question"} onClick={confirmQuestion}>Confirm</Button>
-            <p className="mt-1 text-xs text-slateish-400">Confirm means you checked it. Nothing is sent.</p>
-            <InfoFold title="About checking the question" className="mt-1 text-xs">Confirm is optional: approving the reply also records the question. Editing the question finds new sources and writes the reply again.</InfoFold>
-            {!selected.can_review && <p className="mt-1 text-xs text-slateish-500">Only a reviewer can confirm the question.</p>}
+          {bulkNote && bulkNote.queryId === selected.id && <p role="status" data-testid="keep-cited-done" className="mt-2 w-full text-xs text-slateish-300">Kept {bulkNote.kept} source{bulkNote.kept === 1 ? "" : "s"} the draft cites and marked {bulkNote.rejected} other{bulkNote.rejected === 1 ? "" : "s"} as not used. Each can still be changed below before you approve.</p>}
           </div>}
-          {/* THE REPLY INSIDE THE CONTRACTOR'S OWN DOCUMENT (owner, 22 Dec 2026): a labelled draft before approval, the copy to send after */}
-          {selected.drafts?.length ? <TechnicalQueryReturnedDocument queryId={selected.id} status={selected.status} draftId={selected.drafts[selected.drafts.length - 1]?.id ?? null} onKind={setReturnedKind} /> : null}
-          {/* THE WORD REPLY (owner, 27 Nov 2026 00:02): what it is, in one line, and why it cannot be downloaded yet */}
-          {selected.drafts?.length || ["approved", "sent", "awaiting_confirmation"].includes(selected.status) ? (() => {
-            const whyNot = wordReplyWhyNot(selected);
-            return <div className="mt-4" data-testid="word-reply">
-              <div className="flex flex-wrap items-center gap-2">
-                {returnedKind === "letter" ? null : whyNot
-                  ? <Button variant="secondary" size="sm" disabled aria-describedby="word-reply-hint">{returnedKind ? "Reply letter (separate)" : "Download the reply as a Word file"}</Button>
-                  : <a className="rounded border border-ink-600 px-3 py-1.5 text-xs text-slateish-200" data-testid="word-reply-letter" href={`/api/technical-queries/${selected.id}/response.docx`}>{returnedKind ? "Reply letter (separate)" : "Download the reply as a Word file"}</a>}
-                {["approved", "sent", "awaiting_confirmation"].includes(selected.status) && selected.can_review ? <Button variant="secondary" size="sm" disabled={busy} onClick={() => act(() => technicalQueriesApi.confirmResolution(selected.id))}>Mark as answered</Button> : null}
-              </div>
-              <p id="word-reply-hint" className="mt-1 text-xs text-slateish-400">{whyNot ? `${whyNot} ` : ""}Send it to the contractor yourself. The app never emails the contractor.{["approved", "sent", "awaiting_confirmation"].includes(selected.status) && selected.can_review ? " After you have sent it, press Mark as answered." : ""}</p>
-            </div>;
-          })() : null}
+            after={<div data-testid="after-sending" className="mt-3">
+              <p className="text-base">Send it to the contractor yourself. The app never emails the contractor.{canClose ? " After you have sent it, press Mark as answered." : ""}</p>
+              {canClose && <div className="mt-2"><Button variant="secondary" disabled={busy} onClick={() => act(() => technicalQueriesApi.confirmResolution(selected.id))}>Mark as answered</Button></div>}
+            </div>} />
+            : <div data-testid="actions-waiting" className="mt-3">
+              <div className="flex flex-wrap items-center gap-2">{["Open form", "Download Word", "Engineering approval", "Prepare email"].map((name) => <Button key={name} disabled aria-describedby="actions-waiting-why">{name}</Button>)}</div>
+              <p id="actions-waiting-why" className="mt-2 text-base">These open once a reply is written. The app never emails the contractor.</p>
+              {canClose && <div className="mt-2"><Button variant="secondary" disabled={busy} onClick={() => act(() => technicalQueriesApi.confirmResolution(selected.id))}>Mark as answered</Button></div>}
+            </div>}
           {/* ONE FOLD FOR THE REST (owner, 23 Dec 2026: "so much noise"): the page is the number, the reply, the decision, the question and
               the contractor's form; the sources, notes, earlier replies and other actions are one click away, all of them */}
-          <details ref={moreRef} data-testid="query-more" className="mt-8 border-t border-ink-700 pt-4">
-          <summary className="cursor-pointer text-base font-semibold text-slateish-100">Sources, notes and other actions</summary>
-          {/* ORDER (owner's Part 3, item 2): the question, then the proposed reply and its decision, then the sources it stands on */}
-          {replySources}
+          <details data-testid="query-more" className="mt-8 border-t border-ink-700 pt-4">
+          <summary className="cursor-pointer text-base font-semibold text-slateish-100">More: all sources found, notes, earlier replies and history</summary>
           {/* EARLIER REPLIES: every older draft, and one written for an earlier wording, labelled and folded away; never the current reply */}
           <div className="mt-6 space-y-2">
           {(earlier.length > 0 || (current && current.for_earlier_wording)) && <Fold title={`Earlier replies (${earlier.length + (current && current.for_earlier_wording ? 1 : 0)})`} testId="earlier-replies">
@@ -888,15 +953,10 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
           </Fold>}
           </div>
           {/* REDO, folded and quiet (owner, 27 Nov 2026 00:02): each line says what it does and that it replaces the reply above */}
-          <details ref={redoRef} data-testid="more-actions" className="mt-6 border-t border-ink-700 pt-3">
+          <details data-testid="more-actions" className="mt-6 border-t border-ink-700 pt-3">
             <summary className="cursor-pointer text-base font-semibold text-slateish-100">Redo: change the reply or write it again</summary>
             <p className="mt-1 text-xs text-slateish-400">Each of these replaces the reply above. Nothing is sent.</p>
-          {EDITABLE.includes(selected.status) && <div className="mt-3">
-            <label htmlFor="technical-query-answer" className="block text-sm text-slateish-300">Write the reply yourself</label>
-            <textarea id="technical-query-answer" value={editedAnswer} onChange={(event) => setEditedAnswer(event.target.value)} rows={8} className="mt-2 w-full rounded border border-ink-600 bg-ink-900 p-2 text-sm text-slateish-100" />
-            <Button variant="secondary" size="sm" disabled={busy || !editedAnswer.trim()} onClick={() => act(() => technicalQueriesApi.createDraft(selected.id, editedAnswer.trim()))}>Save my reply for approval</Button>
-            <p className="mt-1 text-xs text-slateish-400">Your words replace the reply above and wait for a reviewer to approve them.</p>
-          </div>}
+          {EDITABLE.includes(selected.status) && <p className="mt-3 text-sm text-slateish-300"><LinkButton data-testid="edit-from-redo" onClick={() => openEditor()}>Edit the response yourself</LinkButton>: the box opens above, under the response's title.</p>}
             {(() => {
               // who writes the NEW reply (Claude only, #2318); the model that wrote the current reply is named once, beside the reply
               return <p data-testid="claude-only" className="mt-3 text-sm text-slateish-300">Claude writes the new reply through the Claude app on this computer, at no extra cost. It reads what you tick, or the best sources found.{appAway(selected.draft_engines) ? ` ${APP_AWAY}` : ""}</p>;
@@ -929,8 +989,6 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
               </div> : null;
             })()}
           </details>
-          {selected.evidence_job && (selected.evidence_job.state === "queued" || selected.evidence_job.state === "running") && <p role="status" className="mt-3 text-xs text-slateish-300" data-testid="evidence-progress">Finding the sources: {selected.evidence_job.label ?? "queued"}{selected.evidence_job.progress_total > 0 ? ` (${selected.evidence_job.progress_done} of ${selected.evidence_job.progress_total})` : ""}. You can leave this page; it carries on.</p>}
-          {selected.evidence_job?.state === "failed" && <p role="alert" className="mt-3 text-xs text-warn-500">The sources could not be found: {selected.evidence_job.error}</p>}
           {evidenceBlock}
           {/* WHO HANDLES IT (owner, 27 Nov 2026 00:02): one form and one Save; an empty field says what the subject holds */}
           <details data-testid="who-it-goes-to" className="mt-6 border-t border-ink-700 pt-3"><summary className="cursor-pointer text-base font-semibold text-slateish-100">Who handles it: contractor, department, person, due date</summary>
@@ -980,7 +1038,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
           {historyWords(selected.decisions).map((line, index) => <p key={`${index}-${line}`} className="mt-2 text-sm text-slateish-300">{line}</p>)}
           </details>
           </details>
-        </>}
+        </SourceRefs.Provider>}
       </section>
     </div>
   );

@@ -70,6 +70,27 @@ def _asks(*answers):
     return told, ask
 
 
+def _app(monkeypatch, *letters, check=None, decide=SHEET, calls=None):
+    """The app by the task it is given: the rule check runs beside the writing, so the order of the requests is not fixed."""
+    asked, _host = _app_writes(monkeypatch)
+    _told, ask = _asks(*letters)
+    calls = [] if calls is None else calls
+
+    def generate(rules, prompt, **kw):
+        task = "decide" if rules.startswith(D.DECIDE[:60]) else "check" if rules.startswith(R.SYSTEM[:60]) else "write"
+        asked.append(task)
+        calls.append((rules, prompt, kw))
+        if task == "write":
+            return {"response": ask(rules, prompt, None)}
+        got = decide if task == "decide" else check() if callable(check) else check or {"decisions": [], "unproven": []}
+        if isinstance(got, Exception):
+            raise got
+        return {"response": json.dumps(got)}
+
+    monkeypatch.setattr(chat_model, "generate", generate)
+    return asked
+
+
 def _held(reply: dict | str) -> list[str]:
     return T.approval_reasons({"answer": F.assemble(reply if isinstance(reply, str) else json.dumps(reply))})
 
@@ -80,14 +101,16 @@ def _on(monkeypatch):
 
 
 def test_the_reply_is_decided_from_the_sources_and_written_from_the_decisions_only(monkeypatch):
-    asked, host = _app_writes(monkeypatch, SHEET, LETTER, FITS)
+    asked: list = []
+    _app(monkeypatch, LETTER, check=FITS, calls=asked)
+    host = chat_model.provider()
     with A.query_reply(None):
         reply = A._call_model(PROMPT)["response"]
     assert "not accepted" in F.letter_part(reply) and "Compare the lid drawing." not in F.letter_part(reply) and "Compare the lid drawing." in reply
-    (rules, prompt, kw), (rules2, prompt2, kw2) = asked[:2]
+    (rules, prompt, kw), (rules2, prompt2, kw2), look = sorted(asked, key=lambda c: (c[0] != asked[0][0], c[0] != D.WRITE))
     assert rules.startswith(D.DECIDE) and prompt == PROMPT and kw["json_schema"] is D.SHEET and kw["engine"] is host
     assert rules2 == D.WRITE and "carried" in kw2["json_schema"]["required"] and "[S1] (book" not in prompt2 and prompt2.startswith("THE QUERY:\nMay the lid be shorter?")
-    assert len(asked) == 3 and asked[2][0] == R.SYSTEM + R.PROVED  # the look whether each rule fits still runs; nothing is written a second time
+    assert look[0] == R.SYSTEM + R.PROVED and look[2]['engine'] is host  # the look whether each rule fits still runs; nothing is written a second time
 
 
 def test_a_decision_the_letter_leaves_out_goes_back_once_and_then_holds_approval():
@@ -179,28 +202,23 @@ def test_an_app_that_does_not_answer_in_time_is_not_asked_again(monkeypatch):
     short = {**LETTER, "position": None}
     assert D.HELD in D.written("q", PROMPT, _asks(SHEET, short, late)[1])  # the first letter is used, with what is missing said
 
-    def app(*answers):
-        asked, _host = _app_writes(monkeypatch)
-        _told, ask = _asks(*answers)
-        monkeypatch.setattr(chat_model, "generate", lambda rules, prompt, **_kw: asked.append(rules) or {"response": ask(rules, prompt, None)})
-        return asked
-
-    asked = app(late)
+    asked = _app(monkeypatch, decide=late)
     with A.query_reply(None), pytest.raises(H.HostTimeout):
         A._call_model(PROMPT)
     assert len(asked) == 1  # never the old long request after it
-    asked = app(SHEET, short, late)
+    asked = _app(monkeypatch, short, late, check=late)
     with A.query_reply(None):
         reply = A._call_model(PROMPT)["response"]
-    assert len(asked) == 3 and D.HELD.strip() in reply
+    assert T.RULE_NOT_RUN_REASON in _reasons(reply)  # a check that did not finish is said
+    assert sorted(asked) == ["check", "decide", "write", "write"] and D.HELD.strip() in reply
 
 
 def test_a_decision_its_source_does_not_prove_is_found_in_the_same_request_and_holds_approval(monkeypatch):
-    asked, _host = _app_writes(monkeypatch, SHEET, LETTER, {"decisions": [], "unproven": [{"n": 1, "why": "The words are about a door."}]})
+    asked = _app(monkeypatch, LETTER, check={"decisions": [], "unproven": [{"n": 1, "why": "The words are about a door."}]})
     with A.query_reply(None):
         reply = A._call_model(PROMPT)["response"]
     assert len(asked) == 3 and S.UNPROVEN.strip() in reply and "about a door" in reply and T.UNPROVEN_REASON in _reasons(reply)
-    asked, _host = _app_writes(monkeypatch, SHEET, LETTER, {"decisions": []})  # not answered: not finished, never silent
+    _app(monkeypatch, LETTER, check={"decisions": []})  # not answered: not finished, never silent
     with A.query_reply(None):
         assert T.RULE_NOT_RUN_REASON in _reasons(A._call_model(PROMPT)["response"])
     unseen = f"There is no conflict, as the lid drawing was not seen {WIDE}."
@@ -247,7 +265,7 @@ def test_a_correction_an_interface_reply_and_the_way_back_are_as_before(monkeypa
 def test_a_rule_for_another_case_is_a_note_that_holds_approval_and_never_a_second_decision(monkeypatch):
     wrong = {"decisions": [{"n": 1, "rule_words": "invented lid shall be at least 900 mm wide", "case_words": "Lids are designed by CONTRACTOR", "fits": "no",
                             "why": "It is for another lid.", "missing": ""}], "unproven": []}  # fmt: skip
-    asked, _host = _app_writes(monkeypatch, SHEET, LETTER, wrong)
+    asked = _app(monkeypatch, LETTER, check=wrong)
     with A.query_reply(None):
         reply = A._call_model(PROMPT)["response"]
     assert len(asked) == 3 and "contractor's cost" in F.letter_part(reply)
@@ -315,3 +333,142 @@ def test_a_letter_that_only_says_all_that_was_decided_is_never_sent_back_as_too_
     told, ask = _asks(sheet, {**LETTER, "resolution": duties, "carried": carried})
     D.written("q", PROMPT, ask)
     assert not any("too long" in t for t in told)
+
+
+@pytest.mark.parametrize("answer", ["contractor", "no_impact", "depends", None])
+def test_without_a_conflict_the_cost_position_follows_from_the_decision_and_brings_no_change_order(answer):
+    was = f"A change order needs a notice in 14 days {OWN}."
+    sheet = {**SHEET, "conflict": {"asked": True, "answer": "none", "text": f"There is no conflict {WIDE}."}, "cost": {"needed": True, "answer": answer, "text": was}}
+    got = D.settled(sheet)
+    kept = f" {OWN}" if answer in ("contractor", "no_impact") else ""  # its own mark on who bears the cost, never the mark of the conflict
+    assert got["cost"]["answer"] == "no_impact" and got["cost"]["text"] == f"{D.NO_IMPACT}{kept}."
+    assert [n for n in got["notes"] if was in n] == [(D.HELD if answer == "depends" else D.COST_WAS) + was]
+    two = {**sheet, "requests": [SHEET["requests"][0], {**SHEET["requests"][0], "asks": "a second lid"}]}
+    assert (D.settled(two) is two) is (answer == "depends")  # it may be the other request that it depends on
+    notice = f'{was[:-1]} [S2 "a notice in 14 days"].'.replace(f" {OWN}", "")
+    assert D.settled({**sheet, "cost": {"needed": True, "answer": answer, "text": notice}})["cost"]["text"] == f"{D.NO_IMPACT}."  # no proof of it: held as unsourced
+
+
+def test_a_decided_no_impact_keeps_its_own_sentence_and_source():
+    own = {**SHEET, "conflict": {"asked": True, "answer": "none", "text": "There is no conflict."}, "cost": {"needed": True, "answer": "no_impact", "text": f"There is no cost impact, the lids are the contractor's {OWN}."}}
+    assert D.settled(own) is own
+
+
+def test_any_other_cost_position_stays_as_it_was_decided():
+    cost = {"needed": True, "answer": "depends", "text": "It depends."}
+    for conflict in ({"asked": True, "answer": "real"}, {"asked": False, "answer": "none"}, {"asked": True, "answer": "either_way"}):
+        assert D.settled({**SHEET, "conflict": conflict, "cost": cost})["cost"] is cost
+    company = {**SHEET, "conflict": {"asked": True, "answer": "none"}, "cost": {**cost, "answer": "company"}}
+    assert D.settled(company) is company
+
+
+def test_the_notes_say_once_that_they_have_no_source_and_the_letter_keeps_its_labels():
+    label = A.QUERY_NO_SOURCE_LABEL
+    reply = f"The lid is 900 mm. {label}\n\n{F.NOTES_HEADING}\n- Compare the lid. {label}\n- {S.UNPROVEN}The lid is dry. {label}\n- {label}\n- A quote {T.QUOTE_LABEL}\n"
+    got = F.plain_notes(reply)
+    assert got.count(label) == 1 and label in F.letter_part(got) and got.count(F.NOTES_ARE_THE_AIS) == 1
+    assert T.QUOTE_LABEL in got and S.UNPROVEN in got and F.letter_part(got) == F.letter_part(reply)
+    assert T.approval_reasons({"answer": got}) == T.approval_reasons({"answer": reply}) and F.plain_notes(got) == got
+    assert F.plain_notes(F.letter_part(reply)) == F.letter_part(reply)
+
+
+def test_the_letter_has_every_thing_to_do_its_decision_needs_and_the_engineer_reads_the_general_duties():
+    def thing(text, why):
+        return {"text": text, "needed_for": why}
+
+    own = [thing(t, "this_decision") for t in ("one", "two", "three", "four", "five")]
+    request = {"asks": "a", "kind": "asks_company", "stance": "confirmed", "decision": "The lid is accepted.", "conditions": ["Only dry."],
+               "to_do": [*own, thing("Keep minutes.", "general_duty"), "six", {"thing": "seven", "needed_for": "this_decision"}], "to_submit": ["The sheet."]}  # fmt: skip
+    got = D.needed_things({"requests": [request], "notes": ["old"]})
+    assert got["requests"] == [{**request, "to_do": ["one", "two", "three", "four", "five", "six", "seven"]}]  # no limit; one without a reason stays
+    assert got["notes"] == ["old", D.FURTHER + "Keep minutes."]
+
+
+def test_the_rule_check_runs_while_the_letter_is_written_and_reads_every_decision(monkeypatch):
+    import threading
+
+    begun, seen = threading.Event(), []
+    asked = _app(monkeypatch, LETTER, check=lambda: begun.set() or {"decisions": [], "unproven": []})
+    before = chat_model.generate
+
+    def generate(rules, prompt, **kw):
+        if rules == D.WRITE:
+            assert begun.wait(10)  # the letter is not answered before the check has begun
+        elif rules.startswith(R.SYSTEM[:60]):
+            seen.append(prompt)
+        return before(rules, prompt, **kw)
+
+    monkeypatch.setattr(chat_model, "generate", generate)
+    with A.query_reply(None):
+        reply = A._call_model(PROMPT)["response"]
+    assert sorted(asked) == ["check", "decide", "write"] and "contractor's cost" in F.letter_part(reply)
+    assert all(S._plain(p.text).rstrip(".") in S._plain(seen[0]) for p in D.numbered(D.settled(SHEET))[1])
+
+
+def test_a_letter_that_rests_on_a_rule_no_decision_named_is_held_as_not_looked_at():
+    finish = R.beside(json.dumps({"evaluation": ["The lid is blue."], "resolution": []}), "q", PROMPT, None)
+    assert D.HELD not in finish(json.dumps(LETTER)) and R.NOT_RUN.split(". ")[0] in finish(json.dumps({**LETTER, "evaluation": ["The most stringent paper governs."]}))
+
+
+@pytest.mark.parametrize("said", [
+    "The most stringent requirement governs {WIDE}.", "The shorter lid is not accepted, the stricter paper applies {WIDE}.", "A waiver is needed.", "The contractor has to request a change order for the wider lid {OWN}.",
+    "The contractor may claim compensation {OWN}.", "The contractor is entitled to more time {OWN}.", "The door sheet applies instead of the lid book {WIDE}.",
+    "The lid book takes precedence over the door sheet.", "The lid follows API 650.",
+])  # fmt: skip
+def test_a_rule_the_writer_brings_in_is_held_although_the_decisions_were_looked_at(monkeypatch, said):
+    said = said.replace("{WIDE}", WIDE).replace("{OWN}", OWN)
+    _app(monkeypatch, *[{**LETTER, "evaluation": [f"{LETTER['evaluation'][0]} {said}"]}] * 2, check=FITS)
+    with A.query_reply(None):
+        assert T.RULE_REASON in _reasons(A._call_model(PROMPT)["response"])
+
+
+def test_a_rule_the_decisions_have_is_looked_at_once_whatever_word_says_it():
+    decisions = json.dumps({"evaluation": ["The lid book governs over the door sheet for this lid.", "The stricter value in the lid book applies."], "resolution": []})
+
+    def found(line):
+        return R._undecided(json.dumps({"evaluation": [line], "resolution": []}), decisions)
+
+    assert not found("The lid book takes precedence over the door sheet.") and not found("The lid is blue.") and not found("The most stringent value in the lid book applies.")
+    assert found("The door sheet takes precedence over the lid book.") and found("The most stringent paper governs.")
+
+
+def test_what_stands_only_in_the_notes_was_not_decided_for_the_letter():
+    note = 'A change order needs a notice in 14 days [S9 "a notice in 14 days"].'
+    assert note in D.added({**SHEET, "notes": [note]}, {**LETTER, "resolution": [note]})
+
+
+@pytest.mark.parametrize("decided,said,lost", [
+    ("The lid is not less than 9 mm.", "The lid is at least 9 mm.", False), ("Keep it not below 9 mm.", "Keep it at or above 9 mm.", False),
+    ("It shall not exceed 9 mm.", "It is at most 9 mm.", False), ("The lid is at least 9 mm.", "The lid is 9 mm.", True),
+    ("It shall not exceed 9 mm.", "It is at least 9 mm.", True), ("Not before the test, at least 9 mm.", "At least 9 mm.", True),
+    ("Only at least 9 mm.", "At least 9 mm.", True),
+])  # fmt: skip
+def test_a_limit_said_the_other_way_is_kept_and_one_that_is_gone_is_found(decided, said, lost):
+    assert D._loses_a_limit(decided, said) is lost
+
+
+def test_the_mark_of_the_cost_may_stand_in_its_basis_and_an_absent_clause_is_added_without_a_second_letter():
+    absent = "Clause 9.9 is not found in the contract documents held."
+    cost = SHEET["cost"]["text"]
+    bare = {**LETTER, "position": {"proposal": S._plain(cost), "basis": OWN}, "carried": [{**c, "sentences": [S._plain(cost)]} if c["id"] == "K" else c for c in LETTER["carried"]]}
+    told, ask = _asks({**SHEET, "not_there": [absent]}, bare)
+    got = json.loads(D.written("q", PROMPT, ask))
+    assert len(told) == 2 and got["evaluation"][-1].endswith(absent) and not any(D.LEFT_OUT in n or D.HELD in n for n in got["notes"])
+
+
+def test_a_change_order_never_stands_beside_no_impact():
+    r = {**SHEET["requests"][0], "to_do": ["Update the study.", "Raise a change order for the credit."], "to_submit": ["The data.", "The basis of any cost or schedule claim."]}
+    sheet = {**SHEET, "conflict": {"asked": True, "answer": "none"}, "cost": {"answer": "no_impact"}, "requests": [r], "notes": []}
+    got = D.without_claims(sheet)
+    assert (got["requests"][0]["to_do"], got["requests"][0]["to_submit"]) == (["Update the study."], ["The data."])
+    assert got["notes"] == [D.ASIDE + r["to_do"][1], D.ASIDE + r["to_submit"][1]]
+    for other in ({"cost": {"answer": "company"}}, {"conflict": {"asked": True, "answer": "real"}}, {"conflict": {"asked": False, "answer": "none"}}):
+        assert D.without_claims({**sheet, **other})["requests"] == [r]
+
+
+def test_the_contractors_own_reason_is_answered_in_the_letter():
+    reason = f"The note the contractor quotes does not change this, every lid is at least 900 mm wide {WIDE}."
+    sheet = {**SHEET, "requests": [{**SHEET["requests"][0], "their_reason": reason}]}
+    listed, points = D.numbered(sheet)
+    assert listed["requests"][0]["answer_to_their_reason"] == {"id": "R1.A", "text": reason} and "R1.A" in {p.id for p in points}
+    assert "R1.A" not in {p.id for p in D.numbered(SHEET)[1]} and reason in json.loads(D.as_letter(points))["evaluation"]

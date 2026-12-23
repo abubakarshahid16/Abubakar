@@ -233,7 +233,8 @@ describe("Technical Queries screen", () => {
     render(<TechnicalQueriesView />);
     expect((await screen.findByTestId("attachment-unfiled")).textContent).toContain("kept out of the library");
     // the paper opens by the query's own route (the general document route says 404 for an unfiled attachment)
-    expect(screen.getByRole("link", { name: "query.pdf" }).getAttribute("href")).toBe("/api/technical-queries/q1/attachments/a1/original");
+    // twice since 23 Dec 2026: under the question (the original document) and in the e-mail part, the same route
+    expect(screen.getAllByRole("link", { name: "query.pdf" }).map((a) => a.getAttribute("href"))).toEqual(Array(2).fill("/api/technical-queries/q1/attachments/a1/original"));
     fireEvent.change(screen.getByLabelText("Role to add this file under"), { target: { value: "SPECIFICATION" } });
     fireEvent.click(screen.getByText("File into the library"));
     expect(api.fileIntoLibrary).not.toHaveBeenCalled(); // asked in the page first
@@ -546,9 +547,9 @@ describe("Technical Queries screen", () => {
   it("reads top to bottom (owner, 26 Nov 2026 22:41; Part 3, 27 Nov): one sentence, the ask, the reply, what the sources say, then everything else folded", async () => {
     render(<TechnicalQueriesView />);
     const headline = await screen.findByTestId("query-headline");
-    const question = screen.getByRole("heading", { name: "What the contractor is asking" });
-    const sources = screen.getByRole("heading", { name: "What the contract or standard says" });
-    const reply = screen.getByRole("heading", { name: /^Proposed reply/ });
+    const question = screen.getByRole("heading", { name: "Contractor\u2019s question" });
+    const sources = screen.getByRole("heading", { name: "Contractual basis" });
+    const reply = screen.getByRole("heading", { name: /^Proposed COMPANY response/ });
     const more = screen.getByTestId("more-actions");
     const evidence = screen.getByTestId("tq-folded-evidence");
     const who = screen.getByTestId("who-it-goes-to");
@@ -556,8 +557,8 @@ describe("Technical Queries screen", () => {
     const mail = screen.getByTestId("tq-folded-mail");
     const history = screen.getByTestId("review-history");
     const before = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    // owner, 16 Dec 2026: the answer first, then the contractor's question as a short summary, then the sources
-    const order = [headline, reply, question, sources, more, evidence, who, email, mail, history];
+    // owner, 23 Dec 2026: the contractor's question, the proposed COMPANY response, then its contractual basis
+    const order = [headline, question, reply, sources, more, evidence, who, email, mail, history];
     expect(order.slice(1).map((part, i) => before(order[i], part))).toEqual(order.slice(1).map(() => true));
     for (const part of [more, evidence, who, email, mail, history]) {
       expect(part.tagName).toBe("DETAILS");
@@ -668,7 +669,7 @@ describe("Technical Queries screen", () => {
     expect(screen.getByText("Invented current quote.").closest("[data-testid=evidence-earlier]")).toBeNull();
   });
 
-  it("a long ask from the server folds after six with 'N more requests', none dropped", async () => {
+  it("a long ask from the server is shown whole (owner, 23 Dec 2026); the ones after six can be folded, none dropped", async () => {
     const asks = Array.from({ length: 9 }, (_, i) => `${i + 1}. Invented request ${i + 1}`).join("\n");
     const ready = { question: `About Invented, the contractor asks for the following:\n${asks}`, question_source: "proposed", evidence: "ready", evidence_fresh: true, draft: "none", draft_fresh: true, draft_note: null, marks: [] };
     api.get.mockResolvedValue({ ok: true, data: { ...query, ready } });
@@ -677,7 +678,7 @@ describe("Technical Queries screen", () => {
     const more = within(readable).getByTestId("question-more");
     expect(within(more).getByText("3 more requests")).toBeTruthy();
     expect(within(readable).getAllByRole("listitem")).toHaveLength(9); // all on the page, the last three folded
-    expect((more as HTMLDetailsElement).open).toBe(false);
+    expect((more as HTMLDetailsElement).open).toBe(true);
   });
 
   it("one click keeps the sources the draft cites and rejects the others, with the same calls, and says what it did", async () => {

@@ -6,10 +6,25 @@
 import { useState } from "react";
 
 import type { LetterEvidence, LetterPiece, ReplyLetter } from "../api/technicalQueries";
+import { InlineQuote, PageLink, SourceText, StoredSource, linkedPieces, pageNumber, pageWords, type SourceRef } from "./TechnicalQuerySourceLinks";
 import { boldPieces, bulletText } from "./technicalQueryReadable";
 
-function Inline({ text }: { text: string }) {
-  return <>{boldPieces(text).map((p, i) => (p.bold ? <strong key={i} className="font-semibold text-slateish-100">{p.text}</strong> : <span key={i}>{p.text}</span>))}</>;
+function Inline({ text, own }: { text: string; own?: SourceRef[] }) {
+  return <>{boldPieces(text).map((p, i) => (p.bold ? <strong key={i} className="font-semibold text-slateish-100">{p.text}</strong> : <SourceText key={i} text={p.text} own={own} />))}</>;
+}
+
+/** One sentence's own sources, each with the document and page it opens. */
+function sourcesOf(evidence: LetterEvidence | undefined): SourceRef[] {
+  return (evidence?.sources ?? []).filter((s) => s.document_id).map((s) => ({ label: s.label, name: s.document, documentId: s.document_id!, page: pageNumber(s.page) }));
+}
+
+/** A line of the Basis that names its document in other words than the library: its page is still one press away, at the line's end. */
+function BasisPages({ line, evidence }: { line: LetterPiece[]; evidence: Map<number, LetterEvidence> }) {
+  const refs = line.flatMap((p) => (p.n === null ? [] : sourcesOf(evidence.get(p.n))));
+  const text = line.map((p) => p.t).join(" ");
+  const open = refs.filter((r, i) => refs.findIndex((o) => o.documentId === r.documentId && o.page === r.page) === i
+    && !linkedPieces(text, [r]).some((p) => p.source));
+  return <>{open.map((r) => <span key={`${r.documentId}-${r.page}`}> <PageLink source={r}>{r.page ? `Open page ${r.page}` : "Open the document"}</PageLink></span>)}</>;
 }
 
 export const EVIDENCE_TITLE = "Evidence (team only, not sent)";
@@ -27,20 +42,22 @@ const SECTION = /^\**(Company evaluation|Resolution \/ instruction|Basis|Interfa
 /** READABLE (owner, 17 Dec 2026): each item is its own block (its heading on a bold line, its sentences under it) and the evidence
  *  number never changes the height of a line: a fixed line height, the number raised by position, not by `vertical-align`. */
 function Letter({ letter, active, onPick, checking }: { letter: ReplyLetter; active: number | null; onPick: (n: number) => void; checking: boolean }) {
-  let inBasis = false;
+  const evidence = new Map(letter.evidence.map((e) => [e.n, e]));
+  const headings = letter.lines.map((pieces) => (pieces.length === 1 ? SECTION.exec(pieces[0].t.trim()) : null));
+  /** The last heading above this line is "Basis". */
+  const inBasis = (i: number) => /^basis$/i.test(headings.slice(0, i).reverse().find(Boolean)?.[1] ?? "");
   return (
     <div data-testid="letter-text" className="max-w-prose text-base leading-7 text-slateish-100">
       {letter.lines.map((pieces, i) => {
         if (!pieces.length) return <div key={i} className="h-2" />;
         const first = pieces[0]?.t ?? "";
-        const section = pieces.length === 1 ? SECTION.exec(first.trim()) : null;
-        if (section) inBasis = /^basis$/i.test(section[1]);
+        const section = headings[i];
         const bullet = bulletText(first);
         const head = pieces.length === 1 && Boolean(pieces[0]?.head);
         return (
           <p key={i} data-testid={head ? "letter-item-heading" : undefined}
             className={section ? "mt-5 border-t border-ink-700 pt-3 text-base font-semibold text-slateish-100 first:mt-0 first:border-t-0 first:pt-0"
-              : head ? "mt-3 font-semibold text-slateish-100" : `mt-1${bullet !== null ? " pl-4" : ""}${inBasis ? " text-sm leading-6 text-slateish-400" : ""}`}>
+              : head ? "mt-3 font-semibold text-slateish-100" : `mt-1${bullet !== null ? " pl-4" : ""}`}>
             {pieces.map((piece, j) => {
               const text = j === 0 && bullet !== null ? `• ${bullet}` : piece.t;
               // no line under the words (owner, 22 Dec 2026: "underline not looking good"): a soft tint, only while the checks are shown
@@ -49,7 +66,7 @@ function Letter({ letter, active, onPick, checking }: { letter: ReplyLetter; act
               return (
                 <span key={j} data-testid={piece.flag ? "letter-flagged" : "letter-sentence"} data-n={piece.n ?? undefined}>
                   {j ? " " : ""}
-                  <span className={`${mark}${on}`}><Inline text={text.trim()} /></span>
+                  <span className={`${mark}${on}`}><Inline text={text.trim()} own={piece.n === null ? undefined : sourcesOf(evidence.get(piece.n))} /></span>
                   {checking && piece.n !== null && (
                     <button type="button" onClick={() => onPick(piece.n as number)} aria-label={`Evidence for sentence ${piece.n}`}
                       data-testid="evidence-number"
@@ -58,6 +75,7 @@ function Letter({ letter, active, onPick, checking }: { letter: ReplyLetter; act
                 </span>
               );
             })}
+            {!section && inBasis(i) && <BasisPages line={pieces} evidence={evidence} />}
           </p>
         );
       })}
@@ -75,10 +93,13 @@ function Entry({ e, active }: { e: LetterEvidence; active: boolean }) {
         {!e.in_letter && <span className="ml-1 text-slateish-500">(not in the letter{e.after ? `; it stands under sentence ${e.after}` : ""})</span>}</p>
       <p className="mt-1 text-xs text-slateish-300">{e.sentence}</p>
       {e.sources.map((s, k) => (
-        <p key={k} className="mt-1 text-xs text-slateish-300">
-          {[s.label, s.source_kind && s.document ? `${s.source_kind}: ${s.document}` : s.document, s.page ? `page ${s.page}` : null].filter(Boolean).join(", ")}
-          {s.quote ? <span className="text-slateish-400"> &ldquo;{s.quote}&rdquo;</span> : null}
-        </p>
+        <div key={k} className="mt-1 text-xs text-slateish-300">
+          {(() => {
+            const where = [s.label, s.source_kind && s.document ? `${s.source_kind}: ${s.document}` : s.document, pageWords(s.page)].filter(Boolean).join(", ");
+            return <StoredSource source={s}>{where}</StoredSource>;
+          })()}
+          {s.quote ? <span className="text-slateish-400"> <InlineQuote text={s.quote} /></span> : null}
+        </div>
       ))}
       {e.checks.map((c) => <p key={c} className="mt-1 text-xs text-warn-500">{c}</p>)}
       {e.why && <p className="mt-1 text-xs text-slateish-300">{e.why}</p>}

@@ -53,10 +53,10 @@ describe("LetterWithEvidence", () => {
     expect(before).toHaveTextContent("What was shortened or worded differently (1)The lid is round.");
   });
 
-  it("a section heading of the reply stands out; the basis under it reads quieter", () => {
+  it("a section heading of the reply stands out; the basis under it reads as dark as the rest", () => {
     render(<LetterWithEvidence letter={{ ...LETTER, lines: [[{ t: "**Company evaluation**", n: null, flag: false }], [{ t: "Not accepted.", n: 1, flag: false }], [{ t: "**Basis**", n: null, flag: false }], [{ t: "- Invented Schedule Q, clause 4.", n: 2, flag: false }]] }} />);
     expect(screen.getByText("Company evaluation").closest("p")!.className).toContain("border-t");
-    expect(screen.getByText(/Invented Schedule Q/).closest("p")!.className).toContain("text-slateish-400");
+    expect(screen.getByText(/Invented Schedule Q/).closest("p")!.className).not.toContain("text-slateish-400"); // no faint grey (owner, 23 Dec 2026)
     expect(screen.getByText("Not accepted.").closest("p")!.className).not.toContain("text-slateish-400");
   });
 

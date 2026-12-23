@@ -76,6 +76,9 @@ OPEN_DOCUMENT = "open_document"
 READ_PAGE = "read_page"
 LOOK_AT_PAGE = "look_at_page"
 FINISH = "finish"
+#: Told once when an answer called no tool that could be read.
+NO_CALL = ('Your last answer called no tool that could be read. Call the tools you still need, each as {"name": "<tool>", "input": {...}} in "tool_calls", '
+           "or call finish when you have what you need.")
 #: Page pictures one run may hand over, and one round (a request carries at most `page_pictures.PER_CALL`).
 PICTURES_PER_RUN = 16
 PICTURES_PER_ROUND = page_pictures.PER_CALL
@@ -248,6 +251,8 @@ class Loop:
     #: W19 P4 (trace-A A1): an answer given as text with no tool call is taken as a `finish` call, so the challenge round still runs
     #: (the connected app answered every batch of the whole-contract sweep with text and the challenge never ran). Off by default.
     TEXT_IS_FINISH: ClassVar[bool] = False
+    #: An answer with no readable tool call is asked once more (`NO_CALL`). Only where such a text is never the answer itself: chat shows it.
+    ASK_AGAIN: ClassVar[bool] = False
 
     def __init__(self, key: str, question: str, *, readable, authority, provider, minutes: float, clock=time.monotonic) -> None:  # fmt: skip
         self.key, self.question = str(key), question
@@ -897,7 +902,7 @@ class Loop:
         messages: list[dict] = [{"role": "user", "content": self.first_message(start)}]
         self.messages = messages
         limit = self.round_cap()
-        finished, idle = 0, 0
+        finished, idle, told = 0, 0, False
         while True:
             over = self._over(cancel)
             if over:
@@ -935,6 +940,10 @@ class Loop:
                 if finished >= 2:
                     return
                 messages.append({"role": "user", "content": self.CHALLENGE})
+                continue
+            if not calls and self.ASK_AGAIN and not told:  # asked once more: a round whose calls could not be read must not end the search (23 Dec 2026)
+                told = True
+                messages.append({"role": "user", "content": NO_CALL})
                 continue
             if not calls:  # an answer with no tool: the run ends with what was found
                 self.last_text = str(getattr(response, "text", "") or "")

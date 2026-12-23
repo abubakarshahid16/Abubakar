@@ -3,6 +3,7 @@
  *  new version of the reply that says who checked it. A false quotation has no such button: it is corrected. Approving stays its own step. */
 import type { HeldSentence, LetterEvidence } from "../api/technicalQueries";
 import { Button } from "../components/kit/Kit";
+import { InlineQuote, StoredSource, pageWords } from "./TechnicalQuerySourceLinks";
 
 export const HELD_TITLE = (n: number) => `${n} sentence${n === 1 ? "" : "s"} to check before you approve`;
 export const CHECKED_IT = "I checked this";
@@ -10,7 +11,7 @@ export const CHECKED_IT = "I checked this";
 type Source = LetterEvidence["sources"][number];
 
 function whereItIs(source: Source): string {
-  return [source.document, source.page ? `page ${source.page}` : null].filter(Boolean).join(", ");
+  return [source.document, pageWords(source.page)].filter(Boolean).join(", ");
 }
 
 export function HeldSentences({ points, evidence, busy, onCheck }: {
@@ -30,11 +31,11 @@ export function HeldSentences({ points, evidence, busy, onCheck }: {
               <p>{p.sentence}</p>
               <p className="mt-1 text-sm text-warn-500">{p.why}</p>
               {sources.map((s) => (
-                <p key={s.label} className="mt-1 text-sm text-slateish-300">Source: {whereItIs(s)}{s.quote ? <> &ldquo;{s.quote}&rdquo;</> : null}</p>
+                <div key={s.label} className="mt-1 text-sm text-slateish-300">Source: <StoredSource source={s}>{whereItIs(s)}</StoredSource>{s.quote ? <> <InlineQuote text={s.quote} /></> : null}</div>
               ))}
               {p.can_check
-                ? <Button variant="secondary" size="sm" disabled={busy} onClick={() => onCheck({ n: p.n, sentence: p.sentence })}>{CHECKED_IT}</Button>
-                : <p className="mt-1 text-sm text-slateish-300">Correct it under &ldquo;Redo&rdquo;, or have the reply written again.</p>}
+                ? <div className="mt-2"><Button variant="secondary" size="sm" disabled={busy} onClick={() => onCheck({ n: p.n, sentence: p.sentence })}>{CHECKED_IT}</Button></div>
+                : <p className="mt-1 text-sm text-slateish-300">Correct it with &ldquo;Edit the response&rdquo;, or have the reply written again.</p>}
             </li>
           );
         })}

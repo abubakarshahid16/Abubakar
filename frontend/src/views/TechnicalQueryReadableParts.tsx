@@ -5,10 +5,11 @@ import { leadParagraphs } from "./technicalQueryQuestion";
 import type { ReactElement } from "react";
 
 import { Fold } from "../components/kit/Kit";
+import { SourceText } from "./TechnicalQuerySourceLinks";
 import { boldPieces, bulletText, plainTitle, replyBlocks } from "./technicalQueryReadable";
 
 function Inline({ text }: { text: string }) {
-  return <>{boldPieces(text).map((p, i) => (p.bold ? <strong key={i} className="font-semibold text-slateish-100">{p.text}</strong> : <span key={i}>{p.text}</span>))}</>;
+  return <>{boldPieces(text).map((p, i) => (p.bold ? <strong key={i} className="font-semibold text-slateish-100">{p.text}</strong> : <SourceText key={i} text={p.text} />))}</>;
 }
 
 /** An answer's lines under its title: bullet lines as a list, the others as paragraphs. */
@@ -69,7 +70,7 @@ function headingWords(text: string): string | null {
 export function ReplyText({ answer }: { answer: string }) {
   const parts = replyParts(answer);
   return (
-    <div data-testid="reply-text" className="mt-2 text-sm text-slateish-300">
+    <div data-testid="reply-text" className="mt-2 max-w-prose text-base text-slateish-100">
       {parts.map((part, k) => part.position
         ? <div key={k} data-testid="reply-position-box" className="mt-3 rounded border border-dashed border-ink-600 p-2"><p className="text-xs font-semibold text-slateish-200">{POSITION_BOX_TITLE}</p><ReplyBlocks answer={part.text} /></div>
         : <ReplyBlocks key={k} answer={part.text} />)}
@@ -131,7 +132,7 @@ function renderBlocks(blocks: ReturnType<typeof replyBlocks>): ReactElement[] {
 export function RevisionLines({ documents, isAdmin }: { documents: string[]; isAdmin: boolean }) {
   if (!documents.length) return null;
   return (
-    <div data-testid="revision-lines" className="mt-2 text-sm text-slateish-300">
+    <div data-testid="revision-lines" className="mt-6 text-base text-slateish-200">
       {/* one sentence for every such document, said once (builder H's table of the 34 queries, 27 Nov 2026, 7d) */}
       {documents.length === 1
         ? <p data-testid="revision-line" className="mt-1">We have not yet checked that {documents[0]} is the current revision.</p>
@@ -141,7 +142,7 @@ export function RevisionLines({ documents, isAdmin }: { documents: string[]; isA
           </>}
       <Fold title="How to confirm" testId="revision-how">
         {isAdmin
-          ? "Check it is the current revision, then press “Confirm source document” on its source below. Or save it under Documents, Details."
+          ? "Check it is the current revision, then press “Confirm source document” on its source. Or save it under Documents, Details."
           : "An administrator confirms it under Documents, Details. Until then, a reviewer checks the revision by hand."}
       </Fold>
     </div>
