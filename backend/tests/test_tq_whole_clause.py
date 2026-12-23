@@ -173,3 +173,11 @@ def test_a_passage_that_stops_at_a_colon_gets_its_list_also_when_the_last_line_i
     got = TC.run_on(None, _found("They apply in the following order of the list:"))
     assert got["page_end"] == 29 and got["text"].endswith("the stricter one controls.")
     assert got["text"] in " ".join(" ".join(t for _n, t in pages).split())
+
+
+def test_a_book_that_numbers_its_clauses_above_99_is_read_like_any_other(monkeypatch):
+    pages = [(1, "302.3 Invented Limits\nThe limits of the shed are as follows:\n302.3.5 Limits of Bolts\nBolts are dry.\n302.3.6 Limits of Lids\nLids are dry.\n302.4 Tools of Sheds\nOTHER")]
+    assert TC.whole_clause(pages, "302.3.5")["text"] == "302.3.5 Limits of Bolts\nBolts are dry."
+    assert TC.whole_clause(pages, "302.3")["text"].endswith("Lids are dry.")
+    monkeypatch.setattr(TC, "_part_pages", lambda _conn, _doc: pages)
+    assert TC.run_on(None, _found("The limits of the shed are as follows:", page=1))["text"].endswith("Lids are dry.")

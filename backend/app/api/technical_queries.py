@@ -1687,7 +1687,7 @@ def generate_query_draft(
             if fault in technical_query_auto.LABELLED_FAULTS:  # kept, labelled, should the retry not do better
                 labelled = technical_query_auto.kept_attempt(technical_query_auto.labelled_reply(raw, usable_evidence, question), labelled)
                 log.info("technical query draft: attempt %d has a fault that is labelled (%s)", attempt + 1, fault)
-                if decided_first:  # its faulty sentence is labelled and holds approval: writing it again would decide it again (5 to 6 minutes, and
+                if decided_first and labelled is not None:  # its faulty sentence is labelled and holds approval: writing it again would decide it again (5 to 6 minutes, and
                     result, citations, advice, fault = labelled  # a decision that was right can turn, 23 Dec 2026)
                     break
             if attempt == technical_query_auto.FALSE_QUOTE_RETRIES:
