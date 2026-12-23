@@ -256,6 +256,57 @@ def find_clause(pages: list[tuple[int, str]], number: str, max_chars: int = MAX_
             found = {"page": page_no, "heading": heading, "text": "\n".join(kept), "shortened": len(kept) < len(body), "size": len("\n".join(body))}  # fmt: skip
             if best is None or found["size"] > best["size"]:
                 best = found
+    return best or _clause_by_number(pages, number, max_chars)
+
+
+#: A line that opens with a clause number of two levels or more, whatever follows it.
+_OPENS = re.compile(r"^\s*(?:clause|article|section|paragraph|sub-?clause)?\s*(\d{1,3}(?:\.\d{1,3}){1,5})\.?(?=\s|$)[ \t]*(.*)$", re.IGNORECASE)
+_WORDS = re.compile(r"[A-Za-z]{2,}")
+#: A neighbour clause stands within this many numbered lines of a real clause.
+NEAR = 40
+
+
+def _clause_by_number(pages: list[tuple[int, str]], number: str, max_chars: int) -> dict | None:
+    """The clause whose first line is a sentence, not a title ("10.2 All below grade ..."), which the heading reader does not take (23 Dec
+    2026: about one clause in four of the held books). Taken only when the clause before it, the one after it or its first sub-clause
+    stands near it, so a value in a table is never read as a clause."""
+    if "." not in number:
+        return None
+    starts: list[tuple[int, int, str]] = []
+    by = {no: (text or "").splitlines() for no, text in pages}
+    for no, lines in by.items():
+        for i, line in enumerate(lines):
+            m = _OPENS.match(line)
+            if m is None:
+                continue
+            after = next((x for x in lines[i + 1 : i + 3] if x.strip()), "")
+            own = m.group(2).strip()
+            said = own or after
+            # a contents line ("10.2 Below grade 26"); a long line that only ends with a number ("... of Table 4") is a sentence
+            if len(_WORDS.findall(said)) < 2 or (_CONTENTS.search(said.rstrip()) and (len(said.split()) <= 9 or "..." in said)):
+                continue
+            starts.append((no, i, m.group(1)))
+    places: dict[str, list[int]] = {}
+    for k, (_no, _i, n) in enumerate(starts):
+        places.setdefault(n, []).append(k)
+    *front, last = number.split(".")
+    near = [*(".".join([*front, str(int(last) + step)]) for step in (-1, 1)), f"{number}.1"]
+    best: dict | None = None
+    for k in places.get(number, []):
+        if not any(abs(k - j) <= NEAR for n in near for j in places.get(n, [])):
+            continue
+        no, i, _n = starts[k]
+        end = starts[k + 1][1] if k + 1 < len(starts) and starts[k + 1][0] == no else len(by[no])
+        body = [line for line in by[no][i:end] if line.strip()]
+        kept = body[:1]
+        for line in body[1:]:
+            if len("\n".join(kept)) + len(line) + 1 > max_chars:
+                break
+            kept.append(line)
+        opening = " ".join(" ".join(body[:2]).split()[:9])
+        found = {"page": no, "heading": opening, "text": "\n".join(kept), "shortened": len(kept) < len(body), "size": len("\n".join(body))}
+        if best is None or found["size"] > best["size"]:
+            best = found
     return best
 
 

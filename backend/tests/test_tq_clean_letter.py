@@ -196,17 +196,40 @@ def test_a_cited_clause_is_found_or_said_not_found_within_its_boundary(monkeypat
     monkeypatch.setattr(technical_query_contracts, "contract_ids", lambda allowed: ["c1"])
     monkeypatch.setattr(TC, "_part_pages", lambda conn, doc: pages)
     monkeypatch.setattr(TC, "which", lambda contracts, part: [] if part and part[0] == ("schedule", "Z") else contracts)
-    item = {"subject": "Invented", "confirmed_question": "Clause 8.4 and clause 9.9 apply. Clause 2.1 of Schedule Z applies."}
+    item = {"subject": "Invented", "confirmed_question": "Clause 8.4 and clause 7.7 apply. Clause 9.9 of Schedule A applies. Clause 2.1 of Schedule Z applies."}
     monkeypatch.setattr("app.technical_query_named.query_texts", lambda it: [it["confirmed_question"]])
     results = C.check(None, item, {"c1"})
     states = {(r["clause"], r["state"]) for r in results}
     assert states == {("8.4", "found"), ("9.9", "not_found"), ("2.1", "part_not_held")}
     nf = next(r for r in results if r["clause"] == "9.9")
-    assert nf["line"].startswith(C.MARK_START) and "in any of the 1 contract document you may read" in nf["line"]
+    assert nf["line"].startswith(C.MARK_START) and "was found in Schedule A" in nf["line"]
+    # 7.7 names no part: it can be a clause of another paper, so that it is not in the contract is never said
     prompt = C.prompt_text(results)
     assert prompt.startswith("CODE CHECK OF THE CLAUSES") and "not an S source" in prompt and C.MARK_START not in prompt
     monkeypatch.setattr(technical_query_contracts, "contract_ids", lambda allowed: [])
     assert C.check(None, item, set())[0]["state"] == "no_contract"  # nothing readable: never checked, said
+
+
+def test_a_standards_clause_on_the_next_line_is_never_looked_up_in_the_contract():
+    from app import technical_query_clause_exists as C
+
+    broken = "The slope is given in SAES-X-000\nsection 5.8.3 and it is lower.\n\nInvented words.\nClause 11.2.2 of Schedule A applies."
+    assert [(clause, bool(part)) for part, clause in C.cited_clauses([broken])] == [("11.2.2", True)]
+    assert [clause for _part, clause in C.cited_clauses(["Invented words.\nsection 5.8.3 is lower."])] == ["5.8.3"]
+
+
+def test_a_clause_that_opens_with_a_sentence_is_found_and_a_table_value_is_not():
+    from app import technical_query_cited as TC
+
+    long = "All below grade invented piping shall be laid with a slope that lets the whole line drain to the invented pit of Table 4"
+    page = f"10.1 {long}\nmore words\n10.2 {long}\nand its second line.\n10.3\n{long} once more\n\nSize | Value\n12.5 kPa is the invented limit of the pump seal in the shed"
+    found = TC.find_clause([(26, page)], "10.2")
+    assert found["page"] == 26 and found["text"] == f"10.2 {long}\nand its second line." and found["heading"].startswith("10.2 All below grade")
+    assert TC.find_clause([(26, page)], "10.3")["text"].startswith("10.3\nAll below")
+    assert TC.find_clause([(26, page)], "12.5") is None and TC.find_clause([(26, page)], "10.4") is None
+    contents = "10.1 Invented slopes 25\n10.2 Invented pits 26\n10.3 Invented drains 27"
+    assert TC.find_clause([(2, contents)], "10.2") is None
+    assert len(TC.find_clause([(26, page)], "10.2", max_chars=130)["text"]) <= 130
 
 
 # ------------------------------------------------------------------ C. an earlier reply returned as another query's attachment

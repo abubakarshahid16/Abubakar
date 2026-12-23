@@ -9,7 +9,7 @@ finder the form's own citations use (`technical_query_cited.find_clause`: the cl
 line is not the clause):
   * a named part that is held: the clause is looked up in THAT part only (each part numbers its own clauses);
   * a named part that is not held: said, never guessed ("not checked: that part is not held");
-  * no part named: looked up in every readable contract document (at most `MAX_DOCUMENTS`).
+  * no part named: looked up in every readable contract document (at most `MAX_DOCUMENTS`), and said only when it is found.
 The result is a plain line per clause (`MARK_START`), stored with the draft beside it (its evidence panel, team only) and given to the
 AI as a CODE CHECK (context, never a source), so the AI can say in the reply that a cited clause is not in the contract. Code never
 writes that into the reply itself. "Not found" is said with its boundary (which part, how many documents searched), never as proven
@@ -44,17 +44,21 @@ def _part_words(part) -> str:
 
 def cited_clauses(texts: list[str]) -> list[tuple[Any, str]]:
     """(part or None, clause number) for each clause the texts cite, in order, each once, at most MAX_CLAUSES. A line that names a
-    standard cites the standard's clause, never the contract's: skipped."""
+    standard cites the standard's clause, never the contract's: skipped; so is a clause with no part when the line before or after it names
+    one (a page breaks "SAES-X-000" and "section 5.8.3" into two lines)."""
     from .standard_ids import cited_standards
     from .technical_query_cited import CLAUSE, _line_parts
 
     out: list[tuple[Any, str]] = []
     for text in texts:
         # one sentence at a time: a part named in one sentence is not the part of a clause in the next
-        for line in (s for raw in str(text or "").splitlines() for s in _SENTENCE.split(raw)):
+        lines = str(text or "").splitlines()
+        for n, line in ((n, s) for n, raw in enumerate(lines) for s in _SENTENCE.split(raw)):
             if len(line) > 2000 or not CLAUSE.search(line) or cited_standards(line):
                 continue
             parts = _line_parts(line)
+            if not parts and any(cited_standards(near) for near in lines[max(0, n - 1) : n + 2] if len(near) <= 2000):
+                continue
             for clause in CLAUSE.findall(line):
                 for part in parts or [None]:
                     if (part, clause) not in out:
@@ -105,9 +109,11 @@ def check(conn, item: dict[str, Any], allowed) -> list[dict[str, Any]]:
             doc, found = hit
             out.append({"clause": clause, "part": where, "state": "found", "document_id": doc, "page": found["page"],
                         "heading": found["heading"][:120], "searched": len(docs),
-                        "line": f"{MARK_START} the contractor cites {name}; it is in the contract (page {found['page']})."})  # fmt: skip
+                        "line": f"{MARK_START} the contractor cites {name}; " + ("it is" if where else "a clause of that number is") + f" in the contract (page {found['page']})."})  # fmt: skip
+        elif not where:
+            continue  # no part named: it can be a clause of another paper, so that it is not in the contract is never said (23 Dec 2026)
         else:
-            boundary = f"in {where}" if where else f"in any of the {len(docs)} contract document{'s' if len(docs) != 1 else ''} you may read"
+            boundary = f"in {where}"
             out.append({"clause": clause, "part": where, "state": "not_found", "searched": len(docs),
                         "line": f"{MARK_START} the contractor cites {name}; no clause {clause} was found {boundary}."})  # fmt: skip
     return out
