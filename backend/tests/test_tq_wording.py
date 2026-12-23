@@ -251,3 +251,59 @@ def test_a_list_numbered_inside_its_clause_is_an_order_of_precedence():
     for other in ("10.5 The Agreement takes precedence over any purchase order.\n11.1 Schedule B sets out the prices.\n11.2 Schedule C sets out the time.\n11.3 Schedule A describes the work.",
                   "3.4 Precedence\n4.1 Schedule B\n4.2 Schedule A", "4.2 The stricter requirement takes precedence.\n4.3.1 Schedule B form\n4.3.2 Schedule A form"):
         assert C.precedence_list([(4, other)]) == []
+
+
+@pytest.mark.parametrize("line", [
+    "CONTRACTOR would like to look into the invented red route with COMPANY.",
+    "CONTRACTOR seeks COMPANY's concurrence with the invented new class of the lid.",
+    "The concurrence of COMPANY with the invented new class is sought.",
+])
+def test_a_wish_to_settle_it_with_company_is_a_request(line):
+    text = "Invented works\nInvented form\nInvented lid\nRef ZQ\nA\nB\nC\nD\nQuestion\n1. Please confirm the invented blue width of the tank.\n\n" + line
+    got = [p["question"] for p in W.settled([_p("1. Please confirm the invented blue width of the tank.")], [_c(text)])]
+    assert len(got) == 2 and line in got[1]
+
+
+@pytest.mark.parametrize("line", [
+    "CONTRACTOR would like to inform that the red lid was already agreed with COMPANY in May.",
+    "CONTRACTOR wishes to fit the red lid that complies with COMPANY standard ZQ-7 for tanks.",
+    "Written approval from COMPANY was received on 1 May and no further invented red lids are requested.",
+    "The approval of COMPANY for every invented red lid is required under clause 9.9 of the invented scope.",
+    "If the CONTRACTOR wishes to change the green lid, it shall agree the change with COMPANY in advance.",
+    "Where CONTRACTOR seeks COMPANY approval for a green lid, it shall submit form ZQ in advance.",
+    "CONTRACTOR wishes to state that the green lid is in line with COMPANY rules for tanks.",
+    "As per clause 9.9, CONTRACTOR requires COMPANY approval before any invented red lid is opened.",
+])
+def test_a_fact_about_company_is_no_request(line):
+    text = "Invented works\nInvented form\nInvented lid\nRef ZQ\nA\nB\nC\nD\nQuestion\n1. Please confirm the invented blue width of the tank.\n\n" + line
+    assert len(W.settled([_p("1. Please confirm the invented blue width of the tank.")], [_c(text)])) == 1
+
+
+@pytest.mark.parametrize("line", [
+    "The invented red lid was already approved in May, please confirm that the green lid may follow it.",
+    "COMPANY is requested to confirm whether the already approved red lid may also be used for the green vessel.",
+    "The red lid drawing was received on 3 May and COMPANY is requested to confirm the green rating.",
+    "CONTRACTOR hereby requests acceptance of the green lid, as the same lid was already approved for the red vessel.",
+])
+def test_a_request_that_also_tells_something_stays_a_request(line):
+    text = "Invented works\nInvented form\nInvented lid\nRef ZQ\nA\nB\nC\nD\nQuestion\n1. Please confirm the invented blue width of the tank.\n\n" + line
+    assert len(W.settled([_p("1. Please confirm the invented blue width of the tank.")], [_c(text)])) == 2
+
+
+def test_the_forms_title_line_is_no_request():
+    ask, title = "Please confirm the invented blue width of the tank.", "Subject: Invented tank lid Contract No. ZQ-1 Invented works lid_REV01"
+    page = _c("\n".join([title, ask]))
+    assert [p["question"] for p in W.settled([_p(title), _p(ask)], [page])] == [ask]
+    assert W.settled([_p(title)], [_c(title)])[0]["question"] == title
+
+
+@pytest.mark.parametrize("line", [
+    "Subject: Missing design data for the invented lid, Contract No. ZQ-1",
+    "Subject: Invented tank lid Contract No. ZQ-1\n   - red height of the lid",
+    "Subject: Invented lid. COMPANY to decide which height of Contract No. ZQ-1 applies.",
+    "Subject: May the lid of Contract No. ZQ-1 be red?",
+    "Subject: Invented lid of the red tank",
+])
+def test_a_subject_line_that_asks_or_holds_a_list_stays(line):
+    ask = "Please confirm the invented blue width of the tank."
+    assert len(W.settled([_p(line), _p(ask)], [_c("\n".join([line, ask]))])) == 2
