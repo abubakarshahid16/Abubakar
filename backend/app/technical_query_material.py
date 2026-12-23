@@ -209,6 +209,12 @@ def _blocked(conn, doc: str) -> bool:
         return True
 
 
+def _as_seen(conn, doc: str, numbers: list[int], texts: list[str]) -> list[str]:
+    """Each page's text, for a scanned page without any the app's own reading of it: a form on paper holds COMPANY's words too."""
+    read = {int(r[0]): str(r[1] or "") for r in conn.execute("SELECT page_no, text FROM page_ocr WHERE document_id = ?", (doc,))} if any(not t.strip() for t in texts) else {}
+    return [t if t.strip() else read.get(n, "") for n, t in zip(numbers, texts, strict=True)]
+
+
 def _attachment(conn, doc: str, n: int, media_type: str, form: str | None = None) -> str:
     """One attachment as text. `form`: its file name when it is the query's own form; COMPANY's own words in its boxes are never given to the one who writes."""
     # WP008: a bundle already split into its documents is read through its parts
@@ -221,12 +227,13 @@ def _attachment(conn, doc: str, n: int, media_type: str, form: str | None = None
     texts = [str(p[1] or "") for p in pages]
     from .technical_query_files import own_reply_of
 
-    begun = own_reply_of(doc, form, texts) if form else None
-    said = begun[1] if begun else texts
+    seen = _as_seen(conn, doc, [int(p[0]) for p in pages], texts) if form else texts
+    begun = own_reply_of(doc, form, seen) if form else None
+    said = [t if was == now else now if t.strip() else "" for t, was, now in zip(texts, seen, begun[1], strict=True)] if begun else texts
     body = "\n".join(f"[page {p[0]}] {text.strip()}" for p, text in zip(pages, said, strict=True) if text.strip())
     found = part_search.readings_of(conn, doc, {doc}, full=True)
     if begun and not str(form).lower().endswith(".docx"):  # a whole page was read from its picture: only a page without COMPANY's words
-        open_pages = {p[0] for p, was, now in zip(pages, texts, said, strict=True) if was == now}
+        open_pages = {p[0] for p, was, now in zip(pages, seen, begun[1], strict=True) if was == now}
         found = [h for h in found if h.get("page_no") in open_pages]
     readings = part_search.as_context(found)
     kind = _KIND.get(str(media_type or ""), "file")
@@ -271,8 +278,8 @@ def form_begun(document_id: str) -> bool:
             rows = conn.execute(
                 "SELECT a.document_id, a.media_type, a.filename FROM query_attachments a JOIN query_messages m ON m.id = a.message_id WHERE m.query_id = ? AND m.is_inbound = 1", (query_id,)).fetchall()  # fmt: skip
             if name := _form_first(conn, query_id, rows)[1].get(str(document_id)):
-                texts = [str(r[0] or "") for r in conn.execute("SELECT text FROM pages WHERE document_id = ? ORDER BY page_no", (document_id,))]
-                if own_reply_of(document_id, name, texts):
+                pages = conn.execute("SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no", (document_id,)).fetchall()
+                if own_reply_of(document_id, name, _as_seen(conn, document_id, [int(p[0]) for p in pages], [str(p[1] or "") for p in pages])):
                     return True
     return False
 

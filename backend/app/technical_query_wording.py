@@ -13,6 +13,7 @@ reply is about to be written and no person has confirmed or written the wording.
 
 from __future__ import annotations
 
+import itertools
 import json
 import re
 from collections import Counter
@@ -173,6 +174,8 @@ def pages_of(context: list[dict[str, Any]]) -> tuple[dict[tuple, str], dict[Any,
 
 
 _COUNTER = re.compile(r"^\W{0,3}page\W{0,3}\d{1,3}\W{0,3}$|\b(?:page|sheet)\W{0,3}\d{1,3}\s?(?:of|/)\s?\d{1,3}\b|^\W{0,3}\d{1,3}\s?of\s?\d{1,3}\W{0,3}$")
+#: A line that asks is never a page's printed head or foot, also when two pages hold the same one.
+_ASKS_HERE = re.compile(r"\?|\b(?:please|kindly|confirm|clarify|advise)\b", re.IGNORECASE)
 #: How many lines at the head and at the foot of a page may be its printed head and foot.
 EDGE = 12
 
@@ -199,7 +202,10 @@ def one_text(texts: list[str]) -> str:
         head, tail = _edges(lines)
         # the head of a later page and the foot of an earlier one stand between two halves of one text
         between = (head if n else set()) | (tail if n < len(texts) - 1 else set())
-        drop = {i for i in between if seen[same(lines[i])] > 1}
+        drop = {i for i in between if seen[same(lines[i])] > 1 and not _ASKS_HERE.search(lines[i])}
+        filled = [i for i, line in enumerate(lines) if line.strip()]
+        run = {i for part in (filled, filled[::-1]) for i in itertools.takewhile(lambda i: i in drop, part)}  # a head or foot stands at the edge itself, unbroken
+        drop = {i for i in drop if i in run or _COUNTER.search(_flat(lines[i]).casefold())}
         out.append("\n".join(line for i, line in enumerate(lines) if i not in drop).strip("\n"))
     return "\n".join(out)
 

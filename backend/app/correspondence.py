@@ -290,44 +290,70 @@ def _reply_span(lines: list[str]) -> tuple[int, str, int] | None:
 
 #: Stands in place of COMPANY's words where the one who writes a reply reads the form.
 REPLY_HIDDEN = "(COMPANY has begun its own answer in this box. It is not shown here: decide from the contract, on your own.)"
-#: What stands under the reply boxes of a form: its closing line, the table of signatures, an annex, the contractor's own closing part.
-_FORM_FOOT = re.compile(
-    r"^\W*(?:query closed\b|docusign envelope id\b|(?:position|name|signature|approved(?: by)?|date)\W*(?:$|\b(?:position|name|date|signature)\b)|(?:position|name|approved by|responsible engineer)\b.*\bsignature\b"
-    r"|(?:attachment|annex|appendix|enclosure)\b\W*\w{0,3}\W*(?:$|[:\u2013-])|contractor(?:['\u2019]?s)?\s+(?:reply|response|comments?|remarks|section|part|answer|acceptance|acknowledge?ment)\W*$)", re.IGNORECASE)  # fmt: skip
+#: What ends a reply box for certain: the form's closing line, a part of the contractor's own, the form's question field.
+_BOX_ENDS = re.compile(
+    r"^\W*(?:query closed\b|contractor(?:['\u2019]?s)?\s+(?:(?:final|further|proposed|own)\s+)?(?:reply|response|comments?|remarks|section|part|answer|acceptance|acknowledge?ment|proposal|solution|"
+    r"question|query|clarification|request)\W*$|(?:technical\s+)?(?:question|query|clarification required|(?:description|details) of (?:the )?(?:question|query))\s*(?::|$))", re.IGNORECASE)  # fmt: skip
+#: What may stand under a box, and may open a line of COMPANY's own words too: the table of signatures, an annex. It ends the box only where no closing line follows.
+_BOX_FOOT = re.compile(
+    r"^\W*(?:docusign envelope id\b|(?:position|name|signature|approved(?: by)?|date)\W*(?:$|\b(?:position|name|date|signature)\b)|(?:position|name|approved by|responsible engineer)\b.*\bsignature\b"
+    r"|(?:attachment|annex|appendix|enclosure)\b\W*\w{0,3}\W*(?:$|[:\u2013-]))", re.IGNORECASE)  # fmt: skip
+_CLOSED = re.compile(r"^\W*query closed\b", re.IGNORECASE)
 
 
-def own_reply(pages: list[str]) -> tuple[str, list[str]]:
-    """(the words COMPANY has written in the reply boxes of ONE query's own form, the form's pages without them). The caller knows that a box is written
-    (`technical_query_files.own_reply_of`): text alone cannot tell. The boxes run from COMPANY's first title to what stands under the last one (`_FORM_FOOT`), or to the
-    end of the last title's page: a "Note:" or "CONTRACTOR shall:" inside COMPANY's words does not end them. The titles stay."""
+def own_reply(pages: list[str]) -> tuple[str, list[str], bool]:
+    """(the words COMPANY has written in the reply boxes of ONE query's own form, the form's pages without them, whether each box has its end on the form). Every
+    box is read, also one whose title a page break prints again. Its title stays; a "Note:", a "CONTRACTOR shall:" or a wrapped "Attachment 3 ..." inside COMPANY's
+    words does not end them. A box with nothing under it that ends it goes to the end of its page."""
+    from . import tq_form_boxes
+
     skip = _repeated_lines(pages)
     raw = [(n, ln) for n, page in enumerate(pages) for ln in page.splitlines()]
-    kept = [i for i, (_n, ln) in enumerate(raw) if ln.strip() and ln.strip().casefold() not in skip]
+    kept = [i for i, (_n, ln) in enumerate(raw) if ln.strip() and (ln.strip().casefold() not in skip or tq_form_boxes.label_kind(ln.strip()))]
     lines = [raw[i][1].strip() for i in kept]
-    span = _reply_span(lines)
-    if span is None:
-        return "", pages
-    start, inline, _end = span
 
-    def title(ln: str) -> bool:
-        return ln.casefold().rstrip(" :") in _REPLY_SUBHEADINGS
+    def title(ln: str) -> tuple[bool, str]:
+        head, rest = _heading(ln)
+        if head is not None:
+            return True, rest
+        if tq_form_boxes.label_kind(ln) is not None or ln.casefold().rstrip(" :") in _REPLY_SUBHEADINGS:
+            return True, ""
+        name, colon, rest = ln.partition(":")
+        return (True, rest.strip()) if colon and tq_form_boxes.label_kind(name) is not None else (False, "")
 
-    last = next((j for j in range(len(lines) - 1, start, -1) if title(lines[j])), start)
-    foot = next((j for j in range(last + 1, len(lines)) if _FORM_FOOT.match(lines[j])), None)
-    if foot is None:
-        foot = next((j for j in range(last + 1, len(lines)) if raw[kept[j]][0] != raw[kept[last]][0]), len(lines))
-    gone = [j for j in range(start + 1, foot) if not title(lines[j]) and not _PLACEHOLDER.match(lines[j])]
-    said = " ".join([*([inline] if inline else []), *(lines[j] for j in gone)]).strip()
-    if not said:
-        return "", pages
-    dropped = {kept[j] for j in gone}
+    titles = {j: rest for j, ln in enumerate(lines) if (found := title(ln))[0] for rest in (found[1],)}
+    if company := {j: rest for j, rest in titles.items() if "company" in lines[j].casefold()}:
+        titles = {j: rest for j, rest in titles.items() if j in company or tq_form_boxes.label_kind(lines[j]) is not None}  # "Response" beside COMPANY's own titles is the contractor's
+    words: list[str] = []
+    gone: set[int] = set()
+    marked: dict[int, str] = {}
+    ended = bool(titles)
+    order = sorted(titles)
+    for at, start in enumerate(order):
+        limit = order[at + 1] if at + 1 < len(order) else len(lines)
+        end = next((j for j in range(start + 1, limit) if _BOX_ENDS.match(lines[j])), None)
+        if end is None or not _CLOSED.match(lines[end]):
+            end = next((j for j in range(start + 1, limit if end is None else end) if _BOX_FOOT.match(lines[j])), end)
+        if end is None and limit == len(lines):
+            end, ended = next((j for j in range(start + 1, limit) if raw[kept[j]][0] != raw[kept[start]][0]), limit), False
+        box = [j for j in range(start + 1, limit if end is None else end)
+               if not _PLACEHOLDER.match(lines[j]) and not tq_form_boxes.is_prompt(lines[j]) and not tq_form_boxes.is_foot(lines[j])]  # fmt: skip
+        if titles[start] and not _PLACEHOLDER.match(titles[start]) and not tq_form_boxes.is_prompt(titles[start]):
+            words.append(titles[start])
+            marked[kept[start]] = titles[start]
+        elif box:
+            marked[kept[start]] = ""
+        words += [lines[j] for j in box]
+        gone |= {kept[j] for j in box}
+    if not words:
+        return "", pages, ended
     out: list[list[str]] = [[] for _ in pages]
     for i, (n, ln) in enumerate(raw):
-        if i == kept[start]:
-            out[n] += [ln[: ln.rindex(inline)].rstrip() if inline else ln, REPLY_HIDDEN]
-        elif i not in dropped:
+        if i in marked:
+            out[n] += [ln[: ln.rindex(marked[i])].rstrip() if marked[i] else ln, REPLY_HIDDEN]
+        elif i not in gone:
             out[n].append(ln)
-    return said, ["\n".join(page) for page in out]
+    return " ".join(words), ["\n".join(page) for page in out], ended
 
 
 def _heading(line: str) -> tuple[str | None, str]:

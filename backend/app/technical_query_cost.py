@@ -17,17 +17,24 @@ _ON_COST = re.compile(
     r"\b(?:costs?|expenses?|prices?|priced|payments?|compensat\w*|reimburs\w*|charged to|free of charge|change orders?|schedule impact|time impact|"
     r"extensions? of time|time extensions?)\b", re.IGNORECASE)  # fmt: skip
 _QUOTED = re.compile(r'["\u201c][^"\u201c\u201d\n]*["\u201d]')
-#: "schedule" as time: never "Schedule B" or "coating schedule".
-_TIME = r"(?:(?:project|completion|delivery|the|or|and|on|no|nor|any)[ ])schedule\b(?![ ]\W?[a-z0-9]\b)"
-_MONEY = r"(?:costs?|prices?|expenses?)\b"
-_BEARS = re.compile(
-    r"\b(?:bears?|carr(?:y|ies)|absorbs?|pays?(?: for)?)[ ](?:(?:all|any|the|its|this|such|own|related|resulting|additional|extra)[ ]){0,3}(?:costs?|expenses?)\b"
-    r"|\bborne[ ]by\b|\bfor[ ](?:the[ ])?(?:contractor|company)(?:['\u2019]s)?[ ](?:own[ ]|sole[ ])?account\b"
-    r"|\bat[ ](?:(?:the|its|their|contractor|company|own|sole|no)(?:['\u2019]s)?[ ]){1,4}(?:additional[ ]|extra[ ]|further[ ])?(?:costs?|expenses?|charge)\b"
-    rf"|\b(?:no|not|without|neither)\b[^.;]{{0,40}}?\b(?:affects?|effects?|change[sd]?|bearing|influence|impact)\b[^.;]{{0,25}}?(?:\b{_MONEY}|\b{_TIME})"
-    rf"|\b(?:no|without)[ ](?:(?:any|additional|extra|further)[ ])?(?:costs?|expenses?)\b"
-    r"|\bprice\b[^.;]{0,30}\b(?:unchanged|not[ ]change|as[ ](?:it[ ]is|agreed)|stands|same)\b|\blump[ -]?sum\b|\bcost[ -]neutral\b"
-    r"|\b(?:time[ ]extensions?|extensions?[ ]of[ ]time)\b", re.IGNORECASE)  # fmt: skip
+#: Papers and tests that only have such a word in their name.
+_NAMES = re.compile(r"\b(?:prices?|costs?|lump[ -]?sum|payment)[ ](?:lists?|breakdowns?|stud(?:y|ies)|estimates?|reports?|tables?|data|schedules?)\b|\bschedules?[ ]of[ ]\w+"
+                    r"|\bimpact[ ](?:tests?|testing|tested|energy|values?|resistance|strength|toughness|loads?|forces?)\b", re.IGNORECASE)  # fmt: skip
+_MONEY = r"costs?|expenses?|prices?|pay(?:s|ment|ments|able)?|paid|charges?|compensation|lump[ -]?sum"
+#: "schedule" as time: never "Schedule B", "schedule 80" or "coating schedule".
+_TIME = (r"(?:(?:project|completion|delivery|the|or|and|on|no|nor|any|contract)[ ])schedule\b(?![ ]\W?[a-z0-9]\b|[ ]\d)|(?:completion|delivery|handover)[ ]dates?|time[ ]extensions?|extensions?[ ]of[ ]time"
+         r"|delays?[ ](?:to|in|of)[ ](?:the[ ])?(?:project|completion|delivery|schedule|works?)\b")  # fmt: skip
+#: Who has it, and that there is none or that nothing changes.
+_WHO = (r"responsib\w*|bears?|borne|carr(?:y|ies|ied)|covers?|covered|absorb\w*|meets?|lies?[ ]with|rests?[ ]with|falls?[ ](?:on|to)|included?|includes|within|account|risk[ ]and|own|sole|"
+        r"at[ ](?:the[ ])?(?:contractor|company)(?:['\u2019]?s)?|for[ ](?:the[ ])?(?:contractor|company)")  # fmt: skip
+_NONE = r"no|not|nor|never|neither|nil|zero|without|free[ ]of|unaffected|unchanged|remains?|stays?|stands|same|neutral|cannot"
+_POSITION = re.compile(
+    rf"\b(?:{_WHO}|{_NONE})\b.{{0,45}}?\b(?:{_MONEY}|{_TIME})\b|\b(?:{_MONEY}|{_TIME})\b.{{0,45}}?\b(?:{_WHO}|{_NONE})\b"
+    r"|\bfor[ ](?:the[ ])?(?:contractor|company)(?:['\u2019]?s)?[ ](?:own[ ]|sole[ ])?account\b|\b(?:no|not|never)\b.{0,20}\b(?:variation|change[ ]to[ ]the[ ]contract)\b", re.IGNORECASE)  # fmt: skip
+_CLAUSES = re.compile(r"[.;:](?:\s|$)|,?\s(?:and|but)\s(?=(?:the|a|an|this|these|it|each|all)\s)", re.IGNORECASE)
+_UNDECIDED = re.compile(r"\bnot[ ](?:yet[ ])?(?:been[ ])?(?:decided|settled|assessed)\b|\b(?:does|do)[ ]not[ ]decide\b", re.IGNORECASE)
+_ITEM = re.compile(r"^\W*(?:items?[ ]\d{1,3}(?:\W{1,3}\d{1,3})?|\d{1,2})[.:)]\s+", re.IGNORECASE)
+_CITED = re.compile(r"\[S\d{1,3}[^\[\]\n]{0,900}\]")
 
 
 def on_cost(quote: str) -> bool:
@@ -36,8 +43,9 @@ def on_cost(quote: str) -> bool:
 
 
 def is_open(segment: str) -> bool:
-    """The sentence is `COST_OPEN` and nothing else."""
-    return " ".join(segment.replace("*", " ").split()).strip(" -\u2022.") == COST_OPEN
+    """The sentence is `COST_OPEN` and nothing else but its item number or a source."""
+    bare = " ".join(_CITED.sub(" ", segment).replace("*", " ").split())
+    return _ITEM.sub("", bare, count=1).strip(" -\u2022.") == COST_OPEN
 
 
 def states(segment: str) -> bool:
@@ -45,13 +53,15 @@ def states(segment: str) -> bool:
     from .technical_query_position import raises_cost
     from .technical_query_reply_checks import _COST_POSITION
 
-    bare = " ".join(_QUOTED.sub(" ", segment).replace(COST_OPEN, " ").split())
-    return bool(_BEARS.search(bare) or (raises_cost(bare) and _COST_POSITION.search(bare)))
+    bare = " ".join(_NAMES.sub(" ", _QUOTED.sub(" ", _CITED.sub(" ", segment)).replace(COST_OPEN, " ")).split())
+    parts = [c for c in _CLAUSES.split(bare) if c and not _UNDECIDED.search(c)]
+    whole = " ".join(parts)
+    return any(_POSITION.search(c) for c in parts) or bool(raises_cost(whole) and _COST_POSITION.search(whole))
 
 
 def unproved(segment: str) -> bool:
-    """A cost or schedule position with no source, or whose quoted source speaks of the technical requirement alone. A cited sentence that prints no quotation is
-    left to the checks of its citation."""
+    """A cost or schedule position with no source, or whose quoted source speaks of the technical requirement alone. A checked reply prints the quotation of
+    such a sentence (`answer._shown_citation`), so a cited one without any is not judged by its words."""
     if not states(segment):
         return False
     quotes = _QUOTED.findall(segment)

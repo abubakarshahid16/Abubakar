@@ -68,7 +68,7 @@ def page_items(page_text: str) -> list[str]:
 
 
 #: A number broken at a line's end after its hyphen ("12-LIDS-" / "005") is the number on one line.
-_BROKEN_NUMBER = re.compile(r"(?<=\w-)[ \t]*\n[ \t]*(?=\d)|(?<=[A-Za-z]-)[ \t]+(?=\d)|(?<=\d-)[ \t]*\n[ \t]*(?=[A-Z])")
+_BROKEN_NUMBER = re.compile(r"(?<=[\w]-)[ \t]*\n[ \t]*(?=\d)(?!\d{1,2}[.)](?:\s|$))|(?<=[A-Za-z]-)[ \t]+(?=\d)(?!\d{1,2}[.)](?:\s|$))|(?<=\d-)[ \t]*\n[ \t]*(?=[A-Z])")
 
 
 def _squash(text: str | None) -> str:

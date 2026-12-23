@@ -445,3 +445,10 @@ def test_every_request_is_kept_over_a_page_break_and_right_under_a_numbered_one(
     assert Q._unit_key("Is the lid standard 12-LIDS-\n005 held?") == Q._unit_key("Is the lid standard 12-LIDS-005 held?")
     goes_on = Q.section_requests([{"filename": "f.pdf", "page": 1, "text": "Head\nForm\nYard\nCLARIFICATION REQUEST\n1. Is the red lid allowed?\nIf not, which lid is to be used?\n2. Is the bolt list of the shed held?"}])
     assert len(goes_on) == 2
+    same = "Which of the two sheets shall be followed?"
+    red, blue = "The red lid is 5 mm on one sheet and 6 mm on the other.", "The blue lid is 7 mm on one sheet and 8 mm on the other."
+    for a, b in (("1. ", "2. "), ("", "")):
+        got = Q.section_requests([{"filename": "f.pdf", "page": 1, "text": f"Head\nForm\nYard\nCLARIFICATION REQUEST\n{a}{red}\n{same}"}, {"filename": "f.pdf", "page": 2, "text": f"\n{b}{blue}\n{same}"}])
+        assert " ".join(r["question"] for r in got).count(same) == 2
+    listed = "Head\nForm\nYard\nCLARIFICATION REQUEST\nKindly answer the items as follows-\n1. Is the red lid allowed here?\n2. Is the bolt right, by sheet LID-\n3. Is the blue lid allowed here?"
+    assert len(Q.section_requests([{"filename": "f.pdf", "page": 1, "text": listed}])) == 3

@@ -16,7 +16,11 @@ TECH, PRICE = "\u201cThe lid shall have eight bolts\u201d", "\u201cThe price of 
 @pytest.mark.parametrize("words", [
     "The contractor bears the cost.", "This is for the CONTRACTOR's account.", "CONTRACTOR shall do this at its own expense.", "This does not affect cost or schedule.",
     "The CONTRACT price remains unchanged.", "The lid is within the lump sum.", "The change is cost neutral.", "No time extension is given.", "There is no cost or schedule impact.",
-    "The lid is fitted at no additional cost to COMPANY."])  # fmt: skip
+    "The lid is fitted at no additional cost to COMPANY.", "CONTRACTOR is responsible for all costs.", "All costs are the CONTRACTOR's responsibility.",
+    "The CONTRACTOR bears all associated costs.", "The CONTRACTOR covers the cost.", "The costs lie with the CONTRACTOR.", "This is at the CONTRACTOR's risk and cost.",
+    "The bolts are included in the CONTRACT price.", "COMPANY will not pay for the additional bolts.", "The bolts are given free of charge.", "The project schedule is unaffected.",
+    "The schedule remains unchanged.", "Costs will not increase.", "The completion date does not change.", "There is no delay to the project.", "This is not a variation.",
+    "This does not constitute a change to the CONTRACT."])  # fmt: skip
 def test_a_cost_position_is_seen_however_it_is_worded(words):
     assert K.unproved(words) and K.unproved(f"{words[:-1]} {TECH} [S1].")  # words on the lid alone prove nothing about who pays
     assert not K.unproved(f"{words[:-1]} {PRICE} [S1].")
@@ -25,7 +29,9 @@ def test_a_cost_position_is_seen_however_it_is_worded(words):
     assert T.COST_REASON in T.approval_reasons({"answer": f"The lid has eight bolts {TECH} [S1]. {words}", "citations": [], "model": "m"})
 
 
-@pytest.mark.parametrize("words", ["The coating schedule stays.", "The pipe is schedule 80.", "Schedule A governs.", "The lid carries the load.", "No bolt is needed.", f"{K.COST_OPEN}."])
+@pytest.mark.parametrize("words", ["The coating schedule stays.", "The pipe is schedule 80.", "Schedule A governs.", "The lid carries the load.", "No bolt is needed.", "The wind load is borne by the base plate.",
+    "The impact test shall be done and the cost study stays.", "The pump shall not be changed and the price list shall be sent.", "No change to the schedule of rates is asked.",
+    "CONTRACTOR shall submit the lid drawing without delay.", "This reply does not decide any cost or schedule impact.", f"Item 2: {K.COST_OPEN}.", f"{K.COST_OPEN}."])
 def test_other_words_are_no_cost_position(words):
     assert not K.states(words)
 
@@ -46,3 +52,31 @@ def test_a_cost_the_ai_calls_not_needed_is_not_let_through():
     assert got["cost"]["text"] == f"{K.COST_OPEN}." and "bears the cost" in got["notes"][0]
     kept = D.settled({**sheet, "cost": {"needed": False, "answer": "no_impact", "text": "", "notice": ["Within 14 days."]}})
     assert "Within 14 days." in kept["notes"][0]
+
+
+@pytest.mark.parametrize("words", ["so there is no cost or schedule impact", "and all costs are the CONTRACTOR's responsibility", "at no additional cost to COMPANY"])
+def test_a_technical_quote_behind_a_cost_position_is_shown_and_holds_approval(words):
+    """The quotation was dropped where the sentence says its words itself, and nothing told that it speaks of the lid alone (review of 23 Dec 2026)."""
+    with A.query_material("Which lid?", ""):
+        shown = A.verify_claims(f'1. The lid shall have eight bolts, {words} [S1 "The lid shall have eight bolts"].', [LID], question="Which lid?", label_failed=True)[0]
+        proved = A.verify_claims('1. The bolts are included in the price of the lid [S1 "The price of the lid includes all of its bolts"].', [LID], question="Which lid?", label_failed=True)[0]
+    assert T.COST_REASON in T.approval_reasons({"answer": shown, "citations": [], "model": "m"})
+    assert T.COST_REASON not in T.approval_reasons({"answer": proved, "citations": [], "model": "m"})
+
+
+def test_a_refusal_stays_open_while_its_clause_has_an_exception_nobody_settled():
+    mark = '[S1 "The lid shall have eight bolts"]'
+    ask = {"items": [1], "asks": "Two lids?", "kind": "asks_company", "stance": "not_accepted", "decision": f"Two lids are not accepted {mark}.", "their_reasons": f"The lid list does not allow it {mark}.",
+           "conditions": ["The lid is red."], "to_do": [{"text": "Take the second lid off the drawing.", "is": D.DO}], "to_submit": ["The lid list."]}  # fmt: skip
+    sheet = {"exceptions": [{"clause": "LID-1 4.2", "words": "except as required by this paper", "here": "open", "text": f"No clause seen {mark}."}], "requests": [ask, {**ask, "stance": "confirmed"}],
+             "conflict": {"asked": True, "answer": "none", "text": f"There is no conflict {mark}."}, "notes": "Compare the lids."}  # fmt: skip
+    got = D.kept_open(sheet)
+    first, second = got["requests"]
+    assert (first["stance"], first["decision"], first["to_do"], first["conditions"], first["their_reasons"]) == ("not_yet_confirmed", f"{D.NOT_YET} {mark}.", [{"text": D.WAIT, "is": D.DO}], ["The lid is red."], [])
+    assert second["stance"] == "confirmed" and got["conflict"]["answer"] == "either_way"
+    assert "Two lids are not accepted" in got["notes"][0] and "Take the second lid off" in got["notes"][0] and got["notes"][-1] == "Compare the lids."
+    for here in ("does_not_change_it", "applies", "paper_not_held"):
+        settled = {**sheet, "exceptions": [{**sheet["exceptions"][0], "here": here}]}
+        assert D.kept_open(settled) is settled
+    other = {**sheet, "exceptions": [{"clause": "LID-9 7.7", "words": 'except red ones [S4 "except the red ones here"]', "here": "open"}]}
+    assert D.kept_open(other) is other

@@ -173,6 +173,8 @@ def settled(sheet: dict) -> dict:
     from .technical_query_second_look import _MARK
 
     conflict, cost = (v if isinstance(v := sheet.get(k), dict) else {} for k in ("conflict", "cost"))
+    if not cost and (loose := " ".join(_strings(sheet.get("cost")))):
+        cost = {"text": loose}
     was, before = cost.get("answer"), str(cost.get("text") or "").strip()
     found = " ".join(t for k in ("entitlement", "notice") for t in _strings(cost.get(k)))
     if conflict.get("asked") is not True and cost.get("needed") is not True and was in (None, "no_impact") and not (before or found):
@@ -182,6 +184,49 @@ def settled(sheet: dict) -> dict:
     if not proved:
         cost = {**cost, "needed": True, "answer": "depends", "text": technical_query_cost.COST_OPEN + "."}
     return {**sheet, "cost": cost, "notes": [note, *_strings(sheet.get("notes"))]}
+
+
+NOT_YET = "This is not yet confirmed, because the clause that speaks of it has an exception that is not settled"
+WAIT = "Do not carry out what is asked here until COMPANY has decided it."
+WAS_REFUSED = "Decide this before approval. The app refused it, but an exception of that clause is not settled, so the letter leaves it open. It had put: "
+
+
+def kept_open(sheet: dict) -> dict:
+    """A refusal that rests on a clause with an exception nobody settled (`exceptions`, `here`: open) is not said as one: the letter says that it is not yet
+    confirmed, and what the app had put stands in the notes (23 Dec 2026: a thing was refused although the clause itself allowed it where another one asks for it)."""
+    exceptions = [e for e in sheet.get("exceptions") or [] if isinstance(e, dict) and e.get("here") == "open"] if isinstance(sheet.get("exceptions"), list) else []
+    sources = {n for e in exceptions for n, _q in _proofs(" ".join(_strings([e.get("words"), e.get("text"), e.get("clause")])))}
+    clauses = {c for e in exceptions for c in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){1,5}\b", str(e.get("clause") or ""))}
+    if not (sources or clauses):
+        return sheet
+
+    def rests(text: object) -> bool:
+        said = str(text or "")
+        return bool({n for n, _q in _proofs(said)} & sources or set(re.findall(r"\b\d{1,3}(?:\.\d{1,3}){1,5}\b", _unmarked_words(said))) & clauses)
+
+    from .technical_query_second_look import _MARK
+
+    aside: list[str] = []
+    requests: list = []
+    for r in sheet.get("requests") or []:
+        if not isinstance(r, dict) or r.get("stance") != "not_accepted" or not rests(r.get("decision")):
+            requests.append(r)
+            continue
+        mark = next((m.group(0) for m in _MARK.finditer(str(r["decision"]))), "")
+        said = {k: _strings(r.get(k)) for k in ("their_reasons", "conditions")}
+        things = r.get("to_do") if isinstance(r.get("to_do"), list) else [r.get("to_do")]
+        steps = [t for d in things for t in _strings(d.get("text") if isinstance(d, dict) else d)]
+        aside.append(WAS_REFUSED + " ".join([str(r["decision"]), *(t for v in said.values() for t in v if rests(t)), *steps]))
+        requests.append({**r, "stance": "not_yet_confirmed", "decision": f"{NOT_YET} {mark}".strip() + ".", "to_do": [{"text": WAIT, "is": DO}],
+                         **{k: [t for t in v if not rests(t)] for k, v in said.items()}})  # fmt: skip
+    if not aside:
+        return sheet
+    out = {**sheet, "requests": requests}
+    conflict = sheet.get("conflict")
+    if isinstance(conflict, dict) and rests(conflict.get("text")):
+        aside.append(WAS_REFUSED + str(conflict["text"]))
+        out["conflict"] = {**conflict, "answer": "either_way", "text": "COMPANY has not yet confirmed whether there is a conflict."}
+    return {**out, "notes": [*aside, *_strings(sheet.get("notes"))]}
 
 
 #: To handle "the conflict" as one: with the decision that there is none, the letter would say both.
@@ -211,7 +256,7 @@ def without_claims(sheet: dict) -> dict:
         out = []
         for t in things:
             words = _unmarked_words(t)
-            head = ASIDE if claims and _CLAIM.search(t) else NO_SUCH if none and _HANDLES_IT.search(words) else None
+            head = ASIDE if claims and _CLAIM.search(words) else NO_SUCH if none and _HANDLES_IT.search(words) else None
             aside.append(head + t) if head else out.append(t)
         return out
 
@@ -698,7 +743,7 @@ def written(question: str, prompt: str, ask: Callable[..., str], beside: Callabl
             return None
         missing = [PAPER_NOT_HELD + str(e["paper"]).strip() for e in sheet.get("exceptions") or [] if isinstance(e, dict) and e.get("here") == "paper_not_held" and truly_not_held(e.get("paper"))]
         unsettled = [*(NOT_DECIDED + r for r in not_decided(sheet, question)), *(EXCEPTION_OPEN + e for e in open_exceptions(sheet, prompt))]
-        sheet = with_known_marks(without_claims(needed_things(settled(sheet))), prompt, question)
+        sheet = with_known_marks(without_claims(needed_things(settled(kept_open(sheet)))), prompt, question)
         listed, points = numbered(sheet)
         # never less room than the decisions themselves take: "say all of it" and "too long" had every letter written twice (23 Dec 2026)
         most = max(most_words(sheet), words([p.text for p in points]))

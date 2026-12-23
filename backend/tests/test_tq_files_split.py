@@ -258,7 +258,7 @@ def test_a_form_whose_one_box_company_has_filled_is_answered_and_its_words_never
         assert M.form_begun(of(begun)) and not M.form_begun(of(empty))  # and no picture of that form's page is shown either
 
 
-def test_companys_words_are_taken_whole_and_nothing_of_the_contractors():
+def test_companys_words_are_taken_whole_and_nothing_of_the_contractors(monkeypatch):
     """Two reviews, 23 Dec 2026: words behind "Note:" or "CONTRACTOR shall:" were left in, and an enclosure lost its own text."""
     from app import correspondence as C
     from app import technical_query_material as M
@@ -266,15 +266,26 @@ def test_companys_words_are_taken_whole_and_nothing_of_the_contractors():
     box2 = "COMPANY RESOLUTION/INSTRUCTION TO PROCEED ACCORDING TO EVALUATION"
     inside = ["Not accepted at all.", "Note: the lid stays.", "CONTRACTOR shall do the following:", "Position the lid at the shed."]
     pages = ["Header\nWhich lining?", "\n".join(["Header", f"{EVAL}:", *inside[:2], box2, *inside[2:], "Query Closed: No", "Note: kept"]), "Header\nAttachment 1\nThe lid data."]
-    said, rest = C.own_reply(pages)
-    assert said == " ".join(inside) and rest == [pages[0], f"Header\n{EVAL}:\n{C.REPLY_HIDDEN}\n{box2}\nQuery Closed: No\nNote: kept", pages[2]]
-    for foot in ("Position Name Signature", "Attachment 2: lid list", "CONTRACTOR'S RESPONSE"):
-        assert C.own_reply([f"Which?\n{EVAL}\nKeep it.\n{box2}\nAs above.\n{foot}\nThe lid data."])[1][0].endswith(f"{foot}\nThe lid data.")
-    assert C.own_reply([f"Which?\n{EVAL}\n{box2}\nWrite here", "The contractor's next page."]) == ("", [f"Which?\n{EVAL}\n{box2}\nWrite here", "The contractor's next page."])
+    said, rest, _ended = C.own_reply(pages)
+    assert said == " ".join(inside) and rest == [pages[0], f"Header\n{EVAL}:\n{C.REPLY_HIDDEN}\n{box2}\n{C.REPLY_HIDDEN}\nQuery Closed: No\nNote: kept", pages[2]]
+    for foot in ("Position Name Signature", "Attachment 2: lid list", "CONTRACTOR'S RESPONSE", "Contractor final comments:", "CONTRACTOR'S PROPOSAL", "Question:"):
+        assert C.own_reply([f"Which?\n{EVAL}\nKeep it.\n{box2}\nAs above.\n{foot}\nThe lid data."])[1][0].endswith(f"{foot}\nThe lid data."), foot
+    assert C.own_reply([f"Which?\n{EVAL}\n{box2}\nWrite here", "The contractor's next page."])[0] == ""
+    # a title printed again by the page break, a wrapped line that starts like a foot, a numbered title
+    twice = [f"Which?\n7. {EVAL}\nThe red lid is refused.", f"{EVAL}\nSee\nAttachment 3: the blue lid is refused.\nQuery Closed: No"]
+    assert C.own_reply(twice)[0] == "The red lid is refused. See Attachment 3: the blue lid is refused."
+    assert not any("refused" in page for page in C.own_reply(twice)[1])
+    short = [f"Which lid is right for the shed?\n{EVAL}\nUse the red lid.\n{box2}\nNo blue lid.\nQuery Closed: No"]
+    assert F.own_reply_of("none", "f.pdf", short)[0] == "Use the red lid. No blue lid."
+    assert F.own_reply_of("none", "f.pdf", [f"Which lid is right for the shed?\n{EVAL}\n{box2}\nShed Works form 2"]) is None  # a page's foot is no answer
     with db.connect() as conn:  # an enclosure is given whole, whatever it reads like
         conn.execute("INSERT INTO documents(id, filename, sha256, size_bytes, stored_path, status, uploaded_at) VALUES ('enc', 'e.pdf', 'enc', 1, '/nowhere/e.pdf', 'completed', '2026-01-01')")
         conn.execute("INSERT INTO pages(document_id, page_no, text, char_count, batch_no) VALUES ('enc', 1, ?, 9, 1)", (f"{EVAL}\nThe old lid was not accepted by COMPANY.\nQuery Closed: Yes",))
         assert "The old lid was not accepted" in M._attachment(conn, "enc", 1, "application/pdf")
+        conn.execute("UPDATE pages SET text='', needs_ocr=1 WHERE document_id='enc'")  # a scanned form: the app's own reading of the page tells
+        conn.execute("INSERT INTO page_ocr(document_id, page_no, text, char_count, engine, model, dpi, box_count, seconds, recognised_at, batch_no) VALUES ('enc', 1, ?, 9, 'x', 'x', 300, 1, 1, '2026-01-01', 1)", (f"Which?\n{EVAL}\nThe old lid was not accepted by COMPANY.\nQuery Closed: Yes",))
+        monkeypatch.setattr(M.part_search, "readings_of", lambda *a, **k: [{"label": "Page picture", "document_id": "enc", "page_no": 1, "status": "read", "text": "The old lid was not accepted."}])
+        assert "not accepted" not in M._attachment(conn, "enc", 1, "application/pdf", "enc.pdf") and "not accepted" in M._attachment(conn, "enc", 1, "application/pdf")
 
 
 def test_a_reply_is_never_written_into_another_queries_form():
