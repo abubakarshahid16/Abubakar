@@ -70,13 +70,14 @@ def test_an_open_point_says_why_and_only_a_failed_search_asks_for_one_more_round
               {"point": "An old reply?", "answered": False, "open_because": C.NO_REPLY}, {"point": "The rule?", "answered": False}, {"point": "Done", "answered": True}]  # fmt: skip
     assert [p["point"] for p in C.unfinished(points)] == ["The rule?"]
     left = C.open_text(points, C.Followed())
-    assert "`to_submit`" in left and "never write that it does not exist" in left and "An old reply?" not in left and "Done" not in left
+    assert "ask for it when" in left and "never write that it does not exist" in left and "An old reply?" not in left and "Done" not in left
 
 
 def _pages(*rows):
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
     conn.execute("CREATE TABLE pages(document_id, page_no, text)")
+    conn.execute("CREATE TABLE page_ocr(document_id, page_no, text, error)")
     conn.executemany("INSERT INTO pages VALUES(?,?,?)", rows)
     return conn
 
@@ -88,3 +89,33 @@ def test_a_drawing_inside_a_merged_file_is_found_by_the_number_on_its_page():
     own, named = R.Loop.pages_numbered(run, conn, "LID-QX-41-73")
     assert [(p["document_id"], p["page"]) for p in own] == [("merged", 7)] and [(p["document_id"], p["page"]) for p in named] == [("spec", 3)]
     assert R.Loop.pages_numbered(run, conn, "LID") == ([], []) and R.Loop.pages_numbered(run, conn, "lid diagram") == ([], [])
+
+
+def test_a_scanned_drawing_is_found_by_its_recognised_text_and_running_text_is_no_title_block():
+    conn = _pages(("merged", 7, "x"), ("spec", 3, "Lids shall follow this document notwithstanding LID-QX-41-73."))
+    conn.execute("INSERT INTO page_ocr VALUES('merged', 7, 'DWG NO: LID-QX-41-73', NULL)")
+    own, named = R.Loop.pages_numbered(SimpleNamespace(readable=frozenset({"merged", "spec"})), conn, "LID-QX-41-73")
+    assert [p["page"] for p in own] == [7] and [p["page"] for p in named] == [3]
+
+
+def test_a_clause_that_only_has_neighbours_here_is_not_called_found():
+    run = _Run("7.6 Lids shall meet clause 9.4.")
+    run.tool_clause = lambda _conn, inp: run.add(None, {"document_id": "book", "text": "9.3 An invented neighbour."})
+    got = C.follow_up(run, None, [1], "t")
+    assert got.found == [] and got.nothing == ["[S1] sends to its clause 9.4"] and "is open" in C.open_text([], got)
+    assert C.referred_in("Lids shall meet section 5.2.1 of Invented Book 9 and section 4.1 of this book.") == ["4.1"]
+
+
+def test_the_last_round_never_takes_away_a_point_that_was_answered():
+    from app import technical_query_agent as TA
+
+    run = TA.Investigation.__new__(TA.Investigation)
+    run.result, run.asked_last, run.sources, run.plans, run.followed, run.failed = TA.Result(), True, [], {}, C.Followed(), {}
+    run.looked, run.looked_pages, run.readable, run.title = {}, set(), frozenset(), ""
+    done, still = {"point": "Which plan?", "sources": [1], "answered": True}, {"point": "Which lid?", "sources": [], "answered": False}
+    run.result.points = [done, still]
+    run._completed = lambda _route: ""
+    run.on_finish({"points": [{"point": "Which lid?", "sources": [], "answered": False, "open_because": C.CONTRACTOR}]})
+    assert [(p["point"], p["answered"]) for p in run.result.points] == [("Which lid?", False), ("Which plan?", True)] and run.result.points[0]["open_because"] == C.CONTRACTOR
+    run.on_finish({"points": []})
+    assert len(run.result.points) == 2

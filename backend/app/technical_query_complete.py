@@ -4,7 +4,7 @@ recorded as finished with points still open, and one reply refused a design on a
 One check, made once the app has given its points and before anything is decided. Code goes through the sources those points rest on:
   * a clause that decides "except as required by this standard", "unless otherwise specified": the same paper is searched for what the exception means;
   * a clause that sends the reader to another clause of its paper that was not read: that clause is read;
-  * a look-up the app asked for that was not run, or whose document could not be opened;
+  * a look-up the app asked for that was not run;
   * a point that is still open, with the app's own reason for it.
 What was found is put among the sources and handed back with the challenge that every look-through gets anyway, so no request is added for it. A point that
 is open for no good reason gets one more round. What stays open is told to the one who decides, each with its kind: what only the contractor can give, a paper
@@ -41,7 +41,7 @@ _SAYING = r"(?:requir|specif|permit|allow|not|stat|indicat|provid|describ|giv|sh
 EXCEPTION = re.compile(rf"\b(?:except(?:ions?|ed)?|unless|other than|save as|notwithstanding)\b[^.;\n]{{0,160}}|\bwhere (?:noted|{_SAYING} otherwise)\b[^.;\n]{{0,80}}|\bor otherwise {_SAYING}\b[^.;\n]{{0,60}}", re.IGNORECASE)
 #: An exception that says itself where its meaning stands: in this paper, in another clause, elsewhere.
 _ELSEWHERE = re.compile(rf"\b(?:{_SAYING}|below|above|elsewhere|herein|otherwise)\b", re.IGNORECASE)
-_REFERS = re.compile(r"\b(?:paragraphs?|sections?|clauses?|sub-?clauses?|sub-?sections?|para\.?)[ \t]{1,3}(\d{1,2}(?:\.\d{1,3}){1,5})(?![\w%]|[.,]\d)", re.IGNORECASE)
+_REFERS = re.compile(r"\b(?:paragraphs?|sections?|clauses?|sub-?clauses?|sub-?sections?|para\.?)[ \t]{1,3}(\d{1,2}(?:\.\d{1,3}){1,5})(?![\w%]|[.,]\d)(?!,?[ ](?:of|in|to)[ ](?!this\b|the[ ]present\b|these\b))", re.IGNORECASE)
 _SENTENCE = re.compile(r"(?<=[.;:])\s+(?=[A-Z(\d])|\n{2,}")
 
 
@@ -104,19 +104,15 @@ def follow_up(run: Any, conn, numbers: list[int], title: str) -> Followed:
     return out
 
 
-def _new(run: Any, before: int, context: int) -> list[str]:
-    return [*(f"S{n}" for n in range(before + 1, len(run.sources) + 1)), *(f"C{n}" for n in range(context + 1, len(run.context) + 1))]
-
-
 def _search(run: Any, conn, doc: str, query: str) -> list[str]:
     """The passages of this one paper for the clause's own subject and the query's title: known ones count too, the app may have passed over them."""
     return list(dict.fromkeys(r for h in run._search(query, run.readable & {doc}) if (r := run.add(conn, h)) is not None))
 
 
 def _clause(run: Any, conn, doc: str, clause: str) -> list[str]:
-    before, context = len(run.sources), len(run.context)
+    """The clause itself, never only its neighbours."""
     run.tool_clause(conn, {"document_id": doc, "clause": clause})
-    return _new(run, before, context) or ([f"S{n}" for n, s in enumerate(run.sources, 1) if s["document_id"] == doc and _heads(s, clause)])
+    return [f"{kind}{n}" for kind, given in (("S", run.sources), ("C", run.context)) for n, s in enumerate(given, 1) if s["document_id"] == doc and _heads(s, clause)]
 
 
 def _heads(source: dict, clause: str) -> bool:
@@ -133,6 +129,8 @@ def told(followed: Followed, points: list[dict], failed: list[str]) -> str:
     lines += [f"- {what}: a search of that paper brought nothing. Look for it in other words, or say in the point that it is open." for what in followed.nothing]
     lines += [f"- This look-up did not work, do it again another way: {f}" for f in failed]
     lines += [f"- Still open: {p['point']} ({REASON_WORDS.get(p.get('open_because'), REASON_WORDS[NOT_LOOKED])})" for p in points if not p.get("answered")]
+    if followed.over:
+        lines.append(f"- {followed.over} more such place(s) in these sources were not looked up: look at those that could change a decision.")
     if not lines:
         return ""
     return "\nCHECKED BY CODE, go through each before you finish again:\n" + "\n".join(lines)
@@ -145,17 +143,17 @@ def unfinished(points: list[dict]) -> list[dict]:
 
 LAST_ROUND = (
     "These points are still open, and nothing says that the contractor has to give them or that the paper is not held. Search each once more in the words the "
-    "contract itself would use, and by the clause or document it names. Then call finish: a point you now can answer with its sources; each other one with "
+    "contract itself would use, and by the clause or document it names. Then call finish again with ALL the points, the answered ones unchanged: a point you now can answer with its sources, each other one with "
     "`open_because`. Do not answer a point without a source:\n"
 )
 OPEN_HEAD = (
     "WHAT THE LOOK-THROUGH LEFT OPEN (checked by code). An open point is never a reason to invent, and never a reason to leave open what the other sources decide:"
 )
 OPEN_RULES = {
-    CONTRACTOR: "only the contractor can give it: ask for it in `to_submit` when the decision waits for it",
-    NOT_HELD: "the paper is not held: decide on what the contractor reports of it, and put the comparison in `notes`",
+    CONTRACTOR: "only the contractor can give it: ask for it when the decision waits for it",
+    NOT_HELD: "the paper is not held: decide on what the contractor reports of it, and put the comparison in the notes for the engineer",
     NOT_SET: "the papers for it were read and none sets it: say who has to settle it under the contract, never invent a rule",
-    NOT_FOUND: "this search did not find it: never write that it does not exist or is not required; when a decision rests on it, say so in `notes`",
+    NOT_FOUND: "this search did not find it: never write that it does not exist or is not required; when a decision rests on it, say so in the notes for the engineer",
 }
 
 
@@ -164,5 +162,5 @@ def open_text(points: list[dict], followed: Followed) -> str:
     lines = [f"- {p['point']}: {OPEN_RULES.get(p.get('open_because'), OPEN_RULES[NOT_FOUND])}." 
              for p in points if not p.get("answered") and p.get("open_because") != NO_REPLY]  # fmt: skip
     # without the look-through's own source numbers: the reply numbers its sources again
-    lines += [f"- {re.sub(r'^\[S\d+\]', 'a source', what)}, and what that means was not found: name it in `exceptions` as open." for what in followed.nothing]
+    lines += [f"- {re.sub(r'^\[S\d+\]', 'a source', what)}, and the look-up of what that means brought nothing: unless a source given here shows it, say in the notes for the engineer that it is open." for what in followed.nothing]
     return "\n".join([OPEN_HEAD, *lines]) if lines else ""

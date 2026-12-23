@@ -97,7 +97,7 @@ DECIDE = (
     "`exceptions`: before you decide the requests, go through each clause your decisions rest on: when its words hold an exception, a condition or a pointer to another clause or paper (\"except as\", "
     "\"unless\", \"as required by\"), one entry. `words`: those words with their mark. Find among ALL sources what they point to. `here`: does_not_change_it or applies, and `text` says why with its mark; "
     "open when no source shows it: then no decision may rest on that clause alone.\n"
-    "5. `requests`: one entry for each thing asked, once, in the contractor's order; requests that one decision answers are one entry. `items`: the numbers of the query's items it answers, as the query numbers them; every item stands in one entry, empty only for a query without numbers. `kind`: `background` for a listed line that only tells facts or is a title or heading of the form, also when it has a number; it gets no decision. "
+    "5. `requests`: one entry for each thing asked, once, in the contractor's order; requests that one decision answers are one entry. `items`: the numbers of the query's items it answers, by the list THE ITEMS OF THE QUERY at the end; every item stands in one entry, empty only for a query without numbers. `kind`: `background` for a listed line that only tells facts or is a title or heading of the form, also when it has a number; it gets no decision. "
     "`decision`: COMPANY's answer first, as COMPANY says it (it is accepted, not accepted, confirmed, or what applies), in one sentence with the one reason that decides it. When an earlier COMPANY answer in the sources decides it, "
     "name it. When the contract sets a route or a plan for such a request, or a paper that already gives what is asked, that is the answer. "
     "`not_yet_confirmed` is ONLY for a proposal whose impact cannot be judged without data the contractor holds, or when two answers are possible and no rule of the contract picks one; the decision then says what holds until then.\n"
@@ -224,6 +224,13 @@ def not_decided(sheet: dict, question: str) -> list[str]:
     return [f"{n}. {text}" for n, text in enumerate(items_of(question), start=1) if n not in has]
 
 
+def _unmarked(text: object) -> str:
+    """The words, with a source mark's own quotation as plain words."""
+    from .technical_query_second_look import _MARK
+
+    return _MARK.sub(lambda m: '"' + m.group(2).strip(' :"\u201c\u201d') + '"', str(text or ""))
+
+
 def open_exceptions(sheet: dict, prompt: str) -> list[str]:
     """The exceptions of the clauses the decisions quote that nobody settled: said to be open, or in the quoted sentence of the source and passed over."""
     from .technical_query_complete import EXCEPTION, points_elsewhere, sentences_of
@@ -231,15 +238,16 @@ def open_exceptions(sheet: dict, prompt: str) -> list[str]:
     from .technical_query_second_look import _plain_words
 
     told = [e for e in sheet.get("exceptions") or [] if isinstance(e, dict)]
-    out = [f"{_short(e.get('clause'), 120)}: {_short(e.get('words'), 240)}" for e in told if e.get("here") not in ("does_not_change_it", "applies")]
+    out = [f"{_short(e.get('clause'), 120)}: {_short(_unmarked(e.get('words')), 240)}" for e in told if e.get("here") not in ("does_not_change_it", "applies")]
     looked_at = [(n, q) for e in told for n, q in _proofs(str(e.get("words") or ""))]
+    plain = [w for e in told if not _proofs(str(e.get("words") or "")) and len((w := _plain_words(str(e.get("words") or ""))).split()) > 2]
     blocks = blocks_of(prompt)
     rests_on = _strings([sheet.get("conflict"), sheet.get("duty"), [[r.get("decision"), r.get("conditions")] for r in _asked(sheet)]])
     for n, quote in dict.fromkeys(p for text in rests_on for p in _proofs(text)):
         for sentence in sentences_of(blocks.get(n, "")):
             said = _plain_words(sentence)
             found = EXCEPTION.search(sentence) if quote and quote in said else None
-            if found and points_elsewhere(found.group(0)) and not any(n == m and (q in said or said in q) for m, q in looked_at):
+            if found and points_elsewhere(found.group(0)) and not any(n == m and (q in said or said in q) for m, q in looked_at) and not any(w in said for w in plain):
                 out.append(_short(sentence, 300))
     return list(dict.fromkeys(out))
 
@@ -440,12 +448,13 @@ def _filled(done: _Try, carried: object) -> _Try:
     """The letter with each small point it did not say, in the decided words: a clause that is not there, a thing to do or to submit, an answer to the
     contractor's own reason. It takes the place of a sentence that was meant to say only this one, else it is added in its own field. A decision, a condition and
     the cost position are never put in by code. (23 Dec 2026: 7 of 11 letters were written a second time, up to 77 s, for one or two such points.)"""
-    from .technical_query_second_look import _texts
+    from .technical_query_second_look import _texts, marks_inside
 
     small = [p for p in done.left if re.match(r"N|R\d+\.[TSA]\d", p.id)]
     if not small:
         return done
     at = _carriers(done.letter, carried)
+    small = [p._replace(text=p.text if p.text.rstrip("*")[-1:] in (".", "!", "?", "]") else p.text + ".") for p in small]
     fields = {name: _texts(done.letter, name) for name in ("evaluation", "resolution", "information_required")}
     said = []
     for p in small:
@@ -458,14 +467,16 @@ def _filled(done: _Try, carried: object) -> _Try:
         said.append(p)
         if place:
             name, n = place
-            fields[name][n] = fields[name][n].replace(mine[0], p.text)
+            label = re.match(r"\W{0,3}Items?[ ][^:]{1,40}:[ ]", mine[0])  # which item it answers stays in front
+            fields[name][n] = fields[name][n].replace(mine[0], (label.group(0) if label else "") + p.text)
         elif ".T" in p.id or ".S" in p.id:
             fields["resolution" if ".T" in p.id else "information_required"].append(p.text)
         else:  # beside the answer to its request, else at the end of the evaluation
             decided = at.get(p.id.split(".")[0], ([], ""))[0]
             n = next((n for n, line in enumerate(fields["evaluation"]) if any(d in line for d in decided)), -1)
             fields["evaluation"][n] = f"{fields['evaluation'][n]} {p.text}"
-    return done._replace(letter={**done.letter, **{k: v for k, v in fields.items() if v}}, left=[p for p in done.left if p not in said])
+    ids = {p.id for p in said}
+    return done._replace(letter=marks_inside({**done.letter, **{k: v for k, v in fields.items() if v}}), left=[p for p in done.left if p.id not in ids])
 
 
 class _Try(NamedTuple):
@@ -539,12 +550,19 @@ def written(question: str, prompt: str, ask: Callable[..., str], beside: Callabl
     from .aim_review.prompts import parse_json
     from .answer import _PROPOSAL_RULE
     from .claude_host import HostTimeout
+    from .technical_query_items import items_of
     from .technical_query_second_look import _texts, letter_lines, words
 
     try:
+        items = items_of(question)
+        if items:  # the count that `items` and the check on it both use
+            prompt += "\n\nTHE ITEMS OF THE QUERY, by the numbers for `items`:\n" + "\n".join(f"{n}. {text}" for n, text in enumerate(items, start=1))
         sheet = parse_json(ask(DECIDE + _PROPOSAL_RULE, prompt, SHEET) or "", SHEET_KEYS)
         if isinstance(sheet, dict) and (missed := not_decided(sheet, question)):  # once more, for a request no entry answers
-            again = parse_json(ask(DECIDE + _PROPOSAL_RULE, prompt + MISSED + "\n".join(missed), SHEET) or "", SHEET_KEYS)
+            try:
+                again = parse_json(ask(DECIDE + _PROPOSAL_RULE, prompt + MISSED + "\n".join(missed), SHEET) or "", SHEET_KEYS)
+            except Exception as exc:  # noqa: BLE001 - the first decisions stand, and what they miss holds approval
+                again = errors.fell_back("technical_query_decide: the second try of the decisions did not finish; the first stands", exc, None)
             if isinstance(again, dict) and len(not_decided(again, question)) < len(missed):
                 sheet = again
         if not isinstance(sheet, dict) or not any(isinstance(r, dict) and str(r.get("decision") or "").strip() for r in _asked(sheet)):

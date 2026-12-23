@@ -648,8 +648,8 @@ RULE_REASON = ("A rule this reply decides by was not shown to fit this case: see
                "out when the rule does fit.")
 DECIDED_REASON = ("The letter leaves out a decision, a condition or the cost position, or says it another way than it was decided: see the first note for the "
                   "engineer. Correct the letter, or take the note out when the letter is right.")
-NOT_DECIDED_REASON = ("A request of the contractor was not decided: see the first note for the engineer. Answer it in the letter, or take the note out when it is answered.")
-EXCEPTION_REASON = ("A clause this reply rests on has an exception that was not settled: see the first note for the engineer. Look at what the exception points to, then "
+NOT_DECIDED_REASON = ("A request of the contractor was not decided: see the notes for the engineer. Answer it in the letter, or take the note out when it is answered.")
+EXCEPTION_REASON = ("A clause this reply rests on has an exception that was not settled: see the notes for the engineer. Look at what the exception points to, then "
                     "correct the decision or take the note out.")
 #: A check that did not finish is no check passed (independent audit, 23 Dec 2026: this note alone held nothing).
 RULE_NOT_RUN_REASON = ("The check that each contract rule fits this case did not finish, so nothing is shown yet: press Write the reply again, or look at "

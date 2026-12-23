@@ -164,7 +164,7 @@ def _page_of(inp: dict) -> int | None:
 
 
 #: The words in front of a drawing's own number in its title block, as text recognition gives them.
-_TITLE_BLOCK = re.compile(r"\b(?:dr[ao]wing|drg|[do]wg|doc(?:ument)?)\b[\s.:]{0,4}(?:no|n[o\u00b0\u00ba]|number|num|#)", re.IGNORECASE)
+_TITLE_BLOCK = re.compile(r"\b(?:dr[ao]wing|drg|[do]wg|doc(?:ument)?)\b[\s.:]{0,4}(?:number\b|num\b|no\b|n\u00b0|n\u00ba|#)", re.IGNORECASE)
 
 
 def doing(name: str, inp: dict) -> str:
@@ -685,9 +685,10 @@ class Loop:
         parts = re.findall(r"[A-Za-z0-9]+", number)
         if len(parts) < 2 or len(norm(number)) < 6 or not re.search(r"\d", number):
             return [], []
-        likes = " AND ".join("p.text LIKE ?" for _ in parts)
+        whole_text = "COALESCE(p.text, '') || char(10) || COALESCE(o.text, '')"  # a scanned page has its words in `page_ocr`
+        likes = " AND ".join(f"{whole_text} LIKE ?" for _ in parts)
         rows = conn.execute(
-            f"SELECT p.document_id, p.page_no, p.text FROM pages p WHERE p.document_id IN (SELECT value FROM json_each(?)) AND {likes} ORDER BY p.document_id, p.page_no",
+            f"SELECT p.document_id, p.page_no, {whole_text} FROM pages p LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no AND o.error IS NULL WHERE p.document_id IN (SELECT value FROM json_each(?)) AND {likes} ORDER BY p.document_id, p.page_no",
             (json.dumps(sorted(self.readable)), *(f"%{part}%" for part in parts))).fetchall()  # fmt: skip
         whole = re.compile(r"(?<![A-Za-z0-9])" + r"[\W_]{1,3}".join(map(re.escape, parts)) + r"(?![A-Za-z0-9]|[-\u2013]\d)", re.IGNORECASE)
         own, named = [], []
@@ -708,7 +709,7 @@ class Loop:
         refs = [r for p in own[:4] if (r := self.add(conn, {"document_id": p["document_id"], "page_start": p["page"], "page_end": p["page"], "text": p["text"]})) is not None]
         lines = [f"- page {p['page']} of document {p['document_id']}" for p in shown]
         said = (
-            f"No file carries the number {number!r}, but it stands in the title block of a page inside a held file, so the paper IS held. Look at that page:"
+            f"No file carries the number {number!r}, but it stands in the title block of a page inside a held file, so the paper seems to be held. Look at that page:"
             if own
             else f"No file carries the number {number!r}. It is named on these pages; one of them may be the paper itself inside a merged file: open or look at the page "
             "before you say that it is not held:"

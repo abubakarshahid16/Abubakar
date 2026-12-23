@@ -450,7 +450,11 @@ class Investigation(agentic_rag.Loop):
         from . import evidence_authority as EA
         from . import technical_query_routes
 
+        before = self.result.points
         super().on_finish(inp)
+        if self.asked_last:  # the last round asks for the open points: an earlier point it does not give again stands as it was
+            again = {_words_of(p["point"]) for p in self.result.points}
+            self.result.points = [*self.result.points, *(p for p in before if _words_of(p["point"]) not in again)]
         route = inp.get("route") if isinstance(inp.get("route"), dict) else {}
         said = " ".join(f"{route.get('request_kind') or ''}: {route.get('handled_by') or ''}".split()).strip(": ")
         found = agentic_rag.points_of({"points": [{"point": said, "sources": route.get("sources")}]}, len(self.sources))
@@ -493,6 +497,12 @@ class Investigation(agentic_rag.Loop):
             from . import errors
 
             return errors.fell_back("technical_query_agent: the exceptions of the deciding clauses were not looked up", exc, "")
+
+    def run(self, start: list[dict], cancel=None) -> Result:
+        result = super().run(start, cancel)
+        if self.asked_last:  # it had finished before its last round: a stop in that round takes nothing away
+            result.stopped = "finished"
+        return result
 
     @staticmethod
     def _call_key(name: str, inp: dict) -> tuple[str, str]:
@@ -672,6 +682,10 @@ class Investigation(agentic_rag.Loop):
         stack.enter_context(claude_approved.technical_query_lane(carried, own_attachments=carried - self.cited))
         stack.enter_context(claude_approved.carrying(carried))
         return stack
+
+
+def _words_of(point: str) -> str:
+    return re.sub(r"\W+", " ", point).strip().casefold()
 
 
 def _blocked(conn, doc: str) -> bool:

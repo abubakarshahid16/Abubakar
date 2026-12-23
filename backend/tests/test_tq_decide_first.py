@@ -500,7 +500,9 @@ def test_a_request_no_entry_answers_is_asked_for_once_more_and_then_holds_approv
     whole = {**SHEET, "requests": [{**SHEET["requests"][0], "items": [1, 2]}]}
     told, ask = _asks(sheet, whole, LETTER)
     assert D.NOT_DECIDED not in D.written(asked, PROMPT, ask) and len(told) == 3
-    assert D.not_decided(SHEET, "May the lid be shorter?") == []
+    assert D.not_decided(SHEET, "May the lid be shorter?") == [] and "2. May the lid be red?" in told[0]
+    told, ask = _asks(sheet, TimeoutError("late"), LETTER)
+    assert json.loads(D.written(asked, PROMPT, ask))["notes"][0].startswith(D.NOT_DECIDED)  # the first decisions stand
 
 
 def test_an_exception_of_a_deciding_clause_that_nobody_settled_holds_approval():
@@ -510,7 +512,9 @@ def test_an_exception_of_a_deciding_clause_that_nobody_settled_holds_approval():
     assert "except as required" in found
     entry = {"clause": "Book 1", "words": '[S1 "except as required by this invented book"]', "here": "does_not_change_it"}
     assert D.open_exceptions({**sheet, "exceptions": [entry]}, prompt) == []
-    assert D.open_exceptions({**sheet, "exceptions": [{**entry, "here": "open"}]}, prompt)
+    assert D.open_exceptions({**sheet, "exceptions": [{**entry, "words": "except as required by this invented book"}]}, prompt) == []
+    (said,) = D.open_exceptions({**sheet, "exceptions": [{**entry, "here": "open"}]}, prompt)
+    assert said == 'Book 1: "except as required by this invented book"'
     assert D.open_exceptions({**sheet, "requests": [{**sheet["requests"][0], "decision": 'It is red [S2 "The lids are red"].'}]}, prompt) == []
     assert any("exception" in r for r in _reasons(json.dumps({**LETTER, "notes": [D.EXCEPTION_OPEN + found]})))
 
