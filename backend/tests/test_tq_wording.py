@@ -481,3 +481,20 @@ def test_a_section_title_printed_on_both_sides_of_a_page_break_still_opens_its_s
                  f"Blue Shed Works\nTechnical Query\n{title}\nThe lid shall be red as shown on the shed drawing.\nName Position Signature\nPage 2 of 2"]
         got = Q.section_requests([{"filename": "f.pdf", "page": n, "text": t} for n, t in enumerate(pages, 1)])
         assert [r["question"] for r in got] == ["The lid drawing gives no colour. Can the lid be blue here?"], title
+
+
+@pytest.mark.parametrize("title", ["Response:", "Proposed Solution:", "Answer"])
+def test_a_form_that_prints_its_titles_on_every_page_keeps_the_requests_of_every_page(title):
+    from app import technical_query_questions as Q
+
+    def said(one, two):
+        head = "Blue Shed Works\nTechnical Query\n"
+        pages = (f"{head}Query No: 9\nSubject: lid\nQuestion:\n{one}\nPage 1 of 2", f"{head}{two}\nPage 2 of 2")
+        return [r["question"] for r in Q.section_requests([{"filename": "f.pdf", "page": n, "text": t} for n, t in enumerate(pages, 1)])]
+
+    lid, hinge = "Can the lid be blue here instead of red?", "Please confirm the hinge is made of steel."
+    for a, b in (("\nThe lid stays red.", "\nSteel it is."), ("\nRed", "\nSteel"), ("", "")):
+        assert said(f"{lid}\n{title}{a}", f"Query No: 9\nSubject: lid\nQuestion:\n{hinge}\n{title}{b}") == [lid, hinge]
+    assert len(said(f"1. {lid}\n2. Please confirm the hinge size here.\n{title}", f"3. {hinge}\n4. Please confirm the lock is made of brass.\n{title}")) == 4
+    got = " ".join(said(f"The lid drawing gives no colour.\nCan the lid be blue here and\n{title}", f"must the hinge be steel as well?\nPlease confirm the handle size.\n{title}"))
+    assert "blue here and must the hinge be steel as well?" in got and "handle size" in got

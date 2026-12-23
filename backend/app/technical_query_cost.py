@@ -40,6 +40,8 @@ _DECIDES_NOTHING = re.compile(
     rf"|(?:the[ ])?contractor[ ](?:has[ ])?(?:raise[sd]|makes?|made)[ ]no[ ](?:{_BOTH}[ ])?claims?(?:,?[ ]so[ ]no[ ](?:{_BOTH}[ ])?position[ ]is[ ](?:given|taken))?"
     rf"|(?:the[ ])?contractor[ ](?:shall|is[ ]to|must)[ ](?:submit|provide|give)[ ](?:any|its|the)[ ](?:{_BOTH}[ ])?claims?(?:[ ]with[ ](?:its|the)[ ]contractual[ ]basis(?:[ ]and[ ]proof[ ]of[ ]timely[ ]notice)?)?"
     r"(?:[ ]for[ ]company(?:['\u2019]s)?[ ]separate[ ]review)?)\W*", re.IGNORECASE)  # fmt: skip
+#: What may follow "any cost or schedule impact is not confirmed by this reply": nothing, or that it is handled separately.
+_REVIEWED_APART = re.compile(r"\W*(?:(?:and|it)[ ](?:is|are|will[ ]be)[ ](?:handled|reviewed|assessed)[ ]separately(?:[ ]by[ ](?:the[ ])?company)?(?:[ ]under[ ]the[ ]contract)?)?\W*", re.IGNORECASE)
 _ITEM = re.compile(r"^\W*(?:items?[ ]\d{1,3}(?:\W{1,3}\d{1,3})?|\d{1,2})[.:)]\s+", re.IGNORECASE)
 _CITED = re.compile(r"\[S\d{1,3}[^\[\]\n]{0,900}\]")
 
@@ -53,14 +55,16 @@ def is_open(segment: str) -> bool:
 def states(segment: str) -> bool:
     """The sentence's own words, without its quotations, take a cost or schedule position."""
     from .technical_query_position import raises_cost
-    from .technical_query_reply_checks import _COST_POSITION, cost_left_open
+    from .technical_query_reply_checks import _COST_LEFT_OPEN, _COST_POSITION
 
-    if cost_left_open(_QUOTED.sub(" ", segment)):  # "any cost or schedule impact is not confirmed by this reply"
+    if is_open(segment):
         return False
+
     bare = " ".join(_NAMES.sub(" ", _QUOTED.sub(" ", _CITED.sub(" ", segment)).replace(COST_OPEN, " ")).split())
-    if _DECIDES_NOTHING.fullmatch(_ITEM.sub("", bare, count=1)):
+    alone = _ITEM.sub("", bare, count=1)
+    if _DECIDES_NOTHING.fullmatch(alone) or _REVIEWED_APART.fullmatch(_COST_LEFT_OPEN.sub("", alone, count=1)):  # "any cost or schedule impact is not confirmed by this reply", and nothing else
         return False
-    said = " ".join(_QUOTED.sub(" ", _CITED.sub(" ", segment)).replace(COST_OPEN, " ").split())  # with the names of papers and tests too: "the impact test will not delay the works"
+    said = " ".join(_QUOTED.sub(" ", _CITED.sub(" ", segment)).replace(COST_OPEN, "cost").split())  # with the names of papers and tests too: "the impact test will not delay the works"
     return bool(_POSITION.search(bare) or (raises_cost(said) and _COST_POSITION.search(said)))
 
 
