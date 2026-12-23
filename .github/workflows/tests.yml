@@ -17,7 +17,7 @@
 
 #
 # SPEED (owner decision 2026-10-08, #584). The backend suite runs in three
-# parallel shards (pytest-split by measured duration, each with -n auto) beside one job for lint,
+# parallel shards (three then, twelve since 23 Dec 2026; pytest-split by measured duration, each with -n auto) beside one job for lint,
 # mutation anchors and benchmarks. `backend (pytest)` - the name `main`
 # requires - is now an AGGREGATE job that passes only if every shard and that
 # job pass, so branch protection still gates on the whole suite. The installed
@@ -30,7 +30,7 @@
 # set in minutes: one backend job (the tests mapped to the changed files, the
 # whole suite when a file that can affect any test changed, and the cheap
 # checks) and one frontend job (tsc, lint, vitest for the changed files). The
-# FULL set (three shards with the ci_test_ids audit, benchmarks, does the app
+# FULL set (twelve shards with the ci_test_ids audit, benchmarks, does the app
 # start, frontend suite and build, accessibility) runs on a push to main, the
 # nightly schedule, a manual start, and a pull request carrying the label
 # `full-checks` or `live-update`. Before a live update the lead adds the label
@@ -38,6 +38,18 @@
 # `mode` decides; `backend (pytest)` passes in fast mode only when both fast
 # jobs passed, in full mode only when every shard, the checks, the app start and
 # the audit passed, and always fails when `mode` failed.
+
+# LESS WAITING (owner request 2026-12-23). Measured on 22-23 Dec: 14 minutes per
+# full run, the same code tested again after every merge, merges cancelling each
+# other's run on main. Now:
+#   * twelve shards instead of three;
+#   * a pull request whose change needs the whole suite (`mode` asks
+#     scripts/test_changed.py) gets the full set on the shards, instead of the
+#     whole suite in the one fast job, which took longer than its time limit;
+#   * the last job of a green full pull-request run records the git tree it tested;
+#     a push to main with that exact tree reuses the result (scripts/ci_reuse.py says
+#     when, and says "full" in every doubt). The nightly run is always full;
+#   * only a newer push to the SAME pull request cancels a run.
 
 name: tests
 
@@ -64,20 +76,26 @@ permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  # A run on main, the nightly and a manual run each have a group of their own: a
+  # merge never cancels another merge's checks or the nightly.
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Decides FAST or FULL. Full when the event is not a pull request (push to
   # main, nightly schedule, manual start) or the pull request carries the label
-  # `full-checks` or `live-update`. Everything else is fast. No checkout: it
-  # reads only the event.
+  # `full-checks` or `live-update`. Everything else is fast, unless the change
+  # needs the whole suite. A push to main whose exact files already passed the full
+  # set in the pull request is "reused": no other job of this workflow runs again.
   mode:
     name: which checks run
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # the reuse check reads the pull request's run and artifact
     outputs:
-      full: ${{ steps.decide.outputs.full }}
+      full: ${{ steps.reuse.outputs.full || steps.whole.outputs.full || steps.decide.outputs.full }}
     steps:
       - name: Decide fast or full
         id: decide
@@ -94,15 +112,42 @@ jobs:
           echo "event: $EVENT, labels: $LABELS, full: $full"
           echo "full=$full" >> "$GITHUB_OUTPUT"
 
+      - uses: actions/checkout@v7
+        if: github.event_name == 'push' || steps.decide.outputs.full == 'false'
+        with:
+          fetch-depth: ${{ github.event_name == 'push' && 2 || 0 }}
+
+      - name: Did the pull request already pass the full set on exactly this code?
+        id: reuse
+        if: github.event_name == 'push'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_reuse.py
+
+      # Only ever turns fast into full. A failure to work it out means full.
+      - name: Does the change need the whole suite?
+        id: whole
+        if: steps.decide.outputs.full == 'false'
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          if python3 scripts/test_changed.py --base "$BASE" --dry-run --backend-only > plan.txt \
+              && ! grep -q "run the whole suite" plan.txt; then
+            echo "the mapped tests are enough"
+          else
+            echo "full=true" >> "$GITHUB_OUTPUT"
+          fi
+          head -40 plan.txt
+
   # A shard that never starts (fast mode skips it; a run cancelled while `mode`
   # runs never expands it) is recorded under the raw name
-  # "backend shard ${{ matrix.group }}/3": GitHub expands a matrix only for a job
+  # "backend shard ${{ matrix.group }}/12": GitHub expands a matrix only for a job
   # it starts. That record is not a shard; scripts/auto_label.py ignores it.
   # Every job that a ruleset requires keeps a FIXED name (no `${{ }}`): a skipped
   # job is recorded under its raw name text, so a templated required name would
   # never appear (tests/test_ci_workflow.py pins this).
   backend-shard:
-    name: backend shard ${{ matrix.group }}/3
+    name: backend shard ${{ matrix.group }}/12
     needs: mode
     if: needs.mode.outputs.full == 'true'
     runs-on: ubuntu-latest
@@ -110,7 +155,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [1, 2, 3]
+        group: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@v7
 
@@ -164,7 +209,7 @@ jobs:
       # (duration_based_chunks) so a file's shared fixtures are set up in one
       # shard, not paid again in each shard a dealt-out file would land in. The nightly run refreshes
       # them through the cache - main's ruleset forbids a bot commit - and a PR
-      # run restores the newest refresh over the committed file. All three
+      # run restores the newest refresh over the committed file. All twelve
       # shards must split from the same file; the audit in `backend (pytest)`
       # fails loudly if they ever did not.
       - name: Restore the latest test durations
@@ -174,7 +219,7 @@ jobs:
           key: test-durations-${{ github.run_id }}
           restore-keys: test-durations-
 
-      # pytest-split gives every collected test to exactly one of the three
+      # pytest-split gives every collected test to exactly one of the twelve
       # groups; pytest.ini's default `-m "not slow and not benchmark"` applies.
       # scripts/ci_test_ids.py records the node id of every test that RAN, so
       # the aggregate job can prove none was dropped or run twice. On the
@@ -187,7 +232,7 @@ jobs:
           STORE_DURATIONS: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '--store-durations' || '' }}
         run: |
           mkdir -p ../test-ids
-          python -m pytest -q -n auto -p ci_test_ids --splits 3 --group ${{ matrix.group }} --splitting-algorithm duration_based_chunks $STORE_DURATIONS --durations=10
+          python -m pytest -q -n auto -p ci_test_ids --splits 12 --group ${{ matrix.group }} --splitting-algorithm duration_based_chunks $STORE_DURATIONS --durations=10
 
       - name: Keep this shard's durations (nightly / on demand)
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -209,6 +254,7 @@ jobs:
           name: test-ids-${{ matrix.group }}
           path: test-ids/
           if-no-files-found: error
+          overwrite: true # a re-run of a failed shard replaces its own list
           retention-days: 7
 
   backend-checks:
@@ -216,6 +262,7 @@ jobs:
     # Runs in fast AND full mode; the model staging and the benchmarks only in
     # full mode.
     needs: mode
+    if: needs.mode.outputs.full != 'reused'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -338,10 +385,12 @@ jobs:
   # it stands for failed or was cancelled, instead of being skipped (a skipped
   # required check would leave the merge blocked with no reason shown).
   #   mode failed      -> this fails (never a green aggregate on a skipped job)
-  #   full mode        -> all three shards, the checks job (with the
+  #   full mode        -> all twelve shards, the checks job (with the
   #                       benchmarks), the app start and the test-id audit passed
   #   fast mode        -> the checks job, the fast backend job and the fast
   #                       frontend job passed
+  #   reused           -> a push to main only: the pull request's full run passed
+  #                       on the same files, and `mode` proved it
   backend:
     name: backend (pytest)
     needs: [mode, backend-shard, backend-checks, app-starts, fast-backend, fast-frontend]
@@ -354,10 +403,16 @@ jobs:
       - name: Every shard and the checks job passed
         env:
           FULL: ${{ needs.mode.outputs.full }}
+          EVENT: ${{ github.event_name }}
         run: |
           echo "mode: ${{ needs.mode.result }}, full: $FULL"
           echo "shards: ${{ needs.backend-shard.result }}, checks: ${{ needs.backend-checks.result }}, app starts: ${{ needs.app-starts.result }}, fast backend: ${{ needs.fast-backend.result }}, fast frontend: ${{ needs.fast-frontend.result }}"
           test "${{ needs.mode.result }}" = "success"
+          if [ "$FULL" = "reused" ]; then
+            test "$EVENT" = "push"
+            echo "the pull request's full run already passed on exactly these files (link: job 'which checks run')"
+            exit 0
+          fi
           test "${{ needs.backend-checks.result }}" = "success"
           if [ "$FULL" = "true" ]; then
             test "${{ needs.backend-shard.result }}" = "success"
@@ -383,23 +438,39 @@ jobs:
       # without being collected (#589). Full mode only.
       - name: Every collected test ran in exactly one shard
         if: needs.mode.outputs.full == 'true'
-        run: python3 scripts/ci_test_ids.py compare --full test-ids/full.txt test-ids/shard-1.txt test-ids/shard-2.txt test-ids/shard-3.txt
+        run: python3 scripts/ci_test_ids.py compare --full test-ids/full.txt test-ids/shard-1.txt test-ids/shard-2.txt test-ids/shard-3.txt test-ids/shard-4.txt test-ids/shard-5.txt test-ids/shard-6.txt test-ids/shard-7.txt test-ids/shard-8.txt test-ids/shard-9.txt test-ids/shard-10.txt test-ids/shard-11.txt test-ids/shard-12.txt
 
-      # Only a fully green nightly (or on-demand) run refreshes the durations
-      # the next runs split by: earlier steps failing stop this job here.
-      - name: Merge the shards' durations
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: python3 scripts/ci_test_ids.py merge-durations --ids test-ids --out backend/.test_durations
+  # The nightly (or on-demand) run refreshes the durations the next runs split by.
+  # A job of its own: it needs every shard green and the audit, not the lint job. In
+  # `backend (pytest)` a flag past its decide-by date stopped the refresh for days.
+  durations:
+    name: refresh the test durations (nightly)
+    needs: backend-shard
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download the shards' test ids
+        uses: actions/download-artifact@v8
+        with:
+          pattern: test-ids-*
+          path: test-ids
+          merge-multiple: true
+
+      - name: Audit the shards, then merge their durations
+        run: |
+          python3 scripts/ci_test_ids.py compare --full test-ids/full.txt test-ids/shard-*.txt
+          python3 scripts/ci_test_ids.py merge-durations --shards 12 --ids test-ids --out backend/.test_durations
 
       - name: Save the refreshed durations for the next runs
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         uses: actions/cache/save@v6
         with:
           path: backend/.test_durations
           key: test-durations-${{ github.run_id }}
 
       - name: Upload the refreshed durations
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v7
         with:
           name: test-durations
@@ -409,6 +480,36 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 30
+
+  # Runs only when EVERY job of a full pull-request run passed, each named below:
+  # GitHub's implicit success() is false here, because the fast jobs further up the
+  # chain are skipped in full mode. It records the git tree that run tested, the pull request merged into main.
+  # scripts/ci_reuse.py reads it when that tree reaches main.
+  full-set-passed:
+    name: record what the full set passed on
+    needs: [mode, backend, frontend, accessibility]
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' && needs.mode.outputs.full == 'true'
+      && needs.mode.result == 'success' && needs.backend.result == 'success'
+      && needs.frontend.result == 'success' && needs.accessibility.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Name the tree
+        id: tree
+        run: |
+          echo "id=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+          git log -1 --format='%H %T' > full-set-passed.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: full-set-passed-${{ steps.tree.outputs.id }}
+          path: full-set-passed.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
 
   # Order 129: #1151 stopped the owner's app from starting and no check
   # caught it - every test builds the app in-process; none starts it the way a
