@@ -22,16 +22,19 @@ from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from .chat_gantt import _MONTH, _MONTHS
 from .db import connect
 
 log = logging.getLogger(__name__)
 
 SAUDI = timezone(timedelta(hours=3))
 #: A new number reads every form again.
-READER = 1
+READER = 2
 #: A form says its deadline on its first pages; what stands behind them is an enclosure.
 PAGES_READ = 5
 FAR_DAYS = 366
+#: A form often reaches the reviewer after its own date: that date is late, not doubtful. Longer ago, the year may be wrong.
+LATE_DAYS = 60
 
 DRAFT, AWAITING, APPROVED, SENT, FAILED, CLOSED, IN_PROGRESS = "Draft", "Awaiting approval", "Approved", "Sent", "Failed", "Closed", "In progress"
 #: Nothing is owed any more: never shown as due or overdue.
@@ -45,10 +48,12 @@ NOTES = {
     "whose": "It is not certain that this date is the deadline.",
     "two_dates": "The form gives more than one date.",
     "before": "The date is before the e-mail came.",
+    "late": "The date had passed when the e-mail came.",
     "far": "The date is more than a year away.",
     "scan": "The date was read from a scan.",
     "not_own": "The date is in an attached file that may not be the form itself.",
     "days": "The form gives a number of days, not a date.",
+    "contract": "The form says \u201cas per Contract\u201d: find the date in the contract, then enter it here.",
 }
 
 
@@ -141,8 +146,7 @@ def next_action(query_row: dict[str, Any], status: str, deadline_state: str) -> 
 
 # ------------------------------------------------------------------------------------------------- the deadline on a form
 
-_MONTHS = {m: n for n, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
-_MON = r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b\.?"
+_MON = _MONTH + r"\b\.?"  # the months as the app reads them everywhere (`chat_gantt`)
 _DATE = re.compile(
     r"(?<!\d)(?:(?P<iso>(?P<iy>\d{4})[-/.](?P<im>\d{1,2})[-/.](?P<id>\d{1,2})(?!\d))"
     r"|(?P<num>(?P<a>\d{1,2})\s?[-/.]\s?(?P<b>\d{1,2})(?:\s?[-/.]\s?(?P<ny>\d{4}|\d{2})(?!\d))?(?!\d))"
@@ -172,6 +176,10 @@ _GAP = re.compile(
     re.IGNORECASE,
 )
 _DAYS = re.compile(rf"{_HINT}[\s:;.,\-\u2013\u2014_|]{{0,20}}(?:within\s+)?\d{{1,3}}\s*(?:\(\w+\)\s*)?(?:calendar|working|business)?\s*days?\b", re.IGNORECASE)
+_CONTRACT = re.compile(rf"{_HINT}[\s:;.,\-\u2013\u2014_|]{{0,20}}(?:as?\s+)?per\s+(?:the\s+)?contract\b", re.IGNORECASE)
+_NOT = re.compile(r"\b(?:no|not|without)\s+(?:any\s+|a\s+)?$", re.IGNORECASE)
+#: Between two dates on one line, when the second is another reading of the same deadline and not another label's date.
+_OR_DATE = re.compile(r"[\W_]*(?:(?:or|and|then|now|new|rev(?:ised)?|extended|changed|moved|to|until)\b[\W_]*){0,4}", re.IGNORECASE)
 _BLANK = re.compile(rf"{_HINT}[\s:;.,\-\u2013\u2014_|*]*$")
 _ONLY_HINT = re.compile(r"[\s:_.\-]*[(\[]?\s*(?:d{1,2}|m{1,3}|y{2,4})[-/. ](?:d{1,2}|m{1,3}|y{2,4})[-/. ](?:d{1,2}|m{1,3}|y{2,4})\s*[)\]]?[\s:]*", re.IGNORECASE)
 
@@ -205,13 +213,20 @@ def _beside(text: str, start: int) -> dict[str, Any] | None:
     """What stands right after a label: a date, a number of days, or None."""
     if _DAYS.match(text, start):
         return {"dates": [], "why": "days"}
+    if _CONTRACT.match(text, start):
+        return {"dates": [], "why": "contract"}
     m = _DATE.match(text, _GAP.match(text, start).end())
-    return _read(m) if m else None
+    if m is None:
+        return None
+    said, other = _read(m), _DATE.search(text, m.end())
+    if other and _OR_DATE.fullmatch(text, m.end(), other.start()) and (more := _read(other))["dates"] and more["dates"] != said["dates"]:
+        return {"dates": sorted({*said["dates"], *more["dates"]}, reverse=True)[:1], "why": "two_dates"}
+    return said
 
 
 def _labels(text: str):
     """(where the label ends, it is a strong one)."""
-    strong = [(m.start(), m.end()) for m in _STRONG.finditer(text)]
+    strong = [(m.start(), m.end()) for m in _STRONG.finditer(text) if not _NOT.search(text[max(0, m.start() - 20) : m.start()])]
     yield from ((end, True) for _start, end in strong)
     yield from ((m.end(), False) for m in _WEAK.finditer(text) if not any(s < m.end() and m.start() < e for s, e in strong))
 
@@ -416,23 +431,26 @@ def _read_later(ids: list[str]) -> None:
 # ------------------------------------------------------------------------------------------------------- the deadline of a query
 
 
-def _own_files(own: str | None, files: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
-    """(the files the deadline is read from, they are surely the query's own form)."""
+def _own_files(own: str | None, everything: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
+    """(the files the deadline is read from, they are surely the query's own form). `everything`: every attachment, those not read, without
+    words or not for this person too: a paper beside the form is never taken for the form because the form itself could not be read."""
     from . import technical_query_files as F
 
+    files = [f for f in everything if f["has_text"]]
     printed = [f for f in files if any(F.same_number(n, own) for n in f["numbers"])]
     if printed:
         return printed, True
-    named = [files[n] for n in F.own_forms(own, [(f["filename"], [""]) for f in files])]
+    named = [everything[n] for n in F.own_forms(own, [(f["filename"], [""]) for f in everything])]
     if named:
-        return named, True
+        read = [f for f in named if f["has_text"]]
+        return (read, True) if read else (files, False)
     # one form, as a Word file or a PDF or both under one name: there is nothing else it could be
-    return files, len({Path(f["filename"]).stem.strip().casefold() for f in files}) == 1
+    return files, len({Path(f["filename"]).stem.strip().casefold() for f in everything}) == 1
 
 
 def from_form(own: str | None, files: list[dict[str, Any]]) -> dict[str, Any]:
     """{"date", "state": form / uncertain / none, "why"} of a query from its files' readings."""
-    mine, sure = _own_files(own, [f for f in files if f["has_text"]])
+    mine, sure = _own_files(own, files)
     said = [{**d, "at": f["at"]} for f in mine for d in f["dates"]]
     plain = {d["dates"][0] for d in said if d["why"] is None}
     # the PDF writes 03/04, the Word file's date box says which: no doubt is left
@@ -444,7 +462,9 @@ def from_form(own: str | None, files: list[dict[str, Any]]) -> dict[str, Any]:
         return {"date": None, "state": "uncertain", "why": open_ones[0]["why"]}
     latest = max(dated, key=lambda d: (d["at"] or datetime.min.replace(tzinfo=UTC), d["why"] is None, d["dates"][0]))
     shown = latest["dates"][0]
-    came = latest["at"].astimezone(SAUDI).date() if latest["at"] else None
+    # the first e-mail that brought this date: a reminder that brings the form again does not make a late date doubtful
+    brought = [d["at"] for d in dated if d["at"] and latest["dates"][0] in d["dates"]]
+    came = min(brought).astimezone(SAUDI).date() if brought else None
     if latest["why"] == "day_or_month" and came:  # the reading that can be meant is shown, and still asked about
         shown = next((d for d in latest["dates"] if date.fromisoformat(d) >= came), shown)
     on = date.fromisoformat(shown)
@@ -452,12 +472,13 @@ def from_form(own: str | None, files: list[dict[str, Any]]) -> dict[str, Any]:
         "two_dates" if len(plain) > 1
         else open_ones[0]["why"] if open_ones
         else "not_own" if not sure
-        else "before" if came and on < came
+        else "before" if came and on < came - timedelta(days=LATE_DAYS)
         else "far" if came and on > came + timedelta(days=FAR_DAYS)
         else "scan" if all(d.get("scan") for d in dated)
         else None
     )  # fmt: skip
-    return {"date": shown, "state": "uncertain" if why else "form", "why": why}
+    late = why is None and came is not None and on < came
+    return {"date": shown, "state": "uncertain" if why else "form", "why": "late" if late else why}
 
 
 def _deadline(row: dict[str, Any], files: list[dict[str, Any]], confirmed_at: Any, *, waiting: bool, hidden: bool) -> dict[str, Any]:
@@ -469,6 +490,8 @@ def _deadline(row: dict[str, Any], files: list[dict[str, Any]], confirmed_at: An
         if newer["date"] and newer["date"] != set_day.isoformat():
             return {"date": newer["date"], "state": "uncertain", "note": f"A later form gives another date than the confirmed one ({set_day.isoformat()})."}
         return {"date": set_day.isoformat(), "state": "confirmed", "note": None}
+    if waiting and form["why"] == "not_own":
+        return {"date": None, "state": "reading", "note": "The form is being read"}
     if form["state"] != "none":
         return {"date": form["date"], "state": form["state"], "note": NOTES.get(form["why"] or "")}
     if waiting:
@@ -502,6 +525,7 @@ def describe(conn, rows: list[dict[str, Any]], readable: frozenset[str] | None =
     for a in held:
         if readable is not None and a["document_id"] not in readable:
             hidden.add(a["query_id"])
+            files[a["query_id"]].append({"filename": a["filename"], "at": when(a["received_at"]), "numbers": [], "dates": [], "has_text": False})
             continue
         if a["document_id"] in unread and a["document_id"] not in readings:
             waiting.add(a["query_id"])
@@ -510,6 +534,8 @@ def describe(conn, rows: list[dict[str, Any]], readable: frozenset[str] | None =
             files[a["query_id"]].append(
                 {"filename": a["filename"], "at": when(a["received_at"]), "numbers": json.loads(r["numbers_json"]), "dates": json.loads(r["dates_json"]), "has_text": bool(r["has_text"])}
             )
+        else:
+            files[a["query_id"]].append({"filename": a["filename"], "at": when(a["received_at"]), "numbers": [], "dates": [], "has_text": False})
     drafts = {
         d["query_id"]: dict(d)
         for d in conn.execute(f"SELECT query_id, id, version FROM query_drafts WHERE query_id IN {among} ORDER BY version", (ids,))  # the newest stays
@@ -557,6 +583,8 @@ def set_deadline(query_id: str, day: str | None, user_id: str | None, is_admin: 
             day = date.fromisoformat(day).isoformat()
         except ValueError as exc:
             raise ValueError("The deadline must be a date.") from exc
+        if not 2000 <= int(day[:4]) <= 2099:
+            raise ValueError("The year of the deadline must be between 2000 and 2099.")
     where, args = tq._visible_where(user_id, is_admin, unrestricted)
     with connect() as conn:
         conn.execute("BEGIN IMMEDIATE")

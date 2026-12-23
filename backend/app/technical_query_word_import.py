@@ -5,10 +5,14 @@ review and issuing a final approved response to the contractor").
 THE FILE IS THE REPLY. The Word file a person loads is matched to its query by the number printed in the file itself, never by a guess.
 Its two COMPANY boxes are read and stored as a NEW version of the reply; the file's own bytes are kept with that version, in the database,
 and are what the page opens, what is downloaded and what an e-mail carries. Earlier versions stay in the history.
-  * REFUSED, with the reason in words: a file without a query number, or with several; a query the person may not see; a reply that is
+  * ITS SOURCES are linked by code, never made up (`sources_for`): a quotation of the letter found word for word on a page of a contract or
+    standard already found for the query, a passage whose paper and clause the letter names, and the passages the corrected reply was
+    written from. How many is said. Approval still needs one that is verified and current.
+  * REFUSED, with the reason in words: the contractor's form as it came; tracked changes or comments left in; a picture, table, tick box or
+    formula in a COMPANY box, which the page could not show; a file without a query number, or with several; a query the person may not see; a reply that is
     approved, sent or closed; a reply an engineer typed; an empty COMPANY box; a check mark or an AI program's name left in the boxes; a
     file the safety check does not pass. The same file loaded twice changes nothing.
-  * HONEST: the version keeps the model of the reply it corrects (or says the model was not recorded), so it stays "AI, to be checked"
+  * HONEST: the version keeps the model of the reply it corrects (or says the model was not recorded), so it stays an AI draft to check
     until an engineer approves it. Lines outside the COMPANY boxes that differ from the contractor's form are counted and said.
   * NOT WRITTEN OVER: `KEPT` keeps the automatic runs (a new search rule, a new question reader) from putting such a reply back to drafting.
   * THE INTERNAL REVIEW is its own step with its own record (`query_internal_reviews`), apart from the approval and from anything sent to a
@@ -22,6 +26,7 @@ import hashlib
 import io
 import logging
 import re
+import zipfile
 from collections import Counter
 from email import policy
 from email.message import EmailMessage
@@ -37,7 +42,9 @@ from . import tq_form_boxes as B
 log = logging.getLogger(__name__)
 
 PROMPT_VERSION = "word-import-1"
-NO_MODEL = "AI draft corrected in Word (model not recorded)"
+#: Never taken for the old local model's work, which cannot be approved: the person who loads the file stands for its words.
+NO_MODEL = "loaded from Word, first written by Claude or an engineer (not recorded)"
+EDIT_IN_WORD = "this reply is a Word file, and the page, the file and the e-mail must say the same: download it, correct it in Word and load it again"
 LOADED_EVENT, REVIEW_EVENT = "word_reply_loaded", "internal_review"
 HEADER = "Corrected in Word. An engineer checks and approves it before it is sent."
 OPEN_STATES = ("received", "triage", "drafting", "awaiting_review", "changes_requested")
@@ -47,6 +54,21 @@ KEPT = (" AND NOT EXISTS (SELECT 1 FROM query_drafts wd WHERE wd.query_id=techni
         " AND wd.version=(SELECT MAX(we.version) FROM query_drafts we WHERE we.query_id=wd.query_id))")  # fmt: skip
 #: A check mark of the app, or a source mark, that has no place in a finished letter.
 _MARKS = re.compile(r"to be checked|no source given|the source says|cited words|needs confirmation|\[S\d{1,3}", re.IGNORECASE)
+#: The draft line at the top of a draft file, the app's or an engineer's own words of it; it leaves the file when the reply is approved.
+_DRAFT_LINE = re.compile(r"DRAFT\b.{0,80}\bnot for sending until (?:an|the) engineer approves it\.?(?: Delete this line(?: then)?\.?)?", re.IGNORECASE)
+_DRAFT_LEFT = re.compile(r"not for sending until", re.IGNORECASE)
+#: What a COMPANY box can hold that its text does not say: the page, the check and the e-mail's words would miss it.
+_UNREAD = {
+    "a table": r"<w:tbl[\s>]", "a field or tick box": r"<w:sdt[\s>]", "a formula": r"<m:oMath[\s>]", "a symbol": r"<w:sym[\s>/]",
+    "a picture": r"<w:(?:drawing|pict|object)[\s>]", "hidden text": r"<w:vanish(?![^<>]{0,60}w:val=\"(?:0|false|off)\")[^<>]{0,80}>",
+}  # fmt: skip
+_CHANGES = re.compile(r"<w:(?:ins|del|moveFrom|moveTo)[\s>]")
+_COMMENTS = re.compile(r"<w:commentReference[\s>/]")
+_CLAUSE = re.compile(r"(?<![\w.])[A-Z]?\d{1,3}(?:\.\d{1,3}){1,6}(?![\w]|\.\d)")
+#: What names a paper in a letter and in the paper's own title: "Schedule A", a standard's number.
+_PAPER = re.compile(r"\bschedule [a-z]\b|\b\d{0,2}-?[a-z]{2,6}-[a-z]{1,4}-\d{2,4}\b|\b(?:api|asme|iso|nfpa|iec|astm|ieee|nace|awwa)[ -]?(?:std |rp |spec )?[a-z]?\d[\d.]*", re.IGNORECASE)
+_QUOTE = re.compile(r"[\u201c\"]([^\u201c\u201d\"\n]{12,600})[\u201d\"]")
+MAX_SOURCES = 40
 _BULLET = re.compile(r"[\u2022\u00b7\u25aa\uf0b7][ \t\u00a0]*")
 _BOLD_ON = re.compile(r"<w:b(?:\s[^<>]{0,100}w:val=\"(?:1|true|on)\"[^<>]{0,60})?\s{0,3}/>")
 _RUN = re.compile(r"<w:r(?:\s[^<>]{0,300})?>((?:[^<]|<(?!/?w:r[\s>])){0,40000}?)</w:r>")
@@ -90,9 +112,14 @@ def _document(data: bytes) -> str:
 
 
 def _filled(xml: str) -> dict[str, list[Any]]:
-    """{box: its paragraphs} for the two titled COMPANY boxes: the box beside or directly under its title, or the lines under the title in
+    """{box: its paragraphs} (`_boxes`)."""
+    return {kind: paras for kind, (paras, _cell) in _boxes(xml).items()}
+
+
+def _boxes(xml: str) -> dict[str, tuple[list[Any], Any]]:
+    """{box: (its paragraphs, the cell they stand in)} for the two titled COMPANY boxes: the box beside or directly under its title, or the lines under the title in
     the same box. Two boxes with one title, or none, gives nothing for it: never a guess."""
-    found: dict[str, list[list[Any]]] = {B.EVALUATION: [], B.RESOLUTION: []}
+    found: dict[str, list[tuple[list[Any], Any]]] = {B.EVALUATION: [], B.RESOLUTION: []}
 
     def walk(nodes: list[Any]) -> None:
         for node in nodes:
@@ -105,16 +132,16 @@ def _filled(xml: str) -> dict[str, list[Any]]:
                     paras = R._kids(cell, "p")
                     kind = B.label_kind(paras[0].text()) if paras else None
                     if kind in found:
-                        rest = [p for p in paras[1:] if p.text().strip()]
+                        rest, where = [p for p in paras[1:] if p.text().strip()], cell
                         if not rest and k + 1 < len(cells):
-                            rest = R._kids(cells[k + 1], "p")
+                            rest, where = R._kids(cells[k + 1], "p"), cells[k + 1]
                         elif not rest and len(cells) == 1 and i + 1 < len(grid) and len(grid[i + 1]) == 1:
-                            rest = R._kids(grid[i + 1][0], "p")
-                        found[kind].append(rest)
+                            rest, where = R._kids(grid[i + 1][0], "p"), grid[i + 1][0]
+                        found[kind].append((rest, where))
                     walk([c for c in cell.children if c.kind == "tbl"])
 
     walk(R._tree(xml))
-    return {kind: boxes[0] if len(boxes) == 1 else [] for kind, boxes in found.items()}
+    return {kind: boxes[0] if len(boxes) == 1 else ([], None) for kind, boxes in found.items()}
 
 
 def _line(xml: str, para: Any) -> str:
@@ -143,7 +170,7 @@ def read_reply(data: bytes) -> str:
     """The reply's text from the two COMPANY boxes, in the form every stored reply has."""
     from .technical_query_reply_format import HEADINGS
 
-    xml = _document(data)
+    xml = re.sub(r"<w:softHyphen\s?/>", "", re.sub(r"<w:noBreakHyphen\s?/>", "<w:t>-</w:t>", _document(data)))
     try:
         boxes = _filled(xml)
     except R.FormError as exc:
@@ -162,8 +189,19 @@ def read_reply(data: bytes) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(body)).strip()
 
 
-def _outside(xml: str) -> Counter:
-    """The words of every paragraph outside the two COMPANY boxes, the app's own draft line left out."""
+def _is_draft_line(words: str) -> bool:
+    return bool(_DRAFT_LINE.fullmatch(words)) or words in (R.DRAFT_TOP, R.draft_top())
+
+
+def _around(data: bytes) -> list[str]:
+    """The headers, footers and notes of a Word file."""
+    with R.open_word(data) as book:
+        return [book.read(n).decode("utf-8", "replace") for n in book.namelist() if re.fullmatch(r"word/(?:header|footer|footnotes|endnotes)\d{0,3}\.xml", n)]
+
+
+def _outside(data: bytes) -> Counter:
+    """The words of every paragraph outside the two COMPANY boxes, headers and footers too, the draft line left out."""
+    xml = _document(data)
     boxes = [p for paras in _filled(xml).values() for p in paras]
     out: Counter = Counter()
 
@@ -171,24 +209,46 @@ def _outside(xml: str) -> Counter:
         for node in nodes:
             if node.kind == "p":
                 words = " ".join(node.text().split())
-                if words and not any(node.start == b.start for b in boxes) and words != R.DRAFT_TOP and words != R.draft_top():
+                if words and not any(node.start == b.start for b in boxes) and not _is_draft_line(words):
                     out[words] += 1
             else:
                 walk(node.children)
 
     walk(R._tree(xml))
+    boxes = []
+    for part in _around(data):
+        walk(R._tree(part))
     return out
 
 
+def refuse_unfinished(data: bytes, form: bytes) -> None:
+    """Refused when the page could not show all that stands in the file, or the file is not finished: compared with the contractor's own form."""
+    ours, theirs = _document(data), _document(form)
+    for pattern, what in ((_CHANGES, "tracked changes: accept or reject them all"), (_COMMENTS, "comments: delete them")):
+        if len(pattern.findall(ours)) > len(pattern.findall(theirs)):
+            raise Refused(f"this file still holds {what}, save it and load it again")
+    mine, before = _boxes(ours), _boxes(theirs)
+    for kind, (_paras, cell) in mine.items():
+        had = before[kind][1]
+        here, there = ours[cell.start : cell.end] if cell else "", theirs[had.start : had.end] if had else ""
+        for what, pattern in _UNREAD.items():
+            if len(re.findall(pattern, here)) > len(re.findall(pattern, there)):
+                raise Refused(f"the {R._part_name(kind)} box of this file holds {what}, which the page cannot show: write it as plain text and load the file again")
+    if _DRAFT_LEFT.search(C.part_text(_document(without_draft_line(data)))):
+        raise Refused("the draft line of this file stands where it cannot be taken off after the approval: put it on a line of its own at the top, or delete it")
+
+
 def without_draft_line(data: bytes) -> bytes:
-    """The file as it goes out once an engineer approved it: the app's own red draft line at the top is taken off, nothing else."""
+    """The file as it goes out once an engineer approved it: every draft line of its own is taken off, nothing else."""
     import zipfile
 
     xml = _document(data)
-    first = next((n for n in R._tree(xml) if n.kind in ("p", "tbl")), None)
-    if first is None or first.kind != "p" or " ".join(first.text().split()) not in (R.DRAFT_TOP, R.draft_top()):
+    lines = [n for n in R._tree(xml) if n.kind == "p" and _is_draft_line(" ".join(n.text().split()))]
+    if not lines:
         return data
-    new = xml[: first.start] + xml[first.end :]
+    new = xml
+    for line in reversed(lines):
+        new = new[: line.start] + new[line.end :]
     R._well_formed(new.encode("utf-8"))
     out = io.BytesIO()
     with R.open_word(data) as src, zipfile.ZipFile(out, "w") as dst:
@@ -200,12 +260,23 @@ def without_draft_line(data: bytes) -> bytes:
 # ------------------------------------------------------------------------------------------------------------ loading it
 
 
+def _safe(data: bytes) -> None:
+    """The library's own safety check, before the file is opened by anything else."""
+    from . import attachment_safety
+
+    if len(data) > MAX_BYTES:
+        raise Refused("the Word file is too large")
+    if attachment_safety.check_before_library(io.BytesIO(data))["status"] != attachment_safety.CLEAN:
+        raise Refused("the file was not accepted: the safety check found active content in it or could not read it as a Word file")
+
+
 def number_in(filename: str, data: bytes) -> str:
     """The one query number of the file, as a key: printed in it, else in its name."""
     import tempfile
 
     from . import technical_query_files
 
+    _safe(data)
     with tempfile.NamedTemporaryFile(suffix=".docx") as kept:
         kept.write(data)
         kept.flush()
@@ -213,6 +284,8 @@ def number_in(filename: str, data: bytes) -> str:
             pages = technical_query_files.word_pages(kept.name)
         except R.FormError as exc:
             raise Refused(str(exc)) from exc
+        except (zipfile.BadZipFile, KeyError, OSError, RuntimeError, NotImplementedError, UnicodeDecodeError) as exc:
+            raise Refused("the Word file could not be opened (it may be damaged or locked)") from exc
     key, _printed, several = technical_query_files.number_of(filename, pages)
     if several:
         raise Refused("this file prints several query numbers, so it is not clear which query it answers")
@@ -247,33 +320,106 @@ def _own_form(item: dict[str, Any], data: bytes, may_read) -> tuple[dict[str, An
     offered = R.choices(item, may_read)
     others = technical_query_files.other_forms(item, offered)
     order = {a["id"]: n for n, m in enumerate(item.get("messages") or []) for a in m.get("attachments") or []}
-    ours = _outside(_document(data))
-    best = None
+    ours, answer = _outside(data), read_reply(data)
+    best, kept = None, b""
     for one in sorted((c for c in offered if c["kind"] == "word" and c["attachment_id"] not in others), key=lambda c: -order.get(c["attachment_id"], 0)):
         stored = R._stored_bytes(one["document_id"])
         if stored is None:
             continue
         try:
-            theirs = _outside(_document(stored))
+            theirs = _outside(stored)
         except (Refused, R.FormError):
             continue
+        try:
+            as_it_came = stored == data or read_reply(stored) == answer
+        except (Refused, R.FormError):
+            as_it_came = False
+        if as_it_came:
+            raise Refused("this is the form as the contractor sent it, not a corrected reply")
         apart = sum(((ours - theirs) + (theirs - ours)).values())
         if best is None or apart < best[1]:
-            best = (one, apart)
-    return best or (None, 0)
+            best, kept = (one, apart), stored
+    if best is None:
+        return None, 0
+    refuse_unfinished(data, kept)
+    return best
+
+
+# ------------------------------------------------------------------------------------------------------------ its sources
+
+
+def _names(text: str) -> set[str]:
+    return {" ".join(re.sub(r"[_\s]+", " ", m.group(0)).lower().split()) for m in _PAPER.finditer(re.sub(r"_", " ", text or ""))}
+
+
+def sources_for(item: dict[str, Any], answer: str, *, user_id: str | None, visible: tuple[Any, ...], may_read) -> list[dict[str, Any]]:
+    """The passages this letter rests on, found by code. A quotation that stands word for word on a page of a contract or standard already found
+    for this query becomes a passage of its own, as when a person adds one."""
+    import json
+
+    from . import evidence_authority as EA
+    from . import technical_queries as tq
+    from .db import connect
+    from .technical_query_auto import _found_in
+
+    rows = [r for r in item.get("evidence") or [] if r["evidence_state"] in ("proposed", "verified") and may_read(r["document_id"])]
+    solid = [r for r in rows if r.get("authority") in (EA.CONTRACT, EA.STANDARD, EA.COMPANY_APPROVED) and r["supersession_state"] == "current"]
+    chosen: list[str] = []
+    lines = [line for line in answer.split("\n") if line.strip()]
+    pages: dict[str, list[tuple[int, str]]] = {}
+    for quote in dict.fromkeys(" ".join(m.group(1).split()) for m in _QUOTE.finditer(answer)):
+        if len(quote.split()) < 3:
+            continue
+        held = next((r["id"] for r in solid if _found_in(quote, r["exact_quote"])), None)
+        if held is None and len(quote.split()) >= 4:
+            for document in dict.fromkeys(r["document_id"] for r in solid):
+                if document not in pages:
+                    with connect() as conn:
+                        pages[document] = [(p["page_no"], tq._squash(tq._page_text(p))) for p in tq._source_pages(conn, document, 1, 100_000)]
+                on = next((n for n, words in pages[document] if quote in words), None)
+                if on is None:
+                    continue
+                before = {r["id"] for r in item["evidence"]}
+                now = tq.add_evidence(item["id"], document, quote, on, on, None, frozenset({document}), *visible, user_id)
+                held = next((r["id"] for r in (now or {}).get("evidence", []) if r["id"] not in before), None)
+                item["evidence"] = (now or item)["evidence"]
+                break
+        if held:
+            chosen.append(held)
+    for r in solid:
+        clauses = set(_CLAUSE.findall(f"{r.get('locator') or ''} {str(r['exact_quote'])[:40]}"))
+        papers = _names(r.get("source_name") or "")
+        if any(clauses & set(_CLAUSE.findall(line)) and papers & _names(line) for line in lines):
+            chosen.append(r["id"])
+    latest = (item.get("drafts") or [{}])[-1]
+    try:
+        carried = json.loads(latest.get("citations_json") or "[]")
+    except ValueError:
+        carried = []
+    chosen += [c["evidence_id"] for c in carried if isinstance(c, dict) and c.get("evidence_id")]
+    by_id = {r["id"]: r for r in item["evidence"]}
+    out = []
+    for n, r in enumerate([by_id[i] for i in dict.fromkeys(chosen) if i in by_id and may_read(by_id[i]["document_id"])][:MAX_SOURCES], start=1):
+        first = r.get("quote_page_start") or r["page_start"]
+        last = r.get("quote_page_end") or r.get("page_end") or first
+        out.append({"label": f"S{n}", "evidence_id": r["id"], "document_id": r["document_id"], "page": first, "page_end": last,
+                    "pages": tq.pages_words(first, last), "exact_quote": r["exact_quote"],
+                    **({"evidence_kind": r["evidence_kind"], "ai_reading": True} if r.get("evidence_kind") else {})})  # fmt: skip
+    return out
+
+
+def _sources_words(count: int) -> str:
+    if not count:
+        return "No source passage of this query was found in this reply: add its source before it can be approved, then load the file again."
+    return f"{count} source passage{'s are' if count != 1 else ' is'} linked to it: check {'them' if count != 1 else 'it'} before you approve."
 
 
 def load(query_id: str, filename: str, data: bytes, *, user_id: str | None, visible: tuple[Any, ...], may_read) -> dict[str, Any]:
     """Store the file as the query's newest reply version. Returns {query_id, reference, state: loaded | same, words}."""
-    from . import attachment_safety
     from . import technical_queries as tq
     from .db import connect
 
-    if len(data) > MAX_BYTES:
-        raise Refused("the Word file is too large")
-    checked = attachment_safety.check_before_library(io.BytesIO(data))
-    if checked["status"] != attachment_safety.CLEAN:
-        raise Refused("the file was not accepted: the safety check found active content in it or could not read it")
+    _safe(data)
     answer = read_reply(data)
     item = tq.get(query_id, *visible)
     if item is None:
@@ -281,10 +427,12 @@ def load(query_id: str, filename: str, data: bytes, *, user_id: str | None, visi
     reference = item.get("ref_display") or item.get("ref_key")
     latest = (item.get("drafts") or [None])[-1]
     digest = hashlib.sha256(data).hexdigest()
+    already = {"query_id": query_id, "reference": reference, "state": "same", "words": "This file is the reply already."}
     with connect() as conn:
         same = conn.execute("SELECT 1 FROM query_reply_files WHERE draft_id=? AND sha256=?", ((latest or {}).get("id"), digest)).fetchone()
-    if same and item["status"] != "changes_requested":
-        return {"query_id": query_id, "reference": reference, "state": "same", "words": "This file is the reply already."}
+    unlinked = (latest or {}).get("citations_json") in (None, "", "[]")
+    if same and item["status"] != "changes_requested" and not unlinked:
+        return already
     if item["status"] not in OPEN_STATES:
         raise Refused("the reply of this query is approved, sent or closed already: it is not changed")
     if latest and not latest.get("model"):
@@ -292,21 +440,41 @@ def load(query_id: str, filename: str, data: bytes, *, user_id: str | None, visi
     form, apart = _own_form(item, data, may_read)
     if form is None:
         raise Refused("this query has no Word form of the contractor to compare the file with")
-    told = ["This reply was corrected in Word and loaded from that file. Its clauses are named in the text; read them before you approve."]
+    linked = sources_for(item, answer, user_id=user_id, visible=visible, may_read=may_read)
+    if same and item["status"] != "changes_requested" and not linked:  # loaded again after a source was added: a new version only when one is found
+        return already
+    told = ["This reply was corrected in Word and loaded from that file. Its clauses are named in the text; read them before you approve.", _sources_words(len(linked))]
     if apart:
         told.append(f"{apart} line{'s' if apart != 1 else ''} outside the COMPANY boxes differ from the contractor's form: compare the two files.")
 
     def keep(conn, draft_id: str) -> None:
-        conn.execute("INSERT INTO query_reply_files(draft_id,query_id,attachment_id,filename,sha256,answer_sha256,data,loaded_by,loaded_at) VALUES (?,?,?,?,?,?,?,?,?)",
+        conn.execute(f"INSERT INTO query_reply_files(draft_id,query_id,{_KEPT_WITH}) VALUES (?,?,?,?,?,?,?,?,?)",
                      (draft_id, query_id, form["attachment_id"], form["filename"] or Path(filename).name, digest,
                       hashlib.sha256(answer.encode()).hexdigest(), data, user_id, tq.now()))  # fmt: skip
         tq._event(conn, query_id, LOADED_EVENT, user_id, f"draft={draft_id};file={digest[:16]};lines_apart={apart}")
 
-    tq.add_draft(query_id, answer, [], told, user_id, *visible, citations=[], model=(latest or {}).get("model") or NO_MODEL,
+    tq.add_draft(query_id, answer, [], told, user_id, *visible, citations=linked, model=(latest or {}).get("model") or NO_MODEL,
                  prompt_version=PROMPT_VERSION, from_word=keep)  # fmt: skip
     log.info("technical query: a corrected Word reply was loaded")
     return {"query_id": query_id, "reference": reference, "state": "loaded",
-            "words": "Loaded. It waits for an engineer's approval." + (f" {told[1]}" if apart else "")}  # fmt: skip
+            "words": " ".join(["Loaded. It waits for an engineer's approval.", *told[1:]])}  # fmt: skip
+
+
+_KEPT_WITH = "attachment_id,filename,sha256,answer_sha256,data,loaded_by,loaded_at"
+
+
+def carry(draft: dict[str, Any], answer: str):
+    """For a new version of an import that only records a check (`technical_query_checked`): it keeps the same file. None for any other reply."""
+    if not is_import(draft):
+        return None
+    if answer != draft.get("answer"):
+        raise Refused("this reply is a Word file: correct the sentence in the file and load it again")
+
+    def keep(conn, draft_id: str) -> None:
+        conn.execute(f"INSERT INTO query_reply_files(draft_id,query_id,{_KEPT_WITH}) SELECT ?,query_id,{_KEPT_WITH} FROM query_reply_files WHERE draft_id=?",
+                     (draft_id, draft["id"]))  # fmt: skip
+
+    return keep
 
 
 def stored(draft: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -318,7 +486,7 @@ def stored(draft: dict[str, Any] | None) -> dict[str, Any] | None:
     with connect() as conn:
         row = conn.execute("SELECT attachment_id,filename,sha256,answer_sha256,data FROM query_reply_files WHERE draft_id=?", (draft["id"],)).fetchone()
     if row is None:
-        return None
+        raise ValueError("the Word file of this reply is not stored: load the file again")
     if hashlib.sha256(row["data"]).hexdigest() != row["sha256"] or hashlib.sha256(str(draft.get("answer") or "").encode()).hexdigest() != row["answer_sha256"]:
         raise ValueError("the stored Word file does not match the reply: load the file again")
     return dict(row)

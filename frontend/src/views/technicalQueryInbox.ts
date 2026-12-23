@@ -84,7 +84,7 @@ export function daysWords(left: number | null): { words: string; tone: "late" | 
 /** The deadline as the list says it; never empty. */
 export function deadlineWords(line: QueryInbox): string {
   if (line.deadline) return formatDay(line.deadline);
-  if (line.deadline_state === "uncertain") return "Date not clear";
+  if (line.deadline_state === "uncertain") return /as per Contract/.test(line.deadline_note ?? "") ? "As per Contract" : "Date not clear";
   return line.deadline_note ?? "Not stated in the form";
 }
 

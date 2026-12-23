@@ -2127,6 +2127,11 @@ def add_draft(
     loaded = from_word is not None and current["status"] == "awaiting_review"
     if current["status"] not in {"received", "triage", "drafting", "changes_requested"} and not typed_under_review and not checked and not loaded:
         raise ValueError("a draft cannot be added in the current query state")
+    if from_word is None and model is None:
+        from .technical_query_word_import import EDIT_IN_WORD, is_import
+
+        if is_import((current.get("drafts") or [None])[-1]):
+            raise ValueError(EDIT_IN_WORD)
     if citations is None and model is None:
         citations = carried_citations(current, answer)
     if question is None:  # the wording the draft answers: the one the system works from now

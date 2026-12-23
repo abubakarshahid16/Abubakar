@@ -1412,6 +1412,7 @@ def build(query: dict[str, Any], may_read, attachment_id: str | None = None) -> 
             form = _stored_bytes(own["document_id"])
             if form is None:
                 raise ValueError("the contractor's form is no longer on this computer, so the approved file cannot be checked against it")
+            technical_query_word_import.refuse_unfinished(data, form)
             C.refuse_docx(data, form=form, ours=ours)
         target = _folder() / f"{query['id']}-{draft['id']}-{hashlib.sha256(data).hexdigest()[:16]}.docx"
         if not target.is_file() or target.read_bytes() != data:
@@ -1703,9 +1704,16 @@ def _address(raw: Any) -> str | None:
     return found[0]
 
 
-def email_people(query: dict[str, Any]) -> dict[str, Any]:
-    """Who the reply email is for, from the stored received mail only: To = the ORIGINAL sender of this query (the first email
-    received on it; the screen says so and shows the address); `cc` = the plain addresses that email was copied to, shown on screen and NEVER put on
+def source_mail(query: dict[str, Any], attachment_id: str | None = None) -> dict[str, Any]:
+    """The received e-mail a reply answers: the one that brought the form the reply is written in (a query opened from an e-mail of many
+    forms can get its own form in a later one, with its own subject), else the first e-mail received."""
+    inbound = [m for m in query.get("messages") or [] if m.get("is_inbound", 1)]
+    brought = [m for m in inbound if attachment_id and any(a.get("id") == attachment_id for a in m.get("attachments") or [])]
+    return (brought or inbound or [{}])[0]
+
+
+def email_people(query: dict[str, Any], attachment_id: str | None = None) -> dict[str, Any]:
+    """Who the reply email is for, from the stored received mail only: To = the ORIGINAL sender of this query (`source_mail`; the screen says so and shows the address); `cc` = the plain addresses that email was copied to, shown on screen and NEVER put on
     the reply (the engineer adds them in the mail program if needed)."""
     inbound = [m for m in query.get("messages") or [] if m.get("is_inbound", 1)]
     last = inbound[-1] if inbound else {}  # the Cc names shown are the latest email's (never put on the reply)
@@ -1716,7 +1724,7 @@ def email_people(query: dict[str, Any]) -> dict[str, Any]:
         except ValueError:
             raw = [raw]
     cc = [a for a in (_address(x) for x in list(raw)[:20]) if a]
-    return {"to": _address((inbound[0] if inbound else {}).get("from_address")), "cc": cc}
+    return {"to": _address(source_mail(query, attachment_id).get("from_address")), "cc": cc}
 
 
 def reply_text(paras: list[Para], attached: str) -> str:

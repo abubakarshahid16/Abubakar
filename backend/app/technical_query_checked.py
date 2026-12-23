@@ -173,10 +173,12 @@ def check(query_id: str, draft_id: str, n: int, sentence: str, actor: str | None
     answer = _answer(latest)
     held = _found(answer, checked_sentences(latest), bool(latest.get("model")))[n - 1]
     text = answer[: held["start"]] + _without_labels(held["text"]) + answer[held["end"] :]
+    from .technical_query_word_import import carry
+
     return TQ.add_draft(query_id, text, _list(latest.get("assumptions_json")), [*_stored(latest), CHECKED + held["bare"]], actor, *visible,
                         citations=_list(latest.get("citations_json")), model=latest.get("model"), prompt_version=latest.get("prompt_version"),
                         question=latest.get("question"), earlier_rulings=_loaded(latest.get("earlier_rulings_json"), dict),
-                        direction=_loaded(latest.get("direction_json"), dict) or None, checked_from=draft_id)  # fmt: skip
+                        direction=_loaded(latest.get("direction_json"), dict) or None, checked_from=draft_id, from_word=carry(latest, text))  # fmt: skip
 
 
 def _loaded(raw: str | None, kind: type) -> Any:

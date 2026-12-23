@@ -2276,7 +2276,7 @@ def _email_state(item: dict, made: dict, scope: access.AccessScope) -> str | Non
         return _NOT_APPROVED_EMAIL
     if not _may_make_email(item, scope):
         return technical_query_eml.NOT_PERMITTED_WORDS
-    if technical_query_eml.original_sender(item) is None:
+    if technical_query_eml.original_sender(item, made["attachment_id"]) is None:
         return technical_query_eml.NO_SENDER_WORDS
     return None
 
@@ -2296,13 +2296,13 @@ def query_returned_document(
     text = None
     if made["approved"] and why_not is None:
         text = technical_query_return.reply_text(made["paras"], "letter" if made["kind"] == "letter" else "form")
-    people = technical_query_return.email_people(item)
+    people = technical_query_return.email_people(item, made["attachment_id"])
     mail = technical_query_eml.preview(item, made)
     return {
         **{k: made[k] for k in ("kind", "approved", "label", "filename", "placed", "fallback", "attachment_id", "choices")},
         "sentence": technical_query_return.sentence(made),
         "email_enabled": technical_query_eml.enabled(),
-        "email_caution": technical_query_eml.caution(item) if why_not is None else None,
+        "email_caution": technical_query_eml.caution(item, made["attachment_id"]) if why_not is None else None,
         "email_ready": why_not is None,
         "email_why_not": why_not,
         "email_how": technical_query_return.EMAIL_HOW,

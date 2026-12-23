@@ -4,6 +4,7 @@ numbers, names and text; no model, no network."""
 from __future__ import annotations
 
 import io
+import json
 import zipfile
 from email import policy
 from email.parser import BytesParser
@@ -53,10 +54,6 @@ def _good(number="CFC-00901", evaluation=("Tank lining \u2013 not accepted.", FI
 @pytest.fixture
 def query(store) -> str:  # noqa: F811
     return _mail(f"{PRE}CFC-00901 Tank lining", {"form.docx": _form("CFC-00901")})
-
-
-
-
 
 
 def _scope(user="u1", unrestricted=True, documents=frozenset(), capabilities=frozenset()):
@@ -167,16 +164,153 @@ def test_the_automatic_runs_leave_a_loaded_reply_alone_and_a_changed_question_do
         assert conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=? AND status='awaiting_review'" + W.KEPT, (query,)).rowcount == 1
 
 
-def _approve(query_id: str) -> dict:
-    draft = _item(query_id)["drafts"][-1]
+CLAUSE = "The tank lining is painted only where Appendix 7 of this schedule asks for it."
+
+
+def _contract(query_id: str, text=f"4.2.1 Lining. {CLAUSE}", locator="4.2.1", state="proposed", current="current") -> None:
+    """A page of an invented contract paper, with the passage the app found on it for this query."""
     with db.connect() as conn:
-        conn.execute("UPDATE technical_queries SET status='approved' WHERE id=?", (query_id,))
-        conn.execute("INSERT INTO query_decisions(id,query_id,draft_id,decision,created_at) VALUES ('d1',?,?,'approve',?)", (query_id, draft["id"], tq.now()))
+        conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at,page_count) VALUES ('c1','Schedule Z Tanks.pdf',?,1,'c1.pdf','ready','x',1)", ("c" * 64,))
+        conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES ('c1',1,?,?,1)", (text, len(text)))
+        conn.execute("INSERT INTO document_classification(document_id,document_role,suggested_by) VALUES ('c1','CONTRACT_DOCUMENT','t')")
+        conn.execute("INSERT INTO query_evidence(id,query_id,document_id,page_start,page_end,locator,exact_quote,quote_hash,evidence_state,supersession_state,created_at)"
+                     " VALUES ('e1',?,'c1',1,1,?,?,'h',?,?,?)", (query_id, locator, text[:60], state, current, tq.now()))
+
+
+def _approve(query_id: str) -> dict:
+    """Through the page's own route, as a reviewer presses Approve: the cited passage confirmed, then the decision."""
+    draft = _item(query_id)["drafts"][-1]
+    for cited in json.loads(draft["citations_json"]):
+        api.classify_query_evidence(query_id, cited["evidence_id"], api.EvidenceClassificationIn(evidence_state="verified", supersession_state="current"), _scope())
+    api.decide_query(query_id, api.DecisionIn(decision="approve", draft_id=draft["id"]), _scope())
     return _item(query_id)
 
 
+NAMED = ("The tank lining is painted only where asked for, as Schedule Z clause 4.2.1 says.", "Any cost or schedule impact is not confirmed by this reply.")
+
+
+def test_a_loaded_reply_is_approved_through_the_page_with_the_source_its_own_words_name(query):
+    _contract(query)
+    out = _load(_good(evaluation=NAMED))
+    assert "1 source passage is linked" in out["words"]
+    done = _approve(query)
+    assert done["status"] == "approved" and R.build(done, lambda _d: True)["approved"]
+
+
+def test_a_quotation_found_on_the_contracts_page_becomes_its_source_and_one_that_is_not_there_holds_the_approval(query):
+    _contract(query, locator=None, state="verified", text="Lining. " + "Other words of this page. " * 4 + CLAUSE)
+    _load(_good(evaluation=(f"The contract says \u201c{CLAUSE}\u201d",)))
+    assert json.loads(_item(query)["drafts"][-1]["citations_json"])[0]["exact_quote"] == CLAUSE and _approve(query)["status"] == "approved"
+
+
+def test_a_false_quotation_still_holds_the_approval(query):
+    _contract(query)
+    _load(_good(evaluation=(NAMED[0], "It says \u201cevery tank is lined with glass\u201d.")))
+    with pytest.raises(HTTPException) as no:
+        _approve(query)
+    assert "quote" in str(no.value.detail) and _item(query)["status"] == "awaiting_review"
+
+
+def test_without_a_source_nothing_is_approved_and_the_same_file_is_linked_once_a_source_is_there(query):
+    assert "No source passage" in _load(_good(evaluation=NAMED))["words"]
+    with pytest.raises(HTTPException) as no:
+        _approve(query)
+    assert "cites no verified" in str(no.value.detail)
+    _contract(query)
+    assert _load(_good(evaluation=NAMED))["state"] == "loaded" and _load(_good(evaluation=NAMED))["state"] == "same"
+    assert _approve(query)["status"] == "approved"
+
+
+@pytest.mark.parametrize("words, open_", [
+    ("Any cost or schedule impact is not confirmed by this reply.", True),
+    ("Any cost or schedule impact is not confirmed by this reply and is handled separately under the CONTRACT.", True),
+    ("Any cost or schedule impact is not confirmed by this reply, and no change order is accepted.", False),
+    ("No cost or schedule impact is accepted.", False),
+    ("Any cost or schedule impact is not accepted.", False),
+])  # fmt: skip
+def test_only_a_sentence_that_leaves_cost_and_time_open_needs_no_source(words, open_):
+    from app.technical_query_reply_checks import split_unsourced_cost
+
+    assert (split_unsourced_cost(words)[1] is None) is open_
+
+
+def test_the_contractors_form_as_it_came_is_not_a_corrected_reply(store):  # noqa: F811
+    filled = _form("CFC-00901", ("COMPANY said so earlier.",), ("CONTRACTOR shall go on.",))
+    _mail(f"{PRE}CFC-00901 Tank lining", {"form.docx": filled})
+    assert "as the contractor sent it" in _load(filled)["words"]
+
+
+def _swap(data: bytes, old: str, new: str) -> bytes:
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as src, zipfile.ZipFile(out, "w") as dst:
+        for n in src.namelist():
+            raw = src.read(n).decode()
+            dst.writestr(n, raw.replace(old, new) if n == "word/document.xml" else raw)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("inner, says", [
+    ("<w:tbl><w:tr><w:tc><w:p><w:r><w:t>1</w:t></w:r></w:p></w:tc></w:tr></w:tbl>", "a table"),
+    ("<w:p><w:r><w:drawing></w:drawing></w:r></w:p>", "a picture"),
+    ("<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>Unseen.</w:t></w:r></w:p>", "hidden text"),
+    ("<w:p><w:ins><w:r><w:t>Added.</w:t></w:r></w:ins></w:p>", "tracked changes"),
+    ("<w:p><w:r><w:commentReference/></w:r></w:p>", "comments"),
+    (f"<w:p><w:r><w:t>{"Not for sending until an engineer approves it. Please read."}</w:t></w:r></w:p>", "draft line"),
+])  # fmt: skip
+def test_what_the_page_could_not_show_or_the_approval_could_not_clean_is_refused_with_the_reason(query, inner, says):
+    out = _load(_swap(_good(), _p(FIRST), _p(FIRST) + inner))
+    assert out["state"] == "refused" and says in out["words"], out["words"]
+
+
+def test_every_form_of_the_draft_line_leaves_the_file_wherever_it_stands_on_its_own():
+    line = "DRAFT for the engineer. Not for sending until the engineer approves it. Delete this line then."
+    data = _swap(_form("CFC-00901", (FIRST,), (SECOND,), top=line), _p(line), "<w:p/>" + _p(line) + _p(R.DRAFT_TOP))
+    left = W._document(W.without_draft_line(data))
+    assert "Not for sending" not in left and FIRST in left and "<w:p/>" in left
+
+
+def test_a_hyphen_that_does_not_break_is_read(query):
+    data = _swap(_good(), FIRST, "Tank T</w:t><w:noBreakHyphen/><w:t>9 stays.")
+    assert "Tank T-9 stays." in W.read_reply(data)
+
+
+def test_a_broken_file_is_refused_in_words(query):
+    assert _load(_good()[:-60])["state"] == "refused"
+
+
+def test_the_contractors_mail_answers_the_e_mail_that_brought_the_form(query):
+    _contract(query)
+    _load(_good(evaluation=NAMED))
+    item = _item(query)
+    item["messages"].insert(0, {"is_inbound": 1, "subject": "A package of forms", "from_address": "other@vendor.example", "attachments": []})
+    form = R.build(item, lambda _d: True)["attachment_id"]
+    assert R.email_people(item, form)["to"] == E.original_sender(item, form) == "sender@vendor.example"
+    assert "Tank lining" in E.reply_subject(item, form) and E.caution(item, form) == E.CAUTION_OTHER_SENDER
+
+
+def test_a_loaded_reply_is_corrected_in_its_file_never_typed_over_and_never_taken_for_the_local_models_work(query):
+    _load(_good())
+    with pytest.raises(ValueError, match="correct it in Word"):
+        tq.add_draft(query, "Typed over.", [], [], "u1", *ME)
+    assert len(_item(query)["drafts"]) == 1 and tq.list_queries(*ME)[0]["reply_by"] == "claude"
+
+
+def test_a_check_recorded_on_a_loaded_reply_keeps_its_file(query):
+    from app import technical_query_checked as CH
+
+    _contract(query)
+    _load(_good(evaluation=(*NAMED, "A change order is not accepted.")))
+    draft = _item(query)["drafts"][-1]
+    point = next(p for p in CH.points(draft) if p["can_check"])
+    CH.check(query, draft["id"], point["n"], point["sentence"], "u1", ME, reviewer=True)
+    with open(R.build(_item(query), lambda _d: True)["path"], "rb") as f:
+        assert f.read() == _good(evaluation=(*NAMED, "A change order is not accepted."))
+    assert _approve(query)["status"] == "approved"
+
+
 def test_after_the_approval_only_the_draft_line_leaves_the_file_and_the_contractors_mail_carries_it(query):
-    data = _good()
+    _contract(query)
+    data = _good(evaluation=(FIRST, *NAMED))
     _load(data)
     item = _approve(query)
     made = R.build(item, lambda _d: True)
@@ -256,7 +390,6 @@ def test_a_reply_the_app_wrote_has_an_internal_review_mail_too_so_every_query_wo
 
 
 def test_the_words_of_the_boxes_are_read_line_by_line_with_their_bold_and_bullets():
-    xml_bold = _good().replace(b"x", b"x")
-    said = W.read_reply(xml_bold)
+    said = W.read_reply(_good())
     assert said.splitlines()[:3] == ["**Company evaluation**", "Tank lining \u2013 not accepted.", FIRST]
     assert W.without_draft_line(_form("CFC-00901")) == _form("CFC-00901")  # no draft line: not one byte changed

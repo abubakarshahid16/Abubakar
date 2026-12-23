@@ -298,6 +298,8 @@ def _narrow(row, form: dict) -> bool:
     document_id = _stored(part)
     if document_id is None:
         return False
+    from .technical_query_word_import import KEPT
+
     conn = connect()
     conn.execute("BEGIN IMMEDIATE")
     try:  # asked again and changed in one step: a person who approved or wrote meanwhile keeps everything as it was
@@ -311,7 +313,7 @@ def _narrow(row, form: dict) -> bool:
         )
         _attach(conn, row, new_id, document_id)
         if free:  # a reply written for the whole file can no longer be approved, whatever stops next
-            conn.execute("UPDATE technical_queries SET status='drafting',updated_at=? WHERE id=? AND status='awaiting_review'", (tq.now(), row["query_id"]))
+            conn.execute("UPDATE technical_queries SET status='drafting',updated_at=? WHERE id=? AND status='awaiting_review'" + KEPT, (tq.now(), row["query_id"]))
         else:
             conn.execute("UPDATE query_attachments SET split_at=? WHERE id=?", (tq.now(), new_id))
         conn.execute("COMMIT")

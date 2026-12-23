@@ -71,10 +71,9 @@ def may_export(
     return bool(user_id) and assignee == user_id
 
 
-def original_sender(query: dict[str, Any]) -> str | None:
-    """The one plain address of the FIRST email received on the query, or None."""
-    inbound = [m for m in query.get("messages") or [] if m.get("is_inbound", 1)]
-    return R._address((inbound[0] if inbound else {}).get("from_address"))
+def original_sender(query: dict[str, Any], attachment_id: str | None = None) -> str | None:
+    """The one plain address of the email the reply answers (`technical_query_return.source_mail`), or None."""
+    return R._address(R.source_mail(query, attachment_id).get("from_address"))
 
 
 _NO_REPLY = re.compile(
@@ -83,23 +82,23 @@ _NO_REPLY = re.compile(
 )
 CAUTION_NO_REPLY = "The original sender's address looks like one nobody reads (no-reply or mail system). Check where the reply should go before you send it."
 CAUTION_OTHER_SENDER = (
-    "A later email on this query came from a different address. The file is addressed to the original sender only; "
+    "Another email on this query came from a different address. The file is addressed to the original sender only; "
     "check that this is who should get the reply."
 )
 
 
-def caution(query: dict[str, Any]) -> str | None:
+def caution(query: dict[str, Any], attachment_id: str | None = None) -> str | None:
     """One plain line when the address deserves a second look (the app still sends nothing), else None."""
-    sender = original_sender(query)
+    sender = original_sender(query, attachment_id)
     if sender is None:
         return None
     if _NO_REPLY.match(sender.split("@", 1)[0]):
         return CAUTION_NO_REPLY
     inbound = [m for m in query.get("messages") or [] if m.get("is_inbound", 1)]
-    others = {R._address(m.get("from_address")) for m in inbound[1:]}
+    others = {R._address(m.get("from_address")) for m in inbound}
     if any(a is not None and a.lower() != sender.lower() for a in others) or any(
         m.get("from_address") and R._address(m.get("from_address")) is None
-        for m in inbound[1:]
+        for m in inbound
     ):
         return CAUTION_OTHER_SENDER
     return None
@@ -126,7 +125,7 @@ def build(
         raise EmlRefused(
             "the reply email goes to the original sender only: no Cc, no Bcc and no other address"
         )
-    sender = original_sender(query)
+    sender = original_sender(query, result.get("attachment_id"))
     if sender is None:
         raise EmlRefused(NO_SENDER_WORDS)
     if to is not None and R._header(to, 320).lower() != sender.lower():
@@ -156,13 +155,12 @@ def build_test_copy(
     return _compose(query, result, to=technical_query_send.stored_form(own, test, to), own_mailbox_test=True)
 
 
-def reply_subject(query: dict[str, Any], *, own_mailbox_test: bool = False) -> str:
+def reply_subject(query: dict[str, Any], attachment_id: str | None = None, *, own_mailbox_test: bool = False) -> str:
     """"Re: " and the original subject, cleaned; the test copy carries the test mark in front (`technical_query_rulings._TEST_SUBJECT`)."""
-    inbound = [m for m in query.get("messages") or [] if m.get("is_inbound", 1)]
     subject = _MARK_PREFIX.sub(
         "",
         R._header(
-            (inbound[0] if inbound else {}).get("subject") or query.get("subject"), 250
+            R.source_mail(query, attachment_id).get("subject") or query.get("subject"), 250
         ).replace("=?", " "),
     )
     line = f"Re: {subject}" if subject else "Re: your technical query"
@@ -175,7 +173,7 @@ def preview(query: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
     paras = result.get("paras") or R.reply_paragraphs(query, draft)
     inbound = [m for m in query.get("messages") or [] if m.get("is_inbound", 1)]
     ids = [R._header(m.get("internet_message_id") or _stored_message_id(m), 260) for m in inbound]
-    return {"subject": reply_subject(query), "body": R.reply_text(paras, "letter" if result["kind"] == "letter" else "form"),
+    return {"subject": reply_subject(query, result.get("attachment_id")), "body": R.reply_text(paras, "letter" if result["kind"] == "letter" else "form"),
             "in_thread": any(R._MESSAGE_ID.fullmatch(i) for i in ids)}  # fmt: skip
 
 
@@ -222,7 +220,7 @@ def _compose(
     body = R.reply_text(paras, attached_word)
     if label:
         body = f"{R._header(label, 120)}. Not for sending until an engineer approves it.\n\n{body}"
-    subject = reply_subject(query, own_mailbox_test=own_mailbox_test)
+    subject = reply_subject(query, result.get("attachment_id"), own_mailbox_test=own_mailbox_test)
     try:
         C.refuse_words(f"{subject}\n{body}", C.known_words(query))
     except C.NameLeft as exc:

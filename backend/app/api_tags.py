@@ -45,7 +45,7 @@ AREAS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
      ("/api/admin", "/api/health", "/api/metrics", "/api/jobs", "/api/progress")),
     ("watch", "Watched folder", ("/api/watch",)),
     ("technical-queries", "Technical queries: contractor emails, evidence, reviewed responses, routing",
-     ("/api/technical-queries", "/api/technical-query-approval")),
+     ("/api/technical-queries", "/api/technical-query-approval", "/api/technical-query-word-replies")),
 )
 
 _JSON = "application/json"

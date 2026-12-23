@@ -1172,10 +1172,13 @@ def approve_question(conn, item: dict[str, Any], actor_user_id) -> None:
     """Approving a draft confirms the wording it answers when no engineer has confirmed one (the approver is the one human step; owner 26
     Nov 2026 21:36); a draft written for an older wording is never approved (it is being refreshed)."""
     from . import technical_queries as tq
+    from .technical_query_word_import import is_import
 
     latest = (item.get("drafts") or [None])[-1] or {}
     question, _source = working(item)
     answered = (latest.get("question") or "").strip()
+    if is_import(latest):  # it answers the contractor's form itself, whatever wording the app read from it
+        answered = question
     if answered and answered != question:
         raise ValueError(
             "the draft answers an older wording of the question; a new draft is being written for the current one"

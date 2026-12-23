@@ -141,7 +141,9 @@ def test_a_deadline_is_read_whatever_the_form_calls_it(line, day):
     [
         ("Response required by: 03/04/2026", "day_or_month", "2026-04-03"),
         ("Response required by: 12/03/2026", "day_or_month", "2026-03-12"),
-        ("Response required by: 25 Feb 2026", "before", "2026-02-25"),
+        ("Response required by: 25 Feb 2025", "before", "2025-02-25"),
+        ("Response required by: 25 Mar 2026, revised to 28 Mar 2026", "two_dates", "2026-03-28"),
+        ("Response required by: As per Contract", "contract", None),
         ("Response required by: 25 Mar 2028", "far", "2028-03-25"),
         ("Response required by: 25 March", "year", None),
         ("Response required by: 25/03", "year", None),
@@ -168,6 +170,7 @@ def test_a_date_that_is_not_plain_is_asked_about(line, why, day):
         "The lining is as required by clause 4.2 of 25 Mar 2026",
         "Response required by: ____ Issued: 01 Mar 2026",
         "Date: 01 Mar 2026",
+        "No response required by 25 Mar 2026",
     ],
 )
 def test_no_deadline_is_made_up(line):
@@ -377,3 +380,28 @@ def test_a_file_is_read_once_and_again_only_when_there_is_more_to_read(monkeypat
     with db.connect() as conn:
         conn.execute("UPDATE documents SET status='failed'")
     assert I.read_waiting(ids) == 1
+
+
+def test_a_date_that_had_passed_when_the_mail_came_is_overdue_and_a_reminder_keeps_it_so():
+    q = _mail("m1", "2026-03-01T08:00:00Z", files={"a.pdf": _form("Response required by: 25 Feb 2026")})
+    line = _line(q)
+    assert (line["deadline"], line["deadline_state"], line["deadline_note"]) == ("2026-02-25", "form", I.NOTES["late"]) and line["days_left"] < 0
+    at = lambda day: datetime(2026, 3, day, tzinfo=UTC)  # noqa: E731
+    one = {"filename": "a.pdf", "numbers": [], "has_text": True, "dates": [{"dates": ["2026-03-05"], "why": None}]}
+    assert I.from_form(None, [{**one, "at": at(1)}, {**one, "at": at(9)}]) == {"date": "2026-03-05", "state": "form", "why": None}
+
+
+@pytest.mark.parametrize("own", [{"has_text": False}, {"has_text": False, "filename": "CFC-00901.pdf"}])
+def test_an_enclosures_date_is_never_sure_when_the_form_itself_was_not_read(own):
+    came = datetime(2026, 3, 1, tzinfo=UTC)
+    form = {"filename": "the form.pdf", "at": came, "numbers": [], "dates": [], **own}
+    enclosure = {"filename": "spec.pdf", "at": came, "numbers": [], "has_text": True, "dates": [{"dates": ["2026-04-30"], "why": None}]}
+    assert I.from_form("CFC-00901", [form, enclosure])["why"] == "not_own"
+    row = {"ref_key": "CFC-00901", "due_at": None}
+    assert I._deadline(row, [form, enclosure], None, waiting=True, hidden=False)["state"] == "reading"
+    assert I._deadline(row, [form, enclosure], None, waiting=False, hidden=True)["state"] == "uncertain"
+
+
+def test_a_deadline_of_an_impossible_year_is_refused():
+    with pytest.raises(ValueError, match="2000 and 2099"):
+        I.set_deadline("q", "0026-03-01", "u1", True, True)

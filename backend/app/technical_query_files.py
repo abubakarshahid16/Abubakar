@@ -400,8 +400,10 @@ def _split(row: dict, files: list[File], free: bool, alone: bool, unread: list[s
     if not _leave(row, [*moved, *(todo.shared if closes else [])], numbers, closes, unread):
         return opened, said + ";a person took this query up meanwhile: it keeps all its files"
     if not closes:
+        from .technical_query_word_import import KEPT
+
         with connect() as conn:  # a reply written for all the forms can no longer be approved
-            conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=? AND status='awaiting_review'", (row["query_id"],))
+            conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=? AND status='awaiting_review'" + KEPT, (row["query_id"],))
         B._write_again(row)
     return opened, said
 
