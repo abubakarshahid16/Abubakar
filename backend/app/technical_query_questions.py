@@ -478,20 +478,24 @@ def _file_pages(context: list[dict[str, Any]]) -> list[tuple[Any, list[tuple[Any
 
 #: The form points to a paper that came with it; and it points to the requests themselves there.
 _ENCLOSED = re.compile(r"\b(?:attach\w*|enclos\w*|annex\w*|appendi\w*)\b", re.IGNORECASE)
-_LISTED = re.compile(r"\b(?:lists?|quer(?:y|ies)|questions?|items?|comments?|points?|requests?|letter|table|register)\b", re.IGNORECASE)
-
-#: A form's request of fewer words than this may be a covering letter ("please review the attached and respond in time"): no list of polite words tells them
+_LISTED = re.compile(r"\b(?:quer(?:y|ies)|questions?|clarifications?|comments?|requests)\b", re.IGNORECASE)
+#: ... or a list there that is to be answered ("confirm the items in the attached list"); "the attached list of pumps" alone is only a list.
+_LIST = re.compile(r"\b(?:lists?|items?|points?|letter|table|register)\b", re.IGNORECASE)
+_ANSWERED = re.compile(r"\b(?:answer|confirm|clarify|respond|reply|advi[cs]e|approve|address)\w*\b", re.IGNORECASE)
+#: A form's request of fewer words than this, outside the sentences that point to an enclosure, may be a covering letter: no list of polite words tells them
 #: apart, so then every page is read. A contractor's own statement of a question is longer (it says what conflicts with what).
-OWN_QUESTION_WORDS = 60
+OWN_QUESTION_WORDS = 120
 
 
 def _asks_itself(said: str) -> bool:
     """The form states its request itself: enough words for a question of its own, one sentence that asks and points to no enclosure, and none that says the
     requests stand in an enclosure. In doubt every page is read."""
     sentences = [s for s in re.split(r"(?<=[.?;:])\s+", said) if s.strip()]
-    if len(re.findall(r"[^\W\d_]{2,}", said)) < OWN_QUESTION_WORDS or any(_ENCLOSED.search(s) and _LISTED.search(s) for s in sentences):
+    pointing = [s for s in sentences if _ENCLOSED.search(s)]
+    if any(_LISTED.search(s) or (_LIST.search(s) and _ANSWERED.search(s)) for s in pointing):
         return False
-    return any(_REQUEST.search(s) for s in sentences if not _ENCLOSED.search(s))
+    own = [s for s in sentences if s not in pointing]
+    return len(re.findall(r"[^\W\d_]{2,}", " ".join(own))) >= OWN_QUESTION_WORDS and any(_REQUEST.search(s) for s in own)
 
 
 def asking(context: list[dict[str, Any]], own: str | None) -> list[dict[str, Any]]:

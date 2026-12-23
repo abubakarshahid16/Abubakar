@@ -11,7 +11,7 @@ from app import technical_query_material as M
 from app import technical_query_questions as Q
 
 OWN = "ABC-XY-CFC-00012"
-SAYS = "The first invented book gives a round lid for the shed, and the second invented book gives a square lid for the same shed. " * 3 + "\n"
+SAYS = "The first invented book gives a round lid for the shed, and the second invented book gives a square lid for the same shed. " * 5 + "\n"
 FORM = f"CONFLICT FINDING CLARIFICATION\nCFC No.: {OWN}\n\nQuestion\nPlease confirm which invented lid book applies to the shed.\n{SAYS}"
 ENCLOSURE = "Question\nPlease confirm the colour of each invented door in the long list of doors.\n"
 
@@ -48,6 +48,10 @@ def test_all_pages_are_read_when_no_form_is_known_or_the_form_asks_nothing():
     "Please refer to the attached document. COMPANY is requested to review and approve the CONTRACTOR proposal so that construction activities at site can continue without interruption.",
     "Please see attached. Your prompt response is requested since the subject activity is on the critical path of the project schedule.",
     "COMPANY is requested to respond within 7 days to avoid impact on the project schedule.",
+    "The reviewer read the invented books for the shed and noted several conflicts. Please see attached file for details. Kindly provide clarification so that the design can go on. "
+    "This is a critical activity and any delay will impact the overall project schedule. Your early response will be highly appreciated. Should you need any further information "
+    "please contact the undersigned at any time.",
+    f"{SAYS} The attached letter holds our questions. Please confirm.",
     f"{SAYS} Please confirm each lid in the attached list.",
     "Please see attached. COMPANY is kindly requested to review and respond.", "Refer attached file for details. Please review and advise at the earliest.",
     "Please find attached the technical clarification for the shed. Kindly review and provide your response.",
@@ -66,6 +70,11 @@ def test_a_form_that_asks_and_also_encloses_a_paper_keeps_its_own_question_and_s
     context = _context(("list.pdf", ENCLOSURE), ("form.pdf", f"{FORM}The data sheet is attached.\n"))
     asked = Q.asking(context, _key())
     assert {p["filename"] for p in asked} == {"form.pdf"} and "list.pdf" in Q.not_asked_in(context, asked)[0]["line"]
+
+
+def test_an_attached_list_of_things_is_no_list_of_requests():
+    context = _context(("list.pdf", ENCLOSURE), ("form.pdf", f"{FORM}The attached list shows the doors of the shed.\n"))
+    assert {p["filename"] for p in Q.asking(context, _key())} == {"form.pdf"}
 
 
 def test_a_short_question_is_read_with_every_page():
