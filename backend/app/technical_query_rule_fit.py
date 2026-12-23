@@ -122,11 +122,10 @@ def sources_for(prompt: str, cited: set[int], named: str = "") -> str:
 
     ids = cited_standards(named)
     uncited = [n for n, b in blocks.items() if n not in cited and any(same_standard(i, h) for i in ids for h in cited_standards(b.split("\n", 1)[0].replace("_", " ")))][:MAX_SCOPE_BLOCKS] if ids else []
-    cited = cited | set(uncited)
-    papers = {_paper(blocks[n]) for n in cited}
-    scope = [n for n, b in blocks.items() if n not in cited and _paper(b) in papers and _SCOPE.search(b)][:MAX_SCOPE_BLOCKS]
+    papers = {_paper(blocks[n]) for n in {*cited, *uncited}}
+    scope = [n for n, b in blocks.items() if n not in cited and n not in uncited and _paper(b) in papers and _SCOPE.search(b)][:MAX_SCOPE_BLOCKS]
     out, room = [], MAX_SOURCE_CHARS
-    for n in [*(n for n in blocks if n in cited), *scope]:
+    for n in [*(n for n in blocks if n in cited), *uncited, *scope]:
         if len(blocks[n]) > room:
             continue
         out.append(blocks[n])

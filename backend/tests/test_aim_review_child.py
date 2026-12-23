@@ -338,9 +338,11 @@ def test_a_normal_review_stores_the_same_result_in_both_modes(child, monkeypatch
         return
     try:
         first = pickle.loads(other.read_bytes())  # noqa: S301 - written by this same test run
+    except FileNotFoundError:  # the other case ended at the same moment and compared
+        return
     finally:
-        mine.unlink()
-        other.unlink()
+        mine.unlink(missing_ok=True)
+        other.unlink(missing_ok=True)
     assert first
     for part in first:
         assert got[part] == first[part], part
