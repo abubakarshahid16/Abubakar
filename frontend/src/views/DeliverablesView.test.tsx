@@ -7,6 +7,7 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { NEW_LOOK } from "../look";
 import { DeliverablesView } from "./DeliverablesView";
 
 const list = vi.fn();
@@ -32,7 +33,8 @@ describe("the WBS register", () => {
     });
     render(<DeliverablesView />);
     expect(await screen.findByText("the register broke")).toBeInTheDocument();
-    expect(screen.getByText(/The list did not load/)).toBeInTheDocument(); // everyday words (was 'WBS register')
+    expect(screen.getAllByText(/The list did not load/)).toHaveLength(NEW_LOOK ? 2 : 1); // the new look also says it in its summary line
+    // everyday words (was 'WBS register')
     expect(screen.queryByText("No deliverables have been registered yet.")).toBeNull();
   });
 

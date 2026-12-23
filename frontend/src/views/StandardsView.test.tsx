@@ -147,7 +147,8 @@ describe("the library list", () => {
     // said once at the top, a small badge per standard (owner, 7 Dec 2026)
     expect(screen.getByTestId("to-confirm-badge").textContent).toMatch(/awaiting an engineer/);
     expect(screen.getByTestId("to-confirm-badge")).toHaveAttribute("title", "Not yet confirmed by an engineer");
-    expect(screen.queryByText(/not yet confirmed by an engineer\b/)).toBeNull();
+    // the new look explains "To confirm" once, above the list; never in words on each row
+    expect(screen.queryAllByText(/not yet confirmed by an engineer\b/).map((e) => e.dataset.testid)).toEqual(NEW_LOOK ? ["standards-to-confirm-note"] : []);
   });
 
   it("labels a superseded standard and still lets it be opened", async () => {
