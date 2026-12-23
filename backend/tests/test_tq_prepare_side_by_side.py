@@ -74,7 +74,7 @@ def test_one_that_breaks_says_so_and_the_line_goes_on(monkeypatch, three):
 
 
 def test_a_query_of_today_goes_before_an_older_one_and_the_ai_on_this_computer_works_alone(monkeypatch, three):
-    from app import technical_query_app_draft
+    from app import claude_only, technical_query_app_draft
     from app.db import connect
 
     with connect() as conn:
@@ -87,4 +87,7 @@ def test_a_query_of_today_goes_before_an_older_one_and_the_ai_on_this_computer_w
     monkeypatch.setattr(technical_query_app_draft, "claude_only", lambda: False)
     assert J._width() == 1
     monkeypatch.setattr(technical_query_app_draft, "claude_only", lambda: True)
+    monkeypatch.setattr(claude_only, "on", lambda: False)
+    assert J._width() == 1
+    monkeypatch.setattr(claude_only, "on", lambda: True)
     assert J._width() == J.AT_ONCE

@@ -352,9 +352,9 @@ AT_ONCE = 3
 
 
 def _width() -> int:
-    from . import technical_query_app_draft
+    from . import claude_only, technical_query_app_draft
 
-    return AT_ONCE if technical_query_app_draft.claude_only() else 1
+    return AT_ONCE if technical_query_app_draft.claude_only() and claude_only.on() else 1
 
 
 def _one(job_id: str, taken: set[str]) -> None:

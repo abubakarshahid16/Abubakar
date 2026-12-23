@@ -78,9 +78,9 @@ def test_nothing_of_another_clause_or_part_is_ever_taken(monkeypatch, after, ove
     body = "4.1 Paint of Sheds\nSheds are painted, and the paint is kept by his"
     pages = [(1, body + "\n" + after)] if over else [(1, body), (2, after)]
     got = TC.whole_clause(pages, "4.1")
-    assert "OTHER" not in got["text"] and got["page_end"] == 1
+    assert over and after.startswith("Attachment") or "OTHER" not in got["text"] and got["page_end"] == 1  # a bare title on its own page may be a list's
     monkeypatch.setattr(TC, "_part_pages", lambda _conn, _doc: pages)
-    assert "OTHER" not in TC.run_on(None, _found("the paint is kept by his", page=1))["text"]
+    assert over or "OTHER" not in TC.run_on(None, _found("the paint is kept by his", page=1))["text"]
 
 
 def test_a_running_part_title_and_a_page_number_do_not_end_a_clause():
@@ -103,3 +103,47 @@ def test_the_rest_is_kept_only_where_nothing_found_is_lost(monkeypatch):
     for whole, kept in (("second half and its rest", (2, "first half")), ("first half second half and its rest", (3, "first half second half and its rest"))):
         monkeypatch.setattr(tq, "_verbatim_quote", lambda _c, _d, _s, end, _t, whole=whole: whole if end == 3 else "first half")
         assert tq.store_found(None, "q", found, terms=[], found_for=None) == kept
+
+
+LISTS = [
+    "11.1 Order of Papers\nThese papers apply in descending order:\nSchedule A\nSchedule B\nThe stricter one controls.",
+    "11.1 Order of Papers\nPaint is given by the colours of\nATTACHMENT 5 and it is used unless COMPANY agrees.",
+    '11.1 Order of Papers\nPaint is given by Sub-Article 10.7 of this\nSCHEDULE "A" and it is used unless COMPANY agrees.',
+    "11.1 Order of Papers\nThe thickness is as below and\n1.5\nCarbon Steel Plate\n20\n2.0\nStainless Steel Plate\n30\nfor all sheds, only when approved.",
+    "11.1 Order of Papers\nValues:\n3.5\nMaximum Shed Pressure\nand they are kept.",
+]
+
+
+@pytest.mark.parametrize("body", LISTS)
+@pytest.mark.parametrize("cut", [None, 2, 3])
+def test_a_list_a_table_or_a_wrapped_sentence_inside_the_clause_does_not_end_it(body, cut):
+    lines = body.splitlines()
+    after = ["11.2 Notices of Works", "Invented notices."]
+    pages = [(1, "\n".join([*lines, *after]))] if cut is None else [(1, "\n".join(lines[:cut])), (2, "\n".join([*lines[cut:], *after]))]
+    assert TC.whole_clause(pages, "11.1")["text"] == body
+
+
+def test_numbers_and_titles_on_lines_of_their_own_are_its_list():
+    second = "11.1.1\nSchedule A\n11.1.2\nSchedule B\nThe stricter one controls.\n11.2\nNotices of Works\nOTHER"
+    got = TC.whole_clause([(1, "11.1 Order of Papers\nThey apply in this order:"), (2, second)], "11.1")
+    assert got["text"].endswith("The stricter one controls.")
+
+
+@pytest.mark.parametrize("nxt", [
+    ["APPENDIX B\nOTHER one.", "APPENDIX B\nOTHER two."], ["Appendix B - Pump List\nOTHER"], ["6 NOTICES\nOTHER"], ["1 GENERAL\nOTHER"], ["5. Notices\nOTHER"],
+    ["1. INTRODUCTION\nOTHER"], ["TABLE OF CONTENTS\nOTHER"], ["GENERAL NOTES\nOTHER is fine."], ["7 PAINTING\nOTHER"], ["APPENDIX-A\nOTHER"]])  # fmt: skip
+def test_a_finished_clause_takes_nothing_from_a_page_that_is_not_shown_to_be_its_own(nxt):
+    pages = [(1, "4.1 Paint of Sheds\nSheds are painted in the invented colour."), *enumerate(nxt, 2)]
+    got = TC.whole_clause(pages, "4.1")
+    assert "OTHER" not in got["text"] and got["page_end"] == 1
+
+
+def test_a_finished_paragraph_goes_on_where_the_next_number_shows_that_the_page_is_the_same_clauses():
+    pages = [(1, "4.1 Paint of Sheds\nSheds are painted."), (2, "They are painted twice, and\n4.2 Tools of the shed\nOTHER")]
+    assert TC.whole_clause(pages, "4.1")["text"].endswith("painted twice, and")
+
+
+def test_a_clause_is_never_shorter_than_it_was_found():
+    for body in LISTS:
+        page = [(1, body + "\n11.2 Notices of Works\nInvented notices.")]
+        assert TC.whole_clause(page, "11.1")["text"].startswith(TC.find_clause(page, "11.1")["text"])

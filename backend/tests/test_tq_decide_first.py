@@ -304,3 +304,14 @@ def test_a_condition_that_lost_its_only_or_its_time_is_seen(decided, said, lost)
 
 def test_two_papers_of_one_package_are_settled_by_the_contracts_own_rule_first():
     assert "are no `real` conflict when a rule of the contract itself settles such a difference" in D.DECIDE
+
+
+def test_a_letter_that_only_says_all_that_was_decided_is_never_sent_back_as_too_long():
+    duties = [f"Draw invented part {chr(65 + n)} of the lid with every one of its bolts, rings, seals and covers in the invented list of the shed {WIDE}." for n in range(14)]
+    sheet = {**SHEET, "requests": [{**SHEET["requests"][0], "to_do": duties}]}
+    points = D.numbered(sheet)[1]
+    assert S.words([p.text for p in points]) > D.most_words(sheet) * D.FAR_TOO_LONG
+    carried = [*LETTER["carried"], *({"id": p.id, "sentences": [p.text], "answer": "point"} for p in points if ".T" in p.id)]
+    told, ask = _asks(sheet, {**LETTER, "resolution": duties, "carried": carried})
+    D.written("q", PROMPT, ask)
+    assert not any("too long" in t for t in told)

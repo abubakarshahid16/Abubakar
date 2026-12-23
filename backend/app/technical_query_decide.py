@@ -376,7 +376,9 @@ def written(question: str, prompt: str, ask: Callable[..., str]) -> str | None:
         if not isinstance(sheet, dict) or not any(isinstance(r, dict) and str(r.get("decision") or "").strip() for r in _asked(sheet)):
             log.warning("technical query decide first: no decision was given, the reply is written the old way")
             return None
-        most, (listed, points) = most_words(sheet), numbered(sheet)
+        listed, points = numbered(sheet)
+        # never less room than the decisions themselves take: "say all of it" and "too long" had every letter written twice (23 Dec 2026)
+        most = max(most_words(sheet), words([p.text for p in points]))
         request = f"THE QUERY:\n{question.strip()}\n\nTHE DECISIONS:\n{json.dumps(listed, ensure_ascii=False)}\n\nThe letter (evaluation, resolution, position, information_required) has at most {most} words."
         done = _letter(sheet, points, request, most, ask)
         if done is None:
