@@ -87,11 +87,6 @@ def test_every_printed_word_is_kept_and_the_reply_is_there_once(data):
     printed = Counter(w for page in pymupdf.open(stream=data, filetype="pdf") for w in page.get_text().split())
     lost = printed - Counter(text.split())
     lost.subtract({"Write": 1, "here": 1})  # the prompt the reply takes the place of
-    if "shown once" in text:  # the running header and footer of a two-page form
-        again = pymupdf.open()
-        furniture(blank(again, 1)[0], 1, 2)
-        lost.subtract(Counter(again[0].get_text().split()))
-        lost.subtract(["RESPONSE"])
     assert not +lost
     for once in ("EVALPART0", "RESPART", "INFOPART", "BASISPART", "COMPANY Rep."):
         assert text.count(once) == 1, once
@@ -242,6 +237,16 @@ def _missing(data: bytes) -> list[str]:
     with pymupdf.open("pdf", data) as doc:
         printed = Counter(w[4] for page in doc for w in page.get_text("words"))
     return sorted((printed - said).elements())
+
+
+def test_a_header_row_of_the_second_page_with_another_value_is_kept():
+    doc = pymupdf.open()
+    for size in ("10", "25"):
+        page = doc.new_page()
+        _grid(page, 60, [["P-901", "Pump", f"DN {size}"], ["Invented", "header", "row"]], [50, 150, 300, 554])
+        page.insert_text((60, 200), f"Contractor question: which size of {size}?", fontsize=9)
+    text = copy(doc.tobytes())
+    assert _missing(doc.tobytes()) == [] and "DN 25" in text and text.count("Contractor question:") == 2
 
 
 def test_the_last_rows_of_a_long_table_are_no_footer():

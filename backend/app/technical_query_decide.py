@@ -140,11 +140,11 @@ def numbered(sheet: dict) -> tuple[dict, list[Point]]:
 
     conflict, duty, cost = (v if isinstance(v := sheet.get(k), dict) else {} for k in ("conflict", "duty", "cost"))
     listed: dict = {}
-    if conflict and conflict.get("asked") is not False:
+    if conflict and (conflict.get("asked") is not False or conflict.get("answer") not in (None, "none")):  # one nobody asked about, but found, is told
         listed["conflict"] = {"id": "C", "answer": conflict.get("answer"), "text": put("C", conflict.get("text"), "Conflict", conflict.get("answer"), True)}
     if str(duty.get("text") or "").strip() and duty.get("whose") != "no_duty_asked":
         listed["duty"] = {"id": "D", "whose": duty.get("whose"), "text": put("D", duty["text"])}
-    if (cost and cost.get("needed") is not False) or conflict.get("asked") is True:  # a conflict query always has its cost position
+    if (cost and (cost.get("needed") is not False or cost.get("answer") not in (None, "no_impact"))) or conflict.get("asked") is True:  # a conflict query always has its cost position
         listed["cost"] = {"id": "K", "answer": cost.get("answer"), "text": put("K", cost.get("text"), "Cost and schedule position", cost.get("answer"), True)}
     listed["requests"] = []
     for n, r in enumerate(_asked(sheet), start=1):
@@ -181,6 +181,16 @@ def _carriers(letter: dict, carried: object) -> dict[str, tuple[list[str], str]]
     return out
 
 
+#: The words that limit or turn round a sentence: a closed list of English, not of any query.
+_LIMITS = frozenset("only unless except not no never without until before provided if when where subject".split())
+
+
+def _limits(text: str) -> bool:
+    from .technical_query_second_look import _plain_words
+
+    return bool(_LIMITS & set(_plain_words(text).split()))
+
+
 def _says(point: Point, sentences: list[str], others: list[Point]) -> bool:
     """The sentences hold the point: one of its quotations, all its values, and, where they are named for other points too, a word only this one has."""
     from .technical_query_second_look import _plain_words, values
@@ -191,6 +201,8 @@ def _says(point: Point, sentences: list[str], others: list[Point]) -> bool:
     own = _proofs(point.text)
     if own and not any(n == m and (quote in q or (q and q in quote)) for n, quote in own for m, q in _proofs(whole)):
         return False
+    if point.holds and point.answer is None and _limits(point.text) and not _limits(whole):
+        return False  # the "only", "unless" or "not" of a condition is gone; a decision is compared by its answer
     alone = {w for w in _plain_words(point.text).split() if len(w) > 3} - {w for o in others if o.text != point.text for w in _plain_words(o.text).split()}
     return not alone or bool(alone & set(_plain_words(whole).split()))
 
@@ -214,6 +226,8 @@ def compared(points: list[Point], letter: dict, carried: object) -> tuple[list[P
         here = {n for n, said in paragraphs.items() if said & set(sentences)}
         used |= here
         if p.answer is None:
+            if p.holds and polarity_conflict(_plain(" ".join(sentences)), _plain(p.text)):
+                turned.append(p)
             continue
         stands = {stances[n]["stance"] if n in stances else "" for n in here} if p.id.startswith("R") else set()
         if answer != p.answer or stands - {p.answer} or polarity_conflict(_plain(" ".join(sentences)), _plain(p.text)):

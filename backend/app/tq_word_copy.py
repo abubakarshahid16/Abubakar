@@ -7,8 +7,8 @@ touched. A contractor's own Word form is filled as Word there, so it never comes
 ONE GATE, ONE CHOICE: `make` takes the result of `technical_query_return.build`, so the approval check, the access checks, the choice of
 form and the refusal of another query's form are that function's; nothing is decided again here.
 NOTHING IS DROPPED SILENTLY: every printed line goes into its ruled cell or, outside any cell, in as a plain paragraph in reading order;
-notes put on the PDF follow at the end. What is not copied is said at the top of the file: pictures and drawings, pages that are only a
-picture, marks in tick boxes, and a header repeated word for word on every page (kept once).
+a header or footer repeated on every page stands there on every page (a value in it can differ); notes put on the PDF follow at the end.
+What is not copied is said at the top of the file: pictures and drawings, pages that are only a picture, and marks in tick boxes.
 The PDF is read only in the PDF worker (`read_form_here`, started by `_in_worker`), under its limits. No AI, no network, no log of text."""
 
 from __future__ import annotations
@@ -26,7 +26,6 @@ LAYOUT_LINE = "Word copy made from the contractor's PDF form. The layout can dif
 NOTES = {
     "pictures": "The PDF has pictures or drawings. They are not copied here: see the PDF.",
     "ticks": "The PDF has tick boxes. They are not copied here, marked or not: see the PDF.",
-    "running": "The header repeated on the PDF's pages is shown once.",
 }
 #: More printed lines than this is not a form.
 MAX_LINES = 20_000
@@ -203,11 +202,7 @@ def read_form_here(data: bytes) -> dict[str, Any]:
             scans: list[int] = []
             for n, page in enumerate(doc):
                 lines, height = pages[n], page.rect.height
-                head = tq_form_boxes._running(page, lines, pages[n - 1])[0] if n and not page.rotation else 0.0
-                kept = [ln for ln in lines if ln.rect.y1 > head]  # a footer is kept on every page: rows of a long table can look like one
-                if len(kept) < len(lines):
-                    notes.add("running")
-                items = [(ln.rect, ln.text, None) for ln in kept
+                items = [(ln.rect, ln.text, None) for ln in lines
                          if not (tq_form_boxes.is_prompt(ln.text) and any(p == n and ln.rect.intersects(r) for p, r in prompts))]
                 items += [(pymupdf.Rect(x, y, x + 1, y + 1), "", kind) for p, x, y, kind in spots if p == n]
                 if page.rotation:  # turned on its side: its words in the order they are seen, without cells

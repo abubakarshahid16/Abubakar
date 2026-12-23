@@ -273,3 +273,19 @@ def test_a_background_line_gets_no_answer_and_is_named_to_the_engineer():
     said, ask = _asks(sheet, LETTER)
     notes = json.loads(D.written("May the lid be shorter?", PROMPT, ask))["notes"]
     assert notes[-1] == D.BACKGROUND + told["asks"] and "drawn in May" not in said[1]
+
+
+def test_a_conflict_or_a_cost_that_was_found_but_not_asked_for_is_told():
+    ids = lambda sheet: {p.id for p in D.numbered(sheet)[1]}  # noqa: E731
+    found = {**SHEET, "conflict": {"asked": False, "answer": "real", "text": "The two books conflict."}, "cost": {"needed": False, "answer": "company", "text": "COMPANY pays."}}
+    assert {"C", "K"} <= ids(found) and not {"C", "K"} & ids({**SHEET, "cost": {"needed": False, "answer": "no_impact", "text": ""}})
+
+
+@pytest.mark.parametrize(("condition", "said"), [("It is accepted only for indoor lids", "It is accepted for indoor lids"), ("The lid is not made of tin", "The lid is made of tin")])
+def test_a_condition_without_its_limit_holds_approval(condition, said):
+    sheet = {**SHEET, "requests": [{**SHEET["requests"][0], "conditions": [f"{condition} {WIDE}."]}]}
+    letter = {**LETTER, "resolution": [*LETTER["resolution"], f"{said} {WIDE}."], "carried": [*CARRIED, {"id": "R1.C1", "sentences": [f"{said} {WIDE}."], "answer": "point"}]}
+    left, turned = _compared(sheet, letter)
+    assert [*left, *turned] == ["R1.C1"]
+    whole = {**letter, "resolution": [*LETTER["resolution"], f"{condition} {WIDE}."], "carried": [*CARRIED, {"id": "R1.C1", "sentences": [f"{condition} {WIDE}."], "answer": "point"}]}
+    assert _compared(sheet, whole) == ([], [])
