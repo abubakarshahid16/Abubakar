@@ -33,10 +33,13 @@ FAR_TOO_LONG = 1.5
 #: position that is not said as decided, which holds approval until the engineer has looked (`technical_query_auto.approval_reasons`).
 LEFT_OUT = "Look at this first, it was decided but the letter does not say it: "
 BACKGROUND = "Taken as background, so the letter does not answer it: "
+FURTHER = "A general duty, not in the letter because this decision does not need it: "
 ADDED = "Look at this first, the letter says it but it was not decided: "
 HELD = "Check this decision first, the letter does not say it as it was decided: "
 
 _POINTS = {"type": "array", "items": {"type": "string"}}
+_THINGS = {"type": "array", "items": {"type": "object", "required": ["text", "needed_for"], "properties": {
+    "text": {"type": "string"}, "needed_for": {"type": "string", "enum": ["this_decision", "general_duty"]}}}}  # fmt: skip
 SHEET = {
     "type": "object", "required": ["papers", "conflict", "duty", "cost", "requests", "notes"],
     "properties": {
@@ -52,7 +55,7 @@ SHEET = {
         "requests": {"type": "array", "items": {"type": "object", "required": ["asks", "kind", "stance", "decision", "conditions", "to_do"], "properties": {
             "asks": {"type": "string"}, "kind": {"type": "string", "enum": ["asks_company", "background"]},
             "stance": {"type": "string", "enum": ["confirmed", "confirmed_with_condition", "not_yet_confirmed", "not_accepted", "information_only"]},
-            "decision": {"type": "string"}, "conditions": _POINTS, "to_do": _POINTS, "to_submit": _POINTS}}},
+            "decision": {"type": "string"}, "conditions": _POINTS, "to_do": _THINGS, "to_submit": _POINTS}}},
         "not_there": _POINTS,
         "notes": _POINTS,
     },
@@ -88,7 +91,7 @@ DECIDE = (
     "`not_yet_confirmed` is ONLY for a proposal whose impact cannot be judged without data the contractor holds, or when two answers are possible and no rule of the contract picks one; the decision then says what holds until then.\n"
     "`conditions`: only limits that stand in the clause that decides, or values the contractor has to meet for this item. Everything a general reader would add for safety (another review, "
     "another party's approval, a waiver route, a procedure for deviations, repeated duties) is NOT a condition unless the deciding clause demands it for this case or the contractor asks to deviate. "
-    "`to_do`: at most three things the contractor does next because of this decision, each naming its paper. `to_submit`: only what the decision cannot be made without.\n"
+    "`to_do`: each thing the contractor does next, naming its paper. `needed_for`: `this_decision` when the decision cannot be carried out without it; `general_duty` when the contractor has to do it anyway. `to_submit`: only what the decision cannot be made without.\n"
     "6. `not_there`: a clause or paper the contractor cites that a code check or a source shows is not in the paper named, one sentence for each ('... is not found in the contract documents held'). Nothing you only did not see.\n"
     "7. `notes`: for COMPANY's engineer, never sent: papers to compare, second reasons, sources that differ, what you were unsure of. One short line each.\n"
     "\nUSE A RULE ONLY FOR ITS OWN CASE: a rule for the stricter design paper does not decide where a standard is the stricter one; a rule for one place or service is not used at another.\n"
@@ -99,7 +102,7 @@ WRITE = (
     "You are COMPANY's senior engineer. You write COMPANY's letter to a contractor from decisions that are already taken. Return the JSON object only.\n"
     "- Say every decision, condition, duty that is asked about, cost position and thing to do that is listed, once. Change none and add nothing: no reason, no advice, no further condition.\n"
     "- `evaluation`: FIRST the answer to the request, or in a conflict query whether there is a conflict; then the one reason. One paragraph for each different answer, at most two sentences each. "
-    "`resolution`: what the contractor does next, one to four short lines, and never the evaluation again. `position`: the cost and schedule position, one sentence in `proposal` and its clause with its mark in `basis`; null when no cost is listed. "
+    "`resolution`: what the contractor does next, one short line for each thing to do, and never the evaluation again. `position`: the cost and schedule position, one sentence in `proposal` and its clause with its mark in `basis`; null when no cost is listed. "
     "`information_required`: only what is listed to submit. `basis`: the one to five deciding papers: `paper`, its name and clause, and `source`, the number of the mark that proves it. `next_step`: null. `notes`: the notes, as listed.\n"
     "- `stances`: one entry for every evaluation paragraph, the stance that is listed for that answer and the numbers of its marks.\n"
     "- `carried`: one entry for every `id` in the decisions: `sentences`, the sentences of your letter that say it, copied whole, and `answer`, what they answer to that conflict, cost "
@@ -150,6 +153,22 @@ def settled(sheet: dict) -> dict:
         return sheet
     proof = "".join(f" {m.group(0)}" for m in list(_MARK.finditer(str(cost.get("text") or "")))[:1])
     return {**sheet, "cost": {**cost, "needed": True, "answer": "no_impact", "text": f"{NO_IMPACT}{proof}."}}
+
+
+def needed_things(sheet: dict) -> dict:
+    """The sheet with, for each request, only the things to do that its decision needs, however many; a general duty the contractor has anyway stands in the
+    notes, whole (marks of the trials, 23 Dec 2026: the letters listed every procedure that touches the subject). One not said to be general stays."""
+    general: list[str] = []
+
+    def needed(things: object) -> list[str]:
+        out = []
+        for thing in things if isinstance(things, list) else [things]:
+            said = _strings(thing.get("text")) if isinstance(thing, dict) else _strings(thing)
+            (general if isinstance(thing, dict) and thing.get("needed_for") == "general_duty" else out).extend(said)
+        return out
+
+    requests = [{**r, "to_do": needed(r.get("to_do"))} if isinstance(r, dict) else r for r in sheet.get("requests") or []]
+    return {**sheet, "requests": requests, "notes": [*_strings(sheet.get("notes")), *(FURTHER + thing for thing in general)]}
 
 
 def numbered(sheet: dict) -> tuple[dict, list[Point]]:
@@ -396,7 +415,7 @@ def written(question: str, prompt: str, ask: Callable[..., str]) -> str | None:
         if not isinstance(sheet, dict) or not any(isinstance(r, dict) and str(r.get("decision") or "").strip() for r in _asked(sheet)):
             log.warning("technical query decide first: no decision was given, the reply is written the old way")
             return None
-        sheet = settled(sheet)
+        sheet = needed_things(settled(sheet))
         listed, points = numbered(sheet)
         # never less room than the decisions themselves take: "say all of it" and "too long" had every letter written twice (23 Dec 2026)
         most = max(most_words(sheet), words([p.text for p in points]))

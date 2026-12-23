@@ -341,3 +341,15 @@ def test_the_notes_say_once_that_they_have_no_source_and_the_letter_keeps_its_la
     assert T.QUOTE_LABEL in got and S.UNPROVEN in got and F.letter_part(got) == F.letter_part(reply)
     assert T.approval_reasons({"answer": got}) == T.approval_reasons({"answer": reply}) and F.plain_notes(got) == got
     assert F.plain_notes(F.letter_part(reply)) == F.letter_part(reply)
+
+
+def test_the_letter_has_every_thing_to_do_its_decision_needs_and_the_engineer_reads_the_general_duties():
+    def thing(text, why):
+        return {"text": text, "needed_for": why}
+
+    own = [thing(t, "this_decision") for t in ("one", "two", "three", "four", "five")]
+    request = {"asks": "a", "kind": "asks_company", "stance": "confirmed", "decision": "The lid is accepted.", "conditions": ["Only dry."],
+               "to_do": [*own, thing("Keep minutes.", "general_duty"), "six"], "to_submit": ["The sheet."]}  # fmt: skip
+    got = D.needed_things({"requests": [request], "notes": ["old"]})
+    assert got["requests"] == [{**request, "to_do": ["one", "two", "three", "four", "five", "six"]}]  # no limit; one without a reason stays
+    assert got["notes"] == ["old", D.FURTHER + "Keep minutes."]
