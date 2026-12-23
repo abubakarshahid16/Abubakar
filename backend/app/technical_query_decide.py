@@ -145,7 +145,7 @@ COST_WAS = "The letter says no cost and no schedule impact because there is no c
 #: What has no place in a letter that says there is no impact.
 _ENTITLEMENT = re.compile(r"\b(?:change[ ]orders?|variations?|notices?|compensat\w*|claims?|entitle\w*|extension|reimburs\w*|days?)\b", re.IGNORECASE)
 
-_CLAIM = re.compile(r"\b(?:change[ ]orders?|variation[ ]orders?|compensation|(?:cost|schedule)[ ](?:or[ ](?:cost|schedule)[ ])?claims?)\b", re.IGNORECASE)
+_CLAIM = re.compile(r"\b(?:change[ ]orders?|variation[ ]orders?|(?:cost|time|financial|money|monetary)[ ]compensation|compensation[ ](?:claims?|events?|for[ ](?:cost|time|delay))|(?:cost|schedule)[ ](?:or[ ](?:cost|schedule)[ ])?claims?)\b", re.IGNORECASE)
 
 
 def settled(sheet: dict) -> dict:
@@ -330,7 +330,7 @@ def compared(points: list[Point], letter: dict, carried: object) -> tuple[list[P
         here = {n for n, said in paragraphs.items() if said & set(sentences)}
         used |= here
         if p.answer is None:
-            if p.holds and polarity_conflict(_plain(" ".join(sentences)), _plain(p.text)):
+            if (p.holds or p.id.endswith(".A")) and polarity_conflict(_plain(" ".join(sentences)), _plain(p.text)):
                 turned.append(p)
             continue
         stands = {stances[n]["stance"] if n in stances else "" for n in here} if p.id.startswith("R") else set()

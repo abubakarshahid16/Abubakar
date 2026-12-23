@@ -481,12 +481,23 @@ _ENCLOSED = re.compile(r"\b(?:attach\w*|enclos\w*|annex\w*|appendi\w*)\b", re.IG
 _LISTED = re.compile(r"\b(?:lists?|quer(?:y|ies)|questions?|items?|comments?|points?|requests?|letter|table|register)\b", re.IGNORECASE)
 
 
+#: What a covering sentence is made of ("COMPANY is requested to review and provide its response at the earliest"): it asks, and says nothing to answer.
+_COURTESY = re.compile(
+    r"\b(?:company|contractor|please|kindly|request\w*|requir\w*|provid\w*|respon\w*|repl(?:y|ies)|answer\w*|advi[cs]e\w*|confirm\w*|clarif\w*|review\w*|approv\w*|"
+    r"accept\w*|decision|comments?|feedback|earliest|early|soon|possible|convenience|avoid|delay\w*|work|above|below|same|following|refer\w*|see|find|details?|further|order|"
+    r"proceed|your|our|its|their|all|them|the|and|for|with|this|that|from|any|can|could|may|shall|will|would|has|have|been|are|was|were|you|give|given|matter|query|queries)\b",
+    re.IGNORECASE)  # fmt: skip
+
+
 def _asks_itself(said: str) -> bool:
-    """The form's request can be understood from the form: it asks something without pointing to an enclosure, and never says its requests stand in one."""
+    """The form's request can be understood from the form: it never says its requests stand in an enclosure, and, where it points to one at all, another sentence
+    asks something with at least two words of its own besides the courtesy."""
     sentences = [s for s in re.split(r"(?<=[.?;:])\s+", said) if s.strip()]
     if any(_ENCLOSED.search(s) and _LISTED.search(s) for s in sentences):
         return False
-    return any(_REQUEST.search(s) and len(re.findall(r"[^\W\d_]{2,}", s)) >= 4 for s in sentences if not _ENCLOSED.search(s))
+    points = any(_ENCLOSED.search(s) for s in sentences)
+    return any(_REQUEST.search(s) and len(re.findall(r"[^\W\d_]{2,}", s)) >= 4 and (not points or len(re.findall(r"[^\W\d_]{3,}", _COURTESY.sub(" ", s))) >= 2)
+               for s in sentences if not _ENCLOSED.search(s))  # fmt: skip
 
 
 def asking(context: list[dict[str, Any]], own: str | None) -> list[dict[str, Any]]:

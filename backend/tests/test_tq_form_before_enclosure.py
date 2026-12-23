@@ -40,6 +40,13 @@ def test_all_pages_are_read_when_no_form_is_known_or_the_form_asks_nothing():
 @pytest.mark.parametrize("said", [
     "Please review the attached list of queries and advise.", "Please confirm the items in the attached list are acceptable to COMPANY.",
     "Request for clarification on lids, see attached letter.", "Please refer to the attached list of queries and provide COMPANY reply.",
+    "Details are given in Attachment 1. COMPANY is requested to confirm.", "Please refer to the attached document. COMPANY is requested to review and provide clarification.",
+    "Please see attached. COMPANY is kindly requested to review and respond.", "Refer attached file for details. Please review and advise at the earliest.",
+    "Please find attached the technical clarification for the shed. Kindly review and provide your response.",
+    "Please refer to the attached clarification sheet for the lid. COMPANY is requested to provide its response at the earliest.",
+    "Please find attached document for COMPANY review. Kindly provide your confirmation at the earliest.",
+    "Clarification is required on the lids as per the attached document. Please provide COMPANY response.",
+    "Kindly refer to the attached document. Your early response is requested to avoid delay in the work.",
     "COMPANY is requested to respond to the questions listed in Attachment 1.", "Please confirm the lid as shown in Annex 2.",
 ])  # fmt: skip
 def test_a_form_that_leaves_its_requests_to_an_enclosure_never_loses_them(said):
@@ -53,9 +60,18 @@ def test_a_form_that_asks_and_also_encloses_a_paper_keeps_its_own_question_and_s
     assert {p["filename"] for p in asked} == {"form.pdf"} and "list.pdf" in Q.not_asked_in(context, asked)[0]["line"]
 
 
-def test_the_file_that_prints_the_number_comes_before_one_only_named_by_it():
-    assert F.own_forms(_key(), [(f"{OWN} list.pdf", ["words"]), ("form.pdf", [FORM])]) == [1, 0]
-    assert F.own_forms(_key(), [("list.pdf", ["words"]), (f"{OWN}.pdf", ["scan"])]) == [1]
+def test_an_enclosure_named_with_the_number_is_never_the_form():
+    context = _context((f"{OWN} Attachment_1.pdf", ENCLOSURE), (f"{OWN}.pdf", FORM), (f"{OWN} Attachment_2.pdf", ENCLOSURE), (f"{OWN}.docx", FORM))
+    assert {p["filename"] for p in Q.asking(context, _key())} == {f"{OWN}.pdf", f"{OWN}.docx"}
+
+
+def test_which_files_are_the_form():
+    form, words = [FORM], ["words"]
+    assert F.own_forms(_key(), [(f"{OWN} list of doors.pdf", words), ("form.pdf", form)]) == [1]
+    assert F.own_forms(_key(), [(f"{OWN}_Rev 1 signed.pdf", words), ("form.pdf", form)]) == [1, 0]  # a scan, or its second part
+    assert F.own_forms(_key(), [("list.pdf", words), (f"{OWN}.pdf", ["scan"])]) == [1]
+    assert F.own_forms(_key(), [("list.pdf", words), (f"{OWN} lid question.pdf", words)]) == [1]  # nothing better is there
+    assert F.own_forms(_key(), [("list.pdf", words)]) == []
 
 
 def test_the_form_is_given_first_and_whole_beside_a_long_enclosure(monkeypatch):
