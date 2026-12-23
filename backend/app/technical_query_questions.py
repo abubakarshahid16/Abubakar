@@ -389,7 +389,7 @@ def _paragraph_above(question: str, page_text: str) -> str | None:
 
 #: A found request is kept and shown up to this many words, cut after a whole word with the plain sentence (builder H and F on #2009: the
 #: paragraph a back-pointing request is replaced by has no length of its own; live, the longest was 91 words).
-MAX_ITEM_WORDS = 120
+MAX_ITEM_WORDS = 400
 ITEM_CUT = "\u2026 The rest of the question is in the email files."
 
 
@@ -627,6 +627,24 @@ _SECTION_END = re.compile(
     r"proposed (answer|solution)|query no\.?|to be (answered|completed|filled)\b.*)\s*[:\-]?\s*$",
     re.IGNORECASE,
 )
+#: The form's foot on a line of its own: only the words of a sign-off table ("Prepared Revised", "Approved by:"), never a sentence.
+_FOOT = re.compile(
+    r"^[\W_]*(?:prepared|revised|originator|originated|signature|signed|distribution|approved|reviewed|checked|issued|response)"
+    r"(?:[\W_]+(?:by|and|date|name|position|title|rev|no|prepared|revised|originator|signature|signed|approved|reviewed|checked|issued))*[\W_]*$",
+    re.IGNORECASE,
+)
+#: The head of COMPANY's own box of the form: a line that is only this (three words at most), or one printed in capitals.
+_COMPANY_BOX = re.compile(r"^[\W_]*company(?:['\u2019]s)?\s+(?:evaluation|resolution|response|reply|answer)\b", re.IGNORECASE)
+
+
+def foot(line: str) -> bool:
+    if len(line) > 140:
+        return False
+    first = next((c for c in line if c.isalpha()), "")
+    label = first.isupper() and not line.rstrip().endswith((".", ";", ",", "?"))  # never the wrapped end of a sentence ("... reviewed and approved.")
+    return (label and bool(_FOOT.match(line))) or (bool(_COMPANY_BOX.match(line)) and (line.isupper() or len(line.split()) <= 3))
+
+
 #: A question or a request in a field's text.
 _REQUEST = re.compile(
     r"\?|\b(confirm|clarify|clarification|advise|approve|approval|accept|acceptable|propose|proposed|request|requested|provide|please|"
@@ -681,7 +699,7 @@ def topic(title: str | None, context: list[dict[str, Any]]) -> str | None:
     return (form_subject(context) or title) if only_a_number(title) or a_file_name(title) else title
 
 
-MAX_FIELD = 1200
+MAX_FIELD = 4000  # 1,200 cut the contractor's actual request, which often stands last (live read, 23 Dec 2026)
 CUT = "… The rest of the question is in the email files."
 
 
@@ -711,7 +729,7 @@ def form_question(context: list[dict[str, Any]]) -> str:
             for following in lines[i + 1 :]:
                 if rest and (_NEXT_FIELD.match(following) or not following.strip()):
                     break
-                if not rest and _SECTION_END.match(following):
+                if not rest and (_SECTION_END.match(following) or foot(following)):
                     break
                 section.append(following)
             body = [line for line in section if line.strip()]

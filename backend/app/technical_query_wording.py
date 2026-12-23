@@ -1,0 +1,244 @@
+"""THE QUESTION'S WORDING, SETTLED FROM THE FORM'S OWN PAGES before Claude answers it (read of the live queries, 23 Dec 2026: of 113 stored
+questions about 50 were older wordings, and some were cut before the actual request, held one request twice because the form came as PDF
+and as Word, took a table row of the form with its field names as an item, or counted the lines of one list as items).
+
+`settled(proposals, context)` tidies the requests found in a query's attachments, by code only, from their stored pages:
+  * a request that was cut is read whole again from the page it stands on;
+  * a row of the form's table gives only what stands in its question cell;
+  * a dash line belongs to the request above it, not an item of its own;
+  * a request whose words all stand in the others (the same form, attached twice) is listed once;
+Nothing else is left out: a lost request is worse than a doubled one. `renew(query_id)` stores the wording today's rules make, when a
+reply is about to be written and no person has confirmed or written the wording. No AI, nothing sent, no document text in a log."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections import Counter
+from typing import Any
+
+from .db import connect
+
+#: A request as long as this, read whole again after it was cut (characters).
+MAX_WHOLE = 4000
+_CUT_END = re.compile(r"…\s*The rest of (?:the question|this request) is in the email files\.\s*$")
+_BLANK = re.compile(r"\n\s*\n")
+_DASH = re.compile(r"^\s*[-\u2022\u2013*]\s+(?=\S)")
+_ENDS = re.compile(r"[.?!][\"')\]\u201d]{0,3}$")
+_MARK = re.compile(r"^\s*(?:\(?(?:\d{1,2}|[a-h])[.)]|[-\u2022*])\s*", re.IGNORECASE)
+#: The cell of a form's table that names its question.
+_QUESTION_CELL = re.compile(r"^\W*(?:technical\s+)?(?:question|query|clarification required|(?:details|description) of (?:the )?(?:query|question))\W*$", re.IGNORECASE)
+#: A cell after the question's own that opens the form's next part.
+_NEXT_CELL = re.compile(r"^\W*(?:answer|reply|response|company (?:evaluation|resolution|response|reply)\b.{0,80}|approved(?: by)?|prepared by|signature|originator)\W*$", re.IGNORECASE)
+_WORD = re.compile(r"[^\W_]+(?:[.,/-][^\W_]+)*")
+#: A field of the form that says nothing of what is asked: only these, and the short value after each, are ever left out of a row.
+_ADMIN_CELL = re.compile(
+    r"^\W*(?:(?:date|time|department|discipline|division|section|priority|originator|page|sheet|revision|rev|status|name|position|title|signature|from|to|cc|project|"
+    r"contract|company|contractor|distribution)(?: of (?:issue|query|request|reply|response))?|(?:(?:contract|project|query|tq|cfc|document|doc|ref|reference|job|"
+    r"serial)\W*)?(?:no|number|num)|(?:attachments?|documents? affected)\b.{0,80}|(?:date|response|reply|answer) (?:required|needed|due|raised|issued|received)(?: by)?|"
+    r"(?:prepared|checked|approved|reviewed|issued|raised|submitted|requested)(?: by)?(?: date)?|yes|no|n/?a)\W*$", re.IGNORECASE)  # fmt: skip
+#: A short request with one of these speaks of something said elsewhere in the row.
+_POINTS = re.compile(r"\b(?:this|these|those|it|above|below|same|such)\b", re.IGNORECASE)
+#: The fewest words in a row that count as a piece of another request, the shortest request compared so, and the longest.
+RUN, SHORTEST, MOST_WORDS = 4, 12, 1500
+
+
+def _flat(text: str) -> str:
+    return " ".join(str(text or "").split())
+
+
+def whole(question: str, text: str, others: list[str] | tuple[str, ...] = ()) -> str:
+    """A request that ends with the cut sentence, read again from its file's `text`: to the end of its paragraph, the form's foot, or the
+    line where one of the `others` found in that form begins. As it was, its cut sentence with it, when the text does not hold it, or when
+    the next one would begin in the middle of a sentence."""
+    from .technical_query_questions import foot
+
+    if not _CUT_END.search(question):
+        return question
+    start = _flat(_CUT_END.sub("", question)).casefold()
+    if not start:
+        return question
+    begins = [b for b in (_opening(o) for o in others if o != question) if b]
+    for block in _BLANK.split(text or ""):
+        lines = [_flat(line) for line in block.splitlines() if line.strip()]
+        flat = " ".join(lines)
+        at = flat.casefold().find(start)
+        if at < 0:
+            continue
+        end, upto, stopped = at + len(start), 0, False
+        for line in lines:
+            if upto >= end and foot(line):
+                break
+            if upto >= end and any(here.startswith(b) or b.startswith(here) for b in begins if (here := _opening(line))):
+                stopped = True
+                break
+            upto += len(line) + 1
+        said = flat[at:upto].strip()
+        return said if len(said) <= MAX_WHOLE and not (stopped and not _ENDS.search(said)) else question
+    return question
+
+
+def _opening(text: str) -> str:
+    """The first words of a request, its own number or mark left out, for finding the line it begins on."""
+    words = _WORD.findall(_MARK.sub("", _flat(text), count=1).casefold())[:7]
+    return " ".join(words) if len(words) >= 4 else ""
+
+
+def _question_cell(question: str) -> str:
+    """What stands in the question cells of a form's table row, the row's administrative fields (`_ADMIN_CELL`) left out. The row stays
+    as it was when it has no such cell, when any other field would be left out (a proposal, a tag, a background), or when what is left only
+    points at something."""
+    from .technical_query_questions import _LIMITS, _POINTS_BACK, hollow
+
+    cells = [c.strip() for c in question.split("|")]
+    if len(cells) < 4 or not any(_QUESTION_CELL.match(c) for c in cells):
+        return question
+    taken: list[str] = []
+    inside = named = False  # in a question cell; right after an administrative field's name
+    for cell in cells:
+        if _QUESTION_CELL.match(cell):
+            inside = True
+        elif inside and _NEXT_CELL.match(cell):
+            inside = False
+        elif inside and cell:
+            taken.append(cell)
+        elif (parts := cell.partition(":"))[2].strip() and _ADMIN_CELL.match(parts[0]) and len(_WORD.findall(parts[2])) <= 5 and not _LIMITS.search(parts[2].casefold()):
+            named = False  # the field and its short value in one cell ("Date: 1/1/26")
+        elif _ADMIN_CELL.match(cell) or _NEXT_CELL.match(cell) or not re.search(r"\w", cell):
+            named = bool(_ADMIN_CELL.match(cell)) or (named and not cell)
+        elif named and len(_WORD.findall(cell)) <= 5 and not _LIMITS.search(cell.casefold().replace("n/a", "")):
+            named = False
+        elif not re.fullmatch(r"\d{1,3}\W?", cell):  # the row's own number
+            return question
+    said = _flat(" ".join(taken))
+    count = len(_WORD.findall(said))
+    points = _POINTS_BACK.search(said) or (count < 15 and _POINTS.search(said))
+    return question if count < 4 or hollow(said) or points else said
+
+
+Said = tuple[tuple[str, int], ...]  # a request's words, each with the number of its sentence (`technical_query_questions._tokens`)
+
+
+def _limited(other: Said, first: int, end: int) -> bool:
+    """The words `other` adds around its piece [first, end), in the piece's own sentences, limit it or turn it round (not, only, except ...)."""
+    from .technical_query_questions import _LIMITS
+
+    low, high = other[first][1], other[end - 1][1]
+    return bool(_LIMITS.search(" ".join(w for k, (w, n) in enumerate(other) if (k < first or k >= end) and low <= n <= high)))
+
+
+def _made_of(mine: Said, others: list[Said]) -> bool:
+    """`mine` is nothing but pieces of the others, word for word and in order, joined where one of them ends or begins: a word added,
+    changed or left out in the middle ("not", another number) is no joint, and a piece that the other request limits there ("do not ...",
+    "... only where ...") says something else, so the request stays."""
+    at, ended = 0, True
+    while at < len(mine):
+        best, best_starts, best_ends = 0, False, False
+        for other in others:
+            for k in range(len(other)):
+                n = 0
+                while at + n < len(mine) and k + n < len(other) and other[k + n][0] == mine[at + n][0]:
+                    n += 1
+                if n >= RUN and (n > best or (n == best and k == 0)) and not _limited(other, k, k + n):
+                    best, best_starts, best_ends = n, k == 0, k + n == len(other)
+        if best < RUN or not (ended or best_starts):
+            return False
+        at, ended = at + best, best_ends
+    return True
+
+
+def _once(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The requests without second copies: one made only of the words of the OTHERS kept (`_made_of`) is left out. The longest are looked
+    at first, so a whole table row goes before the separate requests it repeats."""
+    from .technical_query_questions import _tokens
+
+    kept = list(range(len(items)))
+    words = [_tokens(item["question"]) for item in items]
+    for i in sorted(kept, key=lambda i: -len(words[i])):
+        others = [words[j] for j in kept if j != i and not items[j].get("lead")]
+        if not items[i].get("lead") and SHORTEST <= len(words[i]) <= MOST_WORDS and _made_of(words[i], others):
+            kept.remove(i)
+    return [items[i] for i in kept]
+
+
+def pages_of(context: list[dict[str, Any]]) -> tuple[dict[tuple, str], dict[Any, str]]:
+    """(each stored page's text by file and page, each file's pages joined in order): a request can run onto the next page. The lines a
+    file prints at the head or foot of several pages (its code, "page 2 of 3") are left out of the joined text after its first page."""
+    pages = {(c.get("filename"), c.get("page")): str(c.get("text") or "") for c in context or [] if isinstance(c, dict)}
+    of_file: dict[Any, list[str]] = {}
+    for (filename, _page), text in pages.items():
+        of_file.setdefault(filename, []).append(text)
+    return pages, {name: _joined(texts) for name, texts in of_file.items()}
+
+
+_COUNTER = re.compile(r"^\W{0,3}page\W{0,3}\d{1,3}\W{0,3}$|\b(?:page|sheet)\W{0,3}\d{1,3}\s?(?:of|/)\s?\d{1,3}\b|^\W{0,3}\d{1,3}\s?of\s?\d{1,3}\W{0,3}$")
+#: How many lines at the head and at the foot of a page may be its printed head and foot.
+EDGE = 12
+
+
+def _edges(lines: list[str]) -> tuple[set[int], set[int]]:
+    """The places of a page's first EDGE lines that hold something, and of its last ones below them."""
+    filled = [i for i, line in enumerate(lines) if line.strip()]
+    return set(filled[:EDGE]), set(filled[EDGE:][-EDGE:])
+
+
+def _joined(texts: list[str]) -> str:
+    def same(line: str) -> str:
+        flat = _flat(line).casefold()  # another number is another line (a size, a tag of a list), but for a page count
+        return re.sub(r"\d+", "#", flat) if _COUNTER.search(flat) else flat
+
+    seen: Counter[str] = Counter()
+    for text in texts:
+        lines = text.splitlines()
+        seen.update({same(lines[i]) for i in set().union(*_edges(lines))} - {""})
+    out = []
+    for n, text in enumerate(texts):
+        lines = text.splitlines()
+        head, tail = _edges(lines)
+        # the head of a later page and the foot of an earlier one stand between two halves of one text
+        between = (head if n else set()) | (tail if n < len(texts) - 1 else set())
+        drop = {i for i in between if seen[same(lines[i])] > 1}
+        out.append("\n".join(line for i, line in enumerate(lines) if i not in drop).strip("\n"))
+    return "\n".join(out)
+
+
+def settled(proposals: list[dict[str, Any]], context: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The requests found, tidied as the module note says. Each keeps its file and page."""
+    _pages, files = pages_of(context)
+    asked = [str(p.get("question") or "") for p in proposals or []]
+    out: list[dict[str, Any]] = []
+    for p in proposals or []:
+        said = str(p.get("question") or "").strip()
+        if not said:
+            continue
+        said = _question_cell(whole(said, files.get(p.get("filename"), ""), asked))
+        above = out[-1] if out else None
+        if _DASH.match(said) and above and (above.get("filename"), above.get("page")) == (p.get("filename"), p.get("page")):
+            line = "\n   - " + _DASH.sub("", said, count=1)
+            out[-1] = {**{k: v for k, v in above.items() if k != "lead"}, "question": above["question"] + line}
+            continue
+        out.append({**p, "question": said})
+    return _once(out)
+
+
+def renew(query_id: str) -> bool:
+    """Store the wording today's rules make from the query's own stored pages, and count the sources found so far as found for it (the
+    same query, read whole; the look-through searches again with the new wording). Never when a person confirmed or wrote the wording, or
+    when nothing comes out. True when the wording changed."""
+    from . import technical_queries
+    from .technical_query_auto import key
+    from .technical_query_jobs import PREPARABLE, composed_question
+
+    with connect() as conn:
+        row = conn.execute("SELECT proposed_question, confirmed_question, edited_question, status FROM technical_queries WHERE id=?", (query_id,)).fetchone()
+        if row is None or (row[1] or "").strip() or (row[2] or "").strip() or row[3] not in (*PREPARABLE, "awaiting_review"):
+            return False
+        old, new = (row[0] or "").strip(), (composed_question(conn, query_id) or "").strip()
+        if not new or new == old:
+            return False
+        conn.execute("UPDATE technical_queries SET proposed_question=?, evidence_question=CASE WHEN evidence_question=? THEN ? ELSE "
+                     "evidence_question END, updated_at=? WHERE id=?", (new, row[0], new, technical_queries.now(), query_id))  # fmt: skip
+        if old:
+            conn.execute("UPDATE query_evidence SET found_for=? WHERE query_id=? AND found_for=?", (key(new), query_id, key(old)))
+        technical_queries._event(conn, query_id, "question_renewed", None, json.dumps({"words before": len(old.split()), "words now": len(new.split())}))
+    return True

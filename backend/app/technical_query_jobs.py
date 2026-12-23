@@ -393,7 +393,9 @@ def recover_interrupted() -> int:
             f"UPDATE {TABLE} SET state='failed',error=?,label='stopped',updated_at=? WHERE state='running'",
             (INTERRUPTED_WORDS, technical_queries.now()),
         ).rowcount
-    from . import technical_query_app_draft  # a reply left waiting for the Claude app is queued for it again
+    from . import (
+        technical_query_app_draft,  # a reply left waiting for the Claude app is queued for it again
+    )
 
     technical_query_app_draft.recover()
     return int(changed or 0)
@@ -457,10 +459,20 @@ def _only_rules_4(conn, query_id: str) -> bool:
 
 
 def question_would_change(conn, query_id: str) -> bool:
-    """Would today's rules show another proposed question? The STORED proposals are tidied again against their OWN stored page text
-    (`technical_query_questions.tidy`, no model call), composed as the page composes them (`technical_queries.propose_question`) and
-    compared with the stored proposal. An engineer's own saved wording is what the page shows, so a query with one never changes."""
-    from . import technical_queries
+    """Would today's rules show another proposed question? (`composed_question` against the stored one.) An engineer's own saved wording
+    is what the page shows, so a query with one never changes; an unreadable stored proposal is prepared again, as before."""
+    row = conn.execute("SELECT proposed_question, edited_question FROM technical_queries WHERE id=?", (query_id,)).fetchone()
+    if row is None or (row[1] or "").strip():
+        return False
+    composed = composed_question(conn, query_id)
+    return composed is None or composed != (row[0] or "")
+
+
+def composed_question(conn, query_id: str) -> str | None:
+    """The question today's rules make: the STORED proposals tidied again against their OWN stored page text
+    (`technical_query_questions.tidy`, `technical_query_wording.settled`; no model call), composed as the page composes them
+    (`technical_queries.propose_question`). None when what is stored cannot be read."""
+    from . import technical_queries, technical_query_wording
     from . import technical_query_questions as tqq
 
     row = conn.execute(
@@ -468,35 +480,34 @@ def question_would_change(conn, query_id: str) -> bool:
         "FROM technical_queries WHERE id=?",
         (query_id,),
     ).fetchone()
-    if row is None or (row[4] or "").strip():
-        return False
+    if row is None:
+        return None
     try:
         context = json.loads(row[1] or "[]")
         proposals = json.loads(row[3] or "[]")
     except ValueError:
-        return True  # an unreadable stored proposal: prepare it again, as before
-    pages = {
-        (c.get("filename"), c.get("page")): str(c.get("text") or "")
-        for c in context
-        if isinstance(c, dict)
-    }
+        return None
+    pages, files = technical_query_wording.pages_of(context)
     tidied: list[dict] = []
     seen: set[str] = set()
-    for p in proposals if isinstance(proposals, list) else []:
-        if not isinstance(p, dict):
-            continue
-        page_text = pages.get((p.get("filename"), p.get("page")), "")
-        printed = tqq._squash(page_text)
-        for item in tqq.tidy([str(p.get("question") or "")], page_text):
+    proposals = [p for p in proposals if isinstance(p, dict)] if isinstance(proposals, list) else []
+    asked = [str(p.get("question") or "") for p in proposals]
+    for p in proposals:
+        stored, page_text = str(p.get("question") or ""), pages.get((p.get("filename"), p.get("page")), "")
+        in_file = files.get(p.get("filename"), "")
+        printed = tqq._squash(in_file)
+        # a cut request is read whole again first; what then stands nowhere in its file is kept as it was stored, never dropped
+        for item in tqq.tidy([technical_query_wording.whole(stored, in_file, asked)], page_text):
+            if printed and tqq._squash(item["question"]) not in printed:
+                item = {"question": stored}
             key = tqq._squash(item["question"])
-            if key and key not in seen and (not page_text or key in printed):
+            if key and key not in seen:
                 seen.add(key)
                 tidied.append({**p, **item})
     fallback = "" if tidied else tqq.form_question(context)
-    composed = technical_queries.propose_question(
-        row[0] or fallback, tidied, tqq.topic(row[5] or row[6], context)
+    return technical_queries.propose_question(
+        row[0] or fallback, technical_query_wording.settled(tidied, context), tqq.topic(row[5] or row[6], context)
     )
-    return composed != (row[2] or "")
 
 
 def minutes_each(conn) -> int | None:

@@ -42,6 +42,7 @@ from .. import (
     technical_query_return,
     technical_query_send,
     technical_query_unfinished,
+    technical_query_wording,
     verified_passages,
 )
 from .. import upload as upload_mod
@@ -1469,6 +1470,9 @@ def generate_query_draft(
     current = technical_queries.get(query_id, *_visible(scope))
     if current is None:
         raise HTTPException(status_code=404, detail="technical query not found")
+    # the wording is settled from the form's own pages first: never a reply to a cut, doubled or older wording (23 Dec 2026)
+    if via_app and technical_query_agent.enabled() and technical_query_wording.renew(query_id):
+        current = technical_queries.get(query_id, *_visible(scope)) or current
     technical_query_auto.reopen(current)  # a new draft replaces a model-written one that is awaiting review
     with connect() as conn:
         attachment_documents = technical_queries.query_attachment_document_ids(conn)

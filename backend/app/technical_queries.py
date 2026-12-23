@@ -1594,7 +1594,7 @@ def propose_question(email_question: str, proposals: list[dict[str, Any]] | None
             lines += ["", q]
         else:
             n += 1
-            lines.append(f"{n}. {q}")
+            lines.append(q if re.match(rf"{n}[.)]\s", q) else f"{n}. {q}")  # the form's own number, when it is the same, stands once
     text = "\n".join(lines)
     if len(text) > MAX_PROPOSED_QUESTION:
         from .technical_query_items import cut_whole_words
@@ -1819,7 +1819,9 @@ def prepare_evidence(
     reading += technical_query_questions.reading_notes(context, proposals)
     # when the mail asks nothing, the attached form's own question field: never the mail's introduction (lead-4, 26 Nov 2026)
     fallback = "" if proposals else technical_query_questions.form_question(context)
-    proposal = propose_question(email_question or fallback, proposals,
+    from . import technical_query_wording
+
+    proposal = propose_question(email_question or fallback, technical_query_wording.settled(proposals, context),
                                 technical_query_questions.topic(current.get("title_short") or current.get("subject"), context))
     # An engineer's confirmed wording, else their own saved wording, else the proposal, is what evidence is found for
     # (technical_query_auto.working: confirming is never needed first; owner, 26 Nov 2026 21:36)

@@ -367,7 +367,7 @@ class Supervisor:
             asked = int((self.root / "max_hosts").read_text(encoding="utf-8").strip())
         except (OSError, ValueError):
             return self.most
-        return max(1, min(asked, 8))
+        return max(1, min(asked, 9))  # eight replies side by side and one session kept for a person (`technical_query_redraft.AT_ONCE`)
 
     def _untaken(self) -> int:
         """Steps that have waited UNTAKEN_SECONDS and that no running session was handed."""
