@@ -613,6 +613,19 @@ def test_the_paragraphs_that_passed_are_used_short_and_a_failed_one_keeps_its_fi
     assert "every sheet of the lid book" in said and "The invented rope must be red." in said and "only when it carries" not in said
 
 
+def test_a_sentence_the_contractor_does_not_need_never_brings_its_long_paragraph_back():
+    more = " The invented lid list has nine sheets, and COMPANY read each of them twice."
+    draft = {**THREE, "evaluation": [THREE["evaluation"][0] + more, *THREE["evaluation"][1:]]}
+    found = _failing(2)
+    found["points"] = [found["points"][0], {"n": 2, "verdict": "left_out", "needed": False}, *({**p, "n": p["n"] + 1} for p in found["points"][1:])]
+    second = _looked(THREE_SHORT, THREE_SHORT, THREE_SHORT, draft=draft, found=[found] * 3)[0]
+    assert S.words([second["evaluation"][0]]) == 5 and second["evaluation"][1] == THREE["evaluation"][1]
+    assert "nine sheets" in " ".join(second["notes"])
+    found["points"][1] = {"n": 2, "verdict": "left_out", "needed": True}
+    second = _looked(THREE_SHORT, THREE_SHORT, THREE_SHORT, draft=draft, found=[found] * 3)[0]
+    assert second["evaluation"][0] == draft["evaluation"][0]
+
+
 def test_no_part_of_a_short_letter_is_used_when_a_fault_has_no_place_or_a_sentence_would_be_lost():
     lost = {**_failing(2), "against": [{"sentence": "Words that stand nowhere.", "why": "invented", "unproven": False, "in_first": False}]}
     assert _looked(THREE_SHORT, THREE_SHORT, THREE_SHORT, draft=THREE, found=[lost] * 3)[0]["evaluation"] == THREE["evaluation"]

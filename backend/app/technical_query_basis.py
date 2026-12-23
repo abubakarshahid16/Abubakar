@@ -16,7 +16,7 @@ log = logging.getLogger(__name__)
 MARK = "Check this line of the Basis: "
 #: A clause may open this many pages before the cited one.
 PAGES_BEFORE = 6
-_LINE = re.compile(r"^[ \t]*(?:[-*\u2022]|\d{1,2}[.)])?[ \t]*(\S.*\[S\d{1,3}.*)$")
+_LINE = re.compile(r"^(?:[-*\u2022]|\d{1,2}[.)])?[ \t]*(\S.*\[S\d{1,3}.*)$")
 
 
 def _basis_lines(answer: str) -> list[str]:
@@ -29,7 +29,7 @@ def _basis_lines(answer: str) -> list[str]:
             inside = True
         elif inside and line.lstrip().startswith("**"):
             inside = False
-        elif inside and (m := _LINE.match(line)):
+        elif inside and (m := _LINE.match(line.strip())):
             out.append(m.group(1))
     return out
 

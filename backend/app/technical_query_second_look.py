@@ -471,7 +471,7 @@ def compared(question: str, first: dict, second: dict, ask: Callable[..., str], 
     needed = must_stay(question, first, second)
     changed, gone = [], [_bare(s) for s in needed]
     changed_at: list[list[str]] = []  # where the short letter says a failed sentence otherwise
-    failed, said_at = list(needed), []  # for `mixed`: the first letter's sentences that failed, and where the others are said
+    failed, said_at, dropped = list(needed), [], []  # for `mixed`: the first letter's sentences that failed, and where the others are said
     for n, sentence in enumerate(points, start=1):
         for p in said.get(n) or [{}]:
             verdict, where = p.get("verdict"), p.get("where") if isinstance(p.get("where"), list) else [p.get("where")]
@@ -480,6 +480,8 @@ def compared(question: str, first: dict, second: dict, ask: Callable[..., str], 
                 if p.get("needed") is not False:
                     gone.append(_bare(sentence))
                     failed.append(sentence)
+                else:
+                    dropped.append(sentence)
             elif verdict != "same" or not where or any(w not in after for w in where) or _values_lost(sentence, given):
                 what = str(p.get("what") or "").strip()
                 changed.append(_bare(sentence) + (f" (lost or changed: {what[:200]})" if what else ""))
@@ -496,7 +498,7 @@ def compared(question: str, first: dict, second: dict, ask: Callable[..., str], 
     against = [f"{str(a.get('sentence') or '')[:300]} ({str(a.get('why') or '')[:200]})" if isinstance(a, dict) else str(a)[:300] for a in faulty]
     if trace is not None:
         wrong = [str(a.get("sentence") or "") if isinstance(a, dict) else str(a) for a in faulty]
-        trace.update(failed=failed, said_at=said_at, changed_at=changed_at, wrong=[*wrong, *(s for s in _sentences(letter_lines(second)) if proves_nothing(s))])
+        trace.update(failed=failed, said_at=said_at, dropped=[s for s in dropped if s not in failed], changed_at=changed_at, wrong=[*wrong, *(s for s in _sentences(letter_lines(second)) if proves_nothing(s))])
     out = []
     if changed:
         out.append("the short letter does not say these in full. Say each one whole, in short words, once:" + _listed(changed))
@@ -595,7 +597,9 @@ def mixed(first: dict, second: dict, trace: dict[str, list]) -> dict | None:
             return None
         whole |= set().union(*at)
     said = [*(trace.get("said_at") or [])]
-    seen = {_as_written(s) for s in [*(trace.get("failed") or []), *(s for s, _w in said)]}
+    # a sentence the comparison found not needed by the contractor goes to the engineer's notes (`put_back`), as when the whole short letter is used: it
+    # never brings its long paragraph back (measured on 23 Dec 2026: letters of 400 to 670 words)
+    seen = {_as_written(s) for s in [*(trace.get("failed") or []), *(trace.get("dropped") or []), *(s for s, _w in said)]}
     said += [(s, [_plain_words(s)]) for s in _sentences(letter_lines(first)) if _as_written(s) not in seen]  # word for word in both letters
     said_at = [(holding(old, _plain_words(s)), [holding(new, w) for w in where]) for s, where in said]
     while True:  # a sentence said in a short paragraph that is not used takes its own first text back too

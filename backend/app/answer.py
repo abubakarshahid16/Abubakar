@@ -1609,7 +1609,7 @@ def _without_item_names(plain: str, question: str | None) -> str:
     plain = _ITEM_OPENS.sub(lambda m: m.group("lead") + "Item", plain[:2000], count=1) + plain[2000:]
     plain = _WORKS_PART.sub(lambda m: "named" if re.search(r"(?<!\w)" + re.escape(m.group(0)) + r"(?!\w|[.,]\d)", asked, re.IGNORECASE) else m.group(0), plain)
     head = _REFUSED_HEAD.match(" ".join(plain.split())) if len(plain) <= 400 else None
-    if head and not re.search(r"\b(?:contract|clause|requires?|required|limit|minimum|maximum|shall|standard)\b", head.group("what"), re.IGNORECASE):
+    if head and not re.search(r"\b(?:contract|clause|schedule|specified|specification|requires?|required|limit|minimum|maximum|shall|standard)\b", head.group("what"), re.IGNORECASE):
         theirs = set(_PLAIN_FIGURE.findall(asked))
         plain = _PLAIN_FIGURE.sub(lambda m: "named" if m.group(0) in theirs else m.group(0), plain)
     return plain

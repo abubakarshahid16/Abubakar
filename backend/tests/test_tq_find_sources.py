@@ -65,6 +65,21 @@ def test_a_second_source_is_added_to_a_sentence_whose_own_page_lacks_the_figure(
     assert "to be checked" not in after and "[S1]" in after and "[S2]" in after
 
 
+@pytest.mark.parametrize("line", [
+    "Clause 9.9 requires to keep the lid at 95 mm.",
+    "SAES-X-778 requires to keep the lid at 95 mm.",
+    "Schedule Q requires to keep the lid at 95 mm.",
+])  # fmt: skip
+def test_a_right_value_never_proves_a_wrong_paper_or_clause(line):
+    before, (after, done, *_), _ = run(line, source(1, (1, "keep the lid at 95 mm")))
+    assert after == before and not done
+
+
+def test_the_right_clause_beside_its_value_is_proven():
+    _before, (after, _done, _claims, found), _ = run("Clause 7.2 requires to keep the lid at 95 mm.", source(1, (1, "keep the lid at 95 mm")))
+    assert found == 1 and "[S1]" in after and "to be checked" not in after
+
+
 @pytest.mark.parametrize("line", ["COMPANY accepts the lid of 60 mm.", "The lid of 60 mm is accepted.", "Not accepted at 60 mm.", "Lid of 60 mm is granted.", 'The lid is at 95 mm [S1 "words that are nowhere here"].'])
 def test_a_position_and_a_false_quote_are_never_asked_about(line):
     before, (after, *_), asked = run(line, source(1, (1, "keep the lid at 95 mm")))
@@ -84,6 +99,7 @@ def test_what_only_repeats_the_query_carries_no_label():
     ("CONTRACTOR proposes a lid of 60 mm, which is less than the contract requires.", "proposes a lid of 60 mm"),
     ("CONTRACTOR proposes a lid of 60 mm; CONTRACTOR shall bear it.", "proposes a lid of 60 mm"),
     ("CONTRACTOR proposes a lid of 60 mm and the request is granted.", "proposes a lid of 60 mm"),
+    ("CONTRACTOR proposes a lid of sheet 4.", "proposes a lid of 60 mm in list ZQ-LIST-2002X, sheet 4. Is it"),
     ("CONTRACTOR proposes no lid of 60 mm.", "proposes a lid of 60 mm"),
     ("CONTRACTOR proposes sheet 4 in list ZQ-LIST-2002X.", "in list ZQ-LIST-2002X, sheet 4"),  # the words change places
     ("Update list ZQ-LIST-2002X to follow ZQ-SPEC-3003X.", "in list ZQ-LIST-2002X, sheet 4"),
