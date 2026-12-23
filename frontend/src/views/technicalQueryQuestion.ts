@@ -260,10 +260,12 @@ export function citedSplit(
   }
   // NEVER REJECT EVERYTHING (H's review of the owner's file, Q3: a reply citing 0 sources offered to reject all 12): when the reply cites
   // none of this question's sources (no citation, or only sources of an earlier search), nothing is kept or rejected by the bulk step
-  if (!currentSources(evidence).some((e) => cited.has(e.id))) return { keep: [], reject: [], ask: [], citesNone: true };
+  // a clause the app found only by its number in a loaded Word reply: a person says for each if it is the one meant, no bulk press does,
+  // also when the wording of the question changed since (the server refuses the approval the same way)
+  const ask = (evidence ?? []).filter((e) => suggested.has(e.id) && e.evidence_state === "proposed");
+  if (!currentSources(evidence).some((e) => cited.has(e.id))) return { keep: [], reject: [], ask, citesNone: true };
   const open = currentSources(evidence).filter((e) => e.evidence_state === "proposed");
-  // a clause the app found only by its number in a loaded Word reply: a person says for each if it is the one meant, no bulk press does
-  return { keep: open.filter((e) => cited.has(e.id) && !suggested.has(e.id)), ask: open.filter((e) => suggested.has(e.id)), reject: open.filter((e) => !cited.has(e.id)), citesNone: false };
+  return { keep: open.filter((e) => cited.has(e.id) && !suggested.has(e.id)), ask, reject: open.filter((e) => !cited.has(e.id)), citesNone: false };
 }
 
 // ---------------------------------------------------------------------- the page read in ten seconds (owner, 26 Nov 2026 22:41)

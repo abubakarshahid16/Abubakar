@@ -222,6 +222,14 @@ def _cited(raw: str | None) -> list[str]:
         return []
 
 
+def suggested_in(raw: str | None) -> set[str]:
+    """The evidence ids a stored citation list marks as only suggested."""
+    try:
+        return {c["evidence_id"] for c in json.loads(raw or "[]") if isinstance(c, dict) and c.get("suggested") and c.get("evidence_id")}
+    except ValueError:
+        return set()
+
+
 def sources_for(item: dict[str, Any], answer: str, *, user_id: str | None, visible: tuple[Any, ...], may_read) -> list[dict[str, Any]]:
     """The citations of a loaded letter, by the rules of this module's head."""
     from . import evidence_authority as EA
@@ -279,6 +287,8 @@ def sources_for(item: dict[str, Any], answer: str, *, user_id: str | None, visib
                 if on is not None and add(document, on, quote, None):
                     break
     before = set(_cited((item.get("drafts") or [{}])[-1].get("citations_json")))
+    for draft in item.get("drafts") or []:  # found by its number for an earlier version and still not answered: it stays a suggestion
+        by_number |= suggested_in(draft.get("citations_json"))
     chosen += [r["id"] for r in solid if r["evidence_state"] == "verified" or (r["id"] in before and r["document_id"] in named)]
     by_id = {r["id"]: r for r in item.get("evidence") or []}
     out = []

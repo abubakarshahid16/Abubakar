@@ -22,6 +22,8 @@ describe("keep the cited, reject the others (Q3)", () => {
   it("keeps the cited and rejects the others when the reply does cite this question's sources", () => {
     const asked = citedSplit(twelve, JSON.stringify([{ evidence_id: "e3", suggested: true }, { evidence_id: "e4" }]));
     expect([asked.ask.map((e) => e.id), asked.keep.map((e) => e.id), asked.reject.some((e) => e.id === "e3")]).toEqual([["e3"], ["e4"], false]); // a person answers it
+    const earlier = twelve.map((e) => ({ ...e, for_current_question: false }));
+    expect(citedSplit(earlier, JSON.stringify([{ evidence_id: "e3", suggested: true }])).ask.map((e) => e.id)).toEqual(["e3"]); // the wording changed since
     const split = citedSplit(twelve, JSON.stringify([{ evidence_id: "e3" }]));
     expect(split.citesNone).toBe(false);
     expect(split.keep.map((e) => e.id)).toEqual(["e3"]);

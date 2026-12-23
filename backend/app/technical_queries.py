@@ -2379,7 +2379,12 @@ _ALLOWED = {
 
 
 def _evidence_decided(current: dict[str, Any]) -> None:
-    """Every passage found for the current wording is decided (ValueError otherwise)."""
+    """Every passage found for the current wording is decided (ValueError otherwise), and every clause this reply only suggests, whatever the wording."""
+    from .technical_query_word_sources import suggested_in
+
+    asked = suggested_in(current["drafts"][-1].get("citations_json")) if current.get("drafts") else set()
+    if any(row["id"] in asked and row["evidence_state"] == "proposed" for row in current.get("evidence", [])):
+        raise ValueError("the app found a clause of this reply only by its number: press Keep or Do not use beside it, then approve")
     for row in current.get("evidence", []):
         # a passage the system found for an EARLIER wording, untouched by anyone, is not part of this answer: it is folded on the page
         # and needs no decision (builder C's walk, 26 Nov 2026); every passage found for the current wording still does (lead-4)

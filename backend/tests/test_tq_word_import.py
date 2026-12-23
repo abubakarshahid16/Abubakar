@@ -406,6 +406,29 @@ def test_a_clause_found_by_its_number_is_a_suggestion_until_a_person_keeps_it(qu
     assert _approve(query)["status"] == "approved"
 
 
+def test_a_suggestion_stays_one_in_every_later_version_and_holds_the_approval_whatever_the_wording(query):
+    _contract(query)
+    tq.add_evidence(query, "c1", "TANKS", 1, 1, None, frozenset(), *ME, "u1")  # another source a person kept
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET edited_question='Is the lining of the tank painted?'")
+    _load(_good(evaluation=NAMED))
+    _load(_good(evaluation=("The lining stays as Schedule Z asks for it.",)))
+    _load(_good(evaluation=("The lining follows clause 4.2.1, as Schedule Z asks for the tank lining to be painted only where Appendix 7 of the schedule asks for it.",)))
+    _load(_good(evaluation=NAMED))
+    for wording in ("Is the lining of the tank painted?", "Is another colour allowed?", None):
+        with db.connect() as conn:
+            conn.execute("UPDATE technical_queries SET edited_question=?", (wording,))
+        draft = _item(query)["drafts"][-1]
+        assert any(c.get("suggested") for c in json.loads(draft["citations_json"]))
+        with pytest.raises(HTTPException) as held:
+            api.decide_query(query, api.DecisionIn(decision="approve", draft_id=draft["id"]), _scope())
+        assert "Keep or Do not use" in str(held.value.detail) or "not yet kept" in str(held.value.detail)
+    first = json.loads(_item(query)["drafts"][0]["citations_json"])
+    for later in _item(query)["drafts"][1:]:
+        for c in json.loads(later["citations_json"]):
+            assert c.get("suggested") or c["evidence_id"] not in {f["evidence_id"] for f in first if f.get("suggested")}
+
+
 def test_a_quantity_is_never_a_clause(query):
     _contract(query, text="4.2 mm of paint is put on the tank lining where Appendix 7 asks for it\nin two coats.\n4.3 Next\nMore words.")
     said = "The tank lining has paint of 4.2 mm where Appendix 7 of Schedule Z asks for it."
