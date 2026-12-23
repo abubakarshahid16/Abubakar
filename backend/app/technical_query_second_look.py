@@ -20,7 +20,7 @@ import json
 import logging
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 log = logging.getLogger(__name__)
 
@@ -68,17 +68,20 @@ SYSTEM = (
 #: The comparison: a task of its own, never the writer's word for its own text.
 COMPARE = (
     "You are the checking engineer. A colleague shortened COMPANY's letter to a contractor. You compare the SHORT letter with the FIRST letter. You are "
-    "strict about meaning and do not care about wording: a decision that lost its condition may cost lives or money. Return the object only.\n"
+    "strict about meaning and do not care about wording: a decision that lost its condition may cost lives or money. Words in quotation marks inside a "
+    'source mark [S1 "..."] are printed in the letter, so the contractor reads them; a bare [S1] is only the number of a source. Return the object '
+    "only.\n"
     "`points`: one entry for EVERY numbered sentence of the first letter, with its number `n` and a `verdict`:\n"
     "- same: the short letter says all of it that matters, in any words, in one sentence or in several. `where`: a list of the words of the short letter that "
-    "say it, each copied exactly.\n"
+    "say it, each copied exactly from one sentence, without the heading before the colon and without '...': two places are two entries.\n"
     "- changed: the short letter speaks of the matter, but a decision, value, limit, condition, exception, deadline, item, \"not\", cost position or "
     "responsible party is lost, weaker, stronger or another one. `what`: what is lost or changed, in a few words.\n"
     "- left_out: the short letter does not say it. `needed` is true when it is a decision or an answer on something the query asks, a thing the "
     "contractor must do, meet, avoid or submit for this query, a condition or a limit of a decision, or the cost and schedule position. `needed` is "
     "false for a second reason, a clause that only agrees, what was not found, standing contract procedure the query did not ask about (how to "
     "ask for a deviation, review stages, rights in case of delay), or what the short letter's own decision makes pointless.\n"
-    "`against`: every sentence of the short letter that says something the first letter does not say, that contradicts the first letter or another "
+    "`against`: every sentence of the short letter that says something neither the first letter nor its notes say (a note moved into the letter is "
+    "right, never a fault), that contradicts the first letter or another "
     "sentence of the short letter, that gives a decision without the condition it has elsewhere, whose \"it\" or \"this\" points at the wrong item, or "
     "whose stance in brackets is not what the paragraph says. Copy the sentence and say `why` in a few words. Else an empty list."
 )
@@ -92,6 +95,7 @@ COMPARED = {
             "sentence": {"type": "string"}, "why": {"type": "string"}}}},
     },
 }  # fmt: skip
+
 
 def _texts(obj: dict, *fields: str) -> list[str]:
     from .technical_query_reply_format import _lines
@@ -278,6 +282,10 @@ def _letter(obj: dict) -> str:
     return "\n".join(said)
 
 
+#: Our own heading of a line of the letter as the comparison reads it, copied with its words.
+_LABEL = re.compile(r"^\s{0,3}(?:Evaluation, paragraph \d{1,3} \([^)]{1,60}\)|Resolution|Next step|Information required|Position): ")
+
+
 def _plain_words(text: str) -> str:
     return f" {' '.join(_WORD.findall(_plain(text).casefold()))} "
 
@@ -292,6 +300,7 @@ def compared(question: str, first: dict, second: dict, ask: Callable[..., str]) 
         return None
     numbered = "\n".join(f"{n}. {_bare(s)}" for n, s in enumerate(points, start=1))
     prompt = (f"THE QUERY:\n{question.strip()}\n\nTHE FIRST LETTER:\n{_letter(first)}\n\nTHE SHORT LETTER:\n{_letter(second)}\n\n"
+              f"NOTES OF THE FIRST REPLY (they may be moved into the letter):{_listed(_bare(n) for n in _texts(first, 'notes')) or ' none'}\n\n"
               f"THE NUMBERED SENTENCES of the first letter:\n{numbered or '(none)'}")  # fmt: skip
     answer = parse_json(ask(COMPARE, prompt, COMPARED) or "", frozenset({"points"}))
     if not isinstance(answer, dict) or not isinstance(answer.get("points"), list) or not isinstance(answer.get("against"), list):
@@ -306,14 +315,14 @@ def compared(question: str, first: dict, second: dict, ask: Callable[..., str]) 
     for n, sentence in enumerate(points, start=1):
         for p in said.get(n) or [{}]:
             verdict, where = p.get("verdict"), p.get("where") if isinstance(p.get("where"), list) else [p.get("where")]
-            where = [w for w in (_plain_words(str(w or "")) for w in where) if w.strip()]
+            where = [w for w in (_plain_words(_LABEL.sub("", str(w or ""))) for part in where for w in re.split(r"\.{3}|\u2026", str(part or ""))) if w.strip()]
             if verdict == "left_out":
                 if p.get("needed") is not False:
                     gone.append(_bare(sentence))
             elif verdict != "same" or not where or any(w not in after for w in where) or values(sentence) - given:
                 what = str(p.get("what") or "").strip()
                 changed.append(_bare(sentence) + (f" (lost or changed: {what[:200]})" if what else ""))
-    against = [f"{str(a.get('sentence') or '')[:300]} ({str(a.get('why') or '')[:200]})" for a in answer["against"] if isinstance(a, dict)]
+    against = [f"{str(a.get('sentence') or '')[:300]} ({str(a.get('why') or '')[:200]})" if isinstance(a, dict) else str(a)[:300] for a in answer["against"]]
     out = []
     if changed:
         out.append("the short letter does not say these in full. Say each one whole, in short words, once:" + _listed(changed))
@@ -324,7 +333,7 @@ def compared(question: str, first: dict, second: dict, ask: Callable[..., str]) 
     return "\n".join(out) or None
 
 
-def _listed(lines: list[str]) -> str:
+def _listed(lines: Iterable[str]) -> str:
     return "".join(f"\n- {line}" for line in dict.fromkeys(lines))
 
 
@@ -384,6 +393,8 @@ def better(text: str, question: str, ask: Callable[..., str]) -> str:
     for attempt in range(1, TRIES + 1):
         try:
             second = parse_json(ask(SYSTEM, request(question, first, found, refusal, last)) or "", KEYS)
+            if used is not None and second == used:
+                break  # nothing more to gain
             if not isinstance(second, dict):
                 refusal, last = "it was not the JSON object asked for.", None
             else:

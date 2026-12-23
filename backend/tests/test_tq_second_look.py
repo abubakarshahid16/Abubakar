@@ -33,7 +33,7 @@ GOOD = {
 
 def _same(prompt):
     """The comparison finds everything said: each numbered sentence, with words that stand in the shorter letter."""
-    letter = prompt.split("THE SHORT LETTER:\n")[1].split("\n\nTHE NUMBERED")[0]
+    letter = prompt.split("THE SHORT LETTER:\n")[1].split("\n\nNOTES OF")[0]
     count = len(re.findall(r"^\d+\. ", prompt.split("THE NUMBERED SENTENCES")[1], re.MULTILINE))
     return {"points": [{"n": n, "verdict": "same", "where": [letter.splitlines()[0].split("): ")[1]]} for n in range(1, count + 1)], "against": []}
 
@@ -149,6 +149,20 @@ def test_the_comparison_reads_the_letters_as_the_contractor_does():
     seen = []
     S.compared("q", first, second, lambda rules, prompt, schema: seen.append(prompt) or json.dumps({"points": [], "against": []}))
     assert "24 barg" in seen[0].split("THE NUMBERED")[1] and "stance: confirmed" in seen[0]
+
+
+def test_a_note_moved_into_the_letter_is_known_to_the_comparison_and_words_copied_with_their_heading_count():
+    first, second = _reply("The lid is grey and round [S1].", notes=["The hinge shall carry 40 kg [S2]."]), _reply("The lid is round and grey [S1].")
+    seen = []
+
+    def ask(rules, prompt, schema):
+        seen.append(prompt)
+        return json.dumps({"points": [{"n": 1, "verdict": "same", "where": ["Evaluation, paragraph 1 (stance: confirmed): The lid is ... and grey"]}], "against": left})
+
+    left = []
+    assert S.compared("q", first, second, ask) is None and "- The hinge shall carry 40 kg [S2]." in seen[0].split("NOTES OF")[1]
+    left = ["The lid is round"]
+    assert "are wrong" in S.compared("q", first, second, ask)
 
 
 def test_a_draft_that_gave_a_paragraph_no_stance_gets_it_in_the_second_text():

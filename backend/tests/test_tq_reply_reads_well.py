@@ -216,7 +216,7 @@ def test_a_condition_the_second_look_drops_stands_in_the_letter_again(monkeypatc
     def generate(system, prompt, **kw):
         asked.append(prompt)
         if system == S.COMPARE:
-            whole = "unless the invented owner" in prompt.split("THE SHORT LETTER:")[1].split("THE NUMBERED")[0]
+            whole = "unless the invented owner" in prompt.split("THE SHORT LETTER:")[1].split("NOTES OF")[0]
             first = {"n": 1, "verdict": "same", "where": ["unless the invented owner agrees"]} if whole else {"n": 1, "verdict": "changed", "what": "the owner"}
             return {"response": _json.dumps({"points": [first, *({"n": n, "verdict": "left_out", "needed": False} for n in range(2, 62))], "against": []})}
         said = "The change is not accepted unless the invented owner agrees first [S1]." if "YOUR LAST CORRECTION" in prompt else "The change is not accepted [S1]."
