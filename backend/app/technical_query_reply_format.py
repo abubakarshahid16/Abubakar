@@ -66,7 +66,7 @@ SCHEMA = {
         "notes": {"type": "array", "items": {"type": "string"},
                   "description": "Notes for COMPANY's own engineer, never sent to the contractor: whatever helps the engineer check the reply but the "
                                  "contractor does not need to act on: further clauses that agree, background, second reasons, what was not seen "
-                                 "or not found, earlier replies that point the same way. One short line each with its citation; [] when none. "
+                                 "or not found, earlier replies that point the same way, a difference between two copies of one document that COMPANY itself holds. One short line each with its citation; [] when none. "
                                  "Never a decision, a condition, a limit or an instruction: those stand in the reply."},
         "stances": {"type": "array",
                     "items": {"type": "object", "required": ["paragraph", "stance", "sources"],

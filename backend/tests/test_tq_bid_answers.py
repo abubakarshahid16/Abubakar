@@ -1,0 +1,94 @@
+"""COMPANY's answers to bidders on the query's subject reach the look-through from the start (invented words only)."""
+
+from app import db
+from app import technical_query_agent as TA
+from app import technical_query_auto
+from app import technical_query_bid_answers as B
+
+from .test_tq_g_feature_off import storage  # noqa: F401 - the autouse database fixture
+from .test_wp009_tq_agent import App, _doc, _finish, library  # noqa: F401 - the fixture
+
+
+def _chunks(doc: str, pages: dict[int, list[str]]) -> None:
+    with db.connect() as conn:
+        n = 0
+        for page, parts in pages.items():
+            conn.execute("INSERT OR REPLACE INTO pages(document_id,page_no,text,char_count,batch_no) VALUES (?,?,?,?,0)",
+                         (doc, page, "\n".join(parts), 1))  # fmt: skip
+            for text in parts:
+                n += 1
+                conn.execute("INSERT INTO chunks(id,document_id,filename,ordinal,page_start,page_end,text,token_count,content_hash,retrievable) "
+                             "VALUES (?,?,?,?,?,?,?,1,?,1)", (f"{doc}-{n}", doc, doc, n, page, page, text, f"{doc}-{n}"))  # fmt: skip
+
+
+def _entry(number: int, asked: str, answered: str) -> str:
+    return f"{number}\nBidder query: {asked}\nCOMPANY response: {answered}"
+
+
+FENCE = _entry(41, "May the orchard fence be built of willow up to the gate?", "No. Willow ends at the orchard corner, oak from there.")
+GATE = _entry(43, "Is the hinge at the gate of brass?", "Brass hinges at the gate are confirmed.")
+OTHER = [_entry(n, f"Is lamp type {n} blue?", "Lamps are green.") for n in range(1, 30)]
+
+
+def _record(doc="spec"):
+    # the record stands among other papers of one big file whose name does not say so
+    _chunks(doc, {1: ["1 Orchard fence\nThe orchard fence is described in the drawing."], 2: OTHER[:15], 3: OTHER[15:], 4: [FENCE, GATE]})
+
+
+def test_the_entries_on_the_subject_are_found_whatever_the_file_is_called(library):  # noqa: F811
+    _record()
+    with db.connect() as conn:
+        got = B.nearest(conn, ["spec"], "Orchard fence", ["Can willow be used up to the gate?"])
+    assert got[0]["text"] == FENCE and got[1]["text"] == GATE  # the one beside it on its page follows
+    assert all(e["page_start"] != 1 for e in got) and len(got) <= B.PER_REQUEST
+
+
+def test_the_same_entry_in_two_files_is_given_once_and_each_request_has_its_turn(library):  # noqa: F811
+    _record()
+    _record("std")
+    with db.connect() as conn:
+        assert len(B.entries(conn, ["spec", "std"])) == len(OTHER) + 2
+        got = B.nearest(conn, ["spec", "std"], "", ["Is lamp type 7 blue?", "willow fence"])
+        assert B.nearest(conn, ["note"], "Orchard fence", ["willow"]) == [] == B.nearest(conn, [], "", ["willow"])
+        assert B.nearest(conn, ["spec"], "", ["zebra"]) == []
+    assert {e["text"] for e in got[:2]} == {OTHER[6], FENCE} and len(got) <= B.MOST
+
+
+def _look(item, readable, app):
+    _record()
+    question = "Can the orchard fence be of willow up to the gate?"
+    run = TA.Investigation(item["id"], question, allowed=readable, attachment_documents=frozenset(), user_id="u1", provider=app)
+    return run, run.run([])
+
+
+def test_they_are_sources_from_the_first_request_and_only_a_named_one_reaches_the_reply(library):  # noqa: F811
+    item, readable = library
+    end = [_finish([{"point": "Willow?", "sources": [1], "answered": True}])]
+    app = App([end, end])
+    run, result = _look(item, readable, app)
+    assert run.bid_refs[0] == "S1" and "oak from there" in run.sources[0]["text"] and result.stopped == "finished"
+    first = app.seen[0]["transcript"]
+    assert "COMPANY'S ANSWERS TO THE BIDDERS" in first and "oak from there" in first
+    assert result.bid_answers == frozenset(result.evidence_ids) and len(result.bid_answers) >= 2
+    from app import technical_queries as tq
+
+    now = tq.get(item["id"], "u1", False, True)
+    unnamed = [e for e in now["evidence"] if e["id"] in result.bid_answers and e["id"] != result.evidence_ids[0]]
+    assert [e["id"] for e in TA.draft_evidence(now, result, unnamed)] == [result.evidence_ids[0]]
+    result.points = []  # the look-through ended before its points: nothing found is held back
+    assert len(TA.draft_evidence(now, result, [])) == len(result.evidence_ids)
+
+
+def test_a_record_that_cannot_be_read_never_stops_the_look_through(library, monkeypatch):  # noqa: F811
+    item, readable = library
+    monkeypatch.setattr(B, "nearest", lambda *a, **k: 1 / 0)
+    run, result = _look(item, readable, App([[_finish([])], [_finish([])]]))
+    assert run.bid_refs == () and result.bid_answers == frozenset() and result.stopped == "finished"
+    assert technical_query_auto.items_of_question(run.question) == []
+
+
+def test_a_record_the_person_may_not_read_is_never_given(library):  # noqa: F811
+    item, readable = library
+    app = App([[_finish([])], [_finish([])]])
+    run, _ = _look(item, readable - {"spec"}, app)
+    assert run.bid_refs == () and "willow ends" not in app.seen[0]["transcript"].lower()

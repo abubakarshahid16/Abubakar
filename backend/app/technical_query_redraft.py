@@ -37,8 +37,9 @@ RUNS = "tq_redraft_runs"
 ITEMS = "tq_redraft_items"
 #: The most queries one run takes (a person starts the next run when this one ends).
 MAX_PER_RUN = 100
-#: The most queries written side by side (owner, 22 Dec 2026: 71 replies one after the other took hours).
-AT_ONCE = 4
+#: The most queries written side by side (owner, 22 Dec 2026: 71 replies one after the other took hours). How many really are: the
+#: app's own sessions less one (`at_once`; the sessions are set on this computer, `host_queue`).
+AT_ONCE = 8
 #: How long a query waits while every session of the app is answering something else, before the run waits for a Resume (seconds).
 BUSY_WAIT = 15 * 60
 #: How long one query's preparation may take before the run says so and goes on (seconds; the evidence job's own state is read).

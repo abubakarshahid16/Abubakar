@@ -340,7 +340,7 @@ def test_queries_are_written_side_by_side_one_session_left_for_a_person(monkeypa
 
     from app.aim_review import host_queue
 
-    for sessions, together in ((1, 1), (2, 1), (4, 3), (8, R.AT_ONCE)):
+    for sessions, together in ((1, 1), (2, 1), (4, 3), (R.AT_ONCE + 1, R.AT_ONCE), (30, R.AT_ONCE)):
         monkeypatch.setattr(host_queue, "capacity", lambda root, n=sessions: n)
         assert R.at_once() == together
     monkeypatch.setattr(host_queue, "capacity", lambda root: 4)
