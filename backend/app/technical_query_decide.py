@@ -70,6 +70,9 @@ DECIDE = (
     "this design apply (`which_clauses`), the others are not for it, and no waiver is needed. Only words that prohibit something prohibit it.\n"
     "2. `conflict`: `asked` is true when the contractor reports a conflict or asks which paper to follow. `none`: both papers can be met together. One "
     "that is silent, more detailed or only stricter does not conflict: meeting the stricter one meets both. `real`: meeting one makes it impossible to meet the other, and you cite both. "
+    "Two papers of the same contract or design package that give different values are no `real` conflict when a rule of the contract itself settles such a difference "
+    "(its order of precedence, the stricter requirement, what the price already holds): then the answer is `none`, `text` names the paper that applies and that rule, each item is decided by it and "
+    "not left open, and it is work the contractor already has. Asking another party which value it meant is never the decision, at most one thing to do. "
     "`either_way`: only when nobody can tell from the sources and the query whether they differ AND the answer to the contractor is the same in both cases; then `text` gives that answer. "
     "`text`: one sentence that says it plainly ('There is no conflict: ...') with the reason.\n"
     "A PAPER YOU WERE NOT GIVEN is no reason to leave the answer open. What the contractor reports of it is taken as reported: begin with 'According to the contractor', decide on "
@@ -181,14 +184,16 @@ def _carriers(letter: dict, carried: object) -> dict[str, tuple[list[str], str]]
     return out
 
 
-#: The words that limit or turn round a sentence: a closed list of English, not of any query.
-_LIMITS = frozenset("only unless except not no never cannot without until before prior after first once provided if when where subject".split())
+#: The words that limit or turn round a sentence, and those that say when it holds: closed lists of English, not of any query. Each kind is looked for by
+#: itself: "only after the test" that became "after the test" has lost its "only".
+_LIMITS = tuple(frozenset(words.split()) for words in ("only unless except not no never cannot without until", "until before prior after once provided if when where subject"))
 
 
-def _limits(text: str) -> bool:
+def _loses_a_limit(point: str, letter: str) -> bool:
     from .technical_query_second_look import _plain_words
 
-    return bool(_LIMITS & set(_plain_words(text).split()))
+    decided, said = set(_plain_words(point).split()), set(_plain_words(letter).split())
+    return any(kind & decided and not kind & said for kind in _LIMITS)
 
 
 def _says(point: Point, sentences: list[str], others: list[Point]) -> bool:
@@ -201,7 +206,7 @@ def _says(point: Point, sentences: list[str], others: list[Point]) -> bool:
     own = _proofs(point.text)
     if own and not any(n == m and (quote in q or (q and q in quote)) for n, quote in own for m, q in _proofs(whole)):
         return False
-    if point.holds and point.answer is None and _limits(point.text) and not _limits(whole):
+    if point.holds and point.answer is None and _loses_a_limit(point.text, whole):
         return False  # the "only", "unless" or "not" of a condition is gone; a decision is compared by its answer
     alone = {w for w in _plain_words(point.text).split() if len(w) > 3} - {w for o in others if o.text != point.text for w in _plain_words(o.text).split()}
     return not alone or bool(alone & set(_plain_words(whole).split()))

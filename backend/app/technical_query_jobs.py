@@ -326,16 +326,15 @@ def _prepare_and_draft(job_id: str, query_id: str, caller: dict, progress) -> bo
 
 
 def next_ready(conn, taken: Collection[str] = ()) -> str | None:
-    """The oldest queued job whose query's papers are read, or which has waited READING_WAIT for them; a job still waiting for its papers
+    """The next queued job, one of a query that came in the last day before any older one, else in the order they were asked for: one whose query's papers are read, or which has waited READING_WAIT for them; a job still waiting for its papers
     is passed over (it says so) and taken again on a later turn, so it never holds back the queries behind it (recheck of update 12, R5)."""
     from datetime import UTC, datetime, timedelta
 
     create_table(conn)
-    cutoff = (datetime.now(UTC) - timedelta(seconds=READING_WAIT)).strftime(
-        "%Y-%m-%dT%H:%M:%S"
-    )
+    cutoff, today = ((datetime.now(UTC) - ago).strftime("%Y-%m-%dT%H:%M:%S") for ago in (timedelta(seconds=READING_WAIT), timedelta(days=1)))
     for row in conn.execute(
-        f"SELECT id, query_id, created_at FROM {TABLE} WHERE state='queued' ORDER BY created_at"
+        f"SELECT j.id, j.query_id, j.created_at FROM {TABLE} j LEFT JOIN technical_queries q ON q.id = j.query_id WHERE j.state='queued' "
+        "ORDER BY COALESCE(q.received_at, '') > ? DESC, j.created_at", (today,)  # fmt: skip
     ).fetchall():
         if row["id"] in taken:  # a line of this server has it already, also while it waits for a review to end
             continue
@@ -406,7 +405,7 @@ def _loop() -> None:
 
 
 def start() -> None:
-    """Start the one job thread (idempotent). Only while the feature is switched on."""
+    """Start the line that hands the jobs out (idempotent). Only while the feature is switched on."""
     global _thread
     if not technical_queries.enabled():
         return

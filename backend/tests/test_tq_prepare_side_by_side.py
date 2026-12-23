@@ -71,3 +71,20 @@ def test_one_that_breaks_says_so_and_the_line_goes_on(monkeypatch, three):
     with connect() as conn:
         states = dict(conn.execute(f"SELECT id, state FROM {J.TABLE}").fetchall())
     assert states[three[0]] == "failed" and {states[i] for i in three[1:]} == {"done"}
+
+
+def test_a_query_of_today_goes_before_an_older_one_and_the_ai_on_this_computer_works_alone(monkeypatch, three):
+    from app import technical_query_app_draft
+    from app.db import connect
+
+    with connect() as conn:
+        conn.execute("UPDATE technical_queries SET received_at='2026-01-02T03:04:05+00:00' WHERE id IN (SELECT query_id FROM "
+                     f"{J.TABLE} WHERE id IN (?,?))", three[:2])  # fmt: skip
+        order: list[str] = []
+        while (nxt := J.next_ready(conn, order)) is not None:
+            order.append(nxt)
+    assert order == [*three[2:], *three[:2]]
+    monkeypatch.setattr(technical_query_app_draft, "claude_only", lambda: False)
+    assert J._width() == 1
+    monkeypatch.setattr(technical_query_app_draft, "claude_only", lambda: True)
+    assert J._width() == J.AT_ONCE

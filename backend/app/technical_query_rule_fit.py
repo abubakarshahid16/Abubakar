@@ -6,6 +6,7 @@ order of precedence, "the most stringent", a cost or time rule with its conditio
 copies the words that show what the rule is written for and that this case is such a case. Code checks that both are really in the sources or in the
 query: without them the rule is NOT SHOWN to fit, whatever the app says.
   * the words show another case: the reply is written once more from its sources with that said; when it still stands, it holds approval;
+    a reply that was decided first (`technical_query_decide`) is never written again: what was found is the note that holds approval;
   * a decision that shows no source, whose rule fits: the rule's own copied words become its source (the letter's words do not change; the quote check
     reads them like every other quotation);
   * not shown: the letter stands, and a note holds approval until the engineer has looked.

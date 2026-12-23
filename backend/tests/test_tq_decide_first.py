@@ -288,3 +288,19 @@ def test_a_condition_without_its_limit_holds_approval(condition, said):
     assert [*left, *turned] == ["R1.C1"]
     whole = {**letter, "resolution": [*LETTER["resolution"], f"{condition} {WIDE}."], "carried": [*CARRIED, {"id": "R1.C1", "sentences": [f"{condition} {WIDE}."], "answer": "point"}]}
     assert _compared(sheet, whole) == ([], [])
+
+
+@pytest.mark.parametrize("decided,said,lost", [
+    ("Work may proceed only after COMPANY approves the test.", "Work may proceed after COMPANY approves the test.", True),
+    ("Accepted unless the first test fails.", "Accepted, the first test fails.", True),
+    ("Only Grade B bolts may be used after heat treatment.", "Grade B bolts may be used after heat treatment.", True),
+    ("Fit the lid after the test.", "Fit the lid and do the test.", True),
+    ("Work may proceed only after the test.", "Work may not proceed before the test.", False),
+    ("Fit the lid after the test.", "After the test, fit the lid.", False),
+])  # fmt: skip
+def test_a_condition_that_lost_its_only_or_its_time_is_seen(decided, said, lost):
+    assert D._loses_a_limit(decided, said) is lost
+
+
+def test_two_papers_of_one_package_are_settled_by_the_contracts_own_rule_first():
+    assert "are no `real` conflict when a rule of the contract itself settles such a difference" in D.DECIDE
