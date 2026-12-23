@@ -326,6 +326,7 @@ def beside(decisions: str, question: str, prompt: str, ask: Callable[..., str]) 
             wrong, unshown, proofs = found[0], found[1], found[2]
             return _noted(_with_proofs(text, proofs), [*(UNPROVEN + w for w in dict.fromkeys([*wrong, *doubted])), *(NOT_SHOWN + u for u in dict.fromkeys(unshown))])
         except Exception as exc:  # noqa: BLE001 - as in `checked`: the letter stands and says that this check did not finish
+            log.warning("technical query rule check beside the letter: not finished, %d finding(s) kept", len(doubted))
             return errors.fell_back("technical_query_rule_fit: the rule check did not finish; the reply stands", exc, _noted(text, [*(UNPROVEN + w for w in dict.fromkeys(doubted)), NOT_RUN]))
 
     return finish
