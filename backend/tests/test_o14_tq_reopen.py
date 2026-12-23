@@ -462,6 +462,7 @@ def test_the_title_shown_is_the_best_one_any_readable_copy_holds(monkeypatch):
     ("6-P-7-A1A support clash", "6-P-7-A1A support clash"),
     ("Lid 12.5mm x 3.0mm", "Lid 12.5mm x 3.0mm"),
     ("Change of valve XV-7-A material", "Change of valve XV-7-A material"),
+    ("P&ID mismatch", "P&ID mismatch"), ("Vendor's datasheet", "Vendor's datasheet"), ("Shed’s P&ID notes", "Shed’s P&ID notes"), ('Lid 10" wide, hinge’s pin', 'Lid 10" wide, hinge’s pin'),
     ("AB_CD_Shed Paint", "AB CD Shed Paint"), ("6!N~x1-rSa-00z oe", None), (None, None),
 ])
 def test_a_title_reads_plainly_or_is_left_out(stored, shown):

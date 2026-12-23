@@ -63,7 +63,8 @@ def _title(stored: str | None) -> tuple[float, str]:
     said = " ".join(words).strip(" -:;.")
     if not re.search(r"[^\W\d_]{3}", said):
         return 0.0, ""
-    return sum(bool(_WORD.match(w)) for w in words) / len(words), said
+    plain = [re.sub("['’\"&]", "", w) or w for w in words]  # "Vendor's", "P&ID" and 10" are words
+    return sum(bool(_WORD.match(w)) for w in plain) / len(words), said
 
 
 def plain_title(stored: str | None) -> str | None:
