@@ -1580,6 +1580,8 @@ def generate_query_draft(
         if investigated and (route := investigated.route_text(usable_evidence)):
             material = "\n\n".join(t for t in (material, route) if t)
             cited_earlier |= investigated.route_documents - own
+        if investigated and (left := investigated.open_text()):
+            material = "\n\n".join(t for t in (material, left) if t)
         if investigated and (seen := investigated.pictures_text()):  # what it saw on the pictures it looked at: context, with their documents
             material = "\n\n".join(t for t in (material, seen) if t)
             cited_earlier |= frozenset(p["document_id"] for p in investigated.pictures_seen) - own

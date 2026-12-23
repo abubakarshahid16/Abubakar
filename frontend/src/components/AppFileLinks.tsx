@@ -5,7 +5,8 @@
  * the header a signed-in request must carry, so the server answered "no document with that id" to every source page, original e-mail,
  * attachment and Word file. Mounted once (`App.tsx`), this takes the click of any such link: a document's page opens inside the app
  * (its own picture, with zoom and the pages beside it), any other file is fetched with the sign-in and saved. The link keeps its
- * address, so it still reads as a link; what the server refuses is said in words, never a blank tab.
+ * address, so it still reads as a link. A link that knows the quoted words carries them as `data-quote` (never in its address): they are
+ * sent in the body of the evidence-page request, and the server outlines them on the page; what the server refuses is said in words, never a blank tab.
  */
 import { useEffect, useState } from "react";
 
@@ -16,7 +17,7 @@ import { DrawingViewer } from "./chat/drawing/DrawingViewer";
 import { clearPageImages, usePageImage } from "./chat/pageImageCache";
 import { Button, Notice } from "./kit/Kit";
 
-interface OpenPage { documentId: string; page: number; name: string }
+interface OpenPage { documentId: string; page: number; name: string; quote?: string }
 
 const PAGE_LINK = /^\/api\/documents\/([^/?#]+)\/original(?:\?[^#]*)?(?:#page=(\d+))?$/;
 
@@ -43,21 +44,44 @@ async function save(path: string, fallback: string): Promise<string | null> {
   return null;
 }
 
+interface Marked { loading: boolean; url: string | null; located: boolean | null; page: number; note: string | null }
+
+/** The cited page with its quote outlined by the server. No quote, or no answer: `url` stays null and the plain page is shown. */
+function useMarkedPage(documentId: string, page: number, quote: string | undefined): Marked {
+  const [marked, setMarked] = useState<Marked>({ loading: Boolean(quote), url: null, located: null, page, note: null });
+  useEffect(() => {
+    if (!quote) return;
+    let live = true;
+    let made: string | null = null;
+    void import("../api/evidencePage").then((m) => m.fetchEvidencePage({ documentId, page, quote })).then((a) => {
+      if (live) { made = a.url; setMarked({ loading: false, url: a.url, located: a.located, page: a.page ?? page, note: a.note ?? null }); }
+      else if (a.url) URL.revokeObjectURL(a.url);
+    }, () => { if (live) setMarked((now) => ({ ...now, loading: false })); });
+    return () => { live = false; if (made) URL.revokeObjectURL(made); };
+  }, [documentId, page, quote]);
+  return marked;
+}
+
 function PageDialog({ open, onClose, onSave, problem }: { open: OpenPage; onClose: () => void; onSave: () => void; problem: string | null }) {
-  const [page, setPage] = useState(open.page);
-  const image = usePageImage(api.pageImageUrl(open.documentId, page));
+  const marked = useMarkedPage(open.documentId, open.page, open.quote);
+  const [chosen, setPage] = useState<number | null>(null); // null: the cited page (a Word file's quote can stand on another printed page)
+  const page = chosen ?? marked.page;
+  const onMarked = page === marked.page && (marked.loading || marked.url !== null);
+  const plain = usePageImage(onMarked ? null : api.pageImageUrl(open.documentId, page));
+  const image = onMarked ? { src: marked.url, loading: marked.loading, failed: false, answerLocated: marked.located } : plain;
   useEffect(() => clearPageImages, []);
   return (
     <FullscreenDialog title={`${open.name}, page ${page}`} onClose={onClose}>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Button size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous page</Button>
-        <Button size="sm" disabled={image.failed && page > open.page} onClick={() => setPage(page + 1)}>Next page</Button>
-        {page !== open.page && <Button size="sm" onClick={() => setPage(open.page)}>Back to page {open.page}</Button>}
+        <Button size="sm" disabled={image.failed && page > marked.page} onClick={() => setPage(page + 1)}>Next page</Button>
+        {page !== marked.page && <Button size="sm" onClick={() => setPage(null)}>Back to page {marked.page}</Button>}
         <Button size="sm" onClick={onSave}>Download the file</Button>
       </div>
       {problem && <p role="alert" className="mb-3 text-sm text-warn-500">{problem}</p>}
       {image.failed && <p role="alert" className="mb-3 text-sm text-warn-500">Page {page} cannot be shown here. Use Download the file.</p>}
-      <DrawingViewer image={image} page={page} alt={`Page ${page} of ${open.name}`} />
+      {onMarked && marked.note && <p className="mb-3 text-sm text-slateish-300">{marked.note}</p>}
+      <DrawingViewer image={image} page={page} serverBoxed={onMarked ? marked.located : null} alt={`Page ${page} of ${open.name}`} />
     </FullscreenDialog>
   );
 }
@@ -76,7 +100,7 @@ export function AppFileLinks() {
       const href = link.getAttribute("href")!;
       const page = pageOfLink(href);
       const name = (link.title || link.textContent || "").trim();
-      if (page) setOpen({ ...page, name: name.replace(/^Open /, "").replace(/,? pages? [\d\s,to\u2013-]+$/, "") || "The document" });
+      if (page) setOpen({ ...page, quote: link.dataset.quote, name: name.replace(/^Open /, "").replace(/,? pages? [\d\s,to\u2013-]+$/, "") || "The document" });
       else void save(href.slice(BASE.length), link.getAttribute("download") || name || "file").then(setProblem);
     };
     document.addEventListener("click", onClick);

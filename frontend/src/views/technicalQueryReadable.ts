@@ -17,6 +17,37 @@ export function splitMarks(marks: string[], revisionShownBySource: boolean): { m
   return { made, shown };
 }
 
+/** The kind of a point: its words without the sentence it names ("Point 3: ...") or the detail after a short opening ("Clause check: ...");
+ *  else its whole text with the numbers left out. */
+function kindOf(mark: string): { key: string; label: string | null } {
+  const named = /^(.+?)\.\s+Point \d+: \u201c/.exec(mark) ?? /^([^.:]{3,45}): \S/.exec(mark);
+  return named ? { key: named[1].toLowerCase(), label: named[1] } : { key: mark.replace(/\d+/g, "#").toLowerCase(), label: null };
+}
+
+const sameWords = (text: string) => text.replace(/\s+/g, " ").trim().replace(/[.\s]+$/, "").toLowerCase();
+
+export interface PointGroup { title: string; marks: string[] }
+
+/** The points to check, each once, in their order: those of one kind under one title with their count; those that name a sentence the
+ *  page already lists above (`listedAbove`) in a group of their own. Every different point is in exactly one group. */
+export function pointGroups(marks: string[], listedAbove: string[] = []): { total: number; groups: PointGroup[] } {
+  const once = [...new Map(marks.map((m) => [sameWords(m), m] as const).reverse()).values()].reverse();
+  const above = new Set(listedAbove.map(sameWords));
+  const groups = new Map<string, { label: string | null; marks: string[] }>();
+  const repeated: string[] = [];
+  for (const mark of once) {
+    const sentence = /Point \d+: \u201c([\s\S]+)\u201d\.?\s*$/.exec(mark)?.[1];
+    if (sentence && above.has(sameWords(sentence))) { repeated.push(mark); continue; }
+    const { key, label } = kindOf(mark);
+    const group = groups.get(key);
+    if (group) group.marks.push(mark); else groups.set(key, { label, marks: [mark] });
+  }
+  const out = [...groups.values()].map(({ label, marks: own }) => ({ marks: own, title: own.length === 1 ? own[0]
+    : label ? `${label}: ${own.length} points` : `${own[0]} And ${own.length - 1} more like it` }));
+  if (repeated.length) out.push({ marks: repeated, title: `Listed above, with the sentences to check: ${repeated.length} point${repeated.length === 1 ? "" : "s"}` });
+  return { total: once.length, groups: out };
+}
+
 export type ReplyBlock = { kind: "para"; text: string } | { kind: "bullet"; text: string } | { kind: "item"; n: number; title: string; body: string[] };
 
 /** A bullet line ("* text", "- text", "\u2022 text"), as older replies wrote them (Part 3 picture review); never "**bold**". */

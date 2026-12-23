@@ -30,6 +30,25 @@ def test_the_line_is_the_request_in_its_own_words(question, line):
     assert about.of_question(question) == line
 
 
+@pytest.mark.parametrize(("question", "line"), [
+    ("ITEM TYPE AREA REF", None), ("Drawing / Rev / Date", None), ("Confirm: 1", None), ("Please confirm item 2.", None),
+    ("Docusign Envelope ID: 1A2B3C4D-0000-4E5F-8A9B-00112233AABB", None), ("DocuSign Envelope ID", None),
+    ("DocuSign Envelope ID: 1A2B3C4D-0000-4E5F-8A9B-00112233AABB\nPlease confirm the lid colour.", "Confirm the lid colour"),
+    ("1. ITEM TYPE AREA REF\n2. Please confirm the lid colour.", "Confirm the lid colour"),
+    ("ITEM TYPE AREA REF\n\nThe lid is round. Please confirm the lid colour.", "Confirm the lid colour"),
+    ("CONFIRM THE LID COLOUR", "CONFIRM THE LID COLOUR"), ("COOLING WATER PUMP SEAL", "COOLING WATER PUMP SEAL"), ("Confirm 2 lids are enough", "Confirm 2 lids are enough"),
+    ("CONFIRM EQUIPMENT TYPE", "CONFIRM EQUIPMENT TYPE"), ("Equipment type", "Equipment type"),
+])
+def test_column_heads_a_signature_stamp_and_a_bare_instruction_are_no_title(question, line):
+    assert about.of_question(question) == line
+
+
+def test_the_next_wording_held_is_used_else_the_number_stands_alone():
+    row = {"id": "q", "subject": "TQ-00012", "proposed_question": "ITEM TYPE AREA REF"}
+    assert about.line({**row, "extracted_question": "Please confirm the lid colour."}) == "Confirm the lid colour"
+    assert about.line(row) is None
+
+
 def test_a_long_request_is_cut_at_a_word_with_a_visible_mark():
     said = about.of_question("Please confirm " + "invented words " * 40)
     assert said.endswith(" \u2026") and len(said) <= about.MAX_CHARS + 2

@@ -86,8 +86,8 @@ def _count_rows() -> int:
 # ------------------------------------------------------------------------------------------------------------- the switch
 
 
-def test_off_by_default_and_when_off_nothing_is_offered(tmp_path, client, monkeypatch):
-    assert type(settings).model_fields["tq_eml_export_enabled"].default is False
+def test_on_by_default_and_when_off_nothing_is_offered(tmp_path, client, monkeypatch):
+    assert type(settings).model_fields["tq_eml_export_enabled"].default is True
     _seed(tmp_path, form=docx(FORM_A))
     monkeypatch.setattr(settings, "tq_eml_export_enabled", False)
     assert client.get(URL).status_code == 404

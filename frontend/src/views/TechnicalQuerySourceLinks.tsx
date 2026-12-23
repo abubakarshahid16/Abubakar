@@ -6,7 +6,7 @@ import { createContext, useContext, type ReactNode } from "react";
 import { firstPageOf } from "./technicalQueryPlain";
 import { shortQuote } from "./technicalQueryQuestion";
 
-export interface SourceRef { label?: string | null; name?: string | null; documentId: string; page: number | null }
+export interface SourceRef { label?: string | null; name?: string | null; documentId: string; page: number | null; quote?: string | null }
 
 /** The sources the shown reply cites; a sentence's own sources go before them. */
 export const SourceRefs = createContext<SourceRef[]>([]);
@@ -32,15 +32,15 @@ export function pageWords(page: string | number | null | undefined): string | nu
 }
 
 /** A stored source's own words, a link when its document is known: from the source itself, else from the citation with the same mark. */
-export function StoredSource({ source, children }: { source: { label?: string | null; document?: string | null; document_id?: string | null; page?: string | number | null }; children: ReactNode }) {
+export function StoredSource({ source, children }: { source: { label?: string | null; document?: string | null; document_id?: string | null; page?: string | number | null; quote?: string | null }; children: ReactNode }) {
   const cited = useContext(SourceRefs).find((r) => r.label && r.label === source.label);
   const documentId = source.document_id ?? cited?.documentId;
   if (!documentId) return <>{children}</>;
-  return <PageLink source={{ name: source.document ?? cited?.name, documentId, page: pageNumber(source.page) ?? cited?.page ?? null }}>{children}</PageLink>;
+  return <PageLink source={{ name: source.document ?? cited?.name, documentId, page: pageNumber(source.page) ?? cited?.page ?? null, quote: source.quote ?? cited?.quote }}>{children}</PageLink>;
 }
 
 export function PageLink({ source, children }: { source: SourceRef; children: ReactNode }) {
-  return <a data-testid="source-link" className={LINK} href={pageHref(source.documentId, source.page)} target="_blank" rel="noreferrer"
+  return <a data-testid="source-link" className={LINK} href={pageHref(source.documentId, source.page)} data-quote={source.quote || undefined} target="_blank" rel="noreferrer"
     title={`Open ${source.name || "the source document"}${source.page ? `, page ${source.page}` : ""}`}>{children}</a>;
 }
 

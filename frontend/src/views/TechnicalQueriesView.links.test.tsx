@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TechnicalQueriesView } from "./TechnicalQueriesView";
 import { linkedPieces } from "./TechnicalQuerySourceLinks";
+import { pointGroups } from "./technicalQueryReadable";
 
 const LONG = `The invented lid is round. ${"It is checked by hand and written down each day. ".repeat(8)}`.trim();
 const source = { label: "S1", document_id: "c1", document: "Invented Schedule B.pdf", source_kind: "contract", page: "pages 4-5", quote: LONG };
@@ -88,6 +89,56 @@ describe("the opened query: references, preview, editor", () => {
     expect(linked("See Invented Std 60.pdf, page 2.", [one])).toEqual(["Invented Std 60"]);
     expect(linked("See Invented Std 60. Then Invented Std 60, clause 1 [S1]-[S1].", [one])).toEqual(["Invented Std 60", "Invented Std 60", "[S1]", "[S1]"]);
     expect(linked("See Invented Std 60 [S2].", [one, { label: "S2", name: "Invented Std 60.pdf", documentId: "c2", page: 1 }])).toEqual(["[S2]"]);
+  });
+
+  it("a source link carries its quoted words beside its address, never in it", async () => {
+    await open();
+    for (const a of [...screen.getAllByTestId("basis-link"), ...within(screen.getByTestId("letter-text")).getAllByTestId("source-link")]) {
+      expect(["Lids are grey.", LONG]).toContain(a.getAttribute("data-quote"));
+      expect(decodeURIComponent(a.getAttribute("href")!)).not.toMatch(/lid/i);
+    }
+  });
+
+  it("each point to check stands once; those of one kind are one line with a count that opens to all of them", async () => {
+    const point = (n: number, s: string) => `A sentence is not supported. Point ${n}: \u201c${s}\u201d.`;
+    const marks = ["Invented point to check by hand.", point(1, "The lid is blue."), "Invented point to check  by hand", point(2, "The lid is flat."), point(3, "The round lid is accepted."),
+      "Clause check: clause 1 is in the contract.", "Clause check: clause 9 was not found.", "Request item 3 is not answered.", "Request item 4 is not answered."];
+    await open({ ready: { ...query.ready, marks } });
+    const box = screen.getByTestId("decision-marks");
+    expect(within(box).getByText("8 points to check before approval")).toBeInTheDocument();
+    expect(within(box).getAllByTestId("question-mark")).toHaveLength(8); // every different point is on the page
+    expect(within(box).getAllByTestId("question-mark-group").map((g) => g.querySelector("summary")!.textContent)).toEqual(["A sentence is not supported: 2 points", "Clause check: 2 points",
+      "Request item 3 is not answered. And 1 more like it", "Listed above, with the sentences to check: 1 point"]);
+    expect(within(box).getByText("Invented point to check by hand.").closest("details")).toBeNull();
+    expect(screen.getByRole("button", { name: "Approve the reply" })).toBeDisabled(); // the hold is the server's, unchanged
+  });
+
+  it("points that differ in more than a number keep their own lines", () => {
+    expect(pointGroups(["The lid is round.", "The lid is flat."]).groups.map((g) => g.title)).toEqual(["The lid is round.", "The lid is flat."]);
+    expect(pointGroups([])).toEqual({ total: 0, groups: [] });
+  });
+
+  it("with a query open, the list is in its own short area and one press leads back to it", async () => {
+    const q2 = { ...query, id: "q2", ref_number: "0100" };
+    api.list.mockResolvedValue({ ok: true, data: { items: [query, q2] } });
+    api.get.mockResolvedValue({ ok: true, data: query });
+    render(<TechnicalQueriesView queryId="q1" />);
+    const back = await screen.findByRole("button", { name: "Back to the list of 2 queries" });
+    const list = screen.getByLabelText("Technical query list");
+    expect(list).toHaveClass("kit-short-list");
+    expect(within(list).getAllByRole("button")).toHaveLength(2);
+    list.scrollIntoView = vi.fn();
+    fireEvent.click(back);
+    expect(list.scrollIntoView).toHaveBeenCalled();
+  });
+
+  it("a Word form's text is laid out to its frame's width", async () => {
+    api.returnedDocumentView.mockResolvedValue({ ok: true, data: { pages: [], total_pages: 0, html: "<table><tr><td>Invented</td></tr></table>", note: null, reply_page: null } });
+    await open();
+    const part = screen.getByTestId("form-preview") as HTMLDetailsElement;
+    part.open = true;
+    fireEvent(part, new Event("toggle"));
+    expect((await within(part).findByTestId("returned-frame")).getAttribute("srcdoc")).toMatch(/overflow-wrap:anywhere.*max-width:100%/);
   });
 
   it("the completed form is previewed inside the page, fetched only when it is opened", async () => {

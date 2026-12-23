@@ -466,9 +466,55 @@ def test_a_change_order_never_stands_beside_no_impact():
         assert D.without_claims({**sheet, **other})["requests"] == [r]
 
 
-def test_the_contractors_own_reason_is_answered_in_the_letter():
-    reason = f"The note the contractor quotes does not change this, every lid is at least 900 mm wide {WIDE}."
-    sheet = {**SHEET, "requests": [{**SHEET["requests"][0], "their_reason": reason}]}
+def test_every_reason_of_the_contractor_is_answered_in_the_letter():
+    reasons = [f"The note the contractor quotes does not change this, every lid is at least 900 mm wide {WIDE}.", f"The second note is about another lid {OWN}."]
+    sheet = {**SHEET, "requests": [{**SHEET["requests"][0], "their_reasons": reasons}]}
     listed, points = D.numbered(sheet)
-    assert listed["requests"][0]["answer_to_their_reason"] == {"id": "R1.A", "text": reason} and "R1.A" in {p.id for p in points}
-    assert "R1.A" not in {p.id for p in D.numbered(SHEET)[1]} and reason in json.loads(D.as_letter(points))["evaluation"]
+    assert listed["requests"][0]["their_reasons"] == [{"id": "R1.A1", "text": reasons[0]}, {"id": "R1.A2", "text": reasons[1]}]
+    assert not any(".A" in p.id for p in D.numbered(SHEET)[1]) and set(reasons) <= set(json.loads(D.as_letter(points))["evaluation"])
+
+
+def test_a_small_point_the_letter_left_out_is_put_in_by_code_without_a_second_letter():
+    r = {**SHEET["requests"][0], "to_do": [*SHEET["requests"][0]["to_do"], "Send the lid drawing again."], "to_submit": ["The lid weight."], "their_reasons": [f"The second note is about another lid {OWN}."]}
+    told, ask = _asks({**SHEET, "requests": [r]}, LETTER)
+    got = json.loads(D.written("q", PROMPT, ask))
+    assert len(told) == 2 and got["resolution"][-1] == "Send the lid drawing again." and got["information_required"] == ["The lid weight."]
+    assert got["evaluation"][0].endswith(r["their_reasons"][0]) and not any(D.LEFT_OUT in n or D.HELD in n for n in got["notes"])
+
+
+def test_a_small_point_said_without_its_value_takes_the_decided_words_and_is_never_said_twice():
+    r = {**SHEET["requests"][0], "to_do": [*SHEET["requests"][0]["to_do"], "Send the lid drawing within 14 days."]}
+    letter = {**LETTER, "resolution": [*LETTER["resolution"], "Send the lid drawing soon."], "carried": [*CARRIED, {"id": "R1.T2", "sentences": ["Send the lid drawing soon."], "answer": "point"}]}
+    told, ask = _asks({**SHEET, "requests": [r]}, letter)
+    got = json.loads(D.written("q", PROMPT, ask))
+    assert len(told) == 2 and got["resolution"] == [*LETTER["resolution"], "Send the lid drawing within 14 days."]
+
+
+def test_a_request_no_entry_answers_is_asked_for_once_more_and_then_holds_approval():
+    asked = "Please confirm:\n1. May the lid be shorter?\n2. May the lid be red?"
+    sheet = {**SHEET, "requests": [{**SHEET["requests"][0], "items": [1]}]}
+    told, ask = _asks(sheet, sheet, LETTER)
+    got = json.loads(D.written(asked, PROMPT, ask))
+    assert "2. May the lid be red?" in told[1].split(D.MISSED)[1] and "May the lid be shorter" not in told[1].split(D.MISSED)[1]
+    assert got["notes"][0] == D.NOT_DECIDED + "2. May the lid be red?" and any("was not decided" in r for r in _reasons(json.dumps(got)))
+    whole = {**SHEET, "requests": [{**SHEET["requests"][0], "items": [1, 2]}]}
+    told, ask = _asks(sheet, whole, LETTER)
+    assert D.NOT_DECIDED not in D.written(asked, PROMPT, ask) and len(told) == 3
+    assert D.not_decided(SHEET, "May the lid be shorter?") == [] and "2. May the lid be red?" in told[0]
+    told, ask = _asks(sheet, TimeoutError("late"), LETTER)
+    assert json.loads(D.written(asked, PROMPT, ask))["notes"][0].startswith(D.NOT_DECIDED)  # the first decisions stand
+
+
+def test_an_exception_of_a_deciding_clause_that_nobody_settled_holds_approval():
+    prompt = "[S1] (Book.pdf, page 1)\nEvery lid shall be at least 900 mm wide, except as required by this invented book.\n\n[S2] (Book.pdf, page 2)\nThe lids are red.\n\nQuestion: q"
+    sheet = {**SHEET, "requests": [{**SHEET["requests"][0], "decision": 'It is not accepted [S1 "Every lid shall be at least 900 mm wide"].'}], "duty": {}}
+    (found,) = D.open_exceptions(sheet, prompt)
+    assert "except as required" in found
+    entry = {"clause": "Book 1", "words": '[S1 "except as required by this invented book"]', "here": "does_not_change_it"}
+    assert D.open_exceptions({**sheet, "exceptions": [entry]}, prompt) == []
+    assert D.open_exceptions({**sheet, "exceptions": [{**entry, "words": "except as required by this invented book"}]}, prompt) == []
+    (said,) = D.open_exceptions({**sheet, "exceptions": [{**entry, "here": "open"}]}, prompt)
+    assert said == 'Book 1: "except as required by this invented book"'
+    assert D.open_exceptions({**sheet, "requests": [{**sheet["requests"][0], "decision": 'It is red [S2 "The lids are red"].'}]}, prompt) == []
+    assert any("exception" in r for r in _reasons(json.dumps({**LETTER, "notes": [D.EXCEPTION_OPEN + found]})))
+

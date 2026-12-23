@@ -778,8 +778,9 @@ class SettingsExt(BaseModel):
     technical_query_return_form_enabled: bool = True
     #: The ready-to-send reply email FILE (.eml) of an approved reply, for the engineer's own mail program (owner order 14, 22 Dec 2026;
     #: `technical_query_eml`): To the original sender only, no Cc or Bcc, the clean letter as body, the filled form attached. The app
-    #: sends nothing (no Gmail sending, no socket). Off by default; the way-back switch. Env: TQ_EML_EXPORT_ENABLED.
-    tq_eml_export_enabled: bool = False
+    #: sends nothing (no Gmail sending, no socket). On by default (owner, 23 Dec 2026: "Prepare email" is part of the finished page); the way-back
+    #: switch. Env: TQ_EML_EXPORT_ENABLED.
+    tq_eml_export_enabled: bool = True
     #: A TEST copy of an approved reply sent by the app to the connected mailbox the query was imported from (owner, 26 Nov 2026) or to
     #: the one test address an administrator stored (owner, 22 Dec 2026; empty by default), `technical_query_send`: no other To, never a
     #: Cc or Bcc, refused in code. Needs TECHNICAL_QUERIES_ENABLED and a separate Google consent for that mailbox. Off by default; the

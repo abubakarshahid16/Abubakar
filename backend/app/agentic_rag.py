@@ -141,6 +141,7 @@ def points_of(inp: dict, count: int) -> list[dict]:
                     "point": text,
                     "sources": sources,
                     "answered": bool(p.get("answered")) and bool(sources),
+                    **({"open_because": str(p["open_because"])} if p.get("open_because") else {}),
                 }
             )
     return out
@@ -160,6 +161,12 @@ def _page_of(inp: dict) -> int | None:
     except (TypeError, ValueError):
         return None
     return page if page >= 1 else None
+
+
+#: The first and last characters of a scanned page's text: where a drawing's frame prints its own number.
+PAGE_EDGE = 100
+#: The words in front of a drawing's own number in its title block, as text recognition gives them.
+_TITLE_BLOCK = re.compile(r"\b(?:dr[ao]wing|drg|[do]wg|doc(?:ument)?)\b[\s.:]{0,4}(?:number\b|num\b|no\b|n\u00b0|n\u00ba|#)", re.IGNORECASE)
 
 
 def doing(name: str, inp: dict) -> str:
@@ -320,6 +327,13 @@ class Loop:
 
     def on_finish(self, inp: dict) -> None:
         self.result.points = points_of(inp, len(self.sources))
+
+    def not_run(self, name: str, inp: dict) -> None:
+        """A look-up that was asked for and not made (over the round's number, or the time)."""
+
+    def last_round(self) -> str:
+        """Asked before the run ends on its second `finish`, once; "" (the end) when nothing more is to be looked for."""
+        return ""
 
     def on_step(self, words: str) -> None:
         """What the run is doing now, in plain words (`doing`), for the person waiting; nothing by default."""
@@ -667,6 +681,54 @@ class Loop:
                 out.append(e)
         return out
 
+    def pages_numbered(self, conn, number: str) -> tuple[list[dict], list[dict]]:
+        """(the pages whose title block prints `number`, the other pages that name it) in the readable documents: a drawing inside a merged file has its number
+        only on its page, never in a file's name (23 Dec 2026: three drawings were called not held while they were). Any dash or space between the parts counts. On a
+        scan the words "drawing no" are seldom beside the number: there a page is the drawing's own when the number stands at the very start or end of the page's
+        text and no other number of its family (the same first two parts) does (a list of drawings has several). These come first; exact copies of a page are given once."""
+        parts = re.findall(r"[A-Za-z0-9]+", number)
+        if len(parts) < 2 or len(norm(number)) < 6 or not re.search(r"\d", number):
+            return [], []
+        whole_text = "COALESCE(p.text, '') || char(10) || COALESCE(o.text, '')"  # a scanned page has its words in `page_ocr`
+        likes = " AND ".join(f"{whole_text} LIKE ?" for _ in parts)
+        rows = conn.execute(
+            f"SELECT p.document_id, p.page_no, {whole_text}, CASE WHEN length(COALESCE(p.text, '')) < 100 THEN o.text END FROM pages p LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no AND o.error IS NULL WHERE p.document_id IN (SELECT value FROM json_each(?)) AND {likes} ORDER BY p.document_id, p.page_no",
+            (json.dumps(sorted(self.readable)), *(f"%{part}%" for part in parts))).fetchall()  # fmt: skip
+        whole = re.compile(r"(?<![A-Za-z0-9])" + r"[\W_]{1,3}".join(map(re.escape, parts)) + r"(?![A-Za-z0-9]|[-\u2013]\d)", re.IGNORECASE)
+        alike = re.compile(r"(?<![A-Za-z0-9])" + r"[\W_]{1,3}".join(re.escape(p) if i < min(2, len(parts) - 1) else rf"\d{{{len(p)}}}" if p.isdigit() else rf"[A-Za-z0-9]{{{len(p)}}}" for i, p in enumerate(parts)) + r"(?![A-Za-z0-9])", re.IGNORECASE)
+        scans, own, named, seen = [], [], [], set()
+        for doc, page, text, scan in rows:
+            at = list(whole.finditer(text or ""))
+            if not at or norm(text) in seen:
+                continue
+            seen.add(norm(text))
+            edges = f"{scan[:PAGE_EDGE]}\n\n{scan[-PAGE_EDGE:]}" if scan else ""
+            if whole.search(edges) and {norm(m.group(0)) for m in alike.finditer(edges)} == {norm(number)}:
+                scans.append({"document_id": doc, "page": page, "text": text})
+            else:
+                block = not scan and any(_TITLE_BLOCK.search(text[max(0, m.start() - 160) : m.start()]) for m in at)
+                (own if block else named).append({"document_id": doc, "page": page, "text": text})
+        own = [*scans, *own]
+        return own, named
+
+    def _inside(self, conn, number: str) -> str | None:
+        """What the pages say of a number that no file carries; None when none prints it."""
+        own, named = self.pages_numbered(conn, number)
+        if not own and not named:
+            return None
+        shown = [*own[:4], *named[: 8 - len(own[:4])]]
+        self.named |= {p["document_id"] for p in shown}
+        refs = [r for p in own[:4] if (r := self.add(conn, {"document_id": p["document_id"], "page_start": p["page"], "page_end": p["page"], "text": p["text"]})) is not None]
+        lines = [f"- page {p['page']} of document {p['document_id']}" for p in shown]
+        said = (
+            f"No file carries the number {number!r}, but it stands in the title block of a page inside a held file, so the paper seems to be held. Look at that page:"
+            if own
+            else f"No file carries the number {number!r}. It is named on these pages; one of them may be the paper itself inside a merged file: open or look at the page "
+            "before you say that it is not held:"
+        )
+        more = len(own) + len(named) - len(shown)
+        return "\n".join([said, *lines, *([f"({more} more page(s) name it)"] if more > 0 else []), *([self.shown(refs)] if refs else [])])
+
     def tool_open(self, conn, inp: dict) -> str:
         number = str(inp.get("number") or "")[:80].strip()
         places = self.tag_places(
@@ -675,6 +737,9 @@ class Loop:
         found = self.documents_numbered(
             conn, number
         )  # readable and not blocked only (`self.readable`)
+        inside = self._inside(conn, number) if not found else None
+        if inside:
+            return inside + (f"\n\nIt is also a tag on these drawings:\n{self.shown(places)}" if places else "") + self._unread_line()
         if not found and places:
             return f"No document carries the number {number!r}; it is a tag on these drawings:\n{self.shown(places)}{self._unread_line()}"
         if not found:
@@ -962,8 +1027,10 @@ class Loop:
                     late := self._over(cancel)
                 ):  # the time is checked inside a round too
                     text = f"not run: {late}"
+                    self.not_run(name, inp)
                 elif ran >= CALLS_PER_ROUND:
                     text = f"not run in this round (at most {CALLS_PER_ROUND} a round): ask again"
+                    self.not_run(name, inp)
                 else:
                     ran += 1
                     self.on_step(doing(name, inp))
@@ -979,8 +1046,11 @@ class Loop:
             self._progress()
             if finish_now:  # several finish calls in one round count once: the challenge round always comes
                 finished += 1
-                if finished >= 2:
+                more = self.last_round() if finished == 2 and not late else ""
+                if finished >= 2 and not more:
                     return
+                if more:
+                    results.append({"type": "text", "text": more})
             if late:
                 self.result.stopped = late
                 return

@@ -15,7 +15,7 @@ function Inline({ text, own }: { text: string; own?: SourceRef[] }) {
 
 /** One sentence's own sources, each with the document and page it opens. */
 function sourcesOf(evidence: LetterEvidence | undefined): SourceRef[] {
-  return (evidence?.sources ?? []).filter((s) => s.document_id).map((s) => ({ label: s.label, name: s.document, documentId: s.document_id!, page: pageNumber(s.page) }));
+  return (evidence?.sources ?? []).filter((s) => s.document_id).map((s) => ({ label: s.label, name: s.document, documentId: s.document_id!, page: pageNumber(s.page), quote: s.quote }));
 }
 
 /** A line of the Basis that names its document in other words than the library: its page is still one press away, at the line's end. */

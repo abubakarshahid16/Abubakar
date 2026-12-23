@@ -193,6 +193,11 @@
 .kit-one-line { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kit-two-lines { min-width: 0; flex: 1 1 auto; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
 .kit-row-btn__first:has(.kit-two-lines) { align-items: flex-start; }
+/* a long list above the thing it opened (one column, under 1280px) scrolls in its own short area; beside it (two columns) nothing changes */
+@media (width < 80rem) {
+  .kit-short-list { max-height: min(24rem, 50vh); overflow-y: auto; padding: var(--kit-space-1); border-block: 1px solid var(--color-ink-600); }
+  .kit-short-list > * { flex-shrink: 0; }
+}
 /* BLUE MEANS "NEEDS YOUR ACTION" (owner, 27 Nov 2026 12:32: the whole query panel read blue). In a reading panel marked
    kit-quiet-notes, a note reads quiet; a real alert keeps its colour; the one place to act is the kit-action-area. New look only. */
 :root[data-look="new"] .kit-quiet-notes .text-warn-500:not([role="alert"]) { color: var(--color-slateish-200); }

@@ -50,7 +50,7 @@ import threading
 import time
 from typing import Any
 
-from . import agentic_rag, picture_sources
+from . import agentic_rag, picture_sources, technical_query_complete
 from .agentic_rag import (  # noqa: F401 - the loop's limits, named here as before (the shared loop holds them: `agentic_rag`)
     CALLS_PER_ROUND,
     CLAUSE_CHARS,
@@ -100,7 +100,8 @@ REPLIES = {
 FINISH = {
     "name": "finish",
     "description": "End the investigation: the question points, for each the S numbers of the sources that answer it (empty when none "
-    "does), and whether it is answered. pictures_seen: for each page picture you looked at, what it shows that matters to the query "
+    "does), and whether it is answered; for each that is not answered `open_because`: contractor_must_give_it (only the contractor has this fact), "
+    "paper_not_held (name the paper in the point; only after open_document was asked for its number), read_and_no_paper_sets_it, no_earlier_reply, searched_not_found, or not_searched_yet. pictures_seen: for each page picture you looked at, what it shows that matters to the query "
     "(tags, sizes, materials, what connects to what, and every crossed-out or marked word). route: how the contract itself says this KIND of "
     "request is handled, with the S numbers of the text that says so (empty when no such text was found); applies: each plan or procedure "
     "that applies here, by its name, with what the contractor does under it in a few words, the governing one first (never one you set aside).",
@@ -112,7 +113,7 @@ FINISH = {
         "properties": {"document_id": {"type": "string"}, "page": {"type": "integer"}, "shows": {"type": "string"}}}}, "points": {"type": "array", "items": {
         "type": "object", "required": ["point", "sources", "answered"],
         "properties": {"point": {"type": "string"}, "sources": {"type": "array", "items": {"type": "integer"}},
-                       "answered": {"type": "boolean"}}}}}},
+                       "answered": {"type": "boolean"}, "open_because": {"type": "string", "enum": list(technical_query_complete.REASONS)}}}}}},
 }  # fmt: skip
 LOOK = {
     "name": agentic_rag.LOOK_AT_PAGE,
@@ -259,6 +260,12 @@ class Result(agentic_rag.Result):
     bid_answers: frozenset = frozenset()
     #: how the contract handles this KIND of request, as the app read it: {"point", "sources"}; None when no source was named
     route: dict | None = None
+    #: what code looked up for the exceptions and referred clauses of the deciding sources (`technical_query_complete`)
+    followed: technical_query_complete.Followed | None = None
+
+    def open_text(self) -> str:
+        """What stayed open, told to the one who decides: each with its kind, so nothing is invented for it and nothing is called absent."""
+        return technical_query_complete.open_text(self.points, self.followed or technical_query_complete.Followed())
 
     def route_text(self, usable=()) -> str:
         """Told to the reply's writer: the route decides where the contractor is sent. Its sources stand first among the reply's sources;
@@ -285,7 +292,9 @@ class Result(agentic_rag.Result):
         out = [line + "."]
         if not self.points:
             out.append("No point-by-point check was made: the look-through ended before the Claude app listed the points.")
-        out += [f"Still unanswered after the look-through: {p}" for p in self.unanswered()]
+        words = technical_query_complete.REASON_WORDS
+        out += [f"Still unanswered after the look-through: {p['point']}" + (f" ({words[p['open_because']]})" if p.get("open_because") in words else "")
+                for p in self.points if not p.get("answered") and str(p.get("point") or "").strip()]  # fmt: skip
         try:
             return out + self.authority_marks()
         except Exception as exc:  # noqa: BLE001 - the authority marks never stop a draft (they are help for the engineer)
@@ -347,6 +356,7 @@ class Investigation(agentic_rag.Loop):
     plans: dict[str, str] = {}  # noqa: RUF012 - never changed in place: replaced whole
     #: the source numbers of COMPANY's answers to bidders nearest the query (`_bid_answers`), named in the opening message
     bid_refs: tuple[str, ...] = ()
+    # v17: the exceptions and referred clauses of the deciding sources are looked up by code, and each open point says why it is open
     # v15: COMPANY's answers to bidders on the subject are sources from the start
     # v14: a clarification named by its number, the rule of each kind of equipment, the documents to revise
     # v12: the challenge names the listed ways the answer leaves out
@@ -355,7 +365,8 @@ class Investigation(agentic_rag.Loop):
     # v9: the plans, procedures and registers the held contract names are listed for the choice of the route
     # v8: the route is its own answer of `finish`, asked for again when it names no source
     # v7: the diagrams of the query and the drawings it names are looked at, in enlarged parts; what they show goes to the reply writer
-    PROMPT_VERSION = "tq-investigation-v16"
+    PROMPT_VERSION = "tq-investigation-v17"
+    asked_last = False  # the one last round for the points left open, not yet asked
     #: every round sends the query's own papers and the earlier rulings again: two of nine replies of 22 Dec 2026 ended at the shared limit
     #: after 3 and 6 rounds, before the deciding text was found. The time and the rounds still bound a run.
     READING_LIMIT = 4 * TOTAL_CHARS
@@ -408,6 +419,8 @@ class Investigation(agentic_rag.Loop):
         self.found_for = technical_query_auto.key(question)  # the query's own wording, never the words Claude searched with
         self.began = clock()
         self.title = str((item or {}).get("title_short") or (item or {}).get("subject") or "")
+        self.followed = technical_query_complete.Followed()
+        self.failed: dict[tuple[str, str], str] = {}  # the look-ups that did not work and were not made since
 
     def new_result(self) -> Result:
         return Result()
@@ -437,7 +450,11 @@ class Investigation(agentic_rag.Loop):
         from . import evidence_authority as EA
         from . import technical_query_routes
 
+        before = self.result.points
         super().on_finish(inp)
+        if self.asked_last:  # the last round asks for the open points: an earlier point it does not give again stands as it was
+            again = {_words_of(p["point"]) for p in self.result.points}
+            self.result.points = [*self.result.points, *(p for p in before if _words_of(p["point"]) not in again)]
         route = inp.get("route") if isinstance(inp.get("route"), dict) else {}
         said = " ".join(f"{route.get('request_kind') or ''}: {route.get('handled_by') or ''}".split()).strip(": ")
         found = agentic_rag.points_of({"points": [{"point": said, "sources": route.get("sources")}]}, len(self.sources))
@@ -456,6 +473,7 @@ class Investigation(agentic_rag.Loop):
             self.CHALLENGE += CHALLENGE_PLANS + (CHALLENGE_KEEP if self.result.route else "")
         elif rest := [name for name in ways if name not in by][:MOST_REST]:
             self.CHALLENGE += CHALLENGE_REST.format(names="; ".join(rest))
+        self.CHALLENGE += self._completed(found[0]["sources"] if found else [])
         self.result.route_documents |= {doc for name, doc in self.plans.items() if name in whole}
         seen = [p for p in inp.get("pictures_seen") or [] if isinstance(p, dict) and (str(p.get("document_id")), agentic_rag._page_of(p)) in self.looked_pages
                 and str(p.get("shows") or "").strip()]  # only pages really handed over in this run
@@ -466,6 +484,45 @@ class Investigation(agentic_rag.Loop):
         self.result.authority_sources = EA.label(
             [{"document_id": s["document_id"], "ai_reading": bool(s.get("ai_reading"))} for s in self.sources])  # a reading is an AI's
         self.result.allowed = self.readable
+
+    def _completed(self, route: list[int]) -> str:
+        """The evidence check of the points just given (`technical_query_complete`): its look-ups are made here, once; a failure is logged and said to nobody
+        as a finding, the look-through goes on."""
+        try:
+            with connect() as conn:
+                technical_query_complete.follow_up(self, conn, list(dict.fromkeys([*route, *(n for p in self.result.points for n in p["sources"])])), self.title)
+            self.result.followed = self.followed
+            return technical_query_complete.told(self.followed, self.result.points, list(self.failed.values()))
+        except Exception as exc:  # noqa: BLE001 - logged by its kind; the look-through goes on
+            from . import errors
+
+            return errors.fell_back("technical_query_agent: the exceptions of the deciding clauses were not looked up", exc, "")
+
+    def run(self, start: list[dict], cancel=None) -> Result:
+        result = super().run(start, cancel)
+        if self.asked_last:  # it had finished before its last round: a stop in that round takes nothing away
+            result.stopped = "finished"
+        return result
+
+    @staticmethod
+    def _call_key(name: str, inp: dict) -> tuple[str, str]:
+        return name, json.dumps(inp, sort_keys=True, default=str)
+
+    def not_run(self, name: str, inp: dict) -> None:
+        self.failed[self._call_key(name, inp)] = agentic_rag.doing(name, inp)
+
+    def run_tool(self, name: str, inp: dict):
+        got = super().run_tool(name, inp)
+        self.failed.pop(self._call_key(name, inp), None)
+        return got
+
+    def last_round(self) -> str:
+        """Once more for the points that are open without an honest end (not the contractor's to give, not in a paper that is not held)."""
+        still = technical_query_complete.unfinished(self.result.points)
+        if self.asked_last or not still:
+            return ""
+        self.asked_last = True
+        return technical_query_complete.LAST_ROUND + "\n".join(f"- {p['point']}" for p in still)
 
     #: an AI's reading of an authority's picture may be a citable S source: kept as evidence of kind "AI reading of the picture"
     #: (`technical_queries.store_reading`), never as page text; the reply says it rests on an AI reading
@@ -627,6 +684,10 @@ class Investigation(agentic_rag.Loop):
         return stack
 
 
+def _words_of(point: str) -> str:
+    return re.sub(r"\W+", " ", point).strip().casefold()
+
+
 def _blocked(conn, doc: str) -> bool:
     from . import technical_query_material
 
@@ -670,7 +731,9 @@ def record(query_id: str, result: Result, user_id: str | None) -> None:
     with connect() as conn:
         technical_queries._event(conn, query_id, "investigated", user_id, json.dumps({
             "requests": result.requests, "rounds": result.rounds, "seconds": result.seconds, "sources": len(result.evidence_ids),
-            "points": len(result.points), "unanswered": len(result.unanswered()), "stopped": result.stopped, "tools": result.tools,
+            "points": len(result.points), "unanswered": len(result.unanswered()),
+            "open_because": {r: n for r in technical_query_complete.REASONS if (n := sum(p.get("open_because") == r and not p.get("answered") for p in result.points))},
+            "followed": len(result.followed.found) if result.followed else 0, "stopped": result.stopped, "tools": result.tools,
             "context_read": result.context_read}))  # fmt: skip
 
 
