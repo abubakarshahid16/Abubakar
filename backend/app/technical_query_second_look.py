@@ -784,6 +784,9 @@ def better(text: str, question: str, ask: Callable[..., str], again: Callable[[s
         log.warning("technical query second look: try %d not used (%s)", attempt, _kinds(refusal))
     try:
         part = mixed(first, *nearest[:2]) if nearest is not None else None
+        if part is not None and (gone := must_stay(question, first, part)):  # said only in a short paragraph that is not used: its own first words come back
+            part = mixed(first, nearest[0], {**nearest[1], "failed": [*nearest[1]["failed"], *gone]})
+            part = None if part is None or must_stay(question, first, part) else part
     except Exception as exc:  # noqa: BLE001 - the first reply stands, whole; the kind of failure is logged
         return errors.fell_back("technical_query_second_look: the short text was not used by paragraph; the first reply stands", exc, _said_unproven(first, opened))
     if part is not None:

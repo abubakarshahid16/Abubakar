@@ -104,7 +104,9 @@ def _paper(passage: dict) -> str:
 
 
 #: A part of the contract a sentence names ("Schedule B", "Attachment V", "Appendix 3").
-_PART = re.compile(r"\b(?:Schedule|Attachment|Appendix|Annex|Exhibit|Volume|Division)[ ](?:[A-Z]{1,4}|\d{1,3})\b")
+_PART = re.compile(r"\b(?i:schedule|attachment|appendix|annex|exhibit|volume|division)[ ](?:[A-Z]{1,4}|\d{1,3})\b")
+#: Several named at once ("Clauses 4.3 and 7.9", "Schedules B and C"): which of them holds the words is not known.
+_SEVERAL = re.compile(r"\b(?:clauses|sections|paragraphs|articles|schedules|attachments|appendices|annexes|exhibits|volumes)[ ](?:[A-Z]{1,4}\b|\d)", re.IGNORECASE)
 
 
 def names_its_paper(sentence: str, cited: list[dict]) -> bool:
@@ -114,7 +116,7 @@ def names_its_paper(sentence: str, cited: list[dict]) -> bool:
     from .answer_structure import names_printed
     from .standard_ids import cited_standards, same_standard
 
-    if any(not answer_sections.resolves(n, cited) for n in answer_sections.clause_numbers(sentence)):
+    if _SEVERAL.search(sentence) or any(not answer_sections.resolves(n, cited) for n in answer_sections.clause_numbers(sentence)):
         return False
     standards, parts = cited_standards(sentence), _PART.findall(sentence)
     if not standards and not parts:

@@ -626,6 +626,17 @@ def test_a_sentence_the_contractor_does_not_need_never_brings_its_long_paragraph
     assert second["evaluation"][0] == draft["evaluation"][0]
 
 
+def test_the_cost_said_only_in_a_short_paragraph_that_failed_stays_in_the_letter():
+    cost = " The invented change is at no cost to COMPANY."
+    draft = {**THREE, "evaluation": [THREE["evaluation"][0] + cost, *THREE["evaluation"][1:]]}
+    short = {**THREE_SHORT, "evaluation": [THREE_SHORT["evaluation"][0], "The invented hinge is accepted at no cost to COMPANY.", THREE_SHORT["evaluation"][2]]}
+    found = _failing(2, where=["The invented hinge is accepted at no cost to COMPANY"])
+    found["points"] = [found["points"][0], {"n": 2, "verdict": "left_out", "needed": False}, *({**p, "n": p["n"] + 1} for p in found["points"][1:])]
+    second = _looked(short, short, short, draft=draft, found=[found] * 3)[0]
+    assert "no cost to COMPANY" in " ".join(second["evaluation"])
+    assert S.words([second["evaluation"][2]]) == 7  # the other paragraphs stay short
+
+
 def test_no_part_of_a_short_letter_is_used_when_a_fault_has_no_place_or_a_sentence_would_be_lost():
     lost = {**_failing(2), "against": [{"sentence": "Words that stand nowhere.", "why": "invented", "unproven": False, "in_first": False}]}
     assert _looked(THREE_SHORT, THREE_SHORT, THREE_SHORT, draft=THREE, found=[lost] * 3)[0]["evaluation"] == THREE["evaluation"]

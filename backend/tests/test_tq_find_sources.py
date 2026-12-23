@@ -69,6 +69,9 @@ def test_a_second_source_is_added_to_a_sentence_whose_own_page_lacks_the_figure(
     "Clause 9.9 requires to keep the lid at 95 mm.",
     "SAES-X-778 requires to keep the lid at 95 mm.",
     "Schedule Q requires to keep the lid at 95 mm.",
+    "SCHEDULE Q requires to keep the lid at 95 mm.",
+    "Clauses 7.2 and 9.9 require to keep the lid at 95 mm.",
+    "Schedules B and Q require to keep the lid at 95 mm.",
 ])  # fmt: skip
 def test_a_right_value_never_proves_a_wrong_paper_or_clause(line):
     before, (after, done, *_), _ = run(line, source(1, (1, "keep the lid at 95 mm")))
