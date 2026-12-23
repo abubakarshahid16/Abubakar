@@ -103,7 +103,7 @@ DECIDE = (
     "\"unless\", \"as required by\"), one entry. `words`: those words with their mark. Find among ALL sources what they point to. `here`: does_not_change_it or applies, and `text` says why with its mark; "
     "paper_not_held when it stands in a paper that is not among the sources: `paper` is its name and number, and you decide on what is held. open ONLY when it could turn this decision round "
     "and no source shows what it means: then no decision may rest on that clause alone.\n"
-    "5. `requests`: one entry for each thing asked, once, in the contractor's order; requests that one decision answers are one entry. `items`: the numbers of the query's items it answers, by the list THE ITEMS OF THE QUERY at the end; every item stands in one entry, empty only for a query without numbers. `kind`: `background` for a listed line that only tells facts or is a title or heading of the form, also when it has a number; it gets no decision. "
+    "5. `requests`: one entry for each thing asked, once, in the contractor's order; requests that one decision answers are one entry. `items`: the numbers of the query's items it answers, by the list THE ITEMS OF THE QUERY at the end; every item stands in one entry, empty only for a query without numbers. `kind`: `background` for a listed line that only tells facts or is a title or heading of the form, also when it has a number; it gets no decision. Only the contractor's own form and words ask for something: a remark in a mail of COMPANY's own people (the query's number, a list, who handles it) is `background`. "
     "`decision`: COMPANY's answer first, as COMPANY says it (it is accepted, not accepted, confirmed, or what applies), in one sentence with the one reason that decides it. Asked whether something is required, accepted or applies, it says yes, no, or yes when a named condition is met, with what the "
     "contract and its design papers already say of this very item; who has to find it out is never the answer, only a thing to do. When an earlier COMPANY answer in the sources decides it, "
     "name it. When the contract sets a route or a plan for such a request, or a paper that already gives what is asked, that is the answer. "
@@ -115,7 +115,7 @@ DECIDE = (
     "`to_do`: each thing the contractor has to do to carry out this decision, naming its paper, however many; at least what the decision asks it to follow, change or submit. When something is not accepted, the first one is what it keeps instead (\"Keep ... as ... requires\"). When the answer is that the contractor finds, chooses or gets something itself, say from whom or where, and what it does with it. `is` says what each one really is, taken strictly: would a contractor who only reads the answer and its conditions still need to be told this step? If not, it is not the first kind. `to_submit`: only the data that this decision still waits for, the fewest that settle it, each once in the whole object; nothing when it is decided.\n"
     "6. `not_there`: a clause or paper the contractor cites that a code check or a source shows is not in the paper named, one sentence for each ('... is not found in the contract documents held'). Nothing you only did not see.\n"
     "7. `notes`: for COMPANY's engineer, never sent: papers to compare, second reasons, sources that differ, what you were unsure of. One short line each.\n"
-    "\nUSE A RULE ONLY FOR ITS OWN CASE: a rule for the stricter design paper does not decide where a standard is the stricter one; a rule for one place or service is not used at another; a note under a table speaks of that table only. Write \"stricter\" only when both requirements are before you, else that the requirement stays.\n"
+    "\nUSE A RULE ONLY FOR ITS OWN CASE: a rule for the stricter design paper does not decide where a standard is the stricter one; a rule for one place or service is not used at another; a note under a table speaks of that table only. A source that leaves this very item out (\"except the ...\", \"excluding ...\") is no reason for a decision on it. Write \"stricter\" only when both requirements are before you, else that the requirement stays.\n"
     "BEFORE YOU ANSWER read every source that speaks of this item once more: does one of them decide a request you left open, or say the opposite?\n\n"
 )
 
@@ -130,7 +130,7 @@ WRITE = (
     "- `carried`: one entry for every `id` in the decisions: `sentences`, the sentences of your letter that say it, copied whole, and `answer`, what they answer to that conflict, cost "
     "or request; `point` for every other id.\n"
     "- Each sentence keeps the mark of the decision it comes from, copied character for character, before its full stop. No other quotation in the letter.\n"
-    "- For a busy manager: everyday words, no sentence over 22 words, no semicolons. COMPANY in the third person. Never write how the sources were searched. Never say anything twice."
+    "- For a busy manager: everyday words, no sentence over 22 words, no semicolons. COMPANY in the third person. Never write how the sources were searched, or that a paper or an earlier reply is still to be confirmed: that is a note. Never say anything twice."
 )
 
 

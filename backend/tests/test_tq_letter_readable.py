@@ -190,15 +190,23 @@ def test_a_heading_does_not_quote_what_its_own_item_says_but_never_loses_a_condi
         assert quote in head(quote, sentence)
 
 
-def test_a_clause_quoted_after_a_whole_sentence_is_joined_to_it_and_a_quote_inside_a_sentence_is_not():
+def test_a_clause_quoted_after_a_whole_sentence_stands_under_basis_and_a_condition_stays_beside_it():
     from app import technical_query_letter as L
 
-    def shown(text: str) -> str:
-        lines = [[{"t": text, "n": None}]]
-        L._joined_quotes(lines)
-        return lines[0][0]["t"]
+    def shown(text: str, *rest: str) -> list[str]:
+        entry = {"sources": [{"label": "S1", "page": 7, "quote": "any invented change is sent to COMPANY"}]}
+        lines = [[{"t": t, "n": entry}] for t in (text, *rest)]
+        L._quotes_to_basis(lines, {"S1": "Invented plan"})
+        return [" ".join(p["t"] for p in row) for row in lines]
 
     a, b = "\u201cany invented change is sent to COMPANY\u201d", "\u201cCONTRACTOR keeps the invented lid closed\u201d"
-    assert shown(f"The lid is sent for approval {a} {b}.") == f"The lid is sent for approval (the source says: {a}) (and: {b})."
+    assert shown(f"The lid goes to COMPANY {a} {b}.") == ["The lid goes to COMPANY.", "", "**Basis**", f"- Invented plan, page 7: {a}", f"- Invented plan, page 7: {b}"]
+    # under the Basis that is there, before the section after it; a quote the list prints already is not printed again
+    assert shown(f"The lid goes to COMPANY {a}.", "**Basis**", "- Invented schedule", "", "**Next steps**") == [
+        "The lid goes to COMPANY.", "**Basis**", "- Invented schedule", f"- Invented plan, page 7: {a}", "", "**Next steps**"]  # fmt: skip
+    assert shown(f"The lid goes to COMPANY {a}.", "**Basis**", f"- Invented plan {a}") == ["The lid goes to COMPANY.", "**Basis**", f"- Invented plan: {a}"]
+    only = "\u201cthe lid is taken only after a witnessed test\u201d"
+    assert shown(f"The lid is accepted {only}.") == [f"The lid is accepted ({only})."]
+    assert shown(f"The lid is accepted only after a test {only}.")[0] == "The lid is accepted only after a test."
     for same in (f"The invented clause states that {a}.", f"The invented clause says: {a}.", "The lid is listed as \u201cClass 300\u201d.", f"The lid {a} is blue.", "\u201cinvented"):
-        assert shown(same) == same
+        assert shown(same) == [same]

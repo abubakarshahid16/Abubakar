@@ -397,11 +397,16 @@ def letter_words(segment: str, names: dict[str, str] | None = None, known: set[s
     if "S" in text:
         text = _OTHER_MARK.sub(drop_other, text)
         text = _PAREN_MARK.sub(drop_paren, text)
+    for m in _COUNT_BOUNDARY.finditer(text):  # what a count covers is for the engineer: a letter to a contractor never speaks of passages
+        notes.append(f"Check this number: it was {m.group(1)}.")
+    text = _COUNT_BOUNDARY.sub("", text)
     if unquote:  # a quote the check did not find is never shown as the document's words: its words stay, without quotation marks
         text = _QUOTE_MARKS.sub("", text)
     return _capitalised(segment, _tidy(text).lstrip(" \t")), labels, cites, notes
 
 
+#: `corpus.bound_counts`' words behind a count of documents.
+_COUNT_BOUNDARY = re.compile(r"[ \t]?\((counted in the \d+ passages? retrieved for this question, not in the library)\)")
 #: Kept in place of a space after a full stop INSIDE a source mark while a line is split into sentences ("[S1, p. 4]", a quote of
 #: two sentences): the mark is never cut in two (a raw mark with its quote was left in a letter, 16 Dec 2026).
 _HELD = "\x01"
@@ -486,26 +491,69 @@ _QUOTE_WORDS = 5  # a shorter one reads as a value of the sentence ("the class i
 _AFTER_QUOTE = re.compile(r"[ \t]{0,3}(?:[.;,)]|$|\u201c)")
 
 
-def _joined_quotes(lines: list[list[dict[str, Any]]]) -> None:
-    """A clause quoted straight after a sentence that is whole without it gets the words that join it: `... before approval (the source says:
-    “...”)` (live, 23 Dec 2026: the quote ran on from the sentence with nothing between them). No word of the reply or of the quote changes."""
+#: A word of a quote that can turn its sentence: the quote stays beside a sentence that does not say it ("accepted" is not "accepted only after a test").
+_TURNS_IT = re.compile(
+    r"\b(?:if|unless|only|except\w*|provided that|provided[ ](?=[^.]{0,60}\b(?:is|are|has|have)\b)|subject to|where|when|until|before|without|not|no|neither|nor|never|cannot|minimum|maximum|at least|"
+    r"at most|less|more|after|prior|once|upon|pending|condition\w*|limit\w*|restrict\w*|exclud\w*|approv\w*|consent|permi\w+|authori\w+|prohibit\w*|cost|costs|expense|price|pay|paid|delay)\b|\d", re.IGNORECASE)  # fmt: skip
+
+
+def _turns_its_sentence(quote: str, sentence: str) -> bool:
+    said = set(re.findall(r"[^\W_]+", _PRINTED_QUOTE.sub(" ", sentence).lower()))
+    return any(not set(re.findall(r"[^\W_]+", m.group(0).lower())) <= said for m in _TURNS_IT.finditer(_LIMIT_WORDS.sub(" ", quote)))
+
+
+def _quotes_to_basis(lines: list[list[dict[str, Any]]], names: dict[str, str]) -> None:
+    """A clause quoted straight after a sentence that is whole without it stands under Basis, with its paper and page, not in the sentence (live, 23 Dec 2026:
+    a letter to a contractor had ten sentences broken by "(the source says: ...)"). Nothing is lost: every such quote is printed once, there. A quote that the
+    sentence needs stays in it, and one with a condition the sentence does not say stays beside it in brackets. A letter with no Basis gets one."""
     from . import answer_sections as AS
 
-    def joined(text: str) -> str:
-        out, end = "", 0
+    starts = [i for i, row in enumerate(lines) if len(row) == 1 and _SECTION_TITLE.match(row[0]["t"])]
+    basis = next((i for i in starts if _BASIS_HEAD.match(lines[i][0]["t"])), None)
+    stop = next((i for i in starts if basis is not None and i > basis), len(lines))
+    printed = {m.group(1) for row in (lines[basis:stop] if basis is not None else []) for p in row for m in _PRINTED_QUOTE.finditer(p["t"])}
+    moved: list[list[dict[str, Any]]] = []
+
+    def paper(quote: str, entry: Any) -> str:
+        sources = entry.get("sources") or [] if isinstance(entry, dict) else []
+        of = next((r for r in sources if quote in " ".join(str(r.get("quote") or "").split())), sources[0] if len(sources) == 1 else None) or {}
+        name, page = names.get(str(of.get("label")), ""), str(of.get("page") or "").strip()
+        return ", ".join(part for part in (name, f"page {page}" if page and name else "") if part)
+
+    def without(piece: dict[str, Any], in_basis: bool) -> str:
+        text, out, end = piece["t"], "", 0
         for m in _PRINTED_QUOTE.finditer(text):
             before = text[max(0, m.start() - 300) : m.start()].rstrip()
-            follows = end and end == m.start()  # straight after another quote that was joined
+            follows = end and end == m.start()  # straight after another quote that was taken
             whole = before[-1:].isalnum() or before[-1:] in ("%", ")", "\u00b0")
-            if len(m.group(1).split()) >= _QUOTE_WORDS and _AFTER_QUOTE.match(text[m.end() :]) and (follows or (whole and not AS._in_grammar(before) and not _leans(before) and not re.search(r"\bsee$", before, re.IGNORECASE))):
-                out += text[end : m.start()] + (" (and: " if follows else " (the source says: ") + f"\u201c{m.group(1)}\u201d)"
+            if not (len(m.group(1).split()) >= _QUOTE_WORDS and _AFTER_QUOTE.match(text[m.end() :])
+                    and (follows or (whole and not AS._in_grammar(before) and not _leans(before) and not re.search(r"\bsee$", before, re.IGNORECASE)))):  # fmt: skip
+                continue
+            if not in_basis and _turns_its_sentence(m.group(1), text):
+                out += text[end : m.start()] + f" (\u201c{m.group(1)}\u201d)"
                 end = m.end()
+                printed.add(m.group(1))
+                continue
+            out += text[end : m.start()] + (f"{' ' if follows else ': '}\u201c{m.group(1)}\u201d" if in_basis else "")
+            end = m.end()
+            if not in_basis and m.group(1) not in printed:
+                printed.add(m.group(1))
+                of = paper(m.group(1), piece["n"])
+                moved.append([{"t": f"- {of + ': ' if of else ''}\u201c{m.group(1)}\u201d", "n": None, "flag": False}])
         return out + text[end:]
 
-    for row in lines:
+    for i, row in enumerate(lines):
         for piece in row:
             if "\u201c" in piece["t"]:
-                piece["t"] = joined(piece["t"])
+                piece["t"] = without(piece, basis is not None and basis < i < stop)
+    if not moved:
+        return
+    if basis is None:
+        lines += [[], [{"t": "**Basis**", "n": None, "flag": False}], *moved]
+        return
+    while stop > basis + 1 and not any(p["t"].strip() for p in lines[stop - 1]):
+        stop -= 1
+    lines[stop:stop] = moved
 
 
 def _quote_lost(quote: str, segment: str) -> bool:
@@ -745,7 +793,7 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
         if start < len(pieces) or not pieces:
             rows_out.append(pieces[start:])
     _not_said_twice(lines_out)
-    _joined_quotes(lines_out)
+    _quotes_to_basis(lines_out, names)
     # a part's evidence note: it rests on the part's statements with no source of their own, never on a cited one (the note is written
     # only for a part whose every quote was found; older replies only). The statements the note counts are those that state a figure,
     # a code or a position with no source (what the quote check labelled before grouping); when their count matches the note's,

@@ -840,7 +840,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             </div>
             <p className="mt-1 text-xs text-slateish-400">Your words replace the reply and wait for a reviewer to approve them. Nothing is sent.</p>
           </div>}
-          {readyLine(selected.ready) && <p role="status" data-testid="ready-line" className="mt-1 text-xs text-slateish-300">{readyLine(selected.ready)}</p>}
+          {/* the line of the running look-through says it already: "it starts when the app is free" beside "5 questions asked" were two answers (23 Dec 2026) */}
+          {readyLine(selected.ready) && !(selected.ready?.draft === "waiting_app" && claudeWriting?.id === selected.id && !appAway(selected.draft_engines)) && <p role="status" data-testid="ready-line" className="mt-1 text-xs text-slateish-300">{readyLine(selected.ready)}</p>}
           {/* who wrote the reply, Claude or the AI on this computer, in plain sight beside it (owner's second reviewer, 1 Dec 2026) */}
           {/* only beside a reply shown as the current one: an old, being-rewritten or earlier-wording reply is not the live reply */}
           {current && !selected.ready?.draft_old && !replyBeingRewritten(selected.ready) && !current.for_earlier_wording && !current.letter?.header && draftEngine(current) && <p data-testid="draft-engine" className="mt-1 text-xs text-slateish-300">{draftEngine(current)}</p>}

@@ -48,6 +48,15 @@ export function pointGroups(marks: string[], listedAbove: string[] = []): { tota
   return { total: once.length, groups: out };
 }
 
+/** A long point as [what is in plain sight, the rest]: cut after a whole sentence near the limit, else between two words; "" when it is short. */
+export function shortPoint(mark: string, limit = 220): [string, string] {
+  if (mark.length <= limit * 1.4) return [mark, ""];
+  const head = mark.slice(0, limit);
+  const stop = Math.max(...[...head.matchAll(/[.!?](?=\s)/g)].map((m) => m.index! + 1), 0);
+  const at = stop > limit / 3 ? stop : head.lastIndexOf(" ") > 0 ? head.lastIndexOf(" ") : limit;
+  return [mark.slice(0, at).trimEnd(), mark.slice(at).trimStart()];
+}
+
 export type ReplyBlock = { kind: "para"; text: string } | { kind: "bullet"; text: string } | { kind: "item"; n: number; title: string; body: string[] };
 
 /** A bullet line ("* text", "- text", "\u2022 text"), as older replies wrote them (Part 3 picture review); never "**bold**". */
