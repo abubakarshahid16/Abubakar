@@ -178,7 +178,7 @@ def test_what_a_letter_never_loses_is_asked_for_whatever_the_comparison_says():
     first, second = _reply("COMPANY accepts the lid [S1]. " + " ".join(said)), _reply("COMPANY accepts the lid [S1].")
     refusal = S.compared("Does clause 9.7 apply?", first, second, lambda rules, prompt, schema: json.dumps(_verdicts(5)))
     assert all(s in refusal for s in said[:4]) and said[4] not in refusal
-    assert S.must_stay("Does clause 9.7 apply?", first, first) == [] and S.must_stay("q", first, second) == said[:3]
+    assert S.must_stay("Does clause 9.7 apply?", first, first) == [] and S.must_stay("q", first, second) == said[:4]
 
 
 def test_the_words_of_a_source_are_proof_and_never_printed_once_the_letter_was_judged_without_them():
@@ -209,6 +209,24 @@ def test_a_sentence_left_as_it_was_that_printed_its_source_is_compared_and_noted
     notes = S.put_back(first, second)["notes"]
     assert [S.BEFORE + s for s in leans] == notes[:2]
     assert S._not_printed(second)["evaluation"][0].endswith(leans[1])  # a sentence that needs the words keeps them
+
+
+def test_a_heading_keeps_the_words_of_its_source_so_that_the_usual_rule_decides():
+    from app import answer as A
+
+    condition = "only when the lid test is witnessed by COMPANY"
+    head = f'COMPANY accepts the shorter lid \u2013 no objection [S1 "{condition}"].'
+    kept = S._not_printed(_reply(head))["evaluation"][0]
+    page = {"text": f"The lid is short {condition}.", "filename": "book.pdf", "document_id": "d1", "page_start": 1, "page_end": 1, "section": None}
+    assert condition in A.verify_claims(kept, [page], question="q", label_failed=True)[0]
+
+
+def test_a_clause_the_contractor_cites_that_is_not_there_stays_also_when_only_the_form_names_it():
+    remark = "Clause 9.7.2 is not found in the lid book [S1]."
+    first = _reply("COMPANY accepts the lid [S1]. " + remark)
+    assert S.must_stay("May the lid be shorter?", first, _reply("COMPANY accepts the lid [S1].")) == [remark]
+    assert S.must_stay("q", first, _reply("COMPANY accepts the lid [S1]. There is no clause 9.7.2.")) == []
+    assert remark in S.faults(_reply("COMPANY accepts the lid [S1].", notes=[remark]))["notes"]
 
 
 def test_the_comparison_sees_the_proof_of_the_short_letter():

@@ -58,7 +58,7 @@ SYSTEM = (
     "short sentence in all, and only when a decision hangs on it.\n"
     "3. YOUR OWN WORDS. Each sentence says the whole requirement itself, with its value and its condition, in plain everyday words. The words inside a "
     'source mark [S1 "..."] are proof for the engineer, never read by the contractor: a sentence must be complete without them. Write no other quotation. A '
-    "sentence never says more than the words of its source: no wider item, area or duty. When a source leaves the point open, say it is open. Name people "
+    "sentence never says more than the words of its source: no wider item, area or duty. When a source leaves the point open, say it is open. A reason after \"as\" or \"because\" must be one that proves the statement. Name people "
     "and papers so that the contractor knows who or what is meant.\n"
     "4. SOURCE MARKS. Every sentence with a decision, a requirement, a value or a clause ends with the source mark that proves it, copied from the draft "
     "character for character. Use only marks that are in the draft. Never write a new quotation and never change one.\n"
@@ -89,7 +89,7 @@ COMPARE = (
     "right, never a fault), that contradicts the first letter or another "
     "sentence of the short letter, that gives a decision without the condition it has elsewhere, whose \"it\" or \"this\" points at the wrong item, "
     "that is not complete without the words of its source mark, or leaves out a condition, a limit or a value of them that the contractor has to meet, "
-    "that says more than those words (a wider item, area or duty; an open point given as decided), that names someone or something the contractor cannot "
+    "that says more than those words (a wider item, area or duty; an open point given as decided), that gives a reason which does not prove it, that names someone or something the contractor cannot "
     "know, or whose stance in brackets is not what the paragraph says. Copy the sentence and say `why` in a few words. Else an empty list."
 )
 COMPARED = {
@@ -166,7 +166,7 @@ def faults(obj: dict) -> dict[str, list[str]]:
     asked = set(_sentences(_texts(obj, "information_required")))
     letter = " ".join(lines)
     out = {
-        "notes": [n for n in _texts(obj, "notes") if _DUTY.search(_plain(n)) or values(n) - values(letter)],
+        "notes": [n for n in _texts(obj, "notes") if _DUTY.search(_plain(n)) or values(n) - values(letter) or _clause_not_there(n)],
         "quoted": [s for s in sentences if prints_its_quote(s)],
         "unsourced": [s for s in sentences if s not in asked and not _MARK.search(s) and _needs_source(s)],
         "length": [str(words(lines))] if words(lines) > limit(obj) + SLACK else [],
@@ -311,6 +311,16 @@ _STAYS = (re.compile(r"\bconflicts?\b", re.IGNORECASE), re.compile(r"\b(?:govern
 _CLAUSE = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){1,5}(?!\w|[ \t]?(?:mm|cm|m|km|in|inch|kg|bar[ag]?|psi[ag]?|[kM]?Pa|kV|kW|MW|%|°)(?!\w))")
 
 
+#: "Clause 9.7 is not found in the lid book": the contractor cites a clause that is not there, or not where they say.
+_NOT_THERE = re.compile(r"\b(?:not[ \t]+(?:been[ \t]+)?(?:found|held|seen|exist|there|part|included|identified|located|in)|cannot[ \t]+be[ \t]+(?:found|identified|located)|no[ \t]+"
+                        r"(?:such[ \t]+)?clause)\b", re.IGNORECASE)  # fmt: skip
+
+
+def _clause_not_there(sentence: str) -> bool:
+    plain = _plain(sentence)
+    return bool(_CLAUSE.search(plain) and _NOT_THERE.search(plain))
+
+
 def must_stay(question: str, first: dict, second: dict) -> list[str]:
     """The first sentence of the first letter on each of those, and on each clause the query names, when the second letter has no word on it."""
     after, out = _plain(" ".join(letter_lines(second))), []
@@ -318,10 +328,11 @@ def must_stay(question: str, first: dict, second: dict) -> list[str]:
     for stays in _STAYS:
         if not stays.search(after):
             out += [s for s in sentences if stays.search(_plain(s))][:1]
-    for clause in dict.fromkeys(_CLAUSE.findall(question)):
+    absent = [c for s in sentences if _clause_not_there(s) for c in _CLAUSE.findall(_plain(s))]  # cited on the form, not always in the question
+    for clause in dict.fromkeys([*_CLAUSE.findall(question), *absent]):
         if clause not in _CLAUSE.findall(after):
             out += [s for s in sentences if clause in _CLAUSE.findall(_plain(s))][:1]
-    return out
+    return list(dict.fromkeys(out))
 
 
 #: Between a source's number and its words: the sentence was judged complete without them, so the letter never prints them
@@ -336,9 +347,13 @@ def _not_printed(obj: dict) -> dict:
 
     judged = {(int(m.group(1)), m.group(2)) for line in letter_lines(obj) for m in _MARK.finditer(line)}
 
+    headings = {_as_written(h) for h in _sentences(letter_lines(obj)) if _HEADING.match(_plain(h))}
+
     def proof(m: re.Match) -> str:
         before = m.string[: m.start()]
         if AS._in_grammar(before) or _leans(before):  # "The lid width is [S1 "900 mm"]": its words are part of the sentence, and stay
+            return m.group(0)
+        if any(m.group(0) in h for h in headings):  # "Lid - accepted [S1 "only when ..."]": printed unless another sentence says it (`answer`)
             return m.group(0)
         words = m.group(2).lstrip(" \t:,")
         return f"[S{m.group(1)}{NOT_PRINTED}{words}]" if words and (int(m.group(1)), m.group(2)) in judged else m.group(0)
