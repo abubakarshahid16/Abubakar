@@ -197,10 +197,11 @@ def test_a_quote_after_a_whole_sentence_stays_only_when_it_changes_what_the_sent
 
 
 def test_a_condition_the_second_look_drops_stands_in_the_letter_again(monkeypatch):
-    """Owner, 22 Dec 2026: "shorter doesn't mean incomplete". A condition a second text drops is asked for once, then put back in its old words."""
+    """Owner, 22 Dec 2026: "shorter doesn't mean incomplete". The comparison sends a lost condition back to the writer."""
     from app import answer as A
     from app import chat_model, claude_host
     from app import technical_query_reply_format as T
+    from app import technical_query_second_look as S
 
     class Host(claude_host.HostProvider):
         def __init__(self):  # no queue: nothing is written
@@ -214,14 +215,18 @@ def test_a_condition_the_second_look_drops_stands_in_the_letter_again(monkeypatc
 
     def generate(system, prompt, **kw):
         asked.append(prompt)
-        short = {**reply, "evaluation": ["The change is not accepted [S1]."]}
-        return {"response": _json.dumps(reply if len(asked) == 1 else short)}
+        if system == S.COMPARE:
+            whole = "unless the invented owner" in prompt.split("THE SHORT LETTER:")[1].split("THE NUMBERED")[0]
+            first = {"n": 1, "verdict": "same", "where": ["unless the invented owner agrees"]} if whole else {"n": 1, "verdict": "changed", "what": "the owner"}
+            return {"response": _json.dumps({"points": [first, *({"n": n, "verdict": "left_out", "needed": False} for n in range(2, 62))], "against": []})}
+        said = "The change is not accepted unless the invented owner agrees first [S1]." if "YOUR LAST CORRECTION" in prompt else "The change is not accepted [S1]."
+        return {"response": _json.dumps(reply if len(asked) == 1 else {**reply, "evaluation": [said]})}
 
     monkeypatch.setattr(chat_model, "generate", generate)
     with A.query_reply(None):
         out = A._call_model("QUESTION: invented", 5)["response"]
     letter = T.letter_part(out)
-    assert len(asked) == 3 and "unless the invented owner approves it first" in letter and "The invented reason" not in letter
+    assert len(asked) == 5 and "unless the invented owner agrees first" in letter and "The invented reason" not in letter
     assert "The invented reason goes on." in out  # beside it, for the engineer
 
 

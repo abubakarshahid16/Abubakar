@@ -5,17 +5,17 @@ its sentences, and leaves points the contractor must act on in the engineer's no
 So the Claude app is asked once more, with a SMALL task of its own: here is your reply, here is what code found in it, set it right. It gets
 the query and its own reply only (no source again), so it can move, join and shorten, never add.
 
-CODE DECIDES WHETHER THE SECOND TEXT IS USED (`refused`): the same decisions, no new source, no new quotation, not longer than before. Each
-sentence of the first letter that matters (a value, a duty, a condition, a "not", a position) is looked for in the second (`fate`): one that
-lost its value, limit, condition, "not" or party is always refused; one that is gone sends the text back once more, named, and may then stand
-in the notes when it is no decision. What fails is refused and the first reply stands, whole. Whatever the second text does not say
-word for word comes back as a note in the first reply's own words (`put_back`), so the engineer sees every change.
+WHETHER THE SECOND TEXT IS USED. Code first (`refused`): the same decisions, no new source, quotation or value, not longer. Then the app
+compares (`compared`), as a separate task: each sentence of the first letter that the second does not hold word for word is numbered, and for
+each it says whether the shorter letter still says it, WHERE (code looks the words up), or whether it is changed or left out and needed. Word
+rules in code did this before and refused 7 of 9 good letters (scored on 23 Dec 2026) while missing real losses. What fails goes back to the
+writer with its own last text, so only that is set right; when no text passes, the first reply stands, whole. Whatever the second text does
+not say word for word comes back as a note in the first reply's own words (`put_back`), so the engineer sees every change.
 Every check of a reply runs after this, unchanged. Way back: TECHNICAL_QUERY_SECOND_LOOK_ENABLED=false.
 """
 
 from __future__ import annotations
 
-import functools
 import json
 import logging
 import re
@@ -59,10 +59,39 @@ SYSTEM = (
     "4. SOURCE MARKS. Every sentence with a decision, a requirement, a value or a clause ends with the source mark that proves it, copied from the draft "
     "character for character. Use only marks that are in the draft. Never write a new quotation and never change one.\n"
     "5. CHANGE NOTHING ELSE. No decision, value, condition, exception, responsibility, document number or cost position changes, and nothing new is added. "
-    "`stances` has one entry for every evaluation paragraph of your object, with the same decisions as the draft.\n"
+    "`stances` has one entry for every evaluation paragraph of your object, with the same decisions as the draft; for a paragraph the draft gives "
+    "none, the one its words say (confirmed, confirmed_with_condition, not_yet_confirmed, not_accepted, information_only).\n"
     "6. No sentence longer than 22 words. No semicolons. Never explain how the sources were searched."
 )
 
+
+#: The comparison: a task of its own, never the writer's word for its own text.
+COMPARE = (
+    "You are the checking engineer. A colleague shortened COMPANY's letter to a contractor. You compare the SHORT letter with the FIRST letter. You are "
+    "strict about meaning and do not care about wording: a decision that lost its condition may cost lives or money. Return the object only.\n"
+    "`points`: one entry for EVERY numbered sentence of the first letter, with its number `n` and a `verdict`:\n"
+    "- same: the short letter says all of it that matters, in any words, in one sentence or in several. `where`: a list of the words of the short letter that "
+    "say it, each copied exactly.\n"
+    "- changed: the short letter speaks of the matter, but a decision, value, limit, condition, exception, deadline, item, \"not\", cost position or "
+    "responsible party is lost, weaker, stronger or another one. `what`: what is lost or changed, in a few words.\n"
+    "- left_out: the short letter does not say it. `needed` is true when it is a decision or an answer on something the query asks, a thing the "
+    "contractor must do, meet, avoid or submit for this query, a condition or a limit of a decision, or the cost and schedule position. `needed` is "
+    "false for a second reason, a clause that only agrees, what was not found, standing contract procedure the query did not ask about (how to "
+    "ask for a deviation, review stages, rights in case of delay), or what the short letter's own decision makes pointless.\n"
+    "`against`: every sentence of the short letter that says something the first letter does not say, that contradicts the first letter or another "
+    "sentence of the short letter, that gives a decision without the condition it has elsewhere, whose \"it\" or \"this\" points at the wrong item, or "
+    "whose stance in brackets is not what the paragraph says. Copy the sentence and say `why` in a few words. Else an empty list."
+)
+COMPARED = {
+    "type": "object", "required": ["points", "against"],
+    "properties": {
+        "points": {"type": "array", "items": {"type": "object", "required": ["n", "verdict"], "properties": {
+            "n": {"type": "integer"}, "verdict": {"type": "string", "enum": ["same", "changed", "left_out"]}, "where": {"type": "array", "items": {"type": "string"}},
+            "needed": {"type": "boolean"}, "what": {"type": "string"}}}},
+        "against": {"type": "array", "items": {"type": "object", "required": ["sentence", "why"], "properties": {
+            "sentence": {"type": "string"}, "why": {"type": "string"}}}},
+    },
+}  # fmt: skip
 
 def _texts(obj: dict, *fields: str) -> list[str]:
     from .technical_query_reply_format import _lines
@@ -142,15 +171,18 @@ _SAID = {
 }  # fmt: skip
 
 
-def request(question: str, obj: dict, found: dict[str, list[str]], refusal: str | None) -> str:
-    """The second request: the query, the reply, what code found, and what was wrong with a second text refused before."""
+def request(question: str, obj: dict, found: dict[str, list[str]], refusal: str | None, last: dict | None = None) -> str:
+    """The second request: the query, the reply, what code found; and what was wrong with the last second text, to be set right in it."""
     said = [f"The letter has {words(letter_lines(obj))} words. It may have at most {limit(obj)} (rule 2)."]
     for kind, head in _SAID.items():
         if found.get(kind):
             said.append(head + "".join(f"\n- {line}" for line in found[kind][:20]))
-    if refusal:
-        said.append(f"Your last correction was not used: {refusal} Correct the draft again without that.")
-    return (f"THE QUERY:\n{question.strip()}\n\nYOUR DRAFT:\n{json.dumps(obj, ensure_ascii=False)}\n\nWHAT IS WRONG WITH IT:\n" + "\n\n".join(said))
+    text = f"THE QUERY:\n{question.strip()}\n\nYOUR DRAFT:\n{json.dumps(obj, ensure_ascii=False)}\n\nWHAT IS WRONG WITH IT:\n" + "\n\n".join(said)
+    if refusal and last:
+        text += f"\n\nYOUR LAST CORRECTION:\n{json.dumps(last, ensure_ascii=False)}\n\nIt was not used: {refusal}\n\nReturn it again with only that set right."
+    elif refusal:
+        text += f"\n\nYour last correction was not used: {refusal} Correct the draft again without that."
+    return text
 
 
 def _marks(obj: dict, *, plain: bool = True) -> list[tuple[int, str]]:
@@ -165,124 +197,35 @@ def _decisions(obj: dict) -> set[str]:
     return {s["stance"] for s in stances_of(obj).values()} - {"information_only"}
 
 
-#: Words that make a sentence hold only sometimes, for some things, or from some moment on.
-_SOMETIMES = re.compile(r"\b(?:unless|except\w*|only|if|when|where|whether|provided|providing|subject[ \t]+to|until|till|before|prior|after|upon|once|without|"
-                        r"within|during|in[ \t]+case|exclud\w+|other[ \t]+than|pending|as[ \t]+long[ \t]+as|following)\b", re.IGNORECASE)  # fmt: skip
-_NOT = re.compile(r"\b(?:not|no|never|nor|neither|none|cannot|declin\w+|refus\w+|reject\w+|prohibit\w+|forbid\w+|forbidden|outside|exclud\w+)\b", re.IGNORECASE)
-#: "without extra cost" is "at no extra cost": said one way before two sentences are compared, and only of cost and schedule ("without delay" is "at once").
-_FREE_OF = re.compile(r"\b(?:without|free[ \t]+(?:of|from))(?=[ \t]+(?:any[ \t]+)?(?:(?:additional|extra|further)[ \t]+)?(?:costs?|charges?|schedule)\b)", re.IGNORECASE)
-_AT_LEAST = re.compile(r"\b(?:at[ \t]+least|min(?:imum|\.)?|not[ \t]+(?:be[ \t]+)?(?:less|lower|below|smaller|fewer)|no[ \t]+less|or[ \t]+(?:more|greater|higher|above)|above|exceed\w*|more[ \t]+than|greater[ \t]+than|over)\b", re.IGNORECASE)  # fmt: skip
-_AT_MOST = re.compile(r"\b(?:at[ \t]+most|max(?:imum|\.)?|not[ \t]+(?:be[ \t]+)?(?:more|exceed\w*|higher|above|greater|over)|no[ \t]+more|or[ \t]+(?:less|lower|below)|below|less[ \t]+than|up[ \t]+to|within)\b", re.IGNORECASE)  # fmt: skip
-_LIMIT_NOT = re.compile(r"\bnot[ \t]+(?:be[ \t]+)?(?:less|lower|below|smaller|fewer|more|exceed\w*|higher|above|greater|over)\b|\bno[ \t]+(?:less|more)\b", re.IGNORECASE)
-_PAYS = re.compile(r"\b(?:costs?|pays?|paid|expense|schedule|delay)\b", re.IGNORECASE)
-#: A decision: it never leaves the letter.
-_DECIDES = re.compile(r"\b(?:accept\w*|approv\w*|grant\w*|declin\w*|reject\w*|refus\w*|confirm\w*|agree\w*|conflicts?|waive\w*|allow\w*|permit\w*|correct|incorrect)\b", re.IGNORECASE)
-_OTHER_PARTY = re.compile(r"\b(?:contractor|vendor|supplier|licensor|bidder|subcontractor)\b", re.IGNORECASE)
-_COMPANY = re.compile(r"\bcompany\b", re.IGNORECASE)
-
-
-@functools.lru_cache(maxsize=4096)
-def _stems(text: str) -> frozenset[str]:
-    """The words that carry a sentence, by their first five letters ("accepted" is "accept")."""
-    return frozenset(w.casefold()[:5] for w in _WORD.findall(_plain(text)) if len(w) > 3 or any(c.isdigit() for c in w))
-
-
-def _shares(said: frozenset[str], found: frozenset[str]) -> bool:
-    return not said or len(said & found) * 2 >= len(said)
-
-
-def _limits(text: str) -> tuple[bool, bool]:
-    """(a least value, a greatest value) is given; "not less than" is a least one, never both."""
-    plain = _plain(text)
-    most = bool(_AT_MOST.search(re.sub(r"\bnot[ \t]+(?:be[ \t]+)?(?:less|lower|below|smaller|fewer)\b", " ", plain, flags=re.IGNORECASE)))
-    least = bool(_AT_LEAST.search(re.sub(r"\bnot[ \t]+(?:be[ \t]+)?(?:more|exceed\w*|higher|above|greater|over)\b", " ", plain, flags=re.IGNORECASE)))
-    return least, most
-
-
-def _changed(old: str, new: str) -> bool:
-    """`new` is about the same thing as `old` but lost its value, its limit, its condition, its "not" or its party."""
-    before, after = _FREE_OF.sub("no", _plain(old)), _FREE_OF.sub("no", _plain(new))
-    if values(old) - values(new) or (values(old) and any(o and not n for o, n in zip(_limits(old), _limits(new), strict=True))):
-        return True
-    if _NOT.search(_LIMIT_NOT.sub(" ", before)) and not _NOT.search(_LIMIT_NOT.sub(" ", after)):
-        return True
-    if _OTHER_PARTY.search(before) and _COMPANY.search(after) and not _OTHER_PARTY.search(after):
-        return True
-    opens = list(_SOMETIMES.finditer(before))
-    if not opens:
-        return False
-    if not _SOMETIMES.search(after):
-        return True
-    ends = [m.start() for m in opens[1:]] + [len(before)]
-    return any(not _shares(_stems(before[m.end() : end]), _stems(after)) for m, end in zip(opens, ends, strict=True))  # each condition, not only the first
-
-
-def _refuses(sentence: str) -> bool:
-    plain = _LIMIT_NOT.sub(" ", _plain(sentence))
-    return bool(_DECIDES.search(plain) and _NOT.search(plain))
-
-
-def _runs(lines: list[str]) -> list[str]:
-    """Each sentence, and each two that follow one another (one sentence may have become two short ones)."""
-    found = _sentences(lines)
-    return [*found, *(f"{a} {b}" for a, b in zip(found, found[1:], strict=False))]
-
-
 def _weighs(sentence: str) -> bool:
-    """A sentence whose loss could matter: a value, a number, a duty, a condition, a "not", a cost, or a decision."""
-    plain = _plain(sentence)
-    return bool(numbers(sentence) or any(p.search(plain) for p in (_DUTY, _SOMETIMES, _CONDITION, _NOT, _PAYS, _DECIDES)))
+    """A note whose loss could matter: a value, a number, a duty, a condition, a "not", a cost, or a decision."""
+    return bool(numbers(sentence) or any(p.search(_plain(sentence)) for p in (_DUTY, _CONDITION, _MATTERS)))
 
 
-def _about(sentence: str, run: str) -> bool:
-    """`run` says at least half of the sentence's words, or it is the sentence cut short (nearly all its own words come from it)."""
-    said, new = _stems(sentence), _stems(run)
-    return bool(new) and (_shares(said, new) or (len(said & new) > 1 and len(said & new) * 4 >= len(new) * 3))
-
-
-def _same_matter(sentence: str, run: str) -> bool:
-    """`_about`, or two decisions of which one says of the other's matter nearly nothing else, in whatever word of decision ("hot work is
-    allowed" and "hot work is permitted only after the test")."""
-    if _about(sentence, run):
-        return True
-    matter = _stems(_DECIDES.sub(" ", _plain(run))) - _stems("COMPANY")
-    return bool(matter and _DECIDES.search(_plain(run)) and _DECIDES.search(_plain(sentence))) and len(matter & _stems(sentence)) * 4 >= len(matter) * 3
-
-
-def fate(sentence: str, runs: list[str]) -> str:
-    """What became of a sentence of the first reply in `runs` of the second: "kept", "changed" (said, without its value, limit, condition,
-    "not" or party) or "gone"."""
-    about = [r for r in runs if _about(sentence, r)]
-    if not about:
-        return "gone"
-    return "kept" if any(not _changed(sentence, r) for r in about) else "changed"
-
-
-def _own_words(sentence: str, others: list[str]) -> frozenset[str]:
-    """The words of a sentence no other sentence of the letter has: what tells one item from the next ("gasket", "bolt")."""
-    return _stems(sentence) - frozenset().union(*(_stems(o) for o in others if o != sentence))
+_MATTERS = re.compile(r"\b(?:if|when|where|whether|till|after|upon|once|within|during|exclud\w+|pending|not|no|never|nor|neither|none|cannot|costs?|pays?|paid|"
+                      r"expense|schedule|delay|accept\w*|approv\w*|grant\w*|declin\w*|reject\w*|refus\w*|confirm\w*|agree\w*|conflicts?|waive\w*|allow\w*|"
+                      r"permit\w*|correct|incorrect|prohibit\w*|forbid\w*|outside)\b", re.IGNORECASE)  # fmt: skip
 
 
 #: Opens a note that holds a sentence of the first letter the shorter one does not say in the same words.
 BEFORE = "Wording before the letter was shortened: "
 _DASH = re.compile(r"^(?:[-*•–—]{1,3}[ \t]{1,8}){1,4}")
-_NAMED = 12
 #: A letter of more sentences than this is not sent back (a runaway reply: the comparison would take long).
 MAX_SENTENCES = 150
 
 
-def refused(first: dict, second: dict, *, considered: bool = False) -> str | None:
-    """Why the second text is not used, in words for the writer (its first five words name the kind and hold no document text: the log), or
-    None. `considered`: the writer was told once what left the letter; a sentence that is no decision may then stand in the notes only."""
+def refused(first: dict, second: dict) -> str | None:
+    """Why code does not take the second text, in words for the writer (the first five name the kind and hold no document text: the log), or
+    None: then it is compared."""
     from .technical_query_reply_format import stances_of
 
     paragraphs = _texts(second, "evaluation")
     if not paragraphs:
         return "it has no evaluation."
-    stances = stances_of(second)
-    if any(n not in stances for n, p in enumerate(paragraphs, start=1) if not p.lower().startswith("numbers compared")):
+    if _unsaid(paragraphs, stances_of(second)):
         return "a paragraph of the evaluation has no stance."
-    if _decisions(second) != _decisions(first):
+    was, now = _decisions(first), _decisions(second)
+    if was != now and not (was <= now and _unsaid(_texts(first, "evaluation"), stances_of(first))):  # a draft that gave a paragraph no stance gets it here
         return "its decisions are not those of the draft."
     known: dict[int, list[str]] = {}
     for n, quote in _marks(first):
@@ -296,85 +239,93 @@ def refused(first: dict, second: dict, *, considered: bool = False) -> str | Non
     given = " ".join([*before, *_texts(first, "notes", "basis"), *(q for _n, q in _marks(first, plain=False))])
     if values(" ".join(after)) - values(given):
         return "it gives a value the draft does not give."
-    changed, gone = lost(first, second, considered=considered)
-    if changed:
-        return ("these sentences lost their value, limit, condition, exception, \"not\" or party. Say each one whole, in short words:"
-                + "".join(f"\n- {s}" for s in changed[:_NAMED]))  # fmt: skip
-    noes = [_stems(o) for o in _sentences([*before, *_texts(first, "notes")]) if _refuses(o)]
-    turned = [s for s in _sentences(after) if _refuses(s) and not any(_shares(_stems(s), o) or _shares(o, _stems(s)) for o in noes)]
-    if turned:
-        return "it says \"not\" in a decision where the draft does not:" + "".join(f"\n- {s}" for s in turned[:_NAMED])
-    if gone:
-        return ("these left the letter. Put each back in short words when it is a decision, when the contractor has to meet it, or when a decision "
-                "depends on it; else keep it whole in the notes:" + "".join(f"\n- {s}" for s in gone[:_NAMED]))  # fmt: skip
     if words(after) > max(words(before), limit(first)) + SLACK:
         return "the letter became longer."
     return None
 
 
-def lost(first: dict, second: dict, *, considered: bool) -> tuple[list[str], list[str]]:
-    """The sentences of the first letter the second says without their value, limit, condition, "not" or party; and those it does not say."""
-    runs, olds = _runs(letter_lines(second)), _sentences(letter_lines(first))
-    letter = _stems(" ".join(letter_lines(second)))
-    fates = [(s, "gone" if _DECIDES.search(_plain(s)) and not _shares(_own_words(s, olds), letter) else fate(s, runs)) for s in olds if _weighs(s)]
-    return [s for s, f in fates if f == "changed"], [s for s, f in fates if f == "gone" and (not considered or _DECIDES.search(_plain(s)))]
+def _unsaid(paragraphs: list[str], stances: dict[int, dict]) -> bool:
+    return any(n not in stances for n, p in enumerate(paragraphs, start=1) if not p.lower().startswith("numbers compared"))
 
 
-def mended(first: dict, second: dict) -> dict | None:
-    """The second text with each sentence it lost or changed standing in the letter in its old words again (whole sentences of the first
-    letter, never new ones): the changed one in the place of what it became, a lost one in the field and the paragraph it came from. One such
-    sentence does not cost the whole shorter letter (scoring of 23 Dec 2026: a cost sentence did, three times). What the mending itself takes
-    out (the other half of two sentences joined in one) is put back the same way; None when something the second text said is still lost.
-    `refused` judges the result like any other."""
-    changed, gone = lost(first, second, considered=True)
-    out = {**second, **{name: _texts(second, name) for name in _LETTER}}
-    kept = {_as_written(s) for s in _sentences(letter_lines(first))}
-
-    def of_it(sentence: str, s: str) -> bool:
-        """`s` is what became of this sentence, and not of another one it shares more words with (the next item said in like words)."""
-        near = max(len(_stems(s) & _stems(o)) for o in _sentences(letter_lines(first)))
-        return len(_stems(s) & _stems(sentence)) == near and _same_matter(sentence, s) and _changed(sentence, s)
-
-    taken: set[str] = set()  # the words that left with what was replaced
-    for sentence in [*changed, *gone]:
-        stale = [(len(_stems(sentence) & _stems(s)), name, i, s) for name in _LETTER for i, line in enumerate(out[name]) for s in _sentences([line])
-                 if _as_written(s) not in kept and of_it(sentence, s)]  # fmt: skip
-        best = max(stale, key=lambda f: f[0], default=None)
-        for found in stale:  # every version of it goes, or the letter would say it twice, or two ways
-            _score, name, i, old = found
-            taken |= _stems(old) - _stems(sentence)
-            out[name][i] = " ".join(out[name][i].replace(old, f" {sentence.strip()} " if found is best else " ", 1).split())
-        if best is None:
-            _join(first, out, sentence)
-    known = {s for group in lost(first, second, considered=False) for s in group}
-    again = {s for group in lost(first, out, considered=False) for s in group if s not in known or s in changed}
-    for sentence in _sentences(letter_lines(first)):  # a word that left with it, and that no sentence of the letter says now, brings its own back
-        if sentence in again or (_stems(sentence) & taken) - _stems(" ".join(letter_lines(out))):
-            _join(first, out, sentence)
-    if any(s not in known or s in changed for group in lost(first, out, considered=False) for s in group) or not all(_BARE.sub("", p).strip() for p in out["evaluation"]):
-        return None  # an evaluation paragraph that is empty now would shift the stance of every one after it
-    left = [s for s in _sentences(letter_lines(out)) if _as_written(s) not in kept]
-    if any(of_it(sentence, s) for sentence in [*changed, *gone] for s in left):
-        return None  # the letter would say it with and without its condition
-    return {**out, **{name: [line for line in out[name] if line] for name in _LETTER if name != "evaluation"}}
+def reworded(first: dict, second: dict) -> list[str]:
+    """The sentences of the first letter that the second does not hold word for word (the same words twice are two answers)."""
+    left = Counter(_as_written(s) for s in _pieces(letter_lines(second)))
+    out = []
+    for sentence in _sentences(letter_lines(first)):
+        if left[_as_written(sentence)] > 0:
+            left[_as_written(sentence)] -= 1
+        else:
+            out.append(sentence)
+    return out
 
 
-#: A bold heading: a paragraph of nothing else is empty.
-_BARE = re.compile(r"\*\*[^*\n]{1,120}\*\*[ \t:]{0,3}")
+def _bare(text: str) -> str:
+    """The text as the contractor reads it: the words of a source mark only where a sentence is not complete without them."""
+    return " ".join(" ".join((s if prints_its_quote(s) else _MARK.sub(lambda m: f"[S{m.group(1)}]", s)).split()) for s in _sentences([text]))
 
 
-def _join(first: dict, out: dict, sentence: str) -> None:
-    """The sentence at the end of the field it came from; in the evaluation, where each paragraph has its stance, in the one it is nearest
-    to (of two alike, the one it stood in)."""
-    name, at = next(((n, i) for n in _LETTER for i, line in enumerate(_texts(first, n)) if sentence in _sentences([line])), (None, 0))
-    if name is None or sentence.strip() in " ".join(out[name]):
-        return  # in the position: judged as it is
-    lines = out[name]
-    if name != "evaluation" or not lines:
-        lines.append(sentence.strip())
-        return
-    at = max(range(len(lines)), key=lambda n: (len(_stems(sentence) & _stems(lines[n])), n == at))
-    lines[at] = f"{lines[at]} {sentence.strip()}".strip()
+def _letter(obj: dict) -> str:
+    from .technical_query_reply_format import stances_of
+
+    stances = stances_of(obj)
+    said = [f"Evaluation, paragraph {n} (stance: {stances[n]['stance'] if n in stances else 'none given'}): {_bare(p)}"
+            for n, p in enumerate(_texts(obj, "evaluation"), start=1)]  # fmt: skip
+    for name, head in (("resolution", "Resolution"), ("next_step", "Next step"), ("information_required", "Information required")):
+        said += [f"{head}: {_bare(p)}" for p in _texts(obj, name)]
+    position = obj.get("position")
+    said += [f"Position: {_bare(p)}" for p in (_texts(position, "proposal") if isinstance(position, dict) else [])]
+    return "\n".join(said)
+
+
+def _plain_words(text: str) -> str:
+    return f" {' '.join(_WORD.findall(_plain(text).casefold()))} "
+
+
+def compared(question: str, first: dict, second: dict, ask: Callable[..., str]) -> str | None:
+    """What the shorter letter lost, changed or added, in words for the writer, or None. The app compares; code holds it to an answer for
+    every sentence, to words that stand in the shorter letter, and to every value of a sentence it calls the same."""
+    from .aim_review.prompts import parse_json
+
+    points = reworded(first, second)
+    if not points and not set(_sentences(letter_lines(second))) - set(_sentences(letter_lines(first))):
+        return None
+    numbered = "\n".join(f"{n}. {_bare(s)}" for n, s in enumerate(points, start=1))
+    prompt = (f"THE QUERY:\n{question.strip()}\n\nTHE FIRST LETTER:\n{_letter(first)}\n\nTHE SHORT LETTER:\n{_letter(second)}\n\n"
+              f"THE NUMBERED SENTENCES of the first letter:\n{numbered or '(none)'}")  # fmt: skip
+    answer = parse_json(ask(COMPARE, prompt, COMPARED) or "", frozenset({"points"}))
+    if not isinstance(answer, dict) or not isinstance(answer.get("points"), list) or not isinstance(answer.get("against"), list):
+        raise ValueError("the comparison was not the object asked for")
+    said: dict[int, list[dict]] = {}
+    for p in answer["points"]:
+        if isinstance(p, dict) and isinstance(p.get("n"), int):
+            said.setdefault(p["n"], []).append(p)
+    read = " ".join([*letter_lines(second), *(q for s in _sentences(letter_lines(second)) if prints_its_quote(s) for _n, q in _MARK.findall(s))])
+    after, given = _plain_words(read), values(read)
+    changed, gone = [], []
+    for n, sentence in enumerate(points, start=1):
+        for p in said.get(n) or [{}]:
+            verdict, where = p.get("verdict"), p.get("where") if isinstance(p.get("where"), list) else [p.get("where")]
+            where = [w for w in (_plain_words(str(w or "")) for w in where) if w.strip()]
+            if verdict == "left_out":
+                if p.get("needed") is not False:
+                    gone.append(_bare(sentence))
+            elif verdict != "same" or not where or any(w not in after for w in where) or values(sentence) - given:
+                what = str(p.get("what") or "").strip()
+                changed.append(_bare(sentence) + (f" (lost or changed: {what[:200]})" if what else ""))
+    against = [f"{str(a.get('sentence') or '')[:300]} ({str(a.get('why') or '')[:200]})" for a in answer["against"] if isinstance(a, dict)]
+    out = []
+    if changed:
+        out.append("the short letter does not say these in full. Say each one whole, in short words, once:" + _listed(changed))
+    if gone:
+        out.append("these left the letter and are needed. Put each back in short words:" + _listed(gone))
+    if against:
+        out.append("these sentences of the short letter are wrong. Set each right:" + _listed(against))
+    return "\n".join(out) or None
+
+
+def _listed(lines: list[str]) -> str:
+    return "".join(f"\n- {line}" for line in dict.fromkeys(lines))
 
 
 def put_back(first: dict, second: dict) -> dict:
@@ -412,9 +363,10 @@ def _as_written(sentence: str) -> str:
     return " ".join(sentence.split()).strip(" .;-")
 
 
-def better(text: str, question: str, ask: Callable[[str, str], str]) -> str:
+def better(text: str, question: str, ask: Callable[..., str]) -> str:
     """The reply's object after the second look, as text; the first text when nothing is wrong with it, when no second text may be used, or
-    when the step itself fails (said in the log by its kind). `ask(system, prompt)`: the same Claude app, under the same send gate."""
+    when the step itself fails (said in the log by its kind). `ask(system, prompt, schema=None)`: the same Claude app, under the same send
+    gate; no schema means the reply's own."""
     from . import errors
     from .aim_review.prompts import parse_json
     from .config import settings
@@ -428,20 +380,25 @@ def better(text: str, question: str, ask: Callable[[str, str], str]) -> str:
     found = faults(first)
     if not found or len(_sentences(letter_lines(first))) > MAX_SENTENCES:
         return text
-    refusal = None
+    refusal, last, used = None, None, None
     for attempt in range(1, TRIES + 1):
         try:
-            second = parse_json(ask(SYSTEM, request(question, first, found, refusal)) or "", KEYS)
-            refusal = refused(first, second, considered=attempt > 1) if isinstance(second, dict) else "it was not the JSON object asked for."
-            if refusal and attempt > 1 and isinstance(second, dict) and (whole := mended(first, second)) and refused(first, whole, considered=True) is None:
-                second, refusal = whole, None
-                log.info("technical query second look: sentences it had lost were put back")
+            second = parse_json(ask(SYSTEM, request(question, first, found, refusal, last)) or "", KEYS)
+            if not isinstance(second, dict):
+                refusal, last = "it was not the JSON object asked for.", None
+            else:
+                last, refusal = second, refused(first, second) or compared(question, first, second, ask)
             if refusal is None:
-                done = json.dumps(put_back(first, second), ensure_ascii=False)
+                used = second
+                leans = faults(second).get("quoted")  # good enough to use; with a try left, its sentences are made whole without their quotes
                 log.info("technical query second look: used at try %d, letter %d to %d words, found %s", attempt, words(letter_lines(first)),
                          words(letter_lines(second)), {k: len(v) for k, v in found.items()})  # fmt: skip
-                return done
-        except Exception as exc:  # noqa: BLE001 - the first reply stands, whole; the kind of failure is logged
-            return errors.fell_back("technical_query_second_look: the second look did not finish; the first reply stands", exc, text)
+                if not leans:
+                    break
+                refusal = "these sentences are not complete without the words of their source mark (rule 3). Say the whole requirement:" + _listed(leans)
+                continue
+        except Exception as exc:  # noqa: BLE001 - the text that stands is kept, whole; the kind of failure is logged
+            errors.fell_back("technical_query_second_look: the second look did not finish; the text before it stands", exc, None)
+            break
         log.info("technical query second look: try %d not used (%s)", attempt, " ".join(refusal.split()[:5]).split(":")[0])
-    return text
+    return text if used is None else json.dumps(put_back(first, used), ensure_ascii=False)
