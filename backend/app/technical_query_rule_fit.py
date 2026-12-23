@@ -6,6 +6,8 @@ order of precedence, "the most stringent", a cost or time rule with its conditio
 copies the words that show what the rule is written for and that this case is such a case. Code checks that both are really in the sources or in the
 query: without them the rule is NOT SHOWN to fit, whatever the app says.
   * the words show another case: the reply is written once more from its sources with that said; when it still stands, it holds approval;
+  * a decision that shows no source, whose rule fits: the rule's own copied words become its source (the letter's words do not change; the quote check
+    reads them like every other quotation);
   * not shown: the letter stands, and a note holds approval until the engineer has looked.
 Same app, same send gate as the reply, no other engine, USD 0. Nothing of a letter is logged but counts.
 """
@@ -27,6 +29,8 @@ _RESTS_ON_A_RULE = re.compile(
 _CHOOSES = re.compile(r"\b(?:precedence|prevail\w*|most (?:stringent|onerous)|takes? priority)\b", re.IGNORECASE)
 #: The passages in which a paper says what it is for.
 _SCOPE = re.compile(r"\b(?:scope|applies|apply|applicable|applicability|excludes?|excluded|does not cover|covers|in case of conflict|precedence|days)\b", re.IGNORECASE)
+#: A sentence that states its own condition decides nothing for a case in which the condition is not met.
+_CONDITION = re.compile(r"\b(?:if|where|when|unless|provided that|to the extent)\b[ ]\w", re.IGNORECASE)
 _BLOCK = re.compile(r"^\[S(\d{1,3})\] \(", re.MULTILINE)
 MAX_SOURCE_CHARS, MAX_SCOPE_BLOCKS = 60_000, 12
 #: Opens the note on a decision whose rule was not shown to fit; it holds approval until the engineer has looked and takes it out.
@@ -37,8 +41,9 @@ SYSTEM = (
     "You are the checking engineer. A colleague wrote COMPANY's letter to a contractor. Every quotation in it is true. You check ONE thing: is each rule used "
     "for the case it is WRITTEN FOR? Return the object only.\n"
     "`decisions`: one entry for each sentence of the LETTER that decides something by a rule which chooses or limits: an order of precedence, a most stringent "
-    "requirement, a cost, time or compensation rule, or a standard or clause that is written for one place, service, material or kind of equipment. No entry "
-    "for any other sentence.\n"
+    "requirement, a cost, time or compensation rule, or a standard or clause that is written for one place, service, material or kind of equipment; and one for each "
+    "sentence without a source mark that gives COMPANY's decision (confirmed, not accepted, no conflict, which paper governs): its rule is the source passage "
+    "that decides it. No entry for any other sentence.\n"
     "- `n`: the number of that sentence in the letter.\n"
     "- `rule_words`: the words of a SOURCE that say which case the rule is for (its scope, its condition, which papers it ranks), copied exactly, four words or more.\n"
     "- `case_words`: the words of the QUERY or of a SOURCE that show what this case is (which equipment, where, which paper is the stricter one, whether the "
@@ -47,14 +52,17 @@ SYSTEM = (
     "for a stricter design paper used where the standard is the stricter one; a standard for one place used at another; a rule for a notice given in time "
     "used for a late one); not_shown when what is given does not show it, for example a date nobody gives.\n"
     "- `why`: at most 25 words: what the rule is for, and what this case is.\n"
-    "A sentence that itself says what the outcome depends on (\"if the notice was given in time ...\") fits. A decision that also names another rule which does "
+    "- `missing`: only for not_shown: the one fact that is missing, at most 12 words, in the SAME words for every sentence that waits for the same fact; else empty.\n"
+    "A sentence that itself says what the outcome depends on (\"if the notice was given in time ...\", \"where the standard gives no rule ...\") is yes, with that "
+    "condition as `case_words`. The title of a project or a contract alone never shows where an item stands: that is not_shown, never no. A sentence that only "
+    "reports what a data sheet or the query says decides nothing: no entry. A decision that also names another rule which does "
     "fit is still no when the rule it rests on first does not."
 )
 SCHEMA = {
     "type": "object", "required": ["decisions"],
-    "properties": {"decisions": {"type": "array", "items": {"type": "object", "required": ["n", "rule_words", "case_words", "fits", "why"], "properties": {
+    "properties": {"decisions": {"type": "array", "items": {"type": "object", "required": ["n", "rule_words", "case_words", "fits", "why", "missing"], "properties": {
         "n": {"type": "integer"}, "rule_words": {"type": "string"}, "case_words": {"type": "string"},
-        "fits": {"type": "string", "enum": ["yes", "no", "not_shown"]}, "why": {"type": "string"}}}}},
+        "fits": {"type": "string", "enum": ["yes", "no", "not_shown"]}, "why": {"type": "string"}, "missing": {"type": "string"}}}}},
 }  # fmt: skip
 
 
@@ -76,7 +84,8 @@ def sources_for(prompt: str, cited: set[int]) -> str:
     end = prompt.rfind("\n\nQuestion: ")
     end = end if end > 0 else len(prompt)
     blocks = {n: prompt[at : (starts[k + 1][1] if k + 1 < len(starts) else end)].strip() for k, (n, at) in enumerate(starts)}
-    papers = {_paper(blocks[n]) for n in cited if n in blocks}
+    cited = cited & blocks.keys() or set(blocks)  # a letter that shows no source: all of them, as far as there is room
+    papers = {_paper(blocks[n]) for n in cited}
     scope = [n for n, b in blocks.items() if n not in cited and _paper(b) in papers and _SCOPE.search(b)][:MAX_SCOPE_BLOCKS]
     out, room = [], MAX_SOURCE_CHARS
     for n in [*(n for n in blocks if n in cited), *scope]:
@@ -87,8 +96,9 @@ def sources_for(prompt: str, cited: set[int]) -> str:
     return "\n\n".join(out)
 
 
-def look(text: str, question: str, prompt: str, ask: Callable[..., str]) -> tuple[list[str], list[str]] | None:
-    """(the decisions whose rule is for another case, those whose rule was not shown to fit), each with its reason; None when nothing was asked."""
+def look(text: str, question: str, prompt: str, ask: Callable[..., str]) -> tuple[list[str], list[str], dict[str, tuple[int, str]]] | None:
+    """(the decisions whose rule is for another case, those whose rule was not shown to fit), each with its reason, and the source and words of the rule
+    for each fitting decision that shows none; None when nothing was asked."""
     from .aim_review.prompts import parse_json
     from .model_evidence import claim_quote_verified
     from .standard_ids import cited_standards
@@ -106,22 +116,55 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str]) -> tupl
     answer = parse_json(ask(SYSTEM, asked, SCHEMA) or "", frozenset({"decisions"}))
     if not isinstance(answer, dict) or not isinstance(answer.get("decisions"), list):
         raise ValueError("the rule check gave no object")
-    wrong, unshown = [], []
+    wrong, proofs = [], {}
+    unshown: dict[str, list[str]] = {}  # one note for each missing fact, however many sentences wait for it
+    blocks = [(int(m.group(1)), part) for part in re.split(r"\n\n(?=\[S\d{1,3}\] \()", sources) if (m := _BLOCK.match(part))]
     for d in answer["decisions"]:
         d = d if isinstance(d, dict) else {}
-        n = d.get("n")
-        said = _plain(letter[n - 1]) if isinstance(n, int) and not isinstance(n, bool) and 0 < n <= len(letter) else ""
+        n = int(m.group(1)) if (m := re.fullmatch(r"\s*(\d{1,4})(?:\.0)?\s*", str(d.get("n")))) else None
+        said = _plain(letter[n - 1]) if n and n <= len(letter) else ""
         words = [str(d.get(k) or "") for k in ("rule_words", "case_words")]
-        shown = claim_quote_verified(words[0], sources) and claim_quote_verified(words[1], f"{question}\n{sources}") and words[0].split() != words[1].split()
+        case = claim_quote_verified(words[1], f"{question}\n{sources}") and words[0].split() != words[1].split()
+        shown = claim_quote_verified(words[0], sources) and (case or (d.get("fits") == "yes" and bool(_CONDITION.search(said))))
         line = f"{_short(said, 300) or 'a decision of this letter'} ({_short(d.get('why'), 240) or 'no reason given'})"
         if d.get("fits") == "no" and shown and said:
             wrong.append(line)
         elif not (d.get("fits") == "yes" and shown and said):
-            unshown.append(line)  # also a finding on a sentence that is not there: said, never dropped
+            unshown.setdefault(_short(d.get("missing"), 120).casefold() or line, []).append(line)  # also a finding on a sentence that is not there: said, never dropped
+        elif not re.search(r"\[[ \t]{0,3}S\d", letter[n - 1]) and not re.search(r"[\[\]\"\u201c\u201d\n]", words[0]):
+            at = [number for number, block in blocks if claim_quote_verified(words[0], block)]
+            if at:
+                proofs[letter[n - 1]] = (at[0], " ".join(words[0].split()))
     if not answer["decisions"]:
-        unshown = [f"{_short(_plain(s), 300)} (the check named no rule for it)" for s in letter if _CHOOSES.search(_plain(s))]
-    log.warning("technical query rule check: %d decision(s) by a rule, %d for another case, %d not shown", len(answer["decisions"]), len(wrong), len(unshown))
-    return wrong, unshown
+        unshown = {s: [f"{_short(_plain(s), 300)} (the check named no rule for it)"] for s in letter if _CHOOSES.search(_plain(s))}
+    log.warning("technical query rule check: %d decision(s) by a rule, %d for another case, %d not shown", len(answer["decisions"]), len(wrong), sum(map(len, unshown.values())))
+    return wrong, [" / ".join(dict.fromkeys(lines)) for lines in unshown.values()], proofs
+
+
+def _with_proofs(text: str, proofs: dict[str, tuple[int, str]]) -> str:
+    """The reply with the source of its rule put behind each decision that showed none, before its full stop; no word of the letter changes."""
+    from .aim_review.prompts import parse_json
+    from .technical_query_reply_format import KEYS
+    from .technical_query_second_look import NOT_PRINTED
+
+    obj = parse_json(text or "", KEYS)
+    if not proofs or not isinstance(obj, dict):
+        return text
+
+    def put(value):
+        if isinstance(value, list):
+            return [put(v) for v in value]
+        if isinstance(value, dict):
+            return {k: put(v) for k, v in value.items()}
+        if isinstance(value, str):
+            for sentence, (n, words) in proofs.items():
+                body = sentence.rstrip()
+                bare = body.rstrip(".!?*")
+                if value.count(body) == 1 and bare:
+                    value = value.replace(body, f'{bare} [S{n}{NOT_PRINTED}"{words}"]{body[len(bare):]}')
+        return value
+
+    return json.dumps({k: put(v) if k not in ("notes", "basis") else v for k, v in obj.items()}, ensure_ascii=False)
 
 
 def checked(text: str, question: str, prompt: str, ask: Callable[..., str], again: Callable[[list[str]], str | None]) -> str:
@@ -141,11 +184,11 @@ def checked(text: str, question: str, prompt: str, ask: Callable[..., str], agai
         wrong = found[0]
         if wrong and (new := again([*wrong, *_unproven(text)])) is not None:
             text = new
-            found = look(text, question, prompt, ask) or ([], [])
+            found = look(text, question, prompt, ask) or ([], [], {})
             wrong = found[0]
     except Exception as exc:  # noqa: BLE001 - the reply stands, and says that this check did not finish; the kind of failure is logged
         return errors.fell_back("technical_query_rule_fit: the rule check did not finish; the reply stands", exc, _noted(text, [*(UNPROVEN + w for w in dict.fromkeys(wrong)), NOT_RUN]))
-    return _noted(text, [*(UNPROVEN + w for w in dict.fromkeys(wrong)), *(NOT_SHOWN + u for u in dict.fromkeys(found[1]))])
+    return _noted(_with_proofs(text, found[2]), [*(UNPROVEN + w for w in dict.fromkeys(wrong)), *(NOT_SHOWN + u for u in dict.fromkeys(found[1]))])
 
 
 def _unproven(text: str) -> list[str]:

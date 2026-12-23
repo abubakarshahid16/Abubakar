@@ -150,8 +150,8 @@ _PAPER_NOUN = r"(?:drawings?|sheets?|data[ ]?sheets?|diagrams?|specifications?|s
 _PAPER_NUMBER = r"(?:[A-Z]{2,6}[ ]\d{3,6}(?:-\d{1,3})?|[A-Z0-9]{1,24}(?:-[A-Z0-9]{1,24}){1,9})"
 _ONE_PAPER = rf"(?:(?:the[ ]|contractor's[ ])?(?:[a-z]{{3,14}}[ ]){{0,2}}{_PAPER_NOUN}(?:[ ]{_PAPER_NUMBER})?|{_PAPER_NUMBER})"
 _PAPERS = rf"{_ONE_PAPER}(?:(?:,[ ](?:and[ ])?|[ ]and[ ]){_ONE_PAPER}){{0,5}}"
-_NOT_SEEN = r"not[ ](?:held|seen|compared)"
-_PAPER_NOT_SEEN = re.compile(rf"(?:{_PAPERS})[ ](?:is|are|was|were)[ ]{_NOT_SEEN}(?:,?[ ](?:so|and)[ ](?:it[ ]|they[ ])?(?:was|were)[ ]not[ ](?:compared|checked|read))?\.?|[Nn]ot[ ](?:held|seen|compared):[ ](?:{_PAPERS})\.?")
+_NOT_SEEN = r"not[ ](?:held|seen|compared|among[ ]the[ ](?:sources|documents[ ]held))(?:[ ]either)?"
+_PAPER_NOT_SEEN = re.compile(rf"(?:the[ ]text[ ]of[ ])?(?:{_PAPERS})(?:[ ]itself)?[ ](?:is|are|was|were)[ ]{_NOT_SEEN}(?:,?[ ](?:so|and)[ ](?:it[ ]|they[ ])?(?:was|were)[ ]not[ ](?:compared|checked|read)|,?[ ]so[ ]no[ ]comparison[ ](?:is[ ]given|is[ ]made|was[ ]made|could[ ]be[ ]made))?\.?|[Nn]ot[ ](?:held|seen|compared):[ ](?:{_PAPERS})\.?")
 _NO_PAPER = re.compile(r"\b(?:UNS|SS|class|SCH|PN|DN|IP|MAWP|NPS|ANSI|\d+-\d+(?![\w-])|deviat\w*|exten[sd]\w*|relief|waiver\w*|relax\w*|substitut\w*|alternativ\w*|equivalent\w*|use|exempt\w*|approv\w*|accept\w*|required|valid|binding|applicable)\b", re.IGNORECASE)
 
 

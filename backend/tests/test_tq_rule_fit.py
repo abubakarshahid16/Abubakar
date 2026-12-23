@@ -107,3 +107,36 @@ def test_a_material_or_a_rating_is_no_paper():
 
     assert paper_not_seen("SAES-X-001 is not held.") and paper_not_seen("Drawing AB-12 is not held.")
     assert not any(paper_not_seen(f"{code} is not held.") for code in ("UNS 31603", "SS-316", "CLASS 600", "SCH 160", "40-60"))
+
+
+def test_a_decision_without_a_source_takes_the_words_of_its_rule_and_no_word_changes():
+    letter = {"evaluation": ["**Confirmed.** The standards prevail over the lid paper. The lid is red."], "resolution": ["Fit it."], "notes": ["The standards prevail over the lid paper."]}
+    got, _n = _run([_answer("yes", rule="the standards rank before the design papers", n=2)], letter=letter)
+    assert got == {**letter, "evaluation": ['**Confirmed.** The standards prevail over the lid paper [S2 : "the standards rank before the design papers"]. The lid is red.']}
+    kept, _n = _run([_answer("yes")])
+    assert kept == LETTER  # it shows its source already
+    held, _n = _run([_answer("yes", rule="invented words of nobody at all", n=2)], letter=letter)
+    assert held["evaluation"] == letter["evaluation"] and held["notes"][0].startswith(F.NOT_SHOWN)
+
+
+def test_that_source_is_checked_like_every_other():
+    from app import answer as A
+
+    page = [{"filename": "z.pdf", "text": "In case of conflict the standards rank before the design papers.", "page_start": 2, "page_end": 2}]
+    said = 'COMPANY confirms that the standards prevail over the lid paper [S1 : "the standards rank before the design papers"].'
+    assert "to be checked" not in A.verify_claims(said, page, question="ask", label_failed=True)[0]
+    assert "to be checked" in A.verify_claims(said.replace("before", "after"), page, question="ask", label_failed=True)[0]
+
+
+def test_a_sentence_with_its_own_condition_fits_without_case_words_and_only_with_a_yes():
+    letter = {"evaluation": ["Where the standard gives no width, the stricter design paper prevails."], "resolution": [], "notes": []}
+    assert "notes" not in {k for k, v in _run([_answer("yes", case="")], letter=letter)[0].items() if v}
+    assert _run([_answer("not_shown", case="")], letter=letter)[0]["notes"][0].startswith(F.NOT_SHOWN)
+
+
+def test_sentences_that_wait_for_one_fact_are_one_note():
+    letter = {"evaluation": ["The lid follows SAES-X-001.", "The bolt follows SAES-X-001.", "The nut follows SAES-X-002."], "resolution": [], "notes": []}
+    entry = {"rule_words": RULE, "case_words": "", "fits": "not_shown", "why": "Not given."}
+    said = json.dumps({"decisions": [{**entry, "n": n, "missing": m} for n, m in ((1, "Where the item stands"), (2, "where the item stands"), (3, "the notice date"))]})
+    notes = _run([said], letter=letter)[0]["notes"]
+    assert len(notes) == 2 and "lid" in notes[0] and "bolt" in notes[0] and "nut" in notes[1]
