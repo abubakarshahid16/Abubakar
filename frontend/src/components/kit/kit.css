@@ -172,6 +172,8 @@
 .kit-chip-btn:focus-visible, .kit-link:focus-visible, .kit-row-btn:focus-visible { outline: 2px solid var(--kit-primary-bg); outline-offset: 2px; }
 .kit-chip-btn__detail { font-size: 14px; color: var(--color-slateish-300); }
 .kit-link, :root[data-look="new"] main button.kit-link { display: inline; min-height: 0; padding: 0; border: 0; background: none; font: inherit; color: var(--color-slateish-100); text-decoration: underline; text-decoration-color: var(--kit-edge); text-underline-offset: 3px; cursor: pointer; }
+/* a counted word that filters is a link, never a boxed toggle (the look's own rule for pressed buttons drew a frame round it) */
+:root[data-look="new"] main button.kit-link[aria-pressed] { border: 0; background: none; box-shadow: none; color: var(--color-slateish-100); }
 .kit-link[aria-pressed="true"] { font-weight: 700; text-decoration-color: var(--kit-primary-bg); text-decoration-thickness: 2px; }
 /* a link stays a link (27 Nov 2026): the three link looks the pages already had, kept exactly; two selectors each so the new look's
    own "main button" rules never give a link a box */
@@ -290,3 +292,55 @@
    14px in the label colour (7.6 : 1 on white in light; see src/contrastTokens.test.ts for every theme). */
 .kit-meta { font-size: 14px; line-height: 1.5; color: var(--color-slateish-400); }
 :root[data-look="new"] .kit-meta { font-size: 14px; }
+
+/* ---- A TABLE IN GROUPS (the correspondence inbox, owner, 23 Dec 2026): full width it is a table; under 54rem of room (a phone, the
+   column beside an opened query) every row is a card, the same elements laid out again ---- */
+.kit-grouped-wrap { container-type: inline-size; min-width: 0; }
+.kit-grouped { width: 100%; border-collapse: collapse; font-size: 15px; line-height: 1.45; font-variant-numeric: normal; }
+.kit-grouped [data-col="subject"] { width: 26%; }
+.kit-grouped [data-col="next"] { width: 14%; }
+.kit-grouped th { text-align: left; vertical-align: bottom; padding: var(--kit-space-2); font-size: 14px; font-weight: 600; color: var(--color-slateish-300); border-bottom: 1px solid var(--color-ink-600); }
+.kit-grouped td { vertical-align: top; padding: var(--kit-space-3) var(--kit-space-2); color: var(--color-slateish-200); border-bottom: 1px solid var(--color-ink-600); overflow-wrap: break-word; }
+.kit-grouped :is(th, td):first-child { padding-left: var(--kit-space-3); }
+.kit-grouped__title th { padding: var(--kit-space-4) var(--kit-space-3) var(--kit-space-2); font-size: 16px; color: var(--color-slateish-100); background: var(--color-ink-850); }
+.kit-grouped__count { font-weight: 400; color: var(--color-slateish-300); }
+.kit-grouped__row { cursor: pointer; background: var(--color-ink-800); }
+.kit-grouped__row:hover { background: var(--color-ink-850); }
+.kit-grouped__row--selected { box-shadow: inset 3px 0 0 var(--kit-primary-bg); }
+.kit-grouped__row:has(+ .kit-grouped__below) td { border-bottom: 0; }
+.kit-grouped__below td { padding-top: 0; background: var(--color-ink-800); }
+.kit-grouped .kit-nowrap { white-space: nowrap; }
+.kit-grouped .kit-chip { white-space: normal; }
+.kit-grouped .kit-meta { display: block; margin-top: 2px; }
+.kit-grouped button.kit-link { white-space: nowrap; }
+/* filters in one line that slides sideways inside itself when there is no room (a phone, a side column): never over many lines */
+.kit-filters-wrap { container-type: inline-size; min-width: 0; }
+@container (max-width: 40rem) {
+  .kit-filters { flex-wrap: nowrap; overflow-x: auto; padding: 2px 2px var(--kit-space-2); scrollbar-width: thin; }
+  .kit-filters > .kit-btn { flex: none; }
+  .kit-filters > .kit-btn[aria-pressed="true"] { order: -1; } /* the filter that is on is never slid out of sight */
+}
+.kit-open, :root[data-look="new"] main button.kit-open { display: block; min-height: 0; padding: 0; border: 0; background: none; text-align: left; font: inherit; font-weight: 600; color: var(--color-slateish-100); overflow-wrap: anywhere; cursor: pointer; }
+.kit-open:hover { text-decoration: underline; text-underline-offset: 3px; }
+.kit-open:focus-visible { outline: 2px solid var(--kit-primary-bg); outline-offset: 2px; border-radius: 2px; }
+@container (max-width: 53.99rem) {
+  .kit-grouped, .kit-grouped tbody { display: block; }
+  .kit-grouped thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .kit-grouped tr, .kit-grouped__below td { display: block; }
+  .kit-grouped td[data-col] { width: auto; }
+  .kit-grouped .kit-grouped__title th { display: block; padding: var(--kit-space-4) 0 var(--kit-space-2); background: none; border: 0; }
+  .kit-grouped tr.kit-grouped__row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--kit-space-1) var(--kit-space-3); margin-bottom: var(--kit-space-2); padding: var(--kit-space-3); border: 1px solid var(--color-ink-600); border-radius: var(--kit-radius); }
+  .kit-grouped__row--selected { border-color: var(--kit-primary-bg); }
+  .kit-grouped__row td, .kit-grouped__row td:first-child { display: block; min-width: 0; padding: 0; border: 0; }
+  .kit-grouped__row td[data-label], .kit-grouped__row td[data-col="subject"] { flex: 1 1 100%; }
+  /* number and status on the first line; the days stand beside the deadline; a follow-up that is not there is not said */
+  .kit-grouped__row td[data-col="ref"] { order: -2; flex: 1 1 auto; }
+  .kit-grouped__row td[data-col="status"] { order: -1; }
+  .kit-grouped__row td[data-col="deadline"] { flex: 0 1 auto; }
+  .kit-grouped__row td:has(> .kit-none) { display: none; }
+  .kit-grouped__row td[data-label]::before { content: attr(data-label) ": "; color: var(--color-slateish-300); }
+  .kit-grouped__row td:empty { display: none; }
+  .kit-grouped tr.kit-grouped__below { margin: 0 0 var(--kit-space-3); }
+  .kit-grouped__below td, .kit-grouped__below td:first-child { display: block; padding: 0 0 0 var(--kit-space-3); border: 0; background: none; }
+  .kit-grouped br { display: none; }
+}

@@ -118,18 +118,18 @@ describe("the opened query: references, preview, editor", () => {
     expect(pointGroups([])).toEqual({ total: 0, groups: [] });
   });
 
-  it("with a query open, the list is in its own short area and one press leads back to it", async () => {
+  it("with a query open, the list is in its own short area and one press leads back to the inbox", async () => {
     const q2 = { ...query, id: "q2", ref_number: "0100" };
     api.list.mockResolvedValue({ ok: true, data: { items: [query, q2] } });
     api.get.mockResolvedValue({ ok: true, data: query });
     render(<TechnicalQueriesView queryId="q1" />);
-    const back = await screen.findByRole("button", { name: "Back to the list of 2 queries" });
+    const back = await screen.findByRole("button", { name: "← Back to the inbox" });
     const list = screen.getByLabelText("Technical query list");
     expect(list).toHaveClass("kit-short-list");
     expect(within(list).getAllByRole("button")).toHaveLength(2);
-    list.scrollIntoView = vi.fn();
     fireEvent.click(back);
-    expect(list.scrollIntoView).toHaveBeenCalled();
+    expect(screen.queryByTestId("query-summary")).toBeNull();
+    expect(screen.getByLabelText("Technical query list")).not.toHaveClass("kit-short-list");
   });
 
   it("a Word form's text is laid out to its frame's width", async () => {

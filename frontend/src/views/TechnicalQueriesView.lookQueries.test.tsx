@@ -33,14 +33,14 @@ describe("the query page in one kit", () => {
   });
 
   it("asks to confirm each unconfirmed source document once, not under every one of its passages (#53)", async () => {
-    render(<TechnicalQueriesView isAdmin />);
+    render(<TechnicalQueriesView queryId="q1" isAdmin />);
     await screen.findAllByText("quote e1");
     expect(screen.getAllByTestId("confirm-source")).toHaveLength(2); // doc-a once, doc-b once
     expect(screen.getAllByTestId("evidence-needs-confirm-again")).toHaveLength(1); // doc-a's second passage: one short line
   });
 
   it("marks the proposed reply with the kit's own chip (#52)", async () => {
-    render(<TechnicalQueriesView isAdmin />);
+    render(<TechnicalQueriesView queryId="q1" isAdmin />);
     const chip = await screen.findByTestId("ai-to-check");
     expect(chip.className).toContain("kit-chip");
     expect(chip.getAttribute("data-word")).toBe("AI, to be checked");

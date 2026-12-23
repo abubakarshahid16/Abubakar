@@ -38,6 +38,7 @@ from .. import (
     technical_query_docx,
     technical_query_eml,
     technical_query_files,
+    technical_query_inbox,
     technical_query_jobs,
     technical_query_return,
     technical_query_send,
@@ -62,15 +63,32 @@ class _Open(BaseModel):
     model_config = ConfigDict(extra="allow")
 
 
+class InboxOut(BaseModel):
+    """A query's line in the correspondence inbox (`technical_query_inbox`). Every day is a Saudi day, every time is UTC as stored."""
+
+    received_at: str | None = None  # the first e-mail
+    follow_up_at: str | None = None  # the latest e-mail after it; None: no follow-up
+    latest_at: str | None = None  # the newest of the two: the list's order
+    day: str | None = None  # the day it stands under (of the latest e-mail)
+    status: Literal["In progress", "Draft", "Awaiting approval", "Approved", "Sent", "Failed", "Closed"]
+    deadline: str | None = None
+    deadline_state: Literal["confirmed", "form", "uncertain", "none", "reading"]
+    deadline_note: str | None = None
+    days_left: int | None = None  # below 0: overdue; None: no certain date, or nothing is owed any more
+    next_action: str
+
+
 class QueryOut(_Open):
     id: str
     subject: str
     status: str
     can_review: bool | None = None
+    inbox: InboxOut | None = None
 
 
 class QueryList(BaseModel):
     items: list[QueryOut]
+    today: str | None = None  # the Saudi day the inbox was read on
     can_review: bool | None = None  # whether the caller is a technical-query reviewer (the page shows reviewer-only parts by it)
 
 
@@ -495,7 +513,15 @@ def _safe_item(item: dict, scope: access.AccessScope) -> dict:
 
     # the letter only: a mark in the engineer's notes holds nothing (`technical_query_auto.approval_reasons`)
     shown["reply_holds"] = {"draft_id": latest["id"], "points": technical_query_checked.points(latest)} if latest else None
+    if shown.get("id") and shown.get("status"):
+        with connect() as conn:
+            shown["inbox"] = technical_query_inbox.describe(conn, [shown], _may_open(scope)).get(shown["id"])
     return shown
+
+
+def _may_open(scope: access.AccessScope) -> frozenset[str] | None:
+    """The files whose words this person may be told (None: all of them)."""
+    return None if scope.unrestricted else frozenset(scope.readable_with_attachments)
 
 
 def _off_subject(item: dict, scope: access.AccessScope) -> dict:
@@ -590,12 +616,15 @@ def list_technical_queries(
     from ..technical_query_subject import display_number
 
     items = [{key: row.get(key) for key in LIST_COLUMNS if key in row} for row in rows]
-    about = technical_query_about.lines(rows, None if scope.unrestricted else frozenset(scope.readable_with_attachments))
+    about = technical_query_about.lines(rows, _may_open(scope))
+    with connect() as conn:
+        inbox = technical_query_inbox.describe(conn, rows, _may_open(scope))
     for item, row in zip(items, rows, strict=True):
         item["about"] = about.get(row["id"])  # what a query is about, when its subject is only a number or a file name
         item["ref_display"] = display_number(row)  # the same number the Word letter prints
         item["reply_by"] = row.get("reply_by")
-    return {"items": items, "can_review": _reviewer(scope)}
+        item["inbox"] = inbox.get(row["id"])
+    return {"items": items, "can_review": _reviewer(scope), "today": technical_query_inbox.today().isoformat()}
 
 
 @router.get("/api/technical-queries/metrics", response_model=MetricsOut)
@@ -1195,6 +1224,26 @@ def triage_technical_query(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if item is None:
+        raise HTTPException(status_code=404, detail="technical query not found")
+    return _safe_item(item, scope)
+
+
+class DeadlineIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    deadline: str | None = Field(max_length=10)  # "2026-01-31"; null takes a person's date back
+
+
+@router.put("/api/technical-queries/{query_id}/deadline", response_model=QueryOut)
+def set_technical_query_deadline(query_id: str, body: DeadlineIn, scope: access.AccessScope = Depends(access.current_scope)):
+    """A person confirms or corrects the response deadline read from the contractor's form."""
+    _require_identity_to_write(scope)
+    try:
+        saved = technical_query_inbox.set_deadline(query_id, body.deadline, *_visible(scope))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    item = technical_queries.get(query_id, *_visible(scope)) if saved else None
     if item is None:
         raise HTTPException(status_code=404, detail="technical query not found")
     return _safe_item(item, scope)

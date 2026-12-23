@@ -529,7 +529,8 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
             <IngestionView connection={connection} onRetryConnection={recheck} />
           )}
           {view === "technicalQueries" && (
-            <TechnicalQueriesView queryId={route.kind === "view" ? route.recordId : undefined} isAdmin={canAdmin} />
+            <TechnicalQueriesView queryId={route.kind === "view" ? route.recordId : undefined} isAdmin={canAdmin}
+              onShow={(id) => onNavigate("technicalQueries", id)} />
           )}
           {view === "dashboard" && (
             <DashboardView

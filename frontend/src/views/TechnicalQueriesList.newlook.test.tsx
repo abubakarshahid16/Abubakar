@@ -1,7 +1,7 @@
 /** The query list in the new look after the walk of 22 Dec 2026: subject first and the number small, the query's own number not
  *  repeated in its subject, a mailbox problem said in words with what to do, and the shared setup advice under the list as quiet
  *  lines, never removed. Invented values only. */
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { TechnicalQuery } from "../api/client";
@@ -25,36 +25,19 @@ function show(over: Partial<Parameters<typeof TechnicalQueriesList>[0]> = {}) {
 }
 
 describe("the query list, new look", () => {
-  it("leads a row with its subject and says the number small on the second line; a row with no subject leads with its number", () => {
+  it("leads a row with its number, then its subject without that number", () => {
     show();
-    const [second, first, third] = within(screen.getByLabelText("Technical query list")).getAllByRole("button"); // one day: by kind and number
+    const rows = [...document.querySelectorAll<HTMLElement>(".kit-grouped__row")];
+    const [second, first, third] = rows; // one day: by kind and number
     // the own number goes from the subject, the project prefix before it stays (round 3: nothing before the number is guessed away);
     // no "TQ" discipline beside "TQ-80"
-    expect(first.querySelector(".kit-row-btn__first")?.textContent).toBe("90000-ABC-DEF");
+    expect(within(first).getByRole("button").textContent).toBe("90000-ABC-DEF");
     expect(within(first).getByTestId("query-tag").textContent).toBe("TQ-80");
     expect(first.textContent).not.toMatch(/TQ-00080|\bTQ\b(?!-)/);
-    expect(second.querySelector(".kit-row-btn__first")?.textContent).toBe("Invented coating question");
-    expect(within(second).getByTestId("query-tag").closest(".kit-row-btn__second")).toBeTruthy();
+    expect(within(second).getByRole("button").textContent).toBe("Invented coating question");
     expect(second.textContent).toContain("PRO");
-    expect(third.querySelector(".kit-row-btn__first")?.textContent).toBe("90000-ABC-DEF - Invented pump seal");
+    expect(within(third).getByRole("button").textContent).toBe("90000-ABC-DEF - Invented pump seal");
     expect(within(third).getByTestId("query-tag").textContent).toBe("TQ-81");
-  });
-
-  it("groups the queries by the day they came, today first, and shows only today's on one press (owner, 23 Dec 2026)", () => {
-    const now = new Date();
-    const old = { ...items[0], received_at: "2026-01-01T00:00:00Z" }, fresh = { ...items[1], received_at: now.toISOString() }, next = { ...items[2], ref_number: "9", received_at: now.toISOString() };
-    show({ items: [old, next, fresh] as TechnicalQuery[] });
-    const list = screen.getByLabelText("Technical query list");
-    const heads = within(list).getAllByTestId("day-heading").map((h) => h.textContent);
-    expect(heads).toHaveLength(2);
-    expect(heads[0]).toMatch(/^Today, .*\(2\)$/);
-    expect(heads[1]).toMatch(/2026 \(1\)$/);
-    expect(within(list).getAllByTestId("query-tag").map((t) => t.textContent)).toEqual(["CFC-07", "TQ-09", "TQ-80"]);
-    expect(within(list).getAllByTestId("row-received")[0].textContent).toMatch(/^came \d\d:\d\d$/);
-    fireEvent.click(screen.getByRole("button", { name: "Came today 2 (1 TQ, 1 CFC)" }));
-    expect(within(list).getAllByRole("button")).toHaveLength(2);
-    fireEvent.click(screen.getByRole("button", { name: "Sort by number" }));
-    expect(within(list).queryAllByTestId("day-heading")).toHaveLength(0);
   });
 
   it("says what a mailbox problem means and what to do, to an administrator and to everyone else", () => {

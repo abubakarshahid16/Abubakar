@@ -1,17 +1,37 @@
 /**
  * The Technical Queries list column, built ONLY from the shared kit (owner, 27 Nov 2026 03:30; standing rule R1; listed in kitPages.ts):
- * the page header, the mailbox chip, the count line that filters, one toolbar, and the queries as one- or two-line rows.
+ * the page header, the mailbox chip, the inbox filters, one toolbar, and THE CORRESPONDENCE INBOX (owner, 23 Dec 2026): one row a query, the
+ * newest e-mail first, grouped by its Saudi day. Every value of a row is the server's (`technicalQueryInbox.ts` only says it in words).
  * The mailbox panel, the filters, the new-query form and the More menu's contents are the page's own and come in as `panels`.
  */
-import { Fragment, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
-import { ChipButton, LinkButton, MoreMenu, Notice, PageHeader, RowButton, Button, Small, Stack, StatusChip, Tag, OneLine } from "../components/kit/Kit";
+import { Button, ChipButton, Filters, GroupedTable, LinkButton, MoreMenu, Notice, OneLine, OpenButton, PageHeader, Small, Stack, StatusChip, Tag } from "../components/kit/Kit";
 import type { TechnicalQuery, TechnicalQueryAssignee } from "../api/client";
-import { formatDay, formatWhen, parseWhen } from "../format/when";
+import { formatSaudi, saudiDay } from "../format/when";
 import { subjectView } from "../format/plainWords";
 import { NEW_LOOK } from "../look";
-import { countLine, evenTag, listSubject, numberWidth, queryTag, quickMatch, replyChip, statusChip, type QuickView } from "./technicalQueryQuestion";
+import { evenTag, listSubject, numberWidth, queryTag, replyChip } from "./technicalQueryQuestion";
+import { CHIPS, asksDeadline, countLine, dayHeading, daysWords, deadlineWords, inboxOf, newestFirst, quickMatch, type QuickView } from "./technicalQueryInbox";
+import { DeadlineEditor } from "./TechnicalQueryDeadline";
 import { approvalChipWords, type ApprovalMode } from "../api/replyApproval";
+
+const COLUMNS = [
+  { key: "ref", label: "TQ/CFC number" },
+  { key: "subject", label: "Subject" },
+  { key: "received", label: <>Received<br />(Saudi time)</>, card: "Received" },
+  { key: "follow", label: <>Latest<br />follow-up</>, card: "Latest follow-up" },
+  { key: "deadline", label: <>Response<br />deadline</>, card: "Response deadline" },
+  { key: "days", label: "Days left" },
+  { key: "status", label: "Status" },
+  { key: "next", label: "Next action", card: "Next" },
+];
+
+/** "23 Dec 2026," over "11:57": a narrow column keeps the day and the time whole. */
+function Time({ at }: { at: string | null }) {
+  const [day, time] = formatSaudi(at).split(", ");
+  return <><span className="kit-nowrap">{day}{time ? "," : ""}</span> {time ? <><br /><span className="kit-nowrap">{time}</span></> : null}</>;
+}
 
 export interface ListPanels {
   /** The mailbox's details, shown when its chip is open. */
@@ -43,29 +63,60 @@ export function TechnicalQueriesList(props: {
   isAdmin?: boolean;
   /** How replies are approved (null: switched off): in Optional mode a waiting reply's chip reads "Draft (not approved)". */
   approvalMode?: ApprovalMode | null;
+  /** The Saudi day the server read the list on: "today" for every filter and heading. */
+  today?: string | null;
+  /** A query changed from its row (its deadline was confirmed): the row the server now has. */
+  onChanged?: (query: TechnicalQuery) => void;
   /** While replies are being selected for approval, that list stands in place of these rows (never two lists stacked). */
   rowsHidden?: boolean;
   /** A query is open: on a window where the list stands above it, the rows scroll in their own short area. */
   shortList?: boolean;
 }) {
   const { chip, items, quick } = props;
-  const line = countLine(items);
+  const today = props.today ?? saudiDay(new Date().toISOString()) ?? "";
   // TQs AND CFCs APART (owner, 23 Dec 2026): one press, always in sight
   const [kind, setKind] = useState<"TQ" | "CFC" | null>(null);
+  const [byNumber, setByNumber] = useState(false);
+  const [confirming, setConfirming] = useState<string | null>(null); // the query whose deadline is being confirmed
   const ofKind = (k: "TQ" | "CFC") => items.filter((item) => item.ref_type === k).length;
   const mixed = ofKind("TQ") > 0 && ofKind("CFC") > 0;
-  // BY THE DAY IT CAME (owner, 23 Dec 2026: "I don't even know which TQs and CFCs came today"): today first, each day with its own heading and count
-  const today = formatDay(new Date().toISOString());
-  const [onlyToday, setOnlyToday] = useState(false);
-  const [byNumber, setByNumber] = useState(false);
-  const isToday = (item: TechnicalQuery) => formatDay(item.received_at) === today;
-  const cameToday = items.filter(isToday);
-  const shown = items.filter((item) => (!quick || quickMatch(quick, item)) && (!mixed || !kind || item.ref_type === kind) && (!onlyToday || isToday(item)))
-    .sort((a, b) => (byNumber ? 0 : cameAt(b) - cameAt(a)) || byNumberOrder(a, b));
+  // the filters count what a press shows: the chosen kind only
+  const pool = items.filter((item) => !mixed || !kind || item.ref_type === kind);
+  const line = countLine(pool);
+  const count = (view: QuickView) => pool.filter((item) => quickMatch(view, item, today)).length;
+  const shown = pool.filter((item) => !quick || quickMatch(quick, item, today))
+    .sort((a, b) => (byNumber ? 0 : newestFirst(a, b)) || byNumberOrder(a, b));
   const width = numberWidth(items);
   const noContractor = items.filter((item) => !item.contractor_name).length;
   const nobodyAll = items.length > 1 && items.every((i) => !i.assignee_user_id);
   const toggle = (view: QuickView) => props.onQuick(quick === view ? null : view);
+  const row = (item: TechnicalQuery) => {
+    const said = inboxOf(item);
+    const tag = evenTag(queryTag(item), width);
+    const reply = replyChip(item);
+    const who = item.assignee_user_id ? (props.assignees.find((p) => p.id === item.assignee_user_id)?.display_name ?? "a person") : nobodyAll ? "" : "Nobody assigned";
+    // the subject as words: underscores read as spaces; scan noise says it cannot be read (stored text is not changed)
+    const own = listSubject(item);
+    const title = (own ? subjectView(own).text || own : "") || tag || "No subject";
+    // a discipline code that only repeats the query's type ("TQ" beside "TQ-80") is not said again
+    const discipline = item.discipline_code && item.discipline_code.toUpperCase() !== (item.ref_type ?? "").toUpperCase() ? item.discipline_code : null;
+    const days = daysWords(said.days_left);
+    const people = [item.contractor_name, who].filter(Boolean).join(" · ");
+    return {
+      key: item.id, selected: props.selectedId === item.id, onOpen: () => props.onOpen(item.id),
+      cells: {
+        ref: tag || discipline ? <>{tag ? <span data-testid="query-tag" className="kit-nowrap">{tag}</span> : null} {discipline ? <Tag>{discipline}</Tag> : null}</> : null,
+        subject: <><OpenButton onClick={() => props.onOpen(item.id)}><OneLine title={title} lines={2}>{title}</OneLine></OpenButton>{people ? <span className="kit-meta">{people}</span> : null}</>,
+        received: said.received_at ? <span data-testid="row-received"><Time at={said.received_at} /></span> : "Date not readable",
+        follow: said.follow_up_at ? <span data-testid="row-follow-up"><Time at={said.follow_up_at} /></span> : <span className="kit-none">None</span>,
+        deadline: <span data-testid="row-deadline" title={said.deadline_note ?? undefined}><span className={said.deadline ? "kit-nowrap" : undefined}>{deadlineWords(said)}</span>{asksDeadline(said) ? <> <LinkButton aria-expanded={confirming === item.id} onClick={() => setConfirming(confirming === item.id ? null : item.id)}>Please confirm</LinkButton></> : null}</span>,
+        days: days ? <span data-testid="row-days" className={days.tone ? `kit-${days.tone}` : undefined}>{days.words}</span> : null,
+        status: <><StatusChip word={approvalChipWords(item.status, props.approvalMode ?? null, said.status)} testId="status-chip" />{reply ? <> <StatusChip word={reply} testId="reply-chip" /></> : null}</>,
+        next: said.next_action || null,
+      },
+      below: confirming === item.id ? <DeadlineEditor query={item} onSaved={(saved) => props.onChanged?.(saved)} onClose={() => setConfirming(null)} /> : undefined,
+    };
+  };
   return (
     <Stack gap={3}>
       <PageHeader title="Technical Queries and CFCs" titleId="technical-queries-title" lead="Questions and change requests from contractors, each with a drafted reply for an engineer to check." />
@@ -84,29 +135,27 @@ export function TechnicalQueriesList(props: {
         </div>
       ); })() : null}
       {props.panels.messages}
-      {/* THE COUNT LINE IS A FILTER: the status parts add up to the total; "of them" is said apart, never added */}
-      {props.loading ? <Small>Loading queries</Small> : (
-        <p data-testid="count-line" className="kit-lead">
+      {props.loading ? <Small>Loading queries</Small> : <>
+        {mixed ? <div role="group" aria-label="Show TQs or CFCs" className="kit-row kit-gap-2">
+          {([[null, `All ${items.length}`], ["TQ", `TQ ${ofKind("TQ")}`], ["CFC", `CFC ${ofKind("CFC")}`]] as const).map(([k, words]) => (
+            <Button key={words} size="sm" variant={kind === k ? "primary" : "secondary"} aria-pressed={kind === k} onClick={() => setKind(k)}>{words}</Button>))}
+        </div> : null}
+        {items.length > 0 ? <Filters label="Inbox filters">
+          {CHIPS.map(({ view, words }) => <Button key={view} size="sm" aria-pressed={quick === view} onClick={() => toggle(view)}>{words} {count(view)}</Button>)}
+          {count("confirm") > 0 || quick === "confirm" ? <Button size="sm" data-tone="check" aria-pressed={quick === "confirm"} onClick={() => toggle("confirm")}>Deadline to confirm {count("confirm")}</Button> : null}
+        </Filters> : null}
+        {/* EVERY STATUS WITH ITS NUMBER, EACH A FILTER: the parts add up to the total; "of them" is said apart, never added */}
+        <p data-testid="count-line" className="kit-small">
           <strong>{line.total} quer{line.total === 1 ? "y" : "ies"}{props.activeFilters > 0 ? " match the filters" : ""}</strong>{line.parts.length ? ": " : ""}
-          {/* a row with no chip is in the state most rows share: the count line names every state with its number (owner, 7 Dec 2026: no
-              "(no label)" words) */}
           {line.parts.map((part, index) => <span key={part.view}>{index ? ", " : ""}<LinkButton pressed={quick === part.view} onClick={() => toggle(part.view)}>{part.n} {part.words}</LinkButton></span>)}
           {line.ofThem ? <>. <LinkButton pressed={quick === "person"} onClick={() => toggle("person")}>{line.ofThem.n} of them {line.ofThem.words}</LinkButton></> : null}
           {quick ? <> · <LinkButton onClick={() => props.onQuick(null)}>show all</LinkButton></> : null}
         </p>
-      )}
-      {mixed ? <div role="group" aria-label="Show TQs or CFCs" className="kit-row kit-gap-2">
-        {([[null, `All ${items.length}`], ["TQ", `TQ ${ofKind("TQ")}`], ["CFC", `CFC ${ofKind("CFC")}`]] as const).map(([k, words]) => (
-          <Button key={words} size="sm" variant={kind === k ? "primary" : "secondary"} aria-pressed={kind === k} onClick={() => setKind(k)}>{words}</Button>))}
-      </div> : null}
-      {items.length > 0 ? <div role="group" aria-label="Day and order" className="kit-row kit-gap-2">
-        <Button size="sm" variant={onlyToday ? "primary" : "secondary"} aria-pressed={onlyToday} onClick={() => setOnlyToday((on) => !on)}>
-          {`Came today ${cameToday.length}${cameToday.length && mixed ? ` (${cameToday.filter((i) => i.ref_type === "TQ").length} TQ, ${cameToday.filter((i) => i.ref_type === "CFC").length} CFC)` : ""}`}</Button>
-        <Button size="sm" aria-pressed={byNumber} variant={byNumber ? "primary" : "secondary"} onClick={() => setByNumber((on) => !on)}>Sort by number</Button>
-      </div> : null}
+      </>}
       <div role="toolbar" aria-label="Query actions" className="kit-row kit-gap-2">
           <Button size="sm" onClick={props.onHand} aria-expanded={props.handOpen}>New query</Button>
           <Button size="sm" onClick={props.onFilters} aria-expanded={props.filtersOpen} aria-controls="query-filters">{props.activeFilters > 0 ? `Filters (${props.activeFilters} active)` : "Filters"}</Button>
+          {items.length > 0 ? <Button size="sm" aria-pressed={byNumber} onClick={() => setByNumber((on) => !on)}>Sort by number</Button> : null}
           {props.panels.more !== null ? <MoreMenu testId="more-menu">{props.panels.more}</MoreMenu> : null}
       </div>
       {props.panels.handForm}
@@ -117,42 +166,12 @@ export function TechnicalQueriesList(props: {
       {props.rowsHidden ? null : <div className={`kit-stack kit-gap-2${props.shortList ? " kit-short-list" : ""}`} aria-label="Technical query list">
         {items.length === 0 ? <Small>{props.importing ? "The import is running: queries appear here as their messages arrive." : "No technical queries have been imported."}</Small> : null}
         {items.length > 0 && shown.length === 0 ? <Small>None right now.</Small> : null}
-        {shown.map((item, at) => {
-          const day = formatDay(item.received_at);
-          const heads = !byNumber && (at === 0 || formatDay(shown[at - 1].received_at) !== day);
-          const words = statusChip(item.status, item.waiting_on_person).words;
-          const tag = evenTag(queryTag(item), width);
-          const reply = replyChip(item);
-          const who = item.assignee_user_id ? (props.assignees.find((p) => p.id === item.assignee_user_id)?.display_name ?? "a person") : nobodyAll ? "" : "Nobody assigned";
-          // the subject as words: underscores read as spaces; scan noise says it cannot be read (stored text is not changed)
-          const own = listSubject(item);
-          const title = own ? subjectView(own).text || own : "";
-          // a discipline code that only repeats the query's type ("TQ" beside "TQ-80") is not said again
-          const discipline = item.discipline_code && item.discipline_code.toUpperCase() !== (item.ref_type ?? "").toUpperCase() ? item.discipline_code : null;
-          // SUBJECT FIRST, NUMBER SMALL (walk of 22 Dec 2026): in the new look a row with a subject leads with it and says its number
-          // small on the second line; a row with no subject leads with its number
-          const numberSmall = NEW_LOOK && Boolean(title);
-          return (
-            <Fragment key={item.id}>
-            {heads ? <h3 className="pt-2 text-sm font-semibold text-slateish-100" data-testid="day-heading">{day === today ? `Today, ${day}` : day || "No date"} <span className="font-normal text-slateish-300">({shown.filter((i) => formatDay(i.received_at) === day).length})</span></h3> : null}
-            <RowButton selected={props.selectedId === item.id} onClick={() => props.onOpen(item.id)}
-              first={numberSmall ? <OneLine title={title} lines={2}>{title}</OneLine>
-                : <>{tag ? <Tag testId="query-tag">{tag}</Tag> : null}{discipline ? <Tag>{discipline}</Tag> : null}{title ? <OneLine title={title} lines={NEW_LOOK ? 2 : 1}>{title}</OneLine> : null}</>}
-              second={<>
-                {numberSmall && tag ? <span data-testid="query-tag" className="tabular-nums">{tag}</span> : null}
-                {numberSmall && discipline ? <span>{discipline}</span> : null}
-                <StatusChip word={approvalChipWords(item.status, props.approvalMode ?? null, words)} testId="status-chip" />
-                {reply ? <StatusChip word={reply} testId="reply-chip" /> : null}
-                {item.contractor_name || who ? <span>{[item.contractor_name, who].filter(Boolean).join(" · ")}</span> : null}
-                {day ? <span data-testid="row-received">came {byNumber ? formatWhen(item.received_at) : formatWhen(item.received_at).split(", ").pop()}</span> : null}
-                {item.due_at ? <span>due {formatWhen(item.due_at).split(",")[0]}</span> : null}
-                {/* SAID ONCE, NOT ON EVERY ROW (owner's written order, 27 Nov 2026 10:59): "No query number" is the count line's "N of them need a
-                    query number" (it filters to them) and "No contractor" is the notice above; a row carries neither, and the opened query
-                    still says its own problems in full */}
-              </>} />
-            </Fragment>
-          );
-        })}
+        {shown.length > 0 ? <GroupedTable caption="Technical queries and CFCs, the newest e-mail first. Times are Saudi time." columns={COLUMNS}
+          groups={groups(shown, byNumber).map(({ day, rows }) => ({
+            key: day ?? "none",
+            title: byNumber ? undefined : <span data-testid="day-heading">{dayHeading(day, today)} <span className="kit-grouped__count">({rows.length})</span></span>,
+            rows: rows.map((item) => row(item)),
+          }))} /> : null}
       </div>}
       {NEW_LOOK ? setupNotes(noContractor, nobodyAll, items.length, props.isAdmin) : null}
     </Stack>
@@ -178,9 +197,16 @@ function setupNotes(noContractor: number, nobodyAll: boolean, total: number, isA
   );
 }
 
-/** When a query came, as a number (its stored times are written in more than one way); one without a time comes last. */
-function cameAt(q: TechnicalQuery): number {
-  return (q.received_at ? parseWhen(q.received_at)?.getTime() : null) ?? 0;
+/** The rows under each day, in the order given; one group when they stand by number. */
+function groups(shown: TechnicalQuery[], byNumber: boolean): Array<{ day: string | null; rows: TechnicalQuery[] }> {
+  if (byNumber) return [{ day: null, rows: shown }];
+  const out: Array<{ day: string | null; rows: TechnicalQuery[] }> = [];
+  for (const item of shown) {
+    const day = inboxOf(item).day;
+    if (out.at(-1)?.day === day && out.length) out.at(-1)!.rows.push(item);
+    else out.push({ day, rows: [item] });
+  }
+  return out;
 }
 
 /** By number: the kind, then the number as a number (CFC 9 before CFC 10); one without a number comes last. */

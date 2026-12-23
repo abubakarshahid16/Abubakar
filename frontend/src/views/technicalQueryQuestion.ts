@@ -319,7 +319,7 @@ export function needsPerson(status: string, waitingOnPerson?: boolean | null): b
 /** The status in everyday words (owner: "DRAFTING - NORMAL means nothing to me"); a priority is said only when it is not normal. */
 export function plainStatus(status: string, priority?: string | null, waitingOnPerson?: boolean | null): string {
   const word: Record<string, string> = {
-    received: "In progress", triage: "In progress", drafting: "In progress", awaiting_review: "Waiting for approval",
+    received: "In progress", triage: "In progress", drafting: "In progress", awaiting_review: "Awaiting approval",
     changes_requested: "In progress: the reply is being changed", approved: "Approved, not sent yet", send_pending: "Approved, being sent",
     sent: "Sent", awaiting_confirmation: "Sent, waiting for the contractor to confirm", resolved: "Closed",
     duplicate: "Closed as a duplicate", cancelled: "Cancelled", failed: "Stopped by an error",
@@ -459,10 +459,10 @@ export function numberWidth(items: Array<Parameters<typeof queryTag>[0]>): numbe
 export function evenTag(tag: string | null, width: number): string | null {
   return tag ? tag.replace(/\d+$/, (n) => n.padStart(width, "0")) : null;
 }
-/** What the latest reply is, when it is not one to approve as it stands: written by the older AI on this computer, or none. */
+/** A reply the older AI on this computer wrote, not one to approve as it stands. (That there is no reply yet is the status itself.) */
 export function replyChip(q: { status: string; reply_by?: string | null }): string | null {
   if (["approved", "send_pending", "sent", "awaiting_confirmation", "resolved", "duplicate", "cancelled"].includes(q.status)) return null;
-  return q.reply_by === "local" ? "Old reply" : q.reply_by === null ? "No reply yet" : null; // undefined: an older server does not say
+  return q.reply_by === "local" ? "Old reply" : null;
 }
 
 const FILE_NAME_SUBJECT = /\.(pdf|docx?|xlsx?|pptx?|txt|msg|eml|png|jpe?g|tiff?|zip)\s*$/i;
@@ -517,18 +517,6 @@ export function listSubject(q: { subject: string; title_short?: string | null; r
   words = slugWords(words);
   if (!words || !/[A-Za-z]{2,}/.test(words)) return queryTag(q) ? "" : "No subject";
   return words;
-}
-
-/** One status chip per row, in four plain words (and the closed ones), with its tone. */
-export type ChipTone = "neutral" | "wait" | "done" | "problem";
-export function statusChip(status: string, waitingOnPerson?: boolean | null): { words: string; tone: ChipTone } {
-  if (needsPerson(status, waitingOnPerson)) return { words: NEEDS_PERSON, tone: "wait" };
-  if (status === "awaiting_review") return { words: "Waiting for approval", tone: "wait" };
-  if (status === "send_pending") return { words: "Approved", tone: "done" }; // approved and being sent: not yet "Sent"
-  if (["approved", "sent", "awaiting_confirmation"].includes(status)) return { words: status === "approved" ? "Approved" : "Sent", tone: "done" };
-  if (["resolved", "duplicate", "cancelled"].includes(status)) return { words: status === "resolved" ? "Closed" : status === "duplicate" ? "Duplicate" : "Cancelled", tone: "neutral" };
-  if (status === "failed") return { words: "Stopped by an error", tone: "problem" };
-  return { words: "In progress", tone: "neutral" };
 }
 
 /** A TQ, CFC or IQ number in a subject, in any form ("CFC-00007", "TQ 12", "IQ-A-3"). */
@@ -591,43 +579,6 @@ export function mailboxChip(
   }
   if (mailboxes.length) return { words: "Mailbox needs a label", tone: "wait" };
   return canManage ? { words: "No mailbox connected", tone: "wait" } : null;
-}
-
-/** The count line, which is also a filter: only the states that exist right now, each with its number. */
-export type QuickView = "waiting" | "needs" | "progress" | "person" | "approved" | "sent" | "closed" | "stopped";
-/** Each bucket holds exactly the rows whose status chip says its word (review of #1938: "2 approved" must never show a row chipped "Sent"). */
-const BUCKET_WORDS: Record<Exclude<QuickView, "person">, string[]> = {
-  waiting: ["Waiting for approval"], needs: [NEEDS_PERSON], progress: ["In progress"], approved: ["Approved"], sent: ["Sent"], closed: ["Closed", "Duplicate", "Cancelled"],
-  stopped: ["Stopped by an error"],
-};
-/** Whether a count-line part is the bucket of the rows whose chip says `chipWords` ("7 need a person" is the bucket of "Needs a person"). */
-export function partSays(view: QuickView, chipWords: string): boolean {
-  return view !== "person" && BUCKET_WORDS[view].includes(chipWords);
-}
-export function quickMatch(view: QuickView, q: { status: string; needs_person?: number | null; ref_type?: string | null; waiting_on_person?: boolean | null }): boolean {
-  if (view === "person") return Boolean(q.needs_person) || !q.ref_type;
-  return BUCKET_WORDS[view].includes(statusChip(q.status, q.waiting_on_person).words);
-}
-/** The count line (owner's live walk, 27 Nov 2026: "34 queries: 16 waiting, 18 in progress, 1 needs a person" made 35). `parts` are the
- *  status buckets: every query is in exactly one, so they always add up to the total. `ofThem` is the queries among those that need a
- *  person (a problem, not a status): said apart, as "N of them", so it is never added to the status counts. */
-export function countLine(items: Array<{ status: string; needs_person?: number | null; ref_type?: string | null; waiting_on_person?: boolean | null }>): {
-  total: number; parts: Array<{ view: QuickView; n: number; words: string }>; ofThem: { view: QuickView; n: number; words: string } | null;
-} {
-  const n = (v: QuickView) => items.filter((q) => quickMatch(v, q)).length;
-  const parts: Array<{ view: QuickView; n: number; words: string }> = [
-    { view: "waiting", n: n("waiting"), words: "waiting for approval" },
-    { view: "needs", n: n("needs"), words: n("needs") === 1 ? "needs a person" : "need a person" },
-    { view: "progress", n: n("progress"), words: "in progress" },
-    { view: "approved", n: n("approved"), words: "approved" },
-    { view: "sent", n: n("sent"), words: "sent" },
-    { view: "closed", n: n("closed"), words: "closed" },
-    { view: "stopped", n: n("stopped"), words: "stopped by an error" },
-  ];
-  const person = n("person");
-  return { total: items.length, parts: parts.filter((p) => p.n > 0), ofThem: person ? { view: "person", n: person, words: person === 1 ? "needs a query number" : "need a query number" } : null };
-  // the owner's words (written order, 27 Nov 2026 10:59): these are the queries whose subject has no full TQ, CFC or IQ number; the line
-  // is the one place it is said, and clicking it lists exactly them (the rows no longer carry a "No query number" chip)
 }
 
 /** A passage's match in plain words (owner's live walk, 27 Nov 2026 01:15: "8 of 22 key words" reads as machine talk); the counts stay

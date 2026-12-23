@@ -41,7 +41,7 @@ function open(data: Record<string, unknown> = {}) {
   api.list.mockResolvedValue({ ok: true, data: { items: [q] } });
   api.get.mockResolvedValue({ ok: true, data: q });
   api.generateDraft.mockResolvedValue({ ok: true, data: q });
-  render(<TechnicalQueriesView />);
+  render(<TechnicalQueriesView queryId="q1" />);
   return screen.findByText(q.subject as string, { selector: "h2" });
 }
 

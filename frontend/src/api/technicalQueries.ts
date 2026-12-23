@@ -69,6 +69,8 @@ export interface TechnicalQuery {
   company_text?: string | null;
   received_at: string;
   due_at: string | null;
+  /** The query's line in the correspondence inbox, worked out by the server. */
+  inbox?: QueryInbox | null;
   extracted_question_main?: string | null;
   extracted_question_folded?: string | null;
   email_question_note?: string | null;
@@ -124,6 +126,28 @@ export interface TechnicalQuery {
   /** Other queries the request names, looked up with the caller's own visibility (technical_query_refs, builder A, 27 Nov 2026):
    *  `held` false = not held here; held with no query_id = held, but outside what the caller may open (subject and status withheld). */
   cross_refs?: Array<{ reference: string; held: boolean; query_id: string | null; status: string | null; subject: string | null }>;
+}
+
+export type InboxStatus = "In progress" | "Draft" | "Awaiting approval" | "Approved" | "Sent" | "Failed" | "Closed";
+
+/** One query in the correspondence inbox (`technical_query_inbox.py`). Times are UTC as stored; every day is a Saudi day. */
+export interface QueryInbox {
+  /** The first e-mail. */
+  received_at: string | null;
+  /** The latest e-mail after the first; null when there is none. */
+  follow_up_at: string | null;
+  /** The newest of the two: the list's order. */
+  latest_at: string | null;
+  /** The day the query stands under. */
+  day: string | null;
+  status: InboxStatus;
+  deadline: string | null;
+  /** confirmed: a person set it; form: read from the contractor's form; uncertain: a person must confirm it; reading: not read yet. */
+  deadline_state: "confirmed" | "form" | "uncertain" | "none" | "reading";
+  deadline_note: string | null;
+  /** Below 0: overdue. Null: no certain date, or nothing is owed any more. */
+  days_left: number | null;
+  next_action: string;
 }
 
 export interface TechnicalQueryFilters {
@@ -260,7 +284,7 @@ export function returnedFileHref(id: string, attachmentId: string | null | undef
 }
 
 export const technicalQueriesApi = {
-  list: (filters: TechnicalQueryFilters = {}): Promise<Result<{ items: TechnicalQuery[]; can_review?: boolean | null }>> =>
+  list: (filters: TechnicalQueryFilters = {}): Promise<Result<{ items: TechnicalQuery[]; can_review?: boolean | null; /** The Saudi day the list was read on. */ today?: string | null }>> =>
     request(queryPath(filters), undefined, hasArrayField("items")),
   metrics: (filters: Omit<TechnicalQueryFilters, "status"> = {}): Promise<Result<Record<string, number>>> =>
     request(queryPath(filters).replace("/technical-queries", "/technical-queries/metrics")),
@@ -304,6 +328,9 @@ export const technicalQueriesApi = {
     request(`/technical-queries/${encodeURIComponent(id)}/assignment`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ assignee_user_id: assigneeUserId }) }),
   triage: (id: string, fields: { contractor_name: string | null; department: string | null; priority: string; due_at: string | null }): Promise<Result<TechnicalQuery>> =>
     request(`/technical-queries/${encodeURIComponent(id)}/triage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fields) }),
+  /** A person confirms or corrects the response deadline; null takes it back, and the form's own date shows again. */
+  setDeadline: (id: string, deadline: string | null): Promise<Result<TechnicalQuery>> =>
+    request(`/technical-queries/${encodeURIComponent(id)}/deadline`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ deadline }) }),
   /** Files a mailbox attachment into the library on purpose, with a role (until then it stays out of search, Chat and the review picker). */
   fileIntoLibrary: (id: string, attachmentId: string, role: string): Promise<Result<TechnicalQuery>> =>
     request(`/technical-queries/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}/file-into-library`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role }) }),

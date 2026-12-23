@@ -243,6 +243,9 @@ def _ensure_schema() -> None:
         from . import technical_query_redraft
 
         technical_query_redraft.create_tables(conn)  # the administrator's "redraft on the Claude app" runs (ids and counts only)
+        from . import technical_query_inbox
+
+        technical_query_inbox.create_table(conn)  # the deadlines read from the forms, and who confirmed one (the page's inbox)
         columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(technical_queries)")
         }

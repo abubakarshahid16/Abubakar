@@ -133,8 +133,8 @@ describe("read in ten seconds (owner, 26 Nov 2026 22:41)", () => {
     expect(plainStatus("drafting", "normal", true)).toBe("Needs a person");
     expect(plainStatus("drafting", "high", true)).toBe("Needs a person · high priority");
     expect(plainStatus("drafting", "normal", false)).toBe("In progress");
-    expect(plainStatus("awaiting_review", "normal", true)).toBe("Waiting for approval");
-    expect(plainStatus("awaiting_review", "high")).toBe("Waiting for approval · high priority");
+    expect(plainStatus("awaiting_review", "normal", true)).toBe("Awaiting approval");
+    expect(plainStatus("awaiting_review", "high")).toBe("Awaiting approval · high priority");
   });
   it("four steps, each with its own state", () => {
     const cited = JSON.stringify([{ label: "S1", evidence_id: "e1" }]);

@@ -60,12 +60,12 @@ describe("Technical Queries screen", () => {
   });
 
   it("states how many contracts the evidence search covered", async () => {
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     expect((await screen.findByTestId("evidence-coverage")).textContent).toBe("Searched 19 of 20 contracts, hits in 6. 1 could not be searched.");
   });
 
   it("opens with what the contractor is asking as one readable list: the lead-in, then each request numbered with where it was found (owner, 26 Nov 2026)", async () => {
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     const readable = await screen.findByTestId("question-readable");
     expect(within(readable).getByText("See attached.")).toBeTruthy();
     expect(within(readable).getByText("What is the minimum coating thickness?")).toBeTruthy();
@@ -81,7 +81,7 @@ describe("Technical Queries screen", () => {
   it("lists only the first few found requests; the rest are marked as possibly missed and one can be added as the next number", async () => {
     const many = Array.from({ length: BOX_FOUND + 3 }, (_, i) => ({ question: `Please confirm invented item ${i + 1}?`, filename: "long.pdf", page: i + 1 }));
     api.get.mockResolvedValue({ ok: true, data: { ...query, extracted_question: "", extracted_question_main: "", proposed_questions: many } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     const readable = await screen.findByTestId("question-readable");
     expect(within(readable).getAllByRole("listitem")).toHaveLength(BOX_FOUND);
     expect(screen.getByTestId("question-mark").textContent).toBe("3 more lines were found on the form and are not in the list: one may be a request. Check below.");
@@ -96,7 +96,7 @@ describe("Technical Queries screen", () => {
       { question: "Please confirm the invented rating?", filename: "form.pdf", page: 1 },
       { question: "Please clarify the invented limit?", filename: "form.pdf", page: 3 },
     ] } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     const readable = await screen.findByTestId("question-readable");
     expect(readable.textContent).toContain("About Invented tie-in, the contractor asks for the following:");
     expect(within(readable).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
@@ -107,7 +107,7 @@ describe("Technical Queries screen", () => {
 
   it("shows the evidence job's progress, and which attachment pages were not read", async () => {
     api.get.mockResolvedValue({ ok: true, data: { ...query, attachment_reading: [{ filename: "query.pdf", pages_read: 5, page_count: 12, line: "query.pdf: pages 1 to 5 of 12 read; pages 6 to 12 were not read." }], evidence_job: { id: "j1", state: "running", progress_done: 3, progress_total: 20, label: "searching contract 4 of 20", error: null } } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     expect((await screen.findByTestId("evidence-progress")).textContent).toContain("searching contract 4 of 20 (3 of 20)");
     expect(screen.getByTestId("attachment-reading").textContent).toBe("query.pdf: pages 1 to 5 of 12 read; pages 6 to 12 were not read.");
   });
@@ -116,7 +116,7 @@ describe("Technical Queries screen", () => {
     api.get.mockResolvedValue({ ok: true, data: { ...query,
       evidence_coverage: { searched: 20, of: 20, hits_in: 5, failed: 0, line: "Searched 20 of 20 contracts, hits in 5.", matching_passages: 0, key_terms: 5, top_rerank_score: 0.412 },
       evidence: [{ id: "e1", document_id: "c1", page_start: 4, locator: "6.1 Painting", match_count: 1, match_terms: 5, match_ok: 0, rank_score: 0.412, exact_quote: "x", evidence_state: "proposed", supersession_state: "current" }] } });
-    const { container } = render(<TechnicalQueriesView />);
+    const { container } = render(<TechnicalQueriesView queryId="q1" />);
     expect(await screen.findByText(/Open source, 6\.1 Painting, page 4/)).toBeTruthy();
     expect(screen.queryByTestId("evidence-top-score")).toBeNull(); // the raw relevance score is not shown (Q1)
     expect(screen.getByText(/suggested, not kept yet/)).toBeTruthy(); // the source's states in words (Q2)
@@ -133,7 +133,7 @@ describe("Technical Queries screen", () => {
         { id: "e1", document_id: "c1", page_start: 4, locator: "Schedule B, 4.2.1 Invented Lining", source_kind: "contract document", source_name: "ZQ-INVENTED-SCHEDULE-B", exact_quote: "x", evidence_state: "proposed", supersession_state: "current" },
         { id: "e2", document_id: "s1", page_start: 9, locator: "6.1 Invented Coating", source_kind: "company standard", source_name: "ZQ-STD-001", exact_quote: "y", evidence_state: "proposed", supersession_state: "current" },
       ] } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     const sources = (await screen.findAllByTestId("evidence-source")).map((node) => node.textContent);
     // the name now sits INSIDE the link's own words (owner, 27 Nov 2026: a copied link must read as the document, not a raw address)
     expect(sources).toEqual(["ZQ-INVENTED-SCHEDULE-B (contract document)", "ZQ-STD-001 (company standard)"]);
@@ -149,7 +149,7 @@ describe("Technical Queries screen", () => {
         { id: "e2", document_id: "l1", page_start: 2, source_kind: "document", source_name: "ZQ-INVENTED-LETTER", authority: "contractor_proposal", authority_words: "contractor's document, not a COMPANY requirement", exact_quote: "y", evidence_state: "proposed", supersession_state: "current" },
         { id: "e3", document_id: "x1", page_start: 1, source_kind: "document", source_name: "ZQ-OLD", exact_quote: "z", evidence_state: "proposed", supersession_state: "current" },
       ] } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     const kinds = (await screen.findAllByTestId("evidence-authority")).map((node) => node.textContent);
     expect(kinds).toEqual(["contract requirement", "contractor's document, not a COMPANY requirement"]); // a row stored without it shows none
   });
@@ -160,7 +160,7 @@ describe("Technical Queries screen", () => {
         { id: "e1", document_id: "c1", page_start: 4, exact_quote: "x", evidence_state: "proposed", supersession_state: "current", not_given_to_draft: true },
         { id: "e2", document_id: "c2", page_start: 2, exact_quote: "y", evidence_state: "proposed", supersession_state: "current", not_given_to_draft: false },
       ] } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     const marked = await screen.findAllByTestId("evidence-not-given");
     expect(marked.map((node) => node.textContent)).toEqual(["not used for the reply: a word check found it is about a different subject"]);
   });
@@ -173,7 +173,7 @@ describe("Technical Queries screen", () => {
         { id: "e3", document_id: "c3", page_start: 6, exact_quote: "z", evidence_state: "proposed", supersession_state: "unknown" },
         { id: "e4", document_id: "c4", page_start: 7, exact_quote: "w", evidence_state: "rejected", supersession_state: "unknown" },
       ] } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     const notes = (await screen.findAllByTestId("evidence-needs-confirm")).map((node) => node.textContent);
     // the kept passage and the one not yet kept, both with an unconfirmed source; not the confirmed one, not the rejected one
     expect(notes).toEqual([
@@ -186,7 +186,7 @@ describe("Technical Queries screen", () => {
     api.get.mockResolvedValue({ ok: true, data: { ...query, status: "approved", confirmed_question: "What applies?", evidence: [{ id: "e1", document_id: "contract-1", page_start: 1, exact_quote: "x", evidence_state: "verified", supersession_state: "current" }],
       claude_documents: { contracts: [{ document_id: "contract-1", name: "contract-1" }], standards: [], waiting_revision: 0 } } });
     api.generateDraft.mockResolvedValue({ ok: true, data: query });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     await screen.findByText("Coating question", { selector: "h2" });
     expect(screen.queryByText("Send approved response")).toBeNull();
     expect(screen.getByText(/The app never emails the contractor/)).toBeTruthy(); // the owner has not approved sending (27 Nov wording)
@@ -197,7 +197,7 @@ describe("Technical Queries screen", () => {
 
   it("shows the server's refusal when Claude is chosen for the draft", async () => {
     api.get.mockResolvedValue({ ok: true, data: { ...query, confirmed_question: "What applies?" } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     await screen.findByText("Coating question", { selector: "h2" });
     fireEvent.click(screen.getByText("Write the reply again"));
     await waitFor(() => expect(api.generateDraft).toHaveBeenCalledWith("q1", "claude", []));
@@ -230,7 +230,7 @@ describe("Technical Queries screen", () => {
     const withFile = { ...query, messages: [{ id: "m1", from_address: "a@b.example", to_addresses: [], cc_addresses: [], sent_at: null, received_at: "x", subject: "s", body: "b", raw_message_hash: null, attachments: [{ id: "a1", filename: "query.pdf", size_bytes: 10, document_id: "d1", filed_at: null, scan_status: "static_check_clean", parse_status: "ready" }] }] };
     api.get.mockResolvedValue({ ok: true, data: withFile });
     api.fileIntoLibrary.mockResolvedValue({ ok: true, data: { ...withFile, messages: [{ ...withFile.messages[0], attachments: [{ ...withFile.messages[0].attachments[0], filed_at: "2026-11-26T00:00:00Z" }] }] } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     expect((await screen.findByTestId("attachment-unfiled")).textContent).toContain("kept out of the library");
     // the paper opens by the query's own route (the general document route says 404 for an unfiled attachment)
     // twice since 23 Dec 2026: under the question (the original document) and in the e-mail part, the same route
@@ -245,7 +245,7 @@ describe("Technical Queries screen", () => {
 
   it("creates a query by hand with its papers, with no mailbox", async () => {
     api.createByHand.mockResolvedValue({ ok: true, data: { item: { ...query, id: "q2", subject: "By hand" }, uploaded: 1 } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     fireEvent.click(await screen.findByText("New query")); // the toolbar (owner, 27 Nov 2026)
     fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "By hand" } });
     fireEvent.change(screen.getByLabelText("The question, as asked"), { target: { value: "Is it allowed?" } });
@@ -264,7 +264,7 @@ describe("Technical Queries screen", () => {
     const running = { id: "mb", email: "box@example.test", connection_state: "active", label_id: "L1", last_checked_at: "2026-11-26T01:20:00Z",
       import_job: { id: "j1", kind: "import", state: "running", total: 35, done: 12, failed: 1, error: null, failures: [{ subject: "Invented subject one", reason: "the message could not be imported (ValueError)" }] } };
     api.mailboxes.mockResolvedValue({ ok: true, data: { items: [running] } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     fireEvent.click(await screen.findByTestId("mailbox-chip")); // the mailbox details sit behind its chip (owner, 27 Nov 2026)
     fireEvent.click(await screen.findByText("Choose label"));
     fireEvent.click(await screen.findByText("Activate selected label"));
@@ -280,7 +280,7 @@ describe("Technical Queries screen", () => {
     const job = { id: "j", kind: "import", state: "done", total: 7, done: 7, failed: 0, error: null, failures: [], imported: 3, queries: 2,
       skipped: { "our replies, added to their query (sent by us)": 3, "sent from this mailbox, with no query of its thread or number yet": 1 } };
     api.mailboxes.mockResolvedValue({ ok: true, data: { items: [{ id: "mb", email: "box@example.test", connection_state: "active", label_id: "L1", last_checked_at: null, import_job: job }] } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     fireEvent.click(await screen.findByTestId("mailbox-chip")); // the mailbox details sit behind its chip (owner, 27 Nov 2026)
     expect((await screen.findByTestId("import-done")).textContent).toBe(
       "Import finished: 7 messages in 2 queries: 3 imported, 3 our replies, added to their query (sent by us), 1 sent from this mailbox, with no query of its thread or number yet.",
@@ -290,7 +290,7 @@ describe("Technical Queries screen", () => {
   it("never says 'imported 77 of 77' for an import that ran before the reasons were counted: it says what is stored", async () => {
     const old = { id: "j", kind: "import", state: "done", total: 77, done: 77, failed: 0, error: null, failures: [], imported: 77, skipped: {}, queries: 33, messages: 36, reasons_recorded: false };
     api.mailboxes.mockResolvedValue({ ok: true, data: { items: [{ id: "mb", email: "box@example.test", connection_state: "active", label_id: "L1", last_checked_at: null, import_job: old }] } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     fireEvent.click(await screen.findByTestId("mailbox-chip")); // the mailbox details sit behind its chip (owner, 27 Nov 2026)
     const said = (await screen.findByTestId("import-done")).textContent;
     expect(said).toBe("Import finished: processed 77 messages; 36 stored as messages of 33 queries; the reason the other 41 were not stored was not recorded for this import (it ran before this was counted).");
@@ -315,7 +315,7 @@ describe("Technical Queries screen", () => {
         import_job: { id: "j", kind: "import", state: "running", total: 77, done: 12, failed: 0, error: null, failures: [], imported: 12 } };
       api.mailboxes.mockResolvedValue({ ok: true, data: { items: [running] } });
       api.list.mockResolvedValue({ ok: true, data: { items: [] } });
-      render(<TechnicalQueriesView />);
+      render(<TechnicalQueriesView queryId="q1" />);
       expect(await screen.findByText("The import is running: queries appear here as their messages arrive.")).toBeTruthy();
       expect(screen.queryByText("No technical queries have been imported.")).toBeNull();
       api.list.mockClear();
@@ -333,7 +333,7 @@ describe("Technical Queries screen", () => {
     const message = { id: "m", from_address: "x@example.test", to_addresses: people.slice(0, 3), cc_addresses: people.slice(3), sent_at: null, received_at: "x", subject: "s", body: "b", raw_message_hash: null, attachments: [] };
     const note = "No question in the email text. The question is in the attachment: form.docx; the proposed question below comes from it.";
     api.get.mockResolvedValue({ ok: true, data: { ...query, extracted_question: "From: someone", extracted_question_main: "", email_question_note: note, messages: [message] } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     expect(await screen.findByText(note)).toBeTruthy();
     expect(screen.getAllByTestId("mail-people").map((p) => p.textContent)).toEqual(["To/Cc: 43 people"]);
     expect(screen.queryByText("From: someone")).toBeNull();
@@ -345,7 +345,7 @@ describe("Technical Queries screen", () => {
     const message = { id: "m", from_address: "x@example.test", to_addresses: [], cc_addresses: [], sent_at: null, received_at: "x", subject: "s", body: "b", raw_message_hash: null,
       attachments: [att("query.pdf", "application/pdf", true), att("logo.png", "image/png", false), att("answer.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", false), att("calc.xlsm", "application/vnd.ms-excel.sheet.macroenabled.12", false)] };
     api.get.mockResolvedValue({ ok: true, data: { ...query, messages: [message] } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     const box = await screen.findByTestId("attachments-read");
     expect(box.textContent).toContain("1 of 4 attachments read.");
     expect(box.textContent).toContain("logo.png: picture, not read");
@@ -370,7 +370,7 @@ describe("Technical Queries screen", () => {
       body: "Invented question?\n\nBest regards,\nInvented notice", body_main: "Invented question?", body_folded: "Best regards,\nInvented notice",
       attachments: [{ id: "a", filename: "logo.png", media_type: "image/png", size_bytes: 1, document_id: null, scan_status: "pending", parse_status: "pending" }] };
     api.get.mockResolvedValue({ ok: true, data: { ...query, messages: [message] } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     const folded = await screen.findByTestId("mail-folded");
     expect(folded.tagName).toBe("DETAILS");
     expect(folded.hasAttribute("open")).toBe(false);
@@ -383,7 +383,7 @@ describe("Technical Queries screen", () => {
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll;
     api.list.mockResolvedValue({ ok: true, data: { items: [{ ...query, id: "q1", subject: "First" }, { ...query, id: "q2", subject: "Second" }] } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     fireEvent.click(await screen.findByText("Second"));
     await waitFor(() => expect(scroll.mock.calls.length).toBeGreaterThanOrEqual(2)); // the page top on arrival, then the detail
     const region = screen.getByRole("region", { name: "Technical Queries and CFCs" });
@@ -393,7 +393,7 @@ describe("Technical Queries screen", () => {
   it("marks our own reply in a query's thread 'Sent by us'", async () => {
     const message = (id: string, inbound: number) => ({ id, is_inbound: inbound, from_address: "x@example.test", to_addresses: [], cc_addresses: [], sent_at: null, received_at: "x", subject: "s", body: "b", raw_message_hash: null, attachments: [] });
     api.get.mockResolvedValue({ ok: true, data: { ...query, messages: [message("in", 1), message("ours", 0)] } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     expect((await screen.findAllByTestId("sent-by-us")).length).toBe(1);
   });
 
@@ -401,7 +401,7 @@ describe("Technical Queries screen", () => {
     const active = { id: "mb", email: "box@example.test", connection_state: "active", label_id: "L1", last_checked_at: null, import_job: { id: "j", kind: "import", state: "done", total: 77, done: 77, failed: 0, error: null, failures: [] } };
     api.mailboxes.mockResolvedValue({ ok: true, data: { items: [active] } });
     api.importAgain.mockResolvedValue({ ok: true, data: { import_job: "j2" } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     fireEvent.click(await screen.findByTestId("mailbox-chip")); // the mailbox details sit behind its chip (owner, 27 Nov 2026)
     fireEvent.click(await screen.findByText("Import the label again"));
     expect(api.importAgain).not.toHaveBeenCalled();
@@ -413,7 +413,7 @@ describe("Technical Queries screen", () => {
   it("offers the contractor code in the number first and says 'contractor not set' instead of 'Unknown'", async () => {
     api.routingRules.mockResolvedValue({ ok: true, data: { items: [] } });
     api.list.mockResolvedValue({ ok: true, data: { items: [{ ...query, id: "q1", subject: "Unmapped", contractor_name: null }] } });
-    render(<TechnicalQueriesView isAdmin />);
+    render(<TechnicalQueriesView queryId="q1" isAdmin />);
     // a short chip on the row, the full sentence on hover (owner, 27 Nov 2026)
     // said once above the list (H's audit, 27 Nov 2026 (d)), not as a chip on every row
     expect((await screen.findByTestId("no-contractor-note")).textContent).toMatch(/Add the contractor.s code once, under More, .Rules for who it goes to.\. Every query with that code then gets its contractor\./);
@@ -428,7 +428,7 @@ describe("Technical Queries screen", () => {
     api.mailboxes.mockResolvedValue({ ok: true, data: { items: [] } });
     api.prepareAllPlan.mockResolvedValue({ ok: true, data: { unprepared: 33, minutes_each: 5, waiting_or_running: 0 } });
     api.prepareAllStart.mockResolvedValue({ ok: true, data: { unprepared: 0, minutes_each: 5, waiting_or_running: 33, queued_now: 33 } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     fireEvent.click(await screen.findByText("Find the sources for every query not prepared yet")); // in More (owner, 27 Nov 2026)
     expect((await screen.findByTestId("confirm-prepare-all")).textContent).toContain(
       "33 queries are not prepared yet, or were prepared by older question rules with no confirmed question (their question is proposed again from the attached form): about 5 min each (measured on the last prepared queries), one at a time in the background. Prepared queries and confirmed questions are kept.",
@@ -443,7 +443,7 @@ describe("Technical Queries screen", () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify(status), { status: 200, headers: { "Content-Type": "application/json" } }));
     vi.stubGlobal("fetch", fetchMock);
     api.mailboxes.mockResolvedValue({ ok: true, data: { items: [] } });
-    const { unmount } = render(<TechnicalQueriesView />);
+    const { unmount } = render(<TechnicalQueriesView queryId="q1" />);
     expect(await screen.findByTestId("redraft-local")).toBeTruthy();
     const pick = screen.getByLabelText("How many in this run") as HTMLSelectElement;
     expect(pick.value).toBe("3");
@@ -455,7 +455,7 @@ describe("Technical Queries screen", () => {
     expect(JSON.parse(String(post[1].body))).toEqual({ cap: 10 });
     unmount();
     api.mailboxes.mockResolvedValue({ ok: false, error: { message: "no" } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     await screen.findByTestId("evidence-coverage");
     expect(screen.queryByTestId("redraft-local")).toBeNull();
     vi.unstubAllGlobals();
@@ -465,7 +465,7 @@ describe("Technical Queries screen", () => {
     const active = { id: "mb", email: "box@example.test", connection_state: "active", label_id: "L1", last_checked_at: null, import_job: { id: "j", kind: "import", state: "done", total: 3, done: 3, failed: 0, error: null, failures: [] } };
     api.mailboxes.mockResolvedValue({ ok: true, data: { items: [active] } });
     api.checkNow.mockResolvedValue({ ok: true, data: { import_job: "j2" } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     fireEvent.click(await screen.findByTestId("mailbox-chip")); // the mailbox details sit behind its chip (owner, 27 Nov 2026)
     expect((await screen.findByTestId("import-done")).textContent).toBe("Import finished: 3 messages: 3 imported.");
     fireEvent.click(await screen.findByText("Check now"));
@@ -477,7 +477,7 @@ describe("Technical Queries screen", () => {
       import_job: { id: "j", kind: "import", state: "queued", total: 0, done: 0, failed: 0, error: "Gmail could not be read just now. It will try again by itself, or use Check now.", failures: [] } };
     api.mailboxes.mockResolvedValue({ ok: true, data: { items: [waiting] } });
     api.checkNow.mockResolvedValue({ ok: true, data: { import_job: "j" } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     fireEvent.click(await screen.findByTestId("mailbox-chip")); // the mailbox details sit behind its chip (owner, 27 Nov 2026)
     await waitFor(() => expect(screen.getAllByRole("alert").some((a) => (a.textContent ?? "").includes("try again by itself"))).toBe(true));
     expect(screen.queryByTestId("import-progress")).toBeNull();
@@ -489,7 +489,7 @@ describe("Technical Queries screen", () => {
     const stopped = { id: "mb", email: "box@example.test", connection_state: "error", label_id: "L1", last_checked_at: null, status_note: "Gmail could not be read after several tries, so the checking stopped.", import_job: null };
     api.mailboxes.mockResolvedValue({ ok: true, data: { items: [stopped] } });
     api.checkNow.mockResolvedValue({ ok: true, data: { import_job: "j" } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     fireEvent.click(await screen.findByTestId("mailbox-chip")); // the mailbox details sit behind its chip (owner, 27 Nov 2026)
     expect((await screen.findByTestId("mailbox-stopped")).textContent).toContain("is not being checked. Gmail could not be read after several tries");
     fireEvent.click(await screen.findByText("Check now"));
@@ -501,7 +501,7 @@ describe("Technical Queries screen", () => {
     const withRef = { ...query, id: "q1", subject: "PRJ-CON-CO-TQ-12 - PIPING_a_Coating question", ref_type: "TQ", ref_number: "12", discipline_code: "PIPING", title_short: "Coating question", needs_person: 0 };
     const noRef = { ...query, id: "q2", subject: "Please advise", needs_person: 1 };
     api.list.mockResolvedValue({ ok: true, data: { items: [withRef, noRef] } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     // the row's tag, discipline and short title; a subject with no number gets a short chip, the sentence on hover (owner, 27 Nov 2026)
     expect((await screen.findAllByTestId("query-tag")).map((t) => t.textContent)).toEqual(["TQ-12"]);
     expect(screen.getByText("PIPING")).toBeTruthy();
@@ -525,7 +525,7 @@ describe("Technical Queries screen", () => {
     Element.prototype.scrollIntoView = scroll;
     api.list.mockResolvedValue({ ok: true, data: { items: [{ ...query, id: "q1", subject: "First query" }] } });
     api.mailboxes.mockResolvedValue({ ok: true, data: { items: [] } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     expect(await screen.findByText("First query")).toBeTruthy();
     expect(scroll).toHaveBeenCalled(); // the page opens at its top
     expect(screen.queryByLabelText("Status")).toBeNull(); // folded: none of the fields shows
@@ -545,7 +545,7 @@ describe("Technical Queries screen", () => {
   });
 
   it("reads top to bottom (owner, 26 Nov 2026 22:41; Part 3, 27 Nov): one sentence, the ask, the reply, what the sources say, then everything else folded", async () => {
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     const headline = await screen.findByTestId("query-headline");
     const question = screen.getByRole("heading", { name: "Contractor\u2019s question" });
     const sources = screen.getByRole("heading", { name: "Contractual basis" });
@@ -579,7 +579,7 @@ describe("Technical Queries screen", () => {
     const at = "2026-11-20T08:30:00Z";
     const mail = { id: "m1", received_at: at, from_address: "contractor@example.test", to_addresses: [], cc_addresses: [], subject: "Invented", body: "Invented.", attachments: [] };
     api.get.mockResolvedValue({ ok: true, data: { ...query, confirmed_question: "Invented?", confirmed_question_at: at, messages: [mail] } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView queryId="q1" />);
     expect(await screen.findByText(`Received: ${formatWhen(at)}`)).toBeTruthy();
     expect(screen.getByText(new RegExp(`Checked by an engineer on ${formatWhen(at).replace(/[+]/g, "\\+")}`))).toBeTruthy();
     expect(screen.queryByText(new RegExp(at))).toBeNull();

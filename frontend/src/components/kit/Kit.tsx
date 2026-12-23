@@ -4,7 +4,7 @@
  * styles none of them itself. The parts take no colour, size or className for their look: a new need is added HERE first.
  * Styling lives in kit.css; status colours are fixed per word in chipWords.ts.
  */
-import { forwardRef, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
+import { Fragment, forwardRef, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
 
 import "./kit.css";
 import { toneOfWord } from "./chipWords";
@@ -86,6 +86,48 @@ export function Table({ caption, columns, rows, numeric = [], scroll = false }: 
       </table>
     </div>
   );
+}
+
+/** A table in groups, each with its heading row (an inbox by day), whose rows open an item. When its box is narrow (a phone, a side
+ *  column) each row becomes a card, with the column's name in front of a value; the same elements, never a second copy. The opening
+ *  button stands in a cell (`OpenButton`); a press anywhere else on the row opens it too. `below` is a full-width part under a row. */
+export function GroupedTable({ caption, columns, groups }: {
+  caption: string;
+  columns: Array<{ key: string; label: ReactNode; /** Its name on a card; none: the value speaks for itself. */ card?: string }>;
+  groups: Array<{ key: string; title?: ReactNode; rows: Array<{ key: string; selected?: boolean; onOpen: () => void; cells: Record<string, ReactNode>; below?: ReactNode }> }>;
+}) {
+  return (
+    <div className="kit-grouped-wrap">
+      <table className="kit-grouped" role="table">
+        <caption className="sr-only">{caption}</caption>
+        <thead role="rowgroup"><tr role="row">{columns.map((c) => <th key={c.key} scope="col" role="columnheader" data-col={c.key}>{c.label}</th>)}</tr></thead>
+        {groups.map((g) => (
+          <tbody key={g.key} role="rowgroup">
+            {g.title ? <tr role="row" className="kit-grouped__title"><th scope="rowgroup" role="rowheader" colSpan={columns.length}>{g.title}</th></tr> : null}
+            {g.rows.map((r) => (
+              <Fragment key={r.key}>
+                <tr role="row" className={`kit-grouped__row${r.selected ? " kit-grouped__row--selected" : ""}`} aria-current={r.selected ? "true" : undefined}
+                  onClick={(e) => { if (!(e.target as Element).closest("button, a, input, label")) r.onOpen(); }}>
+                  {columns.map((c) => <td key={c.key} role="cell" data-col={c.key} data-label={c.card}>{r.cells[c.key]}</td>)}
+                </tr>
+                {r.below ? <tr role="row" className="kit-grouped__below"><td role="cell" colSpan={columns.length}>{r.below}</td></tr> : null}
+              </Fragment>
+            ))}
+          </tbody>
+        ))}
+      </table>
+    </div>
+  );
+}
+
+/** Filter buttons in a row; with little room the row slides sideways inside itself instead of growing over many lines. */
+export function Filters({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="kit-filters-wrap"><div role="group" aria-label={label} className="kit-row kit-gap-2 kit-filters">{children}</div></div>;
+}
+
+/** The button of a row that opens it: reads as the row's title, never as a boxed button. */
+export function OpenButton({ children, onClick, title }: { children: ReactNode; onClick: () => void; title?: string }) {
+  return <button type="button" className="kit-open" onClick={onClick} title={title}>{children}</button>;
 }
 
 /** The one text input, with its label and an optional hint under it. */
