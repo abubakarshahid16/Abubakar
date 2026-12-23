@@ -29,6 +29,12 @@ _RESTS_ON_A_RULE = re.compile(
 _CHOOSES = re.compile(r"\b(?:precedence|prevail\w*|most (?:stringent|onerous)|takes? priority)\b", re.IGNORECASE)
 #: The passages in which a paper says what it is for.
 _SCOPE = re.compile(r"\b(?:scope|applies|apply|applicable|applicability|excludes?|excluded|does not cover|covers|in case of conflict|precedence|days)\b", re.IGNORECASE)
+#: The only decisions a rule's words may be put behind as their source: which paper governs, and whether there is a conflict. Closed on purpose: never an
+#: acceptance, a cost, a time or a bare "Confirmed." (a true quotation about something else would take away the label that holds them).
+_WHICH_GOVERNS = re.compile(r"\b(?:governs?|prevails?|takes?[ ](?:precedence|priority)|ranks?[ ](?:before|above|first)|(?:no|not a|a real)[ ](?:real[ ])?conflict)\b", re.IGNORECASE)
+_OTHER_DECISION = re.compile(
+    r"\b(?:accept\w*|agree\w*|approv\w*|permit\w*|allow\w*|proceed\w*|waiv\w*|reject\w*|costs?|pay\w*|price\w*|charg\w*|expense\w*|compensat\w*|reimburs\w*|chang\w*|"
+    r"variation\w*|days?|delay\w*|extension\w*|schedule impact|propos\w*|deviat\w*|may|can)\b", re.IGNORECASE)  # fmt: skip
 #: A sentence that states its own condition decides nothing for a case in which the condition is not met.
 _CONDITION = re.compile(r"\b(?:if|where|when|unless|provided that|to the extent)\b[ ]\w", re.IGNORECASE)
 _BLOCK = re.compile(r"^\[S(\d{1,3})\] \(", re.MULTILINE)
@@ -125,13 +131,13 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str]) -> tupl
         said = _plain(letter[n - 1]) if n and n <= len(letter) else ""
         words = [str(d.get(k) or "") for k in ("rule_words", "case_words")]
         case = claim_quote_verified(words[1], f"{question}\n{sources}") and words[0].split() != words[1].split()
-        shown = claim_quote_verified(words[0], sources) and (case or (d.get("fits") == "yes" and bool(_CONDITION.search(said))))
+        shown = claim_quote_verified(words[0], sources) and (case or (d.get("fits") == "yes" and bool(_CONDITION.search(said)) and not _OTHER_DECISION.search(said)))
         line = f"{_short(said, 300) or 'a decision of this letter'} ({_short(d.get('why'), 240) or 'no reason given'})"
         if d.get("fits") == "no" and shown and said:
             wrong.append(line)
         elif not (d.get("fits") == "yes" and shown and said):
             unshown.setdefault(_short(d.get("missing"), 120).casefold() or line, []).append(line)  # also a finding on a sentence that is not there: said, never dropped
-        elif not re.search(r"\[[ \t]{0,3}S\d", letter[n - 1]) and not re.search(r"[\[\]\"\u201c\u201d\n]", words[0]):
+        elif _WHICH_GOVERNS.search(said) and not _OTHER_DECISION.search(said) and not re.search(r"\[[ \t]{0,3}S\d", letter[n - 1]) and not re.search(r"[\[\]\"\u201c\u201d\n]", words[0]):
             at = [number for number, block in blocks if claim_quote_verified(words[0], block)]
             if at:
                 proofs[letter[n - 1]] = (at[0], " ".join(words[0].split()))
@@ -160,8 +166,9 @@ def _with_proofs(text: str, proofs: dict[str, tuple[int, str]]) -> str:
             for sentence, (n, words) in proofs.items():
                 body = sentence.rstrip()
                 bare = body.rstrip(".!?*")
-                if value.count(body) == 1 and bare:
-                    value = value.replace(body, f'{bare} [S{n}{NOT_PRINTED}"{words}"]{body[len(bare):]}')
+                whole = [m for m in re.finditer(re.escape(body) + r"(?=\s|$)", value) if re.search(r"(?:^[\s>*#\-]*(?:\d{1,2}[.)])?[\s*]*|[.!?:;)*][\s*]+)$", value[: m.start()][-12:])]
+                if len(whole) == 1 and bare:
+                    value = value[: whole[0].start()] + f'{bare} [S{n}{NOT_PRINTED}"{words}"]{body[len(bare):]}' + value[whole[0].end() :]
         return value
 
     return json.dumps({k: put(v) if k not in ("notes", "basis") else v for k, v in obj.items()}, ensure_ascii=False)

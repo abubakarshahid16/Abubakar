@@ -206,6 +206,8 @@ def _only_absent(sentence: str, clause: str, part: str, revision: str | None = N
     name = rf"(?:the[ ])?{bare}" + (rf"(?:,?[ ]rev(?:ision)?\.?[ ]?0*{int(revision)})?" if str(revision or "").isdigit() else "")
     again = rf"(?:[ ]\({name}\))?"  # "... in the contract documents held (Schedule K)"
     said = " ".join(_NOT_WORDS.sub(" ", re.sub(r"^\W*(?:\d{1,2}[.)]\s+)?", "", sentence)).split()).casefold().rstrip(" .")
+    if re.fullmatch(rf"(?:the[ ])?(?:sub-?)?clause[ ]{number}{_CITED_IN}[ ]{_GONE}{_HELD_IN}[ ]\({name}\)", said):
+        return True
     return bool(re.fullmatch(rf"(?:the[ ])?(?:cited[ ]|referenced[ ]|named[ ])?(?:sub-?)?clause[ ]{number}(?:[ ](?:of|in)[ ]{name}{_CITED_IN}[ ]{_GONE}|{_CITED_IN}[ ]{_GONE}[ ](?:in[ ]|of[ ])?{name}){_HELD_IN}{again}", said)
                 or re.fullmatch(rf"{name},?[ ](?:sub-?)?clause[ ]{number}{_CITED_IN}[ ]{_GONE}(?:[ ](?:in[ ]|of[ ])?{name})?{_HELD_IN}{again}", said)
                 or re.fullmatch(rf"no[ ](?:such[ ])?(?:sub-?)?clause[ ]{number}[ ](?:is[ ]found|was[ ]found|exists)[ ]in[ ]{name}{_HELD_IN}{again}", said))

@@ -244,6 +244,7 @@ def test_what_the_clause_check_found_itself_needs_no_source_and_all_else_keeps_i
     assert E.proven_absent(f"{gone} (Schedule K) {label}.", found) == f"{gone} (Schedule K)."
     assert E.proven_absent(f"The lid is accepted. {C} {gone} {P}.", found) == f"The lid is accepted. {C} {gone}."
     assert E.proven_absent(f"- Wording before the letter was shortened: {gone} {label}.", found) == f"- Wording before the letter was shortened: {gone}."
+    assert E.proven_absent(f"Clause 9.7.2 is not found in the contract documents held (Schedule K) {label}.", found) == "Clause 9.7.2 is not found in the contract documents held (Schedule K)."
     for kept in (f"{gone} (Schedule M) {label}.", f"The lid is accepted {P}.", f"{gone}, so the lid is accepted {P}."):
         assert E.proven_absent(kept, found) == kept
     text = "**Head**\n- One.  Two spaces stay\n\n1. Sr. No. 89 of the invented record [S1]."

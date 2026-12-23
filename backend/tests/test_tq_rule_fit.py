@@ -119,6 +119,21 @@ def test_a_decision_without_a_source_takes_the_words_of_its_rule_and_no_word_cha
     assert held["evaluation"] == letter["evaluation"] and held["notes"][0].startswith(F.NOT_SHOWN)
 
 
+def test_a_cost_an_acceptance_and_a_bare_word_never_get_a_source_put_behind_them():
+    for said in ("COMPANY will pay the additional cost.", "No additional cost is due, as the standard prevails.", "The proposed lid is accepted.", "COMPANY accepts the lid.", "Confirmed that the standard is used.",
+                 "The lid may proceed as the standard prevails."):  # fmt: skip
+        letter = {"evaluation": [said, "The standard prevails, see SAES-X-001."], "resolution": [], "notes": []}
+        assert _run([_answer("yes", rule="the standards rank before the design papers")], letter=letter)[0]["evaluation"][0] == said
+    letter = {"evaluation": ["COMPANY accepts the lid where it prevails."], "resolution": [], "notes": []}
+    assert _run([_answer("yes", case="")], letter=letter)[0]["notes"][0].startswith(F.NOT_SHOWN)
+
+
+def test_a_sentence_inside_another_gets_no_source():
+    text = json.dumps({"evaluation": ["It is not said that There is no conflict. End."], "resolution": ["1. There is no conflict."]})
+    assert json.loads(F._with_proofs(text, {"There is no conflict.": (2, "a b c")})) == {
+        "evaluation": ["It is not said that There is no conflict. End."], "resolution": ['1. There is no conflict [S2 : "a b c"].']}
+
+
 def test_that_source_is_checked_like_every_other():
     from app import answer as A
 
