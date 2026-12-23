@@ -28,10 +28,13 @@ _RESTS_ON_A_RULE = re.compile(
 #: A sentence that surely decides by a rule which chooses: the app must have listed at least one decision then, and a "yes" needs the words that show the case.
 _CHOOSES = re.compile(
     r"\b(?:precedence|priority|prevail\w*|govern\w*|supersed\w*|rank(?:s|ed|ing)?|overrid\w*|overrul\w*|stringent|onerous|demanding|strict(?:er|est)|"
-    r"(?:higher|highest|tighter|tightest)[ ](?:requirement|standard|limit|value)|controls(?=[ ](?:over|here|in this)\b|[.,;]|$)|comes?[ ](?:first|before))\b", re.IGNORECASE)  # fmt: skip
+    r"(?:higher|highest|tighter|tightest)[ ](?:requirement|standard|limit|value)|controls(?=[ ](?:over|here|in this)\b|\s*[.,;]|\s*$)|comes?[ ](?:first|before))\b", re.IGNORECASE)  # fmt: skip
 #: The rules for the stricter paper: not shown to fit, the letter is better without them, and is written once more.
 _STRICTEST = re.compile(r"\b(?:stringent|onerous|demanding|strict(?:er|est)|overrid\w*)\b", re.IGNORECASE)
+#: Two papers are said to agree: without the text of both nobody can say so.
+_AGREES = re.compile(r"\b(?:no (?:real )?conflict|(?:do|does) not conflict|confirmed|consistent|in line with|compl(?:y|ies))\b", re.IGNORECASE)
 #: Told to the writer only, never in a note.
+NOT_HELD = " The text of that paper is not given: do not say that it agrees or is confirmed. Say what the contract or the standard requires, and that the paper is to be supplied or checked against it."
 LEAVE_OUT = " Leave this rule out, or say on what it depends, unless a source shows that it is written for this case."
 #: The passages in which a paper says what it is for.
 _SCOPE = re.compile(r"\b(?:scope|applies|apply|applicable|applicability|excludes?|excluded|does not cover|covers|in case of conflict|precedence|days)\b", re.IGNORECASE)
@@ -70,6 +73,8 @@ SYSTEM = (
     "used for a late one); not_shown when what is given does not show it, for example a date nobody gives.\n"
     "- `why`: at most 25 words: what the rule is for, and what this case is.\n"
     "- `missing`: only for not_shown: the one fact that is missing, at most 12 words, in the SAME words for every sentence that waits for the same fact; else empty.\n"
+    "A sentence that says two papers agree or do not conflict, or that a paper is confirmed or complies, needs the words of BOTH papers. What the query says "
+    "about a paper is not that paper's text: when the paper's own words are not among the SOURCES it is not_shown, and `missing` is the text of that paper.\n"
     "A sentence that itself says what the outcome depends on (\"if the notice was given in time ...\", \"where the standard gives no rule ...\") is yes, with that "
     "condition as `case_words`. The title of a project alone never shows where an item stands: that is not_shown, never no. The contract's own "
     "scope of work does show that the items in it are inside that scope. A sentence that only "
@@ -82,6 +87,11 @@ SCHEMA = {
         "n": {"type": "integer"}, "rule_words": {"type": "string"}, "case_words": {"type": "string"},
         "fits": {"type": "string", "enum": ["yes", "no", "not_shown"]}, "why": {"type": "string"}, "missing": {"type": "string"}}}}},
 }  # fmt: skip
+
+
+def for_notes(told: str) -> str:
+    """What was found, without the words that are for the writer only."""
+    return told.replace(LEAVE_OUT, "").replace(NOT_HELD, "")
 
 
 def _conditional(said: str) -> bool:
@@ -155,7 +165,9 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str]) -> tupl
             wrong.append(line)
         elif not (d.get("fits") == "yes" and shown and said):
             unshown.setdefault(_short(d.get("missing"), 120).casefold() or line, []).append(line)  # also a finding on a sentence that is not there: said, never dropped
-            if _STRICTEST.search(said):
+            if _AGREES.search(said) and re.search(r"\btext\b", str(d.get("missing") or ""), re.IGNORECASE):
+                loose.append(line + NOT_HELD)
+            elif _STRICTEST.search(said):
                 loose.append(line + LEAVE_OUT)
         elif case and _WHICH_GOVERNS.fullmatch(said.replace("*", "").rstrip(" .") + " ") and not re.search(r"\[[ \t]{0,3}S\d", letter[n - 1]) and not re.search(r"[\[\]\"\u201c\u201d\n]", words[0]):
             at = [number for number, block in blocks if claim_quote_verified(words[0], block)]
