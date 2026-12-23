@@ -633,6 +633,30 @@ def test_the_weaker_words_on_a_failed_sentence_go_wherever_the_short_letter_says
     assert _looked(short, short, short, draft=THREE, found=[said] * 3)[0]["evaluation"] == THREE["evaluation"]
 
 
+def test_paragraphs_are_matched_by_the_items_they_answer_when_their_number_differs():
+    texts = ["Items 1 and 2 \u2013 accepted. " + THREE["evaluation"][0], "Item 3 \u2013 accepted. " + THREE["evaluation"][1], "Item 4 \u2013 accepted. " + THREE["evaluation"][2],
+             "Item 5 \u2013 accepted. The invented rope is accepted, and COMPANY adds here that the rope was named in the first issue of the rope list as well."]
+    stances = ("confirmed", "confirmed_with_condition", "confirmed", "confirmed")
+    draft = _reply(*texts, stances=stances)
+    short = _reply("Items 1 and 2 \u2013 accepted. The invented lid is accepted.", "Item 3 \u2013 accepted. The invented hinge is accepted.",
+                   "Items 4 and 5 \u2013 accepted. The invented bolt is accepted with zinc. The invented rope is accepted.", stances=stances[:3])
+
+    def said(prompt):
+        lines = re.findall(r"^\d+\. (.*)$", prompt.split("THE NUMBERED SENTENCES")[1], re.MULTILINE)
+        points = []
+        for n, line in enumerate(lines, start=1):
+            word = next((w for w in ("lid", "hinge", "bolt", "rope") if w in line), None)
+            place = {"lid": "The invented lid is accepted", "hinge": "The invented hinge is accepted", "bolt": "The invented bolt is accepted with zinc", "rope": "The invented rope is accepted"}
+            where = place[word] if word else next(h for h in ("Items 1 and 2", "Item 3", "Items 4 and 5") if re.sub(r"\D", "", line)[0] in h)
+            points.append({"n": n, "verdict": "changed" if word == "hinge" else "same", "where": [where]})
+        return json.dumps({"points": points, "against": []})
+
+    out = json.loads(S.better(json.dumps(draft), "May the lid be shorter?", lambda rules, prompt, schema=None: said(prompt) if rules == S.COMPARE else json.dumps(short)))
+    assert out["evaluation"] == [short["evaluation"][0], texts[1], short["evaluation"][2]]
+    assert [s["stance"] for s in out["stances"]] == list(stances[:3]) and [s["paragraph"] for s in out["stances"]] == [1, 2, 3]
+    assert S._items("**Items 1 to 3, 5 and 6 \u2013 accepted.**") == {1, 2, 3, 5, 6} and S._items("Item 4 mm") == {4} and S._items("The item 4") == set()
+
+
 def test_the_log_names_the_kinds_of_a_refusal_and_never_a_word_of_the_reply():
     said = S._kinds("the short letter does not say these in full. Say each one whole:\n- The invented lid\n- The invented hinge\nit gives a value the draft does not give.")
     assert said == "the short letter does not say these in full (2); it gives a value the draft does not give"

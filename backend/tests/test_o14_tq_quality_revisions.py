@@ -139,6 +139,13 @@ def test_the_revision_printed_on_most_pages_decides_when_none_is_recorded():
         assert R.older_copies(conn, {"k7", "k8"}, "What changed since Rev. 7 of the invented schedule?") == frozenset()
 
 
+def test_the_same_revision_held_twice_is_no_question_of_revision():
+    for doc in ("s1", "s2"):
+        hold_contract(doc, f"{doc}.pdf")
+        _pages(doc, _paper("04", "same"))
+    assert _standing("s1", "s2") == {}
+
+
 def test_a_recorded_date_that_says_otherwise_leaves_the_order_open_and_nothing_out():
     for doc, rev, date in (("j7", "07", "2026-05-01"), ("j8", "08", "2025-05-01")):
         _facts(doc, document_date=date)

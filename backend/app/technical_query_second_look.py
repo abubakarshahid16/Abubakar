@@ -527,21 +527,54 @@ def _units(obj: dict) -> dict[tuple[str, int], str]:
     return out | {("position", n): line for n, line in enumerate(_texts(position, "proposal") if isinstance(position, dict) else [], start=1)}
 
 
+#: The items a paragraph answers, in its heading: "Items 1 to 3, 5 and 6 - accepted".
+_ITEMS = re.compile(r"^[\s*]{0,4}items?[ \t]{1,3}(\d{1,2}(?:[ \t]{0,3}(?:,|and|&|to|-|\u2013)[ \t]{0,3}(?:and[ \t]{1,3})?\d{1,2}(?![\w.])){0,12})", re.IGNORECASE)
+
+
+def _items(line: str) -> set[int]:
+    m = _ITEMS.match(_plain(line))
+    said = re.sub(r"(\d+)\s*(?:to|-|\u2013)\s*(\d+)", lambda r: ",".join(map(str, range(int(r[1]), int(r[2]) + 1))), m.group(1)) if m else ""
+    return {int(n) for n in re.findall(r"\d+", said)}
+
+
+def _by_items(old: dict, new: dict) -> tuple[dict, dict]:
+    """The evaluation paragraphs of both letters that answer the same items, as one unit each; those that name none are one unit together."""
+    none: tuple[set[int], list, list] = (set(), [], [])
+    units: list[tuple[set[int], list, list]] = []
+    for at, texts in ((1, old), (2, new)):
+        for key in (k for k in texts if k[0] == "evaluation"):
+            named = _items(texts[key])
+            if not named:
+                none[at].append(key)
+                continue
+            same = [u for u in units if u[0] & named]
+            joined = (named.union(*(u[0] for u in same)), [k for u in same for k in u[1]], [k for u in same for k in u[2]])
+            joined[at].append(key)
+            units = [*(u for u in units if u not in same), joined]
+    units.insert(0, none)
+    return tuple({k: ("evaluation", -n) for n, u in enumerate(units) for k in u[at]} for at in (1, 2))
+
+
 def mixed(first: dict, second: dict, trace: dict[str, list]) -> dict | None:
     """No short letter passed whole: the short text of every paragraph the comparison found right, and the FIRST text, whole, of every paragraph it
     did not (scored on 23 Dec 2026: replies on several items went out 400 to 570 words long because one paragraph of the short letter failed). So
     each sentence of the first letter is there word for word, or was found said in a short paragraph that is used; no sentence found wrong is there.
-    None when a fault has no place, or when nothing short is left. A field is taken paragraph by paragraph only when both texts have as many."""
+    None when a fault has no place, or when nothing short is left. A field is taken paragraph by paragraph only when both texts have as many; the evaluation
+    else by the items its paragraphs answer."""
     from .technical_query_reply_format import stances_of
 
     old, new = _units(first), _units(second)
     count = {name: (sum(k[0] == name for k in old), sum(k[0] == name for k in new)) for name in (*_LETTER, "position")}
 
-    def unit(key: tuple[str, int]) -> tuple[str, int]:
+    was_unit, now_unit = _by_items(old, new) if count["evaluation"][0] != count["evaluation"][1] else ({}, {})
+
+    def unit(key: tuple[str, int], texts: dict) -> tuple[str, int]:
+        if key[0] == "evaluation" and was_unit:
+            return (was_unit if texts is old else now_unit)[key]
         return key if count[key[0]][0] == count[key[0]][1] and key[0] in ("evaluation", "resolution", "information_required") else (key[0], 0)
 
     def holding(texts: dict, words_: str) -> set[tuple[str, int]]:
-        return {unit(k) for k, line in texts.items() if words_.strip() and words_ in _plain_words(line)}
+        return {unit(k, texts) for k, line in texts.items() if words_.strip() and words_ in _plain_words(line)}
 
     whole: set[tuple[str, int]] = set()  # the units that keep their first text
     for sentence in trace.get("wrong") or []:
@@ -570,29 +603,39 @@ def mixed(first: dict, second: dict, trace: dict[str, list]) -> dict | None:
         if not more - whole:
             break
         whole |= more
-    short = {k for k in new if unit(k) not in whole}
-    if not whole or not short or words([new[k] for k in short]) >= words([old[k] for k in old if unit(k) not in whole]):
+    short = {k for k in new if unit(k, new) not in whole}
+    if not whole or not short or words([new[k] for k in short]) >= words([old[k] for k in old if unit(k, old) not in whole]):
         return None
+
+    def used(name: str) -> list[tuple[bool, tuple[str, int]]]:
+        """The lines of a field in order: (it is the first letter's, its place there)."""
+        out, done = [], set()
+        for k in (k for k in new if k[0] == name):
+            u = unit(k, new)
+            if u not in whole:
+                out.append((False, k))
+            elif u not in done:
+                out += [(True, o) for o in old if o[0] == name and unit(o, old) == u]
+                done.add(u)
+        return out + [(True, o) for o in old if o[0] == name and unit(o, old) in whole and unit(o, old) not in done]
+
     given = _not_printed(second)
     shown = _units(given)
 
     def lines(name: str) -> list[str]:
-        if (name, 0) in whole:
-            return [line for k, line in old.items() if k[0] == name]
-        return [old[k] if k in whole else shown[k] for k in new if k[0] == name]
+        return [old[k] if of_first else shown[k] for of_first, k in used(name)]
 
     out = {**given, **{name: lines(name) for name in _LETTER}}
     out["next_step"] = " ".join(out["next_step"]) or None  # one sentence, not a list, in the reply's own form
     if ("position", 0) in whole:
         out["position"] = first.get("position")
     was, now = stances_of(first), stances_of(second)
-    paragraphs = [k for k in (old if ("evaluation", 0) in whole else new) if k[0] == "evaluation"]
-    out["stances"] = [{"paragraph": n, "stance": s["stance"], "sources": sorted(s["sources"])} for k in paragraphs
-                      for n, s in [(k[1], (was if unit(k) in whole else now).get(k[1]))] if s]  # fmt: skip
+    out["stances"] = [{"paragraph": n, "stance": s["stance"], "sources": sorted(s["sources"])} for n, (of_first, k) in enumerate(used("evaluation"), start=1)
+                      if (s := (was if of_first else now).get(k[1]))]  # fmt: skip
     if _decisions(out) != _decisions(first):
         return None
-    kept = {_as_written(s) for k, line in old.items() if unit(k) in whole for s in _pieces([line])}
-    raw = {**out, **{name: [old.get(k, "") if unit(k) in whole else new[k] for k in (old if (name, 0) in whole else new) if k[0] == name] for name in _LETTER},
+    kept = {_as_written(s) for k, line in old.items() if unit(k, old) in whole for s in _pieces([line])}
+    raw = {**out, **{name: [old[k] if of_first else new[k] for of_first, k in used(name)] for name in _LETTER},
            "basis": second.get("basis")}  # fmt: skip
     notes = [n for n in _texts(put_back(first, raw), "notes") if not (n.startswith(BEFORE) and _as_written(n[len(BEFORE):]) in kept)]
     return {**out, "notes": notes}

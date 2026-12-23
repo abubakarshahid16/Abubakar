@@ -202,6 +202,8 @@ def _order(group: list[str], facts: dict[str, dict[str, Any]], conn) -> dict[str
         revs = {d: printed_revision(conn, d) if r is None else r for d, r in revs.items()}
     if all(r is not None for r in revs.values()) and len({type(r) for r in revs.values()}) == 1:
         top = max(revs.values())
+        if len(set(revs.values())) == 1:
+            return out  # the same revision held twice: neither is older, and there is nothing to warn of
         newest = [d for d in live if revs[d] == top]
         dates = {d: str(facts[d].get("document_date") or "").strip()[:10] for d in live}
         against = printed and any(dates[o] > dates[n] > "" for n in newest for o in live if o not in newest)  # a recorded date says otherwise
