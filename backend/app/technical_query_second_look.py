@@ -274,7 +274,7 @@ def reworded(first: dict, second: dict) -> list[str]:
 
 def _bare(text: str) -> str:
     """The text as the contractor reads it: the words of a source mark only where a sentence is not complete without them."""
-    return " ".join(" ".join((s if prints_its_quote(s) else _MARK.sub(lambda m: f"[S{m.group(1)}]", s)).split()) for s in _sentences([text]))
+    return " ".join(" ".join((s if prints_its_quote(s) or _HEADING.match(_plain(s)) else _MARK.sub(lambda m: f"[S{m.group(1)}]", s)).split()) for s in _sentences([text]))
 
 
 def _letter(obj: dict, shown: Callable[[str], str]) -> str:
@@ -345,18 +345,21 @@ def _not_printed(obj: dict) -> dict:
     from . import answer_sections as AS
     from .technical_query_letter import _leans
 
-    judged = {(int(m.group(1)), m.group(2)) for line in letter_lines(obj) for m in _MARK.finditer(line)}
+    # only the marks of the sentences the comparison was asked about. A heading's ("Lid - accepted [S1 "only when ..."]"), and one that stands
+    # alone, keep their words: the usual rule prints them unless another sentence says them (`answer`)
+    def key(m: re.Match) -> tuple[str, str]:
+        return m.group(1), " ".join(_WORD.findall(m.group(2).casefold()))
 
-    headings = {_as_written(h) for h in _sentences(letter_lines(obj)) if _HEADING.match(_plain(h))}
+    every = [key(m) for line in letter_lines(obj) for m in _MARK.finditer(line)]
+    judged = [key(m) for s in _sentences(letter_lines(obj)) if not _HEADING.match(_plain(s)) for m in _MARK.finditer(s)]
+    proofs = {mark for mark in judged if judged.count(mark) == every.count(mark)}
 
     def proof(m: re.Match) -> str:
         before = m.string[: m.start()]
         if AS._in_grammar(before) or _leans(before):  # "The lid width is [S1 "900 mm"]": its words are part of the sentence, and stay
             return m.group(0)
-        if any(m.group(0) in h for h in headings):  # "Lid - accepted [S1 "only when ..."]": printed unless another sentence says it (`answer`)
-            return m.group(0)
         words = m.group(2).lstrip(" \t:,")
-        return f"[S{m.group(1)}{NOT_PRINTED}{words}]" if words and (int(m.group(1)), m.group(2)) in judged else m.group(0)
+        return f"[S{m.group(1)}{NOT_PRINTED}{words}]" if words and key(m) in proofs else m.group(0)
 
     def lines(value):
         return [_MARK.sub(proof, line) for line in value] if isinstance(value, list) else _MARK.sub(proof, value) if isinstance(value, str) else value

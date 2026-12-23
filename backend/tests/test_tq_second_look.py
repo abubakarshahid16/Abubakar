@@ -211,14 +211,13 @@ def test_a_sentence_left_as_it_was_that_printed_its_source_is_compared_and_noted
     assert S._not_printed(second)["evaluation"][0].endswith(leans[1])  # a sentence that needs the words keeps them
 
 
-def test_a_heading_keeps_the_words_of_its_source_so_that_the_usual_rule_decides():
-    from app import answer as A
-
-    condition = "only when the lid test is witnessed by COMPANY"
-    head = f'COMPANY accepts the shorter lid \u2013 no objection [S1 "{condition}"].'
-    kept = S._not_printed(_reply(head))["evaluation"][0]
-    page = {"text": f"The lid is short {condition}.", "filename": "book.pdf", "document_id": "d1", "page_start": 1, "page_end": 1, "section": None}
-    assert condition in A.verify_claims(kept, [page], question="q", label_failed=True)[0]
+@pytest.mark.parametrize("line", ["Lid \u2013 accepted {}.", "**Lid \u2013 accepted** {}.", "Lid \u2013 accepted. {}", "Lid \u2013 accepted {}. The lid is grey {}.",
+                                  "Lid \u2013 accepted {}. The lid is grey [S1: \"Only when the lid test is witnessed\"]."])  # fmt: skip
+@pytest.mark.parametrize("words", ["only when the lid test is witnessed", "only when the lid  test is\u00a0witnessed"])
+def test_a_heading_keeps_the_words_of_its_source_so_that_the_usual_rule_decides(line, words):
+    text = line.replace("{}", f'[S1 "{words}"]')
+    kept = {**_reply(text), "basis": [f'Lid book [S1 "{words}"]']}
+    assert S._not_printed(kept) == kept
 
 
 def test_a_clause_the_contractor_cites_that_is_not_there_stays_also_when_only_the_form_names_it():
