@@ -610,16 +610,15 @@ def mixed(first: dict, second: dict, trace: dict[str, list]) -> dict | None:
         return None
 
     def used(name: str) -> list[tuple[bool, tuple[str, int]]]:
-        """The lines of a field in order: (it is the first letter's, its place there)."""
-        out, done = [], set()
-        for k in (k for k in new if k[0] == name):
-            u = unit(k, new)
-            if u not in whole:
-                out.append((False, k))
-            elif u not in done:
-                out += [(True, o) for o in old if o[0] == name and unit(o, old) == u]
-                done.add(u)
-        return out + [(True, o) for o in old if o[0] == name and unit(o, old) in whole and unit(o, old) not in done]
+        """The lines of a field in order: (it is the first letter's, its place there). A paragraph the short letter dropped stands where the first had it."""
+        before = [k for k in old if k[0] == name]
+        order = list(dict.fromkeys(unit(k, new) for k in new if k[0] == name))
+        last = None
+        for u in dict.fromkeys(unit(k, old) for k in before):
+            if u in whole and u not in order:
+                order.insert(order.index(last) + 1 if last is not None else 0, u)
+            last = u if u in order else last
+        return [line for u in order for line in ([(True, k) for k in before if unit(k, old) == u] if u in whole else [(False, k) for k in new if k[0] == name and unit(k, new) == u])]
 
     given = _not_printed(second)
     shown = _units(given)

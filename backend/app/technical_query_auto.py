@@ -910,8 +910,11 @@ def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> lis
     from .technical_query_revisions import doubts
 
     if allowed:
-        with connect() as conn:
-            out += doubts(conn, [p if isinstance(p, dict) else {} for p in passages], list(result.get("cited") or []), allowed)
+        try:
+            with connect() as conn:
+                out += doubts(conn, [p if isinstance(p, dict) else {} for p in passages], list(result.get("cited") or []), allowed)
+        except Exception as exc:  # noqa: BLE001 - a help for the engineer, never a reason to lose a written reply
+            log.warning("technical query: the revisions of its sources were not compared (%s)", type(exc).__name__)
     if any(isinstance(passages[n - 1], dict) and passages[n - 1].get("ai_reading")
            for n in (result.get("cited") or []) if isinstance(n, int) and 1 <= n <= len(passages)):
         out.append(evidence_authority.READING_MARK)  # said on the item and in the file, whatever the sentence states

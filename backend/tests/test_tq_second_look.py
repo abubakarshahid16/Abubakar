@@ -662,6 +662,18 @@ def test_paragraphs_are_matched_by_the_items_they_answer_when_their_number_diffe
     assert was[("evaluation", 1)] == was[("evaluation", 2)] == now[("evaluation", 1)] != was[("evaluation", 3)] == now[("evaluation", 2)]
 
 
+def test_a_paragraph_the_short_letter_dropped_stands_where_the_first_letter_had_it():
+    first = _reply("The rules of the invented code apply to every item below.", "Item 1 \u2013 accepted. " + THREE["evaluation"][0], "Item 2 \u2013 accepted. The invented hinge is red.",
+                   "Item 3 \u2013 accepted. " + THREE["evaluation"][2], stances=("confirmed",) * 4)
+    short = _reply("Item 1 \u2013 accepted. The invented lid is accepted.", "Item 3 \u2013 accepted. The invented bolt is accepted with zinc.", stances=("confirmed",) * 2)
+    old = S._sentences(S.letter_lines(first))
+    trace = {"failed": [s for s in old if "invented code" in s or "hinge" in s or "Item 2" in s], "wrong": [], "changed_at": [],
+             "said_at": [(s, [S._plain_words("The invented lid is accepted" if "lid" in s else "Item 1" if "Item 1" in s else "Item 3" if "Item 3" in s else "The invented bolt is accepted")])
+                         for s in old if "lid" in s or "bolt" in s or "Item 1" in s or "Item 3" in s]}  # fmt: skip
+    out = S.mixed(first, short, trace)["evaluation"]
+    assert out == [first["evaluation"][0], short["evaluation"][0], first["evaluation"][2], short["evaluation"][1]]
+
+
 def test_the_log_names_the_kinds_of_a_refusal_and_never_a_word_of_the_reply():
     said = S._kinds("the short letter does not say these in full. Say each one whole:\n- The invented lid\n- The invented hinge\nit gives a value the draft does not give.")
     assert said == "the short letter does not say these in full (2); it gives a value the draft does not give"
