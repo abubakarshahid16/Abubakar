@@ -57,10 +57,11 @@ _MARKS = re.compile(r"to be checked|no source given|the source says|cited words|
 #: The draft line at the top of a draft file, the app's or an engineer's own words of it; it leaves the file when the reply is approved.
 _DRAFT_LINE = re.compile(r"DRAFT\b.{0,80}\bnot for sending until (?:an|the) engineer approves it\.?(?: Delete this line(?: then)?\.?)?", re.IGNORECASE)
 _DRAFT_LEFT = re.compile(r"not for sending until", re.IGNORECASE)
+_INTERNAL = re.compile(r"\W{0,5}(?:draft\b|internal\b|not for (?:sending|issue)\b|do not (?:send|issue)\b)", re.IGNORECASE)
 #: What a COMPANY box can hold that its text does not say: the page, the check and the e-mail's words would miss it.
 _UNREAD = {
     "a table": r"<w:tbl[\s>]", "a field or tick box": r"<w:sdt[\s>]", "a formula": r"<m:oMath[\s>]", "a symbol": r"<w:sym[\s>/]",
-    "a picture": r"<w:(?:drawing|pict|object)[\s>]", "hidden text": r"<w:vanish(?![^<>]{0,60}w:val=\"(?:0|false|off)\")[^<>]{0,80}>",
+    "a footnote": r"<w:(?:foot|end)noteReference[\s>/]", "a picture": r"<w:(?:drawing|pict|object)[\s>]", "hidden text": r"<w:(?:vanish|webHidden)(?![^<>]{0,60}w:val=\"(?:0|false|off)\")[^<>]{0,80}>",
     "struck-out text": r"<w:d?strike(?![^<>]{0,60}w:val=\"(?:0|false|off)\")[^<>]{0,80}>",
 }  # fmt: skip
 _RAISED = str.maketrans("0123456789+-\u2212", "\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079\u207a\u207b\u207b")
@@ -238,6 +239,8 @@ def refuse_unfinished(data: bytes, form: bytes) -> None:
         for what, pattern in _UNREAD.items():
             if len(re.findall(pattern, here)) > len(re.findall(pattern, there)):
                 raise Refused(f"the {R._part_name(kind)} box of this file holds {what}, which the page cannot show: write it as plain text and load the file again")
+    if any(_INTERNAL.match(line) for line in _outside(data) - _outside(form)):
+        raise Refused("a draft line or an internal note stands outside the COMPANY boxes of this file: delete it, save the file and load it again")
     if any(_DRAFT_LEFT.search(" ".join(C.part_text(part).split())) for part in (_document(without_draft_line(data)), *_around(data))):
         raise Refused("the draft line of this file stands where it cannot be taken off after the approval: put it on a line of its own at the top, or delete it")
 

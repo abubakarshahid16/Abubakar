@@ -1360,6 +1360,8 @@ def add_evidence(
                 found_for,
             ),
         )
+        if found_for and conn.execute("SELECT 1 FROM technical_queries WHERE id=? AND status='approved'", (query_id,)).fetchone():
+            raise ValueError("this reply was approved in the meantime: code adds no source to it")  # nothing is kept, the approval stands
         _approval_withdrawn(conn, query_id, actor_user_id, "evidence_added")
         _event(
             conn,

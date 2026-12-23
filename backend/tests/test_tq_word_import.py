@@ -121,7 +121,9 @@ def test_a_reply_an_engineer_typed_or_an_approved_or_closed_one_is_never_replace
     assert len(_item(query)["drafts"]) == 1
 
 
-def test_an_approval_or_a_typed_reply_given_in_the_same_moment_wins(query, monkeypatch):
+@pytest.mark.parametrize("new", ["Another text.", "The tank lining is painted only where Appendix 7 of the schedule asks for paint, as Schedule Z clause 4.2.1 says."])
+def test_an_approval_or_a_typed_reply_given_in_the_same_moment_wins(query, monkeypatch, new):
+    _contract(query)
     _load(_good())
     real = W._own_form
 
@@ -131,7 +133,7 @@ def test_an_approval_or_a_typed_reply_given_in_the_same_moment_wins(query, monke
         return real(*a)
 
     monkeypatch.setattr(W, "_own_form", meanwhile)
-    assert _load(_good(evaluation=("Another text.",)))["state"] == "refused"
+    assert _load(_good(evaluation=(new,)))["state"] == "refused" and _item(query)["evidence"] == []
     assert len(_item(query)["drafts"]) == 1 and _item(query)["status"] == "approved"
 
 
@@ -227,6 +229,12 @@ def test_a_clause_that_is_not_in_the_named_paper_or_is_about_something_else_is_n
     "The lining and the paint of the tank follow Schedule Z, and QQQQ-A-123 clause 4.2.1 where asked.",
     "The tank lining follows Schedule Z; the paint of the tank lining is asked for in clause 4.2.1 and clause 4.3.1 of Schedule Y.",
     "The tank lining and its paint follow Schedule Z, and clause 4.2.1 (a) of Schedule Y as asked.",
+    *("The tank lining is painted only where asked: " + said for said in (
+        "API 650 clause 4.2.1 and clause 4.3.1 of Schedule Z apply.", "Schedule Y clause 4.2.1 and clause 4.3.1 of Schedule Z apply.",
+        "clause 4.2.1 of Schedule Z, Attachment 3.", "clause 4.2.1 of Schedule Z Attachment 3.", "clause 4.2.1 of Schedule Z (Attachment 3).",
+        "Schedule Z (Attachment 3) clause 4.2.1.", "Schedule Y clause 4.2.1 (Schedule Z covers the cars).", "API 650 clause 4.2.1 - Schedule Z covers the cars.",
+        "Schedule Z (replaced by Schedule Y) clause 4.2.1.", "Schedule Z: 4.2.1 metres of paint.", "Table 4.2.1 of Schedule Z.", "clause 4.2.1 of Schedule Z-1.",
+        "clause 4.2.1 of Schedule Z/Y.", "clause 4.2.1 of Schedule Z of the pipeline contract.")),
     "The tank lining is painted as Schedule Z and clause 4.2.1 of the Scope of Work ask.",
     "The tank lining is painted as Schedule Z and the Scope of Work clause 4.2.1 ask.",
     "The tank lining is painted as Schedule Z and clause 4.2.1 under the vendor procedure ask.",
@@ -249,6 +257,18 @@ def test_a_clause_is_found_whichever_way_its_paper_is_named(query, words):
     assert "1 source passage is linked" in _load(_good(evaluation=(words,)))["words"]
 
 
+def test_the_list_of_changes_at_the_front_of_a_standard_is_never_the_clause(query, monkeypatch):
+    from app.technical_query_word_sources import _Papers, _telling
+
+    papers, about = _Papers(lambda _d: True, ""), _telling(CLAUSE)
+    said = f"4.2.1 Tank lining\n{CLAUSE}"
+    for front in (f"4.2.1 Tank lining\nModification\n{CLAUSE}", f"4.2.1 Tank lining\n{CLAUSE}\nThe tank lining is painted only where Appendix 7 of this schedule asks for it."):
+        monkeypatch.setattr(papers, "pages", lambda _d, front=front: [(4, front), (30, said)])
+        assert papers.clause("a standard", "4.2.1", about, 3)["page"] == 30
+    monkeypatch.setattr(papers, "pages", lambda _d: [(4, f"4.2.1 Tank lining\nModification\n{CLAUSE}")])
+    assert papers.clause("a standard", "4.2.1", about, 3) is None
+
+
 def test_a_scope_of_work_is_a_paper_of_its_own_and_a_change_table_is_no_clause(query):
     _contract(query, text=f"4.2.1 Tank lining\nModification: {CLAUSE}")
     with db.connect() as conn:
@@ -256,6 +276,40 @@ def test_a_scope_of_work_is_a_paper_of_its_own_and_a_change_table_is_no_clause(q
         conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES ('c1',9,?,9,1)", (f"4.2.1 Tank lining\n{CLAUSE}",))
     said = "The lining of the tank is painted only where asked, by Scope of Work clause 4.2.1."
     assert "1 source passage is linked" in _load(_good(evaluation=(said,)))["words"] and _item(query)["evidence"][0]["page_start"] == 9
+
+
+def test_an_attachment_belongs_to_its_own_schedule_and_a_number_is_never_a_piece_of_a_longer_one(query):
+    from app.technical_query_word_sources import _Papers
+
+    _contract(query)
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET filename='QQ-1000-123 ATTACHMENT 3 TO SCHEDULE Z.pdf' WHERE id='c1'")
+        conn.execute("UPDATE pages SET text='ATTACHMENT 3 TO SCHEDULE Z\nTANKS' WHERE document_id='c1' AND page_no=1")
+    papers = _Papers(lambda _d: True, "")
+    for said in ("Schedule Y, Attachment 3, clause 4.2.1.", "Schedule Y Attachment 3 clause 4.2.1.", "clause 4.2.1 of Attachment 3 (Schedule Y).", "clause 4.2.1 of QQ-1000-12."):
+        assert papers.clauses_in(said)[0] == [], said
+    for said in ("clause 4.2.1 of Attachment 3 to Schedule Z.", "clause 4.2.1 of QQ-1000-123."):
+        assert papers.clauses_in(said)[0] == [(("c1",), "4.2.1")], said
+
+
+def test_a_wrapped_line_that_only_speaks_of_the_clause_is_not_the_clause(query):
+    _contract(query, text=f"The tank lining is painted only where asked under\n4.2.1 of Schedule C as the basis for it.\n{CLAUSE}")
+    assert "No source passage" in _load(_good(evaluation=NAMED))["words"]
+
+
+@pytest.mark.parametrize("aside", [CLAUSE, CLAUSE[:40], f"4.2.1 Tank lining\n{CLAUSE}"])
+def test_a_passage_a_person_set_aside_in_whole_or_part_stays_aside(query, aside):
+    _contract(query)
+    tq.add_evidence(query, "c1", aside, 2, 2, None, frozenset(), *ME, "u1")
+    with db.connect() as conn:
+        conn.execute("UPDATE query_evidence SET evidence_state='rejected'")
+    assert "No source passage" in _load(_good(evaluation=NAMED))["words"] and len(_item(query)["evidence"]) == 1
+
+
+@pytest.mark.parametrize("line", ["DRAFT", "DRAFT - internal use only, do not issue", "Internal note: ask the planner.", "DRAFT for COMPANY review. Not for sending before an engineer approves it."])
+def test_another_draft_line_or_an_internal_note_is_refused(query, line):
+    out = _load(_form("CFC-00901", ("Tank lining.", FIRST), (SECOND,), top=line))
+    assert out["state"] == "refused" and "internal note" in out["words"] and _item(query)["drafts"] == []
 
 
 def test_a_quotation_of_a_named_paper_needs_no_clause_number(query):

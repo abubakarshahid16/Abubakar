@@ -20,7 +20,7 @@ MAX_SOURCES = 40
 MAX_SENTENCE, MAX_NUMBERS = 2000, 40
 _CLAUSE = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){1,6}(?![\w]|\.\d)")
 #: A quantity ("3.2 mm", "4.5 bar") is no clause number, in the letter or at the start of a line of the paper.
-_UNIT = re.compile(r"\s?(?:[mckµ]?m[23\u00b2\u00b3]?|inch(?:es)?|in\.|ft|feet|bar[ag]?|psi[ag]?|[kmMG]?Pa|k?g|tons?|tonnes?|[kMG]?[WVAJN]|[kMG]?Hz|k?VA|dB[A]?|ppm|l|lit(?:er|re)s?|h|hrs?|hours?|min(?:utes)?|days?|years?|times|x)(?![\w.])|\s?[%\u00b0\u00ba\"\u2033]")
+_UNIT = re.compile(r"\s?(?:(?:milli|centi|kilo)?met(?:re|er)s?|N\s?m|[mckµ]?m[23\u00b2\u00b3]?|inch(?:es)?|in\.|ft|feet|bar[ag]?|psi[ag]?|[kmMG]?Pa|k?g|tons?|tonnes?|[kMG]?[WVAJN]|[kMG]?Hz|k?VA|dB[A]?|ppm|l|lit(?:er|re)s?|h|hrs?|hours?|min(?:utes)?|days?|years?|times|x)(?![\w.])|\s?[%\u00b0\u00ba\"\u2033]")
 _QUOTE = re.compile(r"[\u201c\"]([^\u201c\u201d\"\n]{12,600})[\u201d\"]")
 #: A document or equipment number of any family; when it is no held paper, a clause beside it belongs to nothing.
 _LIKE_A_NUMBER = re.compile(r"(?<![\w-])[A-Z0-9]{1,8}(?:-[A-Z0-9]{1,8}){1,6}(?![\w-])")
@@ -34,8 +34,16 @@ _POINTS = re.compile(r"\s{0,2},?\s{0,2}(?P<word>of|in|under|from|as\s+per|per)\s
 _MAY_POINT = re.compile(r"\s{0,2}[(\u2013\u2014-]\s{0,2}(?:the\s{1,2})?", re.IGNORECASE)
 #: Between a paper and its numbers: a bracket or revision, a comma or colon, the word "clause". Nothing else.
 _BESIDE = re.compile(rf"\s{{0,2}}(?:\([^()]{{0,60}}\)|,?\s?rev(?:ision)?\.?\s?\w{{1,4}})?\s{{0,2}}[,:]?\s{{0,2}}(?:{_WORD})?\s{{0,2}}(?:no\.?)?\s{{0,2}}", re.IGNORECASE)
+#: Two names with only this between them are one paper; "Schedule X-1", "Schedule X/Y" and "Schedule X of the other contract" are none we know.
+_SAME_NAME = re.compile(r"[\s,(/\u2013\u2014-]{0,4}")
+_GOES_ON = re.compile(r"[-/]\w|\s{1,2}of\s{1,2}(?!(?:the\s{1,2}|this\s{1,2})?contract\b)", re.IGNORECASE)
+_REPLACED = re.compile(r"replac|supersed|delet|cancel|instead|\bnot\b", re.IGNORECASE)
+#: "Table 4.2", "Figure 4.2", "Rev. 4.2": a number, but no clause.
+_NO_CLAUSE = re.compile(r"\b(?:tables?|fig(?:ure)?s?|notes?|pages?|sheets?|rev(?:ision)?|version|ver)\.?\s{0,2}(?:no\.?\s{0,2})?$", re.IGNORECASE)
+#: A wrapped line that opens with a clause number and goes on in small letters ("4.2 of Schedule X as the ...") only speaks of that clause.
+_GOES_ON_IN_TEXT = re.compile(r"\.?\s{0,3}(?:[,;)]|[a-z])")
 #: The table of changes at the front of a standard repeats clause numbers and their subjects.
-_CHANGES = re.compile(r"summary of changes|^\W*(?:modification|addition|deletion|new paragraph|editorial)\s*[:.]", re.IGNORECASE | re.MULTILINE)
+_CHANGES = re.compile(r"summary of changes|^\W*(?:modification|addition|deletion|new paragraph|editorial)\s*(?:[:.]|$)", re.IGNORECASE | re.MULTILINE)
 #: Words of every contract sentence: two texts that share only these are not about the same thing.
 _COMMON = frozenset(re.findall(r"[a-z]+", "shall contractor company clause clauses schedule contract section required requirement requirements which their these those under other where "
                     "there within accordance document documents standard standards design including provided following project works stated reply confirmed "
@@ -65,10 +73,10 @@ class _Papers:
         self.families = frozenset(f for e in self.standards if (f := standard_ids.company_family(L.identifier_of(e))))
         self._pages: dict[str, list[tuple[int, str]]] = {}
         self._part: dict[Any, tuple[str, ...]] = {}
-        self._named = {d: _flat(names[d]) for d in self.contracts}
+        self._named = {d: names[d].upper() for d in self.contracts}
         scopes = tuple(d for d in self.contracts if _SCOPE.search(names[d]) or re.search(r"(?<![A-Z])SOW(?![A-Z])", names[d]))
-        numbers = [_flat(m.group(0)) for m in _LIKE_A_NUMBER.finditer(letter) if re.search(r"\d", m.group(0))]
-        told = tuple(d for d in scopes if any(len(n) >= 8 and n in self._named[d] for n in numbers))  # the letter gives its number too
+        numbers = {m.group(0) for m in _LIKE_A_NUMBER.finditer(letter) if re.search(r"\d", m.group(0))}
+        told = tuple(d for d in scopes if any(d in self._numbered(n) for n in numbers))  # the letter gives its number too
         self._scopes = told or scopes
 
     def pages(self, document: str) -> list[tuple[int, str]]:
@@ -86,6 +94,13 @@ class _Papers:
         if part not in self._part:
             self._part[part] = tuple(TQC.which(self.contracts, part))
         return self._part[part]
+
+    def _numbered(self, number: str) -> tuple[str, ...]:
+        """The contract papers whose file name holds this whole number, never as a piece of a longer one."""
+        if len(_flat(number)) < 8:
+            return ()
+        whole = re.compile(r"(?<![A-Z0-9])" + r"[^A-Z0-9]{1,3}".join(re.escape(p) for p in number.upper().split("-")) + r"(?![A-Z0-9]|-\d)")
+        return tuple(d for d, name in self._named.items() if whole.search(name))
 
     def named_in(self, sentence: str) -> list[tuple[int, int, tuple[str, ...]]]:
         """(start, end, its held copies) of each paper the sentence names; a paper that is not held has none and still is that paper."""
@@ -107,9 +122,13 @@ class _Papers:
         spans += [(m.start(), m.end(), self._scopes) for m in _SCOPE.finditer(sentence)]
         for m in _LIKE_A_NUMBER.finditer(sentence):
             if re.search(r"\d", m.group(0)) and not any(s < m.end() and m.start() < e for s, e, _d in spans):
-                key = _flat(m.group(0))
-                spans.append((m.start(), m.end(), tuple(d for d, flat in self._named.items() if len(key) >= 8 and key in flat)))
-        return sorted(spans)
+                spans.append((m.start(), m.end(), self._numbered(m.group(0))))
+        out: list[tuple[int, int, tuple[str, ...]]] = []
+        for start, end, docs in sorted(spans):
+            if out and _SAME_NAME.fullmatch(sentence, out[-1][1], max(start, out[-1][1])):  # "Schedule X, Attachment 3": both names are of one paper
+                start, docs = out[-1][0], tuple(d for d in out.pop()[2] if d in docs)
+            out.append((start, end, docs))
+        return [(s, e, () if _GOES_ON.match(sentence, e) else d) for s, e, d in out]
 
     def clauses_in(self, sentence: str) -> tuple[list[tuple[tuple[str, ...], str]], list[str]]:
         """([(the held copies, clause number)] of each clause that stands directly beside its paper, every held paper the sentence names)."""
@@ -120,12 +139,14 @@ class _Papers:
         for run in runs if sum(len(_CLAUSE.findall(r.group(0))) for r in runs) <= MAX_NUMBERS else []:
             if any(s < run.end() and run.start() < e for s, e, _d in papers):
                 continue  # digits of a paper's own number
-            docs = None
+            if _NO_CLAUSE.search(sentence, max(0, run.start() - 20), run.start()):
+                continue
+            before = [d for _s, e, d in papers if e <= run.start() and (m := _BESIDE.fullmatch(sentence, e, run.start())) and not _REPLACED.search(m.group(0))]
             points = _POINTS.match(sentence, run.end())
-            if at := points or _MAY_POINT.match(sentence, run.end()):
-                docs = next((d for s, _e, d in papers if s == at.end()), None)
-            if docs is None and not points:
-                docs = next((d for _s, e, d in papers if e <= run.start() and _BESIDE.fullmatch(sentence, e, run.start())), None)
+            at = points or _MAY_POINT.match(sentence, run.end())
+            after = [d for s, _e, d in papers if at and s == at.end()]
+            # a paper on both sides, or "of" something the app does not know: whose clause it is cannot be told
+            docs = () if (before and after) or (points and not after) else next(iter(before or after), ())
             for m in _CLAUSE.finditer(sentence, run.start(), run.end()) if docs else ():
                 if not _UNIT.match(sentence, m.end()):
                     out.append((docs, m.group(0)))
@@ -136,16 +157,19 @@ class _Papers:
         from . import technical_query_cited as TQC
 
         pages, best = [(n, t) for n, t in self.pages(document) if number in t], None
+        standard = document not in self.contracts
         for _again in range(8):
             if (hit := TQC.find_clause(pages, number)) is None:
                 break
             opened = re.search(rf"(?<![\d.]){re.escape(number)}(?![\d])", hit["text"])
-            quantity = opened and _UNIT.match(hit["text"], opened.end())
-            shared = 0 if quantity or _CHANGES.search(hit["text"]) else len(about & _telling(hit["text"]))
-            if shared >= need and (best is None or shared > best[0]):
-                best = (shared, hit)
+            passing = opened and (_UNIT.match(hit["text"], opened.end()) or _GOES_ON_IN_TEXT.match(hit["text"], opened.end()))
+            if not passing and not _CHANGES.search(next(t for n, t in pages if n == hit["page"])):
+                shared = len(about & _telling(hit["text"]))
+                # a standard numbers its clauses once: what stands before the last one is its list of changes
+                if best is None or (hit["page"] > best[1]["page"] if standard else shared > best[0]):
+                    best = (shared, hit)
             pages = [(n, t) for n, t in pages if n != hit["page"]]
-        return best[1] if best else None
+        return best[1] if best and best[0] >= need else None
 
     def same_in_all(self, documents: tuple[str, ...], number: str, about: set[str], need: int) -> tuple[str, dict[str, Any]] | None:
         """(a held copy, its clause); None unless every copy says the same. Never the copy the app itself calls an older revision when another is
@@ -188,10 +212,10 @@ def sources_for(item: dict[str, Any], answer: str, *, user_id: str | None, visib
 
     def add(document: str, page: int, quote: str, locator: str | None) -> bool:
         said = tq._squash(quote)
-        there = [r for r in item["evidence"] if r["document_id"] == document and (r["page_start"] or 0) <= page <= (r["page_end"] or 0)
-                 and said[:120] in tq._squash(r["exact_quote"])]  # fmt: skip
-        held = next((r["id"] for r in there if r["evidence_state"] in usable), None)
-        if held is None and there:  # a person set this passage aside: it stays so
+        here = [r for r in item["evidence"] if r["document_id"] == document and (r["page_start"] or 0) <= page <= (r["page_end"] or 0)]
+        held = next((r["id"] for r in here if r["evidence_state"] in usable and r["supersession_state"] != "superseded" and said[:120] in tq._squash(r["exact_quote"])), None)
+        aside = [tq._squash(r["exact_quote"]) for r in here if r["evidence_state"] not in usable]
+        if held is None and any(said[:120] in a or a in said for a in aside if a):  # a person set this passage, or a part of it, aside: it stays so
             return False
         if held is None:
             before = {r["id"] for r in item["evidence"]}
