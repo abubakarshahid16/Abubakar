@@ -237,6 +237,15 @@ def test_what_the_clause_check_found_itself_needs_no_source_and_all_else_keeps_i
                  f"Clause 9.7.2 is not found in Schedule K Attachment B {label}."):  # fmt: skip
         assert E.proven_absent(kept, found) == kept
     assert E.proven_absent(f"1. Clause 9.7.2 is not found in Schedule K in the contract documents held {label}.", found) == "1. Clause 9.7.2 is not found in Schedule K in the contract documents held."
+    from app.answer import QUERY_POSITION_LABEL as P
+    from app.technical_query_unsupported import POSITION_LABEL as C
+
+    gone = "Clause 9.7.2 of Schedule K cited by the contractor was not found in the contract documents held"
+    assert E.proven_absent(f"{gone} (Schedule K) {label}.", found) == f"{gone} (Schedule K)."
+    assert E.proven_absent(f"The lid is accepted. {C} {gone} {P}.", found) == f"The lid is accepted. {C} {gone}."
+    assert E.proven_absent(f"- Wording before the letter was shortened: {gone} {label}.", found) == f"- Wording before the letter was shortened: {gone}."
+    for kept in (f"{gone} (Schedule M) {label}.", f"The lid is accepted {P}.", f"{gone}, so the lid is accepted {P}."):
+        assert E.proven_absent(kept, found) == kept
     text = "**Head**\n- One.  Two spaces stay\n\n1. Sr. No. 89 of the invented record [S1]."
     assert E.proven_absent(text, []) == text
 
