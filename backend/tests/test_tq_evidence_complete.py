@@ -155,6 +155,8 @@ def test_code_says_not_held_only_after_a_look_that_could_have_found_the_paper(mo
                   ("d3", 74, "REFERENCE DRAWINGS\nLID-QX-51-80 LID PLAN\nLID-QX-51-81 LID SECTION\nLID-QX-51-82 LID DETAIL\nDRAWING NO. LID-QX-51-73 REV 1"),
                   ("d3", 90, "REFERENCE DRAWINGS\nLID-QX-81-80\nLID-QX-81-81\nLID-QX-81-82\n1. WELDING AS PER ASME IX\nDOCUMENT NO.: LID-QX-81-73"),
                   ("d3", 91, "Specification for crank paint\nSPX-7310\nRev 0"), ("d3", 92, "1. FOR HINGES SEE NOTE 3\nLID-QX-91-73 REV 1"), ("d10", 1, "LAYOUT\nLID-QX-31-73"),
+                  ("d3", 93, "1. WELDING AS PER ASME IX DOCUMENT NO. LID-QX-21-73 REV 1 SHEET 1"), ("d3", 94, "Specification for crank paint LID-QX-11-73 Rev 0\nGeneral"),
+                  ("d3", 95, "REFERENCE DRAWINGS\nHinges\nLID-QX-12-73\nLayout"),
                   ("d3", 80, "Bidder question 4\nRef 1: LATCH DESIGN CRITERIA &\n(Doc No: QXCN-0006)\nPlease confirm."),
                   ("d3", 81, "Procedures\nQXP-3414 Lids\nQXP-3415 Bolts\nQXP-3416 Keys\n"),
                   ("d3", 82, "A waiver is asked for as per QXP 3415 and\nTHE COATING SHALL BE AS PER PROJECT\nDOC. NO. QXLS-0231."),
@@ -167,7 +169,7 @@ def test_code_says_not_held_only_after_a_look_that_could_have_found_the_paper(mo
     for absent in ("Hinge Philosophy", "SAES-Q-902", "LID-QX-41-75", "Lid Paint Philosophy", "Bolt Philosophy", "Lid specification LIDSPEC-78", "NFPA 924", "Latch Philosophy", "Latch design criteria", "Latch design criteria QXCN-0006", "QXP-3415"):
         assert C.truly_not_held(absent), absent
     for held in ("Lid Coating Philosophy", "The Lid Coating Philosophy document, Rev 3", "Lid Coating Philosophy (SAES-Q-902)", "Project specification for lid coating", "SAES-Q-901", "LID-QX-41-73", "Lid specification LIDSPEC-77",
-                 "Drawing AB123456, lid general arrangement", "Spring Locking Philosophy", "Lid paint specification SPX-9310-0001", "Lid pump datasheet", "Hinge lock calculations", "LID-QX-51-73", "LID-QX-61-73", "LID-QX-81-73", "Latch grease specification SPX-7310", "LID-QX-91-73", "LID-QX-31-73", "LQX-011-05", "Lid lining data sheet", "Lid lining datasheet", "Lid pressure calculations",
+                 "Drawing AB123456, lid general arrangement", "Spring Locking Philosophy", "Lid paint specification SPX-9310-0001", "Lid pump datasheet", "Hinge lock calculations", "LID-QX-51-73", "LID-QX-61-73", "LID-QX-81-73", "Latch grease specification SPX-7310", "LID-QX-91-73", "LID-QX-31-73", "LID-QX-21-73", "LID-QX-11-73", "LID-QX-12-73", "LQX-011-05", "Lid lining data sheet", "Lid lining datasheet", "Lid pressure calculations",
                  "Lid hinges data sheet", "Lid seal specification QXSPEC-LL-001"):  # fmt: skip
         assert not C.truly_not_held(held), held
     for no_name in ("", None, "none", "unknown", "Not applicable", "not named", "the contract", "Schedule Q, lid design basis", "philosophy"):

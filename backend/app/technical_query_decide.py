@@ -114,7 +114,7 @@ DECIDE = (
     "`to_do`: each thing the contractor has to do to carry out this decision, naming its paper, however many; at least what the decision asks it to follow, change or submit. When something is not accepted, the first one is what it keeps instead (\"Keep ... as ... requires\"). When the answer is that the contractor finds, chooses or gets something itself, say from whom or where, and what it does with it. `is` says what each one really is, taken strictly: would a contractor who only reads the answer and its conditions still need to be told this step? If not, it is not the first kind. `to_submit`: only the data that this decision still waits for, the fewest that settle it, each once in the whole object; nothing when it is decided.\n"
     "6. `not_there`: a clause or paper the contractor cites that a code check or a source shows is not in the paper named, one sentence for each ('... is not found in the contract documents held'). Nothing you only did not see.\n"
     "7. `notes`: for COMPANY's engineer, never sent: papers to compare, second reasons, sources that differ, what you were unsure of. One short line each.\n"
-    "\nUSE A RULE ONLY FOR ITS OWN CASE: a rule for the stricter design paper does not decide where a standard is the stricter one; a rule for one place or service is not used at another.\n"
+    "\nUSE A RULE ONLY FOR ITS OWN CASE: a rule for the stricter design paper does not decide where a standard is the stricter one; a rule for one place or service is not used at another; a note under a table speaks of that table only. Write \"stricter\" only when both requirements are before you, else that the requirement stays.\n"
     "BEFORE YOU ANSWER read every source that speaks of this item once more: does one of them decide a request you left open, or say the opposite?\n\n"
 )
 
@@ -255,6 +255,36 @@ def needed_things(sheet: dict) -> dict:
 
     requests = [{**r, "to_do": needed(r.get("to_do"), r.get("stance") == "not_accepted")} if isinstance(r, dict) else r for r in sheet.get("requests") or []]
     return {**sheet, "requests": requests, "notes": [*_strings(sheet.get("notes")), *(FURTHER + thing for thing in general)]}
+
+
+def _proof_only(letter: dict) -> dict:
+    """The letter with the words of its marks kept as proof, never printed: each sentence was asked to be complete without them, and a badly read scan stood in a
+    letter as a quotation (23 Dec 2026). They stay printed where the sentence lacks a figure or a condition of theirs, or is no sentence without them."""
+    from . import answer_sections as AS
+    from .technical_query_letter import _bearing_word_missing, _leans
+    from .technical_query_second_look import _LETTER, _MARK, NOT_PRINTED, _sentences
+
+    def sentence(said: str) -> str:
+        def proof(m: re.Match) -> str:
+            before, quote = said[: m.start()], m.group(2).strip(" \t:,\"\u201c\u201d")
+            rest = set(re.findall(r"\d[\d.,/]*", _MARK.sub(" ", said)))
+            if not quote or AS._in_grammar(before) or _leans(before) or _bearing_word_missing(quote, said) or set(re.findall(r"\d[\d.,/]*", quote)) - rest:
+                return m.group(0)
+            return f"[S{m.group(1)}{NOT_PRINTED}\"{quote}\"]"
+
+        return _MARK.sub(proof, said)
+
+    def text(value: object) -> object:
+        if isinstance(value, list):
+            return [text(v) for v in value]
+        if isinstance(value, dict):
+            return {k: text(v) for k, v in value.items()}
+        if isinstance(value, str):
+            for said in _sentences([value]):
+                value = value.replace(said, sentence(said), 1)
+        return value
+
+    return {**letter, **{k: text(letter[k]) for k in (*_LETTER, "position") if k in letter}}
 
 
 _NOT = re.compile(r"\b(?:not|no|never|neither|nor|without|unless|except)\b", re.IGNORECASE)
@@ -687,7 +717,7 @@ def written(question: str, prompt: str, ask: Callable[..., str], beside: Callabl
         notes = list(dict.fromkeys([*unsettled, *done.notes(), *_texts(done.letter, "notes"), *listed["notes"], *missing, *told]))
         log.warning("technical query decide first: %d request(s), %d point(s), letter %d of %d words, %d left out, %d turned, %d added", len(listed["requests"]), len(points),
                     words(letter_lines(done.letter)), most, len(done.left), len(done.turned), len(done.more))  # fmt: skip
-        text = json.dumps({**done.letter, "notes": notes}, ensure_ascii=False)
+        text = json.dumps({**_proof_only(done.letter), "notes": notes}, ensure_ascii=False)
         return finish(text) if finish else text
     except (HostTimeout, TimeoutError):
         raise
