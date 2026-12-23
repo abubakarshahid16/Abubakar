@@ -230,7 +230,7 @@ def test_the_workflow_can_only_write_labels():
 # --- the set of checks depends on the mode that ran (fast or full) ---------------
 
 FAST = [run(name) for name in al.FAST_REQUIRED_CHECKS]
-PLACEHOLDER = "backend shard ${{ matrix.group }}/3"
+PLACEHOLDER = "backend shard ${{ matrix.group }}/8"
 
 
 def test_a_green_fast_run_is_green_when_the_full_set_is_not_asked_for():
@@ -259,9 +259,9 @@ def test_a_release_label_still_needs_the_full_set():
 
 
 def test_a_full_job_on_the_head_means_the_full_set_is_needed():
-    one_shard = [*FAST, run("backend shard 1/3")]
+    one_shard = [*FAST, run("backend shard 1/8")]
     assert al.checks_state(one_shard, full_required=False) == "pending"
-    failed = [*FAST, run("backend shard 2/3", "failure")]
+    failed = [*FAST, run("backend shard 2/8", "failure")]
     assert al.checks_state(failed, full_required=False) == "red"
 
 
@@ -285,9 +285,9 @@ def test_a_never_started_matrix_placeholder_is_not_a_failure():
 
 
 def test_the_newest_record_of_a_name_counts():
-    old = {**run("backend shard 1/3", "cancelled"), "id": 10}
-    new = {**run("backend shard 1/3"), "id": 20}
-    rest = [r for r in ALL if r["name"] != "backend shard 1/3"]
+    old = {**run("backend shard 1/8", "cancelled"), "id": 10}
+    new = {**run("backend shard 1/8"), "id": 20}
+    rest = [r for r in ALL if r["name"] != "backend shard 1/8"]
     assert al.checks_state([*rest, new, old]) == "green"
     assert al.checks_state([*rest, {**old, "id": 30}, new]) == "red"
 

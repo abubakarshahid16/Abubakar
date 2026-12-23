@@ -66,9 +66,7 @@ IGNORED_CONCLUSIONS = {"skipped", "neutral"}
 REQUIRED_CHECKS = (
     "backend (pytest)",
     "backend lint, anchors and benchmarks",
-    "backend shard 1/3",
-    "backend shard 2/3",
-    "backend shard 3/3",
+    *(f"backend shard {n}/8" for n in range(1, 9)),
     "does the app start?",
     "frontend (vitest + tsc)",
     "accessibility (axe serious/critical gate)",
@@ -78,7 +76,7 @@ REQUIRED_CHECKS = (
     "dependency audit (frontend)",
 )
 #: Jobs that run ONLY in a full run: one of them on the head means the full set ran.
-FULL_ONLY_CHECKS = frozenset(REQUIRED_CHECKS[2:8])
+FULL_ONLY_CHECKS = frozenset(REQUIRED_CHECKS[2:13])
 #: The checks a FAST run shows (a routine pull request): the full-only jobs are
 #: skipped there, so requiring them would leave a fast pull request pending forever.
 FAST_REQUIRED_CHECKS = (
