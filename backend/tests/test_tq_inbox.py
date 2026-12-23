@@ -127,6 +127,7 @@ def test_a_mail_with_a_bad_date_is_kept_and_never_guessed():
         ("Reply needed by 2026-03-25", "2026-03-25"),
         ("Due date: March 25, 2026", "2026-03-25"),
         ("Response required by:\n25.03.2026", "2026-03-25"),
+        ("Response required by: 25 Mar 2026  Rev. 0  Page 1/2", "2026-03-25"),
         ("Response due date 25-Mar-26   Issued 01-Mar-26", "2026-03-25"),
         ("Deadline for reply: 05/05/2026", "2026-05-05"),
     ],

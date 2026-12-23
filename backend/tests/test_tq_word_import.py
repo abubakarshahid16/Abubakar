@@ -31,6 +31,10 @@ def _p(text: str, bold=False) -> str:
     return f"<w:p><w:r>{'<w:rPr><w:b/></w:rPr>' if bold else ''}<w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p>" if text else "<w:p/>"
 
 
+def _at(name: str) -> zipfile.ZipInfo:
+    return zipfile.ZipInfo(name)  # one fixed time: the same form is the same bytes
+
+
 def _form(number: str, evaluation=(), resolution=(), body="Please confirm the lining.", top="", signed="Name: A. Person") -> bytes:
     ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 
@@ -41,9 +45,9 @@ def _form(number: str, evaluation=(), resolution=(), body="Please confirm the li
             cell("".join(map(_p, resolution)) or "<w:p/>"), cell(_p(signed))]  # fmt: skip
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as z:
-        z.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')
-        z.writestr("word/header1.xml", f"<w:hdr {ns}>{_p('Code:')}{_p(PRE + number)}</w:hdr>")
-        z.writestr("word/document.xml", f"<w:document {ns}><w:body>{_p(top) if top else ''}<w:tbl>{''.join(rows)}</w:tbl></w:body></w:document>")
+        z.writestr(_at("[Content_Types].xml"), '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')
+        z.writestr(_at("word/header1.xml"), f"<w:hdr {ns}>{_p('Code:')}{_p(PRE + number)}</w:hdr>")
+        z.writestr(_at("word/document.xml"), f"<w:document {ns}><w:body>{_p(top) if top else ''}<w:tbl>{''.join(rows)}</w:tbl></w:body></w:document>")
     return out.getvalue()
 
 
@@ -221,6 +225,12 @@ def test_a_clause_that_is_not_in_the_named_paper_or_is_about_something_else_is_n
     "The lining and the paint of the tank follow API 650 clause 4.2.1 where asked, and the cars follow Schedule Z.",
     "The lining and the paint of the tank follow Schedule Y clause 4.2.1 where asked, and the cars follow Schedule Z clause 9.9.",
     "The lining and the paint of the tank follow Schedule Z, and QQQQ-A-123 clause 4.2.1 where asked.",
+    "The tank lining follows Schedule Z; the paint of the tank lining is asked for in clause 4.2.1 and clause 4.3.1 of Schedule Y.",
+    "The tank lining and its paint follow Schedule Z, and clause 4.2.1 (a) of Schedule Y as asked.",
+    "The tank lining is painted as Schedule Z and clause 4.2.1 of the Scope of Work ask.",
+    "The tank lining is painted as Schedule Z and the Scope of Work clause 4.2.1 ask.",
+    "The tank lining is painted as Schedule Z and clause 4.2.1 under the vendor procedure ask.",
+    "The tank lining is painted as asked: Schedule Y clause 9.9 and clause 4.2.1 / 4.3 of the datasheet for Schedule Z.",
 ])  # fmt: skip
 def test_a_clause_is_never_looked_up_in_another_paper_than_its_own(query, words):
     _contract(query)
@@ -231,10 +241,46 @@ def test_a_clause_is_never_looked_up_in_another_paper_than_its_own(query, words)
     "The lining of the tank is painted only where Appendix 7 asks for paint: clause 4.2.1 of Schedule Z.",
     "The lining of the tank is painted only where asked, by Schedule Z clause 4.2.1; see also Attachment 3.",
     "The lining of the tank is painted only where asked, by clauses 9.9 and 4.2.1 of Schedule Z.",
+    "The lining of the tank is painted only where asked, by Schedule Z (Rev 07), clause 4.2.1.",
+    "The lining of the tank is painted only where asked, by clause 4.2.1 (Schedule Z), not by Schedule Y.",
 ])  # fmt: skip
 def test_a_clause_is_found_whichever_way_its_paper_is_named(query, words):
     _contract(query)
     assert "1 source passage is linked" in _load(_good(evaluation=(words,)))["words"]
+
+
+def test_a_scope_of_work_is_a_paper_of_its_own_and_a_change_table_is_no_clause(query):
+    _contract(query, text=f"4.2.1 Tank lining\nModification: {CLAUSE}")
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET filename='100-SOW-7 Scope of Work.pdf' WHERE id='c1'")
+        conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES ('c1',9,?,9,1)", (f"4.2.1 Tank lining\n{CLAUSE}",))
+    said = "The lining of the tank is painted only where asked, by Scope of Work clause 4.2.1."
+    assert "1 source passage is linked" in _load(_good(evaluation=(said,)))["words"] and _item(query)["evidence"][0]["page_start"] == 9
+
+
+def test_a_quotation_of_a_named_paper_needs_no_clause_number(query):
+    _contract(query)
+    assert "1 source passage is linked" in _load(_good(evaluation=(f"Schedule Z says \u201c{CLAUSE}\u201d",)))["words"]
+
+
+def test_a_source_a_person_kept_is_linked_when_the_file_is_loaded_again(query):
+    _contract(query)
+    said = _good(evaluation=("The lining stays as it is.",))
+    assert "No source passage" in _load(said)["words"]
+    tq.add_evidence(query, "c1", CLAUSE, 2, 2, None, frozenset(), *ME, "u1")
+    assert "1 source passage is linked" in _load(said)["words"] and _approve(query)["status"] == "approved"
+
+
+@pytest.mark.parametrize("text", ["Schedule X " + "4.1, " * 5000, "4.1 and " * 6000, "Schedule " * 5000 + "4.1", "4.1 (" * 5000, "A-1 " * 8000], ids=range(5))
+def test_long_hostile_text_is_read_quickly(query, text):
+    import time
+
+    from app.technical_query_word_sources import _Papers
+
+    papers, start = _Papers(lambda _d: True, text), time.monotonic()
+    papers.clauses_in(text)
+    papers.clauses_in(text[:1999])
+    assert time.monotonic() - start < 3
 
 
 def test_of_two_copies_of_one_paper_a_clause_is_a_source_only_when_both_say_the_same(query):
@@ -249,6 +295,17 @@ def test_of_two_copies_of_one_paper_a_clause_is_a_source_only_when_both_say_the_
         conn.execute("UPDATE query_drafts SET citations_json='[]'")
         conn.execute("UPDATE pages SET text=text||' Now changed.' WHERE document_id='c2' AND page_no=2")
     assert "No source passage" in _load(_good(evaluation=(*NAMED, "A word more.")))["words"]
+
+
+def test_the_copy_the_app_calls_older_is_never_the_source_when_another_is_held(query, monkeypatch):
+    from app import technical_query_revisions as REV
+    from app.technical_query_word_sources import _Papers
+
+    papers = _Papers(lambda _d: True, "")
+    monkeypatch.setattr(papers, "clause", lambda *_a: {"text": "one text"})
+    monkeypatch.setattr(REV, "standings", lambda _c, _ids: {"old": REV.OLDER, "new": REV.NEWEST})
+    monkeypatch.setattr(tq, "_source_supersession", lambda _c, d: "current" if d == "old" else "unknown")
+    assert papers.same_in_all(("old", "new"), "4.2", set(), 3)[0] == "new"
 
 
 def test_a_quantity_is_never_a_clause(query):
@@ -305,7 +362,7 @@ def _swap(data: bytes, old: str, new: str) -> bytes:
     with zipfile.ZipFile(io.BytesIO(data)) as src, zipfile.ZipFile(out, "w") as dst:
         for n in src.namelist():
             raw = src.read(n).decode()
-            dst.writestr(n, raw.replace(old, new) if n == "word/document.xml" else raw)
+            dst.writestr(_at(n), raw.replace(old, new) if n == "word/document.xml" else raw)
     return out.getvalue()
 
 
@@ -335,7 +392,7 @@ def test_a_draft_line_in_a_page_header_is_refused(query):
     with zipfile.ZipFile(io.BytesIO(_good())) as src, zipfile.ZipFile(out, "w") as dst:
         for n in src.namelist():
             raw = src.read(n).decode()
-            dst.writestr(n, raw.replace("</w:hdr>", _p(R.DRAFT_TOP) + "</w:hdr>") if "header" in n else raw)
+            dst.writestr(_at(n), raw.replace("</w:hdr>", _p(R.DRAFT_TOP) + "</w:hdr>") if "header" in n else raw)
     assert "draft line" in _load(out.getvalue())["words"]
 
 
