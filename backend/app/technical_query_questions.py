@@ -389,7 +389,7 @@ def _paragraph_above(question: str, page_text: str) -> str | None:
 
 #: A found request is kept and shown up to this many words, cut after a whole word with the plain sentence (builder H and F on #2009: the
 #: paragraph a back-pointing request is replaced by has no length of its own; live, the longest was 91 words).
-MAX_ITEM_WORDS = 120
+MAX_ITEM_WORDS = 400
 ITEM_CUT = "\u2026 The rest of the question is in the email files."
 
 
@@ -681,7 +681,7 @@ def topic(title: str | None, context: list[dict[str, Any]]) -> str | None:
     return (form_subject(context) or title) if only_a_number(title) or a_file_name(title) else title
 
 
-MAX_FIELD = 1200
+MAX_FIELD = 4000  # 1,200 cut the contractor's actual request, which often stands last (live read, 23 Dec 2026)
 CUT = "… The rest of the question is in the email files."
 
 

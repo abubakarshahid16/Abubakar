@@ -1,0 +1,107 @@
+# ruff: noqa: F811 - the fixtures are imported by name and taken as arguments
+"""The question is settled from the form's own pages before Claude answers it (read of the live queries, 23 Dec 2026). Invented forms only."""
+
+from __future__ import annotations
+
+import json
+
+from app import db
+from app import technical_query_jobs as J
+from app import technical_query_questions as Q
+from app import technical_query_wording as W
+from app.technical_queries import propose_question
+from app.technical_query_auto import key
+
+from .test_g_gmail_skipped_count import (  # noqa: F401 - fixtures used by name (temp_storage is autouse there)
+    temp_storage,
+    tq,
+)
+from .test_u16_tq_rules4_reprepare import _query
+
+LONG = " ".join(f"word{n}" for n in range(150))
+ASK = "Please confirm that the invented shed roof may stay blue."
+
+
+def _p(question, filename="inv.pdf", page=1, **more):
+    return {"question": question, "filename": filename, "page": page, **more}
+
+
+def _c(text, filename="inv.pdf", page=1):
+    return {"filename": filename, "page": page, "text": text}
+
+
+def test_a_cut_request_is_read_whole_again_from_its_page():
+    page = f"Invented form\n\n{LONG}\n{ASK}\n\nAnother paragraph."
+    cut = " ".join(LONG.split()[:120]) + Q.ITEM_CUT
+    [one] = W.settled([_p(cut)], [_c(page)])
+    assert one["question"] == f"{LONG} {ASK}"
+    # not found on its page: left as it was, still saying that it was cut
+    [same] = W.settled([_p("other words" + Q.ITEM_CUT)], [_c(page)])
+    assert same["question"].endswith(Q.ITEM_CUT)
+
+
+def test_a_form_attached_twice_lists_each_request_once_and_loses_none():
+    first = "Confirm that the invented wall height of 3 m is right for the shed at the north gate."
+    second = "Confirm that the invented door of the shed at the north gate opens to the outside only."
+    row = f"| Date: | 1/1/26 | Attachments: | N/A | QUESTION | {first} {second} |"
+    kept = W.settled([_p(first), _p(second), _p(row, "inv.docx")], [])
+    assert [k["question"] for k in kept] == [first, second]
+    # a copy that says something of its own stays: another number, a limiting word, a further request
+    for changed in (first.replace("3 m", "4 m"), first.replace("is right", "is not right"), first.replace("wall height", "height")):
+        assert len(W.settled([_p(first), _p(second), _p(changed, "inv.docx")], [])) == 3
+    # the longer of two keeps its place, the part of it that stood alone goes
+    longer = f"{first} Say also which paint is to be used there."
+    assert [k["question"] for k in W.settled([_p(first), _p(second), _p(longer, "inv.docx")], [])] == [second, longer]
+
+
+def test_a_table_row_gives_its_question_cell_only():
+    row = f"| Date: | 1/1/26 | Department: | 100 | QUESTION | {ASK} | ANSWER | | Approved by | Invented Name |"
+    [one] = W.settled([_p(row)], [])
+    assert one["question"] == ASK
+    plain = "Item | Size | Colour | Invented roof blue"
+    assert W.settled([_p(plain)], [])[0]["question"] == plain
+
+
+def test_the_lines_of_one_list_stay_with_their_request():
+    found = [_p("Please send the data for the invented point:", lead=True), _p("- Drawing of the shed"), _p("- List of the doors"), _p(ASK)]
+    asked = propose_question("", W.settled(found, []), "Invented shed")
+    assert "1. Please send the data for the invented point:\n   - Drawing of the shed\n   - List of the doors\n2. " + ASK in asked
+    from app.technical_query_items import items_of
+
+    assert "List of the doors" in " ".join(items_of(asked))
+
+
+def _stored(conn, qid, proposals, context, shown, **more):
+    conn.execute("UPDATE technical_queries SET extracted_question=NULL, attachment_context=?, proposed_questions=?, proposed_question=?, "
+                 "evidence_question=?, title_short='Invented', subject='Invented', confirmed_question=? WHERE id=?",
+                 (json.dumps(context), json.dumps(proposals), shown, shown, more.get("confirmed"), qid))  # fmt: skip
+
+
+def test_renew_stores_the_whole_wording_and_never_a_persons(temp_storage, tq):
+    mine, theirs = _query(71), _query(72)
+    cut = " ".join(LONG.split()[:120]) + Q.ITEM_CUT
+    context, shown = [_c(f"{LONG}\n{ASK}")], "1. " + cut
+    with db.connect() as conn:
+        _stored(conn, mine, [_p(cut)], context, shown)
+        _stored(conn, theirs, [_p(cut)], context, shown, confirmed="Invented words of the engineer?")
+        # before: a cut request stood on no page and was lost when the wording was made again
+        assert ASK in J.composed_question(conn, mine)
+    with db.connect() as conn:
+        conn.execute("PRAGMA foreign_keys=OFF")  # the source's document is not needed here
+        conn.execute("INSERT INTO query_evidence(id,query_id,document_id,exact_quote,quote_hash,evidence_state,supersession_state,created_at,found_for) "
+                     "VALUES ('e1',?,'d1','invented','h','proposed','current','x',?)", (mine, key(shown)))  # fmt: skip
+    assert W.renew(mine) and not W.renew(mine) and not W.renew(theirs)
+    with db.connect() as conn:
+        now = conn.execute("SELECT proposed_question, evidence_question FROM technical_queries WHERE id=?", (mine,)).fetchone()
+        assert ASK in now[0] and "email files" not in now[0] and now[1] == now[0]
+        assert conn.execute("SELECT found_for FROM query_evidence WHERE id='e1'").fetchone()[0] == key(now[0])
+        assert conn.execute("SELECT proposed_question FROM technical_queries WHERE id=?", (theirs,)).fetchone()[0] == shown
+
+
+def test_the_press_settles_the_wording_before_the_reply_is_written():
+    import inspect
+
+    from app.api import technical_queries as api
+
+    text = inspect.getsource(api.generate_query_draft)
+    assert 0 < text.index("technical_query_wording.renew(query_id)") < text.index("investigate_for_draft(")

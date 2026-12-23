@@ -457,10 +457,20 @@ def _only_rules_4(conn, query_id: str) -> bool:
 
 
 def question_would_change(conn, query_id: str) -> bool:
-    """Would today's rules show another proposed question? The STORED proposals are tidied again against their OWN stored page text
-    (`technical_query_questions.tidy`, no model call), composed as the page composes them (`technical_queries.propose_question`) and
-    compared with the stored proposal. An engineer's own saved wording is what the page shows, so a query with one never changes."""
-    from . import technical_queries
+    """Would today's rules show another proposed question? (`composed_question` against the stored one.) An engineer's own saved wording
+    is what the page shows, so a query with one never changes; an unreadable stored proposal is prepared again, as before."""
+    row = conn.execute("SELECT proposed_question, edited_question FROM technical_queries WHERE id=?", (query_id,)).fetchone()
+    if row is None or (row[1] or "").strip():
+        return False
+    composed = composed_question(conn, query_id)
+    return composed is None or composed != (row[0] or "")
+
+
+def composed_question(conn, query_id: str) -> str | None:
+    """The question today's rules make: the STORED proposals tidied again against their OWN stored page text
+    (`technical_query_questions.tidy`, `technical_query_wording.settled`; no model call), composed as the page composes them
+    (`technical_queries.propose_question`). None when what is stored cannot be read."""
+    from . import technical_queries, technical_query_wording
     from . import technical_query_questions as tqq
 
     row = conn.execute(
@@ -468,13 +478,13 @@ def question_would_change(conn, query_id: str) -> bool:
         "FROM technical_queries WHERE id=?",
         (query_id,),
     ).fetchone()
-    if row is None or (row[4] or "").strip():
-        return False
+    if row is None:
+        return None
     try:
         context = json.loads(row[1] or "[]")
         proposals = json.loads(row[3] or "[]")
     except ValueError:
-        return True  # an unreadable stored proposal: prepare it again, as before
+        return None
     pages = {
         (c.get("filename"), c.get("page")): str(c.get("text") or "")
         for c in context
@@ -487,16 +497,16 @@ def question_would_change(conn, query_id: str) -> bool:
             continue
         page_text = pages.get((p.get("filename"), p.get("page")), "")
         printed = tqq._squash(page_text)
-        for item in tqq.tidy([str(p.get("question") or "")], page_text):
+        # a cut request is read whole again first: with its cut sentence it stands on no page, and would be lost here
+        for item in tqq.tidy([technical_query_wording.whole(str(p.get("question") or ""), page_text)], page_text):
             key = tqq._squash(item["question"])
             if key and key not in seen and (not page_text or key in printed):
                 seen.add(key)
                 tidied.append({**p, **item})
     fallback = "" if tidied else tqq.form_question(context)
-    composed = technical_queries.propose_question(
-        row[0] or fallback, tidied, tqq.topic(row[5] or row[6], context)
+    return technical_queries.propose_question(
+        row[0] or fallback, technical_query_wording.settled(tidied, context), tqq.topic(row[5] or row[6], context)
     )
-    return composed != (row[2] or "")
 
 
 def minutes_each(conn) -> int | None:
