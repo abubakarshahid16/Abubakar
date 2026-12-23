@@ -577,7 +577,9 @@ def test_a_fault_the_first_letter_has_too_is_a_note_and_does_not_cost_the_short_
     out, asked, _ = _judged([fault])  # a fault of the shorter letter goes back to the writer
     assert len(asked) == 4 and not out["notes"][0].startswith(S.DOUBT)
     word_for_word = {"sentence": "Revise the lid drawing before the next issue.", "why": "no source"}
-    assert len(_judged([word_for_word])[1]) == 2
+    assert len(_judged([{**word_for_word, "in_first": True}])[1]) == 2
+    for own in ({}, {"in_first": False}):  # the same words may be wrong because the sentence beside them was cut
+        assert len(_judged([{**word_for_word, **own}])[1]) == 4
     assert len(_judged([{**fault, "in_first": True, "unproven": True}])[1]) == 4  # an unproven decision is never only a note
     leans = _reply('The lid is accepted [S1 "only when the lid test is witnessed"].')
     lost = {"sentence": "The lid is accepted.", "why": "the condition is only in the source words", "in_first": True}

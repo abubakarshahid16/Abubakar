@@ -101,7 +101,7 @@ COMPARE = (
     "something the query asks (accepted or not, a conflict or none, which document or material applies, who pays), the FIRST letter gives the same decision, and "
     "the words of its source mark CONTRADICT it, or are about another item, area or stage than the decision, or its reason is only that a paper was not seen. "
     "A source that supports the decision in general, or a decision that applies the contract's rule (order of precedence, most stringent requirement), is NOT "
-    "unproven: the engineer checks it. Else false. `in_first`: true when the FIRST letter says the same thing with the same fault, so the shortening did not make it. With nothing to say, an empty list."
+    "unproven: the engineer checks it. Else false. `in_first`: true when the FIRST letter says the same thing with the same fault, so the shortening did not make it (never when the sentence beside it was cut and carried the condition or the item). With nothing to say, an empty list."
 )
 COMPARED = {
     "type": "object", "required": ["points", "against"],
@@ -109,7 +109,7 @@ COMPARED = {
         "points": {"type": "array", "items": {"type": "object", "required": ["n", "verdict"], "properties": {
             "n": {"type": "integer"}, "verdict": {"type": "string", "enum": ["same", "changed", "left_out"]}, "where": {"type": "array", "items": {"type": "string"}},
             "needed": {"type": "boolean"}, "what": {"type": "string"}}}},
-        "against": {"type": "array", "items": {"type": "object", "required": ["sentence", "why"], "properties": {
+        "against": {"type": "array", "items": {"type": "object", "required": ["sentence", "why", "unproven", "in_first"], "properties": {
             "sentence": {"type": "string"}, "why": {"type": "string"}, "unproven": {"type": "boolean"}, "in_first": {"type": "boolean"}}}},
     },
 }  # fmt: skip
@@ -499,14 +499,13 @@ def compared(question: str, first: dict, second: dict, ask: Callable[..., str], 
 
 
 def _in_first(found, first: dict) -> bool:
-    """A fault the first letter has too, by the comparison's word or because the sentence stands in it word for word; never an unproven decision."""
-    if not isinstance(found, dict) or found.get("unproven") is True:
+    """A fault the first letter has too, by the comparison's word; never an unproven decision. That the sentence stands in the first letter word for word is
+    no proof: it may be wrong only because the sentence beside it was cut."""
+    if not isinstance(found, dict) or found.get("in_first") is not True or found.get("unproven") is True:
         return False
     sentence = _as_written(_plain(_LABEL.sub("", str(found.get("sentence") or ""))))
     printed = [s for s in _sentences(letter_lines(first)) if _as_written(_plain(s)) == sentence]
-    if any(prints_its_quote(s) for s in printed):  # the first letter printed the words of its source, the shorter one does not: a fault of its own
-        return False
-    return bool(sentence) and (found.get("in_first") is True or bool(printed))
+    return bool(sentence) and not any(prints_its_quote(s) for s in printed)  # the first letter printed its source's words, the shorter does not: its own fault
 
 
 def _listed(lines: Iterable[str]) -> str:
@@ -560,7 +559,7 @@ AGAIN = (
 #: corrected, or the engineer takes the note out (`technical_query_auto.approval_reasons`).
 UNPROVEN = "Check this decision first, its source may not prove it: "
 #: Opens the note on another sentence of the letter that the comparison doubts, in the first letter as in the shorter one.
-DOUBT = "Look at this sentence, its source may say less: "
+DOUBT = "Look at this sentence, the check of the reply doubts it: "
 #: Opens the note on a decision of the first answer that was decided again from the sources.
 DECIDED_AGAIN = "Decided again from the sources, because the first answer to this was not proven: "
 
