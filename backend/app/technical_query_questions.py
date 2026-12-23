@@ -491,12 +491,12 @@ _COURTESY = re.compile(
 
 def _asks_itself(said: str) -> bool:
     """The form's request can be understood from the form: it never says its requests stand in an enclosure, and, where it points to one at all, another sentence
-    asks something with at least two words of its own besides the courtesy."""
+    asks something with at least five words of its own besides the courtesy ("to avoid any schedule impact" is still a covering letter). In doubt every page is read."""
     sentences = [s for s in re.split(r"(?<=[.?;:])\s+", said) if s.strip()]
     if any(_ENCLOSED.search(s) and _LISTED.search(s) for s in sentences):
         return False
     points = any(_ENCLOSED.search(s) for s in sentences)
-    return any(_REQUEST.search(s) and len(re.findall(r"[^\W\d_]{2,}", s)) >= 4 and (not points or len(re.findall(r"[^\W\d_]{3,}", _COURTESY.sub(" ", s))) >= 2)
+    return any(_REQUEST.search(s) and len(re.findall(r"[^\W\d_]{2,}", s)) >= 4 and (not points or len(re.findall(r"[^\W\d_]{3,}", _COURTESY.sub(" ", s))) >= 5)
                for s in sentences if not _ENCLOSED.search(s))  # fmt: skip
 
 

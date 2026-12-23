@@ -50,14 +50,16 @@ const plainName = (s: string | null | undefined) => (s ?? "").trim().replace(/\.
 /** The text in pieces, each with the source it names (null: ordinary words). Joined again they are the text, unchanged. */
 export function linkedPieces(text: string, refs: SourceRef[]): Array<{ text: string; source: SourceRef | null }> {
   const by = new Map<string, SourceRef>();
+  // a name that two cited documents share opens neither: only their marks say which one is meant
+  const shared = (name: string, ref: SourceRef) => refs.some((r) => r.documentId !== ref.documentId && plainName(r.name).toLowerCase() === name);
   for (const ref of refs) {
     const name = plainName(ref.name).toLowerCase();
-    if (name.length >= NAME_MIN && !by.has(name)) by.set(name, ref);
+    if (name.length >= NAME_MIN && !by.has(name) && !shared(name, ref)) by.set(name, ref);
     if (ref.label && !by.has(`[${ref.label}]`.toLowerCase())) by.set(`[${ref.label}]`.toLowerCase(), ref);
   }
   if (!by.size || !text) return [{ text, source: null }];
   const words = [...by.keys()].sort((a, b) => b.length - a.length).map(escaped).join("|");
-  return text.split(new RegExp(`(?<![A-Za-z0-9])(${words})(?![A-Za-z0-9])`, "gi")).filter(Boolean).map((piece) => ({ text: piece, source: by.get(piece.toLowerCase()) ?? null }));
+  return text.split(new RegExp(`(?<![A-Za-z0-9])(${words})(?![A-Za-z0-9]|[-./][A-Za-z0-9])`, "gi")).filter(Boolean).map((piece) => ({ text: piece, source: by.get(piece.toLowerCase()) ?? null }));
 }
 
 /** Text whose source marks and cited names open their pages. */

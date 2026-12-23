@@ -81,6 +81,14 @@ describe("the opened query: references, preview, editor", () => {
     expect(pieces.filter((p) => p.source).map((p) => [p.text, p.source!.documentId])).toEqual([["[S1]", "c1"], ["Invented Book", "c1"], ["[S2]", "c2"]]);
   });
 
+  it("a longer number is another document, and a name two documents share opens neither", () => {
+    const linked = (text: string, refs: Parameters<typeof linkedPieces>[1]) => linkedPieces(text, refs).filter((p) => p.source).map((p) => p.text);
+    const one = { label: "S1", name: "Invented Std 60", documentId: "c1", page: 2 };
+    expect(linked("See Invented Std 60-14 and Invented Std 60.2.", [one])).toEqual([]);
+    expect(linked("See Invented Std 60. Then Invented Std 60, clause 1 [S1]-[S1].", [one])).toEqual(["Invented Std 60", "Invented Std 60", "[S1]", "[S1]"]);
+    expect(linked("See Invented Std 60 [S2].", [one, { label: "S2", name: "Invented Std 60.pdf", documentId: "c2", page: 1 }])).toEqual(["[S2]"]);
+  });
+
   it("the completed form is previewed inside the page, fetched only when it is opened", async () => {
     await open();
     const part = screen.getByTestId("form-preview") as HTMLDetailsElement;
