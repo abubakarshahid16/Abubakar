@@ -32,9 +32,9 @@ _CHOOSES = re.compile(
 #: The rules for the stricter paper: not shown to fit, the letter is better without them, and is written once more.
 _STRICTEST = re.compile(r"\b(?:stringent|onerous|demanding|strict(?:er|est)|overrid\w*)\b", re.IGNORECASE)
 #: Two papers are said to agree: without the text of both nobody can say so.
-_AGREES = re.compile(r"\b(?:no (?:real )?conflict|(?:do|does) not conflict|confirmed|consistent|in line with|compl(?:y|ies))\b", re.IGNORECASE)
+_AGREES = re.compile(r"\b(?:no (?:real )?conflict|(?:do|does) not conflict|(?<!not )(?<!not yet )confirmed|(?<!not )consistent|(?<!not )in line with|complies)\b", re.IGNORECASE)
 #: Told to the writer only, never in a note.
-NOT_HELD = " The text of that paper is not given: do not say that it agrees or is confirmed. Say what the contract or the standard requires, and that the paper is to be supplied or checked against it."
+NOT_HELD = " Look for the text of that paper in all your sources and in the query's attachments; when it is there, compare it and cite it. When it is not, do not say that it agrees or is confirmed: say what the contract or the standard requires, and that the paper is still to be checked against it."
 LEAVE_OUT = " Leave this rule out, or say on what it depends, unless a source shows that it is written for this case."
 #: The passages in which a paper says what it is for.
 _SCOPE = re.compile(r"\b(?:scope|applies|apply|applicable|applicability|excludes?|excluded|does not cover|covers|in case of conflict|precedence|days)\b", re.IGNORECASE)
@@ -74,7 +74,7 @@ SYSTEM = (
     "- `why`: at most 25 words: what the rule is for, and what this case is.\n"
     "- `missing`: only for not_shown: the one fact that is missing, at most 12 words, in the SAME words for every sentence that waits for the same fact; else empty.\n"
     "A sentence that says two papers agree or do not conflict, or that a paper is confirmed or complies, needs the words of BOTH papers. What the query says "
-    "about a paper is not that paper's text: when the paper's own words are not among the SOURCES it is not_shown, and `missing` is the text of that paper.\n"
+    "about a paper is not that paper's text: when the paper's own words stand neither among the SOURCES nor as attached text in the QUERY, it is not_shown, and `missing` is the text of that paper.\n"
     "A sentence that itself says what the outcome depends on (\"if the notice was given in time ...\", \"where the standard gives no rule ...\") is yes, with that "
     "condition as `case_words`. The title of a project alone never shows where an item stands: that is not_shown, never no. The contract's own "
     "scope of work does show that the items in it are inside that scope. A sentence that only "
@@ -111,13 +111,18 @@ def _short(text: object, most: int) -> str:
     return line if len(line) <= most else line[: most - 4].rsplit(" ", 1)[0] + " ..."
 
 
-def sources_for(prompt: str, cited: set[int]) -> str:
-    """The cited sources of the reply's own request, whole, and the places where those same papers say what they are for."""
+def sources_for(prompt: str, cited: set[int], named: str = "") -> str:
+    """The cited sources of the reply's own request, whole, those of a standard the letter names (`named`) without citing it, and the places where those same papers say what they are for."""
     starts = [(int(m.group(1)), m.start()) for m in _BLOCK.finditer(prompt)]
     end = prompt.rfind("\n\nQuestion: ")
     end = end if end > 0 else len(prompt)
     blocks = {n: prompt[at : (starts[k + 1][1] if k + 1 < len(starts) else end)].strip() for k, (n, at) in enumerate(starts)}
     cited = cited & blocks.keys() or set(blocks)  # a letter that shows no source: all of them, as far as there is room
+    from .standard_ids import cited_standards, same_standard
+
+    ids = cited_standards(named)
+    uncited = [n for n, b in blocks.items() if n not in cited and any(same_standard(i, h) for i in ids for h in cited_standards(b.split("\n", 1)[0].replace("_", " ")))][:MAX_SCOPE_BLOCKS] if ids else []
+    cited = cited | set(uncited)
     papers = {_paper(blocks[n]) for n in cited}
     scope = [n for n, b in blocks.items() if n not in cited and _paper(b) in papers and _SCOPE.search(b)][:MAX_SCOPE_BLOCKS]
     out, room = [], MAX_SOURCE_CHARS
@@ -145,7 +150,7 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str]) -> tupl
     letter = _sentences([line for line in letter_lines(obj) if not line.lower().startswith("numbers compared")])
     if not any(_RESTS_ON_A_RULE.search(_plain(s)) or _CHOOSES.search(_plain(s)) or cited_standards(_plain(s)) for s in letter):
         return None
-    sources = sources_for(prompt, {n for n, _words in _marks(obj)})
+    sources = sources_for(prompt, {n for n, _words in _marks(obj)}, " ".join(map(_plain, letter)))
     asked = f"THE QUERY:\n{question.strip()}\n\nTHE SOURCES:\n{sources}\n\nTHE LETTER:\n" + "\n".join(f"{n}. {s}" for n, s in enumerate(letter, 1))
     answer = parse_json(ask(SYSTEM, asked, SCHEMA) or "", frozenset({"decisions"}))
     if not isinstance(answer, dict) or not isinstance(answer.get("decisions"), list):
@@ -166,7 +171,7 @@ def look(text: str, question: str, prompt: str, ask: Callable[..., str]) -> tupl
         elif not (d.get("fits") == "yes" and shown and said):
             unshown.setdefault(_short(d.get("missing"), 120).casefold() or line, []).append(line)  # also a finding on a sentence that is not there: said, never dropped
             if _AGREES.search(said) and re.search(r"\btext\b", str(d.get("missing") or ""), re.IGNORECASE):
-                loose.append(line + NOT_HELD)
+                loose.append(line + NOT_HELD + (LEAVE_OUT if _STRICTEST.search(said) else ""))
             elif _STRICTEST.search(said):
                 loose.append(line + LEAVE_OUT)
         elif case and _WHICH_GOVERNS.fullmatch(said.replace("*", "").rstrip(" .") + " ") and not re.search(r"\[[ \t]{0,3}S\d", letter[n - 1]) and not re.search(r"[\[\]\"\u201c\u201d\n]", words[0]):

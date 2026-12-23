@@ -207,3 +207,12 @@ def test_a_paper_whose_text_is_not_given_is_never_said_to_agree():
 def test_controls_with_a_source_mark_before_the_full_stop_needs_proof():
     got, _n = _run([_answer("yes", case="")], letter={"evaluation": ['The lid standard controls [S1 "stricter invented design paper"].'], "resolution": [], "notes": []})
     assert got["notes"][0].startswith(F.NOT_SHOWN)
+
+
+def test_the_source_of_a_standard_the_letter_names_without_citing_it_comes_along():
+    prompt = PROMPT.replace("(Schedule Z, part 3.pdf, page 1)", "(SAES-X-001 rev 2.pdf, page 1)")
+    assert "at sea" in F.sources_for(prompt, {1}, "There is no conflict with SAES-X-001.") and "at sea" not in F.sources_for(prompt, {1}, "There is no conflict with SAES-X-002.")
+
+
+def test_a_negative_or_an_open_answer_is_no_claim_that_papers_agree():
+    assert not any(F._AGREES.search(s) for s in ("The width is not yet confirmed.", "The lid shall comply with it.", "The lid does not comply.", "It is not consistent with it."))
