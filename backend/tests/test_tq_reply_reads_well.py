@@ -196,10 +196,12 @@ def test_a_quote_after_a_whole_sentence_stays_only_when_it_changes_what_the_sent
     assert "a clear height" in letter_words('Clause 7.2 requires [S1 "a clear height of the pit"].')[0]
 
 
-def test_a_long_reply_is_kept_whole_and_the_app_is_asked_once(monkeypatch):
-    """Owner, 22 Dec 2026: "shorter doesn't mean incomplete". No second pass cuts a reply."""
+def test_a_condition_the_second_look_drops_stands_in_the_letter_again(monkeypatch):
+    """Owner, 22 Dec 2026: "shorter doesn't mean incomplete". The comparison sends a lost condition back to the writer."""
     from app import answer as A
     from app import chat_model, claude_host
+    from app import technical_query_reply_format as T
+    from app import technical_query_second_look as S
 
     class Host(claude_host.HostProvider):
         def __init__(self):  # no queue: nothing is written
@@ -207,18 +209,25 @@ def test_a_long_reply_is_kept_whole_and_the_app_is_asked_once(monkeypatch):
 
     host, asked = Host(), []
     monkeypatch.setattr(chat_model, "provider", lambda preference=None: host)
-    reply = {"evaluation": ["The change is not accepted [S1]. " + "The invented reason goes on. " * 60], "resolution": ["Submit the revised layout."],
+    reply = {"evaluation": ["The change is not accepted unless the invented owner approves it first [S1]. " + "The invented reason goes on. " * 60], "resolution": ["Submit the revised layout."],
              "basis": ["Invented Standard Q [S1]"], "position": None, "information_required": [],
              "stances": [{"paragraph": 1, "stance": "not_accepted", "sources": [1]}]}  # fmt: skip
 
     def generate(system, prompt, **kw):
         asked.append(prompt)
-        return {"response": _json.dumps(reply)}
+        if system == S.COMPARE:
+            whole = "unless the invented owner" in prompt.split("THE SHORT LETTER:")[1].split("NOTES OF")[0]
+            first = {"n": 1, "verdict": "same", "where": ["unless the invented owner agrees"]} if whole else {"n": 1, "verdict": "changed", "what": "the owner"}
+            return {"response": _json.dumps({"points": [first, *({"n": n, "verdict": "left_out", "needed": False} for n in range(2, 62))], "against": []})}
+        said = "The change is not accepted unless the invented owner agrees first [S1]." if "YOUR LAST CORRECTION" in prompt else "The change is not accepted [S1]."
+        return {"response": _json.dumps(reply if len(asked) == 1 else {**reply, "evaluation": [said]})}
 
     monkeypatch.setattr(chat_model, "generate", generate)
     with A.query_reply(None):
         out = A._call_model("QUESTION: invented", 5)["response"]
-    assert len(asked) == 1 and out.count("The invented reason goes on.") == 60
+    letter = T.letter_part(out)
+    assert len(asked) == 5 and "unless the invented owner agrees first" in letter and "The invented reason" not in letter
+    assert "The invented reason goes on." in out  # beside it, for the engineer
 
 
 _DOC_QUOTE = "Bidder shall follow the Design Basis (Doc. No. 12 Rev. 3) which forms the basis. It applies to all areas"
@@ -252,3 +261,15 @@ def test_a_decision_keeps_the_words_of_its_quote_whatever_they_are():
     for says, words in (("pending a fresh stress calculation", "The change is accepted"), ("at the contractor's sole risk", "The change is allowed"),
                         ("should COMPANY give its assent", "Accepted by the clause")):
         assert says in letter_words(f'{words} [S1 "{says}"].')[0]
+
+
+def test_a_paper_not_seen_is_never_the_reason_for_no_conflict_in_what_the_app_is_told():
+    """Three of ten scored replies (23 Dec 2026) said "no conflict, as the papers were not seen", and refused cost with it: the request asked for it."""
+    from app import answer as A
+    from app.technical_query_reply_format import WRITING
+
+    assert "never a reason for" in " ".join(A._QUERY_REPLY_LEAD.split())
+    assert "rule that decides the point in either case" in WRITING.split("in a conflict query")[1][:500]
+    assert "A reply that decides nothing is no reply" in " ".join(A._QUERY_REPLY_LEAD.split())
+    for text in (A._QUERY_REPLY_LEAD, WRITING):
+        assert "conflict is shown in the contract documents seen" not in " ".join(text.split()).lower()

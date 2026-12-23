@@ -220,3 +220,33 @@ def test_label_patterns_read_long_runs_once():
     for pattern in (US.UNSUPPORTED_LOOSE, US.POSITION_LOOSE, US.ABBREVIATION_LOOSE, US._REQUEST):
         pattern.search("(" + hostile)
     assert time.perf_counter() - started < 2.0
+
+
+def test_a_request_for_a_paper_and_a_paper_not_found_are_not_held_for_their_source(monkeypatch):
+    """Scored on 23 Dec 2026: 8 of 19 held sentences could have no source (invented values)."""
+    from app import technical_query_source_fit as SF
+
+    monkeypatch.setattr(SF, "_shown", lambda claim, source: False)
+    sources = {1: "nothing of the kind stands here"}
+    for free in ("Submit the extract of the round lid drawing sheet [S1].", "Next step: Provide the revised drawing for round lid hinges [S1].",
+                 "Clause 9.7 of round lids was not found in the hinge book [S1].", "The round lid layout drawing was not among the documents seen [S1]."):  # fmt: skip
+        assert SF.judge(free, sources)[1] == [], free
+    for held in ("Submit the round lid drawing within 7 days of hinge delivery [S1].", "Provide the round hinge drawing in duplex steel lettering [S1].",
+                 "Vents were not located beside the round hinge plate [S1].", "The round lid drawing was not found, so painted hinges are accepted [S1].",
+                 "The hinge specification permits the shorter round lid, and the lid drawing was not seen [S1].",
+                 "The shorter round lid is allowed and the lid drawing was not among the documents seen [S1].",
+                 "The contractor pays for the round lid, and the lid drawing was not seen [S1].",
+                 "The layout drawing shows that the cooling pump is not located in the hazardous area [S1].",
+                 "The datasheet shows the round gasket is not held by hinge bolts [S1].",
+                 "Submit the round lid in brass, no paint needed on hinges [S1].", "The hinge drawing is not held in force beside round lids [S1].",
+                 "**Basis**\n- Hinge book: minimum round lid thickness 12 mm [S1]",
+                 "Provide stainless hinges in line with the specification [S1].", "Provide coated bolts following the painting specification [S1].",
+                 "Provide the third-party inspection described in section 5 of the contract [S1].", "Submit the lid drawing with stainless hinges [S1].",
+                 "Submit the revised calculation at Contractor's own expense [S1].",
+                 "Submit the revised lid drawing at least two weeks ahead of fabrication [S1].",
+                 "The hinge standard is not among the mandatory standards of the contract [S1].",
+                 "Provide a section of removable stainless handrail [S1].", "Submit the revised calculation for review free of charge [S1].",
+                 "Submit the report of third-party inspection for round welds [S1].", "The standard hinge is not found in the approved vendor list [S1].",
+                 "**Basis**\n- Clause 4.2: stainless lids are mandatory [S1]", "**Basis**\n- The hinge change is at Contractor's risk [S1]",
+                 "Provide round brass hinges along every lid [S1].", "**Basis**\n- Hinge book: round lids shall carry brass hinges [S1]"):  # fmt: skip
+        assert SF.judge(held, sources)[1], held

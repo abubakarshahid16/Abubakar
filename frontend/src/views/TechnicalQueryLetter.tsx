@@ -5,7 +5,7 @@
  *  (`technical_query_letter`); this view only lays them out. */
 import { useState } from "react";
 
-import type { LetterEvidence, ReplyLetter } from "../api/technicalQueries";
+import type { LetterEvidence, LetterPiece, ReplyLetter } from "../api/technicalQueries";
 import { boldPieces, bulletText } from "./technicalQueryReadable";
 
 function Inline({ text }: { text: string }) {
@@ -16,6 +16,9 @@ export const EVIDENCE_TITLE = "Evidence (team only, not sent)";
 export const FLAGGED_WORDS = (n: number) => `${n} sentence${n === 1 ? "" : "s"} to check before signing.`;
 export const NOTES_WORDS = (n: number) => `${n} note${n === 1 ? "" : "s"} from the app's own checks.`;
 export const ENGINEER_NOTES = "Notes for you, the engineer (not sent)";
+/** Opens a note that holds a sentence as it was before the letter was shortened (`technical_query_second_look.BEFORE`). */
+const BEFORE = "Wording before the letter was shortened: ";
+export const SHORTENED = (n: number) => `What was shortened or worded differently (${n})`;
 export const SHOW_CHECKS = "Show checks and sources";
 export const HIDE_CHECKS = "Hide checks and sources";
 /** The reply's own section headings, as the server writes them (`technical_query_reply_format.HEADINGS`). */
@@ -83,6 +86,18 @@ function Entry({ e, active }: { e: LetterEvidence; active: boolean }) {
   );
 }
 
+/** The text a note opens with, its bullet taken off. */
+const opening = (note: LetterPiece[]) => (bulletText(note[0]?.t ?? "") ?? note[0]?.t ?? "").trimStart();
+const wasBefore = (note: LetterPiece[]) => opening(note).startsWith(BEFORE.trim());
+
+function Notes({ notes }: { notes: LetterPiece[][] }) {
+  return (
+    <ul className="mt-2 max-w-prose list-disc space-y-1 pl-5">{notes.map((pieces, i) => (
+      <li key={i}>{pieces.map((p, j) => (
+        <span key={j}>{j ? " " : ""}<Inline text={(j ? p.t : opening(pieces).replace(BEFORE.trim(), "")).trim()} />{p.flag ? " (to be checked)" : ""}</span>))}</li>))}</ul>
+  );
+}
+
 /** The letter and, beside it on a wide screen (under it on a narrow one), its evidence panel. */
 export function LetterWithEvidence({ letter }: { letter: ReplyLetter }) {
   const [active, setActive] = useState<number | null>(null);
@@ -114,8 +129,13 @@ export function LetterWithEvidence({ letter }: { letter: ReplyLetter }) {
           {(letter.notes?.length ?? 0) > 0 && (
             <details data-testid="engineer-notes" className="mt-4 text-sm text-slateish-300">
               <summary className="cursor-pointer font-semibold text-slateish-200">{ENGINEER_NOTES}</summary>
-              <ul className="mt-2 max-w-prose list-disc space-y-1 pl-5">{letter.notes!.map((pieces, i) => (
-                <li key={i}>{pieces.map((p, j) => <span key={j}>{j ? " " : ""}<Inline text={(j ? p.t : bulletText(p.t) ?? p.t).trim()} />{p.flag ? " (to be checked)" : ""}</span>)}</li>))}</ul>
+              <Notes notes={letter.notes!.filter((n) => !wasBefore(n))} />
+              {letter.notes!.some(wasBefore) && (
+                <details data-testid="shortened-notes" className="mt-3">
+                  <summary className="cursor-pointer font-semibold text-slateish-200">{SHORTENED(letter.notes!.filter(wasBefore).length)}</summary>
+                  <Notes notes={letter.notes!.filter(wasBefore)} />
+                </details>
+              )}
             </details>
           )}
         </div>

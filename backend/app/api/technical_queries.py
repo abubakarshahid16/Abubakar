@@ -200,6 +200,11 @@ class DraftIn(BaseModel):
     unresolved: list[str] = Field(default_factory=list, max_length=100)
 
 
+class CheckedIn(BaseModel):
+    n: int = Field(ge=1, le=1000)
+    sentence: str = Field(min_length=1, max_length=5000)
+
+
 class RoutingRuleIn(BaseModel):
     match_type: Literal["address", "domain", "contractor_code", "discipline"]
     match_value: str = Field(min_length=3, max_length=320)
@@ -477,14 +482,14 @@ def _drafts_hidden(item: dict) -> dict:
 def _safe_item(item: dict, scope: access.AccessScope) -> dict:
     """Hide source material retained after a document grant is revoked; then mark the found sources this person can see that a draft
     is not given (`technical_query_auto.annotate_off_subject`, counted over what they see); then the points of the reply this person is
-    shown that hold its approval, one per sentence with its reasons (`reply_holds`, read only: the engineer edits the reply)."""
+    shown that hold its approval, one per sentence with its reasons (`reply_holds`: the engineer checks it, `check_reply_sentence`, or edits the reply)."""
     shown = _off_subject(_safe_item_rows(item, scope), scope)
     drafts = shown.get("drafts") or []
     latest = drafts[-1] if drafts and isinstance(drafts[-1], dict) and drafts[-1].get("answer") else None
-    from .. import technical_query_unsupported
+    from .. import technical_query_checked
 
-    shown["reply_holds"] = ({"draft_id": latest["id"], "points": technical_query_unsupported.shown(latest["answer"])}
-                            if latest else None)  # fmt: skip
+    # the letter only: a mark in the engineer's notes holds nothing (`technical_query_auto.approval_reasons`)
+    shown["reply_holds"] = {"draft_id": latest["id"], "points": technical_query_checked.points(latest)} if latest else None
     return shown
 
 
@@ -1296,6 +1301,33 @@ def create_query_draft(
             scope.user_id,
             *_visible(scope),
         )
+    except ValueError as exc:
+        raise _refuse(409, str(exc)) from exc
+    if item is None:
+        raise HTTPException(status_code=404, detail="technical query not found")
+    return _safe_item(item, scope)
+
+
+@router.post("/api/technical-queries/{query_id}/drafts/{draft_id}/checked", response_model=QueryOut)
+def check_reply_sentence(
+    query_id: str,
+    draft_id: str,
+    body: CheckedIn,
+    scope: access.AccessScope = Depends(access.current_scope),
+):
+    """A reviewer read one held sentence beside its source and says it is right (`technical_query_checked`). Nothing is approved or sent."""
+    _require_identity_to_write(scope)
+    from .. import technical_query_checked
+
+    current = technical_queries.get(query_id, *_visible(scope))
+    if current is None:
+        raise HTTPException(status_code=404, detail="technical query not found")
+    if not _safe_item(current, scope).get("reply_holds"):  # a reply hidden from this person is never checked by them
+        raise _refuse(409, "there is no reply you can check here")
+    try:
+        item = technical_query_checked.check(query_id, draft_id, body.n, body.sentence, scope.user_id, _visible(scope), reviewer=_reviewer(scope))
+    except PermissionError as exc:
+        raise _refuse(403, str(exc)) from exc
     except ValueError as exc:
         raise _refuse(409, str(exc)) from exc
     if item is None:

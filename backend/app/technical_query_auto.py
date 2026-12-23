@@ -642,6 +642,8 @@ _CLAUSE_LABEL_LOOSE = re.compile(r"\(\s*clause\s++not\s++checked\s*\)", re.IGNOR
 #: Any "to be checked" left in the reply, in any case and with any punctuation round it: it holds approval (the label strings above are
 #: only the commonest forms).
 _TO_BE_CHECKED = re.compile(r"\bto\s++be\s++checked\b", re.IGNORECASE)
+UNPROVEN_REASON = ("A decision of this reply may not be proven by its source: see the first note for the engineer. Correct the decision, or take "
+                   "the note out when the source does prove it.")
 #: What follows the reasons when approval is refused for them (the decision and the screen's `approval_hold` say the same words).
 REASONS_TAIL = (" Correct each and remove its label, press Write the reply again (under Redo), or write the reply yourself, "
                 "before approval.")
@@ -657,14 +659,23 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
 
     if not draft:
         return []
-    answer = draft.get("answer") or ""
+    # the notes for COMPANY's engineer never leave with the letter, so a mark that stands only in them holds nothing (23 Dec 2026)
+    from .technical_query_reply_format import letter_part
+
+    whole = draft.get("answer") or ""
+    answer = letter_part(whole)
     out = []
-    if stored_unsupported(draft, item) or labelled_quotes_open(draft):
+    in_notes = len(_QUOTE_LABEL_LOOSE.findall(whole)) - len(_QUOTE_LABEL_LOOSE.findall(answer))
+    if stored_unsupported({**draft, "answer": answer}, item) or labelled_quotes_open({**draft, "answer": answer}, in_notes):
         out.append(QUOTE_REASON)
     if _NO_SOURCE_LABEL_LOOSE.search(answer):
         out.append(NO_SOURCE_REASON)
     if _UNCONFIRMED_LABEL_LOOSE.search(answer):
         out.append(UNCONFIRMED_REASON)
+    from .technical_query_second_look import UNPROVEN
+
+    if UNPROVEN.strip().lower() in " ".join(whole.lower().split()):  # a decision the comparison found not proven: no tick clears it
+        out.append(UNPROVEN_REASON)
     if _PART_LABEL_LOOSE.search(answer):
         out.append(PART_REASON)
     from .technical_query_position import NO_REPLY_YET, SUSPECT_REASON, suspect
@@ -694,7 +705,9 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
     if _CLAUSE_LABEL_LOOSE.search(answer):
         out.append(CLAUSE_REASON)
     # an AI's cost / schedule position with no source of its own stays in its reply (highlighted) and holds approval by itself
-    if draft.get("model") and RC.split_unsourced_cost(answer)[1]:
+    from .technical_query_checked import without_checked
+
+    if draft.get("model") and RC.split_unsourced_cost(without_checked(draft, answer))[1]:
         out.append(COST_REASON)
     return out
 
@@ -718,11 +731,11 @@ def approval_refusal(draft: dict[str, Any] | None, item: dict[str, Any] | None =
     return " ".join(reasons) + REASONS_TAIL if reasons else None
 
 
-def labelled_quotes_open(draft: dict[str, Any] | None) -> bool:
+def labelled_quotes_open(draft: dict[str, Any] | None, in_notes: int = 0) -> bool:
     """The draft still carries a quote-check label or an open quote-check count ("... K not found", K > 0), WHOEVER is named as its
     writer: an engineer who pastes the labelled AI reply back as their own draft is held by the same approval lock (review A of
     #2231). The full recount (`stored_unsupported`) stays for model drafts only: an engineer's own reply stores no sources to count
-    against, and their own words are theirs."""
+    against, and their own words are theirs. `in_notes`: how many of the counted quotes are labelled in the notes, which never leave."""
     if not draft:
         return False
     if _QUOTE_LABEL_LOOSE.search(draft.get("answer") or ""):
@@ -731,7 +744,8 @@ def labelled_quotes_open(draft: dict[str, Any] | None) -> bool:
         marks = json.loads(draft.get("unresolved_json") or "[]")
     except (TypeError, ValueError):
         marks = []
-    return any(isinstance(m, str) and _QUOTE_CHECK_OPEN.search(m) for m in marks or [])
+    found = (_QUOTE_CHECK_OPEN.search(m) for m in marks or [] if isinstance(m, str))
+    return any(int(m.group(1)) > in_notes for m in found if m)
 
 
 def checked_reply(
@@ -810,10 +824,6 @@ def checked_reply(
         if not label_quotes:
             return result, citations, advice, RC.BARE_NOTE
         labels.append(BARE_MARK)
-    # one evidence line per fully-quoted part instead of a "no source" label on each of its sentences (`RC.group_part_labels`)
-    grouped, n_grouped = RC.group_part_labels(result.get("answer") or "")
-    if n_grouped:
-        result = {**result, "answer": grouped, "labels_grouped": n_grouped}
     if labels:
         result = {**result, "fault_marks": labels}
     # each "Numbers compared:" line's difference worked out again by code and labelled in place (technical_query_numbers)
@@ -1206,6 +1216,7 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
         return []
     fit_start = MARK.split("{tags}")[0]
     from .evidence_authority import MARK_STARTS
+    from .technical_query_checked import CHECKED
     from .technical_query_clause_exists import MARK_START as CLAUSE_MARK_START
     from .technical_query_design_duty import MARK_START as DESIGN_MARK_START
     from .technical_query_revisions import MARK_START as REVISION_MARK_START
@@ -1215,7 +1226,7 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
     starts = (*_OLD_MARK_STARTS, *_UNKNOWN_SOURCE_STARTS, BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.COST_KEPT_MARK, CLAUSE_MARK_START,
               DESIGN_MARK_START, RC.REMOVED_MARK, RC.UNCONFIRMED_MARK, RECOMMENDATION_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
               RC.MID_SENTENCE_MARK, fit_start, NOT_RUN, OLDER_NOT_CHECKED, *MARK_STARTS, RULING_MARK_START,
-              REVISION_MARK_START, KEPT_OUT_MARK_START)  # fmt: skip
+              REVISION_MARK_START, KEPT_OUT_MARK_START, CHECKED)  # fmt: skip
     return [m for m in stored if isinstance(m, str) and m.startswith(starts)]
 
 

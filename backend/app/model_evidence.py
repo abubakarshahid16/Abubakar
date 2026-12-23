@@ -70,6 +70,8 @@ def quote_verified(quote: str | None, source_text: str | None) -> bool:
 #: A "word" is a whitespace-separated token holding a letter or digit, so
 #: "3.0 mm/s RMS" is three words and a stray "-" is none.
 MIN_CLAIM_QUOTE_WORDS = 3
+#: Stands for a quotation mark INSIDE a quote ("with the title \u2033Alpha\u2033"): the mark itself would end the quote (`technical_query_reply_format`).
+INNER_QUOTE = "\u2033"
 
 _TOKEN_WITH_SUBSTANCE = re.compile(r"[^\W_]")
 #: A word broken across a line by a hyphen in the PDF text layer ("thick-\n
@@ -134,8 +136,9 @@ def claim_quote_verified(quote: str | None, source_text: str | None) -> bool:
         return False
     if len(fragments) > 1 and min(counts) < MIN_ELLIPSIS_FRAGMENT_WORDS:
         return False
-    return any(_fragments_in_order(fragments, page, starts)
-               for page, starts in _source_variants(source_text))
+    if any(_fragments_in_order(fragments, page, starts) for page, starts in _source_variants(source_text)):
+        return True
+    return INNER_QUOTE in (quote or "") and claim_quote_verified((quote or "").replace(INNER_QUOTE, '"'), source_text)
 
 
 #: A quote the model shortened with "..." or the one-character ellipsis. The

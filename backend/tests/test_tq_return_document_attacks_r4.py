@@ -131,7 +131,17 @@ def _inherited(depth: int) -> bytes:
     return doc.tobytes()
 
 
-@pytest.mark.parametrize("data", [_fan_out(30), _inherited(30)], ids=["own resources", "inherited resources"])
+def _drawers(depth: int) -> bytes:
+    """The same graph, every form's names given by the page alone."""
+    doc = pymupdf.open(stream=_fan_out(depth), filetype="pdf")
+    forms = [x for x in range(1, doc.xref_length()) if doc.xref_get_key(x, "Subtype")[1] == "/Form"]
+    for xref in forms[1:]:
+        doc.xref_set_key(xref, "Resources", "null")
+    doc.xref_set_key(doc[0].xref, "Resources", "<</XObject <<" + "".join(f"/F{n} {x} 0 R" for n, x in enumerate(forms)) + f"/Top {forms[-1]} 0 R>>>>")
+    return doc.tobytes()
+
+
+@pytest.mark.parametrize("data", [_fan_out(30), _inherited(30), _drawers(30)], ids=["own resources", "inherited resources", "the drawer's resources"])
 def test_a_page_that_draws_without_end_is_never_read_for_its_forms(tmp_path, client, data):
     """Found 23 Dec 2026: the look for a form's own number read this page inside the PDF lock and never came back."""
     from app import technical_query_bundle, technical_query_files
@@ -147,6 +157,33 @@ def test_a_page_that_draws_without_end_is_never_read_for_its_forms(tmp_path, cli
         technical_query_bundle._texts(path)
     assert client.get(PATHS[0]).status_code == 200
     assert time.perf_counter() - start < 12
+
+
+def test_a_page_with_thousands_of_plain_symbols_is_measured_at_once():
+    doc = _base()
+    names = []
+    for n in range(5000):
+        xref = doc.get_new_xref()
+        doc.update_object(xref, "<</Type/XObject/Subtype/Form/BBox[0 0 10 10]>>")
+        doc.update_stream(xref, b"0 0 m 1 1 l S", compress=False)
+        names.append(f"/S{n} {xref} 0 R")
+    doc.xref_set_key(doc[0].xref, "Resources", "<</XObject <<" + "".join(names) + ">>>>")
+    _add_content(doc, zlib.compress(b"".join(b"/S%d Do\n" % n for n in range(5000))))
+    start = time.perf_counter()
+    R.readable(doc[0])
+    assert time.perf_counter() - start < 2
+
+
+def test_a_page_naming_an_object_the_file_does_not_have_is_said_not_read(tmp_path):
+    from app import technical_query_bundle
+
+    doc = _base()
+    doc.xref_set_key(doc[0].xref, "Resources", "<</XObject <</Top 9999 0 R>>>>")
+    _add_content(doc, zlib.compress(b"q /Top Do Q\n"))
+    path = tmp_path / "cut.pdf"
+    path.write_bytes(doc.tobytes())
+    with pytest.raises(R.FormError):
+        technical_query_bundle._texts(str(path))
 
 
 def test_an_ordinary_page_with_drawn_forms_is_read_whatever_its_packing(tmp_path):

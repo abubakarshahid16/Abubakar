@@ -877,7 +877,10 @@ MAX_READ_CONTENT = 16 * 1024 * 1024
 def readable(page) -> None:
     """FormError when reading this page's text could take for ever: a drawn form that draws another twice, thirty deep, is a billion
     draws, and the page's text is then never handed over (found 23 Dec 2026: a request stood still inside the PDF lock)."""
-    _draw_count(page.parent, [page], MAX_READ_DRAWS, MAX_READ_CONTENT, reading=True)
+    try:
+        _draw_count(page.parent, [page], MAX_READ_DRAWS, MAX_READ_CONTENT, reading=True)
+    except (ValueError, RuntimeError, IndexError) as exc:  # a file cut short names objects it does not have
+        raise FormError("a page of the PDF could not be measured") from exc
 
 
 def _draw_count(doc, pages=None, most: int = MAX_PDF_DRAWS, largest: int = MAX_PAGE_CONTENT, *, reading: bool = False) -> int:
@@ -885,7 +888,7 @@ def _draw_count(doc, pages=None, most: int = MAX_PDF_DRAWS, largest: int = MAX_P
     worked out once); FormError past `most` draws, MAX_FORM_DEPTH levels, or a form that draws itself. `reading`: a stream packed in a
     way `_unpacked` does not measure is unpacked by the PDF reader itself (it is only read, never filled)."""
     complex_ = FormError("the PDF is too complex to fill safely")
-    memo: dict[int, int] = {}
+    memo: dict[tuple[int, int], int] = {}
     on_path: set[int] = set()
 
     def content_of(xref: int) -> bytes:
@@ -896,27 +899,32 @@ def _draw_count(doc, pages=None, most: int = MAX_PDF_DRAWS, largest: int = MAX_P
             raise complex_
         return content
 
-    def draws_in(content: bytes, names: dict[str, int], depth: int) -> int:
+    def draws_in(content: bytes, names: dict[str, int], depth: int, owner: int) -> int:
         total = 0
         for name in _DO.findall(content):
             target = names.get(name.decode("latin-1"))
             if target is None:
                 continue
-            total += 1 + (form(target, depth + 1) if doc.xref_get_key(target, "Subtype")[1] == "/Form" else 0)
+            total += 1 + (form(target, depth + 1, names, owner) if doc.xref_get_key(target, "Subtype")[1] == "/Form" else 0)
             if total > most:
                 raise complex_
         return total
 
-    def form(xref: int, depth: int) -> int:
-        if xref in memo:
-            return memo[xref]
+    def form(xref: int, depth: int, names: dict[str, int], owner: int) -> int:
+        # a form without resources of its own takes the names of what draws it (`owner`: the page or form whose names they are)
+        own = doc.xref_get_key(xref, "Resources")[0] != "null"
+        owner = xref if own else owner
+        key = (xref, owner)
+        if key in memo:
+            return memo[key]
+        names = _xobjects(doc, xref) if own else names
         if depth > MAX_FORM_DEPTH or xref in on_path:
             raise complex_
         content = content_of(xref)
         on_path.add(xref)
-        memo[xref] = draws_in(content, _xobjects(doc, xref), depth)
+        memo[key] = draws_in(content, names, depth, owner)
         on_path.discard(xref)
-        return memo[xref]
+        return memo[key]
 
     total = 0
     for page in doc if pages is None else pages:
@@ -924,7 +932,7 @@ def _draw_count(doc, pages=None, most: int = MAX_PDF_DRAWS, largest: int = MAX_P
         if not names and not reading:  # `_pdf_bounded` has measured every stream; a page that is only read is measured here
             continue
         for xref in page.get_contents():
-            total += draws_in(content_of(xref), names, 0)
+            total += draws_in(content_of(xref), names, 0, page.xref)
             if total > most:
                 raise complex_
     return total

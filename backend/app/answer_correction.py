@@ -91,7 +91,7 @@ def _asked_again(again: str, passages: list[dict]):
         return None
     t0 = time.perf_counter()
     try:
-        with claude_approved.carrying(p.get("document_id") for p in passages):
+        with claude_approved.carrying(p.get("document_id") for p in passages), answer.without_second_look():
             second = answer._call_model(again)
     except model_transport.ModelHostRefused:
         raise

@@ -45,6 +45,14 @@ describe("LetterWithEvidence", () => {
     expect(screen.getByTestId("letter-text")).not.toHaveTextContent("Clause 9");
   });
 
+  it("the wording from before the letter was shortened is folded on its own", () => {
+    const notes = [[{ t: "- Clause 9 agrees.", n: 3, flag: false }], [{ t: "- Wording before the letter was shortened: The lid is round.", n: 4, flag: false }]];
+    render(<LetterWithEvidence letter={{ ...LETTER, notes }} />);
+    const before = screen.getByTestId("shortened-notes");
+    expect(before).not.toHaveAttribute("open");
+    expect(before).toHaveTextContent("What was shortened or worded differently (1)The lid is round.");
+  });
+
   it("a section heading of the reply stands out; the basis under it reads quieter", () => {
     render(<LetterWithEvidence letter={{ ...LETTER, lines: [[{ t: "**Company evaluation**", n: null, flag: false }], [{ t: "Not accepted.", n: 1, flag: false }], [{ t: "**Basis**", n: null, flag: false }], [{ t: "- Invented Schedule Q, clause 4.", n: 2, flag: false }]] }} />);
     expect(screen.getByText("Company evaluation").closest("p")!.className).toContain("border-t");

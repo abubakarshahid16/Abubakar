@@ -16,6 +16,7 @@ import { TechnicalQueryReopenNotice } from "./TechnicalQueryReopenNotice";
 import { askAgain } from "../hooks/askAgain";
 import { LookThrough } from "./TechnicalQueryLookThrough";
 import { MadeFold, ReplyText, RevisionLines } from "./TechnicalQueryReadableParts";
+import { HeldSentences } from "./TechnicalQueryHeldSentences";
 import { LetterWithEvidence } from "./TechnicalQueryLetter";
 import { TechnicalQueryApprovalStatus } from "./TechnicalQueryApprovalStatus";
 import { TechnicalQueryBulkApproval } from "./TechnicalQueryBulkApproval";
@@ -757,6 +758,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
           {/* reviewer B (1 Dec 2026): the marks a decision depends on stay beside it, never only inside the closed notes fold */}
           {/* ONE LINE, the list folded inside it (owner's live CFC, 16 Dec 2026: nine warning sentences under the reply): the count beside
               the decision, every mark kept */}
+          {current && selected.can_review && selected.status === "awaiting_review" && selected.reply_holds?.draft_id === current.id && !selected.ready?.draft_old && !replyBeingRewritten(selected.ready) && !current.for_earlier_wording
+            ? <HeldSentences points={selected.reply_holds.points} evidence={current.letter?.evidence ?? []} busy={busy} onCheck={(point) => act(() => technicalQueriesApi.checkSentence(selected.id, current.id, point))} /> : null}
           {decisionMarks.length > 0 && <div data-testid="decision-marks" className="mt-4 text-xs text-warn-500"><Fold testId="decision-marks-fold" title={`${decisionMarks.length} point${decisionMarks.length === 1 ? "" : "s"} to check before approval`}>{decisionMarks.map((mark) => <p key={mark} data-testid="question-mark">{mark}</p>)}</Fold></div>}
           {(() => {
             const decision = decisionFor(selected);
