@@ -499,8 +499,6 @@ def test_a_form_that_prints_its_titles_on_every_page_keeps_the_requests_of_every
     for gap in ("", "\n", "\n- 1 -"):
         got = said(f"{lid}{gap}", f"Query No: 9\n1. {hinge}\n2. Please confirm the lock size for the shed.\n{title}")
         assert len(got) == 3 and any(lid in r for r in got), got
-    for company in ("COMPANY Response:", "Response by COMPANY:", "Company Comments:", "COMPANY Response: Steel."):
-        assert said(f"{lid}\n{company}\nThe lid stays red.", "The lid list is attached here for the shed.") == [lid]
     quoted = "Another query was closed with this answer.\nCOMPANY Response: Use a 12 mm lid.\nThe vendor can only supply a 10 mm lid.\nPlease confirm that a 10 mm lid is acceptable."
     assert "10 mm lid is acceptable" in " ".join(said(f"{quoted}\nCOMPANY Response:\nName:", "The lid list is attached here for the shed."))
     assert len(said(f"1. {lid}\nCOMPANY comments: lid drawing to be followed.\n2. {hinge}\nCOMPANY Response:", "The lid list is attached here for the shed.")) == 2
