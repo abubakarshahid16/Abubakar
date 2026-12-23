@@ -283,7 +283,7 @@ def test_the_worker_loads_no_settings_database_or_secrets():
             "print(sorted(m for m in sys.modules if m.startswith('app')))")
     got = subprocess.run([sys.executable, "-E", "-s", "-c", code], cwd=str(Path(R.__file__).resolve().parent.parent),
                          capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"}, check=True)
-    assert got.stdout.strip() == "['app', 'app.pdf_guard', 'app.technical_query_return', 'app.tq_form_boxes', 'app.tq_pdf_worker']"
+    assert got.stdout.strip() == "['app', 'app.pdf_guard', 'app.technical_query_clean', 'app.technical_query_return', 'app.tq_form_boxes', 'app.tq_pdf_worker']"
 
 
 def test_the_worker_gets_a_minimal_environment(monkeypatch):

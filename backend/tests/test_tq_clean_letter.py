@@ -120,11 +120,11 @@ def test_no_letter_without_a_draft_and_no_header_for_an_engineers_reply():
 
 
 def test_the_new_patterns_read_once_on_50000_spaces():
-    from app import technical_query_docx as D
+    from app import technical_query_clean as C
 
     spaces = " " * 50_000
     started = time.perf_counter()
-    for pattern in (L._LABEL, L._RECOMMENDATION, L._NUMBERS_LINE, L._MARKER_TOKEN, L._PART_COUNT, L._LIST_PREFIX, L._lead_in(), D._HIGHLIGHT_RUN):
+    for pattern in (L._LABEL, L._RECOMMENDATION, L._NUMBERS_LINE, L._MARKER_TOKEN, L._PART_COUNT, L._LIST_PREFIX, L._lead_in(), C._SIGN, C._SOURCE, C._WRITTEN_BY, C._FRONT):
         pattern.search(spaces + "x")
         pattern.search("(" + spaces + "x")
     L.split(_draft(spaces + "x" + spaces), EVIDENCE)
@@ -142,7 +142,7 @@ def test_the_word_team_copy_has_the_clean_letter_and_the_evidence_table_the_appr
 
     team = text(technical_query_docx.render(query, tmp_path / "team.docx"))
     assert "Evidence for each sentence (team note, not for the contractor)" in team
-    assert "Draft by Claude (invented-app-model)" in team and 'w:highlight w:val="yellow"' in team
+    assert "an engineer checks and signs before it is sent" in team and "Claude" not in team and 'w:highlight w:val="yellow"' in team
     approved = text(technical_query_docx.render({**query, "status": "approved"}, tmp_path / "letter.docx"))
     assert "Evidence for each sentence" not in approved and "w:highlight" not in approved and "Draft by Claude" not in approved
     letter_part = approved.split("2. Proposed answer", 1)[1].split("3. Sources", 1)[0]

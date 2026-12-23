@@ -752,6 +752,8 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
             e["checks"].append(note)
             if e["class"] not in ("unverified", "recommendation"):
                 e["class"], e["class_words"] = "unverified", CLASS_WORDS["unverified"]
+            if not mapped and not e["needs_source"] and not e["flag"]:
+                e["wide"] = True  # held for the engineer, but no check names THIS sentence: a file does not colour it (`technical_query_clean`)
             e["flag"] = True
             e["why"] = e["why"] or ("A statement of a part whose note says it has no source of its own." if mapped else PART_WHY)
     # numbered in the letter's order, 1..k with no gap; the lines kept only in the panel (a numbers line) follow, each said after
@@ -774,11 +776,14 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
         for p in pieces:
             if isinstance(p["n"], dict):
                 p["flag"] = p["n"]["flag"]
+                if p["n"].get("wide"):
+                    p["wide"] = True
                 p["n"] = p["n"]["n"]
     for e in entries:
         e["note"] = e["in_letter"] and notes_from < e["line"] < notes_end  # a note for the engineer: checked like a sentence, never in the letter
         e["in_letter"] = e["in_letter"] and not e["note"]
         e.pop("line", None)
+        e.pop("wide", None)
         e.pop("cited", None)
         e.pop("needs_source", None)
     # blank runs folded to one paragraph break

@@ -48,14 +48,15 @@ def _docx_text(path) -> str:
         return z.read("word/document.xml").decode()
 
 
-def test_the_word_team_copy_names_the_model_and_the_contractor_letter_does_not(tmp_path, temp_storage):  # noqa: F811
+def test_no_word_file_names_the_model(tmp_path, temp_storage):  # noqa: F811
     from app import technical_query_docx
 
     draft = {"id": "d1", "version": 1, "answer": "Invented reply.", "citations_json": "[]", "assumptions_json": "[]",
              "unresolved_json": "[]", "model": "claude (through MCP) invented-app-model"}  # fmt: skip
     query = {"id": "q1", "subject": "CFC-0042 Invented", "status": "awaiting_review", "drafts": [draft], "evidence": []}
     team = _docx_text(technical_query_docx.render(query, tmp_path / "team.docx"))
-    assert "Team note: Written by Claude (invented-app-model) through the Claude app" in team
+    assert "Written by" not in team and "Claude" not in team and "invented-app-model" not in team  # the screen says it
+    assert "DRAFT" in team and "not yet approved by an engineer" in team
     letter = _docx_text(technical_query_docx.render({**query, "status": "approved"}, tmp_path / "letter.docx"))
     assert "Team note" not in letter and "invented-app-model" not in letter
 

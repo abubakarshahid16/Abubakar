@@ -27,6 +27,7 @@ from email.utils import formatdate
 from pathlib import Path
 from typing import Any
 
+from . import technical_query_clean as C
 from . import technical_query_return as R
 
 SWITCH_OFF_WORDS = (
@@ -211,9 +212,14 @@ def _compose(
     body = R.reply_text(paras, attached_word)
     if label:
         body = f"{R._header(label, 120)}. Not for sending until an engineer approves it.\n\n{body}"
+    subject = reply_subject(query, own_mailbox_test=own_mailbox_test)
+    try:
+        C.refuse_words(f"{subject}\n{body}", C.known_words(query))
+    except C.NameLeft as exc:
+        raise EmlRefused(str(exc)) from exc
     message = EmailMessage()
     message["To"] = sender
-    message["Subject"] = reply_subject(query, own_mailbox_test=own_mailbox_test)
+    message["Subject"] = subject
     message["Date"] = formatdate(localtime=True)
     if not own_mailbox_test:
         message["X-Unsent"] = (

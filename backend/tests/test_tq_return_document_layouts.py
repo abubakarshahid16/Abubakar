@@ -209,7 +209,7 @@ def test_pdf_draft_line_is_never_over_the_contractors_print(name):
     doc = pymupdf.open(stream=out, filetype="pdf")
     found = 0
     for page in doc:
-        for hit in page.search_for("AI draft"):
+        for hit in page.search_for(R.DRAFT_LABEL):
             found += 1
             if page.number < src.page_count:
                 old = [pymupdf.Rect(w[:4]) for w in src[page.number].get_text("words")]

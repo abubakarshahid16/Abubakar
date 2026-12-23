@@ -135,7 +135,8 @@ def test_the_answer_never_takes_the_white_bold_letters_of_a_title(draft):
     assert runs and all('<w:color w:val="auto"/>' in run and "F2F2F2" not in run and "<w:u " not in run and "Title9" not in run and 'w:ascii="Arial"' in run and '<w:sz w:val="22"/>' in run for run in runs)
     agreed = next(run for run in runs if "agrees" in run)
     assert '<w:b w:val="0"/>' in agreed and "<w:b/>" not in agreed
-    assert not draft or any("<w:b/>" in run and "highlight" in run for run in runs)
+    assert not draft or any("<w:b/>" in run and R.DRAFT_LABEL in run for run in runs)
+    assert ["to be checked." in run for run in runs if "highlight" in run] == [True] * draft  # yellow on the held sentence alone
 
 
 def test_two_similar_forms_each_find_their_own_place():

@@ -14,12 +14,14 @@ The PDF is read only in the PDF worker (`read_form_here`, started by `_in_worker
 from __future__ import annotations
 
 import io
+import json
 import re
 import zipfile
 from itertools import pairwise
 from typing import Any
 
 from . import pdf_guard, tq_form_boxes
+from . import technical_query_clean as C
 from . import technical_query_return as R
 
 LAYOUT_LINE = "Word copy made from the contractor's PDF form. The layout can differ from the PDF."
@@ -237,7 +239,7 @@ def _document(form: dict[str, Any], paras: list[R.Para], draft: bool) -> str:
         return "".join(R._paras_xml(tq_form_boxes.paras_for(p[1], paras), None, draft, None) if p[0] == "a" else _line(p[1], p[2])
                        for p in parts)
 
-    body = [_line(R.draft_top(), True, True)] if draft else []
+    body = [_line(R.draft_top(), True).replace('<w:color w:val="auto"/>', R._RED)] if draft else []
     body.append(_line(" ".join([LAYOUT_LINE, *(NOTES[n] for n in form["notes"])])))
     if form["scans"]:
         pages = ", ".join(map(str, form["scans"]))
@@ -291,4 +293,9 @@ def make(made: dict[str, Any]) -> tuple[bytes, str]:
                            ("word/styles.xml", D._STYLES), ("word/header1.xml", D._header_xml("")),
                            ("word/footer1.xml", D._footer_xml(R.draft_label() if draft else "Word copy")), ("word/document.xml", xml)):
             package.writestr(name, part)
+    if not draft:
+        try:
+            C.refuse_docx(out.getvalue(), f"{made.get('known') or ''}\n{json.dumps(reply['form'], ensure_ascii=False)}")
+        except C.NameLeft as exc:
+            raise R.FormError(str(exc)) from exc
     return out.getvalue(), f"{R._safe_stem(made['filename'])}-Word.docx"
