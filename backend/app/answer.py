@@ -1584,7 +1584,7 @@ _ENTRY_NUMBER = re.compile(r"\b(?:clarification|response|query|queries)s?[ \t]{1
 _ORDERED = re.compile(
     r"^\W{0,6}(?:\d{1,2}[.)][ ])?(?:CONTRACTOR shall[ ]|please[ ])?(?:update|revise|resubmit|submit|correct|amend|withdraw|replace)[ ](?:the[ ])?"
     r"(?:(?:revised|attached|updated|list|drawing|datasheet|data sheet|document|specification|procedure|plan|calculation|schedule|report)[ ]){0,2}(?P<name>[\w-]{3,80})"
-    r"(?=[ ]?(?:[.;]?$|\[S|and[ ](?:submit|resubmit|issue|send)(?:[ ]it)?(?:[ ](?:again|for[ ]review))?[ ]?(?:[.;]?$|\[S)))", re.IGNORECASE)
+    r"(?=(?:[ ]and[ ](?:submit|resubmit|issue|send)(?:[ ]it)?(?:[ ](?:again|for[ ]review))?)?(?:[ ]?\[S\d{1,3}\]){0,4}[ ]?[.;]?$)", re.IGNORECASE)
 
 
 def _only_named(name: str, plain: str) -> bool:

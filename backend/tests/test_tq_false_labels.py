@@ -73,6 +73,9 @@ def test_what_claims_nothing_or_is_proven_carries_no_label(line):
         "CONTRACTOR is not required to update ZQ-LIST-2002X", "COMPANY will correct ZQ-LIST-2002X", "Submit the plan following ZQ-LIST-2002X",
         "Update list ZQ-LIST-2002X and submit it within two weeks", "Update list ZQ-LIST-2002X and submit it at CONTRACTOR cost",
         "Update list ZQ-LIST-2002X as ZQ-LIST-2002X requires within 14 days")),
+    *(f'Update list ZQ-LIST-2002X {line}' for line in (
+        'and submit it [S1 "submit the invented plan"] at CONTRACTOR cost.', 'and submit it [S1 "submit the invented plan"] within 14 days.',
+        '[S1 "submit the invented plan"] at CONTRACTOR cost.', '[S1 "submit the invented plan"] within 14 days.')),
     "Item 2: ABC-12 rejected \u2013 not yet confirmed.",
     'The lid is kept at 95 mm [S1 "keep the lid at 95 mm"].\nNumbers compared: 60 mm (value the contract sets for CONTRACTOR) against 95 mm (contract); difference 35 mm.',
     "**Information required from CONTRACTOR**\n1. Give the grade.\n\n**Resolution**: Submit ABC-12 at 60 \u00b0C.",
