@@ -57,19 +57,21 @@ def test_a_long_record_whose_heading_stands_once_a_page_is_read_from_end_to_end(
     assert B.record_pages([*few.items(), (41, few[40])], "Invented scope") == {40, 41}
 
 
-def test_the_apps_own_search_brings_an_entry_that_shares_no_word(library, monkeypatch):  # noqa: F811
+def test_the_reranker_reads_what_the_words_chose_once_for_each_wording(library, monkeypatch):  # noqa: F811
     _record()
-    asked = []
+    read = []
 
-    def search(query, *, allowed_document_ids, **_kw):
-        asked.append(query)
-        assert allowed_document_ids == {"spec"}
-        return {"hits": [{"chunk_id": "spec-31"}, {"chunk_id": "not in the record"}]}
+    def rerank(asked, passages):
+        read.append((asked, len(passages)))
+        return [(i, 1.0 if "hinge" in text else 0.0) for i, text in passages]
 
-    monkeypatch.setattr("app.search.search", search)
+    monkeypatch.setattr("app.reranker.rerank", rerank)
     with db.connect() as conn:
-        got = B.nearest(conn, ["spec"], "Paling", "", ["Could osier serve? Lamps are not asked about."])
-    assert FENCE in [e["text"] for e in got] and len(asked) == 2 and asked[0] == "Paling"
+        got = B.nearest(conn, ["spec"], "Orchard fence", "", ["May willow be used?", "Is an orchard gate asked for?"])
+    assert got[0]["text"] in (FENCE, GATE) and GATE in [e["text"] for e in got[:2]]
+    title = [n for asked, n in read if asked == "Orchard fence"]
+    assert len(title) == 2 and title[1] < title[0] + 1 and {a for a, _n in read} == {
+        "Orchard fence", "Orchard fence May willow be used?", "Orchard fence Is an orchard gate asked for?"}
 
 
 def test_the_same_entry_in_two_files_is_given_once_and_each_request_has_its_turn(library):  # noqa: F811
@@ -147,10 +149,10 @@ def test_a_record_the_person_may_not_read_is_never_given(library):  # noqa: F811
 def test_a_title_alone_is_its_own_wording_and_without_one_the_rare_words_are(library, monkeypatch):  # noqa: F811
     _record()
     asked = []
-    monkeypatch.setattr("app.search.search", lambda query, **_kw: asked.append(query) or {"hits": []})
+    monkeypatch.setattr("app.reranker.rerank", lambda a, passages: asked.append(a) or [])
     with db.connect() as conn:
         B.nearest(conn, ["spec"], "", "", ["Please say whether willow may be used at the hinge?"])
-        assert set(asked[0].split()) >= {"willow", "hinge"} and "whether" not in asked[0]
+        assert set(asked[1].split()) >= {"willow", "hinge"} and "whether" not in asked[1]
         asked.clear()
         B.nearest(conn, ["spec"], "Orchard fence", "The lead", ["one?", "two?"])
-    assert asked == ["Orchard fence", "Orchard fence The lead one?", "Orchard fence The lead two?"]
+    assert asked == ["Orchard fence The lead one?", "Orchard fence", "Orchard fence The lead two?", "Orchard fence"]

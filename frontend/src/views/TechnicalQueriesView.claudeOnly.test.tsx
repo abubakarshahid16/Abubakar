@@ -104,6 +104,21 @@ describe("Claude only, and a page that reads easily", () => {
     expect(screen.queryByTestId("claude-writing")).toBeNull();
   });
 
+  it("a press answered at once whose reply is then not written says why, and never goes on saying that Claude is writing", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const base = { question: "Please confirm the invented room height?", evidence: "ready", draft_fresh: true, marks: [] };
+    const waiting = { ...query, drafts: [appDraft], ready: { ...base, draft: "waiting_app", draft_note: "Waiting for the Claude app to write the reply." } };
+    await open({ drafts: [localDraft] });
+    api.generateDraft.mockResolvedValue({ ok: true, data: { ...waiting, drafts: [localDraft] } });
+    fireEvent.click(within(screen.getByTestId("claude-offer")).getByRole("button", { name: "Write this reply with Claude" }));
+    expect(await screen.findByTestId("claude-writing")).toBeTruthy();
+    const note = "The Claude app did not write the reply: the sources were not enough";
+    api.get.mockResolvedValue({ ok: true, data: { ...query, drafts: [localDraft], ready: { ...base, draft: "ready", draft_note: note } } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+    await waitFor(() => expect(screen.getByTestId("ready-line").textContent).toBe(`A new reply was not written: ${note}. The reply below stays as it was.`));
+    expect(screen.queryByTestId("claude-writing")).toBeNull();
+  });
+
   it("while Claude writes one reply another query can be opened and used, and the late answer never pulls the person back", async () => {
     const other = { ...query, id: "q2", subject: "TQ-0043-ARC Invented door width", drafts: [localDraft] };
     const first = { ...query, drafts: [localDraft] };

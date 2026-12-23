@@ -1,7 +1,7 @@
 import { cleanPageWords, firstPageOf, plainMarkdown, usefulLocator } from "./technicalQueryPlain";
 import { InfoFold } from "../components/look/LookParts";
 import { APP_AWAY, TOP_SOURCES, appAway, draftAuthor, draftEngine, querySteps, sourceWhy, writtenLocally } from "./technicalQueryEngine";
-import { LIST_FOUND, itemSourcesLine, splitDrafts, statusNote, groupByItem, leadParagraphs, matchWords, pageHeaderSplit, replyBeingRewritten, mailboxChip, problemChips, quickMatch, approvalHold, type QuickView, askWords, boldSplit, decisionFor, fromSubjectHint, historyWords, markedPieces, shortQuote, wordReplyWhyNot, plainMark, citedSplit, currentSources, honestMarks, plainStatus, queryHeadline, evenTag, numberWidth, listSubject, queryTag, sharedSource, notInText, readableLines, readyLine, staleSources, startingText, withRequest } from "./technicalQueryQuestion";
+import { LIST_FOUND, itemSourcesLine, splitDrafts, statusNote, groupByItem, leadParagraphs, matchWords, pageHeaderSplit, replyBeingRewritten, mailboxChip, problemChips, quickMatch, approvalHold, type QuickView, askWords, boldSplit, decisionFor, fromSubjectHint, historyWords, markedPieces, shortQuote, wordReplyWhyNot, plainMark, citedSplit, currentSources, honestMarks, plainStatus, queryHeadline, evenTag, numberWidth, listSubject, queryTag, sharedSource, notInText, readableLines, readyLine, notWritten, staleSources, startingText, withRequest } from "./technicalQueryQuestion";
 import { classification } from "../api/client";
 import { confirmBody } from "../components/classification/metadataBody";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -412,7 +412,10 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   }, [writing]);
   useEffect(() => {
     // the request answered with the new reply: nothing left to wait for
-    if (claudeWriting && selected?.id === claudeWriting.id && (selected.drafts?.at(-1)?.version ?? 0) > claudeWriting.from) setWriting((now) => now.filter((one) => one !== claudeWriting));
+    if (!claudeWriting || selected?.id !== claudeWriting.id) return;
+    const newer = (selected.drafts?.at(-1)?.version ?? 0) > claudeWriting.from;
+    if (newer || notWritten(selected.ready)) setWriting((now) => now.filter((one) => one !== claudeWriting)); // written, or the app said why not
+    if (newer) setEditedAnswer(selected.drafts?.at(-1)?.answer || ""); // whichever look saw it first: never the old reply left to be saved over it
   }, [selected, claudeWriting]);
 
   const preparingAll = (prepareAll?.plan.waiting_or_running ?? 0) > 0 && !prepareAll?.asking;
