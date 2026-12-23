@@ -869,12 +869,18 @@ def run_all(
 
 _PRECEDENCE = re.compile(r"\bprecedence\b", re.I)
 _LIST_NUMBER = re.compile(r"^\s*(?P<n>\d{1,2})\.(?!\d)\s*(?P<rest>.*)$")
+#: The same list numbered inside its clause: "11.1.1 Schedule K", "11.1.2 Schedule M" (audit of 23 Dec 2026: such a list was never read).
+_SUB_NUMBER = re.compile(r"^\s*(?P<pre>\d{1,2}(?:\.\d{1,2}){0,2})\.(?P<n>\d{1,2})\.?\s+(?P<rest>\S.*)$")
+#: In such a list each part is named at the start of its line, never far inside a sentence of a clause.
+LABEL_WITHIN = 60
+_OWN_NUMBER = re.compile(r"^\s*(?:(?:article|clause|section|sub-?clause)\s+)?(\d{1,2}(?:\.\d{1,2}){0,2})\.?\s+\S", re.IGNORECASE)
+CLAUSE_LOOKBACK = 12
 LIST_LOOKAHEAD = 8  # lines after the word "precedence" in which the list must start
 
 
 def precedence_list(pages: Pages) -> list[tuple[int, Key, int]]:
     """The paper's order of precedence as (rank, part, page): the numbered list (1., 2., ...) that starts within
-    LIST_LOOKAHEAD lines after a line with the word "precedence". An item's part is the first label in its text; an item
+    LIST_LOOKAHEAD lines after a line with the word "precedence", else one numbered inside its clause (11.1.1, 11.1.2, ...). An item's part is the first label in its text; an item
     with no label is skipped (its rank is kept). The list ends where the numbering stops counting up by one."""
     lines = lines_of(pages)
     for i, (_page, line) in enumerate(lines):
@@ -889,6 +895,8 @@ def precedence_list(pages: Pages) -> list[tuple[int, Key, int]]:
             None,
         )
         if start is None:
+            if len(inside := _list_inside_clause(lines, i)) >= 2:
+                return inside
             continue
         items: list[tuple[int, int, str]] = []  # (rank, page, text)
         for page, ln in lines[start:]:
@@ -908,6 +916,30 @@ def precedence_list(pages: Pages) -> list[tuple[int, Key, int]]:
         if len(out) >= 2:
             return out
     return []
+
+
+def _list_inside_clause(lines, i: int) -> list[tuple[int, Key, int]]:
+    start = next((j for j in range(i + 1, min(len(lines), i + 1 + LIST_LOOKAHEAD))
+                  if (m := _SUB_NUMBER.match(lines[j][1])) and m.group("n") == "1"), None)  # fmt: skip
+    if start is None:
+        return []
+    pre, items = _SUB_NUMBER.match(lines[start][1]).group("pre"), []
+    # only a list of the clause that says "precedence": the number of that line, or the nearest one above it
+    own = next((m.group(1) for j in range(i, max(-1, i - CLAUSE_LOOKBACK), -1) if (m := _OWN_NUMBER.match(lines[j][1]))), None)
+    if own != pre or any(_CLAUSE_NUMBER.match(lines[j][1]) for j in range(i + 1, start)):
+        return []
+    for page, ln in lines[start:]:
+        m = _SUB_NUMBER.match(ln)
+        if m and m.group("pre") == pre and int(m.group("n")) == len(items) + 1:
+            items.append((len(items) + 1, page, m.group("rest")))
+        elif m or _CLAUSE_NUMBER.match(ln):
+            break
+    out = []
+    for rank, page, text in items:
+        found = [lab for lab in labels(text) if lab[2] < LABEL_WITHIN]
+        if found:
+            out.append((rank, (found[0][0], found[0][1]), page))
+    return out
 
 
 _COMPARE = re.compile(

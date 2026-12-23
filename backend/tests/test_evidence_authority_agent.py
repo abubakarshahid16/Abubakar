@@ -75,8 +75,8 @@ def test_a_look_through_point_that_says_two_contract_parts_conflict_gets_the_con
     assert {s["document_id"] for s in run.sources[:2]} == {"sa", "sc"}
     conflict = [m for m in result.marks() if m.startswith(EA.CONFLICT_START)]
     assert conflict == [
-        f"{EA.CONFLICT_START} (look-through point: {POINT}): no order of precedence was found in the contract documents of their "
-        "package that you may read, so this conflict is not resolved by the contract. An engineer decides."
+        f"{EA.CONFLICT_START} (look-through point: {POINT}): code could not read an order of precedence in the contract "
+        "documents you may read; that is no proof that there is none. An engineer decides."
     ]
 
 

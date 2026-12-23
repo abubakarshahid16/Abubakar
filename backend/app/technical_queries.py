@@ -271,6 +271,7 @@ def _ensure_schema() -> None:
             "evidence_question",  # the wording the current evidence was found for
             "draft_note",  # why the system wrote no draft, in plain words
             "evidence_search_version",  # the search that found the current evidence (technical_query_items.SEARCH_VERSION)
+            "evidence_library",  # the contract parts and company standards held at that search (technical_query_items.library_stamp)
         ):
             if column not in columns:
                 conn.execute(f"ALTER TABLE technical_queries ADD COLUMN {column} TEXT")
@@ -1562,7 +1563,12 @@ def propose_question(email_question: str, proposals: list[dict[str, Any]] | None
     fault). When the email asks nothing, a lead-in makes the list read as a question (owner, 26 Nov 2026 21:29, item 2): "About <the
     query's title>, the contractor asks for the following:". No attachment page is copied in bulk (F4), and no label or file name. It is a
     proposal, not an answer to anything."""
-    from .technical_query_questions import _CONTAINED_MIN, _item_key, fold, joined_already
+    from .technical_query_questions import (
+        _CONTAINED_MIN,
+        _item_key,
+        fold,
+        joined_already,
+    )
 
     own = (email_question or "").strip()
     extra: list[tuple[str, bool]] = []  # (words, is a lead-in line): a lead-in is shown unnumbered above the items it introduces
@@ -1708,8 +1714,10 @@ def prepare_evidence(
     actor_user_id: str | None,
     *,
     progress=None,
+    keep_question: bool = False,
 ) -> dict[str, Any] | None:
-    """Extract a conservative question and prepare evidence without generating an answer. `progress(done, total, label)` is told how far
+    """Extract a conservative question and prepare evidence without generating an answer. `keep_question`: only the search is done again, for
+    the question as it stands: no AI reads the form again. `progress(done, total, label)` is told how far
     each of the two long steps has got (the technical-query job shows it)."""
     current = get(query_id, user_id, is_admin, unrestricted)
     if current is None:
@@ -1812,8 +1820,14 @@ def prepare_evidence(
     from . import technical_query_questions
 
     pages_sent = [{**c, "document_id": d} for c, d in zip(context, page_docs, strict=True)]
-    technical_query_questions.record_consent(query_id, pages_sent, actor_user_id or user_id)  # before anything goes to the Claude app
-    proposals, proposal_note = technical_query_questions.from_pages(pages_sent, progress)
+    stored = None
+    if keep_question:
+        with connect() as conn:
+            stored = conn.execute("SELECT proposed_question, proposed_questions, proposal_note FROM technical_queries WHERE id=?", (query_id,)).fetchone()
+        proposals, proposal_note = json.loads(stored["proposed_questions"] or "[]"), stored["proposal_note"] or ""
+    else:
+        technical_query_questions.record_consent(query_id, pages_sent, actor_user_id or user_id)  # before anything goes to the Claude app
+        proposals, proposal_note = technical_query_questions.from_pages(pages_sent, progress)
     # a question read from fewer pages of the form than ask something, or short beside its request section, is said on the query
     # (live read of 22 Dec 2026: the real ask was on page 2)
     reading += technical_query_questions.reading_notes(context, proposals)
@@ -1823,6 +1837,8 @@ def prepare_evidence(
 
     proposal = propose_question(email_question or fallback, technical_query_wording.settled(proposals, context),
                                 technical_query_questions.topic(current.get("title_short") or current.get("subject"), context))
+    if stored is not None and stored["proposed_question"]:
+        proposal = stored["proposed_question"]
     # An engineer's confirmed wording, else their own saved wording, else the proposal, is what evidence is found for
     # (technical_query_auto.working: confirming is never needed first; owner, 26 Nov 2026 21:36)
     question = current.get("confirmed_question") or current.get("edited_question") or proposal
@@ -1833,11 +1849,9 @@ def prepare_evidence(
     # the question; nothing is searched for (lead-4, 26 Nov 2026: the mail's introduction is never searched for instead)
     if not question and not attachments_in:
         raise ValueError("the query contains no extractable question")
-    from . import technical_query_contracts, technical_query_match
-
     # The query's own attachments are context, never an authority, so they are never searched: every CONTRACT the caller may read is
     # searched on its own (dense + rerank), and the coverage is stored beside the passages.
-    from . import correspondence_store
+    from . import correspondence_store, technical_query_contracts, technical_query_match
 
     with connect() as conn:
         attachment_documents = query_attachment_document_ids(conn)
@@ -1845,11 +1859,14 @@ def prepare_evidence(
             conn, current.get("ref_key"), current.get("ref_type"), current.get("ref_number")
         )
     allowed = frozenset(allowed_document_ids) - attachment_documents - own_answer
+    from . import technical_query_items, technical_query_revisions
+
+    with connect() as conn:  # an older copy of a contract part whose newer revision is held is not searched
+        allowed = allowed - technical_query_revisions.older_copies(conn, allowed, question)
+        library = technical_query_items.library_stamp(conn)  # what is held as the search begins
     cut = question[:MAX_PROPOSED_QUESTION]
     # the form's own citations (its reference lines: part and clause) are looked up first (owner's fault 4)
     form_texts = [c["text"] for c in context]
-    from . import technical_query_items
-
     field = (  # a request of many numbered items: each item is also searched on its own (technical_query_items)
         technical_query_items.search(cut, allowed, progress, form_texts)
         if question
@@ -1892,7 +1909,7 @@ def prepare_evidence(
     with connect() as conn:
         conn.execute(
             "UPDATE technical_queries SET extracted_question=?,attachment_context=?,"
-            "proposed_question=?,proposed_questions=?,proposal_note=?,evidence_coverage=?,attachment_reading=?,evidence_question=?,evidence_search_version=?,status='drafting',updated_at=? WHERE id=?",
+            "proposed_question=?,proposed_questions=?,proposal_note=?,evidence_coverage=?,attachment_reading=?,evidence_question=?,evidence_search_version=?,evidence_library=?,status=CASE WHEN status IN ('received','triage','drafting','changes_requested') THEN 'drafting' ELSE status END,updated_at=? WHERE id=?",
             (
                 email_question or None,
                 json.dumps(context),
@@ -1903,6 +1920,7 @@ def prepare_evidence(
                 json.dumps(reading),
                 question or None,
                 str(technical_query_items.SEARCH_VERSION),
+                library,
                 now(),
                 query_id,
             ),

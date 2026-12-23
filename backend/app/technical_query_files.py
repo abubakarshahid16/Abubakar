@@ -396,6 +396,28 @@ def split_stored(stopping=lambda: False) -> int:
     return _split_where("1=1", (), stopping)
 
 
+def check_stored(stopping=lambda: False) -> int:
+    """The static safety check on every query paper that is held but was never checked; how many were. A paper the library opened a query for came
+    past the upload's own check, so its row said "pending" for ever and the reply could not be put in the contractor's form (audit of 23 Dec 2026:
+    54 queries). Only the check's own answer is written: a paper that is not clean stays closed there, as every other one."""
+    import json
+
+    from .technical_queries import _static_check_for
+
+    done = 0
+    with connect() as conn:
+        papers = [str(r[0]) for r in conn.execute("SELECT DISTINCT document_id FROM query_attachments WHERE scan_status='pending' AND document_id IS NOT NULL")]
+    for document_id in papers:
+        if stopping():
+            break
+        with connect() as conn:
+            found = _static_check_for(conn, document_id)
+        with connect() as conn:
+            done += conn.execute("UPDATE query_attachments SET scan_status=?, scan_detail=? WHERE document_id=? AND scan_status='pending'",
+                                 (found["status"], json.dumps(found["findings"]), document_id)).rowcount  # fmt: skip
+    return done
+
+
 def closed(query_id: str | None) -> bool:
     """The e-mail's query was closed here: every form it brought has its own query."""
     with connect() as conn:

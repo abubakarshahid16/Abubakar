@@ -387,6 +387,19 @@ def test_precedence_decides_by_the_list_of_the_cited_parts_own_package_and_names
     ]
 
 
+def test_a_loose_agreement_beside_the_contract_book_is_named_as_one():
+    passages = _parts()
+    _doc("book", role="CONTRACT_DOCUMENT", project=_PROJECT, pages=("Invented contract index",))
+    with db.connect() as conn:
+        for n, (title, child) in enumerate((("Contract Index", None), ("Schedule A", "sa"), ("Schedule C", "sc"), ("D", None), ("E", None)), start=1):
+            conn.execute("INSERT INTO merged_pdf_parts (parent_id, part_no, first_page, last_page, method, title, child_id) VALUES ('book',?,?,?,'outline',?,?)",
+                         (n, n, n, title, child))  # fmt: skip
+    assert EA.check_answer(_CONFLICT, passages, allowed=ALL)[0].endswith("so Schedule A governs where they differ. " + EA.LOOSE_AGREEMENT)
+    with db.connect() as conn:
+        conn.execute("UPDATE merged_pdf_parts SET child_id='ag' WHERE part_no=4")
+    assert EA.check_answer(_CONFLICT, passages, allowed=ALL)[0].endswith("so Schedule A governs where they differ.")
+
+
 def test_two_readable_lists_of_the_package_that_disagree_leave_the_conflict_unresolved():
     passages = _parts()
     _doc(
@@ -408,14 +421,22 @@ def test_an_unresolved_conflict_is_disclosed_when_the_package_has_no_list():
         _CONFLICT, _parts(agreement=False), allowed=ALL
     )  # only the unrelated project's list exists
     assert marks == [
-        "Contract conflict ([S2] and [S1]): no order of precedence was found in the contract documents of their package that you "
-        "may read, so this conflict is not resolved by the contract. An engineer decides."
+        "Contract conflict ([S2] and [S1]): code could not read an order of precedence in the contract documents you may read; "
+        "that is no proof that there is none. An engineer decides."
     ]
+
+
+def test_an_agreement_held_with_no_project_recorded_is_looked_in_when_the_package_states_no_order():
+    passages = _parts(agreement=False)
+    _doc("ag", "Invented Form of Agreement.pdf", role="CONTRACT_DOCUMENT", pages=_LIST_A_FIRST, project=None)
+    marks = EA.check_answer(_CONFLICT, passages, allowed=ALL)
+    assert "Invented Form of Agreement.pdf (page 1) ranks Schedule A above Schedule C" in marks[0]
+    assert "could not read" in EA.check_answer(_CONFLICT, passages, allowed=ALL - {"ag"})[0]
 
 
 def test_the_order_of_precedence_of_a_document_the_caller_may_not_read_is_never_used():
     marks = EA.check_answer(_CONFLICT, _parts(), allowed=frozenset({"sa", "sc"}))
-    assert "no order of precedence was found" in marks[0]
+    assert "could not read an order of precedence" in marks[0]
 
 
 def test_a_list_that_does_not_rank_a_cited_part_says_so():

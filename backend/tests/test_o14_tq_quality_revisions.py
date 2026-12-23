@@ -114,3 +114,130 @@ def test_the_title_pattern_reads_long_runs_once():
     R._title_key(" " * 50_000 + "x")
     R._title_key("rev" + " " * 50_000 + "x")
     assert time.perf_counter() - started < 2.0
+
+
+def _pages(doc: str, texts: list[str]) -> None:
+    R._HELD.clear()
+    with db.connect() as conn:
+        conn.execute("DELETE FROM pages WHERE document_id=?", (doc,))
+        for n, text in enumerate(texts, start=1):
+            conn.execute("INSERT INTO pages (document_id, page_no, text, char_count, batch_no, needs_ocr) VALUES (?,?,?,?,0,0)", (doc, n, text, len(text)))
+
+
+def _paper(rev: str | None, words: str, pages: int = 3, title: str = "SCHEDULE K") -> list[str]:
+    head = f"{title}\nInvented contract" + (f"\nRev {rev}" if rev else "")
+    return [f"{head}\n\n" + " ".join(f"{words}{n}x{i} is an invented word of the yard" for i in range(60)) for n in range(pages)]
+
+
+def test_the_revision_printed_on_most_pages_decides_when_none_is_recorded():
+    for doc, rev in (("k7", "07"), ("k8", "08"), ("k8b", "08")):
+        hold_contract(doc, f"{doc}.pdf")
+        _pages(doc, _paper(rev, "same"))
+    assert _standing("k7", "k8", "k8b") == {"k7": R.OLDER, "k8": R.NEWEST, "k8b": R.NEWEST}
+    with db.connect() as conn:
+        assert R.older_copies(conn, {"k7", "k8"}) == {"k7"} and R.older_copies(conn, {"k7"}) == frozenset()
+        assert R.older_copies(conn, {"k7", "k8"}, "What changed since Rev. 7 of the invented schedule?") == frozenset()
+
+
+def test_the_same_revision_held_twice_is_no_question_of_revision():
+    for doc in ("s1", "s2"):
+        hold_contract(doc, f"{doc}.pdf")
+        _pages(doc, _paper("04", "same"))
+    assert _standing("s1", "s2") == {}
+
+
+def test_a_recorded_date_that_says_otherwise_leaves_the_order_open_and_nothing_out():
+    for doc, rev, date in (("j7", "07", "2026-05-01"), ("j8", "08", "2025-05-01")):
+        _facts(doc, document_date=date)
+        _pages(doc, _paper(rev, "same"))
+    assert _standing("j7", "j8") == {"j7": R.UNKNOWN, "j8": R.UNKNOWN}
+    with db.connect() as conn:
+        assert R.older_copies(conn, {"j7", "j8"}) == frozenset()
+
+
+def test_a_paper_that_only_shares_the_heading_or_prints_no_revision_is_never_older():
+    for doc, texts in (("m8", _paper("08", "same")), ("att", _paper("02", "quite another paper ")), ("bare", _paper(None, "same"))):
+        hold_contract(doc, f"{doc}.pdf")
+        _pages(doc, texts)
+    assert _standing("m8", "att") == {}
+    assert R.OLDER not in _standing("m8", "bare").values()
+    # a revision named once in the text is not the paper's own
+    with db.connect() as conn:
+        _pages("bare", [*_paper(None, "same")[:2], _paper("03", "same")[2]])
+        assert R.printed_revision(conn, "bare") is None
+    # too little text was read to compare: marked, never left out
+    for doc, rev in (("thin", "1"), ("thin2", "2")):
+        hold_contract(doc, f"{doc}.pdf")
+        _pages(doc, [f"SCHEDULE W\nInvented contract\nRev {rev}"] * 2)
+    with db.connect() as conn:
+        assert R.standings(conn, {"thin", "thin2"}) == {"thin": R.OLDER, "thin2": R.NEWEST} and R.older_copies(conn, {"thin", "thin2"}) == frozenset()
+
+
+def test_the_search_done_again_before_a_reply_changes_no_state_and_never_touches_an_engineers_own_reply(monkeypatch):
+    from app import technical_query_app_draft as D
+
+    item, _scope = draft_ready(monkeypatch, docs=("n1", "n2"))
+    asked: list[str] = []
+
+    def search(query_id, *_a, **kw):
+        assert kw["keep_question"] is True
+        asked.append(query_id)
+        with db.connect() as conn:
+            assert conn.execute("SELECT status FROM technical_queries WHERE id=?", (query_id,)).fetchone()[0] == "drafting"
+        raise RuntimeError("invented failure")
+
+    monkeypatch.setattr(tq, "prepare_evidence", search)
+    caller = {"allowed": ["n1", "n2"], "user_id": "u1", "is_admin": True, "unrestricted": True}
+
+    def state(model):
+        with db.connect() as conn:
+            conn.execute("DELETE FROM query_drafts")
+            conn.execute("INSERT INTO query_drafts (id, query_id, version, answer, model, created_at) VALUES ('dr1', ?, 1, 'Invented.', ?, 'x')", (item["id"], model))
+            conn.execute("UPDATE technical_queries SET status='awaiting_review', evidence_question='What applies?' WHERE id=?", (item["id"],))
+        D._search_again(item["id"], caller)
+        with db.connect() as conn:
+            return conn.execute("SELECT status FROM technical_queries WHERE id=?", (item["id"],)).fetchone()[0]
+
+    assert state(None) == "awaiting_review" and asked == []
+    assert state("claude (invented)") == "awaiting_review" and asked == [item["id"]]
+    # searched in the library held today: not again
+    from app import technical_query_items as I
+
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET evidence_search_version=?, evidence_library=?", (str(I.SEARCH_VERSION), I.library_stamp(conn)))
+    assert state("claude (invented)") == "awaiting_review" and len(asked) == 1
+
+
+def test_where_the_older_copy_reads_otherwise_the_engineer_confirms_which_revision_governs():
+    for doc, rev, days in (("g7", "07", "175"), ("g8", "08", "90")):
+        hold_contract(doc, f"{doc}.pdf")
+        _pages(doc, [*_paper(rev, "same"), f"SCHEDULE K\nInvented contract\nRev {rev}\n2.2 The invented check is done within {days} days of the start of the yard."])
+    said = {"document_id": "g8", "text": "2.2 The invented check is done within 90 days of the start of the yard."}
+    same = {"document_id": "g8", "text": "same0x1 is an invented word of the yard same0x2 is an invented word of the yard"}
+    with db.connect() as conn:
+        marks = R.doubts(conn, [same, said], [1, 2], {"g7", "g8"})
+        assert len(marks) == 1 and marks[0].startswith(R.MARK_START + "source 2 is from the newer copy") and "Confirm which revision" in marks[0]
+        assert R.doubts(conn, [same, said], [1], {"g7", "g8"}) == [] == R.doubts(conn, [same, said], [2], {"g8"})
+
+
+def _book(parent: str, *children: str, index: str = "CONTRACT INDEX") -> None:
+    hold_contract(parent, f"{parent}.pdf")
+    with db.connect() as conn:
+        for n, (title, child) in enumerate([(index, None), ("A", None), ("B", None), ("C", None), *(("SCHEDULE K", c) for c in children)], start=1):
+            conn.execute("INSERT INTO merged_pdf_parts (parent_id, part_no, first_page, last_page, method, title, child_id) VALUES (?,?,?,?,?,?,?)",
+                         (parent, n, n, n, "outline", title, child))  # fmt: skip
+
+
+def test_the_copy_in_the_contract_book_is_no_doubt_and_a_higher_loose_number_does_not_beat_it():
+    for doc, rev, days in (("b7", "07", "175"), ("b8", "08", "90")):
+        hold_contract(doc, f"{doc}.pdf")
+        _pages(doc, [*_paper(rev, "same"), f"SCHEDULE K\nInvented contract\nRev {rev}\n2.2 The invented check is done within {days} days of the start of the yard."])
+    said = {"document_id": "b8", "text": "2.2 The invented check is done within 90 days of the start of the yard."}
+    _book("merged", "b8", index="Invented drawings")
+    with db.connect() as conn:
+        assert R.in_the_book(conn, {"b7", "b8"}) == frozenset() and len(R.doubts(conn, [said], [1], {"b7", "b8"})) == 1
+        conn.execute("UPDATE merged_pdf_parts SET title='Contract Index' WHERE part_no=1")
+        assert R.in_the_book(conn, {"b7", "b8"}) == {"b8"} and R.doubts(conn, [said], [1], {"b7", "b8"}) == []
+        assert _standing("b7", "b8") == {"b7": R.OLDER, "b8": R.NEWEST}
+        conn.execute("UPDATE merged_pdf_parts SET child_id='b7' WHERE child_id='b8'")
+        assert R.standings(conn, {"b7", "b8"}) == {"b7": R.UNKNOWN, "b8": R.UNKNOWN} and R.older_copies(conn, {"b7", "b8"}) == frozenset()

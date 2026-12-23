@@ -409,7 +409,6 @@ def package_of(conn, cited: Iterable[str], allowed=None) -> list[str]:
     """The cited documents and their own contract package (`contract_package._package_ids`: the same merged file, the same recorded
     project), only those the caller may read (`allowed`; None: the cited documents only), contract documents only, in a stable order."""
     from .aim_review import contract_package
-
     cited = [str(d) for d in cited if d]
     ids = set(cited)
     if allowed is not None:
@@ -426,16 +425,34 @@ def package_of(conn, cited: Iterable[str], allowed=None) -> list[str]:
 def precedence_of(conn, cited: Iterable[str], allowed=None) -> tuple[list, list[str]]:
     """(the package's order of precedence, the documents that state it). Every readable package document is read: two that state
     DIFFERENT orders give ([], [both]) (unresolved, never one picked); none gives ([], [])."""
+    cited = [str(d) for d in cited if d]
     lists: dict[tuple, tuple[list, list[str]]] = {}
-    for doc in package_of(conn, cited, allowed):
-        ranks = _list_of(conn, doc)
+    docs = package_of(conn, cited, allowed)
+    held = {doc: _list_of(conn, doc) for doc in docs}
+    if not any(held.values()) and allowed is not None:
+        # the package states none: the contract documents the caller may read whose project nobody recorded are looked in too (audit of 23 Dec
+        # 2026: the Form of Agreement was held outside the package, and its order of precedence was "not found")
+        from .aim_review.references import project_of
+
+        loose = [str(d) for d in allowed if str(d) not in held and project_of(conn, str(d)) is None]
+        held |= {doc: _list_of(conn, doc) for doc in package_of(conn, loose)}
+    for doc, ranks in held.items():
         if ranks:
             lists.setdefault(tuple(k for _r, k, _p in ranks), (ranks, []))[1].append(
                 doc
             )
     if len(lists) == 1:
         return next(iter(lists.values()))
+    if lists:  # a shorter list that keeps the order of the longest one is no other order
+        longest = max(lists, key=len)
+        if all(_same_order(longest, other) for other in lists if other != longest):
+            return lists[longest]
     return [], [d for _ranks, docs in lists.values() for d in docs]
+
+
+def _same_order(longest: tuple, other: tuple) -> bool:
+    shared = [k for k in other if k in longest]
+    return len(shared) >= 2 and shared == [k for k in longest if k in shared]
 
 
 def _name_of(conn, doc: str) -> str:
@@ -466,6 +483,9 @@ COULD_NOT_TELL = (
 )
 
 
+LOOSE_AGREEMENT = "That paper is held as a loose copy, outside the contract book: confirm that the signed agreement ranks them the same."
+
+
 def _conflict_words(conn, docs: list[str], allowed) -> str:
     """What the contract says about a conflict between the cited contract documents `docs`."""
     from . import contract_checks as CC
@@ -475,8 +495,8 @@ def _conflict_words(conn, docs: list[str], allowed) -> str:
         names = " and ".join(_name_of(conn, d) for d in holders[:3])
         return f"{names} state different orders of precedence, so this conflict is not resolved by the contract. An engineer decides."
     if not ranks:
-        return ("no order of precedence was found in the contract documents of their package that you may read, so this conflict is "
-                "not resolved by the contract. An engineer decides.")  # fmt: skip
+        return ("code could not read an order of precedence in the contract documents you may read; that is no proof that there is none. "
+                "An engineer decides.")  # fmt: skip
     parts = [_part_of(conn, d) for d in docs]
     if len(docs) != 2 or any(p is None for p in parts) or parts[0] == parts[1]:
         return COULD_NOT_TELL
@@ -495,7 +515,10 @@ def _conflict_words(conn, docs: list[str], allowed) -> str:
         return f"{where} does not rank {named}, so this conflict is not resolved by the contract. An engineer decides."
     hi, lo = sorted(parts, key=lambda k: rank_of[k])
     top, low = CC._name((hi, None)), CC._name((lo, None))
-    return f"{where} ranks {top} above {low}, so {top} governs where they differ."
+    from .technical_query_revisions import in_the_book
+
+    loose = in_the_book(conn, docs) and not in_the_book(conn, holders)  # a tender copy of the agreement, while the contract itself is held as one book
+    return f"{where} ranks {top} above {low}, so {top} governs where they differ." + (" " + LOOSE_AGREEMENT if loose else "")
 
 
 def conflict_marks(

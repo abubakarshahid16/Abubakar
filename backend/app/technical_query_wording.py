@@ -7,6 +7,7 @@ and as Word, took a table row of the form with its field names as an item, or co
   * a row of the form's table gives only what stands in its question cell;
   * a dash line belongs to the request above it, not an item of its own;
   * a request whose words all stand in the others (the same form, attached twice) is listed once;
+  * a sentence of the form's request section that asks COMPANY itself and that no request holds is added after them (`unread`).
 Nothing else is left out: a lost request is worse than a doubled one. `renew(query_id)` stores the wording today's rules make, when a
 reply is about to be written and no person has confirmed or written the wording. No AI, nothing sent, no document text in a log."""
 
@@ -218,7 +219,64 @@ def settled(proposals: list[dict[str, Any]], context: list[dict[str, Any]]) -> l
             out[-1] = {**{k: v for k, v in above.items() if k != "lead"}, "question": above["question"] + line}
             continue
         out.append({**p, "question": said})
-    return _once(out)
+    out = _once(out)
+    return out + unread(files, [p["question"] for p in out]) if out else out
+
+
+_SENTENCE_END = re.compile(r"(?<=[.?!])\s+(?=[A-Z])")
+#: A sentence that asks COMPANY itself. Never a quoted rule, a fact, or a task of someone else (scored on 23 Dec 2026: 40 of 54 lines a wider rule added
+#: were such text of the form).
+_ASKS_COMPANY = re.compile(
+    r"\bcompany(?:['\u2019]s)?\W{1,3}(?:is|are)\W{1,3}(?:hereby |kindly |therefore |also )?requested\b|\bcompany(?:['\u2019]s)? (?:confirmation|clarification|approval|acceptance|concurrence|advice|guidance)\b.{0,60}\brequested\b"
+    r"|\b(?:contractor|we)\W{1,3}(?:hereby |kindly |also |therefore |further )?requests?\b|\bcompany to (?:kindly |please )?(?:clarify|confirm|advise|provide|specify|inform|indicate|decide|approve|accept)\b"
+    r"|\b(?:please|kindly) (?:also |kindly )?(?:clarify|confirm|advise|provide|specify|inform|indicate)\b", re.IGNORECASE)  # fmt: skip
+_OTHERS = re.compile(r"[\"\u201c\u201d]|\bto be confirmed by\b|\b(?:vendor|supplier|sub-?contractor|licensor)s? (?:shall|will|to|is|are)\b", re.IGNORECASE)
+_BOX = r"(?:evaluation|resolution|response|reply|answer|decision|disposition|comments?|remarks|clarifications?|status|representative|approval)"
+#: Where the contractor's words end: a short heading or field that names an answer, or a sign-off, with whatever stands on the line. Too early only leaves
+#: an addition out.
+_STOP = re.compile(
+    r"^(?=(?:\W*[\w'\u2019&/().-]+){1,6}\W*$)(?!.*[.?!]\s*$).*\b" + _BOX + r"\b|^[^:|.?]{0,60}\b(?:" + _BOX + r"|company use(?: only)?)\b[^:|.?]{0,30}(?:[:|]|$)"
+    r"|^\W*(?:\d{1,2}(?:\.\d{1,2}){0,3}\W+)?company(?:['\u2019]s)?\s+" + _BOX + r"\b"
+    r"|\b(?:prepared|checked|reviewed|approved|issued|signed|originated|submitted|raised|requested|initiated)\s+by\b\s*(?:[:|]|$)"
+    r"|^\W*(?:originator|signature|signed|name|position)\s*[:|]", re.IGNORECASE)  # fmt: skip
+#: A heading of COMPANY's answer that also names the query, so that it reads like the start of another request section.
+_ANSWER_HEAD = re.compile(r"^\W*(?:\d{1,2}(?:\.\d{1,2}){0,3}\W+)?(?:(?:response|reply|answer)s?\s+(?:to|on|by|from)\b|(?:clarifications?|comments?)\s+(?:by|from)\s+company\b"
+                          r"|company(?:['\u2019]s)?\s+(?:clarifications?|" + _BOX + r")\b)(?=[^.?!]{0,60}$)", re.IGNORECASE)  # fmt: skip
+#: "Please clarify the following: 1.": the requests it leads to are listed already.
+_LEADS_ON = re.compile(r":\s{0,3}(?:\(?\w{1,2}[.)]?)?\s{0,3}$")
+#: The form's own standing text asks for nothing of the project.
+_FORM_TEXT = re.compile(r"\b(?:this form|supporting documents|(?:prompt|early|earliest|soonest)\b.{0,20}\b(?:response|reply|convenience)|(?:cost|schedule|time) impact)\b", re.IGNORECASE)
+#: A request is read already when this share of its words stands in the requests listed; at most this many are added for one form, the last ones first.
+READ, MOST_ADDED = 0.6, 3
+
+
+def unread(files: dict[Any, str], shown: list[str]) -> list[dict[str, Any]]:
+    """The sentences of each form's request section that ask COMPANY itself and that the list does not hold yet, as printed, after the list (audit of
+    23 Dec 2026: a request in prose beside a numbered list was never read). Read from the end of the section, where a form asks. Only ever adds."""
+    from .technical_query_questions import _section_bodies, foot, hollow
+
+    def words(text: str) -> set[str]:
+        return {w.casefold() for w in _WORD.findall(text) if len(w) > 2 or any(c.isdigit() for c in w)}
+
+    known = set().union(*(words(s) for s in shown)) if shown else set()
+    out: list[dict[str, Any]] = []
+    for filename, text in files.items():
+        said: list[str] = []
+        lines = text.splitlines()
+        answered = next((n for n, line in enumerate(lines) if _ANSWER_HEAD.match(line)), len(lines))
+        for body in _section_bodies(lines[:answered]):
+            end = next((n for n, line in enumerate(body) if foot(line) or _STOP.search(line)), len(body))
+            said += [_MARK.sub("", s, count=1).strip() for block in _BLANK.split("\n".join(body[:end])) for s in _SENTENCE_END.split(_flat(block))]
+        added: list[str] = []
+        for s in reversed(said):
+            mine = words(s)
+            if len(added) >= MOST_ADDED or len(mine) < 6 or _LEADS_ON.search(s) or "|" in s or not _ASKS_COMPANY.search(s) or _OTHERS.search(s) or _FORM_TEXT.search(s) or hollow(s):
+                continue
+            if len(mine & known) < READ * len(mine):
+                added.append(s)
+                known |= mine
+        out += [{"question": s, "filename": filename, "page": None} for s in reversed(added)]
+    return out
 
 
 def renew(query_id: str) -> bool:

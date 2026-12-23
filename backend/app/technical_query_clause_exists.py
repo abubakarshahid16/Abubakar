@@ -181,3 +181,46 @@ def label_unbounded(answer: str) -> tuple[str, int]:
                 count += 1
         out_lines.append(" ".join(pieces))
     return "\n".join(out_lines), count
+
+
+# ------------------------------------------------------------------ what code found itself needs no source (audit of 23 Dec 2026)
+
+#: Source marks, bold and quotation marks: no words of a sentence.
+_NOT_WORDS = re.compile(r"\[S\d{1,3}[^\[\]\n]{0,900}\]|[*\"\u201c\u201d]")
+_GONE = r"(?:(?:is|was|has|could)[ ]not[ ](?:been[ ]|be[ ])?(?:found|in|included|part[ ]of|contained|located)|does[ ]not[ ]exist)"
+_HELD_IN = r"(?:[ ,]*(?:in|among|of)?[ ]?(?:the[ ])?(?:contract[ ])?documents?[ ](?:held|searched)(?:[ ]by[ ]company)?)?"
+
+
+def _only_absent(sentence: str, clause: str, part: str) -> bool:
+    """The whole sentence says that this clause is not in this part, and nothing else."""
+    number, name = re.escape(clause), r"(?:the[ ])?" + re.escape(part)
+    said = " ".join(_NOT_WORDS.sub(" ", re.sub(r"^\W*(?:\d{1,2}[.)]\s+)?", "", sentence)).split()).casefold().rstrip(" .")
+    return bool(re.fullmatch(rf"(?:the[ ])?(?:cited[ ]|referenced[ ]|named[ ])?(?:sub-?)?clause[ ]{number}(?:[ ](?:of|in)[ ]{name}[ ]{_GONE}|[ ]{_GONE}[ ](?:in[ ]|of[ ])?{name}){_HELD_IN}", said)
+                or re.fullmatch(rf"no[ ](?:such[ ])?(?:sub-?)?clause[ ]{number}[ ](?:is[ ]found|was[ ]found|exists)[ ]in[ ]{name}{_HELD_IN}", said))
+
+
+#: "[S5] [S5]": one source named twice in a row.
+_TWICE = re.compile(r"(\[S\d{1,3}\])(?:[ \t]{0,3}\1)+")
+
+
+def proven_absent(answer: str, results: list[dict[str, Any]]) -> str:
+    """The reply without the labels "clause not checked" and "no source given" on a sentence that says ONLY what this query's own clause check found:
+    that this clause is not in this contract part. A sentence with another number, or on another clause or part, keeps its label. The same source mark
+    twice in a row stands once. No other word changes."""
+    from .answer import QUERY_NO_SOURCE_LABEL, split_outside_marks
+    from .answer_sections import CLAUSE_NOT_CHECKED
+
+    absent = [(r["clause"], str(r["part"]).casefold()) for r in results or [] if r.get("state") == "not_found" and r.get("part")]
+    lines = []
+    for line in (answer or "").split("\n"):
+        pieces, changed = split_outside_marks(_SENTENCE, line), False
+        for n, piece in enumerate(pieces):
+            if QUERY_NO_SOURCE_LABEL not in piece and CLAUSE_NOT_CHECKED not in piece:
+                continue
+            bare = piece
+            for label in (QUERY_NO_SOURCE_LABEL, CLAUSE_NOT_CHECKED):
+                bare = bare.replace(f" {label}", "").replace(label, "")
+            if any(_only_absent(bare, clause, part) for clause, part in absent):
+                pieces[n], changed = bare, True
+        lines.append(_TWICE.sub(r"\1", " ".join(pieces) if changed else line))
+    return "\n".join(lines)

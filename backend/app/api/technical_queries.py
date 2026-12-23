@@ -1487,6 +1487,7 @@ def generate_query_draft(
     from .. import (
         technical_query_clause_exists,
         technical_query_design_duty,
+        technical_query_revisions,
         technical_query_rulings,
     )
 
@@ -1496,7 +1497,11 @@ def generate_query_draft(
     # earlier rulings (technical_query_rulings): the library replies to the queries the request names are kept as proposed sources
     # now, and the earlier query records are found for the marks and the app; the app's own selection also searches by subject now
     # (owner, 16 Dec 2026: earlier rulings of the same project were reported "not found")
-    rulings = technical_query_rulings.prepare(current, scope.allowed_document_ids, unrestricted=False, search=automatic,
+    readable = scope.allowed_document_ids
+    if automatic:  # a newer revision of the same contract part is held: the older one is never read for a new reply (audit, 23 Dec 2026)
+        with connect() as conn:
+            readable = readable - technical_query_revisions.older_copies(conn, readable, question)
+    rulings = technical_query_rulings.prepare(current, readable, unrestricted=False, search=automatic,
                                               visible=technical_queries.rulings_visible(*_visible(scope)),
                                               attachment_documents=attachment_documents)  # fmt: skip
     if rulings.passages:
@@ -1507,23 +1512,23 @@ def generate_query_draft(
     design_kept: list[str] = []
     clause_results: list[dict] = []
     if via_app:
-        clause_results = technical_query_clause_exists.safe_check(current, scope.allowed_document_ids)
+        clause_results = technical_query_clause_exists.safe_check(current, readable)
     if automatic:
-        usable_evidence = technical_query_auto.app_passages(current, scope.allowed_document_ids, attachment_documents)
+        usable_evidence = technical_query_auto.app_passages(current, readable, attachment_documents)
         if technical_query_agent.enabled():  # the app investigates first: searches, whole clauses, documents by number, challenge
             with technical_query_jobs.drafting_now(query_id):  # the query is being worked on, never "waiting for a person"
                 investigated = technical_query_agent.investigate_for_draft(
-                    query_id, current, question, usable_evidence, allowed=scope.allowed_document_ids,
+                    query_id, current, question, usable_evidence, allowed=readable,
                     attachment_documents=attachment_documents, user_id=scope.user_id, rulings=rulings)
             if investigated.first_failed:  # the app did not answer the very first question: said now, no reply written
                 raise _refuse(503, claude_host.DID_NOT_ANSWER, errors.MODEL_UNAVAILABLE)
             asked_job, current = current.get("evidence_job"), technical_queries.get(query_id, *_visible(scope)) or current
             if technical_query_unfinished.finished_meanwhile(asked_job, current.get("evidence_job"), technical_query_jobs.DRAFTING_LABEL):
                 # the search finished during the look-through: the reply is written from the finished search's sources
-                usable_evidence = technical_query_auto.app_passages(current, scope.allowed_document_ids, attachment_documents)
+                usable_evidence = technical_query_auto.app_passages(current, readable, attachment_documents)
             usable_evidence = technical_query_agent.draft_evidence(current, investigated, usable_evidence)
         # added after the app's own selection and look-through, never in place of a source they chose
-        design_kept = technical_query_design_duty.prepare(current, scope.allowed_document_ids)
+        design_kept = technical_query_design_duty.prepare(current, readable)
         if design_kept:
             current = technical_queries.get(query_id, *_visible(scope)) or current
             usable_evidence = technical_query_design_duty.with_rows(usable_evidence, current, design_kept)
@@ -1695,6 +1700,7 @@ def generate_query_draft(
     # reply (never kept in the letter as fact) and hold approval (technical_query_unsupported; live read of 22 Dec 2026)
     result, kept_out = technical_query_auto.unsupported_labelled(result, current, question, app=_source_check_app(via_app, result, lane))
     unresolved += kept_out
+    result = {**result, "answer": technical_query_clause_exists.proven_absent(result["answer"], clause_results)}
     unresolved += technical_query_auto.marks(current, {c["evidence_id"] for c in citations})
     # as the system draft says them: a numbered request the reply leaves unanswered, and another held query the request names
     gap = technical_query_auto.unanswered_mark(result["answer"], question)

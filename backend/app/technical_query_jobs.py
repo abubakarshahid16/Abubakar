@@ -349,6 +349,10 @@ def _loop() -> None:
     except Exception as exc:  # noqa: BLE001 - logged by its class; the preparations below go on
         log.warning("technical query: stored files were not checked for several forms (%s)", type(exc).__name__)
     while not _stop.is_set():
+        try:
+            technical_query_files.check_stored(_stop.is_set)  # a paper from the library comes without the upload's safety check
+        except Exception as exc:  # noqa: BLE001 - logged by its class; an unchecked paper stays closed, the preparations go on
+            log.warning("technical query: stored files were not safety checked (%s)", type(exc).__name__)
         with connect() as conn:
             nxt = next_ready(conn)
         if nxt is None:
@@ -421,6 +425,12 @@ def unprepared(conn) -> list[str]:
     # AWAITING REVIEW on a MODEL's reply prepared under older question rules (lead-5, 27 Nov 2026: rules 5 must reach the 34 live
     # queries, and 20 of them await review): proposed again too, with the draft redo's guards - no engineer decision, no confirmed
     # question, the latest draft written by a model (never an engineer's own typed reply). The start-up backlog sends it back to drafting.
+    from . import technical_query_app_draft
+
+    if technical_query_app_draft.claude_only():
+        # a reply that waits for its engineer keeps its state at a start: the question and its sources are renewed when a new reply is asked for
+        # (`technical_query_app_draft._search_again`; 23 Dec 2026: an install put a finished reply back to drafting)
+        return [qid for qid in out if not _only_rules_4(conn, qid) or question_would_change(conn, qid)]
     seen = set(out)
     try:
         awaiting = conn.execute(
