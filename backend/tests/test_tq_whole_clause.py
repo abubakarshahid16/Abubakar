@@ -147,3 +147,29 @@ def test_a_clause_is_never_shorter_than_it_was_found():
     for body in LISTS:
         page = [(1, body + "\n11.2 Notices of Works\nInvented notices.")]
         assert TC.whole_clause(page, "11.1")["text"].startswith(TC.find_clause(page, "11.1")["text"])
+
+
+STEEL = "The invented steel shall be kept dry and painted in the shed of the works"
+
+
+@pytest.mark.parametrize("body,number,text", [
+    (f"SCHEDULE A\n5.1 Tools\nTools are dry.\n5.2 {STEEL}.\n5.3 {STEEL}.", "5.2", f"5.2 {STEEL}."),
+    (f"5.1 {STEEL} of Grade A\n5.2 {STEEL}.\n5.3 {STEEL}.", "5.2", f"5.2 {STEEL}."),
+    ("5.1 Steel of Sheds\nThe steel shall be Grade A\n5.2 Paint of Sheds\nOTHER", "5.1", "5.1 Steel of Sheds\nThe steel shall be Grade A"),
+    ("5.1 Papers of Sheds\n- Schedule C\n- Schedule A\n5.2 Tools of Sheds\nOTHER", "5.1", "5.1 Papers of Sheds\n- Schedule C\n- Schedule A"),
+    ("5.1 Papers of Sheds\nThe shed is dry; and\n5.2 Painting\nOTHER", "5.1", "5.1 Papers of Sheds\nThe shed is dry; and"),
+    ("5.9 Papers of Sheds\nThe shed is dry; and\n6.1 Painting of Sheds\nOTHER", "5.9", "5.9 Papers of Sheds\nThe shed is dry; and"),
+    ("5.1 Papers of Sheds\nBolts are in accordance with GI\n2.710 (Invented Bolts) and are dry.\n5.2 Tools of Sheds", "5.1",
+     "5.1 Papers of Sheds\nBolts are in accordance with GI\n2.710 (Invented Bolts) and are dry."),
+])  # fmt: skip
+def test_a_capital_a_a_paper_number_and_a_short_title(body, number, text):
+    assert TC.whole_clause([(1, body)], number)["text"] == text
+
+
+def test_a_passage_that_stops_at_a_colon_gets_its_list_also_when_the_last_line_is_short_or_the_page_has_a_long_foot(monkeypatch):
+    foot = "\n".join(f"Frame line {n}" for n in range(9))
+    pages = [(28, f"11.1 Order of Papers\nThey apply in the following order of\nthe list:\n{foot}"), (29, SECOND)]
+    monkeypatch.setattr(TC, "_part_pages", lambda _conn, _doc: pages)
+    got = TC.run_on(None, _found("They apply in the following order of the list:"))
+    assert got["page_end"] == 29 and got["text"].endswith("the stricter one controls.")
+    assert got["text"] in " ".join(" ".join(t for _n, t in pages).split())

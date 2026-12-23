@@ -263,7 +263,7 @@ def find_clause(pages: list[tuple[int, str]], number: str, max_chars: int = MAX_
 _OPENS = re.compile(r"^\s*(?:clause|article|section|paragraph|sub-?clause)?\s*(\d{1,3}(?:\.\d{1,3}){1,5})\.?(?=\s|$)[ \t]*(.*)$", re.IGNORECASE)
 _WORDS = re.compile(r"[A-Za-z]{2,}")
 #: The line before ends as a reference to what follows it.
-_REFERS = re.compile(r"(?:\b(?:clauses?|sub-?clauses?|sections?|articles?|para(?:graph)?s?|items?|tables?|figures?|and|or|to|of|in|with|see|per|by|under|the|this|that|its|an?|for|from|at|on|as)|,|\w-)\s*$", re.IGNORECASE)
+_REFERS = re.compile(r"(?:\b(?:clauses?|sub-?clauses?|sections?|articles?|para(?:graph)?s?|items?|tables?|figures?|and|or|to|of|in|with|see|per|by|under|the|this|that|its|(?-i:an?)|for|from|at|on|as)|,|\w-)\s*$", re.IGNORECASE)
 #: A neighbour clause stands within this many numbered lines of a real clause.
 NEAR = 40
 
@@ -298,12 +298,13 @@ _NEXT_PART = re.compile(r"^\s*(?:(?:APPENDIX|ATTACHMENT|ANNEX(?:URE)?|EXHIBIT|SC
 _CHAPTER = re.compile(r"^\s*(\d{1,2})\.\s+([A-Z][A-Za-z ,&-]{2,60})$")
 _PAGE_NO = re.compile(r"^\W*(?:page\s*)?\d{1,4}(?:\s*(?:of|/)\s*\d{1,4})?\W*$", re.IGNORECASE)
 _JOINS = re.compile(r"(?:\b(?:and|or)|[,;:])\s*$", re.IGNORECASE)
+_TITLED = re.compile(r"[A-Za-z]{4,}")  # a clause's own words ("4.2 Painting"), not a value with its unit ("4.2 MPa")
 OWN, NEXT, OTHER = "own", "next", "other"
 
 
 def _follows(n: tuple[int, ...], own: tuple[int, ...]) -> bool:
-    """`n` is the number that comes after clause `own` on some level: 4.2.4, 4.3 or 5 after 4.2.3."""
-    return any(n == (*own[:k], own[k] + 1) for k in range(len(own)))
+    """`n` is the number that comes after clause `own` on some level, or the first below it: 4.2.4, 4.3, 5 or 5.1 after 4.2.3."""
+    return any(n[: k + 1] == (*own[:k], own[k] + 1) and set(n[k + 1 :]) <= {1} for k in range(len(own)))
 
 
 def _openings(lines: list[str], own: tuple[int, ...], prior: str | None = None) -> list[tuple[int, str]]:
@@ -329,6 +330,8 @@ def _openings(lines: list[str], own: tuple[int, ...], prior: str | None = None) 
         if number is None or "..." in line:
             continue
         n = tuple(map(int, number.split(".")))
+        if max(n) > 99:
+            continue  # a paper's own number ("... in line with GI" / "2.710 ..."), never a clause
         kind = OWN if own and n[: len(own)] == own else NEXT if own and _follows(n, own) else OTHER
         if chapter and i not in known:
             if kind == NEXT or chapter.group(2).isupper():
@@ -338,9 +341,10 @@ def _openings(lines: list[str], own: tuple[int, ...], prior: str | None = None) 
         first = next((c for c in words or after if c.isalpha()), "")
         if not first.isupper() or (not words and (kind == OTHER or (len(n) == 1 and i in edge))):
             continue  # a table's value or the page's own number, alone on its line
-        if i not in known and (kind == OTHER or (words and len(_WORDS.findall(words)) < 2)):
+        titled = bool(_TITLED.search(words or after))
+        if i not in known and (kind == OTHER or not titled):
             continue
-        if refers and not (kind != OTHER and line.lstrip()[:1].isdigit() and _JOINS.search(before) and len(_WORDS.findall(words or after)) > 1):
+        if refers and not (kind != OTHER and line.lstrip()[:1].isdigit() and _JOINS.search(before) and titled):
             continue
         out.append((i, kind))
     return out
@@ -413,7 +417,7 @@ MOST_PASSAGE, FOOT_LINES = 3000, 4
 
 
 def run_on(conn, passage: dict) -> dict:
-    """A found passage that stops inside a sentence at the foot of its page, with the rest of its clause from the next pages; else unchanged."""
+    """A found passage that stops at a colon, or inside a sentence at the foot of its page, with the rest of its clause; else unchanged."""
     text, doc = str(passage.get("text") or "").strip(), passage.get("document_id")
     start = passage.get("page_start")
     end = passage.get("page_end") or start
@@ -426,17 +430,15 @@ def run_on(conn, passage: dict) -> dict:
     at = next((i for i in range(len(lines) - 1, -1, -1) if tail in " ".join(" ".join(lines[max(0, i - 8) : i + 1]).split())), None)
     while at and tail in " ".join(" ".join(lines[max(0, at - 9) : at]).split()):
         at -= 1  # the line on which it ends, not one below it
-    if at is None or len([x for x in lines[at + 1 :] if x.strip()]) > FOOT_LINES or not any(no > end for no, _t in pages):
+    if at is None or (not words.endswith(":") and len([x for x in lines[at + 1 :] if x.strip()]) > FOOT_LINES):
         return passage
     from .technical_query_match import _headings
 
     opens = {i: n for i, h in _headings(lines[: at + 1]) if (n := _number_of(h)) and not (i and _REFERS.search(lines[i - 1]))} | dict(_opening_lines(lines[: at + 1]))
     kept, last, _cut = _rest(pages, end, at, opens[max(opens)] if opens else None, inside=True, max_chars=MOST_PASSAGE - len(text))
-    if last == end:
-        return passage
-    joined = " ".join(" ".join(kept).split())
-    rest = joined[joined.index(tail[-20:]) + len(tail[-20:]) :] if tail[-20:] in joined else ""
-    return {**passage, "text": f"{text}{rest}", "page_end": last} if rest else passage
+    ending = " ".join(" ".join(lines[max(0, at - 8) : at + 1]).split())
+    rest = " ".join(f"{ending[ending.rindex(tail) + len(tail) :]} {' '.join(kept[1:])}".split())
+    return {**passage, "text": f"{text} {rest}", "page_end": last} if rest and (last > end or words.endswith(":")) else passage
 
 
 def _clause_by_number(pages: list[tuple[int, str]], number: str, max_chars: int) -> dict | None:

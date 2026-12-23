@@ -526,3 +526,24 @@ def test_an_empty_automatic_selection_says_no_source_is_close_enough_and_sends_n
     assert asked == []
     with db.connect() as conn:
         assert C.entries(conn, item["id"]) == []  # nothing recorded, nothing sent
+
+
+@pytest.mark.parametrize("decided,written", [(True, 1), (False, 2)])
+def test_a_faulty_sentence_never_has_a_decided_reply_decided_again_it_is_labelled_and_holds_approval(app_lane, monkeypatch, decided, written):
+    from app import technical_query_auto
+
+    monkeypatch.setattr(settings, "technical_query_decide_first_enabled", decided)
+    item, _scope = draft_ready(monkeypatch, docs=("d1",))
+    _capture(monkeypatch)
+    asked = []
+
+    def fake(question, **_kw):
+        asked.append(question)
+        return {"answer_type": "generated", "answer": 'The shed is dry [S1 "words that stand on no invented page"].', "cited": [1], "model": "claude (through MCP) invented",
+                "passages": [{"document_id": "d1", "page_start": 1, "page_end": 1, "text": "q"}]}  # fmt: skip
+
+    monkeypatch.setattr("app.answer.answer", fake)
+    got = api.generate_query_draft(item["id"], AccessScope("u1", frozenset({"d1"}), capabilities=REVIEWER), api.GenerateDraftIn(engine="claude", document_ids=["d1"]))
+    assert len(asked) == written
+    draft = got["drafts"][-1]
+    assert technical_query_auto.QUOTE_LABEL in str(draft) and technical_query_auto.approval_reasons(draft)

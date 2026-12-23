@@ -1647,6 +1647,7 @@ def generate_query_draft(
     # (also when the other attempt failed for the first person, a source it was not given or a bare answer); only when neither
     # attempt is of that kind is the draft stopped with the last fault
     # ONE "being written" span over both attempts, so the background draft never races into the gap between them (review A of #2181)
+    decided_first = settings.technical_query_decide_first_enabled and via_app and not technical_query_direction.is_interface(direction)
     labelled = None
     app_dropped = False
     with technical_query_jobs.drafting_now(query_id):
@@ -1685,6 +1686,10 @@ def generate_query_draft(
                 break
             if fault in technical_query_auto.LABELLED_FAULTS:  # kept, labelled, should the retry not do better
                 labelled = technical_query_auto.kept_attempt(technical_query_auto.labelled_reply(raw, usable_evidence, question), labelled)
+                log.info("technical query draft: attempt %d has a fault that is labelled (%s)", attempt + 1, fault)
+                if decided_first:  # its faulty sentence is labelled and holds approval: writing it again would decide it again (5 to 6 minutes, and
+                    result, citations, advice, fault = labelled  # a decision that was right can turn, 23 Dec 2026)
+                    break
             if attempt == technical_query_auto.FALSE_QUOTE_RETRIES:
                 if labelled is None:  # nothing could be kept (an empty reply): the reason is said
                     raise _refuse(409, fault)
