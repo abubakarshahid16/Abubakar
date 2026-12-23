@@ -545,16 +545,13 @@ def better(text: str, question: str, ask: Callable[..., str], again: Callable[[s
         return text
     refusal, last = None, None
     opened: list[str] = []  # the decisions found not proven, once the reply cannot be written again
-    if not found:  # a second reply with nothing for the writer to do: its decisions are still held against their sources
-        try:
-            compared(question, first, first, ask, unproven=opened)
-        except Exception as exc:  # noqa: BLE001 - never silent: what was found in the first reply stands as not proven
-            return errors.fell_back("technical_query_second_look: the new reply was not compared", exc, _said_unproven(first, redone))
-        if not opened:
-            return text
-        found = {"unproven": opened}
     for attempt in range(1, TRIES + 1):
         try:
+            if not found:  # a second reply with nothing for the writer to do: its decisions are still held against their sources
+                compared(question, first, first, ask, unproven=opened)
+                if not opened:
+                    return text
+                found = {"unproven": opened}
             second = parse_json(ask(SYSTEM, request(question, first, found, refusal, last)) or "", KEYS)
             unproven: list[str] = []
             if not isinstance(second, dict):
