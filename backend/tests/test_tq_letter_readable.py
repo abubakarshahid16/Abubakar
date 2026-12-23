@@ -188,3 +188,17 @@ def test_a_heading_does_not_quote_what_its_own_item_says_but_never_loses_a_condi
         ("the temperature is - 5 degrees", "The temperature is 5 degrees."),
     ):
         assert quote in head(quote, sentence)
+
+
+def test_a_clause_quoted_after_a_whole_sentence_is_joined_to_it_and_a_quote_inside_a_sentence_is_not():
+    from app import technical_query_letter as L
+
+    def shown(text: str) -> str:
+        lines = [[{"t": text, "n": None}]]
+        L._joined_quotes(lines)
+        return lines[0][0]["t"]
+
+    a, b = "\u201cany invented change is sent to COMPANY\u201d", "\u201cCONTRACTOR keeps the invented lid closed\u201d"
+    assert shown(f"The lid is sent for approval {a} {b}.") == f"The lid is sent for approval (the source says: {a}) (and: {b})."
+    for same in (f"The invented clause states that {a}.", f"The invented clause says: {a}.", "The lid is listed as \u201cClass 300\u201d.", f"The lid {a} is blue.", "\u201cinvented"):
+        assert shown(same) == same
