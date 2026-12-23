@@ -154,6 +154,22 @@ describe("Claude only, and a page that reads easily", () => {
     await waitFor(() => expect([...document.querySelectorAll("textarea")].some((box) => box.value.includes("Invented reply by the app."))).toBe(true));
   });
 
+  it("words the engineer is typing stay when a reply written in the line lands", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const base = { question: "Please confirm the invented room height?", evidence: "ready", draft_fresh: true, marks: [] };
+    const waiting = { ...query, drafts: [localDraft], ready: { ...base, draft: "waiting_app", draft_note: "Waiting for the Claude app to write the reply." } };
+    api.get.mockResolvedValue({ ok: true, data: waiting });
+    await open(waiting);
+    const box = () => document.querySelector("#technical-query-answer") as HTMLTextAreaElement;
+    fireEvent.change(box(), { target: { value: "Invented words of the engineer." } });
+    const landed = { ...query, drafts: [localDraft, appDraft], ready: { ...base, draft: "ready", draft_note: null } };
+    api.get.mockResolvedValue({ ok: true, data: landed });
+    const asked = api.get.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    expect(api.get.mock.calls.length).toBeGreaterThan(asked);
+    expect(box().value).toBe("Invented words of the engineer.");
+  });
+
   it("while Claude writes one reply another query can be opened and used, and the late answer never pulls the person back", async () => {
     const other = { ...query, id: "q2", subject: "TQ-0043-ARC Invented door width", drafts: [localDraft] };
     const first = { ...query, drafts: [localDraft] };

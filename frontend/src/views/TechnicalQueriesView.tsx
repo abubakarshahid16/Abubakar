@@ -448,9 +448,13 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
     if (!selected || (jobState !== "queued" && jobState !== "running" && !refreshing)) return;
     const id = selected.id;
     const shown = selected.drafts?.at(-1)?.version ?? 0;
+    const before = selected.drafts?.at(-1)?.answer || "";
     return askAgain(() => technicalQueriesApi.get(id).then((detail) => {
         // a reply landing after the page gave up waiting fills the edit box too: the old one is never left there to be saved over it
-        if (detail.ok && openId.current === id && (detail.data.drafts?.at(-1)?.version ?? 0) > shown) setEditedAnswer(detail.data.drafts?.at(-1)?.answer || "");
+        if (detail.ok && openId.current === id && (detail.data.drafts?.at(-1)?.version ?? 0) > shown) {
+          const fresh = detail.data.drafts?.at(-1)?.answer || "";
+          setEditedAnswer((now) => (now === before ? fresh : now)); // words the engineer is typing stay
+        }
         if (detail.ok) { setSelected((current) => (current?.id === id ? detail.data : current)); setItems((current) => current.map((item) => item.id === id ? { ...item, status: detail.data.status } : item)); }
       }), 3000);
   }, [selected?.id, selected?.drafts?.at(-1)?.version, jobState, refreshing]);
