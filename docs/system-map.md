@@ -825,6 +825,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `work_budget` | A hard work budget for a request that can grow with the library (#606) |
 | `workbook` | Read an xlsx into sheets for a read-only preview. Standard library only |
 | `word_flow` | #1473: a Word file read as `docx_reader` pages for the datasheet fact reader (PAGE_READ_BY_READING_ENABLED) |
+| `source_page` | Opening a cited source (23 Dec 2026): the page that holds the whole quoted text, a file name any browser accepts, or one plain sentence saying why there is no page |
 | `word_pages` | What a reviewer is told about a Word file's pages, tables and pictures: real page, partial, or the section heading (WORD_PAGE_MARKERS_ENABLED) |
 | `word_pictures` | A Word file's pictures read by the local OCR engine, stored per file; no Claude lane, no reader model (WORD_PAGE_MARKERS_ENABLED) |
 | `picture_sources` | A stored picture reading as numbered, citable sources (6 Dec 2026): cut at line ends into pieces, each opening with its label and "AI reading of the picture, to be checked", `ai_reading` set; one implementation for chat (`chat_tools`), the agentic loop (`agentic_rag`: chat's investigation cites it, a technical query holds it as labelled context), the attachment material and the comparison |
