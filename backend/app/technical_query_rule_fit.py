@@ -34,7 +34,7 @@ _STRICTEST = re.compile(r"\b(?:stringent|onerous|demanding|strict(?:er|est)|over
 #: Two papers are said to agree: without the text of both nobody can say so.
 _AGREES = re.compile(r"\b(?:no (?:real )?conflict|(?:do|does) not conflict|(?<!not )(?<!not yet )confirmed|(?<!not )consistent|(?<!not )in line with|complies)\b", re.IGNORECASE)
 #: Told to the writer only, never in a note.
-NOT_HELD = " Look for the text of that paper in all your sources and in the query's attachments; when it is there, compare it and cite it. When it is not, do not say that it agrees or is confirmed: say what the contract or the standard requires, and that the paper is still to be checked against it."
+NOT_HELD = " Look for the text of that paper in all your sources and in the query's attachments; when it is there, compare it and cite it. When it is not, do not say that it agrees or is confirmed, and never say in your own words what it holds or leaves out: say what the contract or the standard requires, begin what the contractor reports of that paper with \"According to the contractor\", and say that the paper is still to be checked against it. When the contractor reports only that it leaves a requirement out, that is no conflict: keep the decision, said that way."
 LEAVE_OUT = " Leave this rule out, or say on what it depends, unless a source shows that it is written for this case."
 #: The passages in which a paper says what it is for.
 _SCOPE = re.compile(r"\b(?:scope|applies|apply|applicable|applicability|excludes?|excluded|does not cover|covers|in case of conflict|precedence|days)\b", re.IGNORECASE)
