@@ -127,8 +127,10 @@ def checked_sentences(draft: dict[str, Any] | None) -> set[str]:
 
 def without_checked(draft: dict[str, Any], letter: str) -> str:
     """The letter without the sentences an engineer checked (for the one hold that has no label: an unsourced cost sentence)."""
-    for sentence in checked_sentences(draft):
-        letter = letter.replace(sentence, " ")
+    checked = checked_sentences(draft)
+    for held in reversed(_found(letter, set(), True) if checked else []):  # whole sentences only, never a part of a longer one
+        if held["bare"] in checked:
+            letter = f"{letter[: held['start']]} {letter[held['end'] :]}"
     return letter
 
 

@@ -185,16 +185,30 @@ def test_the_words_of_a_source_are_proof_and_never_printed_once_the_letter_was_j
     from app import answer as A
 
     quote = "Every lid shall be at least 900 mm wide"
-    short = {**_reply(f'The lid is too narrow [S1 "{quote}"].'), "basis": [f'Lid book [S1 "{quote}"]', 'Door book [S2 "each hinge shall carry 40 kg"]']}
+    short = {**_reply(f'The lid is narrower than 900 mm [S1 "{quote}"].'), "basis": [f'Lid book [S1 "{quote}"]', 'Door book [S2 "each hinge shall carry 40 kg"]']}
     first = {**short, "evaluation": [f'The lid is too narrow, as it is said at length here [S1 "{quote}"].'], "resolution": ['Weld it [S2 "each hinge shall carry 40 kg"].', LONG]}
-    out, _asked = _looked(short, draft=first)
-    assert out["evaluation"] == [f'The lid is too narrow [S1 : "{quote}"].'] and out["basis"] == [f'Lid book [S1 : "{quote}"]', short["basis"][1]]
+    out, _asked = _looked(short, draft=first, found=[_verdicts(40, {"n": 1, "verdict": "same", "where": ["narrower than 900 mm"]})])
+    assert out["evaluation"] == [f'The lid is narrower than 900 mm [S1 : "{quote}"].'] and out["basis"] == [f'Lid book [S1 : "{quote}"]', short["basis"][1]]
     page = {"text": quote + ".", "filename": "book.pdf", "document_id": "d1", "page_start": 1, "page_end": 1, "section": None}
     shown, *rest = A.verify_claims(out["evaluation"][0], [page], question="q", label_failed=True)
-    assert shown == "The lid is too narrow [S1]."  # checked in its source, its words not printed
-    false = A.verify_claims('The lid is too narrow [S1 : "every lid shall be at least 700 mm wide"].', [page], question="q", label_failed=True)[0]
+    assert shown == "The lid is narrower than 900 mm [S1]."  # checked in its source, its words not printed
+    false = A.verify_claims('The lid is narrower than 900 mm [S1 : "every lid shall be at least 700 mm wide and grey"].', [page], question="q", label_failed=True)[0]
     assert "to be checked" in false  # and still held when they are not there
     assert "\u201c" in A.verify_claims(f'The lid is too narrow [S1 "{quote}"].', [page], question="q", label_failed=True)[0]
+
+
+def test_a_sentence_left_as_it_was_that_printed_its_source_is_compared_and_noted_and_never_broken():
+    """Review of 23 Dec 2026: kept word for word, it lost the condition only its source mark held, with no note."""
+    leans = ['COMPANY accepts the shorter lid [S1 "only when the lid test is witnessed by COMPANY"].', 'The lid width is [S1 "900 mm in all areas"].']
+    first = _reply(" ".join(leans) + " " + LONG)
+    second = _reply(" ".join(leans))
+    assert S.reworded(first, second)[:2] == leans
+    same = {"points": [{"n": n, "verdict": "same", "where": ["COMPANY accepts the shorter lid"]} for n in (1, 2)], "against": []}
+    refusal = S.compared("q", _reply(leans[1]), _reply(leans[1]), lambda *a: json.dumps(same))
+    assert "900 mm" in refusal  # a value only its source mark says
+    notes = S.put_back(first, second)["notes"]
+    assert [S.BEFORE + s for s in leans] == notes[:2]
+    assert S._not_printed(second)["evaluation"][0].endswith(leans[1])  # a sentence that needs the words keeps them
 
 
 def test_the_comparison_sees_the_proof_of_the_short_letter():

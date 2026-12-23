@@ -614,7 +614,7 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
     note_at: dict[int, int] = {}
     for i, line in enumerate(raw_lines):
         if line.strip().startswith(PART_LABEL_HEAD):
-            j = i - 1  # the part: back to the line that opened it (`group_part_labels`' own part start), the note's line excluded
+            j = i - 1  # the part: back to the line that opened it (`_PART_START`), the note's line excluded
             while j > 0 and not _PART_START.match(raw_lines[j]) and not raw_lines[j].strip().startswith(PART_LABEL_HEAD):
                 j -= 1
             if raw_lines[j].strip().startswith(PART_LABEL_HEAD):
@@ -709,7 +709,7 @@ def split(draft: dict[str, Any] | None, evidence: list[dict[str, Any]] | None = 
             rows_out.append(pieces[start:])
     _not_said_twice(lines_out)
     # a part's evidence note: it rests on the part's statements with no source of their own, never on a cited one (the note is written
-    # only for a part whose every quote was found: `group_part_labels`). The statements the note counts are those that state a figure,
+    # only for a part whose every quote was found; older replies only). The statements the note counts are those that state a figure,
     # a code or a position with no source (what the quote check labelled before grouping); when their count matches the note's,
     # exactly those are marked; else every statement of the part with no source of its own is, and the panel says so. A cited
     # sentence is never marked by the note (scorer, 16 Dec 2026: correct, sourced sentences were held by it).

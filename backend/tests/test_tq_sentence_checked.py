@@ -125,3 +125,11 @@ def test_a_sentence_is_shown_whole_also_past_an_abbreviation():
     for whole in ("The gap is 3 m as shown in Fig. 4 of the book.", "Valve No. 5 shall be of 40 bar.", "Bolts, e.g. those of the lid, are grey."):
         draft = {"answer": f"The door is red [S1]. {whole} {US.UNSUPPORTED_LABEL}", "model": "m", "unresolved_json": "[]"}
         assert [p["sentence"] for p in C.points(draft)] == [whole]
+
+
+def test_a_checked_cost_line_never_clears_a_longer_one_that_holds_its_words():
+    short, longer = "No cost or schedule impact to COMPANY", "No cost or schedule impact to COMPANY when the delay is below 5 days"
+    draft = {"answer": f"{short}\n{longer}", "model": "m", "unresolved_json": json.dumps([C.CHECKED + short])}
+    assert A.COST_REASON in A.approval_reasons(draft) and [p["sentence"] for p in C.points(draft)] == [longer]
+    both = {**draft, "unresolved_json": json.dumps([C.CHECKED + short, C.CHECKED + longer])}
+    assert A.approval_reasons(both) == [] == C.points(both)

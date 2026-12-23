@@ -260,11 +260,12 @@ def _unsaid(paragraphs: list[str], stances: dict[int, dict]) -> bool:
 
 
 def reworded(first: dict, second: dict) -> list[str]:
-    """The sentences of the first letter that the second does not hold word for word (the same words twice are two answers)."""
+    """The sentences of the first letter that the second does not hold word for word (the same words twice are two answers), and each that
+    printed the words of its source: the accepted letter prints none (`_not_printed`), so it reads otherwise even when it was left as it was."""
     left = Counter(_as_written(s) for s in _pieces(letter_lines(second)))
     out = []
     for sentence in _sentences(letter_lines(first)):
-        if left[_as_written(sentence)] > 0:
+        if left[_as_written(sentence)] > 0 and not prints_its_quote(sentence):
             left[_as_written(sentence)] -= 1
         else:
             out.append(sentence)
@@ -293,6 +294,12 @@ def _letter(obj: dict, shown: Callable[[str], str]) -> str:
 _LABEL = re.compile(r"^\s{0,3}(?:Evaluation, paragraph \d{1,3} \([^)]{1,60}\)|Resolution|Next step|Information required|Position): ")
 
 
+def _read_values(sentence: str) -> set[str]:
+    """The values the contractor reads in a sentence of the first letter, those its source mark lends it included."""
+    lent = " ".join(m.group(2) for m in _MARK.finditer(sentence)) if prints_its_quote(sentence) else ""
+    return values(sentence) | values(lent)
+
+
 def _plain_words(text: str) -> str:
     return f" {' '.join(_WORD.findall(_plain(text).casefold()))} "
 
@@ -301,7 +308,7 @@ def _plain_words(text: str) -> str:
 #: writes first): conflict or no conflict, the rule that decides, the cost.
 _STAYS = (re.compile(r"\bconflicts?\b", re.IGNORECASE), re.compile(r"\b(?:govern\w*|precedence|prevail\w*|stringent|stricter|strictest)\b", re.IGNORECASE),
           re.compile(r"\bcosts?\b", re.IGNORECASE))  # fmt: skip
-_CLAUSE = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){1,5}(?![\w])")
+_CLAUSE = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){1,5}(?!\w|[ \t]?(?:mm|cm|m|km|in|inch|kg|bar[ag]?|psi[ag]?|[kM]?Pa|kV|kW|MW|%|°)(?!\w))")
 
 
 def must_stay(question: str, first: dict, second: dict) -> list[str]:
@@ -318,15 +325,21 @@ def must_stay(question: str, first: dict, second: dict) -> list[str]:
 
 
 #: Between a source's number and its words: the sentence was judged complete without them, so the letter never prints them
-#: (`answer._shown_citation`); they are checked in their source and shown to the engineer like every quotation.
+#: (`answer._shown_citation`); they are checked in their source like every quotation, and the engineer sees the source beside the sentence.
 NOT_PRINTED = " : "
 
 
 def _not_printed(obj: dict) -> dict:
     """The accepted text with the words of each source mark of its letter kept as proof only; a Basis line's too when the letter has them."""
+    from . import answer_sections as AS
+    from .technical_query_letter import _leans
+
     judged = {(int(m.group(1)), m.group(2)) for line in letter_lines(obj) for m in _MARK.finditer(line)}
 
     def proof(m: re.Match) -> str:
+        before = m.string[: m.start()]
+        if AS._in_grammar(before) or _leans(before):  # "The lid width is [S1 "900 mm"]": its words are part of the sentence, and stay
+            return m.group(0)
         words = m.group(2).lstrip(" \t:,")
         return f"[S{m.group(1)}{NOT_PRINTED}{words}]" if words and (int(m.group(1)), m.group(2)) in judged else m.group(0)
 
@@ -366,7 +379,7 @@ def compared(question: str, first: dict, second: dict, ask: Callable[..., str]) 
             if verdict == "left_out":
                 if p.get("needed") is not False:
                     gone.append(_bare(sentence))
-            elif verdict != "same" or not where or any(w not in after for w in where) or values(sentence) - given:
+            elif verdict != "same" or not where or any(w not in after for w in where) or _read_values(sentence) - given:
                 what = str(p.get("what") or "").strip()
                 changed.append(_bare(sentence) + (f" (lost or changed: {what[:200]})" if what else ""))
     against = [f"{str(a.get('sentence') or '')[:300]} ({str(a.get('why') or '')[:200]})" if isinstance(a, dict) else str(a)[:300] for a in answer["against"]]
@@ -392,7 +405,7 @@ def put_back(first: dict, second: dict) -> dict:
     notes = list(_texts(second, "notes"))
     left = Counter(_as_written(s) for s in _pieces([*_printed(second), *notes]))
     for sentence in _pieces(_printed(first)):  # every one: "Use 12 bolts." matters and has no duty word; the same words twice are two answers
-        if left[_as_written(sentence)] > 0:
+        if left[_as_written(sentence)] > 0 and not prints_its_quote(sentence):
             left[_as_written(sentence)] -= 1
         else:
             notes.append(BEFORE + _DASH.sub("", sentence.strip()))
