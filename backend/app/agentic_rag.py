@@ -542,14 +542,14 @@ class Loop:
         ]  # the clause after, the first sub-clause
         refs, said = [], []
         for w in wanted:
-            found = TC.find_clause(pages, w, max_chars=CLAUSE_CHARS)
+            found = TC.whole_clause(pages, w, max_chars=CLAUSE_CHARS, inside=w == number)
             if found is None:
                 if w == number:
                     said.append(
                         f"clause {number} was not found as a heading in this document"
                     )
                 continue
-            ref = self.add(conn, {"document_id": doc, "page_start": found["page"], "page_end": found["page"], "text": found["text"],
+            ref = self.add(conn, {"document_id": doc, "page_start": found["page"], "page_end": found["page_end"], "text": found["text"],
                                   "locator": found["heading"], "cited": True}, limit=CLAUSE_CHARS)  # fmt: skip
             if ref is not None:
                 refs.append(ref)
