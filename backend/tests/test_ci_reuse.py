@@ -93,6 +93,8 @@ def merged(tmp_path, monkeypatch):
 def _api_for_head(path: str) -> dict:
     if path.startswith("actions/runs/"):
         return RUN
+    if path.startswith("actions/workflows/"):
+        return {"total_count": 0}
     item = artifact(head_sha=reuse._git("rev-parse", "HEAD^2"))
     tree = reuse._git("rev-parse", "HEAD^{tree}")
     return {"artifacts": [{**item, "name": reuse.ARTIFACT + tree}]}
@@ -102,6 +104,26 @@ def test_a_merge_with_proof_is_reused(merged, monkeypatch):
     merged("backend/app/thing.py")
     monkeypatch.setattr(reuse, "_api", _api_for_head)
     assert reuse.main() == 0
+    assert merged.out.read_text(encoding="utf-8") == "full=reused\n"
+
+
+def test_a_merge_before_the_proof_is_written_waits_for_it(merged, monkeypatch):
+    merged("backend/app/thing.py")
+    asked = []
+
+    def api(path):
+        if path.startswith("actions/artifacts"):
+            asked.append(path)
+            if len(asked) == 1:
+                return {"artifacts": []}
+        if path.startswith("actions/workflows/"):
+            return {"total_count": 1}
+        return _api_for_head(path)
+
+    monkeypatch.setattr(reuse, "WAITS", (0,))
+    monkeypatch.setattr(reuse, "_api", api)
+    reuse.main()
+    assert len(asked) == 2
     assert merged.out.read_text(encoding="utf-8") == "full=reused\n"
 
 

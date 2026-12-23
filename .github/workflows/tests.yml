@@ -254,6 +254,7 @@ jobs:
           name: test-ids-${{ matrix.group }}
           path: test-ids/
           if-no-files-found: error
+          overwrite: true # a re-run of a failed shard replaces its own list
           retention-days: 7
 
   backend-checks:
@@ -480,13 +481,17 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # Runs only when EVERY job of a full pull-request run passed (no always()): it
-  # records the git tree that run tested, the pull request merged into main.
+  # Runs only when EVERY job of a full pull-request run passed, each named below:
+  # GitHub's implicit success() is false here, because the fast jobs further up the
+  # chain are skipped in full mode. It records the git tree that run tested, the pull request merged into main.
   # scripts/ci_reuse.py reads it when that tree reaches main.
   full-set-passed:
     name: record what the full set passed on
     needs: [mode, backend, frontend, accessibility]
-    if: github.event_name == 'pull_request' && needs.mode.outputs.full == 'true'
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' && needs.mode.outputs.full == 'true'
+      && needs.mode.result == 'success' && needs.backend.result == 'success'
+      && needs.frontend.result == 'success' && needs.accessibility.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

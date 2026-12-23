@@ -325,8 +325,11 @@ def test_a_change_that_needs_the_whole_suite_gets_the_full_set(jobs, tmp_path, s
 def test_the_proof_is_written_only_after_every_job_of_a_full_pull_request_run_passed(jobs):
     job = jobs["full-set-passed"]
     assert set(job["needs"]) == {"mode", "backend", "frontend", "accessibility"}
-    # no status function in `if`: GitHub then skips the job unless every need succeeded
-    assert job["if"] == "github.event_name == 'pull_request' && needs.mode.outputs.full == 'true'"
+    # Without a status function GitHub skips the job, because the fast jobs up the
+    # chain are skipped in full mode; so every need's own result is named.
+    terms = {t.strip() for t in job["if"].split("&&")}
+    assert terms == {"!cancelled()", "github.event_name == 'pull_request'", "needs.mode.outputs.full == 'true'",
+                     *(f"needs.{n}.result == 'success'" for n in job["needs"])}
     upload = next(s for s in job["steps"] if str(s.get("uses", "")).startswith("actions/upload-artifact"))
     assert upload["with"]["name"] == "full-set-passed-${{ steps.tree.outputs.id }}"
 

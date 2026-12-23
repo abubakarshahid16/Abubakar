@@ -102,6 +102,11 @@ def decide() -> tuple[bool, str]:
         state, why = proof(
             found["artifacts"], tree, parents[1], lambda i: _api(f"actions/runs/{i}")
         )
+        if state == "full" and _api(
+            "actions/workflows/tests.yml/runs?event=pull_request&status=in_progress"
+            f"&per_page=1&head_sha={parents[1]}"
+        ).get("total_count"):
+            state, why = "wait", "the pull request's run is still closing"
         if state != "wait" or pause is None:
             break
         time.sleep(pause)
