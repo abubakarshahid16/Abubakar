@@ -413,6 +413,14 @@ def test_an_unresolved_conflict_is_disclosed_when_the_package_has_no_list():
     ]
 
 
+def test_an_agreement_held_with_no_project_recorded_is_looked_in_when_the_package_states_no_order():
+    passages = _parts(agreement=False)
+    _doc("ag", "Invented Form of Agreement.pdf", role="CONTRACT_DOCUMENT", pages=_LIST_A_FIRST, project=None)
+    marks = EA.check_answer(_CONFLICT, passages, allowed=ALL)
+    assert "Invented Form of Agreement.pdf (page 1) ranks Schedule A above Schedule C" in marks[0]
+    assert "could not read" in EA.check_answer(_CONFLICT, passages, allowed=ALL - {"ag"})[0]
+
+
 def test_the_order_of_precedence_of_a_document_the_caller_may_not_read_is_never_used():
     marks = EA.check_answer(_CONFLICT, _parts(), allowed=frozenset({"sa", "sc"}))
     assert "could not read an order of precedence" in marks[0]

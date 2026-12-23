@@ -242,6 +242,8 @@ _STOP = re.compile(
 #: A heading of COMPANY's answer that also names the query, so that it reads like the start of another request section.
 _ANSWER_HEAD = re.compile(r"^\W*(?:\d{1,2}(?:\.\d{1,2}){0,3}\W+)?(?:(?:response|reply|answer)s?\s+(?:to|on|by|from)\b|(?:clarifications?|comments?)\s+(?:by|from)\s+company\b"
                           r"|company(?:['\u2019]s)?\s+(?:clarifications?|" + _BOX + r")\b)(?=[^.?!]{0,60}$)", re.IGNORECASE)  # fmt: skip
+#: "Please clarify the following: 1.": the requests it leads to are listed already.
+_LEADS_ON = re.compile(r":\s{0,3}(?:\(?\w{1,2}[.)]?)?\s{0,3}$")
 #: The form's own standing text asks for nothing of the project.
 _FORM_TEXT = re.compile(r"\b(?:this form|supporting documents|(?:prompt|early|earliest|soonest)\b.{0,20}\b(?:response|reply|convenience)|(?:cost|schedule|time) impact)\b", re.IGNORECASE)
 #: A request is read already when this share of its words stands in the requests listed; at most this many are added for one form, the last ones first.
@@ -268,7 +270,7 @@ def unread(files: dict[Any, str], shown: list[str]) -> list[dict[str, Any]]:
         added: list[str] = []
         for s in reversed(said):
             mine = words(s)
-            if len(added) >= MOST_ADDED or len(mine) < 6 or s.endswith(":") or "|" in s or not _ASKS_COMPANY.search(s) or _OTHERS.search(s) or _FORM_TEXT.search(s) or hollow(s):
+            if len(added) >= MOST_ADDED or len(mine) < 6 or _LEADS_ON.search(s) or "|" in s or not _ASKS_COMPANY.search(s) or _OTHERS.search(s) or _FORM_TEXT.search(s) or hollow(s):
                 continue
             if len(mine & known) < READ * len(mine):
                 added.append(s)

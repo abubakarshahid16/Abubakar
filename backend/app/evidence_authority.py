@@ -409,19 +409,12 @@ def package_of(conn, cited: Iterable[str], allowed=None) -> list[str]:
     """The cited documents and their own contract package (`contract_package._package_ids`: the same merged file, the same recorded
     project), only those the caller may read (`allowed`; None: the cited documents only), contract documents only, in a stable order."""
     from .aim_review import contract_package
-    from .aim_review.references import project_of
-
     cited = [str(d) for d in cited if d]
     ids = set(cited)
     if allowed is not None:
         for doc in cited:
             try:
-                package = set(contract_package._package_ids(conn, doc))
-                # no project and no merged file recorded for it: its package is not known, so every contract document the caller may read
-                # that has no project recorded either is looked in (audit of 23 Dec 2026: the order of precedence was held and "not found")
-                ids |= package
-                if not package - {doc} and project_of(conn, doc) is None:
-                    ids |= {str(d) for d in allowed if project_of(conn, str(d)) is None}
+                ids |= set(contract_package._package_ids(conn, doc))
             except sqlite3.OperationalError:
                 continue
         ids &= {str(d) for d in allowed} | set(cited)
@@ -432,9 +425,18 @@ def package_of(conn, cited: Iterable[str], allowed=None) -> list[str]:
 def precedence_of(conn, cited: Iterable[str], allowed=None) -> tuple[list, list[str]]:
     """(the package's order of precedence, the documents that state it). Every readable package document is read: two that state
     DIFFERENT orders give ([], [both]) (unresolved, never one picked); none gives ([], [])."""
+    cited = [str(d) for d in cited if d]
     lists: dict[tuple, tuple[list, list[str]]] = {}
-    for doc in package_of(conn, cited, allowed):
-        ranks = _list_of(conn, doc)
+    docs = package_of(conn, cited, allowed)
+    held = {doc: _list_of(conn, doc) for doc in docs}
+    if not any(held.values()) and allowed is not None:
+        # the package states none: the contract documents the caller may read whose project nobody recorded are looked in too (audit of 23 Dec
+        # 2026: the Form of Agreement was held outside the package, and its order of precedence was "not found")
+        from .aim_review.references import project_of
+
+        loose = [str(d) for d in allowed if str(d) not in held and project_of(conn, str(d)) is None]
+        held |= {doc: _list_of(conn, doc) for doc in package_of(conn, loose)}
+    for doc, ranks in held.items():
         if ranks:
             lists.setdefault(tuple(k for _r, k, _p in ranks), (ranks, []))[1].append(
                 doc

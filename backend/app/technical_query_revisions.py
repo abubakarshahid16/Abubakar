@@ -46,7 +46,7 @@ _WORD = re.compile(r"[a-z0-9]+")
 _PRINTED = re.compile(r"\brev(?:ision)?\.?[ \t]{0,3}(?:no\.?)?[ \t]{0,3}[:.]?[ \t]{0,3}(\d{1,2}|[A-Z])\b(?![.,/-]\d)", re.IGNORECASE)
 #: How many lines at the head and at the foot of a page are looked at; the share of the pages that must print one mark; the fewest pages.
 EDGE_LINES, PRINTED_SHARE, PRINTED_PAGES = 8, 0.5, 2
-#: Two papers are one when this share of the shorter one's word groups stands in the other; fewer groups than FEWEST prove nothing.
+#: Two papers are one when this share of the longer one's word groups stands in the other; fewer groups than FEWEST prove nothing.
 AGREE, FEWEST = 0.4, 20
 _GROUP, _SAMPLE = 6, 8
 
@@ -113,8 +113,7 @@ def _groups_of_words(texts: list[str]) -> frozenset[int]:
 def _one_paper(conn, a: str, b: str) -> bool:
     """The two texts largely agree, or too little of one was read to say."""
     x, y = (_once(conn, "words", d, _groups_of_words) for d in (a, b))
-    small = min(len(x), len(y))
-    return small < FEWEST or len(x & y) >= AGREE * small
+    return min(len(x), len(y)) < FEWEST or len(x & y) >= AGREE * max(len(x), len(y))
 
 
 def _title_key(title: str | None) -> str | None:

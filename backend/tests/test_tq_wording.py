@@ -102,6 +102,7 @@ LISTED = [{"question": "1. Please confirm whether the invented shed is painted g
 def test_a_request_in_prose_beside_the_list_is_added_and_no_other_text_of_the_form():
     got = [p["question"] for p in W.settled(LISTED, [_c(PROSE)])]
     assert got[:2] == [p["question"] for p in LISTED] and got[2:] == ["In addition, CONTRACTOR kindly requests the invented drainage calculation of the lower pond before work starts."]
+    assert len(W.settled(LISTED, [_c(PROSE.split("In addition")[0] + "In addition, CONTRACTOR kindly requests COMPANY to clarify the invented matters of the lower pond as following: 1.")])) == 2
     assert W.settled([], [_c(PROSE)]) == [] == W.unread({}, [])
 
 
