@@ -166,4 +166,6 @@ def test_what_may_take_its_rule_as_source_is_a_closed_sentence_and_quick():
     start = time.monotonic()
     F._WHICH_GOVERNS.fullmatch("the standard and SAES-X-001-1-1-1 of the " * 3000 + "x")
     F._WHICH_GOVERNS.fullmatch("a-1-1-1-1-1-1-1-1" * 3000)
+    for tag in ("PSV-1%02d", "API6%02d", "P-1%02d", "SAES-X-1%02d", "AB12-%02d", "%02d"):
+        F._WHICH_GOVERNS.fullmatch(", ".join(tag % n for n in range(40)) + " are onshore, so the standard prevails ")
     assert time.monotonic() - start < 1

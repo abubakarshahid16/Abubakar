@@ -32,7 +32,7 @@ _SCOPE = re.compile(r"\b(?:scope|applies|apply|applicable|applicability|excludes
 #: The only decisions a rule's words may be put behind as their source: which paper governs, and that there is no conflict. The WHOLE sentence must be made of
 #: these words, so nothing else can ride along ("... and COMPANY has no objection"): an acceptance, a cost or a time never gets a source this way.
 _NAMES = (r"(?:(?:the|this|these|both|all|two|of|in|and|or|with|between|contract|company|design|feed|project|scope|work|standards?|specifications?|procedures?|papers?|documents?|"
-          r"requirements?|schedules?|attachments?|appendix|annex|clauses?|sub-?clauses?|sections?|paragraphs?|tables?|rev(?:ision)?\.?|[a-z]{0,6}-?[a-z]{0,3}-?\d[\w./-]{0,20}|[A-Z])[ ,]{1,2}){1,24}")
+          r"requirements?|schedules?|attachments?|appendix|annex|clauses?|sub-?clauses?|sections?|paragraphs?|tables?|rev(?:ision)?\.?|(?>[a-z]{0,6}-?[a-z]{0,3}-?\d[\w./-]{0,20})|[A-Z])[ ,]{1,2}){1,24}")
 _WHICH_GOVERNS = re.compile(
     rf"[\W\d]*(?:there is no (?:real )?conflict (?:between {_NAMES}|with {_NAMES})?|{_NAMES}(?:do not|does not) conflict |"
     rf"{_NAMES}(?:governs?|prevails?|takes? (?:precedence|priority)) (?:over {_NAMES}|(?:for|in) this (?:case|item|equipment) )?)", re.IGNORECASE)  # fmt: skip
