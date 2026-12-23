@@ -711,9 +711,35 @@ def tools_format(tools, tool_choice) -> str:
     )
 
 
+#: The other names the app gives a call's two parts (6 look-ups of one query were lost to them, 23 Dec 2026).
+_CALL_NAME, _CALL_INPUT = ("name", "tool", "tool_name", "function"), ("input", "arguments", "args", "parameters")
+
+
+def _call(raw: dict, inputs: dict[str, frozenset[str]]) -> dict | None:
+    """One tool call as {"name", "input"}, whichever of the known names its parts came under, with the tool's own inputs that were written beside "input"
+    put into it; None when no offered tool is named, or its input is no object. `inputs`: each offered tool with the names of its inputs."""
+    if isinstance(raw.get("function"), dict):  # {"function": {"name": ..., "arguments": ...}}
+        raw = {**raw, **raw["function"]}
+    name = next((raw[k] for k in _CALL_NAME if isinstance(raw.get(k), str) and raw[k] in inputs), None)
+    if name is None:
+        return None
+    key = next((k for k in _CALL_INPUT if k in raw and k not in inputs[name]), None)
+    given = raw[key] if key else {}
+    if isinstance(given, str):
+        try:
+            given = json.loads(given)
+        except ValueError as exc:
+            log.warning("claude_host: the input of a tool call did not decode (%s)", type(exc).__name__)
+            return None
+    if not isinstance(given, dict):
+        return None
+    beside = {k: v for k, v in raw.items() if k in inputs[name] and k not in given and not (k in _CALL_NAME and v == name)}
+    return {"name": name, "input": {**given, **beside}}
+
+
 def tool_answer(raw, tools, allowed: frozenset[str] = ROUND_KEYS) -> tuple[str, list[dict]]:
     """(text, tool calls) from the app's answer to a conversation round. A call of a tool that was not offered, or whose input
-    is not an object, is dropped (the round then ends with the text alone)."""
+    is not an object, is dropped and counted in the log (the round then goes on with the others, or with the text alone)."""
     value = _decoded(raw, allowed)
     if isinstance(value, str) and value is raw:
         return raw.strip(), []
@@ -721,17 +747,12 @@ def tool_answer(raw, tools, allowed: frozenset[str] = ROUND_KEYS) -> tuple[str, 
         return "", []
     text = value.get(TEXT_KEY)
     text = text.strip() if isinstance(text, str) else ""
-    offered = {str(t.get("name")) for t in tools or ()}
-    calls = [
-        {
-            "name": str(c.get("name")),
-            "input": c.get("input") if isinstance(c.get("input"), dict) else {},
-        }
-        for c in value.get("tool_calls") or ()
-        if isinstance(c, dict)
-        and str(c.get("name")) in offered
-        and isinstance(c.get("input", {}), dict)
-    ]
+    inputs = {str(t.get("name")): frozenset((t.get("input_schema") or {}).get("properties") or ()) for t in tools or ()}
+    given = value.get("tool_calls")
+    given = given if isinstance(given, list) else [given] if isinstance(given, dict) else []
+    calls = [c for raw_call in given if isinstance(raw_call, dict) and (c := _call(raw_call, inputs)) is not None]
+    if len(calls) < len(given):
+        log.warning("claude_host: %d of %d tool call(s) of a round could not be used", len(given) - len(calls), len(given))
     return text, calls
 
 

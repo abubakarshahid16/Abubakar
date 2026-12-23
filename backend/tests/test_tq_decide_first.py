@@ -340,11 +340,18 @@ def test_without_a_conflict_the_cost_position_follows_from_the_decision_and_brin
     was = f"A change order needs a notice in 14 days {OWN}."
     sheet = {**SHEET, "conflict": {"asked": True, "answer": "none", "text": f"There is no conflict {WIDE}."}, "cost": {"needed": True, "answer": answer, "text": was}}
     got = D.settled(sheet)
-    assert got["cost"]["answer"] == "no_impact" and got["cost"]["text"] == f"{D.NO_IMPACT} {WIDE}."  # never the mark of the sentence it replaces
-    told = [n for n in got["notes"] if was in n]
-    assert told == ([] if answer == "no_impact" else [(D.HELD if answer == "depends" else D.COST_WAS) + was])
+    kept = f" {OWN}" if answer in ("contractor", "no_impact") else ""  # its own mark on who bears the cost, never the mark of the conflict
+    assert got["cost"]["answer"] == "no_impact" and got["cost"]["text"] == f"{D.NO_IMPACT}{kept}."
+    assert [n for n in got["notes"] if was in n] == [(D.HELD if answer == "depends" else D.COST_WAS) + was]
     two = {**sheet, "requests": [SHEET["requests"][0], {**SHEET["requests"][0], "asks": "a second lid"}]}
     assert (D.settled(two) is two) is (answer == "depends")  # it may be the other request that it depends on
+    notice = f'{was[:-1]} [S2 "a notice in 14 days"].'.replace(f" {OWN}", "")
+    assert D.settled({**sheet, "cost": {"needed": True, "answer": answer, "text": notice}})["cost"]["text"] == f"{D.NO_IMPACT}."  # no proof of it: held as unsourced
+
+
+def test_a_decided_no_impact_keeps_its_own_sentence_and_source():
+    own = {**SHEET, "conflict": {"asked": True, "answer": "none", "text": "There is no conflict."}, "cost": {"needed": True, "answer": "no_impact", "text": f"There is no cost impact, the lids are the contractor's {OWN}."}}
+    assert D.settled(own) is own
 
 
 def test_any_other_cost_position_stays_as_it_was_decided():
@@ -404,11 +411,12 @@ def test_a_letter_that_rests_on_a_rule_no_decision_named_is_held_as_not_looked_a
 
 
 @pytest.mark.parametrize("said", [
-    "The most stringent requirement governs {WIDE}.", "The shorter lid is not accepted, the stricter paper applies {WIDE}.", "A waiver is needed.",
+    "The most stringent requirement governs {WIDE}.", "The shorter lid is not accepted, the stricter paper applies {WIDE}.", "A waiver is needed.", "The contractor has to request a change order for the wider lid {OWN}.",
+    "The contractor may claim compensation {OWN}.", "The contractor is entitled to more time {OWN}.", "The door sheet applies instead of the lid book {WIDE}.",
     "The lid book takes precedence over the door sheet.", "The lid follows API 650.",
 ])  # fmt: skip
 def test_a_rule_the_writer_brings_in_is_held_although_the_decisions_were_looked_at(monkeypatch, said):
-    said = said.replace("{WIDE}", WIDE)
+    said = said.replace("{WIDE}", WIDE).replace("{OWN}", OWN)
     _app(monkeypatch, *[{**LETTER, "evaluation": [f"{LETTER['evaluation'][0]} {said}"]}] * 2, check=FITS)
     with A.query_reply(None):
         assert T.RULE_REASON in _reasons(A._call_model(PROMPT)["response"])
@@ -422,3 +430,37 @@ def test_a_rule_the_decisions_have_is_looked_at_once_whatever_word_says_it():
 
     assert not found("The lid book takes precedence over the door sheet.") and not found("The lid is blue.") and not found("The most stringent value in the lid book applies.")
     assert found("The door sheet takes precedence over the lid book.") and found("The most stringent paper governs.")
+
+
+def test_what_stands_only_in_the_notes_was_not_decided_for_the_letter():
+    note = 'A change order needs a notice in 14 days [S9 "a notice in 14 days"].'
+    assert note in D.added({**SHEET, "notes": [note]}, {**LETTER, "resolution": [note]})
+
+
+@pytest.mark.parametrize("decided,said,lost", [
+    ("The lid is not less than 9 mm.", "The lid is at least 9 mm.", False), ("Keep it not below 9 mm.", "Keep it at or above 9 mm.", False),
+    ("It shall not exceed 9 mm.", "It is at most 9 mm.", False), ("The lid is at least 9 mm.", "The lid is 9 mm.", True),
+    ("It shall not exceed 9 mm.", "It is at least 9 mm.", True), ("Not before the test, at least 9 mm.", "At least 9 mm.", True),
+    ("Only at least 9 mm.", "At least 9 mm.", True),
+])  # fmt: skip
+def test_a_limit_said_the_other_way_is_kept_and_one_that_is_gone_is_found(decided, said, lost):
+    assert D._loses_a_limit(decided, said) is lost
+
+
+def test_the_mark_of_the_cost_may_stand_in_its_basis_and_an_absent_clause_is_added_without_a_second_letter():
+    absent = "Clause 9.9 is not found in the contract documents held."
+    cost = SHEET["cost"]["text"]
+    bare = {**LETTER, "position": {"proposal": S._plain(cost), "basis": OWN}, "carried": [{**c, "sentences": [S._plain(cost)]} if c["id"] == "K" else c for c in LETTER["carried"]]}
+    told, ask = _asks({**SHEET, "not_there": [absent]}, bare)
+    got = json.loads(D.written("q", PROMPT, ask))
+    assert len(told) == 2 and got["evaluation"][-1].endswith(absent) and not any(D.LEFT_OUT in n or D.HELD in n for n in got["notes"])
+
+
+def test_a_change_order_never_stands_beside_no_impact():
+    r = {**SHEET["requests"][0], "to_do": ["Update the study.", "Raise a change order for the credit."], "to_submit": ["The data.", "The basis of any cost or schedule claim."]}
+    sheet = {**SHEET, "conflict": {"asked": True, "answer": "none"}, "cost": {"answer": "no_impact"}, "requests": [r], "notes": []}
+    got = D.without_claims(sheet)
+    assert (got["requests"][0]["to_do"], got["requests"][0]["to_submit"]) == (["Update the study."], ["The data."])
+    assert got["notes"] == [D.ASIDE + r["to_do"][1], D.ASIDE + r["to_submit"][1]]
+    for other in ({"cost": {"answer": "company"}}, {"conflict": {"asked": True, "answer": "real"}}, {"conflict": {"asked": False, "answer": "none"}}):
+        assert D.without_claims({**sheet, **other})["requests"] == [r]

@@ -300,18 +300,20 @@ def checked(text: str, question: str, prompt: str, ask: Callable[..., str], agai
     return _noted(_with_proofs(text, found[2]), held())
 
 
-#: The kinds of rule a sentence may decide by; the words of one kind say the same, so a decision may be said with another of them. The first two choose a paper.
+#: The kinds of rule a sentence may decide by; the words of one kind say the same, so a decision may be said with another of them. The first two choose a
+#: paper. A change order, a claim or more time is never the same as the plain cost position, which every conflict query has.
 _KINDS = tuple(re.compile(rf"\b(?:{words})\b", re.IGNORECASE) for words in (
-    r"precedence|priority|prevail\w*|govern\w*|supersed\w*|rank(?:s|ed|ing)?|overrid\w*|overrul\w*|controls|comes?[ ](?:first|before)",
+    r"precedence|priority|prevail\w*|govern\w*|supersed\w*|rank(?:s|ed|ing)?|overrid\w*|overrul\w*|controls|comes?[ ](?:first|before)|instead of|in place of",
     r"stringent|onerous|demanding|strict(?:er|est)|(?:higher|highest|tighter|tightest)[ ](?:requirement|standard|limit|value)",
-    r"change order|compensation|costs?|contract price", r"schedule impact|extension of time", r"waivers?|waived?", r"offshore", r"onshore"))  # fmt: skip
+    r"costs?|contract price|charges?|expense", r"schedule impact", r"change orders?|variations?|variation orders?", r"compensat\w*|claim\w*|entitle\w*|reimburs\w*",
+    r"extension of time|(?:extra|more|additional) time", r"waivers?|waived?", r"offshore", r"onshore", r"later|latest|newer|newest"))  # fmt: skip
 
 
 def _undecided(text: str, decisions: str) -> list[str]:
     """The sentences of the letter that bring in a rule the looked-at decisions do not have: a kind of rule or a standard none of them names, or a rule that chooses
     a paper which no single decision states, or states the other way round. The look read the decisions, so nobody has looked at these."""
     from .aim_review.prompts import parse_json
-    from .standard_ids import cited_standards
+    from .standard_ids import cited_standards, same_standard
     from .technical_query_reply_format import KEYS
     from .technical_query_second_look import (
         _plain,
@@ -339,8 +341,8 @@ def _undecided(text: str, decisions: str) -> list[str]:
         return kinds(said) & {0, 1} <= kinds(decision) and 2 * len(words & content(decision)) >= len(words) and len(first & (lost - won)) <= len(first & (won - lost))
 
     decided = of(decisions)
-    known, names = kinds(" \n ".join(decided)), {str(c) for c in cited_standards(" \n ".join(decided))}
-    return [s for s in dict.fromkeys(of(text)) if kinds(s) - known or {str(c) for c in cited_standards(s)} - names
+    known, names = kinds(" \n ".join(decided)), cited_standards(" \n ".join(decided))
+    return [s for s in dict.fromkeys(of(text)) if kinds(s) - known or any(not any(same_standard(str(c), str(n)) for n in names) for c in cited_standards(s))
             or (kinds(s) & {0, 1} and not any(states(d, s) for d in decided))]  # fmt: skip
 
 
