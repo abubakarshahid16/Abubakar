@@ -1524,19 +1524,18 @@ def _in_worker(job: dict[str, Any], data: bytes) -> tuple[dict[str, Any], bytes]
             try:
                 out, _err = proc.communicate(timeout=max(0.0, min(FIRST_LOOK_SECONDS, deadline - time.monotonic())))
                 break
-            except subprocess.TimeoutExpired:
-                pass
-            try:
-                used = watched.cpu_times()
-                over = "memory" if watched.memory_info().rss > PDF_WORKER_MEMORY else \
-                    "processor time" if used.user + used.system > PDF_WORKER_SECONDS else None
-            except psutil.Error:  # ended between two looks: the next call collects it
-                over = None
-            if over or time.monotonic() >= deadline:
-                stopped = over or "clock"
-                proc.kill()
-                proc.communicate()
-                break
+            except subprocess.TimeoutExpired:  # still at work: its limits are looked at
+                try:
+                    used = watched.cpu_times()
+                    over = "memory" if watched.memory_info().rss > PDF_WORKER_MEMORY else \
+                        "processor time" if used.user + used.system > PDF_WORKER_SECONDS else None
+                except psutil.Error:  # ended between two looks: the next call collects it
+                    over = None
+                if over or time.monotonic() >= deadline:
+                    stopped = over or "clock"
+                    proc.kill()
+                    proc.communicate()
+                    break
     finally:
         _WORKERS.release()
     if stopped:

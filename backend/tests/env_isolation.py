@@ -237,6 +237,7 @@ EGRESS_SAFE: dict[str, object] = {
     "technical_query_bundle_split_enabled": True,  # one query per form of a file holding many (22 Dec 2026): local only, nothing sent
     "technical_query_second_look_enabled": True,  # the second look at a new reply (23 Dec 2026): the same Claude app and send gate
     "technical_query_decide_first_enabled": False,  # decided first, then written (23 Dec 2026); `test_tq_decide_first` turns it on, the others test the old way
+    "technical_query_not_held_look_enabled": False,  # is a missing paper truly not held (23 Dec 2026): local look-up only, off
     "technical_query_rule_fit_enabled": True,  # does each rule fit this case (23 Dec 2026): the same Claude app and send gate
     "technical_query_find_sources_enabled": True,  # the source of a labelled sentence looked for once (23 Dec 2026): the same Claude app and send gate
     "tq_eml_export_enabled": True,  # the reply email file (22 Dec 2026; on in the app): builds a file, sends nothing
