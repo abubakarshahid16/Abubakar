@@ -3,6 +3,8 @@ each by a click. Invented numbers and words only; no Gmail call, no paid call.""
 
 from __future__ import annotations
 
+import time
+
 import pytest
 from fastapi import HTTPException
 
@@ -462,7 +464,7 @@ def test_the_title_shown_is_the_best_one_any_readable_copy_holds(monkeypatch):
     ("6-P-7-A1A support clash", "6-P-7-A1A support clash"),
     ("Lid 12.5mm x 3.0mm", "Lid 12.5mm x 3.0mm"),
     ("Change of valve XV-7-A material", "Change of valve XV-7-A material"),
-    ("P&ID mismatch", "P&ID mismatch"), ("Vendor's datasheet", "Vendor's datasheet"), ("Shed’s P&ID notes", "Shed’s P&ID notes"), ('Lid 10" wide, hinge’s pin', 'Lid 10" wide, hinge’s pin'),
+    ("P&ID mismatch", "P&ID mismatch"), ("Vendor's datasheet", "Vendor's datasheet"), ("Shed\u2019s P&ID notes", "Shed\u2019s P&ID notes"), ('Lid 10" wide, hinge\u2019s pin', 'Lid 10" wide, hinge\u2019s pin'),
     ("AB_CD_Shed Paint", "AB CD Shed Paint"), ("6!N~x1-rSa-00z oe", None), (None, None),
 ])
 def test_a_title_reads_plainly_or_is_left_out(stored, shown):
@@ -480,3 +482,9 @@ def test_a_query_that_is_shut_does_not_hide_the_offer(monkeypatch, status):
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET status=? WHERE id=?", (status, qid))
     assert "PRJ-CTR-CMP-CFC-90001" in [i["reference"] for i in api.reopen_offers(REV)["items"]]
+
+
+def test_a_long_run_of_numbers_is_judged_at_once():
+    started = time.monotonic()
+    R.plain_title("1." * 199 + "1!")
+    assert time.monotonic() - started < 1.0

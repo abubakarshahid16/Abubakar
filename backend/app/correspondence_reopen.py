@@ -53,7 +53,7 @@ def _group(conn, document_id: str) -> list:
 
 
 #: What makes a word, a number, a tag or a document number; what a scan makes of a word it could not read does not.
-_WORD = re.compile(r"^[(\[]?(?:[A-Z]?[a-z]+|[A-Z]{1,8}|\d+(?:[.,]\d+)?[A-Za-z]{0,3}|[A-Z]{1,4}\d{1,4}[A-Z]?)(?:[-/.](?:[A-Z]?[a-z]+|[A-Z]{1,8}|\d+(?:[.,]\d+)?[A-Za-z]{0,3}|[A-Z]{1,4}\d{1,4}[A-Z]?))*[)\]]?[.,:;]?$|^[&+/x-]$")
+_WORD = re.compile(r"^[(\[]?(?:[A-Z]?[a-z]+|[A-Z]{1,8}|\d+[A-Za-z]{0,3}|[A-Z]{1,4}\d{1,4}[A-Z]?)(?:[-/.,](?:[A-Z]?[a-z]+|[A-Z]{1,8}|\d+[A-Za-z]{0,3}|[A-Z]{1,4}\d{1,4}[A-Z]?))*[)\]]?[.,:;]?$|^[&+/x-]$")
 
 
 def _title(stored: str | None) -> tuple[float, str]:
