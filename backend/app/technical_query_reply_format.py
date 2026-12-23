@@ -244,7 +244,7 @@ def notes_span(lines: list[str]) -> tuple[int, int]:
     return first, min(end + 1, len(lines)) if first < len(lines) else first
 
 
-#: Said once above the notes, in place of the same label on each of them (17 of a reply's 26 labels stood there, count of 23 Dec 2026).
+#: Said once under the notes, in place of the same label on each of them (17 of a reply's 26 labels stood there, count of 23 Dec 2026).
 NOTES_ARE_THE_AIS = "- The AI's own remarks to check: a note that names no source has none."
 
 
@@ -258,8 +258,9 @@ def plain_notes(answer: str) -> str:
     notes = lines[first:end]
     if not any(QUERY_NO_SOURCE_LABEL in x for x in notes):
         return answer
-    notes = [x.replace(f" {QUERY_NO_SOURCE_LABEL}", "").replace(QUERY_NO_SOURCE_LABEL, "") for x in notes]
-    return "\n".join([*lines[:first], notes[0], *([] if NOTES_ARE_THE_AIS in notes else [NOTES_ARE_THE_AIS]), *notes[1:], *lines[end:]])
+    plain = [x.replace(f" {QUERY_NO_SOURCE_LABEL}", "").replace(QUERY_NO_SOURCE_LABEL, "") for x in notes]
+    plain = [x for x, was in zip(plain, notes, strict=True) if x == was or x.strip(" \t\r-*\u2022")]  # a note that was only the label
+    return "\n".join([*lines[:first], *plain, *([] if NOTES_ARE_THE_AIS in notes else [NOTES_ARE_THE_AIS]), *lines[end:]])
 
 
 def letter_part(answer: str | None) -> str:

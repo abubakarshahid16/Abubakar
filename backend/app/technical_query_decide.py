@@ -76,7 +76,8 @@ DECIDE = (
     "Two papers of the same contract or design package that give different values are no `real` conflict when a rule of the contract itself settles such a difference "
     "(its order of precedence, the stricter requirement, what the price already holds): then the answer is `none`, `text` names the paper that applies and that rule, each item is decided by it and "
     "not left open, and unless a source says otherwise it is work the contractor already has. Asking another party which value it meant is never the decision, at most one thing to do. "
-    "`either_way`: only when nobody can tell from the sources and the query whether they differ AND the answer to the contractor is the same in both cases; then `text` gives that answer. "
+    "`either_way`: only when nobody can tell from the sources and the query whether they differ, the answer to the contractor is the same in both cases, AND no rule of the contract settles such a difference; then `text` gives that answer. "
+    "Values or requirements that the contractor reports as different are taken as different: apply the contract's rule to them, never `either_way`. "
     "`text`: one sentence that says it plainly ('There is no conflict: ...') with the reason.\n"
     "A PAPER YOU WERE NOT GIVEN is no reason to leave the answer open. What the contractor reports of it is taken as reported: begin with 'According to the contractor', decide on "
     "that, and put one note that the engineer compares the paper itself. Never say in your own words what such a paper holds. That a paper was not seen is never the reason for a decision.\n"
@@ -135,24 +136,29 @@ class Point(NamedTuple):
     holds: bool = False
 
 
-#: The cost position of a conflict query without a conflict: it follows from that decision, so it is said the same way every time.
-NO_IMPACT = "There is no cost impact and no schedule impact, because this is already part of the contractor's work"
+#: The cost position of a conflict query without a conflict: it follows from that decision, so it is said the same way every time. True also where the
+#: contractor bears a cost of its own: the contract's price and dates stay as they are.
+NO_IMPACT = "There is no cost impact and no schedule impact on the contract"
+COST_WAS = "The letter says no cost and no schedule impact because there is no conflict; the cost was first put as: "
 
 
 def settled(sheet: dict) -> dict:
-    """The sheet with the cost position that its own decisions already give: the contractor asked about a conflict and there is none, so nothing is added to
-    its work (23 Dec 2026: from the same sources the app said "contractor", "no impact" or "depends" by turns, and the letter then brought a change order
-    back). "company" stays as it was decided. The marks of its own sentence stay as the proof."""
+    """The sheet with the cost position that its own decisions already give: the contractor asked about a conflict and there is none, so the contract stays as it is
+    (23 Dec 2026: from the same sources the app said "contractor", "no impact" or "depends" by turns, and the letter then brought a change order back).
+    "company" stays, and "depends" stays where a second request may be what it depends on; alone it is replaced, and the engineer has to look (`HELD`).
+    The proof is the mark of the conflict's own sentence, never of the sentence that is replaced, and that sentence is always in the notes."""
     from .technical_query_second_look import _MARK
 
     conflict, cost = sheet.get("conflict"), sheet.get("cost")
     if not isinstance(conflict, dict) or conflict.get("asked") is not True or conflict.get("answer") != "none":
         return sheet
     cost = cost if isinstance(cost, dict) else {}
-    if cost.get("answer") == "company":
+    was, before = cost.get("answer"), str(cost.get("text") or "").strip()
+    if was == "company" or (was == "depends" and len(_asked(sheet)) > 1):
         return sheet
-    proof = "".join(f" {m.group(0)}" for m in list(_MARK.finditer(str(cost.get("text") or "")))[:1])
-    return {**sheet, "cost": {**cost, "needed": True, "answer": "no_impact", "text": f"{NO_IMPACT}{proof}."}}
+    proof = "".join(f" {m.group(0)}" for m in list(_MARK.finditer(str(conflict.get("text") or "")))[:1])
+    told = [] if was == "no_impact" or not before else [(HELD if was == "depends" else COST_WAS) + before]
+    return {**sheet, "cost": {**cost, "needed": True, "answer": "no_impact", "text": f"{NO_IMPACT}{proof}."}, "notes": [*told, *_strings(sheet.get("notes"))]}
 
 
 def needed_things(sheet: dict) -> dict:
@@ -163,7 +169,7 @@ def needed_things(sheet: dict) -> dict:
     def needed(things: object) -> list[str]:
         out = []
         for thing in things if isinstance(things, list) else [things]:
-            said = _strings(thing.get("text")) if isinstance(thing, dict) else _strings(thing)
+            said = _strings({k: v for k, v in thing.items() if k != "needed_for"} if isinstance(thing, dict) else thing)
             (general if isinstance(thing, dict) and thing.get("needed_for") == "general_duty" else out).extend(said)
         return out
 

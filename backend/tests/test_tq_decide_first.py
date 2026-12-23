@@ -337,10 +337,14 @@ def test_a_letter_that_only_says_all_that_was_decided_is_never_sent_back_as_too_
 
 @pytest.mark.parametrize("answer", ["contractor", "no_impact", "depends", None])
 def test_without_a_conflict_the_cost_position_follows_from_the_decision_and_brings_no_change_order(answer):
-    sheet = {**SHEET, "conflict": {"asked": True, "answer": "none", "text": "There is no conflict."},
-             "cost": {"needed": True, "answer": answer, "text": f"A change order needs a notice in 14 days {OWN}."}}
-    got = D.settled(sheet)["cost"]
-    assert got["answer"] == "no_impact" and got["text"] == f"{D.NO_IMPACT} {OWN}."
+    was = f"A change order needs a notice in 14 days {OWN}."
+    sheet = {**SHEET, "conflict": {"asked": True, "answer": "none", "text": f"There is no conflict {WIDE}."}, "cost": {"needed": True, "answer": answer, "text": was}}
+    got = D.settled(sheet)
+    assert got["cost"]["answer"] == "no_impact" and got["cost"]["text"] == f"{D.NO_IMPACT} {WIDE}."  # never the mark of the sentence it replaces
+    told = [n for n in got["notes"] if was in n]
+    assert told == ([] if answer == "no_impact" else [(D.HELD if answer == "depends" else D.COST_WAS) + was])
+    two = {**sheet, "requests": [SHEET["requests"][0], {**SHEET["requests"][0], "asks": "a second lid"}]}
+    assert (D.settled(two) is two) is (answer == "depends")  # it may be the other request that it depends on
 
 
 def test_any_other_cost_position_stays_as_it_was_decided():
@@ -353,7 +357,7 @@ def test_any_other_cost_position_stays_as_it_was_decided():
 
 def test_the_notes_say_once_that_they_have_no_source_and_the_letter_keeps_its_labels():
     label = A.QUERY_NO_SOURCE_LABEL
-    reply = f"The lid is 900 mm. {label}\n\n{F.NOTES_HEADING}\n- Compare the lid. {label}\n- {S.UNPROVEN}The lid is dry. {label}\n- A quote {T.QUOTE_LABEL}\n"
+    reply = f"The lid is 900 mm. {label}\n\n{F.NOTES_HEADING}\n- Compare the lid. {label}\n- {S.UNPROVEN}The lid is dry. {label}\n- {label}\n- A quote {T.QUOTE_LABEL}\n"
     got = F.plain_notes(reply)
     assert got.count(label) == 1 and label in F.letter_part(got) and got.count(F.NOTES_ARE_THE_AIS) == 1
     assert T.QUOTE_LABEL in got and S.UNPROVEN in got and F.letter_part(got) == F.letter_part(reply)
@@ -367,9 +371,9 @@ def test_the_letter_has_every_thing_to_do_its_decision_needs_and_the_engineer_re
 
     own = [thing(t, "this_decision") for t in ("one", "two", "three", "four", "five")]
     request = {"asks": "a", "kind": "asks_company", "stance": "confirmed", "decision": "The lid is accepted.", "conditions": ["Only dry."],
-               "to_do": [*own, thing("Keep minutes.", "general_duty"), "six"], "to_submit": ["The sheet."]}  # fmt: skip
+               "to_do": [*own, thing("Keep minutes.", "general_duty"), "six", {"thing": "seven", "needed_for": "this_decision"}], "to_submit": ["The sheet."]}  # fmt: skip
     got = D.needed_things({"requests": [request], "notes": ["old"]})
-    assert got["requests"] == [{**request, "to_do": ["one", "two", "three", "four", "five", "six"]}]  # no limit; one without a reason stays
+    assert got["requests"] == [{**request, "to_do": ["one", "two", "three", "four", "five", "six", "seven"]}]  # no limit; one without a reason stays
     assert got["notes"] == ["old", D.FURTHER + "Keep minutes."]
 
 
@@ -397,3 +401,24 @@ def test_the_rule_check_runs_while_the_letter_is_written_and_reads_every_decisio
 def test_a_letter_that_rests_on_a_rule_no_decision_named_is_held_as_not_looked_at():
     finish = R.beside(json.dumps({"evaluation": ["The lid is blue."], "resolution": []}), "q", PROMPT, None)
     assert D.HELD not in finish(json.dumps(LETTER)) and R.NOT_RUN.split(". ")[0] in finish(json.dumps({**LETTER, "evaluation": ["The most stringent paper governs."]}))
+
+
+@pytest.mark.parametrize("said", [
+    "The most stringent requirement governs {WIDE}.", "The shorter lid is not accepted, the stricter paper applies {WIDE}.", "A waiver is needed.",
+    "The lid book takes precedence over the door sheet.", "The lid follows API 650.",
+])  # fmt: skip
+def test_a_rule_the_writer_brings_in_is_held_although_the_decisions_were_looked_at(monkeypatch, said):
+    said = said.replace("{WIDE}", WIDE)
+    _app(monkeypatch, *[{**LETTER, "evaluation": [f"{LETTER['evaluation'][0]} {said}"]}] * 2, check=FITS)
+    with A.query_reply(None):
+        assert T.RULE_REASON in _reasons(A._call_model(PROMPT)["response"])
+
+
+def test_a_rule_the_decisions_have_is_looked_at_once_whatever_word_says_it():
+    decisions = json.dumps({"evaluation": ["The lid book governs over the door sheet for this lid.", "The stricter value in the lid book applies."], "resolution": []})
+
+    def found(line):
+        return R._undecided(json.dumps({"evaluation": [line], "resolution": []}), decisions)
+
+    assert not found("The lid book takes precedence over the door sheet.") and not found("The lid is blue.") and not found("The most stringent value in the lid book applies.")
+    assert found("The door sheet takes precedence over the lid book.") and found("The most stringent paper governs.")
