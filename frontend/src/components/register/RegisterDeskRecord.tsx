@@ -40,13 +40,14 @@ export interface DeskRecordProps {
   onOpen: (id: string) => void;
   onReview?: (id: string) => void;
   onDetails: (id: string) => void;
+  onFile: (id: string) => void;
   onChoose: (id: string) => void;
   /** A use is being saved: the page keeps this paper in view. */
   onSaving: (id: string) => void;
   onRole: (id: string, role: DocumentRole) => void;
 }
 
-export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDetails, onChoose, onSaving, onRole }: DeskRecordProps) {
+export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDetails, onFile, onChoose, onSaving, onRole }: DeskRecordProps) {
   const title = useRef<HTMLHeadingElement>(null);
   const suggested = row.role ? null : row.role_suggestion ?? null;
   useEffect(() => { if (asked > 0) title.current?.focus(); }, [asked]);
@@ -109,7 +110,10 @@ export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDe
 
       <RecordPart title="What the paper says about itself">
         <Facts rows={FACTS.map((f) => fact(row, f))} />
-        <div><Button size="sm" onClick={() => onDetails(row.document_id)}>Correct a value or see its history</Button></div>
+        <Row gap={2}>
+          <Button size="sm" onClick={() => onDetails(row.document_id)}>Correct a value or see its history</Button>
+          <Button size="sm" onClick={() => onFile(row.document_id)}>{isAdmin ? "Rename, remove or read again" : "How this file was read"}</Button>
+        </Row>
       </RecordPart>
     </>
   );

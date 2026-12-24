@@ -52,7 +52,9 @@ type Drawer =
   | { kind: "excluded"; doc: DocumentRecord }
   | { kind: "pages"; doc: DocumentRecord }
   | { kind: "preview"; doc: DocumentRecord }
-  | { kind: "details"; doc: DocumentRecord };
+  | { kind: "details"; doc: DocumentRecord }
+  /** One file with everything that can be done with it, opened from its record in the register. */
+  | { kind: "file"; doc: DocumentRecord };
 
 /** A document in any of these is finished; the row will not change again.
  *
@@ -166,6 +168,12 @@ export function DocumentsView({
   const openFromRegister = useCallback((id: string) => {
     void api.document(id).then((result) => {
       if (result.ok) setDrawer({ kind: "preview", doc: result.data });
+      else setNotice(result.error.message);
+    });
+  }, []);
+  const openFile = useCallback((id: string) => {
+    void api.document(id).then((result) => {
+      if (result.ok) setDrawer({ kind: "file", doc: result.data });
       else setNotice(result.error.message);
     });
   }, []);
@@ -313,12 +321,27 @@ export function DocumentsView({
     () => (load.state === "ready" ? load.documents : []),
     [load],
   );
+  // the file open in the drawer is often not among the rows loaded here: its type is read with it, and it is read again with the list
+  const openedFile = drawer.kind === "file" ? drawer.doc : null;
+  const classifiedDocuments = useMemo(
+    () => (openedFile && !listedDocuments.some((d) => d.id === openedFile.id) ? [...listedDocuments, openedFile] : listedDocuments),
+    [listedDocuments, openedFile],
+  );
+  const openedId = openedFile?.id;
+  useEffect(() => {
+    if (!openedId) return;
+    let cancelled = false;
+    void api.document(openedId).then((result) => {
+      if (!cancelled && result.ok) setDrawer((d) => (d.kind === "file" && d.doc.id === openedId ? { kind: "file", doc: result.data } : d));
+    });
+    return () => { cancelled = true; };
+  }, [openedId, load]);
   const {
     byId: classifications,
     setOne: setOneClassification,
     settled: classificationsSettled,
   } =
-    useDocumentClassifications(listedDocuments);
+    useDocumentClassifications(classifiedDocuments);
   const classificationsReady = vocabularySettled && classificationsSettled;
   // READ THROUGH A REF in `confirmType`. Depending on `classifications`
   // directly would rebuild the callback on every confirm - the same reason the
@@ -381,6 +404,7 @@ export function DocumentsView({
       const current = classificationsRef.current[id];
       if (current) setOneClassification(id, { ...current, document_role: bulkRole });
     }
+    setRegisterRefresh((n) => n + 1);
     void refresh();
   }, [bulkRole, refresh, selectedIds, setOneClassification]);
 
@@ -473,6 +497,7 @@ export function DocumentsView({
       // a refusal's own sentence (e.g. why a delete was refused and what to do) is the notice, not a bare "failed"
       const why = !result.ok ? result.error?.message?.trim() : "";
       setNotice(result.ok ? `${label} finished for ${doc.filename}` : why ? `${label} refused: ${why}` : `${label} failed`);
+      setRegisterRefresh((n) => n + 1); // a file removed or read again: the register's rows and counts follow
       void refresh();
     },
     [refresh],
@@ -485,6 +510,7 @@ export function DocumentsView({
       const result = await call();
       setBusy(null);
       setNotice(result.ok ? `${doc.filename}: ${result.data.message}` : result.error.message);
+      setRegisterRefresh((n) => n + 1); // a file removed or read again: the register's rows and counts follow
       void refresh();
     },
     [refresh],
@@ -897,7 +923,7 @@ export function DocumentsView({
         <RegisterDesk initialSearch={initialSearch} visit={visit} isAdmin={isAdmin} onAvailable={onRegisterAvailable} onOpen={openFromRegister}
           onDetails={setRegisterDetails} onReview={onReviewDocument} onRole={(id, role) => roleSet([id], role)} refreshKey={registerRefresh}
           notice={noticeLine} adding={<>{uploader}<InfoFold title="What is being read now">{workerPanel}</InfoFold></>}
-          cards={<>{finder}{bulkBar}{cards}</>} />
+          onFile={openFile} pick={isAdmin ? { ids: selectedIds, onToggle: toggleSelected, bar: bulkBar } : undefined} />
       )}
       {!desk && register !== "off" && (
         <section aria-label="Document register" className="space-y-3">
@@ -950,6 +976,15 @@ export function DocumentsView({
           onClose={() => setDrawer({ kind: "none" })}
         >
           <DocumentPreview doc={drawer.doc} />
+        </Drawer>
+      )}
+      {drawer.kind === "file" && (
+        <Drawer title="This file" onClose={() => setDrawer({ kind: "none" })}>
+          {noticeLine}
+          <ul className="list-none p-0">
+            <DocumentCard doc={drawer.doc} actions={actions} classification={classifications[drawer.doc.id]} types={vocabulary?.types ?? []}
+              isAdmin={isAdmin} onConfirmType={confirmType} kinds={kinds} onConfirmKind={confirmKind} />
+          </ul>
         </Drawer>
       )}
       {drawer.kind === "details" && (

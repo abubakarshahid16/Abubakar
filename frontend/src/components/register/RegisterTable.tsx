@@ -19,7 +19,12 @@ import {
   type RegisterRow,
   type RegisterSort,
 } from "../../api/register";
+import { formatDay } from "../../format/when";
 import { Button, Fold, Notice, Row, SelectField, Small, Stack, StatusChip, Table, Tag, TextField } from "../kit/Kit";
+import { RecordTable, RowNote, TypeLabel } from "../kit/KitInsight";
+import { PaperSign } from "../kit/PaperSign";
+import { emptyWords, fromFileName, kindWords, standing, titleLine } from "./needWords";
+import { familyOf, signOf } from "./typeFamily";
 
 const PAGE = 100;
 /** "Read from the file name", and "Read from the document's role" (a place that already starts with "the" is not given a second one). */
@@ -83,6 +88,15 @@ function Cell({ row, field }: { row: RegisterRow; field: RegisterField }) {
   return <span />;
 }
 
+/** The columns of the wide list on the Documents page, after the title; the first three stand as in "List and record". */
+const WIDE: ReadonlyArray<readonly [RegisterField, string]> = [["type", "Type"], ["revision", "Revision"], ["date", "Issued"], ["discipline", "Discipline"], ["originator", "Originator"], ["status", "Status"]];
+
+function wideCell(row: RegisterRow, field: RegisterField) {
+  if (field === "type") return <TypeLabel key={field} family={familyOf(signOf(row))}>{kindWords(row, typeCell(row))}</TypeLabel>;
+  const value = field === "date" ? formatDay(row.date) || row.date : row[field];
+  return value ? <span key={field} title={row.where[field] ? readFrom(row.where[field]) : undefined}>{value}</span> : <Small key={field}>{emptyWords(row.flags[field])}</Small>;
+}
+
 /** The one legend line for the marks the shown rows use (null when no cell is empty). */
 export function legendWords(rows: RegisterRow[]): string | null {
   const used = new Set<string>();
@@ -103,7 +117,13 @@ export function RegisterTable({
   refreshKey = 0,
   scope,
   onPage,
+  onChoose,
+  pick,
 }: {
+  /** In the wide list a row opens this paper's record, where every action stands. */
+  onChoose?: (documentId: string) => void;
+  /** Ticking papers, to say at once what several are for (an administrator's). */
+  pick?: { ids: readonly string[]; onToggle: (documentId: string) => void };
   /** Each answer, so the page around the table says the count of the list it holds, its own filters included. */
   onPage?: (page: RegisterPage) => void;
   /** The page around the table already chose the kind, the need and the words to find: its own buttons and Find field are left out. */
@@ -121,7 +141,7 @@ export function RegisterTable({
   const [page, setPage] = useState<RegisterPage | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [ownButton, setButton] = useState("all");
-  const [sort, setSort] = useState<RegisterSort>("number");
+  const [sort, setSort] = useState<RegisterSort>(scope ? "title" : "number");
   const [direction, setDirection] = useState<"asc" | "desc">("asc");
   const [offset, setOffset] = useState(0);
   const [ownQ, setQ] = useState("");
@@ -161,6 +181,10 @@ export function RegisterTable({
   const choose = (id: string) => { setButton(id); setOffset(0); };
   const toggleTeam = (t: string) => { setTeams((now) => (now.includes(t) ? now.filter((x) => x !== t) : [...now, t])); setOffset(0); };
   const setFilter = (c: FilterColumn, v: string) => { setFilters((now) => ({ ...now, [c]: v })); setOffset(0); };
+  const sortable = (key: RegisterSort, label: string) => ({
+    key, label, sort: sort === key ? (direction === "asc" ? "ascending" as const : "descending" as const) : null,
+    onSort: () => { setDirection(sort === key && direction === "asc" ? "desc" : "asc"); setSort(key); setOffset(0); },
+  });
   const shownFrom = page.total === 0 ? 0 : page.offset + 1;
   const shownTo = page.offset + page.rows.length;
 
@@ -175,9 +199,9 @@ export function RegisterTable({
         ))}
       </Row>
       <Small>{page.boundary} Each number is the number of documents its list shows.</Small></>}
-      <Row gap={3} label="Find and sort">
-        {scope ? null : <TextField id="register-find" label="Find" placeholder="Number, title or file name" value={q}
-          onChange={(e) => { setQ(e.target.value); setOffset(0); }} />}
+      {scope ? null : <Row gap={3} label="Find and sort">
+        <TextField id="register-find" label="Find" placeholder="Number, title or file name" value={q}
+          onChange={(e) => { setQ(e.target.value); setOffset(0); }} />
         <SelectField id="register-sort" label="Sort by" value={sort} onChange={(e) => { setSort(e.target.value as RegisterSort); setOffset(0); }}>
           {FILTER_COLUMNS.map((c) => <option key={c} value={c}>{COLUMN_WORDS[c]}</option>)}
           <option value="name">File name</option>
@@ -188,7 +212,7 @@ export function RegisterTable({
           <option value="asc">A to Z, oldest first</option>
           <option value="desc">Z to A, newest first</option>
         </SelectField>
-      </Row>
+      </Row>}
       <Fold title="Filter by column or team" testId="register-filters">
         <Stack gap={3}>
           <Row gap={3} label="Filter by column">
@@ -209,6 +233,20 @@ export function RegisterTable({
       {failed && <Notice tone="problem">{failed}</Notice>}
       {page.rows.length === 0 ? (
         <Notice tone="quiet">No document matches these choices.</Notice>
+      ) : scope ? (
+        <RecordTable wide caption="Papers, all columns"
+          columns={[sortable("title", "Title and number"), ...WIDE.map(([field, words]) => sortable(field, words))]}
+          rows={page.rows.map((r) => {
+            const stand = standing(r);
+            return {
+              key: r.document_id, chosen: false, onChoose: () => (onChoose ?? onOpen)(r.document_id),
+              pick: pick ? { label: `Tick ${titleLine(r)}, ${r.number ?? r.name}`, on: pick.ids.includes(r.document_id), onToggle: () => pick.onToggle(r.document_id) } : undefined,
+              sign: <PaperSign type={signOf(r)} family={familyOf(signOf(r))} />, first: titleLine(r),
+              second: <>{r.number ?? "No number found"}{fromFileName(r) ? ", title from file name" : ""}{r.duplicate_of.length > 0 ? ", same content as another file" : ""}</>,
+              tight: r.revision ? `revision ${r.revision}` : undefined, note: stand ? <RowNote why={stand.why}>{stand.word}</RowNote> : undefined,
+              cells: WIDE.map(([field]) => wideCell(r, field)),
+            };
+          })} />
       ) : (<>
         {legendWords(page.rows) ? <p className="text-sm text-slateish-300" data-testid="register-legend">{legendWords(page.rows)}</p> : null}
         <Table
