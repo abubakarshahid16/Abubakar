@@ -19,7 +19,7 @@ import logging
 import re
 import sqlite3
 
-from . import access, document_names, merged_state, states
+from . import access, document_issuer_list, document_names, merged_state, states
 from . import document_register as R
 from . import document_register_search as search
 from . import document_register_shown as shown_only
@@ -95,7 +95,7 @@ NOT_APPLICABLE_FLAG = {
 }
 QUERY_RECORD = "technical query record"
 #: A standard with an issue date and no revision: the date IS its edition (owner), so nothing is missing.
-BY_DATE_FLAG = {"state": "by_date", "words": "known by its issue date", "why": "this standard prints no revision; its issue date is its edition"}
+BY_DATE_FLAG = {"state": "by_date", "words": "known by its issue date", "why": "no revision was read on this standard; the issue date it prints is its edition"}
 NOT_FOUND_FLAG = {"state": "not_found", "words": "not found on the paper",
                   "why": "the app searched the file name, the first pages and the contract's document list and did not find it"}
 PAPER_WAITS_FLAG = {"state": "waiting", "words": "not read yet", "why": "the paper itself is still waiting to be read"}
@@ -303,7 +303,9 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
             # the paper was read and its first pages were searched: say so, never "not read yet"
             if name in row["flags"] and row["flags"][name]["state"] == "not_yet" and doc_id in blank:
                 row["flags"][name] = NOT_FOUND_FLAG if row["read"] else PAPER_WAITS_FLAG
-        if c.get("document_role") == "COMPANY_STANDARD" and row["date"] and row["flags"].get("revision", {}).get("state") == "not_found":
+        own_date = row["date"] and not document_issuer_list.from_list(row["where"].get("date"))
+        if (c.get("document_role") == "COMPANY_STANDARD" and own_date and not document_issuer_list.is_drawing(d["filename"])
+                and row["flags"].get("revision", {}).get("state") == "not_found"):  # a drawing has a revision, read or not
             row["flags"]["revision"] = BY_DATE_FLAG
         # the Type column says what the button says: with no recorded type, the kind the one decision gave (never "Unknown" beside a tab)
         # a type that only repeats the role ("Contract" on every paper of the contract package) says nothing the button does not
@@ -346,7 +348,9 @@ def _same_number(rows: list[dict], library, conn) -> None:
             for r in group:
                 papers.append({**N.words(conn, r["document_id"], stamps.get(r["document_id"])), "name": r["name"],
                                "ext": (files.get(r["document_id"]) or "").rsplit(".", 1)[-1].lower(),
-                               "revision": r["revision"], "date": r["date"]})
+                               "revision": r["revision"],
+                               # the list's date says nothing of which edition the held file is
+                               "date": None if document_issuer_list.from_list(r["where"].get("date")) else r["date"]})
             how, why = N.relation(papers)
             linked = N.LINKED if any(r["state"] == "current" for r in group) else N.REPLACED
             for row in group:
@@ -578,7 +582,7 @@ def _kinds(conn, ids: set[str], allowed=None) -> dict[str, str]:
             elif out[doc_id] == "contract":  # not the contract itself: the kind the reader recorded, else a design paper with no known kind
                 recorded = R.button_of(kind, None) if kind else "other"
                 out[doc_id] = recorded if recorded not in ("other", "contract", "standard") else "design"
-        elif role == "COMPANY_STANDARD":
+        elif role == "COMPANY_STANDARD" and "issuer_type" not in got:  # a paper on the publisher's list is a standard, whatever its title
             out[doc_id] = shown_only.standard_kind(names[doc_id], got.get("title", (None,))[0]) or out[doc_id]
         elif role == "SUPPORTING_DOCUMENT" and out[doc_id] == "other":
             out[doc_id] = shown_only.supporting_kind(names[doc_id]) or "other"

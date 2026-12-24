@@ -36,7 +36,7 @@ PAPERS = [
 def listed(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "data_dir", tmp_path)
     (tmp_path / I.FILE).write_text(
-        json.dumps({"name": "the publisher's list", "papers": PAPERS}), encoding="utf-8"
+        json.dumps({"name": "of an invented day", "papers": PAPERS}), encoding="utf-8"
     )
 
 
@@ -71,7 +71,7 @@ def test_the_list_says_what_the_paper_does_not_print_and_the_register_says_who_s
     listed,
 ):
     got = I.add({}, "ZZ-000001-002.PDF")
-    where = "the publisher's list (shown only, not stored)"
+    where = "publisher's list of an invented day (shown only, not stored)"
     assert got == {
         "number": ("ZZ-000001-002", where),
         "title": ("Fence Post Details", where),
@@ -83,6 +83,9 @@ def test_the_list_says_what_the_paper_does_not_print_and_the_register_says_who_s
         "title": ("As Printed", S.WHERE_PAGE.format(n=1)),
         "date": ("2024-01-01", "x"),
     }
+    assert (
+        I.from_list(where) and not I.from_list(S.WHERE_NAME) and not I.from_list(None)
+    )
     kept = I.add(printed, "SAES-Z-999.pdf")
     assert kept["title"] == printed["title"] and kept["date"] == printed["date"]
     assert (
@@ -92,6 +95,29 @@ def test_the_list_says_what_the_paper_does_not_print_and_the_register_says_who_s
     assert (
         "issuer_type" not in kept
     )  # "SAES-Standards" is what the register says already
+
+
+def test_a_drawing_block_with_its_number_in_one_row_gives_the_revision():
+    row = "NOTES\nSTD. DWG.\n990\nM\nZZ-000001 002 04 \nABC\n11/30/21\nVECTOR\n"
+    assert S.drawing_block([(1, row)]) == {"number": "ZZ-000001-002", "revision": "04"}
+    assert (
+        S.drawing_block([(1, row * 2)]) is None
+        and S.drawing_block([(1, row.replace("STD. DWG.", "SEE"))]) is None
+    )
+    assert (
+        S.drawing_block(
+            [
+                (
+                    1,
+                    BLOCK.replace("000001 002", "000001\n002").replace(
+                        "12345678\n", "123456\n", 1
+                    ),
+                )
+            ]
+        )["revision"]
+        == "03"
+    )
+    assert S.drawing_block([(1, BLOCK + row)])["revision"] == "03"
 
 
 def test_an_inspection_form_says_its_code_and_scope_itself(listed):
@@ -122,12 +148,23 @@ def test_a_drawing_says_its_number_title_revision_and_date_in_its_own_block(list
         "number": "ZZ-000001-002", "title": "FENCE POST DETAILS", "revision": "03", "date": "2020-09-30",
     }  # fmt: skip
     assert "title block on page 1" in got["revision"][1]
-    shorter = BLOCK.replace("FENCE POST\nDETAILS", "FENCE POST")
+    shorter = BLOCK.replace("FENCE POST\nDETAILS", "FENCE POST").replace(
+        "09/30/20", "01/31/20"
+    )
     assert (
         I.add(S.read("ZZ-000001-002.PDF", [(1, shorter)]), "ZZ-000001-002.PDF")[
             "title"
         ][0]
         == "Fence Post Details"
+    )
+    other_day = BLOCK.replace(
+        "FENCE POST\nDETAILS", "FENCE POST"
+    )  # printed 30 Sep, listed 31 Jan: maybe another edition
+    assert (
+        I.add(S.read("ZZ-000001-002.PDF", [(1, other_day)]), "ZZ-000001-002.PDF")[
+            "title"
+        ][0]
+        == "FENCE POST"
     )
     assert S.drawing_block([(1, BLOCK * 2)]) is None and S.drawing_block([]) is None
     assert S.drawing_block([(1, BLOCK.replace("STD", "REF"))]) is None
@@ -136,6 +173,31 @@ def test_a_drawing_says_its_number_title_revision_and_date_in_its_own_block(list
         S.drawing_block([(1, BLOCK.replace("09/30/20", "09/30/97"))])["date"]
         == "1997-09-30"
     )
+
+
+@pytest.mark.parametrize(
+    ("printed", "date"),
+    [("4/5/2024", "2024-04-05"), ("May 2024", "2024-05"), ("09/21", None)],
+)
+def test_an_inspection_form_dates_itself_in_more_than_one_way(printed, date):
+    got = S.read(
+        "990200.pdf",
+        [(1, f"REVISION:   {printed}\nREPLACES: April 2019\nCODE NUMBER:\nIR990200\n")],
+    )
+    assert got.get("date", (None,))[0] == date
+
+
+def test_a_practice_is_dated_by_the_one_month_on_its_cover():
+    cover = (
+        "COMPLETE REVISION \n \nAugust 2006  \n \nProcess Industry Practices \nPosts\n"
+    )
+    assert S.read("QQQXX001.PDF", [(1, cover)])["date"] == (
+        "2006-08",
+        S.WHERE_ISSUE.format(n=1),
+    )
+    assert S.practice_month([(1, cover + "May 2001\n")]) is None
+    assert S.practice_month([(1, "August 2006\nAnother publisher\n")]) is None
+    assert S.practice_month([(2, cover)]) is None and S.practice_month([]) is None
 
 
 def test_without_the_file_or_with_a_damaged_one_nothing_is_added(tmp_path, monkeypatch):

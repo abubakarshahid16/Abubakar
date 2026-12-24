@@ -446,11 +446,13 @@ def standard_kind(filename: str, title: str | None) -> str | None:
 
 
 #: The title block of a company standard or library drawing, as its fields stand in the text layer: number and sheet, index letter, STD or
-#: LIB, revision, its date (month first), what the revision is, the title, the eight digits of the job order. 1,662 of 2,687 real
+#: LIB, revision, its date (month first), what the revision is, the title, the six or eight digits of the job order. 1,662 of 2,687 real
 #: drawings have it, and none said another number than its file name (25 Dec 2026).
 _DRAWING_BLOCK = re.compile(
-    r"^(?P<n>[A-Z]{2}-\d{6})[ -](?P<s>\d{3})\s*\n[A-Z]\s*\n(?:STD|LIB)\s*\n(?P<r>\d{2})\s*\n(?P<m>\d\d)/(?P<d>\d\d)/(?P<y>\d\d)\s*\n[^\n]+\n"
-    r"(?P<t>(?:[^\n]+\n){1,4}?)\d{8}\s*$", re.M)
+    r"^(?P<n>[A-Z]{2}-\d{6})(?:[ -]|\s*\n)(?P<s>\d{3})\s*\n[A-Z]\s*\n(?:STD|LIB)\s*\n(?P<r>\d{2})\s*\n(?P<m>\d\d)/(?P<d>\d\d)/(?P<y>\d\d)\s*\n[^\n]+\n"
+    r"(?P<t>(?:[^\n]+\n){1,4}?)(?:\d{6}|\d{8})\s*$", re.M)
+#: The other order of the same block, in one row: "STD. DWG.", plant, index letter, then number, sheet and revision. No title or date.
+_DRAWING_ROW = re.compile(r"^(?:LIB|STD)\. ?DWG\.\s*\n(?:M88|\d{3})\s*\n[A-Z]\s*\n(?P<n>[A-Z]{2}-\d{6})\s(?P<s>\d{3})\s(?P<r>\d{2})\s*$", re.M)
 
 
 def drawing_block(pages: list[tuple[int, str]]) -> dict[str, str] | None:
@@ -458,7 +460,8 @@ def drawing_block(pages: list[tuple[int, str]]) -> dict[str, str] | None:
     and for a page with several."""
     found = list(_DRAWING_BLOCK.finditer(pages[0][1])) if pages else []
     if len(found) != 1:
-        return None
+        rows = list(_DRAWING_ROW.finditer(pages[0][1])) if pages and not found else []
+        return {"number": f"{rows[0]['n']}-{rows[0]['s']}", "revision": rows[0]["r"]} if len(rows) == 1 else None
     m, now = found[0], datetime.now().year % 100
     out = {"number": f"{m['n']}-{m['s']}", "title": " ".join(m["t"].split()), "revision": m["r"]}
     if 1 <= int(m["m"]) <= 12 and 1 <= int(m["d"]) <= 31:
@@ -471,7 +474,21 @@ _FORM_CODE = re.compile(r"^\s*CODE NUMBER:\s*(IR\d{6})\s*$", re.I | re.M)
 _FORM_SCOPE = re.compile(r"^\s*SCOPE:\s*(.+?)^\s*TEST AND INSPECTION PER", re.I | re.M | re.S)
 _FORM_TITLE = 160
 #: The form's own edition is the date beside its first "REVISION:" (month first); "REPLACES:" below it is the edition before.
-_FORM_DATE = re.compile(r"^\s*REVISION:\s*(\d\d)/(\d\d)/((?:19|20)\d\d)\s*$", re.I | re.M)
+_FORM_DATE = re.compile(rf"^\s*REVISION:\s*(?:(\d{{1,2}})/(\d{{1,2}})/((?:19|20)\d\d)|({_MONTH}) ((?:19|20)\d\d))\s*$", re.I | re.M)
+#: An industry practice prints the month of its edition alone on a line of its cover, under or over the words "Process Industry Practices".
+_PRACTICE = re.compile(r"^\s*Process Industry Practices\s*$", re.M)
+_PRACTICE_MONTH = re.compile(rf"^\s*({_MONTH}),? ((?:19|20)\d\d)\s*$", re.I | re.M)
+
+
+def _month(word: str, year: str) -> str:
+    return f"{datetime.strptime(word[:3], '%b'):{year}-%m}"
+
+
+def practice_month(pages: list[tuple[int, str]]) -> str | None:
+    """"2006-08" of an industry practice, when its first page prints one month and no other."""
+    page, text = pages[0] if pages else (0, "")
+    found = {_month(*m) for m in _PRACTICE_MONTH.findall(text)} if page == 1 and _PRACTICE.search(text) else set()
+    return found.pop() if len(found) == 1 else None
 
 
 def form_lines(pages: list[tuple[int, str]]) -> tuple[str, str | None, str | None, int] | None:
@@ -482,7 +499,11 @@ def form_lines(pages: list[tuple[int, str]]) -> tuple[str, str | None, str | Non
         return None
     said = " ".join(scope[1].split()) if scope else ""
     dated = _FORM_DATE.search(text)
-    date = f"{dated[3]}-{dated[1]}-{dated[2]}" if dated and 1 <= int(dated[1]) <= 12 and 1 <= int(dated[2]) <= 31 else None
+    if dated and dated[4]:
+        date = _month(dated[4], dated[5])
+    else:
+        fits = dated and 1 <= int(dated[1]) <= 12 and 1 <= int(dated[2]) <= 31
+        date = f"{dated[3]}-{int(dated[1]):02}-{int(dated[2]):02}" if fits else None
     return code[1].upper(), said if 0 < len(said) <= _FORM_TITLE else None, date, page
 
 
@@ -503,17 +524,18 @@ def read(filename: str, pages: list[tuple[int, str]], listed: tuple[str, str, in
         out |= {field: (value, WHERE_FORM.format(n=form[3])) for field, value in zip(("number", "title", "date"), form) if value}
     if "number" not in out and (block := drawing_block(pages)):
         out |= {field: (value, WHERE_PAGE.format(n=pages[0][0])) for field, value in block.items()}
-        return out
     if "title" not in out and listed:
         out["title"] = (listed[0], WHERE_LIST.format(n=listed[2]))
     if "title" not in out and (title := _name_title(filename)):
         out["title"] = (title, WHERE_NAME)
     if revision:
         out["revision"] = (revision, WHERE_NAME)
-    elif not _MERGED.search(filename) and (got := page_revision(pages)):
+    elif "revision" not in out and not _MERGED.search(filename) and (got := page_revision(pages)):
         out["revision"] = (got[0], WHERE_REVISION.format(n=got[1]))
-    if got := printed_issue(number, pages):
+    if "date" not in out and (got := printed_issue(number, pages)):
         out["date"] = (got[0], WHERE_ISSUE.format(n=got[1]) + (f" ({got[2]})" if got[2] else ""))
+    elif "date" not in out and (month := practice_month(pages)):
+        out["date"] = (month, WHERE_ISSUE.format(n=1))
     if kind := contract_kind(filename, out.get("title", (None,))[0], pages):
         out["contract_kind"] = (kind, "")
     return out
@@ -524,9 +546,9 @@ def read(filename: str, pages: list[tuple[int, str]], listed: tuple[str, str, in
 _READ: dict[str, tuple] = {}
 
 
-def for_documents(conn, wanted: dict[str, str], allowed=None) -> dict[str, dict[str, tuple[str, str]]]:
+def for_documents(conn, wanted: dict[str, str], allowed=None, *, issuer: bool = True) -> dict[str, dict[str, tuple[str, str]]]:
     """`read` for {document id: file name}; only ids the caller may open are passed in. `allowed`: every id the person may open, whose
-    contract lists may give a title (default: only these papers). Reads only."""
+    contract lists may give a title (default: only these papers). `issuer=False`: without the publisher's list. Reads only."""
     from . import document_index, document_issuer_list, helper_process
 
     ids = list(wanted)
@@ -553,6 +575,8 @@ def for_documents(conn, wanted: dict[str, str], allowed=None) -> dict[str, dict[
         for d in part:
             out[d] = got[d]
             _READ[d] = (wanted[d], stamp.get(d), listed[d], out[d])
+    if not issuer:
+        return out
     return {d: document_issuer_list.add(got, wanted[d]) for d, got in out.items()}  # its file may change while the pages do not
 
 

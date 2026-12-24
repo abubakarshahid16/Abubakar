@@ -338,6 +338,24 @@ def test_a_standard_with_a_date_and_no_revision_is_known_by_its_date():
     assert row["revision"] is None and row["flags"]["revision"]["state"] == "by_date"
 
 
+def test_a_date_from_the_publishers_list_is_no_edition_and_its_title_makes_no_company_paper(monkeypatch):
+    from app import document_issuer_list as I
+
+    listed = {I.key(n): I.Entry(n, "Instructions for Posts", kind, "Civil", "2024-05-06")
+              for n, kind in (("PIP QQQXX001", "Industry Practices"), ("ZZ-000001-002", "Library Drawings"))}
+    monkeypatch.setattr(I, "held", lambda: ("of an invented day", listed))
+    _doc("d1", "QQQXX001.PDF", "Invented words", role="COMPANY_STANDARD")
+    _doc("d2", "ZZ-000001-002.pdf", "Invented words", role="COMPANY_STANDARD")
+    rows = _rows("d1", "d2")
+    for row in rows.values():
+        assert row["title"] == "Instructions for Posts" and row["date"] == "2024-05-06" and row["button"] == "standard"
+        assert row["flags"]["revision"]["state"] == "not_found"
+    assert rows["d2"]["type_words"] == "Library drawing"
+    connect().execute("UPDATE document_classification SET document_date='2024-05-06' WHERE document_id IN ('d1', 'd2')")
+    states = {k: r["flags"]["revision"]["state"] for k, r in _rows("d1", "d2").items()}
+    assert states == {"d1": "by_date", "d2": "not_found"}  # a drawing has a revision, read or not
+
+
 def test_a_kind_the_app_did_not_work_out_is_on_a_list_of_its_own():
     for doc_id, kind in (("known", "datasheet"), ("unclear", None)):
         _doc(doc_id, f"{doc_id}.pdf")

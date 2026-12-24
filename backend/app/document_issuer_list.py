@@ -21,6 +21,8 @@ from typing import NamedTuple
 log = logging.getLogger(__name__)
 
 FILE = "issuer_list.local.json"
+#: How the register names this source; the list's own name follows. `from_list` goes by it.
+SOURCE = "publisher's list"
 #: The columns of the publisher's sheet, and the name each has here.
 COLUMNS = {
     "Document No": "number",
@@ -113,14 +115,27 @@ def of(filename: str, papers: dict[str, Entry]) -> Entry | None:
     return next((papers[k] for k in _names(filename) if k in papers), None)
 
 
-def _says_more(listed: str, title: str, where: str) -> bool:
+def from_list(where: str | None) -> bool:
+    """Was this value taken from the list, and not from the paper?"""
+    return bool(where and where.startswith(SOURCE))
+
+
+def is_drawing(filename: str) -> bool:
+    return bool(_DRAWING.match(_short_drawing(filename)))
+
+
+def _says_more(listed: str, title: str, where: str, same_edition: bool) -> bool:
     """The list's title goes before one made of the file name's words or of a form's scope, and before a printed one that it repeats and
-    goes on from ("FOOTING DETAILS", "Footing Details - Perimeter Fencing")."""
+    goes on from ("FOOTING DETAILS", "Footing Details - Perimeter Fencing"), in the same edition only."""
     from .document_register_shown import WHERE_FORM, WHERE_NAME
 
     if where in (WHERE_NAME, WHERE_FORM.format(n=1)):
         return True
-    return key(title) in key(listed) and len(key(listed)) > len(key(title))
+    return (
+        same_edition
+        and key(title) in key(listed)
+        and len(key(listed)) > len(key(title))
+    )
 
 
 def add(shown: dict[str, tuple[str, str]], filename: str) -> dict[str, tuple[str, str]]:
@@ -137,16 +152,22 @@ def add(shown: dict[str, tuple[str, str]], filename: str) -> dict[str, tuple[str
         return shown | {
             "number": (drawing[0].upper(), WHERE_NAME)
         }  # not in the list: its file name still carries its number
-    where, out = f"{name} (shown only, not stored)", dict(shown)
+    where, out = f"{SOURCE} {name} (shown only, not stored)", dict(shown)
+    printed_date = shown.get("date", (None,))[0]
+    # the paper prints another date than the list: it may be another edition, and the list's title is not taken over its own
+    same_edition = not printed_date or entry.date.startswith(printed_date)
     for field, value in (
         ("number", entry.number),
         ("title", entry.title),
         ("date", entry.date),
         ("discipline", entry.committee),
     ):
-        if value and (
-            field not in out or (field == "title" and _says_more(value, *out[field]))
-        ):
+        over = (
+            field == "title"
+            and field in out
+            and _says_more(value, *out[field], same_edition)
+        )
+        if value and (field not in out or over):
             out[field] = (value, where)
     if words := next(
         (ours for theirs, ours in TYPES.items() if theirs in entry.type.lower()), None
