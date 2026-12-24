@@ -84,19 +84,34 @@ def states(segment: str) -> bool:
     return bool(_POSITION.search(bare) or (raises_cost(said) and _COST_POSITION.search(said)))
 
 
-_NO_MORE = rf"(?:no|without|not)[ ](?:\w+[ ]){{0,4}}?(?:additional|extra|increase[ds]?|adjustments?|further)[ ](?:\w+[ ]){{0,3}}?(?:{_MONEY}|{_TIME}|time)\b"
-_OWN_COST = r"\b(?:at|to)[ ](?:the[ ])?(?:contractor(?:['\u2019]?s)?|its)[ ](?:own[ ]|sole[ ]){0,2}(?:costs?|expenses?|account)\b|\bcontractor[ ]shall[ ](?:\w+[ ]){0,3}?(?:bear|absorb)[ ](?:\w+[ ]){0,4}?(?:costs?|expenses?)\b"
-_BY_COMPANY = r"\bcompany[ ]shall[ ](?:\w+[ ]){0,3}?(?:bear|pay|reimburse|compensate)\b|\bat[ ](?:the[ ])?company(?:['\u2019]?s)?[ ](?:own[ ]|sole[ ]){0,2}(?:costs?|expenses?)\b|\b(?:by|through|with|under|via|in)[ ](?:an?[ ]|the[ ])?(?:change|variation)[ ]orders?\b"
-_DECIDES = {"contractor": re.compile(rf"\b{_NO_MORE}|{_OWN_COST}", re.IGNORECASE), "company": re.compile(_BY_COMPANY, re.IGNORECASE)}
+_NO_MORE = (rf"\b(?:no|without|not)[ ](?:\w+[ ]){{0,4}}?(?:additional|extra|increase[ds]?|adjustments?|further)[ ](?:\w+[ ]){{0,3}}?(?:{_MONEY}|{_TIME}|time|amounts?)\b"
+            r"|\b(?:at[ ]no|without(?:[ ]any)?)[ ](?:costs?|expense|charge)[ ](?:whatsoever[ ])?to[ ](?:the[ ])?company\b|\bfree[ ]of[ ]charge[ ]to[ ](?:the[ ])?company\b"
+            r"|\bcontract[ ]price[ ]shall[ ](?:not[ ]be[ ](?:adjusted|increased|changed)|remain[ ]unchanged)\b|\bno[ ](?:change|adjustment|increase)[ ](?:to|in|of)[ ](?:the[ ])?contract[ ]price\b"
+            r"|\bnot[ ](?:be[ ])?(?:entitled[ ]to|(?:constitute|be|give)[ ](?:any[ ]|a[ ])?(?:grounds?|basis)[ ]for)[ ](?:an?[ ]|any[ ])?(?:change|variation)[ ]orders?\b")  # fmt: skip
+_OWN_COST = (r"\b(?:at|to)[ ](?:the[ ])?(?:contractor(?:['\u2019]?s)?|its)[ ](?:own[ ]|sole[ ]){0,2}(?:costs?|expenses?|account)\b|\bcontractor[ ]shall[ ](?:(?!not\b)\w+[ ]){0,3}?(?:bear|absorb)[ ](?:\w+[ ]){0,4}?(?:costs?|expenses?)\b"
+             r"|\bborne[ ](?:solely[ ])?by[ ](?:the[ ])?contractor\b|\bfor[ ](?:the[ ])?contractor(?:['\u2019]?s)[ ](?:own[ ]|sole[ ])?account\b")  # fmt: skip
+_BY_COMPANY = (r"\bcompany[ ]shall[ ](?:\w+[ ]){0,3}?(?:reimburse|compensate|(?:bear|pay)[ ](?:\w+[ ]){0,4}?(?:additional|extra|difference|costs?|expenses?))\b|\bat[ ](?:the[ ])?company(?:['\u2019]?s)?[ ](?:own[ ]|sole[ ]){0,2}(?:costs?|expenses?)\b"
+               r"|\bborne[ ](?:solely[ ])?by[ ](?:the[ ])?company\b|\b(?:by|through|with|under|via|in|issue|entitled[ ]to)[ ](?:an?[ ]|the[ ])?(?:change|variation)[ ]orders?\b")  # fmt: skip
+_DECIDES = {"contractor": re.compile(rf"{_NO_MORE}|{_OWN_COST}", re.IGNORECASE), "company": re.compile(_BY_COMPANY, re.IGNORECASE)}
 _DECIDES["no_impact"] = _DECIDES["contractor"]
-_OF_TIME = re.compile(rf"\b(?:{_TIME}|schedule|time|days?|dates?|milestones?)\b", re.IGNORECASE)
+#: Words that turn the party round: "CONTRACTOR shall not bear any additional costs", and any "not" beside COMPANY's duty to pay.
+_TURNED = {"contractor": re.compile(r"\bcontractor[ ](?:shall|will|is|does|must)[ ]not[ ](?:be[ ])?(?:\w+[ ]){0,2}?(?:bear|absorb|pay|liable|responsible|required)\b", re.IGNORECASE),
+           "company": re.compile(r"\b(?:no|not|never|without|neither|nor)\b", re.IGNORECASE)}  # fmt: skip
+_TURNED["no_impact"] = _TURNED["contractor"]
+#: Quoted words with a condition of their own decide nothing until somebody says that it is met.
+CONDITION = re.compile(r"\b(?:unless|except(?:ion|ions|ed)?|if|whether|provided[ ]that|subject[ ]to|until|save[ ]as|other[ ]than|notwithstanding)\b", re.IGNORECASE)
+#: Time, and never a part of the contract ("Schedule B").
+_OF_TIME = re.compile(rf"\b(?:{_TIME}|extensions?|(?:additional|extra|more|further|or|and)[ ]time|time[ ](?:or|and|impact)|milestones?|schedule(?![ ]\W?[a-z0-9]\b|[ ]\d)|delay(?:s|ed)?)\b", re.IGNORECASE)
 
 
 def clause_decides(answer: object, said: str, quote: str) -> bool:
-    """The quoted contract words say themselves who bears the cost, and it is the one that `answer` names. Words on what a price includes, or that a paper governs,
-    never do; and `said` speaks of time only where the quoted words do too."""
-    rule = _DECIDES.get(str(answer))
-    return rule is not None and rule.search(quote) is not None and (not _OF_TIME.search(_NAMES.sub(" ", _CITED.sub(" ", said))) or _OF_TIME.search(quote) is not None)
+    """The quoted contract words say themselves who bears the cost, without a condition, and it is the one that `answer` names. Words on what a price includes,
+    or that a paper governs, never do. `said` has to be a position by its own words too (`states`: that is what holds approval), and speaks of time only
+    where the quoted words do."""
+    kind = str(answer)
+    if kind not in _DECIDES or not _DECIDES[kind].search(quote) or _TURNED[kind].search(quote) or CONDITION.search(quote) or not states(said):
+        return False
+    return not _OF_TIME.search(_NAMES.sub(" ", _CITED.sub(" ", said))) or _OF_TIME.search(quote) is not None
 
 
 def unproved(segment: str) -> bool:

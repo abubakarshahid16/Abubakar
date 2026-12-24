@@ -163,19 +163,32 @@ class Point(NamedTuple):
 
 #: To the engineer: what the app put, and the clauses it found on entitlement and notice.
 COST_WAS = "Cost and schedule, for the engineer to decide (who bears it, and whether notice was given in time): "
+COST_CONDITION = "The contract clause on this cost has a condition or an exception beside the words used, check that it does not apply: "
 COST_BY_CLAUSE = "The letter takes the cost position from the contract clause it names: confirm that this case is the one the clause means. On entitlement and notice: "
 _CLAIM = re.compile(r"\b(?:change[ ]orders?|variation[ ]orders?|(?:cost|time|financial|money|monetary)[ ]compensation|compensation[ ](?:claims?|events?|for[ ](?:cost|time|delay))|(?:cost|schedule)[ ](?:or[ ](?:cost|schedule)[ ])?claims?)\b", re.IGNORECASE)
 
 
-def _by_clause(cost: dict, prompt: str) -> bool:
-    """The cost position ends on words of a contract source that decide who bears it (`technical_query_cost.clause_decides`), and those words stand in it."""
+def _by_clause(cost: dict, sheet: dict, prompt: str) -> str | None:
+    """The clause's own sentence and the one after it, when the cost position ends on words of a contract source that decide who bears it
+    (`technical_query_cost.clause_decides`), those words stand in it, and no exception of that source is still open; else None."""
+    from .technical_query_complete import sentences_of
     from .technical_query_rule_fit import blocks_of
     from .technical_query_second_look import _MARK, _plain_words
 
-    said, blocks = str(cost.get("text") or ""), blocks_of(prompt)
-    return any(
-        "; contract requirement" in (block := blocks.get(int(m.group(1)), "")).split("\n", 1)[0].casefold() and _plain_words(m.group(2)).strip() and _plain_words(m.group(2)) in _plain_words(block)
-        and technical_query_cost.clause_decides(cost.get("answer"), said, m.group(2)) for m in _MARK.finditer(said))  # fmt: skip
+    said, blocks = " ".join(_strings(cost.get("text"))), blocks_of(prompt)
+    unsettled = {n for e in sheet.get("exceptions") or [] if isinstance(e, dict) and e.get("here") == "open" for n, _q in _proofs(" ".join(_strings([e.get("words"), e.get("text"), e.get("clause")])))}
+    for m in _MARK.finditer(said):
+        head, _, body = blocks.get(int(m.group(1)), "").partition("\n")
+        quote = _plain_words(m.group(2))
+        if "; contract requirement" not in head.casefold() or int(m.group(1)) in unsettled or not quote.strip() or not technical_query_cost.clause_decides(cost.get("answer"), said, m.group(2)):
+            continue
+        there = sentences_of(body)
+        at = next((k for k, s in enumerate(there) if quote in _plain_words(s)), None)
+        if at is not None:
+            return " ".join(there[at : at + 2])
+        if quote in _plain_words(body):
+            return " ".join(body.split())[:600]
+    return None
 
 
 def settled(sheet: dict, prompt: str = "") -> dict:
@@ -191,8 +204,10 @@ def settled(sheet: dict, prompt: str = "") -> dict:
         return sheet
     before = "" if technical_query_cost.is_open(before) else before
     note = COST_WAS + (" ".join(filter(None, [before, found])) or "nothing was found on it")
-    if _by_clause(cost, prompt):
-        return {**sheet, "cost": {**cost, "needed": True, "by_clause": True}, "notes": [COST_BY_CLAUSE + (found or "nothing was found on them"), *_strings(sheet.get("notes"))]}
+    if clause := _by_clause(cost, sheet, prompt):
+        limit = f"{COST_CONDITION}{clause}" if technical_query_cost.CONDITION.search(clause) else None
+        return {**sheet, "cost": {**cost, "text": " ".join(_strings(cost.get("text"))), "needed": True, "by_clause": True},
+                "notes": [*([limit] if limit else []), COST_BY_CLAUSE + (found or "nothing was found on them"), *_strings(sheet.get("notes"))]}  # fmt: skip
     cost = {**cost, "needed": True, "answer": "depends", "text": technical_query_cost.COST_OPEN + "."}
     return {**sheet, "cost": cost, "notes": [note, *_strings(sheet.get("notes"))]}
 
@@ -258,7 +273,7 @@ def without_claims(sheet: dict) -> dict:
     a change order or a claim contradicts the cost position (`COST_OPEN` too: a letter never asks for a claim): it stands in the notes, whole (marks of 23 Dec 2026). Decisions and conditions are never touched."""
     conflict, cost = (v if isinstance(v := sheet.get(k), dict) else {} for k in ("conflict", "cost"))
     none = conflict.get("asked") is True and conflict.get("answer") == "none"
-    claims = cost.get("by_clause") is True or technical_query_cost.COST_OPEN in str(cost.get("text") or "") or (none and cost.get("answer") == "no_impact")
+    claims = (cost.get("by_clause") is True and cost.get("answer") != "company") or technical_query_cost.COST_OPEN in str(cost.get("text") or "") or (none and cost.get("answer") == "no_impact")
     if not (none or claims):
         return sheet
     aside: list[str] = []
@@ -764,6 +779,10 @@ def written(question: str, prompt: str, ask: Callable[..., str], beside: Callabl
         if done is None:
             return None
         asked = _asked(sheet)
+        # the hold on a cost position reads the letter's own words: a position worded so that it does not see it is held here
+        said = done.letter.get("position")
+        if isinstance(sheet.get("cost"), dict) and sheet["cost"].get("by_clause") and not any(technical_query_cost.states(s) for s in (_texts(said, "proposal") if isinstance(said, dict) else [])):
+            unsettled.insert(0, HELD + sheet["cost"]["text"])
         told = [BACKGROUND + str(r.get("asks") or "").strip() for r in sheet.get("requests") or [] if isinstance(r, dict) and r not in asked]
         applies = [EXCEPTION_APPLIES + str(e.get("text") or "").strip() for e in sheet.get("exceptions") or [] if isinstance(e, dict) and e.get("here") == "applies" and str(e.get("text") or "").strip()]
         notes = list(dict.fromkeys([*unsettled, *done.notes(), *_texts(done.letter, "notes"), *listed["notes"], *applies, *missing, *told]))
