@@ -299,43 +299,62 @@ def test_a_checkout_that_cannot_run_the_house_rules_says_so(
     assert "NOT RUN" in capsys.readouterr().out
 
 
-def test_a_session_opened_in_the_repository_switches_the_push_check_on(tmp_path):
-    """The push check alone: `core.hooksPath` would also switch on post-checkout, which
-    puts a plain clone back on main as if it were the live checkout."""
+def test_a_session_opened_in_the_repository_gets_both_checks(tmp_path):
+    """Not through `core.hooksPath`: that would also switch on post-checkout, which puts
+    a plain clone back on main as if it were the live checkout."""
     import json
 
     settings = json.loads(
         (REPO / ".claude" / "settings.json").read_text(encoding="utf-8")
     )
     command = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    env = {
+        **os.environ,
+        "HOME": str(tmp_path),  # no global git settings, no gitleaks in ~/.local/bin
+        "PATH": f"{tools}:/usr/bin:/bin",
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
 
     def open_session(root):
-        env = {**os.environ, "CLAUDE_PROJECT_DIR": str(root)}
-        subprocess.run(command, shell=True, check=True, env=env)
+        return subprocess.run(
+            command,
+            shell=True,
+            check=True,
+            env={**env, "CLAUDE_PROJECT_DIR": str(root)},
+            capture_output=True,
+            text=True,
+        ).stdout
 
     def clone(name):
         root = tmp_path / name
-        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        init = ["git", "init", "-q", "--template=", str(root)]
+        subprocess.run(init, check=True, env=env)
         shutil.copytree(REPO / ".githooks", root / ".githooks")
-        for old in (root / ".git" / "hooks").glob("pre-push"):
-            old.unlink()
-        return root
+        (root / "scripts").mkdir()
+        shutil.copy(REPO / "scripts" / "session_hooks.sh", root / "scripts")
+        return root, root / ".git" / "hooks"
 
-    fresh = clone("fresh")
-    assert guard.hook_problem(fresh)
-    open_session(fresh)
-    assert guard.hook_problem(fresh) is None
-    assert not (fresh / ".git" / "hooks" / "post-checkout").exists()
+    bare, hooks = clone("no gitleaks")
+    assert "NOT installed" in open_session(bare)
+    assert [h.name for h in hooks.iterdir()] == ["pre-push"]
 
-    own = clone("own")  # a hook or a hooks folder somebody chose is kept
-    (own / ".git" / "hooks").mkdir(exist_ok=True)
-    (own / ".git" / "hooks" / "pre-push").write_text("mine")
+    (tools / "gitleaks").write_text("#!/bin/sh\n")
+    (tools / "gitleaks").chmod(0o755)
+    fresh, hooks = clone("fresh")
+    assert open_session(fresh) == ""
+    assert sorted(h.name for h in hooks.iterdir()) == ["pre-commit", "pre-push"]
+    assert all(os.access(h, os.X_OK) for h in hooks.iterdir())
+
+    own, hooks = clone("own")  # what somebody chose is kept
+    hooks.mkdir()
+    (hooks / "pre-push").write_text("mine")
     open_session(own)
-    assert (own / ".git" / "hooks" / "pre-push").read_text() == "mine"
+    assert (hooks / "pre-push").read_text() == "mine"
 
-    wired = clone("wired")
-    subprocess.run(
-        ["git", "-C", str(wired), "config", "core.hooksPath", ".githooks"], check=True
-    )
+    wired, hooks = clone("wired")
+    setting = ["git", "-C", str(wired), "config", "core.hooksPath", ".githooks"]
+    subprocess.run(setting, check=True, env=env)
     open_session(wired)
-    assert not (wired / ".git" / "hooks" / "pre-push").exists()
+    assert not hooks.exists()

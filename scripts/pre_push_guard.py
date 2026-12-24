@@ -160,7 +160,10 @@ def hook_problem(root: Path = REPO) -> str | None:
     if not hooks.is_absolute():
         hooks = root / hooks
     hook = hooks / "pre-push"
-    fix = f'git -C "{root}" config core.hooksPath .githooks'
+    fix = (
+        f'cd "{root}" && bash scripts/session_hooks.sh   '
+        "(the live checkout: git config core.hooksPath .githooks)"
+    )
     if not hook.is_file():
         return f"NOT WIRED: no {hook}. Fix: {fix}"
     if not os.access(hook, os.X_OK):

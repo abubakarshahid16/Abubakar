@@ -24,7 +24,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cd \"$CLAUDE_PROJECT_DIR\" && { git config --get core.hooksPath >/dev/null || { hook=\"$(git rev-parse --git-path hooks)/pre-push\"; [ -e \"$hook\" ] || { mkdir -p \"$(dirname \"$hook\")\" && cp .githooks/pre-push \"$hook\"; }; }; }"
+            "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/session_hooks.sh\""
           }
         ]
       }
