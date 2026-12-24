@@ -379,6 +379,7 @@ _warm_thread: threading.Thread | None = None
 def warm_all() -> int:
     """Build every missing document map for the whole corpus, under the build
     lock. Returns how many documents were built. Reads only."""
+    from . import helper_process
     from .search import every_document_id
 
     allowed = every_document_id()
@@ -391,7 +392,13 @@ def warm_all() -> int:
             continue
         with _build_lock:
             if _cached_document_map(key) is None:
-                _build_document_map(doc_id, key, apart=True)
+                try:
+                    _build_document_map(doc_id, key, apart=True)
+                except helper_process.ServerStopping:
+                    return built
+                except helper_process.HelperStopped as exc:  # one document never keeps the others from being read
+                    logging.getLogger("uvicorn.error").warning("acronyms: a document's text was not read (%s)", type(exc).__name__)
+                    continue
                 built += 1
     return built
 

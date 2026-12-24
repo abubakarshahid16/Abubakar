@@ -30,6 +30,7 @@ from . import pid_graph as G
 log = logging.getLogger(__name__)
 
 READING, INTERRUPTED, NOT_PDF = "reading", "interrupted", "not a PDF drawing"
+SET_ASIDE = "set aside"  # the document ended the reading process: what was read is kept and it waits an hour
 BACKFILL_SECONDS = 20.0
 SLICE_SECONDS = 2.0  # of one request to the reading process
 REVIEW_PAGES, REVIEW_SECONDS = 20, 30.0
@@ -200,11 +201,11 @@ def read_file_apart(path, *, start=1, should_stop=None, max_seconds=None, relaxe
     from . import helper_process
 
     pages: dict[int, G.PageGraph] = {}
-    began, n, total, needs = time.monotonic(), start, 0, False
+    began, n, total, needs = time.monotonic(), start, None, False
     try:
-        while not total or n <= total:
+        while total is None or n <= total:
             if paused is not None and paused():
-                return INTERRUPTED, pages, n, total
+                return INTERRUPTED, pages, n, total or 0
             if pages and ((should_stop is not None and should_stop())
                           or (max_seconds is not None and time.monotonic() - began >= max_seconds)):  # fmt: skip
                 return INTERRUPTED, pages, n, total
@@ -212,7 +213,9 @@ def read_file_apart(path, *, start=1, should_stop=None, max_seconds=None, relaxe
             read, n, total, needs = helper_process.READING.run(read_slice, str(path), n, only, relaxed, ocr_words is not None, words)
             pages.update(read)
     except helper_process.ServerStopping:
-        return INTERRUPTED, pages, n, total
+        return INTERRUPTED, pages, n, total or 0
+    except helper_process.HelperStopped:  # this page ended the reading process: what was read stays, the document waits an hour
+        return SET_ASIDE, pages, n, total or 0
     except Exception as exc:  # noqa: BLE001 - as `read_file`: said truthfully, nothing of a broken read is kept
         log.info("pid graph: a document could not be read (%s)", type(exc).__name__)
         return f"failed: {type(exc).__name__}", {}, start, 0
@@ -311,6 +314,12 @@ def _state(conn, document_id: str):
         raise
 
 
+def _set_aside(document_id: str) -> None:
+    """Not again for an hour, or a document that ends the reading process keeps the others from being read."""
+    log.warning("pid graph: a document was set aside for an hour")
+    _BACK_OFF[document_id] = time.monotonic() + BACK_OFF_SECONDS
+
+
 def read_document(
     conn, document_id: str, *, should_stop=None, max_seconds=None, drawing: bool | None = None, paused=None, apart: bool = False
 ) -> dict:
@@ -357,10 +366,15 @@ def read_document(
                 only = helper_process.READING.run(pages_to_read, document_id) if apart else drawing_tags.pages_to_read(conn, document_id)
         except helper_process.ServerStopping:
             return {"state": INTERRUPTED}  # nothing was read or written
+        except helper_process.HelperStopped:
+            _set_aside(document_id)
+            return {"state": SET_ASIDE}
         state, pages, next_page, _total = read(stored_paths.local(doc["stored_path"]), start=start, should_stop=should_stop,
                                                max_seconds=max_seconds, relaxed=relaxed, only=only, ocr_words=ocr_words,
                                                paused=paused)  # fmt: skip
-    kept = READING if state == INTERRUPTED else state
+    if state == SET_ASIDE:
+        _set_aside(document_id)
+    kept = READING if state in (INTERRUPTED, SET_ASIDE) else state
     try:
         _write(conn, document_id, sha, kept, next_page, {} if kept.startswith("failed") else pages, fresh=not resume or kept.startswith("failed"), relaxed=relaxed)  # fmt: skip
     except Exception as exc:  # noqa: BLE001 - the record could not be written: a failed record, else an hour's back-off

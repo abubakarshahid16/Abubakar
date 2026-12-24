@@ -47,9 +47,8 @@ MUTATIONS: tuple[Mutation, ...] = (
     Mutation(id="M2308", phase=2308, description="the background warm rebuilds maps that are already built",
              path=APP / "acronyms.py",
              anchor="        if _cached_document_map(key) is not None:\n            continue\n        with _build_lock:\n"
-                    "            if _cached_document_map(key) is None:\n                _build_document_map(doc_id, key, apart=True)\n"
-                    "                built += 1\n",
-             replacement="        with _build_lock:\n            _build_document_map(doc_id, key, apart=True)\n            built += 1\n",
+                    "            if _cached_document_map(key) is None:\n",
+             replacement="        with _build_lock:\n            if True:\n",
              target=_G, keyword="background_build_the_same_request or changed_document", tags=_TAG),
     Mutation(id="M2309", phase=2309, description="two cold requests both build the same document map",
              path=APP / "acronyms.py",

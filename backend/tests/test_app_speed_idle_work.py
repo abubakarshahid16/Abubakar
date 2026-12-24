@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from app import acronyms, helper_process, live_guard
+from app import acronyms, helper_process, live_guard, warmup
 from app import pid_graph as G
 from app import pid_graph_store as S
 from tests.test_aim_method_helpers import open_aim_db
@@ -143,7 +143,59 @@ def test_the_warm_up_of_the_abbreviations_reads_no_text_in_the_server(
         raise AssertionError("a document's text was read inside the server")
 
     monkeypatch.setattr(acronyms, "_harvest_text", here)
-    assert acronyms.warm_all() >= 1
+    warmup._acronyms()  # the step a start runs
+    assert acronyms._doc_cache
     assert acronyms.warm_all() == 0
     assert "PSV" in acronyms.harvest(allowed_document_ids=frozenset({drawing}))
     acronyms.reset_cache()
+
+
+def test_a_document_that_ends_the_helper_is_not_the_end_of_the_warm_up(
+    aim_db, drawing, monkeypatch
+):
+    acronyms.reset_cache()
+    monkeypatch.setattr(acronyms, "_signatures", lambda *_a: {"a": 1, "b": 2})
+    real = acronyms._build_document_map
+
+    def build(doc_id, key, *, apart=False):
+        if doc_id == "a":
+            raise helper_process.HelperStopped("ended")
+        return real(doc_id, key)
+
+    monkeypatch.setattr(acronyms, "_build_document_map", build)
+    assert acronyms.warm_all() == 1
+    acronyms.reset_cache()
+
+
+def test_a_file_without_pages_is_read_and_done(tmp_path, monkeypatch):
+    monkeypatch.setattr(S, "read_slice", lambda _p, n, *_a: ({}, n, 0, False))
+    assert S.read_file_apart(tmp_path / "x.pdf") == (G.READ, {}, 1, 0)
+
+
+@pytest.mark.parametrize("step", [1, 3])
+def test_a_document_that_ends_the_reading_process_waits_an_hour_and_keeps_its_pages(
+    aim_db, drawing, monkeypatch, step
+):
+    """`step` 1: while its pages are chosen; 3: at its third page."""
+    monkeypatch.setattr(S, "SLICE_SECONDS", 0.0)
+    monkeypatch.setattr(S, "_BACK_OFF", {})
+    monkeypatch.setattr(
+        "app.aim_review.pid_pages._drawing_paper", lambda *_a: step != 1
+    )
+    real, calls = helper_process.READING.run, []
+
+    def run(fn, *args, **kwargs):
+        calls.append(fn)
+        if len(calls) == step:
+            raise helper_process.HelperStopped("ended")
+        return real(fn, *args, **kwargs)
+
+    monkeypatch.setattr(helper_process.READING, "run", run)
+    assert S.backfill_one(aim_db) is True and drawing in S._BACK_OFF
+    assert S.backfill_one(aim_db) is False and len(calls) == step  # not again at once
+    kept = aim_db.execute(
+        "SELECT COUNT(*) FROM pid_graph_pages WHERE document_id = ?", (drawing,)
+    ).fetchone()[0]
+    assert kept == step - 1
+    S._BACK_OFF.clear()
+    assert S.backfill_one(aim_db) is True and _states(aim_db, drawing) == READ

@@ -194,9 +194,9 @@ MUTATIONS: tuple[Mutation, ...] = (
         description="the warm-up runs a schema check - DDL on the live database "
                     "from a background thread",
         path=APP / "warmup.py",
-        anchor="    acronyms.harvest(allowed_document_ids=every_document_id())",
+        anchor="    acronyms.warm_all()",
         replacement="    from . import fts_index\n    fts_index.ensure_schema.uncached()\n"
-                    "    acronyms.harvest(allowed_document_ids=every_document_id())",
+                    "    acronyms.warm_all()",
         target=_T, keyword="never_writes",
     ),
     # ---------------------------------------------------------------- Ollama
