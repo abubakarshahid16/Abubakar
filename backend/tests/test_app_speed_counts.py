@@ -237,3 +237,70 @@ def test_work_that_came_in_after_a_quiet_time_is_not_a_standstill(
     worker.last_progress = time.time() - 4000
     reasons = worker.status()["stalled_reasons"]
     assert any("no_progress" in r for r in reasons) is stalled
+
+
+def _text(conn, doc: str, ordinal: int, text: str) -> None:
+    with conn:
+        conn.execute(
+            "INSERT INTO chunks (id, document_id, filename, ordinal, page_start, page_end, text, token_count, content_hash,"
+            " retrievable) VALUES (?, ?, 'f', ?, ?, 1, ?, 2, 'h', 1)",
+            (f"{doc}-t{ordinal}", doc, ordinal, ordinal, text),
+        )
+
+
+def test_expected_deliverables_are_read_from_a_paper_once(conn, monkeypatch):
+    from app import deliverables
+
+    _write(conn, "a", 0)
+    _write(conn, "b", 0)
+    _text(conn, "a", 7, "WBS 1.2 shall submit a drawing.")
+    _text(conn, "b", 8, "Section 3.4: submit a report. ")
+    read, real = [], deliverables.read_asked
+
+    def read_asked(document_ids):
+        read.extend(document_ids)
+        return real(document_ids)
+
+    monkeypatch.setattr(deliverables, "read_asked", read_asked)
+
+    def rows(scope):
+        deliverables.infer_expectations(allowed_document_ids=frozenset(scope))
+        return sorted(
+            (
+                r["wbs_code"],
+                r["deliverable_type"],
+                r["source_document_id"],
+                r["source_page"],
+            )
+            for r in deliverables.expected_missing(
+                allowed_document_ids=frozenset(scope)
+            )
+        )
+
+    both = [("1.2", "drawing", "a", 7), ("3.4", "report", "b", 8)]
+    assert rows({"a", "b"}) == both and read == ["a", "b"]
+    writes = conn.total_changes
+    assert rows({"a", "b"}) == both and read == ["a", "b"]
+    assert conn.total_changes == writes, "nothing changed, nothing is written"
+    assert rows({"a"}) == both[:1] and rows(set()) == []
+    _text(conn, "b", 9, "WBS 5.6 deliverable: a drawing")
+    assert rows({"a", "b"}) == [*both, ("5.6", "drawing", "b", 9)] and read[2:] == ["b"]
+
+
+def test_a_paper_taken_out_of_the_index_takes_its_number_with_it(conn):
+    """`sheet_chunks.withhold` (a workbook marked as the comment-sheet template) goes through the one function that keeps the numbers."""
+    import inspect
+
+    from app import sheet_chunks
+
+    assert "fts_index.delete_document_rows(conn" in inspect.getsource(
+        sheet_chunks.withhold
+    )
+    _write(conn, "a", 2)
+    _write(conn, "b", 3)
+    with conn:
+        fts_index.delete_document_rows(conn, "b")
+    kept = conn.execute(
+        "SELECT document_id, passages FROM keyword_index_documents"
+    ).fetchall()
+    assert [tuple(r) for r in kept] == [("a", 2)]

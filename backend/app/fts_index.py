@@ -552,7 +552,7 @@ def recount_documents() -> int:
             counts = _count_every_row(conn)
             conn.execute("DELETE FROM keyword_index_documents")
             conn.executemany("INSERT INTO keyword_index_documents (document_id, passages) VALUES (?, ?)", counts.items())
-    except sqlite3.OperationalError as exc:  # the app opens all the same: `counts_by_document` counts by itself when the sum is off
+    except sqlite3.Error as exc:  # the app opens all the same: `counts_by_document` counts by itself when the sum is off
         log.warning("keyword index: the passages per paper were not counted at the start (%s)", exc)
         return 0
     return len(counts)

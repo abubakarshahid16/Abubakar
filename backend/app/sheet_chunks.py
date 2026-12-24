@@ -127,8 +127,8 @@ def withhold(document_id: str) -> bool:
     fts_index.ensure_schema(conn)  # the keyword table is made on first use
     why = WHY_TEMPLATE if held[1] == CRS_TEMPLATE else WHY_WAITING
     with conn:
+        fts_index.delete_document_rows(conn, document_id)
         for table in (
-            *fts_index.TABLES,
             "chunk_vectors",
             "chunks",
             "intake_blocks",
