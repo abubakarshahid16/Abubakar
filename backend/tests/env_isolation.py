@@ -276,6 +276,7 @@ EGRESS_SAFE: dict[str, object] = {
     "drawing_tags_enabled": True,  # local only: tags on drawings read by code from the text layer; sends nothing out
     "pid_graph_enabled": True,  # local only: a drawing's symbols and connections read by code from its lines; sends nothing out
     "pid_ocr_words_enabled": True,  # local only: the recogniser reads a drawing sheet with no text layer; sends nothing out
+    "company_standard_clear_by_itself": True,  # local only: a clear new standard comes into use for reviews; sends nothing out
     "ocr_sheets_in_parts": True,  # local only: a drawing sheet is recognised in parts; sends nothing out
     # a drawing page's structured reading: code's part local; its picture part needs the library picture lane and the host switch
     # (off here), so nothing is sent; its own tests turn the lane on with a thread playing the app

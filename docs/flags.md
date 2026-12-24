@@ -94,6 +94,7 @@ does not make one.
 | `technical_queries_enabled` | `False` | permanent | | | THE WAY BACK for the whole technical-query feature (order 14, 25 Nov 2026): off, every route answers 404 and does nothing, no tables are made, no mailbox is polled, no Gmail call opens a socket, and the menu entry is absent. Gmail is read-only; sending is locked in code until the owner writes "sending approved". |
 | `allow_unauthenticated_network_bind` | `False` | permanent | | | Safety override: serving the network with nobody signing in |
 | `api_docs_enabled` | `False` | permanent | | | Route docs off the developer machine only on purpose |
+| `company_standard_clear_by_itself` | `True` | permanent | | | Way back for new standards that come into use by themselves (`app/company_standard_clear.py`; owner, 24 Dec 2026): off, every held standard waits for an administrator. What already came into use stays |
 | `ocr_sheets_in_parts` | `True` | permanent | | | Way back for reading drawing sheets in parts at full size (`app/sheet_ocr.py`): off, a sheet is recognised as one picture made 2,000 dots long, and one with only stamps in its text layer is not recognised |
 | `ocr_use_cls` | `True` | permanent | | | OCR tuning measured in ADR-0005 |
 | `answer_model_allow_remote_host` | `False` | permanent | | | Egress gate for the local-model URL (rule 1) |

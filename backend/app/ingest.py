@@ -494,6 +494,12 @@ class IngestionWorker(ReviewDrain):
             self.last_error = errors.record_failure(exc, stage="paper_covers_backfill")
             return False
 
+    def _drain_clear_standards(self) -> bool:
+        """New standards whose number and edition are clear come into use (`company_standard_clear.step`); never raises."""
+        from . import company_standard_clear
+
+        return company_standard_clear.step()
+
     def _run(self) -> None:
         from . import local_model_gate
 
@@ -524,6 +530,8 @@ class IngestionWorker(ReviewDrain):
                     # What each paper covers and names, from its stored text: about 0.03 s a paper, so it goes before the drawings, whose
                     # lines take minutes each (24 Dec 2026: on live it stood behind them and had not begun)
                     if self._drain_paper_covers():
+                        continue
+                    if self._drain_clear_standards():
                         continue
                     # LOWER STILL: one already-held document looked at for drawing tags, then back to real work first
                     if self._drain_drawing_tags():

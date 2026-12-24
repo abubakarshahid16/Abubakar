@@ -816,6 +816,9 @@ class Settings(SettingsExt, BaseSettings):
     #: 18 Oct data were granted by a non-admin, so "every" would hold them).
     #: Env: COMPANY_STANDARD_CONFIRM_FROM (ISO time, UTC).
     company_standard_confirm_from: str = "2026-10-18T00:00:00"
+    #: A held standard whose number and edition are clear, the only file of its number, comes into use by itself (owner, 24 Dec 2026;
+    #: `company_standard_clear`). False: every held one waits for an administrator. Env: COMPANY_STANDARD_CLEAR_BY_ITSELF.
+    company_standard_clear_by_itself: bool = True
     #: WHICH AI READING runs inside extraction (the engine is still
     #: DATASHEET_AI_READER; with that "off" no AI reading runs in any mode):
     #:   "form"  - THE DEFAULT (planner 17 Oct, #882): TWO model passes per

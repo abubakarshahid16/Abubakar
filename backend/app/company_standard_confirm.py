@@ -122,6 +122,11 @@ def held_readable(allowed_document_ids: frozenset[str]) -> list[str]:
     return [row["id"] for row in _held_current(allowed_document_ids)]
 
 
+def held_everywhere() -> frozenset[str]:
+    """The ids of every held standard, whoever may read it: for the app's own look (`company_standard_clear`)."""
+    return frozenset(row["id"] for row in _held_current(None))
+
+
 def list_held() -> list[dict]:
     """Every held Company standard, for the administrator's list: id, file
     name and first upload time. Admin-only at the route."""
@@ -214,6 +219,7 @@ __all__ = [
     "NotAnAdministrator",
     "confirm",
     "held_clause",
+    "held_everywhere",
     "held_ids",
     "held_readable",
     "list_held",
