@@ -779,6 +779,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `slot_options` | #882: a heading over options that each have a drawn slot is filed as "<heading> - <option>", not as the heading's value and a fragment |
 | `standard_ids` | ONE matcher for standard identifiers (W3, #452; audit A02, A03) |
 | `standards` | The Standards Library: clause hierarchy, atomic requirements, revisions |
+| `citations_ahead` | After a start, and within a minute of a new paper or rule book: the standards each paper names, read on a background line, so the missing-standards list opens at once |
 | `standard_finder` | Many cited standards looked up among the held ones: `applicability.find_standard`'s answer, with each held name read once |
 | `standards_acquisition` | Standards beyond the client's own: WHERE to get a missing one, and a record of getting it |
 | `standards_inventory` | Standards inventory (B5 part 2): family, edition/revision, licence status, cover-page backfill, and which stan |
