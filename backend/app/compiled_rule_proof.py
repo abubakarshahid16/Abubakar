@@ -41,6 +41,7 @@ from .compiled_rule_shape import cue_spans as _cue_spans
 from .converter_gates import as_printed_on, fold_for_gate, in_example, quote_unreadable
 from .converter_gates import fold as _fold
 from .datasheet_ai import unit_in_quote
+from .number_pictures import readings
 
 MIN_QUOTE_CHARS = 8
 #: The strength of a rule whose scope may sit outside its own sentence. An approval path can refuse it by this word.
@@ -171,7 +172,7 @@ def quote_verified(quote: object, page_text: str | None) -> bool:
     return (
         len(words) >= MIN_QUOTE_CHARS
         and bool(page_text)
-        and quote_on_page(words, join_hyphens(page_text))
+        and any(quote_on_page(words, join_hyphens(text)) for text in readings(page_text))
     )
 
 

@@ -25,6 +25,8 @@ from __future__ import annotations
 import bisect
 import re
 
+from .number_pictures import readings
+
 _WHITESPACE = re.compile(r"\s+")
 
 #: The owner's closed list, items 1-3. Item 4 is `_WHITESPACE`.
@@ -49,7 +51,7 @@ def quote_verified(quote: str | None, source_text: str | None) -> bool:
     needle = _collapse(quote)
     if not needle:
         return False
-    return needle in _collapse(source_text)
+    return any(needle in _collapse(text) for text in readings(source_text))
 
 
 # ------------------------------------------- a quote offered as a CLAIM's proof

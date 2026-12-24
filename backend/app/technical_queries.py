@@ -17,6 +17,7 @@ from typing import Any
 
 from . import technical_query_direction as _direction
 from .db import connect
+from .number_pictures import without
 
 #: A query in one of these needs nothing more from the team: never waiting, never late (answered and confirmed, or set aside).
 CLOSED_STATUSES = ("resolved", "duplicate", "cancelled")
@@ -531,14 +532,15 @@ def _quote_on_pages(conn, document_id: str, start: int, end: int, quote: str, *,
     if not wanted:
         return False
     # read ACROSS the passage's own pages: a passage running from one page onto the next is on its pages, never "not found"
-    pages = " ".join(
-        _squash(_page_text(row)) for row in _source_pages(conn, document_id, start, end)
-    )
-    if wanted in pages:
-        return True
     from . import technical_query_tables
 
-    return rows and technical_query_tables.still_on_page(quote, pages)
+    texts = [_page_text(row) for row in _source_pages(conn, document_id, start, end)]
+    # a quote kept before the page was read with its pictured clause numbers stands on the page without them
+    for read in (texts, [without(t) for t in texts]):
+        pages = " ".join(_squash(t) for t in read)
+        if wanted in pages or (rows and technical_query_tables.still_on_page(quote, pages)):
+            return True
+    return False
 
 
 def quote_span(conn, document_id: str, start: int | None, end: int | None, quote: str | None) -> tuple[int | None, int | None]:
@@ -551,10 +553,13 @@ def quote_span(conn, document_id: str, start: int | None, end: int | None, quote
     wanted = _squash(quote)
     if not wanted:
         return start, end
+    read = [(row["page_no"], _page_text(row)) for row in _source_pages(conn, document_id, start, end)]
+    if wanted not in " ".join(_squash(t) for _, t in read):
+        read = [(no, without(t)) for no, t in read]  # as `_quote_on_pages`
     joined, bounds = "", []  # bounds: (first offset of the page's text, page number)
-    for row in _source_pages(conn, document_id, start, end):
-        bounds.append((len(joined), row["page_no"]))
-        joined += _squash(_page_text(row)) + " "
+    for no, text in read:
+        bounds.append((len(joined), no))
+        joined += _squash(text) + " "
     # on word boundaries, as the quote check reads it ("10 bar at inlet" is not in "110 bar at inlet")
     edge_l = r"(?<![A-Za-z0-9])" if wanted[0].isalnum() else ""
     edge_r = r"(?![A-Za-z0-9])" if wanted[-1].isalnum() else ""

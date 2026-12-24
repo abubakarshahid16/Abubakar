@@ -29,6 +29,13 @@ before it is stale.
     python scripts/reindex_chunking.py                    # report only
     python scripts/reindex_chunking.py --apply            # rebuild the stale ones
     python scripts/reindex_chunking.py --apply --doc ID   # one document
+    python scripts/reindex_chunking.py --apply --again --docs-file IDS.txt
+                                                          # these, stale or not
+
+`--again`: a change of the READER (clause numbers printed as pictures,
+`app.number_pictures`) shows only when a page is read again; the stored text
+looks unchanged, so such a document is not "stale". It is read again when it
+is named.
 
 REPORT (the default) reads a WAL-safe diagnostic copy of the database and
 writes nothing. It prints, per stale document, how many requirement rows a
@@ -69,7 +76,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "backend"))
 
 
-def _survey(conn: sqlite3.Connection, only: list[str] | None) -> list[dict]:
+def _survey(conn: sqlite3.Connection, only: list[str] | None, again: bool = False) -> list[dict]:
     from app import chunker
 
     rows = conn.execute("SELECT id, filename, status FROM documents ORDER BY filename").fetchall()
@@ -77,7 +84,7 @@ def _survey(conn: sqlite3.Connection, only: list[str] | None) -> list[dict]:
     for row in rows:
         if only and row["id"] not in only:
             continue
-        if not chunker.is_stale(conn, row["id"]):
+        if not again and not chunker.is_stale(conn, row["id"]):
             continue
         try:
             reqs = conn.execute(
@@ -102,9 +109,15 @@ def main(argv: list[str] | None = None) -> int:
                     default=REPO / "backend" / "data" / "rag_intelligence.sqlite")
     ap.add_argument("--apply", action="store_true", help="rebuild (server must be stopped)")
     ap.add_argument("--doc", action="append", help="limit to this document id (repeatable)")
+    ap.add_argument("--docs-file", type=Path, help="document ids to limit to, one on a line")
+    ap.add_argument("--again", action="store_true", help="read the named documents again although they are not stale")
     ap.add_argument("--acknowledge-orphaned-findings", action="store_true",
                     help="also rebuild documents whose requirements review findings cite")
     args = ap.parse_args(argv)
+    if args.docs_file:
+        args.doc = [*(args.doc or []), *args.docs_file.read_text().split()]
+    if args.again and not args.doc:
+        ap.error("--again needs the documents by name (--doc or --docs-file)")
     path = args.db.resolve()
     if not path.is_file():
         raise SystemExit(f"no database at {path}")
@@ -116,7 +129,7 @@ def main(argv: list[str] | None = None) -> int:
         copy = live_guard.diagnostic_copy(path) if live_guard.is_live_shaped(path) else path
         conn = sqlite3.connect(f"file:{copy}?mode=ro", uri=True)
         conn.row_factory = sqlite3.Row
-        stale = _survey(conn, args.doc)
+        stale = _survey(conn, args.doc, args.again)
         total = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
         print(json.dumps({"documents": total, "stale": len(stale), "stale_documents": stale},
                          indent=1))
@@ -138,7 +151,7 @@ def main(argv: list[str] | None = None) -> int:
                        # "table pages has no column named ocr_route" - reindex_chunking
                        # must not depend on run order against other scripts or the server.
     conn = db.connect()
-    stale = _survey(conn, args.doc)
+    stale = _survey(conn, args.doc, args.again)
     done, skipped = [], []
     for doc in stale:
         doc_id = doc["document_id"]

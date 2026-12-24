@@ -326,6 +326,18 @@ def _fold(text: str | None) -> str:
     return "".join(ch for ch in (text or "").lower() if ch.isalnum())
 
 
+def _across_a_number(conn: sqlite3.Connection, document_id: str, page: int | None, needle: str, chunks: list, folded: dict[str, str]) -> str | None:
+    """The new chunk a sentence begins in, when it stands on its page except that a clause number printed as a picture now runs through
+    it (`number_pictures`); None when the sentence is not on the page even without those numbers."""
+    from .number_pictures import without
+
+    row = conn.execute("SELECT text FROM pages WHERE document_id = ? AND page_no = ?", (document_id, page)).fetchone()
+    if row is None or needle not in _fold(without(row[0])):
+        return None
+    here = [c["id"] for c in chunks if c["page_start"] <= page <= c["page_end"]]
+    return next((i for i in here if needle[:24] in folded[i]), None)
+
+
 def reattach_requirements_after_rechunk(conn: sqlite3.Connection, document_id: str,
                                         detached: list[dict],
                                         actor: dict | None = None) -> dict:
@@ -366,6 +378,9 @@ def reattach_requirements_after_rechunk(conn: sqlite3.Connection, document_id: s
                         target = c["id"]
                         counts["repointed"] += 1
                         break
+                else:
+                    if target := _across_a_number(conn, document_id, r["page"], needle, new_chunks, folded):
+                        counts["repointed"] += 1
         if target is not None:
             conn.execute("UPDATE standard_requirements SET chunk_id = ? WHERE id = ?",
                          (target, r["id"]))

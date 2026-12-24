@@ -858,7 +858,8 @@ def _supersede(document_id: str, ids: list[str], run_id: str, *, action: str) ->
 
 
 def _carry_text(text: str | None) -> str:
-    return " ".join(str(text or "").split())
+    """The words a label is about: a clause number the paper prints in front of the sentence is not among them."""
+    return requirements_3b.without_mark(" ".join(str(text or "").split()))
 
 
 #: The run id a RE-CHUNK writes on the rules whose chunk it removed (`orphan_guard`, "xrun_rechunk_<time>"): they are

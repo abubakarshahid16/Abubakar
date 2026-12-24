@@ -44,6 +44,7 @@ from pathlib import Path
 from . import pdf_headings, reading_state, section_index, word_pages
 from .config import settings
 from .db import connect
+from .number_pictures import readings
 
 FORMAT = "review-playbook/1"
 PLAYBOOK_DIR = Path(__file__).parent / "reference" / "playbooks"
@@ -258,7 +259,7 @@ def _sentence(text: str, phrases: tuple[str, ...]) -> str | None:
 def quote_in(quote: str, text: str) -> bool:
     """Is `quote` really in `text`? Whitespace and case do not matter; nothing else."""
     q = " ".join((quote or "").lower().split())
-    return bool(q) and q in " ".join((text or "").lower().split())
+    return bool(q) and any(q in " ".join(t.lower().split()) for t in readings(text))
 
 
 def _own_text(chunk: dict) -> str:
