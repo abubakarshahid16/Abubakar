@@ -27,8 +27,8 @@ THE RULES (CLAUDE.md rules 4 and 5):
     count when the words beside it are exactly one value the person's documents hold ("how many mechanical datasheets", "how many
     documents with status IFR"): an intersection, never a union (rule 5). A breakdown by them is `chat_library_counts`';
   * standards: company standards by role plus held public standards with no role (`technical_query_contracts.standard_entries`, the
-    general review's rule-book definition); contracts: role CONTRACT_DOCUMENT or a recorded kind "contract"; specifications: role
-    SPECIFICATION; submittals: role CONTRACTOR_SUBMITTAL; procedures, datasheets, drawings, calculations, studies: the recorded kind.
+    general review's rule-book definition); contracts and specifications: the Documents page's button (what the paper
+    is, not the package it came in); submittals: role CONTRACTOR_SUBMITTAL; procedures, datasheets, drawings, calculations, studies: the recorded kind.
 
 NOT BEHIND CHAT_DATABASE_TOOLS_ENABLED: that switch guards the records answers (`chat_records`, `chat_db_tools`), whose three gaps
 (update 14) were no document ids, a selection bypassed, and the block list. A count, and a count's list, is written by code and
@@ -266,10 +266,12 @@ def _button_listed(label: str, where) -> str:
     return f'the Documents page: press the "{label}" button{more}'
 
 
-def _contracts(kinds: dict[str, str], lib, where) -> _Counted:
-    ids = frozenset(d for d in lib if kinds.get(d) == "contract")
-    return _Counted(f"{_plural(len(ids), 'contract document', 'contract documents')} {YOU}{_where_words(where)} (the Documents page's "
-                    "Contract button counts the same).", ids, _button_listed("Contract", where))  # fmt: skip
+def _by_button(kinds: dict[str, str], lib, button: str, one: str, many: str, where) -> _Counted:
+    from . import document_register as R
+
+    ids, label = frozenset(d for d in lib if kinds.get(d) == button), dict(R.BUTTONS)[button]
+    return _Counted(f"{_plural(len(ids), one, many)} {YOU}{_where_words(where)} (the Documents page's "
+                    f"{label} button counts the same).", ids, _button_listed(label, where))  # fmt: skip
 
 
 def _by_role(conn, lib, role: str, one: str, many: str, where) -> _Counted:
@@ -402,9 +404,9 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], query_attachm
         elif subject.startswith("standards"):
             counted = _standards(conn, lib, subject.partition(":")[2] or None, got.where)
         elif subject == "contracts":
-            counted = _contracts(kinds, lib, got.where)
+            counted = _by_button(kinds, lib, "contract", "contract document", "contract documents", got.where)
         elif subject == "specifications":
-            counted = _by_role(conn, lib, "SPECIFICATION", "specification", "specifications", got.where)
+            counted = _by_button(kinds, lib, "specification", "specification", "specifications", got.where)
         elif subject == "submittals":
             counted = _by_role(conn, lib, "CONTRACTOR_SUBMITTAL", "contractor submittal", "contractor submittals", got.where)
         elif subject.startswith("kind:"):

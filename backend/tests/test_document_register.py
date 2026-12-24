@@ -339,8 +339,10 @@ def test_a_team_filter_says_how_many_it_hides(world):
 
 def test_buttons_are_the_plain_words_and_the_counts_are_over_what_the_person_may_open(world):
     page = _get(world, "reader")
-    assert [b["label"] for b in page["buttons"]] == ["All", "Contract", "Standard", "Datasheet", "Procedure", "Drawing", "P&ID",
-                                                    "Calculation", "Specification", "HAZOP/Study", "Correspondence", "Submittal",
+    assert [b["label"] for b in page["buttons"]] == ["All", "Contract", "Standard", "Company procedures and regulations",
+                                                    "Datasheet", "Procedure", "Drawing", "P&ID",
+                                                    "Calculation", "Specification", "Studies and reports",
+                                                    "Lists and registers", "Other design papers", "Correspondence", "Submittal",
                                                     "Other"]
     by = {b["id"]: b["count"] for b in page["buttons"]}
     assert by["all"] == 4 and by["contract"] == 1 and by["standard"] == 1 and by["drawing"] == 1 and by["correspondence"] == 1
