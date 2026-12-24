@@ -192,6 +192,18 @@ def referred_in(text: str) -> list[str]:
     return list(dict.fromkeys(m.group(1) for m in _REFERS.finditer(text or "")))
 
 
+#: The words that forbid; what stands beside them is the thing forbidden.
+_FORBIDS = re.compile(r"\b(?:shall not be (?:used|permitted|allowed|installed)|shall not|must not|(?:is|are) not (?:allowed|permitted|acceptable)|not (?:allowed|permitted|acceptable)|(?:is|are) prohibited|prohibited)\b", re.IGNORECASE)
+
+
+def forbidden(said: str, exception: str) -> str:
+    """The words of a forbidding sentence before its exception, without the forbidding words; "" when it forbids nothing there."""
+    head = said.split(exception, 1)[0]
+    if not _FORBIDS.search(head):
+        return ""
+    return " ".join(_FORBIDS.sub(" ", re.sub(r"^\s*(?:\d{1,3}(?:\.\d{1,3}){0,5}\.?\s+)?", "", head)).split()).strip(" ,;:.")
+
+
 class Followed:
     """What code looked up for one query: {what: refs found}, and what it could not."""
 
@@ -216,11 +228,15 @@ def follow_up(run: Any, conn, numbers: list[int], subject: str) -> Followed:
                 # what the query is about, then the exception's own words: with the clause's sentence in front the clause it means came eighth (23 Dec 2026)
                 words = f"{subject} {exception}" if subject else said
                 lookups.append((("exception", doc, said[:200]), f'[S{n}] says "{exception[:160]}"', lambda doc=doc, words=words: _search(run, conn, doc, words[:400], GENERAL_HITS if doc in general else HITS)))
+                # "X is not allowed, except ...": the clause that means the exception may name only X, so X alone is searched for too: with the query's
+                # subject in front that clause came 24th, alone 3rd (24 Dec 2026)
+                if doc not in general and (thing := forbidden(said, exception)):
+                    lookups.append((("forbidden", doc, said[:200]), f'[S{n}] forbids "{thing[:160]}" with an exception', lambda doc=doc, words=thing: _search(run, conn, doc, words[:400])))
         for clause in referred_in(text):
             if not _read_already(run, doc, clause):
                 lookups.append((("clause", doc, clause), f"[S{n}] sends to its clause {clause}", lambda doc=doc, clause=clause: _clause(run, conn, doc, clause)))
     # a technical standard's exceptions first: the contract's general clauses ("notwithstanding", "unless agreed") are nearly the same in every query
-    for key, what, look in sorted(lookups, key=lambda one: one[0][1] in general):
+    for key, what, look in sorted(lookups, key=lambda one: (one[0][1] in general, one[0][0] == "forbidden")):
         if key in out.done:
             continue
         if len(out.done) >= MOST_LOOKUPS or run._over(run.cancel):
