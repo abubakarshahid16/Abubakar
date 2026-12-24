@@ -110,8 +110,9 @@ export function titleLine(row: Pick<RegisterRow, "number" | "title" | "name" | "
 
 /** How a list is best read: files sharing a number stand together; everything else, newest first. */
 export interface Order { sort: RegisterSort; direction: "asc" | "desc" }
-export const firstSort = (need: RegisterNeedId | null): Order =>
-  need === "same_number" ? { sort: "number", direction: "asc" } : { sort: "uploaded_at", direction: "desc" };
+/** The contract stands in its own order: schedule by schedule, each with its attachments, the newest revision first. */
+export const firstSort = (need: RegisterNeedId | null, button?: string): Order =>
+  !need && button === "contract" ? { sort: "title", direction: "asc" } : need === "same_number" ? { sort: "number", direction: "asc" } : { sort: "uploaded_at", direction: "desc" };
 
 /** While words are searched: the paper that fits them best stands first. */
 export const BEST: Order = { sort: "best", direction: "asc" };
@@ -129,13 +130,23 @@ export function listWords(page: RegisterPage, button: string, need: RegisterNeed
   return button === "all" && !type ? `${n(page.total)} ${papers}${found}` : `${n(page.total)} ${papers} under ${kind}${found}`;
 }
 
+/** What a search that found no paper with every word says: which word is missing, and from how many of the papers listed. */
+export function missingWords(page: RegisterPage): string {
+  const missing = page.missing_words ?? [];
+  if (missing.length === 0) return "No paper has all of these words. These have all but one.";
+  if (missing.length === 1) return `No paper has all of these words. In ${page.total === 1 ? "this one" : "all of these"}, "${missing[0]!.word}" is missing.`;
+  return `No paper has all of these words. Missing: ${missing.map((m) => `"${m.word}" in ${n(m.papers)}`).join(", ")}.`;
+}
+
 /** A row's standing in one word or two, with the full sentence: what a person recorded first, then what still needs a person. */
 export function standing(row: RegisterRow): { word: string; why: string } | null {
   const others = row.same_number?.length ?? 0;
   if (row.state === "superseded") return { word: "Superseded", why: row.state_words ?? "Superseded" };
   if (row.state === "current") return { word: "Current", why: "A person recorded that this paper replaces an earlier one" };
+  if (row.older_than) return { word: "Older revision", why: `${row.older_than.revision ? `Revision ${row.older_than.revision}` : "A higher revision"} of ${row.part ?? "the same paper"} is in the library too` };
   if (row.needs?.includes("same_number")) return { word: "Shared number", why: `${others} other ${others === 1 ? "file has" : "files have"} the same document number` };
   if (row.duplicate_of.length > 0) return { word: "Same content", why: "Another file holds the same content" };
+  if (row.also_held?.length) return { word: "Same part", why: `${row.also_held.length} other ${row.also_held.length === 1 ? "file is" : "files are"} also ${row.part ?? "this part"}, in the same revision` };
   if (row.needs?.includes("role")) return { word: "Say what it is for", why: "Nobody has said how this paper is used: the contract, a standard, or something to review" };
   return null;
 }

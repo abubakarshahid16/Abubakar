@@ -66,7 +66,7 @@ def found(scope, q: str) -> dict:
     """{ids, partial}: the papers the find box of the Documents page finds for the same words (any order, its own titles and tags), best
     first, so the two boxes never disagree (walk of 24 Dec 2026: none here, six there). Only papers `scope` may read."""
     rows = document_register_list.all_rows(scope)
-    matches, partial, _ = document_register_search.rank(connect(), rows, q, dict(document_register.BUTTONS))
+    matches, partial, *_ = document_register_search.rank(connect(), rows, q, dict(document_register.BUTTONS))
     return {"ids": sorted(matches, key=lambda i: (-matches[i], i)), "partial": partial and bool(matches)}
 
 

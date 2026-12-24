@@ -1,0 +1,100 @@
+"""The contract's papers in the contract's own order, with the names its own index gives them, and an older revision marked (walk as a manager,
+25 Dec 2026). INVENTED papers only."""
+
+from __future__ import annotations
+
+import pytest
+
+from app import access
+from app import contract_papers as C
+from app import document_register_list as L
+from tests.test_document_register_shown import CON, _doc, temp_db  # noqa: F401 - the fixture is used below
+
+INDEX = """Invented Widget Project
+CONTRACT No. AB001CD99
+Contract Index
+Page 1 of 2
+CONTRACT INDEX \u2013 CONTRACT NO. AB001CD99
+Schedule \u201cA\u201d General Terms
+Appendix 1 \u2013 Insurances
+Schedule \u201cB\u201d Job Specification and its Attachments
+Attachment IA - Offices
+Attachment II \u2013 Critical Milestones
+Schedule \u201cC\u201d Price
+Attachment I & II \u2013 Proposal Form
+Attachment IIIC \u2013 Rates for Equipment
+Annexure 1 to Att. V \u2013 Sample Guarantee"""
+
+
+@pytest.mark.parametrize(("name", "page", "words"), [
+    ("08c - SCHEDULE A - Att II - Manpower - Rev 04.pdf", "", "Schedule A, Attachment II"),
+    ("10a - SCHEDULE C - Att I _ II - Proposal Form.pdf", "", "Schedule C, Attachment I & II"),
+    ("09a - SCHEDULE B - Att I A - Offices.pdf", "", "Schedule B, Attachment I A"), ("X - SCHEDULE B - Attachment IA.pdf", "", "Schedule B, Attachment I A"),
+    ("SCHEDULE K - ATTCHMENT IV.pdf", "", "Schedule K, Attachment IV"), ("SCHEDULE M - Attachment V Exhibit III.pdf", "", "Schedule M, Attachment V, Exhibit III"),
+    ("SCHEDULE A - APPENDIX 1.pdf", "", "Schedule A, Appendix 1"), ("Schedule E - Choice of Law.pdf", "", "Schedule E"),
+    ("Widget Project.pdf", 'Widget Project\nTender No. AB001CD99\nSCHEDULE "C"\nATTACHMENT III C\nRates', "Schedule C, Attachment III C"),
+    ("ANNEXURE I.pdf", "ANNEXURE I\nSCHEDULE C- ATTACHMENT V\nSAMPLE", "Schedule C, Attachment V, Annexure 1"),
+    ("Widget Project.pdf", "The rates follow Paragraph 9 of SCHEDULE \u201cA\u201d and are inclusive.", None), ("Widget list.pdf", "", None),
+])
+def test_which_part_a_file_is(name, page, words):
+    part = C.part_of([name], None, page)
+    assert (part and part.words) == words
+
+
+def test_the_contracts_own_index_names_its_parts():
+    names = {part.words: name for part, name in C.index_names([INDEX, "Invented Widget Project\nContract Index\nPage 2 of 2\nSchedule \u201cD\u201d Safety"]).items()}
+    assert names == {
+        "Schedule A": "General Terms", "Schedule A, Appendix 1": "Insurances", "Schedule B": "Job Specification", "Schedule B, Attachment I A": "Offices",
+        "Schedule B, Attachment II": "Critical Milestones", "Schedule C": "Price", "Schedule C, Attachment I & II": "Proposal Form",
+        "Schedule C, Attachment III C": "Rates for Equipment", "Schedule C, Attachment V, Annexure 1": "Sample Guarantee", "Schedule D": "Safety"}
+    assert C.index_names(["Schedule A General Terms"]) == {}
+
+
+def _rows(ids, **more):
+    return {r["document_id"]: r for r in _page(ids, **more)["rows"]}
+
+
+def _page(ids, **more):
+    return L.listing(access.AccessScope(user_id=None, allowed_document_ids=frozenset(ids)), button="contract", **{"sort": "title", **more})
+
+
+@pytest.fixture()
+def contract(temp_db):  # noqa: F811
+    _doc("b6", "09 - SCHEDULE B - Job Specification- Rev 06.pdf", "", role=CON)
+    _doc("b7", "Schedule B - Job Specification- Rev 07.pdf", "", role=CON)
+    _doc("b7x", "SCHEDULE B JOB SPECIFICATION - Rev 07.pdf", "", role=CON)
+    _doc("b2", "SCHEDULE B - Attachment II - Rev 01.pdf", "", role=CON)
+    _doc("b9", "09k - SCHEDULE B - Att IX - Matrix of duties - Rev 00.pdf", "", role=CON)
+    _doc("a1", "SCHEDULE A - APPENDIX 1 - Rev 03.pdf", "", role=CON)
+    _doc("other", "Schedule B - Boat hire terms - Rev 01.pdf", "CONTRACT No. ZZ777YY55\nBoats", role=CON)
+    _doc("index", "Widget Project - Contract Index.pdf", INDEX, role=CON)
+    return ["b6", "b7", "b7x", "b2", "b9", "a1", "other", "index"]
+
+
+def test_the_newest_revision_first_and_the_older_one_marked(contract):
+    page = _page(contract)
+    assert [r["document_id"] for r in page["rows"] if r["part"]] == ["a1", "b7", "b7x", "b6", "other", "b2", "b9"]
+    rows = _rows(contract)
+    assert rows["b6"]["older_than"] == {"document_id": "b7x", "revision": "07"} and rows["b6"]["also_held"] == []
+    assert rows["b7"]["older_than"] is None and rows["b7"]["also_held"] == ["b7x"]
+    assert rows["other"]["older_than"] is None and rows["b6"]["state"] is None  # nothing says which one governs
+    assert rows["other"]["title"] == "Schedule B: Boat hire terms"  # another contract's schedule: this index does not name it
+    assert rows["b7"]["title"] == "Schedule B: Job Specification" and rows["a1"]["title"] == "Schedule A, Appendix 1: Insurances"
+    assert rows["b9"]["title"] == "Schedule B, Attachment IX: Matrix of duties"  # not in the index: its own words
+    assert rows["a1"]["where"]["title"] == C.WHERE_INDEX
+
+
+def test_a_search_never_puts_the_older_revision_first_and_finds_a_part_by_its_name_in_the_index(contract):
+    found = [r["document_id"] for r in _page(contract, q="job specification", sort="best")["rows"]]
+    assert found.index("b6") > max(found.index("b7"), found.index("b7x"))
+    assert [r["document_id"] for r in _page(contract, q="insurance", sort="best")["rows"]] == ["a1"]
+
+
+def test_a_paper_the_person_may_not_open_neither_marks_nor_names(contract):
+    rows = _rows(["b6", "a1"])
+    assert rows["b6"]["older_than"] is None and rows["a1"]["title"] == "Schedule A, Appendix 1"
+
+
+def test_a_search_says_which_word_is_missing(contract):
+    page = _page(contract, q="job specification bananas", sort="best")
+    assert page["partial_match"] and page["missing_words"] == [{"word": "bananas", "papers": page["total"]}]

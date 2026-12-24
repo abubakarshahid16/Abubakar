@@ -48,6 +48,11 @@ class RoleSuggestionOut(BaseModel):
     reason: str
 
 
+class OlderThanOut(BaseModel):
+    document_id: str
+    revision: str | None = None
+
+
 class RegisterRowOut(BaseModel):
     document_id: str
     name: str
@@ -66,6 +71,11 @@ class RegisterRowOut(BaseModel):
     state_words: str | None = None
     superseded_by: str | None = None
     duplicate_of: list[str]
+    #: Which part of the contract it is ("Schedule C, Attachment III C"), and the higher revision held of the same part.
+    part: str | None = None
+    older_than: OlderThanOut | None = None
+    #: Other files of the same part in the same revision.
+    also_held: list[str] = []
     same_number: list[SameNumberOut]
     #: The page's lists this paper stands on (`document_register_list.NEEDS`).
     needs: list[str]
@@ -98,6 +108,11 @@ class NeedOut(BaseModel):
     suggested: int | None = None
 
 
+class MissingWordOut(BaseModel):
+    word: str
+    papers: int
+
+
 class ReadAsOut(BaseModel):
     """A mistyped word of a search and the printed word it was read as."""
 
@@ -111,6 +126,8 @@ class RegisterPageOut(BaseModel):
     button: str
     #: No paper has every word typed in the find box: these miss one of them.
     partial_match: bool = False
+    #: Then: each word that is missing, and from how many of the papers listed.
+    missing_words: list[MissingWordOut] = []
     #: Words that stand in no paper, and what they were read as.
     read_as: list[ReadAsOut] = []
     total: int

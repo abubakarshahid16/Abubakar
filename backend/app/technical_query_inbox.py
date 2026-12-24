@@ -591,7 +591,7 @@ def describe(conn, rows: list[dict[str, Any]], readable: frozenset[str] | None =
             "deadline_state": deadline["state"],
             "deadline_note": deadline["note"],
             "days_left": left,
-            "next_action": _RECORD_ACTION[known["state"]] if known else next_action(row, status, deadline["state"]),
+            "next_action": _RECORD_ACTION[known["state"]] if known and status != AWAITING else next_action(row, status, deadline["state"]),
             "on_record": known,
             "test": technical_query_records.is_test(row),
         }

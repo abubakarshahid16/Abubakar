@@ -66,6 +66,7 @@ class Found(NamedTuple):
     scores: dict[str, float]  #: {document id: how well it matches}
     partial: bool = False  #: they miss one of the words
     read_as: tuple[tuple[str, str], ...] = ()  #: (word as typed, the word it was read as)
+    missing: dict[str, str] = {}  # noqa: RUF012 - never written to. When `partial`: {document id: the word it misses}
 
 
 class Word(NamedTuple):
@@ -310,6 +311,7 @@ def _rank(conn, rows: list[dict], words: list[Word], raw: str, kind_words: dict[
     recorded = _recorded_tags(conn)
     full: dict[str, float] = {}
     nearly: dict[str, float] = {}
+    misses: dict[str, str] = {}
     by_name: dict[str, float] = {}  # all words but one, every one of them in the paper's own name
     named = False  # a paper has every word without the help of `about`
     begun: dict[int, bool] = {}  # {word found: a printed word begins with it}
@@ -367,10 +369,10 @@ def _rank(conn, rows: list[dict], words: list[Word], raw: str, kind_words: dict[
             full[doc] = score
             named = named or not left_out(own)
         elif all_but_one(missing):
-            nearly[doc] = score
+            nearly[doc], misses[doc] = score, missing[0].typed
         if about and all_but_one(left_out(own)):
             by_name[doc] = score
     unknown = {w: i in begun for i, w in enumerate(words) if not begun.get(i) and not w.extra}
     if full and not named:
         full = {**by_name, **full}
-    return (Found(full) if full or not nearly else Found(nearly, True)), unknown
+    return (Found(full) if full or not nearly else Found(nearly, True, (), misses)), unknown
