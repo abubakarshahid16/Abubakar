@@ -366,3 +366,23 @@ def test_a_company_address_is_said_beside_the_email(tmp_path, client, monkeypatc
     (tmp_path / "register_series.local.json").write_text(json.dumps({"company": ["ABC"], "mail_domains": ["Company.test"]}), "utf-8")
     _seed(tmp_path, form=docx(FORM_A), sender="Bo <bo@company.test>")
     assert client.get("/api/technical-queries/q1/returned-document").json()["email_caution"] == technical_query_eml.CAUTION_COMPANY
+
+
+def test_an_open_point_holds_the_email_of_an_approved_reply_and_leaves_the_approval(tmp_path, client):
+    _seed(tmp_path, form=docx(FORM_A))
+    url = "/api/technical-queries/q1"
+    before = client.get(f"{url}/returned-document").json()
+    assert before["email_ready"] and before["email_may_hold"] and not before["email_held"]
+    assert client.post(f"{url}/email-hold", json={"why": "Settle the invented pressure"}).status_code == 200
+    held = client.get(f"{url}/returned-document").json()
+    assert held["approved"] and held["email_held"] and not held["email_ready"] and held["reply_text"] is None and "invented pressure" in held["email_why_not"]
+    assert client.get(f"{url}/reply-email.eml").status_code == 409
+    with db.connect() as conn:
+        assert conn.execute("SELECT status FROM technical_queries WHERE id='q1'").fetchone()[0] == "approved"
+    assert client.post(f"{url}/email-hold", json={"why": None}).status_code == 200
+    assert client.get(f"{url}/returned-document").json()["email_ready"] and client.get(f"{url}/reply-email.eml").status_code == 200
+
+
+def test_an_open_point_needs_an_approved_reply(tmp_path, client):
+    _seed(tmp_path, status="awaiting_review", form=docx(FORM_A))
+    assert client.post("/api/technical-queries/q1/email-hold", json={"why": "x"}).status_code == 409

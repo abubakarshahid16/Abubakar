@@ -13,6 +13,7 @@ import { reportPage } from "../components/viewer/ReportViewer";
 import { Button, ButtonLink, Notice, Row, SelectField, TextField } from "../components/kit/Kit";
 import { formatWhen } from "../format/when";
 import { ContractorEmailPreview, InternalReviewEmail } from "./TechnicalQueryEmails";
+import { TechnicalQueryEmailHold } from "./TechnicalQueryEmailHold";
 
 type Load = { state: "loading" } | { state: "off" } | { state: "ready"; doc: ReturnedDocument } | { state: "refused"; message: string };
 
@@ -321,6 +322,7 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKin
               {doc.email_on_record && <Button data-testid="looked-at-record" disabled={looking} onClick={() => { setLooking(true); setLookedError(null); void technicalQueriesApi.lookedAtRecord(queryId).then((r) => { setLooking(false); if (r.ok) setAddressChanges((n) => n + 1); else setLookedError(r.error.message); }); }}>I looked at it: prepare this e-mail</Button>}
               {lookedError && <p role="alert" className="mt-1">{lookedError}</p>}
             </>}
+            {doc.email_may_hold && (doc.email_ready || doc.email_held) && <TechnicalQueryEmailHold key={`${queryId}-${draftId ?? ""}`} queryId={queryId} held={Boolean(doc.email_held)} onChanged={() => setAddressChanges((n) => n + 1)} />}
           </div> : emailOff}
           {doc.approved && doc.test_send && <SendTestCopy onAddressChanged={() => setAddressChanges((n) => n + 1)} key={`${doc.test_send.draft_id}-${doc.attachment_id ?? ""}-${doc.test_send.test_to ?? ""}-${addressChanges}`} queryId={queryId} attachmentId={doc.attachment_id} send={doc.test_send} />}
         </>;
