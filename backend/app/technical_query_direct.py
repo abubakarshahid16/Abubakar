@@ -63,9 +63,9 @@ Resolution / instruction
 Notes for the engineer
 (one line for each note, each starting with "- "; leave the heading out when there is none)
 Sources
-(a JSON list: [{"n": 1, "document_id": "...", "page": 12, "clause": "7.1.9", "quote": "the exact words on that page"}])
+(a JSON list: [{"n": 1, "document_id": "...", "page": 12, "paper": "the title and number printed on the paper", "clause": "7.1.9", "quote": "the exact words on that page"}])
 
-Put [S1], [S2] after each sentence that rests on a source, letter and notes alike, and after every sentence that states COMPANY's position. Each source is a page you opened. Its quote is copied word for word from that page, one unbroken passage of 6 to 60 words that proves the sentence; for something seen only in a picture add "picture": true and say in the quote what the picture shows. Never put a document id in the letter: name a paper by its title or number."""
+Put [S1], [S2] after each sentence that rests on a source, letter and notes alike, and after every sentence that states COMPANY's position. Each source is a page you opened. Its quote is copied word for word from that page, one unbroken passage of 6 to 60 words that proves the sentence; for something seen only in a picture add "picture": true and say in the quote what the picture shows. Never put a document id in the letter: name a paper by the title or number printed on it, never by a file name such as "Part 3 - merged pages 10-20". Where the same schedule or paper stands in a file of its own and inside a larger file, use and cite the file of its own."""
 
 FORM = "The query is below: its e-mails and attachments, with what was read from their pictures."
 OPEN = "These attachments are also documents you may open with the tools, to see their pages as pictures: {ids}."
@@ -197,7 +197,7 @@ def sources_of(lines: list[str]) -> dict[int, dict]:
     out: dict[int, dict] = {}
     for s in listed:
         try:
-            out[int(s["n"])] = {"document_id": str(s["document_id"]), "page": int(s["page"]), "clause": " ".join(str(s.get("clause") or "").split())[:40],
+            out[int(s["n"])] = {"document_id": str(s["document_id"]), "page": int(s["page"]), "paper": " ".join(str(s.get("paper") or "").split())[:160], "clause": " ".join(str(s.get("clause") or "").split())[:40],
                                 "quote": " ".join(str(s.get("quote") or "").split()), "picture": bool(s.get("picture"))}  # fmt: skip
         except (TypeError, ValueError, KeyError):
             continue
@@ -528,9 +528,15 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
 
 def _name(conn, source: dict) -> str:
     """"<title or file name> (<number>), clause 7.1.9, page 12", written by code from the register, never by the session."""
+    from .merged_names import is_fallback
     from .technical_query_contracts import source_of
 
     kind, name = source_of(conn, source["document_id"])
+    if is_fallback(f"{name.removesuffix('.pdf')}.pdf"):  # the app's own name of a part tells an outside reader nothing: the printed title, when each word of it stands on the first pages
+        printed = set(re.findall(r"\w+", _page_text(conn, source["document_id"], 1, 3).casefold()))
+        words = re.findall(r"\w+", source["paper"].casefold())
+        if len(words) > 1 and set(words) <= printed:
+            name = source["paper"]
     clause = source["clause"]
     if re.match(r"\d", clause):
         clause = f"clause {clause}"

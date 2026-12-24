@@ -121,10 +121,11 @@ OTHER_PAPER, REGISTER = "other paper", "register"
 def left_out(conn, query_id: str) -> str | None:
     """Why this reply is never mailed, or None. When in doubt it stays in the app, and the administrator sees how many."""
     from .claude_approved import is_register_name
+    from .technical_query_records import is_test
     from .technical_query_subject import _REPLY, REF
 
-    row = conn.execute("SELECT upper(ref_type) AS kind, subject FROM technical_queries WHERE id=?", (query_id,)).fetchone()
-    if row is None or row["kind"] not in KINDS:
+    row = conn.execute("SELECT upper(ref_type) AS kind, * FROM technical_queries WHERE id=?", (query_id,)).fetchone()
+    if row is None or row["kind"] not in KINDS or is_test(dict(row)):  # a record someone made to try the app is no question of a contractor
         return OTHER_PAPER
     newest = conn.execute("SELECT subject FROM query_messages WHERE query_id=? AND is_inbound=1 ORDER BY COALESCE(sent_at,received_at) DESC LIMIT 1", (query_id,)).fetchone()
     subjects = [_REPLY.sub("", str(t or "")) for t in (row["subject"], newest["subject"] if newest else "")]

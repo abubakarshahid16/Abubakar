@@ -380,6 +380,13 @@ def test_an_open_point_found_later_is_mailed_although_the_letter_is_the_same(goo
     assert M.run_once(google.client) == 0
 
 
+def test_a_record_made_to_try_the_app_is_never_mailed(google):
+    with db.connect() as conn:
+        assert M.left_out(conn, "q1") is None
+        conn.execute("UPDATE technical_queries SET discipline_code='TEST'")
+        assert M.left_out(conn, "q1") == M.OTHER_PAPER
+
+
 def test_a_reply_that_rests_on_the_clients_register_stays_here(google):
     from app import claude_approved
 

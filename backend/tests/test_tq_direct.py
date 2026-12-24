@@ -351,6 +351,15 @@ def test_the_waiting_line_leaves_a_reply_that_another_press_is_writing(library, 
     assert AD.write(item["id"], {}) == "skipped" and noted == [None]
 
 
+@pytest.mark.parametrize(("paper", "shown"), [("INVENTED PIPING SCHEDULE K", "Invented piping schedule K"), ("Schedule Z of another paper", "merged pages"), ("", "merged pages")])
+def test_a_part_the_app_named_itself_is_called_by_its_printed_title(library, paper, shown):
+    item, readable = library
+    _doc("part", "Part 3 - merged pages 10-20.pdf", "Invented piping schedule K\nThe blue valve shall stay closed at all times.", role="CONTRACT_DOCUMENT")
+    source = {"n": 1, "document_id": "part", "page": 1, "paper": paper.capitalize().replace(" k", " K"), "clause": "", "quote": "The blue valve shall stay closed at all times."}
+    made = draft(item, readable | {"part"}, played(letter([source], evaluation="The valve stays closed [S1]."), opens=(("read_pages", {"document_id": "part", "first_page": 1}),)))
+    assert shown in made["result"]["answer"].split("**Basis**")[1].split("Notes")[0]
+
+
 def test_the_marks_follow_their_source_when_the_numbers_change(library):
     item, readable = library
     oil = {"n": 1, "document_id": "std", "page": 1, "clause": "5.1", "quote": "The barrier fluid shall be a synthetic oil of grade 32."}
