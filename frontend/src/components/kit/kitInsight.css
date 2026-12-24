@@ -271,6 +271,6 @@
     & .kit-needs button.kit-need { grid-template-columns: 64px minmax(0, 1fr); padding-inline: 12px; }
     & .kit-bars { gap: 3px; } & .kit-bar { font-size: 12px; }
     /* a name of one line keeps the room of two, so every bar stands on one floor */
-    & .kit-pair > .kit-bar__name { min-height: 2lh; }
+    & .kit-pair > .kit-bar__name { box-sizing: content-box; min-height: 2lh; }
   }
 }
