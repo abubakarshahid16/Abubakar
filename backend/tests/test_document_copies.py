@@ -7,22 +7,29 @@ import json
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app import (
     access,
+    chat_db_tools,
     chat_library_counts,
     company_standard_confirm,
     corpus,
     db,
     document_copies,
     fts_index,
+    main,
     metrics,
     paper_picker,
+    standards,
     states,
+    technical_query_contracts,
+    vector_store,
 )
 from app import document_register_list as L
 from app.aim_review import kept_out_books, library
 from app.config import settings
+from app.main import app
 from tests.test_620_company_standard_confirm import (  # noqa: F401  (the fixture is used by name)
     BEFORE,
     _selectable,
@@ -128,10 +135,16 @@ def test_taken_back_it_is_in_use_again_and_both_steps_are_on_record(two):
         "DELETE FROM document_role_access WHERE document_id = 'kept'",
         "UPDATE document_role_access SET granted_by = 'u-eng', granted_at = '2026-10-19T09:00:00Z' WHERE document_id = 'kept'",
         "DELETE FROM documents WHERE id = 'kept'",
+        "UPDATE documents SET status = 'partially_searchable' WHERE id = 'kept'",
+        "UPDATE document_classification SET document_role = 'CONTRACT_DOCUMENT' WHERE document_id = 'kept'",
+        "UPDATE document_classification SET document_role = NULL WHERE document_id = 'kept'",
+        "UPDATE standard_requirements SET superseded_at = '2026-12-24' WHERE standard_document_id = 'kept'",
     ],
 )
 def test_the_copy_is_in_use_again_when_the_kept_file_cannot_stand_in(two, change):
     conn, ids = two
+    _rule(conn, "copy")
+    _rule(conn, "kept")
     _set(conn)
     with conn:
         conn.execute(change)
@@ -205,6 +218,93 @@ def _script():
     return module
 
 
+def _rule(conn, paper):
+    conn.execute(
+        "INSERT INTO standard_requirements (id, standard_document_id, requirement_text, created_at, updated_at) VALUES (?, ?, 'It shall be so.', '2026-12-01', '2026-12-01')",
+        (f"rule-{paper}", paper),
+    )
+    conn.commit()
+
+
+def test_a_kept_file_without_the_copys_rules_is_refused_and_the_state_says_why(two):
+    conn, _ids = two
+    _rule(conn, "copy")
+    with pytest.raises(document_copies.NotACopy, match="has rules"):
+        _set(conn)
+    _rule(conn, "kept")
+    _set(conn)
+    assert document_copies.back_in_use(conn) == {}
+    conn.execute("UPDATE documents SET status = 'failed' WHERE id = 'kept'")
+    assert document_copies.back_in_use(conn) == {
+        "copy": "the paper to keep cannot be searched yet"
+    }
+
+
+def test_a_search_inside_the_copy_still_finds_it(two, monkeypatch):
+    conn, ids = two
+    fts_index.ensure_schema(conn)
+    for i in ids:
+        conn.execute(
+            "INSERT INTO chunks (id, document_id, filename, ordinal, page_start, page_end, text, token_count, content_hash)"
+            " VALUES (?, ?, 'x.pdf', 0, 1, 1, 'The flange gasket shall be spiral wound.', 9, ?)",
+            (f"c-{i}", i, i),
+        )
+        conn.commit()
+        fts_index.index_document(i)
+    _set(conn)
+
+    def found(**more):
+        return {
+            h["document_id"]
+            for h in fts_index.search("flange gasket", allowed_document_ids=ids, **more)
+        }
+
+    assert found() == {"kept", "third"}
+    assert found(document_id="copy") == {"copy"}
+    assert (
+        fts_index.search(
+            "flange gasket", allowed_document_ids=ids - {"copy"}, document_id="copy"
+        )
+        == []
+    )  # never wider than the reader's scope
+    asked = []
+    monkeypatch.setattr(vector_store, "backend", lambda: ("sqlite_vec", None))
+    monkeypatch.setattr(
+        vector_store, "_sqlite_vec_search", lambda *a, **k: asked.append((a, k)) or []
+    )
+    vector_store.search(
+        lambda: None, limit=5, allowed_document_ids=ids, document_id="copy"
+    )
+    vector_store.search(lambda: None, limit=5, allowed_document_ids=ids)
+    assert ["copy" in str(a) for a in asked] == [True, False]
+
+
+def test_every_list_and_figure_shows_the_paper_once(two):
+    conn, ids = two
+    _set(conn)
+    left = {"kept", "third"}
+    scope = _scope(ids)
+    assert {s["id"] for s in standards.list_standards(allowed_document_ids=ids)} == left
+    assert main.review_dashboard_figures(scope)["standards_available"] == 2
+    assert sum(corpus._family_counts(allowed_document_ids=ids).values()) == 2
+    assert {r["id"] for r in chat_db_tools._documents(ids)[0]} == left
+    assert technical_query_contracts.standard_ids(ids) == left
+    app.dependency_overrides[access.current_scope] = lambda: scope
+    try:
+        client = TestClient(app)
+        listed = client.get("/api/documents")
+        assert {d["id"] for d in listed.json()} == left
+        assert listed.headers["X-Total-Count"] == "2"
+    finally:
+        app.dependency_overrides.pop(access.current_scope, None)
+    assert {
+        s["id"] for s in standards.list_standards(allowed_document_ids=ids - {"kept"})
+    } == {
+        "copy",
+        "third",
+    }
+
+
 def test_the_script_says_first_and_writes_only_when_told(two, tmp_path, capsys):
     conn, _ = two
     pairs = tmp_path / "pairs.json"
@@ -217,17 +317,74 @@ def test_the_script_says_first_and_writes_only_when_told(two, tmp_path, capsys):
         )
     )
     db_file = str(settings.db_path)
-    run = _script().main
-    assert (
-        run(["--db", db_file, "--pairs", str(pairs), "--dry-run"]) == 0
-        and document_copies.aside(conn) == {}
-    )
-    said = json.loads(capsys.readouterr().out)
+
+    def run(*more, given=pairs):
+        code = _script().main(["--db", db_file, "--pairs", str(given), *more])
+        return code, json.loads(capsys.readouterr().out)
+
+    code, said = run("--dry-run")
+    assert code == 1 and document_copies.aside(conn) == {}
     assert [r["result"] for r in said["rows"]] == [
         "would be set aside",
         "refused: the paper to keep is not in the library",
     ]
-    assert run(["--db", db_file, "--pairs", str(pairs), "--apply"]) == 0
+    assert said["rows"][0]["the_kept"] == {
+        "status": "ready",
+        "pages": 3,
+        "role": "COMPANY_STANDARD",
+        "rules": 0,
+        "findings": 0,
+    }
+    assert (
+        run("--apply")[0] == 1 and document_copies.aside(db.connect()) == {}
+    )  # one refused pair: nothing is written
+    good = tmp_path / "good.json"
+    good.write_text(json.dumps([{"copy": "copy", "keep": "kept", "difference": ""}]))
+    assert run("--apply", given=good)[0] == 0
     assert document_copies.aside(db.connect()) == {"copy": "kept"}
-    assert run(["--db", db_file, "--pairs", str(pairs), "--take-back"]) == 0
+    assert run("--state")[1]["set_aside"] == 1
+    other = tmp_path / "other.json"
+    other.write_text(json.dumps([{"copy": "copy", "keep": "third", "difference": ""}]))
+    assert run("--take-back", given=other)[0] == 1 and document_copies.aside(
+        db.connect()
+    )
+    assert run("--take-back", given=good)[0] == 0
     assert document_copies.aside(db.connect()) == {}
+
+
+@pytest.mark.parametrize(
+    "pairs",
+    [
+        [
+            {"copy": "copy", "keep": "kept", "difference": ""},
+            {"copy": "kept", "keep": "third", "difference": ""},
+        ],
+        [
+            {"copy": "copy", "keep": "kept", "difference": ""},
+            {"copy": "copy", "keep": "third", "difference": ""},
+        ],
+        [
+            {"copy": "copy", "keep": "kept", "difference": ""},
+            {"copy": "third", "keep": "kept"},
+        ],
+    ],
+)
+def test_a_list_with_a_fault_is_refused_whole(two, tmp_path, pairs, capsys):
+    given = tmp_path / "pairs.json"
+    given.write_text(json.dumps(pairs))
+    for mode in ("--dry-run", "--apply"):
+        assert (
+            _script().main(["--db", str(settings.db_path), "--pairs", str(given), mode])
+            == 1
+        )
+    assert (
+        "list_refused" in capsys.readouterr().out
+        and document_copies.aside(db.connect()) == {}
+    )
+
+
+def test_a_database_without_the_table_is_said_and_never_breaks(two):
+    conn, ids = two
+    conn.execute("DROP TABLE document_copies")
+    assert document_copies.aside(conn) == {}
+    assert "no table for copies" in document_copies.refusal(conn, "copy", "kept")

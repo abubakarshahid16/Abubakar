@@ -418,6 +418,7 @@ def _family_counts(*, allowed_document_ids: frozenset[str]) -> dict[str, int]:
         return {}
     from . import standards_inventory
 
+    allowed_document_ids = document_copies.without_copies(connect(), allowed_document_ids)  # as `counts` does
     marks = ",".join("?" for _ in allowed_document_ids)
     rows = connect().execute(
         f"""SELECT d.filename AS filename FROM documents d

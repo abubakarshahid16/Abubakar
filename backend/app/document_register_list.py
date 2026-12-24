@@ -312,9 +312,10 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
     library = allowed if not with_kept_apart else library_ids(scope.allowed_document_ids)
     _same_number(out, library, conn)
     readable = frozenset(scope.allowed_document_ids)
-    kept_papers = set(document_copies.aside(conn).values())
+    now = document_copies.aside(conn)
+    kept_papers = set(now.values())
     for row in out:
-        row["copies"] = document_copies.copies_of(conn, row["document_id"], readable) if row["document_id"] in kept_papers else []
+        row["copies"] = document_copies.copies_of(conn, row["document_id"], readable, now) if row["document_id"] in kept_papers else []
     for row in out:
         row["needs"] = [need for need in NEEDS if in_need(row, need)]  # what the page marks on the row: the lists' own answer
     return out

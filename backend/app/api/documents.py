@@ -4,6 +4,7 @@ Moved out of main.py with no logic change (planner order 73, #692; system map ta
 """
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -40,6 +41,7 @@ from .. import (
 from .. import admin as admin_mod
 from .. import chunker as chunk_mod
 from .. import classification as classification_mod
+from .. import document_copies
 from .. import document_kind as document_kind_mod
 from .. import extract as extract_mod
 from .. import fts_index as keyword_mod
@@ -273,6 +275,11 @@ def list_documents(request: Request, response: Response,
         marks = ",".join("?" * len(allowed))
         where = [f"id IN ({marks})"]
         params = list(allowed)
+    now = document_copies.aside(conn)  # a paper held twice is one row; a copy whose kept paper the caller may not open stays listed
+    second = [c for c, kept in now.items() if kept in readable_scope.allowed_document_ids]
+    if second:
+        where.append("id NOT IN (SELECT value FROM json_each(?))")
+        params.append(json.dumps(second))
     if q:
         where.append(f"(LOWER(filename) LIKE ? OR LOWER({document_names.shown_sql('')}) LIKE ?)")
         params.extend([f"%{q.strip().lower()}%"] * 2)

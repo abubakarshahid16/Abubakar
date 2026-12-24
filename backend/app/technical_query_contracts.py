@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from . import document_copies
 from .db import connect
 
 log = logging.getLogger(__name__)
@@ -64,6 +65,7 @@ def standard_entries(allowed: frozenset[str]) -> list[dict]:
     if not ids:
         return []
     with connect() as conn:
+        ids = document_copies.without_copies(conn, ids)
         return sorted(
             (e for e in L.library(conn, within=ids) if L.usable(e)),
             key=lambda e: e["id"],

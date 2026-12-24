@@ -4,10 +4,13 @@
     python scripts/set_copies_aside.py --db <COPY.sqlite> --pairs pairs.json --apply
     python scripts/set_copies_aside.py --db <live.sqlite> --pairs pairs.json --apply --live
     python scripts/set_copies_aside.py --db <COPY.sqlite> --pairs pairs.json --take-back
+    python scripts/set_copies_aside.py --db <any.sqlite> --state
 
 pairs.json: [{"copy": id, "keep": id, "difference": "the words that differ, empty when none"}, ...]. The list is a person's decision:
-the script looks for no copies itself. --dry-run opens the file read-only and says what would happen to each pair. A live database goes
-through `app.live_guard` (verified backup and restore drill first) and needs --live. Prints ids and reasons only.
+the script looks for no copies itself. The whole list is checked before anything is written: one pair that cannot be tied stops it (exit
+code 1). --dry-run opens the file read-only and shows both papers side by side (role, state, rules, findings), so a pair written the wrong
+way round is seen. --state names the copies in use again because the kept paper cannot stand in for them now. A live database goes through
+`app.live_guard` (verified backup and restore drill first) and needs --live. Prints ids, roles and counts, never a paper's words.
 """
 
 from __future__ import annotations
@@ -44,34 +47,110 @@ def _open_for_writing(target: Path, live: bool, backup_dir: Path | None, summary
     return db.connect()
 
 
-def _one(conn, pair: dict, mode: str) -> str:
+def _paper(conn, document_id: str) -> dict:
+    """What a person compares before deciding which of the two is kept."""
+    row = conn.execute(
+        """SELECT d.status AS status, d.page_count AS pages, c.document_role AS role,
+                  (SELECT COUNT(*) FROM standard_requirements WHERE standard_document_id = d.id AND superseded_at IS NULL) AS rules,
+                  (SELECT COUNT(*) FROM review_findings WHERE standard_document_id = d.id) AS findings
+           FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id WHERE d.id = ?""",
+        (document_id,),
+    ).fetchone()
+    return dict(row) if row else {"status": "not in the library"}
+
+
+def _bad_list(pairs) -> list[str]:
+    """What is wrong with the list itself: a missing or empty field, a paper named twice, or one both kept and set aside."""
+    wrong, copies, keeps = [], [], []
+    for n, pair in enumerate(pairs, 1):
+        fields = pair if isinstance(pair, dict) else {}
+        if not all(
+            isinstance(fields.get(k), str) for k in ("copy", "keep", "difference")
+        ) or not (fields["copy"] and fields["keep"]):
+            wrong.append(f"pair {n}: needs copy, keep and difference")
+            continue
+        copies.append(fields["copy"])
+        keeps.append(fields["keep"])
+    wrong += [
+        f"{c}: set aside twice in this list"
+        for c in sorted({c for c in copies if copies.count(c) > 1})
+    ]
+    return wrong + [
+        f"{c}: both kept and set aside in this list"
+        for c in sorted(set(copies) & set(keeps))
+    ]
+
+
+def _refusals(conn, pairs: list[dict], mode: str) -> dict[str, str]:
+    """{copy: why not}. Taking back asks that the pair is the one on record."""
     from app import document_copies as copies
 
-    copy, keep = pair["copy"], pair["keep"]
+    if mode != "take_back":
+        return {
+            p["copy"]: why
+            for p in pairs
+            if (why := copies.refusal(conn, p["copy"], p["keep"]))
+        }
+    on_record = {
+        r[0]: r[1]
+        for r in conn.execute("SELECT document_id, kept_id FROM document_copies")
+    }
+    return {
+        p["copy"]: "not set aside, or for another paper"
+        for p in pairs
+        if on_record.get(p["copy"]) != p["keep"]
+    }
+
+
+def _write(conn, pair: dict, mode: str) -> str:
+    from app import document_copies as copies
+
     if mode == "take_back":
-        return (
-            "in use again"
-            if copies.take_back(conn, copy, actor=BY)
-            else "was not set aside"
-        )
-    why = copies.refusal(conn, copy, keep)
-    if why:
-        return f"refused: {why}"
-    if mode == "dry_run":
-        return "would be set aside"
-    return (
-        "set aside"
-        if copies.set_aside(conn, copy, keep, difference=pair["difference"], actor=BY)
-        else "was set aside already"
+        copies.take_back(conn, pair["copy"], actor=BY)
+        return "in use again"
+    new = copies.set_aside(
+        conn, pair["copy"], pair["keep"], difference=pair["difference"], actor=BY
     )
+    return "set aside" if new else "was set aside already"
+
+
+def _run(conn, pairs: list[dict], mode: str) -> tuple[list[dict], bool]:
+    """(one row a pair, did all go through). Nothing is written when one pair is refused."""
+    refused = _refusals(conn, pairs, mode)
+    rows = []
+    for p in pairs:
+        row = {"copy": p["copy"], "keep": p["keep"]}
+        if p["copy"] in refused:
+            row["result"] = f"refused: {refused[p['copy']]}"
+        elif mode == "dry_run":
+            row["result"] = "would be set aside"
+        else:
+            row["result"] = (
+                "not written: another pair is refused"
+                if refused
+                else _write(conn, p, mode)
+            )
+        if mode == "dry_run":
+            row |= {
+                "the_copy": _paper(conn, p["copy"]),
+                "the_kept": _paper(conn, p["keep"]),
+            }
+        rows.append(row)
+    return rows, not refused
+
+
+def _reading(target: Path):
+    conn = sqlite3.connect(f"file:{target}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    return conn
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--db", required=True, type=Path)
-    ap.add_argument("--pairs", required=True, type=Path)
+    ap.add_argument("--pairs", type=Path)
     how = ap.add_mutually_exclusive_group(required=True)
-    for flag in ("--dry-run", "--apply", "--take-back"):
+    for flag in ("--dry-run", "--apply", "--take-back", "--state"):
         how.add_argument(
             flag,
             action="store_const",
@@ -85,17 +164,31 @@ def main(argv=None) -> int:
     )
     ap.add_argument("--backup-dir", type=Path, default=None)
     args = ap.parse_args(argv)
-    pairs, target = json.loads(args.pairs.read_text()), args.db.resolve()
+    target = args.db.resolve()
     summary: dict = {"database": str(target), "mode": args.mode}
+    if args.mode == "state":
+        from app import document_copies as copies
+
+        conn = _reading(target)
+        summary |= {
+            "set_aside": len(copies.aside(conn)),
+            "in_use_again": copies.back_in_use(conn),
+        }
+        conn.close()
+        print(json.dumps(summary, indent=2))
+        return 0
+    if args.pairs is None:
+        ap.error("--pairs is needed")
+    pairs = json.loads(args.pairs.read_text())
+    wrong = _bad_list(pairs)
+    if wrong:
+        print(json.dumps(summary | {"list_refused": wrong}, indent=2))
+        return 1
     if args.mode == "dry_run":
-        conn = sqlite3.connect(f"file:{target}?mode=ro", uri=True)
-        conn.row_factory = sqlite3.Row
+        conn = _reading(target)
     else:
         conn = _open_for_writing(target, args.live, args.backup_dir, summary)
-    summary["rows"] = [
-        {"copy": p["copy"], "keep": p["keep"], "result": _one(conn, p, args.mode)}
-        for p in pairs
-    ]
+    summary["rows"], done = _run(conn, pairs, args.mode)
     if args.mode == "dry_run":
         conn.close()
     elif args.live:
@@ -104,7 +197,7 @@ def main(argv=None) -> int:
         db.reset_connection()
         live_guard.revoke_all()
     print(json.dumps(summary, indent=2))
-    return 0
+    return 0 if done else 1
 
 
 if __name__ == "__main__":

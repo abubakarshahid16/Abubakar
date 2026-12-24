@@ -375,9 +375,10 @@ def search(embed_query: Callable[[], np.ndarray], *, limit: int,
     global _last_error
     # a document that stopped without being answerable is not searched
     # (states.NOT_SEARCHABLE_STATES) - narrowing only, like the access scope
-    scope = states.searchable_scope(frozenset(allowed_document_ids))
+    scope = frozenset(allowed_document_ids)
     if document_id is not None:
-        scope = scope & {document_id}   # a filter only ever NARROWS (rule 5)
+        scope = scope & {document_id}   # a filter only ever NARROWS (rule 5); first, so a copy asked for by itself is searched
+    scope = states.searchable_scope(scope)
     if not scope or limit <= 0:
         return []
     memo: list[np.ndarray] = []

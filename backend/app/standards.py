@@ -1875,7 +1875,8 @@ def list_standards(*, allowed_document_ids: frozenset[str],
     real answer and the UI must render it as "none extracted", never as
     "none required" and never as readiness.
     """
-    where, args = _scope_clause(allowed_document_ids, "d.id")
+    # a paper held twice is one row (`document_copies`)
+    where, args = _scope_clause(document_copies.without_copies(connect(), allowed_document_ids), "d.id")
     sql = (
         "SELECT d.id, d.filename, d.status, d.page_count, d.uploaded_at,"
         "       c.title, c.document_number, c.revision, c.effective_date,"
