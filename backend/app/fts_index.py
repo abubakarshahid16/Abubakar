@@ -30,6 +30,7 @@ import json
 import logging
 import re
 import sqlite3
+from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 
@@ -63,6 +64,11 @@ CREATE TABLE IF NOT EXISTS keyword_index_documents (
     document_id TEXT PRIMARY KEY,
     passages    INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS keyword_index_rows (
+    row_id            INTEGER PRIMARY KEY,
+    owner_document_id TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_keyword_index_rows_owner ON keyword_index_rows (owner_document_id);
 CREATE TABLE IF NOT EXISTS keyword_index_meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -350,8 +356,41 @@ def delete_document_rows(conn: sqlite3.Connection, document_id: str) -> None:
     """Remove one document's rows from EVERY keyword table (`TABLES`). The caller owns the transaction."""
     ensure_schema(conn)
     for table in TABLES:
-        conn.execute(f"DELETE FROM {table} WHERE document_id = ?", (document_id,))
+        _delete_rows(conn, document_id, table)
     _note_count(conn, document_id, 0)
+
+
+def _delete_rows(conn: sqlite3.Connection, document_id: str, table: str) -> None:
+    """One document's rows of one keyword table, and who they belong to. The caller owns the transaction."""
+    if table == "chunks_fts":
+        if _owners_known(conn):  # its own rows only; the index cannot find a document's rows without reading all of them
+            conn.execute("DELETE FROM chunks_fts WHERE rowid IN (SELECT row_id FROM keyword_index_rows WHERE owner_document_id = ?)",
+                         (document_id,))  # fmt: skip
+            conn.execute("DELETE FROM keyword_index_rows WHERE owner_document_id = ?", (document_id,))
+            return
+        conn.execute("DELETE FROM keyword_index_rows WHERE owner_document_id = ?", (document_id,))
+    conn.execute(f"DELETE FROM {table} WHERE document_id = ?", (document_id,))
+
+
+#: The comparison at the start failed: an older version's changes may be unseen, so nothing written down is believed.
+_start_not_compared = False
+
+
+def _owners_known(conn: sqlite3.Connection) -> bool:
+    """Does `keyword_index_rows` say of EVERY row of `chunks_fts` whose it is? It is written with the rows, in one transaction, and
+    compared row by row at the server's start (`recount_documents`). Not so (an index from before it): the index itself is asked."""
+    if _start_not_compared:
+        return False
+    try:
+        rows, newest = conn.execute(
+            "SELECT (SELECT COUNT(*) FROM keyword_index_rows), (SELECT COALESCE(MAX(row_id), 0) FROM keyword_index_rows)").fetchone()
+    except sqlite3.OperationalError:  # a database this code has not opened for indexing yet: no such table
+        return False
+    return (int(rows), int(newest)) == _index_state(conn)
+
+
+#: `chunks_fts` with each row's document beside it: the scope is checked there, without opening the stored text of every match.
+_WITH_OWNERS = "chunks_fts CROSS JOIN keyword_index_rows ON keyword_index_rows.row_id = chunks_fts.rowid"
 
 
 def _write_table(conn: sqlite3.Connection, document_id: str, table: str, value: int) -> int:
@@ -362,17 +401,20 @@ def _write_table(conn: sqlite3.Connection, document_id: str, table: str, value: 
            WHERE document_id = ? AND retrievable = ? ORDER BY ordinal""",
         (document_id, value),
     ).fetchall()
-    conn.execute(f"DELETE FROM {table} WHERE document_id = ?", (document_id,))
+    _delete_rows(conn, document_id, table)
+    first = 1 + conn.execute(f"SELECT COALESCE(MAX(rowid), 0) FROM {table}").fetchone()[0]
     # The heading chain ends with the section itself, so it replaces the
     # section in this column rather than repeating it. Index-only: search
     # returns chunk ids and the quoted text is read from `chunks`.
     conn.executemany(
-        f"""INSERT INTO {table} (text, section, filename, chunk_id, document_id)
-           VALUES (?, ?, ?, ?, ?)""",
-        [(index_text(r["text"]), index_text(r["context"] or r["section"] or ""),
-          index_text(r["filename"]), r["id"], document_id) for r in rows],
+        f"""INSERT INTO {table} (rowid, text, section, filename, chunk_id, document_id)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        [(n, index_text(r["text"]), index_text(r["context"] or r["section"] or ""),
+          index_text(r["filename"]), r["id"], document_id) for n, r in enumerate(rows, first)],
     )
     if table == "chunks_fts":
+        conn.executemany("INSERT OR REPLACE INTO keyword_index_rows (row_id, owner_document_id) VALUES (?, ?)",
+                         [(n, document_id) for n in range(first, first + len(rows))])  # fmt: skip
         _note_count(conn, document_id, len(rows))
     return len(rows)
 
@@ -489,7 +531,7 @@ def index_document(
 
 
 def _scope_predicate(
-    allowed_document_ids: frozenset[str],
+    allowed_document_ids: frozenset[str], column: str = "document_id",
 ) -> tuple[str, list[object]]:
     """` AND document_id IN (...)`, and the ids to bind.
 
@@ -497,7 +539,7 @@ def _scope_predicate(
     goes INSIDE the SQL. Ids are bound as parameters, never concatenated.
     """
     marks = ",".join("?" * len(allowed_document_ids))
-    return f" AND document_id IN ({marks})", sorted(allowed_document_ids)
+    return f" AND {column} IN ({marks})", sorted(allowed_document_ids)
 
 
 def indexed_count(
@@ -544,18 +586,39 @@ def recount_documents() -> int:
     """Count every document's passages and write the numbers down: once at the server's start, before the worker. An index from
     before the table existed gets its numbers, and changes made by an older version of the app (which does not keep them) are seen
     even when the total stayed the same. One transaction: nobody writes the index between the counting and the writing down."""
+    global _start_not_compared
     conn = connect()
     ensure_schema(conn)
     try:
         with conn:
             conn.execute("BEGIN IMMEDIATE")
-            counts = _count_every_row(conn)
+            counts = _write_owners(conn)
             conn.execute("DELETE FROM keyword_index_documents")
             conn.executemany("INSERT INTO keyword_index_documents (document_id, passages) VALUES (?, ?)", counts.items())
     except sqlite3.Error as exc:  # the app opens all the same: `counts_by_document` counts by itself when the sum is off
         log.warning("keyword index: the passages per paper were not counted at the start (%s)", exc)
+        _start_not_compared = True
         return 0
+    _start_not_compared = False
     return len(counts)
+
+
+def _write_owners(conn: sqlite3.Connection) -> dict[str, int]:
+    """Whose every row of the index is, compared with what is written down and written anew when anything differs; the count per
+    document. The caller owns the transaction."""
+    counts: Counter[str] = Counter()
+    same = True
+    kept = conn.execute("SELECT row_id, owner_document_id FROM keyword_index_rows ORDER BY row_id")
+    for row in conn.execute("SELECT rowid, document_id FROM chunks_fts ORDER BY rowid"):
+        counts[row[1]] += 1
+        if same:
+            beside = kept.fetchone()
+            same = beside is not None and tuple(beside) == tuple(row)
+    if not same or kept.fetchone() is not None:
+        kept.close()
+        conn.execute("DELETE FROM keyword_index_rows")
+        conn.execute("INSERT INTO keyword_index_rows (row_id, owner_document_id) SELECT rowid, document_id FROM chunks_fts")
+    return dict(counts)
 
 
 def _count_every_row(conn: sqlite3.Connection) -> dict[str, int]:
@@ -1104,15 +1167,16 @@ def search(
         return []
 
     table = LABELLED_TABLE if labelled else "chunks_fts"
-    where, scope_params = _scope_clause(document_id, allowed_document_ids, table)
+    source, column = (table, "document_id") if labelled else _source(conn)
+    where, scope_params = _scope_clause(document_id, allowed_document_ids, table, column)
 
     # Exact consecutive content words are a preference, not a requirement.
     # Run them separately so a tight glossary phrase is guaranteed entry to
     # the lexical candidate list, then retain ordinary broad recall.
     phrase = build_phrase_query(question)
-    hits = _run_match(conn, phrase, where, scope_params, limit, table) if phrase else []
+    hits = _run_match(conn, phrase, where, scope_params, limit, table, source) if phrase else []
     seen = {hit["chunk_id"] for hit in hits}
-    for hit in _run_match(conn, match, where, scope_params, limit, table):
+    for hit in _run_match(conn, match, where, scope_params, limit, table, source):
         if hit["chunk_id"] not in seen:
             seen.add(hit["chunk_id"])
             hits.append(hit)
@@ -1131,7 +1195,7 @@ def search(
             if tolerant and tolerant != match:
                 seen = {h["chunk_id"] for h in hits}
                 for hit in _run_match(
-                    conn, tolerant, where, scope_params, limit, table
+                    conn, tolerant, where, scope_params, limit, table, source
                 ):
                     if hit["chunk_id"] not in seen:
                         seen.add(hit["chunk_id"])
@@ -1143,7 +1207,7 @@ def search(
 
 def _scope_clause(
     document_id: str | None, allowed_document_ids: frozenset[str],
-    table: str = "chunks_fts",
+    table: str = "chunks_fts", column: str = "document_id",
 ) -> tuple[str, list[object]]:
     """The WHERE tail and its bound parameters. Extracted only so the exact
     query and the tolerant retry cannot drift apart on access control."""
@@ -1152,13 +1216,13 @@ def _scope_clause(
     params: list[object] = []
     where = f"{table} MATCH ?"
     if document_id:
-        where += " AND document_id = ?"
+        where += f" AND {column} = ?"
         params.append(document_id)
     # SQLITE_MAX_VARIABLE_NUMBER is 32,766 here, measured; a 20-document
     # prototype is far inside it. See docs/preflight-inventory.md for the
     # note on what to do at 1,200 documents.
     marks = ",".join("?" * len(allowed_document_ids))
-    where += f" AND document_id IN ({marks})"
+    where += f" AND {column} IN ({marks})"
     params.extend(sorted(allowed_document_ids))
     return where, params
 
@@ -1181,6 +1245,11 @@ _MALFORMED_MATCH_MESSAGES = (
 )
 
 
+def _source(conn: sqlite3.Connection) -> tuple[str, str]:
+    """(what to read FROM, the column that says whose row it is) for a scoped search of `chunks_fts`."""
+    return (_WITH_OWNERS, "owner_document_id") if _owners_known(conn) else ("chunks_fts", "document_id")
+
+
 def _is_malformed_match(exc: sqlite3.OperationalError) -> bool:
     message = str(exc).lower()
     return any(marker in message for marker in _MALFORMED_MATCH_MESSAGES)
@@ -1193,16 +1262,23 @@ def _run_match(
     scope_params: list[object],
     limit: int,
     table: str = "chunks_fts",
+    source: str | None = None,
 ) -> list[dict]:
     if table not in TABLES:
         raise ValueError(f"not a keyword table: {table}")
+    source = source or table
+    if source not in (table, _WITH_OWNERS):
+        raise ValueError("not a keyword source")
     try:
         rows = conn.execute(
-            f"""SELECT chunk_id, document_id, filename, section,
-                       bm25({table}, 4.0, 2.0, 1.0) AS score
-                FROM {table}
-                WHERE {where}
-                ORDER BY score LIMIT ?""",
+            # the best rows are chosen first; only theirs are opened
+            f"""SELECT chunk_id, document_id, filename, section, score FROM (
+                    SELECT {table}.rowid AS best, bm25({table}, 4.0, 2.0, 1.0) AS score
+                    FROM {source}
+                    WHERE {where}
+                    ORDER BY score, best LIMIT ?
+                ) CROSS JOIN {table} ON {table}.rowid = best
+                ORDER BY score, best""",
             [match, *scope_params, limit],
         ).fetchall()
     except sqlite3.OperationalError as exc:
@@ -1221,6 +1297,7 @@ def _run_match(
             "bm25": r["score"],
         }
         for r in rows
+        if source == table or r["document_id"] in scope_params  # whose the row is, read from the row itself
     ]
 
 
@@ -1297,15 +1374,16 @@ def term_occurrences(
         return -1
     params: list[object] = [term_expression(term)]
     where = "chunks_fts MATCH ?"
+    source, column = _source(conn)
     if document_id:
-        where += " AND document_id = ?"
+        where += f" AND {column} = ?"
         params.append(document_id)
-    scope_sql, scope_params = _scope_predicate(allowed_document_ids)
+    scope_sql, scope_params = _scope_predicate(allowed_document_ids, column)
     where += scope_sql
     params.extend(scope_params)
     try:
         return conn.execute(
-            f"SELECT COUNT(*) FROM chunks_fts WHERE {where}", params
+            f"SELECT COUNT(*) FROM {source} WHERE {where}", params
         ).fetchone()[0]
     except sqlite3.OperationalError:
         # a term FTS cannot parse tells us nothing either way
@@ -1323,10 +1401,11 @@ def term_documents(term: str, *, allowed_document_ids: frozenset[str]) -> frozen
     ensure_schema(conn)
     if not allowed_document_ids or not strip_edge_punctuation(term).strip():
         return frozenset()
-    scope_sql, scope_params = _scope_predicate(allowed_document_ids)
+    source, column = _source(conn)
+    scope_sql, scope_params = _scope_predicate(allowed_document_ids, column)
     try:
         rows = conn.execute(
-            f"SELECT DISTINCT document_id FROM chunks_fts WHERE chunks_fts MATCH ?{scope_sql}",
+            f"SELECT DISTINCT {column} FROM {source} WHERE chunks_fts MATCH ?{scope_sql}",
             [term_expression(term), *scope_params],
         ).fetchall()
     except sqlite3.OperationalError:
