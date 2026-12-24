@@ -287,6 +287,17 @@ def test_linked_revisions_are_not_called_unlinked():
     assert not rows["r0"]["same_number_open"] and rows["r0"]["same_number_why"] == N.LINKED
 
 
+def test_papers_all_replaced_by_another_number_have_no_current_one():
+    _doc("r0", "SAES-Z-903.pdf", STD, BASE)
+    _doc("r1", "SAES-Z-903 _1_.pdf", STD, BASE + " more 12")
+    _doc("new", "SAES-Z-905.pdf", STD, BASE + " other 13")
+    with connect() as c:
+        c.execute("UPDATE document_classification SET superseded_by = 'new' WHERE document_id IN ('r0', 'r1')")
+    for seen in (("r0", "r1", "new"), ("r0", "r1")):  # also when the reader may not open the paper that replaced them
+        rows = _rows(*seen)
+        assert not rows["r0"]["same_number_open"] and rows["r0"]["same_number_why"] == rows["r1"]["same_number_why"] == N.REPLACED
+
+
 def test_a_list_kept_only_as_a_merged_original_still_names_the_papers(monkeypatch):
     """The person may open the list, but it is no row of its own (its parts are): the title and the kind both still come from it."""
     _listed()

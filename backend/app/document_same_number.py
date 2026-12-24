@@ -35,6 +35,8 @@ WORDS = {
 }
 #: Said of a number whose papers are linked, one of them current: nobody has to act.
 LINKED = "Different revisions, linked: one is marked as current"
+#: Every paper of the number was replaced, by a paper with another number or one the reader may not open: none here is current.
+REPLACED = "Linked: replaced by another paper"
 #: Checked on the live library's queries, 24 Dec 2026: a Word file and its own PDF share 95% or more of the Word file's words; a pair
 #: under that had words changed or a reply added.
 _IN_PDF = 0.95
