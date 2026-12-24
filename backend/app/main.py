@@ -294,6 +294,9 @@ async def lifespan(app: FastAPI):
 
         gmail_import_jobs.recover_interrupted()
         gmail_import_jobs.start()
+        from . import technical_query_check_mail
+
+        technical_query_check_mail.start()
     from . import chat_contract_jobs
 
     chat_contract_jobs.recover_interrupted()  # a whole-contract investigation cut off by a restart is said so in its chat
@@ -308,8 +311,9 @@ async def lifespan(app: FastAPI):
 
     _contract_jobs.stop()
     if technical_queries_mod.enabled():
-        from . import technical_query_jobs
+        from . import technical_query_check_mail, technical_query_jobs
 
+        technical_query_check_mail.stop()
         technical_query_jobs.stop()
         from . import gmail_import_jobs
 

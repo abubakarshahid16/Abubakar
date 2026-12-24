@@ -786,6 +786,10 @@ class SettingsExt(BaseModel):
     #: Cc or Bcc, refused in code. Needs TECHNICAL_QUERIES_ENABLED and a separate Google consent for that mailbox. Off by default; the
     #: way-back switch of this one egress lane. Env: TECHNICAL_QUERY_TEST_SEND_ENABLED.
     technical_query_test_send_enabled: bool = False
+    #: A finished query reply is sent by itself to the ONE address of COMPANY's own engineer an administrator stored, for a check (owner, 25 Dec 2026:
+    #: "YES"; `technical_query_check_mail`). Nothing goes out before an administrator stores the address and switches it on in the app. The way-back
+    #: switch. Env: TECHNICAL_QUERY_CHECK_MAIL_ENABLED.
+    technical_query_check_mail_enabled: bool = True
     #: An e-mail file holding three or more query forms gives each form its own query with its own pages (22 Dec 2026: 20 forms were
     #: kept as one query; `technical_query_bundle`). Local only. The way-back switch. Env: TECHNICAL_QUERY_BUNDLE_SPLIT_ENABLED.
     technical_query_bundle_split_enabled: bool = True

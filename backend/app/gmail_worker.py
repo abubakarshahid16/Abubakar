@@ -53,14 +53,20 @@ OWN_MAIL = "sent from this mailbox (your own replies)"
 #: The app's own test copy (`technical_query_send`) read back: it answered nobody, so it is never kept as a reply "sent by us".
 TEST_COPY = "a test copy the app sent to this mailbox"
 OTHER_LABEL = "not under the chosen label"
+#: A reply the app sent to COMPANY's own engineer for a check, or that engineer's answer (`technical_query_check_mail`): no query.
+CHECK_MAIL = "a check by COMPANY's own engineer"
 
 
 def skip_reason(
     message, label_id: str | None, mailbox_address: str | None
 ) -> str | None:
-    """`OTHER_LABEL`, `OWN_MAIL`, `TEST_COPY`, or None for a message to import (the one rule `_process_message` and the import job's count share)."""
+    """`OTHER_LABEL`, `CHECK_MAIL`, `OWN_MAIL`, `TEST_COPY`, or None for a message to import (the one rule `_process_message` and the import job's count share)."""
     if label_id and label_id not in message.label_ids:
         return OTHER_LABEL
+    from . import technical_query_check_mail
+
+    if technical_query_check_mail.ours(getattr(message, "thread_id", None), message.subject, message.from_address):
+        return CHECK_MAIL
     if (
         mailbox_address
         and parseaddr(message.from_address)[1].casefold() == mailbox_address.casefold()

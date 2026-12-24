@@ -24,6 +24,7 @@ import { MadeFold, PointsToCheck, ReplyText, RevisionLines } from "./TechnicalQu
 import { HeldSentences } from "./TechnicalQueryHeldSentences";
 import { AtAGlance, PLACES } from "./TechnicalQueryAtAGlance";
 import { LetterWithEvidence, decideFirst } from "./TechnicalQueryLetter";
+import { TechnicalQueryCheckMail } from "./TechnicalQueryCheckMail";
 import { TechnicalQueryApprovalStatus } from "./TechnicalQueryApprovalStatus";
 import { TechnicalQueryBulkApproval } from "./TechnicalQueryBulkApproval";
 import type { ApprovalMode } from "../api/replyApproval";
@@ -982,6 +983,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           {replySources}
           {selected.evidence_job && (selected.evidence_job.state === "queued" || selected.evidence_job.state === "running") && <p role="status" className="mt-3 text-xs text-slateish-300" data-testid="evidence-progress">Finding the sources: {selected.evidence_job.label ?? "queued"}{selected.evidence_job.progress_total > 0 ? ` (${selected.evidence_job.progress_done} of ${selected.evidence_job.progress_total})` : ""}. You can leave this page; it carries on.</p>}
           {selected.evidence_job?.state === "failed" && <p role="alert" className="mt-3 text-xs text-warn-500">The sources could not be found: {selected.evidence_job.error}</p>}
+          <TechnicalQueryCheckMail mails={selected.check_mails ?? []} version={selected.drafts?.at(-1)?.version ?? null} />
           {/* THE ACTIONS, always on the page with their own names (owner, 23 Dec 2026): one that is not possible yet is shown off, with why */}
           <h3 className={PART_TITLE}>Actions</h3>
           {selected.drafts?.length ? <TechnicalQueryReturnedDocument queryId={selected.id} status={selected.status} draftId={selected.drafts.at(-1)?.id ?? null} onKind={setReturnedKind}

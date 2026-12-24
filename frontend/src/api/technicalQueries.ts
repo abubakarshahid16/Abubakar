@@ -14,6 +14,19 @@ export interface ReplyLetter { header: string | null; text: string; lines: Lette
   direction?: string | null }
 
 /** One sentence of the reply a check could not confirm; `can_check` false: wrong as it stands, it is corrected. */
+export interface CheckMail { at: string; state: "sending" | "sent" | "failed" | "uncertain"; kind: "ready" | "decide"; version: number | null; answers: { words: string; at: string }[] }
+
+export interface CheckMailSetting {
+  address: string | null; on: boolean; own_engineer: boolean; per_day: number;
+  /** why nothing goes out now, in plain words */
+  problem: string | null;
+  mailbox_id: string | null; needs_permission: boolean; can_grant: boolean; sent_today: number; last_at: string | null;
+  /** replies whose e-mail failed as often as it is tried */
+  gave_up: number;
+  /** replies never mailed: the paper reads like a claim or another letter, or its source is the client's register */
+  left_out: number;
+}
+
 export interface HeldSentence { n: number; kinds: string[]; sentence: string; sources?: string[]; why?: string; can_check?: boolean }
 
 export interface TechnicalQuery {
@@ -118,6 +131,8 @@ export interface TechnicalQuery {
    *  null when the request has no numbered items or no source carries an item number (nothing is then claimed). */
   item_sources?: { items: number; with_kept_source: number; with_found_source: number } | null;
   /** The sentences of the latest reply that hold its approval (`technical_query_checked`). */
+  /** The checks by COMPANY's own engineer by e-mail, newest first (`technical_query_check_mail`). */
+  check_mails?: CheckMail[];
   reply_holds?: { draft_id: string; points: HeldSentence[] } | null;
   decisions?: Array<{ decision: string; comment: string | null; created_at: string }>;
   source_access_revoked?: boolean;
@@ -316,6 +331,10 @@ export const technicalQueriesApi = {
   /** Administrator only. null clears it. */
   setTestAddress: (address: string | null, notContractor = false): Promise<Result<TestAddress>> =>
     request("/technical-queries/test-address", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ address, not_contractor: notContractor }) }),
+  /** Finished replies go by themselves to COMPANY's own engineer. Administrator only. */
+  checkMail: (): Promise<Result<CheckMailSetting>> => request("/technical-queries/check-mail"),
+  setCheckMail: (body: { address: string | null; own_engineer: boolean; on: boolean; per_day: number }): Promise<Result<CheckMailSetting>> =>
+    request("/technical-queries/check-mail", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   /** A test copy of the approved reply to the connected mailbox itself or the stored test address. The server refuses every other address. */
   sendTest: (id: string, body: { draft_id: string; mailbox_id: string; to: string; idempotency_key: string; attachment_id: string | null; send_again: boolean }): Promise<Result<TestSendResult & { sent: boolean }>> =>
     request(`/technical-queries/${encodeURIComponent(id)}/send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
