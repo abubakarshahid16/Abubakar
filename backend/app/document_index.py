@@ -21,12 +21,15 @@ MIN_LABEL = 3
 MAX_LINES = 6
 MAX_TITLE = 220
 
-_NUMBER = re.compile(r"^\d{6}[A-Z]-\d{4}-[A-Z]{2,4}-\d{4}(?:-\d{4})?(?:-\d{3,4})?$", re.I)
+_PAPER_NUMBER = re.compile(r"^\d{6}[A-Z]-\d{4}-[A-Z]{2,4}-\d{4}(?:-\d{4})?(?:-\d{3,4})?$", re.I)
 #: The table's own header words and the page's furniture: a row that crosses them starts after them.
 _BREAK = re.compile(
     r"^(?:(?:package )?(?:discipline|(?:table )?title|(?:document|deliverable|drawing) (?:title|reference|no\.?|number)|doc\.? no\.?|rev\.?(?: ?\d{1,2})?|s\.? ?no\.?|item)"
     r"|page \d+ of \d+|\d{1,4})$|contract no\b|\bproject$", re.I)
 
+#: The table's own heading says the number stands before the title.
+_NUMBER_FIRST = re.compile(
+    r"\b(?:document|doc\.?|drawing|dwg\.?) ?(?:no\.?|number)\s+(?:rev(?:ision)?\.?\s+)?(?:(?:document|drawing) )?(?:title|description)\b", re.I)
 _INDEX_HEAD = re.compile(r"^(?:drawing )?index(?: sheet)?$", re.I)
 _INDEX_REVISION = re.compile(r"^(?:\d{2}|[A-Z]\d?)$")
 
@@ -35,14 +38,26 @@ def key(number: str) -> str:
     return re.sub(r"[^A-Z0-9]", "", str(number or "").upper())
 
 
+def _title_after(lines: list[str]) -> bool:
+    """Every number is followed by words, the last one too, and nothing but one heading stands before the first: a list written number
+    first, whose titles would all be given to the next paper."""
+    at = [i for i, ln in enumerate(lines) if _PAPER_NUMBER.match(ln)]
+    before = [ln for ln in lines[: at[0]] if not _BREAK.search(ln)]
+    ends = [*at[1:], len(lines)]
+    followed = [any(re.search(r"[A-Za-z]{3}", ln) and not _BREAK.search(ln) for ln in lines[i + 1 : j]) for i, j in zip(at, ends, strict=True)]
+    return all(followed) and len(before) <= 1
+
+
 def rows_of_page(text: str) -> list[tuple[str, list[str]]]:
     """[(number, the lines since the number before it)] of a list page, else []. The first row of a page keeps its lines too."""
     lines = [" ".join(ln.split()) for ln in (text or "").splitlines() if ln.strip()]
-    if sum(1 for ln in lines if _NUMBER.match(ln)) < MIN_ROWS:
+    if sum(1 for ln in lines if _PAPER_NUMBER.match(ln)) < MIN_ROWS:
+        return []
+    if _NUMBER_FIRST.search(" ".join(lines[: next(i for i, ln in enumerate(lines) if _PAPER_NUMBER.match(ln))])) or _title_after(lines):
         return []
     out, held = [], []
     for ln in lines:
-        if _NUMBER.match(ln):
+        if _PAPER_NUMBER.match(ln):
             out.append((ln.upper(), held))
             held = []
         elif _BREAK.search(ln):
@@ -59,12 +74,12 @@ def index_rows(text: str) -> list[tuple[str, str]]:
         return []
     out = []
     for i, ln in enumerate(lines):
-        if not _NUMBER.match(ln):
+        if not _PAPER_NUMBER.match(ln):
             continue
         for n in range(1, 4):
             if i + n + 1 < len(lines) and _INDEX_REVISION.match(lines[i + n + 1]):
                 words = lines[i + 1 : i + n + 1]
-                if not any(_NUMBER.match(w) or _INDEX_REVISION.match(w) for w in words) and re.search(r"[A-Za-z]{3}", " ".join(words)):
+                if not any(_PAPER_NUMBER.match(w) or _INDEX_REVISION.match(w) for w in words) and re.search(r"[A-Za-z]{3}", " ".join(words)):
                     out.append((ln.upper(), " ".join(words)))
                 break
     return out if len(out) >= MIN_ROWS else []
@@ -124,7 +139,8 @@ def titles(conn, allowed) -> dict[str, tuple[str, str, int]]:
         "SELECT d.id, d.filename, d.indexed_at FROM documents d JOIN document_classification c ON c.document_id = d.id"
         " WHERE c.document_role = 'CONTRACT_DOCUMENT' AND c.superseded_by IS NULL AND d.indexed_at IS NOT NULL") if r[0] in allowed]
     stamp = frozenset((r[0], r[1], r[2]) for r in rows)
-    if stamp not in _CACHE:
+    held = _CACHE.get(stamp)
+    if held is None:
         pages: list[tuple[str, int, str]] = []
         for doc, name, _at in rows:
             design = bool(re.match(r"\d{6}[A-Z]-\d{4}-", name or ""))
@@ -134,5 +150,5 @@ def titles(conn, allowed) -> dict[str, tuple[str, str, int]]:
                     pages.append((doc, r[0], r[1] or ""))
         if len(_CACHE) >= 8:
             _CACHE.clear()
-        _CACHE[stamp] = merge(pages)
-    return _CACHE[stamp]
+        held = _CACHE[stamp] = merge(pages)
+    return held

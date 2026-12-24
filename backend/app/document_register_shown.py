@@ -200,31 +200,46 @@ def page_revision(pages: list[tuple[int, str]]) -> tuple[str, int] | None:
     return (revision, on[0]) if 2 * len(on) >= len(with_text) else None
 
 
-def printed_issue(number: str | None, pages: list[tuple[int, str]]) -> tuple[str, int] | None:
-    """(date, page) the paper prints for its own issue: a labelled "Issue Date" (one value over the first pages), else the date standing
-    alone right beside the paper's own number on its cover, else a month and year alone on a line of every page read. Never the
-    "Previous" or "Next" date, and two different labelled dates decide nothing."""
+_ORDINAL = re.compile(r"(?<=\d)(?:st|nd|rd|th)\b")
+
+
+def _cover_date(number: str | None, pages: list[tuple[int, str]]) -> str | None:
+    """The one date standing alone right beside a standard's own number on its cover (a design paper prints a table of dates there)."""
+    from .agent_edition import as_iso_date
+
+    if not number or not _STANDARD.match(number):
+        return None
+    cover = [_ORDINAL.sub("", " ".join(ln.split())) for n, text in pages if n == 1 for ln in (text or "").splitlines() if ln.strip()]
+    for i, ln in enumerate(cover):
+        if _is(number, ln):
+            beside = {d for j in (i - 1, i + 1) if 0 <= j < len(cover) and _DATE.match(cover[j]) and (d := as_iso_date(cover[j]))}
+            return beside.pop() if len(beside) == 1 else None
+    return None
+
+
+def printed_issue(number: str | None, pages: list[tuple[int, str]]) -> tuple[str, int, str] | None:
+    """(date, page, a note) the paper prints for its own issue: the date beside a standard's own number on its cover, else a labelled
+    "Issue Date" (one value over the first pages), else a month and year alone on a line of every page read. The cover is what was
+    issued: an inside page's heading is sometimes left from the edition before, and then the note says what it prints. Never the
+    "Previous" or "Next" date; without a cover date, two different labelled dates decide nothing."""
     from .agent_edition import _ISSUE_LABEL, as_iso_date
 
     labelled: dict[str, int] = {}
     for n, text in pages[:3]:
         for ln in (text or "").splitlines():
-            m = _ISSUE_LABEL.match(ln)
+            m = _ISSUE_LABEL.match(" ".join(ln.split())[:120])
             if m and (d := as_iso_date(m.group("value"))):
                 labelled.setdefault(d, n)
+    if cover := _cover_date(number, pages):
+        others = [f"page {n} says {d}" for d, n in sorted(labelled.items(), key=lambda x: x[1]) if d != cover]
+        return cover, 1, f"the cover's date; {', '.join(others)}" if others else ""
     if labelled:
-        return next(iter(labelled.items())) if len(labelled) == 1 else None
-    cover = [" ".join(ln.split()) for n, text in pages if n == 1 for ln in (text or "").splitlines() if ln.strip()]
-    for i, ln in enumerate(cover):
-        if number and _STANDARD.match(number) and _is(number, ln):  # a design paper prints a table of dates there
-            beside = {d for j in (i - 1, i + 1) if 0 <= j < len(cover) and _DATE.match(re.sub(r"(?<=\d)(?:st|nd|rd|th)\b", "", cover[j]))
-                      and (d := as_iso_date(re.sub(r"(?<=\d)(?:st|nd|rd|th)\b", "", cover[j])))}
-            return (beside.pop(), 1) if len(beside) == 1 else None
+        return (*next(iter(labelled.items())), "") if len(labelled) == 1 else None
     months = [{m.group(0) for ln in (text or "").splitlines() if (m := re.fullmatch(r"(?:0[1-9]|1[0-2])/(?:19|20)\d\d", ln.strip()))}
               for _n, text in pages[:3]]
     if len(months) > 1 and all(len(m) == 1 for m in months) and len(set.union(*months)) == 1:
         month, year = months[0].pop().split("/")
-        return f"{year}-{month}", 1
+        return f"{year}-{month}", 1, ""
     return None
 
 
@@ -405,7 +420,7 @@ def read(filename: str, pages: list[tuple[int, str]], listed: tuple[str, str, in
     elif not _MERGED.search(filename) and (got := page_revision(pages)):
         out["revision"] = (got[0], WHERE_REVISION.format(n=got[1]))
     if got := printed_issue(number, pages):
-        out["date"] = (got[0], WHERE_ISSUE.format(n=got[1]))
+        out["date"] = (got[0], WHERE_ISSUE.format(n=got[1]) + (f" ({got[2]})" if got[2] else ""))
     if kind := contract_kind(filename, out.get("title", (None,))[0], pages):
         out["contract_kind"] = (kind, "")
     return out
@@ -431,7 +446,13 @@ def for_documents(conn, wanted: dict[str, str], allowed=None) -> dict[str, dict[
         part = ids[i : i + 500]
         stamp.update((r[0], r[1]) for r in conn.execute(
             f"SELECT id, indexed_at FROM documents WHERE id IN ({','.join('?' * len(part))})", part))
-    todo = [d for d in ids if _READ.get(d, (None, None, None))[:3] != (wanted[d], stamp.get(d), listed[d])]
+    # the answer is built here and never read back from `_READ`: another person's request may write there meanwhile (rule 5)
+    out: dict[str, dict[str, tuple[str, str]]] = {}
+    for d in ids:
+        held = _READ.get(d)
+        if held is not None and held[:3] == (wanted[d], stamp.get(d), listed[d]):
+            out[d] = held[3]
+    todo = [d for d in ids if d not in out]
     for i in range(0, len(todo), 500):
         part = todo[i : i + 500]
         pages: dict[str, list[tuple[int, str]]] = {}
@@ -440,5 +461,6 @@ def for_documents(conn, wanted: dict[str, str], allowed=None) -> dict[str, dict[
             " ORDER BY document_id, page_no", (*part, TITLE_PAGES)):
             pages.setdefault(r[0], []).append((r[1], r[2] or ""))
         for d in part:
-            _READ[d] = (wanted[d], stamp.get(d), listed[d], read(wanted[d], pages.get(d, []), listed[d]))
-    return {d: _READ[d][3] for d in ids}
+            out[d] = read(wanted[d], pages.get(d, []), listed[d])
+            _READ[d] = (wanted[d], stamp.get(d), listed[d], out[d])
+    return out

@@ -332,13 +332,13 @@ def _same_number(rows: list[dict], library, conn) -> None:
             still_open = any(r["state"] is None for r in group) or sum(r["state"] == "current" for r in group) > 1
             papers = []
             for r in group:
-                found, fingerprint = N.words(conn, r["document_id"], stamps.get(r["document_id"]))
-                papers.append({"ext": (files.get(r["document_id"]) or "").rsplit(".", 1)[-1].lower(), "words": found, "print": fingerprint, "name": r["name"],
+                papers.append({**N.words(conn, r["document_id"], stamps.get(r["document_id"])), "name": r["name"],
+                               "ext": (files.get(r["document_id"]) or "").rsplit(".", 1)[-1].lower(),
                                "revision": r["revision"], "date": r["date"]})
             how, why = N.relation(papers)
             for row in group:
                 row["same_number_open"] = still_open and how in N.OPEN
-                row["same_number_why"] = why
+                row["same_number_why"] = why if still_open or how not in N.OPEN else N.LINKED
                 row["same_number"] = [
                     {k: o[k] for k in ("document_id", "name", "revision", "date", "uploaded_at")} for o in group if o is not row]
 
