@@ -86,6 +86,8 @@ TABLE = "chunk_vec"
 CHUNK_SIZE = 64
 #: sqlite-vec's ceiling on k (verified: 4097 is refused).
 KNN_MAX = 4096
+#: As much of the index file as SQLite will map (its own ceiling is just under 2 GB).
+MAPPED = 2**31 - 65536
 
 _lock = threading.RLock()
 _local = threading.local()
@@ -181,6 +183,8 @@ def _index_conn() -> sqlite3.Connection:
     _load_extension(conn)
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA busy_timeout = 30000")
+    # read through the machine's file cache, not page by page through SQLite's own 2 MB: a third of the time (25 Dec 2026)
+    conn.execute(f"PRAGMA mmap_size = {MAPPED}")
     _local.conn, _local.path = conn, path
     return conn
 

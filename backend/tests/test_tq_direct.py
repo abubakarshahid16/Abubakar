@@ -770,7 +770,28 @@ def test_d9_a_reply_of_the_small_ai_is_never_ready_for_approval_while_claude_wri
         assert (technical_query_auto.SMALL_AI_REASON in technical_query_auto.approval_reasons(local)) is lane
         status = technical_query_inbox.delivery_status(row, local, [])
         assert status == (technical_query_inbox.DRAFT if lane else technical_query_inbox.AWAITING)
-        assert (technical_query_inbox.next_action(row, status, "none") == "Have Claude write this reply again") is lane
+        assert (technical_query_inbox.next_action(row, status, "none") == "Write this reply again with Claude") is lane
         for other in (claude, word, typed):
             assert not technical_query_approval.small_ai(other)
             assert technical_query_inbox.delivery_status(row, other, []) == technical_query_inbox.AWAITING
+
+
+@pytest.mark.parametrize("text", ["COMPANY confirms that the invented sheet Rev. 00 governs the tank.", "COMPANY confirms the invented drawing Rev. B for the tank.",
+                                  "COMPANY confirms the invented drawing Rev. C01 for the tank."])  # fmt: skip
+def test_e1_a_label_never_stands_inside_a_revision(text):
+    from app import technical_query_unsupported as U
+
+    assert U.label(text, [], [])[0] == f"{text} {U.POSITION_LABEL}"
+
+
+@pytest.mark.parametrize("first, second", [
+    ("COMPANY confirms the answer is No.", "A waiver is required by clause 4.2 [S1]."),
+    ("COMPANY accepts the invented seal at 5 bar Max.", "A test is required [S1]."),
+    ("COMPANY accepts the deviation to 10 bar Min.", "3 tests are required by clause 4 [S1]."),
+    ("COMPANY accepts the invented seal, see Ref.", "A valve is needed by clause 4 [S1]."),
+    ("COMPANY accepts the invented sheet in its first Rev.", "A test is required [S1]."),
+])  # fmt: skip
+def test_e1_a_position_never_borrows_the_source_of_the_next_sentence(first, second):
+    from app import technical_query_unsupported as U
+
+    assert U.label(f"{first} {second}", [], [])[0] == f"{first} {U.POSITION_LABEL} {second}"

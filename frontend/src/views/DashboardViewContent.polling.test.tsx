@@ -20,6 +20,7 @@ vi.mock("../api/client", () => ({
 }));
 
 vi.mock("../api/dashboardBrief", () => ({ dashboardBrief: vi.fn(async () => ({ ok: false })) }));
+vi.mock("../api/dashboardInsight", async (original) => ({ ...(await original<object>()), dashboardInsight: vi.fn(async () => ({ ok: false })) }));
 vi.mock("../api/roleSuggestion", async (original) => ({ ...(await original<object>()), pendingRoleSuggestions: vi.fn(async () => null) }));
 
 function setVisibility(v: "visible" | "hidden") {

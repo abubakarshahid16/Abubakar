@@ -488,10 +488,15 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
   // reply replaces the old one in place, even when the long request itself ended without an answer.
   const [writing, setWriting] = useState<{ id: string; from: number; since: number }[]>([]);
   const claudeWriting = writing.find((one) => one.id === selected?.id) ?? null;
+  const [remarks, setRemarks] = useState<Record<string, string>>({}); // an engineer's remark by reply, kept here: a refused press loses no words
   const writeWithClaude = (documentIds: string[] = [], remark?: string) => {
     if (!selected) return;
     if (selected.draft_engines?.claude?.via === "mcp" && !appAway(selected.draft_engines)) { const asked = { id: selected.id, from: selected.drafts?.at(-1)?.version ?? 0, since: Date.now() }; setWriting((now) => [...now.filter((one) => one.id !== asked.id), asked]); setSelected((now) => now && now.id === asked.id && now.ready ? { ...now, ready: { ...now.ready, draft_note: null } } : now); /* an earlier failure's note never ends this wait */ } // away: the reply waits (said by the ready line)
-    act(() => remark ? technicalQueriesApi.generateDraft(selected.id, "claude", documentIds, remark) : technicalQueriesApi.generateDraft(selected.id, "claude", documentIds), undefined, true);
+    act(async () => {
+      const result = await (remark ? technicalQueriesApi.generateDraft(selected.id, "claude", documentIds, remark) : technicalQueriesApi.generateDraft(selected.id, "claude", documentIds));
+      if (!result.ok && result.disconnected === false) setWriting((now) => now.filter((one) => one.id !== selected.id)); // the app refused: nobody is writing, so the page does not say so for 15 minutes
+      return result;
+    }, undefined, true);
   };
   useEffect(() => {
     if (!writing.length) return;
@@ -964,7 +969,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           {/* the Claude app's look-through, beside the reply it is writing (never only inside the closed Redo fold) */}
           {claudeWriting?.id === selected.id && <LookThrough key={selected.id} queryId={selected.id} />}
           {current?.letter && /claude/i.test(current.model ?? "") && ["awaiting_review", "drafting", "changes_requested"].includes(selected.status) && !selected.ready?.draft_old && !current.for_earlier_wording && !replyBeingRewritten(selected.ready) && claudeWriting?.id !== selected.id
-            && <TechnicalQueryRemark key={current.id} busy={busy} onWrite={(remark) => writeWithClaude([], remark)} />}
+            && <TechnicalQueryRemark key={current.id} busy={busy} remark={remarks[current.id] ?? ""} onRemark={(words) => setRemarks((now) => ({ ...now, [current.id]: words }))} onWrite={(remark) => writeWithClaude([], remark)} />}
           {/* WHAT IS STILL OPEN, THEN WHAT IT RESTS ON (walk of 24 Dec 2026: the open points stood under the long list of sources): every point
               a person must settle before approval, right under the reply, all in plain sight (reviewer B, 1 Dec 2026: the marks a decision
               depends on are never only inside a closed fold); then the references. Once approved, the points are kept in the team notes. */}
