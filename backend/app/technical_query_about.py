@@ -47,6 +47,15 @@ _INSTRUCTION = re.compile(
 )
 
 
+#: Cells of the form's own table, or its sign-off block: a label that stands before a person's name, never what the query
+#: asks: the whole line is left out, a name in it with it.
+_FORM_CELLS = re.compile(
+    r"\|\s*\||\b(?:(?:prepared|checked|reviewed|approved|issued|signed|raised|requested|originated|submitted)\s+by|originator|initiator|"
+    r"signature|initials|designation|job\s+title|attention|attn)\b\s*[:|]",
+    re.IGNORECASE,
+)
+
+
 def _says_nothing(text: str) -> bool:
     """True for a form's column heads ("ITEM TYPE AREA REF") and for a bare instruction word with a number ("Confirm: 1")."""
     if _INSTRUCTION.match(text):
@@ -74,7 +83,7 @@ def of_question(question: str | None) -> str | None:
     """One line saying what a question asks, in its own words; None when it holds none."""
     from .technical_query_items import items_of
 
-    text = "\n".join(ln for ln in _E_SIGN.sub(" ", str(question or "")).splitlines() if not _LABEL.match(ln.strip()))
+    text = "\n".join(ln for ln in _E_SIGN.sub(" ", str(question or "")).splitlines() if not _LABEL.match(ln.strip()) and not _FORM_CELLS.search(ln))
     items = items_of(text)
     text = re.sub(r"(?m)^[ \t]*\(?\d{1,2}[.):][ \t]+", "\n", text)  # one numbered request: its number goes, its paragraph stays
     said = next((i for i in items if not _says_nothing(i)), "")
