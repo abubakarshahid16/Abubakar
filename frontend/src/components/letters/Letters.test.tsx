@@ -6,7 +6,7 @@ import type { Letter, Letters } from "../../api/letters";
 const api = vi.hoisted(() => ({ list: vi.fn(), read: vi.fn(), load: vi.fn(), choose: vi.fn(), reply: vi.fn() }));
 vi.mock("../../api/letters", async (original) => ({ ...(await original<object>()), lettersApi: api }));
 import { LettersList } from "./LettersList";
-import { calmTitle, tasks, weeks } from "./letterWords";
+import { calmTitle, tasks, trend, weeks, type Week } from "./letterWords";
 
 const letter = (n: number, more: Partial<Letter> = {}): Letter => ({
   letter: `99001-ABCDE-XYZ-L-${n}`, reference: `99001-ABCDE-XYZ-L-000${n}`, side: "in", subject: `MATTER ${n}`, dated: "2031-12-01", date_doubt: false, kind: "technical",
@@ -56,7 +56,41 @@ it("contract letters come first, then the letter that waits longest, then the mo
 
 it("puts letters in the week of their own date, theirs and ours apart", () => {
   expect(weeks([letter(1, { dated: "2031-12-07" }), letter(2, { dated: "2031-12-13" }), letter(3, { dated: "2031-12-14", side: "out" }), letter(4, { dated: null })]))
-    .toEqual([{ key: "2031-12-07", name: "7 Dec", came: 2, went: 0 }, { key: "2031-12-14", name: "14 Dec", came: 0, went: 1 }]);
+    .toEqual([{ key: "2031-12-07", name: "7 Dec", came: 2, went: 0, unsent: 0 }, { key: "2031-12-14", name: "14 Dec", came: 0, went: 1, unsent: 0 }]);
+});
+
+it("the graph's title follows the newest three weeks, not an old backlog", () => {
+  const week = (name: string, came: number, went: number): Week => ({ key: name, name, came, went, unsent: 0 });
+  const old = [week("1 Nov", 30, 1), week("8 Nov", 20, 2)];
+  expect(trend([...old, week("15 Nov", 3, 1), week("22 Nov", 2, 9), week("29 Nov", 1, 0)])).toBe("We are catching up: 6 came in, 10 written since 15 Nov");
+  expect(trend(old)).toBe("Letters come in faster than we write: 50 came in, 3 written since 1 Nov");
+  expect(trend([week("1 Nov", 2, 2)])).toBe("Since 1 Nov, as many written as came in: 2");
+});
+
+it("a task says what answering it gains, and asks for a name where nobody has a letter", async () => {
+  const rows = [letter(1, { kind: "contract", days_late: 4, person: "AB" }), letter(2, { kind: "contract" }), letter(3, { days_late: 2, person: "CD" })];
+  api.list.mockImplementation(() => ok({ ...DATA, rows }));
+  const { unmount } = render(<LettersList />);
+  const card = async (name: string) => (await screen.findByRole("heading", { name })).closest("li")!;
+  expect((await card("Answer 1 letter on technical matters")).textContent).toContain("Who: CD");
+  const contract = await card("Answer 2 letters on contract, money or claims");
+  expect(contract.textContent).toContain("Once answered, the late letters drop from 2 to 1.");
+  fireEvent.click(within(contract).getByRole("button", { name: "AB; nobody yet for 1 of 2, name a person" }));
+  expect(screen.getByRole("heading", { name: "Matter 2" })).toBeTruthy();
+  expect(screen.getByLabelText("Who has it")).toBeTruthy();
+  unmount();
+  api.list.mockImplementation(() => ok({ ...DATA, rows, may_change: false }));
+  render(<LettersList />);
+  expect((await card("Answer 2 letters on contract, money or claims")).textContent).toContain("Who: AB; nobody yet for 1 of 2");
+  expect(screen.queryByRole("button", { name: /name a person/ })).toBeNull();
+});
+
+it("a letter only the log knows says so and cannot be opened", async () => {
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15, { document_id: null })] }));
+  render(<LettersList />);
+  expect(within(await screen.findByRole("table", { name: "Letters" })).getByText(/The letter itself is not in the app/)).toBeTruthy();
+  choose(15);
+  expect(screen.queryByRole("link", { name: "Open the letter" })).toBeNull();
 });
 
 it("reads capitals as a title and leaves abbreviations and numbers alone", () => {

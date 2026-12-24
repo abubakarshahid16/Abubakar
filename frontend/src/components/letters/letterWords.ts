@@ -69,19 +69,26 @@ export const dueDay = (x: Letter) => x.due ? formatDay(x.due) : x.soon ? "Soon, 
 export const daysLate = (x: Letter) => `${x.days_late} day${x.days_late === 1 ? "" : "s"} late`;
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export interface Task { kind: LetterKind; letters: Letter[]; late: number; oldest: Letter; who?: string }
+export interface Task { kind: LetterKind; letters: Letter[]; late: number; oldest: Letter; /** Everybody named for them. */ people: string[]; /** Those nobody is named for. */ nameless: Letter[] }
 /** What still needs a reply, by kind: contract and money first, then the kind of the letter that waits longest, then the most late ones. */
 export function tasks(rows: Letter[]): Task[] {
   const longest = [...rows].filter((x) => shows("late", x) && shows("open", x)).sort(byUrgency)[0]?.kind;
   const first = (t: Task) => (t.kind === "contract" ? 2 : t.kind === longest ? 1 : 0);
   return KIND_ORDER.map((kind) => {
     const letters = rows.filter((x) => x.kind === kind && shows("open", x)).sort(byUrgency);
-    const people = new Set(letters.map((x) => x.person));
-    return { kind, letters, late: letters.filter((x) => x.days_late > 0).length, oldest: letters[0], who: people.size === 1 ? letters[0].person ?? "Nobody yet" : undefined };
+    return { kind, letters, late: letters.filter((x) => x.days_late > 0).length, oldest: letters[0],
+      people: [...new Set(letters.flatMap((x) => x.person ?? []))], nameless: letters.filter((x) => !x.person) };
   }).filter((t) => t.letters.length > 0).sort((a, b) => first(b) - first(a) || b.late - a.late || b.letters.length - a.letters.length);
 }
 
-export interface Week { key: string; name: string; came: number; went: number }
+/** Who has the letters of a task: everybody named, and how many nobody is named for. */
+export function whoHas(t: Task): string {
+  if (t.nameless.length === 0) return t.people.join(", ");
+  if (t.people.length === 0) return "nobody yet";
+  return `${t.people.join(", ")}; nobody yet for ${t.nameless.length} of ${t.letters.length}`;
+}
+
+export interface Week { key: string; name: string; came: number; went: number; /** Of ours: written, but not signed and sent. */ unsent: number }
 /** Letters by the week of their own date (weeks start on Sunday), the last `count` weeks that hold one. */
 export function weeks(rows: Letter[], count = 8): Week[] {
   const by = new Map<string, Week>();
@@ -90,9 +97,18 @@ export function weeks(rows: Letter[], count = 8): Week[] {
     const day = new Date(`${x.dated.slice(0, 10)}T00:00:00Z`);
     day.setUTCDate(day.getUTCDate() - day.getUTCDay());
     const key = day.toISOString().slice(0, 10);
-    const week = by.get(key) ?? { key, name: formatDay(key).replace(/ \d{4}$/, ""), came: 0, went: 0 };
+    const week = by.get(key) ?? { key, name: formatDay(key).replace(/ \d{4}$/, ""), came: 0, went: 0, unsent: 0 };
     week[x.side === "in" ? "came" : "went"] += 1;
+    if (x.side === "out" && x.state === WRITTEN) week.unsent += 1;
     by.set(key, week);
   }
   return [...by.values()].sort((a, b) => a.key.localeCompare(b.key)).slice(-count);
+}
+
+/** What the newest three weeks say, not the whole graph: an old backlog must not hide that things turned. */
+export function trend(line: Week[]): string {
+  const last = line.slice(-3), came = last.reduce((n, w) => n + w.came, 0), went = last.reduce((n, w) => n + w.went, 0);
+  if (last.length === 0) return "No letter has a date yet";
+  if (came === went) return `Since ${last[0].name}, as many written as came in: ${came}`;
+  return `${went > came ? "We are catching up" : "Letters come in faster than we write"}: ${came} came in, ${went} written since ${last[0].name}`;
 }

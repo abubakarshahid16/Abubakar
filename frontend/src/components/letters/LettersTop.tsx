@@ -1,9 +1,10 @@
 /** The top of the letters page: one sentence on what matters, at most three things to do first, and two pictures. Kit parts only. */
 import type { Letter, LetterKind } from "../../api/letters";
+import { Small } from "../kit/Kit";
 import { Band, Insight, PairBars, ProgressRows } from "../kit/KitInsight";
 import { Decisions, OpenBar, Pair } from "../kit/KitManager";
 import { PaperSign } from "../kit/PaperSign";
-import { calmTitle, KIND_ORDER, KINDS, plural, shortNumber, shows, tasks, weeks, type LetterFilter } from "./letterWords";
+import { calmTitle, KIND_ORDER, KINDS, plural, shortNumber, shows, tasks, trend, weeks, whoHas, type LetterFilter, type Task } from "./letterWords";
 
 const of = (rows: Letter[], f: LetterFilter) => rows.filter((x) => shows(f, x)).length;
 
@@ -26,17 +27,24 @@ export function LettersBand({ rows, eyebrow }: { rows: Letter[]; eyebrow: string
   );
 }
 
-export function LettersFirst({ rows, onKind, onFilter, onOpen }: { rows: Letter[]; onKind: (kind: LetterKind) => void; onFilter: (f: LetterFilter) => void; onOpen: (letter: string) => void }) {
-  const all = tasks(rows), confirm = rows.filter((x) => shows("confirm", x)), written = of(rows, "written");
+/** What answering them gains, where the rows can count it. */
+function gain(t: Task, late: number): string {
+  if (t.late === 0) return "";
+  return late === t.late ? " Once answered, no letter is late." : ` Once answered, the late letters drop from ${late} to ${late - t.late}.`;
+}
+
+export function LettersFirst({ rows, mayName, onKind, onFilter, onOpen }: { rows: Letter[]; mayName: boolean; onKind: (kind: LetterKind) => void; onFilter: (f: LetterFilter) => void; onOpen: (letter: string) => void }) {
+  const all = tasks(rows), confirm = rows.filter((x) => shows("confirm", x)), written = of(rows, "written"), late = of(rows, "late");
   const then = [...(written > 0 ? [{ key: "written", title: `Get ${plural(written, "written reply", "written replies")} signed and sent`, onOpen: () => onFilter("written") }] : []),
     ...all.slice(3).map((t) => ({ key: t.kind, title: `${plural(t.letters.length, "letter")} ${KINDS[t.kind].about}`, onOpen: () => onKind(t.kind) })),
     ...(confirm.length > 0 ? [{ key: "confirm", title: confirm.length === 1 ? "1 found reply to confirm" : `${confirm.length} found replies to confirm`, onOpen: () => onFilter("confirm") }] : [])];
   if (all.length + then.length === 0) return null;
   return (
-    <Decisions id="letters-first" title={all.length <= 1 ? "What to do first" : `The ${["two", "three"][Math.min(all.length, 3) - 2]} things to do first`} then={then} decisions={all.slice(0, 3).map((t) => ({
+    <Decisions id="letters-first" aside={<Small>Late means past the reply date in the log or the letter, not late by the contract.</Small>} title={all.length <= 1 ? "What to do first" : `The ${["two", "three"][Math.min(all.length, 3) - 2]} things to do first`} then={then} decisions={all.slice(0, 3).map((t) => ({
       key: t.kind, title: `Answer ${plural(t.letters.length, "letter")} ${KINDS[t.kind].about}`, sign: <PaperSign type={KINDS[t.kind].type} family={KINDS[t.kind].family} />,
       when: t.late > 0 ? `${t.late} late` : "None late", tone: t.late > 0 ? "late" as const : undefined,
-      stake: `${t.late > 0 ? "Waits longest" : "First"}: ${calmTitle(t.oldest.subject)}.`, advice: KINDS[t.kind].advice, who: t.who,
+      stake: `${t.late > 0 ? "Waits longest" : "First"}: ${calmTitle(t.oldest.subject)}.${gain(t, late)}`, advice: KINDS[t.kind].advice, 
+      who: `${whoHas(t)}${mayName && t.nameless.length > 0 ? ", name a person" : ""}`, onName: mayName && t.nameless.length > 0 ? () => onOpen(t.nameless[0].letter) : undefined,
       about: t.letters.slice(0, 4).map((x) => ({ key: x.letter, name: shortNumber(x.reference), title: calmTitle(x.subject), onOpen: () => onOpen(x.letter) })),
       go: t.letters.length === 1 ? "Show this letter" : `Show these ${t.letters.length} letters`, onGo: () => onKind(t.kind),
     }))} />
@@ -44,14 +52,14 @@ export function LettersFirst({ rows, onKind, onFilter, onOpen }: { rows: Letter[
 }
 
 export function LettersPictures({ rows }: { rows: Letter[] }) {
-  const line = weeks(rows), came = line.reduce((n, w) => n + w.came, 0), went = line.reduce((n, w) => n + w.went, 0);
+  const line = weeks(rows), came = line.reduce((n, w) => n + w.came, 0), went = line.reduce((n, w) => n + w.went, 0), unsent = line.reduce((n, w) => n + w.unsent, 0);
   const theirs = rows.filter((x) => x.side !== "out");
   const kinds = KIND_ORDER.map((k) => { const of_ = theirs.filter((x) => x.kind === k); return { k, all: of_.length, open: of(of_, "open"), written: of(of_, "written") + of(of_, "confirm"), done: of(of_, "done") }; })
     .filter((k) => k.all > 0).sort((a, b) => b.open - a.open || b.all - a.all);
   if (kinds.length === 0) return null;
   return (
     <Pair>
-      <Insight title={came > went ? "Letters come in faster than we write back" : "We keep up with the letters that come in"} note={`${came} came in and ${went} of ours were written in the ${plural(line.length, "week")} shown, by the date on each letter.`}>
+      <Insight title={trend(line)} note={`${came} came in and ${went} of ours were written in the ${plural(line.length, "week")} shown, by the date on each letter.${unsent > 0 ? ` Written is not sent: ${unsent} of ours still ${unsent === 1 ? "has" : "have"} to be signed and sent.` : ""}`}>
         <PairBars label="Letters by week" names={["Came in", "Written by us"]} weeks={line.map((w) => ({ key: w.key, name: w.name, about: `Week from ${w.name}: ${w.came} came in, ${w.went} written by us`, values: [w.came, w.went] }))} />
       </Insight>
       <Insight title={kinds[0].open > 0 ? `Most open letters: ${KINDS[kinds[0].k].name.toLowerCase()}` : "No kind of letter waits for a reply"} note="Every contractor letter by what it is about.">
