@@ -9,7 +9,7 @@ A question needs a few papers out of thousands. This module gives whoever choose
 
 THREE RULES. (1) It only HELPS to choose: a paper with no scope line or no link is given as such (`scope` None), never left out, and a
 search over the whole library stays possible. (2) Every line carries its page, and `guessed` is True when code took the line without a
-Scope or Purpose heading or could not find the clause on a page. (3) `about` answers within the caller's readable ids only: a paper the
+Scope or Purpose heading, could not find the clause on a page, or read it from the recognised words of a scan. (3) `about` answers within the caller's readable ids only: a paper the
 caller may not open is not named, counted or hinted at (CLAUDE.md rule 5).
 
 Read by code from stored page text, once per document and version (`read`, in idle time `backfill_one`); no model, no request, no cost.
@@ -30,7 +30,9 @@ from .document_register import number_key
 
 log = logging.getLogger(__name__)
 
-VERSION = "covers-2"
+VERSION = "covers-3"
+#: A page with fewer characters than this in its own text layer is a scan: its recognised words (`page_ocr`) are read instead.
+SCAN_CHARS = 40
 #: Pages looked at for the scope clause, and how much of it is kept.
 SCOPE_PAGES, SCOPE_CHARS = 15, 320
 READY = ("ready", "ready_partial")
@@ -44,7 +46,7 @@ CREATE TABLE IF NOT EXISTS paper_covers (
     stamp TEXT NOT NULL, scope TEXT, page INTEGER, guessed INTEGER NOT NULL DEFAULT 0, read_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS paper_refers (
     document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
-    number_key TEXT NOT NULL, printed TEXT NOT NULL, page INTEGER NOT NULL, times INTEGER NOT NULL,
+    number_key TEXT NOT NULL, printed TEXT NOT NULL, page INTEGER NOT NULL, times INTEGER NOT NULL, scanned INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (document_id, number_key));
 CREATE INDEX IF NOT EXISTS idx_paper_refers_key ON paper_refers(number_key);
 """
@@ -96,7 +98,7 @@ def _cut(body: str) -> str:
         return body
     ends = [m.end() for m in re.finditer(r"[.;](?=\s+[A-Z0-9])", body[:SCOPE_CHARS])]
     if ends and ends[-1] >= 80:
-        return body[: ends[-1]].strip()
+        return re.sub(r"(?<=[.;]) \d{1,2}\.$", "", body[: ends[-1]].strip())  # the number of the next heading is no part of it
     return body[:SCOPE_CHARS].rsplit(" ", 1)[0] + " ..."
 
 
@@ -126,6 +128,14 @@ def scope_of(pages: list[tuple[int, str]]) -> tuple[str, int, bool] | None:
                 continue
             return _cut(body), page, False
     return later
+
+
+def _pages(conn, document_id: str) -> tuple[list[tuple[int, str]], frozenset[int]]:
+    """([(page, its words)], the scanned pages): a page without a text layer gives its recognised words, which nobody checked."""
+    rows = conn.execute("SELECT p.page_no, p.text, o.text AS seen FROM pages p LEFT JOIN page_ocr o ON o.document_id = p.document_id"
+                        " AND o.page_no = p.page_no AND o.error IS NULL WHERE p.document_id = ? ORDER BY p.page_no", (document_id,)).fetchall()  # fmt: skip
+    scans = {int(r["page_no"]) for r in rows if len((r["text"] or "").strip()) < SCAN_CHARS and (r["seen"] or "").strip()}
+    return [(int(r["page_no"]), (r["seen"] if int(r["page_no"]) in scans else r["text"]) or "") for r in rows], frozenset(scans)
 
 
 def families(conn) -> frozenset[str]:
@@ -170,15 +180,15 @@ def read(conn, document_id: str) -> bool:
         return False
     from . import document_register_shown as shown
 
-    pages = [(int(r[0]), r[1] or "") for r in conn.execute("SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no", (document_id,))]
+    pages, scans = _pages(conn, document_id)
     got = scope_of(pages)
     short = families(conn)
     refers = refers_of(pages, number_key(shown.name_number(row["filename"])), short)
     with _own_changes(conn):
         conn.execute("DELETE FROM paper_refers WHERE document_id = ?", (document_id,))
-        conn.executemany("INSERT INTO paper_refers VALUES (?, ?, ?, ?, ?)", [(document_id, k, *v) for k, v in refers.items()])
+        conn.executemany("INSERT INTO paper_refers VALUES (?, ?, ?, ?, ?, ?)", [(document_id, k, *v, int(v[1] in scans)) for k, v in refers.items()])
         conn.execute("INSERT OR REPLACE INTO paper_covers VALUES (?, ?, ?, ?, ?, ?)",
-                     (document_id, _stamp(row, short), got and got[0], got and got[1], int(bool(got and got[2])), datetime.now(UTC).isoformat(timespec="seconds")))  # fmt: skip
+                     (document_id, _stamp(row, short), got and got[0], got and got[1], int(bool(got and (got[2] or got[1] in scans))), datetime.now(UTC).isoformat(timespec="seconds")))  # fmt: skip
     return True
 
 
@@ -241,9 +251,10 @@ def _contents(conn, document_id: str) -> list[dict]:
 
     PROVEN (`guessed` False) is a line whose words stand on the page given, and which the paper's own contents page confirms: a main
     heading found as a heading, or a clause under a main heading of the list, on the pages of that heading. Everything else is guessed: a
-    paper with no contents page, a row of a table that only looks like a clause, words not found on the page. A number out of step with
+    paper with no contents page, a row of a table that only looks like a clause, words not found on the page, the recognised words of a scan. A number out of step with
     the clauses before it (a dimension, a drawing note) is left out."""
-    pages = {int(r[0]): r[1] or "" for r in conn.execute("SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no", (document_id,))}
+    listed, scans = _pages(conn, document_id)
+    pages = dict(listed)
     top = main_headings(list(pages.items()))
     spans = _spans(top, max(pages, default=0))
     folded: dict[int, str] = {}
@@ -291,7 +302,7 @@ def _contents(conn, document_id: str) -> list[dict]:
         for i in reversed(range(len(top))):  # one whose place was not found stands before the next main heading
             if top[i]["guessed"]:
                 out.insert(out.index(top[i + 1]) if i + 1 < len(top) else len(out), top[i])
-    return out
+    return [{**r, "guessed": r["guessed"] or r["page"] in scans} for r in out]
 
 
 def _spans(top: list[dict], last_page: int) -> dict[int, tuple[int, int]]:
@@ -366,7 +377,7 @@ def _next(last: tuple[int, ...], at: tuple[int, ...]) -> bool:
 
 def about(document_ids, *, allowed, links: int = 40) -> dict[str, dict]:
     """{document id: {"scope", "page", "guessed", "read", "refers_to", "referred_by", "refers_to_count", "referred_by_count"}} for the
-    asked papers the caller may read. Each link is {"document_id", "number", "page", "pages"} to a held paper among `allowed`, the one
+    asked papers the caller may read. Each link is {"document_id", "number", "page", "pages", "guessed"} (`guessed`: read from a scan) to a held paper among `allowed`, the one
     named on most pages first, at most `links` (the counts say how many there are). Another copy of the paper's own number is no link; a
     number held twice gives both papers (which edition governs is not said here).
 
@@ -384,12 +395,12 @@ def about(document_ids, *, allowed, links: int = 40) -> dict[str, dict]:
     for doc in asked:
         row, key = current.get(doc), key_of.get(doc)
         to = [
-            {"document_id": d, "number": r["printed"], "page": r["page"], "pages": r["times"]}
+            {"document_id": d, "number": r["printed"], "page": r["page"], "pages": r["times"], "guessed": bool(r["scanned"])}
             for r in conn.execute("SELECT * FROM paper_refers WHERE document_id = ? ORDER BY times DESC, page, number_key", (doc,))
             for d in by_key.get(r["number_key"], ()) if d != doc and r["number_key"] != key
         ] if row else []  # fmt: skip
         by = [
-            {"document_id": r["document_id"], "number": r["printed"], "page": r["page"], "pages": r["times"]}
+            {"document_id": r["document_id"], "number": r["printed"], "page": r["page"], "pages": r["times"], "guessed": bool(r["scanned"])}
             for r in conn.execute("SELECT * FROM paper_refers WHERE number_key = ? ORDER BY times DESC, document_id", (key,))
             if r["document_id"] in current and key_of.get(r["document_id"]) != key
         ] if key else []  # fmt: skip

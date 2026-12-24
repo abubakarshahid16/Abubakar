@@ -254,3 +254,36 @@ def test_reading_again_drops_the_old_links_and_the_switch_hides_the_lines(conn, 
 def test_a_part_of_a_longer_number_is_no_link():
     text = "999999X-9999-JSS-9999-0002-ABCDEFGHIJ and 999999X-9999-JSS-9999-0003/2"
     assert P.refers_of([(1, text)], "") == {}
+
+
+def test_a_scan_is_read_from_its_recognised_words_and_every_line_is_a_guess(conn):
+    _paper("a", "999999X-9999-JSS-9999-0001_0.pdf", ["", "", ""], chunks=[("2.1", 3, "2.1 The supplier shall paint.")])
+    _paper("b", "999999X-9999-JSS-9999-0002_0.pdf", [SCOPE])
+    seen = ["CONTENTS\n1 General rules\n2 Paint rules\n3 Payment rules", SCOPE + "\nSee 999999X-9999-JSS-9999-0002.",
+            "1 General rules\n2 Paint rules\n2.1 The supplier shall paint.\n3 Payment rules"]  # fmt: skip
+    with connect() as c:
+        for n, text in enumerate(seen, 1):
+            c.execute("INSERT INTO page_ocr (document_id, page_no, text, char_count, engine, model, dpi, box_count, seconds, recognised_at, batch_no)"
+                      " VALUES ('a', ?, ?, ?, 'x', 'x', 1, 1, 0, 'now', 1)", (n, text, len(text)))  # fmt: skip
+    P.read(conn, "a")
+    P.read(conn, "b")
+    got = P.about(["a"], allowed={"a", "b"})["a"]
+    assert (bool(got["scope"]), got["page"], got["guessed"]) == (True, 2, True)
+    assert [(x["document_id"], x["page"], x["guessed"]) for x in got["refers_to"]] == [("b", 2, True)]
+    rows = P.contents("a", allowed={"a"})
+    assert ("2.1", 3) in [(x["clause"], x["page"]) for x in rows] and all(x["guessed"] for x in rows)
+
+
+def test_a_page_with_its_own_text_is_never_replaced_by_recognised_words(conn):
+    _paper("a", "One.pdf", [SCOPE])
+    with connect() as c:
+        c.execute("INSERT INTO page_ocr (document_id, page_no, text, char_count, engine, model, dpi, box_count, seconds, recognised_at, batch_no)"
+                  " VALUES ('a', 1, 'other words', 11, 'x', 'x', 1, 1, 0, 'now', 1)")  # fmt: skip
+    P.read(conn, "a")
+    got = P.about(["a"], allowed={"a"})["a"]
+    assert got["scope"] and got["guessed"] is False
+
+
+def test_the_number_of_the_next_heading_is_no_part_of_the_scope():
+    text = "1. PURPOSE\nThe purpose of this invented procedure is to say how made-up tanks are painted and who checks the paint.\n2. SCOPE\n" + "This applies to all invented tanks " * 9
+    assert P.scope_of([(1, text)])[0].endswith("who checks the paint.")
