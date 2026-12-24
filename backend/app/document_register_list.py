@@ -509,14 +509,15 @@ def _kinds(conn, ids: set[str]) -> dict[str, str]:
         kind = type_of(c["register_kind"] if c else None, rec.get(doc_id), role)
         out[doc_id] = R.button_of(kind, role)
         by_hand = _evidence(c["register_evidence"] if c else None).get(R.FIELDS["type"])
-        if (rec.get(doc_id) or {}).get("confirmed_by") or (isinstance(by_hand, dict) and by_hand.get("where") == R.WHERE_BY_HAND):
-            if kind and role == "CONTRACT_DOCUMENT":  # a person's word outranks the role and every reading
-                out[doc_id] = R.button_of(kind, None)
+        if kind and ((rec.get(doc_id) or {}).get("confirmed_by") or (isinstance(by_hand, dict) and by_hand.get("where") == R.WHERE_BY_HAND)):
+            out[doc_id] = R.button_of(kind, None if role in _TYPE_ECHOES_ROLE else role)  # a person's word outranks every reading
             continue
         got = own.get(doc_id, {})
         if role == "CONTRACT_DOCUMENT" and "contract_kind" in got:
             read = got["contract_kind"][0]
-            if read != "design":
+            if read == "contract" and out[doc_id] != "contract":
+                pass  # the reader recorded a drawing, a P&ID or a letter: a word in its name does not make it the contract
+            elif read != "design":
                 out[doc_id] = read
             elif out[doc_id] == "contract":  # not the contract itself: the kind the reader recorded, else a design paper with no known kind
                 recorded = R.button_of(kind, None) if kind else "other"
@@ -583,7 +584,7 @@ def kind_counts(allowed_document_ids) -> dict:
     return {
         "documents": len(found),
         "by_kind": [{"kind": bid, "label": words, "count": per_kind[bid]} for bid, words in R.BUTTONS],
-        "awaiting_type": sum(1 for d in ids if d not in typed),
+        "awaiting_type": sum(1 for d in ids if d not in typed and found.get(d) in (None, "other")),
         "merged_files_kept": one["merged_files_kept"],
         "boundary": one["boundary"],
     }

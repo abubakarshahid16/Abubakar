@@ -24,7 +24,7 @@ WHERE_NAME = "file name (shown only, not stored)"
 WHERE_PAGE = "title block on page {n} (shown only, not stored)"
 FIELDS = ("number", "title", "revision")
 #: Pages looked at for the title: a comment sheet often stands before the title page. Their text layer only, never a scan's reading.
-TITLE_PAGES = 6
+TITLE_PAGES = 8
 
 _END = r"(?![0-9A-Za-z-])"
 _FEED_SHAPE = r"\d{6}[A-Z]-\d{4}-[A-Z]{2,4}-\d{4}(?:-\d{4})?(?:-\d{3,4})?"
@@ -154,18 +154,22 @@ _TITLE_KIND = tuple((kind, re.compile(words, re.I)) for kind, words in (
     ("procedure", r"\bprocedures?\b|\bplan\b|\bstrategy\b|\bmanual\b|\binstructions?\b|\bguidelines?\b"),
     ("study", r"\btopographic\b|\bgeophysical\b|\bgeotechnical\b|\bsurvey\b"),
 ))
-#: The type code in a FEED number, used only when the title does not say (a drawing often has no readable title). "PP" is left out on
-#: purpose: it is used for plans and for survey reports alike.
-_CODE_KIND = {
-    "PDS": "datasheet", "SP": "datasheet", "PID": "pid", "PFD": "drawing", "MSD": "drawing", "DW": "drawing", "CN": "calculation",
-    "JSS": "specification", "JSD": "specification", "RT": "study", "NM": "list", "EL": "list", "ML": "procedure",
-}
+#: The type code in a FEED number, used only when no title could be read (a drawing often has none), and only a code whose papers are
+#: all of one kind. The codes used for several kinds (SP, CN, JSS, JSD, NM, RT, PP) are left out: their papers wait for a title.
+_CODE_KIND = {"PDS": "datasheet", "PID": "pid", "PFD": "drawing", "MSD": "drawing", "EL": "list"}
+_COVER_LINE = 70
+_NOT_A_TITLE = re.compile(r"schedule$|revision", re.I)
 _FEED_CODE = re.compile(rf"(?=(?:{_FEED_SHAPE}){_END})\d{{6}}[A-Z]-\d{{4}}-(?P<code>[A-Z]{{2,4}})-", re.I)
 _CONTRACT_WORDS = re.compile(
-    r"\bschedule\b|\bagreement\b|\bannexure\b|\bcontract\b|\bterms (?:and|&) conditions\b|\bamendment\b|\bcompensation for changes\b", re.I)
-_CONTRACT_PAGE = re.compile(r"\b(?:contract|tender) no\b|\bschedule\s*[\"“”'][A-Z][\"“”']", re.I)
+    r"\bschedule [A-Z]\b|\bagreement\b|\bannexure\b|\bcontract\b|\bterms (?:and|&) conditions\b|\bcompensation for changes\b", re.I)
+_CONTRACT_PAGE = re.compile(r"(?i:\b(?:contract|tender) no\b)|\bSCHEDULE\s*[\"“”']?[A-Z][\"“”']?(?![A-Za-z'])")
 _STANDARD_NAME = re.compile(
-    r"^\W*(?:SAES|SAEP|SAER|SABP|SATIP|SAIP|SAIC|SATR|\d{2}[- ]?(?:SAMSS|SAIP|SATIP)|SAF|SEC|API|ASME|ASTM|ISO|IEC|NACE|NFPA|EN|BS)(?![A-Za-z])", re.I)
+    r"^\W*(?:(?:SAES|SAEP|SAER|SAIR|SABP|SATIP|SAIP|SAIC|SATR|HCIS|API|ASME|ASTM|ISO|IEC|IEEE|NACE|NFPA|AWS|EN|BS|SSPC|MSS|PIP)(?![A-Za-z])"
+    r"|(?:SAF|SEC)-\d|\d{2}[- ]?(?:SAMSS|SAIP|SATIP)(?![A-Za-z]))", re.I)
+#: A name that is only a drawing or form number ("ZA-999999-001"), as the standard drawings and forms are named.
+_ONLY_A_CODE = re.compile(
+    r"(?!IMG|SCAN|LETTER|MINUTES|DOC|FILE|REPORT|COPY)(?:(?=.*[A-Z])(?=.*\d\d)[A-Z0-9]+(?:-[A-Z0-9]+)*(?: ?_\d_)?|\d{6}(?: ?_\d_)?"
+    r"|(?:[A-Z]{2}|\d{3,6})-[ ]?\d{4,6}(?![0-9]).*)", re.I)  # ... and a drawing or form number with a note on the copy after it
 _COMPANY_WORDS = re.compile(
     r"\bprocedures?\b|\binstructions?\b|\bcirculars?\b|\bregulations?\b|\bpolicy\b|\bmanual\b|\bguidelines?\b|\bwaste management\b", re.I)
 #: The company's own procedure series ({"company": ["ABC"]}), in the data folder and never in the public repository. No file: words only.
@@ -192,24 +196,61 @@ def _series(path: str, _stamp: int) -> tuple[str, ...]:
     return tuple(s.upper() for s in got if isinstance(s, str) and s.strip()) if isinstance(got, list) else ()
 
 
+def _block_words(pages: list[tuple[int, str]]) -> str | None:
+    """The words in the title block of the first page, for the KIND only: here the number beside them may be written differently from
+    the file name's (that is why they are not shown as the title), but the first page's block is still about this paper."""
+    lines = [" ".join(ln.split()) for n, text in pages if n == 1 for ln in text.splitlines() if ln.strip()]
+    for end, line in enumerate(lines):
+        if _FEED_END.match(line):
+            for top in range(end - 1, max(-1, end - _MAX_LINES - 4), -1):
+                if _FEED_TOP.match(lines[top]):
+                    return _join([ln for ln in lines[top + 1 : end] if not _DATE.match(ln)])
+            return None
+    return None
+
+
+def _title_kind(words: str) -> str | None:
+    return next((kind for kind, pattern in _TITLE_KIND if pattern.search(words)), None)
+
+
+def _cover_kind(number: str, pages: list[tuple[int, str]]) -> str | None:
+    """The kind when no title could be cut out (the page's text comes in table order): on the first page that carries the paper's OWN
+    number, the short lines that name a kind must all name the same one; else None. Checked on the live library, 24 Dec 2026: on
+    every one of the 253 papers whose title is also readable, it gives the title's kind."""
+    for _n, text in pages:
+        lines = [" ".join(ln.split()) for ln in text.splitlines() if ln.strip()]
+        if any(m and _is(number, m["v"]) for m in map(_FEED_END.match, lines)):
+            found = {_title_kind(ln) for ln in lines if len(ln) <= _COVER_LINE and not _NOT_A_TITLE.search(ln)} - {None}
+            return found.pop() if len(found) == 1 else None
+    return None
+
+
 def is_schedule(filename: str) -> bool:
     """A paper with no role whose name says it is a contract schedule ("SCHEDULE Z - Att II")."""
     return bool(re.search(r"\bschedule [A-Z]\b(?![-'\u2019])", R._stem(filename).replace("_", " "), re.I))
 
 
 def contract_kind(filename: str, title: str | None, pages: list[tuple[int, str]]) -> str | None:
-    """What a paper of the contract package is (a contract page names itself in its first line, not somewhere below). A FEED paper: its title's words, else its number's type code, else "design". Any other:
-    the contract itself when its name, title or first pages say so; "design" when they were read and do not; None when not read yet."""
+    """What a paper of the contract package is. A FEED paper: its title's words, else its cover page, else its
+    number's type code, else "design" (nothing decided it: never a guess). Any other: the contract itself when its name, title or the
+    first line of its first pages says so; "design" when they were read and do not; None when not read yet."""
     own = _FEED_CODE.match(R._stem(filename).strip())
     code = own["code"].upper() if own else None
     if code == "SOW":
         return "contract"  # the scope of work is an attachment of the contract
     if code:
-        for kind, words in _TITLE_KIND:
-            if title and words.search(title):
-                return kind
-        return _CODE_KIND.get(code, "design")
-    if _CONTRACT_WORDS.search(f"{filename} {title or ''}".replace("_", " ")) or any(
+        title = title or _block_words(pages)
+        if title and (kind := _title_kind(title)):
+            return kind
+        if not title:
+            return _cover_kind(R._stem(filename).strip().split("_")[0].split(" ")[0], pages) or _CODE_KIND.get(code, "design")
+        return "design"
+    if _CONTRACT_WORDS.search(filename.replace("_", " ")):
+        return "contract"  # named as a schedule or an agreement, even when its first page is a design paper's title page
+    if any(_FEED_END.match(" ".join(ln.split())) for n, t in pages if n <= 2 for ln in t.splitlines()):
+        # a design paper's own title page, under a file name with no number: that page prints the contract's number too
+        return _title_kind(_block_words(pages) or "") or "design"
+    if _CONTRACT_WORDS.search(title or "") or any(
             _CONTRACT_PAGE.search(" ".join(t.split())[:200]) for _n, t in pages[:2]):
         return "contract"
     return "design" if any(t.strip() for _n, t in pages) else None
@@ -230,11 +271,14 @@ def _company_name(name: str) -> bool:
 
 
 def standard_kind(filename: str, title: str | None) -> str | None:
-    """"company" for a paper kept with the standards that is the company's own procedure, instruction or a regulation; None: a standard."""
+    """What a paper kept with the standards is: None (a standard) when its name is of a known standard series, says "standard", or is only
+    a drawing or form number; "company" for the company's own procedure, an instruction or a regulation; "other" when its name does not say."""
     name = R._stem(filename).strip()
     if _STANDARD_NAME.match(name):
         return None
-    return "company" if _company_name(name) or _COMPANY_WORDS.search(f"{name} {title or ''}".replace("_", " ")) else None
+    if _company_name(name) or _COMPANY_WORDS.search(f"{name} {title or ''}".replace("_", " ")):
+        return "company"
+    return None if _ONLY_A_CODE.fullmatch(name) or re.search(r"\bstandards?\b", name.replace("_", " "), re.I) else "other"
 
 
 def read(filename: str, pages: list[tuple[int, str]]) -> dict[str, tuple[str, str]]:

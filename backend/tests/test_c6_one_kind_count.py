@@ -39,7 +39,7 @@ def temp_storage(tmp_path, monkeypatch):
 
 def _doc(conn, doc_id, *, status="ready", register_kind=None, role=None, recorded=None, confirmed=False):
     conn.execute("INSERT INTO documents (id,filename,sha256,size_bytes,stored_path,status,page_count,uploaded_at)"
-                 " VALUES (?,?,?,1,?,?,1,?)", (doc_id, f"INV-{doc_id}.pdf", f"sha-{doc_id}", f"{doc_id}.pdf", status, NOW))
+                 " VALUES (?,?,?,1,?,?,1,?)", (doc_id, f"INV-{doc_id}-9999.pdf", f"sha-{doc_id}", f"{doc_id}.pdf", status, NOW))
     if register_kind or role:
         conn.execute("INSERT INTO document_classification (document_id,register_kind,document_role,suggested_by)"
                      " VALUES (?,?,?,'rules')", (doc_id, register_kind, role))

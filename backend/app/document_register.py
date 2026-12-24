@@ -121,6 +121,9 @@ FIXED_TYPES: dict[str, str] = {
     CFC: "Correspondence: CFC",
     IQ: "Correspondence: IQ",
     LETTER: "Correspondence: letter",
+    "company_procedure": "Company procedure or regulation",
+    "list": "List or register",
+    "design_paper": "Other design paper",
     UNKNOWN: "Unknown",
 }
 #: The type buttons, in the owner's order, with their plain words (owner item 9).
@@ -154,6 +157,10 @@ _BUTTON_OF_KIND = {
     "specification": "specification",
     "hazop": "study",
     "study": "study",
+    "report": "study",
+    "company_procedure": "company",
+    "list": "list",
+    "design_paper": "design",
     "tq": "correspondence",
     "cfc": "correspondence",
     "iq": "correspondence",
