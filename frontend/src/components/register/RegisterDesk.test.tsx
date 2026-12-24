@@ -450,14 +450,14 @@ it("a tick stays only while its paper is shown, and the wide list is found again
   const keep = vi.fn();
   show({ initialSearch: "?view=columns", pick: { ids: ["a"], onToggle: vi.fn(), keep, bar: null } });
   await screen.findAllByRole("checkbox");
-  expect(keep).toHaveBeenLastCalledWith(["a", "b", "c"]);
+  await waitFor(() => expect(keep).toHaveBeenLastCalledWith(["a", "b", "c"])); // said after the rows are drawn, not with them
   fireEvent.click(screen.getByTestId("register-button-drawing"));
   await waitFor(() => expect(keep).toHaveBeenLastCalledWith(["b"]));
   fireEvent.change(screen.getByLabelText("Order"), { target: { value: "date-desc" } }); // also where a phone shows no headings
   await waitFor(() => expect(calls.at(-1)!.searchParams.get("sort")).toBe("date"));
   fireEvent.click(screen.getByRole("button", { name: /Title b/ }));
   await screen.findByRole("complementary", { name: "The chosen paper" });
-  expect(keep).toHaveBeenLastCalledWith([]); // the ticks go with the list
+  await waitFor(() => expect(keep).toHaveBeenLastCalledWith([])); // the ticks go with the list
   fireEvent.click(screen.getByRole("button", { name: "All columns" }));
   expect(await screen.findByLabelText("Order")).toHaveValue("date-desc");
 });
