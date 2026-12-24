@@ -6,12 +6,12 @@ alone. So every step that reads the query reads it through this module: the page
 writer (`separate`, `mail`), and the page pictures (`written`). A person still sees COMPANY's words on the page (`technical_query_files.with_answer`).
 
 ONLY WHERE IT IS CERTAIN WHOSE WORDS THEY ARE (`separate`; two more reviews the same day: a rule for every layout takes the contractor's own question in some):
-each box ends on the form (or is the last on it, and asks nothing), no title of the contractor's stands in what is taken out, and the contractor's request is still there afterwards. Where that is not so,
-the steps of the Claude app are given what stands before the first box and no more, no reply is written by itself, and the query says so
+each box ends on the form (or is the last on it), nothing in what is taken out asks for something or stands under a title of the contractor's, and the
+contractor's request is still there afterwards. Where that is not so, the steps of the Claude app are given what stands before the first box and no more, no reply is written by itself, and the query says so
 (`technical_query_app_draft.after_preparation`). A form that prints ANOTHER query's number is an earlier ruling and is given whole.
 
 No picture of a page, or of a Word form's box, that holds COMPANY's words is handed over either (`closed_pictures`). A scan this computer could not read is known
-only from its picture; that reading passes through here too, before any step that thinks about the query. In an e-mail, a box ends at the first empty line, as what follows may be the contractor's."""
+only from its picture; that reading passes through here too, before any step that thinks about the query. An e-mail is handled by paragraph (`mail`)."""
 
 from __future__ import annotations
 
@@ -33,14 +33,25 @@ _REQUEST = re.compile(r"\?|\b(?:please|kindly|requests?|requested)\b", re.IGNORE
 
 
 def names_box(line: str) -> bool:
-    """The line is the title of COMPANY's evaluation or resolution: nobody else writes there."""
+    """The line is the title of a COMPANY box: nobody else writes there. A clause of a contract ("8.4 COMPANY Response") is none."""
     from . import tq_form_boxes as T
 
     low = str(line or "").casefold()
     if "company" not in low:
         return False
     kind = T.label_kind(line) or T.label_kind(line.partition(":")[0])
-    return kind == T.EVALUATION or (kind == T.RESOLUTION and "resolution" in low)
+    return kind == T.EVALUATION or (kind == T.RESOLUTION and "resolution" in low) or (kind == T.REPLY and not re.match(r"\W*\d+\.\d", low))
+
+
+def _titles(pages: list[str]) -> list[list[int]]:
+    """The lines of each page that are the title of an answer box: COMPANY's evaluation and resolution where the form prints them, else any reply title."""
+    from . import correspondence as C
+    from . import tq_form_boxes as T
+
+    lines = [[line.strip() for line in page.splitlines()] for page in pages]
+    kinds = [[T.label_kind(line) or T.label_kind(line.partition(":")[0]) or (T.REPLY if C._heading(line)[0] is not None else None) for line in page] for page in lines]
+    own = any(k in (T.EVALUATION, T.RESOLUTION) for page in kinds for k in page)
+    return [[n for n, k in enumerate(page) if k and (not own or k != T.REPLY or "company" in said[n].casefold())] for page, said in zip(kinds, lines, strict=True)]
 
 
 def _asks(pages: list[str]) -> bool:
@@ -50,10 +61,9 @@ def _asks(pages: list[str]) -> bool:
 
 
 def _last_box(pages: list[str], out: list[str]) -> bool:
-    """A box without an end that is still COMPANY's: its evaluation or resolution on the form's last page, with nothing under it that asks (a Word form stored
-    without its foot)."""
+    """A box without an end that is still COMPANY's: its evaluation or resolution on the form's last page (a Word form stored without its foot)."""
     changed = [n for n, (was, now) in enumerate(zip(pages, out, strict=True)) if was != now]
-    return changed == [len(pages) - 1] and any(names_box(line) for line in pages[-1].splitlines()) and not _REQUEST.search(_taken(pages[-1], out[-1]))
+    return changed == [len(pages) - 1] and any(names_box(line) for line in pages[-1].splitlines())
 
 
 def _taken(was: str, now: str) -> str:
@@ -69,7 +79,10 @@ def _once(pages: list[str]) -> list[str] | None:
     if said and not ended and not _last_box(pages, out):
         return None
     if len(pages) > 1:  # the same words on every page pass for the form's own print: each page once more alone
+        titles = _titles(pages)
         for n, page in enumerate(out):
+            if not titles[n]:
+                continue
             bare = "\n".join(line for line in page.splitlines() if line != C.REPLY_HIDDEN)
             more, alone, ends = C.own_reply([bare])
             if more and not ends:
@@ -82,8 +95,8 @@ def _once(pages: list[str]) -> list[str] | None:
     if any(page.strip() for page in pages[last + 1 :]) and not any(C._CLOSED.match(line.strip()) for line in pages[last].splitlines()):
         return None  # only the form's own closing line says that the answer does not run on to the next page
     taken = "\n".join(_taken(was, now) for was, now in zip(pages, out, strict=True))
-    if any(_CONTRACTOR_TITLE.match(line) for line in taken.splitlines()) or (_asks(pages) and not _asks(out)):
-        return None
+    if _REQUEST.search(taken) or any(_CONTRACTOR_TITLE.match(line) for line in taken.splitlines()) or (_asks(pages) and not _asks(out)):
+        return None  # what asks may be the contractor's next question, whatever title stands above it
     return out
 
 
@@ -94,6 +107,8 @@ def separate(filename: str, pages: list[str], own: str | None) -> list[str] | No
 
     if not str(filename).lower().endswith((".pdf", ".docx")) or not any(re.search(r"company|response|reply", p, re.IGNORECASE) for p in pages):
         return pages
+    named = F._named(filename)
+    is_own = bool(named and own and F.same_number(named[0], own) and F.named_bare(filename))  # a scan may print no number that can be read
     number, parts = None, []  # the forms in the file: [(its number, its pages)]
     for n, page in enumerate(pages):
         printed = next((key for key, _said in B.own_numbers(page)), None)
@@ -104,11 +119,12 @@ def separate(filename: str, pages: list[str], own: str | None) -> list[str] | No
     out = list(pages)
     for printed, at in parts:
         these = [pages[n] for n in at]
-        if (printed and own and not F.same_number(printed, own)) or not (printed or any(names_box(line) for page in these for line in page.splitlines())):
+        other = bool(printed and own and not F.same_number(printed, own))
+        if (other and not is_own) or not (printed or is_own or any(names_box(line) for page in these for line in page.splitlines())):
             continue  # an earlier query's form is a ruling the contractor sent along; a paper of no number is a copy of the form only with COMPANY's own titles
         clean = _once(these)
-        if clean is None:
-            return None
+        if clean is None or (other and clean != these):
+            return None  # the last: the file is named as this query's form and prints another number
         for n, page in zip(at, clean, strict=True):
             out[n] = page
     return out if out != pages else pages
@@ -134,25 +150,26 @@ def certain(query_id: str) -> bool:
 
 
 def mail(body: str | None) -> str:
-    """An e-mail's own text without what stands under the title of a COMPANY box pasted into it, up to the next empty line."""
-    from . import tq_form_boxes as T
-
+    """An e-mail's own text without what stands under the title of a COMPANY box pasted into it, up to the next empty line, the end of the quoted lines or the
+    contractor's own title. The text is left whole when what would go asks something: a new question under a pasted answer is never lost."""
     text = str(body or "")
     if "company" not in text.casefold():
         return text
     out: list[str] = []
-    inside = False
+    taken: list[str] = []
+    inside: str | None = None  # how the lines of the box are quoted
     for line in text.splitlines():
-        title = line.strip(" >\t")
-        if names_box(title) or ("company" in title.casefold() and not title[:1].isdigit() and T.label_kind(title) == T.REPLY):
-            inside = True
+        quoted = (re.match(r"[>\s]*", line) or [""])[0].replace(" ", "")
+        said = line.strip(" >\t")
+        if names_box(said) and not said.partition(":")[2].strip():
+            inside = quoted
             out += [line, LEFT_OUT]
-        elif not line.strip(" >\t") or re.match(r"[>\s]*(?:from:|contractor\b.*:\s*$)", line, re.IGNORECASE):
-            inside = False
+        elif inside is not None and (not said or quoted != inside or re.match(r"(?:from|contractor\b[^:]{0,40}):", said, re.IGNORECASE)):
+            inside = None
             out.append(line)
-        elif not inside:
-            out.append(line)
-    return "\n".join(out) if LEFT_OUT in out else text
+        else:
+            (out if inside is None else taken).append(line)
+    return text if not taken or _REQUEST.search("\n".join(taken)) else "\n".join(out)
 
 
 def context(entries: list[dict[str, Any]], own: str | None) -> list[dict[str, Any]]:
@@ -175,15 +192,10 @@ def context(entries: list[dict[str, Any]], own: str | None) -> list[dict[str, An
 
 def before_the_boxes(pages: list[str]) -> list[str]:
     """What stands before the first title of an answer box, the contractor's part of a form; a line says that the rest is not given."""
-    from . import correspondence as C
-    from . import tq_form_boxes as T
-
     out: list[str] = []
-    for n, page in enumerate(pages):
-        lines = page.splitlines()
-        at = next((k for k, line in enumerate(lines) if T.label_kind(line) or T.label_kind(line.partition(":")[0]) or C._heading(line.strip())[0] is not None), None)
-        if at is not None:
-            return [*out, "\n".join([*lines[:at], f"({NOT_GIVEN}.)"]), *("" for _ in pages[n + 1 :])]
+    for n, (page, titles) in enumerate(zip(pages, _titles(pages), strict=True)):
+        if titles:
+            return [*out, "\n".join([*page.splitlines()[: titles[0]], f"({NOT_GIVEN}.)"]), *("" for _ in pages[n + 1 :])]
         out.append(page)
     return out
 
@@ -214,6 +226,7 @@ def closed_parts(document_id: str, pages: list[str]) -> set[tuple[str, int]] | N
         return " ".join(text.split()).casefold()
 
     said = squash(C.own_reply(pages)[0])
+    titles = {squash(page.splitlines()[n]) for page, found in zip(pages, _titles(pages), strict=True) for n in found}
     try:
         with connect() as conn:
             row = conn.execute("SELECT stored_path FROM documents WHERE id=?", (document_id,)).fetchone()
@@ -221,7 +234,7 @@ def closed_parts(document_id: str, pages: list[str]) -> set[tuple[str, int]] | N
     except Exception as exc:  # noqa: BLE001 - whatever stops the reading, what is not known to be the contractor's is not given
         log.warning("a Word form's pictures were not placed (%s): none is given", type(exc).__name__)
         return None
-    return {(p.kind, p.no) for p in found if (before := squash(p.before)) and (names_box(p.before) or before in said)}
+    return {(p.kind, p.no) for p in found if (before := squash(p.before)) and (before in titles or before in said)}
 
 
 def closed_pictures(conn, document_id: str, filename: str, own: str | None) -> frozenset[int]:
@@ -234,7 +247,7 @@ def closed_pictures(conn, document_id: str, filename: str, own: str | None) -> f
     if clean is None:
         return frozenset(range(1, MOST_PARTS))
     if str(filename).lower().endswith(".docx"):
-        if not any(names_box(line) for page in seen for line in page.splitlines()):
+        if clean is seen and not any(names_box(line) for page in seen for line in page.splitlines()):
             return frozenset()
         closed = closed_parts(document_id, seen)
         return frozenset(range(1, MOST_PARTS)) if closed is None else frozenset(no for kind, no in closed if kind == "picture")

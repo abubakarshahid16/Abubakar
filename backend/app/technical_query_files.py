@@ -170,24 +170,26 @@ def same_number(form: str | None, own: str | None) -> bool:
 _STILL_THE_FORM = frozenset("form rev revision signed scan scanned copy final word pdf part page pages draft".split())
 
 
+def named_bare(name: str) -> bool:
+    """The file's name is a query's number and nothing that names an enclosure of it."""
+    from . import technical_query_subject as S
+
+    stem = Path(name).stem.strip()
+    found = S.REF.match(stem)
+    rest = re.findall(r"[^\W\d_]{3,}", stem[found.end() :]) if found else ["other"]
+    return all(word.casefold() in _STILL_THE_FORM for word in rest)
+
+
 def own_forms(own: str | None, files: list[tuple[str, list[str]]]) -> list[int]:
     """The places in `files` [(file name, its pages' text)] of the query's own form: the files whose first page prints the query's number, then those whose name
     is that number (a scan prints none). An enclosure named "<number> Attachment_1" is no form, unless nothing better is there; [] when no file has the number."""
     from . import technical_query_bundle as B
-    from . import technical_query_subject as S
 
     if not own:
         return []
-
-    def bare(name: str) -> bool:
-        stem = Path(name).stem.strip()
-        found = S.REF.match(stem)
-        rest = re.findall(r"[^\W\d_]{3,}", stem[found.end() :]) if found else ["other"]
-        return all(word.casefold() in _STILL_THE_FORM for word in rest)
-
     printed = [n for n, (_name, pages) in enumerate(files) if any(same_number(key, own) for key, _said in B.own_numbers(pages[0] if pages else ""))]
     named = [n for n, (name, _pages) in enumerate(files) if n not in printed and (found := _named(name)) and same_number(found[0], own)]
-    return [*printed, *(n for n in named if bare(files[n][0]))] or named
+    return [*printed, *(n for n in named if named_bare(files[n][0]))] or named
 
 
 def _files(rows) -> list[File]:

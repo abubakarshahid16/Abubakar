@@ -1848,11 +1848,11 @@ def prepare_evidence(
             stored = conn.execute("SELECT proposed_question, proposed_questions, proposal_note FROM technical_queries WHERE id=?", (query_id,)).fetchone()
         proposals, proposal_note = json.loads(stored["proposed_questions"] or "[]"), stored["proposal_note"] or ""
     else:
-        to_ask, kept_back = technical_query_company_words.for_the_app(pages_sent, current.get("ref_key"))
+        to_ask, _unsure = technical_query_company_words.for_the_app(pages_sent, current.get("ref_key"))
         technical_query_questions.record_consent(query_id, to_ask, actor_user_id or user_id)  # before anything goes to the Claude app
         proposals, proposal_note = technical_query_questions.from_pages(to_ask, progress)
-        if kept_back:
-            reading.append({"filename": "", "pages_read": 0, "page_count": None, "line": f"{', '.join(sorted(kept_back))}: {technical_query_company_words.NOT_GIVEN}. Check the question against the form."})
+    if kept_back := technical_query_company_words.for_the_app(context, current.get("ref_key"))[1]:
+        reading.append({"filename": "", "pages_read": 0, "page_count": None, "line": f"{', '.join(sorted(kept_back))}: {technical_query_company_words.NOT_GIVEN}, nor are its pictures. Check the question against the form."})
     # a question read from fewer pages of the form than ask something, or short beside its request section, is said on the query
     # (live read of 22 Dec 2026: the real ask was on page 2)
     reading += [*technical_query_questions.reading_notes(asked_in, proposals), *technical_query_questions.not_asked_in(context, asked_in)]

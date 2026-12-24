@@ -31,10 +31,9 @@ CASES = {
     "blank word, filled pdf": ({"x.docx": _word("CFC-00908", ASK), "x.pdf": _form("CFC-00908", ASK, SECRET)}, {}),
     "short words": ({"x.pdf": _form("CFC-00908", ASK, SHORT)}, {}),
     "short words, word": ({"x.docx": _word("CFC-00908", ASK, SHORT)}, {}),
-    "COMPANY asks": ({"x.pdf": _form("CFC-00908", ASK, ASKING)}, {}),
     "a copy without a number": ({"x.pdf": _form("CFC-00908", ASK, SECRET), "copy.pdf": COPY}, {}),
     "a copy named as an enclosure": ({"x.pdf": _form("CFC-00908", ASK, SECRET), f"{PRE}CFC-00908 Attachment_1.pdf": COPY}, {}),
-    "in the e-mail": ({"x.pdf": _form("CFC-00908", ASK, SECRET)}, {"body": f"{ASK}\n{EVAL}\n{FLAT}\n{BOX2}\n{SHORT}\nCan the purple varnish be thinner?"}),
+    "in the e-mail": ({"x.pdf": _form("CFC-00908", ASK, SECRET)}, {"body": f"{ASK}\n{EVAL}\n{FLAT}\n{BOX2}\n{SHORT}"}),
 }
 
 
@@ -136,9 +135,9 @@ def test_an_older_query_stored_with_companys_words_is_read_without_them():
     """What was stored stays as it is; the question made again leaves out a request that was COMPANY's."""
     from app.technical_query_jobs import composed_question
 
-    query_id, _docs = _query("COMPANY asks")
-    page = f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\n{ASKING}\nQuery Closed: Yes / No"
-    asked = [ASK, "CONTRACTOR is requested to confirm the purple varnish thickness."]
+    query_id, _docs = _query("pdf")
+    page = f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\n{SECRET}\nQuery Closed: Yes / No"
+    asked = [ASK, "COMPANY confirms that the purple varnish is"]
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET attachment_context=?, proposed_questions=?, proposed_question=? WHERE id=?",
                      (json.dumps([{"filename": "x.pdf", "page": 1, "text": page}]), json.dumps([{"question": q, "filename": "x.pdf", "page": 1} for q in asked]), "\n".join(asked), query_id))  # fmt: skip
@@ -280,6 +279,8 @@ def test_no_picture_with_companys_words_is_handed_to_the_reader_of_pictures(monk
 @pytest.mark.parametrize("pages", [
     [f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\n{SECRET}", f"{BOX2}\n{SECRET}\nQuery Closed: Yes / No"],
     [f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\nCOMPANY refuses it.", "The purple varnish is refused on the roof too.\nNothing else changes."],
+    [f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\n{ASKING}\nQuery Closed: Yes / No"],
+    [f"Code: {PRE}CFC-00908\n{ASK}\nCOMPANY Response:\n{SECRET}\nCONTRACTOR:\nThe purple varnish is not made any more. {ASK}\nQuery Closed: Yes / No"],
     [f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\n{SECRET}\nName:\nSignature:", "The purple varnish is refused on the roof too."],
 ])
 def test_a_file_where_it_is_not_certain_goes_to_no_step_of_the_app(pages, app):
@@ -296,3 +297,24 @@ def test_a_file_where_it_is_not_certain_goes_to_no_step_of_the_app(pages, app):
         assert "purple" not in given and W.NOT_GIVEN in given
         assert 1 in W.closed_pictures(conn, docs[0], "x.pdf", f"{PRE}CFC-908")
     assert M.form_begun(docs[0])
+
+
+@pytest.mark.parametrize("title", ["COMPANY RESPONSE", "Response:"])
+@pytest.mark.parametrize("number", ["", f"Code: {PRE}CFC-OO9O8", f"Code: {PRE}CFC-00111"])
+def test_the_querys_own_form_is_known_by_its_file_name_too(title, number):
+    """Third review of 24 Dec 2026: a form whose number is only in its file name was given whole."""
+    page = f"{number}\n{ASK}\n{title}\n{SECRET}{CLOSED}"
+    apart = _apart(page, name=f"{PRE}CFC-00908.pdf")
+    assert apart is None if "111" in number else "purple" not in apart[0] and ASK in apart[0]
+
+
+def test_the_contractors_quote_and_companys_boxes_on_two_pages():
+    pages = [f"Code: {PRE}CFC-00908\n{ASK}\nClient Response: the blue lining was confirmed.\n{NEW}", f"{EVAL}\n{BOX2}\nPrepared by:{CLOSED}"]
+    assert _apart(*pages) == pages and W.before_the_boxes(pages)[0] == pages[0]
+
+
+@pytest.mark.parametrize("body", [f"> COMPANY Response:\n> The purple lid.\nThe rubber is not made any more.\n{NEW}", f"COMPANY Response:\nThe purple lid.\nCONTRACTOR: it is not made any more. {NEW}"])
+def test_an_e_mails_box_ends_with_its_quoting_or_at_the_contractor(body):
+    assert "purple" not in W.mail(body) and NEW in W.mail(body)
+    loose = f"COMPANY Response:\nThe purple lid.\nThe rubber is not made any more.\n{NEW}"
+    assert W.mail(loose) == loose  # never lost: left whole
