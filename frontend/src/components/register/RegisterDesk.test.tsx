@@ -220,3 +220,21 @@ it.each([[404, false], [500, true]])("a chosen paper that left the list and cann
   expect(await screen.findByText(/Invented reason/)).toBeInTheDocument();
   expect(screen.queryByRole("heading", { level: 2, name: "Title b" }) !== null).toBe(stays);
 });
+
+it("one paper's problem is never said of the next: a role typed there stays", async () => {
+  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, offers: null, cards: null };
+  extra = [row("a", { role: null }), row("b")];
+  const { rerender } = render(<RegisterDesk {...props} refreshKey={0} />);
+  fireEvent.click(await screen.findByRole("button", { name: /INV-b/ }));
+  recordStatus = 404;
+  extra = [row("a", { role: null })];
+  rerender(<RegisterDesk {...props} refreshKey={1} />);
+  await screen.findByText(/Invented reason/);
+  recordStatus = 500;
+  fireEvent.click(screen.getByRole("button", { name: /INV-a/ }));
+  fireEvent.change(await screen.findByLabelText("Role"), { target: { value: "SPECIFICATION" } });
+  extra = [row("newer")];
+  rerender(<RegisterDesk {...props} refreshKey={2} />);
+  await waitFor(() => expect(screen.queryByRole("button", { name: /INV-a/ })).toBeNull());
+  expect(screen.getByLabelText("Role")).toHaveValue("SPECIFICATION");
+});

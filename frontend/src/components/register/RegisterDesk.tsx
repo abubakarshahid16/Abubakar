@@ -79,7 +79,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
   const [addOpen, setAddOpen] = useState(false);
   const [asked, setAsked] = useState(0);
   const [other, setOther] = useState<RegisterRow | null>(null); // a chosen paper that is not on the page of rows shown
-  const [otherProblem, setOtherProblem] = useState<{ gone: boolean; words: string } | null>(null);
+  const [otherProblem, setOtherProblem] = useState<{ id: string; gone: boolean; words: string } | null>(null);
   const seq = useRef(0);
   const told = useRef(false);
 
@@ -137,11 +137,11 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
     setOtherProblem(null);
     void registerRecord(elsewhere).then((r) => {
       if (cancelled) return;
-      if (r.ok) setOther(r.data.row); else setOtherProblem({ gone: r.error.code === "not_found", words: r.error.message });
+      if (r.ok) setOther(r.data.row); else setOtherProblem({ id: elsewhere, gone: r.error.code === "not_found", words: r.error.message });
     });
     return () => { cancelled = true; };
   }, [elsewhere, refreshKey]);
-  const problem = elsewhere ? otherProblem : null;
+  const problem = otherProblem?.id === elsewhere ? otherProblem : null; // never said of another paper
   const chosen = onPage ?? (other?.document_id === chosenId ? other : undefined);
 
   const change = (next: Partial<View>) => { setView((v) => ({ ...v, open: null, ...next })); setOffset(0); setHeld(null); setColumns(null); };
