@@ -287,6 +287,33 @@ def test_expected_deliverables_are_read_from_a_paper_once(conn, monkeypatch):
     assert rows({"a", "b"}) == [*both, ("5.6", "drawing", "b", 9)] and read[2:] == ["b"]
 
 
+def test_what_papers_ask_for_is_read_ahead_after_a_start_and_nothing_is_written(
+    conn, monkeypatch
+):
+    from app import deliverables, warmup
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "startup_warmup", True)
+    _write(conn, "a", 0)
+    _write(conn, "b", 0)
+    _text(conn, "a", 7, "WBS 1.2 shall submit a drawing.")
+    _text(conn, "b", 8, "Section 3.4: submit a report. ")
+    monkeypatch.setattr(deliverables, "READ_AT_ONCE", 1)
+    before = list(conn.iterdump())
+    names = [name for name, _step in warmup.STEPS]
+    assert names.index("deliverables") < names.index("acronyms")
+    warmup.start((("deliverables", dict(warmup.STEPS)["deliverables"]),)).join(30)
+    assert warmup.status()["deliverables"]["ok"] is True, warmup.status()
+    assert list(conn.iterdump()) == before
+
+    def not_again(_ids):
+        raise AssertionError("read again at the first opening")
+
+    monkeypatch.setattr(deliverables, "read_asked", not_again)
+    found = deliverables.infer_expectations(allowed_document_ids=frozenset({"b"}))
+    assert [(i["wbs_code"], i["source_document_id"]) for i in found] == [("3.4", "b")]
+
+
 def test_a_paper_taken_out_of_the_index_takes_its_number_with_it(conn):
     """`sheet_chunks.withhold` (a workbook marked as the comment-sheet template) goes through the one function that keeps the numbers."""
     import inspect
