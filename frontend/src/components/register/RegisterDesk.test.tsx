@@ -399,7 +399,7 @@ it("\u201cAll columns\u201d: a row opens the paper's record, an empty value is s
   fireEvent.click(screen.getByRole("button", { name: /Invented pump list/ }));
   const record = await screen.findByRole("complementary", { name: "The chosen paper" });
   expect(within(record).getByRole("heading", { level: 2 })).toHaveTextContent("Invented pump list");
-  fireEvent.click(within(record).getByRole("button", { name: "Rename, remove or read again" }));
+  fireEvent.click(within(record).getByRole("button", { name: "More for this file" }));
   expect(props.onFile).toHaveBeenCalledWith("a");
   cleanup();
   show({ initialSearch: "?view=cards" });
@@ -407,8 +407,8 @@ it("\u201cAll columns\u201d: a row opens the paper's record, an empty value is s
 });
 
 it("an administrator ticks several papers in \u201cAll columns\u201d without opening them", async () => {
-  const onToggle = vi.fn();
-  show({ initialSearch: "?view=columns", pick: { ids: ["b"], onToggle, bar: <p>1 selected</p> } });
+  const onToggle = vi.fn(), keep = vi.fn();
+  show({ initialSearch: "?view=columns", pick: { ids: ["b"], onToggle, keep, bar: <p>1 selected</p> } });
   const boxes = await screen.findAllByRole("checkbox");
   expect(boxes).toHaveLength(3);
   expect(boxes.filter((b) => (b as HTMLInputElement).checked)).toHaveLength(1);
@@ -416,4 +416,30 @@ it("an administrator ticks several papers in \u201cAll columns\u201d without ope
   fireEvent.click(screen.getByRole("checkbox", { name: /Tick Title c/ }));
   expect(onToggle).toHaveBeenCalledWith("c");
   expect(screen.queryByRole("complementary", { name: "The chosen paper" })).toBeNull();
+});
+
+it("a tick stays only while its paper is shown, and the wide list is found again as it was left", async () => {
+  const keep = vi.fn();
+  show({ initialSearch: "?view=columns", pick: { ids: ["a"], onToggle: vi.fn(), keep, bar: null } });
+  await screen.findAllByRole("checkbox");
+  expect(keep).toHaveBeenLastCalledWith(["a", "b", "c"]);
+  fireEvent.click(screen.getByTestId("register-button-drawing"));
+  await waitFor(() => expect(keep).toHaveBeenLastCalledWith(["b"]));
+  fireEvent.change(screen.getByLabelText("Order"), { target: { value: "date-desc" } }); // also where a phone shows no headings
+  await waitFor(() => expect(calls.at(-1)!.searchParams.get("sort")).toBe("date"));
+  fireEvent.click(screen.getByRole("button", { name: /Title b/ }));
+  await screen.findByRole("complementary", { name: "The chosen paper" });
+  expect(keep).toHaveBeenLastCalledWith([]); // the ticks go with the list
+  fireEvent.click(screen.getByRole("button", { name: "All columns" }));
+  expect(await screen.findByLabelText("Order")).toHaveValue("date-desc");
+});
+
+it("says so when \u201cAll columns\u201d cannot be read, and offers a file's tools to an administrator only", async () => {
+  show({ isAdmin: false });
+  await screen.findByRole("complementary", { name: "The chosen paper" });
+  expect(screen.queryByRole("button", { name: "More for this file" })).toBeNull();
+  status = 500;
+  fireEvent.click(screen.getByRole("button", { name: "All columns" }));
+  expect(await screen.findByText("Not found.")).toBeInTheDocument();
+  expect(screen.queryByText("Loading your papers\u2026")).toBeNull();
 });

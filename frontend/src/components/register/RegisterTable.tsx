@@ -109,6 +109,11 @@ export function legendWords(rows: RegisterRow[]): string | null {
   return parts.length ? `In the table: ${parts.join("; ")}. Point at a mark for the reason. Nothing is filled in.` : null;
 }
 
+/** The order, the page and the column filters of the wide list, for the scope they were chosen in. */
+export interface Place { scope: string; sort: RegisterSort; direction: "asc" | "desc"; offset: number; filters: Partial<Record<FilterColumn, string>>; teams: string[] }
+
+const ORDERS: ReadonlyArray<readonly [string, string]> = [["title-asc", "Title, A to Z"], ["number-asc", "Number"], ["type-asc", "Type"], ["date-desc", "Newest issued"], ["uploaded_at-desc", "Newest added"]];
+
 export function RegisterTable({
   onAvailable,
   onOpen,
@@ -119,11 +124,14 @@ export function RegisterTable({
   onPage,
   onChoose,
   pick,
+  place,
 }: {
   /** In the wide list a row opens this paper's record, where every action stands. */
   onChoose?: (documentId: string) => void;
   /** Ticking papers, to say at once what several are for (an administrator's). */
-  pick?: { ids: readonly string[]; onToggle: (documentId: string) => void };
+  pick?: { ids: readonly string[]; onToggle: (documentId: string) => void; /** Only ticks on papers that are shown stay: a bulk change never reaches one out of sight. */ keep: (shown: readonly string[]) => void };
+  /** Where the reader was in the wide list, kept by the page while a record is open. */
+  place?: { current: Place | null };
   /** Each answer, so the page around the table says the count of the list it holds, its own filters included. */
   onPage?: (page: RegisterPage) => void;
   /** The page around the table already chose the kind, the need and the words to find: its own buttons and Find field are left out. */
@@ -141,14 +149,20 @@ export function RegisterTable({
   const [page, setPage] = useState<RegisterPage | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [ownButton, setButton] = useState("all");
-  const [sort, setSort] = useState<RegisterSort>(scope ? "title" : "number");
-  const [direction, setDirection] = useState<"asc" | "desc">("asc");
-  const [offset, setOffset] = useState(0);
+  const [sort, setSort] = useState<RegisterSort>(place?.current?.sort ?? (scope ? "title" : "number"));
+  const [direction, setDirection] = useState<"asc" | "desc">(place?.current?.direction ?? "asc");
+  const scoped = scope ? JSON.stringify([scope.button, scope.needs, scope.q]) : "";
+  const [offset, setOffset] = useState(place?.current?.scope === scoped ? place.current.offset : 0);
   const [ownQ, setQ] = useState("");
   const button = scope?.button ?? ownButton, q = scope?.q ?? ownQ, need = scope?.needs ?? null;
-  const [teams, setTeams] = useState<string[]>([]);
-  const [filters, setFilters] = useState<Partial<Record<FilterColumn, string>>>({});
-  useEffect(() => setOffset(0), [scope?.button, scope?.needs, scope?.q]);
+  const [teams, setTeams] = useState<string[]>(place?.current?.teams ?? []);
+  const [filters, setFilters] = useState<Partial<Record<FilterColumn, string>>>(place?.current?.filters ?? {});
+  const was = useRef(scoped);
+  useEffect(() => { if (was.current !== scoped) { was.current = scoped; setOffset(0); } }, [scoped]);
+  useEffect(() => { if (place) place.current = { scope: scoped, sort, direction, offset, filters, teams }; }, [place, scoped, sort, direction, offset, filters, teams]);
+  const keep = pick?.keep;
+  useEffect(() => { if (page) keep?.(page.rows.map((r) => r.document_id)); }, [page, keep]);
+  useEffect(() => () => keep?.([]), [keep]);
   const seq = useRef(0);
   const told = useRef(false);
 
@@ -162,13 +176,13 @@ export function RegisterTable({
       onPage?.(r.data);
       setFailed(null);
       if (!told.current) { told.current = true; onAvailable?.(true); }
-    } else if (!told.current) {
+    } else if (!told.current && !scope) {
       told.current = true;
       onAvailable?.(false);
     } else {
       setFailed(r.error.message);
     }
-  }, [button, need, sort, direction, offset, q, teams, filters, onAvailable, onPage]);
+  }, [button, need, sort, direction, offset, q, teams, filters, onAvailable, onPage, Boolean(scope)]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void read(); }, page ? 200 : 0);
@@ -185,6 +199,7 @@ export function RegisterTable({
     key, label, sort: sort === key ? (direction === "asc" ? "ascending" as const : "descending" as const) : null,
     onSort: () => { setDirection(sort === key && direction === "asc" ? "desc" : "asc"); setSort(key); setOffset(0); },
   });
+  const narrowed = Object.values(filters).filter((v) => v?.trim()).length + teams.length; // said on the closed fold: a narrowed list never hides why
   const shownFrom = page.total === 0 ? 0 : page.offset + 1;
   const shownTo = page.offset + page.rows.length;
 
@@ -213,7 +228,15 @@ export function RegisterTable({
           <option value="desc">Z to A, newest first</option>
         </SelectField>
       </Row>}
-      <Fold title="Filter by column or team" testId="register-filters">
+      {scope ? (
+        <Row gap={3} label="Sort">
+          <SelectField id="register-order" label="Order" value={`${sort}-${direction}`} onChange={(e) => { const [s, d] = e.target.value.split("-") as [RegisterSort, "asc" | "desc"]; setSort(s); setDirection(d); setOffset(0); }}>
+            {ORDERS.map(([value, words]) => <option key={value} value={value}>{words}</option>)}
+            {ORDERS.some(([value]) => value === `${sort}-${direction}`) ? null : <option value={`${sort}-${direction}`}>By the column pressed</option>}
+          </SelectField>
+        </Row>
+      ) : null}
+      <Fold title={narrowed > 0 ? `Filter by column or team (${narrowed} on)` : "Filter by column or team"} testId="register-filters">
         <Stack gap={3}>
           <Row gap={3} label="Filter by column">
             {FILTER_COLUMNS.map((c) => (

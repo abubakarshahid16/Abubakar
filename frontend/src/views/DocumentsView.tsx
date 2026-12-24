@@ -364,6 +364,10 @@ export function DocumentsView({
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
   }, []);
 
+  const keepSelected = useCallback((shown: readonly string[]) => {
+    setSelectedIds((prev) => (prev.every((id) => shown.includes(id)) ? prev : prev.filter((id) => shown.includes(id))));
+  }, []);
+
   const applyBulkRole = useCallback(async () => {
     if (!bulkRole || selectedIds.length === 0) return;
     setBulkBusy(true);
@@ -443,6 +447,7 @@ export function DocumentsView({
       });
       if (result.ok) {
         setOneClassification(doc.id, result.data);
+        setRegisterRefresh((n) => n + 1);
         setNotice(`Confirmed ${doc.filename} as ${docType}`);
       } else if (!result.disconnected && result.error.code === "not_found") {
         // The backend answers a non-admin with 404 rather than 403, so it
@@ -475,6 +480,7 @@ export function DocumentsView({
       const result = await classification.confirmKind(doc.id, kind);
       if (result.ok) {
         setOneClassification(doc.id, result.data);
+        setRegisterRefresh((n) => n + 1);
         setNotice(`Confirmed ${doc.filename} as ${kinds.find((k) => k.id === kind)?.label ?? kind}`);
         return null;
       }
@@ -923,7 +929,7 @@ export function DocumentsView({
         <RegisterDesk initialSearch={initialSearch} visit={visit} isAdmin={isAdmin} onAvailable={onRegisterAvailable} onOpen={openFromRegister}
           onDetails={setRegisterDetails} onReview={onReviewDocument} onRole={(id, role) => roleSet([id], role)} refreshKey={registerRefresh}
           notice={noticeLine} adding={<>{uploader}<InfoFold title="What is being read now">{workerPanel}</InfoFold></>}
-          onFile={openFile} pick={isAdmin ? { ids: selectedIds, onToggle: toggleSelected, bar: bulkBar } : undefined} />
+          onFile={openFile} pick={isAdmin ? { ids: selectedIds, onToggle: toggleSelected, keep: keepSelected, bar: bulkBar } : undefined} />
       )}
       {!desk && register !== "off" && (
         <section aria-label="Document register" className="space-y-3">
@@ -998,6 +1004,7 @@ export function DocumentsView({
                 doc={drawer.doc}
                 onRenamed={(name) => {
                   setDrawer((d) => (d.kind === "details" ? { ...d, doc: { ...d.doc, filename: name, display_name: name } } : d));
+                  setRegisterRefresh((n) => n + 1);
                   void refresh();
                 }}
               />
@@ -1007,7 +1014,7 @@ export function DocumentsView({
               <MetadataEditorForDocument
                 documentId={drawer.doc.id}
                 canEdit={isAdmin}
-                onSaved={() => void refresh()}
+                onSaved={() => { setRegisterRefresh((n) => n + 1); void refresh(); }}
               />
             </section>
           </div>

@@ -112,7 +112,7 @@ export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDe
         <Facts rows={FACTS.map((f) => fact(row, f))} />
         <Row gap={2}>
           <Button size="sm" onClick={() => onDetails(row.document_id)}>Correct a value or see its history</Button>
-          <Button size="sm" onClick={() => onFile(row.document_id)}>{isAdmin ? "Rename, remove or read again" : "How this file was read"}</Button>
+          {isAdmin ? <Button size="sm" onClick={() => onFile(row.document_id)}>More for this file</Button> : null}
         </Row>
       </RecordPart>
     </>

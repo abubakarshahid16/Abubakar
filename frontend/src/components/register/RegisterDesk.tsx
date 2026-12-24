@@ -17,7 +17,7 @@ import { Band, BandSearch, ListAndRecord, ListBar, NeedTiles, ReadTiles, RecordT
 import { PaperSign } from "../kit/PaperSign";
 import { familyOf, signOf } from "./typeFamily";
 import { RegisterDeskRecord } from "./RegisterDeskRecord";
-import { RegisterTable, typeCell } from "./RegisterTable";
+import { RegisterTable, typeCell, type Place } from "./RegisterTable";
 import { TypeGroups } from "./TypeGroups";
 import { NEED_WORDS, READ_BY_APP, TO_DECIDE, decideTile, emptyWords, firstSort, fromFileName, kindWords, listWords, readTile, standing, titleLine } from "./needWords";
 
@@ -65,7 +65,7 @@ export interface RegisterDeskProps {
   /** Adding papers: shown when asked for. */
   adding: ReactNode;
   /** Ticking several papers in "All columns" to say what they are for, and the bar that does it (an administrator's). */
-  pick?: { ids: readonly string[]; onToggle: (id: string) => void; bar: ReactNode };
+  pick?: { ids: readonly string[]; onToggle: (id: string) => void; keep: (shown: readonly string[]) => void; bar: ReactNode };
   /** The file behind a paper: rename, remove, read again, how it was read. */
   onFile: (id: string) => void;
   /** What the last action on a paper did. */
@@ -83,6 +83,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
   const [failed, setFailed] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [asked, setAsked] = useState(0);
+  const place = useRef<Place | null>(null); // the wide list is found again as it was left
   const [other, setOther] = useState<RegisterRow | null>(null); // a chosen paper that is not on the page of rows shown
   const [otherProblem, setOtherProblem] = useState<{ id: string; gone: boolean; words: string } | null>(null);
   const seq = useRef(0);
@@ -210,7 +211,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
 
         {shown === "columns" ? (<>
           {pick?.bar}
-          <RegisterTable onChoose={(id) => { setView((v) => ({ ...v, shown: "desk", open: id })); setAsked((x) => x + 1); }} pick={pick} scope={{ button, needs: need, q }} onPage={onColumns} onOpen={onOpen} onDetails={onDetails} onReview={onReview} refreshKey={refreshKey} />
+          <RegisterTable onChoose={(id) => { setView((v) => ({ ...v, shown: "desk", open: id })); setAsked((x) => x + 1); }} pick={pick} place={place} scope={{ button, needs: need, q }} onPage={onColumns} onOpen={onOpen} onDetails={onDetails} onReview={onReview} refreshKey={refreshKey} />
         </>) : !page ? <Small>Loading your papers…</Small> : (
           <ListAndRecord label="The chosen paper" busy={loading ? "Loading the list you chose\u2026" : undefined}
             list={rows.length === 0 ? (
