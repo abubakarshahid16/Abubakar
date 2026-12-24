@@ -24,12 +24,13 @@ export function sinceVisit<T extends { at: string }>(changes: readonly T[], befo
   return { rows: changes.filter((c) => Date.parse(c.at) > Date.parse(before)), since: before };
 }
 
+/** One paper can be reviewed or signed on both days: the two counts are never added up. */
+const BY_DAY = new Set(["papers_reviewed", "reviews_signed"]);
 /** What is new in lines, the loading of papers last. The server counts papers and reviews by the day, so on the day of the visit itself such a
  *  count also holds what came before the visit: it is then said of that day, never as new since the visit. */
 export function newsLines(changes: DashboardBrief["changes"], since: string | null, today: string): Array<{ key: string; words: string; query_id: string | null }> {
   const visited = since === null ? null : saudiDay(since);
-  const whole = (c: DashboardBrief["changes"][number]) => c.count === null || saudiDay(c.at) !== visited;
-  const day = visited === today ? "today" : "yesterday";
-  return [...groupChanges(changes.filter(whole), () => "new"), ...groupChanges(changes.filter((c) => !whole(c)), () => "day").map((c) => ({ ...c, words: c.words.replace(/\.$/, ` ${day}.`) }))]
+  const whole = (c: DashboardBrief["changes"][number]) => c.count === null || (saudiDay(c.at) !== visited && !BY_DAY.has(c.what));
+  return [...groupChanges(changes.filter(whole), () => "new"), ...groupChanges(changes.filter((c) => !whole(c)), saudiDay).map((c) => ({ ...c, words: c.words.replace(/\.$/, ` ${saudiDay(c.at) === today ? "today" : "yesterday"}.`) }))]
     .sort((a, b) => Number(a.key.includes("papers_added")) - Number(b.key.includes("papers_added")));
 }

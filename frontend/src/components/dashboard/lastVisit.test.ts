@@ -33,4 +33,7 @@ it("adds up the counts of both days, puts the loading of papers last, and says '
   expect(newsLines(changes, null, "2026-03-10").map((l) => l.words)).toEqual(["The reply to TQ-0004 was approved.", "148 papers were added to the library."]);
   expect(newsLines([changes[0]!], "2026-03-10T06:00:00Z", "2026-03-10").map((l) => l.words)).toEqual(["5 papers were added to the library today."]);
   expect(newsLines([changes[0]!], "2026-03-09T06:00:00Z", "2026-03-10").map((l) => l.words)).toEqual(["5 papers were added to the library."]);
+  // one paper may be reviewed on both days: said day by day, never added up
+  expect(newsLines([counted("2026-03-10T08:00:00Z", "papers_reviewed", 1), counted("2026-03-09T08:00:00Z", "papers_reviewed", 1)], null, "2026-03-10").map((l) => l.words))
+    .toEqual(["1 paper was reviewed by the app today.", "1 paper was reviewed by the app yesterday."]);
 });

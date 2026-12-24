@@ -18,10 +18,10 @@ import { newsLines, sinceVisit } from "./lastVisit";
 import { plural, shortTag, subjectOf, tagOf, type Target } from "./needsYou";
 import { loads } from "./insightWords";
 import { longDay, openItem, openKind } from "./workTargets";
-import { doorWords, firstThings, inOrder, managerHeadline, managerLead, openQuestions, outsideNote, waitNote, waitOf, wordsOf } from "./workWords";
+import { doorWords, firstThings, inOrder, managerHeadline, managerLead, openQuestions, outsideNote, trackOrder, waitNote, waitOf, wordsOf } from "./workWords";
 
 type Open = (to: Target) => void;
-const STAGES: Record<WorkStage, string> = { app: "In work", engineer: "Waits for an engineer", send: "Approved, to be sent", record: "Reply on record, to close", done: "Done" };
+const STAGES: Record<WorkStage, string> = { app: "In work", engineer: "Waits for an engineer", send: "Approved, not recorded as sent", record: "Reply on record, to close", done: "Done" };
 const DECISIONS = 3;
 const NEW_SHOWN = 3;
 const NOBODY = "nobody named yet";
@@ -54,7 +54,7 @@ export function SinceLast({ brief, before, onOpen }: { brief: Brief; before: str
   const { rows, since } = sinceVisit(brief.changes, before, yesterday);
   const when = since === null ? "yesterday" : saudiDay(since) === brief.today ? `the last visit at ${time(since)}` : `the last visit yesterday at ${time(since)}`;
   const lines = newsLines(rows, since, brief.today), more = lines.length - NEW_SHOWN;
-  return <News title={lines.length > 0 ? `New since ${when}:` : `Nothing new since ${when}.`} more={more > 0 ? `${more} more below.` : undefined}
+  return <News title={lines.length > 0 ? `New since ${when}:` : `Nothing new since ${when}.`} more={more > 0 ? `And ${more} more.` : undefined}
     items={lines.slice(0, NEW_SHOWN).map((c) => ({ key: c.key, text: c.words, onOpen: c.query_id ? () => onOpen({ view: "technicalQueries", id: c.query_id! }) : undefined }))} />;
 }
 
@@ -63,12 +63,12 @@ const sign = (k: WorkKind) => <PaperSign type={k.sign} family={familyOf(k.sign)}
 /** The three things to decide, most urgent first, and what comes after them. */
 export function DecisionPart({ work, today, people, actions, onName, onOpen }: { actions?: ReactNode; work: Work; today: string; people: Figures | null; onName: (kind: string) => void; onOpen: Open }) {
   const things = firstThings(work, today, longDay);
-  if (things.length === 0) return <Decisions id="first-title" title="Nothing waits for a decision today" decisions={[]} aside={actions} />;
+  if (things.length === 0) return <Decisions id="first-title" title="Nothing for you to do today" decisions={[]} aside={actions} />;
   const first = things.slice(0, DECISIONS), then = things.slice(DECISIONS);
   const named = new Set(loads(work.kinds).map((r) => r.id)); // only work that still waits has somebody named for it
   const whoOf = (k: WorkKind) => (people && named.has(k.id) ? people.people[k.id] ?? NOBODY : undefined);
   return (
-    <Decisions id="first-title" title={first.length === 1 ? "1 decision for you" : `${first.length} decisions for you`} aside={actions}
+    <Decisions id="first-title" title={first.length === 1 ? "1 thing for you to do" : `${first.length} things for you to do first`} aside={actions}
       decisions={first.map((t) => { const who = t.key === "record" ? undefined : whoOf(t.kind), ask = who === NOBODY && people?.may_name === true; return {
         key: t.key, title: t.ask, stake: t.stake, detail: t.why, advice: t.advice, when: t.when, tone: t.late ? "late" as const : t.key.startsWith("soon") ? "soon" as const : undefined, sign: sign(t.kind),
         who: ask ? "name a person" : who, onName: ask ? () => onName(t.kind.id) : undefined,
@@ -83,12 +83,12 @@ export function DecisionPart({ work, today, people, actions, onName, onOpen }: {
 export function DoorsPart({ brief, work, onOpen }: { brief: Brief; work: Work; onOpen: Open }) {
   const kinds = inOrder(work.kinds), rules = brief.documents.kinds.find((k) => k.id === "standard");
   const doors: Door[] = [
-    ...kinds.map((k) => ({ key: k.id, name: k.label, value: k.total, sign: sign(k), words: doorWords(k), late: k.late > 0, onOpen: k.total > 0 ? () => onOpen(openKind(k)) : undefined })),
+    ...trackOrder(work.kinds).map((k) => ({ key: k.id, name: k.label, value: k.total, sign: sign(k), words: doorWords(k), late: k.late > 0, onOpen: k.total > 0 ? () => onOpen(openKind(k)) : undefined })),
     ...(rules ? [{ key: "standard", name: "Standards", value: rules.total, sign: <PaperSign type="standard" family={familyOf("standard")} />, words: rules.ready === rules.total ? "all can be searched" : `${rules.ready.toLocaleString("en-US")} can be searched`, onOpen: () => onOpen({ view: "documents" as const, search: "?kind=standard" }) }] : []),
     { key: "papers", name: "All documents", value: brief.documents.total, sign: <PaperSign type="list" family={familyOf("list")} />, words: "find any paper", onOpen: () => onOpen({ view: "documents" as const }) },
   ];
   return (
-    <Doors id="work-title" title="All contractor work and papers" doors={doors}>
+    <Doors id="work-title" title="Track TQs, CFCs, letters and every other paper" doors={doors}>
       <Fold title="Show every step of every kind of work" testId="work-steps-fold">
         <div className="kit-board-card">
           <WorkBoard id="board-title" title="Every step of every kind of work" stages={STAGES} foot={[outsideNote(work), waitNote(work), brief.queries?.tests ? `${brief.queries.tests} test ${plural(brief.queries.tests, "record is", "records are")} left out.` : ""].filter(Boolean).join(" ") || undefined}

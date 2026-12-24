@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { WorkItem, WorkKind } from "../../api/dashboardWork";
-import { busyWeeks, doorWords, firstThings, inOrder, managerHeadline, managerLead, openQuestions, outsideNote, waitNote, waitOf, weeksWords, wordsOf, workHeadline } from "./workWords";
+import { busyWeeks, doorWords, firstThings, inOrder, managerHeadline, managerLead, openQuestions, outsideNote, trackOrder, waitNote, waitOf, weeksWords, wordsOf, workHeadline } from "./workWords";
 
 const TODAY = "2026-03-10";
 const item = (over: Partial<WorkItem>): WorkItem => ({ id: "i", name: "INV-1", text: "Invented", days_left: null, stage: "engineer", ...over });
@@ -56,13 +56,23 @@ describe("what a manager reads first (owner, 25 Dec 2026)", () => {
     const stages = { app: 0, engineer: 0, send: 7, record: 0, done: 0 }, sent = kind("CFC", "CFC", 0, { stages, late: 7, late_to_send: 7, dated: 7 });
     expect(managerHeadline(work(sent))).toBe("7 approved replies have no sending recorded, and none waits for an engineer");
     expect(managerHeadline(work(sent, sub))).toBe("5 items wait for an engineer");
+    expect(managerHeadline(work(sent, sub, kind("TQ", "TQ", 0, { dated: 1 })))).toBe("5 items wait for an engineer"); // another kind's date changes nothing
     expect(managerHeadline(work({ ...sent, late: 9 }))).toBe("2 CFCs are late");
+  });
+  it("replies that wait stay a thing to do beside an approved late one; a paper already named as a submittal is not named twice", () => {
+    const cfc15 = kind("CFC", "CFC", 15, { stages: { app: 0, engineer: 15, send: 1, record: 0, done: 0 }, late: 1, late_to_send: 1, dated: 1 });
+    expect(firstThings(work(cfc15), TODAY, day).map((t) => t.ask)).toEqual(["Did the late CFC reply go out?", "Approve 15 CFCs, the oldest first"]);
+    expect(firstThings(work(kind("deliverable", "deliverable", 1, { page: "deliverables", twice: 1 })), TODAY, day)).toEqual([]);
+  });
+  it("to track: questions first, then letters, then the rest, and what holds nothing at the end", () => {
+    const kinds = [kind("transmittal", "transmittal", 0), kind("submittal", "submittal", 50, { page: "review" }), kind("letter", "letter", 0, { total: 14, stages: null, page: "documents" }), kind("CFC", "CFC", 2), kind("TQ", "TQ", 9)];
+    expect(trackOrder(kinds).map((k) => k.id)).toEqual(["TQ", "CFC", "letter", "submittal", "transmittal"]);
   });
   it("a late form that already holds our text says so on the card; a late deliverable is no question", () => {
     const [form] = firstThings(work(kind("CFC", "CFC", 0, { late: 3, late_with_text: 1 })), TODAY, day);
     expect(form.stake).toBe("The contractor may still be waiting for an answer. 1 of the forms already holds our text, unsigned.");
     const own = kind("deliverable", "deliverable", 2, { page: "deliverables", late: 1 });
-    expect(firstThings(work(own), TODAY, day)[0]).toMatchObject({ stake: "A late one can hold up the work that follows it.", advice: "ask who has the longest late one, and agree a new date." });
+    expect(firstThings(work(own), TODAY, day)[0]).toMatchObject({ stake: "A late one can hold up the work that follows it.", advice: "ask who has it, and agree a new date." });
     expect(managerLead(work(own))).toEqual({ late: "1 deliverable is late.", rest: "2 deliverables wait for an engineer." });
   });
 });
@@ -101,7 +111,7 @@ describe("what to do first", () => {
   const SUB = kind("submittal", "submittal", 5, { page: "review", since: "2026-03-01" });
   it("late, then due this week, then the biggest pile without a deadline with its oldest named, then the submittals to sign (coordinator, 24 Dec 2026)", () => {
     const things = firstThings(work(SUB, TQ, CFC, kind("question", "other question", 1)), TODAY, day);
-    expect(things.map((t) => t.key)).toEqual(["late-CFC", "soon-CFC", "order-TQ", "sign-submittal", "order-question"]);
+    expect(things.map((t) => t.key)).toEqual(["late-CFC", "soon-CFC", "order-TQ", "sign-submittal", "order-CFC", "order-question"]);
     expect(things[0]).toMatchObject({ title: "Check and send the late CFC", search: "?kind=CFC&show=overdue", late: true });
     expect(things[1].why).toBe("1 to approve and 1 approved, not recorded as sent. The first is due tomorrow.");
     expect(things[2]).toMatchObject({ title: "Approve 65 TQs, the oldest first" });

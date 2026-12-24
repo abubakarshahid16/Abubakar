@@ -202,7 +202,7 @@ describe("the page", () => {
     } } as unknown as Brief;
     const open = vi.fn();
     render(<DashboardBrief delivery={undefined} isAdmin onRetry={() => undefined} onOpen={open} />);
-    const doors = await screen.findByRole("region", { name: "All contractor work and papers" });
+    const doors = await screen.findByRole("region", { name: "Track TQs, CFCs, letters and every other paper" });
     const list = within(doors).getAllByRole("list")[0]!;
     fireEvent.click(within(list).getByRole("button", { name: /Technical queries/ }));
     expect(open).toHaveBeenLastCalledWith({ view: "technicalQueries", search: "?kind=TQ" });

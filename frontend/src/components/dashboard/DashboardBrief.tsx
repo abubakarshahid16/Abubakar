@@ -139,7 +139,7 @@ function Changed({ brief, onOpen }: { brief: Brief; onOpen: (to: Target) => void
 const READY_WORDS: Record<string, string> = { "Awaiting approval": "reply ready to approve", Approved: "reply approved, no sending recorded" };
 const isReady = (x: BriefQuery) => x.status in READY_WORDS;
 const stageOf = (x: BriefQuery): "app" | "engineer" | "send" => (x.status === "Awaiting approval" ? "engineer" : x.status === "Approved" ? "send" : "app");
-const MARK_WORDS = { engineer: "To approve", send: "To send", app: "No reply ready yet" };
+const MARK_WORDS = { engineer: "To approve", send: "Approved, not recorded as sent", app: "No reply ready yet" };
 
 /** Every dated question on its day, what is late first; the same questions as a list, for who would rather read. */
 function Deadlines({ queries: q, onOpen, ahead = false }: { queries: NonNullable<Brief["queries"]>; onOpen: (to: Target) => void; /** Only the days ahead: what is late already stands beside it. */ ahead?: boolean }) {

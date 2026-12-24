@@ -38,14 +38,14 @@ it("closing what has a reply on record offers no name: that work is not in the l
 
 it("a quiet day says that nothing waits", () => {
   show(kind({ total: 0, stages: { app: 0, engineer: 0, send: 0, record: 0, done: 0 } }), people(true));
-  expect(screen.getByRole("heading", { name: "Nothing waits for a decision today" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Nothing for you to do today" })).toBeInTheDocument();
 });
 
 it("says what is new since the last visit, in Saudi time, and how much more stands below", () => {
   const what = ["reply_written", "reply_approved", "query_received", "follow_up_received"];
   const brief = { today: "2026-03-10", changes: what.map((w, i) => ({ at: `2026-03-10T0${8 - i}:30:00Z`, what: w, count: null, ref: `INV-TQ-000${i + 1}`, query_id: String(i) })) } as unknown as DashboardBrief;
   const { rerender } = render(<SinceLast brief={brief} before={null} onOpen={() => undefined} />);
-  expect(screen.getByRole("region", { name: "New since yesterday:" })).toHaveTextContent("1 more below.");
+  expect(screen.getByRole("region", { name: "New since yesterday:" })).toHaveTextContent("And 1 more.");
   rerender(<SinceLast brief={brief} before="2026-03-10T08:00:00Z" onOpen={() => undefined} />);
   expect(screen.getByRole("region", { name: "New since the last visit at 11:00:" })).toHaveTextContent("A new reply was written for TQ-0001.");
   rerender(<SinceLast brief={brief} before="2026-03-10T09:00:00Z" onOpen={() => undefined} />);
