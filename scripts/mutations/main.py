@@ -153,9 +153,9 @@ MUTATIONS: tuple[Mutation, ...] = (
         id="M217", phase=19,
         description="call every completed run awaiting a decision, so a run "
                     "an engineer has already signed keeps asking to be signed",
-        path=APP / "main.py",
-        anchor='                   and not run.get("engineer_final_code"))',
-        replacement="                   )",
+        path=APP / "aim_review_dashboard.py",
+        anchor='                else not x.get("engineer_final_code")',
+        replacement="                else True",
         target="tests/test_review_dashboard.py",
         keyword="takes_the_run_off_the_waiting_list",
     ),

@@ -121,6 +121,8 @@ export function WorkspaceLanding({
   const [showAll, setShowAll] = useState(false);
   const [everyPaper, setEveryPaper] = useState(false);
   const unsigned = !!toSign && !everyPaper;
+  const askedToSign = toSign !== undefined;
+  useEffect(() => setEveryPaper(false), [askedToSign]); // Back to the address that asks for them shows them again
   const [limit, setLimit] = useState(LANDING_PAGE);
   // a new search or the other list starts again from the first page
   useEffect(() => setLimit(LANDING_PAGE), [query, showAll, unsigned]);
