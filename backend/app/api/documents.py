@@ -275,14 +275,17 @@ def list_documents(request: Request, response: Response,
         marks = ",".join("?" * len(allowed))
         where = [f"id IN ({marks})"]
         params = list(allowed)
-    now = document_copies.aside(conn)  # a paper held twice is one row; a copy whose kept paper is not in this list (not readable, or filtered out) stays
+    now = document_copies.aside(conn)  # a paper held twice is one row; a copy whose kept paper is not in this list (not readable) stays
     second = [c for c, kept in now.items() if kept in scope.allowed_document_ids]
     if second:
         where.append("id NOT IN (SELECT value FROM json_each(?))")
         params.append(json.dumps(second))
     if q:
-        where.append(f"(LOWER(filename) LIKE ? OR LOWER({document_names.shown_sql('')}) LIKE ?)")
-        params.extend([f"%{q.strip().lower()}%"] * 2)
+        where.append(f"(LOWER(filename) LIKE ? OR LOWER({document_names.shown_sql('')}) LIKE ?"
+                     " OR id IN (SELECT c.kept_id FROM document_copies c JOIN documents d ON d.id = c.document_id"
+                     " WHERE c.document_id IN (SELECT value FROM json_each(?)) AND LOWER(d.filename) LIKE ?))")  # or by its copy's name
+        words = f"%{q.strip().lower()}%"
+        params.extend([words, words, json.dumps([c for c in second if c in scope.allowed_document_ids]), words])
     if status:
         where.append("status = ?")
         params.append(status)

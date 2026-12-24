@@ -406,11 +406,11 @@ def test_a_page_keeps_its_tables_when_its_own_text_stays_first(monkeypatch, read
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
     conn.executescript(
-        "CREATE TABLE pages (document_id, page_no, text, tables_json);"
+        "CREATE TABLE pages (document_id, page_no, text, tables_json, needs_ocr DEFAULT 0);"
         "CREATE TABLE page_ocr (document_id, page_no, text, min_conf, alphabet_violations, alphabet_sample);"
     )
     conn.execute(
-        "INSERT INTO pages VALUES ('d', 1, 'own text\nrow 1', '{\"tables\": []}')"
+        "INSERT INTO pages(document_id, page_no, text, tables_json) VALUES ('d', 1, 'own text\nrow 1', '{\"tables\": []}')"
     )
     conn.execute("INSERT INTO page_ocr VALUES ('d', 1, ?, 0.9, 0, '')", (read,))
     monkeypatch.setattr(chunker.document_parts, "folded", lambda _c, _d, pages: pages)

@@ -420,6 +420,25 @@ def test_one_passage_is_one_source_whichever_file_of_the_paper_it_was_read_in(qu
     assert row["found_for"] == A.key("Is the lining of the tank needed?")
 
 
+def test_a_source_the_reader_cannot_open_in_the_copy_is_kept_from_the_paper_itself(query):
+    """One role may open the kept paper and not its copy: the copy's row would be no source for that reader."""
+    from app import document_copies
+
+    _held_twice(query, WHOLE_CLAUSE)
+    with db.connect() as conn:
+        conn.execute("INSERT INTO roles(id, name, description, created_at) VALUES ('r-some', 'some', '', 'x')")
+        conn.execute("INSERT INTO document_role_access(document_id, role_id, permission, granted_at) VALUES ('c1', 'r-some', 'read', 'x')")
+        assert document_copies.set_aside(conn, "c2", "c1", difference="", actor=(None, "t"))
+        assert document_copies.kept_from_a_copy(conn, query, "c1", conn.execute("SELECT quote_hash FROM query_evidence").fetchone()[0]) is None
+        conn.execute("UPDATE query_evidence SET evidence_state='rejected'")
+        assert document_copies.kept_from_a_copy(conn, query, "c1", conn.execute("SELECT quote_hash FROM query_evidence").fetchone()[0])
+        conn.execute("UPDATE query_evidence SET evidence_state='proposed'")
+    from app.technical_query_word_sources import sources_for
+
+    linked = sources_for(_item(query), NAMED[0], user_id="u1", visible=ME, may_read=lambda d: d != "c2")
+    assert [r["document_id"] for r in linked] == ["c1"]
+
+
 def test_a_passage_far_away_in_the_copy_says_nothing_of_this_page(query):
     from app import document_copies
 

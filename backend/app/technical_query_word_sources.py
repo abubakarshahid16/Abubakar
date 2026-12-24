@@ -284,7 +284,7 @@ def sources_for(item: dict[str, Any], answer: str, *, user_id: str | None, visib
         here = [r for r in item["evidence"] if r["document_id"] == document and (r["page_start"] or 0) <= page <= (r["page_end"] or 0)]
         same = papers.same_paper(document)
         twin = [r for r in item["evidence"] if r["document_id"] in same and (r["page_start"] or 0) - 1 <= page <= (r["page_end"] or 0) + 1]
-        held = next((r["id"] for r in [*here, *twin] if r["evidence_state"] in usable and r["supersession_state"] != "superseded" and said[:120] in tq._squash(r["exact_quote"])), None)
+        held = next((r["id"] for r in [*here, *(t for t in twin if may_read(t["document_id"]))] if r["evidence_state"] in usable and r["supersession_state"] != "superseded" and said[:120] in tq._squash(r["exact_quote"])), None)
         aside = [tq._squash(r["exact_quote"]) for r in [*here, *twin] if r["evidence_state"] not in usable]
         if held is None and any(said[:120] in a or a in said or _runs(a) & _runs(said) for a in aside if a):  # a person set this passage, or a part of it, aside: it stays so
             return False

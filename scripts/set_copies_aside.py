@@ -50,7 +50,7 @@ def _open_for_writing(target: Path, live: bool, backup_dir: Path | None, summary
 def _paper(conn, document_id: str) -> dict:
     """What a person compares before deciding which of the two is kept."""
     row = conn.execute(
-        """SELECT d.filename AS file, c.document_number AS number, d.status AS status, d.page_count AS pages, c.document_role AS role,
+        """SELECT d.filename AS file, c.document_number AS number, c.revision AS revision, d.status AS status, d.page_count AS pages, c.document_role AS role,
                   (SELECT COUNT(*) FROM standard_requirements WHERE standard_document_id = d.id AND superseded_at IS NULL) AS rules,
                   (SELECT COUNT(*) FROM standard_requirements WHERE standard_document_id = d.id AND superseded_at IS NULL
                     AND confirmed_by IS NOT NULL) AS rules_a_person_confirmed,
@@ -72,18 +72,18 @@ def _by_eye(conn, copy: str) -> dict:
     from app.aim_review.library import usable
 
     paper = copies._papers(conn, {copy})[copy]
-    notes = (
-        [
+    notes = [
+        "permission to send a paper to Claude belongs to one file: check that the kept file has what the copy has"
+    ]
+    if usable(paper):
+        notes.append(
             "a scope a person verified belongs to one file: check that the kept file has its own"
-        ]
-        if usable(paper)
-        else []
-    )
+        )
     if usable(paper) and not copies.numbers_of(paper):
         notes.append(
             "no standard number is read in the copy's name: check that both files are found under the same name"
         )
-    return {"look_at": notes} if notes else {}
+    return {"look_at": notes}
 
 
 def _bad_list(pairs) -> list[str]:
@@ -143,6 +143,8 @@ def _write(conn, pair: dict, mode: str) -> str:
 
 def _run(conn, pairs: list[dict], mode: str) -> tuple[list[dict], bool]:
     """(one row a pair, did all go through). Nothing is written when one pair is refused."""
+    from app import document_copies as copies
+
     refused = _refusals(conn, pairs, mode)
     rows = []
     for p in pairs:
@@ -152,6 +154,9 @@ def _run(conn, pairs: list[dict], mode: str) -> tuple[list[dict], bool]:
         elif mode == "dry_run":
             row["result"] = "would be set aside"
             row |= _by_eye(conn, p["copy"])
+            row["words_of_the_copy_also_in_the_kept_percent"] = copies.words_shared(
+                conn, p["copy"], p["keep"]
+            )
         else:
             row["result"] = (
                 "not written: another pair is refused"

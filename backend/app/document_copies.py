@@ -5,13 +5,14 @@ the counts and the lists, and no new review chooses it (`kept_out_books.kept_out
 differ and an audit row, and taken back with `take_back`.
 
 A copy is aside ONLY WHILE the kept paper can stand in for it (`_conditions`, the one list): it is read as far, serves the same role,
-is found under the same number, has its rules, is not replaced, not waiting for confirmation, not a copy itself, and every role that may open the copy
+is found under the same number, has its rules, is not replaced or kept out of use, not waiting for confirmation, not a copy itself, and every role that may open the copy
 may open it too. Otherwise the copy is simply in use again: nobody loses a paper or a rule. `back_in_use` names those for a person.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -34,11 +35,14 @@ def _has_table(conn, name: str) -> bool:
 def _conditions(conn) -> list[tuple[str, str, list]]:
     """(what is wrong, SQL true when it is, its parameters) for a pair `c` (document_id, kept_id). The one list: `aside` and the words
     said to a person are both read from it."""
-    from . import states
+    from . import correspondence_store, merged_state, states
     from .company_standard_confirm import held_clause
     from .standards import COMPANY_STANDARD
 
     held, held_params = held_clause("c.kept_id")
+    out_of_use = merged_state.never_books(conn) | correspondence_store.held_out_ids(
+        conn
+    )
     answerable = ",".join(f"'{s}'" for s in sorted(states.ANSWERABLE_STATES))
     role = "COALESCE((SELECT document_role FROM document_classification WHERE document_id = {}), '')"
     status = "(SELECT status FROM documents WHERE id = {})"
@@ -75,6 +79,11 @@ def _conditions(conn) -> list[tuple[str, str, list]]:
             "the paper to keep is marked as replaced",
             "EXISTS (SELECT 1 FROM document_classification WHERE document_id = c.kept_id AND superseded_by IS NOT NULL)",
             [],
+        ),
+        (
+            "the paper to keep is itself kept out of use (an attachment nobody filed, a merged file being split, or held out of search)",
+            "c.kept_id IN (SELECT value FROM json_each(?))",
+            [json.dumps(sorted(out_of_use))],
         ),
         (
             "the two papers have different roles",
@@ -211,15 +220,17 @@ def refusal(conn, document_id: str, kept_id: str) -> str | None:
     why = _why_not(conn, document_id, kept_id)
     if why or now is not None:
         return why  # a pair on record is not asked for its rules again
-    return _loses_rules(conn, document_id, kept_id)
+    return _other_revision(conn, document_id, kept_id) or _loses_rules(
+        conn, document_id, kept_id
+    )
 
 
 def _papers(conn, ids) -> dict[str, dict]:
     return {
         r["id"]: dict(r)
         for r in conn.execute(
-            "SELECT d.id AS id, d.filename AS filename, c.document_number AS document_number, c.document_role AS document_role"
-            " FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id"
+            "SELECT d.id AS id, d.filename AS filename, c.document_number AS document_number, c.document_role AS document_role,"
+            " c.revision AS revision FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id"
             " WHERE d.id IN (SELECT value FROM json_each(?))",
             (json.dumps(sorted(ids)),),
         )
@@ -268,6 +279,47 @@ def _not_found(copy: dict, kept: dict) -> bool:
 NOT_FOUND = "a paper that cites the copy's number would not find the paper to keep"
 
 
+def revisions_of(paper: dict) -> set[str]:
+    """The revisions a paper is known by: the recorded one and the one its file name states ("Rev 08", "8" and "08" are one)."""
+    from .document_register_shown import name_revision
+
+    said = [paper["revision"], name_revision(paper["filename"] or "")]
+    plain = (
+        re.sub(r"^(?:revision|rev)?[\s.]*(?:no)?[\s.]*0*(?=\w)", "", str(s).strip().lower())
+        for s in said
+        if s
+    )
+    return {p for p in plain if p}
+
+
+def _other_revision(conn, document_id: str, kept_id: str) -> str | None:
+    """Two revisions are two papers, never a paper and its copy: which one governs is recorded elsewhere, by a person."""
+    papers = _papers(conn, {document_id, kept_id})
+    of_copy, of_kept = revisions_of(papers[document_id]), revisions_of(papers[kept_id])
+    if of_copy and of_kept and of_copy.isdisjoint(of_kept):
+        return f"the copy is revision {', '.join(sorted(of_copy))} and the paper to keep is revision {', '.join(sorted(of_kept))}"
+    return None
+
+
+def words_shared(conn, document_id: str, kept_id: str) -> int | None:
+    """How many of a hundred words of the copy stand in the paper to keep too, as often; None when the copy has no words. For a person."""
+    from collections import Counter
+
+    copy, kept = (
+        Counter(
+            w
+            for r in conn.execute(
+                "SELECT COALESCE((SELECT NULLIF(o.text, '') FROM page_ocr o WHERE o.document_id = p.document_id AND o.page_no = p.page_no),"
+                " p.text) FROM pages p WHERE p.document_id = ?",
+                (i,),
+            )
+            for w in re.findall(r"\w+", (r[0] or "").lower())
+        )
+        for i in (document_id, kept_id)
+    )
+    return (copy & kept).total() * 100 // copy.total() if copy else None
+
+
 def _loses_rules(conn, document_id: str, kept_id: str) -> str | None:
     """Asked when the pair is made: nine in ten of the copy's rules. `_conditions` asks for half, so a new reading of the kept paper does
     not bring the copy back and forth."""
@@ -287,14 +339,17 @@ def _loses_rules(conn, document_id: str, kept_id: str) -> str | None:
 
 def kept_from_a_copy(conn, query_id: str, document_id: str, quote_hash: str):
     """This query's evidence row with the same words from a copy of this paper, or None: one passage is one source, whichever file it was
-    read in, and what a person turned down stays turned down."""
+    read in, and what a person turned down stays turned down. A row in use counts only when everyone who may open this paper may open
+    the copy too: a source its reader cannot open is no source."""
     copies = [c for c, kept in aside(conn).items() if kept == document_id]
     if not copies:
         return None
     return conn.execute(
         "SELECT id, supersession_state, evidence_state, document_id FROM query_evidence WHERE query_id = ? AND quote_hash = ?"
-        " AND document_id IN (SELECT value FROM json_each(?)) ORDER BY evidence_state = 'rejected' DESC, created_at",
-        (query_id, quote_hash, json.dumps(copies)),
+        " AND document_id IN (SELECT value FROM json_each(?)) AND (evidence_state = 'rejected' OR NOT EXISTS (SELECT 1 FROM"
+        " document_role_access a WHERE a.document_id = ? AND NOT EXISTS (SELECT 1 FROM document_role_access b WHERE"
+        " b.document_id = query_evidence.document_id AND b.role_id = a.role_id AND b.permission = a.permission))) ORDER BY evidence_state = 'rejected' DESC, created_at",
+        (query_id, quote_hash, json.dumps(copies), document_id),
     ).fetchone()
 
 

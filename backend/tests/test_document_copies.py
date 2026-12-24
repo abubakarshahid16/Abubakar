@@ -160,6 +160,76 @@ def test_the_copy_is_in_use_again_when_the_kept_file_cannot_stand_in(two, change
             _set(conn)
 
 
+@pytest.mark.parametrize("why", ["attachment", "held out", "being split"])
+def test_the_copy_is_in_use_again_when_the_app_keeps_the_kept_file_out_of_use(
+    two, monkeypatch, why
+):
+    from app import correspondence_store, merged_state, technical_queries
+
+    conn, _ids = two
+    _set(conn)
+    kept = {
+        "attachment": (technical_queries, "unfiled_attachment_ids"),
+        "held out": (correspondence_store, "held_out_ids"),
+        "being split": (merged_state, "never_books"),
+    }[why]
+    monkeypatch.setattr(*kept, lambda _c: frozenset({"kept"}))
+    assert document_copies.aside(conn) == {}
+    assert "itself kept out of use" in document_copies.back_in_use(conn)["copy"]
+    document_copies.take_back(conn, "copy", actor=BY)
+    with pytest.raises(document_copies.NotACopy, match="itself kept out of use"):
+        _set(conn)
+
+
+@pytest.mark.parametrize(
+    ("copy", "kept", "refused"),
+    [
+        (("SCHEDULE A Rev 08.pdf", None), ("SCHEDULE A Rev 07.pdf", None), True),
+        (("one.pdf", "Rev 08"), ("two.pdf", "7"), True),
+        (("one.pdf", "Rev 08"), ("two.pdf", "8"), False),
+        (("SCHEDULE A Rev 08.pdf", None), ("two.pdf", "08"), False),
+        (("one.pdf", "2"), ("two.pdf", None), False),
+        (("one.pdf", "0"), ("two.pdf", "00"), False),
+    ],
+)
+def test_another_revision_is_no_copy(two, copy, kept, refused):
+    conn, _ids = two
+    with conn:
+        for i, (name, revision) in (("copy", copy), ("kept", kept)):
+            conn.execute("UPDATE documents SET filename = ? WHERE id = ?", (name, i))
+            conn.execute(
+                "UPDATE document_classification SET revision = ?, document_role = 'CONTRACT_DOCUMENT' WHERE document_id = ?",
+                (revision, i),
+            )
+    why = document_copies.refusal(conn, "copy", "kept")
+    assert ("is revision" in why) if refused else why is None
+
+
+def test_the_paper_is_found_by_the_file_name_of_its_copy(two):
+    conn, ids = two
+    with conn:
+        conn.execute(
+            "UPDATE documents SET filename = 'client issue.pdf' WHERE id = 'copy'"
+        )
+    _set(conn)
+    rows = L.listing(_scope(ids), q="client issue")["rows"]
+    assert [r["document_id"] for r in rows] == ["kept"]
+
+
+def test_the_share_of_the_copys_words_that_stand_in_the_kept_file(two):
+    conn, _ids = two
+    with conn:
+        conn.execute("DELETE FROM pages WHERE document_id IN ('copy', 'kept')")
+        conn.executemany(
+            "INSERT INTO pages(document_id, page_no, text, char_count, batch_no) VALUES (?, 1, ?, 9, 1)",
+            [("copy", "One two two three."), ("kept", "one two other words three")],
+        )
+    assert document_copies.words_shared(conn, "copy", "kept") == 75
+    with conn:
+        conn.execute("DELETE FROM pages WHERE document_id = 'copy'")
+    assert document_copies.words_shared(conn, "copy", "kept") is None
+
+
 def test_a_chain_of_copies_or_a_paper_that_is_not_there_is_refused(two):
     conn, _ids = two
     _set(conn)
@@ -444,6 +514,7 @@ def test_the_script_says_first_and_writes_only_when_told(two, tmp_path, capsys):
     assert said["rows"][0]["the_kept"] == {
         "file": "kept.pdf",
         "number": None,
+        "revision": None,
         "status": "ready",
         "pages": 3,
         "role": "COMPANY_STANDARD",
