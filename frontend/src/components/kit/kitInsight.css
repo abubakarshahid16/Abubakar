@@ -99,10 +99,9 @@
   & .kit-band + .kit-stack { margin-top: 24px; }
   & .kit-stack.kit-gap-12 { gap: 24px; }
   & .kit-band > .kit-notice { margin-top: 20px; }
-  & .kit-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(420px, 40%)), 1fr)); gap: 20px; }
-  & .kit-columns > .kit-insight--tall { grid-row: span 2; }
-  & .kit-insight--tall .kit-progress { flex: 1 1 auto; justify-content: space-between; }
-  & .kit-columns:not(:has(> .kit-insight--tall)) > .kit-insight:last-child:nth-child(odd), & .kit-columns:has(> .kit-insight--tall) > .kit-insight:last-child:nth-child(even) { grid-column: 1 / -1; }
+  /* cards under one another in each column, as tall as they are: a grid left half a row empty beside a long card (owner, 25 Dec 2026) */
+  & .kit-columns { columns: 2 420px; column-gap: 20px; margin-bottom: -20px; }
+  & .kit-columns > * { break-inside: avoid; margin-bottom: 20px; }
   & .kit-insight { min-width: 0; display: flex; flex-direction: column; padding: 24px 26px 26px; border-radius: 16px; background: var(--kit-card); box-shadow: var(--kit-card-edge); }
   & .kit-insight h2.kit-insight__title { margin: 0; font-size: var(--size-head); line-height: 1.3; font-weight: var(--weight-head); letter-spacing: -0.012em; text-wrap-style: balance; color: var(--color-slateish-100); }
   & .kit-insight__note { margin: 4px 0 0; max-width: 72ch; font-size: var(--size-list); line-height: 1.5; color: var(--color-slateish-300); }
@@ -134,7 +133,7 @@
   & .kit-bar__track { position: relative; flex: 1 1 auto; border-bottom: 1px solid var(--color-ink-500); }
   & .kit-bar__track > span { position: absolute; inset: auto 0 0; border-radius: 4px 4px 0 0; background: var(--kit-quiet-fill); }
   & .kit-bar--strong .kit-bar__track > span { background: var(--kit-went); }
-  & .kit-bar__value { order: 0; } & .kit-bar--strong .kit-bar__value { font-weight: var(--weight-head); color: var(--color-slateish-100); }
+  & .kit-bar__value { order: 0; letter-spacing: -0.03em; } & .kit-bar--strong .kit-bar__value { font-weight: var(--weight-head); color: var(--color-slateish-100); }
   & .kit-bar__name { padding-top: 4px; }
 
   & .kit-rank { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: fit-content(150px) minmax(80px, 1fr) fit-content(45%); gap: 12px 14px; }
@@ -196,6 +195,7 @@
   & .kit-record-table th:nth-child(2) { width: 19%; }
   & .kit-record-table th:nth-child(3) { width: 15%; }
   & .kit-record-table :is(td:nth-child(3), td:nth-child(4)) { white-space: nowrap; }
+  & .kit-record-table td .kit-small { white-space: normal; }
   & .kit-record-table--wide :is(th, td):nth-child(n + 2) { width: auto; white-space: normal; overflow-wrap: anywhere; }
   & .kit-record-table--wide th:nth-child(1) { width: 34%; }
   & td.kit-record-pick { display: flex; align-items: flex-start; gap: 4px; }
@@ -223,6 +223,7 @@
   & .kit-facts__value { font-weight: var(--weight-strong); color: var(--color-slateish-100); }
   & .kit-facts__missing { color: var(--color-slateish-300); }
   & .kit-facts__from { display: block; font-size: var(--size-note); color: var(--color-slateish-300); }
+  & .kit-insight .kit-legend + .kit-files { margin-top: 16px; } & .kit-insight .kit-files > li { padding: 8px 0; border-top-color: var(--color-ink-700); } & .kit-insight .kit-files + * { margin-top: 12px; }
   & .kit-files { margin: 0; padding: 0; list-style: none; }
   & .kit-files > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--kit-record-line); font-size: var(--size-list); }
 
@@ -242,6 +243,10 @@
   @media (width < 72rem) { /* the list and the record no longer fit side by side; RegisterDesk's `wide` says the same width */
     & .kit-desk { display: flex; flex-direction: column; align-items: stretch; }
     & .kit-desk__record { position: static; max-height: none; order: -1; }
+  }
+  @media (width >= 72rem) and (width < 98.75rem) { /* the same while the assistant stands beside the page */
+    :root[data-assistant="open"] & .kit-desk { display: flex; flex-direction: column; align-items: stretch; }
+    :root[data-assistant="open"] & .kit-desk__record { position: static; max-height: none; order: -1; }
   }
   @media (width < 64rem) {
     & .kit-needs { display: flex; flex-direction: column; gap: 6px; }

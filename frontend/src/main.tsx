@@ -4,6 +4,9 @@ import "./index.css";
 import "./look.css";
 import App from "./App.tsx";
 import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
+import { keepOutsideWritersOut } from "./noOutsideWriters.ts";
+
+keepOutsideWritersOut(); // before anything is drawn
 
 // The preview app is started with VITE_PREVIEW_LABEL: it is never mistaken for the live one (owner, 23 Dec 2026).
 const preview = import.meta.env.VITE_PREVIEW_LABEL;

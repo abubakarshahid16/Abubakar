@@ -67,7 +67,7 @@ export function summarise(
   }
   if (unseen > 0) {
     lines.push(
-      `${unseen} document${unseen === 1 ? "" : "s"} ${unseen === 1 ? "is" : "are"} visible to nobody.`,
+      `${unseen.toLocaleString("en-US")} document${unseen === 1 ? "" : "s"} ${unseen === 1 ? "is" : "are"} visible to nobody.`,
     );
   }
 
@@ -433,14 +433,16 @@ export function AdminView(props: AdminViewProps) {
 
   const controls = (
       <section aria-label="Engineering review administration" className="space-y-4">
-        <h2 className="text-sm font-semibold text-slateish-200">Engineering review controls</h2>
+        <h2 className="text-sm font-semibold text-slateish-200">Reviews and summaries</h2>
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="rounded-[var(--radius-md)] border border-ink-600 bg-ink-800 p-4">
-            <h3 className="text-sm font-medium text-slateish-200">What each kind of paper is compared with</h3>
+            <InfoFold title="Fixed comparisons (seldom needed)">
+            <p className="text-xs text-slateish-400">A review finds the standards that fit a paper by itself and does not use these lines. They only suggest a reference paper for a single finding in the Analysis Hub.</p>
             <div className="mt-3 overflow-x-auto"><table className="w-full text-left text-xs"><thead className="text-slateish-400"><tr><th className="px-2 py-1">Kind of paper</th><th className="px-2 py-1">Compared with</th><th className="px-2 py-1">Priority</th><th /></tr></thead><tbody>{baselineRules.map((rule) => <tr key={rule.id} className="border-t border-ink-600"><td className="px-2 py-2 text-slateish-200">{rule.submittal_doc_type || "Any"}</td><td className="px-2 py-2 text-slateish-200">{rule.baseline_doc_type}</td><td className="px-2 py-2 text-slateish-400">{rule.priority}</td><td className="px-2 py-2"><LinkButton tone="action" onClick={() => { setEditingBaseline(rule.id); setBaselineType(rule.submittal_doc_type || ""); setBaselineTarget(rule.baseline_doc_type); }}>Edit</LinkButton></td></tr>)}</tbody></table></div>
             <div className="mt-3 flex flex-wrap gap-2"><input aria-label="Submittal document type" value={baselineType} onChange={(e) => setBaselineType(e.target.value)} placeholder="Kind of paper" className="w-36 rounded-[var(--radius-xs)] border border-ink-500 bg-ink-900 px-2 py-1.5 text-xs text-slateish-200" /><input aria-label="Baseline document type" value={baselineTarget} onChange={(e) => setBaselineTarget(e.target.value)} placeholder="Compared with" className="w-36 rounded-[var(--radius-xs)] border border-ink-500 bg-ink-900 px-2 py-1.5 text-xs text-slateish-200" /><Button variant="secondary" size="sm" onClick={() => void createBaselineRule()}>{editingBaseline ? "Save rule" : "Add rule"}</Button></div>
             {baselineFailure && <p role="alert" className="mt-2 text-xs text-danger-500">{baselineFailure}</p>}
             {baselineMessage && <p role="status" className="mt-2 text-xs text-slateish-400">{baselineMessage}</p>}
+            </InfoFold>
           </div>
           <div className="rounded-[var(--radius-md)] border border-ink-600 bg-ink-800 p-4"><h3 className="text-sm font-medium text-slateish-200">Management summaries</h3><p className="mt-1 text-xs text-slateish-400">Choose how often the summary email is sent.</p><div className="mt-3 flex flex-wrap items-center gap-2"><select aria-label="Summary schedule" value={summarySchedule} onChange={(e) => void updateSummarySchedule(e.target.value as "disabled" | "daily" | "weekly")} className="rounded-[var(--radius-xs)] border border-ink-500 bg-ink-900 px-2 py-1.5 text-xs text-slateish-200"><option value="disabled">Disabled</option><option value="daily">Daily</option><option value="weekly">Weekly</option></select><Button variant="secondary" size="sm" onClick={() => void sendSummaryNow()}>Send now</Button></div><p className="mt-2 text-xs text-slateish-500">Sent: {summarySchedule}.</p>{summaryFailure && <p role="alert" className="mt-2 text-xs text-danger-500">{summaryFailure}</p>}</div>
         </div>

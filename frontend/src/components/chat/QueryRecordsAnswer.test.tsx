@@ -37,7 +37,7 @@ describe("an answer about the technical queries", () => {
   });
 
   it("offers the questions about queries first, only where the app has them", () => {
-    expect(withQueries(GENERAL_STARTERS, true).slice(0, 2)).toEqual(QUERY_STARTERS);
+    expect(withQueries(GENERAL_STARTERS, true).slice(0, 3)).toEqual(QUERY_STARTERS);
     expect(withQueries(GENERAL_STARTERS, true)).toHaveLength(4);
     expect(withQueries(GENERAL_STARTERS, false)).toBe(GENERAL_STARTERS);
   });

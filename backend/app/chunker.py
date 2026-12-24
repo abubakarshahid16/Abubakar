@@ -3415,6 +3415,18 @@ def chunk_document(doc_id: str, force: bool = False,
             " chunk_signature = ?, status = ? WHERE id = ?",
             (len(retrievable), len(chunks), signature, states.INDEXING_KEYWORD, doc_id),
         )
+        # The vectors deleted above no longer count as embedded, also when the reading fails or is stopped before the next embedding:
+        # the Dashboard and the embedding gates read this number. The same rule as `ingest._recount_embedded`.
+        from .embedder import searchable_tags
+
+        tags = searchable_tags()
+        conn.execute(
+            f"""UPDATE documents SET embedded_count =
+                (SELECT COUNT(*) FROM chunk_vectors v JOIN chunks c ON c.id = v.chunk_id AND c.retrievable = 1
+                 WHERE v.document_id = documents.id AND v.model IN ({",".join("?" * len(tags))}))
+                WHERE id = ?""",
+            (*tags, doc_id),
+        )
 
     elapsed = timer.seconds()
     toks = sorted(c.tokens for c in retrievable)

@@ -12,6 +12,7 @@
  */
 import type { DocumentRecord, ReviewRunSummary } from "../../../../types/api";
 import { groupRunsByDocument, runStatusLabel } from "../../reviewFormat";
+import type { ReviewKind } from "../workspaceRoute";
 import { type InboxState, type ReadyCounts, foundLine, inboxStateOf } from "../../inbox/inboxState";
 
 export interface LandingRow {
@@ -27,6 +28,10 @@ export interface LandingRow {
   noRole?: boolean;
   /** The contractor sent it for review (its recorded role): these stand first. */
   submittal?: boolean;
+  /** When the paper was added (ISO). */
+  addedAt?: string | null;
+  /** How many papers of the list carry this very title, when more than one does. */
+  alike?: number;
 }
 
 /** One plain line for a paper with no role recorded. Nothing sets the role: the review treats it as a contractor paper. */
@@ -62,6 +67,7 @@ export function landingRowsOf(documents: DocumentRecord[], runs: ReviewRunSummar
       state: inboxStateOf(undefined), activityAt: newest([doc.uploaded_at, doc.indexed_at]),
       noRole: !doc.document_role,
       submittal: doc.document_role === "CONTRACTOR_SUBMITTAL",
+      addedAt: doc.uploaded_at,
     });
   }
   for (const group of groupRunsByDocument(runs)) {
@@ -78,7 +84,15 @@ export function landingRowsOf(documents: DocumentRecord[], runs: ReviewRunSummar
       submittal: existing?.submittal,
     });
   }
-  return [...byId.values()].sort(byActivity);
+  return markAlike([...byId.values()].sort(byActivity));
+}
+
+/** What the Dashboard's board counts as a review of another paper: one that is finished or under way. */
+const ON_THE_BOARD = new Set(["completed", "running", "queued"]);
+/** `/review?of=submittal|review`: the papers one row of the Dashboard's board counts, no other. */
+export function rowsOf(rows: readonly LandingRow[], only: ReviewKind | null | undefined): LandingRow[] {
+  if (!only) return [...rows];
+  return rows.filter((row) => (only === "submittal" ? row.submittal : !row.submittal && ON_THE_BOARD.has(row.latest?.status ?? "")));
 }
 
 export type LandingGroupId = "submittals" | "reviewed" | "library";
@@ -86,6 +100,14 @@ export type LandingGroupId = "submittals" | "reviewed" | "library";
 export function groupsOf(rows: readonly LandingRow[], startFailed: (documentId: string) => boolean): Array<{ id: LandingGroupId; rows: LandingRow[] }> {
   const groupOf = (row: LandingRow): LandingGroupId => (row.submittal ? "submittals" : row.latest || startFailed(row.documentId) ? "reviewed" : "library");
   return (["submittals", "reviewed", "library"] as const).map((id) => ({ id, rows: rows.filter((row) => groupOf(row) === id) }));
+}
+
+/** Marks the papers of one title, so that a row can say that it is not the same paper drawn twice. */
+export function markAlike(rows: LandingRow[]): LandingRow[] {
+  const key = (r: LandingRow) => r.filename.trim().toLowerCase();
+  const seen = new Map<string, number>();
+  for (const r of rows) seen.set(key(r), (seen.get(key(r)) ?? 0) + 1);
+  return rows.map((r) => (seen.get(key(r))! > 1 ? { ...r, alike: seen.get(key(r)) } : r));
 }
 
 function byActivity(a: LandingRow, b: LandingRow): number {
@@ -99,10 +121,10 @@ function byActivity(a: LandingRow, b: LandingRow): number {
   return a.filename.localeCompare(b.filename);
 }
 
-/** The search box: file name contains the words typed, any case. */
+/** The search box: the file name holds every word typed, in any order and case. */
 export function matchesName(filename: string, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  return q === "" || filename.toLowerCase().includes(q);
+  const name = filename.toLowerCase();
+  return query.toLowerCase().split(/\s+/).every((word) => name.includes(word));
 }
 
 export type ChipTone = "attention" | "ready" | "done" | "moving" | "failed" | "quiet";

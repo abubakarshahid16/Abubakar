@@ -18,7 +18,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { StandardsView } from "./StandardsView";
-import type { StandardRequirement, StandardSummary } from "../types/api";
+import type { StandardRequirement, StandardSearch, StandardSummary } from "../types/api";
 import { NEW_LOOK } from "../look";
 
 const base: StandardSummary = {
@@ -50,6 +50,8 @@ function mockApi(opts: {
   onPost?: (url: string, body: unknown) => void;
   /** Answer this list with a server error instead of a body. */
   failing?: "requirements" | "revisions";
+  /** What the server's word search answers; without it the server does not know the search. */
+  search?: StandardSearch;
 } = {}) {
   const json = (body: unknown) =>
     new Response(JSON.stringify(body), {
@@ -66,6 +68,7 @@ function mockApi(opts: {
       return json({ superseded_by: null });
     }
     if (href.includes("/standards/missing")) return json([]);
+    if (href.includes("/standards/search")) return opts.search ? json(opts.search) : new Response("{}", { status: 404 });
     if (opts.failing && href.includes(`/${opts.failing}`)) {
       return new Response(JSON.stringify({ error: { code: "internal_error", message: "the list broke" } }), {
         status: 500, headers: { "Content-Type": "application/json" },
@@ -102,6 +105,33 @@ describe("the library list: search and families", () => {
     expect(screen.queryByRole("region", { name: "SAES standards" })).toBeNull();
     expect(screen.getByTestId("standards-shown").textContent).toBe("1 of 4 in your library match");
     expect(screen.getByRole("region", { name: "API standards" })).toHaveTextContent("API (1 of 1 match)");
+  });
+
+  it("finds a subject with the server's word search, best match first, and says what it read", async () => {
+    const rows = [
+      ...many(2), { ...base, id: "n20", filename: "NFPA 20.pdf", document_number: null, title: null, shown_title: "Invented fire pump rules" },
+      { ...base, id: "far", filename: "API 610.pdf", document_number: null, title: null },
+    ];
+    mockApi({ standards: rows, search: { ids: ["n20", "s1"], partial_match: false, read_as: [{ typed: "fier", read: "fire" }] } });
+    render(<StandardsView />);
+    await screen.findByRole("region", { name: "SAES standards" });
+    expect(screen.getByRole("button", { name: /NFPA 20/ })).toHaveTextContent("Invented fire pump rules");
+    fireEvent.change(screen.getByLabelText("Search the standards library"), { target: { value: "fier water pumps" } });
+    expect(screen.getByText("Searching.")).toBeTruthy(); // never "nothing found" before the server has answered
+    expect(await screen.findByText('"fier" was read as "fire".')).toBeTruthy();
+    expect(screen.getAllByRole("region").map((r) => r.getAttribute("aria-label")).filter((n) => n?.endsWith("standards"))).toEqual(["NFPA standards", "SAES standards"]);
+    expect(screen.getByTestId("standards-shown").textContent).toBe("2 of 4 in your library match");
+    expect(screen.queryByRole("button", { name: /API 610/ })).toBeNull();
+  });
+
+  it("says nothing was found when the server cannot search, never Searching for ever", async () => {
+    mockApi({ standards: many(3) });
+    render(<StandardsView />);
+    await screen.findByRole("region", { name: "SAES standards" });
+    fireEvent.change(screen.getByLabelText("Search the standards library"), { target: { value: "zzzz" } });
+    expect(await screen.findByText("No standard matches your search.")).toBeTruthy();
+    expect(screen.queryByText("Searching.")).toBeNull();
+    expect(screen.getByText(/What each standard covers could not be searched now/)).toBeTruthy();
   });
 
   it("draws a long family in part and shows the rest on request", async () => {

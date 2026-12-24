@@ -745,8 +745,9 @@ def cited_but_not_held(*, allowed_document_ids: frozenset[str]) -> list[dict]:
     one row per citation, which would make "3 mentions of API 610" look like
     three different missing standards. "The same" is `standard_ids.key`: two
     spellings of one standard ("API RP 520 Pt-1", "API 520 Part 1") are one row.
+    What is no standard's name at all, and spellings only a person would join, are settled by `cited_names`.
     """
-    from . import standard_ids
+    from . import cited_names, standard_ids
     from .standard_finder import StandardFinder
 
     library = standards.list_standards(
@@ -759,19 +760,24 @@ def cited_but_not_held(*, allowed_document_ids: frozenset[str]) -> list[dict]:
     held = StandardFinder(library)  # `applicability.find_standard`'s answer, each held name read once
     by_key: dict[str, dict] = {}
     for citation in citations:
-        identifier = citation["identifier"]
-        key = standard_ids.key(identifier)
-        if not key:
-            continue
-        if held.find(identifier) is not None:
+        if held.find(citation["identifier"]) is not None:
             continue  # held - not a gap
+        identifier, _why = cited_names.read(citation["identifier"])
+        if identifier is None:
+            continue  # a pressure class, a line of a form, a family with no number: nothing anybody could buy
+        key = standard_ids.key(identifier)
+        if not key or held.find(identifier) is not None:
+            continue
         entry = by_key.setdefault(key, {
             "identifier": identifier,
             "standard_family": family_from_identifier(identifier),
             "licence_status": default_licence_status(
                 family_from_identifier(identifier), held=False),
             "cited_by": [],
+            "cited_as": [],  # every spelling met: a request may have been made under any of them
         })
+        if citation["identifier"] not in entry["cited_as"]:
+            entry["cited_as"].append(citation["identifier"])
         entry["cited_by"].append({
             k: v for k, v in citation.items() if k != "identifier"})
 

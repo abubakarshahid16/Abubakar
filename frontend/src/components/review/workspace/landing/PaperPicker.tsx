@@ -13,6 +13,10 @@ import { Button, LinkButton, RowButton, ShowMore, Small, Stack, TextField } from
 /** Rows drawn per group at first, and added by each press of "Show more". */
 export const PICKER_PAGE = 50;
 
+/** The search waits this long after the last key, and reads this much of a pasted text. */
+const FIND_WAIT_MS = 250;
+const FIND_LONGEST = 200;
+
 export function matches(item: PickerItem, query: string): boolean {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
@@ -20,8 +24,13 @@ export function matches(item: PickerItem, query: string): boolean {
   return words.every((w) => hay.includes(w));
 }
 
+/** The title first, as in every list (owner, 24 Dec 2026); a name a person gave the file stands before it, and a paper without either keeps
+ *  its file name. */
+const renamed = (item: PickerItem) => Boolean(item.file_name && item.file_name !== item.name);
+const firstLine = (item: PickerItem): string => (renamed(item) ? item.name : item.title || item.name);
 function secondLine(item: PickerItem): string | undefined {
-  const parts = [item.number, item.title && item.title !== item.name ? item.title : null].filter(Boolean);
+  const file = item.file_name ?? item.name;
+  const parts = [item.number, renamed(item) && item.title !== item.name ? item.title : null, file !== firstLine(item) ? `File: ${file}` : null].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
@@ -65,11 +74,26 @@ export function PaperPicker({ chosen, onChoose, onLoaded }: {
   useEffect(() => setLimits({}), [query]);
 
   const searching = query.trim() !== "";
+  // THE DOCUMENTS PAGE'S OWN SEARCH AS WELL (walk of 24 Dec 2026: "fire water pump" found six papers there and none here): the names the
+  // list holds answer at once, and what the server finds in the titles and tags it has read joins them.
+  const [found, setFound] = useState<{ words: string; ids: Set<string>; partial: boolean } | null>(null);
+  useEffect(() => {
+    const words = query.trim().slice(0, FIND_LONGEST);
+    if (words.length < 2) { setFound(null); return undefined; }
+    let current = true;
+    const wait = window.setTimeout(() => void paperPicker.find(words).then((r) => {
+      if (current) setFound(r.ok ? { words, ids: new Set(r.data.ids), partial: r.data.partial } : null);
+    }), FIND_WAIT_MS);
+    return () => { current = false; window.clearTimeout(wait); };
+  }, [query]);
+  const byServer = found?.words === query.trim().slice(0, FIND_LONGEST) ? found : null;
   const shown = useMemo(
-    () => (list?.groups ?? []).map((g): { group: PickerGroup; items: PickerItem[] } => ({ group: g, items: g.items.filter((i) => matches(i, query)) })),
-    [list, query],
+    () => (list?.groups ?? []).map((g): { group: PickerGroup; items: PickerItem[] } => ({ group: g, items: g.items.filter((i) => matches(i, query) || (byServer?.ids.has(i.id) ?? false)) })),
+    [list, query, byServer],
   );
   const matching = shown.reduce((n, g) => n + g.items.length, 0);
+  /** No paper has every word: what is shown misses one of them, and the page says so. */
+  const nearest = searching && matching > 0 && byServer?.partial === true && !list?.groups.some((g) => g.items.some((i) => matches(i, query)));
   const chosenItem = useMemo(() => list?.groups.flatMap((g) => g.items).find((i) => i.id === chosen) ?? null, [list, chosen]);
   // the first group that holds papers is open on arrival; a search opens every group that has a match
   // (Standards, the rule books, stay folded until asked for or searched)
@@ -98,7 +122,7 @@ export function PaperPicker({ chosen, onChoose, onLoaded }: {
         onChange={(e) => setQuery(e.target.value)}
       />
       <Small>
-        {searching ? `${matching.toLocaleString("en-US")} of ${list.total.toLocaleString("en-US")} match` : boundaryHead(list.boundary)}
+        {searching ? `${matching.toLocaleString("en-US")} of ${list.total.toLocaleString("en-US")} match${nearest ? ". None has every word: these miss one of them" : ""}` : boundaryHead(list.boundary)}
         {!searching && leftOut(list.boundary) !== null && <InfoTip label="What is not counted">{leftOut(list.boundary)}</InfoTip>}
       </Small>
       {/* the lists scroll inside their own box, so the Start button stays near the find box however long a group is */}
@@ -122,7 +146,7 @@ export function PaperPicker({ chosen, onChoose, onLoaded }: {
                   <Stack gap={2} label={group.name}>
                     {group.name === "Submittals" && <Small>{SUBMITTALS_NOTE}</Small>}
                     {items.slice(0, limit).map((item) => (
-                      <RowButton key={item.id} selected={item.id === chosen} first={item.name} second={secondLine(item)}
+                      <RowButton key={item.id} selected={item.id === chosen} first={firstLine(item)} second={secondLine(item)}
                         onClick={() => onChoose(item.id === chosen ? null : item)} />
                     ))}
                     <ShowMore shown={Math.min(limit, items.length)} total={items.length} step={PICKER_PAGE}
@@ -134,7 +158,7 @@ export function PaperPicker({ chosen, onChoose, onLoaded }: {
           })}
         </Stack>
       </div>
-      {chosenItem && <Small>Chosen: {chosenItem.name}</Small>}
+      {chosenItem && <Small>Chosen: {firstLine(chosenItem)}</Small>}
     </Stack>
   );
 }

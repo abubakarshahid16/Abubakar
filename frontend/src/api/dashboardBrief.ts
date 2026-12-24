@@ -44,6 +44,8 @@ export interface BriefDocuments {
   added: Array<{ day: string; count: number }>;
   needs: RegisterNeed[];
   same_number: Array<{ document_id: string; number: string; title: string; files: number }>;
+  /** The first few papers that cannot be searched, each with its reason. A server from before 25 Dec 2026 does not send it. */
+  unsearchable?: Array<{ document_id: string; name: string; number?: string | null; why: string }>;
   boundary: string;
 }
 

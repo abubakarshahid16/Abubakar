@@ -127,7 +127,8 @@ _FIELD_HINTS = {
 #: stream is both), and an equipment kind says nothing about the area it stands
 #: in, so a term outside every family can never excuse a clause.
 _EXCLUSIVE_FAMILIES: dict[str, tuple[tuple[str, ...], ...]] = {
-    SHAPE_MATERIAL: (_MATERIAL_TERMS,),
+    # A layer is not another metal: an overlay, a cladding or a zinc coat sits ON carbon steel.
+    SHAPE_MATERIAL: (tuple(t for t in _MATERIAL_TERMS if t not in ("clad", "overlay", "galvanised", "galvanized")),),
     SHAPE_SERVICE: (
         # One stream is one of these; "fire water" may be sea water and "crude"
         # is a hydrocarbon, so neither is a member.
@@ -148,6 +149,28 @@ _EXCLUSIVE_FAMILIES: dict[str, tuple[tuple[str, ...], ...]] = {
 }
 
 
+#: The family of equipment kinds.
+_EQUIPMENT = frozenset(_EXCLUSIVE_FAMILIES[SHAPE_CLASS][-1])
+#: What may follow an equipment word that the condition is ABOUT: "pumps with ...", "vessels in ...". In "valve spindles" and "motor
+#: control center" the word only describes something else, which a pump may well have.
+_ABOUT_IT = re.compile(
+    r"(?:s|es)?\s*(?:$|[,;.()]|\b(?:and|or|with|without|having|that|which|whose|where|when|of|in|on|at|to|for|from|by|"
+    r"above|below|over|under|up|larger|smaller|greater|less|more|exceeding|handling|operating|operated|designed|used|installed|located|"
+    r"constructed|fabricated|made|built|driven|containing|requiring|rated|sized|intended|subject|not)\b)")
+
+
+#: Before the word, these say that the condition is about something else: "nozzles connected TO piping", "the driver IS a motor".
+_SOMETHING_ELSE_FIRST = re.compile(
+    r"\b(?:to|with|has|have|having|is|are|was|were|by|of|in|on|at|from|for|near|inside|outside|under|over|through|between|as)\b"
+    # ... or an article after another word: "nozzles adjoin A vessel", "a relief valve protects THE pump"
+    r"|(?<!\bfor)(?<!\bif)(?<!\bin)(?<!\bwhen)(?<!\bwhere)(?<=\w)\s+(?:a|an|the|any|each|every|all)\s")
+
+
+def _is_about(condition: str, term: str) -> bool:
+    return any(_ABOUT_IT.match(condition, m.end()) and not _SOMETHING_ELSE_FIRST.search(condition, 0, m.start())
+               for m in re.finditer(r"(?<!\w)" + re.escape(term), condition))
+
+
 def _names_another_of_the_family(value: str, terms: list[str], shape: str) -> str | None:
     """The OTHER member of an exclusive family that `value` names, when one of
     the condition's own terms is in that family; else None."""
@@ -163,7 +186,7 @@ def _names_another_of_the_family(value: str, terms: list[str], shape: str) -> st
 
 _NUMERIC_CONDITION = re.compile(
     r"(?P<cmp>greater than or equal to|less than or equal to|not less than|"
-    r"not more than|at least|at most|greater than|less than|more than|"
+    r"not more than|no less than|no more than|at least|at most|greater than|less than|more than|"
     r"exceeding|exceeds|exceed|above|below|over|under|up to)\s*"
     r"(?P<value>\d+(?:\.\d+)?)\s*"
     r"(?P<unit>[A-Za-z%°/]+(?:\s?[A-Za-z0-9/]+)?)?",
@@ -340,7 +363,8 @@ def _evaluate_terms(shape: str, condition: str, facts: list[dict]) -> dict:
     # #899: a field that does not repeat the condition's word is NOT contrary evidence;
     # only a stated value naming SOMETHING ELSE of the same kind excuses a clause.
     for said in stated:
-        other = _names_another_of_the_family(_fold(said.get("field_value")), terms, shape)
+        about = terms if shape != SHAPE_CLASS else [t for t in terms if t not in _EQUIPMENT or _is_about(_fold(condition), t)]
+        other = _names_another_of_the_family(_fold(said.get("field_value")), about, shape)
         if other is not None:
             return _result(
                 NOT_SATISFIED, shape, condition,
@@ -359,6 +383,8 @@ def _evaluate_numeric(condition: str, facts: list[dict]) -> dict:
     if not match:
         return _result(UNKNOWN, SHAPE_NUMERIC, condition,
                        "the threshold could not be parsed")
+    if re.search(r"\bby\s*$", match.string[: match.start()], re.IGNORECASE):  # "exceeds the limit BY no more than 10": no threshold
+        return _result(UNKNOWN, SHAPE_NUMERIC, condition, "the number is a difference, not a threshold")
     unit = (unit_case.unit_in_match(match) or "").strip()
     if not unit:
         return _result(UNKNOWN, SHAPE_NUMERIC, condition,
@@ -950,12 +976,35 @@ def unread_condition(requirement: dict | None) -> str | None:
                         or (requirement or {}).get("requirement_text") or "").split())
     if not text:
         return None
-    found = _LEADING_CONDITION.match(text)
+    from . import requirements_3b
+
+    found = _LEADING_CONDITION.match(requirements_3b.without_mark(text))
     if found:
         return found.group("clause").strip()
-    if len(_LIMIT_FOR_A_CASE.findall(text)) >= 2:
+    if _has_a_limit_for_each_case(text):
         return "the limit differs by case (several limits, each for a different case)"
     return None
+
+
+#: "... 80 °C and for stainless steel 100 °C": the next case stands before its limit.
+_AND_FOR_ANOTHER_CASE = re.compile(r"\d[^;.]{0,30}\b(?:and|but|or)\s+for\s+[A-Za-z][^;.()]{0,50}?\d", re.IGNORECASE)
+
+
+def _has_a_limit_for_each_case(text: str) -> bool:
+    return len(_LIMIT_FOR_A_CASE.findall(text)) > 1 or _AND_FOR_ANOTHER_CASE.search(text) is not None
+
+
+def _condition_of(requirement: dict) -> str | None:
+    """The rule's condition. A rule stored while a clause number in front of its sentence hid the condition ("6.1 For ..., the limit
+    is X") has none in its column; the sentence is read again then, so it is judged as the same sentence without a number is."""
+    from . import requirements_3b
+
+    if _fold(requirement.get("condition")):
+        return requirement.get("condition")
+    text = " ".join(str(requirement.get("source_text") or requirement.get("requirement_text") or "").split())
+    if _has_a_limit_for_each_case(text) or requirements_3b.without_mark(text) == text:
+        return None
+    return requirements_3b.parse_condition(text)
 
 
 def _evaluate_v1(requirement, facts, about=None) -> dict | None:
@@ -980,9 +1029,12 @@ def _evaluate_v1(requirement, facts, about=None) -> dict | None:
     """
     if (requirement or {}).get("requirement_type") != GATED_TYPE:
         return None
-    condition = (requirement or {}).get("condition")
+    condition = _condition_of(requirement)
     if not _fold(condition):
         return None
+    if _fold(condition).startswith("unless "):
+        return _result(UNKNOWN, SHAPE_UNRECOGNISED, condition,
+                       "the rule holds unless this is so, and the reader does not decide an exception")
     reading = read_condition(condition)
     if reading is not None:
         shape = "read:" + "+".join(sorted({n.kind for n in reading.needs}))
@@ -1003,5 +1055,15 @@ def _evaluate_v1(requirement, facts, about=None) -> dict | None:
 
 
 def evaluate(requirement, facts, about=None) -> dict | None:
-    """`_evaluate_v1`; an UNKNOWN is settled by a stated or ruled-out field (#899)."""
-    return condition_stated.refine(_evaluate_v1(requirement, facts, about), facts, about)
+    """`_evaluate_v1`; an UNKNOWN is settled by a stated or ruled-out field (#899). A sentence that gives a limit for each of several
+    cases ("For carbon steel, 80 °C for grade A, and 60 °C for grade B") is not settled by the condition it opens with."""
+    out = _evaluate_v1(requirement, facts, about)
+    if out is None or _fold(out["condition"]).startswith("unless "):
+        return out  # an exception is the engineer's: a stated "heater: no" would settle it the wrong way round
+    out = condition_stated.refine(out, facts, about)
+    if out is not None and out["state"] != UNKNOWN:
+        text = " ".join(str(requirement.get("source_text") or requirement.get("requirement_text") or "").split())
+        if _has_a_limit_for_each_case(text):
+            return _result(UNKNOWN, out["shape"], out["condition"], "the rule gives several limits, each for a different case, and "
+                           "which case this is has not been established", out.get("evidence"))
+    return out

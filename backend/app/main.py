@@ -987,7 +987,7 @@ def _analysis_scope(body, scope: access.AccessScope):
     """
     wanted = _scope_filter(
         getattr(body.scope, "types", None), getattr(body.scope, "disciplines", None),
-        getattr(body.scope, "subject_ids", None))
+        getattr(body.scope, "subject_ids", None), getattr(body.scope, "kinds", None))
     narrowed, applied = classification_mod.restrict(scope, wanted)
     return narrowed, _applied(wanted, applied, narrowed)
 
@@ -1085,10 +1085,10 @@ def analysis_gaps(body: schemas.AnalysisRequest,
 #     person who set it.
 
 
-def _scope_filter(types, disciplines, subject_ids) -> classification_mod.ScopeFilter:
+def _scope_filter(types, disciplines, subject_ids, kinds=()) -> classification_mod.ScopeFilter:
     return classification_mod.ScopeFilter(
         types=tuple(types or ()), disciplines=tuple(disciplines or ()),
-        subject_ids=tuple(subject_ids or ()))
+        subject_ids=tuple(subject_ids or ()), kinds=tuple(kinds or ()))
 
 
 def _applied(wanted: classification_mod.ScopeFilter, applied: bool,

@@ -163,7 +163,7 @@ MUTATIONS: tuple[Mutation, ...] = (
                     "gaps the way the pre-existing bug this rule was built "
                     "to prevent once did",
         path=APP / "standards_inventory.py",
-        anchor="        if held.find(identifier) is not None:\n"
+        anchor="        if held.find(citation[\"identifier\"]) is not None:\n"
                "            continue  # held - not a gap",
         replacement="        if False:\n"
                     "            continue  # held - not a gap",

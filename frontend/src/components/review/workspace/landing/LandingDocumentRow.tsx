@@ -20,6 +20,7 @@ import { dayTimeWords, dayWords } from "./dateWords";
 import { type ChipTone, type LandingRow, NO_ROLE_LINE, countsLine, hasFinishedReview, rowChip } from "./landingRows";
 import { NEW_LOOK } from "../../../../look";
 import { Button } from "../../../kit/Kit";
+import { OpenSheet } from "../../../viewer/SheetViewer";
 import { ReviewCountChips } from "../../../look/LookParts";
 
 /** The row's chip in the shared kit's one shape and tone colours (F's gate, 27 Nov 2026: two chip shapes on one page). */
@@ -31,6 +32,8 @@ const TONE: Record<ChipTone, string> = {
   failed: "kit-chip kit-chip--late",
   quiet: "kit-chip kit-chip--plain",
 };
+
+const isGeneral = (run: ReviewRunSummary | null) => (run as { method?: string } | null)?.method === "general";
 
 export function StatusChip({ tone, text }: { tone: ChipTone; text: string }) {
   return (
@@ -90,6 +93,7 @@ export function LandingDocumentRow({ row, counts, allRuns, mayStart, onOpenRun, 
             {row.latest?.newer_note && <span data-testid="row-newer" className="kit-chip kit-chip--check kit-chip--note">{row.latest.newer_note}</span>}
             {row.latest?.last_signed_at && dayWords(row.latest.last_signed_at) && <span data-testid="row-last-signed">Last signed: {dayWords(row.latest.last_signed_at)}</span>}
             {detail && <span data-testid="row-counts">{detail}</span>}
+            {row.alike && <span data-testid="row-alike">One of {row.alike} papers with this title{dayWords(row.addedAt) ? `, added ${dayWords(row.addedAt)}` : ""}</span>}
             {row.noRole && <span data-testid="row-no-role">{NO_ROLE_LINE}</span>}
             {shownWhen && <span data-testid="row-date">{shownWhen}</span>}
           </p>
@@ -105,7 +109,11 @@ export function LandingDocumentRow({ row, counts, allRuns, mayStart, onOpenRun, 
             Open
           </Button>
         )}
-        {onOpenCrs && hasFinishedReview(row) && (
+        {/* a general review's comment sheet opens as the sheet itself; the older engine's lives on its own tab */}
+        {onOpenCrs && hasFinishedReview(row) && isGeneral(row.latest) && (
+          <OpenSheet documentId={row.documentId} runId={row.latest!.review_run_id} copy="team" title={`Comment sheet: ${row.filename}`} label="Open CRS" ariaLabel={`Open the CRS of ${row.filename}`} />
+        )}
+        {onOpenCrs && hasFinishedReview(row) && !isGeneral(row.latest) && (
           <Button variant="secondary"
            
             onClick={() => onOpenCrs(row.latest!.review_run_id)}

@@ -20,6 +20,9 @@ export interface PickedDocument {
 
 export const MAX_PICKED = 20;
 
+/** The title first, as on every list (owner, 24 Dec 2026); the file's name only where no title was read. */
+const titleOf = (d: DocumentRecord) => d.title?.trim() || d.filename;
+
 export function DocumentPicker({
   picked,
   anchorRef,
@@ -106,7 +109,7 @@ export function DocumentPicker({
   const chosen = new Set(picked.map((p) => p.id));
   const toggle = (d: DocumentRecord) => {
     if (chosen.has(d.id)) onChange(picked.filter((p) => p.id !== d.id));
-    else if (picked.length < MAX_PICKED) onChange([...picked, { id: d.id, name: d.filename }]);
+    else if (picked.length < MAX_PICKED) onChange([...picked, { id: d.id, name: titleOf(d) }]);
   };
 
   return createPortal((
@@ -145,9 +148,12 @@ export function DocumentPicker({
         )}
         {(docs ?? []).map((d) => (
           <li key={d.id}>
-            <label className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-sm text-slateish-200 hover:bg-ink-700">
-              <input type="checkbox" checked={chosen.has(d.id)} onChange={() => toggle(d)} />
-              <span className="truncate">{d.filename}</span>
+            <label className="flex cursor-pointer items-start gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-sm text-slateish-200 hover:bg-ink-700">
+              <input type="checkbox" className="mt-1 shrink-0" checked={chosen.has(d.id)} onChange={() => toggle(d)} />
+              <span className="min-w-0">
+                <span className="line-clamp-2">{titleOf(d)}</span>
+                {titleOf(d) !== d.filename && <span className="block truncate text-xs text-slateish-500">{d.document_number || d.filename}</span>}
+              </span>
             </label>
           </li>
         ))}

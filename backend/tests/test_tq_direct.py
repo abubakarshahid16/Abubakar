@@ -21,7 +21,7 @@ import threading
 
 import pytest
 
-from app import claude_host, claude_session, db, library_reader, technical_query_auto, technical_query_direct
+from app import claude_host, claude_session, db, library_reader, technical_query_auto, technical_query_direct, technical_query_remark
 from app import technical_queries as tq
 from app import technical_query_direct as D
 from app.access import AccessScope
@@ -668,3 +668,109 @@ def test_d7_a_point_to_decide_first_holds_however_it_is_written(library, note):
 def test_d7_a_point_to_decide_keeps_its_own_words():
     said = technical_query_direct._held_first("- 1. Decide first: the design papers contradict nothing; COMPANY approves the deviation.")
     assert said == "- Decide this first, before the letter is approved: the design papers contradict nothing; COMPANY approves the deviation."
+
+
+def _remarked(monkeypatch, item, readable, run, remark):
+    monkeypatch.setattr(settings, "technical_query_direct_enabled", True)
+    _press(monkeypatch, item, readable, played(letter([PLAN, TESTED])))
+    monkeypatch.setattr(D.drafted, "__kwdefaults__", {**D.drafted.__kwdefaults__, "run": run})
+    return api.generate_query_draft(item["id"], AccessScope("u1", readable, capabilities=REVIEWER), api.GenerateDraftIn(engine="claude", remark=remark))
+
+
+def test_d8_a_remark_goes_to_claude_with_the_present_reply_and_the_new_one_stays_claudes(library, monkeypatch):
+    item, readable = library
+    told = []
+
+    def run(system, task, reader, **rest):
+        told.append(task)
+        return played(letter([PLAN, TESTED], evaluation="Plan 53B is required, as remarked [S1]."))(system, task, reader, **rest)
+
+    out = _remarked(monkeypatch, item, readable, run, " Say that plan 53B is required. ")
+    assert "THE ENGINEER'S REMARK ON IT:\nSay that plan 53B is required.\n" in told[0] and COST.split(" [S")[0] in told[0].split("THE PRESENT REPLY", 1)[1]
+    assert len(out["drafts"]) == 2 and "as remarked" in out["drafts"][-1]["answer"] and out["drafts"][-1]["model"].startswith("claude")
+    # it was for that reply: the next press does not repeat it
+    api.generate_query_draft(item["id"], AccessScope("u1", readable, capabilities=REVIEWER), api.GenerateDraftIn(engine="claude"))
+    assert "REMARK" not in told[1]
+
+
+def test_d8_a_failed_try_keeps_the_remark_for_the_next(library, monkeypatch):
+    from fastapi import HTTPException
+
+    item, readable = library
+    with pytest.raises(HTTPException):
+        _remarked(monkeypatch, item, readable, lambda *a, **k: claude_session.Answer(ended=claude_session.FAILED), "An invented remark.")
+    assert technical_query_remark.of(tq.get(item["id"], "u1", False, True)) == "An invented remark."
+
+
+def test_d8_a_person_who_may_not_open_a_cited_paper_never_hands_the_present_reply_on(library):
+    import json
+
+    def told(gate, by="u1", **draft):
+        latest = {"id": "d1", "model": "claude-x", "answer": "A held secret [S1].", "citations": [{"document_id": "seen"}], **draft}
+        item = {"id": "q", "status": "awaiting_review", "drafts": [latest], "events": [{"event": technical_query_remark.EVENT, "actor_user_id": "u1", "detail": "draft=d1; Shorter."}]}
+        return technical_query_remark.task(item, gate, by)
+
+    def only_seen(ids):
+        return ids & {"seen"}
+
+    assert "secret.\n" in told(only_seen)[0] and told(only_seen)[1] == {"seen"}
+    behind = [{"citations": [{"document_id": "hidden"}]}, {"earlier_rulings_json": json.dumps({"named": ["hidden"]})}, {"earlier_rulings_json": json.dumps({"documents": ["hidden"]})},
+              {"earlier_rulings_json": json.dumps({"queries": ["q0"]})}, {"earlier_rulings_json": "{"}, {"unresolved_json": json.dumps([D.PICTURE_NOTE.format(names="An invented sheet")])}]  # fmt: skip
+    for case in behind:
+        kept = told(only_seen, **case)[0]
+        assert "secret" not in kept and "Shorter." in kept, case
+        assert told(only_seen, by="u2", **case)[0] == "", case  # another person's remark speaks of a reply this one may not see
+
+
+def test_d8_a_number_no_page_has_is_still_said_after_a_remark_and_the_old_list_of_sources_is_not_handed_on(library, monkeypatch):
+    item, readable = library
+    told = []
+
+    def run(system, task, reader, **rest):
+        told.append(task)
+        return played(letter([PLAN, TESTED], evaluation="Plan 53B is required within 4711 days [S1]."))(system, task, reader, **rest)
+
+    out = _remarked(monkeypatch, item, readable, run, "Say 4711 days.")
+    assert any("4711" in str(line) for line in [out["drafts"][-1]["unresolved_json"]])
+    old = told[0].split("THE PRESENT REPLY", 1)[1]
+    assert "[S1]" not in old and "**Basis**" not in old
+
+
+def test_d8_a_remark_is_not_shown_where_the_reply_is_hidden_and_not_taken_for_another_projects_letter(library, monkeypatch):
+    from fastapi import HTTPException
+
+    shown = api._drafts_hidden({"drafts": [{"id": "d"}], "events": [{"event": technical_query_remark.EVENT, "detail": "draft=d; quotes it"}, {"event": "created", "detail": None}]})
+    assert [e["event"] for e in shown["events"]] == ["created"]
+    item, readable = library
+    monkeypatch.setattr(api.technical_query_direction, "is_interface", lambda direction: True)
+    with pytest.raises(HTTPException) as refused:
+        _remarked(monkeypatch, item, readable, played(letter([PLAN, TESTED])), "Shorter.")
+    assert refused.value.status_code in (409, 503)
+
+
+@pytest.mark.parametrize("change", [{"model": None}, {"prompt_version": "word-import-1"}, {"model": "qwen-local"}])
+def test_d8_a_persons_own_words_are_never_rewritten_on_a_remark(change):
+    item = {"id": "q", "status": "awaiting_review", "drafts": [{"id": "d1", "model": "claude-x", "answer": "x", **change}]}
+    assert not technical_query_remark.may(item)
+    assert technical_query_remark.may({**item, "drafts": [{"id": "d1", "model": "claude-x", "answer": "x"}]})
+    assert not technical_query_remark.may({**item, "status": "approved", "drafts": [{"id": "d1", "model": "claude-x", "answer": "x"}]})
+
+
+def test_d9_a_reply_of_the_small_ai_is_never_ready_for_approval_while_claude_writes_the_replies(monkeypatch):
+    """Nine such replies answered another question than the one asked (25 Dec 2026)."""
+    from app import technical_query_approval, technical_query_inbox
+
+    row = {"status": "awaiting_review"}
+    local, claude = {"id": "d", "model": "qwen-invented:9b", "answer": "Yes."}, {"id": "d", "model": "claude-x", "answer": "Yes."}
+    word, typed = {**local, "prompt_version": "word-import-1"}, {"id": "d", "model": None, "answer": "Yes."}
+    monkeypatch.setattr(settings, "technical_query_mcp_enabled", True)
+    for lane in (True, False):
+        monkeypatch.setattr(settings, "aim_mcp_host_enabled", lane)
+        assert technical_query_approval.small_ai(local) is lane
+        assert (technical_query_auto.SMALL_AI_REASON in technical_query_auto.approval_reasons(local)) is lane
+        status = technical_query_inbox.delivery_status(row, local, [])
+        assert status == (technical_query_inbox.DRAFT if lane else technical_query_inbox.AWAITING)
+        assert (technical_query_inbox.next_action(row, status, "none") == "Have Claude write this reply again") is lane
+        for other in (claude, word, typed):
+            assert not technical_query_approval.small_ai(other)
+            assert technical_query_inbox.delivery_status(row, other, []) == technical_query_inbox.AWAITING

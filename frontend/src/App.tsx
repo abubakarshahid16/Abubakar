@@ -19,7 +19,8 @@ import { useSessionExpiry } from "./hooks/useSessionExpiry";
 import type { AuthStatus, Me } from "./types/api";
 import { FinishedReviewNotice } from "./components/review/workspace/FinishedReviewNotice";
 import { clearWatchedReviews, setWatchOwner } from "./components/review/workspace/reviewWatch";
-import { WORKSPACE_PANEL, asksUnsigned, documentFromSearch, reviewPageFor, workspaceSearch } from "./components/review/workspace/workspaceRoute";
+import { asksMissing } from "./components/standards/missingAddress";
+import { WORKSPACE_PANEL, asksUnsigned, documentFromSearch, reviewKindFrom, reviewPageFor, workspaceSearch } from "./components/review/workspace/workspaceRoute";
 import type { WorkspaceLocation, WorkspaceTab } from "./components/review/workspace/contract";
 import { LeaveConfirm } from "./components/review/workspace/LeaveConfirm";
 import { type LeaveSaver, LeaveSaverContext, useLeaveGuard } from "./components/review/workspace/useLeaveGuard";
@@ -572,7 +573,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
               isAdmin={canAdmin}
             />
           )}
-          {view === "standards" && <StandardsView isAdmin={canAdmin} />}
+          {view === "standards" && <StandardsView isAdmin={canAdmin} missingFirst={asksMissing(search)} />}
           {view === "analysis" && <AnalysisModeScreen />}
           {view === "reports" && <ReportsScreen isAdmin={canAdmin} />}
           {view === "deliverables" && <DeliverablesView />}
@@ -601,7 +602,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
           )}
           {view === "review" && reviewPage?.kind === "landing" && (
             <SubmittalsLandingView
-              workspace isAdmin={canAdmin} openDocumentId={documentFromSearch(search)} unsignedOnly={asksUnsigned(search)}
+              workspace isAdmin={canAdmin} openDocumentId={documentFromSearch(search)} unsignedOnly={asksUnsigned(search)} only={reviewKindFrom(search)}
               onOpenRun={(runId) => onNavigate("review", runId)}
               onOpenRunTab={openRunOnTab}
             />

@@ -331,6 +331,10 @@ class Loop:
     def not_run(self, name: str, inp: dict) -> None:
         """A look-up that was asked for and not made (over the round's number, or the time)."""
 
+    def challenge(self) -> str:
+        """What is asked after the first `finish`."""
+        return self.CHALLENGE
+
     def last_round(self) -> str:
         """Asked before the run ends on its second `finish`, once; "" (the end) when nothing more is to be looked for."""
         return ""
@@ -465,7 +469,11 @@ class Loop:
             return []
         res = search.search(query, limit=SEARCH_HITS, rerank=True, dense=True, allowed_document_ids=within,
                             candidates=C.WIDE_CANDIDATES, rerank_candidates=C.WIDE_SHORTLIST)  # fmt: skip
+        self.searched(res.get("timings") or {})
         return [h for h in (res.get("hits") or []) if (h.get("text") or "").strip()]
+
+    def searched(self, timings: dict) -> None:
+        """Told after each library search how long its parts took (milliseconds)."""
 
     def tag_places(
         self, conn, text: str, within: frozenset[str] | None = None
@@ -1004,7 +1012,7 @@ class Loop:
                 finished += 1
                 if finished >= 2:
                     return
-                messages.append({"role": "user", "content": self.CHALLENGE})
+                messages.append({"role": "user", "content": self.challenge()})
                 continue
             if not calls and self.ASK_AGAIN and not told:  # asked once more: a round whose calls could not be read must not end the search (23 Dec 2026)
                 told = True
@@ -1022,7 +1030,7 @@ class Loop:
                 if name == FINISH:
                     self.on_finish(inp)
                     finish_now = True
-                    text = self.CHALLENGE if finished == 0 else "Finished."
+                    text = self.challenge() if finished == 0 else "Finished."
                 elif late or (
                     late := self._over(cancel)
                 ):  # the time is checked inside a round too

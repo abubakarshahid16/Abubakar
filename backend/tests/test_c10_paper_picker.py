@@ -161,3 +161,16 @@ def test_the_kind_groups_never_show_a_paper_the_caller_may_not_open(monkeypatch)
     assert got["Correspondence"] == ["mine"]  # positive first
     assert "theirs" not in [i for ids in got.values() for i in ids]
     assert body["total"] == 1
+
+
+def test_the_find_box_finds_what_the_documents_page_finds_and_only_what_the_caller_may_read(monkeypatch):
+    """Walk of 24 Dec 2026: "fire water pump" found six papers on the Documents page and none in the review page's box."""
+    for d in ("a", "b", "hidden"):
+        _doc(d, role="CONTRACTOR_SUBMITTAL")
+    with connect() as conn:
+        conn.execute("UPDATE document_classification SET title = 'Datasheet for firewater pumps' WHERE document_id IN ('a', 'hidden')")
+    _grant("u", ["a", "b"])
+    monkeypatch.setattr(settings, "auth_mode", access.AUTH_REQUIRED)
+    access.set_user_resolver(lambda req: "u")
+    got = TestClient(app).get("/api/reviews/paper-picker/find", params={"q": "fire water pump"})
+    assert got.status_code == 200 and got.json() == {"ids": ["a"], "partial": False}

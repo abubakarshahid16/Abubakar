@@ -7,6 +7,7 @@ Moved out of main.py with no logic change (planner order 79a, #692; system map t
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import BaseModel
 
 from .. import access, ai_requirement_chunks, company_standard_confirm, errors, schemas
 from .. import admin as admin_mod
@@ -16,7 +17,9 @@ from .. import standards as standards_mod
 from .. import standards_acquisition as standards_acquisition_mod
 from .. import standards_inventory as standards_inventory_mod
 from ..api_utils import _require_named_reviewer, reject_unknown_params, require_document
+from ..db import connect
 from ..paging import page_of
+from .register import ReadAsOut
 
 router = APIRouter()
 
@@ -50,7 +53,7 @@ def list_standards(
     subset of what the caller already holds.
     """
     reject_unknown_params(request, {"include_superseded", "limit", "offset"})
-    from .. import document_register, document_register_list, readable_refs  # rule 5: the replacing standard is named only when the caller may open it
+    from .. import document_register, document_register_list, document_register_shown, readable_refs  # rule 5: the replacing standard is named only when the caller may open it
 
     rows = readable_refs.hide_superseded(standards_mod.list_standards(
         allowed_document_ids=scope.allowed_document_ids,
@@ -60,12 +63,53 @@ def list_standards(
     # one figure said two ways read as a fault (980 here, 897 under "Standard" on the Documents page): each row says what the paper is
     kinds = document_register_list.kinds_among([row["id"] for row in rows], scope.allowed_document_ids)
     words = dict(document_register.BUTTONS)
+    # most standards have no stored title (the review reads that column): the one its cover states is shown beside the number
+    titles = document_register_shown.for_documents(connect(), {r["id"]: r["filename"] for r in rows if not r["title"]}, set(scope.allowed_document_ids))
     return page_of(
-        [{**row, "held_for_confirmation": row["id"] in held, "kind": words.get(kinds.get(row["id"], ""))} for row in rows],
+        [
+            {
+                **row,
+                "held_for_confirmation": row["id"] in held,
+                "kind": words.get(kinds.get(row["id"], "")),
+                "shown_title": titles.get(row["id"], {}).get("title", (None,))[0],
+            }
+            for row in rows
+        ],
         limit,
         offset,
         response,
     )
+
+
+class StandardSearchOut(BaseModel):
+    """Which standards of the library a search finds, best match first."""
+
+    ids: list[str]
+    #: No standard has every word: these miss one of them.
+    partial_match: bool
+    #: Words that stand in no standard's name or title, and what they were read as.
+    read_as: list[ReadAsOut]
+
+
+@router.get("/api/standards/search", response_model=StandardSearchOut, responses=schemas.ERRORS_422)
+def search_standards(
+    request: Request,
+    q: str = Query(..., min_length=1, max_length=200),
+    scope: access.AccessScope = Depends(access.current_scope),
+):
+    """The Documents page's word search over the standards the caller may read: number, title, kind, file name, and the standard's own
+    scope clause ("fire water pumps" finds the standard on them, whose file name is a number only)."""
+    reject_unknown_params(request, {"q"})
+    from .. import document_register, document_register_list, document_register_search, paper_governs
+
+    rows = [r for r in document_register_list.all_rows(scope, with_kept_apart=True) if r["role"] == standards_mod.COMPANY_STANDARD]
+    about = paper_governs.clause_texts([r["document_id"] for r in rows])
+    found = document_register_search.rank(connect(), rows, q, dict(document_register.BUTTONS), about)
+    return {
+        "ids": sorted(found.scores, key=lambda d: (-found.scores[d], d)),
+        "partial_match": found.partial,
+        "read_as": [{"typed": a, "read": b} for a, b in found.read_as],
+    }
 
 
 @router.get("/api/standards/inventory",

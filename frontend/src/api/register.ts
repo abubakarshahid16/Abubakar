@@ -103,6 +103,8 @@ export interface RegisterPage {
   needs?: RegisterNeed[];
   /** No paper has every word of the search, so these have all but one. Absent on an older server. */
   partial_match?: boolean;
+  /** Mistyped words and the printed words they were read as. Absent on an older server. */
+  read_as?: { typed: string; read: string }[];
 }
 
 export interface RegisterHistoryEntry {

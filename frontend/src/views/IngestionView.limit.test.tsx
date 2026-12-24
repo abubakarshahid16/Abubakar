@@ -53,7 +53,7 @@ describe("Ingestion document list", () => {
     stub(200, "450");
     mount();
     expect(await screen.findByTestId("ingestion-boundary"))
-      .toHaveTextContent("newest 200 of 450 documents you can open");
+      .toHaveTextContent("newest 200 of 450 files you can open");
     expect(docUrls[0].searchParams.get("limit")).toBe("200");
   });
 
@@ -61,7 +61,7 @@ describe("Ingestion document list", () => {
     papersTotal = 448;
     stub(200, "450");
     mount();
-    expect(await screen.findByText(/2 of them are combined files whose parts are counted as papers of their own/)).toBeInTheDocument();
+    expect(await screen.findByText(/2 of them are combined files: the papers inside are counted above, not the file itself/)).toBeInTheDocument();
     papersTotal = null;
   });
 

@@ -6,15 +6,14 @@ import { InfoFold } from "../../components/look/LookParts";
 export function AnalysisHeader() {
   return (
     <div>
-      <PageHeader title="Analysis Hub" lead="Ask one engineering question about your documents; every answer shows the page it comes from." />
+      <PageHeader title="Analysis Hub" lead="Ask one question across all your papers. Every answer shows the page it comes from." />
       <InfoFold title="How answers are checked">
           <p className="text-sm text-slateish-300">
-            Ask one engineering question, choose the work to run, and inspect only cited document evidence.
-            What is found on the internet is kept apart from your own papers.
+            Every sentence of an answer must rest on a page of your papers. Anything from the internet is kept apart.
           </p>
           <div className="mt-4 grid gap-2 md:grid-cols-2">
-            <Notice title="Evidence rule">A statement about a document is shown only when the page it comes from is found.</Notice>
-            <Notice title="Recommendation rule">Advice is kept apart from what the documents say, and an engineer checks it.</Notice>
+            <Notice title="Statements">A statement about a document is shown only when the page it comes from is found.</Notice>
+            <Notice title="Advice">Advice is kept apart from what the documents say, and an engineer checks it.</Notice>
           </div>
       </InfoFold>
       {/* The market rule (samples are labelled samples) now sits in the market panel, where it applies (walk W3, 17 Dec 2026). */}

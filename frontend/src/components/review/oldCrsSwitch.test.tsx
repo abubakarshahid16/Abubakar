@@ -101,7 +101,7 @@ describe("the older per-review CRS files, switched on", () => {
 
   it("the CRS & Reports list offers the per-review file", async () => {
     render(<ReviewCrsList />);
-    expect(await screen.findByRole("button", { name: /Team copy of a\.pdf/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /team copy of a\.pdf/ })).toBeInTheDocument();
     expect(screen.queryByText(RUN_CRS_OFF_LINE)).toBeNull();
   });
 

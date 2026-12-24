@@ -42,6 +42,7 @@ THE GATES, in code (CLAUDE.md rules 1 and 5):
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import re
 import threading
@@ -143,6 +144,54 @@ FINISH_VISUALS = {
     "input_schema": {**FINISH["input_schema"], "properties": {**FINISH["input_schema"]["properties"],
                                                               "visuals": {"type": "array", "items": {"type": "object"}}}},
 }  # fmt: skip
+_CHANGES = {"type": "array", "items": {"type": "object", "properties": {"old": {"type": "string"}, "new": {"type": "string"}},
+                                       "required": ["old", "new"]}}  # fmt: skip
+
+
+def _with_changes(tool: dict) -> dict:
+    """`finish` as it is offered after the first one: the answer stands, and only its changes are given."""
+    schema = tool["input_schema"]
+    return {**tool, "description": tool["description"] + " Your last answer is kept: give only its changes, or none when it stands. "
+            "visuals: only when one changes, then all of them.", "input_schema": {
+                **schema, "required": ["points"], "properties": {**schema["properties"], "changes": _CHANGES}}}  # fmt: skip
+
+
+def changed(text: str, changes) -> tuple[str, int]:
+    """(the answer with its changes made, how many could not be). All or none: a change whose old words do not stand there once makes none."""
+    if isinstance(changes, str) and changes.strip():
+        with contextlib.suppress(ValueError):
+            changes = json.loads(changes)
+    given = changes if isinstance(changes, list) else [changes] if changes else []
+    missed = 0
+    out = text
+    for c in given:
+        old, new = (c.get("old"), c.get("new")) if isinstance(c, dict) else (None, None)
+        if not isinstance(old, str) or not isinstance(new, str) or not old.strip() or out.count(old) != 1:
+            missed += 1
+            continue
+        out = out.replace(old, new)
+    if not missed and not out.strip():  # the whole answer taken out: an answer is asked for, never none
+        missed = 1
+    return (text, missed) if missed else (out.strip(), 0)
+
+
+#: "The answer stands as it is", written where a whole new answer goes: it replaces nothing.
+_STANDS = re.compile(
+    r"\s*(?:(?:the|my|this)\s+(?:(?:last|previous|first|whole|current)\s+)?answer\s+(?:still\s+|now\s+)?(?:stands|remains\s+(?:unchanged|as)|is\s+(?:unchanged|correct|kept))"
+    r"|(?:(?:it|this)\s+stands(?:\s+as\s+it\s+is)?|unchanged|no\s+(?:further\s+)?changes?(?:\s+(?:is|are))?(?:\s+(?:needed|required|necessary))?)\W*$)",
+    re.IGNORECASE,
+)
+
+
+def _only_says_it_stands(new: str) -> bool:
+    return len(new) <= 200 and "[S" not in new and _STANDS.match(new) is not None
+
+
+def _an_answer(text: str) -> bool:
+    """A cited answer in plain text: not a remark about one, nor a reply whose JSON could not be read."""
+    return "[S" in text and not text.startswith(("{", "[{", "`"))
+
+
 #: Said with the grammar in the investigation's system prompt: where a visual goes on this path.
 FINISH_VISUALS_LINE = """- In this investigation a visual goes in finish's "visuals" array as an object (the same JSON), never as a fence inside
   "answer"; write a line [visual 1] in "answer" where the first one goes.
@@ -180,6 +229,25 @@ CHALLENGE = (
     "Before this ends, challenge your own answer. For each point: does the source you cite really say it, in the exact words you quote? "
     "Is there an exception, a later revision, another clause or another document that changes it? Have you covered every document or "
     "side the question names? Look with the tools where you are not sure, then call finish again with the answer as it now stands."
+)
+
+#: The self-challenge of an answer that code can change in place: writing a long answer whole again took about half a minute, and it was
+#: written up to three times (live walk, 25 Dec 2026: a question of 152 seconds). The same look at every point; only what changes is sent.
+_AS_IT_STANDS = "then call finish again with the answer as it now stands."
+CHALLENGE_CHANGES = CHALLENGE.replace(
+    _AS_IT_STANDS,
+    "then call finish again. Your answer is kept: do not write it whole again. Give what must change in \"changes\", each with \"old\" (a "
+    "piece of your answer copied exactly, long enough to stand there once) and \"new\" (what stands there instead, with its citation; "
+    "empty to take it out). Give no changes when the answer stands as it is. Only when most of it must change, give the whole \"answer\".",
+)
+#: Said with it when code could not find some of the answer's quotes: repaired in the same turn, not in one more.
+QUOTES_FAILED = (
+    "\n\nCode has checked every quote of your answer against the source it cites and could not confirm {n} point(s):\n{points}\n"
+    "Change each: quote that source's exact words inside the quotation marks, or take the point out."
+)
+NOT_PLACED = (
+    "{n} of your changes could not be made: \"old\" must be copied exactly from your answer and stand in it once. No change was made. Call "
+    "finish once more with the whole \"answer\"."
 )
 
 CORRECTION = (
@@ -380,7 +448,7 @@ class ChatInvestigation(agentic_rag.Loop):
     STEP = STEP
     SYSTEM = SYSTEM
     TOOLS = TOOLS
-    CHALLENGE = CHALLENGE
+    CHALLENGE = CHALLENGE_CHANGES
     PROMPT_VERSION = "chat-investigation-v1"
     #: W19: the prompt with chat's chart grammar (CHAT_CONTINUATION_ENABLED on)
     PROMPT_VERSION_CHARTS = "chat-investigation-v2"
@@ -418,6 +486,10 @@ class ChatInvestigation(agentic_rag.Loop):
         #: the documents the history carries (W19, the app lane): declared and consented with every request, as its sources are
         self.history_ids = frozenset(str(d) for d in history_ids if d) if history else frozenset()
         self.answer_text = ""
+        self.written, self.visuals = "", None  # the answer and its visuals as the app wrote them: what its changes are made in
+        self.not_placed = 0
+        self.edited = False  # the answer is no longer the one of any single request
+        self.timings: dict[str, float] = {}
         self.earlier: list[str] = []
         self.passages: dict[
             str, dict
@@ -441,6 +513,28 @@ class ChatInvestigation(agentic_rag.Loop):
         seen = {h.get("chunk_id") for h in hits}
         extra = [h for h in super()._search(query, books) if h.get("chunk_id") not in seen]
         return hits + extra[:STANDARD_HITS]
+
+    def _took(self, name: str, seconds: float) -> None:
+        self.timings[name] = round(self.timings.get(name, 0.0) + seconds * 1000, 2)
+
+    def searched(self, timings: dict) -> None:
+        for name in ("keyword_ms", "dense_ms", "rerank_ms"):
+            if isinstance(timings.get(name), (int, float)):
+                self._took(name, timings[name] / 1000)
+
+    def run_tool(self, name: str, inp: dict):
+        began = time.perf_counter()
+        try:
+            return super().run_tool(name, inp)
+        finally:
+            self._took("library_ms", time.perf_counter() - began)
+
+    def _ask(self, messages: list[dict], cancel, *, final: bool = False):
+        began = time.perf_counter()
+        try:
+            return super()._ask(messages, cancel, final=final)
+        finally:
+            self._took("claude_ms", time.perf_counter() - began)
 
     def _standards(self) -> frozenset[str]:
         """The held standards among the readable set (`technical_query_contracts.standard_ids`), read once per investigation."""
@@ -566,16 +660,57 @@ class ChatInvestigation(agentic_rag.Loop):
         tools = super().offered_tools()
         if not agentic_rag.app_lane(self.provider):  # the library's counts go only to the connected Claude app (MCP), never the API
             tools = tuple(t for t in tools if t is not LIBRARY_COUNTS)
-        return tuple(FINISH_VISUALS if t is FINISH else t for t in tools) if _shape_on() else tools
+        if _shape_on():
+            tools = tuple(FINISH_VISUALS if t is FINISH else t for t in tools)
+        return tuple(_with_changes(t) if t["name"] == agentic_rag.FINISH else t for t in tools) if self.written and self.CHALLENGE is CHALLENGE_CHANGES else tools
 
     def on_finish(self, inp: dict) -> None:
+        held = self.result.points
         super().on_finish(inp)
-        if isinstance(inp.get("answer"), str) and inp["answer"].strip():
-            self.answer_text = inp["answer"].strip()
+        if not self.result.points:  # only changes were given: the points of the answer stand
+            self.result.points = held
+        whole = inp["answer"].strip() if isinstance(inp.get("answer"), str) else ""
+        if self.written and _only_says_it_stands(whole):
+            whole = ""
+        given = inp.get("visuals") if isinstance(inp.get("visuals"), list) else None  # none given: those of the first answer stay
+        self.not_placed = 0
+        if whole:
+            self.written, self.edited = whole, False
+        elif self.written:
+            before = self.written
+            self.written, self.not_placed = changed(before, inp.get("changes"))
+            self.edited = self.edited or self.written != before
+        if given is not None and not self.not_placed:
+            self.visuals = given
+        if self.written:
+            self.answer_text = self.written
             if _shape_on():  # W19 P9-2: the visuals carried as data become ```visual blocks, checked with the answer
                 from . import chat_visual_blocks
 
-                self.answer_text = chat_visual_blocks.place_visuals(self.answer_text, inp.get("visuals"))
+                self.answer_text = chat_visual_blocks.place_visuals(self.written, self.visuals)
+
+    def challenge(self) -> str:
+        """The self-challenge, with the points whose quotes code could not find: one turn repairs both."""
+        words = self.CHALLENGE
+        if words is not CHALLENGE_CHANGES:
+            return words
+        if not self.written:
+            return CHALLENGE  # no answer to change yet
+        from . import answer_sections
+
+        try:
+            unconfirmed: list[dict] | None = [] if answer_sections.enabled() else None
+            failed = [*_check(self.answer_text, self.shown_passages(), self.question, unconfirmed)[4], *(unconfirmed or [])]
+        except Exception as exc:  # noqa: BLE001 - the check runs again after the loop: here it only saves a turn
+            log.info("chat investigation: early quote check not made (%s)", type(exc).__name__)
+            return words
+        if not failed:
+            return words
+        return words + QUOTES_FAILED.format(n=len(failed), points="\n".join(f"- {d.get('text')} ({d.get('why')})" for d in failed))
+
+    def last_round(self) -> str:
+        """One more turn only when the changes could not be made."""
+        return NOT_PLACED.format(n=self.not_placed) if self.not_placed else ""
 
     def shown_passages(self) -> list[dict]:
         """The S sources in their numbers' order, as the chat shows and checks them (the full passage, never the cut one)."""
@@ -591,6 +726,8 @@ class ChatInvestigation(agentic_rag.Loop):
         listed = "\n".join(f"- {d.get('text')} ({d.get('why')})" for d in dropped)
         words = (CORRECTION_SHAPE if _shape_on() else CORRECTION_CHARTS if _charts_on() else CORRECTION)
         words = _labelled_correction(words).format(n=len(dropped), points=listed)
+        if self.edited:  # no single request holds the answer as it now stands
+            words += f"\n\nYOUR ANSWER AS IT NOW STANDS:\n{text}"
         messages = [
             *self.messages,
             {"role": "user", "content": [*answered, {"type": "text", "text": words}]},
@@ -887,7 +1024,9 @@ def _investigate(
         return {**_REQUIRED, "answer_type": "cancelled", "answer": None, "reason": "stopped by the reader", "cancelled": True,
                 "passages": run.shown_passages(), "steps": _steps(run), "cited": [], "claims": [], "cost_usd": 0.0,
                 "candidates_considered": len(run.sources), "seconds": round(time.time() - started, 3)}  # fmt: skip
-    text = run.answer_text or run.last_text.strip()
+    # its changes could not be placed and the whole answer came as plain text, not by `finish`: that is the newer one
+    late = run.last_text.strip()
+    text = late if run.not_placed and _an_answer(late) else run.answer_text or late
     if not text:
         log.info(
             "chat investigation: no answer (%s; %s request(s))",
@@ -952,6 +1091,7 @@ def _investigate(
         "model": getattr(provider, "model_tag", None) or "claude (through MCP)", "cost_usd": 0.0,
         "seconds": round(time.time() - started, 3), "candidates_considered": len(passages), "truncated": False,
         "rejected_citations": [], "notices": notices,
+        "timings": dict(run.timings),  # where the time went, kept with the answer: Claude, the library, and the parts of its searches
     }  # fmt: skip
     # the pages each document gave the app (its sources and the pages it read whole): page numbers only, for "which pages were read"
     read: dict[str, set[int]] = {}

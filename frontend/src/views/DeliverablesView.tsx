@@ -166,11 +166,23 @@ export function DeliverablesView() {
     sameState ? `${expected[0].state === "missing" ? `None of these ${expected.length} is on your deliverables list yet` : `All ${expected.length} are ${expected[0].state.replaceAll("_", " ")}`}.` : null,
     sameOrigin ? (expected[0].origin === "inferred" ? "Suggested from the contract and standards, not yet checked. Look at each before you accept it." : "All were added by hand.") : null,
   ].filter(Boolean).join(" ");
-  const expectedRow = (item: import("../types/api").ExpectedDeliverable) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="text-sm text-slateish-200">{expectedTitle(item.title)}{item.origin === "inferred" && item.source_name ? ` · from ${item.source_name}, ${item.source_page ? `page ${item.source_page}` : "page not recorded"}` : ""}</p><p className="text-sm text-slateish-300">Item {item.wbs_code} · {item.deliverable_type}{sameOrigin ? "" : ` · ${item.origin === "inferred" ? "suggested by the AI, check it before accepting" : "added by hand"}`}</p></div>{sameState ? null : <StatusBadge tone={item.state === "missing" ? "warn" : "good"}>{item.state === "missing" ? "not in the list yet" : item.state.replaceAll("_", " ")}</StatusBadge>}</div>;
+  const expectedRow = (item: import("../types/api").ExpectedDeliverable) => (
+    <div key={item.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
+      <div className="min-w-0 flex-[1_1_24rem] max-w-[80ch]">
+        <p className="text-sm text-slateish-100">{item.asks ?? expectedTitle(item.title)}</p>
+        <p className="mt-1 text-sm text-slateish-400">
+          {item.origin === "inferred" && item.source_name ? <>from <a className="kit-link" href={`/documents?open=${encodeURIComponent(item.source_document_id ?? "")}`}>{item.source_title || item.source_name}</a>, {item.source_page ? `page ${item.source_page}` : "page not recorded"} · </> : null}
+          Item {item.wbs_code} · {item.deliverable_type}{sameOrigin ? "" : ` · ${item.origin === "inferred" ? "suggested by the AI, check it before accepting" : "added by hand"}`}
+        </p>
+      </div>
+      {sameState ? null : <StatusBadge tone={item.state === "missing" ? "warn" : "good"}>{item.state === "missing" ? "not in the list yet" : item.state.replaceAll("_", " ")}</StatusBadge>}
+    </div>
+  );
+  // measured on the room it has, not on the window: the assistant may stand beside the page
   // the add form's one grid, the same in both looks (the grid-width check reads each grid once)
-  const ADD_FORM_GRID = "xl:grid-cols-[130px_minmax(0,1fr)_180px_150px_auto]";
+  const ADD_FORM_GRID = "@4xl:grid-cols-[130px_minmax(0,1fr)_180px_150px_auto]";
   const addForm = (
-      <section>
+      <section className="@container">
         <SectionTitle>Add deliverable</SectionTitle>
         {NEW_LOOK ? (
         // each field says what it is above it, not only in a placeholder that vanishes once typed in (C's walk, 27 Nov 2026)
@@ -248,7 +260,7 @@ export function DeliverablesView() {
     // the new look starts at the same left edge as every other page (C's walk: 60 px against 44 px)
     <section id="deliverables" className={NEW_LOOK ? "w-full" : "w-full px-4 py-6"}>
       {/* the kit's own page header: no one-off green eyebrow line above the title (H's audit #28) */}
-      <PageHeader title="Deliverables" lead={<>Every document the contractor must deliver, with number, revision, status and due date.{NEW_LOOK && <span data-testid="deliverables-summary" className="mt-2 block text-slateish-200">{pending.register ? "Loading the deliverables." : !registerLoaded ? "The list did not load. Reload to try again." : deliverablesSummary(items, alerts)}</span>}</>} />
+      <PageHeader title="Deliverables" lead={<>What the contractor must hand over, and when: add each item once, and this page shows what is late and what still needs your decision.{NEW_LOOK && <span data-testid="deliverables-summary" className="mt-2 block text-slateish-200">{pending.register ? "Loading the deliverables." : !registerLoaded ? "The list did not load. Reload to try again." : deliverablesSummary(items, alerts)}</span>}</>} />
 
       {shownError !== "" && <InlineErrorState message={shownError} />}
       {alerts.length > 0 && <section className="mt-5 rounded-[var(--radius-md)] border border-warn-500/40 bg-warn-500/10 p-4"><h2 className="text-sm font-semibold text-warn-500">Late or due today</h2><ul className="mt-2 space-y-1 text-sm text-warn-500">{alerts.map((alert) => <li key={`${alert.title}-${alert.escalation_level}`}>{alert.days_overdue === 0 ? `${alert.title} is due today` : `${alert.title} is ${alert.days_overdue} day${alert.days_overdue === 1 ? "" : "s"} late`} · reminder step {alert.escalation_level} · {alert.severity}</li>)}</ul></section>}
@@ -257,7 +269,7 @@ export function DeliverablesView() {
 
       <section aria-label="Expected deliverables">
         <div className="flex flex-wrap items-end justify-between gap-2 pb-2">
-          <div><SectionTitle>Expected deliverables</SectionTitle><p className="-mt-2 text-xs text-slateish-500">Documents the contract and the standards say must be delivered, checked against the deliverables list.</p></div>
+          <div><SectionTitle>Expected deliverables</SectionTitle><p className="-mt-2 text-xs text-slateish-500">Sentences in our papers that ask for something to be submitted. Add the ones that matter to your list above.</p></div>
           {expectedLoaded && <StatusBadge tone={expected.some((item) => item.state === "missing") ? "neutral" : "good"}>{expected.filter((item) => item.state === "missing").length} to add to your list</StatusBadge>}
         </div>
         {expectedLoaded && saidOnce && <p data-testid="expected-said-once" className="text-sm text-slateish-300">{saidOnce}</p>}

@@ -20,7 +20,7 @@ import threading
 import time
 from typing import Any
 
-from . import claude_host, claude_session, library_reader, numparse, technical_query_clause_exists
+from . import claude_host, claude_session, library_reader, numparse, technical_query_clause_exists, technical_query_remark
 from .db import connect
 
 log = logging.getLogger(__name__)
@@ -384,16 +384,18 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
     with connect() as conn:
         names = in_force(conn, scope.readable, reader, gate)
     opened = may_open & reader.ids
+    remark, behind, behind_replies = technical_query_remark.task(item, lambda ids: gate(ids) if ids <= scope.readable | may_open else frozenset(), user_id)
     clauses = _cited(item, question, material, scope.readable, gate)
     task = "\n\n".join(p for p in (FORM, OPEN.format(ids=", ".join(sorted(opened))) if opened else "", IN_FORCE.format(names=names) if names else "",
                                    f"THE REQUEST AS THE APP READ IT (the form's own words win where they differ):\n{question}", material, technical_query_clause_exists.prompt_text(clauses)) if p)  # fmt: skip
     stop = threading.Event()
     shown, heard = _progress(query_id, stop, time.monotonic())
     with shown():
-        answer = run(BRIEF, task, reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=stop, heard=heard)
+        answer = run(BRIEF, f"{task}\n\n{remark}" if remark else task, reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=stop, heard=heard)
     if answer.ended != claude_session.FINISHED:
         raise NotWritten(answer.ended)
-    return {**_made(scope, reader, answer, task, own, clauses), "clauses": clauses}
+    made = _made(scope, reader, answer, task, own, clauses)  # the task without the old reply: a number that stood only there is still said beside the new one
+    return {**made, "clauses": clauses, "named": made["named"] | behind, "behind_replies": behind_replies}
 
 
 def _cited(item: dict[str, Any], question: str, material: str, readable: frozenset[str], gate) -> list[dict[str, Any]]:
@@ -450,11 +452,14 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
     used = list(dict.fromkeys(int(n) for line in [*letter_lines, *parts["notes"]] for n in _MARK.findall(line)))
     numbers: dict[int, int] = {}  # the session's source number -> the reply's
     rows, basis, pictures, context, unseen_clauses = [], [], [], [], []
+    papers: set[str] = set()
     with connect() as conn:
         for n in used:
             if n not in named:
                 continue
             s = checked_source(conn, named[n], reader)
+            if s["document_id"] in reader.ids:
+                papers.add(s["document_id"])
             name = _name(conn, s) if s["document_id"] in reader.ids else ""
             if s["seen"]:
                 numbers[n] = 0  # a picture shows it: no quote to find, said beside the reply
@@ -517,7 +522,7 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
         beside.append(NUMBERS_NOTE.format(numbers=", ".join(lone[:20])))
     result = {"answer_type": "generated", "answer": "\n".join(out).strip(), "cited": sorted({n for n in numbers.values() if n}), "passages": passages,
               "model": f"{claude_host.MODEL_PREFIX} {answer.model}".strip(), "not_found": not rows}  # fmt: skip
-    return {"result": result, "evidence_ids": [r["id"] for r in rows], "beside": beside, "texts": texts, "opened": frozenset(d for d, _p in reader.opened) | own}
+    return {"result": result, "evidence_ids": [r["id"] for r in rows], "beside": beside, "texts": texts, "named": frozenset(papers), "opened": frozenset(d for d, _p in reader.opened) | own}
 
 
 def _name(conn, source: dict) -> str:
@@ -552,4 +557,4 @@ def drafted(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
     with connect() as conn:
         replies = frozenset(C.approved_reply_ids(made["opened"], conn)) | technical_query_rulings.numbered_reply_ids(made["opened"], conn)
     return {"result": result, "citations": citations, "unresolved": [*made["beside"], *(r["line"] for r in made["clauses"]), *unsourced, *T.reply_marks(result, advice, allowed)],
-            "earlier": {"queries": [], "documents": sorted(replies)}}  # fmt: skip
+            "earlier": {"queries": [], "documents": sorted(replies | made["behind_replies"]), "named": sorted(made["named"])}}  # fmt: skip

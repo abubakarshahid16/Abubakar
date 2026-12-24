@@ -70,10 +70,17 @@ def _deliverables() -> None:
     deliverables.read_ahead()
 
 
+def _register() -> None:
+    from . import document_register_list
+
+    document_register_list.read_ahead()
+
+
 #: Order matters only for what the first question needs soonest.
 STEPS: tuple[tuple[str, object], ...] = (
     ("embedder", _embedder),
     ("reranker", _reranker),
+    ("register", _register),  # seconds: Documents, Dashboard and the Standards Library all ask for it
     ("deliverables", _deliverables),  # seconds; the abbreviations can take minutes on a big library
     ("acronyms", _acronyms),
 )

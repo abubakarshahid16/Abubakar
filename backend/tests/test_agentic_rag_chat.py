@@ -703,3 +703,158 @@ def test_b7_a_fault_reading_the_library_falls_back_with_a_notice(monkeypatch):
     app = App(two_document_rounds())
     assert ask(app, on_fallback=tell) is None and app.seen == []
     assert told == [(chat_agentic.NOT_READ, False)]
+
+
+# ------------------------------------------------- the answer is written once, then changed in place (live walk, 25 Dec 2026: 152 s)
+
+BAD = 'The seals are tested [S1 "Every seal shall be tested at the vendor yard"].'
+
+
+def _twice(second, first=GOOD):
+    return [*two_document_rounds(first)[:3], [("finish", second)]]
+
+
+def test_a_failed_quote_is_told_with_the_self_challenge_and_repaired_there_without_another_turn():
+    fixed = 'The barrier fluid is a synthetic oil [S2 "a synthetic oil of grade 32"].'
+    app = App(_twice({"points": [], "changes": [{"old": BAD, "new": fixed}]}, GOOD + " " + BAD))
+    result = ask(app)
+    told = app.seen[-1]["transcript"]
+    assert "could not confirm 1 point(s)" in told and "Is there an exception, a later revision" in told
+    assert len(app.seen) == 4 and not any(s["final"] for s in app.seen), "no correction turn was needed"
+    assert "synthetic oil" in result["answer"] and "vendor yard" not in result["answer"]
+    assert (result["claims_removed"], result["verification"]["verified"]) == (0, 3)
+    assert result["timings"]["claude_ms"] >= 0 and result["timings"]["library_ms"] > 0
+
+
+def test_an_answer_that_stands_is_kept_whole_with_its_points():
+    app = App(_twice({"points": []}))
+    run = chat_agentic.ChatInvestigation("k", "q", readable=frozenset({"ctr", "std"}), selected=None, provider=app)
+    run.run([])
+    assert run.answer_text == GOOD and run.result.points[0]["point"] == "flush plan"
+    assert "could not confirm" not in app.seen[-1]["transcript"] and len(app.seen) == 4
+
+
+@pytest.mark.parametrize("old", ["words that are not in the answer", "The", "", None])
+def test_a_change_that_cannot_be_placed_changes_nothing_and_the_whole_answer_is_asked_for_once(old):
+    wrong = {"points": [], "changes": [{"old": "The contract asks", "new": "The contract wants"}, {"old": old, "new": "x"}]}
+    app = App([*_twice(wrong), [finish(GOOD.replace("asks for", "names"))]])
+    run = chat_agentic.ChatInvestigation("k", "q", readable=frozenset({"ctr", "std"}), selected=None, provider=app)
+    run.run([])
+    assert "1 of your changes could not be made" in app.seen[-1]["transcript"]
+    assert run.answer_text == GOOD.replace("asks for", "names") and len(app.seen) == 5
+    silent = App([*_twice(wrong), []])  # nothing came back: the answer as it was
+    run = chat_agentic.ChatInvestigation("k", "q", readable=frozenset({"ctr", "std"}), selected=None, provider=silent)
+    run.run([])
+    assert run.answer_text == GOOD
+
+
+def test_a_whole_new_answer_still_replaces_the_first_and_changes_are_offered_only_after_one():
+    run = chat_agentic.ChatInvestigation("k", "q", readable=frozenset({"ctr"}), selected=None, provider=App([]))
+
+    def inputs():
+        return next(t for t in run.offered_tools() if t["name"] == "finish")["input_schema"]
+
+    assert "changes" not in inputs()["properties"] and "answer" in inputs()["required"]
+    run.on_finish({"answer": "One. Two.", "points": []})
+    assert "changes" in inputs()["properties"] and inputs()["required"] == ["points"]
+    run.on_finish({"answer": "", "changes": [{"old": "Two.", "new": "Three."}], "points": []})
+    assert run.answer_text == "One. Three."
+    run.on_finish({"answer": "Four.", "changes": [{"old": "One.", "new": "x"}], "points": []})
+    assert run.answer_text == "Four."
+
+
+def test_a_visual_is_kept_when_only_words_change(monkeypatch):
+    from app import chat_visual_blocks
+
+    monkeypatch.setattr(chat_agentic, "_shape_on", lambda: True)
+    monkeypatch.setattr(chat_visual_blocks, "place_visuals", lambda text, visuals: f"{text} {visuals}")
+    run = chat_agentic.ChatInvestigation("k", "q", readable=frozenset({"ctr"}), selected=None, provider=App([]))
+    run.on_finish({"answer": "One.", "visuals": [{"a": 1}], "points": []})
+    run.on_finish({"changes": [{"old": "One.", "new": "Two."}], "points": []})
+    assert run.answer_text == "Two. [{'a': 1}]"
+    run.on_finish({"visuals": [{"a": 2}], "points": []})
+    assert run.answer_text == "Two. [{'a': 2}]"
+
+
+def _run(app=None):
+    return chat_agentic.ChatInvestigation("k", "q", readable=frozenset({"ctr", "std"}), selected=None, provider=app or App([]))
+
+
+def test_a_whole_new_answer_keeps_the_visuals_unless_it_brings_its_own(monkeypatch):
+    from app import chat_visual_blocks
+
+    monkeypatch.setattr(chat_agentic, "_shape_on", lambda: True)
+    monkeypatch.setattr(chat_visual_blocks, "place_visuals", lambda text, visuals: f"{text} {visuals}")
+    run = _run()
+    run.on_finish({"answer": "One.", "visuals": [{"a": 1}], "points": []})
+    run.on_finish({"changes": [{"old": "gone", "new": "x"}], "points": []})
+    run.on_finish({"answer": "Two.", "points": []})
+    assert run.answer_text == "Two. [{'a': 1}]"
+    run.on_finish({"answer": "Three.", "visuals": [], "points": []})
+    assert run.answer_text == "Three. []"
+
+
+@pytest.mark.parametrize("changes", [{"old": "One.", "new": "Two."}, '[{"old": "One.", "new": "Two."}]', [{"old": "One.", "new": "Two."}]])
+def test_a_change_in_another_shape_is_still_made(changes):
+    assert chat_agentic.changed("One.", changes) == ("Two.", 0)
+
+
+@pytest.mark.parametrize("changes", ["change One to Two", ["x"], [["One.", "Two."]], {"One.": "Two."}, 7, [{"old": "One.", "new": ""}]])
+def test_a_change_that_cannot_be_read_is_never_taken_for_no_change(changes):
+    assert chat_agentic.changed("One.", changes) == ("One.", 1)
+
+
+@pytest.mark.parametrize("none", [None, [], "", {}])
+def test_no_change_leaves_the_answer(none):
+    assert chat_agentic.changed("One.", none) == ("One.", 0)
+
+
+@pytest.mark.parametrize("held", [GOOD, "The documents do not say which plan applies."])
+@pytest.mark.parametrize("remark", ["The answer stands as it is.", "My answer is correct as written.", "No changes.", "No further change is needed.", "The previous answer is unchanged."])
+def test_the_words_that_the_answer_stands_never_replace_it(held, remark):
+    run = _run()
+    run.on_finish({"answer": held, "points": []})
+    run.on_finish({"answer": remark, "points": []})
+    assert run.answer_text == held
+
+
+@pytest.mark.parametrize("new", ["The documents do not say whether the plan is unchanged in the later issue.", "No changes to the pump are described in the documents."])
+def test_a_new_honest_answer_without_a_citation_does_replace_it(new):
+    run = _run()
+    run.on_finish({"answer": GOOD, "points": []})
+    run.on_finish({"answer": new, "points": []})
+    assert run.answer_text == new
+
+
+def test_the_correction_shows_the_answer_with_its_changes():
+    kept = GOOD + " " + INVENTED
+    app = App(_twice({"points": [], "changes": [{"old": "The contract asks for", "new": "The contract names"}]}, kept), corrected=GOOD)
+    ask(app)
+    last = app.seen[-1]
+    assert last["final"] and "YOUR ANSWER AS IT NOW STANDS" in last["transcript"]
+    plain = App(two_document_rounds(kept), corrected=GOOD)
+    ask(plain)
+    assert "YOUR ANSWER AS IT NOW STANDS" not in plain.seen[-1]["transcript"]
+
+
+@pytest.mark.parametrize(
+    ("reply", "shown"),
+    [
+        (GOOD.replace("asks for", "names"), "The contract names flush Plan 53B"),
+        ("The answer stands as it is.", "The contract asks for flush Plan 53B"),
+        ("I am sorry, I cannot place the change. My answer is correct.", "The contract asks for flush Plan 53B"),
+        ('{"text": "", "tool_calls": [{"name": "finish", "input": {"answer": "The con', "The contract asks for flush Plan 53B"),
+        ('{"tool_calls": [{"name": "finish", "input": {"answer": "Seals [S1 "x"]"}}]}', "The contract asks for flush Plan 53B"),
+    ],
+)
+def test_after_a_misplaced_change_only_a_cited_answer_in_plain_text_replaces_the_held_one(reply, shown):
+    class Text(App):
+        def reason(self, packet, cancel=None):
+            got = super().reason(packet, cancel)
+            if len(self.seen) == 5:
+                got.text, got.content_blocks = reply, ()
+            return got
+
+    app = Text([*_twice({"points": [], "changes": [{"old": "gone", "new": "x"}]}), []])
+    answer = ask(app)["answer"]
+    assert shown in answer and "tool_calls" not in answer and "sorry" not in answer

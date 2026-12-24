@@ -41,7 +41,7 @@ vi.mock("../../../../api/paperPicker", () => {
   const names: [string, string][] = [["doc-1", "Pump datasheet rev B.pdf"], ["doc-2", "Valve list.pdf"], ["doc-3", "Motor sheet.pdf"], ["doc-4", "Heat exchanger sheet.pdf"]];
   const items = names.map(([id, name]) => ({ id, name, number: null, title: null, role: "CONTRACTOR_SUBMITTAL" }));
   const empty = (name: string) => ({ name, count: 0, items: [] });
-  return { paperPicker: { load: async () => ({ ok: true, data: { total: 4, boundary: "4 documents you may open",
+  return { paperPicker: { find: async () => ({ ok: true, data: { ids: [], partial: false } }), load: async () => ({ ok: true, data: { total: 4, boundary: "4 documents you may open",
     groups: [{ name: "Submittals", count: 4, items }, empty("Contracts and Specifications"), empty("Drawings"), empty("Correspondence"), empty("Other")] } }) } };
 });
 vi.mock("../NewReviewDropZone", () => ({
@@ -498,7 +498,7 @@ it("opened from the Dashboard it lists the papers the server counts as not signe
   expect(within(list).getByRole("heading", { level: 2 })).toHaveTextContent("Reviews not signed off (1)");
   expect(list).toHaveTextContent("Pump datasheet rev B.pdf");
   expect(list).not.toHaveTextContent("Valve list.pdf");
-  await userEvent.click(within(list).getByRole("button", { name: "Show every submittal" }));
+  await userEvent.click(within(list).getByRole("button", { name: "Show every paper" }));
   expect(within(list).getByRole("heading", { level: 2 })).toHaveTextContent(/^Reviews$/);
   expect(list).toHaveTextContent("Valve list.pdf");
 });
@@ -521,4 +521,49 @@ it("the contractor's submittals stand first, then the other reviewed papers, and
   expect(names("landing-library")).toEqual(["Library paper.pdf"]);
   await userEvent.type(screen.getByLabelText("Search by file name"), "library"); // a search looks through all of them
   expect(screen.getAllByTestId("landing-row")).toHaveLength(1);
+});
+
+describe("opened from one row of the Dashboard's board (walk of 24 Dec 2026)", () => {
+  const other = { ...doc("lib-1", "Invented contract part.pdf"), document_role: null } as DocumentRecord;
+  const runs = [...RUNS, run({ review_run_id: "run-9", submittal_document_id: "lib-1" }), run({ review_run_id: "run-8", submittal_document_id: "lib-2", submittal_filename: "Failed paper.pdf", status: "failed" })];
+  const title = () => within(screen.getByTestId("landing-list")).getByRole("heading", { level: 2 });
+  const names = () => screen.getAllByTestId("landing-row").map((r) => r.querySelector("p")?.textContent);
+
+  it("lists exactly the reviews counted there, above the New review card", () => {
+    renderLanding({ documents: [...DOCS, other], runs, toSign: ["doc-1", "lib-1"], only: "submittal" });
+    expect(title()).toHaveTextContent("Submittal reviews not signed off (1)");
+    expect(names()).toEqual(["Pump datasheet rev B.pdf"]);
+    expect(screen.getByTestId("landing-list").compareDocumentPosition(screen.getByTestId("new-review-card"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("tells the submittals and the other papers apart, and one press shows every paper", async () => {
+    renderLanding({ documents: [...DOCS, other], runs, only: "review" });
+    expect(title()).toHaveTextContent("Other papers with a review (1)"); // a failed try is not counted on the board either
+    expect(names()).toEqual(["Invented contract part.pdf"]);
+    await userEvent.click(screen.getByRole("button", { name: "Show every paper" }));
+    expect(title()).toHaveTextContent(/^Reviews$/);
+  });
+
+  it("waits for the list of papers before it says which are submittals", () => {
+    renderLanding({ documents: [], runs, only: "submittal", documentsLoading: true });
+    expect(screen.getByTestId("landing-loading")).toBeInTheDocument();
+  });
+
+  it("lists every review when the list of papers could not be read: which are submittals is then not known", () => {
+    renderLanding({ documents: [], runs, only: "submittal", documentsFailed: true });
+    expect(title()).toHaveTextContent(/^Reviews$/);
+    expect(names()).toContain("Pump datasheet rev B.pdf");
+  });
+
+  it("the New review card stands first when nobody asked for a list", () => {
+    renderLanding();
+    expect(screen.getByTestId("new-review-card").compareDocumentPosition(screen.getByTestId("landing-list"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+});
+
+it("Open CRS of a general review opens the sheet itself, not the review page", async () => {
+  const { onOpenRunTab } = renderLanding({ runs: [{ ...RUNS[0]!, method: "general" } as ReviewRunSummary] });
+  await userEvent.click(within(rowOf("Pump")).getByRole("button", { name: "Open the CRS of Pump datasheet rev B.pdf" }));
+  expect(await screen.findByRole("dialog")).toHaveTextContent("Comment sheet: Pump datasheet rev B.pdf");
+  expect(onOpenRunTab).not.toHaveBeenCalled();
 });
