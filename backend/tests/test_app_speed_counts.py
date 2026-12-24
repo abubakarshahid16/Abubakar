@@ -362,3 +362,30 @@ def test_what_search_leaves_out_is_added_up_without_reading_its_text(conn):
     (query,) = [q for q in asked if "FROM exclusions" in q]
     plan = " ".join(r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + query))
     assert "USING COVERING INDEX idx_exclusions_totals" in plan
+
+
+def test_a_reviews_counts_come_from_the_index_and_other_reads_keep_their_order(conn):
+    from app import main, review, submittal_review
+
+    review.ensure_schema()
+    submittal_review.ensure_schema()
+    asked = []
+    conn.set_trace_callback(asked.append)
+    main._finding_counts("run-1")
+    conn.set_trace_callback(None)
+    counted = [q for q in asked if "AS draft" in q]
+    assert len(counted) == 1
+
+    def plan(sql):
+        return " ".join(r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + sql))
+
+    assert "COVERING INDEX idx_review_findings_run_counts" in plan(counted[0])
+    others = [
+        f"SELECT {what} FROM review_findings WHERE review_run_id = 'run-1'{more}"
+        for what in ("*", "id", "COUNT(*)", "compliance_status, origin")
+        for more in ("", " AND origin = 'chat'", " AND compliance_status = 'COMPLIANT'", " AND origin IS NOT 'chat'", " ORDER BY updated_at DESC")
+    ]
+    before = [plan(q) for q in others]
+    with conn:
+        conn.execute("DROP INDEX idx_review_findings_run_counts")
+    assert [plan(q) for q in others] == before

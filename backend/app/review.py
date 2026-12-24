@@ -239,6 +239,11 @@ def ensure_schema() -> None:
             "idx_review_findings_run ON review_findings(review_run_id, compliance_status, updated_at DESC)",
             # Order 109: a run's equipment tags for the review list, from the index alone.
             "idx_review_findings_run_tag ON review_findings(review_run_id, equipment_tag)",
+            # The review list's counts per run (`main._finding_counts`), from the index alone: without it each opening of the list read
+            # every finding of 100 runs with its text (24 Dec 2026: about 125,000 rows, 2 seconds). Only for a question with these same
+            # two conditions, on purpose: every other read of a run's findings keeps its own index, and with it its order.
+            "idx_review_findings_run_counts ON review_findings(review_run_id, compliance_status, origin)"
+            " WHERE origin IS NOT 'clause_review' AND origin IS NOT 'spec_kit'",
         ):
             conn.execute("CREATE INDEX IF NOT EXISTS " + _index)
         # THE DUPLICATE GATE'S INDEX. `comparison.create_finding` asks for an

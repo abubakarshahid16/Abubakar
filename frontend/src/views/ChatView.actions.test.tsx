@@ -250,7 +250,8 @@ describe("@ a document", () => {
     await waitFor(() => expect(calls.filter((c) => c.url.endsWith("/ask/stream")).at(-1)?.body.document_ids)
       .toEqual(documents.map((d) => d.id)));
     await waitFor(() => expect(thread.scrollTop).toBe(500));
-    expect(await screen.findByText("Read all selected documents and summarize them in one page")).toBeInTheDocument();
+    // looked up anew at each try: the question's row is drawn again when the stored conversation replaces the one just sent
+    await waitFor(() => expect(screen.getByText("Read all selected documents and summarize them in one page")).toBeInTheDocument());
     expect(screen.getByText("10 documents selected")).toBeInTheDocument();
   });
 
