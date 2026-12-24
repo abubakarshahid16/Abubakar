@@ -13,7 +13,10 @@ import type { DocumentRole } from "../../types/api";
 import { Button, Notice, Row, SelectField, Small, StatusChip } from "../kit/Kit";
 import { Facts, Files, RecordHead, RecordPart } from "../kit/KitInsight";
 import { COLUMN_WORDS, readFrom, typeCell } from "./RegisterTable";
-import { standing, titleLine } from "./needWords";
+import { emptyWords, standing, titleLine } from "./needWords";
+
+/** The server's words as one sentence. */
+const sentence = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1).replace(/\.$/, "")}.`;
 
 const FACTS = REGISTER_FIELDS.filter((f) => f !== "number" && f !== "title");
 
@@ -22,7 +25,7 @@ function fact(row: RegisterRow, field: RegisterField) {
   const flag = row.flags[field];
   if (value) return { key: field, name: COLUMN_WORDS[field], value, from: row.where[field] ? readFrom(row.where[field]) : undefined };
   if (flag?.state === "not_applicable") return { key: field, name: COLUMN_WORDS[field], value: "Not on this kind of paper" };
-  const words = flag?.state === "not_yet" ? "Not recorded" : "Not found";
+  const words = emptyWords(flag);
   return { key: field, name: COLUMN_WORDS[field], value: words, missing: true, from: flag && flag.state !== "not_yet" ? (flag.seen ? `${flag.why} (seen: ${flag.seen})` : flag.why) : undefined };
 }
 
@@ -40,11 +43,14 @@ export interface DeskRecordProps {
 
 export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDetails, onChoose, onRole }: DeskRecordProps) {
   const title = useRef<HTMLHeadingElement>(null);
+  const suggested = row.role ? null : row.role_suggestion ?? null;
+  const offered = row.role ?? suggested?.role ?? "";
   useEffect(() => { if (asked > 0) title.current?.focus(); }, [asked]);
-  const [role, setRole] = useState<string>(row.role ?? "");
+  const [role, setRole] = useState<string>(offered);
+  // the app's suggestion stands in the list until a person saves it or chooses another; nothing is saved by itself
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => { setRole(row.role ?? ""); setProblem(null); }, [row.document_id, row.role]);
+  useEffect(() => { setRole(offered); setProblem(null); }, [row.document_id, offered]);
 
   const save = async () => {
     setSaving(true);
@@ -71,7 +77,7 @@ export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDe
 
       {shared.length > 0 ? (
         <RecordPart title={`${shared.length} other ${shared.length === 1 ? "file has" : "files have"} this number`}
-          note={row.needs?.includes("same_number") ? "The app does not say which one governs. Open each before you rely on one." : "Their revisions are linked in the register."}>
+          note={row.needs?.includes("same_number") ? `${row.same_number_why ? `${sentence(row.same_number_why)} ` : ""}The app does not say which one governs. Open each before you rely on one.` : row.same_number_why ? sentence(row.same_number_why) : "Their revisions are linked in the register."}>
           <Files rows={shared.map((s) => ({
             key: s.document_id, name: s.name, onOpen: () => onChoose(s.document_id),
             note: [s.revision ? `Rev ${s.revision}` : "No revision found", s.date ? `dated ${formatDay(s.date) || s.date}` : "", s.uploaded_at ? `added ${formatDay(s.uploaded_at)}` : ""].filter(Boolean).join(", "),
@@ -79,7 +85,7 @@ export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDe
         </RecordPart>
       ) : null}
 
-      <RecordPart title="What this paper is for" note={!row.needs?.includes("role") ? undefined : "Nobody has said yet. Until then the app does not use it as the contract, as a standard or as something to review."}>
+      <RecordPart title="What this paper is for" note={!row.needs?.includes("role") ? undefined : suggested && isAdmin ? `The app suggests \u201c${suggested.label}\u201d: ${suggested.reason}. Press Save to confirm it, or choose another.` : "Nobody has said yet. Until then the app does not use it as the contract, as a standard or as something to review."}>
         {isAdmin ? (
           <Row gap={2}>
             <SelectField id="desk-role" label="Use it as" value={role} onChange={(e) => setRole(e.target.value)}>

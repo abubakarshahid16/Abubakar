@@ -271,3 +271,14 @@ it("a row never repeats itself, and never names a kind that is not known", () =>
   expect(kindWords(row("x", { needs: ["kind"] }), "Anything")).toBe("Type not clear yet");
   expect(kindWords(row("x"), "Datasheet (read from the paper)")).toBe("Datasheet");
 });
+
+it("the app's suggestion waits with its reason until a person saves it; what tells shared numbers apart is said", async () => {
+  extra = [row("s", { role: null, needs: ["role", "same_number"], same_number: [other("t")], same_number_why: "two editions with different dates",
+    role_suggestion: { role: "CONTRACT_DOCUMENT", label: "Contract document", reason: "its name says it is a schedule of the contract" } })];
+  const props = show();
+  const record = await screen.findByRole("complementary", { name: "The chosen paper" });
+  expect(record).toHaveTextContent("The app suggests \u201cContract document\u201d: its name says it is a schedule of the contract. Press Save to confirm it, or choose another.");
+  expect(record).toHaveTextContent("Two editions with different dates. The app does not say which one governs.");
+  expect(screen.getByLabelText("Use it as")).toHaveValue("CONTRACT_DOCUMENT");
+  expect(props.onRole).not.toHaveBeenCalled();
+});

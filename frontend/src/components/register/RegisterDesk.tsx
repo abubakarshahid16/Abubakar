@@ -17,7 +17,7 @@ import { Band, BandSearch, ListAndRecord, ListBar, NeedTiles, ReadTiles, RecordT
 import { RegisterDeskRecord } from "./RegisterDeskRecord";
 import { RegisterTable, typeCell } from "./RegisterTable";
 import { TypeGroups } from "./TypeGroups";
-import { NEED_WORDS, READ_BY_APP, TO_DECIDE, decideTile, firstSort, issueWords, kindWords, listWords, readTile, standing, titleLine } from "./needWords";
+import { NEED_WORDS, READ_BY_APP, TO_DECIDE, decideTile, emptyWords, firstSort, issueWords, kindWords, listWords, readTile, standing, titleLine } from "./needWords";
 
 const PAGE = 50;
 type Shown = "desk" | "columns" | "cards";
@@ -213,7 +213,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
                       key: r.document_id, chosen: r.document_id === chosenId, onChoose: () => choose(r.document_id),
                       first: r.number ?? "No number", second: titleLine(r), mark: stand ? <StatusChip word={stand.word} why={stand.why} /> : null,
                       cells: [
-                        issueWords(r) ?? (r.flags.revision?.state === "not_applicable" ? "" : <Small key="r">{r.flags.revision?.state === "not_yet" ? "Not recorded" : "Not found"}</Small>),
+                        issueWords(r) ?? (r.flags.revision?.state === "not_applicable" ? "" : <Small key="r">{emptyWords(r.flags.revision)}</Small>),
                         kindWords(r, typeCell(r)),
                         formatDay(r.uploaded_at),
                       ],

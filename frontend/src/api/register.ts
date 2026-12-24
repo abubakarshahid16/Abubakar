@@ -12,7 +12,7 @@ export type RegisterSort = RegisterField | "state" | "name" | "uploaded_at";
 
 export interface RegisterFlag {
   /** not_applicable: the field is not on this kind of paper (a TQ has no issue status), never a failed read (W32). */
-  state: "not_read" | "not_yet" | "not_applicable";
+  state: "not_read" | "not_yet" | "not_applicable" | "not_found" | "waiting";
   words: string;
   why: string;
   /** A value seen but not taken (a number quoted on the first page outside its Document No. line). */
@@ -60,6 +60,10 @@ export interface RegisterRow {
   superseded_by: string | null;
   duplicate_of: string[];
   same_number?: SameNumber[];
+  /** What tells the papers of one number apart, in words, as far as the app could see. */
+  same_number_why?: string | null;
+  /** What the app takes this paper to be for, and why; a person confirms it. */
+  role_suggestion?: { role: string; label: string; reason: string } | null;
   /** The page's lists this paper stands on: the server's one answer, never worked out again here. */
   needs?: RegisterNeedId[];
   teams: string[];

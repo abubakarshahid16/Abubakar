@@ -50,7 +50,7 @@ export function buttonWords(label: string, count: number, hidden: number): strin
  *  correspondence rows). The two facts stay apart: a dash is a value this kind of paper does not carry, a question mark one that is
  *  on the paper but could not be read. The legend above the table says so in words; each mark carries its words as hidden text (a
  *  screen reader reads them, a copy of the cell takes them) and its reason on pointing. A value is never filled in. */
-export const EMPTY_MARK: Record<RegisterFlag["state"], string> = { not_applicable: "–", not_read: "?", not_yet: "…" };
+export const EMPTY_MARK: Record<RegisterFlag["state"], string> = { not_applicable: "–", not_read: "?", not_yet: "…", not_found: "×", waiting: "…" };
 
 /** The Type cell: the recorded type, else the kind the one decision gave, marked as such (so the cell, the filter and the sort agree). */
 export function typeCell(row: { type: string | null; type_words: string }): string | null {
@@ -90,7 +90,8 @@ export function legendWords(rows: RegisterRow[]): string | null {
   const parts: string[] = [];
   if (used.has("not_applicable")) parts.push("– not on this kind of paper (a query or a letter has no revision or status)");
   if (used.has("not_read")) parts.push("? on the paper but could not be read");
-  if (used.has("not_yet")) parts.push("… not recorded");
+  if (used.has("not_found")) parts.push("× not found on the paper");
+  if (used.has("not_yet") || used.has("waiting")) parts.push(!used.has("waiting") ? "… not recorded" : used.has("not_yet") ? "… not recorded, or not read yet" : "… not read yet");
   return parts.length ? `In the table: ${parts.join("; ")}. Point at a mark for the reason. Nothing is filled in.` : null;
 }
 

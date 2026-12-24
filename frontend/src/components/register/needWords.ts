@@ -2,7 +2,7 @@
  * THE WORDS OF THE DOCUMENTS PAGE'S LISTS (owner, 24 Dec 2026: papers organised "like a document controller" does). Pure: every figure
  * is the server's (`needs` of `/api/register`), and a tile's figure is the number of rows its list holds.
  */
-import type { RegisterNeed, RegisterNeedId, RegisterPage, RegisterRow, RegisterSort } from "../../api/register";
+import type { RegisterFlag, RegisterNeed, RegisterNeedId, RegisterPage, RegisterRow, RegisterSort } from "../../api/register";
 import { formatDay } from "../../format/when";
 
 const n = (value: number) => value.toLocaleString("en-US");
@@ -72,6 +72,12 @@ export function kindWords(row: RegisterRow, typed: string | null): string {
 export function issueWords(row: RegisterRow): string | null {
   if (row.revision) return row.revision;
   return row.date ? `Issued ${formatDay(row.date) || row.date}` : null;
+}
+
+/** Why a value is empty, in two or three words. */
+export function emptyWords(flag: RegisterFlag | undefined): string {
+  if (flag?.state === "waiting") return "Not read yet";
+  return !flag || flag.state === "not_yet" ? "Not recorded" : "Not found";
 }
 
 const bare = (text: string) => text.toLowerCase().replace(/\.[a-z0-9]{2,5}$/, "").replace(/[^a-z0-9]+/g, "");
