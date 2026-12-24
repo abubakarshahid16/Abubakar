@@ -3362,6 +3362,8 @@ class ReviewDashboard(BaseModel):
     standards_referenced_missing: int = 0
     reviews_running: int = 0
     reviews_awaiting_decision: int = 0
+    #: The papers counted there, newest review first: ids of papers the caller may read, so the page lists exactly what the card counts.
+    awaiting_document_ids: list[str] = []
     #: Papers whose newest review is a general review that an engineer has signed off (done, not awaiting anything).
     reviews_signed: int = 0
     #: Latest review of each paper (earlier runs of the same paper are not counted here; see `earlier_runs_not_counted`).

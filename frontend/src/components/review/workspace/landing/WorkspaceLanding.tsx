@@ -40,7 +40,7 @@ import { AllReviewsList } from "./AllReviewsList";
 import { LandingDocumentRow } from "./LandingDocumentRow";
 import { useAgentSwitch } from "../../agent/useAgentSwitch";
 import { StartReviewBar } from "./StartReviewBar";
-import { allRunsOf, isUnsigned, landingRowsOf, matchesName } from "./landingRows";
+import { allRunsOf, landingRowsOf, matchesName } from "./landingRows";
 import { loadReadyCounts as defaultLoadReadyCounts } from "./readyCounts";
 import { NEW_LOOK } from "../../../../look";
 import { InfoTip } from "../../../look/LookParts";
@@ -86,12 +86,13 @@ export const NOT_ADMIN_LANDING_MESSAGE =
 
 export function WorkspaceLanding({
   documents, runs, isAdmin, onOpenRun, onOpenRunTab, onReload,
-  loadReadyCounts = defaultLoadReadyCounts, generalReviewOn = false, unsignedOnly = false, loading = false, documentsLoading = false,
+  loadReadyCounts = defaultLoadReadyCounts, generalReviewOn = false, toSign, loading = false, documentsLoading = false,
 }: {
   /** The reviews list has not arrived yet: the page frame is drawn at once and the list says it is loading. */
   loading?: boolean;
-  /** Open on the papers whose newest review waits for a signature; one press shows every paper again. */
-  unsignedOnly?: boolean;
+  /** Open on these papers: their newest review waits for a signature, by the server's own count. One press shows every paper again.
+   *  undefined: not asked for; null: asked for and not known (still being read, or it failed): then every paper is listed. */
+  toSign?: readonly string[] | null;
   /** The papers never reviewed are still being read: they join the list when they come. */
   documentsLoading?: boolean;
   documents: DocumentRecord[];
@@ -118,8 +119,8 @@ export function WorkspaceLanding({
   const [helpHidden, setHelpHidden] = useState(readHelpHidden);
   const [query, setQuery] = useState("");
   const [showAll, setShowAll] = useState(false);
-  const [unsigned, setUnsigned] = useState(unsignedOnly);
-  useEffect(() => setUnsigned(unsignedOnly), [unsignedOnly]);
+  const [everyPaper, setEveryPaper] = useState(false);
+  const unsigned = !!toSign && !everyPaper;
   const [limit, setLimit] = useState(LANDING_PAGE);
   // a new search or the other list starts again from the first page
   useEffect(() => setLimit(LANDING_PAGE), [query, showAll, unsigned]);
@@ -134,8 +135,8 @@ export function WorkspaceLanding({
   const agentOn = useAgentSwitch() !== null;
   const rows = useMemo(() => landingRowsOf(documents, runs), [documents, runs]);
   const allItems = useMemo(() => allRunsOf(documents, runs), [documents, runs]);
-  const toSign = rows.filter(isUnsigned);
-  const shownRows = (unsigned ? toSign : rows).filter((row) => matchesName(row.filename, query));
+  const signRows = unsigned ? rows.filter((row) => toSign!.includes(row.documentId)) : rows;
+  const shownRows = signRows.filter((row) => matchesName(row.filename, query));
   const shownItems = allItems.filter((item) => matchesName(item.filename, query));
   const pageRows = shownRows.slice(0, limit);
   const pageItems = shownItems.slice(0, limit);
@@ -204,11 +205,11 @@ export function WorkspaceLanding({
 
       <section aria-labelledby="landing-list-title" className="space-y-3 pb-20" data-testid="landing-list">
         <h2 id="landing-list-title" className="text-lg font-semibold text-slateish-100">
-          {showAll ? "All reviews" : unsigned && !loading ? `Reviews not signed off (${toSign.length.toLocaleString("en-US")})` : "Your submittals"}
+          {showAll ? "All reviews" : unsigned && !loading ? `Reviews not signed off (${signRows.length.toLocaleString("en-US")})` : "Your submittals"}
         </h2>
         {unsigned && !showAll && !loading && (
           <p className="text-sm text-slateish-300" data-testid="landing-unsigned">
-            {toSign.length > 0 ? "The newest review of each of these papers is finished and waits for an engineer's signature. " : null}<LinkButton tone="action" onClick={() => setUnsigned(false)}>Show every submittal</LinkButton>
+            {signRows.length > 0 ? "The newest review of each of these papers is finished and waits for an engineer's signature. " : null}<LinkButton tone="action" onClick={() => setEveryPaper(true)}>Show every submittal</LinkButton>
           </p>
         )}
         {rows.length > 0 && !showAll && !unsigned && (

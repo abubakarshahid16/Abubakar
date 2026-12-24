@@ -29,7 +29,7 @@ import { latestGeneralRun } from "../components/review/v2/OlderFiles";
 import { NEW_LOOK } from "../look";
 import { InfoFold } from "../components/look/LookParts";
 import { REVIEW_EACH_LINE } from "../components/review/workspace/landing/WorkspaceLanding";
-import { LinkButton, PageHeader } from "../components/kit/Kit";
+import { LinkButton, Notice, PageHeader } from "../components/kit/Kit";
 
 /** Order 95 piece 3: while a review is queued or running, the list re-reads
  *  on this interval so its state moves without a refresh. */
@@ -82,6 +82,9 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
   const [documentsFailed, setDocumentsFailed] = useState(false);
   /** False until the document list (the papers never reviewed) has been read: the reviews list is drawn before it. */
   const [documentsLoaded, setDocumentsLoaded] = useState(false);
+  /** The papers behind the Dashboard's "reviews not signed off": its own answer, never worked out again here. null: not known. */
+  const [toSign, setToSign] = useState<string[] | null>(null);
+  const [signFailed, setSignFailed] = useState(false);
   const [runs, setRuns] = useState<ReviewRunSummary[]>([]);
   const [startingDocumentId] = useState<string | null>(null);
   /** The paper whose pre-start step is open (the one start path). */
@@ -136,6 +139,10 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
 
   useEffect(() => { void load(); }, [load]);
 
+  useEffect(() => {
+    if (!unsignedOnly) return;
+    void reviewsApi.dashboard().then((r) => { const ids = r.ok ? r.data.awaiting_document_ids : undefined; setToSign(ids ?? null); setSignFailed(!ids); });
+  }, [unsignedOnly, runs]); // read again whenever the reviews are
   const askedFor = useRef<string | null>(null);
   useEffect(() => {
     if (!openDocumentId || phase.kind !== "ready" || askedFor.current === openDocumentId) return;
@@ -244,13 +251,14 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
 
       {workspace && inbox && <NewReviewDropZone onStarted={onOpenRun} isAdmin={isAdmin} />}
 
+      {unsignedOnly && toSign === null && phase.kind === "ready" ? <Notice tone={signFailed ? "problem" : "quiet"}>{signFailed ? "Which reviews still wait for a signature could not be read. Every submittal is listed below." : "Finding the reviews that wait for a signature\u2026"}</Notice> : null}
       {(phase.kind === "ready" || phase.kind === "loading") && workspace && !inbox && (
         <WorkspaceLanding
           loading={phase.kind === "loading"} documentsLoading={!documentsLoaded}
           documents={documents} runs={runs} submittalsTotal={submittalsTotal}
           documentsFailed={documentsFailed} isAdmin={isAdmin} generalReviewOn={generalOn}
           onOpenRun={onOpenRun} onOpenRunTab={onOpenRunTab} onReload={reload}
-          loadReadyCounts={loadReadyCounts} unsignedOnly={unsignedOnly}
+          loadReadyCounts={loadReadyCounts} toSign={unsignedOnly ? toSign : undefined}
         />
       )}
       {phase.kind === "ready" && !workspace && !inbox && (

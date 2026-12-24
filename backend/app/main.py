@@ -1770,9 +1770,7 @@ def review_dashboard_figures(scope: access.AccessScope) -> dict:
     reviewed |= {g["submittal_document_id"] for g in newest.general if g["status"] == "completed"}
     runs = newest.old  # the papers whose newest review is the earlier method keep the earlier method's counts
     running = sum(1 for run in runs if (run.get("status") or "") == "running") + newest.running_general()
-    awaiting = sum(1 for run in runs
-                   if (run.get("status") or "") == "completed"
-                   and not run.get("engineer_final_code")) + newest.awaiting_general()
+    awaiting = newest.awaiting()
 
     # NEEDS ATTENTION, AND IT SAYS WHY. A bare tile reading "3" is a number a
     # reader has to trust; the breakdown is what makes it checkable.
@@ -1826,7 +1824,8 @@ def review_dashboard_figures(scope: access.AccessScope) -> dict:
         "standards_referenced_total": len(referenced),
         "standards_referenced_missing": len(missing),
         "reviews_running": running,
-        "reviews_awaiting_decision": awaiting,
+        "reviews_awaiting_decision": len(awaiting),
+        "awaiting_document_ids": awaiting,
         "reviews_signed": newest.signed_general(),
         "reviews_total": len(newest.ordered),
         "papers_with_a_review": len(newest.ordered),

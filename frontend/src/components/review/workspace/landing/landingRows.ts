@@ -94,12 +94,6 @@ export function matchesName(filename: string, query: string): boolean {
   return q === "" || filename.toLowerCase().includes(q);
 }
 
-/** Finished and not signed off: the Dashboard's own rule (`aim_review_dashboard`, by the paper's newest review). */
-export function isUnsigned(row: LandingRow): boolean {
-  const run = row.latest;
-  return run?.status === "completed" && !run.engineer_final_code && run.general_signoff !== "signed";
-}
-
 export type ChipTone = "attention" | "ready" | "done" | "moving" | "failed" | "quiet";
 
 export interface Chip {
