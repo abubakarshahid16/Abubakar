@@ -228,7 +228,7 @@ describe("what the reader needs while waiting", () => {
     await openIngestion();
 
     expect(
-      await screen.findByText(/Ready for keyword search/),
+      await screen.findByText(/Can be found by its words/),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/Fully ready, also for questions in your own words/),
@@ -285,7 +285,7 @@ describe("never a fabricated number", () => {
   it("states the sample count beside a measured rate, so it can be judged", async () => {
     mockApi();
     await openIngestion();
-    expect(await screen.findByText(/median of 2 runs/)).toBeInTheDocument();
+    expect(await screen.findByText(/the middle of 2 timings/)).toBeInTheDocument();
   });
 });
 
