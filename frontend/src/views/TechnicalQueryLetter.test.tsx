@@ -131,4 +131,12 @@ describe("LetterWithEvidence", () => {
     fireEvent.click(screen.getByRole("button", { name: "Evidence for sentence 2" }));
     expect(document.getElementById("letter-evidence-2")?.className).toContain("ring-1");
   });
+
+  it("shows a point the engineer settles first above the letter, not in the closed notes", () => {
+    const notes = [[{ t: "- Decide this first, before the letter is approved: which invented edition governs.", n: null, flag: false }], [{ t: "- A plain note.", n: null, flag: false }]];
+    render(<LetterWithEvidence letter={{ ...LETTER, notes }} />);
+    expect(screen.getByTestId("decide-first")).toHaveTextContent("which invented edition governs");
+    expect(screen.getByTestId("engineer-notes")).not.toHaveTextContent("invented edition");
+    expect(screen.getByTestId("engineer-notes")).toHaveTextContent("A plain note.");
+  });
 });

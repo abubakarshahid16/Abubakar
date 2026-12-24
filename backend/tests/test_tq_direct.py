@@ -21,7 +21,7 @@ import threading
 
 import pytest
 
-from app import claude_host, claude_session, db, library_reader, technical_query_auto
+from app import claude_host, claude_session, db, library_reader, technical_query_auto, technical_query_direct
 from app import technical_queries as tq
 from app import technical_query_direct as D
 from app.access import AccessScope
@@ -217,6 +217,9 @@ def test_papers_that_contradict_wait_for_the_engineer(library):
     made = draft(item, readable, played(letter([PLAN, TESTED], notes="- **Papers contradict:** the sheet says 10, the list says 20.\n- Clause 7.3 agrees.")))
     assert "- Decide this first, two design papers contradict each other: the sheet says 10" in made["result"]["answer"]
     assert technical_query_auto.CONFLICT_REASON in technical_query_auto.approval_reasons(made["result"])
+    first = draft(item, readable, played(letter([PLAN, TESTED], notes="- **Decide first:** the manager's approval of the deviation.")))
+    assert "- Decide this first, before the letter is approved: the manager's approval" in first["result"]["answer"]
+    assert technical_query_auto.SETTLE_REASON in technical_query_auto.approval_reasons(first["result"])
     plain = draft(item, readable, played(letter([PLAN, TESTED], notes="- The papers contradict nothing.")))
     assert technical_query_auto.CONFLICT_REASON not in technical_query_auto.approval_reasons(plain["result"])
 
@@ -497,6 +500,27 @@ def test_d6_a_failed_stopped_late_or_paid_session_gives_no_answer(library, progr
     assert _left() == []
 
 
+def test_d6_the_program_is_always_given_the_users_name(library, program, monkeypatch):
+    """Live's server was started with HOME and PATH only: the program did not find its sign-in (24 Dec 2026)."""
+    import pwd
+
+    for name in ("USER", "LOGNAME"):
+        monkeypatch.delenv(name, raising=False)
+    env = claude_session._environment(str(program))
+    assert env["USER"] == env["LOGNAME"] == pwd.getpwuid(os.getuid()).pw_name
+    monkeypatch.setenv("USER", "somebody")
+    assert claude_session._environment(str(program))["USER"] == "somebody"
+
+
+def test_d6_a_program_that_is_not_signed_in_is_said_so():
+    talk = claude_session._Talk()
+    talk.hear(json.dumps({"type": "result", "is_error": True, "result": "Not logged in \u00b7 Please run /login"}))
+    assert talk.signed_out and not talk.used_up
+    talk = claude_session._Talk()
+    talk.hear(json.dumps({"type": "result", "is_error": False, "result": "The operator is not logged in."}))
+    assert not talk.signed_out
+
+
 def test_d6_the_relay_ends_a_session_whose_app_is_gone(tmp_path):
     import importlib.util
     import subprocess
@@ -580,6 +604,25 @@ def test_d7_a_session_that_did_not_finish_saves_nothing_and_says_so(library, mon
         _press(monkeypatch, item, readable, lambda *a, **k: claude_session.Answer(ended=claude_session.TOO_LONG))
     assert refused.value.status_code == 503 and claude_session.TOO_LONG in str(refused.value.detail)
     assert not tq.get(item["id"], "u1", False, True)["drafts"]
+    monkeypatch.undo()
+
+
+def test_d7_a_failed_press_leaves_the_earlier_reply_waiting_for_approval(library, monkeypatch):
+    from fastapi import HTTPException
+
+    item, readable = library
+    monkeypatch.setattr(settings, "technical_query_direct_enabled", True)
+    _press(monkeypatch, item, readable, played(letter([PLAN, TESTED])))
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET status = 'awaiting_review' WHERE id = ?", (item["id"],))
+    def broken(*_a, **_k):
+        raise RuntimeError("an invented fault")
+
+    for run, error in ((lambda *a, **k: claude_session.Answer(ended=claude_session.FAILED), HTTPException), (broken, RuntimeError)):
+        with pytest.raises(error):
+            _press(monkeypatch, item, readable, run)
+        after = tq.get(item["id"], "u1", False, True)
+        assert after["status"] == "awaiting_review" and len(after["drafts"]) == 1
 
 
 def test_d7_with_the_way_back_switch_off_no_session_starts(library, monkeypatch):
@@ -589,3 +632,39 @@ def test_d7_with_the_way_back_switch_off_no_session_starts(library, monkeypatch)
 
     with pytest.raises(HTTPException):
         _press(monkeypatch, item, readable, lambda *a, **k: pytest.fail("no session is started"))
+
+
+def test_d6_the_end_of_the_sign_in_is_asked_on_the_side_and_nothing_else_is_kept(tmp_path, monkeypatch):
+    calls = tmp_path / "calls"
+    fake = tmp_path / "claude"
+    fake.write_text(f"#!/bin/sh\necho x >> {calls}\necho '{{\"loggedIn\": true, \"email\": \"a@b.test\", \"loginExpiresAt\": \"2030-02-03T10:00:00Z\"}}'\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(claude_session, "program", lambda: str(fake))
+    monkeypatch.setattr(claude_session, "_sign_in", (0.0, None))
+
+    def asked() -> str | None:
+        claude_session.sign_in_ends()  # the first page does not wait for the answer
+        with claude_session._asking:
+            pass
+        return claude_session.sign_in_ends()
+
+    assert [asked() for _ in range(3)] == ["2030-02-03"] * 3
+    assert calls.read_text().count("x") == 1
+    assert "b.test" not in str(claude_session._sign_in)
+    for said, ends in (("nonsense", None), ('{"loggedIn": false, "loginExpiresAt": null}', claude_session.SIGNED_OUT)):
+        fake.write_text(f"#!/bin/sh\necho '{said}'\n")
+        monkeypatch.setattr(claude_session, "_sign_in", (0.0, None))
+        assert asked() == ends
+
+
+@pytest.mark.parametrize("note", ["Decide first - x", "Decide-first: x", "Decide first. x", "Decide first (COMPANY): x", "[S1] Decide first: x", "a) Decide first: x", "Note: Decide first: x",
+                                  "Clause 5 applies. Decide first: x", "Decide  first: x", "Decide\u00a0first: x", "**Decide first**", "**Decide this** first before it goes"])
+def test_d7_a_point_to_decide_first_holds_however_it_is_written(library, note):
+    item, readable = library
+    result = draft(item, readable, played(letter([PLAN, TESTED], notes=f"- {note}")))["result"]
+    assert technical_query_auto.SETTLE_REASON in technical_query_auto.approval_reasons(result)
+
+
+def test_d7_a_point_to_decide_keeps_its_own_words():
+    said = technical_query_direct._held_first("- 1. Decide first: the design papers contradict nothing; COMPANY approves the deviation.")
+    assert said == "- Decide this first, before the letter is approved: the design papers contradict nothing; COMPANY approves the deviation."
