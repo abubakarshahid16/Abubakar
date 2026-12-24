@@ -198,8 +198,8 @@ def _late(q: dict | None) -> dict | None:
         else "Start with those: only"
     )
     if written:
-        title = f"{of(written)} {has(written)} a reply to approve"
-        decide = "Who reads and approves the replies today?"
+        title = f"{of(written)} {has(written)} a written reply for an engineer to check"
+        decide = "Which engineer checks the replies today?"
     elif approved:
         title = (
             f"{of(approved)} {has(approved)} an approved reply with no sending recorded"
@@ -214,7 +214,7 @@ def _late(q: dict | None) -> dict | None:
         else:
             title = "None of them has a reply ready"
     left = (
-        f"{start} an engineer\u2019s reading and approval is left. "
+        f"{start} an engineer\u2019s check is left. "
         if written
         else f"{CHECK_FIRST} "
         if approved
@@ -265,11 +265,13 @@ def _waiting(q: dict | None) -> dict | None:
         "id": "waiting",
         "count": count,
         "what": plural(
-            count, "reply is ready for approval", "replies are ready for approval"
+            count,
+            "reply is written, for an engineer to check",
+            "replies are written, for an engineer to check",
         ),
         "title": title,
-        "why": "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
-        "decide": "Who reads and approves them?",
+        "why": "The app has written these replies. Nothing goes to a contractor until an engineer has checked it.",
+        "decide": "Which engineer checks them?",
         "rows": [_query_row(r) for r in rows[:ROWS]],
         "foot": f"The first {n(len(rows))} of {n(count)} are shown."
         if count > len(rows)
@@ -465,7 +467,7 @@ def headline(f: dict[str, Any], found: list[dict]) -> str:
         f"{n(late)} contractor {plural(late, 'question is late', 'questions are late')}"
     )
     wait_words = (
-        f"{n(waiting)} {plural(waiting, 'reply waits', 'replies wait')} for approval"
+        f"{n(waiting)} written {plural(waiting, 'reply waits for an engineer to check it', 'replies wait for an engineer to check them')}"
     )
     if late:
         return f"{late_words} and {wait_words}" if waiting else late_words

@@ -9,7 +9,7 @@ export type KitTone = "done" | "check" | "late" | "info" | "plain";
 const WORDS: Record<KitTone, string[]> = {
   done: ["approved", "signed off", "done", "closed", "sent", "ready", "active", "connected", "mailbox connected", "read", "kept", "answered", "held", "most trusted",
     "claude connected", "finished", "signed", "on target", "accepted"],
-  check: ["waiting for approval", "awaiting approval", "prepared, not sent", "waiting for you", "needs a person", "not signed off", "not signed off yet", "changed since sign-off", "not signed off yet (stopped early)",
+  check: ["waiting for approval", "awaiting approval", "engineer to check", "prepared, not sent", "waiting for you", "needs a person", "not signed off", "not signed off yet", "changed since sign-off", "not signed off yet (stopped early)",
     "changed since sign-off (stopped early)", "signed off (stopped early)", "final code recorded, not signed", "review ready", "to check", "no contractor",
     "no query number", "being changed", "needs a label", "mailbox needs a label", "no mailbox connected", "not held", "superseded", "changed since",
     "visible to nobody", "ai, to be checked", "yours to decide", "trust with care", "claude not connected", "values differ", "changed since signing", "below target", "old reply"],

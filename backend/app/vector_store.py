@@ -35,6 +35,11 @@ it differs from the token the index was synced at does `sync()` run, and then
 only for the documents whose token changed: their rows are deleted and
 re-inserted from `chunk_vectors`. Nothing per query scans `chunks`.
 
+THE FLAT TABLE (`vector_table`, 25 Dec 2026). A question over much of the library
+is multiplied with one mapped table of the same vectors, and the index is asked
+only for the papers that changed since the table was written. Same exact answer,
+hundredths of a second instead of seconds. Without a table the index answers all.
+
 ACCESS SCOPE (CLAUDE.md rule 5) is applied INSIDE the KNN, before top-k, on
 every path, and each returned row's document is checked again on the way out:
 
@@ -64,12 +69,12 @@ import json
 import logging
 import sqlite3
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Set
 from pathlib import Path
 
 import numpy as np
 
-from . import states, vectorcache
+from . import states, vector_table, vectorcache
 from .config import settings
 from .db import connect
 from .embedder import EMBEDDING_DIM, embedding_tag, searchable_tags
@@ -273,8 +278,7 @@ def sync() -> dict:
                    JOIN chunks c ON c.id = v.chunk_id AND c.document_id = v.document_id
                    WHERE v.document_id = ? AND c.retrievable = 1""", (d,)).fetchall()
             fresh = [(r[0], r[1], d) for r in rows
-                     if r[2] in tags and r[1] is not None
-                     and len(r[1]) == EMBEDDING_DIM * 4]
+                     if r[2] in tags and vector_table.sound(r[1])]
             with idx:
                 _remove(idx, d, [f[0] for f in fresh])
                 idx.executemany(
@@ -337,31 +341,70 @@ def _sqlite_vec_search(embed_query: Callable[[], np.ndarray], limit: int,
     # rows (the counts decide k, and a k too small would lose in-scope hits)
     idx.execute("BEGIN")
     try:
-        documents = {r[0]: r[1] for r in idx.execute(
-            "SELECT document_id, vectors FROM index_docs WHERE vectors > 0")}
-        in_scope = [d for d in documents if d in scope]
+        whole = {r[0]: (r[1], r[2]) for r in idx.execute(
+            "SELECT document_id, token, vectors FROM index_docs WHERE vectors > 0")}
+        in_scope = {d: whole[d][1] for d in whole if d in scope}
         if not in_scope:
             return []
-        n_in = sum(documents[d] for d in in_scope)
-        n_out = sum(documents.values()) - n_in
-        k = min(limit, n_in, KNN_MAX)
-        q = np.ascontiguousarray(embed_query(), dtype=np.float32).tobytes()
-        base = (f"SELECT chunk_id, document_id, distance FROM {TABLE}"
-                " WHERE embedding MATCH ? AND k = ?")
-        if n_out == 0:
-            rows = idx.execute(base, (q, k)).fetchall()
-        elif n_out <= n_in and k + n_out <= KNN_MAX:
-            rows = idx.execute(base, (q, k + n_out)).fetchall()
-        else:
-            rows = idx.execute(
-                base + " AND document_id IN (SELECT value FROM json_each(?))",
-                (q, k, json.dumps(sorted(in_scope)))).fetchall()
+        q = np.asarray(embed_query(), dtype=np.float32)
+        found, flat = _from_table(q, limit, {d: whole[d] for d in in_scope})
+        rest = in_scope.keys() - set(flat)
+        if rest:
+            found += _knn(idx, q, limit, {d: n for d, (_, n) in whole.items()}, rest)
     finally:
         idx.rollback()
+    vector_table.renew_in_background(whole)
+    return [{"chunk_id": r[0], "cosine": r[1]} for r in sorted(found, key=lambda r: (-r[1], r[0]))[:limit]]
+
+
+def _from_table(q: np.ndarray, limit: int, papers: dict[str, tuple[int | None, int]]) -> tuple[list[tuple[str, float]], list[str]]:
+    """(the best rows of the flat table, the papers they were chosen from): nothing and none when it is small work or no table is to be had."""
+    if sum(n for _, n in papers.values()) < vector_table.SMALL:
+        return [], []
+    try:
+        table = vector_table.current()
+        flat = vector_table.usable(table, {d: token for d, (token, _) in papers.items()}) if table else []
+        if not flat or vector_table.rows_of(table, flat) < vector_table.SMALL:
+            return [], []
+        return vector_table.find(table, q, limit, flat), flat
+    except Exception as exc:  # noqa: BLE001 - the index gives the same answer, only later
+        vector_table.give_up()
+        log.warning("dense search: the search table failed (%s); the index answers until a new one is written", type(exc).__name__)
+        return [], []
+
+
+def _renew_table() -> None:
+    """After the start's fill: write the flat table anew when it is behind, so the first questions already have it. Never raises."""
+    if backend()[0] != "sqlite_vec":
+        return
+    try:
+        vector_table.renew_in_background({r[0]: (r[1], r[2]) for r in _index_conn().execute(
+            "SELECT document_id, token, vectors FROM index_docs WHERE vectors > 0")})
+    except (sqlite3.Error, OSError) as exc:
+        log.warning("dense search: the search table was not looked at (%s)", type(exc).__name__)
+
+
+def _knn(idx: sqlite3.Connection, q: np.ndarray, limit: int, documents: dict[str, int], wanted: Set[str]) -> list[tuple[str, float]]:
+    """The index's own exact answer for these papers. `documents`: every paper in the index -> its vectors."""
+    n_in = sum(documents[d] for d in wanted)
+    n_out = sum(documents.values()) - n_in
+    k = min(limit, n_in, KNN_MAX)
+    question = np.ascontiguousarray(q).tobytes()
+    base = (f"SELECT chunk_id, document_id, distance FROM {TABLE}"
+            " WHERE embedding MATCH ? AND k = ?")
+    if n_out == 0:
+        rows = idx.execute(base, (question, k)).fetchall()
+    elif n_out <= n_in and k + n_out <= KNN_MAX:
+        rows = idx.execute(base, (question, k + n_out)).fetchall()
+    else:
+        rows = idx.execute(
+            base + " AND document_id IN (SELECT value FROM json_each(?))",
+            (question, k, json.dumps(sorted(wanted)))).fetchall()
     # the scope check on the way out: the post-filter of the wide path, and a
     # second line on every other path - a row outside the grant never leaves
-    ranked = sorted((r for r in rows if r[1] in scope), key=lambda r: (r[2], r[0]))
-    return [{"chunk_id": r[0], "cosine": 1.0 - float(r[2])} for r in ranked[:k]]
+    rows = [r for r in rows if r[2] is not None]  # a damaged vector copied before `sound` was asked has no distance to anything
+    ranked = sorted((r for r in rows if r[1] in wanted), key=lambda r: (r[2], r[0]))
+    return [(r[0], 1.0 - float(r[2])) for r in ranked[:k]]
 
 
 # -------------------------------------------------------------- interface
@@ -442,6 +485,7 @@ def startup_in_background(then: Callable[[], object] | None = None) -> threading
     def run() -> None:
         try:
             startup()
+            _renew_table()
         finally:
             _filled.set()
             try:
@@ -544,3 +588,4 @@ def reset() -> None:
         _local.conn = None
         _local.path = None
     vectorcache.invalidate()
+    vector_table.reset()

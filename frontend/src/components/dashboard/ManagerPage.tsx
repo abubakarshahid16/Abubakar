@@ -39,7 +39,7 @@ export function ManagerBand({ work, eyebrow, note, children }: { work: Work; eye
           {note ? <p className="kit-band__updated">{note}</p> : null}
         </div>
         {q.all > 0 ? <OpenBar id="open-title" title={q.all === 1 ? "Where the 1 open contractor question stands" : `Where the ${q.all.toLocaleString("en-US")} open contractor questions stand`} shares={[
-          { key: "app", value: q.app, words: "In work" }, { key: "engineer", value: q.engineer, words: "Wait for our approval" }, { key: "send", value: q.send, words: "Approved", note: "check whether they went out" },
+          { key: "app", value: q.app, words: "In work" }, { key: "engineer", value: q.engineer, words: q.engineer === 1 ? "Reply written" : "Replies written", note: `an engineer must check ${q.engineer === 1 ? "it" : "them"}` }, { key: "send", value: q.send, words: "Approved", note: "check whether they went out" },
         ]} /> : null}
       </div>
       {children}

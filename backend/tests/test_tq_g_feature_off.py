@@ -157,8 +157,9 @@ def test_only_the_own_mailbox_test_can_send_and_with_its_switch_off_the_send_rou
     monkeypatch,
 ):
     """Reviewer's B2, narrowed by the owner's words of 26 Nov 2026: sending to a contractor is not approved and no setting lifts it. The
-    ONE send request is `gmail_client.send_raw`, which refuses any address but the token's own (tests/test_tq_test_send.py), its one
-    caller is `technical_query_send`, and the send permission is named in `gmail_auth` alone."""
+    TWO send requests are `gmail_client.send_raw`, which refuses any address but the token's own (tests/test_tq_test_send.py), and
+    `send_check`, which refuses any but the one stored address of COMPANY's own engineer (owner, 25 Dec 2026; tests/test_tq_check_mail.py);
+    each has one caller, and the send permission is named in `gmail_auth` alone."""
     on(monkeypatch)
     from app import gmail_client, gmail_worker
 
@@ -173,11 +174,11 @@ def test_only_the_own_mailbox_test_can_send_and_with_its_switch_off_the_send_rou
             requests[path.name] = n
         if n := text.count("auth/gmail.send"):
             scopes[path.name] = n
-        if n := text.count(".send_raw("):
+        if n := text.count(".send_raw(") + text.count(".send_check("):
             callers[path.name] = n
-    assert requests == {"gmail_client.py": 1}
+    assert requests == {"gmail_client.py": 2}
     assert scopes == {"gmail_auth.py": 1}
-    assert callers == {"technical_query_send.py": 1}
+    assert callers == {"technical_query_send.py": 1, "technical_query_check_mail.py": 1}
     assert settings.technical_query_test_send_enabled is False
     assert "send" not in gmail_client.BASE
     item, _ = tq.import_message(envelope("lock"), "u1", False, False)

@@ -336,7 +336,7 @@ export function needsPerson(status: string, waitingOnPerson?: boolean | null): b
 /** The status in everyday words (owner: "DRAFTING - NORMAL means nothing to me"); a priority is said only when it is not normal. */
 export function plainStatus(status: string, priority?: string | null, waitingOnPerson?: boolean | null): string {
   const word: Record<string, string> = {
-    received: "In progress", triage: "In progress", drafting: "In progress", awaiting_review: "Awaiting approval",
+    received: "In progress", triage: "In progress", drafting: "In progress", awaiting_review: "An engineer must check it",
     changes_requested: "In progress: the reply is being changed", approved: "Approved, not sent yet", send_pending: "Approved, being sent",
     sent: "Sent", awaiting_confirmation: "Sent, waiting for the contractor to confirm", resolved: "Closed",
     duplicate: "Closed as a duplicate", cancelled: "Cancelled", failed: "Stopped by an error",

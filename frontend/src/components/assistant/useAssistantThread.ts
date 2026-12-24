@@ -7,6 +7,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, askStream } from "../../api/client";
 import type { ApiError, ChatModels, ChatStep, ChatVerification, Message } from "../../types/api";
 
+const counted = /\s*\(\d[^)]*\)$/;
+/** A step told again with a new count ("... (12 look-ups)") takes the place of the one before, so Stop never moves out of sight. */
+export function withStep(steps: ChatStep[], next: ChatStep): ChatStep[] {
+  const last = steps.at(-1);
+  const same = last && last.label.replace(counted, "") === next.label.replace(counted, "");
+  return [...(same ? steps.slice(0, -1) : steps).map((s) => ({ ...s, done: true })), next];
+}
+
 export interface Writing { question: string; steps: ChatStep[]; text: string; verification: ChatVerification | null; turnId: string | null; stopping: boolean }
 
 export function useAssistantThread(on: boolean) {
@@ -42,7 +50,7 @@ export function useAssistantThread(on: boolean) {
         setId(conversation);
       }
       const body = {
-        question, tier: known?.default === "claude" ? "generated" as const : "extract" as const,
+        question, analyst: true, tier: known?.default === "claude" ? "generated" as const : "extract" as const,
         ...(known ? { model: known.default } : {}), ...(about.documentIds?.length ? { document_ids: about.documentIds } : {}), ...(about.queryId ? { query_id: about.queryId } : {}),
       };
       const controller = new AbortController();
@@ -51,7 +59,7 @@ export function useAssistantThread(on: boolean) {
         signal: controller.signal,
         onEvent: (e) => {
           if (e.event === "turn") change((w) => ({ ...w, turnId: e.data.turn_id }));
-          else if (e.event === "step") change((w) => ({ ...w, steps: [...w.steps.map((s) => ({ ...s, done: true })), e.data] }));
+          else if (e.event === "step") change((w) => ({ ...w, steps: withStep(w.steps, e.data) }));
           else if (e.event === "delta") change((w) => ({ ...w, text: w.text + e.data.text }));
           else if (e.event === "verification") change((w) => ({ ...w, verification: e.data }));
         },

@@ -214,7 +214,7 @@ def _key_figures(s: _Sheet, figures: dict[str, Any]) -> None:
         late, waiting = q["late"]["count"], q["waiting"]["count"]
         cells = [
             (W.n(late), W.plural(late, "contractor question past its deadline", "contractor questions past their deadline"), late > 0),
-            (W.n(waiting), W.plural(waiting, "reply waits for an engineer to approve it", "replies wait for an engineer to approve them"), False),
+            (W.n(waiting), W.plural(waiting, "written reply waits for an engineer to check it", "written replies wait for an engineer to check them"), False),
             (W.n(soon), W.plural(soon, "more is due in the next 7 days, today included", "more are due in the next 7 days, today included"), False),
         ]
     if brief:
@@ -282,8 +282,8 @@ def _questions(s: _Sheet, q: dict | None) -> None:
     if waiting:
         count = q["waiting"]["count"]
         s.section(
-            f"{W.n(count)} {W.plural(count, 'reply waits', 'replies wait')} for an engineer to approve {W.plural(count, 'it', 'them')}",
-            "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
+            f"{W.n(count)} written {W.plural(count, 'reply waits', 'replies wait')} for an engineer to check {W.plural(count, 'it', 'them')}",
+            "The app has written these replies. Nothing goes to a contractor until an engineer has checked it.",
         )
         s.table([("Number", 82), ("About", 335), ("Deadline", 90)], [[r[0], r[1], r[3]] for r in map(_question_row, waiting)])
         _left_out(s, len(waiting), count, "the Technical Queries and CFCs page")
@@ -293,7 +293,7 @@ def _questions(s: _Sheet, q: dict | None) -> None:
 
 
 def _question_row(q: dict) -> list[str]:
-    return [W.tag_of(q) or "No number", W.subject_of(q), q["status"], W.days_words(q["days_left"])]
+    return [W.tag_of(q) or "No number", W.subject_of(q), "An engineer must check it" if q["status"] == "Awaiting approval" else q["status"], W.days_words(q["days_left"])]
 
 
 def _left_out(s: _Sheet, shown: int, count: int, where: str) -> None:

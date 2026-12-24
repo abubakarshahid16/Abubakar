@@ -281,6 +281,15 @@ contractor copy issued only after that sign-off. Until then every file is the te
    side: nothing goes that the screen did not list). Where an older
    sentence above says the register is blocked on every route, or that a query draft sends only the documents the engineer chooses, this
    decision replaces it for the connected Claude app.
+   FINISHED REPLIES BY E-MAIL TO COMPANY'S OWN ENGINEER (owner, 25 Dec 2026 02:19 PKT, in the project chat: "YES", to the question
+   "may the app send finished TQ and CFC replies by itself to your ... email, and only there?"; the owner writes it on #1584): a finished
+   reply goes by itself, once per version, to the ONE address an administrator stored (`technical_query_check_mail.py`): the question, the
+   reply, the points to decide and the filled form. One To, never a Cc or Bcc, read from the database at every step and checked again on the
+   finished bytes in `gmail_client.send_check`. A contractor's address or company domain is refused; an address that stands in a query
+   e-mail (COMPANY's engineer sends queries on from it) only with the administrator's word that it is COMPANY's own engineer. A reply
+   with an open point says NEEDS YOUR DECISION. The answer is read only in the conversations the app itself began, only when Google
+   confirms the sender, and is shown beside the reply; it approves nothing. Off until an administrator switches it on; way back
+   TECHNICAL_QUERY_CHECK_MAIL_ENABLED=false. Sending to a contractor stays off until the owner writes "sending approved", unchanged.
 2. **Never** commit `backend/.env`. Never print, log, paste or commit a secret.
    Never put a token in a URL. Keys live only in `backend/.env`.
 3. **The client's register PDF (`Engineering Deliverables.pdf`) is confidential.**

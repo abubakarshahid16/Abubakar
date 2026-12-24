@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TechnicalQueriesView } from "./TechnicalQueriesView";
 import { querySteps } from "./technicalQueryEngine";
 import { itemSourcesLine, plainStatus, queryHeadline, splitDrafts, statusNote, decisionFor } from "./technicalQueryQuestion";
-import { inboxOf } from "./technicalQueryInbox";
+import { inboxOf, statusWords } from "./technicalQueryInbox";
 
 const api = vi.hoisted(() => ({
   saveQuestion: vi.fn(), classifyEvidence: vi.fn(), decide: vi.fn(), list: vi.fn(), get: vi.fn(), metrics: vi.fn(), mailboxes: vi.fn(),
@@ -145,7 +145,7 @@ describe("honest words", () => {
   it("the header's status agrees with the list row's chip, and a status the data does not support says so", () => {
     // a query the server sent no inbox line for: the same word on the header and the row
     for (const status of ["received", "drafting", "awaiting_review", "changes_requested", "approved", "send_pending", "sent", "resolved"]) {
-      expect(plainStatus(status).toLowerCase()).toContain(inboxOf({ status }).status.toLowerCase());
+      expect(plainStatus(status).toLowerCase()).toContain(statusWords(inboxOf({ status }).status).toLowerCase());
     }
     expect(inboxOf({ status: "send_pending" }).status).not.toBe("Sent");
     expect(statusNote({ status: "resolved", resolution_reason: "This e-mail brought several forms. Each has its own query now: A, B.", drafts: [{}] })).toMatch(/now: A, B\. Do not use the reply below/);

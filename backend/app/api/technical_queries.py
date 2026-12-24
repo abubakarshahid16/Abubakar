@@ -33,6 +33,7 @@ from .. import (
     technical_query_about,
     technical_query_agent,
     technical_query_auto,
+    technical_query_check_mail,
     technical_query_claude,
     technical_query_contracts,
     technical_query_direct,
@@ -545,6 +546,8 @@ def _safe_item(item: dict, scope: access.AccessScope) -> dict:
     if shown.get("id") and shown.get("status"):
         with connect() as conn:
             shown["inbox"] = technical_query_inbox.describe(conn, [shown], _may_open(scope)).get(shown["id"])
+            # what COMPANY's engineer answered speaks of the reply and may quote it: only for a person who may read the reply
+            shown["check_mails"] = [] if shown.get("source_access_revoked") else technical_query_check_mail.shown(conn, shown["id"])
     return shown
 
 
@@ -1111,6 +1114,49 @@ def put_test_address(body: TestAddressIn, scope: access.AccessScope = Depends(ac
         return technical_query_send.set_test_address(body.address, scope.user_id, body.not_contractor)
     except technical_query_send.SendRefused as exc:
         raise _refuse(exc.status, str(exc)) from exc
+
+
+class CheckMailIn(BaseModel):
+    address: str | None = Field(default=None, max_length=320)
+    #: the administrator says that it is COMPANY's own engineer's address
+    own_engineer: bool = False
+    on: bool = False
+    per_day: int = Field(default=technical_query_check_mail.PER_DAY, ge=0, le=technical_query_check_mail.MOST_A_DAY)
+
+
+class CheckMailOut(BaseModel):
+    """Finished replies sent by themselves to COMPANY's own engineer (`technical_query_check_mail`)."""
+
+    address: str | None
+    on: bool
+    own_engineer: bool
+    per_day: int
+    problem: str | None  # why nothing goes out now, in plain words
+    mailbox_id: str | None
+    needs_permission: bool
+    can_grant: bool
+    sent_today: int
+    last_at: str | None
+    gave_up: int  # replies whose e-mail failed as often as it is tried
+    left_out: int  # replies never mailed: the paper reads like a claim or another letter, or its source is the client's register
+
+
+@router.get("/api/technical-queries/check-mail", response_model=CheckMailOut)
+def get_check_mail(scope: access.AccessScope = Depends(access.current_scope)):
+    if not scope.is_admin or not scope.user_id:
+        raise _refuse(403, "an administrator is required")
+    return technical_query_check_mail.setting(scope.user_id)
+
+
+@router.put("/api/technical-queries/check-mail", response_model=CheckMailOut)
+def put_check_mail(body: CheckMailIn, scope: access.AccessScope = Depends(access.current_scope)):
+    if not scope.is_admin or not scope.user_id:
+        raise _refuse(403, "an administrator is required")
+    try:
+        technical_query_check_mail.put(body.address, body.own_engineer, body.on, body.per_day, scope.user_id)
+    except technical_query_check_mail.Refused as exc:
+        raise _refuse(409, str(exc)) from exc
+    return technical_query_check_mail.setting(scope.user_id)
 
 
 @router.get("/api/technical-queries/reviewers", response_model=RowsOut)

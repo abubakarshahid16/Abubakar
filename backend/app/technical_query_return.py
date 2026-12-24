@@ -1595,11 +1595,12 @@ def _word_to_pdf(data: bytes) -> bytes | None:
     import os
     import tempfile
 
-    from . import vector_convert
+    from . import vector_convert, word_header_picture
 
     exe = vector_convert.converter_path()
     if exe is None:
         return None
+    data = word_header_picture.for_converter(data)
     with vector_convert._ONE_AT_A_TIME, tempfile.TemporaryDirectory(prefix="tq-return-") as folder:
         root = Path(folder)
         source, out = root / "form.docx", root / "out"
@@ -1638,6 +1639,10 @@ def _word_text_html(data: bytes) -> str:
     return "".join(parts)
 
 
+#: Counted up when the pages of the same file are drawn another way (2: the header's logo stays off the number).
+DRAWN_AS = 2
+
+
 def view(result: dict[str, Any]) -> dict[str, Any]:
     """The viewer's pictures (`_view`) and the page the reply was written on (stored by the code that placed it, never read back from a sentence), so the viewer opens there (None: unknown, page 1)."""
     return {**_view(result), "reply_page": result.get("page")}
@@ -1647,7 +1652,7 @@ def _view(result: dict[str, Any]) -> dict[str, Any]:
     """Pictures of the produced file's pages (cached beside it), or for a Word file on a computer with no converter its words."""
     path = Path(result["path"])
     data = path.read_bytes()
-    stamp = hashlib.sha256(data + bytes([bool(result.get("approved"))])).hexdigest()[:16]
+    stamp = hashlib.sha256(data + bytes([bool(result.get("approved")), DRAWN_AS])).hexdigest()[:16]
     cache = path.with_suffix(f"{path.suffix}.{stamp}.view.json")
     if cache.is_file():
         try:

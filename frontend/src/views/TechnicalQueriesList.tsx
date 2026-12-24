@@ -12,7 +12,7 @@ import { formatSaudi, saudiDay } from "../format/when";
 import { subjectView } from "../format/plainWords";
 import { NEW_LOOK } from "../look";
 import { evenTag, listSubject, numberWidth, queryTag, replyChip } from "./technicalQueryQuestion";
-import { CHIPS, asksDeadline, recordWords, countLine, dayHeading, daysWords, deadlineWords, inboxOf, newestFirst, quickMatch, type QuickView } from "./technicalQueryInbox";
+import { CHIPS, asksDeadline, recordWords, countLine, dayHeading, daysWords, deadlineWords, inboxOf, newestFirst, quickMatch, chipStatus, type QuickView } from "./technicalQueryInbox";
 import { DeadlineEditor } from "./TechnicalQueryDeadline";
 import { approvalChipWords, type ApprovalMode } from "../api/replyApproval";
 
@@ -119,7 +119,7 @@ export function TechnicalQueriesList(props: {
         follow: said.follow_up_at ? <span data-testid="row-follow-up"><Time at={said.follow_up_at} /></span> : <span className="kit-none">None</span>,
         deadline: <span data-testid="row-deadline" title={said.deadline_note ?? undefined}><span className={said.deadline ? "kit-nowrap" : undefined}>{deadlineWords(said)}</span>{asksDeadline(said) ? <> <LinkButton aria-expanded={confirming === item.id} onClick={() => setConfirming(confirming === item.id ? null : item.id)}>Please confirm</LinkButton></> : null}</span>,
         days: days ? <span data-testid="row-days" className={days.tone ? `kit-${days.tone}` : undefined}>{days.words}</span> : null,
-        status: <>{said.test ? <><Tag>Test</Tag> </> : null}<StatusChip word={approvalChipWords(item.status, props.approvalMode ?? null, said.status)} testId="status-chip" />{reply ? <> <StatusChip word={reply} testId="reply-chip" /></> : null}</>,
+        status: <>{said.test ? <><Tag>Test</Tag> </> : null}<StatusChip word={chipStatus(approvalChipWords(item.status, props.approvalMode ?? null, said.status))} testId="status-chip" />{reply ? <> <StatusChip word={reply} testId="reply-chip" /></> : null}</>,
         next: <>{said.next_action || null}{said.on_record ? <span className="kit-meta">{recordWords(said.on_record)}</span> : null}</>,
       },
       below: confirming === item.id ? <DeadlineEditor query={item} onSaved={(saved) => props.onChanged?.(saved)} onClose={() => setConfirming(null)} /> : undefined,

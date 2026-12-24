@@ -22,6 +22,7 @@ import { dashboardInsight, type Insight as Figures } from "../../api/dashboardIn
 import type { Work, WorkKind } from "../../api/dashboardWork";
 import { visit } from "./lastVisit";
 import { DecisionPart, DoorsPart, ManagerBand, SinceLast } from "./ManagerPage";
+import { TodayPart } from "./TodayPart";
 import { openItem, shortDay } from "./workTargets";
 import { busyWeeks, weeksWords } from "./workWords";
 import { Trend, WhoAndWhy } from "./WhoAndWhy";
@@ -87,7 +88,7 @@ export function DashboardBrief({ delivery, isAdmin, onRetry, onOpen, actions }: 
       <>
         <ManagerBand work={work} eyebrow={readAt(brief)} note={isAdmin ? undefined : OWN_FIGURES}><SinceLast brief={brief} before={before} onOpen={onOpen} /></ManagerBand>
         <div className="kit-manager">
-          <DecisionPart actions={actions} work={work} today={brief.today} people={people} onName={setNaming} onOpen={onOpen} />
+          <TodayPart day={brief.today} actions={actions} onOpen={onOpen} counted={(buttons) => <DecisionPart actions={buttons} work={work} today={brief.today} people={people} onName={setNaming} onOpen={onOpen} />} />
           <DoorsPart brief={brief} work={work} onOpen={onOpen} />
           <Pair>
             <Trend brief={brief} />
@@ -136,10 +137,10 @@ function Changed({ brief, onOpen }: { brief: Brief; onOpen: (to: Target) => void
 }
 
 /** Where the reply stands, in few words: a light mark has one written and ready, a deep one has none ready yet. */
-const READY_WORDS: Record<string, string> = { "Awaiting approval": "reply ready to approve", Approved: "reply approved, no sending recorded" };
+const READY_WORDS: Record<string, string> = { "Awaiting approval": "reply written, an engineer must check it", Approved: "reply approved, no sending recorded" };
 const isReady = (x: BriefQuery) => x.status in READY_WORDS;
 const stageOf = (x: BriefQuery): "app" | "engineer" | "send" => (x.status === "Awaiting approval" ? "engineer" : x.status === "Approved" ? "send" : "app");
-const MARK_WORDS = { engineer: "To approve", send: "Approved, not recorded as sent", app: "No reply ready yet" };
+const MARK_WORDS = { engineer: "Written, an engineer must check it", send: "Approved, not recorded as sent", app: "No reply ready yet" };
 
 /** Every dated question on its day, what is late first; the same questions as a list, for who would rather read. */
 function Deadlines({ queries: q, onOpen, ahead = false }: { queries: NonNullable<Brief["queries"]>; onOpen: (to: Target) => void; /** Only the days ahead: what is late already stands beside it. */ ahead?: boolean }) {
@@ -169,7 +170,7 @@ function Deadlines({ queries: q, onOpen, ahead = false }: { queries: NonNullable
   // nothing is late or due: said in words, an empty chart would not say it; what has no deadline is still named
   if (list.length === 0) return q.open > 0 ? <BandPart id="deadlines-title" testId="due-days" title={dueTitle(q.due)} note={dueNote(q)} /> : null;
   // "ready" says what is left to do: a signature, the sending, or both among these
-  const left = (isLate: boolean) => { const s = new Set((isLate ? late : q.due.flatMap((d) => d.queries)).filter(isReady).map((x) => x.status)); return s.size > 1 ? "reply written" : s.has("Approved") ? "reply approved, no sending recorded" : "reply to approve"; };
+  const left = (isLate: boolean) => { const s = new Set((isLate ? late : q.due.flatMap((d) => d.queries)).filter(isReady).map((x) => x.status)); return s.size > 1 ? "reply written" : s.has("Approved") ? "reply approved, no sending recorded" : "written, an engineer must check it"; };
   const has = (isLate: boolean, ready: boolean) => (isLate ? late : q.due.flatMap((d) => d.queries)).some((x) => isReady(x) === ready);
   const legend = [
     { key: "a", look: "kit-mark--late kit-mark--ready", words: `Late, ${left(true)}`, used: has(true, true) }, { key: "b", look: "kit-mark--late", words: "Late, no reply ready", used: has(true, false) },
