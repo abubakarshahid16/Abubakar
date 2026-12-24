@@ -9,7 +9,8 @@ export const PLACES = { reply: "query-reply", decide: "query-decide-first", held
 const go = (id: string) => document.getElementById(id)?.scrollIntoView?.({ block: "start", behavior: "smooth" });
 const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
-export interface OpenPoints { decide: number; held: number; revisions: number; points: number }
+/** `hold`: something else keeps the approval shut; its reason stands beside the Approve button. */
+export interface OpenPoints { hold: boolean; decide: number; held: number; revisions: number; points: number }
 
 export function AtAGlance({ open }: { open: OpenPoints }) {
   const lines = [
@@ -17,6 +18,7 @@ export function AtAGlance({ open }: { open: OpenPoints }) {
     { id: PLACES.held, count: open.held, words: n(open.held, "sentence to check beside its source", "sentences to check beside their sources") },
     { id: PLACES.revisions, count: open.revisions, words: n(open.revisions, "document whose revision is not confirmed", "documents whose revision is not confirmed") },
     { id: PLACES.points, count: open.points, words: n(open.points, "point from the app's own checks", "points from the app's own checks") },
+    { id: PLACES.decision, count: open.hold ? 1 : 0, words: "The approval is held: the reason stands beside the Approve button" },
   ].filter((l) => l.count > 0);
   return (
     <div data-testid="at-a-glance" className="mt-4">

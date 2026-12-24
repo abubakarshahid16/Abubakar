@@ -862,7 +862,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           </div> : null}
           <DeadlineLine key={selected.id} query={selected} onSaved={keepChanged} />
           {statusNote(selected) && <p data-testid="status-note" className="mt-1 text-sm text-warn-500">{statusNote(selected)}</p>}
-          {toDecide && current ? <AtAGlance open={{ decide: (current.letter?.notes ?? []).filter(decideFirst).length, held: heldPoints.length, revisions: unconfirmedNames.length, points: pointGroups(decisionMarks, heldPoints.map((p) => p.sentence)).total }} /> : null}
+          {toDecide && current ? <AtAGlance open={{ hold: Boolean(approvalHold(selected.ready)) || citedSplit(selected.evidence, selected.drafts?.at(-1)?.citations_json).ask.length > 0, decide: (current.letter?.notes ?? []).filter(decideFirst).length, held: heldPoints.length, revisions: unconfirmedNames.length, points: pointGroups(decisionMarks, heldPoints.map((p) => p.sentence)).total }} /> : null}
           <ol data-testid="query-summary" aria-label="Where this query stands" className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
             {querySteps(selected, questionDraft).map((step) => <li key={step.label} className={step.state === "done" ? "text-slateish-100" : step.state === "warn" ? "text-pill-review-fg" : "text-slateish-400"}><span aria-hidden="true" className="mr-1 font-semibold">{step.state === "done" ? "✓" : step.state === "working" ? "…" : step.state === "warn" ? "!" : "○"}</span>{step.label}{step.state === "working" ? " (working)" : step.state === "todo" ? " (not yet)" : step.state === "stale" ? " (for an earlier wording)" : ""}</li>)}
           </ol>

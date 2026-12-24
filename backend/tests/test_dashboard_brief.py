@@ -182,7 +182,7 @@ def test_the_papers_part_counts_the_registers_own_rows():
         "2026-03-09": 1,
         "2026-03-10": 2,
     }
-    assert [(u["document_id"], u["why"]) for u in d["unsearchable"]] == [("p3", "Its reading stopped")]  # named, with its reason
+    assert [(u["document_id"], u["why"]) for u in d["unsearchable"]] == [("p3", "The app could not read it: its reading ended in an error")]  # named, with its reason
     listing = TestClient(app).get("/api/register").json()
     assert d["needs"] == listing["needs"] and d["total"] == listing["total"]
     assert {n: sum(1 for r in listing["rows"] if n in r["needs"]) for n in L.NEEDS} == {

@@ -118,6 +118,18 @@ for (const [name, width, height] of SIZES) {
   });
 }
 
+test("the pages stay whole beside the open assistant", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1286, height: 740 });
+  await fill(page);
+  for (const at of PAGES.filter((p) => p !== "chat")) {
+    await page.goto(`/${at}`);
+    await page.getByRole("button", { name: "Ask the assistant" }).click({ timeout: 20_000 });
+    await page.waitForTimeout(1_500);
+    expect.soft(await faults(page), `${at}, assistant open`).toEqual([]);
+  }
+});
+
 test("the measure sees the fault it was written for", async ({ page }) => {
   await page.setViewportSize({ width: 1290, height: 740 });
   await page.goto("/dashboard");

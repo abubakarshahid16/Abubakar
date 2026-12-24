@@ -244,6 +244,10 @@
     & .kit-desk { display: flex; flex-direction: column; align-items: stretch; }
     & .kit-desk__record { position: static; max-height: none; order: -1; }
   }
+  @media (width >= 72rem) and (width < 98.75rem) { /* the same while the assistant stands beside the page */
+    :root[data-assistant="open"] & .kit-desk { display: flex; flex-direction: column; align-items: stretch; }
+    :root[data-assistant="open"] & .kit-desk__record { position: static; max-height: none; order: -1; }
+  }
   @media (width < 64rem) {
     & .kit-needs { display: flex; flex-direction: column; gap: 6px; }
     & .kit-needs__list { display: contents; }

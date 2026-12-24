@@ -294,7 +294,7 @@ export function WorkspaceLanding({
             {showAll ? (
               <><AllReviewsList items={pageItems} counts={counts} onOpenRun={onOpenRun} /><ShowMore testId="landing-more" shown={pageItems.length} total={shownItems.length} step={LANDING_PAGE} onMore={() => setLimit((n) => n + LANDING_PAGE)} /></>
             ) : shownRows.length === 0 ? (
-              <p className="text-sm text-slateish-300" data-testid="landing-no-match">{!query.trim() ? (unsigned ? "Every finished review is signed off." : "None yet.") : "No file name matches what you typed."}</p>
+              <p className="text-sm text-slateish-300" data-testid="landing-no-match">{!query.trim() ? (unsigned ? `No ${only === "submittal" ? "submittal review" : only === "review" ? "review of another paper" : "review"} waits for a signature.` : "None yet.") : "No file name matches what you typed."}</p>
             ) : groups ? (
               <div className="space-y-8">
                 {groups.map((g) => {

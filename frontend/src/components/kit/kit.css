@@ -319,6 +319,7 @@
 @container (max-width: 40rem) {
   .kit-filters { flex-wrap: nowrap; overflow-x: auto; padding: 2px 2px var(--kit-space-2); scrollbar-width: thin; }
   .kit-filters > .kit-btn { flex: none; }
+  @media (min-width: 1280px) { .kit-filters { flex-wrap: wrap; overflow-x: visible; } } /* a narrow list beside an open record: rows, not a cut row with its own scroll bar */
   .kit-filters > .kit-btn[aria-pressed="true"] { order: -1; } /* the filter that is on is never slid out of sight */
 }
 .kit-open, :root[data-look="new"] main button.kit-open { display: block; min-height: 0; padding: 0; border: 0; background: none; text-align: left; font: inherit; font-weight: var(--weight-strong); color: var(--color-slateish-100); overflow-wrap: anywhere; cursor: pointer; }

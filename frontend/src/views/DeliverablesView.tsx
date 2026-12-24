@@ -178,10 +178,11 @@ export function DeliverablesView() {
       {sameState ? null : <StatusBadge tone={item.state === "missing" ? "warn" : "good"}>{item.state === "missing" ? "not in the list yet" : item.state.replaceAll("_", " ")}</StatusBadge>}
     </div>
   );
+  // measured on the room it has, not on the window: the assistant may stand beside the page
   // the add form's one grid, the same in both looks (the grid-width check reads each grid once)
-  const ADD_FORM_GRID = "xl:grid-cols-[130px_minmax(0,1fr)_180px_150px_auto]";
+  const ADD_FORM_GRID = "@4xl:grid-cols-[130px_minmax(0,1fr)_180px_150px_auto]";
   const addForm = (
-      <section>
+      <section className="@container">
         <SectionTitle>Add deliverable</SectionTitle>
         {NEW_LOOK ? (
         // each field says what it is above it, not only in a placeholder that vanishes once typed in (C's walk, 27 Nov 2026)

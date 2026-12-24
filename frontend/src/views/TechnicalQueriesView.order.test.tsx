@@ -66,6 +66,13 @@ describe("the opened query in the owner's order", () => {
     expect(screen.getByTestId("approve-held").closest("details")).toBeNull();
   });
 
+  it("the top of the page never says that nothing is open while the approval is held", async () => {
+    await open({ ready: { ...base.ready, marks: [] } });
+    const top = screen.getByTestId("at-a-glance");
+    expect(top).toHaveTextContent("The approval is held: the reason stands beside the Approve button");
+    expect(top).not.toHaveTextContent("no open point");
+  });
+
   it("what COMPANY has written in the form already stands before the app's own response, to compare", async () => {
     await open({ company_text: "Invented words of COMPANY." });
     const own = screen.getByTestId("company-text");

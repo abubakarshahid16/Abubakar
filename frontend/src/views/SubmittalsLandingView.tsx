@@ -32,6 +32,18 @@ import { InfoFold } from "../components/look/LookParts";
 import { REVIEW_EACH_LINE } from "../components/review/workspace/landing/WorkspaceLanding";
 import { LinkButton, Notice, PageHeader } from "../components/kit/Kit";
 
+/** Every paper a contractor sent, however many pages of the list that takes: the Dashboard's figure is the whole number, so the list it opens
+ *  holds them all (review of 25 Dec 2026: 693 there, 200 here). */
+async function everySubmittal() {
+  const first = await api.documents({ document_role: ["CONTRACTOR_SUBMITTAL"], limit: LIST_MAX });
+  if (!first.ok) return first;
+  const total = totalFromResponse(first.response) ?? first.data.length;
+  const starts = Array.from({ length: Math.max(0, Math.ceil(total / LIST_MAX) - 1) }, (_, i) => (i + 1) * LIST_MAX);
+  const rest = await Promise.all(starts.map((offset) => api.documents({ document_role: ["CONTRACTOR_SUBMITTAL"], limit: LIST_MAX, offset })));
+  const failed = rest.find((r) => !r.ok);
+  return failed ?? { ...first, data: [...first.data, ...rest.flatMap((r) => (r.ok ? r.data : []))] };
+}
+
 /** Order 95 piece 3: while a review is queued or running, the list re-reads
  *  on this interval so its state moves without a refresh. */
 export const INBOX_REFRESH_MS = 15_000;
@@ -136,7 +148,7 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
     // library papers), so his submittals are asked for by themselves as well
     const [subs, sent] = await Promise.all([
       wide ? api.documents({ exclude_role: exclude, limit: LIST_MAX }) : api.documents({ document_role: listing.review_roles, limit: LIST_MAX }),
-      wide ? api.documents({ document_role: ["CONTRACTOR_SUBMITTAL"], limit: LIST_MAX }) : null,
+      wide ? everySubmittal() : null,
     ]);
     setSubmittalsTotal(subs.ok ? totalFromResponse(subs.response) : null);
     setDocumentsFailed(!subs.ok || (sent !== null && !sent.ok));

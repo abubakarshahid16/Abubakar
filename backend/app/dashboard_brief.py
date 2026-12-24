@@ -28,6 +28,8 @@ SHOWN = 4
 UNSEARCHABLE = {
     states.NO_SEARCHABLE_CONTENT: "A scan whose words could not be read: a clearer copy helps",
     states.STORED_NOT_INDEXED: "Kept to open only, such as a workbook",
+    states.FAILED: "The app could not read it: its reading ended in an error",
+    states.STOPPED: "Its reading was stopped before the end",
     states.SPLIT_INTO_PARTS: "Split into parts, and the parts can be searched",
 }
 #: How many weeks the page draws of questions received and replies approved.
@@ -272,7 +274,7 @@ def _documents(scope: access.AccessScope, rows: list[dict], today) -> dict[str, 
                 "name": r["title"] or r["name"],
                 "number": r["number"],
                 "why": UNSEARCHABLE.get(
-                    status.get(r["document_id"]), "Its reading stopped"
+                    status.get(r["document_id"]), "Its reading did not finish"
                 ),
             }
             for r in sorted(

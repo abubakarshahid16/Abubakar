@@ -15,7 +15,7 @@ import { Facts, Files, RecordHead, RecordPart } from "../kit/KitInsight";
 import { PaperSign } from "../kit/PaperSign";
 import { familyOf, signOf } from "./typeFamily";
 import { COLUMN_WORDS, readFrom, typeCell } from "./RegisterTable";
-import { emptyWords, standing, titleLine } from "./needWords";
+import { emptyWords, standing, titleLine, unclear } from "./needWords";
 
 /** The server's words as one sentence. */
 const sentence = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1).replace(/\.$/, "")}.`;
@@ -27,8 +27,8 @@ function fact(row: RegisterRow, field: RegisterField) {
   const flag = row.flags[field];
   if (value && field === "type" && !row.type) return { key: field, name: COLUMN_WORDS.type, value: value.replace(" (read from the paper)", ""), from: "Read by the app; nobody has confirmed it yet" };
   if (value) return { key: field, name: COLUMN_WORDS[field], value, from: row.where[field] ? readFrom(row.where[field]) : undefined };
-  if (!flag?.seen) return null;
-  return { key: field, name: COLUMN_WORDS[field], value: emptyWords(flag), missing: true, from: `${flag.why} (seen: ${flag.seen})` };
+  if (!flag || !unclear(flag)) return null;
+  return { key: field, name: COLUMN_WORDS[field], value: emptyWords(flag), missing: true, from: sentence(flag.seen ? `${flag.why} (seen: ${flag.seen})` : flag.why) };
 }
 
 /** The fields without a value, in one line a reason: five rows of "None found" told a manager nothing (owner, 25 Dec 2026). What this kind
