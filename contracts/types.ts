@@ -3385,6 +3385,8 @@ export interface Analysis {
   evidence: AnalysisEvidence[];
   /** numbers in the answer that code found nowhere */
   unchecked: string[];
+  /** stated numbers of questions that match no list of questions the answer names */
+  uncounted?: string[];
   seconds: number; papers: number; pages: number; questions: number; closed: number; drafts_out?: number;
 }
 

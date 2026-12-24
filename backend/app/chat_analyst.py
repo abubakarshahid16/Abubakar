@@ -123,7 +123,8 @@ def _refused(ids: frozenset[str], *, attachments: bool = False) -> bool:
     if attachments:
         with claude_approved.technical_query_lane(ids, own_attachments=ids), claude_approved.carrying(ids), claude_app_lane.app_request():
             return claude_approved.refusal() is not None
-    with claude_app_lane.chat_documents(ids), claude_approved.carrying(ids), claude_app_lane.app_request():
+    # the papers of this conversation's history are declared for the turn already: the gate judges both together, so consent names both
+    with claude_app_lane.chat_documents(ids | (claude_approved.carried() or frozenset())), claude_approved.carrying(ids), claude_app_lane.app_request():
         return claude_approved.refusal() is not None
 
 
@@ -378,7 +379,7 @@ def _object(text: str) -> dict[str, Any] | None:
             found, _end = json.JSONDecoder().raw_decode(text, at)
         except ValueError:
             continue
-        return found if isinstance(found, dict) and str(found.get("headline") or "").strip() else None
+        return found if isinstance(found, dict) and _said(found.get("headline")) else None
     return None
 
 
@@ -412,12 +413,29 @@ def _clause_there(conn, source: dict[str, Any]) -> bool:
 
 
 _WORD_NUMBERS = {w: n for n, w in enumerate(["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"], 2)}
-#: "9 questions", "six open pipe questions", "14 of the CFCs": a number of contractor questions stated in words.
-_CLAIM = re.compile(rf"(?<![\w.,-])(\d{{1,4}}|{'|'.join(_WORD_NUMBERS)})(?:\s+(?:of\s+)?[a-z][\w-]*){{0,3}}?\s+(?:questions?|quer(?:y|ies)|drafts?|replies|reply|TQs?|CFCs?)\b", re.IGNORECASE)
+_COUNTED = frozenset(["questions", "queries", "drafts", "replies", "tqs", "cfcs"])
+#: Between a count and what it counts stand only describing words ("six open pipe questions", "14 of the CFCs"): past one of these the
+#: number belongs to something else ("30 days to reply", "clause 7 covers both questions").
+_APART = frozenset(["a", "an", "and", "or", "but", "in", "for", "to", "on", "by", "from", "after", "before", "since", "no", "not", "is", "are", "was", "were", "be", "has", "have", "had", "with", "without", "at", "as", "than", "that", "which", "who", "if", "then", "so", "both", "all", "each", "wait", "waits", "need", "needs", "settle", "settles", "cover", "covers", "change", "changes", "answer", "answers", "ask", "asks", "concern", "concerns", "affect", "affects", "hold", "holds", "block", "blocks", "give", "gives", "take", "takes", "make", "makes", "our", "their", "day", "days", "week", "weeks", "month", "months", "year", "years", "hour", "hours", "minute", "minutes", "inch", "inches", "mm", "cm", "m", "km", "bar", "barg", "percent", "times", "page", "pages", "paper", "papers", "clause", "clauses", "decision", "decisions", "revision", "revisions", "point", "points", "reason", "reasons", "group", "groups", "cause", "causes", "valve", "valves", "pump", "pumps", "standard", "standards", "contract", "contracts", "drawing", "drawings", "document", "documents"])
+_NAMES_A_PLACE = frozenset(["clause", "page", "rev", "revision", "phase", "since", "section", "table", "item", "schedule", "annex", "appendix", "figure", "step", "day"])
 
 
 def _claims(text: str) -> list[tuple[str, int]]:
-    return [(m[1], _WORD_NUMBERS.get(m[1].lower()) or int(m[1])) for m in _CLAIM.finditer(text)]
+    """The numbers of contractor questions, drafts or replies a text states: the nearest number before each such word."""
+    words = re.findall(r"[A-Za-z]+(?:-[A-Za-z]+)*|(?<![\w.,-])\d{1,3}(?![\w.,-]*\d)|[^\sA-Za-z]+", text)
+    found = []
+    for at, word in enumerate(words):
+        if word.lower() not in _COUNTED:
+            continue
+        for back in range(at - 1, max(-1, at - 5), -1):
+            one = words[back].lower()
+            if one.isdigit() or one in _WORD_NUMBERS:
+                if not (back and words[back - 1].lower() in _NAMES_A_PLACE):
+                    found.append((words[back], _WORD_NUMBERS.get(one) or int(one)))
+                break
+            if one in _APART or not one[0].isalpha():
+                break
+    return found
 
 
 def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | None:
@@ -430,7 +448,7 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
     with connect() as conn:
         for e in _dicts(raw.get("evidence"), EVIDENCE):
             n, quote = _whole(e.get("n")), _said(e.get("quote"), 500)
-            if n is None or not quote:
+            if n is None or not quote or any(n == one["n"] for one in evidence):
                 continue
             if named := _questions([e.get("question")], records):
                 held = records.words[named[0]]
@@ -468,21 +486,18 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
         parts = [p for p in parts if p["label"] and p["count"]]  # counted here, never taken from the answer
         chart = {"title": _said(raw["chart"].get("title"), 80), "parts": parts} if len(parts) > 1 else None
 
-    counts, wrong = {len(records.rows)}, []
+    counts = {len(records.rows)}
     for c in _dicts(raw.get("counts"), 20):
         n, real = _whole(c.get("number")), len(_questions(c.get("questions"), records))
         if n is not None and n == real:
             counts.add(n)
-        elif n is not None:
-            wrong.append((n, real))
     decide = raw.get("decide") if isinstance(raw.get("decide"), dict) else {}
     out = {"headline": _said(raw["headline"], 320), "cards": cards, "why": _said(raw.get("why")), "decide": {"what": _said(decide.get("what")), "who": _said(decide.get("who"), 80)},
            "against": _said(raw.get("against")), "limits": _said(raw.get("limits")), "chart": chart, "evidence": evidence}  # fmt: skip
     told = " ".join([out["headline"], out["why"], out["decide"]["what"], out["against"], *(f"{c['title']} {c['text']} {c['tag']}" for c in cards)])
     unproven = D.lone_numbers(told, " ".join([task, *texts, " ".join(map(str, counts))]))
-    unproven += [str(n) for n, _real in wrong if re.search(rf"(?<!\d){n}(?!\d)", told)]
     counts |= {len(c["questions"]) for c in cards} | {p["count"] for p in (chart or {"parts": []})["parts"]}
-    unproven += [raw for raw, n in _claims(told) if n not in counts]
+    out["uncounted"] = list(dict.fromkeys(raw for raw, n in _claims(told) if n not in counts))[:8]
     out["unchecked"] = list(dict.fromkeys(unproven))[:8]
     return out
 

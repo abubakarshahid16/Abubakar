@@ -16,13 +16,22 @@ import json
 
 import pytest
 
-from app import chat, chat_analyst, chat_continuation, claude_host, claude_session, db
+from app import (
+    chat,
+    chat_analyst,
+    chat_continuation,
+    claude_approved,
+    claude_host,
+    claude_session,
+    db,
+)
 from app.config import settings
 from tests.test_chat_queries import (
     storage,  # noqa: F401 - the seeded queries are its fixture
 )
 from tests.test_wp009_tq_agent import _doc
 
+REAL_GATE = claude_approved.refusal
 QUOTE = "The off-gas header shall be alloy steel in all sour service areas."
 SAID = {
     "headline": "Two questions wait for one material decision.",
@@ -137,6 +146,19 @@ def test_a1_a_draft_resting_on_what_the_person_may_not_see_stays_out(rests):
     assert "secret" not in out["context_document_ids"]
 
 
+def test_a1_a_document_answer_earlier_in_the_chat_closes_no_draft(monkeypatch):
+    monkeypatch.setattr("app.claude_approved.refusal", REAL_GATE)
+    _doc("old", "INV-OLD.pdf", "x")
+    draft("q02", "MARKER words.", citations=[{"document_id": "spec"}])
+    for earlier in (False, True):
+        seen = []
+        with chat_continuation.app_turn(frozenset({"spec", "old"}), 0) as turn:
+            if earlier:
+                turn.declare(["old"])
+            out = ask(seen=seen, allowed=frozenset({"spec", "old"}))
+        assert "MARKER" in seen[0] and out["analysis"]["drafts_out"] == 0
+
+
 def test_a1_a_draft_resting_on_a_paper_blocked_since_stays_out(monkeypatch):
     draft("q02", "MARKER words.", citations=[{"document_id": "spec"}])
     seen = []
@@ -172,15 +194,17 @@ def test_a1_a_cut_question_can_be_opened_whole_and_no_other(monkeypatch):
 def test_a3_counts_and_numbers_are_checked():
     assert ask()["analysis"]["unchecked"] == []
     got = ask({"headline": "17 questions wait and 450 bar is asked.", "counts": [{"number": 17, "questions": ["TQ-9052"]}]})["analysis"]
-    assert set(got["unchecked"]) == {"17", "450"}
-    assert ask({"headline": "5 questions wait.", "counts": [{"number": 5, "questions": ["TQ-9052"]}]})["analysis"]["unchecked"] == ["5"]
+    assert got["unchecked"] == ["450"] and got["uncounted"] == ["17"]
+    assert ask({"headline": "5 questions wait.", "counts": [{"number": 5, "questions": ["TQ-9052"]}]})["analysis"]["uncounted"] == ["5"]
     chart = ask({"chart": {"title": "By subject", "parts": [{"label": "Pipe", "questions": ["TQ-9051", "TQ-9052", "TQ-1"], "count": 99}, {"label": "Civil", "questions": ["TQ-9053"]}]}})["analysis"]["chart"]
     assert [p["count"] for p in chart["parts"]] == [2, 1]
 
 
-@pytest.mark.parametrize("words, missed", (("9 questions wait for one decision.", ["9"]), ("Six open pipe questions wait.", ["Six"]), ("Two questions wait.", []), ("The limit is 7 years.", [])))
+@pytest.mark.parametrize("words, missed", (("9 questions wait for one decision.", ["9"]), ("Six open pipe questions wait.", ["Six"]), ("Two questions wait.", []), ("The limit is 7 years.", []), ("Two decisions settle nine questions.", ["nine"]), ("14 of the CFCs wait.", ["14"]), ("It is asked in six questions.", ["six"]),
+    ("KJO has 30 days to reply.", []), ("It takes 14 days for replies.", []), ("Clause 7 covers both questions.", []), ("A 12 inch pipe question.", []), ("Since 2024 no replies came.", []),
+    ("Revision 3 changes the replies.", []), ("See page 40 of our drafts.", []), ("Three papers and two questions.", []), ("TQ-14 and CFC-7: other questions.", [])))
 def test_a3_a_number_of_questions_needs_the_questions_it_counts(words, missed):
-    assert ask({"headline": words})["analysis"]["unchecked"] == missed
+    assert ask({"headline": words})["analysis"]["uncounted"] == missed
 
 
 def test_a4_a_reply_on_record_is_marked_and_an_unknown_question_left_out(monkeypatch):
@@ -196,7 +220,7 @@ def test_a4_a_reply_on_record_is_marked_and_an_unknown_question_left_out(monkeyp
     assert [q["ref"] for q in card["questions"]] == ["CFC-7", "TQ-9052"] and card["on_record"] == 1
 
 
-@pytest.mark.parametrize("over", ({"ended": claude_session.FAILED}, {"text": "I could not."}, {"text": '{"cards": []}'}, {"text": "[]"}))
+@pytest.mark.parametrize("over", ({"ended": claude_session.FAILED}, {"text": "I could not."}, {"text": '{"cards": []}'}, {"text": '{"headline": 5}'}, {"text": '{"headline": ["x"]}'}, {"text": "[]"}))
 def test_a5_no_usable_answer_is_none(over):
     assert ask(**over) is None and ask() is not None  # and the next question is not blocked
 
@@ -257,6 +281,7 @@ def test_a6_it_reopens_with_a_questions_own_file_and_closes_with_the_right_to_th
     seen = []
     ask(seen=seen, attachments=frozenset({"loose"}), conversation_id=made["id"])
     assert "YOU ANSWERED: **" + SAID["headline"] in seen[0]  # "why?" can be asked
+    assert chat_continuation.hidden_turns(made["id"], frozenset({"spec"})) == 0  # nothing says that it was kept from the AI
     assert opened(made["id"], files=())[1]["payload"] == {"withheld": True}
     assert chat.get_messages(made["id"], allowed_document_ids=frozenset({"spec"}))[1]["payload"] == {"withheld": True}  # any other history
     with db.connect() as conn:
