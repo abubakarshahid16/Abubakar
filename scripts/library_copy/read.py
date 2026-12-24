@@ -7,6 +7,7 @@ The first step proves that fence and stops when it does not stand.
 Usage: read.sh <backend folder of a clone without .env> <copy's data folder> <file with one path per line> [how many]
 In the copy's folder: the file PAUSE lets it rest before the next step of a paper (PAUSED then says that it rests), STOP ends it (also while it rests).
 COPY_OWNER_ID: the id of the user in whose name the papers are uploaded; their access rights follow from it.
+COPY_ROLE: what the papers are: COMPANY_STANDARD (when it is not set) or CONTRACT_DOCUMENT, such as the contract's drawings.
 """
 
 from __future__ import annotations
@@ -81,6 +82,13 @@ def grants_of(owner: str):
     return upload.UploadGrants(admin[0], [r[0] for r in own], owner)
 
 
+def role() -> str:
+    """One of the two roles a whole folder may be given; any other word ends the program before a paper is read."""
+    if (said := os.environ.get("COPY_ROLE", "COMPANY_STANDARD")) not in ("COMPANY_STANDARD", "CONTRACT_DOCUMENT"):
+        sys.exit("STOP: COPY_ROLE is COMPANY_STANDARD or CONTRACT_DOCUMENT")
+    return said
+
+
 def read_one(path: Path, worker, signs: Signs, grants) -> str | None:
     """Take one file in and read it to the end. Its status, or None when the copy holds the same file already."""
     from app import classification, job_queue, upload
@@ -90,7 +98,7 @@ def read_one(path: Path, worker, signs: Signs, grants) -> str | None:
         row, _job, same = upload.ingest(handle, path.name, priority=job_queue.PRIORITY_BACKFILL, grants=grants)  # its rights come with its row
     if same is not None:
         return None
-    classification.set_role(row["id"], "COMPANY_STANDARD", only_if_unset=False)
+    classification.set_role(row["id"], role(), only_if_unset=False)
     began = time.time()
     while (doc := worker._next_document()) is not None:
         try:
@@ -139,6 +147,7 @@ def main() -> None:
         sys.exit("STOP: the copy must not be in the live app's folder")
     if not (owner := os.environ.get("COPY_OWNER_ID")):
         sys.exit("STOP: say in COPY_OWNER_ID which user uploads the papers; without it nobody could read them")
+    role()
     prove_fence(live)
     os.environ.update(DATA_DIR=str(copy), UPLOAD_DIR=str(copy / "uploads"), DB_PATH=str(copy / "rag_intelligence.sqlite"), WATCH_FOLDER="")
     from app.config import BACKEND_DIR, settings
