@@ -304,6 +304,15 @@ LOCAL_SERIES = "register_series.local.json"
 
 
 def _company_series() -> tuple[str, ...]:
+    return tuple(s.upper() for s in _local("company"))
+
+
+def company_mail_domains() -> tuple[str, ...]:
+    """COMPANY's own mail domains ("mail_domains" of the same file), in small letters; none without the file."""
+    return tuple(s.lower().lstrip("@") for s in _local("mail_domains"))
+
+
+def _local(key: str) -> tuple[str, ...]:
     from .config import settings
 
     path = Path(settings.data_dir) / LOCAL_SERIES
@@ -311,16 +320,16 @@ def _company_series() -> tuple[str, ...]:
         stamp = path.stat().st_mtime_ns
     except OSError:
         return ()
-    return _series(str(path), stamp)
+    return _series(str(path), stamp, key)
 
 
-@lru_cache(maxsize=2)
-def _series(path: str, _stamp: int) -> tuple[str, ...]:
+@lru_cache(maxsize=4)
+def _series(path: str, _stamp: int, key: str) -> tuple[str, ...]:
     try:
-        got = json.loads(Path(path).read_text(encoding="utf-8")).get("company")
+        got = json.loads(Path(path).read_text(encoding="utf-8")).get(key)
     except (OSError, ValueError, AttributeError):
         return ()
-    return tuple(s.upper() for s in got if isinstance(s, str) and s.strip()) if isinstance(got, list) else ()
+    return tuple(s.strip() for s in got if isinstance(s, str) and s.strip()) if isinstance(got, list) else ()
 
 
 def _block_words(pages: list[tuple[int, str]]) -> str | None:

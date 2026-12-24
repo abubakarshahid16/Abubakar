@@ -113,3 +113,13 @@ function citesNoSource(draft: { citations_json?: string | null } | undefined): b
     return true;
   }
 }
+
+/** Claude's sign-in on the computer that runs the app is about to end (its latest day is known; it may end up to three days earlier). */
+export function signInNote(ends: string | null | undefined, today: string | null | undefined): string | null {
+  if (!ends) return null;
+  if (ends === "signed out") return "Claude is not signed in on the app\u2019s computer";
+  const left = Math.round((Date.parse(ends) - Date.parse(today || new Date().toISOString().slice(0, 10))) / 86400000);
+  if (!(left <= 7)) return null;
+  const day = new Date(ends).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+  return left < 0 ? "Claude\u2019s sign-in on the app\u2019s computer has ended" : `Claude\u2019s sign-in on the app\u2019s computer ends by ${day}, perhaps up to three days earlier`;
+}

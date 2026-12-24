@@ -17,6 +17,7 @@ import contextlib
 import json
 import logging
 import os
+import pwd
 import re
 import shutil
 import signal
@@ -28,6 +29,7 @@ import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 from . import claude_host, library_reader
@@ -53,6 +55,7 @@ DISCONNECTED = "Claude was disconnected"
 NOT_FOUND = "the Claude program was not found on this computer"
 PAID = "the Claude program was not on the subscription, so it was stopped"
 FAILED = "the Claude app ended without an answer"
+NOT_SIGNED_IN = "the Claude program is not signed in on this computer: run \"claude auth login\" there, then ask again"
 USED_UP = "the Claude subscription's allowance is used up for now"
 
 
@@ -109,9 +112,47 @@ def command(claude: str, system: str, config: Path, model: str) -> list[str]:
 
 def _environment(claude: str) -> dict[str, str]:
     env = {k: os.environ[k] for k in ENVIRONMENT if k in os.environ}
+    # a server started with an almost empty environment has no user name, and on a Mac the program finds its sign-in by it (live, 24 Dec 2026)
+    with contextlib.suppress(KeyError, OSError):
+        name = pwd.getpwuid(os.getuid()).pw_name
+        env = {"USER": name, "LOGNAME": name} | {k: v for k, v in env.items() if v}
     env["PATH"] = os.pathsep.join([str(Path(claude).parent), env.get("PATH", os.defpath)])
     # the model's window is a million tokens; by itself the program sums the work up at about a third of it, and the pages are then gone
     return env | {"MCP_TOOL_TIMEOUT": "600000", "MAX_MCP_OUTPUT_TOKENS": "60000", "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "800000"}
+
+
+_sign_in: tuple[float, str | None] = (0.0, None)
+_asking = threading.Lock()
+SIGNED_OUT = "signed out"
+
+
+def sign_in_ends() -> str | None:
+    """The last day Claude's sign-in on this computer can work ("2026-12-28"), from the program's own status command, asked every ten
+    minutes on the side: a page never waits for it. `SIGNED_OUT` when it says so; None when it does not say. Only that one date is kept: the answer also names the account. No question goes to the model."""
+    if (claude := program()) is None:
+        return None
+    if (not _sign_in[0] or time.monotonic() - _sign_in[0] > 600) and _asking.acquire(blocking=False):
+        def ask() -> None:
+            try:
+                _ask_sign_in(claude)
+            finally:
+                _asking.release()
+
+        try:
+            threading.Thread(target=ask, daemon=True, name="claude-sign-in").start()
+        except RuntimeError:  # no thread to spare: asked again at the next page
+            _asking.release()
+    return _sign_in[1]
+
+
+def _ask_sign_in(claude: str) -> None:
+    global _sign_in
+    ends = None
+    with contextlib.suppress(OSError, ValueError, AttributeError, subprocess.SubprocessError):
+        said = subprocess.run([claude, "auth", "status", "--json"], capture_output=True, text=True, timeout=5, env=_environment(claude), stdin=subprocess.DEVNULL)
+        told = json.loads(said.stdout)
+        ends = SIGNED_OUT if told.get("loggedIn") is False else date.fromisoformat(str(told.get("loginExpiresAt"))[:10]).isoformat()
+    _sign_in = (time.monotonic(), ends)
 
 
 def _write(path: Path, body) -> None:
@@ -126,7 +167,7 @@ class _Talk:
     def __init__(self) -> None:
         self.requests: set[str] = set()
         self.model = self.text = ""
-        self.paid = self.failed = self.used_up = False
+        self.paid = self.failed = self.used_up = self.signed_out = False
         self.done = False
         self.kept_back = 0
 
@@ -149,6 +190,7 @@ class _Talk:
             self.done = True
             self.failed = bool(said.get("is_error"))
             self.used_up = self.failed and bool(re.search(r"\blimit\b", str(said.get("result") or ""), re.IGNORECASE))
+            self.signed_out = self.failed and bool(re.search(r"not logged in|/login\b|authentication", str(said.get("result") or ""), re.IGNORECASE))
             self.text = str(said.get("result") or "")
 
 
@@ -228,7 +270,7 @@ def run(system: str, task: str, reader: library_reader.Reader, *, step: str, fea
             if talk.paid:
                 answer.text, answer.ended = "", PAID
             elif talk.failed or not answer.text:
-                answer.text, answer.ended = "", USED_UP if talk.used_up else FAILED
+                answer.text, answer.ended = "", NOT_SIGNED_IN if talk.signed_out else USED_UP if talk.used_up else FAILED
     except OSError as exc:
         log.warning("claude_session: the Claude program could not be started (%s)", type(exc).__name__)
     finally:

@@ -32,7 +32,7 @@ export interface TechnicalQuery {
   /** Which engines may write a draft now; Claude with the plain reason when it cannot (no credit, switched off). */
   /** `via` "mcp": the Claude app connected to this computer writes the reply (no Claude API cost); `note` says so in words. */
   /** `look_minutes`: with nothing ticked, the Claude app first looks through the documents, up to this many minutes. */
-  draft_engines?: { claude?: { available: boolean; why?: string | null; via?: string | null; note?: string | null; look_minutes?: number | null; connected?: boolean | null }; local?: { available: boolean } | null; claude_only?: boolean | null } | null;
+  draft_engines?: { claude?: { available: boolean; why?: string | null; via?: string | null; note?: string | null; look_minutes?: number | null; connected?: boolean | null; sign_in_ends?: string | null }; local?: { available: boolean } | null; claude_only?: boolean | null } | null;
   title_short?: string | null;
   /** What the query is about, in the contractor's own words, when its subject is only a number or a file name (worked out by the server). */
   about?: string | null;
@@ -246,6 +246,8 @@ export type ReturnedDocument = {
   email_caution: string | null;
   email_ready: boolean;
   email_why_not: string | null;
+  /** Held only because a reply is already on record outside the app: the person may say they looked at it. */
+  email_on_record?: boolean;
   email_how: string;
   reply_text: string | null;
   /** The reply email's one address: the original sender of this query (null: none usable). */
@@ -380,6 +382,7 @@ export const technicalQueriesApi = {
     request("/technical-queries/manual", { method: "POST", body: form }),
   /** A reviewer read one held sentence beside its source: a new version of the reply without that sentence's label. Nothing is approved. */
   checkSentence: (id: string, draftId: string, point: { n: number; sentence: string }): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/drafts/${encodeURIComponent(draftId)}/checked`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(point) }),
+  lookedAtRecord: (id: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/on-record-looked`, { method: "POST" }),
   createDraft: (id: string, answer: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/drafts`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answer }) }),
   decide: (id: string, decision: string, draftId?: string, comment?: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/decisions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(comment ? { decision, draft_id: draftId, comment } : { decision, draft_id: draftId }) }),
   /** A corrected Word form: the server finds its query by the number printed in it and stores it as the newest reply. */

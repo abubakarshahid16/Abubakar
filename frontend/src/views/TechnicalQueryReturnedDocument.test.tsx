@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TechnicalQueryReturnedDocument } from "./TechnicalQueryReturnedDocument";
 
-const api = vi.hoisted(() => ({ returnedDocument: vi.fn(), returnedDocumentView: vi.fn(), sendTest: vi.fn(), startGmailSend: vi.fn(), testAddress: vi.fn(), setTestAddress: vi.fn() }));
+const api = vi.hoisted(() => ({ returnedDocument: vi.fn(), lookedAtRecord: vi.fn(), returnedDocumentView: vi.fn(), sendTest: vi.fn(), startGmailSend: vi.fn(), testAddress: vi.fn(), setTestAddress: vi.fn() }));
 vi.mock("../api/client", async (orig) => ({ ...(await orig<typeof import("../api/client")>()), technicalQueriesApi: api }));
 
 const DRAFT = {
@@ -95,6 +95,17 @@ describe("the reply inside the contractor's own document", () => {
     render(<TechnicalQueryReturnedDocument queryId="q1" status="approved" draftId="d1" />);
     expect(await screen.findByTestId("reply-email-why")).toHaveTextContent(why);
     expect(screen.queryByTestId("reply-email-open")).toBeNull();
+  });
+
+  it("a reply already on record holds the e-mail until the person says they looked at it", async () => {
+    api.returnedDocument.mockResolvedValue({ ok: true, data: { ...APPROVED, email_ready: false, email_why_not: "A reply is on record.", email_on_record: true } });
+    render(<TechnicalQueryReturnedDocument queryId="q1" status="approved" draftId="d1" />);
+    expect(await screen.findByTestId("reply-email-why")).toHaveTextContent("A reply is on record.");
+    api.lookedAtRecord.mockResolvedValue({ ok: true, data: {} });
+    api.returnedDocument.mockResolvedValue({ ok: true, data: APPROVED });
+    fireEvent.click(screen.getByTestId("looked-at-record"));
+    expect(await screen.findByTestId("reply-email-open")).toBeInTheDocument();
+    expect(api.lookedAtRecord).toHaveBeenCalledWith("q1");
   });
 
   it("shows the one-line caution about the address, and no download when the sender has no usable address", async () => {

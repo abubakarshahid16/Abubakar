@@ -1,6 +1,6 @@
 import { cleanPageWords, firstPageOf, plainMarkdown, usefulLocator } from "./technicalQueryPlain";
 import { InfoFold } from "../components/look/LookParts";
-import { APP_AWAY, TOP_SOURCES, appAway, draftAuthor, draftEngine, querySteps, sourceWhy, writtenLocally } from "./technicalQueryEngine";
+import { APP_AWAY, TOP_SOURCES, signInNote, appAway, draftAuthor, draftEngine, querySteps, sourceWhy, writtenLocally } from "./technicalQueryEngine";
 import { LIST_FOUND, itemSourcesLine, splitDrafts, statusNote, groupByItem, leadParagraphs, matchWords, pageHeaderSplit, replyBeingRewritten, mailboxChip, problemChips, approvalHold, askWords, boldSplit, decisionFor, fromSubjectHint, historyWords, markedPieces, shortQuote, wordReplyWhyNot, plainMark, citedSplit, NONE_CONFIRMED, noneConfirmed, currentSources, honestMarks, plainStatus, queryHeadline, evenTag, numberWidth, listSubject, queryTag, sharedSource, notInText, readableLines, readyLine, notWritten, staleSources, startingText, withRequest } from "./technicalQueryQuestion";
 import { classification } from "../api/client";
 import { confirmBody } from "../components/classification/metadataBody";
@@ -247,6 +247,13 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
   // A click on a query shows it from its top: beside the list on a wide window (the list keeps its own place), below it on a narrow one
   // (owner, 23 Dec 2026: a query picked low in the list left the right side empty).
   const showDetail = () => detailRef.current?.scrollIntoView?.({ block: "start" });
+  /** The query just opened: shown from its top once its page is drawn (from the full list it began far down: the list was still there; 24 Dec 2026). */
+  const topOf = useRef<string | null>(null);
+  useEffect(() => {
+    if (!selected || topOf.current !== selected.id) return;
+    topOf.current = null;
+    showDetail();
+  });
 
   useEffect(() => {
     // The page always opens at its top (the shared scroll area can arrive halfway down from the page before).
@@ -432,7 +439,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
       if (wanted.current !== id) return;
       setOpening(false);
       if (!detail.ok) { setError(detail.error.message); return; }
-      setSelected(detail.data); showDetail(); setEditedAnswer(detail.data.drafts?.at(-1)?.answer || "");
+      setSelected(detail.data); topOf.current = id; setEditedAnswer(detail.data.drafts?.at(-1)?.answer || "");
     });
   };
   /** Corrected Word replies were loaded: the list again, and the open query when it is one of them. */
@@ -924,6 +931,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           {current && !selected.ready?.draft_old && !replyBeingRewritten(selected.ready) && !current.for_earlier_wording && !current.letter?.header && draftEngine(current) && <p data-testid="draft-engine" className="mt-1 text-xs text-slateish-300">{draftEngine(current)}</p>}
           {/* THE LOCAL MODEL WROTE THIS REPLY: the Claude app writes better replies (owner, 16 Dec 2026), so its reply is offered in plain
               sight while it is connected; when it is away the page says so */}
+          {signInNote(selected.draft_engines?.claude?.sign_in_ends, today) && <div data-testid="sign-in-ends" className="mt-2"><Notice tone="warn" title={signInNote(selected.draft_engines?.claude?.sign_in_ends, today)!}><p>On that computer, open Terminal and run: claude auth login. Without it no new reply can be written; the replies you have stay.</p></Notice></div>}
           {current && writtenLocally(current) && EDITABLE.includes(selected.status) && !replyBeingRewritten(selected.ready) && selected.ready?.draft !== "waiting_app"
             && <div data-testid="claude-offer" className="mt-2 text-xs"><Notice tone="info" title="Claude can write this reply"><p>This reply was written by the AI on this computer (earlier version). {appAway(selected.draft_engines) ? APP_AWAY : "The Claude app is connected and writes better replies, at no API cost."}</p>
                 <Button variant="secondary" size="sm" disabled={busy} onClick={() => writeWithClaude()}>{appAway(selected.draft_engines) ? "Retry: write this reply with Claude" : "Write this reply with Claude"}</Button>

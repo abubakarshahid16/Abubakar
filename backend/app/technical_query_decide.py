@@ -43,6 +43,7 @@ HELD = "Check this decision first, the letter does not say it as it was decided:
 #: Findings on the decisions themselves; each of the first three holds approval.
 NOT_DECIDED = "Check this first, this request of the contractor was not decided: "
 EXCEPTION_OPEN = "Check this first, a clause this answer rests on has an exception that was not settled: "
+SETTLE_FIRST = "Decide this first, before the letter is approved: "
 CONFLICT_OPEN = "Decide this first, two design papers contradict each other: "
 EXCEPTION_APPLIES = "An exception of a clause applies here, see that the answer keeps to it: "
 MISSED = "\n\nYOUR LAST ANSWER LEFT OUT these items of the query. Return the whole object again, with every item number in the `items` of one entry:\n"
