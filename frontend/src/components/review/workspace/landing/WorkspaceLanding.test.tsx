@@ -487,3 +487,23 @@ describe("Claude only: no batch start on the local model", () => {
     expect(document.body.textContent).not.toMatch(/on this computer only/i);
   });
 });
+
+it("opened from the Dashboard it lists the papers the server counts as not signed off, whatever a row says of itself, and one press shows every paper", async () => {
+  const runs = [
+    run({ review_run_id: "r1", submittal_document_id: "doc-1" }),
+    run({ review_run_id: "r2", submittal_document_id: "doc-2" }), // signed, but a sealed row does not say so
+  ];
+  render(<WorkspaceLanding documents={DOCS} runs={runs} submittalsTotal={4} toSign={["doc-1"]} onOpenRun={vi.fn()} onReload={vi.fn()} loadReadyCounts={async () => ({})} />);
+  const list = screen.getByTestId("landing-list");
+  expect(within(list).getByRole("heading", { level: 2 })).toHaveTextContent("Reviews not signed off (1)");
+  expect(list).toHaveTextContent("Pump datasheet rev B.pdf");
+  expect(list).not.toHaveTextContent("Valve list.pdf");
+  await userEvent.click(within(list).getByRole("button", { name: "Show every submittal" }));
+  expect(within(list).getByRole("heading", { level: 2 })).toHaveTextContent("Your submittals");
+  expect(list).toHaveTextContent("Valve list.pdf");
+});
+
+it("while it is not known which reviews wait, every paper is listed under its usual name", () => {
+  render(<WorkspaceLanding documents={DOCS} runs={RUNS} submittalsTotal={4} toSign={null} onOpenRun={vi.fn()} onReload={vi.fn()} loadReadyCounts={async () => ({})} />);
+  expect(within(screen.getByTestId("landing-list")).getByRole("heading", { level: 2 })).toHaveTextContent("Your submittals");
+});

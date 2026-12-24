@@ -76,7 +76,7 @@ describe("assigning a document role", () => {
       });
     }));
     render(<MetadataEditor documentId="doc_1" record={classified} canEdit />);
-    fireEvent.change(screen.getByLabelText("Document role"), {
+    fireEvent.change(screen.getByLabelText("What this paper is for"), {
       target: { value: "COMPANY_STANDARD" },
     });
     fireEvent.click(screen.getByRole("button", { name: /save details/i }));
@@ -88,7 +88,7 @@ describe("assigning a document role", () => {
 
   it("offers all six roles and a way to record none", () => {
     render(<MetadataEditor documentId="doc_1" record={classified} canEdit />);
-    const select = screen.getByLabelText("Document role") as HTMLSelectElement;
+    const select = screen.getByLabelText("What this paper is for") as HTMLSelectElement;
     const values = Array.from(select.options).map((o) => o.value);
     expect(values).toEqual([
       "", "CONTRACTOR_SUBMITTAL", "COMPANY_STANDARD", "CONTRACT_DOCUMENT",

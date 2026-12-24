@@ -1,0 +1,3099 @@
+[
+ {
+  "name": "nothing at all",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 5,
+     "dated": 4,
+     "undated": 1,
+     "due_later": 0,
+     "late": {
+      "count": 0,
+      "rows": []
+     },
+     "waiting": {
+      "count": 0,
+      "by_kind": {
+       "TQ": 0
+      },
+      "rows": []
+     },
+     "due": []
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 0,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [],
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "5 contractor questions are open, none known to be late",
+   "missing": [],
+   "needs": []
+  }
+ },
+ {
+  "name": "late with replies to approve",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 5,
+     "dated": 4,
+     "undated": 1,
+     "due_later": 0,
+     "late": {
+      "count": 5,
+      "rows": [
+       {
+        "id": "1",
+        "ref": "INV-ACME-TQ-00001",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "2",
+        "ref": "INV-ACME-TQ-00002",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -8,
+        "status": "In progress",
+        "next_action": ""
+       },
+       {
+        "id": "3",
+        "ref": "INV-ACME-TQ-00003",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -7,
+        "status": "In progress",
+        "next_action": ""
+       },
+       {
+        "id": "4",
+        "ref": "INV-ACME-TQ-00004",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -6,
+        "status": "In progress",
+        "next_action": ""
+       },
+       {
+        "id": "5",
+        "ref": "INV-ACME-CFC-00005",
+        "kind": "CFC",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -1,
+        "status": "Awaiting approval",
+        "next_action": ""
+       }
+      ]
+     },
+     "waiting": {
+      "count": 1,
+      "by_kind": {
+       "CFC": 1
+      },
+      "rows": [
+       {
+        "id": "5",
+        "ref": "INV-ACME-CFC-00005",
+        "kind": "CFC",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -1,
+        "status": "Awaiting approval",
+        "next_action": ""
+       }
+      ]
+     },
+     "due": []
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 0,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [],
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "5 contractor questions are late and 1 reply waits for approval",
+   "missing": [],
+   "needs": [
+    {
+     "id": "late",
+     "count": 5,
+     "what": "contractor questions are past their deadline",
+     "title": "1 of them has a reply to approve",
+     "why": "A late reply can hold up the contractor’s work. Start with CFC-00005: only an engineer’s reading and approval is left.",
+     "decide": "Who reads and approves the replies today?",
+     "foot": "The 4 longest overdue of 5 are shown.",
+     "rows": [
+      {
+       "name": "TQ-00001",
+       "text": "Invented lining",
+       "note": "9 days overdue"
+      },
+      {
+       "name": "TQ-00002",
+       "text": "Invented lining",
+       "note": "8 days overdue"
+      },
+      {
+       "name": "TQ-00003",
+       "text": "Invented lining",
+       "note": "7 days overdue"
+      },
+      {
+       "name": "TQ-00004",
+       "text": "Invented lining",
+       "note": "6 days overdue"
+      }
+     ]
+    },
+    {
+     "id": "waiting",
+     "count": 1,
+     "what": "reply is ready for approval",
+     "title": "Read CFC-00005 first: it is overdue",
+     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
+     "decide": "Who reads and approves them?",
+     "foot": null,
+     "rows": [
+      {
+       "name": "CFC-00005",
+       "text": "Invented lining",
+       "note": "1 day overdue"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "every late one has a reply",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 5,
+     "dated": 4,
+     "undated": 1,
+     "due_later": 0,
+     "late": {
+      "count": 6,
+      "rows": [
+       {
+        "id": "9",
+        "ref": "INV-ACME-TQ-00009",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -9,
+        "status": "Awaiting approval",
+        "next_action": ""
+       },
+       {
+        "id": "8",
+        "ref": "INV-ACME-TQ-00008",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -8,
+        "status": "Awaiting approval",
+        "next_action": ""
+       },
+       {
+        "id": "7",
+        "ref": "INV-ACME-TQ-00007",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -7,
+        "status": "Awaiting approval",
+        "next_action": ""
+       },
+       {
+        "id": "6",
+        "ref": "INV-ACME-TQ-00006",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -6,
+        "status": "Awaiting approval",
+        "next_action": ""
+       },
+       {
+        "id": "5",
+        "ref": "INV-ACME-TQ-00005",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -5,
+        "status": "Awaiting approval",
+        "next_action": ""
+       },
+       {
+        "id": "4",
+        "ref": "INV-ACME-TQ-00004",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -4,
+        "status": "Awaiting approval",
+        "next_action": ""
+       }
+      ]
+     },
+     "waiting": {
+      "count": 6,
+      "by_kind": {
+       "TQ": 6
+      },
+      "rows": [
+       {
+        "id": "9",
+        "ref": "INV-ACME-TQ-00009",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -9,
+        "status": "Awaiting approval",
+        "next_action": ""
+       },
+       {
+        "id": "8",
+        "ref": "INV-ACME-TQ-00008",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -8,
+        "status": "Awaiting approval",
+        "next_action": ""
+       },
+       {
+        "id": "7",
+        "ref": "INV-ACME-TQ-00007",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -7,
+        "status": "Awaiting approval",
+        "next_action": ""
+       },
+       {
+        "id": "6",
+        "ref": "INV-ACME-TQ-00006",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -6,
+        "status": "Awaiting approval",
+        "next_action": ""
+       }
+      ]
+     },
+     "due": []
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 0,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [],
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "6 contractor questions are late and 6 replies wait for approval",
+   "missing": [],
+   "needs": [
+    {
+     "id": "late",
+     "count": 6,
+     "what": "contractor questions are past their deadline",
+     "title": "All of them have a reply to approve",
+     "why": "A late reply can hold up the contractor’s work. Start with those: only an engineer’s reading and approval is left.",
+     "decide": "Who reads and approves the replies today?",
+     "foot": "The 4 longest overdue of 6 are shown.",
+     "rows": [
+      {
+       "name": "TQ-00009",
+       "text": "Invented lining",
+       "note": "9 days overdue, reply ready"
+      },
+      {
+       "name": "TQ-00008",
+       "text": "Invented lining",
+       "note": "8 days overdue, reply ready"
+      },
+      {
+       "name": "TQ-00007",
+       "text": "Invented lining",
+       "note": "7 days overdue, reply ready"
+      },
+      {
+       "name": "TQ-00006",
+       "text": "Invented lining",
+       "note": "6 days overdue, reply ready"
+      }
+     ]
+    },
+    {
+     "id": "waiting",
+     "count": 6,
+     "what": "replies are ready for approval",
+     "title": "Read TQ-00009 first: it is overdue",
+     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
+     "decide": "Who reads and approves them?",
+     "foot": "The first 4 of 6 are shown.",
+     "rows": [
+      {
+       "name": "TQ-00009",
+       "text": "Invented lining",
+       "note": "9 days overdue"
+      },
+      {
+       "name": "TQ-00008",
+       "text": "Invented lining",
+       "note": "8 days overdue"
+      },
+      {
+       "name": "TQ-00007",
+       "text": "Invented lining",
+       "note": "7 days overdue"
+      },
+      {
+       "name": "TQ-00006",
+       "text": "Invented lining",
+       "note": "6 days overdue"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "one late, approved",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 5,
+     "dated": 4,
+     "undated": 1,
+     "due_later": 0,
+     "late": {
+      "count": 1,
+      "rows": [
+       {
+        "id": "1",
+        "ref": "INV-ACME-TQ-00001",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -1,
+        "status": "Approved",
+        "next_action": ""
+       }
+      ]
+     },
+     "waiting": {
+      "count": 0,
+      "by_kind": {
+       "TQ": 0
+      },
+      "rows": []
+     },
+     "due": []
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 0,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [],
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "1 contractor question is late",
+   "missing": [],
+   "needs": [
+    {
+     "id": "late",
+     "count": 1,
+     "what": "contractor question is past its deadline",
+     "title": "It has an approved reply that is not sent",
+     "why": "A late reply can hold up the contractor’s work.",
+     "decide": "Who sends the approved replies today?",
+     "foot": null,
+     "rows": [
+      {
+       "name": "TQ-00001",
+       "text": "Invented lining",
+       "note": "1 day overdue, approved, not sent"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "late, stopped",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 5,
+     "dated": 4,
+     "undated": 1,
+     "due_later": 0,
+     "late": {
+      "count": 2,
+      "rows": [
+       {
+        "id": "1",
+        "ref": "INV-ACME-TQ-00001",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -3,
+        "status": "Failed",
+        "next_action": ""
+       },
+       {
+        "id": "2",
+        "ref": "INV-ACME-TQ-00002",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -2,
+        "status": "In progress",
+        "next_action": ""
+       }
+      ]
+     },
+     "waiting": {
+      "count": 0,
+      "by_kind": {
+       "TQ": 0
+      },
+      "rows": []
+     },
+     "due": []
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 0,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [],
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "2 contractor questions are late",
+   "missing": [],
+   "needs": [
+    {
+     "id": "late",
+     "count": 2,
+     "what": "contractor questions are past their deadline",
+     "title": "1 of them has stopped and needs a look",
+     "why": "A late reply can hold up the contractor’s work.",
+     "decide": "Who answers these today?",
+     "foot": null,
+     "rows": [
+      {
+       "name": "TQ-00001",
+       "text": "Invented lining",
+       "note": "3 days overdue, stopped"
+      },
+      {
+       "name": "TQ-00002",
+       "text": "Invented lining",
+       "note": "2 days overdue"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "one late, no reply",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 5,
+     "dated": 4,
+     "undated": 1,
+     "due_later": 0,
+     "late": {
+      "count": 1,
+      "rows": [
+       {
+        "id": "1",
+        "ref": "INV-ACME-TQ-00001",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -3,
+        "status": "In progress",
+        "next_action": ""
+       }
+      ]
+     },
+     "waiting": {
+      "count": 0,
+      "by_kind": {
+       "TQ": 0
+      },
+      "rows": []
+     },
+     "due": []
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 0,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [],
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "1 contractor question is late",
+   "missing": [],
+   "needs": [
+    {
+     "id": "late",
+     "count": 1,
+     "what": "contractor question is past its deadline",
+     "title": "It has no reply ready yet",
+     "why": "A late reply can hold up the contractor’s work.",
+     "decide": "Who answers these today?",
+     "foot": null,
+     "rows": [
+      {
+       "name": "TQ-00001",
+       "text": "Invented lining",
+       "note": "3 days overdue"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "several late, no reply",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 5,
+     "dated": 4,
+     "undated": 1,
+     "due_later": 0,
+     "late": {
+      "count": 6,
+      "rows": [
+       {
+        "id": "9",
+        "ref": "INV-ACME-TQ-00009",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -9,
+        "status": "In progress",
+        "next_action": ""
+       },
+       {
+        "id": "8",
+        "ref": "INV-ACME-TQ-00008",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -8,
+        "status": "In progress",
+        "next_action": ""
+       },
+       {
+        "id": "7",
+        "ref": "INV-ACME-TQ-00007",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -7,
+        "status": "In progress",
+        "next_action": ""
+       },
+       {
+        "id": "6",
+        "ref": "INV-ACME-TQ-00006",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -6,
+        "status": "In progress",
+        "next_action": ""
+       },
+       {
+        "id": "5",
+        "ref": "INV-ACME-TQ-00005",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -5,
+        "status": "In progress",
+        "next_action": ""
+       },
+       {
+        "id": "4",
+        "ref": "INV-ACME-TQ-00004",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -4,
+        "status": "In progress",
+        "next_action": ""
+       }
+      ]
+     },
+     "waiting": {
+      "count": 0,
+      "by_kind": {
+       "TQ": 0
+      },
+      "rows": []
+     },
+     "due": []
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 0,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [],
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "6 contractor questions are late",
+   "missing": [],
+   "needs": [
+    {
+     "id": "late",
+     "count": 6,
+     "what": "contractor questions are past their deadline",
+     "title": "None of them has a reply ready",
+     "why": "A late reply can hold up the contractor’s work.",
+     "decide": "Who answers these today?",
+     "foot": "The 4 longest overdue of 6 are shown.",
+     "rows": [
+      {
+       "name": "TQ-00009",
+       "text": "Invented lining",
+       "note": "9 days overdue"
+      },
+      {
+       "name": "TQ-00008",
+       "text": "Invented lining",
+       "note": "8 days overdue"
+      },
+      {
+       "name": "TQ-00007",
+       "text": "Invented lining",
+       "note": "7 days overdue"
+      },
+      {
+       "name": "TQ-00006",
+       "text": "Invented lining",
+       "note": "6 days overdue"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "waiting, every deadline known",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 5,
+     "dated": 4,
+     "undated": 0,
+     "due_later": 0,
+     "late": {
+      "count": 0,
+      "rows": []
+     },
+     "waiting": {
+      "count": 1,
+      "by_kind": {
+       "TQ": 1
+      },
+      "rows": [
+       {
+        "id": "1",
+        "ref": "INV-ACME-TQ-00001",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": 0,
+        "status": "Awaiting approval",
+        "next_action": ""
+       }
+      ]
+     },
+     "due": []
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 0,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [],
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "No known deadline has passed, and 1 reply waits for approval",
+   "missing": [],
+   "needs": [
+    {
+     "id": "waiting",
+     "count": 1,
+     "what": "reply is ready for approval",
+     "title": "Read TQ-00001 first: it is due today",
+     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
+     "decide": "Who reads and approves them?",
+     "foot": null,
+     "rows": [
+      {
+       "name": "TQ-00001",
+       "text": "Invented lining",
+       "note": "Due today"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "waiting, no deadline",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 5,
+     "dated": 4,
+     "undated": 1,
+     "due_later": 0,
+     "late": {
+      "count": 0,
+      "rows": []
+     },
+     "waiting": {
+      "count": 2,
+      "by_kind": {
+       "TQ": 2
+      },
+      "rows": [
+       {
+        "id": "1",
+        "ref": "INV-ACME-TQ-00001",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": null,
+        "status": "Awaiting approval",
+        "next_action": ""
+       },
+       {
+        "id": "2",
+        "ref": "INV-ACME-TQ-00002",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": null,
+        "status": "Awaiting approval",
+        "next_action": ""
+       }
+      ]
+     },
+     "due": []
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 0,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [],
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "2 replies wait for approval",
+   "missing": [],
+   "needs": [
+    {
+     "id": "waiting",
+     "count": 2,
+     "what": "replies are ready for approval",
+     "title": "None of them has a clear deadline",
+     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
+     "decide": "Who reads and approves them?",
+     "foot": null,
+     "rows": [
+      {
+       "name": "TQ-00001",
+       "text": "Invented lining",
+       "note": "No clear deadline"
+      },
+      {
+       "name": "TQ-00002",
+       "text": "Invented lining",
+       "note": "No clear deadline"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "many waiting",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 5,
+     "dated": 4,
+     "undated": 1,
+     "due_later": 0,
+     "late": {
+      "count": 0,
+      "rows": []
+     },
+     "waiting": {
+      "count": 1300,
+      "by_kind": {
+       "TQ": 1200,
+       "CFC": 99,
+       "other": 1
+      },
+      "rows": [
+       {
+        "id": "1",
+        "ref": "INV-ACME-TQ-00001",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": 1,
+        "status": "Awaiting approval",
+        "next_action": ""
+       },
+       {
+        "id": "2",
+        "ref": "INV-ACME-TQ-00002",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": 2,
+        "status": "Awaiting approval",
+        "next_action": ""
+       },
+       {
+        "id": "3",
+        "ref": "INV-ACME-TQ-00003",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": 3,
+        "status": "Awaiting approval",
+        "next_action": ""
+       },
+       {
+        "id": "4",
+        "ref": "INV-ACME-TQ-00004",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": 4,
+        "status": "Awaiting approval",
+        "next_action": ""
+       }
+      ]
+     },
+     "due": []
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 0,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [],
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "1,300 replies wait for approval",
+   "missing": [],
+   "needs": [
+    {
+     "id": "waiting",
+     "count": 1300,
+     "what": "replies are ready for approval",
+     "title": "Read TQ-00001 first: it is due soonest",
+     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
+     "decide": "Who reads and approves them?",
+     "foot": "The first 4 of 1,300 are shown.",
+     "rows": [
+      {
+       "name": "TQ-00001",
+       "text": "Invented lining",
+       "note": "1 day left"
+      },
+      {
+       "name": "TQ-00002",
+       "text": "Invented lining",
+       "note": "2 days left"
+      },
+      {
+       "name": "TQ-00003",
+       "text": "Invented lining",
+       "note": "3 days left"
+      },
+      {
+       "name": "TQ-00004",
+       "text": "Invented lining",
+       "note": "4 days left"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "deliverables late, one due today",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 5,
+     "dated": 4,
+     "undated": 1,
+     "due_later": 0,
+     "late": {
+      "count": 0,
+      "rows": []
+     },
+     "waiting": {
+      "count": 1,
+      "by_kind": {
+       "TQ": 1
+      },
+      "rows": [
+       {
+        "id": "1",
+        "ref": "INV-ACME-TQ-00001",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": 4,
+        "status": "Awaiting approval",
+        "next_action": ""
+       }
+      ]
+     },
+     "due": []
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 0,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [],
+   "delivery": {
+    "deliverables_total": 8,
+    "alerts": [
+     {
+      "deliverable_id": "a",
+      "title": "Invented item a",
+      "days_overdue": 0
+     },
+     {
+      "deliverable_id": "b",
+      "title": "Invented item b",
+      "days_overdue": 3
+     },
+     {
+      "deliverable_id": "c",
+      "title": "Invented item c",
+      "days_overdue": 12
+     }
+    ]
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "2 deliverables are late and 1 reply waits for approval",
+   "missing": [],
+   "needs": [
+    {
+     "id": "waiting",
+     "count": 1,
+     "what": "reply is ready for approval",
+     "title": "Read TQ-00001 first: it is due soonest",
+     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
+     "decide": "Who reads and approves them?",
+     "foot": null,
+     "rows": [
+      {
+       "name": "TQ-00001",
+       "text": "Invented lining",
+       "note": "4 days left"
+      }
+     ]
+    },
+    {
+     "id": "deliverables",
+     "count": 2,
+     "what": "deliverables are late",
+     "title": "2 of 8 deliverables in the register are late",
+     "why": "Their due date has passed and they are not approved. The longest overdue come first.",
+     "decide": "Chase the person responsible, or agree a new date?",
+     "foot": null,
+     "rows": [
+      {
+       "name": "",
+       "text": "Invented item c",
+       "note": "12 days overdue"
+      },
+      {
+       "name": "",
+       "text": "Invented item b",
+       "note": "3 days overdue"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "papers and standards",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 5,
+     "dated": 4,
+     "undated": 1,
+     "due_later": 0,
+     "late": {
+      "count": 0,
+      "rows": []
+     },
+     "waiting": {
+      "count": 0,
+      "by_kind": {
+       "TQ": 0
+      },
+      "rows": []
+     },
+     "due": []
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 5,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 4,
+       "of": 9,
+       "numbers": 2
+      }
+     ],
+     "same_number": [
+      {
+       "document_id": "d1",
+       "number": "INV-1",
+       "title": "Invented plan",
+       "files": 2
+      }
+     ]
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [
+    {
+     "identifier": "INV 1",
+     "standard_family": "INV",
+     "status": "MISSING_LOCALLY",
+     "cited_by": [
+      {
+       "document_id": "0"
+      },
+      {
+       "document_id": "1"
+      },
+      {
+       "document_id": "2"
+      }
+     ]
+    },
+    {
+     "identifier": "INV 2",
+     "standard_family": "INV",
+     "status": "MISSING_LOCALLY",
+     "cited_by": [
+      {
+       "document_id": "0"
+      },
+      {
+       "document_id": "1"
+      },
+      {
+       "document_id": "2"
+      },
+      {
+       "document_id": "3"
+      },
+      {
+       "document_id": "4"
+      },
+      {
+       "document_id": "5"
+      },
+      {
+       "document_id": "6"
+      },
+      {
+       "document_id": "7"
+      },
+      {
+       "document_id": "8"
+      }
+     ]
+    },
+    {
+     "identifier": "INV 3",
+     "standard_family": "INV",
+     "status": "MISSING_LOCALLY",
+     "cited_by": [
+      {
+       "document_id": "0"
+      },
+      {
+       "document_id": "1"
+      },
+      {
+       "document_id": "2"
+      },
+      {
+       "document_id": "3"
+      },
+      {
+       "document_id": "4"
+      },
+      {
+       "document_id": "5"
+      },
+      {
+       "document_id": "6"
+      },
+      {
+       "document_id": "7"
+      },
+      {
+       "document_id": "8"
+      }
+     ]
+    },
+    {
+     "identifier": "INV 4",
+     "standard_family": "INV",
+     "status": "MISSING_LOCALLY",
+     "cited_by": [
+      {
+       "document_id": "0"
+      }
+     ]
+    },
+    {
+     "identifier": "INV 5",
+     "standard_family": "INV",
+     "status": "MISSING_LOCALLY",
+     "cited_by": [
+      {
+       "document_id": "0"
+      }
+     ]
+    },
+    {
+     "identifier": "INV 6",
+     "standard_family": "INV",
+     "status": "REQUESTED",
+     "cited_by": [
+      {
+       "document_id": "0"
+      },
+      {
+       "document_id": "1"
+      },
+      {
+       "document_id": "2"
+      },
+      {
+       "document_id": "3"
+      },
+      {
+       "document_id": "4"
+      },
+      {
+       "document_id": "5"
+      },
+      {
+       "document_id": "6"
+      },
+      {
+       "document_id": "7"
+      },
+      {
+       "document_id": "8"
+      },
+      {
+       "document_id": "9"
+      },
+      {
+       "document_id": "10"
+      },
+      {
+       "document_id": "11"
+      },
+      {
+       "document_id": "12"
+      },
+      {
+       "document_id": "13"
+      },
+      {
+       "document_id": "14"
+      },
+      {
+       "document_id": "15"
+      },
+      {
+       "document_id": "16"
+      },
+      {
+       "document_id": "17"
+      },
+      {
+       "document_id": "18"
+      },
+      {
+       "document_id": "19"
+      },
+      {
+       "document_id": "20"
+      },
+      {
+       "document_id": "21"
+      },
+      {
+       "document_id": "22"
+      },
+      {
+       "document_id": "23"
+      },
+      {
+       "document_id": "24"
+      },
+      {
+       "document_id": "25"
+      },
+      {
+       "document_id": "26"
+      },
+      {
+       "document_id": "27"
+      },
+      {
+       "document_id": "28"
+      },
+      {
+       "document_id": "29"
+      },
+      {
+       "document_id": "30"
+      },
+      {
+       "document_id": "31"
+      },
+      {
+       "document_id": "32"
+      },
+      {
+       "document_id": "33"
+      },
+      {
+       "document_id": "34"
+      },
+      {
+       "document_id": "35"
+      },
+      {
+       "document_id": "36"
+      },
+      {
+       "document_id": "37"
+      },
+      {
+       "document_id": "38"
+      },
+      {
+       "document_id": "39"
+      },
+      {
+       "document_id": "40"
+      },
+      {
+       "document_id": "41"
+      },
+      {
+       "document_id": "42"
+      },
+      {
+       "document_id": "43"
+      },
+      {
+       "document_id": "44"
+      },
+      {
+       "document_id": "45"
+      },
+      {
+       "document_id": "46"
+      },
+      {
+       "document_id": "47"
+      },
+      {
+       "document_id": "48"
+      },
+      {
+       "document_id": "49"
+      }
+     ]
+    }
+   ],
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "5 contractor questions are open, none known to be late",
+   "missing": [],
+   "needs": [
+    {
+     "id": "same_number",
+     "count": 2,
+     "what": "document numbers are used by more than one file",
+     "title": "The app does not guess which file governs",
+     "why": "2 numbers appear in 4 files, and the app cannot tell from the papers which one to use. Until a person looks, any of them could be the one that counts.",
+     "decide": "Which file should everyone use?",
+     "foot": "Nothing is deleted.",
+     "rows": [
+      {
+       "name": "INV-1",
+       "text": "Invented plan",
+       "note": "2 files"
+      }
+     ]
+    },
+    {
+     "id": "missing",
+     "count": 5,
+     "what": "cited standards are missing and not asked for yet",
+     "title": "3 standards account for 21 of the 23 citations on this list",
+     "why": "Our papers cite these standards. Until a licensed copy is added, a review says the standard is not held and leaves that point to an engineer.",
+     "decide": "Buy a licensed copy, or have an engineer check these points by hand?",
+     "foot": "The 4 cited most of 5 are shown.",
+     "rows": [
+      {
+       "name": "INV 2",
+       "text": "INV",
+       "note": "9 citations"
+      },
+      {
+       "name": "INV 3",
+       "text": "INV",
+       "note": "9 citations"
+      },
+      {
+       "name": "INV 1",
+       "text": "INV",
+       "note": "3 citations"
+      },
+      {
+       "name": "INV 4",
+       "text": "INV",
+       "note": "1 citation"
+      }
+     ]
+    },
+    {
+     "id": "role",
+     "count": 5,
+     "what": "papers still need a person to say what they are for",
+     "title": "Say what each paper is for",
+     "why": "Each paper is the contract, a standard, or something to review. This tells the app whether to check other papers against it, or to check it.",
+     "decide": "What is each paper for: the contract, a standard, or something to review?",
+     "foot": null,
+     "rows": []
+    }
+   ]
+  }
+ },
+ {
+  "name": "one paper, suggestions unread",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 5,
+     "dated": 4,
+     "undated": 1,
+     "due_later": 0,
+     "late": {
+      "count": 0,
+      "rows": []
+     },
+     "waiting": {
+      "count": 0,
+      "by_kind": {
+       "TQ": 0
+      },
+      "rows": []
+     },
+     "due": []
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 1,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [
+    {
+     "identifier": "INV 1",
+     "standard_family": "INV",
+     "status": "MISSING_LOCALLY",
+     "cited_by": [
+      {
+       "document_id": "0"
+      }
+     ]
+    }
+   ],
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "5 contractor questions are open, none known to be late",
+   "missing": [],
+   "needs": [
+    {
+     "id": "missing",
+     "count": 1,
+     "what": "cited standard is missing and not asked for yet",
+     "title": "The app cannot check against a standard it does not hold",
+     "why": "Our papers cite these standards. Until a licensed copy is added, a review says the standard is not held and leaves that point to an engineer.",
+     "decide": "Buy a licensed copy, or have an engineer check these points by hand?",
+     "foot": null,
+     "rows": [
+      {
+       "name": "INV 1",
+       "text": "INV",
+       "note": "1 citation"
+      }
+     ]
+    },
+    {
+     "id": "role",
+     "count": 1,
+     "what": "paper still needs a person to say what it is for",
+     "title": "Say what each paper is for",
+     "why": "Each paper is the contract, a standard, or something to review. This tells the app whether to check other papers against it, or to check it.",
+     "decide": "What is each paper for: the contract, a standard, or something to review?",
+     "foot": null,
+     "rows": []
+    }
+   ]
+  }
+ },
+ {
+  "name": "papers with no suggestion",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 5,
+     "dated": 4,
+     "undated": 1,
+     "due_later": 0,
+     "late": {
+      "count": 0,
+      "rows": []
+     },
+     "waiting": {
+      "count": 0,
+      "by_kind": {
+       "TQ": 0
+      },
+      "rows": []
+     },
+     "due": []
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 3,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [],
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "5 contractor questions are open, none known to be late",
+   "missing": [],
+   "needs": [
+    {
+     "id": "role",
+     "count": 3,
+     "what": "papers still need a person to say what they are for",
+     "title": "Say what each paper is for",
+     "why": "Each paper is the contract, a standard, or something to review. This tells the app whether to check other papers against it, or to check it.",
+     "decide": "What is each paper for: the contract, a standard, or something to review?",
+     "foot": null,
+     "rows": []
+    }
+   ]
+  }
+ },
+ {
+  "name": "reviews",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 5,
+     "dated": 4,
+     "undated": 1,
+     "due_later": 0,
+     "late": {
+      "count": 0,
+      "rows": []
+     },
+     "waiting": {
+      "count": 0,
+      "by_kind": {
+       "TQ": 0
+      },
+      "rows": []
+     },
+     "due": []
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 0,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 6,
+    "recent": [
+     {
+      "review_run_id": "r1",
+      "status": "completed",
+      "submittal_filename": "invented.pdf",
+      "general_counts": {
+       "comments": 1
+      }
+     },
+     {
+      "review_run_id": "r2",
+      "status": "completed",
+      "submittal_filename": null,
+      "general_counts": null
+     },
+     {
+      "review_run_id": "r3",
+      "status": "completed",
+      "submittal_filename": "signed.pdf",
+      "general_signoff": "signed"
+     }
+    ]
+   },
+   "missing": [],
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "5 contractor questions are open, none known to be late",
+   "missing": [],
+   "needs": [
+    {
+     "id": "reviews",
+     "count": 6,
+     "what": "reviews are not signed off",
+     "title": "An engineer signs before anything goes to the contractor",
+     "why": "The app wrote the comments and marked them “AI, to be checked”. An engineer keeps, changes or drops each one, then signs.",
+     "decide": "Which engineer checks and signs them?",
+     "foot": "The newest 2 of 6 are shown. The list holds them all.",
+     "rows": [
+      {
+       "name": "",
+       "text": "invented.pdf",
+       "note": "1 comment"
+      },
+      {
+       "name": "",
+       "text": "A paper",
+       "note": ""
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "system checks only",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 5,
+     "dated": 4,
+     "undated": 1,
+     "due_later": 0,
+     "late": {
+      "count": 0,
+      "rows": []
+     },
+     "waiting": {
+      "count": 0,
+      "by_kind": {
+       "TQ": 0
+      },
+      "rows": []
+     },
+     "due": []
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 0,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [],
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": [
+    {
+     "code": "a",
+     "severity": "warning",
+     "message": "m"
+    },
+    {
+     "code": "a",
+     "severity": "warning",
+     "message": "m"
+    },
+    {
+     "code": "b",
+     "severity": "info",
+     "message": "m"
+    }
+   ]
+  },
+  "says": {
+   "headline": "5 contractor questions are open, none known to be late",
+   "missing": [],
+   "needs": [
+    {
+     "id": "system",
+     "count": 1,
+     "what": "part of the app needs a technical check",
+     "title": "The app found something about itself to look at",
+     "why": "These are about the app and how it reads papers, not about a reply. Each one is listed under “System details” at the bottom of the Dashboard.",
+     "decide": null,
+     "foot": null,
+     "rows": []
+    }
+   ]
+  }
+ },
+ {
+  "name": "queries switched off",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": null,
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 0,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [],
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "Nothing needs you right now",
+   "missing": [],
+   "needs": []
+  }
+ },
+ {
+  "name": "brief unreadable",
+  "figures": {
+   "brief": null,
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [],
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "Today’s figures could not be read",
+   "missing": [
+    "queries and papers"
+   ],
+   "needs": []
+  }
+ },
+ {
+  "name": "reviews unreadable",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 5,
+     "dated": 4,
+     "undated": 1,
+     "due_later": 0,
+     "late": {
+      "count": 0,
+      "rows": []
+     },
+     "waiting": {
+      "count": 0,
+      "by_kind": {
+       "TQ": 0
+      },
+      "rows": []
+     },
+     "due": []
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 0,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": null,
+   "missing": null,
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "5 contractor questions are open, none known to be late",
+   "missing": [
+    "reviews",
+    "missing standards"
+   ],
+   "needs": []
+  }
+ },
+ {
+  "name": "subjects with their own number, 1",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 5,
+     "dated": 4,
+     "undated": 1,
+     "due_later": 0,
+     "late": {
+      "count": 4,
+      "rows": [
+       {
+        "id": "s0",
+        "ref": "TQ-12",
+        "kind": "TQ",
+        "subject": "TQ-120 follow up to TQ-12",
+        "title_short": null,
+        "about": null,
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "s1",
+        "ref": "TQ-12",
+        "kind": "TQ",
+        "subject": "TQ-00012 (TQ-12) clarification",
+        "title_short": null,
+        "about": null,
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "s2",
+        "ref": "TQ-12",
+        "kind": "TQ",
+        "subject": "Pump-TQ-12-Rev2",
+        "title_short": null,
+        "about": null,
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "s3",
+        "ref": "90000-ABC-TQ-00012",
+        "kind": "TQ",
+        "subject": "90000-ABC-TQ-00012 Seal gas",
+        "title_short": null,
+        "about": null,
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       }
+      ]
+     },
+     "waiting": {
+      "count": 1,
+      "by_kind": {
+       "CFC": 1
+      },
+      "rows": [
+       {
+        "id": "5",
+        "ref": "INV-ACME-CFC-00005",
+        "kind": "CFC",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -1,
+        "status": "Awaiting approval",
+        "next_action": ""
+       }
+      ]
+     },
+     "due": []
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 0,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [],
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "4 contractor questions are late and 1 reply waits for approval",
+   "missing": [],
+   "needs": [
+    {
+     "id": "late",
+     "count": 4,
+     "what": "contractor questions are past their deadline",
+     "title": "All of them have an approved reply that is not sent",
+     "why": "A late reply can hold up the contractor’s work.",
+     "decide": "Who sends the approved replies today?",
+     "foot": null,
+     "rows": [
+      {
+       "name": "TQ-12",
+       "text": "TQ-120 follow up to",
+       "note": "9 days overdue, approved, not sent"
+      },
+      {
+       "name": "TQ-12",
+       "text": "Clarification",
+       "note": "9 days overdue, approved, not sent"
+      },
+      {
+       "name": "TQ-12",
+       "text": "Pump Rev2",
+       "note": "9 days overdue, approved, not sent"
+      },
+      {
+       "name": "TQ-00012",
+       "text": "90000-ABC Seal gas",
+       "note": "9 days overdue, approved, not sent"
+      }
+     ]
+    },
+    {
+     "id": "waiting",
+     "count": 1,
+     "what": "reply is ready for approval",
+     "title": "Read CFC-00005 first: it is overdue",
+     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
+     "decide": "Who reads and approves them?",
+     "foot": null,
+     "rows": [
+      {
+       "name": "CFC-00005",
+       "text": "Invented lining",
+       "note": "1 day overdue"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "subjects with their own number, 2",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 5,
+     "dated": 4,
+     "undated": 1,
+     "due_later": 0,
+     "late": {
+      "count": 4,
+      "rows": [
+       {
+        "id": "s4",
+        "ref": "90000-ABC-TQ-00012",
+        "kind": "TQ",
+        "subject": "Re: TQ-12 pump seal",
+        "title_short": null,
+        "about": null,
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "s5",
+        "ref": "CFC-7",
+        "kind": "TQ",
+        "subject": "CFC-7: Hot_Oil_Pump_Rev2.pdf",
+        "title_short": null,
+        "about": null,
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "s6",
+        "ref": "CFC-7",
+        "kind": "TQ",
+        "subject": "CFC-007",
+        "title_short": null,
+        "about": null,
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "s7",
+        "ref": "IQ-A-3",
+        "kind": "TQ",
+        "subject": "Seal-Gas-Panel-P-101",
+        "title_short": null,
+        "about": null,
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       }
+      ]
+     },
+     "waiting": {
+      "count": 1,
+      "by_kind": {
+       "CFC": 1
+      },
+      "rows": [
+       {
+        "id": "5",
+        "ref": "INV-ACME-CFC-00005",
+        "kind": "CFC",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -1,
+        "status": "Awaiting approval",
+        "next_action": ""
+       }
+      ]
+     },
+     "due": []
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 0,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [],
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "4 contractor questions are late and 1 reply waits for approval",
+   "missing": [],
+   "needs": [
+    {
+     "id": "late",
+     "count": 4,
+     "what": "contractor questions are past their deadline",
+     "title": "All of them have an approved reply that is not sent",
+     "why": "A late reply can hold up the contractor’s work.",
+     "decide": "Who sends the approved replies today?",
+     "foot": null,
+     "rows": [
+      {
+       "name": "TQ-00012",
+       "text": "Re: pump seal",
+       "note": "9 days overdue, approved, not sent"
+      },
+      {
+       "name": "CFC-7",
+       "text": "Hot Oil Pump Rev2",
+       "note": "9 days overdue, approved, not sent"
+      },
+      {
+       "name": "CFC-7",
+       "text": "CFC-007",
+       "note": "9 days overdue, approved, not sent"
+      },
+      {
+       "name": "IQ-A-3",
+       "text": "Seal gas panel P-101",
+       "note": "9 days overdue, approved, not sent"
+      }
+     ]
+    },
+    {
+     "id": "waiting",
+     "count": 1,
+     "what": "reply is ready for approval",
+     "title": "Read CFC-00005 first: it is overdue",
+     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
+     "decide": "Who reads and approves them?",
+     "foot": null,
+     "rows": [
+      {
+       "name": "CFC-00005",
+       "text": "Invented lining",
+       "note": "1 day overdue"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "subjects with their own number, 3",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 5,
+     "dated": 4,
+     "undated": 1,
+     "due_later": 0,
+     "late": {
+      "count": 4,
+      "rows": [
+       {
+        "id": "s8",
+        "ref": "TQ-12",
+        "kind": "TQ",
+        "subject": "(TQ-12)",
+        "title_short": null,
+        "about": null,
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "s9",
+        "ref": "TQ-5",
+        "kind": "TQ",
+        "subject": "tank_level note",
+        "title_short": null,
+        "about": null,
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "s10",
+        "ref": null,
+        "kind": "TQ",
+        "subject": "12",
+        "title_short": null,
+        "about": null,
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "s11",
+        "ref": "TQ-12",
+        "kind": "TQ",
+        "subject": "TQ 12 - Nozzle loads.",
+        "title_short": null,
+        "about": null,
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       }
+      ]
+     },
+     "waiting": {
+      "count": 1,
+      "by_kind": {
+       "CFC": 1
+      },
+      "rows": [
+       {
+        "id": "5",
+        "ref": "INV-ACME-CFC-00005",
+        "kind": "CFC",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -1,
+        "status": "Awaiting approval",
+        "next_action": ""
+       }
+      ]
+     },
+     "due": []
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 0,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [],
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "4 contractor questions are late and 1 reply waits for approval",
+   "missing": [],
+   "needs": [
+    {
+     "id": "late",
+     "count": 4,
+     "what": "contractor questions are past their deadline",
+     "title": "All of them have an approved reply that is not sent",
+     "why": "A late reply can hold up the contractor’s work.",
+     "decide": "Who sends the approved replies today?",
+     "foot": null,
+     "rows": [
+      {
+       "name": "TQ-12",
+       "text": "(TQ-12)",
+       "note": "9 days overdue, approved, not sent"
+      },
+      {
+       "name": "TQ-5",
+       "text": "Tank_level note",
+       "note": "9 days overdue, approved, not sent"
+      },
+      {
+       "name": "",
+       "text": "No subject",
+       "note": "9 days overdue, approved, not sent"
+      },
+      {
+       "name": "TQ-12",
+       "text": "Nozzle loads.",
+       "note": "9 days overdue, approved, not sent"
+      }
+     ]
+    },
+    {
+     "id": "waiting",
+     "count": 1,
+     "what": "reply is ready for approval",
+     "title": "Read CFC-00005 first: it is overdue",
+     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
+     "decide": "Who reads and approves them?",
+     "foot": null,
+     "rows": [
+      {
+       "name": "CFC-00005",
+       "text": "Invented lining",
+       "note": "1 day overdue"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "approved, not sent",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 6,
+     "dated": 2,
+     "undated": 4,
+     "due_later": 0,
+     "late": {
+      "count": 0,
+      "rows": []
+     },
+     "waiting": {
+      "count": 0,
+      "by_kind": {},
+      "rows": []
+     },
+     "due": [],
+     "approved": {
+      "count": 6,
+      "rows": [
+       {
+        "id": "ap0",
+        "ref": "TQ-70",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": 1,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "ap1",
+        "ref": "TQ-71",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": 3,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "ap2",
+        "ref": "TQ-72",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": null,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "ap3",
+        "ref": "TQ-73",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": null,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "ap4",
+        "ref": "TQ-74",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": null,
+        "status": "Approved",
+        "next_action": ""
+       }
+      ]
+     }
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 0,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [],
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "6 contractor questions are open, none known to be late",
+   "missing": [],
+   "needs": [
+    {
+     "id": "approved",
+     "count": 6,
+     "what": "approved replies are not sent yet",
+     "title": "Only the sending is left",
+     "why": "An engineer has approved these replies. The app never sends a reply to a contractor by itself: a person sends it, then marks it as sent.",
+     "decide": "Who sends them to the contractor?",
+     "foot": "The first 4 of 6 are shown.",
+     "rows": [
+      {
+       "name": "TQ-70",
+       "text": "Invented lining",
+       "note": "1 day left"
+      },
+      {
+       "name": "TQ-71",
+       "text": "Invented lining",
+       "note": "3 days left"
+      },
+      {
+       "name": "TQ-72",
+       "text": "Invented lining",
+       "note": "No clear deadline"
+      },
+      {
+       "name": "TQ-73",
+       "text": "Invented lining",
+       "note": "No clear deadline"
+      }
+     ]
+    }
+   ]
+  }
+ }
+]

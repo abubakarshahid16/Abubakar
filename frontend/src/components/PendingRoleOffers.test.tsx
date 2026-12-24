@@ -34,11 +34,11 @@ describe("PendingRoleOffers", () => {
     const done = vi.fn();
     render(<PendingRoleOffers onDone={done} />);
     expect(await screen.findByTestId("pending-role-offer")).toHaveTextContent(
-      "3 parts of one split file (read as contract documents); 1 is a guess from the opening words. Suggested role: contract document.",
+      "3 parts of one split file (read as contract documents); 1 is a guess from the opening words. Suggested use: contract document.",
     );
     expect(setRoleBulk).not.toHaveBeenCalled();
     offers = { can_confirm: true, total: 0, groups: [] };
-    await userEvent.click(screen.getByRole("button", { name: "Set role for these 3" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save this for these 3" }));
     await waitFor(() => expect(setRoleBulk).toHaveBeenCalledWith({ document_ids: ["a", "b", "c"], document_role: "CONTRACT_DOCUMENT" }));
     await waitFor(() => expect(done).toHaveBeenCalled());
   });
@@ -49,15 +49,15 @@ describe("PendingRoleOffers", () => {
     offers = { can_confirm: true, total: 8, groups: [parts, loose] };
     render(<PendingRoleOffers />);
     const rows = await screen.findAllByTestId("pending-role-offer");
-    expect(rows[0]).toHaveTextContent("4 papers with no role (read as procedures that are parts of a contract). Suggested role: contract document.");
-    expect(rows[1]).toHaveTextContent("4 parts of one split file (read as procedures). Suggested role: contractor submittal.");
+    expect(rows[0]).toHaveTextContent("4 papers with no use chosen (read as procedures that are parts of a contract). Suggested use: contract document.");
+    expect(rows[1]).toHaveTextContent("4 parts of one split file (read as procedures). Suggested use: contractor submittal.");
     expect(rows[1]).not.toHaveTextContent("Set the role");
   });
 
   it("says the real number sent when a group is past the cap", async () => {
     offers = { can_confirm: true, total: 900, groups: [{ ...group, count: 900, sent: 500 }] };
     render(<PendingRoleOffers />);
-    expect(await screen.findByRole("button", { name: "Set role for the first 500 of 900" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Save this for the first 500 of 900" })).toBeInTheDocument();
   });
 
   it("gives a person who is not an administrator the words and no button", async () => {
@@ -71,7 +71,7 @@ describe("PendingRoleOffers", () => {
     offers = { can_confirm: true, total: 3, groups: [group] };
     setRoleBulk.mockResolvedValue({ ok: true, data: { failed: [{ document_id: "a", reason: "not_found" }] } });
     render(<PendingRoleOffers />);
-    await userEvent.click(await screen.findByRole("button", { name: "Set role for these 3" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("not set for every paper");
+    await userEvent.click(await screen.findByRole("button", { name: "Save this for these 3" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("not saved for every paper");
   });
 });

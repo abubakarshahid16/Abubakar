@@ -123,7 +123,8 @@ FIXED_TYPES: dict[str, str] = {
     LETTER: "Correspondence: letter",
     "company_procedure": "Company procedure or regulation",
     "list": "List or register",
-    "design_paper": "Other design paper",
+    "requisition": "Requisition or purchase order",
+    "design_paper": "Design paper, type unclear",
     UNKNOWN: "Unknown",
 }
 #: The type buttons, in the owner's order, with their plain words (owner item 9).
@@ -139,12 +140,15 @@ BUTTONS: tuple[tuple[str, str], ...] = (
     ("specification", "Specification"),
     ("study", "Studies and reports"),
     ("list", "Lists and registers"),
-    ("design", "Other design papers"),
+    ("requisition", "Requisition"),
+    ("design", "Design paper, type unclear"),
     ("correspondence", "Correspondence"),
     ("submittal", "Submittal"),
-    ("other", "Other"),
+    ("other", "Type unclear"),
 )
 BUTTON_IDS = tuple(b for b, _w in BUTTONS)
+#: Two ids, one fact for a reader: nobody knows yet what the paper is (owner, 24 Dec 2026: no catch-all group). Every page shows them as one.
+SHOWN_AS = {"design": "other"}
 #: A base kind (of the kind list or the fixed types) -> its button. Anything else falls to the role, then "other".
 _BUTTON_OF_KIND = {
     "contract": "contract",
@@ -160,6 +164,7 @@ _BUTTON_OF_KIND = {
     "report": "study",
     "company_procedure": "company",
     "list": "list",
+    "requisition": "requisition",
     "design_paper": "design",
     "tq": "correspondence",
     "cfc": "correspondence",

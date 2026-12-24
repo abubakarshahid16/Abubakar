@@ -212,9 +212,9 @@ def test_the_scan_finds_what_a_text_search_would_miss():
 
 def test_a_guarded_function_runs_under_the_lock(pdf):
     """The two exports that build a document from nothing are wrapped whole by `guarded`."""
-    from app import deliverables, review
+    from app import management_report, review
 
-    for fn in (review.render_report, deliverables.render_management_report):
+    for fn in (review.render_report, management_report.render):
         assert getattr(fn, "__wrapped__", None) is not None, (
             f"{fn.__name__} is not guarded"
         )

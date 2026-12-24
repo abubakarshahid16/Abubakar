@@ -65,10 +65,10 @@ describe("the register of reviews", () => {
     expect(screen.getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Document", "CRS files", "Date", "Status", "Comments", "Points"]);
     const cells = (n: string) => within(rowOf(n)).getAllByRole("cell").map((c) => c.textContent);
     const lead = (n: string) => { const c = cells(n); return [c[0], c[2], c[3], c[4], c[5]]; };
-    expect(lead("alpha.pdf")).toEqual(["alpha.pdf", expect.stringMatching(/2026|Oct/), "Finished", "7", "40"]);
+    expect(lead("alpha.pdf")).toEqual(["alpha.pdf", expect.stringMatching(/2026|Oct/), "Not signed off yet", "7", "40"]);
     expect(cells("beta.pdf")[3]).toBe("Running");
     expect(cells("gamma.pdf")[3]).toBe("Failed");
-    expect(cells("delta.pdf")[3]).toBe("Signed");
+    expect(cells("delta.pdf")[3]).toBe("Signed off");
     // a running review has no counts: nothing is drawn, never 0
     expect(cells("beta.pdf").slice(4, 6)).toEqual(["", ""]);
     expect(screen.getByTestId("crs-runs-count")).toHaveTextContent("4 reviews on documents you may open");
@@ -125,7 +125,7 @@ describe("the register of reviews", () => {
     render(<ReviewCrsList />);
     await screen.findByText("old1.pdf");
     expect(within(rowOf("old1.pdf")).getAllByRole("cell")[3]).toHaveTextContent("Signed");
-    expect(within(rowOf("old2.pdf")).getAllByRole("cell")[3]).toHaveTextContent("Finished");
+    expect(within(rowOf("old2.pdf")).getAllByRole("cell")[3]).toHaveTextContent("Not signed off yet");
     expect(within(rowOf("old2.pdf")).getAllByRole("cell")[5]).toHaveTextContent("12");
     await userEvent.click(screen.getByRole("button", { name: "Team copy of old2.pdf" }));
     expect(exportCrs).toHaveBeenCalledWith("old2", "internal");
@@ -144,8 +144,9 @@ describe("the register of reviews", () => {
   });
 
   it("tells the status words by the facts: a signed review changed after signing says so", () => {
-    expect(registerStatus(general("a", { general_signoff: "changed" }))).toBe("Changed since signing");
-    expect(registerStatus(general("a", { general_counts: { points: 3, comments: 1, stopped: true } }))).toBe("Finished (stopped early)");
+    expect(registerStatus(earlier("e", { engineer_final_code: "B" }))).toBe("Final code recorded, not signed"); // not counted as unsigned on the Dashboard
+    expect(registerStatus(general("a", { general_signoff: "changed" }))).toBe("Changed since sign-off");
+    expect(registerStatus(general("a", { general_counts: { points: 3, comments: 1, stopped: true } }))).toBe("Not signed off yet (stopped early)");
     expect(filesOf(general("a", { status: "stopped" }), true).map((f) => f.copy)).toEqual(["team", "crs"]);
     expect(filesOf(earlier("o"), false)).toEqual([]);
   });
@@ -222,7 +223,7 @@ describe("the register, follow-up", () => {
     expect(reviewRunsPage).toHaveBeenCalledTimes(1);
     await act(async () => { await vi.advanceTimersByTimeAsync(REFRESH_SECONDS * 1000 + 100); });
     expect(await screen.findByText("fresh.pdf")).toBeInTheDocument(); // a review started meanwhile appears, and the run finished
-    expect(within(rowOf("alpha.pdf")).getAllByRole("cell")[3]).toHaveTextContent("Finished");
+    expect(within(rowOf("alpha.pdf")).getAllByRole("cell")[3]).toHaveTextContent("Not signed off yet");
     const calls = reviewRunsPage.mock.calls.length;
     await act(async () => { await vi.advanceTimersByTimeAsync(REFRESH_SECONDS * 3000); });
     expect(reviewRunsPage.mock.calls.length).toBe(calls); // nothing is running now: no more refreshes

@@ -233,7 +233,7 @@ describe("startNewReview", () => {
     document.mockResolvedValue({ ok: true, data: { id: "doc-8", status: "ready", document_role: null } });
     const outcome = await startNewReview(file, () => {}, noWait);
     expect(outcome.ok).toBe(false);
-    if (!outcome.ok) expect(outcome.message).toMatch(/already in the library as a document with no role set/);
+    if (!outcome.ok) expect(outcome.message).toMatch(/already in the library as a document with no use chosen/);
     expect(setRoleBulk).not.toHaveBeenCalled();
     expect(calls).not.toContain("start");
   });

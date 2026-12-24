@@ -37,7 +37,7 @@ export function AnalysisControls({ ctx }: { ctx: ControlsContext }) {
           </select>
           {comparisonType && <span className="mt-1 block text-xs font-normal normal-case text-slateish-500">Pick the documents for this workflow; the system will not invent an authoritative baseline.</span>}
         </label>
-        <div aria-label="Search in"><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slateish-400">Search in</p><p className="mb-2 text-xs text-slateish-400">Leave all filters clear to search across every indexed document. Select a category only when you want to narrow the run.</p>
+        <div aria-label="Search in"><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slateish-400">Search in</p><p className="mb-2 text-xs text-slateish-400">Leave all filters clear to search across every paper the app has read. Select a category only when you want to narrow the run.</p>
           <TypeFilter vocabulary={typeVocabulary} selected={selectedTypes} onToggle={store.toggleType} onClear={store.clearTypes} applied={appliedScope} label="Document categories" layout="column" />
           {appliedScope === null && pendingFilterNotice(selectedTypes) !== null && <p className="mt-1 text-xs text-slateish-400">{pendingFilterNotice(selectedTypes)}</p>}
         </div>

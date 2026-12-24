@@ -72,6 +72,7 @@ def counts(allowed_document_ids) -> dict:
     by_role: dict[str | None, int] = {}
     pairs: dict[tuple[str, str | None], int] = {}
     for doc, kind in per_kind.items():
+        kind = R.SHOWN_AS.get(kind, kind)  # one "Type unclear", as in the count by kind
         role = roles.get(doc) or None
         by_role[role] = by_role.get(role, 0) + 1
         pairs[(kind, role)] = pairs.get((kind, role), 0) + 1

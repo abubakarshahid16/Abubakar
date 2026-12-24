@@ -28,7 +28,7 @@ export interface LandingRow {
 }
 
 /** One plain line for a paper with no role recorded. Nothing sets the role: the review treats it as a contractor paper. */
-export const NO_ROLE_LINE = "No role set yet: it is reviewed as a contractor document";
+export const NO_ROLE_LINE = "Nobody has said what it is for yet: it is reviewed as a contractor’s paper";
 
 function time(value: string | null | undefined): number | null {
   if (!value) return null;

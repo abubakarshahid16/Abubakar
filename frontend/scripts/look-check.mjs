@@ -26,7 +26,7 @@ const OUT = process.argv[3] ?? null;
 export const PAGES = [
   ["/dashboard", "Dashboard"], ["/review", "AI Submittal Review"], ["/documents", "Documents"], ["/standards", "Standards Library"],
   ["/analysis", "Analysis Hub"], ["/chat", "Chat"], ["/reports", "CRS & Reports"], ["/deliverables", "Deliverables"],
-  ["/ingestion", "Ingestion"], ["/technicalQueries", "Technical Queries and CFCs"], ["/admin", "Administration"],
+  ["/ingestion", "Files being read"], ["/technicalQueries", "Technical Queries and CFCs"], ["/admin", "Administration"],
 ];
 export const MIN_CONTRAST = 4.5;
 // LOOK_CHECK_ONLY="/kit.html|Shared kit": measure just that page (the kit's preview) instead of the 11 menu pages

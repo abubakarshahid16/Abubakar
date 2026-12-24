@@ -64,7 +64,7 @@ def _title_page(code: str, title: str) -> str:
     ("CN", "WIDGET DESIGN CRITERIA & PHILOSOPHY", "specification"),
     ("RT", "WIDGET SIZING REPORT", "calculation"), ("RT", "WIDGET REGISTER", "list"), ("RT", "WIDGET REPORT", "study"),
     ("PP", "WIDGET EXECUTION PLAN", "procedure"), ("PP", "GEOTECHNICAL PROJECT EXECUTION PLAN", "procedure"),
-    ("PP", "GEOTECHNICAL WIDGET REPORT", "study"), ("PP", "TOPOGRAPHIC WIDGET DETECTION", "study"),
+    ("PP", "WIDGET STUDY PROCEDURE", "procedure"), ("PP", "GEOTECHNICAL WIDGET REPORT", "study"), ("PP", "TOPOGRAPHIC WIDGET DETECTION", "study"),
     ("JSD", "WIDGET MANAGEMENT PLAN", "procedure"),
     ("NM", "CAUSE & EFFECT DIAGRAM", "drawing"), ("NM", "WIDGET CABLE SCHEDULE", "list"),
 ])
@@ -101,7 +101,7 @@ def test_the_title_block_decides_the_kind_even_when_its_number_is_written_differ
     ("SCHEDULE_Z_Attachment.pdf", "", "contract"),
     ("Invented Project.pdf", "Invented Project Tender No. ZZ99 Hourly Rate", "contract"),
     ("Invented Terms.pdf", "SCHEDULE Z - ATTACHMENT 1 Widgets", "contract"),
-    ("Cable Schedule.pdf", "x", "design"), ("Widget Project Schedule Level 3.pdf", "x", "design"),
+    ("Cable Schedule.pdf", "x", "list"), ("Widget Project Schedule Level 3.pdf", "x", "list"),
     ("Invented Project.pdf", "", "contract"),  # not read yet: stays where its role puts it
     ("Widget Dimensions.pdf", "Widget table " * 40 + "CONTRACT NO: 1", "design"),  # the frame of a design sheet, not a contract page
     ("Widget Cases.pdf", "Stream description", "design"),
@@ -185,3 +185,37 @@ def test_the_review_picker_keeps_the_contract_package_and_the_standards_folder_t
     assert group("company", STD) == "Standards"
     assert group("datasheet", "CONTRACTOR_SUBMITTAL") == "Submittals"
     assert (group("company", SUP), group(None, None)) == ("Other", "Other")
+
+
+@pytest.mark.parametrize(("name", "title", "role", "button"), [
+    # owner, 24 Dec 2026: "Type unclear" stood beside a title that says what the paper is
+    ("INV-1.pdf", "Widget transfer welding procedure", "CONTRACTOR_SUBMITTAL", "procedure"),
+    ("INV-2 isometric drawing.pdf", None, None, "drawing"),
+    ("INV-3.pdf", "Widget stress calculation", "COMPANY_STANDARD", "calculation"),
+    ("INV-4.pdf", "Pump datasheet for a widget", "SUPPORTING_DOCUMENT", "datasheet"),
+    # about another paper, or saying nothing: never a guess
+    ("INV-5.pdf", "Comments on the pump datasheet", None, "other"),
+    ("INV-6.pdf", "RE: widget layout drawing", None, "other"),
+    ("INV-9.pdf", "Widget air material requisition", None, "requisition"),
+    ("INV-7.pdf", "Widget story", "CONTRACTOR_SUBMITTAL", "submittal"),
+    ("INV-8 pump datasheet.pdf", "Widget story", None, "other"),  # its own title goes before the name of its file
+])
+def test_a_plain_title_says_what_a_paper_is_when_nothing_else_does(name, title, role, button):
+    _doc("d", name, role, "")
+    with connect() as conn:
+        conn.execute("INSERT OR IGNORE INTO document_classification(document_id, suggested_by) VALUES('d','none')")
+        conn.execute("UPDATE document_classification SET title = ? WHERE document_id = 'd'", (title,))
+        conn.commit()
+    assert _button("d") == button
+
+
+def test_what_nobody_knows_yet_is_one_group_for_a_reader():
+    """Owner, 24 Dec 2026: "Design paper, type unclear" beside "Type unclear" read as two groups of the same thing."""
+    _doc("a", "Widget Cases.pdf", CON, "Stream description")
+    _doc("b", "Widget story.pdf", None, "Stream description")
+    # an address kept from before still opens the list
+    rows = L.listing(access.AccessScope(user_id=None, allowed_document_ids=frozenset("ab")), button="design")
+    assert (rows["button"], rows["total"]) == ("other", 2)
+    ids = [x["id"] for x in rows["buttons"]]
+    assert "design" not in ids and next(x["count"] for x in rows["buttons"] if x["id"] == "other") == 2
+    assert next(x["count"] for x in rows["needs"] if x["id"] == "kind") == 2

@@ -426,6 +426,15 @@ def _probe_ollama() -> dict:
     return info
 
 
+def all_warnings(allowed: Allowed = None, host: bool = True) -> list[dict]:
+    """Every warning the Dashboard shows: the one list, read by the metrics below and by the management report."""
+    return [
+        *warnings(allowed, host),
+        *answer_model_notice.warnings(models(), host),
+        *ai_task_runner.warnings(),
+    ]
+
+
 def warnings(allowed: Allowed = None, host: bool = True) -> list[dict]:
     """Conditions an operator must not have to infer from the numbers.
 
@@ -659,9 +668,5 @@ def snapshot(worker_status: dict, allowed: Allowed = None,
         "vector_store": _vector_store_status(host),
         "worker": _scoped_worker(worker_status, allowed, corpus_wide),
         # Order 173.2: plus a note when the AI review steps run on a fallback model.
-        "warnings": [
-            *warnings(allowed, host),
-            *answer_model_notice.warnings(models(), host),
-            *ai_task_runner.warnings(),
-        ],
+        "warnings": all_warnings(allowed, host),
     }

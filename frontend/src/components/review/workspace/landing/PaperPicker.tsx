@@ -36,7 +36,7 @@ function leftOut(boundary: string): string | null {
   return [m[1] ? "The CRS template is not counted." : "", m[2] ? `${m[2].replace(/^; /, "")}.`.replace(/^./, (c) => c.toUpperCase()) : ""].filter(Boolean).join(" ");
 }
 /** The Submittals group is the papers whose ROLE is contractor submittal, whatever sort of paper they are: the Documents page counts those under their kind. */
-const SUBMITTALS_NOTE = "Papers whose role is contractor submittal, whatever sort of paper they are (a datasheet, a procedure, a study). The Documents page counts them under that sort.";
+const SUBMITTALS_NOTE = "Papers a contractor sent for review, of any type: a datasheet, a procedure, a study.";
 
 export function PaperPicker({ chosen, onChoose, onLoaded }: {
   chosen: string;
