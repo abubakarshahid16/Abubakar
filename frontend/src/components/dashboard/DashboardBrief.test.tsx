@@ -91,7 +91,7 @@ describe("the list of what needs a person", () => {
     const papers = figures(brief({ role: 5 }));
     const title = (roles: Figures["roles"]) => needs({ ...papers, roles }).find((x) => x.id === "role")!.title;
     expect(title(undefined)).toBe("Say what each paper is for");
-    expect(title({ total: 0, groups: [] } as never)).toBe("The app has no suggestion for these papers");
+    expect(title({ total: 0, groups: [] } as never)).toBe("Say what each paper is for");
     expect(missingFigures({ ...papers, roles: null })).toContain("suggested uses of papers");
     expect(needs(figures(brief({ late: [q("1", -3, "Failed")] })))[0].title).toBe("The late question has stopped and needs a look");
     const none = { ...brief().documents, total: 0, ready: 0, reading: 0, not_searchable: 0 };
