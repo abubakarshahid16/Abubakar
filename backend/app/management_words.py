@@ -17,6 +17,8 @@ from itertools import pairwise
 from typing import Any
 
 ROWS = 4
+#: The app sees only its own sending: the assistant in Chat says the same (`chat_queries.CHECK_FIRST`).
+CHECK_FIRST = "The app knows only the replies it sent itself, so check first whether a reply already went out."
 _TAG = re.compile(r"(?:TQ|CFC|IQ)(?:-[A-Za-z])?-[0-9]+\Z", re.IGNORECASE)
 _FILE_END = re.compile(
     r"\.(pdf|docx?|xlsx?|pptx?|txt|msg|eml|png|jpe?g|tiff?|zip)\s*$", re.IGNORECASE
@@ -180,7 +182,7 @@ def _late(q: dict | None) -> dict | None:
     ready = (
         "reply ready"
         if written
-        else "approved, not sent"
+        else "approved, no sending recorded"
         if approved
         else "stopped"
     )
@@ -199,8 +201,10 @@ def _late(q: dict | None) -> dict | None:
         title = f"{of(written)} {has(written)} a reply to approve"
         decide = "Who reads and approves the replies today?"
     elif approved:
-        title = f"{of(approved)} {has(approved)} an approved reply that is not sent"
-        decide = "Who sends the approved replies today?"
+        title = (
+            f"{of(approved)} {has(approved)} an approved reply with no sending recorded"
+        )
+        decide = "Who checks and sends the approved replies today?"
     else:
         decide = "Who answers these today?"
         if failed:
@@ -209,7 +213,13 @@ def _late(q: dict | None) -> dict | None:
             title = "It has no reply ready yet"
         else:
             title = "None of them has a reply ready"
-    left = f"{start} an engineer\u2019s reading and approval is left. " if written else ""
+    left = (
+        f"{start} an engineer\u2019s reading and approval is left. "
+        if written
+        else f"{CHECK_FIRST} "
+        if approved
+        else ""
+    )
     foot = None
     if count > ROWS:
         foot = f"The {ROWS} longest overdue of {n(count)} are shown."
@@ -276,10 +286,12 @@ def _approved(q: dict | None) -> dict | None:
         "id": "approved",
         "count": count,
         "what": plural(
-            count, "approved reply is not sent yet", "approved replies are not sent yet"
+            count,
+            "approved reply has no sending recorded",
+            "approved replies have no sending recorded",
         ),
-        "title": "Only the sending is left",
-        "why": "An engineer has approved these replies. The app never sends a reply to a contractor by itself: a person sends it, then marks it as sent.",
+        "title": "Check whether they went out, then send",
+        "why": f"An engineer has approved these replies. A person sends them, then marks them as sent. {CHECK_FIRST}",
         "decide": "Who sends them to the contractor?",
         "rows": [_query_row(r) for r in rows],
         "foot": f"The first {n(len(rows))} of {n(count)} are shown."
@@ -399,9 +411,7 @@ def _reviews(reviews: dict | None) -> dict | None:
         "why": "The app wrote the comments and marked them \u201cAI, to be checked\u201d. An engineer keeps, changes or drops each one, then signs.",
         "decide": "Which engineer checks and signs them?",
         "rows": rows,
-        "foot": f"{shown}The list holds them all."
-        if count > len(rows)
-        else None,
+        "foot": f"{shown}The list holds them all." if count > len(rows) else None,
     }
 
 
@@ -410,7 +420,9 @@ def _role(brief: dict | None) -> dict | None:
     if not role or not role["count"]:
         return None
     count = role["count"]
-    ready = min(role.get("suggested") or 0, count)  # the register's own suggestions, the ones its list shows
+    ready = min(
+        role.get("suggested") or 0, count
+    )  # the register's own suggestions, the ones its list shows
     if ready == 0:
         title = "Say what each paper is for"
     elif ready == count:
@@ -455,7 +467,9 @@ def headline(f: dict[str, Any], found: list[dict]) -> str:
         return f"{words} and {wait_words}" if waiting else words
     if waiting:
         known = q["dated"] > 0 and q["undated"] == 0 and f.get("delivery")
-        return f"No known deadline has passed, and {wait_words}" if known else wait_words
+        return (
+            f"No known deadline has passed, and {wait_words}" if known else wait_words
+        )
     still = q["open"] if q else 0
     if still:
         return f"{n(still)} contractor {plural(still, 'question is', 'questions are')} open, none known to be late"
@@ -478,7 +492,7 @@ def missing_figures(f: dict[str, Any]) -> list[str]:
 
 
 def day_words(day: str | date) -> str:
-    """"Thursday 24 December", written out here so the computer's language setting never changes it."""
+    """ "Thursday 24 December", written out here so the computer's language setting never changes it."""
     d = date.fromisoformat(day) if isinstance(day, str) else day
     return f"{DAY[d.weekday()]} {d.day} {MONTH[d.month - 1]}"
 

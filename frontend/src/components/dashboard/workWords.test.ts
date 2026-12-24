@@ -39,15 +39,16 @@ describe("a line of the board", () => {
 });
 
 describe("replies the app cannot see (coordinator, 24 Dec 2026)", () => {
-  const late = kind("CFC", "CFC", 0, { late: 2, late_to_send: 2 });
-  const on = (record: number) => ({ stages: { app: 0, engineer: 0, send: 0, record, done: 0 } });
+  const late = kind("CFC", "CFC", 0, { late: 2, late_to_send: 2, stages: { app: 0, engineer: 0, send: 2, record: 0, done: 0 } });
+  const on = (record: number) => ({ stages: { app: 0, engineer: 1, send: 0, record, done: 0 } });
   it("a late question is never a sure fact: check first, unless its form's own text is already named", () => {
     expect(firstThings(work(late), TODAY, day)[0].why).toContain("Some may already be answered outside the app: check before anything is sent.");
     expect(firstThings(work({ ...late, late_with_text: 1 }), TODAY, day)[0].why).not.toContain("Some may already");
   });
-  it("under the board it is said until replies from outside are on record", () => {
+  it("under the board it is said for as long as one kind with open questions has none on record", () => {
     expect(outsideNote(work(late, kind("TQ", "TQ", 4)))).toContain("already be answered outside the app");
-    expect(outsideNote(work(late, kind("TQ", "TQ", 4, on(1))))).toBe("");
+    expect(outsideNote(work(late, kind("TQ", "TQ", 4, on(1))))).not.toBe("");
+    expect(outsideNote(work(kind("TQ", "TQ", 4, on(1))))).toBe("");
     expect(outsideNote(work(kind("submittal", "submittal", 4, { page: "review" })))).toBe("");
   });
 });
@@ -59,7 +60,7 @@ describe("what to do first", () => {
   it("late, then due this week, then the biggest pile without a deadline with its oldest named, then the submittals to sign (coordinator, 24 Dec 2026)", () => {
     const things = firstThings(work(SUB, TQ, CFC, kind("question", "other question", 1)), TODAY, day);
     expect(things.map((t) => t.key)).toEqual(["late-CFC", "soon-CFC", "order-TQ", "sign-submittal", "order-question"]);
-    expect(things[0]).toMatchObject({ title: "Send the late CFC", search: "?kind=CFC&show=overdue", late: true });
+    expect(things[0]).toMatchObject({ title: "Check and send the late CFC", search: "?kind=CFC&show=overdue", late: true });
     expect(things[1].why).toBe("1 to approve and 1 to send. The first is due tomorrow.");
     expect(things[2]).toMatchObject({ title: "Approve 65 TQs, the oldest first", more: "See all 65" });
     expect(things[2].items!.map((i) => i.id)).toEqual(["old", "next"]);
@@ -72,13 +73,13 @@ describe("what to do first", () => {
     const things = firstThings(work(cfc), TODAY, day);
     expect(things.map((t) => [t.key, t.title, t.search])).toEqual([
       ["late-CFC", "Finish the 2 late CFCs", "?kind=CFC&show=overdue"], ["stopped-CFC", "See why 1 CFC stopped", "?kind=CFC&show=stopped"],
-      ["record", "Close 34 CFCs that already have a reply", "?kind=CFC&show=record"], ["send-CFC", "Send 3 approved CFC replies", "?kind=CFC&show=approved"],
+      ["record", "Close 34 CFCs that already have a reply", "?kind=CFC&show=record"], ["send-CFC", "Check and send 3 approved CFC replies", "?kind=CFC&show=approved"],
     ]);
     const both = firstThings(work(cfc, kind("TQ", "TQ", 0, { stages: { ...stages, send: 0, record: 13 }, search: "?kind=TQ" })), TODAY, day).find((t) => t.key === "record");
     expect([both?.title, both?.search]).toEqual(["Close 47 questions that already have a reply", "?show=record"]);
     expect(things[0].why).toContain("1 of the forms already holds our text, unsigned: ask whether it went out before anything is sent.");
     expect(things[2].why).toContain("The app does not hold 12 of the replies.");
-    expect(workHeadline(work(kind("CFC", "CFC", 0, { stages })))).toBe("3 approved replies are not sent yet, and none waits for an engineer");
+    expect(workHeadline(work(kind("CFC", "CFC", 0, { stages })))).toBe("3 approved replies have no sending recorded, and none waits for an engineer");
   });
   it("one paper that waits as a submittal and as a deliverable is one item", () => {
     expect(workHeadline(work(kind("submittal", "submittal", 1, { page: "review" }), kind("deliverable", "deliverable", 1, { page: "deliverables", twice: 1 })))).toBe("1 item waits for an engineer");

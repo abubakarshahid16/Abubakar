@@ -3,6 +3,7 @@
  * server's counts into sentences and an order of what to do first. It counts nothing itself and knows no kind by name.
  */
 import type { Work, WorkItem, WorkKind } from "../../api/dashboardWork";
+import { CHECK_FIRST } from "./needsYou";
 
 const n = (v: number) => v.toLocaleString("en-US");
 const one = (c: number, single: string, several: string) => (c === 1 ? single : several);
@@ -34,7 +35,7 @@ export function workHeadline(work: Work): string {
   const wait = `${n(waiting)} ${one(waiting, "item waits", "items wait")} for an engineer`;
   if (count > 0) return waiting > 0 ? `${what} ${one(count, "is", "are")} late and ${wait}` : `${what} ${one(count, "is", "are")} late`;
   if (waiting > 0) return total(work, (k) => k.dated) > 0 ? `No known deadline has passed, and ${wait}` : wait;
-  if (send > 0) return `${n(send)} ${one(send, "approved reply is", "approved replies are")} not sent yet, and none waits for an engineer`;
+  if (send > 0) return `${n(send)} ${one(send, "approved reply has", "approved replies have")} no sending recorded, and none waits for an engineer`;
   return total(work, open) > 0 ? `${n(total(work, open))} ${one(total(work, open), "item is", "items are")} in work, none waits for an engineer` : "Nothing from a contractor waits";
 }
 
@@ -61,14 +62,14 @@ export function waitNote(work: Work): string | undefined {
 /** Late ones whose form already holds COMPANY's text: only a person knows whether it was sent. */
 function text(k: WorkKind): string {
   const c = k.late_with_text ?? 0;
-  if (c === 0) return isQuestion(k) ? " Some may already be answered outside the app: check before anything is sent." : "";
+  if (c === 0) return isQuestion(k) ? ` ${one(k.late, "It", "Some")} may already be answered outside the app: check before anything is sent.` : "";
   return ` ${c === k.late ? one(c, "Its form", "Their forms") : `${n(c)} of the forms`} already ${one(c, "holds", "hold")} our text, unsigned: ask whether it went out before anything is sent.`;
 }
 
 /** Without a record of replies from outside, the app counts a question as open until its reply is sent from here: said under the board. */
 export function outsideNote(work: Work): string {
-  const asked = work.kinds.filter(isQuestion);
-  return asked.some((k) => k.total > 0) && !asked.some((k) => recorded(k) > 0) ? "Some questions counted here may already be answered outside the app. It cannot see that yet." : "";
+  const waiting = work.kinds.filter((k) => isQuestion(k) && open(k) > 0);
+  return waiting.some((k) => recorded(k) === 0) ? "Some questions counted here may already be answered outside the app. It cannot see that yet." : "";
 }
 
 export interface First { key: string; kind: WorkKind; title: string; why: string; late?: boolean; items?: WorkItem[]; more?: string; search?: string }
@@ -85,8 +86,8 @@ export function firstThings(work: Work, today: string, day: (iso: string) => str
     const send = k.late_to_send === k.late;
     const worst = Math.max(0, ...k.items.map((i) => -(i.days_left ?? 0)));
     out.push({
-      key: `late-${k.id}`, kind: k, late: true, title: `${send && !k.late_with_text ? "Send" : "Finish"} the ${k.late === 1 ? "" : `${n(k.late)} `}late ${nameOf(k, k.late)}`,
-      why: `${send ? `${one(k.late, "Its reply is", "The replies are")} approved${k.late_with_text ? "" : ", so only the sending is left"}.` : k.late_to_send > 0 ? `${n(k.late_to_send)} ${one(k.late_to_send, "is", "are")} approved and only ${one(k.late_to_send, "has", "have")} to be sent.` : "A late one can hold up the contractor\u2019s work."} The oldest is ${n(worst)} ${one(worst, "day", "days")} late, by the dates the app could read.${text(k)}`,
+      key: `late-${k.id}`, kind: k, late: true, title: `${send && !k.late_with_text ? "Check and send" : "Finish"} the ${k.late === 1 ? "" : `${n(k.late)} `}late ${nameOf(k, k.late)}`,
+      why: `${send ? `${one(k.late, "Its reply is", "The replies are")} approved, with no sending recorded.` : k.late_to_send > 0 ? `${n(k.late_to_send)} ${one(k.late_to_send, "is", "are")} approved, with no sending recorded.` : "A late one can hold up the contractor\u2019s work."} The oldest is ${n(worst)} ${one(worst, "day", "days")} late, by the dates the app could read.${text(k)}`,
       items: k.items.filter((i) => (i.days_left ?? 0) < 0).slice(0, ITEMS), more: k.late > ITEMS ? `See all ${n(k.late)}` : undefined, search: filtered(k, "overdue"),
     });
   }
@@ -126,7 +127,7 @@ export function firstThings(work: Work, today: string, day: (iso: string) => str
   reviewed.filter((k) => k.id !== "submittal").forEach(sign);
   for (const k of kinds.filter((x) => isQuestion(x) && toSend(x) > x.late_to_send + (x.soon?.send ?? 0))) {
     const c = toSend(k);
-    out.push({ key: `send-${k.id}`, kind: k, title: `Send ${n(c)} approved ${k.one} ${one(c, "reply", "replies")}`, why: "An engineer has approved them. A person sends them, then marks them as sent.", search: filtered(k, "approved") });
+    out.push({ key: `send-${k.id}`, kind: k, title: `Check and send ${n(c)} approved ${k.one} ${one(c, "reply", "replies")}`, why: `An engineer has approved them. ${CHECK_FIRST}`, search: filtered(k, "approved") });
   }
   piles.slice(1).forEach(pile);
   return out.slice(0, MOST);

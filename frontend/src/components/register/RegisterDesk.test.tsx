@@ -152,7 +152,7 @@ it("marks a row only from what a person recorded or the server's own lists", () 
   expect(standing(row("x", { state: "superseded", state_words: "Superseded by Rev 2", needs: ["same_number"] }))?.word).toBe("Superseded");
   expect(standing(row("x", { same_number: [other("y")], needs: [] }))).toBeNull(); // linked already: nothing to look at
   expect(standing(row("x", { role: null, needs: [] }))).toBeNull(); // a query needs no role
-  expect(listWords({ total: 1, buttons: [] } as never, "all", null, "pump")).toBe("1 paper with \u201cpump\u201d in the number, title or file name");
+  expect(listWords({ total: 1, buttons: [] } as never, "all", null, "pump")).toBe("1 paper found for \u201cpump\u201d");
 });
 
 it("clearing the last page of a list goes back to the page before it, never to an empty list", async () => {

@@ -142,7 +142,7 @@ function Changed({ brief, onOpen }: { brief: Brief; onOpen: (to: Target) => void
 }
 
 /** Where the reply stands, in few words: a light mark has one written and ready, a deep one has none ready yet. */
-const READY_WORDS: Record<string, string> = { "Awaiting approval": "reply ready to approve", Approved: "reply approved, not sent yet" };
+const READY_WORDS: Record<string, string> = { "Awaiting approval": "reply ready to approve", Approved: "reply approved, no sending recorded" };
 const isReady = (x: BriefQuery) => x.status in READY_WORDS;
 const stageOf = (x: BriefQuery): "app" | "engineer" | "send" => (x.status === "Awaiting approval" ? "engineer" : x.status === "Approved" ? "send" : "app");
 const MARK_WORDS = { engineer: "To approve", send: "To send", app: "No reply ready yet" };
@@ -175,7 +175,7 @@ function Deadlines({ queries: q, onOpen, ahead = false }: { queries: NonNullable
   // nothing is late or due: said in words, an empty chart would not say it; what has no deadline is still named
   if (list.length === 0) return q.open > 0 ? <BandPart id="deadlines-title" testId="due-days" title={dueTitle(q.due)} note={dueNote(q)} /> : null;
   // "ready" says what is left to do: a signature, the sending, or both among these
-  const left = (isLate: boolean) => { const s = new Set((isLate ? late : q.due.flatMap((d) => d.queries)).filter(isReady).map((x) => x.status)); return s.size > 1 ? "reply written" : s.has("Approved") ? "reply approved, not sent" : "reply to approve"; };
+  const left = (isLate: boolean) => { const s = new Set((isLate ? late : q.due.flatMap((d) => d.queries)).filter(isReady).map((x) => x.status)); return s.size > 1 ? "reply written" : s.has("Approved") ? "reply approved, no sending recorded" : "reply to approve"; };
   const has = (isLate: boolean, ready: boolean) => (isLate ? late : q.due.flatMap((d) => d.queries)).some((x) => isReady(x) === ready);
   const legend = [
     { key: "a", look: "kit-mark--late kit-mark--ready", words: `Late, ${left(true)}`, used: has(true, true) }, { key: "b", look: "kit-mark--late", words: "Late, no reply ready", used: has(true, false) },
