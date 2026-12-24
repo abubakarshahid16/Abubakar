@@ -558,6 +558,7 @@ def test_r_records_and_withheld_answers_reach_no_model_on_any_lane():
 _READERS = {
     ("chat.py", "last_answer"): "returns the turn; its text reaches a model only through chat_answers.rewrite (previous_text)",
     ("chat.py", "last_document_answer"): "the same",
+    ("chat_analyst.py", "_earlier"): "asks with the person's readable papers and `still_open`, then the gate for the papers behind each answer",
     ("chat.py", "ask"): "routing, ids and pages only; the text goes to rewrite (previous_text) or history (previous_text)",
     ("chat_model.py", "history"): "every turn through previous_text",
     ("main.py", "get_conversation"): "the screen, to the person; no model",

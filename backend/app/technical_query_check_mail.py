@@ -467,6 +467,8 @@ def ours(thread_id: str | None, subject_line: str | None, sender: str | None) ->
     """A mail of this check, or the engineer's answer to it: the import never takes it for a query. A mail of anybody else is imported, whatever it quotes."""
     code, who = CODE.search(str(subject_line or "")), parseaddr(str(sender or ""))[1].lower()
     with connect() as conn:
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='query_check_mails'").fetchone() is None:
+            return False  # a database this lane never ran on has no such mail
         rows = conn.execute("SELECT m.to_address, b.email FROM query_check_mails m LEFT JOIN gmail_mailboxes b ON b.id=m.mailbox_id WHERE (m.thread_id IS NOT NULL AND m.thread_id=?) OR m.code=?",
                             (thread_id, code.group(1).lower() if code else "")).fetchall()  # fmt: skip
     return bool(who) and any(_same_person(who, str(a or "")) for r in rows for a in r)
