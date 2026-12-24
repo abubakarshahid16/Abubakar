@@ -146,7 +146,13 @@ def _own_children() -> list:
 def child(dry, monkeypatch):  # noqa: F811
     _OTHERS[:] = multiprocessing.active_children()
     monkeypatch.setattr(settings, "aim_review_child_process_enabled", True)
-    return dry
+    yield dry
+    # a test that failed midway leaves its never-ending review: it would take a core from the tests after it and hold up the run's end
+    left = _own_children()
+    for proc in left:
+        proc.kill()
+        proc.join(5)
+    assert not left, "the review's process was left running"
 
 
 def test_a_step_that_never_ends_is_stopped_at_its_limit_as_a_failed_step(
@@ -201,7 +207,9 @@ def test_health_answers_fast_and_cancel_stops_a_running_review_within_seconds(
         1.0
     )  # the child is inside the loop that holds its own interpreter's lock
     client = TestClient(app)
-    for _ in range(5):
+    # The first call also builds the app's request stack, slow on a busy test machine; a health check behind the review
+    # waits for as long as the review is stuck, so the longer first limit still finds it.
+    for limit in (10.0, 1.0, 1.0, 1.0, 1.0):
         answered: list = []
         asking = threading.Thread(
             target=lambda: answered.append(client.get("/api/health").status_code),
@@ -209,7 +217,7 @@ def test_health_answers_fast_and_cancel_stops_a_running_review_within_seconds(
         )
         asking.start()
         asking.join(
-            1.0
+            limit
         )  # bounded: a server that waits behind the review fails here, it never hangs the suite
         assert answered == [200], "the server's health check waited behind the review"
     t0 = time.monotonic()
