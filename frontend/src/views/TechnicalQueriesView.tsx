@@ -331,12 +331,18 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
   const approveOnce = () => {
     // held for a fault the engineer must fix: nothing is saved and nothing is asked of the server (`approvalHold` reads the server's own marks)
     if (approvalHold(selected?.ready) || citedSplit(selected?.evidence, selected?.drafts?.at(-1)?.citations_json).ask.length) return;
-    if (noneConfirmed(selected?.evidence, selected?.drafts?.at(-1)?.citations_json)) { setApproveRefused({ queryId: selected!.id, message: NONE_CONFIRMED }); return; }
     setApproveRefused(null);
     const split = citedSplit(selected?.evidence, selected?.drafts?.at(-1)?.citations_json);
     const id = selected!.id;
     const draftId = selected?.drafts?.at(-1)?.id;
+    const shown = selected;
     act(async () => {
+      // asked again before anything is saved: an administrator may have confirmed the document since this page was read
+      if (noneConfirmed(shown?.evidence, shown?.drafts?.at(-1)?.citations_json)) {
+        const now = await technicalQueriesApi.get(id);
+        if (!now.ok) return now;
+        if (noneConfirmed(now.data.evidence, now.data.drafts?.at(-1)?.citations_json)) { setApproveRefused({ queryId: id, message: NONE_CONFIRMED }); return now; }
+      }
       for (const e of split.keep) { const r = await technicalQueriesApi.classifyEvidence(id, e.id, "verified", e.supersession_state); if (!r.ok) return r; }
       for (const e of split.reject) { const r = await technicalQueriesApi.classifyEvidence(id, e.id, "rejected", e.supersession_state); if (!r.ok) return r; }
       if (split.keep.length + split.reject.length) setBulkNote({ queryId: id, kept: split.keep.length, rejected: split.reject.length });

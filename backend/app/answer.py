@@ -1600,7 +1600,7 @@ def _needed_words(m: re.Match, segment: str) -> str:
     if heading_refuses(heading) and not _EXCEPTION_WORD.search(quote):
         return m.group(0)
     kept = quote and not answer_sections._in_grammar(before) and _bearing_word_missing(quote, segment)
-    return f"(that is, {quote})" if kept else m.group(0)
+    return f"(from the clause cited: {quote})" if kept else m.group(0)
 
 
 def _query_kept(segment: str, why: str) -> str | None:

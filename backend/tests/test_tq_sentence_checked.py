@@ -149,10 +149,20 @@ def test_an_edit_of_another_sentence_clears_no_point_nobody_settled():
     latest = again["drafts"][-1]
     assert latest["model"] is None and [(p["sentence"], p["kinds"]) for p in C.points(latest)] == before
     assert A.COST_REASON in A.approval_reasons(latest) and json.loads(latest["unresolved_json"])[:2] == [C.EDITED, "Invented mark"]
+    for same in (f"- **{cost}**", cost[:-1], cost.replace(" ", "  ")):
+        assert A.COST_REASON in A.approval_reasons(_edit(item, latest["answer"].replace(cost, same))["drafts"][-1]), same
+    again = _edit(item, latest["answer"])
     checked = _press(_press(again, 2), 1)
     assert A.approval_reasons(checked["drafts"][-1]) == [] and C.points(checked["drafts"][-1]) == []
     edited = _edit(checked, checked["drafts"][-1]["answer"].replace("square lid", "oval lid"))["drafts"][-1]
     assert A.approval_reasons(edited) == [] and C.CHECKED + cost in json.loads(edited["unresolved_json"])  # what was checked stays checked
+
+
+def test_the_apps_own_records_cannot_be_typed_in():
+    cost = "This has no cost or schedule impact to COMPANY."
+    item = _query(f"The lid is accepted [S1].\n{cost}")
+    saved = TQ.add_draft(item["id"], item["drafts"][-1]["answer"], [], [C.CHECKED + cost, "My own note"], "owner", *OWNER)["drafts"][-1]
+    assert A.COST_REASON in A.approval_reasons(saved) and "My own note" in json.loads(saved["unresolved_json"])
 
 
 def test_an_engineers_own_words_and_a_corrected_quotation_hold_nothing():

@@ -64,6 +64,12 @@ def _without_labels(text: str) -> str:
     return _RECOMMENDATION.sub("", text)
 
 
+def _key(sentence: str) -> str:
+    """A sentence's words alone: its bullet, bold marks, source marks, spacing and end punctuation aside, so none of them changes whose sentence it is."""
+    plain = re.sub(r"\[S\d{1,3}[^\[\]\n]{0,900}\]", " ", sentence).replace("*", " ")
+    return re.sub(r"\s+([.,;:])", r"\1", " ".join(plain.split())).strip(" -\u2022\u2013.;:")
+
+
 def _found(answer: str, checked: set[str], by_ai: bool | set[str]) -> list[dict[str, Any]]:
     """Every held sentence of the letter, in order, with where it stands (its labels included). `by_ai`: the AI wrote the whole
     letter (True), or these of its sentences."""
@@ -104,7 +110,7 @@ def _found(answer: str, checked: set[str], by_ai: bool | set[str]) -> list[dict[
         if _AI_RECOMMENDATION_LOOSE.search(text):
             kinds.append("recommendation")
         bare = _without_labels(text).strip()
-        if (by_ai is True or by_ai and bare in by_ai) and bare not in checked and RC.split_unsourced_cost(bare)[1]:
+        if (by_ai is True or by_ai and _key(bare) in by_ai) and bare not in checked and RC.split_unsourced_cost(bare)[1]:
             kinds.append("cost")
         if _TO_BE_CHECKED.search(bare) and not NEVER & set(kinds):  # a mark that is not one of the app's own: part of the sentence
             kinds.append("marked")
@@ -148,7 +154,7 @@ def _mostly_stands(before: str, after: str) -> bool:
 
 
 def _by_ai(draft: dict[str, Any]) -> bool | set[str]:
-    return bool(draft.get("model")) or {m[len(AI_COST) :] for m in _stored(draft) if m.startswith(AI_COST)}
+    return bool(draft.get("model")) or {_key(m[len(AI_COST) :]) for m in _stored(draft) if m.startswith(AI_COST)}
 
 
 def ai_cost_open(draft: dict[str, Any], letter: str) -> bool:
@@ -169,11 +175,11 @@ def kept_through_edit(latest: dict[str, Any] | None, answer: str) -> list[str]:
     answer = answer.replace("\r", "")
     if not (latest.get("model") or edited(latest) or _by_ai(latest)):
         return []
-    stands = {held["bare"] for held in _found(answer, set(), {h["bare"] for h in _found(_answer(latest), checked_sentences(latest), _by_ai(latest)) if "cost" in h["kinds"]}) if "cost" in held["kinds"]}
+    stands = {held["bare"] for held in _found(answer, set(), {_key(h["bare"]) for h in _found(_answer(latest), checked_sentences(latest), _by_ai(latest)) if "cost" in h["kinds"]}) if "cost" in held["kinds"]}
     plain = " ".join(_without_labels(answer).split())
     notes = [m for m in _stored(latest) if not m.startswith((CHECKED, AI_COST)) and m != EDITED and not _QUOTE_CHECK_OPEN.search(m)]
-    notes = [EDITED, *notes] if notes and _mostly_stands(_answer(latest), answer) else []
     ticks = [m for m in _stored(latest) if m.startswith(CHECKED) and " ".join(m[len(CHECKED) :].split()) in plain]
+    notes = [EDITED, *notes] if (notes or ticks) and _mostly_stands(_answer(latest), answer) else []
     return [*notes, *ticks, *sorted(AI_COST + bare for bare in stands)]
 
 
@@ -227,7 +233,7 @@ def check(query_id: str, draft_id: str, n: int, sentence: str, actor: str | None
     text = answer[: held["start"]] + _without_labels(held["text"]) + answer[held["end"] :]
     from .technical_query_word_import import carry
 
-    return TQ.add_draft(query_id, text, _list(latest.get("assumptions_json")), [*_stored(latest), CHECKED + held["bare"]], actor, *visible,
+    return TQ.add_draft(query_id, text, _list(latest.get("assumptions_json")), [*(m for m in _stored(latest) if m != AI_COST + held["bare"]), CHECKED + held["bare"]], actor, *visible,
                         citations=_list(latest.get("citations_json")), model=latest.get("model"), prompt_version=latest.get("prompt_version"),
                         question=latest.get("question"), earlier_rulings=_loaded(latest.get("earlier_rulings_json"), dict),
                         direction=_loaded(latest.get("direction_json"), dict) or None, checked_from=draft_id, from_word=carry(latest, text))  # fmt: skip

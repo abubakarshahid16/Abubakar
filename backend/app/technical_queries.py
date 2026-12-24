@@ -2161,9 +2161,10 @@ def add_draft(
     if citations is None and model is None:
         citations = carried_citations(current, answer)
     if from_word is None and model is None and checked_from is None:  # an engineer's edit never clears a point nobody settled
-        from .technical_query_checked import kept_through_edit
+        from .technical_query_checked import AI_COST, CHECKED, EDITED, kept_through_edit
 
         kept = kept_through_edit((current.get("drafts") or [None])[-1], answer)
+        unresolved = [m for m in unresolved if not m.startswith((CHECKED, AI_COST, EDITED))]  # the app's own records are never typed in
         unresolved = [*unresolved, *(m for m in kept if m not in unresolved)]
     if question is None:  # the wording the draft answers: the one the system works from now
         from .technical_query_auto import working
