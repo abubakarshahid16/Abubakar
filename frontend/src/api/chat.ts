@@ -6,6 +6,9 @@
  */
 import { SseParser } from "./sse";
 import type {
+  AssistantBrief,
+  AssistantFindings,
+  AssistantQuery,
   DeletedConversation,
   ApiError,
   AskRequest,
@@ -240,6 +243,10 @@ export const chatApi = {
     }),
   /** Which engines can answer a chat question, and which one answers by
    *  default. Says WHY one is unavailable; never carries a key. */
+  /** What the assistant shows before anyone asks: counted by code, nothing is sent. */
+  assistantBrief: () => request<AssistantBrief>("/assistant/brief", undefined, hasArrayField("figures")),
+  assistantFindings: () => request<AssistantFindings>("/assistant/findings", undefined, hasArrayField("findings")),
+  assistantQuery: (id: string) => request<AssistantQuery>(`/assistant/queries/${encodeURIComponent(id)}`, undefined, hasArrayField("missing")),
   chatModels: () =>
     request<ChatModels>("/chat/models", undefined, hasArrayField("models")),
   /** Stop an answer being written. The server closes the provider call and

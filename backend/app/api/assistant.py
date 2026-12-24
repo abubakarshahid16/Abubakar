@@ -1,0 +1,121 @@
+"""What the in-app assistant shows before anyone asks (owner, 24 Dec 2026).
+
+    GET /api/assistant/brief          {on, figures, first, first_ask, note, boundary}
+    GET /api/assistant/findings       {findings, boundary}: what the questions tell the business (`assistant_findings`)
+    GET /api/assistant/queries/{id}   the open query: what it asks, where it stands, what is missing (`chat_queries.explain`)
+All three are worked out by code, use no AI and only read.
+
+The figures are Chat's own answers to the questions they open (`chat_queries.brief`), over the queries the caller may see.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
+
+from .. import access, assistant_findings, chat_queries, schemas, technical_queries
+from ..api_utils import _require_identity_to_write, reject_unknown_params
+
+router = APIRouter()
+
+
+def _tables() -> None:
+    """With the queries switched on, their tables are there also on a database the start-up step never saw; off, nothing is shown."""
+    if technical_queries.enabled():
+        technical_queries.ensure_ready()
+
+
+class AssistantFigure(BaseModel):
+    key: str
+    name: str
+    count: int
+    #: "5 TQs, 2 CFCs"
+    detail: str
+    #: the question that lists what is counted
+    ask: str
+
+
+class AssistantBriefOut(BaseModel):
+    #: False: the app keeps no technical queries, so there is nothing to show
+    on: bool
+    figures: list[AssistantFigure] = []
+    first: str | None = None
+    first_ask: str | None = None
+    note: str | None = None
+    boundary: str | None = None
+
+
+@router.get("/api/assistant/brief", response_model=AssistantBriefOut, responses={**schemas.ERRORS_401})
+def assistant_brief(request: Request, scope: access.AccessScope = Depends(access.current_scope)):
+    _require_identity_to_write(scope)  # signed in: the same 401 as everywhere
+    reject_unknown_params(request, set())
+    _tables()
+    found = chat_queries.brief(user_id=scope.user_id, is_admin=scope.is_admin, readable=None if scope.unrestricted else scope.readable_with_attachments)
+    return {"on": found is not None, **(found or {})}
+
+
+class AssistantQueryLink(BaseModel):
+    id: str
+    ref: str
+    title: str
+
+
+class AssistantFinding(BaseModel):
+    key: str
+    title: str
+    means: str
+    decide: str
+    #: the question that lists all of them; None: only the queries named here
+    ask: str | None = None
+    queries: list[AssistantQueryLink] = []
+    more: int = 0
+
+
+class AssistantFindingsOut(BaseModel):
+    findings: list[AssistantFinding] = []
+    boundary: str | None = None
+
+
+@router.get("/api/assistant/findings", response_model=AssistantFindingsOut, responses={**schemas.ERRORS_401})
+def assistant_findings_route(request: Request, scope: access.AccessScope = Depends(access.current_scope)):
+    """What the contractors' questions tell the business: counted by code, over the queries the caller may see."""
+    _require_identity_to_write(scope)
+    reject_unknown_params(request, set())
+    _tables()
+    return assistant_findings.findings(user_id=scope.user_id, is_admin=scope.is_admin, readable=None if scope.unrestricted else scope.readable_with_attachments) or {}
+
+
+class AssistantQueryOut(BaseModel):
+    """One query as the person beside it needs it: what it asks, where it stands, what is missing."""
+
+    id: str
+    ref: str
+    title: str
+    status: str
+    deadline: str | None = None
+    late: bool = False
+    asks: str | None = None
+    reply: str | None = None
+    #: the reply shown is longer than what is given here
+    reply_cut: bool = False
+    asks_cut: bool = False
+    missing: list[str] = []
+    next: str
+
+
+@router.get("/api/assistant/queries/{query_id}", response_model=AssistantQueryOut, responses={**schemas.ERRORS_401})
+def assistant_query(query_id: str, request: Request, scope: access.AccessScope = Depends(access.current_scope)):
+    """The open query explained from its own record, hidden parts left out exactly as its page leaves them out (`_safe_item`)."""
+    from .technical_queries import _safe_item, _visible
+
+    _require_identity_to_write(scope)
+    reject_unknown_params(request, set())
+    technical_queries.ensure_ready()  # switched off: 404, as on the query's own page
+    item = technical_queries.get(query_id, *_visible(scope))
+    if item is None:
+        raise HTTPException(status_code=404, detail="technical query not found")
+    found = chat_queries.explain(_safe_item(item, scope), user_id=scope.user_id, is_admin=scope.is_admin,
+                                 readable=None if scope.unrestricted else scope.readable_with_attachments)  # fmt: skip
+    if found is None:
+        raise HTTPException(status_code=404, detail="technical query not found")
+    return found

@@ -1,4 +1,4 @@
-import type { AnswerPassage, Answerability, ChatEvidenceSection, Comparison, ConditionChoice, CorpusFact, EvidenceRemoved, AnswerType, Message, ScopeAmbiguity, Understanding, VisualCheck } from "../../types/api";
+import type { AnswerPassage, Answerability, ChatEvidenceSection, Comparison, ConditionChoice, CorpusFact, EvidenceRemoved, AnswerType, Message, QueryRecords, ScopeAmbiguity, Understanding, VisualCheck } from "../../types/api";
 import { WAITING_FOR_CLAUDE_APP } from "../../claudeApp";
 import { PassageLocation } from "./EvidencePanel";
 import { Button } from "../kit/Kit";
@@ -47,6 +47,8 @@ export interface AnswerView {
   /** Plan C3: present on answer_type === "comparison" - each named side's
    *  own document ids and its own answer_type. */
   comparison?: Comparison | null;
+  /** The in-app assistant: the queries counted by code, for the links. */
+  query_records?: QueryRecords | null;
 }
 
 /**
@@ -107,6 +109,7 @@ export function viewFromMessage(m: Message): AnswerView {
     condition_choice: p.condition_choice ?? null,
     withheld: p.withheld === true,
     comparison: p.comparison ?? null,
+    query_records: m.query_records ?? p.query_records ?? null,
     visual_checks: m.visual_checks ?? p.visual_checks ?? [],
     evidence_sections: m.verification?.evidence_labels?.sections ?? [],
   };
