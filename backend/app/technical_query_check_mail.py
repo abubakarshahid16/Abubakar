@@ -281,10 +281,7 @@ def _said(point: dict[str, Any]) -> str:
 
 def _mark(mark: str) -> str:
     """A mark of the page in the mail: without the step that is done on the page."""
-    text = re.sub(r", then approve(?=[.:])", "", _plain(mark))
-    if missing := re.fullmatch(r"The reply does not answer (questions? [\d, ]+)\. Check (?:it|them) by hand\.", text):
-        return f"Look whether the reply answers {missing.group(1)}. The app compares words and found no answer to it; the answer may be there in other words."
-    return text
+    return re.sub(r", then approve(?=[.:])", "", _plain(mark))
 
 
 _SOURCE_MARK = re.compile(r"\bS(\d{1,3})(?=[^\[\]\n]{0,200}\])")
@@ -343,6 +340,7 @@ def open_points(item: dict[str, Any]) -> tuple[list[str], list[str]]:
     by_note = _by_note()
     by_sentence = {A.QUOTE_REASON: ("quote", "Words quoted in this reply were not found in the source."), A.NO_SOURCE_REASON: ("no_source", "A figure, code or position in this reply has no source."),
                    A.UNCONFIRMED_REASON: ("unconfirmed", "A sentence of this reply was not confirmed in the sources."),
+                   A.WORKING_NOTES_REASON: ("", "Working notes stand inside this letter."),
                    A.POSITION_LABEL_REASON: ("no_position", "This reply accepts a proposal without a source."), A.RECOMMENDATION_REASON: ("recommendation", "This reply holds a recommendation of the AI."),
                    A.MARKED_REASON: ("marked", "A sentence of this reply is marked to be checked."), A.PART_REASON: ("part", "A part of this reply has statements with no source of their own."),
                    A.CLAUSE_REASON: ("clause", "A clause number in this reply was not checked."), A.COST_REASON: ("cost", "This reply takes a position on cost or time."),
@@ -534,7 +532,7 @@ def waiting() -> list[tuple[str, bool]]:
             line = lines.get(item["id"]) or {}
             if draft is None or left_out(conn, item["id"]) or line.get("on_record") or technical_query_jobs.is_drafting(item["id"]) or _spent(conn, dict(draft)):
                 continue
-            if technical_query_approval.small_ai(dict(draft)) or technical_query_unfinished.stored(dict(draft)):
+            if technical_query_approval.old_reply(dict(draft)) or technical_query_unfinished.stored(dict(draft)):
                 continue
             left = line.get("days_left")
             order = (0, left) if left is not None and left >= 0 else (1, -left) if left is not None else (2, 0)

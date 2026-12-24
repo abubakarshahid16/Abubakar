@@ -338,7 +338,7 @@ def test_the_mail_names_the_paper_behind_a_mark_and_speaks_to_someone_without_th
     raw, kind = M.compose(*M.made_for("q1", ADMIN), to=ENGINEER, code="0123456789")
     text = email.message_from_bytes(raw, policy=policy.default).get_body(("plain",)).get_content()
     assert kind == M.DECIDE and "[S1] SYN-SPEC, clause 6.4, pages 3-4\n" in text and "[S7] " not in text
-    assert "Look whether the reply answers questions 1, 3." in text and "does not answer" not in text and "in this app" not in text
+    assert "Look whether questions 1, 3 are answered." in text and "in this app" not in text
     assert M._mark("The question names TQ-90044. Read it in this app before you reply.").startswith(M.IN_THE_APP)
     with db.connect() as conn:
         conn.execute("UPDATE query_drafts SET answer='COMPANY accepts seal flush plan 53B [S1].', unresolved_json='[]'")

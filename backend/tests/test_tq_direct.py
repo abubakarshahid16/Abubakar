@@ -776,6 +776,33 @@ def test_d9_a_reply_of_the_small_ai_is_never_ready_for_approval_while_claude_wri
             assert technical_query_inbox.delivery_status(row, other, []) == technical_query_inbox.AWAITING
 
 
+def test_d9_an_old_letter_with_working_notes_in_it_is_never_offered_for_approval():
+    from app import technical_query_approval, technical_query_inbox
+    from app.technical_query_reply_format import NOTES_HEADING
+
+    row, note = {"status": "awaiting_review"}, "The tank is refused (cited words: shall not be used)."
+    old = {"id": "d", "model": "claude-x", "answer": note, "earlier_rulings_json": '{"queries": []}'}
+    assert technical_query_approval.old_reply(old) and technical_query_auto.WORKING_NOTES_REASON in technical_query_auto.approval_reasons(old)
+    assert technical_query_inbox.delivery_status(row, old, []) == technical_query_inbox.DRAFT
+    assert technical_query_approval.working_notes({**old, "earlier_rulings_json": "{bad"})
+    for other in ({**old, "earlier_rulings_json": '{"named": []}'}, {**old, "model": None}, {**old, "prompt_version": "word-import-1"},
+                  {**old, "answer": f"The tank is refused.\n\n{NOTES_HEADING}\n- {note}"}, {**old, "answer": None}, None):  # fmt: skip
+        assert not technical_query_approval.working_notes(other)
+    assert technical_query_inbox.delivery_status(row, {**old, "answer": "The tank is refused."}, []) == technical_query_inbox.AWAITING
+
+
+def test_d9_the_list_says_old_reply_for_such_a_letter(library):
+    from app import technical_query_inbox
+
+    item, _readable = library
+    with db.connect() as conn:
+        conn.execute("INSERT INTO query_drafts(id,query_id,version,answer,model,created_at) VALUES ('o1',?,1,'Refused (cited words: shall not be used).','claude-x','2026')", (item["id"],))
+        conn.execute("UPDATE technical_queries SET status='awaiting_review' WHERE id=?", (item["id"],))
+        lines = technical_query_inbox.describe(conn, [{**item, "status": "awaiting_review"}], read=False)
+    assert next(r for r in tq.list_queries("u1", False, True) if r["id"] == item["id"])["reply_by"] == "old"
+    assert lines[item["id"]]["status"] == technical_query_inbox.DRAFT
+
+
 @pytest.mark.parametrize("text", ["COMPANY confirms that the invented sheet Rev. 00 governs the tank.", "COMPANY confirms the invented drawing Rev. B for the tank.",
                                   "COMPANY confirms the invented drawing Rev. C01 for the tank."])  # fmt: skip
 def test_e1_a_label_never_stands_inside_a_revision(text):
