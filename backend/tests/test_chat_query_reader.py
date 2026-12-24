@@ -137,3 +137,85 @@ def test_the_answer_to_what_was_asked_back_is_read_with_it():
 
 def test_only_a_turn_bound_to_the_connected_app_has_a_reader():
     assert reader_.for_turn("c1", False) is None and reader_.for_turn("c1", True) is not None
+
+
+# ------------------------------------------------------------------------- the review of 24 Dec 2026: a condition is never dropped
+
+
+ODD = "tell me which tqs and cfcs, the gist pls"  # the word rules cannot place it: the form decides
+
+
+def first(out):
+    return out["answer"].split("\n")[0]
+
+
+def test_a_number_in_the_form_is_answered_for_that_query():
+    assert ids(by(Engine(number="TQ-9053"), ODD, about="q03")) == ["q03"]  # want: count
+    assert ids(by(Engine(about="open_query", want="one", number="TQ-9051"), ODD, about="q03")) == ["q01"]
+    assert ids(by(Engine(about="open_query", want="one", number="TQ-9053"), ODD, about="q03")) == ["q03"]
+    both = by(Engine(number="TQ-9053", kinds=["CFC"], statuses=["overdue"]), ODD, about="q03")
+    assert both["answer_type"] == "guidance" and both["query_records"] is None
+
+
+@pytest.mark.parametrize("said", (
+    {"days_of": "approved", "from": "2026-12-01", "statuses": ["approved_not_sent"]}, {"statuses": ["approved_not_sent", "sent"]}, {"statuses": ["open", "sent"]},
+    {"statuses": ["closed", "awaiting_approval"]}, {"statuses": ["sent", "overdue"]}, {"statuses": ["sent"], "days_of": "deadline", "to": "2026-12-31"},
+    {"statuses": ["no_deadline"], "days_of": "deadline", "to": "2026-12-31"}, {"statuses": ["not_approved", "approved_not_sent"]}, {"statuses": ["approved_not_sent"], "want": "per_month"},
+))  # fmt: skip
+def test_conditions_that_cannot_hold_together_give_no_number(said):
+    assert "could not work out" in by(Engine(**said), ODD, about="q03")["answer"]
+
+
+@pytest.mark.parametrize("said", ({"statuses": ["overdue", "awaiting_approval"]}, {"statuses": ["open", "not_approved"]}, {"statuses": ["sent"], "days_of": "sent"}, {"statuses": ["overdue"], "days_of": "came", "from": "2026-12-01"}))
+def test_conditions_that_can_hold_together_are_counted(said):
+    assert "could not work out" not in by(Engine(**said), ODD, about="q03")["answer"]
+
+
+def test_approved_by_month_is_counted_by_the_month_it_was_approved():
+    out, plain = by(Engine(want="per_month", days_of="approved"), ODD, about="q03"), ask("approved queries per month")
+    assert out["answer"] == plain["answer"]
+
+
+def test_what_comes_first_for_one_contractor_leaves_out_what_is_done():
+    out = by(Engine(want="what_first", contractor="Sample Steel Co"), ODD, about="q03")
+    assert ids(out) == ["q03", "q09", "q10"] and out["query_records"]["rows"][0]["id"] == "q03"
+
+
+def test_a_time_ahead_and_a_person_not_known_give_no_zero():
+    assert "has not come yet" in first(by(Engine(days_of="came", **{"from": "2027-02-01"}), ODD, about="q03"))
+    nobody = chat_queries.answer("how many TQs are assigned to me", user_id=None, is_admin=True, readable=frozenset())
+    assert "Nobody is signed in" in nobody["answer"]
+
+
+def test_the_reader_never_waits_for_an_app_that_is_away(monkeypatch):
+    from app import claude_host
+
+    for state in ("switched_off", "not_connected", "busy"):
+        monkeypatch.setattr(claude_host, "state", lambda feature, state=state: state)
+        assert reader_._app() is None and reader_.read("how many", today=TODAY, beside=False) is None
+    monkeypatch.setattr(claude_host, "state", lambda feature: "ready")
+    monkeypatch.setattr(claude_host, "_claude_only_on", lambda: True)
+    assert claude_host.HostProvider(claude_host.CHAT).waits and not reader_._app().waits
+
+
+def test_a_stop_while_it_reads_gives_no_other_answer(monkeypatch):
+    from app import chat_stream
+
+    monkeypatch.setattr(chat_stream, "cancelled", lambda: True)
+    out = chat_queries.answer("how many tqs are aproved", user_id="u1", readable=frozenset(), reader=lambda q, beside: None)
+    assert out["answer_type"] == "cancelled" and out["answer"] is None
+
+
+@pytest.mark.parametrize("question", ("what is a gate valve", "what is the design pressure of the reactor", "who invented the pump", "which material is best for sour water", "is there any limit for noise"))
+def test_an_ordinary_question_is_not_sent_to_the_reader(question):
+    engine = Engine()
+    assert by(engine, question) is None and not engine.packets
+
+
+def test_the_first_screen_says_which_rows_only_the_dashboard_counts():
+    from app import db
+
+    assert "test record" not in (chat_queries.brief(user_id="u1", readable=frozenset())["note"] or "")
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET title_short='Test', subject='Test' WHERE id='q07'")
+    assert "1 test record is not counted here; the Dashboard counts it." in chat_queries.brief(user_id="u1", readable=frozenset())["note"]

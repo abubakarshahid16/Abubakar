@@ -862,7 +862,7 @@ def answer(question: str, *, user_id: str | None = None, is_admin: bool = False,
     """The chat answer to a question about the technical queries themselves (None: not one). `readable`: the files the person may open,
     their query attachments included; a deadline from any other file is not told. `about`: the query open beside the assistant, which
     "it" and "this" mean. `reader`: Claude reads a question the word rules cannot place whole (`chat_query_reader`); code still counts."""
-    from . import technical_queries
+    from . import chat_stream, technical_queries
 
     text = _spelled(_norm(question))
     today = inbox.today()
@@ -877,6 +877,8 @@ def answer(question: str, *, user_id: str | None = None, is_admin: bool = False,
         form = reader(question, bool(about))
         if form is not None:
             return _from_form(question, form, user_id, is_admin, readable, about, today)
+        if chat_stream.cancelled():
+            return {**_result(question, []), "query_records": None, "answer_type": "cancelled", "answer": None, "reason": "stopped by the reader", "cancelled": True}
     if told is None:
         return None
     if guessed:  # nobody confirmed the guess: it is said
@@ -911,7 +913,7 @@ def _by_rules(question: str, text: str, today: date, user_id: str | None, is_adm
 
 #: Words that make a question worth reading as one about the queries, once the rules could not place all of it.
 _OURS_PERHAPS = re.compile(
-    r"\b(?:how\s+many|who|when|which|what|any|anything|contractors?|repl(?:y|ies)|answer(?:s|ed)?|questions?|letters?|next|pending|waiting|late|overdue|due|open|new|today|yesterday|tomorrow|week|month|days?|approv\w*|sen[dt]|came|got|received)\b"
+    r"\b(?:how\s+many|contractors?|repl(?:y|ies)|answered|questions?|letters?|pending|waiting|late|overdue|due|new|today|yesterday|tomorrow|week|month|approv\w*|sen[dt]|came|received)\b"
 )
 
 
@@ -927,7 +929,22 @@ def _may_be_ours(question: str, text: str, about: str | None) -> bool:
 
 _FORM_STATUS = {"open": OPEN, "not_approved": UNAPPROVED, "awaiting_approval": inbox.AWAITING, "approved_not_sent": inbox.APPROVED, "sent": inbox.SENT, "closed": inbox.CLOSED,
                 "overdue": OVERDUE, "no_deadline": UNDATED, "deadline_to_confirm": CONFIRM, "draft": inbox.DRAFT, "in_progress": inbox.IN_PROGRESS, "failed": inbox.FAILED}  # fmt: skip
+#: What only an open query can be: one sent or closed owes nothing more, and its deadline is no longer kept.
+_OF_OPEN_ONES = frozenset([OPEN, UNAPPROVED, OVERDUE, UNDATED, CONFIRM, DUE])
 _FORM_DETAIL = {"who_approved": "who approved it", "who_sent": "who sent it", "can_send": "can I send it"}
+
+
+def _cannot_both(statuses: list[str]) -> str:
+    """Conditions no query can meet together, in words ("" when they can all hold): a 0 for them would say nothing true."""
+    said = set(statuses)
+    clash = said & _PLAIN_STATUS if len(said & _PLAIN_STATUS) > 1 else set()
+    if (done := said & set(inbox.DONE)) and said & _OF_OPEN_ONES:
+        clash |= done | said & _OF_OPEN_ONES
+    if {UNAPPROVED, inbox.APPROVED} <= said:
+        clash |= {UNAPPROVED, inbox.APPROVED}
+    if said & {OVERDUE, DUE} and said & {UNDATED, CONFIRM}:
+        clash |= said & {OVERDUE, DUE, UNDATED, CONFIRM}
+    return " and also ".join(_SAID.get(x, "with a deadline") for x in sorted(clash))
 
 
 def _asks_back(question: str, words: str) -> dict:
@@ -941,14 +958,19 @@ def _from_form(question: str, form, user_id: str | None, is_admin: bool, readabl
     if form.about == "unclear":
         return _asks_back(question, form.ask_back)
     rows = _rows(user_id, is_admin, readable)
-    if form.about == "open_query" or (form.want == "one" and form.number):
-        here = [r for r in rows if r.row["id"] == about] if form.about == "open_query" else []
-        if form.about == "open_query" and not here:
+    narrowed = bool(form.statuses or form.kinds or form.days_of or form.contractor or form.discipline or form.mine)
+    beside = [r for r in rows if r.row["id"] == about] if form.about == "open_query" else []
+    if beside and form.number and not _is_number(beside[0], form.number):
+        beside = []  # another query is named: that one is meant
+    if form.number or form.about == "open_query":
+        if not (form.number or beside):
             return None
         if form.not_held:
             return None  # it asks more than where the query stands: its papers answer
-        return _one(_FORM_DETAIL.get(form.detail, "status"), Asked(one=form.number), rows, here) | {"question": question}
-    if form.want == "what_first" and not (form.statuses or form.kinds or form.first or form.last or form.contractor or form.discipline or form.mine or form.not_held):
+        if form.want not in ("one", "count", "list") or (form.want != "one" and narrowed):
+            return _asks_back(question, _ABOUT_ONE_OR_ALL)  # one query, or a count over many: the form says both
+        return _one(_FORM_DETAIL.get(form.detail, "status"), Asked(one=form.number), rows, beside) | {"question": question}
+    if form.want == "what_first" and not (narrowed or form.not_held):
         return _todo(question, rows, is_admin) | {"question": question}
     got = Asked(count=form.want == "count", listing=form.want in ("list", "newest", "oldest", "what_first"), kinds=form.kinds, mine=form.mine)
     got.by = {"per_contractor": "contractor", "per_status": "status", "per_discipline": "discipline", "per_month": "month", "per_kind": "kind"}.get(form.want)
@@ -956,10 +978,15 @@ def _from_form(question: str, form, user_id: str | None, is_admin: bool, readabl
         got.pick = (form.want, 1)
     left = [form.not_held] if form.not_held else []
     statuses = [value for name, value in _FORM_STATUS.items() if name in form.statuses]
+    event = {"approved": inbox.APPROVED, "sent": inbox.SENT, "closed": inbox.CLOSED}.get(form.days_of)
+    if form.want == "what_first" and not statuses and not event:
+        statuses = [OPEN]  # what is sent or closed needs nobody
+    if form.want == "per_month" and not event and set(statuses) & set(_EVENTS):
+        left.append(f"{' and '.join(_SAID.get(x, x.lower()) for x in statuses)}, per month")  # the month it came, or the month it was done?
     if form.days_of:
-        period = Period(form.first or date.min, form.last, "")
-        got.period = Period(period.first, period.last, _said(period.first, period.last))
-        event = {"approved": inbox.APPROVED, "sent": inbox.SENT, "closed": inbox.CLOSED}.get(form.days_of)
+        got.ever = not (form.first or form.last)  # "approved so far": every day up to today
+        first, last = form.first or date.min, today if got.ever else form.last
+        got.period = Period(first, last, _said(first, last))
         if form.days_of == "came":
             got.received = True
         elif form.days_of == "deadline":
@@ -968,10 +995,12 @@ def _from_form(question: str, form, user_id: str | None, is_admin: bool, readabl
                 left.append("overdue, with a date of its own")
             elif form.last and form.last < today:
                 left.append(f"due {got.period.words}")
-        elif set(statuses) - {event}:  # "approved this week and still open": the step and the standing are two counts
+        elif set(statuses) - ({event} & set(inbox.DONE)):  # "approved this week, not sent yet": the step and the standing are two counts
             left.append(f"{form.days_of} {got.period.words}")
         else:
             statuses = [event]
+    if clash := _cannot_both(statuses):
+        left.append(clash)
     if form.contractor:
         names = {_firm(v): str(v) for r in rows if not r.test for v in (r.row.get("contractor_name"), r.row.get("contractor_code")) if v}
         wanted = _firm(form.contractor)
@@ -991,6 +1020,14 @@ def _from_form(question: str, form, user_id: str | None, is_admin: bool, readabl
     if not (got.count or got.by):
         got.listing = True
     return _counted(question, got, rows, user_id, is_admin, today)
+
+
+_ABOUT_ONE_OR_ALL = "Do you mean where this one query stands, or a count of all the queries like it?"
+
+
+def _is_number(r: _Row, number: tuple[str, int]) -> bool:
+    kind, digits = str(r.row.get("ref_type") or "").upper(), str(r.row.get("ref_number") or "")
+    return digits.isdigit() and (kind, int(digits)) == number
 
 
 def _soonest(r: _Row) -> tuple:
@@ -1049,7 +1086,7 @@ def _one(question: str, got: Asked, rows: list[_Row], here: list[_Row] = ()) -> 
         name = got.reference
     else:
         kind, number = got.one
-        found = [r for r in rows if str(r.row.get("ref_type") or "").upper() == kind and str(r.row.get("ref_number") or "").isdigit() and int(r.row["ref_number"]) == number]
+        found = [r for r in rows if _is_number(r, got.one)]
         name = f"{kind}-{number}"
     if not found:
         return _result(question, [f"There is no {name} among the queries you may see."])
@@ -1094,6 +1131,10 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
             f"In all there are {_n(len(rows), kinds)}{_by_kind(rows, kinds)}. {_boundary(is_admin)}",
             "I can count them by date received, deadline, status, contractor and discipline.",
         ])  # fmt: skip
+    if got.mine and not user_id:
+        return _result(question, ["Nobody is signed in, so I do not know which queries are assigned to you.", f"In all there are {_n(len(rows), kinds)}{_by_kind(rows, kinds)}. {_boundary(is_admin)}"])
+    if got.period and DUE not in got.statuses and got.period.first > today:
+        return _result(question, [f"That time has not come yet ({got.period.words}), so nothing can have come in or been done in it. For the deadlines ahead, ask \u201cwhat is due\u201d with the same days."])
     where: list[str] = []
     if got.mine:
         rows = [r for r in rows if user_id and r.row.get("assignee_user_id") == user_id]
@@ -1240,7 +1281,8 @@ def brief(*, user_id: str | None = None, is_admin: bool = False, readable: froze
     if not technical_queries.enabled():
         return None
     today = inbox.today()
-    rows = [r for r in _rows(user_id, is_admin, readable) if not r.test]
+    every = _rows(user_id, is_admin, readable)
+    rows = [r for r in every if not r.test]
     week = _period("this week", today)[0]
     groups = {
         "overdue": [r for r in rows if _has(OVERDUE, r)],
@@ -1259,10 +1301,14 @@ def brief(*, user_id: str | None = None, is_admin: bool = False, readable: froze
     else:
         first, ask = None, None
     unknown = sum(1 for r in rows if _has(UNDATED, r))
+    notes = [f"{unknown} open {'one has' if unknown == 1 else 'ones have'} no confirmed deadline, so {'it' if unknown == 1 else 'they'} cannot show as overdue."] if unknown else []
+    # the Dashboard and the queries' page count a test record as a row: said here, or two screens side by side seem to disagree
+    if tests := [r for r in every if r.test and (r.owed or (week and _in(r.came, week)))]:
+        notes.append(f"{len(tests)} test record{' is' if len(tests) == 1 else 's are'} not counted here; the Dashboard counts {'it' if len(tests) == 1 else 'them'}.")
     return {
         "figures": [{"key": key, "name": name, "count": len(groups[key]), "detail": _by_kind(groups[key], ()).strip(" ()"), "ask": ask_} for key, name, ask_ in _BRIEF],
         "first": first, "first_ask": ask,
-        "note": f"{unknown} open {'one has' if unknown == 1 else 'ones have'} no confirmed deadline, so {'it' if unknown == 1 else 'they'} cannot show as overdue." if unknown else None,
+"note": " ".join(notes) or None,
         "boundary": _boundary(is_admin),
     }  # fmt: skip
 

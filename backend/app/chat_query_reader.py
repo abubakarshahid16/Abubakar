@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 
 PROMPT_VERSION = "query-reader-v1"
 #: Seconds the connected app is given: a short answer, and a person waits.
-TIMEOUT = 40.0
+TIMEOUT = 30.0
 ASK_BACK_MAX = 160
 
 ABOUT = ("queries", "open_query", "other", "unclear")
@@ -64,11 +64,12 @@ your form. Reply with ONE JSON object and nothing else:
  "want": "count", "list" (also "which", "show me"), "what_first" (what needs me, what should I do), "newest", "oldest", "per_contractor",
    "per_status", "per_discipline", "per_month", "per_kind", or "one" (one numbered query, or the open one),
  "kinds": [] for all, else any of "TQ", "CFC", "IQ",
- "number": the query's number as typed ("CFC-8"), or "",
+ "number": the query's number as typed ("CFC-8"), or ""; with a number "want" is "one",
  "statuses": every condition that must ALL hold now: "open" (not sent or closed), "not_approved" (open and no approved reply),
    "awaiting_approval" (reply written, waits for approval; also "pending", "waiting" alone), "approved_not_sent" (ready to send), "sent"
    (answered), "closed", "overdue" (late), "no_deadline", "deadline_to_confirm", "draft", "in_progress", "failed",
- "days_of": what the days below are of: "came" (received), "deadline" (due), "approved", "sent", "closed"; "" when no time is named,
+ "days_of": what the days below are of: "came" (received), "deadline" (due), "approved", "sent", "closed"; "" when no time is named. Only "approved",
+   "sent" and "closed" may stand without days: ever, or per month. With "approved" give no status, unless one is asked for besides,
  "from", "to": first and last day as YYYY-MM-DD, both counted; "" for an open end. A week runs from Sunday to Saturday. "Waiting more
    than 30 days" is "came" with "to" 31 days before today. "This week" of something that happened ends today at the latest,
  "contractor": the contractor's name or code as typed, or "" ("the contractor" names none),
@@ -129,7 +130,7 @@ def checked(text: str, today: date) -> Read | None:
         return None
     if (first and last and last < first) or any(d and abs((d - today).days) > 366 * 20 for d in (first, last)):
         return None
-    if bool(first or last) != bool(raw["days_of"]):
+    if ((first or last) and not raw["days_of"]) or (raw["days_of"] in ("came", "deadline") and not (first or last)):
         return None  # days of nothing, or a time that was named and is lost
     number = re.fullmatch(r"\W*(TQ|CFC|IQ)\D{0,3}0*(\d{1,9})\W*", raw["number"].upper()) if raw["number"] else None
     if raw["number"] and number is None:
@@ -148,7 +149,7 @@ def checked(text: str, today: date) -> Read | None:
 def read(question: str, *, today: date, beside: bool, before: tuple[str, str] | None = None, provider=None) -> Read | None:
     """Ask the connected Claude app to fill in the form (None: it could not be asked, or its answer is not the form). `before`: the
     question this one answers and what the app asked back."""
-    from . import chat_model, chat_stream, claude_host
+    from . import chat_model, chat_stream
     from . import reasoning_provider as rp
 
     said = [f"TODAY: {today:%A} {today.isoformat()}", f"A QUERY IS OPEN BESIDE THE QUESTION: {'yes' if beside else 'no'}"]
@@ -160,7 +161,9 @@ def read(question: str, *, today: date, beside: bool, before: tuple[str, str] | 
     if turn is not None:
         turn.emit("step", {"label": "Reading what you ask", "count": None, "done": False})
     try:
-        engine = provider or claude_host.HostProvider(claude_host.CHAT, step=chat_model.CHAT_STEP, timeout=TIMEOUT)
+        engine = provider or _app()
+        if engine is None:
+            return None
         response = engine.reason(packet, cancel=turn.cancel if turn is not None else None)
     except Exception as exc:  # noqa: BLE001 - the word rules answer instead
         log.info("query reader: not read (%s)", type(exc).__name__)
@@ -168,6 +171,17 @@ def read(question: str, *, today: date, beside: bool, before: tuple[str, str] | 
     if getattr(response, "finish_reason", "") == "cancelled":
         return None
     return checked(getattr(response, "text", "") or "", today)
+
+
+def _app():
+    """The connected app, asked once and only while it is free: the word rules can answer without it, so nobody waits for it to come back."""
+    from . import chat_model, claude_host
+
+    if claude_host.state(claude_host.CHAT) != "ready":
+        return None
+    engine = claude_host.HostProvider(claude_host.CHAT, step=chat_model.CHAT_STEP, timeout=TIMEOUT)
+    engine.waits = False
+    return engine
 
 
 #: What `chat_queries.answer` is given: the question and whether a query is open beside it -> the form.

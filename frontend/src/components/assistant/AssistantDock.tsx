@@ -4,7 +4,7 @@
  * counts come from code, other questions go to Chat's own engine through Chat's own gates. It opens pages and lists. It approves, sends and
  * deletes nothing: there is no such button here. On the Chat page itself it is not drawn: that page is the assistant.
  */
-import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { titleForView } from "../../routing";
@@ -122,7 +122,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   return (
     <aside
       className="assistant-dock" aria-label="Assistant" hidden={!open} onClickCapture={follow}
-      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}
+      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } else if (e.key === "Tab") stayInside(e); }}
     >
       <header className="assistant-dock__head">
         <AssistantMark />
@@ -189,6 +189,14 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
       </footer>
     </aside>
   );
+}
+
+/** On a phone the panel covers the page: Tab goes round inside it, never to what lies hidden behind. */
+function stayInside(e: KeyboardEvent<HTMLElement>) {
+  if (!window.matchMedia?.("(max-width: 560px)").matches) return;
+  const stops = [...e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], textarea, summary")].filter((x) => x.getClientRects().length > 0);
+  const [from, to] = e.shiftKey ? [stops[0], stops[stops.length - 1]] : [stops[stops.length - 1], stops[0]];
+  if (from && document.activeElement === from) { e.preventDefault(); to.focus(); }
 }
 
 /** The open paper's name, for the button that reads it: the person sees which paper that is before pressing. */
