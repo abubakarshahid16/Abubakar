@@ -72,7 +72,7 @@ export function AnalystAnswer({ analysis: a }: { analysis: Analysis }) {
       {a.check_first && <p className="insight__call" data-tone="care">{a.check_first}</p>}
       {(a.uncounted ?? []).length > 0 && <p className="insight__call" data-tone="risk">I could not match {a.uncounted!.length === 1 ? "this count" : "these counts"} to the questions named: <strong>{a.uncounted!.join(", ")}</strong>. Count them before using {a.uncounted!.length === 1 ? "it" : "them"}.</p>}
       {a.evidence.length > 0 && (
-        <details><summary>Evidence: the exact words{missing > 0 ? ` (${missing} not found)` : ""}</summary><ul className="insight__list">{a.evidence.map((e) => <Evidence key={e.n} of={e} />)}</ul></details>
+        <details><summary>Sources: the exact words{missing > 0 ? ` (${missing} not found)` : ""}</summary><ul className="insight__list">{a.evidence.map((e) => <Evidence key={e.n} of={e} />)}</ul></details>
       )}
       {(a.limits || a.closed > 0 || (a.drafts_out ?? 0) > 0) && (
         <details><summary>What I could not check</summary>

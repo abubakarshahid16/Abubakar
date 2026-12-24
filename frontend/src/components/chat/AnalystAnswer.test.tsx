@@ -39,7 +39,7 @@ describe("the thinking answer", () => {
   it("opens a quote on its page and says which words were not found", () => {
     show();
     expect(screen.getByRole("link", { name: analysis.evidence[0].name })).toHaveAttribute("href", "/api/documents/spec/original#page=3");
-    expect(screen.getByText("Evidence: the exact words (1 not found)")).toBeInTheDocument();
+    expect(screen.getByText("Sources: the exact words (1 not found)")).toBeInTheDocument();
     expect(screen.getByText("These words were not found there.")).toBeInTheDocument();
     expect(screen.getByText("Our own reply is not proof.")).toBeInTheDocument();
     expect(screen.getByText("The licensor may differ.").closest("details")).toBeNull(); // the doubt stays in view
