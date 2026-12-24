@@ -79,7 +79,7 @@ _STOP_THEN_MARK = re.compile(r"([.;])[ \t]*((?:\[S\d{1,3}\][ \t]*)*\[S\d{1,3}\])
 _ONLY_NUMBERS = re.compile(r"S?\s?\d{1,3}(?:\s*(?:,|;|&|and|to|-|\u2013|\u2014)\s*S?\s?\d{1,3})*\s*", re.IGNORECASE)
 _RANGE = re.compile(r"(\d{1,3})\s*(?:-|\u2013|\u2014|to)\s*S?\s?(\d{1,3})", re.IGNORECASE)
 #: How the session says that two design papers contradict each other: the engineer decides, so the note holds approval.
-_CONTRADICT = re.compile(r"^- [^A-Za-z\n]{0,12}(?:S\d{1,3}\][\s*:]{0,4})?(?:(?:the|these|two|design)\s+){0,3}papers contradict\b(?! (?:nothing|no)\b)", re.IGNORECASE)
+_CONTRADICT = re.compile(r"^- (?:\[S\d{1,3}\]|[^A-Za-z\n]|\b[a-z]\)|note\b){0,20}(?:(?:the|these|two|design)\s+){0,3}papers contradict\b(?! (?:nothing|no)\b)", re.IGNORECASE)
 #: The fewest words of a quote that can prove anything ("shall be" stands on every page).
 QUOTE_WORDS = 4
 _SAME = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2212": "-", "\u00a0": " "})
@@ -395,7 +395,7 @@ def _cited(item: dict[str, Any], question: str, material: str, readable: frozens
     """Whether each clause the contractor cites is in the held contract, found by code. Only the words the session is given are read (COMPANY's
     boxes are already out of them) and only the contracts the gate lets out; one that is named by its page goes into the consent record first.
     `holds`: the clause was not found, and the letter has to say so. The check tries every clause of a sentence with every part it names, so
-    one that is found in another named part holds only when the words tie it to this part."""
+    one that is found in another named part is let go only where one sentence names several clauses and several parts."""
     from .technical_query_contracts import contract_ids
 
     subject = item.get("subject") or ""
@@ -403,14 +403,10 @@ def _cited(item: dict[str, Any], question: str, material: str, readable: frozens
         {"subject": subject, "extracted_question": question, "attachment_context": [{"text": material}]}, gate.lets_out(frozenset(contract_ids(readable))))  # fmt: skip
     named = frozenset(r["document_id"] for r in found if r.get("document_id"))
     given = gate(named) if named else named
-    words = " ".join(f"{subject} {question} {material}".casefold().split())
-
-    def tied(r: dict) -> bool:
-        clause, part = re.escape(r["clause"]), re.escape(str(r["part"]).casefold())
-        return bool(re.search(rf"(?<![\d.]){clause}(?!\.?\d),? (?:of|in|under) (?:the )?{part}\b|\b{part}[ ,:-]{{1,3}}(?:sub-?)?(?:clause|section|article)? ?{clause}(?!\.?\d)", words))
-
+    cites = technical_query_clause_exists.sentence_citations([subject, question, material])
+    tied = {pair for pairs in cites if len({c for _p, c in pairs}) == 1 or len({p for p, _c in pairs}) == 1 for pair in pairs}
     elsewhere = {r["clause"] for r in found if r["state"] == "found" and r.get("part")}
-    return [{**r, "holds": r["state"] == "not_found" and (r["clause"] not in elsewhere or tied(r))}
+    return [{**r, "holds": r["state"] == "not_found" and (r["clause"] not in elsewhere or (r["part"], r["clause"]) in tied)}
             for r in found if not r.get("document_id") or r["document_id"] in given]  # fmt: skip
 
 
@@ -422,7 +418,7 @@ def _unsaid(clauses: list[dict[str, Any]], letter: str) -> list[str]:
     said = " ".join(re.sub(r"[*_]", "", _MARK.sub("", letter)).casefold().split())
     return [f"- {HELD}clause {r['clause']} of {r['part']}, which the contractor cites, was not found in the contract documents held."
             for r in clauses if r["holds"] and not re.search(
-                rf"\b(?:clause|section|article) {re.escape(r['clause'])}(?: (?:of|in) (?:the )?{re.escape(str(r['part']).casefold())})? (?:was|is) not found in\b", said)]  # fmt: skip
+                rf"(?:^|[.;:!?)-] )(?:the )?(?:cited )?(?:clause|section|article) {re.escape(r['clause'])}(?: (?:of|in) (?:the )?{re.escape(str(r['part']).casefold())})? (?:was|is) not found in the (?:held )?contract documents\b", said)]  # fmt: skip
 
 
 def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[dict[str, Any]] = ()) -> dict[str, Any]:

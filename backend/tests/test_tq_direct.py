@@ -196,8 +196,9 @@ def test_a_clause_found_in_one_named_part_is_not_missing_in_the_other_and_a_refu
     rows = [{"clause": "4.1", "part": "Schedule K", "state": "not_found"}, {"clause": "4.1", "part": "Schedule L", "state": "found", "document_id": "spec"}]
     monkeypatch.setattr(D.technical_query_clause_exists, "safe_check", lambda what, allowed: asked.append(allowed) or rows)
     gate = D._Gate(item["id"], "u1")
-    assert [r["holds"] for r in D._cited(item, "Clause 4.1 of Schedule L and 5.2 of Schedule K.", "", readable, gate)] == [False, False]
-    assert [r["holds"] for r in D._cited(item, "Clause 4.1 of Schedule K. And clause 4.1 of Schedule L.", "", readable, gate)] == [True, False]
+    for words, held in (("Clause 4.1 of Schedule L and clause 5.2 of Schedule K agree.", False), ("Clause 4.1 of Schedule K. Clause 4.1 of Schedule L.", True),
+                        ("Clause 4.1, Schedule K. Clause 4.1, Schedule L.", True), ("Schedule K (clause 4.1) and Schedule L (clause 4.1) agree.", True), ("Schedule K Rev 2, clause 4.1.", True)):  # fmt: skip
+        assert [r["holds"] for r in D._cited(item, words, "", readable, gate)] == [held, False], words
     assert "spec" in gate.given  # named by its page: in the consent record first
     assert asked[0]
     monkeypatch.setattr(D._Gate, "_refusal", lambda self, ids: "no" if ids & asked[0] else None)
@@ -205,7 +206,7 @@ def test_a_clause_found_in_one_named_part_is_not_missing_in_the_other_and_a_refu
     assert not asked[-1]
 
 
-@pytest.mark.parametrize("head", ["Papers contradict:", "**Papers contradict:**", "* Papers contradict:", "1. Papers contradict:", "\u2022 Papers contradict:", "[S1] Papers contradict:", "Papers contradict [S1]:", "The papers contradict:", "Two design papers contradict -"])
+@pytest.mark.parametrize("head", ["Papers contradict:", "**Papers contradict:**", "* Papers contradict:", "1. Papers contradict:", "\u2022 Papers contradict:", "[S1] Papers contradict:", "Papers contradict [S1]:", "[S1] [S2] Papers contradict:", "(a) Papers contradict:", "Note 1: Papers contradict:", "The papers contradict:", "Two design papers contradict -"])
 def test_every_way_to_write_it_holds(head):
     assert D._CONTRADICT.match(f"- {head} one says 10, one 20")
     assert not D._CONTRADICT.match("- The papers contradict nothing: all say 10")
@@ -222,7 +223,7 @@ def test_papers_that_contradict_wait_for_the_engineer(library):
 
 @pytest.mark.parametrize(("says", "held"), [
     *[(x, True) for x in ("", "Clause 11.9.9 governs. ", "Clause 1.11.9.9 of Schedule K was not found in the contract. ", "Under clause 11.9.9 CONTRACTOR shall not claim extra cost. ",
-                          "Clause 11.9.9 governs; no extra cost is due. ", "Clause 11.9.9 asks for a report, which was not found in the submittal. ", "CONTRACTOR does not have a claim under clause 11.9.9. ")],
+                          "Clause 11.9.9 governs; no extra cost is due. ", "Clause 11.9.9 was not found in Schedule L. ", "The report asked by clause 11.9.9 was not found in the submittal. ", "Clause 11.9.9 asks for a report, which was not found in the submittal. ", "CONTRACTOR does not have a claim under clause 11.9.9. ")],
     *[(x, False) for x in ("Clause 11.9.9 of Schedule K was not found in the contract documents held. ", "Clause 11.9.9 was not found in the contract documents held (Schedule K). ",
                            "**Clause 11.9.9** of Schedule K was not found in the contract documents held [S1]. ")],
 ])  # fmt: skip
