@@ -147,3 +147,27 @@ def test_t5_a_fault_is_said_and_the_next_press_works(monkeypatch, client):
     time.sleep(0)
     got = client.get("/api/assistant/today").json()
     assert got["state"] == "failed" and got["note"] == assistant_today.NOT_GIVEN
+
+
+def test_t4_a_question_behind_the_evidence_or_left_out_of_a_group_counts_too(monkeypatch, client):
+    said = SAID | {"cards": [{"title": "Pipe", "text": "Read it.", "questions": ["CFC-7"], "sources": [2]}, {"title": "Coating", "text": "Read it.", "questions": [{"q": "TQ-9051", "words": "not its own words"}]}],
+                   "evidence": [{"n": 2, "question": "TQ-9052", "quote": "status: Awaiting approval | came 2026-12-23 (days ago: 1)"}]}  # fmt: skip
+    says(monkeypatch, said)
+    press(client)
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET status='approved' WHERE id='q02'")
+    got = client.get("/api/assistant/today").json()
+    assert [c["title"] for c in got["cards"]] == ["Coating"] and got["headline"] is None
+    assert "1 contractor question has changed or come in since." in got["note"]
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET status='approved' WHERE id='q01'")
+    assert client.get("/api/assistant/today").json()["cards"] == []
+
+
+def test_t4_an_approval_taken_back_is_not_said_to_stand(monkeypatch, client):
+    says(monkeypatch, SAID | {"headline": "TQ-9054 is settled."})
+    press(client)
+    assert "on record: TQ-9054" in client.get("/api/assistant/today").json()["note"]
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET status='awaiting_review' WHERE id='q04'")
+    assert "TQ-9054" not in client.get("/api/assistant/today").json()["note"]

@@ -105,19 +105,17 @@ def shown(scope: AccessScope) -> dict[str, Any]:
     names = analysis.get("names") or {}
     changed = {ref for ref, i in names.items() if i not in now or now[i] != stood.get(i)}
 
-    def same(card: dict[str, Any]) -> bool:
-        return not changed & {*(q["ref"] for q in card["questions"]), *chat_analyst.named_in(f"{card['title']} {card['text']} {card['tag']}")}
-
-    cards = [c for c in analysis["cards"] if same(c)]
+    cards = [c for c in analysis["cards"] if not changed & {*c["names"], *(q["ref"] for q in c["questions"])}]
     whole = not changed
     doubtful = [*analysis["unchecked"], *analysis["uncounted"]]
-    settled = analysis["settled"]
+    settled = [s for s in analysis["settled"] if s not in changed]
+    since = sum(now.get(i) != stamp for i, stamp in stood.items()) + sum(i not in stood for i in now)
     return out | {
         "state": "ready", "made_at": made_at, "dropped": len(analysis["cards"]) - len(cards),
         "cards": [{k: c[k] for k in ("title", "text", "tone", "questions", "proven")} for c in cards],
         "headline": analysis["headline"] if whole else None, "decide": analysis["decide"] if whole and analysis["decide"]["what"] else None,
         "against": (analysis["against"] or None) if whole else None, "limits": (analysis["limits"] or None) if whole else None,
         "note": " ".join(p for p in (
-            None if whole else CHANGED, f"Not proven, check before using: {', '.join(doubtful)}." if doubtful else None,
+            None if whole else CHANGED, f"{since} contractor question{' has' if since == 1 else 's have'} changed or come in since." if since else None, f"Not proven, check before using: {', '.join(doubtful)}." if doubtful else None,
             f"Already approved, sent, closed or answered by a KJO reply on record: {', '.join(settled)}." if settled else None, chat_analyst.LABEL, analysis.get("check_first")) if p),
     }  # fmt: skip

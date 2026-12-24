@@ -467,3 +467,15 @@ def test_a7_a_count_that_cannot_read_the_whole_question_leaves_it_to_the_analyst
 def test_the_questions_a_sentence_names():
     assert chat_analyst.named_in("TQ-9052/CFC-7, CFC 8/1d2c, TQs 5, 6 and 7; TQ-9 and 30 days") == ["TQ-9052", "CFC-7", "CFC-8/1D2C", "TQ-5", "TQ-6", "TQ-7", "TQ-9"]
     assert ask({"headline": "The CFC-8/1d2c and TQ 9052 drafts disagree on 5 m² questions."})["analysis"]["uncounted"] == []
+
+
+@pytest.mark.parametrize("said, named", (("TQ-9051/9052", {"TQ-9051", "TQ-9052"}), ("TQs 9051/9052", {"TQ-9051", "TQ-9052"}), ("TQ No. 9052", {"TQ-9052"}), ("TQ\u20119052", {"TQ-9052"}), ("CFC-8/1d2c", {"CFC-8/1D2C"})))
+def test_the_ways_a_question_is_named(said, named):
+    assert named <= set(chat_analyst.named_in(said)) and "CFC-8" not in chat_analyst.named_in(said)
+
+
+def test_a4_a_group_by_standing_and_words_with_a_gap_hold():
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET proposed_question='The invented case is not covered by the invented standard.' WHERE id='q02'")
+    for words in ("Awaiting approval", "invented case ... invented standard"):
+        assert ask({"cards": [{"title": "A", "questions": [{"q": "TQ-9052", "words": words}]}]})["analysis"]["cards"][0]["questions"]

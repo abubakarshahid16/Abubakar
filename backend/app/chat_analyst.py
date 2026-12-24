@@ -95,7 +95,7 @@ _ADVISES = re.compile(r"(?i)\b(?:repl(?:y|ies)|drafts?|letters?|approv\w+|sign(?
 #: Standings in which a question is not open any more: code names those beside every answer, whatever words the answer uses for them.
 SETTLED = (inbox.APPROVED, inbox.SENT, inbox.CLOSED, inbox.ON_RECORD)
 #: A question named in a sentence; several after a plural.
-_NAMED = re.compile(r"(?i)\b(TQ|CFC|IQ)(?:[\s-]*(\d+(?:/[0-9a-f]{4}\b)?)|s\s+(\d+(?:\s*(?:,|and|or|&)+\s*\d+)*))")
+_NAMED = re.compile(r"(?i)\b(TQ|CFC|IQ)(?:[\s\-\u2010-\u2013]*(?:no\.?\s*)?(\d+(?:/[0-9a-f]{4}\b)?(?:/\d+\b)*)|s\s+(\d+(?:\s*(?:,|/|-|and|or|&)+\s*\d+)*))")
 CHECK_FIRST = f"An engineer reads a reply and its sources before approving it. {management_words.CHECK_FIRST}"
 
 LABEL = "Claude's reading of the records and papers. An engineer checks it before anyone acts on it."
@@ -437,15 +437,25 @@ def _short(value: Any) -> str:
 
 
 def named_in(text: str) -> list[str]:
-    """The questions a sentence names: "TQ-7", "CFC 8/1d2c", "TQs 7 and 9"."""
-    return [_short(f"{m[1]}-{n}") for m in _NAMED.finditer(text) for n in ([m[2]] if m[2] else re.findall(r"\d+", m[3]))]
+    """The questions a sentence names: "TQ-7", "CFC 8/1d2c", "TQs 7 and 9". "TQ-7/9051" can be one record or two: both are given."""
+    out = []
+    for m in _NAMED.finditer(text):
+        numbers = [m[2]] if m[2] else re.findall(r"\d+", m[3])
+        if m[2] and re.fullmatch(r"\d+(?:/\d+)+", m[2]):
+            numbers += m[2].split("/")
+        out += [_short(f"{m[1]}-{n}") for n in numbers]
+    return out
 
 
 def _in_its_words(v: dict[str, Any], known: dict[str, str], records: Listed) -> bool:
     """Does the question itself (or our reply, or its title) hold the words said to put it in this group? If not, it is not named there."""
     held = records.words.get(known.get(_short(v.get("q")), ""))
-    wanted = _plain(v.get("words"))
-    return held is not None and len(wanted.split()) > 2 and any(wanted in _plain(t) for t in (held.asks, held.draft, held.record.split(" | ")[1]))
+    parts = [_plain(p) for p in re.split(r"\.\.\.|\u2026", str(v.get("words") or "")) if p.strip()]
+    if held is None or not parts:
+        return False
+    if parts == [_plain(records.rows[known[_short(v.get("q"))]].status)]:
+        return True  # a group of those that stand alike
+    return sum(len(p.split()) for p in parts) > 2 and any(all(p in _plain(t) for p in parts) for t in (held.asks, held.draft, held.record.split(" | ")[1]))
 
 
 def _plain(text: Any) -> str:
@@ -565,7 +575,8 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
         if not title:
             continue
         sources = [n for n in c.get("sources") or [] if _whole(n) is not None] if isinstance(c.get("sources"), list) else []
-        cards.append({"title": title, "text": _said(c.get("text"), 260), "tag": _said(c.get("tag"), 48), "tone": c.get("tone") if c.get("tone") in ("risk", "info", "quiet") else "info",
+        behind = [e["name"] for e in evidence if e.get("question") and e["n"] in sources]
+        cards.append({"names": _questions([*named_in(json.dumps(c, ensure_ascii=False)), *behind], records), "title": title, "text": _said(c.get("text"), 260), "tag": _said(c.get("tag"), 48), "tone": c.get("tone") if c.get("tone") in ("risk", "info", "quiet") else "info",
                       "questions": [_link(s, records) for s in named], "proven": bool(proven & set(sources)),
                       "on_record": sum(records.rows[s].status == inbox.ON_RECORD for s in named)})  # fmt: skip
 
@@ -593,7 +604,8 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
     counts |= {len(c["questions"]) for c in cards} | {p["count"] for p in (chart or {"parts": []})["parts"]}
     out["uncounted"] = list(dict.fromkeys(raw for raw, n in _claims(_NAMED.sub("it", told)) if n not in counts))[:8]
     named_all |= set(_questions(named_in(f"{told} {out['limits']} {out['decide']['who']}"), records))
-    out["names"] = {s: records.rows[s].row["id"] for s in sorted(named_all)}
+    # whatever the answer said of a question, shown or not: when one changes, the reading is no longer whole (`assistant_today`)
+    out["names"] = {s: records.rows[s].row["id"] for s in sorted(named_all | set(_questions(named_in(json.dumps(raw, ensure_ascii=False)), records)))}
     out["settled"] = sorted(s for s in named_all if records.rows[s].status in SETTLED)
     out["named"] = len(named_all)
     out["check_first"] = CHECK_FIRST if _ADVISES.search(told) else None
