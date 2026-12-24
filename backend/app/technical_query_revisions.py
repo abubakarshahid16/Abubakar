@@ -289,21 +289,30 @@ def older_copies(conn, among, question: str | None = None, *, by_text: bool = Fa
     return frozenset(d for d in old if mark(d) not in named)
 
 
-#: A question about revisions themselves: it is answered from every copy held.
-_ABOUT_REVISIONS = re.compile(r"\b(?:rev|revs|revised|revisions?|old|older|oldest|earlier|previous(?:ly)?|former(?:ly)?|original(?:ly)?|versions?|superseded|replaced|chang(?:e|es|ed|ing)(?![ ]orders?\b)|versus|vs|contrast\w*|"
-                              r"differ(?:s|ent|ence|ences)?|compar(?:e|es|ed|ing|ison))\b", re.IGNORECASE)  # fmt: skip
+#: Said in Chat beside an answer that rests on an older copy.
+OLDER_CITED = "This answer uses an older revision: {names}. A newer revision of it is held, so check there before you rely on it."
 
 
-def current_only(conn, allowed: frozenset[str], question: str) -> frozenset[str]:
-    """What a question to the whole library is answered from: `allowed` without a contract part's older copies (24 Dec 2026: Chat mixed an older revision with
-    the one that replaced it). It only narrows. A question about revisions or a change keeps every copy, and so does one whose copies could not be compared."""
-    if _ABOUT_REVISIONS.search(question or ""):
-        return allowed
+def told_older(conn, rows: list[dict[str, Any]], allowed) -> list[dict[str, Any]]:
+    """The passages with those of an older copy after the others, each saying that a newer revision is held (24 Dec 2026: Chat mixed an older revision with the
+    one that replaced it). None is left out: the question may ask for that very copy. Copies that cannot be compared are given as before."""
     try:
-        return allowed - older_copies(conn, allowed, question, by_text=True)
-    except Exception as exc:  # noqa: BLE001 - logged by its kind: the answer is then given from every copy, as before
-        log.warning("revision check: the older copies could not be told (%s), all are searched", type(exc).__name__)
-        return allowed
+        old = older_copies(conn, allowed, by_text=True) if rows else frozenset()
+    except Exception as exc:  # noqa: BLE001 - logged by its kind
+        log.warning("revision check: the older copies could not be told (%s)", type(exc).__name__)
+        return rows
+    if not old:
+        return rows
+    marked = [{**r, "revision_note": OLDER_WORDS} if str(r.get("document_id")) in old else r for r in rows]
+    return [r for r in marked if not r.get("revision_note")] + [r for r in marked if r.get("revision_note")]
+
+
+def older_cited(conn, passages: list[dict[str, Any]], cited: list[int], allowed) -> str | None:
+    """The line under a Chat answer that rests on an older copy, naming it, or None. `cited`: numbers from 1; none given: every passage counts."""
+    used = [passages[n - 1] for n in cited if isinstance(n, int) and 1 <= n <= len(passages)] if cited else passages
+    old = {str(r.get("document_id")): str(r.get("filename") or "") for r in told_older(conn, used, allowed) if r.get("revision_note")}
+    names = ", ".join(sorted(filter(None, old.values())))
+    return OLDER_CITED.format(names=names) if names else None
 
 
 def words(standing: str | None) -> str | None:

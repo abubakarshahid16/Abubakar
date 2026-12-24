@@ -373,27 +373,12 @@ def test_n3_the_library_is_consented_for_the_app_only_and_never_beyond_the_reada
     assert claude_app_lane._CHAT.get() == frozenset()
 
 
-def test_with_nothing_picked_an_older_copy_is_not_searched_and_a_picked_one_is(connected, spies, monkeypatch):
+def test_an_answer_that_cites_an_older_copy_says_so(connected, spies, monkeypatch):
     from app import technical_query_revisions
 
     old = sorted(ALL)[0]
     monkeypatch.setattr(technical_query_revisions, "older_copies", lambda conn, among, question=None, **_k: frozenset({old}))
-    _ask("What does the invented contract say on the notice period?")
-    _ask("What does the invented contract say on the notice period?", document_ids=[old, sorted(ALL)[1]])
-    free, picked = spies["agentic"][0], spies["agentic"][-1]
-    assert old not in free["allowed_document_ids"] and free["counts_scope"] == ALL
-    assert old in picked["allowed_document_ids"] and old in picked["selected"]
-
-
-@pytest.mark.parametrize("names", [{"document_id": True}, {"scope_ids": True}])
-def test_an_older_copy_that_the_question_names_is_still_read(connected, spies, monkeypatch, names):
-    from app import technical_query_revisions, understanding
-
-    old = sorted(ALL)[0]
-    monkeypatch.setattr(technical_query_revisions, "older_copies", lambda conn, among, question=None, **_k: frozenset({old}))
-    told = {"document_id": old} if "document_id" in names else {"scope_ids": [old]}
-    real = understanding.Understanding.to_dict
-    monkeypatch.setattr(understanding.Understanding, "to_dict", lambda self: {**real(self), **told})
-    _ask("What does the invented paper say on the notice period?")
-    seen = spies["agentic"][0]["allowed_document_ids"] if spies["agentic"] else spies["document"][0]["allowed_document_ids"]
-    assert old in seen
+    row = {"document_id": old, "filename": "older.pdf", "page_start": 1, "page_end": 1, "text": "Notice.", "chunk_id": "c", "section": None}
+    monkeypatch.setattr(chat_agentic, "answer", lambda question, **kw: _answer("Notice [S1].", passages=[row], cited=[1], provider="claude", notices=[]))
+    told = _ask("What does the invented contract say on the notice period?")
+    assert technical_query_revisions.OLDER_CITED.format(names="older.pdf") in json.dumps(told)

@@ -243,29 +243,35 @@ def test_the_copy_in_the_contract_book_is_no_doubt_and_a_higher_loose_number_doe
         assert R.standings(conn, {"b7", "b8"}) == {"b7": R.UNKNOWN, "b8": R.UNKNOWN} and R.older_copies(conn, {"b7", "b8"}) == frozenset()
 
 
-def test_a_question_to_the_library_reads_no_older_copy_unless_it_is_about_revisions():
+def test_chat_gives_an_older_copy_after_the_newer_one_and_says_what_it_is():
+    from app import chat_claude_first
+    from app.answer import _build_prompt as build_prompt
+
     _facts("s7", document_number="ZQ-SCH-007", revision="7")
     _facts("s8", document_number="ZQ-SCH-007", revision="8")
-    _facts("lone", document_number="ZQ-SCH-900", revision="1")
-    every = frozenset({"s7", "s8", "lone"})
+    every = frozenset({"s7", "s8"})
+    rows = [{"document_id": d, "filename": f"{d}.pdf", "page_start": 1, "page_end": 1, "text": "Notice within some days."} for d in ("s7", "s8")]
     with db.connect() as conn:
-        assert R.current_only(conn, every, "How many days are given for an invented notice?") == {"s8", "lone"}
-        assert R.current_only(conn, every, "What notice is required for a Change Order?") == {"s8", "lone"}
-        for about in ("What changed in the invented schedule?", "Compare the invented schedules.", "What did the previous revision say?", "What did the old schedule say?", "Notice in Rev 7?"):
-            assert R.current_only(conn, every, about) == every
-        assert R.current_only(conn, frozenset({"s7"}), "How many days?") == {"s7"}  # the newer one may not be read: it is not used against the older
+        got = R.told_older(conn, rows, every)
+        assert [r["document_id"] for r in got] == ["s8", "s7"] and got[1]["revision_note"] == R.OLDER_WORDS and "revision_note" not in got[0]
+        assert R.older_cited(conn, rows, [1], every) == R.OLDER_CITED.format(names="s7.pdf") and R.older_cited(conn, rows, [2], every) is None
+        assert R.older_cited(conn, rows, [], every)
+        assert R.told_older(conn, rows, frozenset({"s7"})) == rows  # the newer one may not be read: nothing is said of it
+    assert R.OLDER_WORDS in build_prompt("How many days?", got).split("[S2]")[1]
+    assert R.OLDER_WORDS in chat_claude_first._source_block(2, got[1]) and R.OLDER_WORDS not in chat_claude_first._source_block(1, got[0])
 
 
-def test_copies_that_cannot_be_compared_are_all_read(monkeypatch):
+def test_copies_that_cannot_be_compared_are_given_as_before(monkeypatch):
     def broken(*_a, **_k):
         raise RuntimeError("invented")
 
     monkeypatch.setattr(R, "older_copies", broken)
+    rows = [{"document_id": "s7", "filename": "s7.pdf"}]
     with db.connect() as conn:
-        assert R.current_only(conn, frozenset({"s7", "s8"}), "How many days?") == {"s7", "s8"}
+        assert R.told_older(conn, rows, frozenset({"s7"})) is rows and R.older_cited(conn, rows, [1], frozenset({"s7"})) is None
 
 
-def test_two_papers_under_one_number_whose_texts_differ_are_both_read():
+def test_two_papers_under_one_number_whose_texts_differ_are_not_two_revisions():
     _facts("n5", document_number="ZQ-CON-001", revision="5")
     _facts("n8", document_number="ZQ-CON-001", revision="8")
     with db.connect() as conn:
@@ -273,4 +279,5 @@ def test_two_papers_under_one_number_whose_texts_differ_are_both_read():
             conn.execute("DELETE FROM pages WHERE document_id=?", (doc,))
             conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,needs_ocr,batch_no) VALUES (?,1,?,9000,0,1)", (doc, " ".join(f"{word}{i}" for i in range(2000))))
         R._READ.clear(), R._HELD.clear()
-        assert R.current_only(conn, frozenset({"n5", "n8"}), "How many days?") == {"n5", "n8"}
+        rows = [{"document_id": "n5", "filename": "n5.pdf"}]
+        assert R.told_older(conn, rows, frozenset({"n5", "n8"})) == rows

@@ -3095,6 +3095,11 @@ def _answer_from_documents(
     # in the list, below the document's clauses, unless the question asks
     # about it - see app/front_matter.py.
     hits = front_matter.rank_down(results["hits"], question)
+    if not vp.active() and not document_id:  # two revisions of one contract part: the older copy's passages come after, and say so
+        from .db import connect as _connect
+        from .technical_query_revisions import told_older
+
+        hits = told_older(_connect(), hits, allowed_document_ids)
     # TABLE ROWS (owner fault, 2 Dec 2026: the local chat gave a datasheet's title line for a table question): the stored rows that
     # hold the question's words join the passages, first, each saying "table row, page N"; none matched and only a title line
     # came back: the answer says what could not be read. Not for a draft from given passages.
