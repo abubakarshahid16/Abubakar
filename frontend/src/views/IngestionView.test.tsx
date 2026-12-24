@@ -176,7 +176,7 @@ function mockApi({
 
 async function openIngestion() {
   render(<App />);
-  await userEvent.click(await screen.findByRole("button", { name: /Ingestion/ }));
+  await userEvent.click(await screen.findByRole("button", { name: /Files being read/ }));
 }
 
 afterEach(() => {
@@ -189,20 +189,20 @@ describe("ingestion navigation", () => {
     mockApi();
     render(<App />);
     const nav = await screen.findByRole("navigation", { name: "Main" });
-    const item = within(nav).getByRole("button", { name: /Ingestion/ });
+    const item = within(nav).getByRole("button", { name: /Files being read/ });
     expect(within(item).queryByText(/not built/i)).toBeNull();
   });
 
   it("no longer says the screen is a placeholder", async () => {
     mockApi();
     await openIngestion();
-    // "Ingestion" is both the nav item and the page heading, so scope to the
+    // "Files being read" is both the nav item and the page heading, so scope to the
     // heading rather than asserting the word appears once.
     // The page draws its title once while its figures load and again, in a new place in the tree, once they arrive: the same words
     // in the same spot for a reader, but a new element. Wait for the title, then look it up afresh rather than holding the first one
     // (the first can be replaced in between: 27 Nov 2026, seen once Ingestion began loading when opened).
-    await screen.findByRole("heading", { level: 1, name: "Ingestion" });
-    expect(screen.getByRole("heading", { level: 1, name: "Ingestion" })).toBeInTheDocument();
+    await screen.findByRole("heading", { level: 1, name: "Files being read" });
+    expect(screen.getByRole("heading", { level: 1, name: "Files being read" })).toBeInTheDocument();
     expect(screen.queryByText(/placeholder/i)).toBeNull();
     expect(screen.queryByText(/not built yet/i)).toBeNull();
   });

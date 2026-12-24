@@ -42,7 +42,7 @@ describe("the new look (owner, 26 Nov 2026): style only, the same app", () => {
   it("keeps all the menu items and their names (no structure change)", () => {
     expect(NAV.map((item) => item.label)).toEqual([
       "Dashboard", "AI Submittal Review", "Documents", "Standards Library", "Analysis Hub", "Chat", "CRS & Reports",
-      "Deliverables", "Ingestion", "Technical Queries and CFCs",
+      "Deliverables", "Files being read", "Technical Queries and CFCs",
     ]);
   });
 });

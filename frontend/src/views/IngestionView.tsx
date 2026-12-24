@@ -590,7 +590,7 @@ export function IngestionView({
   // the new look: the kit's one page header, with "Updates every N seconds" in its one place under the lead (H's audit 67)
   const pageIdentity = NEW_LOOK ? <PageHeader title={TITLE} lead={LEAD} /> : (
     <div className="mb-4">
-      <h1 className="text-lg font-semibold text-slateish-200">Ingestion</h1>
+      <h1 className="text-lg font-semibold text-slateish-200">Files being read</h1>
       <p className="mt-0.5 text-sm text-slateish-400">
         {LEAD}
       </p>

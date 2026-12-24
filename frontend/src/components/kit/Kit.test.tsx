@@ -84,7 +84,7 @@ describe("the shared kit", () => {
     expect(screen.getByRole("button", { name: "show all" }).className).toBe("kit-link"); // no tone: the quiet underlined word
   });
   it("a page's 'when updated' line has one place: inside the header, under the lead (H's audit 67)", () => {
-    render(<PageHeader title="Ingestion" lead="What is read." updated="Updates every 60 seconds" />);
+    render(<PageHeader title="Files being read" lead="What is read." updated="Updates every 60 seconds" />);
     const line = screen.getByTestId("page-updated");
     expect(line).toHaveTextContent("Updates every 60 seconds");
     expect(line.className).toBe("kit-band__updated");
