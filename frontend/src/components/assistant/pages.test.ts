@@ -6,7 +6,7 @@ import { asksToOpen, cardAnswers, pageMeant } from "./pages";
 describe("the panel's own reading", () => {
   it("opens a page only when a page is named", () => {
     expect(["open the dashboard", "Go to documents page", "take me to TQs and CFCs", "open reviews", "Open chat."].map(pageMeant)).toEqual(["dashboard", "documents", "technicalQueries", "review", "chat"]);
-    expect(["open CFC-7", "open the overdue CFCs", "which documents are open", "how do I open a valve", "dashboard"].map(pageMeant)).toEqual([null, null, null, null, null]);
+    expect(["open CFC-7", "open the overdue CFCs", "which documents are open", "how do I open a valve", "dashboard", "open tqs"].map(pageMeant)).toEqual([null, null, null, null, null, null]);
     expect(asksToOpen("open CFC-7") && !asksToOpen("is CFC-7 open")).toBe(true);
   });
   it("answers from the card only what the card holds", () => {

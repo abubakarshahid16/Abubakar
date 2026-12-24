@@ -29,6 +29,7 @@ const PLACES: readonly [RegExp, ViewId][] = [
 /** "Open the dashboard": the page meant, null when it is anything else ("open CFC-7" is asked of the records). */
 export function pageMeant(text: string): ViewId | null {
   const to = GO.exec(text.trim())?.[1];
+  if (/^\s*(?:please\s+)?open\s+(?:tqs?|cfcs?|queries)\s*[.!?]*$/i.test(text)) return null; // "open tqs": the ones still open
   return (to && PLACES.find(([words]) => words.test(to))?.[1]) || null;
 }
 

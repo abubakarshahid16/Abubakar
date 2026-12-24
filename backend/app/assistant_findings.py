@@ -85,8 +85,8 @@ def _source(rows: list, readable: frozenset[str] | None) -> dict | None:
     name = str((row and row["filename"]) or "").rsplit(".", 1)[0].strip()
     if not name:
         return None
-    page = pages[doc].most_common(1)
-    where = f" Page {page[0][0]} is used most, by {page[0][1]} of them." if page and page[0][1] >= PATTERN else ""
+    page = pages[doc].most_common(2)
+    where = f" Page {page[0][0]} is used most, by {page[0][1]} of them." if page and page[0][1] >= PATTERN and (len(page) == 1 or page[1][1] < page[0][1]) else ""
     behind = sorted((ids[q] for q in cited[doc]), key=lambda r: (r.came is None, r.came or date.max), reverse=True)
     return _finding("source", f"One paper stands behind {len(behind)} questions: {name}",
                     f"The replies to {len(behind)} different questions rest on it.{where}",

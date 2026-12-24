@@ -69,6 +69,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   const box = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const turn = useRef<HTMLDivElement>(null);
+  const top = useRef<HTMLDivElement>(null);
   const queryId = technicalQueries && view === "technicalQueries" && recordId && recordId !== "gmail-return" ? recordId : null;
   const [query, readQuery] = useOpenQuery(open ? queryId : null);
   const fresh = messages.length === 0 && !writing;
@@ -90,7 +91,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   useEffect(() => { if (open) box.current?.focus(); }, [open]);
   // an answer is read from its question down; one being written, and the card called back, from the foot
   useEffect(() => { if (messages.length > 0) turn.current?.scrollIntoView?.({ block: "start" }); }, [messages.length]);
-  useEffect(() => { if (failure) end.current?.scrollIntoView?.({ block: "end" }); }, [failure]);
+  useEffect(() => { if (failure) (fresh ? top : end).current?.scrollIntoView?.({ block: "nearest" }); }, [failure, fresh]);
   useEffect(() => { if (writing || card) end.current?.scrollIntoView?.({ block: "nearest" }); }, [Boolean(writing), writing?.steps.length, card]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const send = async (raw: string, paper = reading) => {
@@ -127,11 +128,13 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
         <AssistantMark />
         <div><p className="assistant-dock__name">Assistant</p><p className="assistant-dock__page">{query ? `Beside ${shortRef(query.ref)}` : `Beside ${help.name}`}</p></div>
         {!fresh && <button type="button" onClick={thread.startNew} disabled={Boolean(writing)}>New</button>}
-        {thread.id && <button type="button" onClick={inChat} disabled={Boolean(writing)}>Open in Chat</button>}
+        {thread.id && <button type="button" aria-label="Open in Chat" title="Open in Chat" onClick={inChat} disabled={Boolean(writing)}>In Chat</button>}
         <button type="button" aria-label="Close the assistant" onClick={onClose}>✕</button>
       </header>
 
       <div className="assistant-dock__body">
+        <div ref={top} />
+        {fresh && failure && <ErrorState error={failure} />}
         {fresh && query && <AssistantQueryCard query={query} />}
         {fresh && !queryId && brief && <AssistantToday brief={brief} limits onAsk={(q) => void send(q)} />}
         {fresh && !queryId && found && <AssistantFindingsList found={found} onAsk={(q) => void send(q)} />}
@@ -154,7 +157,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
           <StreamingAnswer steps={writing.steps} text={writing.text} verification={writing.verification} onStop={thread.stop} stopping={writing.stopping} seconds={seconds} />
         </>}
         {!fresh && card && query && <AssistantQueryCard query={query} />}
-        {failure && <ErrorState error={failure} />}
+        {!fresh && failure && <ErrorState error={failure} />}
         <div ref={end} />
       </div>
       <p className="assistant-dock__said" role="status">{writing ? "The assistant is answering." : messages.length > 0 ? "The answer is ready." : ""}</p>

@@ -138,7 +138,7 @@ def test_the_questions_the_findings_offer_are_answered(question):
 SEEN = {"user_id": "u1", "is_admin": False, "readable": None}
 
 
-@pytest.mark.parametrize("question", ("When is it due?", "is this approved?", "has the reply been sent", "deadline of this query", "when did it come", "status?", "is it overdue?"))
+@pytest.mark.parametrize("question", ("When is it due?", "is this approved?", "has the reply been sent", "deadline of this query", "when did it come", "status?", "is it overdue?", "how many days are left for this?", "is it ready to send", "has our reply gone out", "who is it from?", "is the deadline confirmed?", "can I send this now"))
 def test_beside_an_open_query_its_standing_is_told_by_code(question):
     out = chat_queries.answer(question, **SEEN, about="q03")
     assert out and [r["id"] for r in out["query_records"]["rows"]] == ["q03"] and "Next step" in out["answer"]
@@ -156,7 +156,7 @@ def test_beside_an_open_query_what_papers_say_is_not_told_from_the_record(questi
 
 def test_an_open_query_the_person_may_not_see_changes_nothing():
     assert chat_queries.answer("When is it due?", user_id="u1", readable=frozenset(), about="q11") is None
-    assert chat_queries.named("What does the contract say about this?", "q11", user_id="u1", is_admin=False, readable=frozenset(), given=lambda _: True) == "What does the contract say about this?"
+    assert chat_queries.named("What does the contract say about this?", "q11", user_id="u1", is_admin=False, readable=frozenset(), papers=frozenset()) is None
 
 
 @pytest.fixture
@@ -166,12 +166,34 @@ def number_only():
         conn.execute("UPDATE technical_queries SET title_short=NULL, subject='TQ-09053.pdf', proposed_question='May the invented valve be made of brass?' WHERE id='q03'")
 
 
+def held(doc="f9", filed=False):
+    """The query's mail has a file."""
+    with db.connect() as conn:
+        paper(conn, doc, "Invented form")
+        conn.execute("INSERT INTO query_attachments(id,message_id,document_id,filename,media_type,size_bytes,created_at) SELECT 'a9', id, ?, 'form.pdf', 'application/pdf', 1, '2026-12-24T00:00:00Z' FROM query_messages WHERE query_id='q03' LIMIT 1", (doc,))
+        if filed:
+            technical_queries.mark_filed(conn, doc, None)
+
+
 def test_the_words_of_an_attachment_go_only_where_they_may(number_only):
+    held()
     ask_ = "What does the contract say about this?"
-    assert "brass" in chat_queries.named(ask_, "q03", **SEEN, given=lambda _: True)
-    for given in (lambda _: False, None):
-        assert chat_queries.named(ask_, "q03", **SEEN, given=given) == f"About TQ-9053: {ask_}"
-    assert chat_queries.named("Which standard applies to pumps?", "q03", **SEEN, given=lambda _: True) == "Which standard applies to pumps?"
+    may = chat_queries.named(ask_, "q03", **SEEN, papers=frozenset({"f9"}))
+    assert "brass" in may.question and may.papers == {"f9"} and may.short == f"About TQ-9053: {ask_}"
+    for papers, title in ((frozenset(), True), (frozenset({"f9"}), False)):
+        out = chat_queries.named(ask_, "q03", **SEEN, papers=papers, title=title)
+        assert out.question == out.short and not out.title and not out.papers
+
+
+def test_the_subject_of_the_mail_needs_no_file():
+    held()
+    out = chat_queries.named("Which standard applies to this?", "q03", **SEEN, papers=frozenset())
+    assert out.title == "Invented title 9053" and not out.papers
+
+
+@pytest.mark.parametrize("question", ("Which standard applies to pumps?", "what is a gate valve and how does it work?", "What does the contract require the contractor to submit?", "how many queries are late, is it many"))
+def test_it_is_not_always_the_open_query(question):
+    assert chat_queries.named(question, "q03", **SEEN, papers=frozenset()) is None
 
 
 def _asked_in_chat(question, model, query_id="q03"):
@@ -180,13 +202,43 @@ def _asked_in_chat(question, model, query_id="q03"):
     return client.post(f"/api/conversations/{made}/ask", json={"question": question, "model": model, "query_id": query_id}).json()
 
 
-def test_the_chat_route_tells_the_open_query_and_names_it(number_only):
+def _turns(told):
+    from app import chat_model
+
+    return chat_model.transcript(chat_model.history(told["conversation"]["id"], allowed_document_ids=frozenset(), before_ordinal=99))
+
+
+def test_the_chat_route_tells_the_open_query_by_code():
     told = _asked_in_chat("When is it due?", "local")
     assert told["user_message"]["text"] == "When is it due?" and told["assistant_message"]["query_records"]["rows"][0]["id"] == "q03"
-    local = _asked_in_chat("What does the contract say about this?", "local")
-    assert local["user_message"]["text"].startswith("About TQ-9053 (") and "brass" in local["user_message"]["text"]
-    # Claude chosen and no Claude app connected: nothing beyond the number
-    assert _asked_in_chat("What does the contract say about this?", "claude")["user_message"]["text"] == "About TQ-9053: What does the contract say about this?"
+
+
+def test_the_name_serves_one_search_and_is_never_kept_or_sent_on(monkeypatch):
+    from app import chat
+
+    seen = []
+    real = chat.resolve_followup
+    monkeypatch.setattr(chat, "resolve_followup", lambda q, before: seen.append(q) or real(q, before))
+    held(filed=True)
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET title_short=NULL, subject='TQ-09053.pdf', proposed_question='May the invented valve be made of brass?' WHERE id='q03'")
+    told = _asked_in_chat("What does the contract say about this?", "local")
+    assert "brass" in seen[0]  # this turn's search has it
+    assert told["question"] == told["user_message"]["text"] == "What does the contract say about this?"
+    assert told["conversation"]["title"] == "What does the contract say about this?" and "brass" not in told["resolved_question"]
+    assert told["assistant_message"]["payload"]["context_document_ids"] == ["f9"]
+    assert "brass" not in _turns(told)
+
+
+def test_without_a_name_nothing_is_searched_and_that_is_said(number_only):
+    # Claude chosen and no Claude app connected: nothing beyond the number may go, and a search for a number finds nothing
+    told = _asked_in_chat("What does the contract say about this?", "claude")
+    assert "so I did not search" in told["assistant_message"]["text"] and told["user_message"]["text"] == "What does the contract say about this?"
+
+
+@pytest.mark.parametrize("question", ("thanks", "make it shorter"))
+def test_small_talk_and_rewording_are_not_about_the_open_query(question):
+    assert "so I did not search" not in (_asked_in_chat(question, "claude")["assistant_message"]["text"] or "")
 
 
 @pytest.mark.parametrize("question", ("What is overdue this week", "what needs my approval next week"))
@@ -199,7 +251,10 @@ def test_a_time_that_does_not_narrow_is_said(question):
     ("What came yesterday?", "Which queries came yesterday?"), ("Did anything come in today?", "Which queries came in today?"),
     ("What is due on 31 December?", "Which queries are due on 31 December?"), ("What is ready to send?", "Which queries are ready to send?"),
     ("What did we approve today?", "Which queries did we approve today?"), ("How many replies have we sent this month?", "How many queries have we sent this month?"),
-    ("Which contractor asks the most questions?", "Which contractor has the most queries?"),
+    ("Which contractor asks the most questions?", "Which contractor has the most queries?"), ("Which contractor sends the most queries?", "Which contractor has the most queries?"),
+    ("How many came yesterday?", "How many queries came yesterday?"), ("How many replies are waiting for approval?", "How many queries are waiting for approval?"),
+    ("What is assigned to me?", "Which queries are assigned to me?"), ("What is due on Sunday?", "Which queries are due on 27 December?"),
+    ("Did we answer TQ-9055?", "Status of TQ-9055"), ("Which TQs came this week and are not approved?", "Which TQs came this week, not approved?"),
 ))  # fmt: skip
 def test_everyday_questions_that_name_no_query_are_answered_the_same(question, same):
     """Asked on the real records on 24 Dec 2026 and lost to the document search."""
@@ -243,3 +298,51 @@ def test_reviews_done_are_counted():
 
     assert chat_counts.asked("How many reviews have we done?").subjects == ("reviews",)
     assert chat_counts.asked("How many standards have we done?") is None
+
+
+def test_who_did_it_is_told_or_said_not_to_be_known():
+    with db.connect() as conn:
+        conn.execute("DELETE FROM query_decisions WHERE query_id='q04'")
+    assert "Nobody is recorded" in chat_queries.answer("who approved it?", **SEEN, about="q04")["answer"]
+    with db.connect() as conn:
+        conn.execute("INSERT INTO query_decisions(id,query_id,actor_user_id,decision,created_at) VALUES ('dx','q04','u2','approve','2026-12-24T00:00:00Z')")
+    assert "Last approved by u2." in chat_queries.answer("who approved it?", **SEEN, about="q04")["answer"]
+    assert "does not say who" in chat_queries.answer("who sent it?", **SEEN, about="q04")["answer"]
+    assert "From: " in chat_queries.answer("who is it from?", **SEEN, about="q04")["answer"]
+
+
+def test_can_it_be_sent_is_answered_first():
+    assert chat_queries.answer("can I send this now?", **SEEN, about="q03")["answer"].startswith("Not yet")
+    assert chat_queries.answer("is it ready to send?", **SEEN, about="q04")["answer"].startswith("Yes")
+
+
+@pytest.mark.parametrize("typed, meant", (
+    ("any tq pending approvel", "any tq pending approval"), ("how many tqs are aproved", "how many tqs are approved"), ("how many cfc aproved but not snt", "how many cfc approved but not sent"),
+    ("cfcs due tmrw", "cfcs due tomorrow"), ("wht came in last 7 days", "what came in last 7 days"), ("whats pending with me", "what is pending with me"),
+    ("did the contractor send anything this week", "what came this week"), ("which tqs are waiting", "which tqs are awaiting approval"),
+))  # fmt: skip
+def test_a_typing_mistake_or_a_short_form_gives_the_same_answer(typed, meant):
+    one, other = ask(typed), ask(meant)
+    assert one and one["answer"].split("\n")[0] == other["answer"].split("\n")[0] and one["query_records"]["rows"] == other["query_records"]["rows"]
+
+
+def test_a_word_between_approval_and_approved_is_not_guessed():
+    out = ask("how many tqs approvel")
+    assert out is None or "could not work out" in out["answer"]
+
+
+def test_a_longer_number_does_not_make_a_new_contractor():
+    with db.connect() as conn:
+        seed(conn, "q60", "u1", "CFC", 8, "received", "2026-12-24", None, None, "ELEC", False)
+        conn.execute("UPDATE technical_queries SET subject=?, ref_key=? WHERE id='q60'", ("INV-ABC-PKG-XYZ-CFC-00008 - ELEC_t", "INV-ABC-PKG-XYZ-CFC-8"))
+        seed(conn, "q61", "u1", "CFC", 8, "received", "2026-12-23", None, None, "ELEC", False)
+    row = next(r for r in chat_queries._rows("u1", False, None) if r.row["id"] == "q60")
+    assert row.row["contractor_code"] == "ABC" and "PKG" not in ask("queries per contractor")["answer"]
+    assert "recorded twice" in ask("show me CFC-8")["answer"]
+
+
+def test_a_count_of_one_discipline_says_how_many_have_none():
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET discipline_code=NULL WHERE id='q02'")
+        conn.execute("UPDATE technical_queries SET discipline_code='TO' WHERE id='q05'")
+    assert "have no discipline recorded" in ask("how many PIPING queries do we have")["answer"] and "TO:" not in ask("queries per discipline")["answer"]
