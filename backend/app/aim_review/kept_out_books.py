@@ -10,7 +10,7 @@ import re
 
 from openpyxl.styles import Font
 
-from app import merged_state
+from app import document_copies, merged_state
 
 from . import library as L
 from .citations import _starts_with_identifier
@@ -33,14 +33,15 @@ def named_books(conn, exclude: frozenset[str] = frozenset()) -> list[dict]:
 #: Why a document the library holds serves no new review (`kept_out`).
 WAITING = "in the library, waiting for confirmation"
 REPLACED = "in the library, but marked as replaced"
+COPY = "in the library twice: the review uses the other file"
 #: The same said to a reader who may not open the book, and in what a run stores for every reader.
 NOT_AVAILABLE = "not available to this review"
 
 
 def kept_out(conn) -> dict[str, str]:
     """{document id: why} of the documents no new review may choose: a company standard a non-administrator uploaded and no
-    administrator confirmed (#620, the one rule `company_standard_confirm.held_clause`), and any document marked as replaced. The
-    same two rules as the submittal check's own list (`standards.selectable_standard_ids`)."""
+    administrator confirmed (#620, the one rule `company_standard_confirm.held_clause`), any document marked as replaced, and a copy
+    of a paper that is used (`document_copies.aside`). The same rules as the submittal check's own list (`standards.selectable_standard_ids`)."""
     from app.company_standard_confirm import held_clause
 
     held, params = held_clause("c.document_id")
@@ -49,7 +50,8 @@ def kept_out(conn) -> dict[str, str]:
             WHERE c.superseded_by IS NOT NULL OR (c.document_role = ? AND {held})""",
         [L.STANDARD_ROLE, *params],
     ).fetchall()
-    return {r["id"]: REPLACED if r["later"] else WAITING for r in rows}
+    out = {r["id"]: REPLACED if r["later"] else WAITING for r in rows}
+    return {**out, **dict.fromkeys(document_copies.aside(conn), COPY)}
 
 
 def _kept_out_books(conn, paper_id: str) -> tuple[list[dict], dict[str, str]]:

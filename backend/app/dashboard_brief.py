@@ -290,8 +290,7 @@ def _documents(scope: access.AccessScope, rows: list[dict], today) -> dict[str, 
                 None,
                 (
                     L.boundary_words(
-                        len(set(scope.allowed_document_ids))
-                        - len(L.library_ids(scope.allowed_document_ids))
+                        *L.counted_apart(scope.allowed_document_ids)
                     ),
                     L.left_out_words(scope),
                 ),
