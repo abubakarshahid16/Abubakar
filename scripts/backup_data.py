@@ -62,6 +62,10 @@ SQLITE_HEADER = b"SQLite format 3\x00"
 #: in a copy. Never copied.
 SKIP_SUFFIXES = ("-wal", "-shm", "-journal")
 SKIP_NAMES = (".heavy-job.lock",)
+#: Folders of `data` that say what THIS computer is doing (`server_keeper.py`: paused, last start). Wrong on any other, so never copied.
+SKIP_FOLDERS = ("server_keeper",)
+#: A backup being made or copied has this ending until its drill has passed, so a set without it is a proven one.
+UNPROVEN = ".unproven"
 #: DERIVED INDEXES, never backed up, and named in the manifest with why: a
 #: database holding a virtual table of one of these modules. The vec0 index is
 #: rebuilt from `chunk_vectors` (which IS backed up) at startup
@@ -146,9 +150,25 @@ def _copy_sqlite(source: Path, target: Path) -> None:
         shutil.rmtree(scratch, ignore_errors=True)
 
 
+def _to_copy(source: Path, *, databases: bool) -> list[Path]:
+    """The files of `source` a backup takes: only its SQLite files, or only the others. A file that goes away meanwhile is left out."""
+    found = []
+    for path in sorted(source.rglob("*")):
+        rel = path.relative_to(source)
+        try:
+            if path.is_file() and not _skipped(path) and rel.parts[0] not in SKIP_FOLDERS and _is_sqlite(path) == databases:
+                found.append(path)
+        except FileNotFoundError:
+            continue
+    return found
+
+
 def backup(data_dir: str | os.PathLike, backup_root: str | os.PathLike) -> Path:
-    """One backup folder `<backup_root>/data-<stamp>/`, manifest written last
-    and verified before returning."""
+    """One backup folder `<backup_root>/data-<stamp>/`. It carries the ending `UNPROVEN` until the manifest is written and the drill has
+    passed; when anything fails it is removed.
+
+    The databases first, the other files after them: a paper that arrives meanwhile is then a file no row names, never a row without its
+    file. A file that goes away meanwhile (a queue step, an upload part) is counted in the manifest, it does not end the backup."""
     source = Path(data_dir)
     if not source.is_dir():
         raise BackupError(f"no data folder at {data_dir}")
@@ -158,34 +178,53 @@ def backup(data_dir: str | os.PathLike, backup_root: str | os.PathLike) -> Path:
     if root.resolve().is_relative_to(source.resolve()):
         raise BackupError("the backup folder is inside the data folder; it would back itself up")
     stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-    dest = root / f"{PREFIX}{stamp}"
+    final = root / f"{PREFIX}{stamp}"
+    dest = root / f"{final.name}{UNPROVEN}"
     dest.mkdir()                      # exclusive: an existing folder is an error
-    files, databases, derived = [], {}, []
-    for path in sorted(p for p in source.rglob("*") if p.is_file()):
-        if _skipped(path):
-            continue
-        why = _derived(path) if _is_sqlite(path) else None
+    try:
+        _fill(source, dest)
+        drill(dest)
+        return dest.rename(final)
+    except BaseException:
+        shutil.rmtree(dest, ignore_errors=True)
+        raise
+
+
+def _fill(source: Path, dest: Path) -> None:
+    """Everything of `source` that a backup holds, copied to `dest`, and the manifest."""
+    files, databases, derived, gone = [], {}, [], 0
+    for path in _to_copy(source, databases=True):
+        why = _derived(path)
         if why:
             derived.append({"path": path.relative_to(source).as_posix(), "why": why})
             continue
         rel = path.relative_to(source).as_posix()
         target = dest / rel
         target.parent.mkdir(parents=True, exist_ok=True)
-        if _is_sqlite(path):
-            _copy_sqlite(path, target)
-            databases[rel] = _tables(target)
-        else:
+        _copy_sqlite(path, target)
+        databases[rel] = _tables(target)
+        files.append(_entry(rel, target))
+    for path in _to_copy(source, databases=False):
+        rel = path.relative_to(source).as_posix()
+        target = dest / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
             shutil.copy2(path, target)
-        files.append({"path": rel, "bytes": target.stat().st_size, "sha256": _sha256(target)})
+        except FileNotFoundError:
+            gone += 1
+            target.unlink(missing_ok=True)
+            continue
+        files.append(_entry(rel, target))
     if not files:
-        shutil.rmtree(dest)
-        raise BackupError(f"{data_dir} holds no files; nothing to back up")
+        raise BackupError(f"{source} holds no files; nothing to back up")
     manifest = {"format": FORMAT, "made_at": _dt.datetime.now().isoformat(timespec="seconds"),
                 "source": str(source.resolve()), "files": files, "databases": databases,
-                "not_backed_up": derived}
+                "not_backed_up": derived, "went_away_meanwhile": gone}
     (dest / MANIFEST).write_text(json.dumps(manifest, indent=1, sort_keys=True), encoding="utf-8")
-    drill(dest)
-    return dest
+
+
+def _entry(rel: str, target: Path) -> dict:
+    return {"path": rel, "bytes": target.stat().st_size, "sha256": _sha256(target)}
 
 
 def _manifest(folder: Path) -> dict:
@@ -280,6 +319,8 @@ def prune(backup_root: str | os.PathLike, *, keep_daily: int = 7, keep_monthly: 
             if len(months) <= keep_monthly:
                 keep.add(b)
     deleted = [b for b in backups if b not in keep]
+    day_ago = _dt.datetime.now().timestamp() - 86400  # what a power cut left of a backup: never proven, never finished
+    deleted += [p for p in Path(backup_root).glob(f"{PREFIX}*{UNPROVEN}") if p.is_dir() and p.stat().st_mtime < day_ago]
     for b in deleted:
         shutil.rmtree(b)
     return deleted
@@ -301,9 +342,15 @@ def offdisk(backup_folder: str | os.PathLike, other_root: str | os.PathLike) -> 
     dest = root / source.name
     if dest.exists():
         raise BackupError(f"{dest} already exists")
-    shutil.copytree(source, dest)
-    drill(dest, manifest)
-    return dest
+    part = root / f"{source.name}{UNPROVEN}"
+    shutil.rmtree(part, ignore_errors=True)  # what an interrupted copy of this same backup left
+    try:
+        shutil.copytree(source, part)
+        drill(part, manifest)
+        return part.rename(dest)
+    except BaseException:
+        shutil.rmtree(part, ignore_errors=True)
+        raise
 
 
 def main(argv: list[str] | None = None) -> int:

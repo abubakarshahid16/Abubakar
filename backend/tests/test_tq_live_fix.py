@@ -781,6 +781,9 @@ def test_connecting_a_revoked_mailbox_again_reuses_its_row_and_asks_for_the_labe
     saved = []
 
     class Store:
+        def get_refresh_token(self, mailbox_id):
+            return "the token Google no longer takes"
+
         def save_refresh_token(self, mailbox_id, token):
             saved.append(mailbox_id)
 
@@ -794,3 +797,54 @@ def test_connecting_a_revoked_mailbox_again_reuses_its_row_and_asks_for_the_labe
     assert got["mailbox_id"] == "mb" and saved == ["mb"] and got["connection_state"] == "needs_label"
     box = _box_state()
     assert box["connection_state"] == "needs_label" and box["label_id"] is None and box["status_note"] is None
+
+
+@pytest.mark.parametrize("token_here", [False, True])
+def test_a_mailbox_that_came_with_the_data_of_another_mac_is_connected_in_its_place(monkeypatch, token_here):
+    """The app moves to another Mac: the row comes along, the token (in the old Mac's Keychain) does not. Label and cursor stay, so the mail
+    of the hours in between is still fetched. With its token here nothing is taken over: that mailbox is already connected."""
+    import sqlite3
+
+    from app import gmail_auth, gmail_credentials, gmail_sync
+
+    on(monkeypatch)
+    monkeypatch.setenv("GMAIL_CLIENT_ID", "invented-client")
+    monkeypatch.setenv("GMAIL_CLIENT_SECRET", "invented-secret")
+    monkeypatch.setenv("GMAIL_REDIRECT_URI", "http://127.0.0.1:5173/technicalQueries/gmail-return")
+    mailbox(state="active", label="L1")
+    with db.connect() as conn:
+        conn.execute("UPDATE gmail_mailboxes SET email='box@example.test', last_history_id='41' WHERE id='mb'")
+    state = gmail_auth.start("u1").split("state=")[1].split("&")[0]
+    keychain = {"mb": "old"} if token_here else {}
+
+    class Store:
+        def get_refresh_token(self, mailbox_id):
+            if mailbox_id not in keychain:
+                raise gmail_credentials.CredentialMissing
+            return keychain[mailbox_id]
+
+        def save_refresh_token(self, mailbox_id, token):
+            keychain[mailbox_id] = token
+
+        def delete_refresh_token(self, mailbox_id):
+            del keychain[mailbox_id]
+
+    def connect():
+        return gmail_auth.complete(
+            "code", state, exchange=lambda body: {"refresh_token": "new", "access_token": "a"},
+            profile=lambda token: {"emailAddress": "Box@Example.test", "historyId": "77"}, store=Store(),
+        )  # fmt: skip
+
+    if token_here:
+        with pytest.raises(sqlite3.IntegrityError):
+            connect()
+        assert keychain == {"mb": "old"}
+        return
+    monkeypatch.setattr(gmail_credentials, "_keyring", lambda: type("Keychain", (), {"get_password": lambda *_: None})())
+    gmail_sync.run_once()  # the screen says it and offers the button
+    assert (_box_state()["connection_state"], _box_state()["status_note"]) == ("revoked", gmail_import_jobs.NOT_CONNECTED_HERE)
+    assert connect() == {"mailbox_id": "mb", "email": "box@example.test", "connection_state": "active"}
+    assert keychain == {"mb": "new"}
+    with db.connect() as conn:
+        box = conn.execute("SELECT connection_state,label_id,last_history_id FROM gmail_mailboxes").fetchall()
+    assert [tuple(b) for b in box] == [("active", "L1", "41")]

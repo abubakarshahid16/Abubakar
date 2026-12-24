@@ -7,6 +7,10 @@ import sys
 SERVICE = "engineering-document-platform-gmail"
 
 
+class CredentialMissing(RuntimeError):
+    """This computer's Keychain holds no token for the mailbox: it was removed, or the app's data came here from another Mac."""
+
+
 def _keyring():
     if sys.platform != "darwin":
         raise RuntimeError("Gmail credentials require the Mac Keychain")
@@ -31,7 +35,7 @@ def save_refresh_token(mailbox_id: str, token: str) -> None:
 def get_refresh_token(mailbox_id: str) -> str:
     token = _keyring().get_password(SERVICE, mailbox_id)
     if not token:
-        raise RuntimeError("Gmail credential is missing or revoked")
+        raise CredentialMissing("Gmail credential is missing or revoked")
     return token
 
 

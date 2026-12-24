@@ -2,7 +2,9 @@
 and drilled, kept by retention, and copied to another disk. Invented files
 only; no live data folder is touched."""
 import json
+import os
 import pathlib
+import shutil
 import sqlite3
 import sys
 
@@ -225,3 +227,57 @@ def test_a_vec0_index_is_named_as_derived_not_copied_and_does_not_break_the_back
     assert "semantic_index.sqlite" not in manifest["databases"]
     assert manifest["databases"]["rag_intelligence.sqlite"] == {"documents": 12}
     drill(made)                         # the backup still drills clean
+
+
+def test_a_backup_that_fails_its_drill_leaves_nothing_behind(world, monkeypatch):
+    data, root = world
+    monkeypatch.setattr(backup_data, "drill", lambda *_a: (_ for _ in ()).throw(backup_data.BackupError("drill: damaged")))
+    with pytest.raises(backup_data.BackupError):
+        backup_data.backup(data, root)
+    assert not list(root.iterdir())
+
+
+def test_a_file_that_goes_away_meanwhile_does_not_end_the_backup(world, monkeypatch):
+    data, root = world
+    (data / "step.json").write_text("{}")
+    real = shutil.copy2
+
+    def copy(source, target):
+        if pathlib.Path(source).name == "step.json":
+            raise FileNotFoundError(source)
+        return real(source, target)
+
+    monkeypatch.setattr(backup_data.shutil, "copy2", copy)
+    manifest = json.loads((backup_data.backup(data, root) / backup_data.MANIFEST).read_text())
+    assert manifest["went_away_meanwhile"] == 1
+    assert "step.json" not in {f["path"] for f in manifest["files"]}
+
+
+def test_a_paper_that_arrives_after_the_database_was_copied_comes_with_its_file(world, monkeypatch):
+    data, root = world
+    real = backup_data._copy_sqlite
+
+    def copy(source, target):
+        real(source, target)
+        (data / "late.pdf").write_bytes(b"late")
+
+    monkeypatch.setattr(backup_data, "_copy_sqlite", copy)
+    assert (backup_data.backup(data, root) / "late.pdf").is_file()
+
+
+def test_what_this_computer_is_doing_is_not_copied(world):
+    data, root = world
+    (data / "server_keeper").mkdir()
+    (data / "server_keeper" / "PAUSED").touch()
+    assert not (backup_data.backup(data, root) / "server_keeper").exists()
+
+
+def test_the_rest_of_an_interrupted_backup_goes_after_a_day(world):
+    data, root = world
+    backup_data.backup(data, root)
+    old, new = root / f"data-20200101-000000-000000{backup_data.UNPROVEN}", root / f"data-20990101-000000-000000{backup_data.UNPROVEN}"
+    old.mkdir()
+    new.mkdir()
+    os.utime(old, (0, 0))
+    assert backup_data.prune(root) == [old]
+    assert new.exists()

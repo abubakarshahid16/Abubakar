@@ -7,7 +7,7 @@ import threading
 
 import httpx
 
-from . import gmail_auth, gmail_import_jobs
+from . import gmail_auth, gmail_credentials, gmail_import_jobs
 from .db import connect
 from .gmail_client import GmailApiClient
 from .gmail_worker import poll_mailbox
@@ -51,6 +51,10 @@ def run_once() -> int:
             gmail_import_jobs.stop_mailbox(mailbox["id"], "revoked", gmail_import_jobs.REVOKED_SENTENCE)
             _failed_last = True
             _log.warning("technical-query mailbox sync failed: the Google grant is gone")
+        except gmail_credentials.CredentialMissing:  # the data came from another Mac, its Keychain did not: the screen offers "Connect Gmail again"
+            gmail_import_jobs.stop_mailbox(mailbox["id"], "revoked", gmail_import_jobs.NOT_CONNECTED_HERE)
+            _failed_last = True
+            _log.warning("technical-query mailbox sync failed: no Gmail sign-in on this computer")
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code == 401:
                 gmail_import_jobs.stop_mailbox(mailbox["id"], "revoked", gmail_import_jobs.REVOKED_SENTENCE)

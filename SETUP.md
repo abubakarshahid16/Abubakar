@@ -1,4 +1,7 @@
-# SETUP - moving this project to a new machine
+# SETUP - a developer's clone on a new machine
+
+> **Moving the live app to another Mac: follow [docs/NEW-MACHINE-SETUP.md](docs/NEW-MACHINE-SETUP.md).** This file is the Windows walkthrough of
+> September 2026. Its test counts, branch table, Ollama model and CI notes are of that date.
 
 > **VERIFIED ON THE SOURCE LAPTOP ONLY - NOT YET ON A DIFFERENT MACHINE.**
 > On 2026-09-21 this guide was followed from a genuinely fresh `git clone` into an empty

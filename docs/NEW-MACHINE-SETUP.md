@@ -1,196 +1,117 @@
-# Moving to another computer — step by step
+# Moving the app to another Mac (the server)
 
-Do these in order. Everything in **Part A** happens on the OLD computer before
-you leave it. **Part B** is the new computer. **Part C** is starting Claude there.
-Nothing in this file needs Claude — you can do it all yourself.
+Written 25 Dec 2026 for the move from the owner's MacBook to the Mac that becomes the server. **Not yet carried out**: correct every step that turns
+out different. The Windows text that stood here is in the git history of this file. `SETUP.md` is the guide for a developer's clone.
 
----
+OLD = the Mac the app runs on now. NEW = the Mac that becomes the server. LIVE = the app's folder. The folder layout under the home folder is the
+same on both; the same user name on both saves work. Client papers go directly from OLD to NEW, never through a cloud, a mail or GitHub.
 
-## Part A — on the OLD computer (this laptop)
+## Five rules
 
-### A1. Make sure the code is in GitHub
+1. **One live app.** Never two copies that read the mailbox or write replies.
+2. **OLD stays as it is** for two weeks after the switch: app stopped, data untouched. It is the way back.
+3. **Nobody reads or prints `backend/.env`.** It is copied as a file between the two Macs, or by the owner.
+4. **No Migration Assistant.** It can copy the Keychain, and with it the Gmail token, to a second Mac.
+5. The move is one change: NEW runs **the same commit** as OLD. Updates come before or after, never on the same day.
 
-Open VS Code, open Claude Code, and paste the "Save all current work" prompt
-(it is in the chat history; the short version is below). When it finishes, check:
+## How it is made sure that only one Mac reads the mailbox
 
-```
-git status          → must say "nothing to commit, working tree clean"
-git log -1          → the newest commit is yours from today
-```
+- The Gmail token is in OLD's Keychain (`backend/app/gmail_credentials.py`), not in the data folder. A copy of the data cannot read or send mail.
+- The trial on NEW has no token. The app notices that at its first look: it marks the copied mailbox "not connected on this computer" and stops looking.
+  **Nobody presses "Connect Gmail again" in the trial.** Its other switches: section 2, step 4.
+- On the day, in this order: the app on OLD is stopped, its launch agents are unloaded and their files moved aside, so a restart does not bring it
+  back; the last copy is made; **only then** Gmail is connected on NEW. The app keeps the mailbox's label and its place in the mail, so what came in
+  meanwhile is still fetched.
+- After NEW has read its first mail, the owner removes OLD's Gmail entry from OLD's Keychain. Until then the way back needs no new sign-in.
 
-Then open the repo on github.com and confirm the branch
-`feat/phase-1-ui-reaches-backend` shows today's commits. **If GitHub does not
-show them, nothing else in this file matters — the code is only on this laptop.**
+## 1. Prepare NEW (any day; the live app is not touched)
 
-Short version of the save prompt, if you need it again:
-> Commit all uncommitted work on this branch in logical commits with honest
-> messages naming the two known P0 defects from docs/code-review/README.md, push
-> the branch, open a DRAFT pull request. Do not merge. Do not commit .env, data,
-> models or *.sqlite*. Delete docs/review-command.md and frontend/dash-body.txt
-> first, and revert the lightningcss line in frontend/package.json.
-
-### A2. Copy the three things git must never carry
-
-**Stop the backend first** (Ctrl+C in its terminal). Then copy these to a USB
-stick or an encrypted drive — **not** to email, chat, or any cloud folder that
-syncs to other people:
-
-| Copy this | From | Why it is not in git |
-|---|---|---|
-| `.env` | `D:\project\Rag_chatbot\backend\.env` | secrets |
-| `models\` (whole folder) | `D:\project\Rag_chatbot\backend\models\` | large binaries |
-| `rag_intelligence.sqlite`, `rag_intelligence.sqlite-wal`, `rag_intelligence.sqlite-shm` | `D:\project\Rag_chatbot\backend\data\` | contains client document text — **all three files, or you lose documents** |
-
-If you skip the database, the new machine simply starts empty and you re-upload
-the PDFs. If you skip the models, the README's setup step re-downloads them.
-**If you skip `.env`, the backend will not start** — there is no way to
-recreate it from git.
-
-### A3. Delete the stale lock (if it is still there)
-
-```
-del D:\project\Rag_chatbot\.git\index.lock
-```
-
-Only if no git command is running. Harmless if the file does not exist.
-
----
-
-## Part B — on the NEW computer
-
-### B1. Install the tools
-
-| Tool | Version | Check |
-|---|---|---|
-| Git | any recent | `git --version` |
-| Python | **3.12 exactly** — not 3.11, not 3.13 | `py -3.12 --version` |
-| Node | 20 or newer | `node --version` |
-| Ollama | latest | `ollama --version` |
-
-### B2. Get the code
-
-```
-git clone https://github.com/abubakarshahid16/saudi-aramco-rag-chatbot.git Rag_chatbot
-cd Rag_chatbot
-git checkout feat/phase-1-ui-reaches-backend
-```
-
-### B3. Put back the three hand-carried things
-
-From your USB stick:
-
-```
-backend\.env                         ← .env
-backend\models\                      ← the models folder
-backend\data\rag_intelligence.sqlite      ← all three DB files
-backend\data\rag_intelligence.sqlite-wal
-backend\data\rag_intelligence.sqlite-shm
-```
-
-Create `backend\data\` if it does not exist.
-
-### B4. Backend
-
-```
-py -3.12 -m venv .venv
-.venv\Scripts\activate
-pip install -r backend\requirements.txt
-```
-
-If PowerShell refuses to activate:
-`Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` then retry.
-
-### B5. Frontend
-
-```
-cd frontend
-npm install
-cd ..
-```
-
-**Run this on the new machine itself, in PowerShell or CMD.** Never from a
-Linux shell or WSL — that installs the wrong native binaries and `npm run dev`
-fails with `Cannot find module lightningcss...`. If that ever happens:
-`npm install lightningcss-win32-x64-msvc@1.32.0`.
-
-### B6. The answer model
-
-```
-ollama pull hf.co/unsloth/Qwen3.6-35B-A3B-GGUF:UD-Q4_K_XL
-ollama list          → must show the 35B model (22 GB; the machine needs about 24 GB free)
-```
-
-### B7. Start it
-
-Terminal 1:
-```
-cd Rag_chatbot\backend
-..\.venv\Scripts\activate
-python run.py
-```
-Wait for `Uvicorn running on http://127.0.0.1:8000`.
-
-Terminal 2:
-```
-cd Rag_chatbot\frontend
-npm run dev
-```
-Open **http://127.0.0.1:5173** and sign in.
-
-### B8. Check it worked
-
-| Check | Expected |
+| Needed | Version on OLD, 25 Dec 2026 |
 |---|---|
-| Sidebar bottom | green dot, **Connected** |
-| Dashboard | your document count (19 if you copied the DB; 0 if not) |
-| Chat: *What drawing size is required for design submittals?* | ANSI-D 22 × 34, doc16 p.22 (if DB copied) |
+| macOS | 26.5.1 (14 at least: `onnxruntime`) |
+| Free disk | 28 GB data + backups. The daily retention keeps up to 18 sets (7 days, 12 months): 600 GB free, on each of the two disks |
+| Python | 3.12.15 (3.12 exactly) |
+| Node / npm | 24.22.0 / 11.19.1 |
+| Git, gitleaks | 2.50.1, 8.30.1 |
+| Claude | 2.1.348 |
+| LibreOffice, Word, 7-Zip | 26.8.3, 16.118.1, 26.06 |
+| Ollama | 0.40.6, with `qwen3.5:9b-q4_K_M` only; never the 35B model |
 
-If the backend says `This project requires Python 3.12` → wrong interpreter;
-delete `.venv` and redo B4 with `py -3.12`.
+1. Clone the repository, check out OLD's commit, `git config core.hooksPath .githooks`.
+2. `python3.12 -m venv .venv`, then install OLD's exact package list (`pip freeze` of OLD's venv), not only `requirements.txt`: most packages that come
+   in through others are not pinned there.
+3. `python scripts/fetch_models.py`, then `--verify-only`. In `frontend`: `npm ci`.
+4. Copy the start and update scripts of the proof folder as files, and compare their checksums. The update gate expects a running live app, so it
+   cannot do the first install; one update is tried on NEW before NEW is called ready.
 
----
+## 2. Trial (the live app keeps running on OLD)
 
-## Part C — starting Claude on the new computer
+1. OLD: `python scripts/backup_data.py backup LIVE/backend/data <folder>`. It proves itself and writes `MANIFEST.json`. The sets the installer makes have
+   no manifest and hold the settings file: do not send those.
+2. Copy the set directly to NEW (`rsync -a` over Remote Login).
+3. NEW: `python scripts/backup_data.py restore <set> <empty folder>`. It checks every file's checksum and every table's row count.
+4. `mkdir -p <folder>/mcp_host && touch <folder>/mcp_host/disconnect` (no Claude host for the copy). Start with **all three** of `DATA_DIR`,
+   `DB_PATH` and `UPLOAD_DIR` pointing into that folder: with `DATA_DIR` alone the database would be the one in `backend/data`. Also
+   `AIM_MCP_HOST_ENABLED=false` (no reply is written), `TECHNICAL_QUERY_CHECK_MAIL_ENABLED=false`, `TECHNICAL_QUERY_TEST_SEND_ENABLED=false`,
+   `SMTP_ENABLED=false`, `WATCH_FOLDER=` (empty). The vector index is not in a backup; the first start builds it again. **Measure that.**
+5. Compare the counts on both sides: documents, pages, chunks, technical queries, users, review runs. Open all 11 menu pages, one paper with its
+   page picture, one query, one search. Write down the time of each step: that is the estimate for the day.
+6. Stop the trial. Its folder stays where it is; it never becomes the live one.
 
-### C1. Claude Code in VS Code
+## 3. The day of the switch
 
-Open the `Rag_chatbot` folder in VS Code and start Claude Code. It reads
-`CLAUDE.md` **automatically** — you do not need to explain anything. Just say:
+Only when the owner's list is done (all papers in, TQ and CFC, letters and the assistant live), and with nothing being installed or loaded.
 
-> Read docs/HANDOVER.md, then docs/code-review/README.md. Confirm the working
-> tree matches HANDOVER §2. Then start the fix campaign at P0.
+| Step | Where |
+|---|---|
+| 1. Write down commit and counts. Wait until no paper is being read and no reply is being written | OLD |
+| 2. Stop app, pages and Claude host; unload the launch agents. **The app is away from here** | OLD |
+| 3. Last backup | OLD |
+| 4. Copy it; unchanged files are taken from the trial set (`rsync --link-dest`) | both |
+| 5. Restore into a new empty folder, with its check; move it into place as `backend/data`; compare the counts. None of the trial's switches is set, and there is no `mcp_host/disconnect` unless OLD had one | NEW |
+| 6. Start, health check, sign in, open the 11 pages. **The app is back** | NEW |
+| 7. Claude check, then connect Gmail and see one new mail arrive | NEW, owner |
+| 8. Keeper and nightly backup on (section 4); restart NEW once and see the app come back by itself | NEW |
 
-### C2. Cowork (Claude desktop app) or any other Claude chat
+**Way back.** Never two live apps, so NEW is closed first, completely, whichever step was reached:
 
-Link the session to the new computer and connect the `Rag_chatbot` folder.
-Then attach `docs/HANDOVER.md` (or paste it) and say:
+1. NEW: `touch LIVE/backend/data/server_keeper/PAUSED`; `launchctl bootout` the keeper, the backup and the Claude host, and move their files out of
+   `~/Library/LaunchAgents`; stop the app; check that nothing listens on ports 8000 and 5173.
+2. NEW, if Gmail was connected there: the owner removes its Gmail entry from the Keychain.
+3. If NEW had been the live app (step 6 was reached): back up NEW and restore it on OLD the same way, OLD's own data folder moved aside, not deleted. On its
+   older data OLD would miss the replies written since the switch. If step 6 was not reached, OLD starts on its own data.
+4. Start OLD, load its launch agents. If its Gmail entry was already removed, connect Gmail there again.
 
-> This is the handover for my project. Read it fully, then read CLAUDE.md and
-> docs/code-review/README.md in the repo. You are Cowork: frontend, tests, docs,
-> reviews, and writing prompts for Claude Code in VS Code. Confirm the working
-> tree matches HANDOVER §2 before doing anything. Then continue from §8.
+## 4. Always on
 
-### C3. If the two disagree with each other
+- `scripts/server_keeper.py install --data-dir LIVE/backend/data --backups <folder> --second <folder on another disk> --start "bash <start script>"`
+  writes two launch agents and prints the lines that load them. The app is started at sign-in and whenever it is down (looked at every minute),
+  never into an update; every night at 02:30 a proven backup is made and copied to the second disk.
+  `scripts/server_keeper.py status --data-dir ... --backups ...` says in one look whether all is well.
+- **What the nightly backup does not hold:** `backend/.env` and the start and update scripts. The owner keeps a protected copy of both. The second disk
+  holds client papers: it is encrypted (Disk Utility, APFS Encrypted) and stays in the locked room.
+- macOS may refuse a background program an external disk until somebody allows it once. So the first backup is started by hand, as the agent:
+  `launchctl kickstart gui/$(id -u)/com.rag-intelligence.backup`, and `status` is read afterwards.
+- To stop the app on purpose: `touch LIVE/backend/data/server_keeper/PAUSED` first, or the keeper starts it again within a minute.
+- The start script must also start the pages when only the pages are down. The script in use on 25 Dec 2026 stops early in that case: repair it in the
+  trial.
+- No sleep, and on again after a power cut (asks for the Mac's password): `sudo pmset -a sleep 0 disksleep 0 autorestart 1 womp 1`.
+- **Sign-in after a restart.** Claude's sign-in and the Gmail token open only when the user is signed in. So the owner chooses:
+  automatic sign-in (the app comes back by itself, the disk is then not encrypted by FileVault, the Mac must stand in a locked room), or FileVault on
+  (safer if the Mac is stolen, but somebody must type the password after every restart). A UPS (battery against power cuts) helps in both cases.
 
-`docs/HANDOVER.md` §2 describes the working tree as of 2026-09-08. If `git
-status` shows something different, someone worked since. Tell Claude:
+## 5. Access for other people: a separate step
 
-> The working tree differs from HANDOVER §2 — show me the difference and ask
-> before touching anything.
+Today the app answers only on the Mac itself (`HOST=127.0.0.1`), and that does not change with the move. Opening it needs its own security review and
+the owner's word, and never the open internet. The plan for that step:
 
-### C4. Keep the handover alive
+- The app and the pages stay on `127.0.0.1`. One program in front (a reverse proxy) serves the **built** pages and passes `/api` on, over HTTPS with a
+  certificate of the company. The development page server is never opened to a network.
+- `AUTH_MODE=demo_required`, `ALLOWED_HOSTS` = the one name people type, secure cookies, one account for each person with their own rights, no shared one.
+- macOS firewall on, only the HTTPS port, only from the network range the company's IT names. Remote Login only for the owner's key, or off.
+- Questions for IT: a fixed address and a name for the Mac; who issues the certificate; which network range; whether a Mac with client papers may stand in
+  that network; whether outgoing access to Google and Anthropic is allowed there.
 
-At the end of every working session, ask whichever Claude you used:
+## 6. What only the owner can do
 
-> Update docs/HANDOVER.md sections 2 and 4 to match what we did today, and
-> commit it with the message "docs: handover update".
-
-A handover file that is not updated is the next false claim.
-
----
-
-## What never moves through git, ever
-
-`.env` · the database · the models · the client's `Deliverables Register.pdf`
-· any API key. Private repo or not. This is the industry rule and your own
-pre-commit hook enforces it.
+Claude sign-in, Gmail connection, Mac password prompts, the choice about sign-in after a restart, a second disk, the questions to IT.
