@@ -80,3 +80,29 @@ export function StackBars({ label, kinds, weeks }: {
     </>
   );
 }
+
+/** Papers and the steps each has passed, one line a paper: a step done is filled and carries its day, the next one says who it waits for. */
+export function Steps({ label, names, rows }: {
+  label: string; names: string[]; rows: Array<{ key: string; name: string; note?: string; days: Array<string | null>; next: string; onOpen?: () => void }>;
+}) {
+  return (
+    <ul className="kit-steps" aria-label={label}>
+      {rows.map((r) => {
+        const passed = r.days.findIndex((d) => d === null);
+        const at = passed < 0 ? r.days.length : passed;
+        return (
+          <li key={r.key}>
+            <span className="kit-steps__head">{r.onOpen ? <button type="button" className="kit-open kit-steps__name" onClick={r.onOpen}>{r.name}</button> : <span className="kit-steps__name">{r.name}</span>}{r.note ? <span className="kit-steps__note">{r.note}</span> : null}</span>
+            <ol className="kit-steps__line">
+              {names.map((name, i) => (
+                <li key={name} className={i < at ? "kit-step kit-step--past" : i === at ? "kit-step kit-step--next" : "kit-step"}>
+                  <span className="kit-step__name">{name}</span>{" "}<span className="kit-step__day">{i < at ? r.days[i] : i === at ? r.next : ""}</span>
+                </li>
+              ))}
+            </ol>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

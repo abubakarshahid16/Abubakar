@@ -259,6 +259,17 @@ export function dueTitle(due: Array<{ day: string; queries: unknown[] }>): strin
   return `The next reply is due ${next === due[0] ? "today" : `on ${at.name} ${at.date} ${at.month}`}`;
 }
 
+/** How much is due soon, and the day that holds the most of it (owner, 24 Dec 2026: a day's name alone tells nobody what to do). */
+export function soonTitle(due: Array<{ day: string; queries: unknown[] }>): string {
+  const soon = due.slice(0, 8);
+  const all = soon.reduce((s, d) => s + d.queries.length, 0);
+  if (all < 2) return dueTitle(due);
+  const most = soon.reduce((a, b) => (b.queries.length > a.queries.length ? b : a), soon[0]);
+  const p = dayParts(most.day);
+  const day = most === due[0] ? "today" : `on ${p.name} ${p.date} ${p.month}`;
+  return `${n(all)} replies are due within a week${most.queries.length === all ? `, all ${day}` : most.queries.length > 1 ? `, ${n(most.queries.length)} of them ${day}` : ""}`;
+}
+
 /** What the list of due days holds and what it cannot hold. */
 export function dueNote(q: NonNullable<DashboardBrief["queries"]>): string {
   const later = q.due_later ? `${n(q.due_later)} more ${plural(q.due_later, "is", "are")} due after ${q.due.length} days.` : "";

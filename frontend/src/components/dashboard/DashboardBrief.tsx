@@ -13,11 +13,14 @@ import { formatSaudi, saudiDay } from "../../format/when";
 import { usePoll } from "../../hooks/usePoll";
 import type { ManagementSummary, MetricWarning, MissingStandard, ReviewDashboard } from "../../types/api";
 import { Button, LinkButton, Notice, OpenButton, Small, Stack } from "../kit/Kit";
-import { Band, BandPart, Columns, DayBars, DueList, Feed, Horizon, Insight, NeedsBoard, PairBars, ProgressRows, RankBars, Reason, type DueRow, type HorizonDay, type HorizonMark } from "../kit/KitInsight";
+import { Band, BandPart, Columns, DayBars, DueList, Feed, Horizon, Insight, NeedsBoard, NeedTiles, PairBars, ProgressRows, RankBars, Reason, type DueRow, type HorizonDay, type HorizonMark } from "../kit/KitInsight";
+import { StackBars, Steps, WorkBoard, type WorkStage } from "../kit/KitWork";
 import { PaperSign } from "../kit/PaperSign";
+import type { Work, WorkItem, WorkKind } from "../../api/dashboardWork";
+import { inOrder, lateWords, lineOf, reasonOf, weeksWords, workHeadline, workLead } from "./workWords";
 import { familyOf } from "../register/typeFamily";
 import {
-  addedTitle, changeWords, dayParts, dueNote, dueTitle, headline, missingFigures, missingFirst, missingNote, missingTitle, needs, plural, readingNote, readingTitle,
+  addedTitle, changeWords, dayParts, dueNote, dueTitle, soonTitle, headline, missingFigures, missingFirst, missingNote, missingTitle, needs, plural, readingNote, readingTitle,
   shortTag, subjectOf, tagOf, weeksNote, weeksTitle, type NeedId, type Target,
 } from "./needsYou";
 
@@ -64,6 +67,21 @@ export function DashboardBrief({ delivery, warnings, isAdmin, onRetry, onOpen, a
   useEffect(() => { void loadMissing(); }, [loadMissing]);
 
   const figures = { brief, reviews, missing, delivery, warnings, isAdmin };
+  const work = brief?.work;
+  const all = needs(figures);
+  if (brief && work) {
+    const library = all.filter((x) => QUIET.has(x.id));
+    return (
+      <>
+        <Band titleId="dashboard-title" title={workHeadline(work)} eyebrow={readAt(brief)} actions={actions} lead={[workLead(work), isAdmin ? "" : OWN_FIGURES].filter(Boolean).join(" ")}>
+          <WorkPart work={work} chosen={chosen} onChoose={setChosen} onOpen={onOpen} />
+          {brief.queries ? <Deadlines queries={brief.queries} onOpen={onOpen} /> : null}
+          {library.length > 0 ? <NeedTiles label="When there is time: the library" tiles={library.map((x) => ({ id: x.id, count: x.count, what: x.what, words: x.action?.words ?? x.where, pressed: false, onPress: () => x.action && onOpen(x.action.to) }))} /> : null}
+        </Band>
+        <Findings brief={brief} missing={missing} onOpen={onOpen} />
+      </>
+    );
+  }
   const list = needs(figures).filter((x) => x.id !== "system"); // the app's own checks stand under "System details", for the person who looks after it
   const current = list.find((x) => x.id === chosen) ?? list[0];
   const gone = missingFigures(figures);
@@ -85,6 +103,32 @@ export function DashboardBrief({ delivery, warnings, isAdmin, onRetry, onOpen, a
       </Band>
       {brief ? <Findings brief={brief} missing={missing} onOpen={onOpen} /> : null}
     </>
+  );
+}
+
+const STAGES: Record<WorkStage, string> = { app: "With the app", engineer: "Waits for an engineer", send: "Approved, to send", done: "Done" };
+const LATE_SEARCH: Record<string, string> = { technicalQueries: "?show=overdue" };
+const ROWS_SHOWN = 5;
+const shortDay = (day: string) => { const p = dayParts(day.slice(0, 10)); return `${p.date} ${p.month.slice(0, 3)}`; };
+
+/** Every kind of work a contractor sends or asks for, and the reason of the chosen one. */
+function WorkPart({ work, chosen, onChoose, onOpen }: { work: Work; chosen: string | null; onChoose: (id: string) => void; onOpen: (to: Target) => void }) {
+  const kinds = inOrder(work.kinds);
+  const current = kinds.find((k) => k.id === chosen) ?? kinds[0];
+  if (!current) return null;
+  const why = reasonOf(current);
+  const note = (i: WorkItem) => (i.days_left != null ? (i.days_left < 0 ? `${-i.days_left} ${plural(-i.days_left, "day", "days")} late` : i.days_left === 0 ? "due today" : `due in ${i.days_left} ${plural(i.days_left, "day", "days")}`) : i.comments != null ? `${i.comments} ${plural(i.comments, "comment", "comments")}` : undefined);
+  const to = (k: WorkKind): Target => ({ view: k.page, search: (k.late > 0 && LATE_SEARCH[k.page]) || k.search || undefined });
+  const rows = current.items.slice(0, ROWS_SHOWN);
+  return (
+    <WorkBoard label="Everything a contractor sent or asked, what is late first" stages={STAGES} chosen={current.id} onChoose={onChoose}
+      rows={kinds.map((k) => ({ id: k.id, name: k.label, sign: <PaperSign type={k.sign} family={familyOf(k.sign)} />, line: lineOf(k), late: k.late, lateWords: lateWords(k), empty: k.total === 0,
+        parts: (["app", "engineer", "send", "done"] as const).map((stage) => ({ stage, count: k.stages?.[stage] ?? 0 })) }))}>
+      <Reason title={why.title} why={why.why} decide={why.decide}
+        rows={rows.map((i) => ({ key: i.id, name: i.name, text: i.text ?? STAGES[i.stage], note: note(i), tone: (i.days_left ?? 0) < 0 ? "late" as const : undefined, onOpen: () => onOpen({ view: current.page, id: i.id }) }))}
+        action={why.action ? <Button variant="primary" onClick={() => onOpen(to(current))}>{why.action}</Button> : undefined}
+        foot={current.items.length > rows.length || current.total > rows.length ? (rows.length > 0 ? `${rows.length} of ${current.total.toLocaleString("en-US")} are shown.` : undefined) : undefined} />
+    </WorkBoard>
   );
 }
 
@@ -126,11 +170,40 @@ function Deadlines({ queries: q, onOpen }: { queries: NonNullable<Brief["queries
     { key: "c", look: "kit-mark--ready", words: `Coming, ${left(false)}`, used: has(false, true) }, { key: "d", look: "", words: "Coming, no reply ready", used: has(false, false) },
   ].filter((x) => x.used);
   return (
-    <BandPart id="deadlines-title" testId="due-days" title={dueTitle(q.due)} note={dueNote(q)} panel={asList}
+    <BandPart id="deadlines-title" testId="due-days" title={soonTitle(q.due)} note={dueNote(q)} panel={asList}
       action={<LinkButton tone="inherit" weight="semibold" onClick={() => setAsList((x) => !x)}>{asList ? "Show the days" : "Read as a list"}</LinkButton>}>
       {asList ? <DueList label="Open questions by deadline" days={list} />
         : <Horizon label="Open questions by deadline" days={days} legend={legend} hint="Point at a question to see its subject. Press it to open it." onMore={() => setAsList(true)} />}
     </BandPart>
+  );
+}
+
+/** What came in, week by week, one colour a kind. */
+function WorkWeeks({ work }: { work: Work }) {
+  const w = weeksWords(work);
+  const seen = work.kinds.filter((k) => work.weeks.some((x) => (x.counts[k.id] ?? 0) > 0));
+  if (seen.length === 0) return null;
+  const tone = (k: WorkKind) => Math.min(6, work.kinds.indexOf(k) + 1);
+  return (
+    <Insight testId="work-weeks" title={w.title} note={w.note}>
+      <StackBars label="What came in each week, by kind" kinds={seen.map((k) => ({ id: k.id, name: k.label, tone: tone(k) }))}
+        weeks={work.weeks.map((x, i) => ({ key: x.from, name: i === work.weeks.length - 1 ? "Now" : shortDay(x.from), counts: x.counts,
+          about: `Week from ${shortDay(x.from)}: ${seen.map((k) => `${x.counts[k.id] ?? 0} ${k.many}`).join(", ")}` }))} />
+    </Insight>
+  );
+}
+
+/** Each contractor submittal and the steps it has passed. */
+function Reviewed({ work, onOpen }: { work: Work; onOpen: (to: Target) => void }) {
+  const k = work.kinds.find((x) => x.items.some((i) => i.added));
+  if (!k || !k.stages) return null;
+  const rows = k.items.filter((i) => i.added).slice(0, ROWS_SHOWN);
+  const signed = k.stages.done, waiting = k.stages.engineer;
+  return (
+    <Insight testId="work-steps" title={`${waiting + signed === k.total && k.total > 1 ? `All ${k.total}` : `${waiting + signed} of ${k.total}`} ${plural(k.total, k.one, k.many)} ${plural(waiting + signed, "is", "are")} reviewed, ${signed === 0 ? "none is signed" : `${signed} signed`}`} note={rows.length < k.total ? `${rows.length} of ${k.total} are shown, the longest waiting first.` : "The longest waiting first."}>
+      <Steps label="Submittals and their steps" names={["Came in", "Reviewed", "Signed"]} rows={rows.map((i) => ({ key: i.id, name: i.name, note: i.comments != null ? `${i.comments} comments to check` : undefined,
+        days: [i.added ? shortDay(i.added) : null, i.reviewed ? shortDay(i.reviewed) : null, i.signed ? shortDay(i.signed) : null], next: i.reviewed ? "waits for an engineer" : "waits for its review", onOpen: () => onOpen({ view: "review", id: i.id }) }))} />
+    </Insight>
   );
 }
 
@@ -144,7 +217,9 @@ function Findings({ brief, missing, onOpen }: { brief: Brief; missing: MissingSt
   return (
     <Stack gap={12}>
       <Columns>
-        {flow.some((w) => w.received + w.approved > 0) ? <Insight testId="weeks" title={weeksTitle(flow)} note={weeksNote(flow)}>
+        {brief.work ? <WorkWeeks work={brief.work} /> : null}
+        {brief.work ? <Reviewed work={brief.work} onOpen={onOpen} /> : null}
+        {!brief.work && flow.some((w) => w.received + w.approved > 0) ? <Insight testId="weeks" title={weeksTitle(flow)} note={weeksNote(flow)}>
           <PairBars label="Questions received and replies approved, by week" names={["Questions received", "Replies approved"]}
             weeks={flow.map((w, i) => { const p = dayParts(w.from); const name = i === flow.length - 1 ? "Now" : `${p.date} ${p.month.slice(0, 3)}`;
               return { key: w.from, name, about: `Week from ${p.date} ${p.month}: ${w.received} received, ${w.approved} approved`, values: [w.received, w.approved] }; })} />
