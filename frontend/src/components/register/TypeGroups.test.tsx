@@ -29,3 +29,15 @@ it("every type the server knows has a group of its own choosing: only a design p
   expect(ids.length).toBeGreaterThan(10);
   expect(typeGroups(ids.map((id) => b(id, 1))).at(-1)!.buttons.map((x) => x.id)).toEqual(["design", "other"]);
 });
+
+it("many types: the largest stand on the line, what is unclear and the chosen one are never put away, and one press shows the rest", () => {
+  const ids = ["contract", "submittal", "correspondence", "specification", "datasheet", "drawing", "pid", "calculation", "study", "list"];
+  render(<TypeGroups buttons={[b("all", 99), ...ids.map((id, i) => b(id, 50 - i)), b("other", 1)]} chosen="list" onChoose={vi.fn()} />);
+  const shown = () => screen.getAllByTestId(/^register-button-/).length;
+  expect(shown()).toBe(1 + 6 + 2);
+  expect(screen.getByTestId("register-button-other")).toBeInTheDocument();
+  expect(screen.getByTestId("register-button-list")).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(screen.getByRole("button", { name: "3 more types" }));
+  expect(shown()).toBe(12);
+  expect(screen.getByRole("button", { name: "Fewer types" })).toHaveAttribute("aria-expanded", "true");
+});

@@ -294,7 +294,7 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
                 row["flags"][name] = flag
             if row[name] is not None and isinstance(e, dict) and e.get("where"):
                 row["where"][name] = e["where"]
-        row["button"] = kind[doc_id]
+        row["button"] = R.SHOWN_AS.get(kind[doc_id], kind[doc_id])
         for name in shown_only.FIELDS:
             # the paper was read and its first pages were searched: say so, never "not read yet"
             if name in row["flags"] and row["flags"][name]["state"] == "not_yet" and doc_id in blank:
@@ -443,8 +443,11 @@ def listing(
     found = [r for r in rows if passes(r)]
     base = [r for r in found if not needs or in_need(r, needs)]
     with_team = [r for r in base if not on_teams or set(r["teams"]) & set(on_teams)]
+    button = R.SHOWN_AS.get(button or "", button)
     buttons = []
     for bid, label in (("all", "All"), *R.BUTTONS):
+        if bid in R.SHOWN_AS:
+            continue
         count = sum(1 for r in with_team if bid == "all" or r["button"] == bid)
         every = sum(1 for r in base if bid == "all" or r["button"] == bid)
         hidden = every - count if on_teams else 0

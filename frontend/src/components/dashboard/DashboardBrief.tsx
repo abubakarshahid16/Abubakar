@@ -23,7 +23,7 @@ import {
 export const OWN_FIGURES = "These figures cover only the questions and papers you may open. The project can have more.";
 
 /** Work on the app's own papers: real, but no contractor waits for it, so it stands under what has a clock (owner, 24 Dec 2026). */
-const QUIET: ReadonlySet<NeedId> = new Set(["same_number", "missing", "role", "system"]);
+const QUIET: ReadonlySet<NeedId> = new Set(["same_number", "missing", "role"]);
 const CHANGES = 7;
 /** The days shown before a press asks for the rest. */
 const NEAR_DAYS = 4;
@@ -67,7 +67,7 @@ export function DashboardBrief({ delivery, warnings, isAdmin, onRetry, onOpen, a
   useEffect(() => { void loadMissing(); }, [loadMissing]);
 
   const figures = { brief, reviews, roles, missing, delivery, warnings, isAdmin };
-  const list = needs(figures);
+  const list = needs(figures).filter((x) => x.id !== "system"); // the app's own checks stand under "System details", for the person who looks after it
   const current = list.find((x) => x.id === chosen) ?? list[0];
   const gone = missingFigures(figures);
 

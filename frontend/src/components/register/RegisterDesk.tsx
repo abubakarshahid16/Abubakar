@@ -17,7 +17,7 @@ import { Band, BandSearch, ListAndRecord, ListBar, NeedTiles, ReadTiles, RecordT
 import { RegisterDeskRecord } from "./RegisterDeskRecord";
 import { RegisterTable, typeCell } from "./RegisterTable";
 import { TypeGroups } from "./TypeGroups";
-import { NEED_WORDS, READ_BY_APP, TO_DECIDE, decideTile, firstSort, fromFileName, kindWords, listWords, readTile, standing, titleLine } from "./needWords";
+import { NEED_WORDS, READ_BY_APP, TO_DECIDE, decideTile, emptyWords, firstSort, fromFileName, kindWords, listWords, readTile, standing, titleLine } from "./needWords";
 
 const PAGE = 50;
 const ORDERS: ReadonlyArray<readonly [string, string]> = [["uploaded_at-desc", "Newest added"], ["date-desc", "Newest issued"], ["title-asc", "Title, A to Z"], ["number-asc", "Number"], ["type-asc", "Type"]];
@@ -213,11 +213,12 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
                     const stand = standing(r);
                     return {
                       key: r.document_id, chosen: r.document_id === chosenId, onChoose: () => choose(r.document_id),
-                      first: titleLine(r), second: <>{r.number ?? "No number found"}{fromFileName(r) ? ", title from the file name" : ""}{stand ? <RowNote why={stand.why}>{stand.word}</RowNote> : null}</>,
+                      first: titleLine(r), second: <>{r.number ?? "No number found"}{fromFileName(r) ? ", title from file name" : ""}{stand ? <RowNote why={stand.why}>{stand.word}</RowNote> : null}</>,
                       cells: [
                         <TypeLabel key="t" quiet={r.needs?.includes("kind")}>{kindWords(r, typeCell(r))}</TypeLabel>,
-                        r.revision ?? "", // an empty cell stays empty: the record beside the list says why
-                        r.date ? formatDay(r.date) || r.date : "",
+                        // an empty value says why in two words; the record beside the list says it in full
+                        r.revision ?? <Small key="r">{emptyWords(r.flags.revision)}</Small>,
+                        r.date ? formatDay(r.date) || r.date : <Small key="d">{emptyWords(r.flags.date)}</Small>,
                       ],
                     };
                   })} />

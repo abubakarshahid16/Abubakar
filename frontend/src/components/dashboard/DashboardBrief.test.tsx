@@ -41,7 +41,7 @@ describe("the list of what needs a person", () => {
     const list = needs(f);
     expect(list.map((x) => [x.id, x.count])).toEqual([["late", 2], ["waiting", 1], ["same_number", 4], ["role", 2]]);
     expect(headline(f, list)).toBe("2 contractor questions are late and 1 reply waits for approval");
-    expect(list[0].title).toBe("1 of the 2 late questions has a reply to approve");
+    expect(list[0].title).toBe("1 of them has a reply to approve");
     expect(list[0].why).toContain("Start with TQ-002: only an engineer\u2019s reading and approval is left.");
     expect(list[0].decide).toBe("Who reads and approves the replies today?");
     expect(list[0].action?.to).toEqual({ view: "technicalQueries", search: "?show=overdue" });
@@ -77,12 +77,12 @@ describe("the list of what needs a person", () => {
   });
 
   it("an approved late reply is said to be approved, not missing", () => {
-    expect(needs(figures(brief({ late: [q("1", -3, "Approved")] })))[0].title).toBe("The late question has an approved reply that is not sent");
+    expect(needs(figures(brief({ late: [q("1", -3, "Approved")] })))[0].title).toBe("It has an approved reply that is not sent");
   });
 
   it("the late rows stand worst first, and each reply that only waits for approval says so", () => {
     const [late] = needs(figures(brief({ late: [q("1", -9, "Approved"), q("2", -8), q("3", -7), q("4", -6), q("5", -5, READY)] })));
-    expect(late.title).toBe("1 of the 5 late questions has a reply to approve");
+    expect(late.title).toBe("1 of them has a reply to approve");
     expect(late.rows.map((r) => r.key)).toEqual(["1", "2", "3", "4"]);
     expect(late.foot).toBe("The 4 longest overdue of 5 are shown.");
     const [two] = needs(figures(brief({ late: [q("1", -9), q("2", -3, READY)] })));
@@ -95,7 +95,7 @@ describe("the list of what needs a person", () => {
     expect(title(undefined)).toBe("Say what each paper is for");
     expect(title({ total: 0, groups: [] } as never)).toBe("Say what each paper is for");
     expect(missingFigures({ ...papers, roles: null })).toContain("suggested uses of papers");
-    expect(needs(figures(brief({ late: [q("1", -3, "Failed")] })))[0].title).toBe("The late question has stopped and needs a look");
+    expect(needs(figures(brief({ late: [q("1", -3, "Failed")] })))[0].title).toBe("It has stopped and needs a look");
     const none = { ...brief().documents, total: 0, ready: 0, reading: 0, not_searchable: 0 };
     expect([readingTitle(none), readingNote(none)]).toEqual(["There are no papers you can open yet", undefined]);
   });
@@ -156,6 +156,14 @@ describe("the page", () => {
     expect(open).toHaveBeenLastCalledWith({ view: "technicalQueries", search: "?show=waiting" });
     fireEvent.click(screen.getByRole("button", { name: "A new reply was written for TQ-009." }));
     expect(open).toHaveBeenLastCalledWith({ view: "technicalQueries", id: "9" });
+  });
+
+  it("keeps the app's own checks off the list a manager reads first", async () => {
+    answer = brief({ late: [q("1", -3)] });
+    render(<DashboardBrief delivery={undefined} warnings={[{ code: "no_text", severity: "warn", message: "" }] as never} isAdmin onRetry={() => undefined} onOpen={() => undefined} />);
+    const board = await screen.findByRole("group", { name: "What needs a person, most urgent first" });
+    expect(within(board).getByRole("button", { name: /past its deadline/ })).toBeInTheDocument();
+    expect(within(board).queryByRole("button", { name: /technical check/ })).toBeNull();
   });
 
   it("says the figures could not be read, with no zero in their place", async () => {

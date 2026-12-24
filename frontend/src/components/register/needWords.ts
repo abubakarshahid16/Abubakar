@@ -73,6 +73,7 @@ export function kindWords(row: RegisterRow, typed: string | null): string {
 /** Why a value is empty, in two or three words. */
 export function emptyWords(flag: RegisterFlag | undefined): string {
   if (flag?.state === "waiting") return "Not read yet";
+  if (flag?.state === "not_applicable") return "Not used"; // a letter carries no revision
   return !flag || flag.state === "not_yet" ? "Not recorded" : "Not found";
 }
 

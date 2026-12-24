@@ -239,6 +239,7 @@ _TITLE_KIND = tuple((kind, re.compile(words, re.I)) for kind, words in (
     ("study", r"\btechnical note\b"),
     ("list", r"\bdesignation table\b|\blist(?:ing)?\b|\bregister\b|\bindex\b(?! \()|\bschedule\b|\bsummary\b|\bbalances?\b"),
     ("drawing", r"\bdiagrams?\b|\blayouts?\b|\bplot plan\b|\bdrawings?\b|\bcauses? (?:&|and) effects?\b"),
+    ("requisition", r"\brequisitions?\b|\bpurchase orders?\b"),
     ("procedure", r"\bprocedures?\b|\bplan\b|\bstrategy\b|\bmanual\b|\binstructions?\b|\bguidelines?\b"),
     ("study", r"\btopographic\b|\bgeophysical\b|\bgeotechnical\b|\bsurvey\b"),
 ))

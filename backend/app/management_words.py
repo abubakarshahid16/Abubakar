@@ -179,8 +179,8 @@ def _late(q: dict | None) -> dict | None:
 
     def of(some: list[dict]) -> str:
         if len(some) != count:
-            return f"{n(len(some))} of the {n(count)} late questions"
-        return "The late question" if count == 1 else f"All {n(count)} late questions"
+            return f"{n(len(some))} of them"
+        return "It" if count == 1 else "All of them"
 
     def has(some: list[dict]) -> str:
         return plural(len(some), "has", "have")
@@ -215,9 +215,9 @@ def _late(q: dict | None) -> dict | None:
         if failed:
             title = f"{of(failed)} {has(failed)} stopped and {plural(len(failed), 'needs', 'need')} a look"
         elif count == 1:
-            title = "The late question has no reply ready yet"
+            title = "It has no reply ready yet"
         else:
-            title = f"None of the {n(count)} late questions has a reply ready"
+            title = "None of them has a reply ready"
     left = f"{start} an engineer\u2019s reading and approval is left. " if written else ""
     foot = None
     if count > ROWS:
@@ -232,7 +232,7 @@ def _late(q: dict | None) -> dict | None:
             "contractor questions are past their deadline",
         ),
         "title": title,
-        "why": f"A late reply can hold up the contractor\u2019s work. {left}The app holds no cost figures, so it does not guess what a delay costs.",
+        "why": f"A late reply can hold up the contractor\u2019s work. {left}".strip(),
         "decide": decide,
         "rows": [line(r) for r in rows[:ROWS]],  # the worst first
         "foot": foot,

@@ -37,10 +37,10 @@ export function answersLine(models: { answer_model: string; answer_model_reachab
 }
 
 /** What a manager does not need on the page, under one plain name; nothing is taken away. */
-function SystemDetails({ children }: { children: ReactNode }) {
+function SystemDetails({ toLook, children }: { /** How many of the app's own checks need a look: said here, where they are listed. */ toLook: number; children: ReactNode }) {
   return (
     <details className="kit-fold mt-12 border-t border-ink-700 pt-5" data-testid="system-details">
-      <summary className="kit-fold__title text-base">System details <span className="ms-2 text-sm font-normal text-slateish-300">for the person who looks after the app</span></summary>
+      <summary className="kit-fold__title text-base">System details <span className="ms-2 text-sm font-normal text-slateish-300">{toLook > 0 ? `${toLook} ${toLook === 1 ? "check needs" : "checks need"} the person who looks after the app` : "for the person who looks after the app"}</span></summary>
       <div className="mt-5">{children}</div>
     </details>
   );
@@ -432,7 +432,7 @@ export function DashboardView({
       )}
 
       {/* one closed line for the person who keeps the app (owner, 24 Dec 2026: the grey lines under the page looked unfinished) */}
-      {NEW_LOOK ? <SystemDetails>{keepersPart}</SystemDetails> : keepersPart}
+      {NEW_LOOK ? <SystemDetails toLook={metrics ? systemFindings(metrics.warnings).size : 0}>{keepersPart}</SystemDetails> : keepersPart}
     </div>
   );
 }

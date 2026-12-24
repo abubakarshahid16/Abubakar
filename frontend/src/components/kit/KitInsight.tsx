@@ -300,11 +300,12 @@ export function Files({ rows }: { rows: Array<{ key: string; name: string; note:
 }
 
 /** Choices in one flow, kept beside their own kind by a wider gap: name and count, no boxes. */
-export function ChipGroups({ label, first, groups }: { label: string; first?: ReactNode; groups: Array<{ name: string; chips: ReactNode }> }) {
+export function ChipGroups({ label, first, last, groups }: { label: string; first?: ReactNode; last?: ReactNode; groups: Array<{ name: string; chips: ReactNode }> }) {
   return (
     <div className="kit-chip-groups" role="group" aria-label={label}>
       {first}
       {groups.map((g) => <div key={g.name} className="kit-chip-group" role="group" aria-label={g.name}>{g.chips}</div>)}
+      {last}
     </div>
   );
 }

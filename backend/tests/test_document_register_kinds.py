@@ -196,6 +196,7 @@ def test_the_review_picker_keeps_the_contract_package_and_the_standards_folder_t
     # about another paper, or saying nothing: never a guess
     ("INV-5.pdf", "Comments on the pump datasheet", None, "other"),
     ("INV-6.pdf", "RE: widget layout drawing", None, "other"),
+    ("INV-9.pdf", "Widget air material requisition", None, "requisition"),
     ("INV-7.pdf", "Widget story", "CONTRACTOR_SUBMITTAL", "submittal"),
     ("INV-8 pump datasheet.pdf", "Widget story", None, "other"),  # its own title goes before the name of its file
 ])
@@ -206,3 +207,15 @@ def test_a_plain_title_says_what_a_paper_is_when_nothing_else_does(name, title, 
         conn.execute("UPDATE document_classification SET title = ? WHERE document_id = 'd'", (title,))
         conn.commit()
     assert _button("d") == button
+
+
+def test_what_nobody_knows_yet_is_one_group_for_a_reader():
+    """Owner, 24 Dec 2026: "Design paper, type unclear" beside "Type unclear" read as two groups of the same thing."""
+    _doc("a", "Widget Cases.pdf", CON, "Stream description")
+    _doc("b", "Widget story.pdf", None, "Stream description")
+    # an address kept from before still opens the list
+    rows = L.listing(access.AccessScope(user_id=None, allowed_document_ids=frozenset("ab")), button="design")
+    assert (rows["button"], rows["total"]) == ("other", 2)
+    ids = [x["id"] for x in rows["buttons"]]
+    assert "design" not in ids and next(x["count"] for x in rows["buttons"] if x["id"] == "other") == 2
+    assert next(x["count"] for x in rows["needs"] if x["id"] == "kind") == 2

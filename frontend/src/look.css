@@ -46,7 +46,7 @@
   font-family: var(--font-heading);
   font-weight: var(--weight-head);
   letter-spacing: -0.018em;
-  text-wrap: balance;
+  text-wrap-style: balance;
 }
 
 :root[data-look="new"][data-theme="light"] {
@@ -253,7 +253,7 @@
    small and grey"): body 16px (was 15), secondary text (text-sm) 15px, captions 14px (was 13), sub-headings 17px. */
 :root[data-look="new"] body { font-size: 16px; line-height: 1.5; }
 :root[data-look="new"] table { font-variant-numeric: tabular-nums; }
-:root[data-look="new"] main p { text-wrap: pretty; }
+:root[data-look="new"] main p { text-wrap-style: pretty; }
 :root[data-look="new"] .text-xs, :root[data-look="new"] .text-\[11px\], :root[data-look="new"] .text-\[12px\], :root[data-look="new"] .text-\[13px\] { font-size: 14px; }
 :root[data-look="new"] .text-sm, :root[data-look="new"] .text-\[14px\], :root[data-look="new"] .text-\[15px\], :root[data-look="new"] .text-\[0\.95rem\] { font-size: 15px; line-height: 1.55; }
 :root[data-look="new"] .text-base { font-size: 16px; line-height: 1.5; }

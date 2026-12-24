@@ -71,7 +71,7 @@ export function needs(f: Figures): Need[] {
     const { count, rows } = q.late;
     const at = (status: string) => rows.filter((r) => r.status === status);
     const written = at("Awaiting approval"), approved = at("Approved"), failed = at("Failed");
-    const of = (some: BriefQuery[]) => (some.length === count ? (count === 1 ? "The late question" : `All ${n(count)} late questions`) : `${n(some.length)} of the ${n(count)} late questions`);
+    const of = (some: BriefQuery[]) => (some.length === count ? (count === 1 ? "It" : "All of them") : `${n(some.length)} of them`);
     const has = (some: BriefQuery[]) => (some.length === 1 ? "has" : "have");
     const told = written.length > 0 ? written : approved.length > 0 ? approved : failed;
     const ready = written.length > 0 ? "reply ready" : approved.length > 0 ? "approved, not sent" : "stopped";
@@ -81,8 +81,8 @@ export function needs(f: Figures): Need[] {
       id: "late", count, late: true, where: "Technical Queries and CFCs",
       what: plural(count, "contractor question is past its deadline", "contractor questions are past their deadline"),
       title: written.length > 0 ? `${of(written)} ${has(written)} a reply to approve` : approved.length > 0 ? `${of(approved)} ${has(approved)} an approved reply that is not sent`
-        : failed.length > 0 ? `${of(failed)} ${has(failed)} stopped and ${failed.length === 1 ? "needs" : "need"} a look` : count === 1 ? "The late question has no reply ready yet" : `None of the ${n(count)} late questions has a reply ready`,
-      why: `A late reply can hold up the contractor\u2019s work. ${written.length > 0 ? `${start} an engineer\u2019s reading and approval is left. ` : ""}The app holds no cost figures, so it does not guess what a delay costs.`,
+        : failed.length > 0 ? `${of(failed)} ${has(failed)} stopped and ${failed.length === 1 ? "needs" : "need"} a look` : count === 1 ? "It has no reply ready yet" : "None of them has a reply ready",
+      why: `A late reply can hold up the contractor\u2019s work. ${written.length > 0 ? `${start} an engineer\u2019s reading and approval is left. ` : ""}`.trim(),
       decide: written.length > 0 ? "Who reads and approves the replies today?" : approved.length > 0 ? "Who sends the approved replies today?" : "Who answers these today?",
       rows: rows.slice(0, ROWS).map((r) => { const line = queryRow(r); return told.includes(r) ? { ...line, note: `${line.note}, ${ready}` } : line; }), // the worst first, as the server sorts them
       action: { words: "Open the late questions", to: { view: "technicalQueries", search: "?show=overdue" } },
@@ -238,9 +238,9 @@ export function dueTitle(due: Array<{ day: string; queries: unknown[] }>): strin
 
 /** What the list of due days holds and what it cannot hold. */
 export function dueNote(q: NonNullable<DashboardBrief["queries"]>): string {
-  const later = q.due_later ? ` ${n(q.due_later)} more ${plural(q.due_later, "is", "are")} due after the next ${q.due.length} days.` : "";
-  const undated = q.undated ? ` ${n(q.undated)} open ${plural(q.undated, "question has", "questions have")} no clear deadline. Open ${plural(q.undated, "it", "one")} to set its date; until then the app cannot warn you.` : "";
-  return `${q.late.count ? "The late ones stand at the top of this page. " : ""}Only days with something due are listed.${later}${undated}`;
+  const later = q.due_later ? `${n(q.due_later)} more ${plural(q.due_later, "is", "are")} due after ${q.due.length} days.` : "";
+  const undated = q.undated ? `${n(q.undated)} open ${plural(q.undated, "question has", "questions have")} no clear deadline: open ${plural(q.undated, "it", "one")} to set a date.` : "";
+  return [later, undated].filter(Boolean).join(" ") || "Only days with something due are listed.";
 }
 
 export function readingTitle(d: DashboardBrief["documents"]): string {

@@ -63,7 +63,7 @@ def test_the_contracts_own_list_names_a_paper_that_cannot_be_read_yet():
     assert "document list, page 2" in row["where"]["title"]
     # a person who may not open the list is told nothing from it (rule 5), in the list and in the one-document answer alike
     alone = _rows("p")["p"]
-    assert (alone["title"], alone["button"], alone["flags"]["title"]["state"]) == (None, "design", "waiting")
+    assert (alone["title"], alone["button"], alone["flags"]["title"]["state"]) == (None, "other", "waiting")
     assert L.kind_of("p", {"p"}) == "design" and L.kind_of("p", {"p", "list"}) == "datasheet"
 
 
