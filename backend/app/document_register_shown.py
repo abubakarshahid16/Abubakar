@@ -32,7 +32,7 @@ _STANDARD_SHAPE = (r"(?:SAES|SABP)-[A-Z]{1,2}-\d{3}[A-Z]?|(?:SAEP|SAER)-\d{1,5}|
 _FEED = re.compile(rf"^(?P<n>{_FEED_SHAPE})(?<!-19\d\d)(?<!-20\d\d){_END}", re.I)
 #: A company standard ("SAES-Z-999", "SAEP-9999", "99-SAMSS-001", "SAF-99"). Dashes only: "SEC 12" may be a section.
 _STANDARD = re.compile(rf"^(?P<n>{_STANDARD_SHAPE}){_END}", re.I)
-_ANY_NUMBER = re.compile(rf"(?<![0-9A-Za-z])(?:{_FEED_SHAPE}|{_STANDARD_SHAPE})", re.I)
+_PAPER_NUMBER = re.compile(rf"(?<![0-9A-Za-z])(?:{_FEED_SHAPE}|{_STANDARD_SHAPE})", re.I)
 #: The revision of a NUMBERED paper stands right after its number: "_01" as the whole rest of the name ("_1_" is a downloaded copy,
 #: "_24.01.2024" a date, "_24 Inch" words), or "Rev 07" and then the end or " - " and the title.
 _NUMBERED_REVISION = re.compile(r"^(?:_(?P<a>\d{1,2}|[A-Z]\d?)|[ _-]{1,3}rev[ ._]{0,2}(?P<b>\d{1,2}|[A-Z]\d?)(?=$|[ _]+-[ _]+\S))(?P<rest>.*)$", re.I)
@@ -74,7 +74,7 @@ def _about_another(filename: str) -> bool:
     stem = R._stem(filename).strip()
     m = _name_match(filename)
     rest = stem[m.end() :] if m else stem
-    return bool(_ABOUT_ANOTHER.search(rest.replace("_", " ")) or _ANY_NUMBER.search(rest))
+    return bool(_ABOUT_ANOTHER.search(rest.replace("_", " ")) or _PAPER_NUMBER.search(rest))
 
 
 def name_revision(filename: str) -> str | None:
