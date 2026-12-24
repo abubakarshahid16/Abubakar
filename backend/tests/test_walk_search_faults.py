@@ -68,6 +68,22 @@ def test_words_that_stand_side_by_side_as_typed_come_before_the_same_words_apart
     assert _ids(_page("fire water well pumps", ("apart", "beside"))) == ["beside", "apart"]
 
 
+@pytest.mark.parametrize("typed", ["inspection", "production", "plumbing"])
+def test_another_long_word_is_not_a_slip_and_the_near_papers_stay(typed):
+    _paper("skid", "999999X-1234-SP-0003-0001", "FIRE PUMP INJECTION SKID")
+    _paper("guard", "999999X-1234-SP-0003-0002", "FIRE PUMP PROTECTION PUMPING PLAN")
+    page = _page(f"fire pump {typed}", ("skid", "guard"))
+    assert (sorted(_ids(page)), page["partial_match"], page["read_as"]) == (["guard", "skid"], True, [])
+
+
+def test_a_word_printed_in_a_paper_that_a_filter_hides_is_no_slip():
+    _paper("valve", "999999X-1234-SP-0003-0001", "DATASHEET\nVALVE")
+    _paper("value", "999999X-1234-SP-0003-0002", "DATASHEET\nVALUE")
+    scope = access.AccessScope(user_id=None, allowed_document_ids=frozenset({"valve", "value"}))
+    page = L.listing(scope, q="value", sort="best", filters={"number": "0003-0001"})
+    assert (page["total"], page["read_as"]) == (0, [])
+
+
 def test_a_word_that_stands_in_a_paper_is_never_changed():
     _paper("valve", "999999X-1234-SP-0003-0001", "DATASHEET\nVALVE")
     _paper("value", "999999X-1234-SP-0003-0002", "DATASHEET\nVALUE")
@@ -205,3 +221,18 @@ def test_many_papers_are_read_the_same_in_parts_as_one_by_one(temp_db, monkeypat
     shown._READ.clear()
     monkeypatch.setattr(shown, "AT_ONCE", 7)
     assert shown.for_documents(conn, names) == one_by_one
+
+
+def test_a_big_library_of_long_scope_clauses_is_searched_quickly(standards):
+    """6,000 characters is the most that is kept of a clause; 1,000 of them took 1.2 seconds a search when each was read by a pattern."""
+    import time
+
+    from app import document_register_search as search
+
+    filler = " ".join(f"clause{chr(97 + n % 26)}{chr(97 + n // 26 % 26)} vessel" for n in range(400))[:5900]
+    rows = [{"document_id": f"b{n}", "title": f"INVENTED BOOK {n}"} for n in range(1500)]
+    about = {r["document_id"]: f"{r['title']} {filler} {'fire water pumps' if n % 500 == 7 else ''}" for n, r in enumerate(rows)}
+    assert set(search.rank(db.connect(), rows, "fire water pump", {}, about).scores) == {"b7", "b507", "b1007"}
+    began = time.process_time()
+    search.rank(db.connect(), rows, "fire water pump", {}, about)
+    assert time.process_time() - began < 0.6

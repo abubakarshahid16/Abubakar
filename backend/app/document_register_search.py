@@ -9,7 +9,8 @@ equipment tags (recorded, or printed on the drawing). Best match first: `rank`.
   * Every word must be found. When no paper has them all, the papers that miss exactly one are given and the answer says so (`partial`);
     a word with a digit in it (a number, a tag) is never the one that may be missing.
   * A word of letters that stands in none of the papers is read as the nearest word that does ("datahseet", "vlave"), and the answer
-    says so (`read_as`): one letter wrong, left out, added or changed places; two in a long word. Never a word with a digit in it.
+    says so (`read_as`): one letter wrong, left out, added or changed places; in a long word one such slip more, when letters changed
+    places. Never a word with a digit in it.
   * `about` gives a longer text of a paper, such as a standard's scope clause: it counts least, whole words only. When every word is
     found only with its help, a paper whose own name has all of them but one is given too ("fire water pumps": the standard on fire
     water systems, not only one on engines whose scope names such pumps).
@@ -180,6 +181,12 @@ def _edits(a: str, b: str, most: int) -> int:
     return row[-1]
 
 
+def _nearly_same_letters(a: str, b: str) -> bool:
+    """The same letters but for one: "calcualtoin" is "calculation", but "inspection" is not "injection"."""
+    x, y = Counter(a), Counter(b)
+    return max((x - y).total(), (y - x).total()) <= 1
+
+
 def _nearest(word: str, printed: Counter, swapped: bool) -> str | None:
     """The printed word a mistyped one stands for, the one in most papers among the nearest; None when none is near enough. `swapped`:
     only one whose letters changed places. Four letters are too few for more ("pump", "dump")."""
@@ -191,7 +198,7 @@ def _nearest(word: str, printed: Counter, swapped: bool) -> str | None:
         if (swapped or len(word) == 4) and sorted(word) != sorted(other):
             continue
         edits = _edits(word, other, most)
-        if edits == 1 or (edits == 2 == most and word[0] == other[0]):
+        if edits == 1 or (edits == 2 == most and word[0] == other[0] and _nearly_same_letters(word, other)):
             near.append((edits, -papers, other))
     return min(near)[2] if near else None
 
@@ -209,10 +216,16 @@ def _printed_words(rows: list[dict], kind_words: dict[str, str]) -> Counter:
     return out
 
 
-@lru_cache(maxsize=4000)
-def _about_words(text: str) -> str:
-    """A long text as its words in the form they are compared in, one space between them."""
-    return " ".join(_stem(p) for p in _PART.findall(_plain(text)))
+@lru_cache(maxsize=20000)
+def _about_words(text: str) -> tuple[str, str]:
+    """A long text as its words in the form they are compared in: (one space between them, none)."""
+    words = [_stem(p) for p in _PART.findall(_plain(text))]
+    return " ".join(words), "".join(words)
+
+
+def _about_has(same: str, text: tuple[str, str]) -> bool:
+    """`_about_pattern` in the text, asked only where its letters stand at all: a plain look costs a hundredth of the pattern."""
+    return same.replace("-", "") in text[1] and _about_pattern(same).search(text[0]) is not None
 
 
 @lru_cache(maxsize=200)
@@ -266,17 +279,21 @@ def _as_typed(row: dict, raw: str) -> bool:
     )
 
 
-def rank(conn, rows: list[dict], q: str, kind_words: dict[str, str], about: dict[str, str] | None = None) -> Found:
+def rank(
+    conn, rows: list[dict], q: str, kind_words: dict[str, str], about: dict[str, str] | None = None, known: list[dict] | None = None
+) -> Found:
     """The papers found among `rows` and how well each matches. `kind_words`: the words of each type button; `about`: a longer text of
-    a paper by document id (see the module docstring)."""
+    a paper by document id (see the module docstring); `known`: every row the person may see, when `rows` are only some of them: a word
+    printed there is no slip."""
     words, raw = words_of(q), str(q or "").strip().casefold()
     if not words:  # only marks such as "&" were typed
         return Found({r["document_id"]: 1.0 for r in rows if _as_typed(r, raw)})
     found, unknown = _rank(conn, rows, words, raw, kind_words, about or {})
     if not unknown or (found.scores and not found.partial):
         return found
-    printed = _printed_words(rows, kind_words)
-    read_as = {w: near for w, inside in unknown.items() if (near := _nearest(w.typed, printed, inside))}
+    printed = _printed_words(rows if known is None else known, kind_words)
+    begins = {_stem(p) for p in printed}
+    read_as = {w: near for w, inside in unknown.items() if not any(p.startswith(w.same) for p in begins) and (near := _nearest(w.typed, printed, inside))}
     if not read_as:
         return found
     again, _ = _rank(conn, rows, [_word(read_as[w]) if w in read_as else w for w in words], raw, kind_words, about or {})
@@ -305,10 +322,10 @@ def _rank(conn, rows: list[dict], words: list[Word], raw: str, kind_words: dict[
         ]
         places += [(_WEIGHT["tags"], tag) for tag in recorded.get(doc, ())]
 
-        long = _about_words(about[doc]) if about.get(doc) else ""
+        long = _about_words(about[doc]) if about.get(doc) else None
 
         def told(unit: Word, long=long) -> int:
-            return _ABOUT * _WHOLE if long and _about_pattern(unit.same).search(long) else 0
+            return _ABOUT * _WHOLE if long and _about_has(unit.same, long) else 0
 
         def best(unit: Word, places=places, doc=doc) -> tuple[int, int]:
             """(how well the paper's own name, number or tags have it, how much of a printed word it is there)"""
@@ -344,7 +361,7 @@ def _rank(conn, rows: list[dict], words: list[Word], raw: str, kind_words: dict[
         score += sum(any(_at_a_start(p.same, text, whole=False) for text in named_as) for p in pairs)  # "fire water" side by side
         if len(words) > 1 and any(_at_a_start(phrase, text, whole=False) for text in named_as):
             score += _PHRASE
-        elif len(words) > 1 and long and _about_pattern(phrase).search(long):
+        elif len(words) > 1 and long and _about_has(phrase, long):
             score += _PHRASE / 2
         if not missing or _as_typed(row, raw):
             full[doc] = score

@@ -73,13 +73,13 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
   useEffect(() => { void refresh(); }, [refresh]);
 
   // the list answers at once from its own words; the server's word search, which also reads the scope clauses, follows
-  const [searched, setSearched] = useState<{ q: string; answer: StandardSearch } | null>(null);
+  const [searched, setSearched] = useState<{ q: string; answer: StandardSearch | null } | null>(null);
   useEffect(() => {
     const q = query.trim();
     if (q === "") return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      void api.searchStandards(q.slice(0, 200)).then((r) => { if (!cancelled && r.ok) setSearched({ q, answer: r.data }); });
+      void api.searchStandards(q.slice(0, 200)).then((r) => { if (!cancelled) setSearched({ q, answer: r.ok ? r.data : null }); });
     }, 200);
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [query, load]);
@@ -96,7 +96,8 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
     ? load.standards.find((s) => s.id === selected.id) ?? selected
     : null;
 
-  const answer = searched !== null && searched.q === query.trim() ? searched.answer : null;
+  const done = searched !== null && searched.q === query.trim();
+  const answer = done ? searched.answer : null; // null when done: this server could not search, the list's own words answer alone
   const matches = foundStandards(load.standards, query, answer);
   const byServer = answer !== null && matches.length > 0 && matches[0].id === answer.ids.find((id) => load.standards.some((s) => s.id === id));
   const waiting = load.standards.filter((s) => s.held_for_confirmation).length;
@@ -170,9 +171,12 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
           {byServer && answer.partial_match && (
             <p className="text-sm text-slateish-300">No standard has all of these words. These have all but one.</p>
           )}
+          {query.trim() !== "" && done && answer === null && (
+            <p className="text-sm text-slateish-300">Only numbers, titles and file names were searched. The scope of each standard could not be searched now.</p>
+          )}
           {!inSight && detail}
           {matches.length === 0 && (
-            <p className="text-sm text-slateish-300">{query.trim() !== "" && answer === null ? "Searching." : "No standard matches your search."}</p>
+            <p className="text-sm text-slateish-300">{query.trim() !== "" && !done ? "Searching." : "No standard matches your search."}</p>
           )}
           {groups.map((group) => {
             const shown = group.rows.slice(0, limitOf(group));

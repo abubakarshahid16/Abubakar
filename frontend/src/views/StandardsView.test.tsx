@@ -124,6 +124,16 @@ describe("the library list: search and families", () => {
     expect(screen.queryByRole("button", { name: /API 610/ })).toBeNull();
   });
 
+  it("says nothing was found when the server cannot search, never Searching for ever", async () => {
+    mockApi({ standards: many(3) });
+    render(<StandardsView />);
+    await screen.findByRole("region", { name: "SAES standards" });
+    fireEvent.change(screen.getByLabelText("Search the standards library"), { target: { value: "zzzz" } });
+    expect(await screen.findByText("No standard matches your search.")).toBeTruthy();
+    expect(screen.queryByText("Searching.")).toBeNull();
+    expect(screen.getByText(/The scope of each standard could not be searched now/)).toBeTruthy();
+  });
+
   it("draws a long family in part and shows the rest on request", async () => {
     mockApi({ standards: many(60) });
     render(<StandardsView />);

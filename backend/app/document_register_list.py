@@ -447,7 +447,7 @@ def listing(
     found = [r for r in rows if passes(r)]
     matches, partial, read_as = None, False, ()
     if str(q or "").strip():
-        matches, partial, read_as = search.rank(connect(), found, str(q), dict(R.BUTTONS))
+        matches, partial, read_as = search.rank(connect(), found, str(q), dict(R.BUTTONS), known=rows)
         found = [r for r in found if r["document_id"] in matches]
     base = [r for r in found if not needs or in_need(r, needs)]
     with_team = [r for r in base if not on_teams or set(r["teams"]) & set(on_teams)]

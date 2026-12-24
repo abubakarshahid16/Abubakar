@@ -42,6 +42,7 @@ THE GATES, in code (CLAUDE.md rules 1 and 5):
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import re
 import threading
@@ -157,16 +158,29 @@ def _with_changes(tool: dict) -> dict:
 
 def changed(text: str, changes) -> tuple[str, int]:
     """(the answer with its changes made, how many could not be). All or none: a change whose old words do not stand there once makes none."""
-    given = [c for c in changes if isinstance(c, dict)] if isinstance(changes, list) else []
+    if isinstance(changes, str) and changes.strip():
+        with contextlib.suppress(ValueError):
+            changes = json.loads(changes)
+    given = changes if isinstance(changes, list) else [changes] if changes else []
     missed = 0
     out = text
     for c in given:
-        old, new = c.get("old"), c.get("new")
+        old, new = (c.get("old"), c.get("new")) if isinstance(c, dict) else (None, None)
         if not isinstance(old, str) or not isinstance(new, str) or not old.strip() or out.count(old) != 1:
             missed += 1
             continue
         out = out.replace(old, new)
-    return (text, missed) if missed else (out.strip() or text, 0)
+    if not missed and not out.strip():  # the whole answer taken out: an answer is asked for, never none
+        missed = 1
+    return (text, missed) if missed else (out.strip(), 0)
+
+
+#: "The answer stands as it is", written where a whole new answer goes: it replaces nothing.
+_STANDS = re.compile(r"\b(?:stands|unchanged|no (?:further )?changes?|keep(?:ing)? (?:the|my) answer)\b", re.IGNORECASE)
+
+
+def _only_says_it_stands(new: str, held: str) -> bool:
+    return bool(held) and len(new) <= 200 and "[S" in held and "[S" not in new and _STANDS.search(new) is not None
 
 
 #: Said with the grammar in the investigation's system prompt: where a visual goes on this path.
@@ -465,6 +479,7 @@ class ChatInvestigation(agentic_rag.Loop):
         self.answer_text = ""
         self.written, self.visuals = "", None  # the answer and its visuals as the app wrote them: what its changes are made in
         self.not_placed = 0
+        self.edited = False  # the answer is no longer the one of any single request
         self.timings: dict[str, float] = {}
         self.earlier: list[str] = []
         self.passages: dict[
@@ -646,13 +661,18 @@ class ChatInvestigation(agentic_rag.Loop):
         if not self.result.points:  # only changes were given: the points of the answer stand
             self.result.points = held
         whole = inp["answer"].strip() if isinstance(inp.get("answer"), str) else ""
-        given = inp.get("visuals") if isinstance(inp.get("visuals"), list) else None
+        if _only_says_it_stands(whole, self.written):
+            whole = ""
+        given = inp.get("visuals") if isinstance(inp.get("visuals"), list) else None  # none given: those of the first answer stay
         self.not_placed = 0
         if whole:
-            self.written, self.visuals = whole, given
+            self.written, self.edited = whole, False
         elif self.written:
-            self.written, self.not_placed = changed(self.written, inp.get("changes"))
-            self.visuals = self.visuals if given is None or self.not_placed else given
+            before = self.written
+            self.written, self.not_placed = changed(before, inp.get("changes"))
+            self.edited = self.edited or self.written != before
+        if given is not None and not self.not_placed:
+            self.visuals = given
         if self.written:
             self.answer_text = self.written
             if _shape_on():  # W19 P9-2: the visuals carried as data become ```visual blocks, checked with the answer
@@ -697,6 +717,8 @@ class ChatInvestigation(agentic_rag.Loop):
         listed = "\n".join(f"- {d.get('text')} ({d.get('why')})" for d in dropped)
         words = (CORRECTION_SHAPE if _shape_on() else CORRECTION_CHARTS if _charts_on() else CORRECTION)
         words = _labelled_correction(words).format(n=len(dropped), points=listed)
+        if self.edited:  # no single request holds the answer as it now stands
+            words += f"\n\nYOUR ANSWER AS IT NOW STANDS:\n{text}"
         messages = [
             *self.messages,
             {"role": "user", "content": [*answered, {"type": "text", "text": words}]},
@@ -993,7 +1015,8 @@ def _investigate(
         return {**_REQUIRED, "answer_type": "cancelled", "answer": None, "reason": "stopped by the reader", "cancelled": True,
                 "passages": run.shown_passages(), "steps": _steps(run), "cited": [], "claims": [], "cost_usd": 0.0,
                 "candidates_considered": len(run.sources), "seconds": round(time.time() - started, 3)}  # fmt: skip
-    text = run.answer_text or run.last_text.strip()
+    # its changes could not be placed and the whole answer came as plain text, not by `finish`: that is the newer one
+    text = (run.last_text.strip() if run.not_placed else "") or run.answer_text or run.last_text.strip()
     if not text:
         log.info(
             "chat investigation: no answer (%s; %s request(s))",
