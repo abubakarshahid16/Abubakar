@@ -364,6 +364,8 @@ export interface StandardSummary {
   held_for_confirmation?: boolean | null;
   /** What the paper itself is, in the Documents page's own words: a paper used as a standard can be a company procedure. */
   kind?: string | null;
+  /** A drawing, or a form for one kind of equipment, of a set of standards; empty for a standard to read. */
+  set_kind?: string | null;
 }
 
 export interface StandardExtraction {

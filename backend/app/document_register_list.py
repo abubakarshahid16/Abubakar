@@ -349,7 +349,7 @@ def _contract_parts(conn, rows: list[dict], open_ids: set[str], files: dict[str,
     index, names = max(((i, contract_papers.index_names(pages.get(i, []))) for i in sorted(ids) if i in open_ids), key=lambda x: len(x[1]), default=(None, {}))
     first = {i: (pages.get(i) or [""])[0] for i in ids}
     contract_papers.mark(
-        mine, {r["document_id"]: contract_papers.part_of([r["name"], files[r["document_id"]]], r["title"], first[r["document_id"]]) for r in mine}, names,
+        mine, {r["document_id"]: contract_papers.part_of([r["name"], files[r["document_id"]]], r["title"], first[r["document_id"]], pages.get(r["document_id"])) for r in mine}, names,
         {i: shown_only.name_revision(files[i]) for i in ids}, {i: n for i in ids if (n := contract_papers.number_of(first[i], files[i]))},
         contract_papers.number_of(first.get(index)), by_hand)
 

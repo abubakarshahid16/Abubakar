@@ -19,11 +19,21 @@ _ROMAN = {tens + one: 10 * t + n for t, tens in enumerate(("", "X", "XX", "XXX")
 _BY_NUMBER = {n: roman for roman, n in _ROMAN.items()}
 _NUM = "|".join(sorted(_ROMAN, key=len, reverse=True))
 #: "III C" and "IIIC", and one paper that holds two attachments ("I & II").
-_ATT_NO = rf"(?P<att>{_NUM}|\d{{1,2}})(?:(?P<near>[A-D])|\s+(?P<sub>(?-i:[A-D]))|\s*(?:&|and|\s)\s*(?P<second>{_NUM}))?\b"
+#: A label's own number: "III", "3", "No. 3", "1.2" or a capital letter.
+_NO = r"(?:no\.?\s*)?"
+_ID = rf"(?:{_NUM}|\d{{1,2}}(?:\.\d{{1,2}})*|(?-i:[A-Z]))"
+_ATT_NO = rf"{_NO}(?P<att>{_ID})(?:(?P<near>(?-i:[A-H]))|\s+(?P<sub>(?-i:[A-H]))|\s*(?:&|and|\s)\s*(?P<second>{_NUM}))?\b(?!\.\d)"
 _SCHEDULE = re.compile(r"\bschedule\s*-?\s*(?P<letter>(?-i:[A-Z]))\b(?![-']\w)", re.IGNORECASE)
 _ATTACHMENT = re.compile(rf"\bATT(?:A?CHMENT|\.)?\s*-?\s*{_ATT_NO}", re.IGNORECASE)
-_EXHIBIT = re.compile(rf"\bexhibit\s+(?P<n>{_NUM}|\d{{1,2}})\b", re.IGNORECASE)
-_APPENDIX = re.compile(rf"\b(?P<what>appendix|annexure)\s+(?P<n>\d{{1,2}}|{_NUM})\b", re.IGNORECASE)
+_EXHIBIT = re.compile(rf"\bexhibit\s*-?\s*{_NO}(?P<n>{_ID})\b", re.IGNORECASE)
+_APPENDIX = re.compile(rf"\b(?P<what>appendix|annexure)\s*-?\s*{_NO}(?P<n>{_ID})\b", re.IGNORECASE)
+#: A schedule and its attachment named together, in either order.
+_TOGETHER = (
+    re.compile(rf"\bschedule\s*-?\s*(?P<letter>(?-i:[A-Z]))[\s,.:-]{{1,5}}ATT(?:A?CHMENT|\.)?\s*-?\s*{_ATT_NO}", re.IGNORECASE),
+    re.compile(rf"\bATT(?:A?CHMENT|\.)?\s*-?\s*{_ATT_NO}\s*(?:of|to|-|,)?\s*schedule\s*-?\s*(?P<letter>(?-i:[A-Z]))\b", re.IGNORECASE),
+)
+#: A label whose number could not be read: which paper it is stays open.
+_UNREAD = re.compile(r"\b(?:att(?:a?chments?)?|exhibits?|appendi(?:x|ces)|annex(?:ure)?s?)\b", re.IGNORECASE)
 #: A piece of a part, or a change to it: a paper of its own, never the part itself nor another revision of it.
 _PIECE = re.compile(rf"\b(?P<what>part|section|volume|vol\.?|amendment|addendum|annex|supplement)\s*-?\s*(?:no\.?\s*)?(?P<n>\d{{1,3}}|{_NUM}|(?-i:[A-Z]))\b|\b(?P<alone>amendment|addendum)\b", re.IGNORECASE)
 _LABELS = (_SCHEDULE, _ATTACHMENT, _EXHIBIT, _APPENDIX, _PIECE)
@@ -38,6 +48,13 @@ _INDEX_ENTRY = re.compile(
 )
 WHERE_INDEX = "the contract's own index (shown only, not stored)"
 INDEX_PAGES = 5
+
+
+def _place(n: str) -> str:
+    """Where a label stands among its kind: "IV" is 04, "4.2" is 04.2, "B" is 02."""
+    head, dot, rest = n.partition(".")
+    place = _ROMAN.get(head) or (int(head) if head.isdigit() else ord(head) - 64 if len(head) == 1 else 0)
+    return f"{place:02d}{dot}{rest}"
 
 
 class Part(NamedTuple):
@@ -55,7 +72,7 @@ class Part(NamedTuple):
     def order(self) -> str:
         """Sorts as text the way the contract lists its parts."""
         first, _, rest = self.attachment.partition(" ")
-        return f"schedule {self.letter.casefold()} {_ROMAN.get(first, 0):02d}{rest.casefold():5}{_ROMAN.get(self.exhibit, 0):02d}{self.appendix.casefold():12}{self.piece.casefold()}"
+        return f"schedule {self.letter.casefold()} {_place(first)}{rest.casefold():5}{_place(self.exhibit)}{self.appendix.casefold():12}{self.piece.casefold()}"
 
 
 def _clean(text: str) -> str:
@@ -86,13 +103,23 @@ def _read(text: str) -> Part | None:
         return None
     attachment, exhibit, appendix = _ATTACHMENT.search(text), _EXHIBIT.search(text), _APPENDIX.search(text)
     piece = _PIECE.search(text)
+    if _UNREAD.search(own_words(text)):
+        return None
     return Part(schedule["letter"].upper(), _attachment(attachment) if attachment else "", _roman(exhibit["n"]) if exhibit else "",
                 _numbered(appendix) if appendix else "", " ".join(filter(None, ((piece["what"] or piece["alone"]).capitalize(), piece["n"] and piece["n"].upper()))) if piece else "")
 
 
-def part_of(names: list[str], title: str | None, first_page: str | None) -> Part | None:
+def _running_label(pages: list[str]) -> Part | None:
+    """The part named at the head or foot of the first pages ("Attachment III C to Schedule K"): one label only, on at least half of them.
+    A clause that points to another part names several, or stands on one page."""
+    seen = [{Part(m["letter"].upper(), _attachment(m)) for rx in _TOGETHER for m in rx.finditer(_clean(page))} for page in pages]
+    every = set().union(*seen) if seen else set()
+    return every.pop() if len(every) == 1 and 2 * sum(bool(s) for s in seen) >= len(seen) else None
+
+
+def part_of(names: list[str], title: str | None, first_page: str | None, pages: list[str] | None = None) -> Part | None:
     """Which part of the contract a file is, from the name it is shown by, its file name, its title, its first page; None when nothing on it says so. On a page only a label with its attachment counts: a
-    schedule alone is named in many sentences."""
+    schedule alone is named in many sentences. `pages`: the first pages, whose running head or foot may name the part."""
     for text in (*(re.sub(r"\.[A-Za-z]{3,4}$", "", name or "") for name in names), title or ""):
         if part := _read(_clean(text)):
             return part
@@ -100,7 +127,7 @@ def part_of(names: list[str], title: str | None, first_page: str | None) -> Part
     schedule = _SCHEDULE.search(head)
     attachment = schedule and _ATTACHMENT.search(head, schedule.end())
     if not attachment or attachment.start() - schedule.end() > 5:
-        return None
+        return _running_label(pages or [])
     before = _APPENDIX.match(head)
     return Part(schedule["letter"].upper(), _attachment(attachment), "", _numbered(before) if before else "")
 
@@ -120,6 +147,7 @@ def own_words(title: str | None) -> str:
     text = text[start.start():] if start else text
     for label in _LABELS:
         text = label.sub(" ", text, count=1)
+    text = re.sub(r"\brev(?:ision)?\.?\s*[A-Z]?\d{0,2}\s*$", " ", text, flags=re.IGNORECASE)
     return " ".join(text.split()).strip(" -.,:&")
 
 
@@ -164,27 +192,19 @@ _NO_PAPER = frozenset("and the for attachment part exhibit appendix schedule con
 def _same_paper(a: str, b: str) -> bool:
     """Do two titles of one schedule speak of the same paper? One without words of its own does not say otherwise."""
     x, y = ({w for w in re.findall(r"[a-z]{3,}", t.casefold()) if w not in _NO_PAPER} for t in (a, b))
-    return not x or not y or bool(x & y)
+    return not x or not y or any(v.startswith(w) or w.startswith(v) for v in x for w in y)  # "Furn_r Boats", "Furniture and Boats"
 
 
 def mark(rows: list[dict], parts: dict[str, Part | None], names: dict[Part, str], revisions: dict[str, str | None],
          numbers: dict[str, str] | None = None, index_number: str | None = None, cleared: frozenset[str] = frozenset()) -> None:
     """Fill in `part`, `older_than` and `also_held` of every row, and the title of a contract part. `revisions`: what a file name says when
-    the row has none. `numbers`: the contract's number printed on a paper: papers of two contracts are never compared, and
-    where parts of two contracts are held, one without a number is compared only with another such one whose own words agree. An index (`index_number`: its contract) names only its own. `cleared`: papers
-    whose title a person took away; it stays away."""
+    the row has none. `numbers`: the contract's number printed on a paper: papers of two contracts are never compared, and where two contracts hold
+    the same part, a paper without a number is compared with none and not named. An index (`index_number`: its contract) names only its own.
+    `cleared`: papers whose title a person took away; it stays away."""
     numbers = numbers or {}
 
-    of_parts = sorted({n for row in rows if parts.get(row["document_id"]) and (n := numbers.get(row["document_id"]))} | ({index_number} if index_number else set()))
-    one_held = all(n.startswith(of_parts[0]) for n in of_parts)  # sorted: the shortest form of one number stands first
-
     def one_contract(x: str | None, y: str | None) -> bool:
-        return x.startswith(y) or y.startswith(x) if x and y else one_held
-
-    def one_paper(a: str, b: str) -> bool:
-        if not numbers.get(a) and not numbers.get(b) and not one_held:
-            return bool(said[a] and said[b]) and _same_paper(said[a], said[b])
-        return one_contract(numbers.get(a), numbers.get(b)) and _same_paper(said[a], said[b])
+        return not x or not y or x.startswith(y) or y.startswith(x)
 
     held: dict[Part, list[dict]] = {}
     said: dict[str, str] = {}
@@ -194,10 +214,21 @@ def mark(rows: list[dict], parts: dict[str, Part | None], names: dict[Part, str]
         if part is None:
             continue
         row["part"] = part.words
-        said[row["document_id"]] = own_words(row["title"]) if _SCHEDULE.search(_clean(row["title"] or "")) else ""  # a project's name says nothing of the part
+        said_by_name = revisions.get(row["document_id"])
+        if not row["revision"] and said_by_name and row["flags"].get("revision", {}).get("state") != "not_read":  # a value taken away or doubted stays so
+            row["revision"], row["where"]["revision"] = said_by_name, "file name (shown only, not stored)"
+            row["flags"].pop("revision", None)
+        said[row["document_id"]] = own_words(own) if _SCHEDULE.search(_clean(own := row["title"] or re.sub(r"\.[A-Za-z]{3,4}$", "", row["name"]))) else ""  # a project's name says nothing of the part
         held.setdefault(part, []).append(row)
     for part, group in held.items():
         rev = {r["document_id"]: _number(r["revision"] or revisions.get(r["document_id"])) for r in group}
+        of_group = sorted({n for r in group if (n := numbers.get(r["document_id"]))} | ({index_number} if index_number else set()))
+        one_held = all(n.startswith(of_group[0]) for n in of_group)  # sorted: the shortest form of one number stands first
+
+        def one_paper(a: str, b: str, one_held: bool = one_held) -> bool:
+            x, y = numbers.get(a), numbers.get(b)
+            return (one_held or bool(x and y)) and one_contract(x, y) and _same_paper(said[a], said[b])
+
         for row in group:
             mine = rev[row["document_id"]]
             alike = [o for o in group if o is not row and one_paper(row["document_id"], o["document_id"])]
@@ -209,7 +240,7 @@ def mark(rows: list[dict], parts: dict[str, Part | None], names: dict[Part, str]
             row["contract_order"] = f"{part.order}{99 - (mine if mine is not None else -1):03d}"
             # a paper with a number of its own is titled by its own title block; every other part by the contract's index, else its own words
             if (row["title"] is None and row["document_id"] not in cleared) or (not row["number"] and row["where"].get("title", "").startswith("file name")):
-                listed = names.get(part) if one_contract(numbers.get(row["document_id"]), index_number) else None
+                listed = names.get(part) if (one_held or numbers.get(row["document_id"])) and one_contract(numbers.get(row["document_id"]), index_number) else None
                 if listed and not _same_paper(said[row["document_id"]], listed):
                     listed = None  # the file's own words say another thing
                 name = listed or ("" if said[row["document_id"]].casefold() in ("", "none") else said[row["document_id"]])

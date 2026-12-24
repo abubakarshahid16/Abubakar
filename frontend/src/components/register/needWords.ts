@@ -59,11 +59,11 @@ export function decideTile(x: RegisterNeed): { count: number; what: string; word
     words: offered === 0 ? "The contract, a standard, or something to review" : offered === x.count ? "The app has a suggestion for each; press yes or choose another" : `The app has a suggestion for ${n(offered)} of them` };
 }
 
-const READ_NAME: Partial<Record<RegisterNeedId, string>> = { kind: "Type of paper", number: "Document number", title: "Title", revision: "Revision or issue date", not_read_yet: "Text of the paper" };
+const READ_NAME: Partial<Record<RegisterNeedId, string>> = { kind: "Type of paper", number: "Document number", title: "Title", revision: "Revision or issue date", not_read_yet: "Reading of the papers" };
 /** What the app read from the papers, said as how far it came, with the rest beside it. */
 export function readTile(x: RegisterNeed): { what: string; words: string; rest: string } {
   const done = `${n(x.of - x.count)} of ${n(x.of)}`;
-  return { what: READ_NAME[x.id] ?? x.id, words: x.id === "not_read_yet" ? `Read for ${done}, workbooks left out` : x.id === "kind" ? `Clear for ${done}` : `Found on ${done}`,
+  return { what: READ_NAME[x.id] ?? x.id, words: x.id === "not_read_yet" ? `Finished for ${done}, workbooks left out. The Dashboard names any paper that cannot be searched` : x.id === "kind" ? `Clear for ${done}` : `Found on ${done}`,
     rest: x.count === 0 ? "" : `See the other ${n(x.count)}` };
 }
 

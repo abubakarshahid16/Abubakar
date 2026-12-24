@@ -51,6 +51,8 @@ _WEIGHT = {"kind": 5, "number": 5, "title": 4, "tags": 4, "name": 2}
 _WHOLE, _START, _INSIDE = 3, 2, 1
 _ABOUT = 1
 _PHRASE = 6
+#: Fewer standards than this with every word: those with all but one, in their own name, follow them.
+_FEW = 10
 
 
 class Text(NamedTuple):
@@ -375,4 +377,7 @@ def _rank(conn, rows: list[dict], words: list[Word], raw: str, kind_words: dict[
     unknown = {w: i in begun for i, w in enumerate(words) if not begun.get(i) and not w.extra}
     if full and not named:
         full = {**by_name, **full}
+    elif full and about and len(full) < _FEW:  # one form with every word does not hide the standards on the subject: they follow it
+        least = min(full.values())
+        full = {**{d: least - 1 + s / 1000 for d, s in by_name.items()}, **full}
     return (Found(full) if full or not nearly else Found(nearly, True, (), misses)), unknown

@@ -302,3 +302,13 @@ def test_a_sheet_with_a_number_twice_or_without_a_column_is_refused(tmp_path):
             )
         )
     assert not (tmp_path / I.FILE).exists()
+
+
+def test_a_drawing_and_a_form_are_told_from_a_standard_to_read(monkeypatch):
+    from app import document_issuer_list as I
+
+    monkeypatch.setattr(I, "held", lambda: ("", {}))
+    assert [I.kind_of(n) for n in ("AB-123456-001.pdf", "175-123456.docx", "IR123456.pdf", "Pump standard 12.pdf")] == [
+        "Standard drawing", "Inspection requirement form", "Inspection requirement form", None]
+    monkeypatch.setattr(I, "held", lambda: ("L", {"PUMPS1": I.Entry("PUMPS-1", "Pumps", "Material Specifications", "", ""), "IR123456": I.Entry("IR123456", "Pumps", "Nonmaterial Requirements", "", "")}))
+    assert I.kind_of("PUMPS-1.pdf") is None and I.kind_of("175-123456.pdf") == "Documents-to-submit form"
