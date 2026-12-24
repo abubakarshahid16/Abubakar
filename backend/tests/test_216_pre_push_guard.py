@@ -9,6 +9,7 @@ the working repository, the network or a model.
 from __future__ import annotations
 
 import importlib.util
+import os
 import shutil
 import subprocess
 import sys
@@ -269,3 +270,51 @@ def test_a_delete_only_push_passes_without_checking(tmp_path, monkeypatch, capsy
     monkeypatch.setenv("PRE_PUSH_NOTHING_TO_CHECK", "1")
     assert guard.main(["--root", str(tmp_path)]) == 0
     assert "nothing to check" in capsys.readouterr().out
+
+
+def test_an_app_change_runs_the_house_rules_and_each_one_exists(monkeypatch, tmp_path):
+    monkeypatch.setattr(guard, "find_test_python", lambda root=None: "py")
+    steps = {s[0]: s[1] for s in guard.plan(["backend/app/x.py"], "py", tmp_path)}
+    assert [t[6:] for t in steps["house rules"] if t.startswith("tests/")] == list(
+        guard.HOUSE_RULE_TESTS
+    )
+    assert "house rules" not in [
+        s[0] for s in guard.plan(["backend/tests/test_x.py"], "py", tmp_path)
+    ]
+    for one in guard.HOUSE_RULE_TESTS:
+        name, test = one.split("::")
+        text = (REPO / "backend" / "tests" / name).read_text(encoding="utf-8")
+        assert f"def {test}(" in text, f"{one} was renamed or removed"
+
+
+def test_a_checkout_that_cannot_run_the_house_rules_says_so(
+    monkeypatch, tmp_path, capsys
+):
+    assert guard.find_test_python(tmp_path) is None  # no staged models here
+    monkeypatch.setattr(guard, "changed_files", lambda base, root: ["backend/app/x.py"])
+    monkeypatch.setattr(guard, "is_behind", lambda base, root: False)
+    monkeypatch.setattr(guard, "find_python", lambda root: "py")
+    monkeypatch.setattr(guard, "_run", lambda cmd, cwd, timeout=300: (0, ""))
+    assert guard.main(["--root", str(tmp_path)]) == 0
+    assert "NOT RUN" in capsys.readouterr().out
+
+
+def test_a_session_opened_in_the_repository_switches_the_hook_on(tmp_path):
+    import json
+
+    settings = json.loads(
+        (REPO / ".claude" / "settings.json").read_text(encoding="utf-8")
+    )
+    command = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(tmp_path)}
+    read = ["git", "-C", str(tmp_path), "config", "--local", "core.hooksPath"]
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(command, shell=True, check=True, env=env)
+    assert subprocess.run(read, capture_output=True, text=True).stdout.strip() == (
+        ".githooks"
+    )
+    subprocess.run([*read, "somewhere/else"], check=True)
+    subprocess.run(command, shell=True, check=True, env=env)  # a choice made is kept
+    assert subprocess.run(read, capture_output=True, text=True).stdout.strip() == (
+        "somewhere/else"
+    )

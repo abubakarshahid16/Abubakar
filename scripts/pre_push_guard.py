@@ -16,6 +16,8 @@ so a machine now refuses the push. Only what the branch changed against
     `check_system_map.py` (Python changes);
   * `gen_contract_types.py --check` when contract files or models changed;
   * the frontend type check when frontend files changed;
+  * the house-rule tests (`HOUSE_RULE_TESTS`) when a file under backend/app changed: the
+    list-keeping checks that most often sent a pull request back (measured 24 Dec 2026);
   * no second number reader or text fold outside `numparse` (`check_second_number_reader.py`, the CI test
     `test_w2_number_parser`: three PRs of one batch were sent back for it);
   * no client data added (`check_client_identifiers.py`), on every push.
@@ -53,6 +55,20 @@ REPO = Path(__file__).resolve().parent.parent
 RUFF_VERSION = "0.16.6"
 BUDGET_SECONDS = 60
 FRONTEND_NODE_TSC = ("node_modules", "typescript", "bin", "tsc")
+
+#: Tests that read the whole app for one fixed rule ("a new route has an area", "a new
+#: document column is filed"). `test_changed.py` finds them too, among minutes of other
+#: tests; here they run alone, in seconds, before CI spends seven minutes on the same answer.
+HOUSE_RULE_TESTS = (
+    "test_api_tags.py::test_every_operation_has_exactly_one_known_area",
+    "test_w1_document_refs_registry.py::test_every_document_reference_is_in_the_registry",
+    "test_o14_sealed_records.py::test_every_table_the_source_makes_with_a_document_column_is_filed_and_the_old_gaps_only_shrink",
+    "test_aim_gate_routes.py::test_each_sentence_has_one_home_in_the_backend",
+    "test_socket_containment.py::test_only_the_allowlisted_transports_open_a_socket",
+    "test_w3_633_silent_excepts.py::test_no_new_silent_handler_of_any_exception_type",
+    "test_env_isolation.py::test_every_risky_setting_is_classified",
+    "test_w19_chat_gantt.py::test_one_function_checks_every_visual_date",
+)
 
 
 def _run(cmd: list[str], cwd: Path, timeout: int = 300) -> tuple[int, str]:
@@ -99,6 +115,22 @@ def candidate_pythons(root: Path = REPO) -> list[str]:
 
 def find_python(root: Path = REPO) -> str | None:
     return next((p for p in candidate_pythons(root) if has_ruff(p, root)), None)
+
+
+def find_test_python(root: Path = REPO) -> str | None:
+    """A Python that can start the backend tests, or None: they need the app's packages
+    and the staged models, which a light cloud session may not have."""
+    if not (root / "backend" / "models" / "e5-small").is_dir():
+        return None
+    needs = "import fastapi, pytest"
+    return next(
+        (
+            p
+            for p in candidate_pythons(root)
+            if _run([p, "-c", needs], root, 30)[0] == 0
+        ),
+        None,
+    )
 
 
 def changed_files(base: str, root: Path = REPO) -> list[str] | None:
@@ -167,6 +199,10 @@ def runs_guard(script: str) -> bool:
 def is_behind(base: str, root: Path = REPO) -> bool:
     code, _ = _run(["git", "merge-base", "--is-ancestor", base, "HEAD"], root, 30)
     return code != 0
+
+
+def touches_app(files: list[str]) -> bool:
+    return any(f.startswith("backend/app/") and f.endswith(".py") for f in files)
 
 
 def _touches_models(files: list[str], root: Path) -> bool:
@@ -285,6 +321,23 @@ def plan(
                 "python scripts/gen_contract_types.py, then commit contracts/generated",
             )
         )
+    tester = find_test_python(root) if touches_app(files) else None
+    if tester:
+        steps.append(
+            (
+                "house rules",
+                [
+                    tester,
+                    "-m",
+                    "pytest",
+                    "-q",
+                    "--no-header",
+                    *(f"tests/{t}" for t in HOUSE_RULE_TESTS),
+                ],
+                root / "backend",
+                "the failed test names the list to add the new route, setting, table or call to",
+            )
+        )
     if any(f.startswith("frontend/") for f in files):
         tsc = root / "frontend" / Path(*FRONTEND_NODE_TSC)
         node = shutil.which("node")
@@ -378,6 +431,11 @@ def main(argv: list[str] | None = None) -> int:
             warnings.extend(
                 ln.strip() for ln in out.splitlines() if "WARNING (not a stop" in ln
             )
+    if touches_app(files) and find_test_python(root) is None:
+        print(
+            "  WARNING: the house-rule tests were NOT RUN (this checkout has no staged models or no\n"
+            "  Python with the app's packages: python scripts/fetch_models.py). CI runs them."
+        )
     total = time.monotonic() - started
     if warnings:
         print(
