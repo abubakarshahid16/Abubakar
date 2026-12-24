@@ -263,7 +263,7 @@ def _presence(
     if not found:
         return None
     thing = [w for w in _words(found.group("thing")) if w not in _JOINERS]
-    if not thing or len(thing[-1]) < 4:
+    if not thing or len(thing[-1]) < 4 or _negated(thing):  # "where no heater is provided": a "No" on the sheet MEETS it
         return None
     present: list[dict] = []
     absent: list[dict] = []
