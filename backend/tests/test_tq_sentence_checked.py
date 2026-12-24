@@ -133,3 +133,34 @@ def test_a_checked_cost_line_never_clears_a_longer_one_that_holds_its_words():
     assert A.COST_REASON in A.approval_reasons(draft) and [p["sentence"] for p in C.points(draft)] == [longer]
     both = {**draft, "unresolved_json": json.dumps([C.CHECKED + short, C.CHECKED + longer])}
     assert A.approval_reasons(both) == [] == C.points(both)
+
+
+def _edit(item, answer):
+    return TQ.add_draft(item["id"], answer, [], [], "owner", *OWNER)
+
+
+def test_an_edit_of_another_sentence_clears_no_point_nobody_settled():
+    cost = "This has no cost or schedule impact to COMPANY."
+    item = _query(f"The hinge is grey [S1]. {US.UNSUPPORTED_LABEL}\nThe lid is accepted [S1].\n{cost}")
+    before = [(p["sentence"], p["kinds"]) for p in C.points(item["drafts"][-1])]
+    assert [k for _s, k in before] == [["unsupported"], ["cost"]]
+    first = _edit(item, item["drafts"][-1]["answer"].replace("The lid is accepted", "The round lid is accepted"))
+    again = _edit(first, first["drafts"][-1]["answer"].replace("round lid", "square lid"))
+    latest = again["drafts"][-1]
+    assert latest["model"] is None and [(p["sentence"], p["kinds"]) for p in C.points(latest)] == before
+    assert A.COST_REASON in A.approval_reasons(latest) and json.loads(latest["unresolved_json"])[:2] == [C.EDITED, "Invented mark"]
+    checked = _press(_press(again, 2), 1)
+    assert A.approval_reasons(checked["drafts"][-1]) == [] and C.points(checked["drafts"][-1]) == []
+    edited = _edit(checked, checked["drafts"][-1]["answer"].replace("square lid", "oval lid"))["drafts"][-1]
+    assert A.approval_reasons(edited) == [] and C.CHECKED + cost in json.loads(edited["unresolved_json"])  # what was checked stays checked
+
+
+def test_an_engineers_own_words_and_a_corrected_quotation_hold_nothing():
+    cost = "This has no cost or schedule impact to COMPANY."
+    item = _query(f"The lid is accepted [S1].\n{cost}")
+    own = _edit(item, "The lid is accepted [S1].\nThe cost is borne by CONTRACTOR.")["drafts"][-1]
+    assert A.approval_reasons(own) == []
+    counted = {"answer": "The lid is grey.", "model": "m", "unresolved_json": json.dumps([f"{A.QUOTE_CHECK_MARK_HEAD} 3 quoted, 1 not found", "Another note"])}
+    assert C.kept_through_edit(counted, "The lid is grey. It is round.") == [C.EDITED, "Another note"]
+    assert C.kept_through_edit(counted, "The lid is blue.") == []  # another letter: the notes were not about it
+    assert C.kept_through_edit(None, "x") == []

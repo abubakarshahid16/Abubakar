@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import logging
 import re
 import sqlite3
@@ -382,8 +383,8 @@ def load(query_id: str, filename: str, data: bytes, *, user_id: str | None, visi
     already = {"query_id": query_id, "reference": reference, "state": "same", "words": "This file is the reply already."}
     with connect() as conn:
         same = conn.execute("SELECT 1 FROM query_reply_files WHERE draft_id=? AND sha256=?", ((latest or {}).get("id"), digest)).fetchone()
-    unlinked = (latest or {}).get("citations_json") in (None, "", "[]")
-    if same and item["status"] != "changes_requested" and not unlinked:
+    cited = {c.get("evidence_id") for c in json.loads((latest or {}).get("citations_json") or "[]") or []}
+    if same and item["status"] not in OPEN_STATES and cited:
         return already
     if item["status"] not in OPEN_STATES:
         raise Refused("the reply of this query is approved, sent or closed already: it is not changed")
@@ -394,7 +395,8 @@ def load(query_id: str, filename: str, data: bytes, *, user_id: str | None, visi
         raise Refused("this query has no Word form of the contractor to compare the file with")
     wording = key(working(item)[0])
     linked = sources_for(item, answer, user_id=user_id, visible=visible, may_read=may_read)
-    if same and item["status"] != "changes_requested" and not linked:  # loaded again after a source was added: a new version only when one is found
+    # the same file loaded again looks for its sources again (24 Dec 2026: a quote the older search had missed): a new version only when one more is found
+    if same and item["status"] != "changes_requested" and not {c.get("evidence_id") for c in linked} - cited:
         return already
     told = ["This reply was corrected in Word and loaded from that file. Its clauses are named in the text; read them before you approve.", _sources_words(len(linked), sum(bool(c.get("suggested")) for c in linked))]
     if apart:

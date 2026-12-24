@@ -95,10 +95,14 @@ _UNIT_MARK = re.compile(r"^\s*+(?:item\s{1,3}\d{1,3}\s{0,2}[:.)-]|\d{1,2}(?:\.\d
                         r"\(?(?:\d{1,2}|[a-h]|ix|iv|v?i{1,3}|v|x|xi{1,2})[.)]|[-\u2022*\u2013])\s*+", re.IGNORECASE)  # fmt: skip
 
 
+#: A word a form's line end broke at its hyphen: "non- essential" (24 Dec 2026: one request of a CFC was counted twice for it).
+_BROKEN_HYPHEN = re.compile(r"(?<=[^\W\d_])-\s(?=[^\W\d_])")
+
+
 def _unit_key(text: str | None) -> str:
     """What a request says, its case, spacing, opening item mark ("1.", "1.1 ", "(a)", "ii)", "- ", "Item 1:") and end punctuation
     left out: two requests with the same key are the same request."""
-    return _squash(_UNIT_MARK.sub("", text or "", count=1)).rstrip(" .;:?!")
+    return _BROKEN_HYPHEN.sub("-", _squash(_UNIT_MARK.sub("", text or "", count=1))).rstrip(" .;:?!")
 
 
 def _merge(out: list[dict[str, Any]], item: dict[str, Any]) -> bool:

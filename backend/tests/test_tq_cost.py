@@ -113,3 +113,18 @@ def test_a_long_line_of_signs_takes_no_time():
     for sign in "-.* ,;":
         assert not K.states(sign * 40_000) and not K.states("The lid is red" + sign * 40_000 + "x")
     assert time.monotonic() - start < 8
+
+
+def test_the_open_cost_sentence_never_contradicts_words_on_cost_above_it():
+    import json
+
+    from app.technical_query_reply_format import assemble
+
+    def reply(said):
+        return assemble(json.dumps({"evaluation": [said], "resolution": ["Use the round lid [S1]."], "position": {"proposal": f"{K.COST_OPEN}.", "basis": "Book"}}))
+
+    beside = reply("The CONTRACT asks for this at no additional cost [S1].")
+    assert K.COST_OPEN_BESIDE in beside and K.COST_OPEN not in beside
+    assert K.is_open(f"2. {K.COST_OPEN_BESIDE}.") and not K.states(f"{K.COST_OPEN_BESIDE}.") and K.states(f"{K.COST_OPEN_BESIDE}, but CONTRACTOR shall pay.")
+    plain = reply('The lid is round [S1 "at no additional cost"].')
+    assert K.COST_OPEN in plain and K.COST_OPEN_BESIDE not in plain

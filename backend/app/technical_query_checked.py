@@ -17,6 +17,9 @@ from typing import Any
 
 #: Opens the record beside the reply, one per sentence (read back by its start).
 CHECKED = "Checked by an engineer: "
+#: Opens the record of a cost sentence the AI wrote that still stands, word for word, in a reply an engineer edited elsewhere: it keeps its hold
+#: (24 Dec 2026: it is worked out from who wrote the reply, so saving any edit had cleared it).
+AI_COST = "Cost sentence of the AI, not yet checked by an engineer: "
 #: Why a sentence is held, for the person who checks it; the first that fits.
 _WHY = (
     ("source_missing", "It names a source the AI was not given."),
@@ -61,8 +64,9 @@ def _without_labels(text: str) -> str:
     return _RECOMMENDATION.sub("", text)
 
 
-def _found(answer: str, checked: set[str], by_ai: bool) -> list[dict[str, Any]]:
-    """Every held sentence of the letter, in order, with where it stands (its labels included)."""
+def _found(answer: str, checked: set[str], by_ai: bool | set[str]) -> list[dict[str, Any]]:
+    """Every held sentence of the letter, in order, with where it stands (its labels included). `by_ai`: the AI wrote the whole
+    letter (True), or these of its sentences."""
     from . import technical_query_reply_checks as RC
     from . import technical_query_unsupported as US
     from .answer import _AI_RECOMMENDATION_LOOSE
@@ -100,7 +104,7 @@ def _found(answer: str, checked: set[str], by_ai: bool) -> list[dict[str, Any]]:
         if _AI_RECOMMENDATION_LOOSE.search(text):
             kinds.append("recommendation")
         bare = _without_labels(text).strip()
-        if by_ai and bare not in checked and RC.split_unsourced_cost(bare)[1]:
+        if (by_ai is True or by_ai and bare in by_ai) and bare not in checked and RC.split_unsourced_cost(bare)[1]:
             kinds.append("cost")
         if _TO_BE_CHECKED.search(bare) and not NEVER & set(kinds):  # a mark that is not one of the app's own: part of the sentence
             kinds.append("marked")
@@ -125,6 +129,54 @@ def checked_sentences(draft: dict[str, Any] | None) -> set[str]:
     return {m[len(CHECKED) :] for m in _stored(draft or {}) if m.startswith(CHECKED)}
 
 
+#: Opens the notes carried on to a reply an engineer edited: what the app found about the version before.
+EDITED = "An engineer edited this reply. The notes were made for the app's version before the edit."
+
+
+def edited(draft: dict[str, Any] | None) -> bool:
+    return EDITED in _stored(draft or {})
+
+
+def _mostly_stands(before: str, after: str) -> bool:
+    """At least half of the letter's sentences are in the saved text word for word: an edit of it, not a reply of the engineer's own."""
+    from . import technical_query_unsupported as US
+    from .technical_query_reply_format import letter_part
+
+    was, now = letter_part(before), " ".join(_without_labels(letter_part(after)).split())
+    said = [s for start, end in US.sentences(was) if re.search(r"[^\W\d_]{3}", s := " ".join(_without_labels(was[start:end]).split()))]
+    return bool(said) and 2 * sum(s in now for s in said) >= len(said)
+
+
+def _by_ai(draft: dict[str, Any]) -> bool | set[str]:
+    return bool(draft.get("model")) or {m[len(AI_COST) :] for m in _stored(draft) if m.startswith(AI_COST)}
+
+
+def ai_cost_open(draft: dict[str, Any], letter: str) -> bool:
+    """A reply an engineer edited still holds a cost or schedule sentence the AI wrote and nobody checked."""
+    by_ai = _by_ai(draft)
+    return by_ai is not True and bool(by_ai) and any("cost" in held["kinds"] for held in _found(letter, checked_sentences(draft), by_ai))
+
+
+def kept_through_edit(latest: dict[str, Any] | None, answer: str) -> list[str]:
+    """What stays known about a reply when an engineer saves it with other words: the notes of the app's run when it is an edit of that reply
+    (`_mostly_stands`), and for each sentence that stands
+    unchanged that an engineer checked it, or that it is a cost sentence of the AI nobody checked. Not the counts of quotations not found: the labels
+    in the text say that, and a count would hold a reply whose quotation was corrected."""
+    from .technical_query_auto import _QUOTE_CHECK_OPEN
+
+    if not latest:
+        return []
+    answer = answer.replace("\r", "")
+    if not (latest.get("model") or edited(latest) or _by_ai(latest)):
+        return []
+    stands = {held["bare"] for held in _found(answer, set(), {h["bare"] for h in _found(_answer(latest), checked_sentences(latest), _by_ai(latest)) if "cost" in h["kinds"]}) if "cost" in held["kinds"]}
+    plain = " ".join(_without_labels(answer).split())
+    notes = [m for m in _stored(latest) if not m.startswith((CHECKED, AI_COST)) and m != EDITED and not _QUOTE_CHECK_OPEN.search(m)]
+    notes = [EDITED, *notes] if notes and _mostly_stands(_answer(latest), answer) else []
+    ticks = [m for m in _stored(latest) if m.startswith(CHECKED) and " ".join(m[len(CHECKED) :].split()) in plain]
+    return [*notes, *ticks, *sorted(AI_COST + bare for bare in stands)]
+
+
 def without_checked(draft: dict[str, Any], letter: str) -> str:
     """The letter without the sentences an engineer checked (for the one hold that has no label: an unsourced cost sentence)."""
     checked = checked_sentences(draft)
@@ -143,7 +195,7 @@ def points(draft: dict[str, Any] | None) -> list[dict[str, Any]]:
     if not draft:
         return []
     out = []
-    for n, held in enumerate(_found(_answer(draft), checked_sentences(draft), bool(draft.get("model"))), start=1):
+    for n, held in enumerate(_found(_answer(draft), checked_sentences(draft), _by_ai(draft)), start=1):
         tags = [f"S{s}" for mark in _OTHER_MARK.findall(held["bare"]) for s in _MARK_LABELS.findall(mark)[:1]]
         # as the contractor reads it (words a source mark lends the sentence included); with a mark in it, as it is written
         shown = _OTHER_MARK.sub(" ", held["bare"]) if {"marked", "part"} & set(held["kinds"]) else letter_words(held["bare"])[0]
@@ -171,7 +223,7 @@ def check(query_id: str, draft_id: str, n: int, sentence: str, actor: str | None
     if not listed[n - 1]["can_check"]:
         raise ValueError(f"{listed[n - 1]['why']} Correct the sentence, or write the reply again.")
     answer = _answer(latest)
-    held = _found(answer, checked_sentences(latest), bool(latest.get("model")))[n - 1]
+    held = _found(answer, checked_sentences(latest), _by_ai(latest))[n - 1]
     text = answer[: held["start"]] + _without_labels(held["text"]) + answer[held["end"] :]
     from .technical_query_word_import import carry
 

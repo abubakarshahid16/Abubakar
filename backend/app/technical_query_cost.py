@@ -11,6 +11,9 @@ from __future__ import annotations
 import re
 
 COST_OPEN = "Cost and schedule are not decided by this reply, and COMPANY reviews them separately under the CONTRACT"
+#: The same where the letter gives words of the papers on cost or time ("... at no additional cost"): they are not COMPANY's decision on this case (marks of 24 Dec 2026).
+COST_OPEN_BESIDE = "Nothing said above decides cost or schedule for this case: COMPANY reviews them separately under the CONTRACT"
+_OPEN = (COST_OPEN, COST_OPEN_BESIDE)
 
 _QUOTED = re.compile(r'["\u201c][^"\u201c\u201d\n]*["\u201d]')
 #: Papers and tests that only have such a word in their name.
@@ -49,7 +52,16 @@ _CITED = re.compile(r"\[S\d{1,3}[^\[\]\n]{0,900}\]")
 def is_open(segment: str) -> bool:
     """The sentence is `COST_OPEN` and nothing else but its item number or a source."""
     bare = " ".join(_CITED.sub(" ", segment).replace("*", " ").split())
-    return _ITEM.sub("", bare, count=1).strip(" -\u2022.") == COST_OPEN
+    return _ITEM.sub("", bare, count=1).strip(" -\u2022.") in _OPEN
+
+
+def open_beside(lines: list[str]) -> list[str]:
+    """The lines of a letter, its open cost sentence worded so that it does not contradict a line that speaks of cost or time itself."""
+    from .technical_query_position import raises_cost
+
+    if not any(raises_cost(_NAMES.sub(" ", _CITED.sub(" ", line.replace(COST_OPEN, " ")))) for line in lines):
+        return lines
+    return [line.replace(COST_OPEN, COST_OPEN_BESIDE) for line in lines]
 
 
 def states(segment: str) -> bool:
@@ -59,7 +71,7 @@ def states(segment: str) -> bool:
 
     if is_open(segment):
         return False
-    if COST_OPEN in _QUOTED.sub(" ", segment):  # the open sentence with anything joined to it: "..., but CONTRACTOR shall absorb it"
+    if any(said in _QUOTED.sub(" ", segment) for said in _OPEN):  # the open sentence with anything joined to it: "..., but CONTRACTOR shall absorb it"
         return True
 
     bare = " ".join(_NAMES.sub(" ", _QUOTED.sub(" ", _CITED.sub(" ", segment))).split())

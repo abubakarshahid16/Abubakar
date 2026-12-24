@@ -738,9 +738,9 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
     if _CLAUSE_LABEL_LOOSE.search(answer):
         out.append(CLAUSE_REASON)
     # an AI's cost / schedule position with no source of its own stays in its reply (highlighted) and holds approval by itself
-    from .technical_query_checked import without_checked
+    from .technical_query_checked import ai_cost_open, without_checked
 
-    if draft.get("model") and RC.split_unsourced_cost(without_checked(draft, answer))[1]:
+    if ai_cost_open(draft, answer) or draft.get("model") and RC.split_unsourced_cost(without_checked(draft, answer))[1]:
         out.append(COST_REASON)
     return out
 
@@ -1256,10 +1256,12 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
     """The marks an AI draft was written WITH, kept in its unresolved list: the advice and the cost words taken out of it, a COMPANY
     position with no source (`reply_marks`), and a source that may not say its sentence (technical_query_source_fit). They are about
     THAT reply's text, so they are read back as stored; the rest of that list (the question's own marks) is worked out fresh by `ready`.
-    An engineer's own reply carries none (builder H, 27 Nov 2026 on live: 11 of 33 replies held a fit mark that no screen showed)."""
+    An engineer's edit of it carries them on (`technical_query_checked.kept_through_edit`), a reply typed from nothing has none (builder H, 27 Nov 2026 on live: 11 of 33 replies held a fit mark that no screen showed)."""
     from .technical_query_source_fit import MARK, NOT_RUN, OLDER_NOT_CHECKED
 
-    if not draft or not draft.get("model"):
+    from .technical_query_checked import CHECKED, EDITED, edited
+
+    if not draft or not (draft.get("model") or edited(draft)):
         return []
     try:
         stored = json.loads(draft.get("unresolved_json") or "[]")
@@ -1267,7 +1269,6 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
         return []
     fit_start = MARK.split("{tags}")[0]
     from .evidence_authority import MARK_STARTS
-    from .technical_query_checked import CHECKED
     from .technical_query_clause_exists import MARK_START as CLAUSE_MARK_START
     from .technical_query_design_duty import MARK_START as DESIGN_MARK_START
     from .technical_query_revisions import MARK_START as REVISION_MARK_START
@@ -1277,7 +1278,7 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
     starts = (*_OLD_MARK_STARTS, *_UNKNOWN_SOURCE_STARTS, BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.COST_KEPT_MARK, CLAUSE_MARK_START,
               DESIGN_MARK_START, RC.REMOVED_MARK, RC.UNCONFIRMED_MARK, RECOMMENDATION_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
               RC.MID_SENTENCE_MARK, fit_start, NOT_RUN, OLDER_NOT_CHECKED, *MARK_STARTS, RULING_MARK_START,
-              REVISION_MARK_START, KEPT_OUT_MARK_START, CHECKED)  # fmt: skip
+              REVISION_MARK_START, KEPT_OUT_MARK_START, CHECKED, EDITED)  # fmt: skip
     return [m for m in stored if isinstance(m, str) and m.startswith(starts)]
 
 
