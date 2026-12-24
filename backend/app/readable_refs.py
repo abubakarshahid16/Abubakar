@@ -239,6 +239,18 @@ def _strings(value):
                 stack.extend(item)
 
 
+def _without_kept_out(raw: str) -> str:
+    """A run's "not held" list without the names of books it was not given (`kept_out_books.is_kept_out`): the name is the paper's own citation
+    and says no use. Only names are left out here; an id anywhere in the list still counts. Anything unreadable stays whole."""
+    from .aim_review.kept_out_books import is_kept_out
+
+    try:
+        rows = json.loads(raw)
+    except ValueError:
+        return raw
+    return json.dumps([r for r in rows if not is_kept_out(r)]) if isinstance(rows, list) else raw
+
+
 def _columns(conn, table: str) -> set[str]:
     return {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
 
@@ -301,6 +313,8 @@ def run_hidden(scope, run_ids, conn=None, *, count_deleted: bool = True) -> dict
     if not run_ids or not is_narrow(scope):
         return {}
     conn = conn or connect()
+    from .aim_review.book_names import SOURCE_KEPT_OUT
+
     hid_ids, hid_names = _hidden_documents(scope, conn)
     existing = _Gone(conn, frozenset(r["id"] for r in conn.execute("SELECT id FROM documents")))
     used: dict[str, set[str]] = {}
@@ -316,8 +330,11 @@ def run_hidden(scope, run_ids, conn=None, *, count_deleted: bool = True) -> dict
         for start in range(0, len(run_ids), 500):
             chunk = run_ids[start : start + 500]
             marks = ",".join("?" * len(chunk))
+            # the line of a cited book the run was not given ("not available to this review") is no use of that book
+            apart = " AND COALESCE(source, '') <> ?" if table == "aim_lines" and "source" in have else ""
             rows = conn.execute(
-                f"SELECT DISTINCT {run_col} AS rid, {select} FROM {table} WHERE {run_col} IN ({marks})", chunk
+                f"SELECT DISTINCT {run_col} AS rid, {select} FROM {table} WHERE {run_col} IN ({marks}){apart}",
+                [*chunk, *([SOURCE_KEPT_OUT] if apart else [])],
             )
             for row in rows:
                 rid = row["rid"]
@@ -332,7 +349,7 @@ def run_hidden(scope, run_ids, conn=None, *, count_deleted: bool = True) -> dict
                     if hyphenated:
                         found |= hid_ids.intersection(_TOKEN.findall(raw))
                     if col not in _IDS_ONLY:
-                        for text in _strings(raw):
+                        for text in _strings(_without_kept_out(raw) if col == "not_held_json" else raw):
                             key = _name_key(text) if len(text) <= 300 else ""
                             if key in hid_names:
                                 found |= hid_names[key]

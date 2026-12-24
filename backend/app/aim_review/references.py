@@ -127,7 +127,7 @@ def held_schedules(
         r[0]
         for r in conn.execute(
             "SELECT d.id FROM documents d JOIN document_classification c ON c.document_id = d.id"
-            " WHERE c.document_role = ? AND d.id != ? ORDER BY d.id",
+            " WHERE c.document_role = ? AND c.superseded_by IS NULL AND d.id != ? ORDER BY d.id",
             (PACKAGE_ROLE, str(paper_id)),
         )
     ]

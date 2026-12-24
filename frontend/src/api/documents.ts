@@ -477,7 +477,7 @@ export interface LiveCentre {
   capabilities: LiveCapability[];
   sources: {
     shown: { recorded: boolean; documents: { id: string; title: string }[]; not_readable: number };
-    used?: LiveBook[]; used_not_readable?: number; not_held?: { name: string; why: string }[]; needs_confirmation?: { count: number; sentence: string | null };
+    used?: LiveBook[]; used_not_readable?: number; not_held?: { name: string; why: string }[]; kept_out?: { name: string; why: string; reason: string | null }[]; needs_confirmation?: { count: number; sentence: string | null };
     references?: { part: string; title: string | null; status: string; reason: string }[];
   };
   findings: LiveFinding[]; findings_total: number | null; findings_note: string | null;

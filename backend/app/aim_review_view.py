@@ -726,6 +726,7 @@ def build(conn, run: dict, scope=None) -> dict:
             1 for p in points if p["standard"] == HIDDEN_BOOK_WORDS
         ),
         "not_held": to_confirm.not_held_of(run, decided),
+        "books_kept_out": to_confirm.kept_out_of(conn, run, decided, scope),
         "project_documents_cited": to_confirm.project_documents_of(run),
         "cited_not_held": cited,  # None: a review signed under the older rules (its cited books stay points, as signed)
         "unlisted_books": {
