@@ -263,9 +263,9 @@ def test_a_short_reply_through_chat_is_read_with_what_was_asked_back(monkeypatch
 def test_with_claude_away_a_few_words_about_the_queries_are_answered_at_once(monkeypatch):
     from app import chat, chat_model, claude_host
 
-    for question in ("tq cnt", "contractor asked wich cfcs"):
+    for question in ("tq cnt", "cfc approvl pendng", "latst cfc"):
         assert chat_queries.not_read(question)["answer"] == chat_queries.NOT_READ and ask(question) is None
-    for question in ("what is a gate valve", "what does the contract say about TQs", "summarise this document", "which spec applies to TQ-9053", "is TQ-9053 covered by the agreement"):
+    for question in ("what is a gate valve", "what does the contract say about TQs", "summarise this document", "which spec applies to TQ-9053", "is TQ-9053 covered by the agreement", "TQ response time in the agreement", "TQ about API 610", "TQs API 610", "agreement TQ time", "What is a TQ"):
         assert chat_queries.not_read(question) is None
     monkeypatch.setattr(claude_host, "state", lambda feature: "not_connected")
     convo = chat.create_conversation()["id"]

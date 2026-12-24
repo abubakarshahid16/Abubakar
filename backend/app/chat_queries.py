@@ -927,13 +927,16 @@ NOT_READ = (
 
 
 def not_read(question: str) -> dict | None:
-    """What is said at once for a few words that name the queries, no number and no paper ("tq cnt"), when no count could place them and
-    Claude is not connected: nobody should wait on a search for that. None: the question goes on as before."""
-    from . import chat_records, technical_queries
+    """What is said at once for two or three words that name the queries and nothing else ("tq cnt"), when no count could place them and
+    Claude is not connected: nobody should wait on a search for that. Any longer question, a number, a paper or a standard goes on to the
+    search as before (None): there may be a passage for it."""
+    from . import chat_records, standard_ids, technical_queries
 
     text = _spelled(_norm(question))
     words = text.split()
-    if not technical_queries.enabled() or len(words) > 6 or set(words) & _DOCUMENT_WORDS or not _NOUN.search(text) or _ONE.search(text) or _FULL.search(question or ""):
+    if not technical_queries.enabled() or len(words) > 3 or set(words) & (_DOCUMENT_WORDS | {"agreement", "annex", "appendix", "exhibit"}) or not _NOUN.search(text) or re.search(r"\d", question):
+        return None
+    if standard_ids.cited_standards(question):
         return None
     return None if chat_records.kind_of(question) is not None else _asks_back(question, NOT_READ)
 
