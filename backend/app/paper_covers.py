@@ -183,8 +183,8 @@ def refers_of(pages: list[tuple[int, str]], own: str, short: frozenset[str] = fr
     return found
 
 
-#: The recognised pages of a document: words recognised later are read then.
-_SEEN = "(SELECT COUNT(*) FROM page_ocr o WHERE o.document_id = d.id AND o.error IS NULL)"
+#: The recognised pages of a document and when the last was recognised: words recognised later, or again, are read then.
+_SEEN = "(SELECT COUNT(*) || ' ' || COALESCE(MAX(o.recognised_at), '') FROM page_ocr o WHERE o.document_id = d.id AND o.error IS NULL)"
 
 
 def _stamp(row) -> str:
